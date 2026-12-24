@@ -9,7 +9,7 @@ const NONE: ReadonlyMap<string, string> = new Map();
 
 async function loadTitles(): Promise<ReadonlyMap<string, string>> {
   const m = await import("../../frame/Palette");
-  return new Map(m.buildItems(shellAppActions.peek()).map((i) => [i.id, i.title]));
+  return new Map([...m.buildItems(shellAppActions.peek()), ...m.SETTINGS].map((i) => [i.id, i.title]));
 }
 
 /** Read while `on`: a page with no row to name does not load the palette for it. */

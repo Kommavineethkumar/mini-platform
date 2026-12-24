@@ -29,6 +29,8 @@ const text = (v: unknown): string => (typeof v === "string" ? v : typeof v === "
 const list = (v: unknown): Json[] => (Array.isArray(v) ? v : []);
 
 const JUSTIFY: Record<string, string> = { start: "flex-start", center: "center", end: "flex-end", between: "space-between" };
+/** A Column stretches what is in it: inside this line a badge or a button keeps its own width there, and in a Row it changes nothing. */
+const OWN_WIDTH = { display: "flex", minWidth: 0 } as const;
 const HEADING: Record<number, ["h2" | "h3" | "h4", string]> = { 1: ["h2", "var(--fs-head)"], 2: ["h3", "var(--fs-lg)"], 3: ["h4", "var(--fs-title)"] };
 
 const PARTS: Record<BasicComponent, (part: Part) => ComponentChildren> = {
@@ -44,7 +46,7 @@ const PARTS: Record<BasicComponent, (part: Part) => ComponentChildren> = {
     const [Tag, fontSize] = HEADING[Number(p.level)] ?? HEADING[2];
     return <Tag style={{ margin: 0, fontSize, fontWeight: "var(--fw-semibold)", overflowWrap: "anywhere" }}>{text(p.text)}</Tag>;
   },
-  Badge: ({ p }) => <Badge kind={(p.kind ?? "neutral") as Parameters<typeof Badge>[0]["kind"]}>{text(p.text)}</Badge>,
+  Badge: ({ p }) => <div style={OWN_WIDTH}><Badge kind={(p.kind ?? "neutral") as Parameters<typeof Badge>[0]["kind"]}>{text(p.text)}</Badge></div>,
   Metric: ({ p }) => <Stat n={text(p.value)} unit={text(p.unit) || undefined} label={text(p.label) || undefined} />,
   Progress: ({ p }) => {
     const max = typeof p.max === "number" && p.max > 0 ? p.max : 100;
@@ -65,7 +67,7 @@ const PARTS: Record<BasicComponent, (part: Part) => ComponentChildren> = {
       {list(p.items).map((item, idx) => <li key={idx}>{isObject(item) ? <ListRow wrap title={text(item.title)} sub={text(item.sub) || undefined} meta={text(item.meta) || undefined} /> : <ListRow wrap title={text(item)} />}</li>)}
     </ul>
   ),
-  Button: ({ p, fire }) => <Button kind={(p.kind === "default" ? "" : p.kind ?? "") as Parameters<typeof Button>[0]["kind"]} disabled={p.disabled === true} onClick={fire}>{text(p.label)}</Button>,
+  Button: ({ p, fire }) => <div style={OWN_WIDTH}><Button kind={(p.kind === "default" ? "" : p.kind ?? "") as Parameters<typeof Button>[0]["kind"]} disabled={p.disabled === true} onClick={fire} style={{ maxWidth: "100%", whiteSpace: "normal", overflowWrap: "anywhere" }}>{text(p.label)}</Button></div>,
   TextField: ({ p, write }) => <Field label={text(p.label)} value={text(p.value)} placeholder={text(p.placeholder) || undefined} onInput={(v) => write(v.slice(0, LIMITS.text))} />,
   Select: ({ p, write }) => (
     <Select label={text(p.label)} value={text(p.value)} onChange={write}

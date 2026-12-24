@@ -7,9 +7,11 @@ import "./stage.css";
 import { mini } from "./host";
 import { answerLaunch, type AnswerLaunch } from "./answerLaunch";
 import { pageParam } from "./orgPages";
+import { spotParams } from "./widgets";
+import { projectOfKey } from "./sharedProject";
 import { SessionEnded } from "./SessionEnded";
 import { LiveUpdated } from "./LiveUpdated";
-import { ConfirmHost, CopyButton, ErrorState, LoadingRows, ToastHost, useWidth } from "./kitx";
+import { ConfirmHost, CopyButton, ErrorState, LoadingRows, ToastHost, toast, useWidth } from "./kitx";
 import { usePremended } from "./premended";
 import { PremendedSectionFailed } from "./premendedCard";
 import { AdminFold, FindPage, NarrowSectionBar, NarrowSectionList, useDrillFocus } from "./NarrowNav";
@@ -33,7 +35,7 @@ export function App({ initialSection, initialParams }: { initialSection?: string
   const answer = acceptedAnswer && answerLaunch(initialParams, ctx);
   return (
     <>
-      {isLocalContext(ctx) || !ctx.account ? <NoOrganisation /> : <Connected key={JSON.stringify([ctx.account, answer?.id])} account={ctx.account} orgHint={ctx.org} workspaceHint={ctx.workspace} initialSection={initialSection} initialEntry={entryParam(initialParams)} initialPage={pageParam(initialParams)} answer={answer} />}
+      {isLocalContext(ctx) || !ctx.account ? <NoOrganisation /> : <Connected key={JSON.stringify([ctx.account, answer?.id])} account={ctx.account} orgHint={ctx.org} workspaceHint={ctx.workspace} initialSection={initialSection} initialEntry={entryParam(initialParams)} initialPage={pageParam(initialParams)} initialSpot={spotParams(initialParams)} answer={answer} />}
       <ConfirmHost />
       <ToastHost />
     </>
@@ -83,9 +85,9 @@ function NoOrganisation() {
 
 // ---------------------------------------------------------------- connected
 
-function Connected({ account, orgHint, workspaceHint, initialSection, initialEntry, initialPage, answer }: { account: string; orgHint?: string; workspaceHint?: string; initialSection?: string; initialEntry?: string; initialPage?: string; answer?: AnswerLaunch }) {
+function Connected({ account, orgHint, workspaceHint, initialSection, initialEntry, initialPage, initialSpot, answer }: { account: string; orgHint?: string; workspaceHint?: string; initialSection?: string; initialEntry?: string; initialPage?: string; initialSpot?: Record<string, string>; answer?: AnswerLaunch }) {
   // A row from Notes (`kept.items`, kept.ts) opens Knowledge on one entry: `{ section: "knowledge", entry }`, checked by `entryParam`.
-  const first: Nav = { section: isSectionId(initialSection) ? initialSection : "home", params: { ...(workspaceHint ? { workspace: bare(workspaceHint) } : {}), ...(initialEntry ? { entry: initialEntry } : {}), ...(initialPage ? { tab: "snapshots", snapshot: initialPage } : {}) } };
+  const first: Nav = { section: isSectionId(initialSection) ? initialSection : "home", params: { ...(workspaceHint ? { workspace: bare(workspaceHint) } : {}), ...(initialEntry ? { entry: initialEntry } : {}), ...(initialPage ? { tab: "snapshots", snapshot: initialPage } : {}), ...initialSpot } };
   const { boot, reload } = useBoot(account, orgHint, first, () => {});
   // Fetch the first section's code while `me` loads, when everyone may open it (a gated one waits for the role).
   useEffect(() => { if (canOpenSection(first.section, "member")) void loadSection(first.section); }, []);
@@ -105,10 +107,21 @@ function Connected({ account, orgHint, workspaceHint, initialSection, initialEnt
     const args = cmd.args as { params?: unknown } | undefined;
     const page = pageParam(args?.params ?? args);
     if (page) { setPendingParams({ tab: "snapshots", snapshot: page }); setPending("shared"); return; }
+    // A row or the foot of the widget while the Portal is already open.
+    const at = (args?.params ?? args) as { section?: unknown } | undefined;
+    if (at?.section === "approvals" || at?.section === "requests") { setPendingParams(spotParams(at) ?? {}); setPending(at.section); return; }
     const entry = entryParam(args?.params ?? args);
     if (!entry) return;
     setPendingParams({ entry });
     setPending("knowledge");
+  }), []);
+
+  // A project a teammate has open, wrote about or handed over. `at` opens it again after the person closed it.
+  useEffect(() => mini.shared?.onOpen((key) => {
+    const project = projectOfKey(key);
+    if (!project) { toast("Portal cannot find that item. It may have been removed.", "error"); return; }
+    setPendingParams({ project, at: String(Date.now()) });
+    setPending("projects");
   }), []);
 
   if (boot.state === "loading") return <div style={{ padding: 26 }}><LoadingRows rows={5} /></div>;

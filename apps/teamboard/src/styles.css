@@ -385,7 +385,7 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 .tv td { padding: var(--sp-15) var(--sp-25); height: 38px; border-bottom: 1px solid var(--hair); vertical-align: middle; min-width: 0; }
 .tv tr:last-child td { border-bottom-color: transparent; }
 .tv tr.sel td { background: var(--c-row-sel-c, var(--sel)); }
-.tv tbody tr:hover td { background: var(--c-row-hov-c, var(--hover)); }
+.tv tbody tr:not(.sel):hover td { background: var(--c-row-hov-c, var(--hover)); }
 .tv-sort { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: 24px; padding: 0 var(--sp-1); margin: 0 -4px; border: 0; border-radius: var(--c-btn-r, var(--r-xs)); background: transparent; color: var(--muted); font-size: calc(11.5px * var(--text-scale)); font-weight: var(--fw-semibold); }
 .tv-sort:hover, .tv-sort.on { color: var(--ink); }
 .tv-arrow { display: inline-flex; width: 11px; justify-content: center; }
@@ -430,6 +430,7 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 .t-ms { display: inline-flex; align-items: center; gap: var(--sp-1); max-width: 100%; min-width: 0; font-size: calc(11.5px * var(--text-scale)); color: var(--muted); }
 .t-ms svg { flex: none; color: var(--faint); }
 .tv-c-ms { white-space: nowrap; max-width: 180px; }
+.tv-c-assignee { max-width: 180px; }
 .tv-c-ms .t-ms { font-size: var(--fs-sm); }
 .ms-prog { display: inline-flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-sm); color: var(--ink2); flex: none; }
 .ms-prog.muted { color: var(--muted); }
@@ -571,8 +572,8 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 .tl-ag { display: flex; align-items: center; gap: var(--sp-2); justify-content: space-between; width: 100%; box-sizing: border-box; padding: 9px var(--sp-3); border: 0; border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); color: var(--ink); font: inherit; text-align: left; box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); }
 .tl-ag.sel { box-shadow: 0 0 0 1.5px var(--ink); }
 .tl-ag.done .tl-ag-t { color: var(--muted); text-decoration: line-through; }
-.tl-ag-t { flex: 1; min-width: 0; font-size: var(--fs-body); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
-.tl-ag-m { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 5px; justify-content: flex-end; font-size: var(--fs-sm); }
+.tl-ag-t { flex: 1 1 40%; min-width: 0; font-size: var(--fs-body); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.tl-ag-m { min-width: 0; max-width: 55%; display: inline-flex; align-items: center; flex-wrap: wrap; gap: 5px; justify-content: flex-end; font-size: var(--fs-sm); }
 .tl-ag-ms { justify-content: flex-start; background: var(--progress-wash); color: var(--progress-ink); box-shadow: none; font-weight: var(--fw-semibold); font-size: var(--fs-body); }
 .tl-ag-m .due:is(.overdue, .today) { padding: 1px var(--sp-15); border-radius: var(--c-chip-r, 5px); }
 .tl-ag-ms svg { flex: none; }
@@ -771,13 +772,14 @@ button.tb-in-mention:focus-visible { outline: 2px solid var(--focus-ring); outli
 
 .tb-in-field { display: flex; flex-direction: column; gap: var(--sp-1); position: relative; }
 .tb-in-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-height: var(--field-h); height: auto; padding: 3px var(--sp-15); } /* style-ok: 3px top and bottom keeps the chip row at the field height */
-.tb-in-chips[data-error] { border-color: var(--danger); }
+.tb-in-chips[data-error] { outline: var(--bw-strong) solid var(--danger); outline-offset: -1px; } /* the field has no border to colour: .inp draws its edge as a shadow */
 .tb-in-chips input { flex: 1; min-width: 120px; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--field-fs); padding: var(--sp-05); }
 .tb-in-chips:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .tb-in-chip { display: inline-flex; align-items: center; gap: var(--sp-05); padding: 1px var(--sp-05) 1px var(--sp-2); border-radius: var(--r-pill); background: var(--sel); font-size: var(--fs-sm); max-width: 100%; box-sizing: border-box; }
 /* A repeated recipient name needs the visible address tail, not just the common prefix. */
 .tb-in-chip > .ell { white-space: normal; overflow-wrap: anywhere; }
 .tb-in-chip-x { border: 0; background: transparent; color: var(--muted); border-radius: var(--r-pill); width: var(--hit-sm); height: var(--hit-sm); flex: none; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.tb-in-chip-x:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
 .tb-in-chip-x:focus-visible { outline: 2px solid var(--focus-ring); }
 .tb-in-error { color: var(--danger-ink); }
 
@@ -796,7 +798,7 @@ button.tb-in-mention:focus-visible { outline: 2px solid var(--focus-ring); outli
 /* Hooks for the sheets: a quiet "More details" style disclosure, and comment actions that show on hover or focus. */
 .set-disc > summary { cursor: pointer; color: var(--muted); font-size: var(--fs-sm); min-height: var(--icon-hit); display: flex; align-items: center; }
 .set-disc > summary::-webkit-details-marker { display: none; }
-.set-disc > summary::before { content: ""; flex: none; width: 5px; height: 5px; margin: 0 var(--sp-2) 0 var(--sp-05); border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); }
+.set-disc > summary::before { content: ""; flex: none; width: 5px; height: 5px; margin: 0 var(--sp-2) 0 var(--sp-05); border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); }
 .set-disc[open] > summary::before { transform: rotate(45deg); }
 .set-disc > summary:hover { color: var(--ink); }
 .set-disc > summary[hidden] { display: none; }
@@ -1013,6 +1015,37 @@ button.due-day:focus-visible { outline: 2px solid var(--focus-ring); outline-off
 .due-words { margin: var(--sp-1) 0 0; padding: 0 var(--sp-05); font-size: var(--fs-sm); color: var(--ink2); }
 @media (max-width: 640px) { .due-strip { padding-left: var(--sp-3); padding-right: var(--sp-3); } }
 @media (forced-colors: active) { button.due-day[aria-pressed] { border: 1px solid ButtonText; } button.due-day[aria-pressed="true"] { border-color: Highlight; } }
+
+/* Handing a review to a teammate (ReviewCoverage.tsx): words on their own lines, buttons side by side under them. */
+.decision-panel { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-width: 0; padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); font-size: var(--fs-body); overflow-wrap: anywhere; }
+.decision-panel > :not(.btn) { flex: 1 1 100%; min-width: 0; margin: 0; }
+.decision-panel > label > select { display: block; margin-top: var(--sp-1); }
+
+/* Plain markup in a sheet or dialog (Agent plans, goal proposals, comparing edits): bare headings, paragraphs and lists wore the
+   browser's own margins and indents, and neighbouring buttons touched. They take Mini's sizes and an 8px rhythm. All in :where(),
+   so any class or inline style wins, but for the paragraphs of a bare section, which must also space .gate-p. */
+:where(.mini-sheet, .mini-dialog) :where(p) { margin: var(--sp-2) 0; }
+:where(.mini-sheet, .mini-dialog) :where(h3, h4, h5) { margin: var(--sp-3) 0 var(--sp-1); font-size: var(--fs-body); font-weight: var(--fw-semibold); line-height: var(--lh-tight); overflow-wrap: anywhere; }
+:where(.mini-sheet, .mini-dialog) :where(h3) { font-size: var(--fs-title); }
+:where(.mini-sheet, .mini-dialog) :where(h5) { font-size: var(--fs-sm); }
+:where(.mini-sheet, .mini-dialog, .collab-disclosure) :where(ul, ol):where(:not([class], [style])) { margin: var(--sp-2) 0; padding-inline-start: var(--sp-5); overflow-wrap: anywhere; }
+:where(.mini-sheet, .mini-dialog) :where(section):where(:not([class], [style])) { margin: var(--sp-3) 0; }
+:where(.mini-dialog) :where(fieldset):where(:not([class])) { padding: var(--sp-2) var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-md); }
+:where(.mini-dialog) :where(legend):where(:not([class])) { padding: 0 var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+:where(.mini-sheet, .mini-dialog) :where(p, h3, h4, h5, section):where(:first-child) { margin-top: 0; }
+:where(.mini-sheet, .mini-dialog) :where(p, ul, ol, section):where(:last-child) { margin-bottom: 0; }
+/* A row or a column that already has a gap spaces its own children. */
+:where(.mini-sheet > .db, .mini-dialog > .db, .sheet-body, .gate, .pf-goal, .dr, .dr-form, .dr-work, .blockers, .bs-sec, .tb-share, .decision-panel, .stack, .comments, .tpl-level, .tb-in-list-head) > :where(p, h3, h4, h5, ul, ol, section) { margin-block: 0; }
+:where(.mini-sheet, .mini-dialog) section:where(:not([class], [style])) > p:not(:first-child) { margin-top: var(--sp-2); }
+:where(.mini-sheet, .mini-dialog) section:where(:not([class], [style])) > p:not(:last-child) { margin-bottom: var(--sp-2); }
+:where(.mini-sheet, .mini-dialog) :where(section, li) > :where(label):where(:not([class], [style])) { display: block; margin: var(--sp-2) 0; }
+:where(.mini-sheet, .mini-dialog) :where(label) > :where(textarea) { display: block; margin-top: var(--sp-1); }
+:where(.mini-sheet, .mini-dialog) :where(section, li, div, p):where(:not([class], [style*="flex"], [style*="grid"])) > :where(.btn):where(:has(+ .btn)) { margin: var(--sp-05) var(--sp-2) var(--sp-05) 0; }
+/* A lone button in a column is as wide as its words, as .dr and .pf-goal already have it. */
+:where(.mini-sheet > .db, .mini-dialog > .db, .gate, .stack, .dr-form, .dr-work) > :where(.btn) { align-self: flex-start; }
+/* Why a blocker waits: a line of its own under the blocker, not a column squeezed in beside its name. */
+.dep-list li:has(> .dep-status) { flex-wrap: wrap; }
+.dep-list .dep-status { order: 1; flex: 1 1 100%; min-width: 0; font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
 
 /* ---------------------------------------------------------------- who has a task open (presence.tsx)
    Small faces across the card's lower edge: over the card, so nothing in it moves, and clear of the due date above them. */

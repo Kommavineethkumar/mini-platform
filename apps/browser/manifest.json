@@ -3537,7 +3537,8 @@
       "preview": {
         "kind": "list",
         "title": "Open tabs",
-        "subtitle": "7 tabs",
+        "value": 7,
+        "subtitle": "tabs",
         "items": [
           {
             "id": "t1",
@@ -3599,10 +3600,13 @@
           }
         ],
         "footer": {
-          "text": "3 more · 1 snoozed",
+          "text": "Reopen the last closed tab",
           "open": {
             "app": "dev.mini.browser",
-            "view": "main"
+            "view": "main",
+            "params": {
+              "reopen": "last"
+            }
           }
         },
         "glance": {
@@ -3634,6 +3638,8 @@
       "preview": {
         "kind": "list",
         "title": "Recent pages",
+        "value": 15,
+        "subtitle": "pages",
         "items": [
           {
             "title": "Release notes",
@@ -3680,14 +3686,14 @@
           }
         ],
         "footer": {
-          "text": "12 more · 8 bookmarks",
+          "text": "8 bookmarks",
           "open": {
             "app": "dev.mini.browser",
             "view": "main"
           }
         },
         "glance": {
-          "text": "Release notes",
+          "text": "15 recent pages",
           "icon": "history"
         }
       }

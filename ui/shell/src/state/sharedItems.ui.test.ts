@@ -54,6 +54,18 @@ describe("an app's ask", () => {
   });
 });
 
+describe("an app that opens another app's item", () => {
+  const win = {};
+  const said = (data: object) => parseAppMessage({ data: { mini: 1, type: "shared.open", ...data }, source: win, origin: "null" } as never, win);
+  it("may name the app, the key and the workspace, and nothing else is read", () => {
+    expect(said({ app: CANVAS, key: "launch", view: "save", params: { path: "/etc" }, context: team })).toEqual({ type: "shared.open", app: CANVAS, key: "launch", context: team });
+    expect(said({ app: CANVAS, key: "launch" })).toEqual({ type: "shared.open", app: CANVAS, key: "launch" });
+  });
+  it("is not heard with a bad key, one of Mini's own pages or a broken workspace", () => {
+    for (const bad of [{ app: CANVAS }, { app: CANVAS, key: " x" }, { app: CANVAS, key: "a\nb" }, { app: "core", key: "launch" }, { key: "launch" }, { app: CANVAS, key: "launch", context: {} }]) expect(said(bad)).toBeNull();
+  });
+});
+
 describe("opening a teammate's item", () => {
   it("hands the app the key and nothing else", () => {
     const id = openShared(CANVAS, "launch", "main");
