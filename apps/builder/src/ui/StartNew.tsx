@@ -1,19 +1,21 @@
 // BLD-01: start something new. "What are you making?" (App, Add-on, Theme, Widget), then "Name your …" with Create. App and
 // Widget are made here from the starter blueprints, as a project of their own; the one open now is kept. An add-on and a theme are
 // not made in Builder, and the start says where they are made. A theme is made here: described, previewed, applied to Mini.
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { Banner, Field, Icon, Sheet } from "@mini/kit";
-import { KINDS, addonCommand, checkName, draftForKind, kindInfo, starterFor, type MakeKind } from "../core/kinds";
+import { BOARD_KIT, KINDS, addonCommand, checkName, draftForKind, kindInfo, starterFor, type MakeKind } from "../core/kinds";
 import { blueprint } from "../core/blueprints";
 import { uniqueId } from "../core/visual";
 import type { Draft } from "../core/types";
 import { CopyButton } from "./CopyButton";
 import { ThemeMaker } from "./ThemeMaker";
 import type { HostModel } from "../core/app/model";
+import type { KitShelf } from "../core/kitShelf";
+import type { KitTeam } from "../core/kitTeam";
 
-const ICON: Record<MakeKind, string> = { app: "window", addon: "puzzle", theme: "star", widget: "layers" };
+const ICON: Record<MakeKind, string> = { app: "window", addon: "puzzle", theme: "star", widget: "layers", boardkit: "grid" };
 
-export function StartNew({ draft, onCreate, onClose, model, themeNow, onTheme }: {
+export function StartNew({ draft, onCreate, onClose, model, themeNow, onTheme, boardKits }: {
   draft: Draft;
   /** Opens the new draft (App's applyDrafted). False when it could not, because the project changed meanwhile. */
   onCreate: (next: Draft, base: Draft) => Promise<boolean>;
@@ -22,6 +24,8 @@ export function StartNew({ draft, onCreate, onClose, model, themeNow, onTheme }:
   model?: HostModel | null;
   themeNow?: "light" | "dark";
   onTheme?: (f: (t: "light" | "dark") => void) => void;
+  /** Labs, Board kits: Canvas's kits, or null where there are none, and the team's. `off`: the switch is off, and then this start offers them only while boards are still drawn with one, so that a person can stop it. */
+  boardKits?: { shelf: KitShelf | null; team?: () => Promise<KitTeam | null>; off?: boolean };
 }) {
   const [kind, setKind] = useState<MakeKind | null>(null);
   const [name, setName] = useState("");
@@ -30,6 +34,20 @@ export function StartNew({ draft, onCreate, onClose, model, themeNow, onTheme }:
   const [busy, setBusy] = useState(false);
   const info = kind ? kindInfo(kind) : null;
   const made = info?.made === "builder";
+  const [inUse, setInUse] = useState(false);
+  useEffect(() => {
+    if (!boardKits?.off || !boardKits.shelf) return;
+    let live = true;
+    boardKits.shelf.inUse().then((on) => { if (live && on) setInUse(true); }, () => { /* no Canvas, no kit */ });
+    return () => { live = false; };
+  }, []);
+  const [kitMod, setKitMod] = useState<typeof import("./KitMaker") | null>(null);
+  useEffect(() => {
+    if (kind !== "boardkit" || kitMod) return;
+    let live = true;
+    import("./KitMaker").then((m) => { if (live) setKitMod(m); }, () => { if (live) setFailed("The kit maker did not open. Go back and try again."); });
+    return () => { live = false; };
+  }, [kind]);
 
   const create = async () => {
     if (!kind || !made || busy) return;
@@ -56,11 +74,11 @@ export function StartNew({ draft, onCreate, onClose, model, themeNow, onTheme }:
   );
 
   return (
-    <Sheet title={info ? `Name your ${info.title.toLowerCase()}` : "What are you making?"} sub={kind ? undefined : "Make an app, add-on, theme or widget."}
-      onClose={busy ? undefined : onClose} scrim width={480} footer={footer}>
+    <Sheet title={kind === "boardkit" ? "Board kit" : info ? `Name your ${info.title.toLowerCase()}` : "What are you making?"} sub={kind === "boardkit" ? "Colours, words, objects and scenes for the boards your agents draw" : kind ? undefined : "Make an app, add-on, theme or widget."}
+      onClose={busy ? undefined : onClose} scrim width={kind === "boardkit" ? 1080 : 480} footer={footer}>
       {!kind ? (
         <ul class="kinds" aria-label="What are you making?">
-          {KINDS.map((k) => (
+          {[...KINDS, ...(boardKits && !boardKits.off ? [BOARD_KIT] : inUse ? [{ ...BOARD_KIT, sub: "One is in use on new boards" }] : [])].map((k) => (
             <li key={k.id}>
               <button type="button" class="kind" onClick={() => { setKind(k.id); setError(undefined); }}>
                 <span class="bp-tile"><Icon name={ICON[k.id]} size={16} /></span>
@@ -71,6 +89,9 @@ export function StartNew({ draft, onCreate, onClose, model, themeNow, onTheme }:
         </ul>
       ) : kind === "theme" ? (
         <ThemeMaker model={model} theme={themeNow} onTheme={onTheme} />
+      ) : kind === "boardkit" ? (
+        kitMod ? <kitMod.KitMaker model={model} shelf={boardKits?.shelf} {...(boardKits?.team && !boardKits.off ? { team: boardKits.team } : {})} theme={themeNow} onTheme={onTheme} />
+          : failed ? <Banner class="note" tone="warn" role="alert">{failed}</Banner> : <p class="muted small" role="status">Opening the kit maker…</p>
       ) : (
         <div class="stack">
           <Field label="Name" value={name} placeholder={kind === "widget" ? "Focus today" : "Focus timer"} autoFocus error={error}

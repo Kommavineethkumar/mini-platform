@@ -75,6 +75,42 @@
       "handler": "worker"
     },
     {
+      "id": "canvas.kit.save.v1",
+      "title": "Keep a board kit",
+      "description": "Keeps a board kit on this device: a team's own colors, words for the kinds of card, objects and scenes to start from. One with the same id is replaced. A kit with mistakes in it is not kept, and the answer names each one.",
+      "input": { "type": "object", "properties": { "kit": { "type": "object", "description": "The kit: v (1), id and name, and any of colors, words, objects and scenes." }, "use": { "type": "boolean", "description": "true: draw boards with it from now on." } }, "required": ["kit"] },
+      "output": { "type": "object", "properties": { "saved": { "type": "boolean" }, "id": { "type": "string", "maxLength": 64 }, "problems": { "type": "array", "items": { "type": "string" } } }, "required": ["saved"] },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "canvas.kit.list.v1",
+      "title": "List the board kits",
+      "description": "The board kits on this device, and the id of the one that boards are drawn with now (null: Mini's own).",
+      "input": { "type": "object", "properties": { "inUse": { "type": "boolean", "description": "true: only the one in use." } } },
+      "output": { "type": "object", "properties": { "kits": { "type": "array", "items": { "type": "object" } }, "using": { "type": ["string", "null"], "maxLength": 64 }, "broken": { "type": "array", "description": "Kits that this version cannot read. They can be removed.", "items": { "type": "object", "properties": { "id": { "type": "string" }, "name": { "type": "string" } }, "required": ["id"] } } }, "required": ["kits", "using"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "canvas.kit.use.v1",
+      "title": "Choose the board kit",
+      "description": "Chooses the kit that boards are drawn with from now on. Without an id: Mini's own look and objects. Boards that are already drawn keep theirs.",
+      "input": { "type": "object", "properties": { "id": { "type": ["string", "null"], "maxLength": 64 } } },
+      "output": { "type": "object", "properties": { "using": { "type": ["string", "null"], "maxLength": 64 } }, "required": ["using"] },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "canvas.kit.remove.v1",
+      "title": "Remove a board kit",
+      "description": "Takes a board kit off this device. Boards drawn with it stay as they are.",
+      "input": { "type": "object", "properties": { "id": { "type": "string", "maxLength": 64 } }, "required": ["id"] },
+      "output": { "type": "object", "properties": { "removed": { "type": "boolean" } }, "required": ["removed"] },
+      "sideEffect": "destructive",
+      "handler": "worker"
+    },
+    {
       "id": "canvas.liveboard.read.v1",
       "title": "Read the tasks on the board",
       "description": "Reads the task frames on the team board that is open back as text: each task's title, status and an outline of its flow, people's shapes included, each line saying who wrote it. One task, or all of them. Answers no frames when no team board is open. Needs the Canvas view to be open.",

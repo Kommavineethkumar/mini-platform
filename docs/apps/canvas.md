@@ -626,6 +626,12 @@ A chat's own board is kept on this device and nobody else sees it, also in a tea
 
 The drawing is made of cards: the goal, the parts of the work (stores, limits, services, people and so on), the checks that must hold, the steps, and what the Agent is thinking. Cables between the cards say what leads to what. The Agent describes the cards and Canvas places them, so a card keeps its place when others come and go. The look is the board kit's (`ui/boardkit`). A copy of Canvas from before cards shows the same words in plain boxes.
 
+When none of the kit's objects stands for the work, the Agent can make one: a few shapes in the kit's colors, with a name, to which Mini adds the light and the shadow. A made object can show a value too, by filling up or by lighting up piece by piece. It stays on that board only, and goes when no card shows it.
+
+### Your own kit
+
+A kit can change the colors behind the objects, the words for the kinds of card, add objects, and add scenes: boards to start from, such as "A launch" or "An investigation". Canvas keeps up to 30 kits on this device and draws new boards with the one you choose. A board keeps the look it was drawn with, for everyone who opens it and in an exported picture.
+
 ### Changing a card
 
 Double-click a card, or select it and press Enter, to open its fields beside it. A card whose picture shows a number, such as plugs in use or a dial's limit, has a slider, and the same number in its words follows. **Keep** or a press anywhere else keeps the change, **Cancel** or Escape drops it. Only the fields you changed are written, so what the Agent changes on the card at the same time stays. A card with more than five fields shows the first five, and **More fields** shows the rest.

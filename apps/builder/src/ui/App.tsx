@@ -90,6 +90,8 @@ import {
   BEAT_MS, creditFor, cutShort, type KeptTogether, projectForSession, projectForTurn, type PublishGate, type TogetherEnd, type TogetherRun, publishGate, readTogether, togetherAsk, togetherOn, togetherState,
   withBeat, withCredit, withEnd, withProject, withTurn,
 } from "../core/together";
+import { boardKitsOn, type KitShelf } from "../core/kitShelf";
+import type { KitTeam } from "../core/kitTeam";
 
 /** The Builder's tools, in the order of the side nav. */
 export const PANES = ["compose", "code", "widget", "visual", "problems", "readiness", "bot", "ship", "workshop"] as const;
@@ -189,6 +191,10 @@ export interface Host {
   theme: () => "light" | "dark";
   onTheme: (f: (t: "light" | "dark") => void) => void;
   setTitle: (t: string, sub?: string) => void;
+  /** Canvas's board kits (Labs). Absent outside Mini. */
+  kits?: KitShelf | null;
+  /** The kits that the workspace or project Builder is open in shares; null in a person's own copy. */
+  kitTeam?: () => Promise<KitTeam | null>;
   /** Ask Mini's agent (agent.ask.v1). Absent outside Mini; it rejects when Agent is not installed. */
   ask?: Ask | null;
   /** Hosted in Mini's shell, whose header already shows the app's icon and name and the title set here. */
@@ -418,6 +424,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // Labs: Steps made for each build. Off unless the Builder setting `labsPlanSteps` is on: the model plans each build's or
   // change's own steps and the stage prints them out as they are really written (core/planSteps.ts, ui/Press.tsx).
   const [stepsLab, setStepsLab] = useState(() => { try { return planStepsOn(labs()); } catch { return false; } });
+  // Labs: Board kits. New… also offers a kit for the boards that agents draw.
+  const [kitLab, setKitLab] = useState(() => { try { return boardKitsOn(labs()); } catch { return false; } });
   // Labs: Build together from Creative. Off unless the Builder setting `labsTogether` is on: Builder serves
   // `work.together.builder`, so a Creative session on this device can ask it to build what the group chose, and tells the
   // session how that turn goes (core/together.ts). `tg` is the session's latest turn.
@@ -501,6 +509,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const watch = watchOn(s); setWatchLab(watch); if (!watch) { watchRef.current = []; setWatched({ claims: [], phase: "running" }); }
     setStepsLab(planStepsOn(s));
     setTogetherLab(togetherOn(s));
+    setKitLab(boardKitsOn(s));
     const appNotes = notesOn(s); setNotesLab(appNotes); if (!appNotes) setNotesOpen(false);
   }); }, []);
   // Lines that waited while the switch was off open as soon as it is turned on.
@@ -1979,7 +1988,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                   </div>
                 </>
               ) : <div class="panel"><Loading what="Loading composer…" /></div>}
-              {starting && composeMod && <composeMod.StartNew draft={draft} onCreate={createNew} onClose={() => setStarting(false)} model={host.model} themeNow={theme} onTheme={host.onTheme} />}
+              {starting && composeMod && <composeMod.StartNew draft={draft} onCreate={createNew} onClose={() => setStarting(false)} model={host.model} themeNow={theme} onTheme={host.onTheme} {...(kitLab || host.kits ? { boardKits: { shelf: host.kits ?? null, ...(host.kitTeam ? { team: host.kitTeam } : {}), ...(kitLab ? {} : { off: true }) } } : {})} />}
             </section>
           )}
 

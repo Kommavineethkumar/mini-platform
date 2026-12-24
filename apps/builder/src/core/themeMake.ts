@@ -1,6 +1,7 @@
 // Turns a person's sentence (and optionally a link) into a Mini theme pack, using their own model.
 // Pure: no DOM. The model is reached through HostModel; a page is fetched through an injected function.
 import type { HostModel } from "./app/model";
+import { askFailed, askModel, jsonIn, modelRefusal } from "./modelAsk";
 
 export const THEME_TOKENS = ["ground", "raised", "field", "wash", "hair", "ink", "muted", "faint", "accent", "on-accent"] as const;
 export type ThemeToken = typeof THEME_TOKENS[number];
@@ -83,17 +84,7 @@ function readTheme(raw: unknown): MadeTheme | null {
   return { name, radius, light, dark };
 }
 
-function parseReply(text: string): MadeTheme | null {
-  const clean = text.replace(/```[a-z]*\s*/gi, "").replace(/```/g, "");
-  const start = clean.indexOf("{");
-  const end = clean.lastIndexOf("}");
-  if (start < 0 || end <= start) return null;
-  try {
-    return readTheme(JSON.parse(clean.slice(start, end + 1)));
-  } catch {
-    return null;
-  }
-}
+const parseReply = (text: string): MadeTheme | null => readTheme(jsonIn(text));
 
 // ---------------------------------------------------------------- readability
 const SURFACES = ["ground", "raised", "field", "wash"] as const;
@@ -233,27 +224,13 @@ const SYSTEM = [
   "light must be a light theme (pale ground, dark ink); dark must be a dark theme (deep ground, pale ink). Both should feel like one theme.",
 ].join("\n");
 
-async function ask1(model: HostModel, user: string): Promise<string> {
-  let text = "";
-  const stream = model.complete(
-    [{ role: "system", content: SYSTEM }, { role: "user", content: user }] as never,
-    { maxTokens: 1500, signal: new AbortController().signal, temperature: 0.7, thinking: "off" } as never,
-  );
-  for await (const ch of stream) {
-    if (ch.type === "text") text += ch.text;
-    else if (ch.type === "error") throw new Error(ch.error?.message ?? ch.message ?? "The model could not answer.");
-  }
-  return text;
-}
-
-const ACCESS = new Set(["capability_not_granted", "capability_not_declared", "denied_by_rule"]);
+const ask1 = (model: HostModel, user: string): Promise<string> => askModel(model, SYSTEM, user, { maxTokens: 1500 });
 
 export async function makeTheme(deps: MakeDeps, ask: string, previous?: MadeTheme): Promise<MakeResult> {
   const words = ask.trim();
   if (!words) return { ok: false, error: "Tell me what the theme should feel like." };
-  const status = await deps.model.catalog().catch(() => ({ access: "none" as const }));
-  if (status.access === "none") return { ok: false, error: "Your model is not set up yet." };
-  if (status.access === "denied") return { ok: false, error: "Mini is not allowed to use your model yet. Allow it in permissions, then try again." };
+  const no = await modelRefusal(deps.model);
+  if (no) return { ok: false, error: no };
 
   const link = findLink(words);
   let from: "words" | "site" = "words";
@@ -294,10 +271,7 @@ export async function makeTheme(deps: MakeDeps, ask: string, previous?: MadeThem
     if (problems.length) theme = autoFix(theme);
     return { ok: true, theme, from };
   } catch (e) {
-    const code = (e as { code?: unknown } | null)?.code;
-    if (typeof code === "string" && ACCESS.has(code)) return { ok: false, error: "Mini is not allowed to use your model yet. Allow it in permissions, then try again." };
-    const msg = (e as Error | null)?.message?.trim();
-    return { ok: false, error: msg ? `Your model could not answer: ${msg}` : "Your model could not answer. Try again in a moment." };
+    return { ok: false, error: askFailed(e) };
   }
 }
 
