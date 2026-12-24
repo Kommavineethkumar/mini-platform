@@ -5,6 +5,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { EditorView } from "@codemirror/view";
 import { App } from "../src/App";
+import { loadEditorCore } from "../src/editorCoreLazy";
 import { leftKey } from "../src/leftAt";
 
 const mocks = vi.hoisted(() => ({ write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn() }));
@@ -43,6 +44,7 @@ beforeEach(async () => {
   mocks.list.mockImplementation(async () => Object.keys(disk).map((name) => ({ name, kind: "file" })));
   mocks.stat.mockImplementation(async (p: string) => ({ kind: "file", size: disk[leaf(p)]?.length ?? 0, mtime: 1 }));
   mocks.read.mockImplementation(async (p: string) => disk[leaf(p)] ?? "");
+  await loadEditorCore(); // the first load of the text editor takes longer than a flush
   await start();
 });
 afterEach(stop);
