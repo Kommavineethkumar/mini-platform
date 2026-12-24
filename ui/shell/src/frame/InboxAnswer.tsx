@@ -48,7 +48,7 @@ export function InboxAnswer({ it, who, fresh, follow, back }: { it: InboxItem; w
       <div class="inbox-answers">
         {can.back && <Button size="sm" busy={a.phase === "giving"} disabled={a.phase !== "idle"} label={`Give back to ${who}`} onClick={() => void go(giveBack)}>Give back</Button>}
         {can.take && <Button size="sm" busy={a.phase === "taking"} disabled={a.phase !== "idle"} label={`${have}, tell ${who}`} onClick={() => void go(takeIt)}>{have}</Button>}
-        {can.nod && <Button size="sm" busy={a.phase === "nodding"} disabled={a.phase !== "idle"} label={`${can.nod}: ${who} sees a thumbs up on the task`} onClick={() => void go(nod)}>{can.nod}</Button>}
+        {can.nod && <Button size="sm" busy={a.phase === "nodding"} disabled={a.phase !== "idle"} label={`${can.nod}: ${who} sees a thumbs up`} onClick={() => void go(nod)}>{can.nod}</Button>}
         {can.reply && <Button size="sm" kind="ghost" disabled={a.phase !== "idle"} label={`Reply to ${who}`} onClick={() => openAnswer(key)}>Reply</Button>}
       </div>
     </>
