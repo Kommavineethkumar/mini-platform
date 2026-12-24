@@ -1475,7 +1475,7 @@
   "capabilities": [
     {
       "id": "actions.invoke",
-      "reason": "Find Bots, dispatch assigned tasks, trigger subscribed routines, add an event to your Schedule from a message when you ask, find open times on your Schedule and add the ones you ask for, list your next meetings and put a task on the list of the one you pick, and, with its Labs switch on, read when your Schedule is busy to say what fits today"
+      "reason": "Find Bots, dispatch assigned tasks, trigger subscribed routines, add an event to your Schedule from a message when you ask, find open times on your Schedule and add the ones you ask for, list your next meetings and put a task on the list of the one you pick, say which of your own notes a decision is from, and, with its Labs switch on, read when your Schedule is busy to say what fits today"
     },
     {
       "id": "portal.api",

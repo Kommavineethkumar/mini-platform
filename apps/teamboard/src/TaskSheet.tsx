@@ -30,6 +30,7 @@ import { CommentWriters, TaskPeople, useSayWriting } from "./presence";
 import { onThisBoard, openRecipesFor, useRecipesHere } from "./recipeThis";
 import { TaskProposals } from "./TaskProposals";
 import { usePlanTime } from "./PlanTime";
+import { FromNotes } from "./FromNotes";
 import { proposalPending } from "./proposalPending";
 import { addLabel, labelChoices } from "./labelPick";
 import { useHandOver } from "./HandOver";
@@ -1116,6 +1117,7 @@ export function TaskSheet({ presenceRoom = null, reads, linked = null, linkedWor
               ? <Disclosure class="notes-fold" title="Edit as text" open={notesAs === "fold"} onToggle={foldNotes}>{notesBox}</Disclosure>
               : <><label class="lbl" for="ts-notes">Notes</label>{notesBox}</>}
             <NoteLinks notes={displayedNotes.notes} />
+            <FromNotes task={task} />
           </div>
 
           {linkedWork}

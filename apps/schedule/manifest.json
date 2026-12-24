@@ -1333,7 +1333,7 @@
       "key": "meetingNotesAfter",
       "type": "boolean",
       "title": "Ask about notes after a meeting",
-      "description": "While reminders are on, shows one card when an event of yours has ended and its notes have open to-dos or decisions. Review opens the notes, ready to add the to-dos to Board.",
+      "description": "While reminders are on, shows one card when an event of yours has ended and its notes have open to-dos or decisions. Review opens the notes, ready to add them to Board.",
       "default": true
     }
   ],
