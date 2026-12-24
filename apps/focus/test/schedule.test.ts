@@ -119,7 +119,7 @@ describe("digest records", () => {
     await f.call("focus.session.start.v1", { minutes: 15 });
     vi.advanceTimersByTime(16 * 60000);
     expect((await f.call("focus.session.digest.v1", { days: 7, asIs: true })).totals.completed).toBe(0);
-    expect(f.notes.some((n: any) => n.state === "done")).toBe(false);
+    expect(f.notes.some((n: { state?: string }) => n.state === "done")).toBe(false);
     expect((await f.call("focus.session.digest.v1", { days: 7 })).totals.completed).toBe(1);
   }));
   it("removes the schedule entry on pause and cancel", async () => {
