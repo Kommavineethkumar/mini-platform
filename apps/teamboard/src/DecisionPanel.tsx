@@ -9,10 +9,13 @@ import { mini } from "@mini/sdk";
 import { Button, Checkbox, DateField, EmptyPanel, ErrorNote, Pill, ago } from "@mini/kit";
 import { explain } from "./core";
 import type { Person, Task } from "./core";
+import { dayLabel } from "./plan";
 import type { BoardApi } from "./portal";
 import { draftFrom, isDecision, versionState, workDecisionState } from "./decisions";
 import type { DecisionEvidenceView, DecisionRecord, DecisionVersion, DecisionVersionIn, WorkDecision } from "./decisions";
 import { confirmedAffectedWork, decisionImpactBinding, decisionImpactScope, type DecisionImpactBinding, type DecisionImpactScope, type ImpactWork } from "./decisionImpact";
+
+const fullDay = (day: string): string => dayLabel(day, { month: "short", day: "numeric", year: "numeric" });
 
 function Evidence({ items }: { items: DecisionEvidenceView[] }) {
   if (items.length === 0) return <span class="muted">No evidence linked</span>;
@@ -34,7 +37,7 @@ function VersionBody({ v }: { v: DecisionVersion }) {
     <div class="dr-body">
       <div><b>{v.outcome}</b></div>
       {v.rationale && <div class="dr-rationale">{v.rationale}</div>}
-      <div class="muted">Owner {v.owner.name} · written by {v.createdBy.name} {ago(v.createdAt)}{v.reviewDate ? ` · review by ${v.reviewDate}` : ""}</div>
+      <div class="muted">Owner {v.owner.name} · written by {v.createdBy.name} {ago(v.createdAt)}{v.reviewDate ? ` · review by ${fullDay(v.reviewDate)}` : ""}</div>
       <Evidence items={v.evidence} />
     </div>
   );
@@ -255,11 +258,11 @@ function DecisionRecordView({ task, api, meId, people, tasks, draftDirty, maySub
         <Button size="sm" disabled={busy} onClick={() => void load("record")}>Check current decision</Button>}
       {unavailable && <div><span class="muted">Last confirmed decision record. </span>{readStatus}</div>}
       {cur
-        ? <div class={`approval ok${cur.reviewDue ? " due" : ""}`} role="status"><span class="approval-note">{unavailable ? "Last confirmed" : "Applies now"} · version {cur.version}</span><VersionBody v={cur} />{cur.reviewDue && <span>Review date {cur.reviewDate} has passed. Revisit this decision.</span>}</div>
+        ? <div class={`approval ok${cur.reviewDue ? " due" : ""}`} role="status"><span class="approval-note">{unavailable ? "Last confirmed" : "Applies now"} · version {cur.version}</span><VersionBody v={cur} />{cur.reviewDue && <span>Review date {cur.reviewDate && fullDay(cur.reviewDate)} has passed. Revisit this decision.</span>}</div>
         : <EmptyPanel size="inline" icon={null} class="tb-flush" title={unavailable ? "No approved version in the last confirmed record." : "No version has been approved yet."} />}
 
       {rec.versions.length > 0 && (
-        <details class="dr-history" open={rec.versions.some((v) => v.status === "suggested")}>
+        <details class="dr-history set-disc" open={rec.versions.some((v) => v.status === "suggested")}>
           <summary>History · {rec.versions.length} version{rec.versions.length === 1 ? "" : "s"}</summary>
           <ol reversed>
             {rec.versions.map((v) => {

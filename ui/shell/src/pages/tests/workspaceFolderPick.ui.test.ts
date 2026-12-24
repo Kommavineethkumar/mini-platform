@@ -11,20 +11,22 @@ import { folderPickFrom } from "../settings/workspacesLogic";
 
 let root: HTMLDivElement;
 let local: { id: string; name: string; folder?: string }[];
+let accounts: unknown[];
 beforeEach(() => {
   root = document.createElement("div");
   document.body.appendChild(root);
   local = [{ id: "local:ws_1", name: "Personal" }, { id: "local:ws_2", name: "Ferry notes" }];
+  accounts = [];
   vi.stubGlobal("fetch", vi.fn((url: string) => (String(url).includes("/api/v1/apps")
     ? Promise.resolve(new Response("[]", { status: 200, headers: { "content-type": "application/json" } }))
     : Promise.reject(new TypeError("Failed to fetch")))));
   vi.stubGlobal("WebSocket", class { close() {} });
-  vi.spyOn(api, "contexts").mockImplementation(async () => ({ local, accounts: [], active: { workspace: "local:ws_2" } }) as never);
+  vi.spyOn(api, "contexts").mockImplementation(async () => ({ local, accounts, active: { workspace: "local:ws_2" } }) as never);
   vi.spyOn(api, "apps").mockResolvedValue([]);
   vi.spyOn(api, "requests").mockResolvedValue([] as never);
   vi.spyOn(api, "sessions").mockResolvedValue([] as never);
   vi.spyOn(api, "updateLocalWorkspace").mockImplementation(async (id, patch) => {
-    local = local.map((w) => (w.id === id ? { ...w, ...patch } : w));
+    local = local.map((w) => (w.id === id ? { ...w, ...patch, folder: patch.folder ?? undefined } : w));
     return {} as never;
   });
 });
@@ -83,7 +85,7 @@ describe("Settings › Workspaces, opened by Choose folder", () => {
     expect(dialog()).toBeNull();
   });
 
-  it("keeps a closed dialog closed, and opens nothing for an unknown or team workspace", async () => {
+  it("keeps a closed dialog closed, and opens nothing for an unknown workspace", async () => {
     await open({ section: "workspaces", edit: "local:ws_2", focus: "folder", n: 1 });
     await press("Cancel");
     await settle();
@@ -91,6 +93,40 @@ describe("Settings › Workspaces, opened by Choose folder", () => {
     render(null, root);
     await open({ section: "workspaces", edit: "acct/general", focus: "folder", n: 2 });
     expect(dialog()).toBeNull();
+  });
+
+  it("opens a team workspace's folder on this computer, and saves and clears it", async () => {
+    const team = (folder?: string) => [{ id: "acct1", portalUrl: "https://portal.test", user: { id: "u1", email: "", name: "A" },
+      orgs: [{ id: "org1", name: "Acme", role: "member", workspaces: [{ id: "acct1/w1", name: "Eng", role: "member", projects: [], folder }] }] }];
+    accounts = team();
+    const set = vi.spyOn(api, "setTeamFolder").mockImplementation(async (c, folder) => { accounts = team(folder ?? undefined); return { workspace: c.workspace, folder }; });
+    const toast = await open({ section: "workspaces", edit: "acct1/w1", focus: "folder", n: 1 });
+    expect(dialog()?.textContent).toContain("Choose a folder for Eng");
+    const type = (v: string) => act(() => { const i = folderInput(); i.value = v; i.dispatchEvent(new Event("input", { bubbles: true })); });
+    await type("projects");
+    await press("Save");
+    expect(set).not.toHaveBeenCalled();
+    await type("~/eng");
+    await press("Save");
+    await settle();
+    const context = { account: "acct1", org: "org1", workspace: "acct1/w1" };
+    expect(set).toHaveBeenLastCalledWith(context, "~/eng");
+    expect(toast).toHaveBeenCalledWith("Folder set for Eng");
+    expect(document.querySelector('[data-setting="team-folder-acct1/w1"]')?.textContent).toContain("~/eng");
+    await press("Change");
+    await type("");
+    await press("Save");
+    await settle();
+    expect(set).toHaveBeenLastCalledWith(context, null);
+  });
+
+  it("takes a personal workspace's folder away when the field is emptied", async () => {
+    local = [{ id: "local:ws_2", name: "Ferry notes", folder: "/harbour" }];
+    await open({ section: "workspaces", edit: "local:ws_2", focus: "folder", n: 1 });
+    await act(() => { const i = folderInput(); i.value = ""; i.dispatchEvent(new Event("input", { bubbles: true })); });
+    await press("Save");
+    await settle();
+    expect(api.updateLocalWorkspace).toHaveBeenCalledWith("local:ws_2", { name: "Ferry notes", folder: null });
   });
 
   it("opens as before without a pick", async () => {

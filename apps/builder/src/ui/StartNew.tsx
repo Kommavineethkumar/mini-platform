@@ -69,12 +69,12 @@ export function StartNew({ draft, onCreate, onClose, model, themeNow, onTheme, b
       <span class="grow" />
       <button type="button" class="btn" disabled={busy} onClick={() => { setKind(null); setError(undefined); setFailed(undefined); }}>Back</button>
       {made && <button type="button" class="btn primary" disabled={busy} onClick={() => void create()}>{busy ? "Creating…" : "Create"}</button>}
-      {!made && <button type="button" class="btn primary" onClick={onClose}>Done</button>}
+      {!made && <button type="button" class={kind === "theme" ? "btn" : "btn primary"} onClick={onClose}>Done</button>}
     </div>
   );
 
   return (
-    <Sheet title={kind === "boardkit" ? "Board kit" : info ? `Name your ${info.title.toLowerCase()}` : "What are you making?"} sub={kind === "boardkit" ? "Colours, words, objects and scenes for the boards your agents draw" : kind ? undefined : "Make an app, add-on, theme or widget."}
+    <Sheet title={kind === "boardkit" ? "Board kit" : kind === "theme" ? "Make a theme" : info ? `Name your ${info.title.toLowerCase()}` : "What are you making?"} sub={kind === "boardkit" ? "Colours, words, objects and scenes for the boards your agents draw" : kind ? undefined : "Make an app, add-on, theme or widget."}
       onClose={busy ? undefined : onClose} scrim width={kind === "boardkit" ? 1080 : 480} footer={footer}>
       {!kind ? (
         <ul class="kinds" aria-label="What are you making?">

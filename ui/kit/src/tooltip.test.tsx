@@ -300,6 +300,17 @@ describe("placement", () => {
     mount();
     expect(shown().top).toBe(770 - 6 - 24);
   });
+  it("on a menu's row it sits beside the menu, level with the row, so it never lies over the next row", () => {
+    stage({ left: 100, top: 50, width: 20, height: 20 });
+    act(() => { render(<div class="mini-menu"><IconButton icon="more" label="Add" /></div>, root); });
+    // The stub gives the menu the row's own box: 6 px past its right edge, middles level.
+    expect(shown()).toMatchObject({ left: 126, top: 48 });
+    leave(btn("Add"));
+    wait(TOOLTIP_SKIP_MS + 1);
+    // No room on the right: the left side.
+    stage({ left: 960, top: 50, width: 20, height: 20 });
+    expect(shown()).toMatchObject({ left: 960 - 6 - 80, top: 48 });
+  });
   it("clamps 8 px from the side edges", () => {
     stage({ left: 0, top: 50, width: 20, height: 20 });
     mount();

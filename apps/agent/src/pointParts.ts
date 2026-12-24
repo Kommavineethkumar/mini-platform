@@ -15,7 +15,7 @@ export const AGENT_POINT_PARTS: Readonly<Record<string, PointPartDef>> = {
   thread: { label: "Conversation", section: "settings", row: "autoCompact", rows: ["labsZoom", "labsReplay"] },
   run: { label: "Run details", section: "settings", row: "maxSteps", rows: ["tokenBudget", "costBudgetUsd"] },
   tasks: { label: "Tasks", section: "settings", row: "maxConcurrentRuns" },
-  "agent/porthole": { label: "Run card", section: "settings", row: "labsPorthole" },
+  "agent/porthole": { label: "Live preview", section: "settings", row: "labsPorthole" },
   stream: { label: "Stream", section: "settings", row: "labsStream" },
 };
 

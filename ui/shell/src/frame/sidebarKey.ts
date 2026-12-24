@@ -4,14 +4,17 @@
 // up over the page for as long as it is needed. It is beside Ctrl+` (the last app): no app, terminal or common web page uses either.
 import { effect } from "@preact/signals";
 import { announce } from "../state/announce";
+import { postDesktop } from "../state/popWindows";
+import { keyFor } from "../state/shortcuts";
 import { SIDEBAR_GO } from "../state/shortcutsModel";
 import { focused, paletteOpen, sidebarSheet } from "../state/store";
 import { focusFront } from "./focusKeeper";
 import { focusOrigin, returnFocus } from "./focusReturn";
-import { stopsOf } from "./sidebar/listStops";
+import { tookFromPage } from "./runKeys";
+import { focusStop, stopsOf } from "./sidebar/listStops";
 
 /** Where the person was: the control that had focus, and the view that was in front. */
-let origin: { el: HTMLElement | null; view: string | undefined } | null = null;
+let origin: { el: HTMLElement | null; view: string | undefined; /** A native web page had the keyboard. */ page: boolean } | null = null;
 /** The sidebar is up over the page because this key asked for it. */
 let raised = false;
 let waiting = 0;
@@ -25,6 +28,10 @@ function sidebar(): HTMLElement | null {
 const inSidebar = (el: Element | null): boolean => !!el?.closest('.sidebar, [data-mini-region="shell.sidebar"]');
 const covered = (): boolean => [...document.querySelectorAll('[aria-modal="true"]')].some((el) => !el.matches(".sidebar"));
 
+/** A sidebar that just came up draws its rows a moment after itself: how long to wait for the selected one. */
+const ROWS_WAIT_MS = 200;
+const selected = (side: HTMLElement): boolean => stopsOf(side).some((el) => el.getAttribute("aria-current") === "true");
+
 /** The row to start on: the selected one, the app in front, the first row (not Day's time line), or the first control of a sidebar without rows. */
 function startOf(side: HTMLElement): HTMLElement | null {
   const rows = stopsOf(side).filter(onScreen);
@@ -34,18 +41,19 @@ function startOf(side: HTMLElement): HTMLElement | null {
 
 const frame = (f: () => void) => { requestAnimationFrame(f); };
 
-function enter(turn: number, until: number): void {
+function enter(turn: number, until: number, rowsBy = 0): void {
   if (turn !== waiting) return;
   // The command bar that ran this gives focus back as it closes: wait for it, and for a sidebar on its way in.
   const side = covered() ? null : sidebar();
+  const wait = side ? rowsBy || Date.now() + ROWS_WAIT_MS : 0;
+  if (side && raised && !selected(side) && Date.now() < wait) { frame(() => enter(turn, until, wait)); return; }
   const to = side && startOf(side);
   if (to) {
-    // The press may have come from an app, whose keyboard use this document has not seen: ask for the focus ring.
-    to.focus({ preventScroll: true, focusVisible: true } as FocusOptions);
+    focusStop(to, { preventScroll: true });
     to.scrollIntoView?.({ block: "nearest" });
     return;
   }
-  if (Date.now() < until) { frame(() => enter(turn, until)); return; }
+  if (Date.now() < until) { frame(() => enter(turn, until, wait)); return; }
   if (raised) { raised = false; sidebarSheet.value = false; }
   announce("There is no sidebar to go to here.");
 }
@@ -54,20 +62,24 @@ function back(): void {
   waiting++;
   const from = origin;
   origin = null;
-  if (from && from.view === focused.peek()?.id && returnFocus(from.el)) return;
-  focusFront();
+  const view = focused.peek()?.id;
+  const same = !!from && from.view === view;
+  if (!same || !returnFocus(from.el)) focusFront();
+  // A native page is not in this document: the desktop hands the keyboard to the one this view shows, when it shows one.
+  if (view && (!same || from.page)) postDesktop({ type: "window", op: "pageKeyboard", instance: view });
 }
 
 /** Into the sidebar, or back out of it when focus is there already. */
 export function goToSidebar(): void {
   const had = document.activeElement;
-  if (inSidebar(had) && !had?.closest(".rail")) {
+  const page = tookFromPage();
+  if (!page && inSidebar(had) && !had?.closest(".rail")) {
     // Closing the one over the page gives focus back from the effect below.
     if (raised && sidebarSheet.peek()) sidebarSheet.value = false; else back();
     return;
   }
   const el = focusOrigin();
-  origin = { el: el && !el.closest('[aria-modal="true"], .mini-menu, .rail') ? el : null, view: focused.peek()?.id };
+  origin = { el: el && !el.closest('[aria-modal="true"], .mini-menu, .rail') ? el : null, view: focused.peek()?.id, page };
   paletteOpen.value = false;
   if (!sidebar() && !sidebarSheet.peek()) { raised = true; sidebarSheet.value = true; }
   enter(++waiting, Date.now() + 1000);
@@ -81,6 +93,6 @@ effect(() => {
 });
 
 export const SIDEBAR_KEY_COMMANDS: Record<string, () => void> = { [SIDEBAR_GO]: goToSidebar };
-export const SIDEBAR_KEY_PALETTE_COMMANDS: { name: string; title: string; sub: string; keywords: string[]; icon: string; available: () => boolean }[] = [
-  { name: SIDEBAR_GO, title: "Go to the sidebar", sub: "Then the arrow keys and Enter; the same key goes back", keywords: ["sidebar", "side bar", "focus", "keyboard", "tabs", "list", "rows"], icon: "sidebar", available: () => true },
+export const SIDEBAR_KEY_PALETTE_COMMANDS: { name: string; title: string; sub: string; keywords: string[]; icon: string; available: () => boolean; shortcut?: string }[] = [
+  { name: SIDEBAR_GO, title: "Go to the sidebar", sub: "Then the arrow keys and Enter; the same key goes back", keywords: ["sidebar", "side bar", "focus", "keyboard", "tabs", "list", "rows"], icon: "sidebar", available: () => true, get shortcut() { return keyFor(SIDEBAR_GO) ?? undefined; } },
 ];

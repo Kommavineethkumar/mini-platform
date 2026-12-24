@@ -4,7 +4,7 @@
 // "Start from a template…", holding the starters that used to be a row of buttons. Both are kit menus (Popover + MenuItem).
 import { deckWorthy } from "@mini/deck/markdown";
 import { mini } from "@mini/sdk";
-import { Button, IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
+import { Button, IconButton, MenuItem, MenuSep, Popover, formatShortcut } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
 import { agentsOnlyRead, kindOf, type AgentAccess, type NoteKind, type NoteView } from "../core";
 import { KIND_ICON } from "../kinds";
@@ -30,16 +30,20 @@ export function focusMore() {
 
 type At = { x: number; y: number };
 
-export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, deleting, board, surface, copy, files, onShareBrief, onPublish, onDelete, changeKind, setAgentAccess }: {
+export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, deleting, board, surface, copy, files, find, onShareBrief, onPublish, onDelete, changeKind, setAgentAccess, onFollowUp }: {
   sel: Sel; current: NoteView | undefined; draft: string; readOnly: boolean; team: boolean; personalCopy: boolean; deleting: string | null;
   /** Offer "Open Team board": someone is signed in, or the note has open items to take there. */
   board: boolean;
   /** The note as a file, and files as notes. `files.pick` is absent where importing does not apply. */
   files: Pick<NoteFiles, "exportAs" | "exportSlides" | "pick">;
+  /** Find in this note (labs): opens its bar. Absent: not offered. */
+  find?: () => void;
   surface: Surface; copy: () => Promise<boolean>; onShareBrief: () => void; onDelete: () => void;
   /** Offer "Publish to your organisation…": in a team workspace, whose organisation the page is for. */
   onPublish?: () => void; changeKind: (kind: NoteKind) => Promise<void>;
   setAgentAccess?: (access: AgentAccess) => Promise<void>;
+  /** A follow-up from meeting notes (labs): absent while the switch is off. */
+  onFollowUp?: () => void;
 }) {
   const [at, setAt] = useState<At | null>(null);
   const [open, setOpen] = useState(false);
@@ -69,12 +73,15 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
       {open && at && (
         <Popover x={at.x} y={at.y} width={MORE_WIDTH} label="More" onClose={close}>
           {canKind && <MenuItem icon={KIND_ICON.note} disabled={deleting !== null} onClick={() => { close(); setFollow("kind"); }}>Change kind…</MenuItem>}
+          {/* The menu gives the keyboard back to its button as it closes; the bar takes it after that. */}
+          {find && <MenuItem icon="search" shortcut={formatShortcut("Mod+F")} onClick={() => { close(); setTimeout(find, 0); }}>Find in this note</MenuItem>}
           <MenuItem icon="copy" disabled={!draft} onClick={() => { close(); void copy().then((ok) => { if (ok) void mini.ui.toast("Copied"); }); }}>Copy as Markdown</MenuItem>
           <MenuItem icon="download" disabled={!draft.trim()} onClick={() => { close(); files.exportAs("markdown"); }}>Export as Markdown</MenuItem>
           <MenuItem icon="globe" disabled={!draft.trim()} onClick={() => { close(); files.exportAs("html"); }}>Export as web page</MenuItem>
           {/* A note in sections, or with a table, makes slides; any other is one paragraph on one slide. */}
           {deckWorthy(draft) && <MenuItem icon="present" onClick={() => { close(); files.exportSlides(); }}>Export as slides</MenuItem>}
           {files.pick && <MenuItem icon="upload" onClick={() => { close(); files.pick?.(); }}>Import Markdown files…</MenuItem>}
+          {onFollowUp && <MenuItem icon="mail" disabled={!draft.trim()} onClick={() => { close(); onFollowUp(); }}>Write a follow-up…</MenuItem>}
           {canAlso && <MenuItem icon="link" disabled={!current} onClick={() => { close(); setFollow("also"); setAlsoMenu({ x: at.x, y: at.y }); }}>Also on…</MenuItem>}
           {canShare && <MenuItem icon="note" disabled={!draft.trim()} onClick={() => { close(); onShareBrief(); }}>Share as project brief…</MenuItem>}
           {onPublish && current && <MenuItem icon="org" disabled={!draft.trim()} onClick={() => { close(); onPublish(); }}>Publish to your organisation…</MenuItem>}
@@ -97,7 +104,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
  * and "Import Markdown files…" only with `onImport`: an empty library is when a person brings their notes in, and no note
  * is open then to carry a More menu.
  */
-export function StartFromMenu({ startFrom, startKind, onImport }: { startFrom: (text: string) => Promise<void>; startKind?: (kind: NoteKind, text: string) => Promise<void>; onImport?: () => void }) {
+export function StartFromMenu({ startFrom, startKind, onImport }: { startFrom: (text: string) => Promise<unknown>; startKind?: (kind: NoteKind, text: string) => Promise<void>; onImport?: () => void }) {
   const [at, setAt] = useState<At | null>(null);
   const close = () => setAt(null);
   return (

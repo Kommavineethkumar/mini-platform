@@ -134,7 +134,7 @@ it.each(["retry", "elsewhere"] as const)("keeps keyboard focus usable while retr
       return button;
     });
     const path = must(root.querySelector<HTMLInputElement>('[aria-label="Workspace PDF path"]'));
-    const open = must(root.querySelector<HTMLButtonElement>(".open-primary"));
+    const open = must(root.querySelector<HTMLButtonElement>(".btn.primary"));
     await act(() => {
       path.value = "typed-before-retry.pdf";
       path.dispatchEvent(new Event("input", { bubbles: true }));

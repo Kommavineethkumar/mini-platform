@@ -25,15 +25,15 @@ function hexOf(v: unknown): string | null {
   if (h.length === 3) h = h.split("").map((c) => c + c).join("");
   return `#${h}`;
 }
-const rgb = (hex: string): Rgb => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as Rgb;
+const channels = (hex: string): Rgb => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as Rgb;
 const toHex = (c: Rgb): string => "#" + c.map((n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0")).join("");
 function mix(a: string, b: string, t: number): string {
-  const x = rgb(a);
-  const y = rgb(b);
+  const x = channels(a);
+  const y = channels(b);
   return toHex([0, 1, 2].map((i) => x[i]! + (y[i]! - x[i]!) * t) as Rgb);
 }
 function luminance(hex: string): number {
-  const [r, g, b] = rgb(hex).map((n) => {
+  const [r, g, b] = channels(hex).map((n) => {
     const s = n / 255;
     return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
   }) as Rgb;
@@ -46,6 +46,7 @@ function contrast(a: string, b: string): number {
 }
 const bestOf = (on: string[]): string => {
   const worst = (c: string) => Math.min(...on.map((o) => contrast(c, o)));
+  // style-ok: the two inks a made theme can put on its accent, written into the pack as data
   return worst("#000000") >= worst("#ffffff") ? "#000000" : "#ffffff";
 };
 

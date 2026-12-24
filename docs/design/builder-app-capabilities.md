@@ -127,3 +127,10 @@ The preview runs the app in a sandboxed frame with no network (`default-src 'non
 nothing and asks no model. When the person opens the draft, Start has the words in its box with the note "An agent wrote this for
 you", and Make it builds the app in that same draft. The press is theirs because a build uses their model, and because the words may
 come from something the agent read. A page laid out with blocks, and a copy of Builder with no model, keep the template draft.
+
+## Printing
+
+`await mini.print(element, title)` prints one part of the page, or saves it as a PDF from the computer's print window
+(`core/app/print.ts`). Everything around the element is hidden for the print, the paper is white in dark mode too, and buttons and
+anything marked `data-no-print` stay out. It needs no permission: the print window is the person's own. In the test run a press on
+Print counts as printed and opens nothing. Where a page cannot print (no `beforeprint` follows), the same part is saved as an HTML file.
