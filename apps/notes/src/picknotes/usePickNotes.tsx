@@ -294,6 +294,7 @@ export function usePickNotes(refs: NotesRefs, host: PickHost): PickNotes {
 
 /** The box of a row, beside the row and not in it, so each is a control of its own. The keyboard picks with Space on the row. */
 function PickBox({ id, title, picked }: { id: string; title: string; picked: boolean }) {
+  // biome-ignore lint/a11y/useSemanticElements: its press is taken by the list (Shift makes a range), which a native input would tick on its own
   return <button type="button" role="checkbox" class="pick-box" data-pick-box={id} aria-checked={picked} aria-label={`Pick “${title}”`} tabIndex={-1}><i class="pick-tick" aria-hidden="true" data-on={picked ? "" : undefined}>{picked && <Icon name="check" size={11} />}</i></button>;
 }
 

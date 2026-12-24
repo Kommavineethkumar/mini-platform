@@ -79,7 +79,7 @@ describe("joining", () => {
     expect(orderNotes(notes, "title").map((n) => n.id)).toEqual(["n_9", "n_10", "n_2"]);
     expect(moveTo(["a", "b", "c"], 2, 0)).toEqual(["c", "a", "b"]);
     expect(moveTo(["a", "b"], 0, -1)).toEqual(["a", "b"]);
-    expect(linkedFrom([notes[0]!], [...notes, { id: "n_5", text: "see [[beta]]" }])).toBe(1);
+    expect(linkedFrom(notes.slice(0, 1), [...notes, { id: "n_5", text: "see [[beta]]" }])).toBe(1);
   });
 });
 
@@ -110,7 +110,8 @@ const library = (texts: string[]) => {
     create: async (words) => { const n = { id: "n_new", text: words, pinned: false, updatedAt: clock++ }; db.set(n.id, n); return { ...n }; },
   };
   const items = (): Item[] => [...db.values()].map((n) => ({ id: n.id, title: titleOf(n.text), text: n.text, updatedAt: n.updatedAt }));
-  return { db, steps, items, texts: () => [...db.values()].filter((n) => !n.trashedAt).map((n) => n.text) };
+  const row = (id: string) => { const n = db.get(id); if (!n) throw new Error(`no ${id}`); return n; };
+  return { db, row, steps, items, texts: () => [...db.values()].filter((n) => !n.trashedAt).map((n) => n.text) };
 };
 const watch = (over: Partial<JobWatch> = {}): JobWatch => ({ go: () => true, progress: () => {}, words: (e) => String((e as Error).message), ...over });
 const TAG = { add: ["spring"], off: [] };
@@ -118,19 +119,19 @@ const TAG = { add: ["spring"], off: [] };
 describe("one job over many notes", () => {
   it("tags what each note says now, keeps a change made meanwhile, and takes it all back", async () => {
     const lib = library(["Shed", "Bulbs", "Hose"]), items = lib.items();
-    lib.db.get("n_2")!.text = "Bulbs\nFifty tulips"; lib.db.get("n_2")!.updatedAt = 50;
+    lib.row("n_2").text = "Bulbs\nFifty tulips"; lib.row("n_2").updatedAt = 50;
     const job = await runTags(items, TAG, lib.steps, watch());
     expect(resultWords(job)).toBe("Added #spring to 3 notes.");
-    expect(lib.db.get("n_2")!.text).toBe("Bulbs\nFifty tulips\n\n#spring");
+    expect(lib.row("n_2").text).toBe("Bulbs\nFifty tulips\n\n#spring");
     const back = await undoJob(job, lib.steps, watch());
     expect(resultWords(back)).toBe("Put back 3 notes.");
     expect(lib.texts()).toEqual(["Shed", "Bulbs\nFifty tulips", "Hose"]);
   });
   it("leaves a note that keeps changing, one that is gone and one in Trash, each with why, and does the rest", async () => {
     const lib = library(["Shed", "Bulbs", "Hose", "Rake"]), items = lib.items();
-    lib.db.delete("n_1"); lib.db.get("n_2")!.trashedAt = 1;
+    lib.db.delete("n_1"); lib.row("n_2").trashedAt = 1;
     const read = lib.steps.read;
-    lib.steps.read = async (id) => { const n = await read(id); if (id === "n_3") lib.db.get(id)!.updatedAt++; return n; };
+    lib.steps.read = async (id) => { const n = await read(id); if (id === "n_3") lib.row(id).updatedAt++; return n; };
     const job = await runTags(items, TAG, lib.steps, watch());
     expect(job.left.map((l) => l.why)).toEqual(["It is not in your notes any more.", "It is in Trash.", "It changed after you picked it, so it was left alone."]);
     expect(resultWords(job)).toBe("Added #spring to 1 of 4 notes.");
@@ -138,7 +139,7 @@ describe("one job over many notes", () => {
   });
   it("does not move a note to Trash that changed after it was picked", async () => {
     const lib = library(["Shed", "Bulbs"]), items = lib.items();
-    lib.db.get("n_1")!.updatedAt = 99;
+    lib.row("n_1").updatedAt = 99;
     const job = await runTrash(items, lib.steps, watch());
     expect(resultWords(job)).toBe("Moved 1 of 2 notes to Trash.");
     expect(lib.texts()).toEqual(["Shed"]);
@@ -162,11 +163,11 @@ describe("one job over many notes", () => {
   });
   it("undo leaves a note someone wrote in since", async () => {
     const lib = library(["Shed", "Bulbs"]), job = await runTags(lib.items(), TAG, lib.steps, watch());
-    lib.db.get("n_1")!.text += "\nmore"; lib.db.get("n_1")!.updatedAt = 500;
+    lib.row("n_1").text += "\nmore"; lib.row("n_1").updatedAt = 500;
     const back = await undoJob(job, lib.steps, watch());
     expect(back.left).toEqual([{ id: "n_1", title: "Shed", why: "It was changed after this, so it was left as it is now." }]);
     expect(resultWords(back)).toBe("Put back 1 of 2 notes.");
-    expect(lib.db.get("n_1")!.text).toBe("Shed\n\n#spring\nmore");
+    expect(lib.row("n_1").text).toBe("Shed\n\n#spring\nmore");
   });
 });
 
@@ -188,7 +189,7 @@ describe("joining as a job", () => {
   });
   it("makes nothing when a note no longer says what the preview showed", async () => {
     const lib = library(["Shed", "Bulbs"]), items = lib.items();
-    lib.db.get("n_2")!.text = "Bulbs, fifty";
+    lib.row("n_2").text = "Bulbs, fifty";
     const job = await runJoin(items, make, true, lib.steps, watch());
     expect(resultWords(job)).toBe("Nothing was joined.");
     expect(job.left).toHaveLength(1);

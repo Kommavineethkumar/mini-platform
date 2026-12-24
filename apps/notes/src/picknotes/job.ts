@@ -140,7 +140,7 @@ export const countNotes = (n: number) => `${n} ${n === 1 ? "note" : "notes"}`;
 
 /** What the job is doing now: "Pinning 3 of 12". */
 export function progressWords(kind: JobKind, undo: boolean, finished: number, total: number): string {
-  const verb = undo ? "Putting back" : { pin: "Pinning", unpin: "Unpinning", tag: "Changing tags,", join: "Joining,", trash: "Moving to Trash," }[kind];
+  const verb = undo ? "Putting back" : { pin: "Pinning", unpin: "Unpinning", tag: "Tagging", join: "Joining", trash: "Moving to Trash" }[kind];
   return `${verb} ${Math.min(finished + 1, total)} of ${total}`;
 }
 

@@ -63,11 +63,13 @@ export function TagPicker({ at, texts, tags, onChange, onClose }: {
       <Field ariaLabel="Find or make a tag" placeholder="Find or make a tag" icon="tag" value={typed} onInput={setTyped} onEnter={enter} />
       {find && !tag && !found.length && <p class="pick-note">A tag starts with a letter from A to Z, then letters, numbers, - or /.</p>}
       <div ref={list} class="pick-tag-rows">
+        {/* biome-ignore lint/a11y/useSemanticElements: a whole row is the box, with a third state and the kit's ring; a native input has neither */}
         {isNew && <button type="button" class="pick-tag" role="checkbox" aria-checked={false} onClick={() => { press(tag); setTyped(""); }}>
           <i class="pick-tick" aria-hidden="true"><Icon name="plus" size={11} /></i><span class="pick-tag-name">New tag #{tag}</span>
         </button>}
         {found.slice(0, ROWS).map((t) => {
           const has = held.get(t) ?? 0, now = want.get(t), full = now ?? has === total, half = now === undefined && has > 0 && has < total;
+          // biome-ignore lint/a11y/useSemanticElements: as the row above
           return <button key={t} type="button" class="pick-tag" role="checkbox" aria-checked={half ? "mixed" : full} data-changed={now === undefined ? undefined : ""} onClick={() => press(t)}>
             <i class="pick-tick" aria-hidden="true" data-on={full || half ? "" : undefined}>{full ? <Icon name="check" size={11} /> : half ? <b /> : null}</i>
             <span class="pick-tag-name">#{t}</span><span class="pick-tag-says">{says(t)}</span>

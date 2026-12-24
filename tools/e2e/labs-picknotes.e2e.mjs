@@ -28,7 +28,8 @@ const row = (f, title) => f.locator("li.pickable", { has: f.locator(".title", { 
 const picked = async (f) => (await f.locator("li.pickable[data-picked] .title").allTextContents());
 const bar = (f) => f.getByRole("group", { name: "Picked notes" });
 const line = (f) => f.locator('[data-mini-region="note-list/job-result"]');
-const titles = (f) => f.locator(".list .item .title").allTextContents();
+// A row that is on its way out is still drawn for a moment, and is not one of the list.
+const titles = (f) => f.locator(".list .item:not([data-exit]) .title").allTextContents();
 const mod = { modifiers: ["Control"] };
 
 try {
