@@ -100,7 +100,7 @@
     {
       "id": "terminal.last.run.v1",
       "title": "Run the last command again",
-      "description": "Runs the last command of the terminal session in front again, as the person's own press. Only the person can do this, from Terminal or Mini's bar; an agent uses terminal.run.v1. A command with several lines is put at the prompt instead.",
+      "description": "Runs the last command of the terminal session in front again (rerun, retry, repeat), as the person's own press. Only the person can do this, from Terminal or Mini's bar; an agent uses terminal.run.v1. A command with several lines is put at the prompt instead.",
       "input": { "type": "object", "properties": {}, "additionalProperties": false },
       "output": { "type": "object", "properties": { "ok": { "type": "boolean" } }, "required": ["ok"] },
       "sideEffect": "local",
@@ -207,24 +207,6 @@
             "title": "Folder"
           }
         ]
-      },
-      {
-        "id": "again",
-        "title": "Run the last command again",
-        "subtitle": "In the terminal session in front",
-        "icon": "refresh",
-        "keywords": ["terminal", "shell", "rerun", "repeat", "retry", "again"],
-        "mode": "run",
-        "action": "terminal.last.run.v1"
-      },
-      {
-        "id": "ask",
-        "title": "Ask the Agent about the last command",
-        "subtitle": "How it ended and what it printed",
-        "icon": "agent",
-        "keywords": ["terminal", "shell", "error", "failed", "why", "explain", "fix"],
-        "mode": "run",
-        "action": "terminal.last.ask.v1"
       }
     ]
   },

@@ -202,7 +202,7 @@ it("asks to explain one that passed, from the right-click menu, where a selectio
   const pane = root.querySelector(".pane-term:not(.hidden)");
   await act(async () => { pane?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 5, clientY: 5 })); });
   expect(by('[role="menuitem"]', "Run the last command again")).toBeDefined();
-  await press(by('[role="menuitem"]', "Ask the Agent about the last command"));
+  await press(by('[role="menuitem"]', "Ask the Agent about it"));
   expect((await asked()).data.prompt).toBe("Explain this output.");
 });
 
@@ -250,10 +250,10 @@ it("offers what comes next after a failure, and goes when the next command start
   expect(buttons().map((b) => b.textContent || b.getAttribute("aria-label"))).toEqual(["3 errors", "Ask the Agent", "Run again", "Close"]);
   expect(by("button", /to open/)).toBeUndefined(); // the other lab is off, and stays off
   await press(buttons()[0]);
-  expect(f.sent).toHaveBeenLastCalledWith({ intent: "open.file", data: { path: "/w/a.c", page: { line: 1, column: 5 } } });
+  expect(f.sent).toHaveBeenLastCalledWith({ intent: "open.file", data: { path: "/w/a.c", mime: "text/plain", page: { line: 1, column: 5 } } });
   expect(buttons()[0]?.textContent).toBe("Next: 2 of 3");
   await press(buttons()[0]);
-  expect(f.sent).toHaveBeenLastCalledWith({ intent: "open.file", data: { path: "/w/a.c", page: { line: 2, column: 5 } } });
+  expect(f.sent).toHaveBeenLastCalledWith({ intent: "open.file", data: { path: "/w/a.c", mime: "text/plain", page: { line: 2, column: 5 } } });
   await press(buttons()[1]);
   await vi.waitFor(() => expect((f.sent.mock.lastCall?.[0] as Asked | undefined)?.intent).toBe("ask.agent"));
   await press(buttons()[2]);

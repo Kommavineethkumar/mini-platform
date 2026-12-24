@@ -766,8 +766,9 @@ export function App() {
 
   const openFileLink = (l: FileLink, cwd: string) => {
     const path = resolvePath(l.path, cwd);
+    // A place in a file means text, whatever its name says (Makefile, an extension nobody knows).
     const page = l.line ? { line: l.line, ...(l.col ? { column: l.col } : {}) } : undefined;
-    void mini.intents.send({ intent: "open.file", data: { path, ...(page ? { page } : {}) } })
+    void mini.intents.send({ intent: "open.file", data: { path, ...(page ? { mime: "text/plain", page } : {}) } })
       .then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); })
       .catch((e) => mini.ui.toastError(explain(e)));
   };
@@ -1887,8 +1888,8 @@ export function App() {
   );
 }
 
-/** Wide enough for the longest row ("Broadcast input to all panes") beside its shortcut, and never wider than the view. */
-const menuWidth = () => Math.min(320, Math.max(0, window.innerWidth - 16));
+/** Wide enough for the longest row ("Run the last command again") beside its shortcut, and never wider than the view. */
+const menuWidth = () => Math.min(352, Math.max(0, window.innerWidth - 16));
 
 /** `autofocus` works once per page, so a field that comes and goes takes the keyboard itself. One function, so only a new field does. */
 const takeFocus = (el: HTMLInputElement | null) => { el?.focus({ preventScroll: true }); };
@@ -1965,7 +1966,7 @@ function TerminalMenu(p: {
       {!p.selected && p.copyOutput && <MenuItem icon="copy" onClick={p.copyOutput}>Copy last command's output</MenuItem>}
       {!p.selected && p.runAgain && <>
         <MenuItem icon="refresh" onClick={p.runAgain} shortcut={sk("runAgain")}>Run the last command again</MenuItem>
-        <MenuItem icon="agent" agent onClick={p.ask} shortcut={sk("askAgent")} sub={p.agentNote}>Ask the Agent about the last command</MenuItem>
+        <MenuItem icon="agent" agent onClick={p.ask} shortcut={sk("askAgent")} sub={p.agentNote}>Ask the Agent about it</MenuItem>
       </>}
       <MenuItem icon="doc" onClick={p.paste} shortcut={OS === "mac" ? "⌘V" : OS === "win" ? "Ctrl+V" : "Ctrl+Shift+V"}>Paste</MenuItem>
       <MenuItem icon="search" onClick={p.find} shortcut={`${MOD}F`}>Find…</MenuItem>
