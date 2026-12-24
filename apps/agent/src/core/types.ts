@@ -1214,6 +1214,8 @@ export type AskResult =
 
 export interface AgentPlatform {
   complete(req: CompleteRequest, signal?: AbortSignal): AsyncIterable<ModelChunk>;
+  /** The models the host has, with each one's provider kind. A dry run asks, so that it never starts an outside agent (core/rehearsal.ts). */
+  listModels?(): Promise<ModelInfo[]>;
   /**
    * Skills the person, an installed app or the team provides (names and descriptions only). Absent on older hosts.
    * `context` lists them for a run's own workspace and project instead of the active one.

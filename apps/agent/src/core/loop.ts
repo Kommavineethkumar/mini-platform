@@ -53,6 +53,7 @@ import { botMemCustomsNote, botMemStop, botMemWords, botMemoryFor, type BotMemWa
 import { blockedMessage, contextItems, deniedItems, gateContext, NO_MEMORY, readBotSkills, reviewedMemory, selectMemory, sendableAttachments, sendablePinned, sendableProject, sendableSkills, type ContextReview, type ContextScope, type MemorySelection } from "./context-review";
 import { holdForStops, keepSkillPlan, planWithStop, skillPlan, skillWithStop, untouched } from "./skillSteps";
 import { botSkillsBlock, extractSources, interactionPrompt, personaPrompt, pinnedContextBlock, projectInstructionsBlock, resultForModel, serializeForModel, stepTitle, storable, summarize, systemPrompt, tabByline } from "./prompt";
+import { refuseOutsideAgent, rehearsalPlatform } from "./rehearsal";
 import { NoProgressDetector, classifyError, retryAfterMs, shouldRetryError, sleep, stableKey } from "./resilience";
 import { ExecutionCheckpoint, ResumeDecisionRequired, forgetGoalRun, goalForModel, recoveryResult, supportsExecutionCheckpoint } from "./resume";
 import { resolveRole, roleBlock, roleFromBot } from "./roles";
@@ -527,6 +528,11 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
 // An external agent can act on behalf of a delegate. Its parent and siblings must stop before
 // the parent can retry the work or release a bot claim. This signal lives only for this run tree.
 async function runLinkedTurn(p: AgentPlatform, input: TurnInput, providerLoss: AbortController): Promise<TurnResult> {
+  if (input.options.dryRun) {
+    // Before anything starts: an outside agent's own tools are real even when Mini's are only simulated.
+    await refuseOutsideAgent(p, input.options.provider, input.options.model);
+    p = rehearsalPlatform(p);
+  }
   const deadline = new AbortController();
   const link = anySignal(input.signal, deadline.signal, providerLoss.signal);
   const timer = p.deadlineAt === undefined ? undefined : setTimeout(() => deadline.abort(), Math.max(0, p.deadlineAt - Date.now() - 5_000));
