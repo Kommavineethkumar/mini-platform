@@ -192,6 +192,81 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("three people in one workspace", (
       await until("Vic's empty list", () => vic.root.querySelector(".snippick")?.textContent?.includes("No snippets yet"));
     } finally { for (const p of pages.splice(0)) await p.leave(); watch?.close(); await t.end(); rmSync(dir, { recursive: true, force: true }); }
   }, 120_000);
+
+  it("Sam writes a runbook, Kim follows it in her own terminal, and each sees what the other ticked", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "mini-terminal-book-")), ran = join(dir, "ran");
+    const t = await team({ people: PEOPLE, apps: [APP] });
+    let watch: { close(): void } | undefined;
+    try {
+      const [ms, mk, mv] = await Promise.all(["Sam", "Kim", "Vic"].map((n) => t.of(n).mini(APP))) as [Mini, Mini, Mini];
+      const held = await rawRoom(mv);
+      watch = held;
+      const names = vi.spyOn(mk.shared, "show"), links = vi.spyOn(mv.shared, "onOpen");
+      const sam = await pageOf(ms), kim = await pageOf(mk), vic = await pageOf(mv);
+      for (const p of [sam, kim, vic]) await p.shell();
+      const steps = (p: Page) => [...p.root.querySelectorAll<HTMLElement>(".bookstep")];
+      const said = (p: Page, n: number) => steps(p)[n - 1]?.querySelector(".mini-check, .bookmark")?.textContent ?? "";
+      const tick = async (p: Page, n: number) => { const box = await until(`a box at step ${n}`, () => steps(p)[n - 1]?.querySelector<HTMLInputElement>("input")); await acting(async () => { box.click(); }); };
+
+      // Nothing leaves Sam's Mini while he writes.
+      await sam.press(/^Shared by your team/);
+      await sam.press("New runbook…");
+      const box = await until("Sam's dialog", () => dialog("New runbook"));
+      const type = async (e: HTMLInputElement | HTMLTextAreaElement | null | undefined, value: string) => acting(async () => { if (!e) throw new Error("no field"); e.value = value; e.dispatchEvent(new Event("input", { bubbles: true })); });
+      const at = (n: number, label: string) => box.querySelector<HTMLTextAreaElement>(`fieldset[aria-label="Step ${n}"] [aria-label="${label}"]`);
+      await type(box.querySelector("input"), "Restart the staging queue");
+      await type(at(1, "What to do"), "Stop the worker");
+      await type(at(1, "Command (optional)"), `echo stopped > ${ran}`);
+      await sam.press("Add a step");
+      await type(at(2, "What to do"), "Tell the channel");
+      await rest(500);
+      expect(held.entries()).toEqual([]);
+      await sam.press("Share with Studio");
+      await until("the runbook", () => held.entries().length === 1);
+      expect(held.entries()[0]?.value).toEqual({ v: 1, kind: "runbook", by: "Sam", at: expect.any(Number), title: "Restart the staging queue", steps: [{ id: expect.any(String), text: "Stop the worker", command: `echo stopped > ${ran}` }, { id: expect.any(String), text: "Tell the channel", command: "" }] });
+
+      // Kim opens it, which names it to Mini, and has the command at her own prompt. It waits for her Enter.
+      await kim.press("Shared by your team, 1 new");
+      await kim.press(/Restart the staging queue/);
+      await until("Kim's steps", () => steps(kim).length === 2);
+      expect(names.mock.lastCall?.[0]).toEqual({ key: held.entries()[0]?.id, title: "Restart the staging queue" });
+      expect(kim.root.textContent).not.toContain("Stop sharing");
+      await acting(async () => { [...kim.root.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "Put at the prompt: step 1")?.click(); });
+      await until("the command at Kim's prompt", async () => (await kim.screen()).includes("echo stopped"));
+      await rest(700);
+      expect(existsSync(ran)).toBe(false);
+      expect(await sam.screen()).not.toContain("echo stopped");
+      expect(held.entries()).toHaveLength(1);
+      await kim.type("\r");
+      await until("it to run", () => existsSync(ran));
+
+      // Each ticks a step, and all three see who did which.
+      await tick(kim, 1);
+      await until("Kim's tick for Sam", () => said(sam, 1).startsWith("Done: 1. Stop the workerKim, "));
+      await tick(sam, 2);
+      await until("Sam's tick for Kim", () => said(kim, 2).startsWith("Done: 2. Tell the channelSam, "));
+      const key = held.entries().find((e) => e.id.startsWith("b~"))?.id ?? "";
+      await acting(async () => { links.mock.lastCall?.[0](key); });
+      await until("both for Vic", () => vic.root.textContent?.includes("All done, 2 steps") && said(vic, 1).includes("Kim, "));
+      expect(steps(vic).flatMap((s) => [...s.querySelectorAll("input")])).toEqual([]);
+      expect(vic.button("Start over")).toBeUndefined();
+
+      // A changed app cannot tick as somebody else.
+      const changed = await rawRoom(mk), sams = held.entries().find((e) => e.id.startsWith("t~") && e.by === t.of("Sam").id), kims = held.entries().find((e) => e.id.startsWith("t~") && e.by === t.of("Kim").id);
+      if (!sams || !kims) throw new Error("no ticks");
+      const forged = kims.id.replace(t.of("Kim").id, t.of("Sam").id);
+      await changed.update(forged, sams.value);
+      await until("the forged tick at the Portal", () => held.entries().some((e) => e.id === forged));
+      expect(said(vic, 1)).not.toContain("Sam");
+      changed.close();
+
+      await sam.press("Start over");
+      await until("a fresh run-through for Kim", () => kim.root.textContent?.includes("0 of 2 done") && kim.root.textContent.includes("Started over by Sam"));
+      await sam.press("Stop sharing");
+      await until("Vic to be told", () => vic.root.textContent?.includes("This is no longer shared"));
+      await until("the Portal to hold the runbook no more", () => !JSON.stringify(held.entries()).includes("Stop the worker"));
+    } finally { for (const p of pages.splice(0)) await p.leave(); watch?.close(); await t.end(); rmSync(dir, { recursive: true, force: true }); }
+  }, 120_000);
 });
 
 // ---- the page
