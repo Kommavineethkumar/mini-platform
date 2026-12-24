@@ -821,7 +821,7 @@
 .pt-bundle-mark { display: flex; }
 .pt-bundle-mark[data-state="passed"] { color: var(--ok); }
 .pt-bundle-mark[data-state="failed"] { color: var(--danger); }
-.pt-bundle-cmd { margin: 0; padding: var(--sp-2) var(--sp-3); background: var(--wash); border-radius: var(--r-in); white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-sm); }
+.pt-bundle-cmd { margin: 0; padding: var(--sp-2) var(--sp-3); background: var(--wash); border-radius: var(--r-md); white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-sm); }
 
 /* Policies: the areas are a grouped list beside the editor; in a narrow pane the list gives way to one labelled select. */
 .portal-policy { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: var(--sp-6); align-items: start; }
@@ -932,3 +932,29 @@ details > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-
 .pt-can > ul { list-style: none; margin: var(--sp-1) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
 .pt-can li { display: flex; align-items: flex-start; gap: var(--sp-15); }
 .pt-can li > svg { flex: none; margin-top: var(--sp-05); color: var(--ok); }
+
+/* Plain markup. The work order, evidence, handoff and rehearsal readers write bare sections, headings, paragraphs and lists, which
+   wore the browser's own margins and indents, with neighbouring buttons touching. They take Mini's sizes and spacing here. Everything
+   sits in :where(), so any class or inline style wins; only the two dialog rules carry weight, to follow `.mini-dialog p` above. */
+:where(.portal-page, .mini-sheet, .mini-dialog) :where(p) { margin: var(--sp-2) 0; }
+:where(.portal-page, .mini-sheet, .mini-dialog) :where(h3, h4, h5) { margin: var(--sp-3) 0 var(--sp-1); font-size: var(--fs-body); font-weight: var(--fw-semibold); line-height: var(--lh-tight); overflow-wrap: anywhere; }
+:where(.portal-page, .mini-sheet, .mini-dialog) :where(h3) { font-size: var(--fs-title); }
+:where(.portal-page, .mini-sheet, .mini-dialog) :where(h5) { font-size: var(--fs-sm); }
+:where(.portal-page, .mini-sheet, .mini-dialog) :where(ul, ol):where(:not([class], [style])) { margin: var(--sp-2) 0; padding-inline-start: var(--sp-5); overflow-wrap: anywhere; }
+:where(.portal-page, .mini-sheet, .mini-dialog) :where(dl):where(:not([class], [style*="margin"])) { margin: var(--sp-2) 0; overflow-wrap: anywhere; }
+:where(.portal-page, .mini-sheet, .mini-dialog) :where(dt) { font-size: var(--fs-sm); color: var(--muted); }
+:where(.portal-page, .mini-sheet, .mini-dialog) :where(dd) { margin: 0 0 var(--sp-2); }
+:where(.portal-page, .mini-sheet, .mini-dialog) :where(blockquote) { margin: var(--sp-1) 0; padding-inline-start: var(--sp-3); border-inline-start: 2px solid var(--hair2); color: var(--ink2); }
+:where(.portal-page, .mini-sheet, .mini-dialog) :where(section, article):where(:not([class], [style])) { margin: var(--sp-3) 0; }
+:where(.portal-page, .mini-sheet, .mini-dialog) :where(p, h3, h4, h5, section):where(:first-child) { margin-top: 0; }
+:where(.portal-page, .mini-sheet, .mini-dialog) :where(p, ul, dl, section):where(:last-child) { margin-bottom: 0; }
+/* A column that already has a gap spaces its own children. */
+:where(.portal-page, .portal-page .portal-view, .mini-sheet > .db, .mini-dialog > .db, .portal-page [style*="flex-direction: column"], .mini-sheet [style*="flex-direction: column"], .mini-dialog [style*="flex-direction: column"], .portal-page [style*="display: grid"], .mini-dialog [style*="display: grid"]) > :where(p, h3, h4, h5, ul, dl, section, article) { margin-block: 0; }
+.mini-dialog :where(section, article, li, div, .portal-fieldset):where(:not([class]:not(.portal-fieldset), [style*="flex"], [style*="grid"])) > p:not(:first-child) { margin-top: var(--sp-2); }
+.mini-dialog :where(section, article, li, div, .portal-fieldset):where(:not([class]:not(.portal-fieldset), [style*="flex"], [style*="grid"])) > p:not(:last-child) { margin-bottom: var(--sp-2); }
+/* A field written as a bare label takes its own line; its text box fills it. */
+:where(.portal-page, .mini-sheet, .mini-dialog) :where(section, article, li, .portal-fieldset) > :where(label):where(:not([class], [style])) { display: block; margin: var(--sp-2) 0; }
+:where(.portal-page, .mini-sheet, .mini-dialog) :where(label) > :where(textarea):where(:not([style])) { display: block; width: 100%; margin-top: var(--sp-1); }
+:where(.portal-page, .mini-sheet, .mini-dialog) :where(section, article):where(:not([class], [style*="flex"], [style*="grid"])) > :where(div):where(:has(> .lbl)) { margin: var(--sp-2) 0; }
+/* Buttons in running markup keep a gap between them, and between their lines when they wrap. */
+:where(.portal-page, .mini-sheet, .mini-dialog) :where(section, article, li, div, .portal-fieldset):where(:not([class]:not(.portal-fieldset), [style*="flex"], [style*="grid"])) > :where(.btn):where(:has(+ .btn)) { margin: var(--sp-05) var(--sp-2) var(--sp-05) 0; }
