@@ -9,6 +9,7 @@ import { parseTriggerPayload, previewBotHandoffs, selectTrigger } from "./bot-en
 import { botMemoryKey, botStateKey, flattenBotMemory, readBotMemoryDoc } from "./bot-state";
 import { runAnswerText } from "./bot-ledger";
 import { stricterMode } from "./guard";
+import { refuseOutsideAgent } from "./rehearsal";
 import { loadEngine } from "./session";
 import { classifyActionRisk, simulateDryRunTool } from "./permissions";
 import { AgentStore, K } from "./store";
@@ -62,7 +63,7 @@ export class SandboxKv implements KvStore {
 }
 
 /** A platform whose writes stay in `kv`, whose app writes are only simulated, and that shows and asks nothing. */
-function sandboxPlatform(p: AgentPlatform, kv: SandboxKv): AgentPlatform {
+export function sandboxPlatform(p: AgentPlatform, kv: SandboxKv): AgentPlatform {
   let catalog: Promise<ActionInfo[]> | undefined;
   const infoOf = async (id: string) => (await (catalog ??= p.listTools().catch(() => [] as ActionInfo[]))).find((a) => a.id === id);
   const overrides: Partial<Record<keyof AgentPlatform, unknown>> = {
@@ -181,6 +182,10 @@ export async function runBotSandboxTest(p: AgentPlatform, conv: Conversation, in
     if (!selected.ok) return stoppedOutput(head, before, startedAt, now());
   }
   const trigger = selected.trigger;
+  const { hooks: _h, control: _c, parent: _p, ...rest } = baseOpts;
+  const model = rest.model ?? effective.model;
+  // Said instead of a result: a report of what it "would" write, about a test that never ran, would read as a pass.
+  await refuseOutsideAgent(p, rest.provider, model);
 
   // ---- the sandbox: the clone and the overlaid memory are what the run sees; nothing it writes leaves it.
   const kv = new SandboxKv(p.store);
@@ -194,13 +199,12 @@ export async function runBotSandboxTest(p: AgentPlatform, conv: Conversation, in
   else await kv.delete(botStateKey(conv.id));
   const sandbox = sandboxPlatform(p, kv);
 
-  const { hooks: _h, control: _c, parent: _p, ...rest } = baseOpts;
   const options: RunOptions = {
     research: false,
     maxSteps: clone.botMaxSteps ?? 25,
     origin: "worker",
     ...rest,
-    ...(effective.model && !rest.model ? { model: effective.model } : {}),
+    ...(model ? { model } : {}),
     // The bot's own mode, never looser than the caller's (the person's setting).
     mode: rest.mode ? stricterMode(rest.mode, clone.botMode ?? "read") : clone.botMode ?? "read",
     dryRun: true,

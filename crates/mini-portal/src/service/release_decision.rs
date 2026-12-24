@@ -331,7 +331,7 @@ pub fn put_items(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: I
             return Err(MiniError::forbidden(format!("Item '{}' belongs to the other team.", item.id)));
         }
         if let Some(sid) = &item.snapshot_id {
-            if !tx.snapshot_by_id(sid)?.is_some_and(|s| s.org_id == rec.org_id) {
+            if !tx.snapshot_by_id(sid)?.is_some_and(|s| s.org_id == rec.org_id && s.kind != super::snapshots::PAGE_KIND) {
                 return Err(MiniError::invalid(format!("Item '{}' links a snapshot that does not exist in this organization.", item.id)));
             }
         }

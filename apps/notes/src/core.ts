@@ -1,4 +1,5 @@
-// Pure note logic shared by the worker (headless actions) and the UI. No imports: it is bundled into worker.js.
+// Pure note logic shared by the worker (headless actions) and the UI. Imports types only: it is bundled into worker.js.
+import type { LauncherAnswer } from "@mini/types";
 
 /**
  * What a kept thing is. Notes is the one place kept things live: a plain `note`, a `clip` saved from a web page, a
@@ -84,6 +85,7 @@ export type NotesActions = {
   "notes.trash.list.v1": { input: { kind?: NoteKind; limit?: number } | undefined; output: { notes: NoteView[] } };
   "notes.widget.pinned.v1": { input: { limit?: number } | undefined; output: PinnedWidget };
   "notes.widget.recent.v1": { input: { limit?: number } | undefined; output: PinnedWidget };
+  "notes.launcher.search.v1": { input: { query?: string } | undefined; output: LauncherAnswer };
   "notes.revisions.list.v1": { input: { id: string }; output: { revisions: RevisionView[] } };
   "notes.revisions.restore.v1": { input: { id: string; revisionId: string; expectedWorkspace?: string; expectedUpdatedAt?: number }; output: { note: NoteView; restored: boolean; undo?: UndoHint } };
   "notes.about.v1": { input: import("./about/match").AboutInput | undefined; output: import("./about/match").AboutAnswer };

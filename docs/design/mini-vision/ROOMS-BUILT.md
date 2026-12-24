@@ -20,7 +20,7 @@ Existing tests changed on purpose, as the spec asks: `state/threadModel.test.ts`
 
 ## Left for later
 
-- **Step 0, tab restore in a pane.** Needs the `instance` field on `sidebar.activate` and the Browser app's side. Until then a room restores its panes, their order, ratios, dock, side panel, focus, zoom and each view's `params`, not the active tab inside a pane.
+- ~~Step 0, tab restore in a pane.~~ Built (D101): entering a room asks each pane for the tab it was on, through the pane's own frame, so no `instance` field was needed. A tab closed since is not opened again.
 - **Hidden columns in a narrow window.** A room with more columns than the window can show opens with the columns that fit; the others are parked and stay in the room (autosave keeps them), rather than kept as hidden columns in the live layout.
 - **Step 7, the scale FLIP** between a small and the big miniature. The big miniature only settles in with a short scale and fade, off under reduced motion.
 - **Step 9, Tidy and the pinned-layouts offer.** "Make room" from a stack is in; Tidy proposals and the one-time "Turn your pinned layouts into rooms" chip are not.

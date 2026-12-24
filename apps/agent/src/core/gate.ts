@@ -56,7 +56,9 @@ export async function prepareToolCall(ctx: { action: string; info?: Pick<ActionI
   const originalDenial = policy();
   if (originalDenial) return deny(originalDenial);
   try {
-    const h = await boundedHook(() => ctx.hooks?.beforeToolCall?.({ mode: call.mode, action: call.action, input: call.input, risk: call.risk, run: ctx.run }), ctx.signal, ctx.hooks?.callbackTimeoutMs);
+    // A hook judges a background command as the command it runs, the same risk the gate gives it below.
+    const risk = ctx.action === "agent.bash_background.v1" ? classifyActionRisk("host.process.run", { sideEffect: "external" }, call.input) : call.risk;
+    const h = await boundedHook(() => ctx.hooks?.beforeToolCall?.({ mode: call.mode, action: call.action, input: call.input, risk, run: ctx.run }), ctx.signal, ctx.hooks?.callbackTimeoutMs);
     if (ctx.signal?.aborted) return deny("The task was stopped.");
     if (h && (h.input !== undefined || h.decision === "deny")) call.cause = { kind: "hook", ref: h.hookId, text: h.reason };
     if (h?.decision === "deny") return deny(h.reason ? `Blocked by a hook: ${h.reason}` : `A hook blocked ${call.action}.`);
