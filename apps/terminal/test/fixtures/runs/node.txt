@@ -1,0 +1,72 @@
+✖ adds up the basket (1.738765ms)
+▶ euros
+  ✖ writes "two" digits (always) (0.530318ms)
+  ✔ writes a sign (0.266096ms)
+✖ euros (1.312584ms)
+﹣ later (0.093115ms) # SKIP
+✔ has a name (1.326437ms)
+✖ throws (0.215452ms)
+ℹ tests 6
+ℹ suites 1
+ℹ pass 2
+ℹ fail 3
+ℹ cancelled 0
+ℹ skipped 1
+ℹ todo 0
+ℹ duration_ms 148.597288
+
+✖ failing tests:
+
+test at test-node/price.test.mjs:5:1
+✖ adds up the basket (1.738765ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  -500 !== 500
+  
+      at TestContext.<anonymous> (file:///w/js/test-node/price.test.mjs:6:10)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1047:25)
+      at Test.start (node:internal/test_runner/test:944:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: -500,
+    expected: 500,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test-node/price.test.mjs:9:3
+✖ writes "two" digits (always) (0.530318ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  '12.5' !== '12.50'
+  
+      at TestContext.<anonymous> (file:///w/js/test-node/price.test.mjs:10:12)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1047:25)
+      at Test.start (node:internal/test_runner/test:944:17)
+      at node:internal/test_runner/test:1440:71
+      at node:internal/per_context/primordials:466:82
+      at new Promise (<anonymous>)
+      at new SafePromise (node:internal/per_context/primordials:435:3)
+      at node:internal/per_context/primordials:466:9
+      at Array.map (<anonymous>) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '12.5',
+    expected: '12.50',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test-node/stall.test.mjs:4:1
+✖ throws (0.215452ms)
+  TypeError: Cannot read properties of undefined (reading 'name')
+      at TestContext.<anonymous> (file:///w/js/test-node/stall.test.mjs:6:9)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1047:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+      at Test.postRun (node:internal/test_runner/test:1173:19)
+      at Test.run (node:internal/test_runner/test:1101:12)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)

@@ -1,0 +1,50 @@
+
+Running 4 tests using 1 worker
+
+  ✘  1 pw/price.spec.js:3:1 › adds up the basket (16ms)
+  ✘  2 pw/price.spec.js:7:3 › euros › writes "two" digits (always) (10ms)
+  ✓  3 pw/price.spec.js:10:3 › euros › writes a sign (8ms)
+  -  4 pw/price.spec.js:12:6 › later
+
+
+  1) pw/price.spec.js:3:1 › adds up the basket ─────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 500
+    Received: -500
+
+      2 | const p = require("../src/price.cjs");
+      3 | test("adds up the basket", () => {
+    > 4 |   expect(p.total([{ price: 250, count: 2 }])).toBe(500);
+        |                                               ^
+      5 | });
+      6 | describe("euros", () => {
+      7 |   it("writes \"two\" digits (always)", () => {
+        at /w/js/pw/price.spec.js:4:47
+
+    Error Context: test-results/price-adds-up-the-basket/error-context.md
+
+  2) pw/price.spec.js:7:3 › euros › writes "two" digits (always) ───────────────────────────────────
+
+    Error: expect(received).toEqual(expected) // deep equality
+
+    Expected: "12.50"
+    Received: "12.5"
+
+       6 | describe("euros", () => {
+       7 |   it("writes \"two\" digits (always)", () => {
+    >  8 |     expect(p.euros(1250)).toEqual("12.50");
+         |                           ^
+       9 |   });
+      10 |   it("writes a sign", () => { expect(1).toBe(1); });
+      11 | });
+        at /w/js/pw/price.spec.js:8:27
+
+    Error Context: test-results/price-euros-writes-two-digits-always-/error-context.md
+
+  2 failed
+    pw/price.spec.js:3:1 › adds up the basket ──────────────────────────────────────────────────────
+    pw/price.spec.js:7:3 › euros › writes "two" digits (always) ────────────────────────────────────
+  1 skipped
+  1 passed (2.4s)

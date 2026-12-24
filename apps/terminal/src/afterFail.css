@@ -20,9 +20,21 @@
 /* Beside the errors there is room for half of the words: the sign and the errors say it. */
 @container (max-width: 380px) { .term .after-said:has(+ .btn) .after-words { display: none; } }
 @container (max-width: 280px) { .term .after-words { display: none; } }
+/* A sliver of a pane: two rows rather than buttons over each other. */
+@container (max-width: 230px) {
+  .term .after-line { flex-wrap: wrap; padding-inline: var(--sp-15); gap: 0 var(--sp-1); }
+  .term .after-line > .btn { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+  .term .after-acts { flex: 0 1 auto; flex-wrap: wrap; }
+}
 /* Half of a phone: the same four buttons, a step closer, so the sign still has its own room. */
 @container (max-width: 220px) { .term .after-line { gap: var(--sp-1); padding-inline: var(--sp-2) var(--sp-05); } .term .after-acts { gap: 0; } .term .after-line .btn { padding-inline: var(--sp-2); } }
 @media (forced-colors: active) { .term .after-line { border-top-color: CanvasText; } }
+/* A watched command (project/): beside a failure it is the second thing said, and the first to give way. */
+.term .after-watch { color: var(--muted); }
+/* Solid: hollow, it is an empty box to tick. */
+.term .after-stop svg { fill: currentColor; }
+.term .after-second { flex: 0 100 auto; }
+@container (max-width: 480px) { .term .after-second .after-words { display: none; } }
 /* The tests that failed (testList.tsx), over the output and under the find bar, as tall as a few rows. */
 .term .after-tests { box-sizing: border-box; border-top: 1px solid var(--hair); background: var(--sheet); color: var(--ink); font-size: var(--fs-sm); }
 .term .after-rows { max-height: min(40vh, 18rem); margin: 0; padding: var(--sp-1); overflow-y: auto; list-style: none; }

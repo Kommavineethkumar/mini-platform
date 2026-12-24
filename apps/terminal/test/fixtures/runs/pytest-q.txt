@@ -1,0 +1,36 @@
+FF..FFEs                                                                                     [100%]
+============================================== ERRORS ==============================================
+___________________________________ ERROR at setup of test_uses ____________________________________
+tests/test_price.py:25: in broken
+    raise RuntimeError("no db")
+E   RuntimeError: no db
+============================================= FAILURES =============================================
+_____________________________________ test_adds_up_the_basket ______________________________________
+tests/test_price.py:7: in test_adds_up_the_basket
+    assert total([{"price": 250, "count": 2}]) == 500
+E   AssertionError: assert -500 == 500
+E    +  where -500 = total([{'price': 250, 'count': 2}])
+____________________________________ TestEuros.test_two_digits _____________________________________
+tests/test_price.py:12: in test_two_digits
+    assert f"{cents / 100:.1f}" == "12.50"
+E   AssertionError: assert '12.5' == '12.50'
+E     
+E     - 12.50
+E     ?     -
+E     + 12.5
+___________________________________________ test_odd[2] ____________________________________________
+tests/test_price.py:18: in test_odd
+    assert n % 2 == 1, "not odd"
+E   AssertionError: not odd
+E   assert (2 % 2) == 1
+___________________________________________ test_throws ____________________________________________
+tests/test_price.py:21: in test_throws
+    raise ValueError("no stall")
+E   ValueError: no stall
+===================================== short test summary info ======================================
+FAILED tests/test_price.py::test_adds_up_the_basket - AssertionError: assert -500 == 500
+FAILED tests/test_price.py::TestEuros::test_two_digits - AssertionError: assert '12.5' == '12.50'
+FAILED tests/test_price.py::test_odd[2] - AssertionError: not odd
+FAILED tests/test_price.py::test_throws - ValueError: no stall
+ERROR tests/test_price.py::test_uses - RuntimeError: no db
+4 failed, 2 passed, 1 skipped, 1 error in 0.07s

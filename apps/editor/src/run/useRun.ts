@@ -107,10 +107,12 @@ export function useRun(parts: RunParts, front: string | null, busy: boolean): Ru
       project: async () => {
         const { findProjectCommands } = await import("../../../terminal/src/projectCommands");
         const file = now.current.front.current;
-        return findProjectCommands(
+        const all = await findProjectCommands(
           { names: async (folder) => (await fsx.list(folder)).map((e) => e.name), read: (path) => fsx.read(path) },
           { file: file && now.current.tabs.current?.some((t) => t.path === file && !t.draft) ? file : null, windows: platformKind() === "windows" },
         );
+        // One that needs a word typed after it can't be started with a press; what the project says about one comes before its steps.
+        return all.filter((c) => !c.needs).map((c) => (c.about ? { ...c, does: c.about } : c));
       },
       remembered: { load: async (ws) => mini.kv?.get(KEPT + encodeURIComponent(ws), ws), save: async (ws, list) => { await mini.kv?.set(KEPT + encodeURIComponent(ws), list, ws); } },
       toast: (text) => { mini.ui.toast(text); },

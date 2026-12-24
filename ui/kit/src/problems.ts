@@ -68,6 +68,7 @@ const ELSEWHERE = /^(?:npm|yarn|bun|pnpm)\b.*\s(?:-w|--workspaces?|workspaces?|-
 export function workFolder(command: string | null, cwd: string): string | null {
   if (!cwd || command === null) return null; // not told what ran: it may have started with a cd, or run on another computer
   let line = command.trim(), folder = cwd;
+  line = /^sh -c '(cd .*)'$/.exec(line)?.[1] ?? line; // how Terminal runs a command in another folder from fish (project/model.ts)
   const enter = (raw: string | undefined) => { const dir = unquote(raw ?? ""); if (!dir || dir.startsWith("~") || dir.startsWith("-")) return false; folder = resolvePath(dir, folder); return true; };
   for (let m = CD_FIRST.exec(line); m; m = CD_FIRST.exec(line)) { if (!enter(m[1])) return null; line = line.slice(m[0].length).trim(); }
   if (/^\(?\s*(?:cd|pushd)\b/.test(line)) return null; // into a folder the line does not spell out

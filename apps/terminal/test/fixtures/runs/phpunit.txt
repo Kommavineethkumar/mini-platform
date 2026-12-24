@@ -1,0 +1,31 @@
+PHPUnit 12.5.50 by Sebastian Bergmann and contributors.
+
+Runtime:       PHP 8.3.6
+
+FE..FS                                                              6 / 6 (100%)
+
+Time: 00:00.002, Memory: 14.00 MB
+
+There was 1 error:
+
+1) PriceTest::testThrows
+RuntimeException: no stall
+
+/w/php/tests/PriceTest.php:8
+
+--
+
+There were 2 failures:
+
+1) PriceTest::testAddsUp
+Failed asserting that -500 is identical to 500.
+
+/w/php/tests/PriceTest.php:5
+
+2) PriceTest::testOdd@two with data (2)
+Failed asserting that 0 is identical to 1.
+
+/w/php/tests/PriceTest.php:13
+
+ERRORS!
+Tests: 6, Assertions: 4, Errors: 1, Failures: 2, Skipped: 1.

@@ -2,8 +2,9 @@
 // run comes from Terminal's own module (`apps/terminal/src/projectCommands.ts`), what a failed command said from Terminal's
 // reader of compiler and test output (`ui/kit/src/problems.ts`), so both apps read them the same way.
 import { isSecretLine } from "../../../terminal/src/history";
+import { COMMAND_KINDS, type CommandKind } from "../../../terminal/src/commandKinds";
+import type { ProjectCommand } from "../../../terminal/src/projectCommands";
 import { findProblems, type ProblemKind, shownPath, worthReading } from "@mini/kit/src/problems";
-import type { CommandKind, ProjectCommand } from "../../../terminal/src/projectCommands";
 import { changesBetween } from "../changes/model";
 import { type CodeSelection, fenced, lineRange, locationOf } from "../ask";
 import { relCandidates } from "../paths";
@@ -18,7 +19,7 @@ export const typedRun = (line: string): Runnable | null => { const command = lin
 /** What was run in this workspace, the last one first. */
 export interface Remembered extends Runnable { at: number; /** The Terminal session it ran in, to take again while it is there. */ session?: string }
 export const MAX_REMEMBERED = 12;
-const KINDS: readonly string[] = ["script", "make", "cargo", "python", "go", "php", "gradle", "maven", "file", "typed"];
+const KINDS: readonly string[] = [...COMMAND_KINDS, "typed"];
 
 export function readRemembered(raw: unknown): Remembered[] {
   if (!Array.isArray(raw)) return [];

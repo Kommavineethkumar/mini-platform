@@ -1,0 +1,62 @@
+   Compiling market v0.1.0 (/w/rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.47s
+     Running unittests src/lib.rs (target/debug/deps/market-93f8090b96187cc5)
+
+running 4 tests
+test tests::later ... ignored
+test tests::fine ... ok
+test tests::adds_up_the_basket ... FAILED
+test tests::throws ... FAILED
+
+failures:
+
+---- tests::adds_up_the_basket stdout ----
+
+thread 'tests::adds_up_the_basket' (5523) panicked at src/lib.rs:8:9:
+assertion `left == right` failed
+  left: -500
+ right: 500
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- tests::throws stdout ----
+
+thread 'tests::throws' (5525) panicked at src/lib.rs:13:11:
+a stall
+
+
+failures:
+    tests::adds_up_the_basket
+    tests::throws
+
+test result: FAILED. 1 passed; 2 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`
+     Running tests/all.rs (target/debug/deps/all-c92ece87f984c844)
+
+running 1 test
+test whole ... FAILED
+
+failures:
+
+---- whole stdout ----
+
+thread 'whole' (5527) panicked at tests/all.rs:2:14:
+one is small
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    whole
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--test all`
+   Doc-tests market
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: 2 targets failed:
+    `--lib`
+    `--test all`

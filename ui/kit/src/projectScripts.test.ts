@@ -11,9 +11,9 @@ describe("package.json", () => {
 
   it("lists each script with its command, its line and what it runs", () => {
     expect(scriptsIn("package.json", PKG)).toEqual([
-      { name: "dev", command: "npm run dev", file: "package.json", line: 4, about: "vite", below: true },
-      { name: "test:unit", command: "npm run test:unit", file: "package.json", line: 5, about: "vitest run", below: true },
-      { name: "pretest:unit", command: "npm run pretest:unit", file: "package.json", line: 6, about: "node gen.js", hook: true, below: true },
+      { name: "dev", command: "npm run dev", file: "package.json", line: 4, about: "vite", does: "vite", below: true },
+      { name: "test:unit", command: "npm run test:unit", file: "package.json", line: 5, about: "vitest run", does: "vitest run", below: true },
+      { name: "pretest:unit", command: "npm run pretest:unit", file: "package.json", line: 6, about: "node gen.js", does: "node gen.js", hook: true, below: true },
     ]);
   });
 
@@ -78,6 +78,16 @@ describe("Makefile", () => {
   });
 });
 
+describe("what a script runs", () => {
+  it("is known for make, just, Deno and Composer, in one line and without what keeps it quiet", () => {
+    const does = (file: string, src: string) => Object.fromEntries(scriptsIn(file, src).map((s) => [s.name, s.does]));
+    expect(does("Makefile", "a b: c\n\t@echo hi\n\n\t-rm -rf out \\\n\t  more\nput: ; ship it\nnone:\nX = 1\n")).toEqual({ a: "echo hi && rm -rf out more", b: "echo hi && rm -rf out more", put: "ship it", none: undefined });
+    expect(does("justfile", "up:\n  @docker up\n\n  echo ok\nx := '1'\n  stray\n")).toEqual({ up: "docker up && echo ok" });
+    expect(does("deno.json", '{"tasks":{"a":"x","b":{"description":"Say","command":"y"}}}')).toEqual({ a: "x", b: "y" });
+    expect(does("composer.json", '{"scripts":{"all":["a","b"]}}')).toEqual({ all: "a, then b" });
+  });
+});
+
 describe("justfile", () => {
   it("lists recipes, what each is for and what has to be typed", () => {
     const src = [
@@ -85,7 +95,7 @@ describe("justfile", () => {
       '[doc("Say hello")]', "[group('x')]", "greet $name=env_var('A B') other=(\"a\" + 'b:c'):", "x := 'y'",
     ].join("\n");
     expect(scriptsIn("justfile", src)).toEqual([
-      { name: "build", command: "just build", file: "justfile", line: 6, about: "Build it", below: true },
+      { name: "build", command: "just build", file: "justfile", line: 6, about: "Build it", does: "echo hi: there", below: true },
       { name: "deploy", command: "just deploy", file: "justfile", line: 10, about: "Put it live", needs: "target hosts", below: true },
       { name: "greet", command: "just greet", file: "justfile", line: 16, about: "Say hello", below: true },
     ]);
@@ -95,13 +105,13 @@ describe("justfile", () => {
 describe("Rust", () => {
   it("offers run only where there is a program, by name when there are several", () => {
     const lib = '[package]\nname = "x"\n';
-    expect(commands(projectScripts(folder({ "Cargo.toml": lib })))).toEqual(["cargo test", "cargo build", "cargo clippy"]);
+    expect(commands(projectScripts(folder({ "Cargo.toml": lib })))).toEqual(["cargo test", "cargo check", "cargo build", "cargo clippy"]);
     expect(commands(projectScripts(folder({ "Cargo.toml": lib }, ["src/main.rs"])))[0]).toBe("cargo run");
     const bins = projectScripts(folder({ "Cargo.toml": `${lib}\n[[bin]]\nname = "one" # first\npath = "a.rs"\n[[bin]]\nname = "two"\n` }, ["src/main.rs"]));
     expect(brief(bins).slice(0, 2)).toEqual([["run one", 5, "Start one"], ["run two", 8, "Start two"]]);
-    expect(commands(bins)).toEqual(["cargo run --bin one", "cargo run --bin two", "cargo test", "cargo build", "cargo clippy"]);
+    expect(commands(bins)).toEqual(["cargo run --bin one", "cargo run --bin two", "cargo test", "cargo check", "cargo build", "cargo clippy"]);
     expect(projectScripts(folder({ "Cargo.toml": '[dependencies]\nx = "1"\n' }))).toEqual([]);
-    expect(commands(projectScripts(folder({ "Cargo.toml": "[workspace]\nmembers = [\n  'a',\n]\n" })))).toEqual(["cargo test", "cargo build", "cargo clippy"]);
+    expect(commands(projectScripts(folder({ "Cargo.toml": "[workspace]\nmembers = [\n  'a',\n]\n" })))).toEqual(["cargo test", "cargo check", "cargo build", "cargo clippy"]);
   });
   it("lists the project's own cargo commands", () => {
     expect(scriptsIn(".cargo/config.toml", '[build]\njobs = 2\n[alias]\nxtask = "run --package xtask --"\nb = ["build", "--release"]\n').map((s) => [s.command, s.about, s.line]))
@@ -144,6 +154,7 @@ describe("the others", () => {
   });
   it("Rakefile tasks that say what they do", () => {
     const src = 'desc "Run the tests"\ntask :test do\nend\ntask :quiet\ndesc "Ship"\ntask "ship-it" => [:test]\nnamespace :db do\n  desc "No"\n  task :migrate\nend\n';
+    expect(commands(scriptsIn("Rakefile", "RSpec::Core::RakeTask.new(:spec)\nMinitest::TestTask.create\ntask :plain\n"))).toEqual(["rake spec", "rake test"]);
     expect(commands(projectScripts(folder({ Rakefile: src }, ["Gemfile"])))).toEqual(["bundle exec rake test", "bundle exec rake ship-it"]);
     expect(commands(projectScripts(folder({ Rakefile: src })))[0]).toBe("rake test");
   });

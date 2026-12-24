@@ -1,0 +1,35 @@
+/* Labs: Run a project's scripts and Your project's commands (useProject.tsx): the buttons in the tab bar, the picker and the list of failed tests. */
+.term .project-run { display: inline-flex; align-items: center; gap: var(--sp-05); min-width: 0; }
+.term .project-pin { min-width: 0; max-width: calc(var(--sp-12) * 2.5); }
+.term .project-pin > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.term .histpick.projpick { width: min(600px, calc(100% - 16px)); }
+.term .histpick.projpick .prow { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "name last acts" "cmd cmd acts"; column-gap: var(--sp-2); row-gap: var(--sp-05); padding-block: var(--sp-1); }
+.term .histpick.projpick .pname { display: flex; grid-area: name; align-items: baseline; gap: var(--sp-15); min-width: 0; font-size: var(--fs-body); color: var(--ink); }
+.term .histpick.projpick .pname > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.term .histpick.projpick .pname .n { flex: 0 1 auto; font-weight: var(--fw-medium); }
+.term .histpick.projpick .pname .a { color: var(--accent-text); font-family: var(--mono); font-size: var(--fs-sm); }
+.term .histpick.projpick .pname .w { color: var(--muted); font-size: var(--fs-meta); }
+.term .histpick.projpick .plast { display: inline-flex; grid-area: last; align-items: center; gap: var(--sp-1); color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.term .histpick.projpick .plast[data-kind="danger"] svg { color: var(--danger-ink); }
+.term .histpick.projpick .plast[data-kind="ok"] svg { color: var(--ok-ink); }
+.term .histpick.projpick .plast[data-kind="neutral"] svg { fill: currentColor; }
+/* The line first, and whole when it fits; what it is for takes the rest. */
+.term .histpick.projpick .pcmd { display: flex; grid-area: cmd; align-items: baseline; gap: var(--sp-2); min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
+.term .histpick.projpick .pcmd .cmd { flex: 0 1 auto; max-width: 70%; color: var(--ink2); }
+.term .histpick.projpick .pcmd > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.term .histpick.projpick .pacts { display: inline-flex; grid-area: acts; align-items: center; gap: var(--sp-15); }
+.term .histpick.projpick .pacts > button { opacity: 0; }
+.term .histpick.projpick .prow:is([aria-selected="true"], :focus-within) .pacts > button, .term .histpick.projpick .pacts > .ppin.on { opacity: 1; }
+.term .histpick.projpick .pacts > .ppin.on { color: var(--accent-text); }
+.term .histpick.projpick .histn { display: flex; align-items: baseline; gap: var(--sp-15); }
+.term .histpick.projpick :is(.histn, .histlist)[hidden] { display: none; }
+.term .histpick.projpick .pgroup { padding: var(--sp-2) var(--sp-2) var(--sp-05); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-medium); }
+.term .histpick.projpick .pwatch { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); padding: var(--sp-05) var(--sp-1); font-size: var(--fs-sm); }
+.term .histpick.projpick .histfoot > span { white-space: nowrap; }
+.term .spanel-body .tname { font-weight: var(--fw-medium); }
+.term .spanel-body .tsays { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; white-space: normal; }
+.term .spanel-body .tplace { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: var(--fs-meta); }
+.term .spanel-body .tests-foot { padding: var(--sp-2) var(--sp-15); }
+/* Where another run of a watched command begins. */
+.term .run-rule { box-sizing: border-box; border-top: 1px solid var(--hair2, var(--hair)); pointer-events: none; }
+@media (hover: none) { .term .histpick.projpick .pacts > button { opacity: 1; } }

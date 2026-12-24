@@ -1,0 +1,67 @@
+FAIL jst/price.test.js
+  ● adds up the basket
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 500
+    Received: -500
+
+      1 | const p = require("../src/price.cjs");
+      2 | test("adds up the basket", () => {
+    > 3 |   expect(p.total([{ price: 250, count: 2 }])).toBe(500);
+        |                                               ^
+      4 | });
+      5 | describe("euros", () => {
+      6 |   it("writes \"two\" digits (always)", () => {
+
+      at Object.toBe (jst/price.test.js:3:47)
+
+  ● euros › writes "two" digits (always)
+
+    expect(received).toEqual(expected) // deep equality
+
+    Expected: "12.50"
+    Received: "12.5"
+
+       5 | describe("euros", () => {
+       6 |   it("writes \"two\" digits (always)", () => {
+    >  7 |     expect(p.euros(1250)).toEqual("12.50");
+         |                           ^
+       8 |   });
+       9 |   it("writes a sign", () => { expect(1).toBe(1); });
+      10 | });
+
+      at Object.toEqual (jst/price.test.js:7:27)
+
+FAIL jst/stall.test.js
+  ● throws
+
+    TypeError: Cannot read properties of undefined (reading 'name')
+
+      2 | test("throws", () => {
+      3 |   const s = undefined;
+    > 4 |   s.name.length;
+        |     ^
+      5 | });
+      6 |
+
+      at Object.name (jst/stall.test.js:4:5)
+
+FAIL jst/broken.test.js
+  ● Test suite failed to run
+
+    Cannot find module './nope' from 'jst/broken.test.js'
+
+    > 1 | const a = require("./nope");
+        |           ^
+      2 | test("x", () => {});
+      3 |
+
+      at Resolver._throwModNotFoundError (node_modules/jest-resolve/build/index.js:1031:11)
+      at Object.require (jst/broken.test.js:1:11)
+
+Test Suites: 3 failed, 3 total
+Tests:       3 failed, 1 skipped, 2 passed, 6 total
+Snapshots:   0 total
+Time:        1.117 s
+Ran all test suites matching jst.

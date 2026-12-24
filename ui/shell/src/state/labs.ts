@@ -13,7 +13,7 @@ import { appById, appInventoryRefresh, boot, eventTaps, isAuxiliaryWindow, readS
 
 // One id to a line, so that two labs added at the same time merge without a clash.
 export type LabId =
-  | "stain"
+  | "termproject" | "stain"
   | "hands"
   | "kin"
   | "point"
@@ -3811,6 +3811,15 @@ export const LABS: readonly Lab[] = [
     sentence: "See what your project can run (package.json scripts, make targets, just recipes, cargo commands and others) and run one with a press. Every row shows the exact command, and how it ended the last time. The files are read only when you open the list, and nothing leaves this computer.",
     get where() { return `Terminal, More › Run a script…, or ${formatShortcut("Mod+Shift+J")}`; },
     switch: { kind: "app", app: TERMINAL_APP, key: "labsScripts" },
+  },
+  // Terminal: what the project in the shell's folder can run, a command that runs again when a file changes, and test results that can
+  // be read (apps/terminal/src/project). Reads a few project files inside the workspace folder, with the app's own permission for it.
+  {
+    id: "termproject",
+    name: "Your project's commands, one press away",
+    sentence: "Adds to Run a project's scripts, and turns it on with it. Run… stands in the bar, remembers how each script went and keeps the ones you use there. Run one here or in a pane beside, with your own words after its name, or let it run again each time a file changes, until you type there. After a test run you see how many passed and failed, open each failed test in the Editor, or run only that one.",
+    get where() { return `Terminal, Run… beside the status pill, or ${formatShortcut("Mod+Shift+J")}, in a project inside your workspace folder`; },
+    switch: { kind: "app", app: TERMINAL_APP, key: "labsProject" },
   },
   // Terminal: one command again after each save (apps/terminal/src/repeat*.ts), from one press until Stop. The Editor says that a file
   // was saved (`editor.saved`), and the host's watch says it for other editors.

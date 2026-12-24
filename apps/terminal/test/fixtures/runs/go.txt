@@ -1,0 +1,25 @@
+--- FAIL: TestTop (0.00s)
+panic: runtime error: index out of range [3] with length 0 [recovered, repanicked]
+
+goroutine 18 [running]:
+testing.tRunner.func1.2({0x6cb3c0, 0x1532c8ce8000})
+        /usr/local/go1.27.5/src/testing/testing.go:2125 +0x232
+testing.tRunner.func1()
+        /usr/local/go1.27.5/src/testing/testing.go:2128 +0x329
+panic({0x6cb3c0?, 0x1532c8ce8000?})
+        /usr/local/go1.27.5/src/runtime/panic.go:859 +0x125
+market.TestTop(0x1532c8ce2248?)
+        /w/gom/top_test.go:5 +0x9
+testing.tRunner(0x1532c8ce2248, 0x6d6c00)
+        /usr/local/go1.27.5/src/testing/testing.go:2195 +0xea
+created by testing.(*T).Run in goroutine 1
+        /usr/local/go1.27.5/src/testing/testing.go:2260 +0x4d4
+FAIL    market  0.005s
+--- FAIL: TestAddsUp (0.00s)
+    price_test.go:9: total = -500, want 500
+--- FAIL: TestEuros (0.00s)
+    --- FAIL: TestEuros/two_digits (0.00s)
+        price_test.go:13: 12.5 is not 12.50
+FAIL
+FAIL    market/price    0.003s
+FAIL

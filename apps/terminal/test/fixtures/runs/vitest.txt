@@ -1,0 +1,78 @@
+
+ RUN  v5.1.2 /w/js
+
+ ❯ vit/stall.test.js (2 tests | 1 failed) 20ms
+   × throws 8ms
+ ❯ vit/broken.test.js (0 test)
+ ❯ vit/price.test.js (4 tests | 2 failed | 1 skipped) 31ms
+   × adds up the basket 25ms
+   ❯ euros (2)
+     × writes "two" digits (always) 3ms
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  vit/broken.test.js [ vit/broken.test.js ]
+Error: Cannot find module './nope' imported from /w/js/vit/broken.test.js
+ ❯ vit/broken.test.js:1:1
+      1| import a from "./nope";
+       | ^
+      2| import { test } from "vitest";
+      3| test("x", () => {});
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/4]⎯
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  vit/price.test.js > adds up the basket
+AssertionError: expected -500 to be 500 // Object.is equality
+
+- Expected
++ Received
+
+- 500
++ -500
+
+ ❯ vit/price.test.js:3:47
+      1| import { test, it, describe, expect } from "vitest"; import p from "../src/price.cjs";
+      2| test("adds up the basket", () => {
+      3|   expect(p.total([{ price: 250, count: 2 }])).toBe(500);
+       |                                               ^
+      4| });
+      5| describe("euros", () => {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/4]⎯
+
+ FAIL  vit/price.test.js > euros > writes "two" digits (always)
+AssertionError: expected '12.5' to deeply equal '12.50'
+
+Expected: "12.50"
+Received: "12.5"
+
+ ❯ vit/price.test.js:7:27
+      5| describe("euros", () => {
+      6|   it("writes \"two\" digits (always)", () => {
+      7|     expect(p.euros(1250)).toEqual("12.50");
+       |                           ^
+      8|   });
+      9|   it("writes a sign", () => { expect(1).toBe(1); });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/4]⎯
+
+ FAIL  vit/stall.test.js > throws
+TypeError: Cannot read properties of undefined (reading 'name')
+ ❯ vit/stall.test.js:5:5
+      3| test("throws", () => {
+      4|   const s = undefined;
+      5|   s.name.length;
+       |     ^
+      6| });
+      7|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/4]⎯
+
+
+ Test Files  3 failed (3)
+      Tests  3 failed | 2 passed | 1 skipped (6)
+   Start at  11:57:57
+   Duration  557ms (transform 56%, import 18%, tests 15%, worker 11%)

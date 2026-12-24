@@ -1,6 +1,6 @@
 // One xterm.js instance bound to one host PTY session. Output arrives as binary frames over the PTY websocket (see
 // ptylink.ts for the flow control that keeps a flood from burying the webview); keystrokes go back the same way.
-import { AfterFail } from "./afterFailBar";
+import { AfterFail, type FootParts } from "./afterFailBar";
 import { outputText } from "./cmdStatus";
 import { FitAddon } from "@xterm/addon-fit";
 import type { ISearchOptions, SearchAddon } from "@xterm/addon-search";
@@ -92,6 +92,10 @@ export interface LiveHooks {
   /** Run only the tests that failed again: the runner's own command for them, in the folder they ran in. */
   onRunOnly?(id: string, command: string, cwd: string): void;
   onAskLast?(id: string): void;
+  /** Labs: what other experiments offer in the line at the foot of this pane. */
+  footParts?(id: string): FootParts;
+  /** The person typed or pasted into this session (never what Terminal typed for them). */
+  onTyped?(id: string): void;
   /** ... and its words, which go to where the command started. */
   onShowLast?(id: string): void;
   /** That line came or went. */
@@ -184,6 +188,8 @@ export const REPLAY_GRACE_MS = 250;
 export const TYPE_AHEAD_MAX_BYTES = 64 * 1024;
 export const TYPE_AHEAD_MAX_FRAMES = 1024;
 const utf8 = new TextEncoder();
+/** What a terminal sends its shell and programs by itself: that it has the focus, where the cursor or the pointer is, what it can do. */
+const ANSWERS = new RegExp(`^${String.fromCharCode(27)}(?:\\[(?:[IO]$|[?>=]?[\\d;]*[Rcn]$|\\?[\\d;]+\\$y$|[<M])|[\\]P])`);
 
 export interface ReconnectHooks {
   /** A new link to the same session (not yet open). */
@@ -475,7 +481,7 @@ export class LiveSession {
       this.log?.dispose(); this.log = null;
       return;
     }
-    this.log ??= new SessionLog(this.term, { cwd: () => this.cwd, changed: () => { this.sticky?.schedule(); this.o.hooks.onLogChange?.(); } });
+    this.log ??= new SessionLog(this.term, { cwd: () => this.cwd, changed: () => { this.sticky?.schedule(); this.afterFail?.schedule(); this.o.hooks.onLogChange?.(); } });
     const log = this.log;
     log.errors = labsOpenErrors;
     log.localSites = labsLocalSite;
@@ -485,9 +491,12 @@ export class LiveSession {
   }
 
   private syncAfterFail(): void {
-    if (!this.settings.labsAfterFail) { this.afterFail?.dispose(); this.afterFail = null; return; }
+    if (!this.settings.labsAfterFail && !this.settings.labsProject) { this.afterFail?.dispose(); this.afterFail = null; return; }
     const h = this.o.hooks;
+    this.afterFail?.refresh();
     this.afterFail ??= new AfterFail(this.el, this.term, this.last, {
+      full: () => this.settings.labsAfterFail,
+      parts: () => h.footParts?.(this.id) ?? { wrong: null, project: null },
       covering: () => this.covering,
       canAsk: () => h.askAvailable?.() ?? true,
       went: () => h.onFocus?.(this.id),
@@ -507,6 +516,11 @@ export class LiveSession {
   get failureInLine(): boolean { return this.afterFail?.saysFailed ?? false; }
   /** The line after a failure offers its errors, so the tab bar does not count them a second time. */
   get errorsInLine(): boolean { return this.afterFail?.offersErrors ?? false; }
+
+  /** The line at the foot has the last failure in it (or is about to), so its buttons are not shown elsewhere. */
+  get footHolds(): boolean { return this.afterFail?.holds ?? false; }
+  /** What the line takes from elsewhere changed. */
+  refreshFoot(): void { this.afterFail?.refresh(); }
 
   private syncCovers(): void {
     if (!this.settings.labsCoverSecrets) this.uncovered = false; // turned on again, it covers again
@@ -598,6 +612,14 @@ export class LiveSession {
     if (!a || a.isDisposed || a.line < 0) return false;
     this.term.scrollToLine(Math.max(0, a.line - 1));
     return true;
+  }
+
+  /** A line across the pane over the prompt: what comes after it is another run of the same command (project/watching.ts). */
+  separate(): void {
+    const mk = this.prompts[this.prompts.length - 1];
+    if (!mk || mk.isDisposed) return;
+    const d = this.term.registerDecoration({ marker: mk, width: this.term.cols, layer: "top" });
+    d?.onRender((el) => { el.classList.add("run-rule"); el.style.width = "100%"; });
   }
 
   /** Has the shell sent OSC 133 marks (so prompt jumps work)? */
@@ -946,6 +968,8 @@ export class LiveSession {
     this.touchPrompt();
     if (!this.conn?.send(data)) return;
     this.sent++;
+    // A terminal answers its shell and programs by itself (where the cursor is, that it has the focus): that is nobody typing.
+    if (typeof data === "string" && !ANSWERS.test(data)) this.o.hooks.onTyped?.(this.id);
     if (typeof data === "string") { this.track(data); this.o.hooks.onInput?.(data, this.id); this.o.hooks.onActivity?.(this.id); }
   }
 

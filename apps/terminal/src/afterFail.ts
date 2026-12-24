@@ -22,6 +22,9 @@ export function worthABar(command: string | null, exit: number | null, ms: numbe
   return last === null || !SAYS_NO.has(last.split(/\s+/)[0] ?? "");
 }
 
+/** Whether what a command printed may be a test run's result: any but the ones that only show text. */
+export const mayTest = (command: string | null): boolean => worthReading(command === null ? null : command.split(PIPE)[0] ?? "", 1);
+
 // ------------------------------------------------------------------ the same command again
 
 /** A command that failed and has not passed since. */

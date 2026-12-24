@@ -28,7 +28,7 @@ describe("package.json", () => {
     expect(await find({ "package.json": pkg({ test: "a" }, { packageManager: "pnpm@9.1.0" }) })).toEqual(["test = pnpm run test"]);
   });
   it("says what the script itself runs", async () => {
-    expect((await findProjectCommands(project({ "package.json": pkg({ test: "node check.mjs" }) })))[0]).toMatchObject({ kind: "script", does: "node check.mjs", id: "\nnpm run test" });
+    expect((await findProjectCommands(project({ "package.json": pkg({ test: "node check.mjs" }) })))[0]).toMatchObject({ kind: "script", does: "node check.mjs", id: "\nnpm run test", file: "package.json" });
   });
   it("quotes an odd name so it stays one word, and leaves out what no line can hold", async () => {
     expect(await find({ "package.json": pkg({ "a; rm -rf ~": "x", "say $(whoami)": "x", "it's": "x", "two\nlines": "x", "--flag": "x" }) }))
@@ -65,13 +65,14 @@ describe("the file in front", () => {
 });
 
 describe("other projects", () => {
-  it("reads a Makefile's targets, not its variables, patterns, files or recipes", async () => {
-    expect(await find({ Makefile: ".PHONY: test site.zip \\\n  deploy\nCC := gcc\nURL = http://x\nall: build\nbuild test: a.o\n\tcc -o x: y\n%.o: %.c\nout/app: x\nmain.o: x\nsite.zip: x\ndeploy::\nexport A: b\n$(X): y\n" }))
-      .toEqual(["test", "build", "all", "site.zip", "deploy"].map((t) => `${t} = make ${t}`));
+  it("reads a Makefile's targets, not its variables, patterns, files or recipes, and what each one runs", async () => {
+    const got = await findProjectCommands(project({ Makefile: ".PHONY: test site.zip \\\n  deploy\nCC := gcc\nURL = http://x\nall: build\nbuild test: a.o\n\tcc -o x: y\n%.o: %.c\nout/app: x\nmain.o: x\nsite.zip: x\ndeploy::\nexport A: b\n$(X): y\n" }));
+    expect(got.map((c) => c.name)).toEqual(["all", "build", "test", "site.zip", "deploy"]);
+    expect(got.find((c) => c.name === "build")?.does).toBe("cc -o x: y");
   });
   it("Cargo, Go and Make", async () => {
-    expect(await find({ "Cargo.toml": '[package]\nname = "x"', "src/main.rs": "" })).toEqual(["test = cargo test", "build = cargo build", "run = cargo run", "clippy = cargo clippy", "check = cargo check"]);
-    expect(await find({ "Cargo.toml": "[workspace]" })).toEqual(["test = cargo test", "build = cargo build", "clippy = cargo clippy", "check = cargo check"]);
+    expect(await find({ "Cargo.toml": '[package]\nname = "x"', "src/main.rs": "" })).toEqual(["test = cargo test", "check = cargo check", "build = cargo build", "run = cargo run", "clippy = cargo clippy"]);
+    expect(await find({ "Cargo.toml": "[workspace]" })).toEqual(["test = cargo test", "check = cargo check", "build = cargo build", "clippy = cargo clippy"]);
     expect(await find({ "go.mod": "", "main.go": "" })).toContain("run = go run .");
     expect(await find({ Makefile: "test:\n\ttrue\n" })).toEqual(["test = make test"]);
   });
@@ -86,9 +87,9 @@ describe("other projects", () => {
     expect(await find({ "pom.xml": "", mvnw: "" })).toEqual(["test = ./mvnw test", "package = ./mvnw package"]);
     expect(await find({ "composer.json": pkg({ test: "phpunit", all: "x" }) })).toEqual(["test = composer run-script test", "all = composer run-script all"]);
   });
-  it("what Run a script reads too: Deno, just, tox and tasks in pyproject.toml, never a recipe that needs a word typed after it", async () => {
-    expect(await find({ "deno.json": '{"tasks": {"dev": "deno run a.ts"}}' })).toEqual(["dev = deno task dev"]);
-    expect(await find({ justfile: "build:\n  true\ndeploy where:\n  true\n" })).toEqual(["build = just build"]);
+  it("what the kit reads too: Deno, just, tox and tasks in pyproject.toml, and which recipe needs a word typed after it", async () => {
+    expect(await find({ "deno.json": '{"tasks": {"dev": "deno run a.ts"}}' })).toEqual(["dev = deno task dev", "test = deno test"]);
+    expect((await findProjectCommands(project({ justfile: "build:\n  true\ndeploy where:\n  true\n" }))).map((c) => [c.command, c.needs])).toEqual([["just build", undefined], ["just deploy", "where"]]);
     expect(await find({ "tox.ini": "[tox]\n[testenv:py312]\n" })).toEqual(["tox = tox", "py312 = tox -e py312"]);
     expect(await find({ "pyproject.toml": '[tool.poe.tasks]\nlint = "ruff check"\n', "uv.lock": "" })).toEqual(["lint = uv run poe lint"]);
   });

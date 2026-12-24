@@ -1,0 +1,69 @@
+TAP version 14
+1..1
+# Subtest: t.tap.mjs
+    # Subtest: adds up
+        not ok 1 - the sum
+          ---
+          compare: ===
+          at:
+            fileName: t.tap.mjs
+            lineNumber: 2
+            columnNumber: 28
+            typeName: Test
+          stack: |
+            Test.<anonymous> (t.tap.mjs:2:28)
+            t.tap.mjs:2:3
+          source: |
+            import t from "tap";
+            t.test("adds up", t => { t.equal(-500, 500, "the sum"); t.end(); });
+            ---------------------------^
+            t.test("fine", t => { t.ok(true); t.end(); });
+          diff: |
+            --- expected
+            +++ actual
+            @@ -1,1 +1,1 @@
+            -500
+            +-500
+          ...
+        
+        1..1
+    not ok 1 - adds up # time=27.185ms
+      ---
+      at:
+        fileName: t.tap.mjs
+        lineNumber: 2
+        columnNumber: 3
+        isToplevel: true
+      source: |
+        import t from "tap";
+        t.test("adds up", t => { t.equal(-500, 500, "the sum"); t.end(); });
+        --^
+        t.test("fine", t => { t.ok(true); t.end(); });
+      ...
+    
+    # Subtest: fine
+        ok 1 - should be equal
+        1..1
+    ok 2 - fine # time=0.721ms
+    
+    1..2
+    # time=40.399ms
+not ok 1 - t.tap.mjs # time=40.399ms
+  ---
+  stdio: inherit
+  cwd: /w/js
+  externalID: t.tap.mjs
+  command: /opt/node22/bin/node
+  args:
+    - --import=file:///w/js/node_modules/@tapjs/typescript/dist/esm/import.mjs
+    - --import=file:///w/js/node_modules/@tapjs/mock/dist/esm/import.mjs
+    - --enable-source-maps
+    - --import=file:///w/js/node_modules/@tapjs/processinfo/dist/esm/import.mjs
+    - /w/js/t.tap.mjs
+  exitCode: 1
+  signal: null
+  ...
+
+# No coverage generated
+# { total: 2, pass: 1, fail: 1 }
+# time=1454.191ms

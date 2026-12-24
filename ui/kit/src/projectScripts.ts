@@ -17,6 +17,8 @@ export interface ProjectScript {
   line: number;
   /** What the project says about it, else what it stands for. Never needed to run it. */
   about?: string;
+  /** What it runs itself, its steps in one line, where the file says so. For telling what it does, not for showing. */
+  does?: string;
   /** What has to be typed after the command before it can run ("target version"). */
   needs?: string;
   /** npm runs it by itself around another one (`pretest`, `posttest`). */
@@ -51,7 +53,7 @@ export const PROJECT_FILES: readonly string[] = [
 ];
 /** Files longer than this are not a project's list of scripts. */
 export const PROJECT_FILE_MAX = 512 * 1024;
-const MAX_SCRIPTS = 300, MAX_NAME = 200, MAX_COMMAND = 2000, MAX_ABOUT = 200;
+const MAX_SCRIPTS = 300, MAX_NAME = 200, MAX_COMMAND = 2000, MAX_ABOUT = 200, MAX_DOES = 2000;
 
 /** Control characters, and those that make a line read as something else: direction overrides, zero-width and tag characters. */
 const ODD = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}\p{Cs}]/u;
@@ -177,8 +179,11 @@ export function foldersUp(rel: string): string[] {
 
 // ------------------------------------------------------------------ the files
 
+/** The steps of a target or a recipe, in one line, without the marks that keep them quiet. */
+const stepped = (was: string | undefined, step: string): string => { const s = step.trim().replace(/^[@+-]+\s*/, "").replace(/\s+/g, " "); return !s ? was ?? "" : `${was ? `${was} && ` : ""}${s}`.slice(0, MAX_DOES); };
+
 /** What a file gives before its name and command are checked. `words`: the command, the odd ones still to be quoted. */
-interface Found { name: string; words: readonly string[]; line: number; about?: string; needs?: string; hook?: boolean }
+interface Found { name: string; words: readonly string[]; line: number; about?: string; does?: string; needs?: string; hook?: boolean }
 
 function fromPackage(text: string, manager: NodeManager): Found[] {
   const all = entriesOf(inside(readJson(text), "scripts"));
@@ -186,13 +191,13 @@ function fromPackage(text: string, manager: NodeManager): Found[] {
   return all.flatMap(({ key, line, value }) => {
     if (value.at !== "text" || !value.text.trim() || key.startsWith("//")) return []; // "//build": "a remark"
     const around = /^(?:pre|post)(.+)$/.exec(key)?.[1];
-    return [{ name: key, words: [manager, "run", key], line, about: value.text, ...(around && names.has(around) ? { hook: true } : {}) }];
+    return [{ name: key, words: [manager, "run", key], line, about: value.text, does: value.text, ...(around && names.has(around) ? { hook: true } : {}) }];
   });
 }
 
 const fromDeno = (text: string): Found[] => entriesOf(inside(readJson(text), "tasks")).flatMap(({ key, line, value }) => {
-  const about = textOf(value) ?? textOf(inside(value, "description")) ?? textOf(inside(value, "command"));
-  return value.at === "text" || value.at === "map" ? [{ name: key, words: ["deno", "task", key], line, about }] : [];
+  const does = textOf(value) ?? textOf(inside(value, "command")), about = textOf(value) ?? textOf(inside(value, "description")) ?? does;
+  return value.at === "text" || value.at === "map" ? [{ name: key, words: ["deno", "task", key], line, about, does }] : [];
 });
 
 /** Composer runs these itself when something happens, and most make no sense by hand. */
@@ -200,13 +205,13 @@ const COMPOSER_EVENT = /^(?:pre|post)-(?:install|update|status|archive|autoload|
 function fromComposer(text: string): Found[] {
   const json = readJson(text), told = inside(json, "scripts-descriptions");
   return entriesOf(inside(json, "scripts")).flatMap(({ key, line, value }) =>
-    COMPOSER_EVENT.test(key) || !textOf(value) ? [] : [{ name: key, words: ["composer", "run-script", key], line, about: textOf(inside(told, key)) ?? textOf(value) }]);
+    COMPOSER_EVENT.test(key) || !textOf(value) ? [] : [{ name: key, words: ["composer", "run-script", key], line, about: textOf(inside(told, key)) ?? textOf(value), does: textOf(value) }]);
 }
 
 const MAKE_WORD = /^(?:-?include|sinclude|ifeq|ifneq|ifdef|ifndef|else|endif|export|unexport|override|undefine|vpath|private)(?:[\s(]|$)/;
 function fromMake(text: string): Found[] {
   const all = linesOf(text), out = new Map<string, Found & { file: boolean }>(), phony = new Set<string>();
-  let help = "", inDefine = false;
+  let help = "", inDefine = false, now: Found[] = [];
   for (let n = 0; n < all.length; n++) {
     const at = n + 1;
     let l = all[n] ?? "";
@@ -217,7 +222,9 @@ function fromMake(text: string): Found[] {
     const over = help;
     if (/^\.PHONY\s*:/.test(l)) { for (const t of l.replace(/^[^:]*:/, "").replace(/#.*$/, "").split(/\s+/)) if (t) phony.add(t); continue; } // a remark over .PHONY is about the target under it
     help = "";
+    if (l.startsWith("\t")) { for (const t of now) t.does = stepped(t.does, l); continue; }
     if (!l || /^[\s#]/.test(l) || MAKE_WORD.test(l)) continue;
+    now = [];
     const code = l.replace(/(^|[^\\])#.*$/, "$1");
     // A colon that is not part of `:=`, `::=` or `:::=`, with no `=` before it.
     const rule = /^([^:=]+?)\s*(::?)(?!:*=)(.*)$/.exec(code);
@@ -227,10 +234,15 @@ function fromMake(text: string): Found[] {
     for (const name of (rule[1] ?? "").trim().split(/\s+/)) {
       if (name.startsWith(".") || name === "&") continue;
       const had = out.get(name);
-      if (had) { had.about ??= own || undefined; continue; }
+      if (had) { had.about ??= own || undefined; now.push(had); continue; }
       // A target with a / or a . is a file make builds, unless the Makefile says otherwise.
-      out.set(name, { name, words: ["make", name], line: at, about: own || undefined, file: /[/.]/.test(name) && !own });
+      const target = { name, words: ["make", name], line: at, about: own || undefined, file: /[/.]/.test(name) && !own };
+      out.set(name, target);
+      now.push(target);
     }
+    // `target: needs ; step`
+    const step = /;(.*)$/.exec(rule[3] ?? "")?.[1];
+    if (step) for (const t of now) t.does = stepped(t.does, step);
   }
   return [...out.values()].filter((t) => !t.file || phony.has(t.name)).map(({ file: _, ...t }) => t);
 }
@@ -261,8 +273,11 @@ function justNeeds(rest: string): string | null {
 }
 function fromJust(text: string): Found[] {
   const out: Found[] = [];
-  let about = "", hidden = false;
+  let about = "", hidden = false, now: Found | undefined;
   for (const [n, l] of linesOf(text).entries()) {
+    if (/^\s+\S/.test(l)) { if (now) now.does = stepped(now.does, l); continue; }
+    if (!l.trim()) { about = ""; hidden = false; continue; }
+    now = undefined;
     if (/^#(?!!)/.test(l)) { about = l.slice(1).trim(); continue; }
     if (/^\[/.test(l)) {
       if (/\bprivate\b/.test(l)) hidden = true;
@@ -272,7 +287,7 @@ function fromJust(text: string): Found[] {
     const m = /^@?([A-Za-z_][\w-]*)(.*)$/.exec(l);
     const needs = m && !/^(?:alias|set|export|import|mod)\s/.test(l) ? justNeeds(m[2] ?? "") : null;
     const name = m?.[1] ?? "";
-    if (needs !== null && !hidden && !name.startsWith("_")) out.push({ name, words: ["just", name], line: n + 1, about: about || undefined, ...(needs ? { needs } : {}) });
+    if (needs !== null && !hidden && !name.startsWith("_")) { now = { name, words: ["just", name], line: n + 1, about: about || undefined, ...(needs ? { needs } : {}) }; out.push(now); }
     about = ""; hidden = false;
   }
   return out;
@@ -290,6 +305,7 @@ function fromCargo(text: string, names: readonly string[]): Found[] {
   return [
     ...run, ...bins.map((b) => { const name = said(b.value); return { name: `run ${name}`, words: ["cargo", "run", "--bin", name], line: b.line, about: `Start ${name}` }; }),
     { name: "test", words: ["cargo", "test"], line, about: "Run the tests" },
+    { name: "check", words: ["cargo", "check"], line, about: "See whether it compiles" },
     { name: "build", words: ["cargo", "build"], line, about: "Build it" },
     { name: "clippy", words: ["cargo", "clippy"], line, about: "Look for common mistakes" },
   ];
@@ -337,7 +353,7 @@ const fromGo = (names: readonly string[]): Found[] => [
   ...(names.includes("main.go") ? [{ name: "run", words: ["go", "run", "."], line: 1, about: "Start the program" }] : []),
   { name: "test", words: ["go", "test", "./..."], line: 1, about: "Run the tests" },
 ];
-/** Tasks with a description outside any namespace: what `rake -T` lists and the text alone can tell. */
+/** Tasks with a description outside any namespace, and the ones RSpec and Minitest make: what `rake -T` lists and the text alone can tell. */
 function fromRake(text: string, names: readonly string[]): Found[] {
   const out: Found[] = [];
   let about = "";
@@ -346,6 +362,8 @@ function fromRake(text: string, names: readonly string[]): Found[] {
     if (desc) { about = desc[2] ?? ""; continue; }
     const task = /^(?:multi)?task\s*\(?\s*(?::(\w+)|(\w+):|(["'])([\w-]+)\3)/.exec(l);
     const name = task?.[1] ?? task?.[2] ?? task?.[4];
+    const made = /^(RSpec::Core::RakeTask|(?:Rake|Minitest)::TestTask)\.(?:new|create)\s*\(?\s*(?::(\w+)|(["'])([\w-]+)\3)?/.exec(l);
+    if (made) { const own = made[2] ?? made[4] ?? (made[1]?.startsWith("RSpec") ? "spec" : "test"); out.push({ name: own, words: [...(names.includes("Gemfile") ? ["bundle", "exec"] : []), "rake", own], line: n + 1, about: about || "Run the tests" }); }
     if (name && about) out.push({ name, words: [...(names.includes("Gemfile") ? ["bundle", "exec"] : []), "rake", name], line: n + 1, about });
     if (l.trim() && !l.startsWith("#")) about = "";
   }
@@ -374,7 +392,7 @@ function read(file: string, text: string, folder: ProjectFolder, manager: NodeMa
 }
 
 function finish(file: string, found: Found, quote: Quote): ProjectScript | null {
-  const { name, words, about, ...rest } = found;
+  const { name, words, about, does, ...rest } = found;
   if (!name.trim() || name.length > MAX_NAME || ODD.test(name)) return null;
   // The words that come from the file are its last one, or (`--bin name`) follow a word of ours. An option is not a name.
   const last = words[words.length - 1] ?? "";
@@ -383,7 +401,7 @@ function finish(file: string, found: Found, quote: Quote): ProjectScript | null 
   const command = quoted.includes(null) ? "" : quoted.join(" ");
   if (!command || command.length > MAX_COMMAND) return null;
   const told = about === undefined ? undefined : plain(about);
-  return { name, command, file, ...rest, ...(told && told !== name ? { about: told } : {}), below: BELOW.has(file) };
+  return { name, command, file, ...rest, ...(told && told !== name ? { about: told } : {}), ...(does ? { does: does.replace(ODD_ALL, " ").slice(0, MAX_DOES) } : {}), below: BELOW.has(file) };
 }
 
 /** The scripts written in one file. */

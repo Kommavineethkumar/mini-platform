@@ -44,8 +44,8 @@ import { mayNamePlaces, type SelectedPlaces, selectedPlaces } from "./selectedPl
 import { resolvePath, type FileLink } from "./shellint";
 import { RepeatMark, useRepeat, type RepeatLab } from "./repeatLab";
 import { useServers, type Servers } from "./servers";
-import { useScripts, type ScriptsLab } from "./scriptsLab";
 import { useSayIt, type SayIt } from "./sayit/useSayIt";
+import { useProject, type ProjectLab } from "./project/useProject";
 import { useSessionNote, type SessionNote } from "./sessionNoteLab";
 import { useSetups, type PaneStart, type Setups } from "./setupsLab";
 import { useTeamShare } from "./teamShare";
@@ -426,6 +426,7 @@ export function App() {
     askAvailable: () => agentRef.current !== false,
     onCopied: (ok) => ok ? mini.ui.toast("Copied") : mini.ui.toastError("Could not copy"),
     onExit: (code, id) => {
+      project.current?.closed(id);
       void refresh();
       const alert = endedAlert(sessionsRef.current.find((s) => s.id === id), code, Date.now(), lookingRef.current);
       if (alert) void mini.activities.trigger(alert.name, alert.data, alert.fallback).catch(() => {});
@@ -458,21 +459,24 @@ export function App() {
       repeat.current?.input(data, id);
       const t = tabOf(tabsRef.current, id);
       if (!t?.broadcast) return;
-      for (const p of panes(t.layout)) if (p !== id) live.current.get(p)?.type(data);
+      for (const p of panes(t.layout)) if (p !== id) { live.current.get(p)?.type(data); project.current?.typed(p); }
     },
     onActivity: (id) => { activityRefresh(); lastRuns.current?.printed(id); servers.current?.printed(id); },
     onLogChange: () => commandLabs.current?.changed(),
     onRunAgain: (id) => { void runAgain(id); },
     onRunOnly: (id, command, cwd) => { const why = last.only(id, command, cwd); if (why && !ptyTaken()) mini.ui.toast(why); },
     onAskLast: (id) => { last.ask(id); },
+    footParts: (id) => ({ wrong: sayIt.current?.wrongOf(id) ?? null, project: project.current?.foot(id) ?? null }),
+    onTyped: (id) => project.current?.typed(id),
     onShowLast: (id) => showStart(live.current.get(id)),
     onAfterLine: () => setAfterLine((n) => n + 1),
     tellOf: (id) => same.tell(id),
     onListErrors: () => commandLabs.current?.toggleErrors(),
     onCwd: (cwd, id) => { repeat.current?.moved(id, cwd); metaRefresh(); },
     onTitle: () => metaRefresh(),
-    onCommandStart: (id) => { repeat.current?.began(id); lastRuns.current?.started(id); servers.current?.started(id); same.started(id); cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { since: Date.now() } }; setCmdRuns(cmdRunsRef.current); saveLayout(); },
+    onCommandStart: (id) => { repeat.current?.began(id); lastRuns.current?.started(id); servers.current?.started(id); same.started(id); cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { since: Date.now() } }; setCmdRuns(cmdRunsRef.current); saveLayout(); project.current?.started(id); },
     onCommandDone: (exitCode, id) => {
+      project.current?.ended(id);
       lastRuns.current?.ended(id);
       servers.current?.ended(id, exitCode);
       same.ended(id);
@@ -486,7 +490,6 @@ export function App() {
         const alert = s?.agent ? null : commandAlert(run, exitCode, now, lookingRef.current && activeRef.current === id, s?.title ?? "Terminal", id);
         if (alert) void mini.activities.trigger(alert.name, alert.data, alert.fallback).catch(() => {});
       }
-      scripts.current?.finished(id);
       metaRefresh();
       saveLayout();
     },
@@ -507,14 +510,14 @@ export function App() {
   const agentChanges = useRef<AgentChanges | null>(null);
   /** Labs: Project set-ups (setupsLab.tsx). */
   const setups = useRef<Setups | null>(null);
-  /** Labs: Run a project's scripts (scriptsLab.tsx). */
-  const scripts = useRef<ScriptsLab | null>(null);
   /** Labs: Run again when you save (repeatLab.tsx). */
   const repeat = useRef<RepeatLab | null>(null);
   /** The address a running command serves at, or the port it could not have (servers.tsx). */
   const servers = useRef<Servers | null>(null);
   /** Labs: Say what you want done, and What went wrong (sayit/). */
   const sayIt = useRef<SayIt | null>(null);
+  /** Labs: Run a project's scripts, and Your project's commands (project/). */
+  const project = useRef<ProjectLab | null>(null);
   const sessionNote = useRef<SessionNote | null>(null);
   /** Goes up when a list sends commands to the snippet form, so an open one starts again with them; nothing else restarts it. */
   const snipForm = useRef(0);
@@ -662,7 +665,7 @@ export function App() {
       setSessions((cur) => (cur && sameSessions(cur, ordered) ? cur : ordered));
       sessionsRef.current = ordered;
       const ids = ordered.map((s) => s.id);
-      for (const [id, s] of live.current) if (!ids.includes(id)) { s.dispose(); live.current.delete(id); historyFeed.forget(id); }
+      for (const [id, s] of live.current) if (!ids.includes(id)) { s.dispose(); live.current.delete(id); historyFeed.forget(id); project.current?.closed(id); }
       let next: Tab[];
       if (!restored.current) {
         restored.current = true;
@@ -819,7 +822,7 @@ export function App() {
         try { await mini.pty.kill(id); } catch (e) { setError(explain(e)); return false; }
         closedIds.current.add(id);
       }
-      live.current.get(id)?.dispose(); live.current.delete(id); historyFeed.forget(id);
+      live.current.get(id)?.dispose(); live.current.delete(id); historyFeed.forget(id); project.current?.closed(id);
       delete schemes.current[id];
       const tabsBefore = tabsRef.current;
       const at = tabsBefore.findIndex((t) => panes(t.layout).includes(id));
@@ -1190,7 +1193,7 @@ export function App() {
       case "snippets": openSnippets(); break;
       case "leave": focusTab(activeTabRef.current); break;
       case "commands": commandLabs.current?.toggleCommands(); break;
-      case "scripts": scripts.current?.show(); break;
+      case "scripts": project.current?.toggle(); break;
       case "runAgain": void runAgain(); break;
       case "sayIt": sayIt.current?.toggle(); break;
       default:
@@ -1457,9 +1460,9 @@ export function App() {
       live.current.forEach((s) => { s.apply(next); });
       commandLabs.current?.refresh();
       setups.current?.refresh();
-      scripts.current?.refresh();
       repeat.current?.refresh();
       sayIt.current?.refresh();
+      project.current?.refresh();
       sessionNote.current?.refresh();
       if (next.fontFamily !== prev.fontFamily) void fontsReady(fontStack(next.fontFamily, OS), next.fontSize).then(() => live.current.forEach((s) => { s.apply(next); }));
       if (prev.persistHistory && !next.persistHistory) void kvDelete(HISTORY_KEY);
@@ -1511,6 +1514,7 @@ export function App() {
       if (lookingRef.current !== v) { pasteScope.current++; cancelPaste(); }
       lookingRef.current = v;
       watchNow();
+      project.current?.seen(v);
       if (v) { startPoll(); void update(); arrange(); }
       else {
         if (!sessionsRef.current.some((s) => s.agent)) { clearInterval(poll); poll = undefined; }
@@ -1751,12 +1755,13 @@ export function App() {
     else if (was && run && was.id === activeId && was.since === run.since) setCmdSaid(commandSaid(run));
   }, [activeId, run]);
   const pill = run ? cmdPill(run, Math.max(clock, run.since)) : null;
+  const footHolds = activeLive()?.footHolds ?? false;
   // Labs, What to do after a command fails: its line says "Failed" at the foot of the pane, so the bar does not say it again.
   const saidInLine = pill?.kind === "danger" && !!activeId && !chatPanes.has(activeId) && !!live.current.get(activeId)?.failureInLine;
   const showTerminal = (id: string) => { if (chatPanesRef.current.has(id)) setChat(id, false); };
   const broadcasting = () => !!(activeRef.current && tabOf(tabsRef.current, activeRef.current)?.broadcast);
   const team = useTeamShare({
-    session: activeLive, activeId, over: compact, shellIntegration: () => settingsRef.current.shellIntegration, broadcasting, showTerminal, opening: () => commandLabs.current?.hide(),
+    session: activeLive, activeId, over: compact, shellIntegration: () => settingsRef.current.shellIntegration, broadcasting, showTerminal, opening: () => { commandLabs.current?.hide(); project.current?.hideTests(); },
   });
   const serving = useServers({
     activeId, live: (id) => live.current.get(id), agent: (id) => !!sessionsRef.current.find((s) => s.id === id)?.agent, short: compact, open: openLink, select,
@@ -1764,7 +1769,7 @@ export function App() {
   servers.current = serving;
   const lists = useCommandLabs({
     activeId, session: activeLive, settings: () => settingsRef.current, over: compact, snippets, openSnippet: (draft) => { snipForm.current++; openSnippets(draft); }, openFile: openFileLink, openLink,
-    showTerminal, broadcasting, share: team.canShare ? team.shareEntry : undefined, opening: team.hide, offered: serving.offers,
+    showTerminal, broadcasting, share: team.canShare ? team.shareEntry : undefined, opening: () => { team.hide(); project.current?.hideTests(); }, offered: serving.offers,
   });
   commandLabs.current = lists;
   const setupsLab = useSetups({
@@ -1772,13 +1777,13 @@ export function App() {
     start: (setup) => newSession({ cwd: setup.cwd, name: setup.name, setup }), focus: () => activeLive()?.focus(),
   });
   setups.current = setupsLab;
-  const scriptsLab = useScripts({
-    settings: () => settingsRef.current, os: OS, activeId, others: !!histOpen || !!snipOpen || find.open,
-    view: (id) => sessionsRef.current.find((s) => s.id === id), folder: folderOf, live: (id) => live.current.get(id), all: () => live.current.values(),
-    start: (o) => newSession(o), held: () => { if (ptyTaken()) setHeld("run"); return ptyTaken(); }, library: openLibrary,
-    showTerminal: (id) => { if (chatPanesRef.current.has(id)) setChat(id, false); }, alone: () => { setHistOpen(null); setSnipOpen(null); if (findRef.current.open) closeFind(); },
+  const projectLab = useProject({
+    os: OS, settings: () => settingsRef.current, activeId, running: !!run && run.took === undefined, cwd: active && !active.ended && activeId ? folderOf(activeId) : "", hidden: !active || active.ended || (!!activeId && chatPanes.has(activeId)), compact,
+    aside: find.open || !!histOpen || !!snipOpen, focusPane, session: (id) => live.current.get(id), all: () => live.current.values(), view: (id) => sessionsRef.current.find((s) => s.id === id),
+    showTerminal: (id) => { if (chatPanesRef.current.has(id)) setChat(id, false); }, closeOthers: () => { if (findRef.current.open) closeFind(); setHistOpen(null); setSnipOpen(null); },
+    openFile: openFileLink, opening: () => { commandLabs.current?.hide(); team.hide(); }, split: (dir) => newSession({ split: dir }), start: (o) => newSession(o), held: () => { if (ptyTaken()) setHeld("run"); return ptyTaken(); }, openLibrary,
   });
-  scripts.current = scriptsLab;
+  project.current = projectLab;
   const repeats = useRepeat({
     settings: () => settingsRef.current, os: OS, activeId, sessions: sessions ?? NO_SESSIONS, live: (id) => live.current.get(id), last, looking: () => lookingRef.current, taken: ptyTaken,
   });
@@ -1786,10 +1791,11 @@ export function App() {
   const changes = useAgentChanges({ sessions: sessions ?? NO_SESSIONS, activeId });
   agentChanges.current = changes;
   const say = useSayIt({
-    os: OS, settings: () => settingsRef.current, activeId, run, short: compact, aside: find.open || !!histOpen || !!snipOpen || scriptsLab.open, history: () => history.list(), snippets, focusPane,
+    footHolds,
+    os: OS, settings: () => settingsRef.current, activeId, run, short: compact, aside: find.open || !!histOpen || !!snipOpen || !!projectLab.picker, history: () => history.list(), snippets, focusPane,
     session: (id) => live.current.get(id), view: (id) => sessionsRef.current.find((s) => s.id === id), rect: (id) => (tab && !chatPanes.has(id) ? rects(tab.layout).get(id) : undefined),
     showTerminal: (id) => { if (chatPanesRef.current.has(id)) setChat(id, false); },
-    closeOthers: () => { if (findRef.current.open) closeFind(); setHistOpen(null); setSnipOpen(null); scripts.current?.leave(); },
+    closeOthers: () => { if (findRef.current.open) closeFind(); setHistOpen(null); setSnipOpen(null); project.current?.leave(); },
   });
   sayIt.current = say;
   const showLast = () => showStart(activeLive());
@@ -1805,6 +1811,7 @@ export function App() {
       {serving.buttons}
       {say.button}
       {lists.button}
+      {projectLab.button}
       {team.button}
       {tab?.broadcast && <span class="bcast" title="Typing goes to every pane of this tab">Broadcast</span>}
       {copyCall && selCall && <IconButton icon="term" label="Open in Mini's bar" title="Nothing runs until you confirm there" onClick={openSelectedCall} />}
@@ -1946,7 +1953,7 @@ export function App() {
           : error && <div class="banner" data-mini-region="banner" data-mini-region-label="Error banner"><ErrorNote error={error} /></div>}
         {/* The screen itself stays "off" for the layout editor (xterm places its panes); this frame names it for pointing. */}
         <div class="screen-area" data-mini-region="screen" data-mini-region-label="Terminal screen">
-          <div class={`screen${tab?.broadcast ? " broadcasting" : ""}`} data-mini-region="off" ref={screen} onClick={(e) => !(e.target as HTMLElement).closest?.("[data-chat-view]") && activeId && !find.open && !histOpen && !snipOpen && !scriptsLab.open && live.current.get(activeId)?.focus()}>
+          <div class={`screen${tab?.broadcast ? " broadcasting" : ""}`} data-mini-region="off" ref={screen} onClick={(e) => !(e.target as HTMLElement).closest?.("[data-chat-view]") && activeId && !find.open && !histOpen && !snipOpen && !projectLab.picker && live.current.get(activeId)?.focus()}>
             {tab && dividers(onScreen(tab)).map((d) => (
               <div key={d.path} data-divider-path={d.path} class={`divider ${d.dir}`} role="separator" aria-orientation={d.dir === "row" ? "vertical" : "horizontal"} aria-valuenow={Math.round(d.ratio * 100)}
                 tabIndex={0} aria-label={d.dir === "row" ? "Resize the panes side by side" : "Resize the panes above and below"} title="Drag, or use the arrow keys. Enter evens the panes out."
@@ -1968,8 +1975,8 @@ export function App() {
             {histOpen && activeId && <HistoryPicker search={searchHistory} ended={!!active?.ended} onPick={(command) => pickHistory(histOpen, command)} onClose={closeHistory} />}
             {snipOpen && activeId && <SnippetPicker key={snipForm.current} snippets={snippets} ended={!!active?.ended} history={history.list()} draft={snipOpen.draft} onPick={(text, run) => pickSnippet(snipOpen, text, run)} onSave={saveSnippets}
               team={team.snippets && { ...team.snippets, onPick: (text) => pickTeamSnippet(snipOpen, text) }} onClose={() => { setSnipOpen(null); activeLive()?.focus(); }} />}
-            {scriptsLab.picker}
             {activeId && tab && lists.filter(rects(onScreen(tab)).get(activeId))}
+            {projectLab.picker}
             {say.panel}
             {sessions === null && !error && <div class="overlay"><Spinner size={16} /></div>}
             {dryRun && <BarDryRunView run={dryRun} gap={GAP} />}
@@ -2013,10 +2020,11 @@ export function App() {
         </div>
       </main>
 
+      {projectLab.panel}
       {lists.panel}
       {team.panel}
       {/* One column at a time: an open list stands where the sessions are, which the tabs still reach. */}
-      {!compact && !lists.open && !team.open && (
+      {!compact && !lists.open && !team.open && !projectLab.panel && (
         <aside class="side" aria-label="Sessions" data-mini-region="sessions" data-mini-region-label="Sessions">
           <div class="head" data-mini-region="sessions/header" data-mini-region-label="Sessions header"><span>Sessions</span>{!!sessions?.length && <span class="count"><RollingTally value={sessions.length} /></span>}</div>
           {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys go between the rows inside it */}
@@ -2091,7 +2099,7 @@ export function App() {
             <Rare n={9}><MenuItem icon={chatPanes.has(activeId) ? "term" : "chat"} onClick={() => { setMoreMenu(null); setChat(activeId, !chatPanes.has(activeId)); }} shortcut={sk("chatView")}>{chatPanes.has(activeId) ? "Show as terminal" : "Show as chat"}</MenuItem></Rare>
             <MenuItem icon="history" onClick={() => { setMoreMenu(null); openHistory(); }} shortcut="Ctrl+Alt+R">Command history…</MenuItem>
             <Rare n={5}><MenuItem icon="zap" onClick={() => { setMoreMenu(null); openSnippets(); }} shortcut={sk("snippets")}>Snippets…</MenuItem></Rare>
-            {scriptsLab.row(() => setMoreMenu(null))}
+            {projectLab.row(() => setMoreMenu(null))}
             <Rare n={4}>{say.on && <MenuItem icon="agent" onClick={() => { setMoreMenu(null); say.toggle(); }} shortcut={sk("sayIt")}>Say what you want done…</MenuItem>}</Rare>
             <Rare n={6}>{lists.list && <MenuItem icon="list" onClick={() => { setMoreMenu(null); lists.toggleCommands(); }} shortcut={sk("commands")}>Commands in this session</MenuItem>}</Rare>
             <Rare n={10}>{cmdRuns[activeId]?.took !== undefined && <MenuItem icon="copy" onClick={() => { setMoreMenu(null); void copyLastOutput(); }}>Copy last command's output</MenuItem>}</Rare>

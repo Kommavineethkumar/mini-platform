@@ -50,10 +50,12 @@ export interface TermSettings {
   labsCoverSecrets: boolean;
   /** Labs: Project set-ups (setups.ts, setupsLab.tsx). */
   labsSetups: boolean;
-  /** Labs: Run a project's scripts (scriptsLab.tsx). */
+  /** Labs: Run a project's scripts (project/), the plain list. Your project's commands brings it with it. */
   labsScripts: boolean;
   /** Labs: Say what you want done, and what went wrong (sayit/). A command from plain words, and plain words for a failure; put at the prompt, never run. */
   labsSayIt: boolean;
+  /** Labs: Your project's commands, one press away (project/). */
+  labsProject: boolean;
   /** Labs: Run again when you save (repeatLab.tsx). */
   labsRepeat: boolean;
   /** Labs: Save a session as a note (sessionNote.ts, sessionNoteLab.tsx). The commands and output the person keeps go to Notes, which saves on a press there. */
@@ -105,6 +107,7 @@ export const DEFAULTS: TermSettings = {
   labsSetups: false,
   labsScripts: false,
   labsSayIt: false,
+  labsProject: false,
   labsRepeat: false,
   labsSessionNote: false,
   shellIntegration: true,
@@ -209,8 +212,9 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): T
     labsOpenErrors: typeof r.labsOpenErrors === "boolean" ? r.labsOpenErrors : DEFAULTS.labsOpenErrors,
     labsAfterFail: typeof r.labsAfterFail === "boolean" ? r.labsAfterFail : DEFAULTS.labsAfterFail,
     labsSetups: typeof r.labsSetups === "boolean" ? r.labsSetups : DEFAULTS.labsSetups,
-    labsScripts: typeof r.labsScripts === "boolean" ? r.labsScripts : DEFAULTS.labsScripts,
+    labsScripts: r.labsScripts === true || r.labsProject === true, // the one brings the other: there is one list
     labsSayIt: typeof r.labsSayIt === "boolean" ? r.labsSayIt : DEFAULTS.labsSayIt,
+    labsProject: typeof r.labsProject === "boolean" ? r.labsProject : DEFAULTS.labsProject,
     labsRepeat: typeof r.labsRepeat === "boolean" ? r.labsRepeat : DEFAULTS.labsRepeat,
     labsSessionNote: typeof r.labsSessionNote === "boolean" ? r.labsSessionNote : DEFAULTS.labsSessionNote,
     shellIntegration: typeof r.shellIntegration === "boolean" ? r.shellIntegration : DEFAULTS.shellIntegration,

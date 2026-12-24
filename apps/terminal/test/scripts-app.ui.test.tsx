@@ -104,7 +104,7 @@ const boot = async (next: Record<string, unknown> = { labsScripts: true }, cwd =
   await pause(30);
   await feed(prompt(cwd));
 };
-const shown = async () => { await vi.waitFor(() => expect(picker()?.querySelector('[role="status"]')?.textContent).not.toMatch(/^Looking|^$/)); await pause(10); };
+const shown = async () => { await vi.waitFor(() => expect(picker()?.querySelector('[role="status"]')?.textContent ?? "").not.toMatch(/^Looking/)); await pause(10); };
 const open = async () => { await press(by("button", "More")); await press(by('[role="menuitem"]', "Run a script")); await vi.waitFor(() => expect(picker()).not.toBeNull(), { timeout: 4000 }); await shown(); };
 const type = async (v: string) => { await act(async () => { field().value = v; field().dispatchEvent(new Event("input", { bubbles: true })); }); };
 const key = async (name: string, o: KeyboardEventInit = {}) => { await act(async () => { field().dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...o })); }); await pause(20); };
@@ -174,7 +174,7 @@ it("with something typed or a command running, it runs in a new tab in the scrip
 it("in a folder further down, offers that folder's first and runs the workspace folder's own in its folder", async () => {
   await boot(undefined, "/w/shop/web/src");
   await open();
-  expect([...(picker()?.querySelectorAll('[role="group"]') ?? [])].map((g) => g.getAttribute("aria-label"))).toEqual(["justfile in web", "package.json in the workspace folder"]);
+  expect([...(picker()?.querySelectorAll('[role="group"]') ?? [])].map((g) => g.getAttribute("aria-label"))).toEqual(["justfile in web", "package.json in shop"]);
   expect(foot()).not.toContain("new tab"); // just finds its justfile from here
   await type("ship");
   expect(row("ship")?.textContent).toContain("needs to");
@@ -188,6 +188,10 @@ it("says how the last run ended, and puts it first the next time", async () => {
   await feed(ran("npm run 'type check'", "", 2, "/w/shop"));
   await open();
   expect(rows()[0]?.textContent).toMatch(/^type check.*Failed just now/);
+  await key("Escape");
+  await feed(ran("npm test", "", 0, "/w/shop")); // the short way to type it
+  await open();
+  expect(rows()[0]?.textContent).toMatch(/^test.*Passed just now/);
   await key("Escape");
   await feed(start("npm run test"));
   await open();

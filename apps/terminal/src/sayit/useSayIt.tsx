@@ -38,6 +38,8 @@ export interface SayItDeps {
   short: boolean;
   /** Find, history or snippets is open: the panel steps aside and comes back. */
   aside: boolean;
+  /** The line at the foot of the pane in front has "What went wrong?" in it: no second button for it. */
+  footHolds: boolean;
   session(id: string): LiveSession | undefined;
   view(id: string): SessionView | undefined;
   /** Where the pane is on the screen; undefined in another tab. */
@@ -58,6 +60,8 @@ export interface SayIt {
   refresh(): void;
   /** Open the field at the prompt, or close it when it is open there. */
   toggle(): void;
+  /** "What went wrong?" about a session's last command, for the line at the foot of its pane; null when there is nothing to ask. */
+  wrongOf(id: string): (() => void) | null;
   /** "What went wrong?", beside the status pill. */
   button: JSX.Element | null;
   panel: JSX.Element | null;
@@ -103,9 +107,9 @@ export function useSayIt(d: SayItDeps): SayIt {
   // ---- the failed command
   const session = d.activeId ? d.session(d.activeId) : undefined, last = session?.log?.log.last ?? null;
   const failedNow = on && !!d.run && d.run.took !== undefined && worthAsking(d.run.exit) && !!last && !last.running && last.exit === d.run.exit && !d.view(d.activeId ?? "")?.agent;
-  const explain = () => {
-    const id = d.activeId, log = session?.log;
-    if (!id || !session || !log || !last || last.exit === null) return;
+  const explain = (id = d.activeId) => {
+    const session = id ? now.current.session(id) : undefined, log = session?.log, last = log?.log.last;
+    if (!id || !session || !log || !last || last.running || last.exit === null) return;
     if (open?.kind === "wrong" && open.id === id && open.entry === last.n) { close(id); return; }
     show({ kind: "wrong", id, entry: last.n, failed: { command: last.command, exit: last.exit, output: log.tail(last, READ_ROWS), cols: session.term.cols, seen: namesIn(session.text(SEEN_ROWS)) } });
   };
@@ -142,8 +146,9 @@ export function useSayIt(d: SayItDeps): SayIt {
   const s = open && !lost ? d.session(open.id) : undefined;
   return {
     on, refresh, toggle,
-    button: failedNow ? (
-      <Button size="sm" kind="ghost" expanded={open?.kind === "wrong" && open.id === d.activeId} haspopup="dialog" title="The last command failed. See why, in plain words" label="What went wrong?" onClick={explain}>{d.short ? "Why?" : "What went wrong?"}</Button>
+    wrongOf: (id) => { const e = now.current.session(id)?.log?.log.last; return now.current.settings().labsSayIt && e && !e.running && worthAsking(e.exit) && !now.current.view(id)?.agent ? () => explain(id) : null; },
+    button: failedNow && !d.footHolds ? (
+      <Button size="sm" kind="ghost" expanded={open?.kind === "wrong" && open.id === d.activeId} haspopup="dialog" title="The last command failed. See why, in plain words" label="What went wrong?" onClick={() => explain()}>{d.short ? "Why?" : "What went wrong?"}</Button>
     ) : null,
     panel: !open || !s || !views ? null : open.kind === "say" ? <views.SayView key={open.n} pane={paneOf(open.id, s)} /> : <views.WrongView key={open.n} pane={paneOf(open.id, s)} failed={open.failed} />,
   };

@@ -83,7 +83,7 @@ const MODULES: readonly [RegExp, Runner | null][] = [["vitest", "vitest"], ["@je
   .map(([name, runner]) => [new RegExp(`^[ \\t]*(?:import\\b[^'"\`;]*|(?:const|let|var)\\b[^'"\`;]*\\brequire\\s*\\(\\s*)["']${name}["']`, "m"), runner as Runner | null]);
 
 interface Package extends PackageJson { at: Folder }
-const packageOf = (at: Folder, text: string | null): Package => ({ deps: new Set(), keys: new Set(), ...(text === null ? null : readPackageJson(text)), at });
+const packageOf = (at: Folder, text: string | null): Package => ({ deps: new Set(), keys: new Set(), workspaces: [], ...(text === null ? null : readPackageJson(text)), at });
 
 /** Which runner the text says it is for, or the one kind the project has; null when that is not certain. */
 function runnerOf(text: string, pkgs: readonly Package[]): { runner: Runner; home: Package } | null {

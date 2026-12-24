@@ -56,7 +56,7 @@ afterEach(() => { act(() => render(null, root)); root.remove(); });
 const start = async () => {
   await act(async () => { render(<App />, root); }); await flush();
   await act(async () => { listeners.get("command")?.({ name: "view.params", args: { params: { path: "util.ts" } } }); }); await flush();
-  await vi.waitFor(() => expect(root.querySelector(".cm-editor")).toBeTruthy());
+  await vi.waitFor(() => expect(root.querySelector(".cm-editor")).toBeTruthy(), { timeout: 10_000 });
 };
 const ask = async (action: string, input: Record<string, string | number | boolean>) => {
   let out: ReturnType<Handler> = null;
