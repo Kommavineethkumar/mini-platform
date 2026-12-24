@@ -1,0 +1,31 @@
+/* Find pages by what they said (Labs): History's rows with the sentence under the title, on the same grid as the visits. */
+.pw { margin-top: var(--sp-2); }
+.pw-head { margin: var(--sp-15) 0; font: inherit; letter-spacing: inherit; }
+.hist-row.pw-row { height: auto; align-items: flex-start; padding-block: var(--sp-15); }
+.pw-row > .time { line-height: 18px; /* style-ok: the title's own line */ }
+.pw-row > :nth-child(2) { margin-top: 1px; }
+.hist-row.pw-row .lnk { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-05); }
+.pw-top { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; }
+/* A long site name gives way before the title does. */
+.hist-row.pw-row .lnk .ho { max-width: 40%; }
+.pw-said { color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
+.pw-said mark.found { color: var(--ink); }
+.hist-rows .hist-row.pw-row .row-acts { inset-block: 0 auto; height: 34px; }
+.pw-more { padding-left: calc(74px + 2 * var(--sp-25)); /* style-ok: the time and the site icon before the words */ }
+.pw-kept { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); min-height: 28px; font-size: var(--fs-sm); }
+.pw-kept > .muted { flex: 1 1 15rem; min-width: 0; }
+.pw-acts { display: flex; gap: var(--sp-15); }
+.pw-note { font-size: var(--fs-sm); margin: 0; }
+.pw-site { border-top: 1px solid var(--hair); padding: 0 var(--sp-2) var(--sp-2); display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); }
+.pw-site .sec-title { padding-inline: 0; }
+.pw-t { color: var(--muted); line-height: var(--lh); overflow-wrap: anywhere; }
+/* The buttons' words line up with the ones above. */
+.pw-site-acts { display: flex; flex-direction: column; align-items: flex-start; margin-left: calc(var(--sp-2) * -1); }
+.pw-text { max-width: 65ch; line-height: var(--lh); overflow-wrap: anywhere; }
+.pw-text p { margin: 0 0 var(--sp-25); white-space: pre-wrap; }
+.pw-text p.here { background: var(--fill2); border-radius: var(--r-sm); padding: var(--sp-2) var(--sp-25); margin-inline: calc(var(--sp-25) * -1); }
+@container page (max-width: 540px) {
+  .pw-more { padding-left: 0; }
+  .pw-top { flex-direction: column; align-items: stretch; gap: 0; }
+  .hist-row.pw-row .lnk .ho { max-width: 100%; }
+}

@@ -48,8 +48,8 @@ Lets your agents use what Mini itself can do: read a web address, run a program,
 | [Answer a question on](#answer-a-question-on) | Picks an answer to a teammate's question for the person, or changes the one they gave: everyone in the workspace or project sees it as theirs, with your name beside it. | Sends |
 | [Close the question on](#close-the-question-on) | Closes a question the person asked, so that nobody can answer it any more, and tells the result. | Sends |
 | [Send a message](#send-a-message) | Sends a direct message to a teammate for the person, or writes in a conversation they are in when conversation is given. | Sends |
-| [Correct a message](#correct-a-message) | Gives a message that an agent sent for the person other words, for a mistake in it. | Sends |
-| [Take a message back](#take-a-message-back) | Takes back a message the person sent, or an agent sent for them, when they ask for that. | Sends |
+| [Correct a message](#correct-a-message) | Gives a message, or a comment beside an item, that an agent wrote for the person other words, for a mistake in it. | Sends |
+| [Take a message back](#take-a-message-back) | Takes back a message the person sent, or a comment of theirs beside an item, or one an agent wrote for them, when they ask for that. | Sends |
 | [Ask about a task](#ask-about-a-task) | Asks the teammate who has a task that the person gave them how it is going, or anything else about it: a comment on the task that names them, so they are told. | Sends |
 | [Resolve the discussion of](#resolve-the-discussion-of) | Closes the discussion of one item for everyone, for the person: it leaves the open ones, and nothing is deleted. | Sends |
 | [Hand over](#hand-over) | Hands one item to a teammate for the person: the teammate is told, and everyone sees who has it. | Sends |
@@ -736,6 +736,7 @@ const out = await ctx.invoke("platform.team.screen.v1", {});
 | Field | Type | What it is |
 | --- | --- | --- |
 | `query` | string |  |
+| `filter` | string |  |
 
 **What comes back**
 
@@ -1700,6 +1701,8 @@ const out = await ctx.invoke("platform.team.discussion.reply.v1", { app: "…", 
 | `text` (needed) | string | The comment, in plain words, as the person would write it. To point to another item of the team, put its link in: teammates see it by its name and can open it. At most 2000 characters. |
 | `mention` | list of strings | People to notify: each name or email address as the comment says it after an @. At most 10. |
 | `view` | string | The app's view that shows the item, for an item the team does not have yet. At most 128 characters. |
+| `replyTo` | integer | To answer one comment: its seq in the discussion. The answer stands under it, and whoever wrote it is told. Give answering with it. At least 1. |
+| `answering` | string | The words of the comment that replyTo is, exactly as they were read. The person sees them. At most 8000 characters. |
 
 **What comes back**
 
@@ -1916,20 +1919,22 @@ const out = await ctx.invoke("platform.team.message.send.v1", { to: "…", text:
 
 `platform.team.message.correct.v1`
 
-Gives a message that an agent sent for the person other words, for a mistake in it. It keeps its place and says that it was edited. The person is asked first and sees the old words and the new ones. Only a message with via can be corrected: one the person wrote themselves is theirs to change. For something new send another message.
+Gives a message, or a comment beside an item, that an agent wrote for the person other words, for a mistake in it. It keeps its place and says that it was edited. The person is asked first and sees the old words and the new ones. Only a message with via can be corrected: one the person wrote themselves is theirs to change. For something new send another message.
 
 **Something leaves the computer, or a service or other people are reached. The person is not asked when your app calls it, unless they made a rule; an agent asks first.**
 
 ```js
-const out = await ctx.invoke("platform.team.message.correct.v1", { to: "…", conversation: "…", seq: 1, was: "…", text: "Call the plumber" });
+const out = await ctx.invoke("platform.team.message.correct.v1", { to: "…", seq: 1, was: "…", text: "Call the plumber" });
 ```
 
 **What it takes**
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `to` (needed) | string | The conversation's title, exactly as it was read (the teammate's name for a direct message), followed by " · " and its where when another one has the same title. The person sees it when they are asked. At most 200 characters. |
-| `conversation` (needed) | string | The conversation it is in: its id from platform.team.messages.v1. At most 128 characters. |
+| `to` (needed) | string | The conversation's title, exactly as it was read (the teammate's name for a direct message), followed by " · " and its where when another one has the same title. For a comment: the item's title. The person sees it when they are asked. At most 200 characters. |
+| `conversation` | string | For a message in Messages: the id of the conversation it is in, from platform.team.messages.v1. At most 128 characters. |
+| `app` | string | For a comment beside an item, in place of conversation: the id of the app the item is in. Give key with it. At most 128 characters. |
+| `key` | string | With app: the item's key. At most 120 characters. |
 | `seq` (needed) | integer | The message's number, as the read or the send gave it. At least 1. |
 | `was` (needed) | string | What the message says now, exactly as it was read. The person sees it when they are asked. At most 4000 characters. |
 | `text` (needed) | string | The whole message as it should read, in the person's voice. At most 2000 characters. |
@@ -1946,20 +1951,22 @@ const out = await ctx.invoke("platform.team.message.correct.v1", { to: "…", co
 
 `platform.team.message.takeback.v1`
 
-Takes back a message the person sent, or an agent sent for them, when they ask for that. Its words are gone for everyone, and a line says so in its place. The person is asked first and sees which message it is. People may have read it already.
+Takes back a message the person sent, or a comment of theirs beside an item, or one an agent wrote for them, when they ask for that. Its words are gone for everyone, and a line says so in its place. The person is asked first and sees which message it is. People may have read it already.
 
 **Something leaves the computer, or a service or other people are reached. The person is not asked when your app calls it, unless they made a rule; an agent asks first.**
 
 ```js
-const out = await ctx.invoke("platform.team.message.takeback.v1", { to: "…", conversation: "…", seq: 1, was: "…" });
+const out = await ctx.invoke("platform.team.message.takeback.v1", { to: "…", seq: 1, was: "…" });
 ```
 
 **What it takes**
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `to` (needed) | string | The conversation's title, exactly as it was read (the teammate's name for a direct message), followed by " · " and its where when another one has the same title. The person sees it when they are asked. At most 200 characters. |
-| `conversation` (needed) | string | The conversation it is in: its id from platform.team.messages.v1. At most 128 characters. |
+| `to` (needed) | string | The conversation's title, exactly as it was read (the teammate's name for a direct message), followed by " · " and its where when another one has the same title. For a comment: the item's title. The person sees it when they are asked. At most 200 characters. |
+| `conversation` | string | For a message in Messages: the id of the conversation it is in, from platform.team.messages.v1. At most 128 characters. |
+| `app` | string | For a comment beside an item, in place of conversation: the id of the app the item is in. Give key with it. At most 128 characters. |
+| `key` | string | With app: the item's key. At most 120 characters. |
 | `seq` (needed) | integer | The message's number, as the read or the send gave it. At least 1. |
 | `was` (needed) | string | What the message says, exactly as it was read. The person sees it when they are asked. At most 4000 characters. |
 

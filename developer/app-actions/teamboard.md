@@ -10,7 +10,7 @@ Your organisation's shared task board. Tasks belong to a workspace or project an
 | [Read one task](#read-one-task) | One task of the board that is open here, in full: its notes, its steps as a checklist, its date and who it is given to, as separate values and as text. | Reads |
 | [Write a board update](#write-a-board-update) | The state of the board as lists, counts and a short update to paste into a message: tasks finished in the last days, tasks past their date, tasks due soon and started tasks nobody has changed for seven days. | Reads |
 | [List the tasks an item is linked to](#list-the-tasks-an-item-is-linked-to) | The tasks on the current board that one item was added to with Add to a task, or that were made from it, on a personal board also with Send to…: open tasks first, at most 20 (or as many as you name in tasks), and how many there are and are finished in all. | Reads |
-| [What on a canvas is linked to tasks](#what-on-a-canvas-is-linked-to-tasks) | Every frame or group of shapes of one canvas board that was added to a task on the current board with Add to a task, and the task it is on, in one read: open tasks first, at most 500, and how many there are in all. | Reads |
+| [Find what on a canvas is linked to tasks](#find-what-on-a-canvas-is-linked-to-tasks) | Every frame or group of shapes of one canvas board that was added to a task on the current board with Add to a task, and the task it is on, in one read: open tasks first, at most 500, and how many there are in all. | Reads |
 | [List the pages your tasks link to](#list-the-pages-your-tasks-link-to) | For the Browser's count of what links to the page in front: the tasks on the current board that name a web page, and which pages. | Reads |
 | [List team board fields](#list-team-board-fields) | Lists the board's columns and custom fields (id, name, type, options, required) for the current workspace (or project), as set by the organisation. | Reads |
 | [List projects](#list-projects) | Lists the projects of the current workspace (id, name), so a task can be added to a named one. | Reads |
@@ -189,7 +189,7 @@ const out = await ctx.invoke("teamboard.work.tasks.v1", { back: {} });
 | `total` | number | How many tasks there are, also when fewer are listed. |
 | `done` | number | How many of all of them are finished. |
 
-## What on a canvas is linked to tasks
+## Find what on a canvas is linked to tasks
 
 `teamboard.work.linked.v1`
 

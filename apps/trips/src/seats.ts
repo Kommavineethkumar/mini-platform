@@ -5,7 +5,7 @@ import { type Booking, isFor, problem, type Teammate, type Trip } from "./core";
 export const SEATS_MAX = 20;
 
 /** How many seats are left, or undefined where nobody offers any. */
-export const freeSeats = (b: Pick<Booking, "seats" | "for">): number | undefined => (b.seats === undefined ? undefined : Math.max(0, b.seats - (b.for?.length ?? 0)));
+export const freeSeats = (b: Pick<Booking, "seats" | "for">): number | undefined => (b.seats === undefined ? undefined : Math.min(SEATS_MAX, Math.max(0, b.seats - (b.for?.length ?? 0))));
 
 /** "2 seats free" */
 export const seatsText = (free: number): string => (free ? `${free} ${free === 1 ? "seat" : "seats"} free` : "No seat free");
@@ -15,7 +15,8 @@ export function withSeats(b: Booking, { team }: Pick<Trip, "team">, free: unknow
   const { seats, ...rest } = b, offers = !!team && b.type === "car" && !!b.for;
   if (free !== undefined && (!Number.isInteger(free) || (free as number) < 0 || (free as number) > SEATS_MAX)) throw problem(`Free seats can be from 0 to ${SEATS_MAX}.`);
   if (free && team && !offers) throw problem(b.type === "car" ? "Say who goes in the car first, and then how many seats are free." : "Only a car can have free seats.");
-  const all = free === undefined ? seats : free ? (free as number) + (b.for?.length ?? 0) : undefined;
+  // Without a free seat it still brings those along who took one, so that stays known while there is anyone.
+  const riding = b.for?.length ?? 0, all = free === undefined ? seats : free || (seats !== undefined && riding > 1) ? (free as number) + riding : undefined;
   return offers && all !== undefined ? { ...rest, seats: all } : rest;
 }
 

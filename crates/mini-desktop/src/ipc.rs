@@ -538,6 +538,8 @@ pub enum ShellIpc {
     GlanceResult { to: String, id: String, ok: bool, message: Option<String> },
     /// `{type:"window.tile", op}`: tile/position the active Mini window.
     WindowTile { op: crate::window_state::TileOp },
+    /// `{type:"system.appIcons"}`: the page has the list of installed applications and asks for their pictures.
+    SystemAppIcons,
     /// `{type:"system.launchApp", path}`: launch a validated OS application bundle.
     LaunchSystemApp { path: String },
     /// `{type:"clipboard.clear"}`: clear clipboard history and pasteboard.
@@ -638,6 +640,7 @@ pub fn allowed_in_remote(msg: &ShellIpc) -> bool {
         // This computer's applications, keyboard, clipboard, palette, menu bar, island and tiling.
         ShellIpc::Shortcut(_)
         | ShellIpc::LaunchSystemApp { .. }
+        | ShellIpc::SystemAppIcons
         | ShellIpc::ClipboardClear
         | ShellIpc::PaletteClose
         | ShellIpc::PaletteReady
@@ -745,6 +748,7 @@ pub fn kind_of(msg: &ShellIpc) -> &'static str {
         ShellIpc::GlanceResult { .. } => "glance.result",
         ShellIpc::WindowTile { .. } => "window.tile",
         ShellIpc::LaunchSystemApp { .. } => "launch.app",
+        ShellIpc::SystemAppIcons => "system.appIcons",
         ShellIpc::ClipboardClear => "clipboard.clear",
         ShellIpc::AppMenuSync { .. } => "menu.app",
         ShellIpc::Log { .. } => "log",
@@ -1370,6 +1374,7 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
             let op = v.get("op").and_then(|x| x.as_str()).ok_or_else(|| MiniError::invalid("op is required."))?;
             Ok(ShellIpc::WindowTile { op: parse_tile_op(op)? })
         }
+        Some("system.appIcons") => Ok(ShellIpc::SystemAppIcons),
         Some("system.launchApp") => {
             let path = v.get("path").and_then(|x| x.as_str()).filter(|s| !s.is_empty() && s.len() <= 1024 && !s.chars().any(|c| c.is_control())).ok_or_else(|| MiniError::invalid("path is required."))?.to_string();
             Ok(ShellIpc::LaunchSystemApp { path })
@@ -2035,6 +2040,7 @@ mod tests {
         assert_eq!(palette_url("http://127.0.0.1:7410/"), "http://127.0.0.1:7410/?palette=1");
         assert_eq!(menubar_url("http://127.0.0.1:7410"), "http://127.0.0.1:7410/?menubar=1");
         assert_eq!(parse(r#"{"type":"palette.close"}"#).unwrap(), ShellIpc::PaletteClose);
+        assert_eq!(parse(r#"{"type":"system.appIcons"}"#).unwrap(), ShellIpc::SystemAppIcons);
         assert_eq!(parse(r#"{"type":"palette.ready"}"#).unwrap(), ShellIpc::PaletteReady);
         assert_eq!(
             parse(r#"{"type":"palette.dispatch","payload":{"kind":"open","appId":"dev.mini.notes"}}"#).unwrap(),
@@ -2425,6 +2431,7 @@ mod tests {
             ShellIpc::GlanceResult { to: MAIN_WINDOW.into(), id: "g".into(), ok: true, message: None },
             ShellIpc::WindowTile { op: crate::window_state::TileOp::Left },
             ShellIpc::LaunchSystemApp { path: "/Applications/Calculator.app".into() },
+            ShellIpc::SystemAppIcons,
             ShellIpc::ClipboardClear,
             ShellIpc::AppMenuSync { title: "Notes".into(), items: Vec::new() },
             ShellIpc::Log { error: false, text: "x".into() },
@@ -2493,6 +2500,7 @@ mod tests {
         shown(&mut bridges, MAIN_WINDOW, None);
         for msg in [
             ShellIpc::LaunchSystemApp { path: "/Applications/Calculator.app".into() },
+            ShellIpc::SystemAppIcons,
             ShellIpc::Shortcut(ShortcutIpc::Register { name: "voice".into(), accelerator: "Alt+Space".into() }),
             ShellIpc::ClipboardClear,
         ] {

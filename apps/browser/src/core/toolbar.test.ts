@@ -95,6 +95,12 @@ describe("toolbarState", () => {
   });
 });
 
+it("lists Answers under Collections once Mini was given a job from the address field, and not before", () => {
+  const ids = toolbarMenu({ ...base, answers: true }).map((m) => m.id);
+  expect(ids[ids.indexOf("menu:collections") + 1]).toBe("menu:answers");
+  expect(toolbarMenu(base).some((m) => m.id === "menu:answers")).toBe(false);
+});
+
 it("offers a page's tables only where the page can be read", () => {
   expect(toolbarMenu({ ...base, tables: true }).find((m) => m.id === "menu:tables")).toEqual({ id: "menu:tables", label: "Get a table from this page…", icon: "grid" });
   expect(toolbarMenu(base).some((m) => m.id === "menu:tables")).toBe(false);
@@ -263,6 +269,9 @@ describe("toolbarMenu", () => {
     expect(toolbarMenu({ ...base, print: "Print…" }).find((e) => e.id === "menu:print")).toMatchObject({ label: "Print…", shortcut: "Mod+P" });
     expect(ids({ ...base, print: "Print…", web: false })).not.toContain("menu:print");
     expect(ids({ ...base, canSnooze: false })).not.toContain("snooze:tonight");
+    expect(ids(base)).toContain("snooze:pick");
+    expect(ids(base)).not.toContain("snooze:stop");
+    expect(toolbarMenu({ ...base, repeats: "every weekday at 9:00 AM" }).find((e) => e.id === "snooze:stop")).toMatchObject({ label: "Stop repeating", sub: "every weekday at 9:00 AM" });
     expect(ids({ ...base, web: false })).not.toContain("zoom");
     for (const id of ["menu:copyLink", "menu:openSystem"]) expect(ids({ ...base, web: false })).not.toContain(id);
     expect(ids({ ...base, web: false }).some((x) => x.startsWith("page:"))).toBe(false);

@@ -21,7 +21,7 @@ import { parsePointFocusedMessage, parsePointHoldMessage, parsePointPartMessage,
 import { parseBarFillShown, type BarFillShownMessage } from "@mini/types/barFill";
 import { parseBarPreviewShown, type BarPreviewShownMessage } from "@mini/types/barPreview";
 import { parseHandDoneMessage, parseHandTargetMessage, type HandDoneMessage, type HandTargetMessage } from "@mini/types/remoteHand";
-import { parsePagesInto, type PagesInto } from "@mini/types/pageDrop";
+import { parsePagesInto, parseRowsInto, type PagesInto, type RowsInto } from "@mini/types/pageDrop";
 import { parsePhonePad, type PhonePad } from "@mini/types/phonePad";
 import { LOOK_ROOM, PLACE_ROOM, TAKE_LINE_MAX, TAKE_LINES_MAX, TAKE_PARAMS_BYTES_MAX, TAKE_SHAPE_BYTES_MAX, TAKE_TITLE_MAX, type TakeAsk, type TakeWhat } from "@mini/types/places";
 import { SHARED_ASKS, parseDid, parseSharedItem, parseSharedKey, parseShownItem, type SharedAsk, type SharedItem, type ShownItem } from "@mini/types/sharedItem";
@@ -32,6 +32,7 @@ import { isSwipeDir, type SwipeDir } from "@mini/types/swipes";
 import { ACTION_DID, parseActionDid, type ActionDid } from "@mini/types/actionDid";
 import { ENV_PROPOSED, envProposalOf, type EnvProposal } from "@mini/types/projectEnv";
 import { NAMES_ASKED, PAIR_ASKED } from "@mini/types/projectNames";
+import { BOARD_MADE, parseBoardId } from "@mini/types/projectBoard";
 import { CONTACT_ASKED, type ContactAsk, parseContactAsk } from "@mini/types/contactPick";
 import { PLACE_ASKED, PLACE_COPIED, PLACE_SHOW, PLACE_UNDONE, type PlaceAsk, type PlaceCopied, isPlaceId, parsePlaceAsk, parsePlaceCopied, parsePlaceUndone } from "@mini/types/placeCopy";
 import { CARRY_SAID, PICK_ASKED, parsePick, parsePickItems, type PickAsk, type PickItem } from "@mini/types/projectPick";
@@ -75,7 +76,7 @@ export type AppMessage =
   /** The person chooses one of the team's items for the app: opens the shell's own list (frame/itemPickFrames.ts). */
   | { type: "shared.pick"; id: string; title?: string }
   /** What this view shows takes Browser tabs dropped on it, as a board, a note or a chat, or nothing (state/pageTakers.ts). */
-  | { type: "pages.into"; into: PagesInto | null }
+  | { type: "pages.into"; into: PagesInto | null; /** The sidebar's other rows it takes too. */ rows?: RowsInto }
   /** What the paired phone shows while this view presents, or null (state/phonePadStore.ts). */
   | { type: "phone.show"; pad: PhonePad | null }
   /** This view marks the team's words, and one was pressed (state/teamWordsStore.ts). */
@@ -166,6 +167,8 @@ export type AppMessage =
   | { type: "project.names"; id: string; project?: string; workspace?: string }
   /** Projects (labs): the Agent asks whether a chat in one project may ask another (frame/projectNamesFrames.ts). */
   | { type: "project.ask"; id: string; chat: string; project: string; workspace?: string; allow?: true }
+  /** Projects (labs): the person made a board in Canvas; it joins the project the window is in (frame/projectBoardFrames.ts). */
+  | { type: "project.board.made"; board: string }
   /** Projects (labs): the person pressed "Add to project…" in an app, on these things of its own (frame/projectPickFrames.ts). */
   | ({ type: "project.pick" } & PickAsk)
   /** The person pressed "Choose from People" in an app: opens the shell's own list of their contacts (frame/contactPickFrames.ts). */
@@ -437,8 +440,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return item || d.item === null ? { type: "shared.show", item } : null;
     }
     case "pages.into": {
-      const into = parsePagesInto(d.into);
-      return into || d.into === null ? { type: "pages.into", into } : null;
+      const into = parsePagesInto(d.into), rows = into ? parseRowsInto(d.rows) : null;
+      return into || d.into === null ? { type: "pages.into", into, ...(rows ? { rows } : {}) } : null;
     }
     case "words.want": return { type: "words.want" };
     case "token.refused": return id ? { type: "token.refused", id } : null; // nothing else is read: the shell knows which token it gave
@@ -584,6 +587,10 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     case ENV_PROPOSED: { // Projects (labs): read only from an Agent frame, with the lab on; nothing is saved by it (frame/projectEnvFrames.ts)
       const p = envProposalOf(d);
       return p ? { type: ENV_PROPOSED, ...p } : null;
+    }
+    case BOARD_MADE: { // Projects (labs): read only from a Canvas frame, with the lab on, in a project (frame/projectBoardFrames.ts)
+      const board = parseBoardId(d);
+      return board ? { type: BOARD_MADE, board } : null;
     }
     case "project.keep": // Projects (labs): the sender's own thing, with the lab on and only the person looking; an id and nothing else (frame/projectKeepFrames.ts)
       return typeof d.id === "string" && d.id.length > 0 && d.id.length <= 2048 && (d.project === undefined || (typeof d.project === "string" && /^pj_[a-z0-9]{8}$/.test(d.project)))
