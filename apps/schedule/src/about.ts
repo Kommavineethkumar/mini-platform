@@ -48,11 +48,19 @@ export function plannedFor(events: Stored[], input: unknown, now: number, incomp
 
 // ------------------------------------------------------------------ in the event's dialog
 
-/** The apps whose tasks an event can open, as a person says their names. An event for any other app says nothing about it. */
+/** The apps whose tasks an event can open, as a person says their names. An event for any other app but Reader says nothing about it. */
 export const BOARD_APP = "dev.mini.teamboard";
 const APPS: Record<string, string> = { [BOARD_APP]: "Board" };
 
+/** Reader's events are for several things, told apart by how their id begins (`<what>:<id>`). One not known here says nothing. */
+const READER_APP = "dev.mini.reader";
+const FROM_READER: Record<string, string> = { pass: "For words in Reader:" };
+
 export const aboutSaid = (about: EventAbout | undefined): string | null => {
+  if (about?.app === READER_APP) {
+    const what = about.task.slice(0, Math.max(0, about.task.indexOf(":")));
+    return Object.hasOwn(FROM_READER, what) ? FROM_READER[what] ?? null : null;
+  }
   const app = about && APPS[about.app];
   return app ? `For a task on ${app}:` : null;
 };

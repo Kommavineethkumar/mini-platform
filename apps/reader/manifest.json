@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.reader",
   "name": "Reader",
-  "version": "1.7.1",
+  "version": "1.8.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -742,6 +742,13 @@
       "title": "Labs: Team highlights",
       "description": "In a team workspace, share the passages you highlight in a PDF, and your notes on them. Teammates who have the same file and share theirs see each other's highlights on the page, in the reading view and in the Study panel, each in the person's colour with a mark of its own, and can reply. What came since you last looked is marked new. Nothing is sent until you choose to share, and the file itself never is. PDFs only. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsPassOn",
+      "type": "boolean",
+      "title": "Labs: Turn words into a task, event or card",
+      "description": "Select words in a PDF of your workspace to add them to Board, Schedule or Flashcards, with the title filled in from the words, and the day where they name one for certain. The page then shows what came of them: a pen mark round the words, and a note in the margin that says where the task or event stands now. Nothing is sent until you press Add, and the file never is. The marks stay on this device. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "capabilities": [
@@ -763,13 +770,27 @@
     },
     {
       "id": "shell.views",
-      "reason": "Open Notes when you choose Save PDF to Notes, Notes about this PDF or Send to Notes, and Canvas when you map a study"
+      "reason": "Open Notes when you choose Save PDF to Notes, Notes about this PDF or Send to Notes, Canvas when you map a study, and Board, Schedule or Flashcards when you go to what you made there from words in a PDF"
     },
     {
       "id": "shell.sidebar",
       "create": "Open a PDF",
       "reason": "Show the PDFs you have open and the ones you pin in Mini's sidebar",
       "privacy": "private"
+    },
+    {
+      "id": "actions.invoke",
+      "reason": "With Labs: Turn words into a task, event or card on. Add a task to Board, an event to Schedule or a card to Flashcards from words you select, only when you press Add: the words and, for a task or an event, the PDF's title and page, never the file or where it is kept. Take back an event or a card just added when you press Undo. Ask Schedule for open times when you make an event, and Board and Schedule how what you made from the open PDF stands now.",
+      "actions": [
+        "teamboard.task.create.v1",
+        "teamboard.tasks.list.v1",
+        "schedule.event.create.v1",
+        "schedule.event.undo.v1",
+        "schedule.time.open.v1",
+        "schedule.about.list.v1",
+        "flashcards.cards.add.v1",
+        "flashcards.cards.delete.v1"
+      ]
     }
   ]
 }
