@@ -40,7 +40,8 @@ export function useSheet(host: ReplaceHost, groups: readonly SheetGroup[], reset
   /** How the last job went takes the list's place until something is typed or looked for again. */
   const [showEnd, setShowEnd] = useState(false);
   const list = useRef<HTMLDivElement>(null), go = useRef<HTMLDivElement>(null), id = useId();
-  useEffect(() => { setTurned(new Set()); setAt(0); }, [reset]);
+  // Before the list can be pressed: an effect that ran after it was drawn took back a tick made right away.
+  useLayoutEffect(() => { setTurned(new Set()); setAt(0); }, [reset]);
 
   const rows = useMemo(() => groups.flatMap((g): Row[] => [...(g.title ? [{ g }] : []), ...g.files.flatMap((f): Row[] => [{ g, f }, ...f.matches.map((m) => ({ g, f, m }))])]), [groups]);
   const here = rows.length ? Math.min(at, rows.length - 1) : -1;

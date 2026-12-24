@@ -43,7 +43,7 @@ export function rectsFor(textDivs: readonly HTMLElement[], ranges: readonly Item
   let range: Range | null = null;
   for (const { item, start, end } of ranges) {
     const div = textDivs[item];
-    if (!div || !div.isConnected) continue;
+    if (!div?.isConnected) continue;
     const node = div.firstChild;
     if (!node || node.nodeType !== TEXT_NODE) continue;
     if (start < 0 || start > end || end > (node as Text).length) continue;

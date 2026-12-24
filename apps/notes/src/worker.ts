@@ -601,6 +601,7 @@ async function swapNote(ctx: WorkerCtx, was: Note | null, n: Note, expectedWorks
   } catch (e) { if (!unsupported(e)) throw e; await kv.set(ctx, n, expectedWorkspace); return true; }
 }
 type CreatedNote = NotesActions["notes.create.v1"]["output"];
+// region create
 /** Makes a note. `id`: one agreed on with others that may be making it too (`idTogether`); null when one of them already has. */
 async function createNote(input: NotesActions["notes.create.v1"]["input"], ctx: WorkerCtx, id?: string): Promise<CreatedNote | null> {
   if (input.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw Object.assign(new Error("Workspace changed; return to the original workspace to save."), { code: "conflict" });
@@ -637,6 +638,7 @@ async function createNote(input: NotesActions["notes.create.v1"]["input"], ctx: 
   // In a team's place Notes shows the team's notes, and this one is not among them: whoever reads the answer is told where it went.
   return { id: note.id, note: view(note), undo: { ...undo, input: { ...undo.input, expectedMark: markOf(note.text) } }, ...(isTeamWorkspace(ctx.context) ? { message: OWN_NOTE } : {}) };
 }
+// endregion
 
 /** The open to-dos of the notes edited last, newest note first, and whether there was more than a widget may read. */
 async function recentTodos(ctx: WorkerCtx, today: string): Promise<{ todos: Todo[]; more: boolean }> {
@@ -699,9 +701,7 @@ async function noteTitled(ctx: WorkerCtx, title: string): Promise<Note | undefin
 export const OWN_NOTE = "Saved to your own notes, on this device. Only you see it.";
 
 const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActions>({
-  // region create
   async "notes.create.v1"(input, ctx) { return (await createNote(input, ctx)) as CreatedNote; },
-  // endregion
 
   async "notes.list.v1"(input, ctx) {
     const limit = clampLimit(input?.limit, LISTED, LISTED_MOST);

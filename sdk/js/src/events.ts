@@ -69,7 +69,7 @@ export class EventsSocket implements EventBus {
 
   subscribe(type: string, cb: (e: MiniEvent) => void): () => void {
     let set = this.subs.get(type);
-    if (!set) this.subs.set(type, (set = new Set()));
+    if (!set) { set = new Set(); this.subs.set(type, set); }
     if (!set.has(cb)) {
       set.add(cb);
       this.count++;
@@ -285,7 +285,7 @@ export class MultiplexedEvents implements EventBus {
     }
     let set = this.subs.get(type);
     const addedType = !set;
-    if (!set) this.subs.set(type, (set = new Set()));
+    if (!set) { set = new Set(); this.subs.set(type, set); }
     set.add(cb);
     if (addedType) this.syncSubs();
     if (type === "hello" && this.muxConnected) {

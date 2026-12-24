@@ -8,6 +8,7 @@ import {
 import {
   type Book, type Category, CATEGORIES_MAX, categoryName, type Entry, findCategory, MONTH_MAX, NAME_MAX, newCategory, NOTE_MAX, OTHER, sameName, sum, visible, withCurrency, withNew,
 } from "./book";
+import { bringBack, copyFile, type CopyOut, deleteCopy, listCopies } from "./copies";
 import { FILE_MAX, type FileChoices, type FileRead, readFile, ROWS_MAX, toCsv } from "./csv";
 import { currencyOf, isCurrency } from "@mini/types/currencies";
 import { dayOf, isDay, isMonth, monthOf, monthTitle } from "./days";
@@ -96,6 +97,10 @@ export type Actions = {
   "spending.import.preview.v1": { input: FilesInput; output: PreviewOut };
   "spending.import.v1": { input: FilesInput; output: { id: string; added: number; alreadyHere: number; leftOut: number; months: string[]; message: string; undo?: Undo } };
   "spending.import.undo.v1": { input: { id: string }; output: { removed: number; message: string } };
+  "spending.copy.list.v1": { input: Record<string, never>; output: { copies: CopyOut[] } };
+  "spending.copy.restore.v1": { input: { id: string }; output: { added: number; message: string } };
+  "spending.copy.file.v1": { input: { id: string }; output: { name: string; text: string } };
+  "spending.copy.delete.v1": { input: { id: string }; output: { message: string } };
   "spending.launcher.month.v1": { input: Record<string, never>; output: LauncherAnswer };
   "spending.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
   "spending.widget.month.v1": { input: Record<string, never>; output: WidgetData };
@@ -544,6 +549,11 @@ export default defineWorker<Actions>({
     const stayed = file.count - removed;
     return { removed, message: `Took back ${entriesWord(removed)} from ${file.name}.${stayed > 0 ? ` ${stayed === 1 ? "1 you changed or deleted since was" : `${stayed} you changed or deleted since were`} left as ${stayed === 1 ? "it is" : "they are"}.` : ""}${categories ? ` ${categories === 1 ? "A category" : `${categories} categories`} it brought went too.` : ""}` };
   },
+
+  async "spending.copy.list.v1"(_input, ctx) { return { copies: await listCopies(ctx) }; },
+  async "spending.copy.restore.v1"(input, ctx) { return bringBack(ctx, input?.id); },
+  async "spending.copy.file.v1"(input, ctx) { return copyFile(ctx, input?.id); },
+  async "spending.copy.delete.v1"(input, ctx) { return deleteCopy(ctx, input?.id); },
 
   async "spending.launcher.month.v1"(_input, ctx) {
     const now = today(), month = monthOf(now);
