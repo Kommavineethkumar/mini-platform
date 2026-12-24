@@ -13306,6 +13306,13 @@
           "default": false
         },
         {
+          "key": "labsWrapUp",
+          "type": "boolean",
+          "title": "Labs: Wrap-up when a session ends",
+          "description": "When a live session ends, everyone still in it sees the top three cards revealed one after another, a credit for each person and what they brought, what happens next ready for Builder, Canvas or a checklist, and How it filled up, the board coming together again over time to play or scrub through. Hidden votes stay hidden until they are shown. Wrap-up in the recap opens it again. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsActivity",
           "type": "boolean",
           "title": "Labs: What's happening in a session",
