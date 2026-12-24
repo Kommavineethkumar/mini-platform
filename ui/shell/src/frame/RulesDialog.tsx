@@ -105,13 +105,15 @@ function Sheet({ scope, did }: { scope: CollabScope; did: boolean }) {
 
 function One({ rule, place, last, me, may, busy, onTurn, onChange }: { rule: Rule; place: Place; last?: Run; me: string; may: boolean; busy: boolean; onTurn: (on: boolean) => void; onChange: () => void }) {
   const words = rule.newer ? "A rule from a newer Mini" : ruleWords(withNames(rule, place)), gone = rule.newer ? null : missingIn(rule, place);
+  // Who added it is what the rule says; who changed it last is what the Portal says.
+  const changed = rule.changedBy === rule.by.id ? "" : rule.changedBy === me ? "you" : place.people.find((p) => p.id === rule.changedBy)?.name ?? "somebody who has left";
   return (
     <li class="rules-one" data-rule={rule.id} data-off={rule.on ? undefined : ""}>
       <div class="rules-words">
         <h3 tabIndex={-1}>{words}</h3>
         {may ? <Toggle on={rule.on} label={`${words}: ${rule.on ? "on" : "off"}`} disabled={busy} onChange={onTurn} /> : <span class="rules-state">{rule.on ? "On" : "Off"}</span>}
       </div>
-      <p>{rule.by.id && rule.by.id === me ? "You added this" : `Added by ${rule.by.name}`}{last ? `. Last ran ${agoInline(last.at)}` : ""}</p>
+      <p>{rule.by.id && rule.by.id === me ? "You added this" : `Added by ${place.people.find((p) => p.id === rule.by.id)?.name ?? rule.by.name}`}{changed ? `, last changed by ${changed}` : ""}{last ? `. Last ran ${agoInline(last.at)}` : ""}</p>
       {rule.newer && <p>It does not run in this Mini until you update it.</p>}
       {gone && <p class="rules-gone">{gone} That part does not go through.</p>}
       {may && !rule.newer && <div class="rules-acts"><Button size="sm" kind="ghost" label={`Change the rule: ${words}`} disabled={busy} onClick={onChange}>Change</Button></div>}

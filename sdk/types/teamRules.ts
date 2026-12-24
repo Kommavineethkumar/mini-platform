@@ -151,6 +151,9 @@ export function stepWords(s: Step): string {
 const listed = (all: readonly string[]): string => (all.length < 2 ? all.join("") : `${all.slice(0, -1).join(", ")}${all.length > 2 || all.some((a) => a.includes(",")) ? "," : ""} and ${all.at(-1)}`);
 /** "When a task is finished, add a task “Check it” for Priya and put it on the team shelf" */
 export const ruleWords = (r: RuleWords): string => `When ${whenWords(r.when)}, ${listed(r.does.map(stepWords))}`;
+/** The comment a rule writes. It goes out in the name of whoever set the rule off, to the board and to inboxes, so it starts with whose words
+ *  they are: a teammate's rule never sounds like that person, nor gives their answer ("Looks good.", "I have this.") for them. */
+export const saidBody = (s: { text: string; to?: Actor }): string => `${s.to ? `@{user:${s.to.id}} ` : ""}Team rule: ${s.text}`;
 /** The name of a task a rule adds: the team's words, and what it is about. A long name is cut at its end, never the words. */
 export function madeTitle(words: string, about: string, max: number): string {
   const all = [...`${words}: ${about}`];
@@ -184,7 +187,7 @@ export function withNames<T extends RuleWords>(r: T, place: { columns: readonly 
 /** What this person just did to a task, from the Portal's events of a few seconds, and the task as it is after them. */
 export interface TaskDid {
   added: boolean; moved: boolean; given: boolean;
-  now: { column: string; done: boolean; /** The person who has it. */ assignee: string | null };
+  now: { column: string; done: boolean; /** The person who has it. */ assignee: string | null; /** The bot that has it, by its address. */ bot?: string | null };
 }
 /** A task that was moved on again before the rule looked is where it is now, so the rule for the column in between leaves it. */
 export function fits(w: When, d: TaskDid): boolean {
@@ -211,7 +214,7 @@ export type Back =
   | { kind: "shelf" }
   /** Still as it was written, it goes, and with it what links it to the task. */
   | { kind: "note" | "event"; id: string; seq: number; link?: { id: string; seq: number } }
-  | { kind: "give"; was: string | null; to: string }
+  | { kind: "give"; /** A person, or the address of a bot. */ was: string | null; to: string }
   | { kind: "move"; was: string; to: string };
 export interface StepDone { /** What was done, or why it was not: "Added “Check it: Launch page” for Priya". */ words: string; ok: boolean; back?: Back }
 export interface RunItem { app: string; key: string; title: string }

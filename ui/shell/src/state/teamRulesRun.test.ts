@@ -43,10 +43,11 @@ vi.mock("../api/client", async (orig) => {
 const talk = vi.hoisted(() => ({ said: [] as string[], no: null as string | null, during: null as (() => void) | null }));
 vi.mock("./itemThread", async (orig) => ({
   ...(await orig<typeof import("./itemThread")>()),
-  answerThread: async (i: { key: string }, text: string) => { if (!talk.no) talk.said.push(`${i.key}: ${text}`); return talk.no; },
-  handQuietly: async (i: { key: string }, to: { id: string }) => { talk.during?.(); if (talk.no) return { ok: false, message: talk.no }; talk.said.push(`${i.key} to ${to.id}`); return { ok: true }; },
+  answerThread: async (i: { key: string }, text: string, _id: string, via?: string) => { if (!talk.no) talk.said.push(`${i.key}: ${text} (${via})`); return talk.no; },
+  handQuietly: async (i: { key: string }, to: { id: string }, note: string, _id: string, via?: string) => { talk.during?.(); if (talk.no) return { ok: false, message: talk.no }; talk.said.push(`${i.key} to ${to.id}: ${note} (${via})`); return { ok: true }; },
 }));
 
+import { looksGoodNote, type HandoverComment } from "@mini/briefs/handover";
 import { activeTeamScope } from "./itemDiscussions";
 import { apps, contexts, status, toasts } from "./store";
 import { rulesSheet } from "./teamRulesOpen";
@@ -85,7 +86,7 @@ describe("when it runs", () => {
     task("t1", { title: "Launch page" });
     await move("t1", "done");
     expect(portal.calls).toEqual(["POST workspaces/ws/tasks", "COMMENT tasks/t1/comments"]);
-    expect(portal.bodies).toEqual([{ title: "Check it: Launch page", via: "Team rule", assignee: "user:u_priya", due: "2027-03-02" }, { body: "@{user:u_priya} Please look", via: "Team rule" }]);
+    expect(portal.bodies).toEqual([{ title: "Check it: Launch page", via: "Team rule", assignee: "user:u_priya", due: "2027-03-02" }, { body: "@{user:u_priya} Team rule: Please look", via: "Team rule" }]);
     expect(did()).toEqual([["Added the task “Check it: Launch page” for Priya", "Wrote “Please look” on it and told Priya", "Put it on the team shelf"]]);
     expect(runs()[0]).toMatchObject({ rule: "r", state: "done", who: BEN, item: { key: "t1", title: "Launch page" }, words: "When a task is finished, add a task “Check it” for Priya, due the next day, write “Please look” on it and tell Priya, and put it on the team shelf" });
     expect(Object.values(portal.rooms.shelf ?? {})[0]?.value).toMatchObject({ key: "t1", via: "Team rule" });
@@ -113,6 +114,14 @@ describe("when it runs", () => {
     heard(ev("task.created", "t2"));
     await settle();
     expect(runs().filter((r) => r.item.key === "t2")).toEqual([]);
+  });
+  it("never writes in that person's own voice: their answer to somebody stays theirs to give", async () => {
+    rule("r", { when: { on: "done" }, does: [{ do: "say", text: "Looks good." }] });
+    task("t1");
+    await move("t1", "done");
+    expect(portal.bodies.map((b) => b.body)).toEqual(["Team rule: Looks good."]);
+    const read = (body: string) => looksGoodNote({ id: "c", author: BEN, body, createdAt: 1 } satisfies HandoverComment);
+    expect([read("Looks good."), read(String(portal.bodies[0]?.body))]).toEqual(["", undefined]);
   });
   it("leaves out what is so already, and says nothing when that is all", async () => {
     rule("r", { when: { on: "moved", column: REVIEW }, does: [{ do: "give", to: PRIYA }] });
@@ -209,6 +218,13 @@ describe("taking it back", () => {
     expect(runs()[0]?.state).toBe("undone");
     expect(toasts.value.at(-1)?.text).toBe("What the rule did is taken back");
   });
+  it("gives a task back to the bot that had it", async () => {
+    rule("r", { when: { on: "moved", column: REVIEW }, does: [{ do: "give", to: PRIYA }] }); task("t1", { assignee: "bot:u_ben/triage" });
+    await move("t1", "review");
+    expect(portal.tasks.t1?.assignee).toBe("user:u_priya");
+    await undo();
+    expect(portal.tasks.t1?.assignee).toBe("bot:u_ben/triage");
+  });
   it("leaves what somebody has worked on since", async () => {
     rule("r", ALL); task("t1");
     await move("t1", "review");
@@ -232,7 +248,7 @@ describe("about any item", () => {
     expect(portal.calls).toEqual(["POST workspaces/ws/tasks"]);
     expect(portal.bodies[0]).toMatchObject({ title: "Send it out: Offsite plan", assignee: "user:u_priya", via: "Team rule" });
     expect(portal.bodies[0]?.notes).toMatch(/^About “Offsite plan”: mini:\/\/open/);
-    expect(talk.said).toEqual(["n1: @{user:u_priya} Ready to go", "n1 to u_priya"]);
+    expect(talk.said).toEqual(["n1: @{user:u_priya} Team rule: Ready to go (Team rule)", "n1 to u_priya: a team rule passed this on. (Team rule)"]);
     expect(did()).toEqual([["Added the task “Send it out: Offsite plan” for Priya", "Wrote “Ready to go” on it and told Priya", "Handed it to Priya"]]);
     const t = toasts.value.find((x) => x.action === "Undo"); t?.onAction?.(); await wait(200);
     expect(toasts.value.at(-1)?.text).toBe("Taken back, except what was written and who it was handed to");
@@ -240,7 +256,7 @@ describe("about any item", () => {
   it("counts only the last word: an answer that is changed or taken back is not one", async () => {
     rule("g", { when: { on: "good" }, does: [{ do: "say", text: "Good" }] }); rule("c", { when: { on: "changes" }, does: [{ do: "say", text: "Changes" }] });
     happened(note(), { m: "good" }); await wait(500); await act({ m: "changes" });
-    expect(talk.said).toEqual(["n1: Changes"]);
+    expect(talk.said).toEqual(["n1: Team rule: Changes (Team rule)"]);
     happened(note({ key: "n2" }), { m: "good" }); await wait(500); await act(null, { key: "n2" });
     expect(talk.said).toHaveLength(1);
   });
@@ -264,7 +280,7 @@ describe("about any item", () => {
     rule("g", { when: { on: "good" }, does: [{ do: "hand", to: PRIYA }] }); rule("h", { when: { on: "handed" }, does: [{ do: "say", text: "Yours now" }] });
     talk.during = () => happened(note(), { m: "handed", to: PRIYA });
     await act({ m: "good" });
-    expect(talk.said).toEqual(["n1 to u_priya"]);
+    expect(talk.said).toEqual(["n1 to u_priya: a team rule passed this on. (Team rule)"]);
     await act({ m: "good" }, { key: "c1", appId: "dev.mini.canvas", discussion: false });
     expect(did()[0]).toEqual(["Not handed to Priya: it has no discussion"]);
     talk.no = "You can read this discussion but not write in it.";

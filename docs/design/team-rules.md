@@ -21,6 +21,8 @@ A rule cannot finish a task. Only a person can say that work is done, and the Po
 
 A rule runs **in the Mini of the person who did what starts it, as them**. The Portal checks each step as it checks a press of theirs, so a rule can never open, change or show what they could not. It acts only in the place the work was done in, so nothing is shown to somebody who could not see it there. There is no account of its own with more rights.
 
+The words of a comment are the team's, not theirs, so it starts with "Team rule:" on the board and in every inbox (`saidBody`). It answers nothing for them: a rule that writes "Looks good." is no review, and what a teammate asked them there stays unread. In the discussion of a note or a page it is the same, and a hand-over says that a team rule passed it on.
+
 What this costs: when that person did it from somewhere Mini is not running, the rule waits until their Mini is open again, up to a day. After that it is left.
 
 - **Not in a chain.** What a rule writes carries `via: "Team rule"`. An event with that in its detail starts nothing.
@@ -35,8 +37,9 @@ What this costs: when that person did it from somewhere Mini is not running, the
 
 - The person who set it off reads a notice with **Undo** and **Show rules**.
 - **What they did** lists the last 100 runs of a month: the item, each step and whether it went through, who set it off, and when. Everybody in the place can read it. Your own can be taken back there.
-- Undo deletes the task, note or event it added unless somebody has touched it, gives the task back, moves it back, and takes it off the shelf if the rule put it there. What was written and who an item was handed to stay, because they were read.
+- Undo deletes the task, note or event it added unless somebody has touched it, gives the task back to the person or bot that had it, moves it back, and takes it off the shelf if the rule put it there. What was written and who an item was handed to stay, because they were read.
 - Each rule has a switch, for everybody. **Run these rules for what I do** is a person's own switch, and only their own word counts for it.
+- Each rule says who added it, and who changed or switched it last by the Portal's word.
 - Whoever may only look, and guests, read the rules and what they did, and have no controls.
 
 ## From one app to another

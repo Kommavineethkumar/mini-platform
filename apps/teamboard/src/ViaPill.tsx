@@ -8,9 +8,9 @@ import { RULE_VIA } from "@mini/types/teamRules";
 /** `null`: Board itself wrote it, which goes without saying. */
 export function viaWords(via: string): { text: string; agent: boolean } | null {
   if (via === "dev.mini.teamboard") return null;
-  // The team set the rule, and what this person did set it off: nobody else was at work.
-  if (via === RULE_VIA) return { text: "by a team rule", agent: false };
   if (via === "dev.mini.agent") return { text: "via Agent", agent: true };
+  // What a rule of the team did for somebody (docs/design/team-rules.md): no agent had a hand in it.
+  if (via === RULE_VIA) return { text: "via a team rule", agent: false };
   const name = viaName(via);
   return name === via ? { text: `via ${via}`, agent: true } : { text: `from ${name}`, agent: false };
 }

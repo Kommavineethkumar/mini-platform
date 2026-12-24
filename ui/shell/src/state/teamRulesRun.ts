@@ -9,7 +9,7 @@
 // what this window saw them do (`happened`).
 import type { CollabScope, MiniEvent } from "@mini/types";
 import { TEAMBOARD_APP } from "./inboxLogic";
-import { RULE_VIA, fits, fitsMoment, madeTitle, needless, offFor, oldRuns, ruleLine, rulesOf, ruleWords, runId, runValue, runsOf, undoable, type Back, type Moment, type Rule, type Run, type RunItem, type Step, type StepDone, type TaskDid, type When } from "@mini/types/teamRules";
+import { RULE_VIA, fits, fitsMoment, madeTitle, needless, offFor, oldRuns, ruleLine, rulesOf, ruleWords, saidBody, runId, runValue, runsOf, undoable, type Back, type Moment, type Rule, type Run, type RunItem, type Step, type StepDone, type TaskDid, type When } from "@mini/types/teamRules";
 import { HostError, api, explain } from "../api/client";
 import { readCoreRoom, writeCoreRoom } from "./coreRooms";
 import { teamOfRow } from "./itemDiscussions";
@@ -63,12 +63,12 @@ export function heard(ev: MiniEvent): void {
 }
 const cause = (w: When, it: Doing): Seen | undefined => (w.on === "added" ? it.added : w.on === "given" ? it.given : it.moved);
 
-interface TaskNow { id: string; title: string; column: string; assignee: string | null; updatedAt: number; createdAt: number; comments: number; done: boolean; projectId: string }
+interface TaskNow { id: string; title: string; column: string; assignee: string | null; bot: string | null; updatedAt: number; createdAt: number; comments: number; done: boolean; projectId: string }
 async function readTask(account: string, id: string): Promise<TaskNow | null> {
   const r = await api.portal<unknown>(account, "GET", `tasks/${encodeURIComponent(id)}`), t = isObj(r) && isObj(r.task) ? r.task : null, standing = isObj(r) && isObj(r.standing) ? r.standing : {};
   if (!t || !str(t.id) || !str(t.title)) return null;
   const who = str(t.assignee);
-  return { id: str(t.id), title: str(t.title), column: str(t.column), assignee: who.startsWith("user:") ? who.slice(5) : null, updatedAt: num(t.updatedAt), createdAt: num(t.createdAt), comments: num(t.commentCount), done: standing.done === true, projectId: str(t.projectId) };
+  return { id: str(t.id), title: str(t.title), column: str(t.column), assignee: who.startsWith("user:") ? who.slice(5) : null, bot: who.startsWith("bot:") ? who : null, updatedAt: num(t.updatedAt), createdAt: num(t.createdAt), comments: num(t.commentCount), done: standing.done === true, projectId: str(t.projectId) };
 }
 
 /** The rules of a place that are on, when this person may act there and has not switched them off for themselves. */
@@ -87,7 +87,7 @@ async function runRule(scope: CollabScope, rule: Rule, what: string, about: Abou
   const done: StepDone[] = [];
   for (const s of steps) {
     const r = await step(scope, s, about);
-    if (now && r.ok && (s.do === "give" || s.do === "hand")) now.assignee = s.to.id;
+    if (now && r.ok && (s.do === "give" || s.do === "hand")) { now.assignee = s.to.id; now.bot = null; }
     if (now && r.ok && s.do === "move") now.column = s.column.id;
     done.push(r);
   }
@@ -176,6 +176,8 @@ const lower = (s: string): string => s.charAt(0).toLowerCase() + s.slice(1).repl
 const why = (e: unknown): string => (e instanceof HostError && e.status === 403 ? "you may not do that here" : e instanceof HostError && e.code !== "upstream_error" ? explain(e).replace(/\.$/, "") : "Mini could not reach your team");
 const dayIn = (days: number): string => { const d = new Date(); d.setDate(d.getDate() + days); return dayKey(d.getTime()); };
 const enc = encodeURIComponent;
+/** What stands beside a hand-over: the team decided it, not the person whose name is on it. */
+const HANDED_BY_RULE = "a team rule passed this on.";
 
 /** Where a task that came of an item leads back to it. The board's own words for a link between two tasks are not a rule's to write. */
 const fromWords = (scope: CollabScope, item: RunItem): string => {
@@ -200,9 +202,9 @@ async function step(scope: CollabScope, s: Step, { item, words, now, mute }: Abo
         return (await keepQuietly(scope, { appId: item.app, viewId: "main", key: item.key, title: item.title, via: RULE_VIA })) ? { ok: true, words: "Put it on the team shelf", back: { kind: "shelf" } } : { ok: false, words: "Not put on the team shelf: it is full, or Mini could not reach your team" };
       }
       case "say": {
-        const body = `${s.to ? `@{user:${s.to.id}} ` : ""}${s.text}`;
+        const body = saidBody(s);
         if (!isTask && mute) return { ok: false, words: "Nothing was written on it: it has no discussion" };
-        const not = isTask ? void await api.portal(account, "POST", `${task}/comments`, { body, via: RULE_VIA }) : await answerThread({ scope, appId: item.app, key: item.key, title: item.title }, body, newClientId());
+        const not = isTask ? void await api.portal(account, "POST", `${task}/comments`, { body, via: RULE_VIA }) : await answerThread({ scope, appId: item.app, key: item.key, title: item.title }, body, newClientId(), RULE_VIA);
         if (not) return { ok: false, words: `Nothing was written on it: ${lower(not)}` };
         return { ok: true, words: `Wrote “${s.text}” on it${s.to ? ` and told ${s.to.name}` : ""}` };
       }
@@ -212,16 +214,16 @@ async function step(scope: CollabScope, s: Step, { item, words, now, mute }: Abo
           const ref = sharedRef(scope.key, item.app, item.key);
           byRule.add(ref);
           try {
-            const r = await handQuietly({ scope, appId: item.app, key: item.key, title: item.title }, s.to, "", newClientId());
+            const r = await handQuietly({ scope, appId: item.app, key: item.key, title: item.title }, s.to, HANDED_BY_RULE, newClientId(), RULE_VIA);
             return r.ok ? { ok: !r.warning, words: r.warning ? `Handed to ${s.to.name}. ${r.warning}` : `Handed it to ${s.to.name}` } : { ok: false, words: `Not handed to ${s.to.name}: ${lower(r.message)}` };
           } finally { byRule.delete(ref); }
         }
         await api.portal(account, "PATCH", task, { assignee: `user:${s.to.id}`, via: RULE_VIA });
-        return { ok: true, words: `Gave it to ${s.to.name}`, back: { kind: "give", was: now?.assignee ?? null, to: s.to.id } };
+        return { ok: true, words: `Gave it to ${s.to.name}`, back: { kind: "give", was: now?.assignee ?? now?.bot ?? null, to: s.to.id } };
       }
       case "give":
         await api.portal(account, "PATCH", task, { assignee: `user:${s.to.id}`, via: RULE_VIA });
-        return { ok: true, words: `Gave it to ${s.to.name}`, back: { kind: "give", was: now?.assignee ?? null, to: s.to.id } };
+        return { ok: true, words: `Gave it to ${s.to.name}`, back: { kind: "give", was: now?.assignee ?? now?.bot ?? null, to: s.to.id } };
       case "move":
         await api.portal(account, "PATCH", task, { column: s.column.id, via: RULE_VIA });
         return { ok: true, words: `Moved it to ${s.column.name}`, ...(now ? { back: { kind: "move", was: now.column, to: s.column.id } } : {}) };
@@ -257,7 +259,7 @@ async function takeBack(scope: CollabScope, item: RunItem, b: Back): Promise<boo
   const now = await readTask(account, b.kind === "task" ? b.id : item.key).catch((e) => { if (e instanceof HostError && e.status === 404) return null; throw e; });
   if (!now) return b.kind === "task";
   if (b.kind === "task") { if (now.updatedAt !== b.at || now.comments) return false; await api.portal(account, "DELETE", `tasks/${enc(b.id)}`); return true; }
-  if (b.kind === "give") { if (now.assignee !== b.to) return false; await api.portal(account, "PATCH", `tasks/${enc(item.key)}`, { assignee: b.was ? `user:${b.was}` : null, via: RULE_VIA }); return true; }
+  if (b.kind === "give") { if (now.assignee !== b.to) return false; await api.portal(account, "PATCH", `tasks/${enc(item.key)}`, { assignee: b.was && !b.was.includes(":") ? `user:${b.was}` : b.was, via: RULE_VIA }); return true; }
   if (now.column !== b.to) return false;
   await api.portal(account, "PATCH", `tasks/${enc(item.key)}`, { column: b.was, via: RULE_VIA });
   return true;

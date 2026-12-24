@@ -310,7 +310,7 @@ export function rowsOf(scope: CollabScope): ShelfRow[] {
     const blocked = blockedWords(app);
     return {
       id: e.id, key: e.key, title, appId: e.app, ...(app ? { app: app.manifest.name } : {}), ...(e.note ? { note: e.note } : {}),
-      by: `${e.by.id === scope.self?.id ? "you" : e.by.name}${e.via === RULE_VIA ? ", by a team rule" : e.via ? ` via ${e.via}` : ""}`, at: e.at, ...(blocked ? { blocked } : {}),
+      by: `${e.by.id === scope.self?.id ? "you" : e.by.name}${e.via === RULE_VIA ? " via a team rule" : e.via ? ` via ${e.via}` : ""}`, at: e.at, ...(blocked ? { blocked } : {}),
       open: () => {
         if (!blocked && openItemOf({ appId: e.app, key: e.key, viewId: e.view }, scope)) return true;
         toast(`${title} cannot be opened. ${blocked ?? "Its app did not open it."}`, { icon: "warn" });

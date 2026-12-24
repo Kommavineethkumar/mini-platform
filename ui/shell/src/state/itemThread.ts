@@ -237,7 +237,7 @@ const TOO_LONG = "That is too long for one comment. Split it in two.";
 const newId = (): string => `itm-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
 
 /** Send one message, in a channel made for it when there is none yet, and note it in the index. */
-async function say(t: Thread, body: string, clientId: string, then: (m: Message, by: Actor) => DiscussionChange, subject?: string): Promise<{ message: Message; noted: string | null }> {
+async function say(t: Thread, body: string, clientId: string, then: (m: Message, by: Actor) => DiscussionChange, subject?: string, via?: string): Promise<{ message: Message; noted: string | null }> {
   if (utf8Bytes(body) > MESSAGE_LIMITS.bodyBytes) throw new Error(TOO_LONG);
   const { item, ref } = t, by = meIn(item.scope);
   const open = thread.peek();
@@ -248,7 +248,7 @@ async function say(t: Thread, body: string, clientId: string, then: (m: Message,
     id = c.id;
     patch(ref, (now) => ({ conversation: c.id, names: { ...now.names, ...c.names } }));
   }
-  const r = await call<{ message?: unknown }>(item.scope, "POST", `conversations/${enc(id)}/messages`, { body, clientId, ...(subject ? { subject } : {}) });
+  const r = await call<{ message?: unknown }>(item.scope, "POST", `conversations/${enc(id)}/messages`, { body, clientId, ...(subject ? { subject } : {}), ...(via ? { via } : {}) });
   const message = parseMessage(r?.message);
   if (!message) throw new Error("The Portal did not answer properly.");
   patch(ref, (now) => ({ messages: withMessages(now, [message]) }));
@@ -309,10 +309,11 @@ export async function sendKept(item: DiscussedItem, picked: readonly Person[], b
 /** An item's thread while its sheet need not be open: only what sending needs. */
 const quietThread = (item: DiscussedItem, c: MailItem): Thread => ({ ref: refOf(item), item, status: "ready", conversation: c.id, canWrite: true, names: c.names ?? {}, messages: [], more: false, looked: {} });
 
-/** Write one line in an item's discussion while its sheet need not be open. The same `clientId` is the same message. Null when it went, else why not. */
-export async function answerThread(item: DiscussedItem, text: string, clientId: string): Promise<string | null> {
+/** Write one line in an item's discussion while its sheet need not be open. The same `clientId` is the same message. `via`: who wrote it
+ *  for this person, when they did not themselves. Null when it went, else why not. */
+export async function answerThread(item: DiscussedItem, text: string, clientId: string, via?: string): Promise<string | null> {
   try {
-    await say(quietThread(item, await join(item)), text, clientId, (m, by) => ({ kind: "said", seq: m.seq, at: m.at, by }));
+    await say(quietThread(item, await join(item)), text, clientId, (m, by) => ({ kind: "said", seq: m.seq, at: m.at, by }), undefined, via);
     return null;
   } catch (e) { return isReadOnly(e) ? "You can read this discussion but not write in it." : explain(e); }
 }
@@ -365,10 +366,10 @@ export async function undecide(t: Thread, id: string, back?: Decision): Promise<
 }
 
 /** Hand the item to someone: a message in the discussion that mentions them, and "With Priya, from Sara" for everyone. */
-export async function handOver(t: Thread, to: Actor, note: string, clientId: string): Promise<Said> {
+export async function handOver(t: Thread, to: Actor, note: string, clientId: string, via?: string): Promise<Said> {
   if (!userAddress(to.id)) return { ok: false, message: "That person cannot be reached from here." };
   try {
-    const { noted } = await say(t, handoverBody(to.id, note), clientId, (m, by) => ({ kind: "hand", seq: m.seq, at: m.at, by, to }), HANDOVER_SUBJECT);
+    const { noted } = await say(t, handoverBody(to.id, note), clientId, (m, by) => ({ kind: "hand", seq: m.seq, at: m.at, by, to }), HANDOVER_SUBJECT, via);
     itemDid(t.item, didHandOver(to.name));
     if (noted) return { ok: true, warning: `${to.name} was told, but Mini could not show the item as with them. ${noted}` };
     if (!(await notReached(t, [`user:${to.id}`], [])).length) { itemMoment(t.item, { m: "handed", to }); return { ok: true }; }
@@ -379,8 +380,8 @@ export async function handOver(t: Thread, to: Actor, note: string, clientId: str
   } catch (e) { return { ok: false, message: isReadOnly(e) ? "You can look here but not hand things over." : explain(e) }; }
 }
 /** The same while its sheet need not be open, as before somebody is away. The same `clientId` is the same message. */
-export async function handQuietly(item: DiscussedItem, to: Actor, note: string, clientId: string): Promise<Said> {
-  try { return await handOver(quietThread(item, await join(item)), to, note, clientId); }
+export async function handQuietly(item: DiscussedItem, to: Actor, note: string, clientId: string, via?: string): Promise<Said> {
+  try { return await handOver(quietThread(item, await join(item)), to, note, clientId, via); }
   catch (e) { return { ok: false, message: isReadOnly(e) ? "You can look here but not hand things over." : explain(e) }; }
 }
 /**
