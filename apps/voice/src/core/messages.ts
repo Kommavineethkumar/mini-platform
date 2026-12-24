@@ -80,8 +80,8 @@ export const spokenOf = (m: VoiceMessage): string => (m.state === "left" ? m.tex
 /** One line on where a message stands. */
 export function messageLine(m: VoiceMessage): string {
   switch (m.state) {
-    case "waiting": return m.tries ? `${m.who} is busy. It is next.` : "Sending…";
-    case "sending": return `${m.who} is on it`;
+    case "waiting": return m.tries ? "Busy now. This is next." : "Sending…";
+    case "sending": return "Working on it";
     case "answered": return m.reply ? "Answered" : "Done, with nothing to say back";
     case "failed": return m.why || "Not sent";
     case "left": return `From ${m.who}`;

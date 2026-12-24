@@ -40,6 +40,10 @@ A setup is the model, effort and mode for one kind of work, saved under a name: 
 
 Under `Last 7 days` on the Tasks page, a week over 200,000 tokens shows where most of them went and up to three suggestions: a bot that runs on its own a lot, a chat that has grown long, short answers on a costly model, or runs that failed. Each opens the place to change; nothing is changed for you. The advice comes from the run list (counts, times, models, titles) with no model call. `Ask the Agent about this…` puts the numbers in a new chat, not sent. The code is `apps/agent/src/core/usage-advice.ts`; the tests are `test/usage-advice.test.ts` and `test/usage-advice-ui.test.tsx`.
 
+## A bot that introduces itself
+
+When a task you type again and again also happens at about the same time on three different days, the card that offers a skill offers a bot too. `Meet the bot` shows its name, what it would be asked, when, which actions it would use and what each time has cost. `Add this bot` makes it; until then nothing exists. It may use only the actions those runs used, asking first, and it runs on its own only after `Turn on schedule` in its chat. If one of your bots already does this work, the card names that bot instead. No model call is made. The code is `apps/agent/src/core/bot-offer.ts`; the tests are `test/bot-offer.test.ts` and `test/bot-offer-card.test.tsx`.
+
 ## Tests and outside agents
 
 A test changes nothing real: the Test Bench, `mini agent --dry-run` and a trigger's dry run only simulate what Mini's own tools would do. An outside agent (Claude Code, Codex) works with its own tools, which Mini cannot hold back, so no test starts one, neither as the bot's model nor as its fallback or the model its check-in hands over to. The Test Bench says so before you press anything; give the bot another model to test it. If Mini cannot read the list of models, the test does not start. Real runs are unchanged. The code is `apps/agent/src/core/rehearsal.ts`; the tests are `apps/agent/test/rehearsal.test.ts`.

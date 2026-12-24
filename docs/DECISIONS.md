@@ -16,6 +16,25 @@ Eight ideas about how apps are built and extended, taken as refinements of what 
 | D115 | Background work from outside Mini | It stays off until the person turns it on, and the ready screen and the app's page say so, with the one press that does it. | No change to what may run. The offer is not shown where the organization blocks such services. |
 | D116 | Building an app together | Builder keeps an app for each session, known by its title, and never changes another session's app. A build that was cut short is told to the session as stopped. The feature stays in Labs. | A renamed session gets a new app at its next change, because the link says nothing else about a session. |
 
+## 2026-12-23: Portal setup, servers, the company's look and slides
+
+Ideas 15, 17 and 35 of the owner's list of 2026-12-23. The owner asked for the existing features to be refined and finished without step-by-step approval; these are the builder's calls, for the owner to change.
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D121 | Setting a portal up from a browser | The portal serves its own `/setup` page and prints a link to it. The page is two steps (your account; your team and who may join), then invitations. What the operator chose is stored in the portal and changed there or in the Portal app; a flag or variable given at start wins and shows as fixed. The one-time code stays the only way to become the operator. | A server needs no config file and no restart to be set up, and a configured one keeps doing what its file says. The page selects "People you invite", while a portal nobody set up in a browser keeps today's default (anyone may sign up), so existing servers do not change. The address comes from the browser that opened the page, unless that is only this computer. |
+| D122 | The portal's front page | `/` says what the address is and links to Mini's downloads; it leads to `/setup` while there is no operator. It showed the help for using Mini from another device, which stays at `/remote`. | Someone who is sent a team's address sees what to do with it. |
+| D123 | What an export to slides is | A PowerPoint file of shapes and text that can be edited, not pictures of them; Keynote, Google Slides and LibreOffice open the same file. A frame is a slide, because Present already shows frames as slides, so a board needs no second way to say what its slides are. PDF is left to the program the slides are opened in. | `ui/deck` (`@mini/deck`) writes the file without a dependency; Canvas is its first user. |
+| D150 | Whose look it is | A name, a colour and a logo belong to the **organisation**. Every team workspace and project of it shows them; a personal workspace has none (the workspace model, D86). They mark things that are the team's: its invitation page, its row in Mini, its slides. They never replace the person's own accent, which stays one choice on the root (CONVENTIONS, "The accent is set on the root only"). | One place to set it (Portal > Organisation), from a picture file or pasted SVG. No separate look per workspace: two looks for one team would have to be kept in step. The invitation page shows it only while the invitation can still be used, so a spent link does not say whose it was. |
+
+## 2026-12-24: Reaching the menu bar window (see "Opening it" in `docs/superpowers/specs/2026-12-24-menubar-ask-see-start-design.md`)
+
+The owner asked for the window to be useful from anywhere. The details are the builder's calls.
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D130 | A key opens the menu bar window from any app | ⌃⌘M on a Mac, Ctrl+Alt+J on Windows and Linux. It is one of the person's shortcuts (Settings › Shortcuts, also shown in Settings › Menu bar): changed, removed and reset like any other. The same key closes it. | Mini registers a second system-wide key beside search. When another app holds the key, it works only inside Mini and Settings says so. On a Mac the window takes the keyboard without bringing Mini forward, as the palette does, so closing it leaves the person in the app they were in. |
+
 ## 2026-12-24: Open apps in the sidebar (see `docs/design/open-apps.md`)
 
 Builder's calls, made while making open apps easy to switch between.

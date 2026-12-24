@@ -150,7 +150,7 @@ describe("the menu bar's box and switches", () => {
   it("asks, switches and stops for the menu bar", async () => {
     const e = env({ ask: vi.fn(), setSwitch: vi.fn(), stopWork: vi.fn(async () => true) });
     expect(await performGlanceAct(m, { kind: "ask", to: "agent", text: "hi" }, e, "menubar")).toEqual({ ok: true });
-    expect(e.ask).toHaveBeenCalledWith("agent", "hi");
+    expect(e.ask).toHaveBeenCalledWith("agent", "hi", undefined);
     expect(await performGlanceAct(m, { kind: "switch", name: "presenting", on: true }, e, "menubar")).toEqual({ ok: true });
     expect(e.setSwitch).toHaveBeenCalledWith("presenting", true, undefined);
     expect(await performGlanceAct(m, { kind: "stop", key: "k" }, e, "menubar")).toEqual({ ok: true });

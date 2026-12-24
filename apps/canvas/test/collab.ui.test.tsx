@@ -132,7 +132,8 @@ const click = async (b: Element | null) => { expect(b).toBeTruthy(); await act(a
 /** A toolbar control as a person reaches it: on the bar, or a row of the shape picker or the More menu. */
 const reachButton = async (label: string) => button(label) ?? await reach(label, host);
 const key = async (k: string, o: KeyboardEventInit = {}) => { await act(async () => { canvas().dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...o })); }); await tick(); };
-const rectsDrawn = () => drawn.filter((d) => d[0] === "rect").map((d) => d.slice(1));
+// A stroked edge is drawn on the middle of its screen pixel (render.ts `crispRect`): the pixel is where the shape is.
+const rectsDrawn = () => drawn.filter((d) => d[0] === "rect").map((d) => d.slice(1).map((v) => Math.floor(v as number)));
 const peerOf = (room: CanvasRoom, id: string) => room.presence().find((p) => p.id === id);
 
 describe("Canvas in a team workspace", () => {
@@ -6653,7 +6654,7 @@ describe("Comments on frames", () => {
     await mount(teamScope(role));
     const before = [net.log.length, net.room(FEEDBACK_ROOM).log.length];
     await click(await reachButton("Comments"));
-    await waitFor(() => expect(host.textContent).toContain("No comments yet."));
+    await waitFor(() => expect(host.textContent).toContain("No comments yet"));
     expect(host.textContent).toContain(role === "viewer" ? "Comments on this board appear here." : "Select a frame on the board to comment on it.");
     if (role === "viewer") {
       expect(host.textContent).toContain("You can read these comments but not add to them");
@@ -6665,14 +6666,14 @@ describe("Comments on frames", () => {
   it("does not call an offline Canvas comment list empty", async () => {
     await mount(teamScope("member"));
     await click(button("Comments"));
-    await waitFor(() => expect(host.textContent).toContain("No comments yet."));
+    await waitFor(() => expect(host.textContent).toContain("No comments yet"));
     const relay = net.room(FEEDBACK_ROOM);
     const before = relay.log.length;
     await act(() => relay.status("offline"));
     expect(host.textContent).toContain("Comments may be out of date.");
-    expect(host.textContent).not.toContain("No comments yet.");
+    expect(host.textContent).not.toContain("No comments yet");
     await act(() => relay.status("live"));
-    expect(host.textContent).toContain("No comments yet.");
+    expect(host.textContent).toContain("No comments yet");
     expect(relay.log).toHaveLength(before);
   });
 

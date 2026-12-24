@@ -69,6 +69,8 @@ export interface Draft {
   copyOf?: string;
   /** App notes (Labs): short lines the person keeps with this app, sent with every ask (core/appnotes.ts). */
   notes?: string[];
+  /** What this app's shared records are kept under (core/app/team.ts). Made once and never changed: another key is another set of records. */
+  teamKey?: string;
   /** BLD-05: per widget id, the data action and sizes the author chose in the Widget tab (core/widgetDesign.ts). */
   widgetDesign?: Record<string, import("./widgetDesign").WidgetDesign>;
 }

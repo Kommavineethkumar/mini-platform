@@ -3,6 +3,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { ago, Chip, Icon, ListRow } from "@mini/kit";
 import type { GlanceAct, GlanceLine, GlanceModel, GlanceRequest } from "../../state/glanceModel";
+import type { GlanceBot } from "../../state/glanceChat";
 import { menubarActivities } from "../../state/glanceModel";
 import { sendGlanceAct } from "../../state/glancePresenter";
 import { CLICK_GUARD_MS, UNDO_GLYPH } from "../../state/trustModel";
@@ -202,10 +203,12 @@ export function WorkingNow({ model }: { model: GlanceModel }) {
  * Chats and sessions to go back to. One of the Agent's chats goes on right here (`onHere`); one that has to stay in the Agent (a bot's,
  * a private one) opens there instead, as does everything else.
  */
-export function PickUp({ model, onHere }: { model: GlanceModel; onHere: () => void }) {
+export function PickUp({ model, onHere, onBot }: { model: GlanceModel; onHere: () => void; onBot: (b: GlanceBot) => void }) {
   const [going, setGoing] = useState("");
   const press = async (key: string, here?: true) => {
     if (going) return;
+    const bot = here && model.bots?.find((b) => key.endsWith(`\u001f${b.id}`));
+    if (bot) { onBot(bot); return; }
     if (!here) { open({ recent: key }); return; }
     setGoing(key);
     const r = await sendGlanceAct({ kind: "resume", key });
