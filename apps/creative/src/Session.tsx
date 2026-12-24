@@ -206,7 +206,8 @@ interface CardActions {
   keep(id: string, draft: CardDraft | null): void;
 }
 
-type CardDraft = { base: Card; text: string };
+/** A card's edit under way. `back`: it was left unfinished when the person went away from the session, and is open again. */
+export type CardDraft = { base: Card; text: string; back?: boolean };
 
 type LaneOption = { value: string; label: string };
 
@@ -405,9 +406,10 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
   // A card that moved lane while being edited opens in its new place with the draft; the keyboard follows if it was lost.
+  // An edit found again on coming back to the session waits quietly: opening a session never starts in a field.
   useLayoutEffect(() => {
     const a = document.activeElement;
-    if (draft !== null && (a === null || a === document.body)) el.current?.querySelector<HTMLTextAreaElement>(".card-edit textarea")?.focus();
+    if (draft !== null && !draft.back && (a === null || a === document.body)) el.current?.querySelector<HTMLTextAreaElement>(".card-edit textarea")?.focus();
   }, []);
   // Before the first paint, so the field's foot line shows with it and the card grows once, not twice.
   useLayoutEffect(() => {
@@ -666,7 +668,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
         </>
       ) : (
         <form class="card-edit" onSubmit={(e) => { e.preventDefault(); save(); }} onKeyDown={onEditKey}>
-          <CardField ariaLabel="Card text" value={draft.text} onInput={(v) => setDraft({ ...draft, text: v.slice(0, LIMITS.text) })} onEnter={save} />
+          <CardField ariaLabel="Card text" value={draft.text} onInput={(v) => setDraft({ base: draft.base, text: v.slice(0, LIMITS.text) })} onEnter={save} />
           {away !== undefined && <p class="card-text card-away" role="status">{EDIT_MOVED} {away}.</p>}
           {changed && <p class="card-text" role="alert">This card changed. Copy your draft before cancelling to review the new text: {card.text}</p>}
           <Button size="sm" kind="primary" type="submit" disabled={readonly || changed || draft.text.trim() === ""}>Save</Button>
@@ -1965,12 +1967,17 @@ interface SessionProps {
   /** What is typed in each lane's add field and not added yet, by `unsentKey`, kept by the app so that leaving the session and
    *  coming back finds the words where they were. Without it, each field starts empty. */
   unsent?: Map<string, string>;
+  /** The same for a card being edited: each edit whose words differ from the card's, by `unsentKey` with the card's id. */
+  unsaved?: Map<string, CardDraft>;
 }
 
-/** Where a lane's unsent words are kept (SessionProps.unsent). */
-export const unsentKey = (session: string, lane: string): string => `${session}\u0001${lane}`;
+/** Where a lane's unsent words, or a card's unsaved edit, are kept (SessionProps.unsent, unsaved). */
+export const unsentKey = (session: string, laneOrCard: string): string => `${session}\u0001${laneOrCard}`;
+/** The sessions these hold something for. */
+export const unfinishedIn = (...kept: readonly ReadonlyMap<string, unknown>[]): ReadonlySet<string> =>
+  new Set(kept.flatMap((m) => [...m.keys()].map((k) => k.slice(0, k.indexOf("\u0001")))));
 
-export function Session({ opening, onBack, rename, enter = false, origin, onSeeded, trail, unsent }: SessionProps) {
+export function Session({ opening, onBack, rename, enter = false, origin, onSeeded, trail, unsent, unsaved }: SessionProps) {
   const { room: openRoom, error } = useRoom<Item>(roomOf(opening.session), validItem);
   // The board follows who is here, not where every pointer is: with a crowd, pointer moves would redraw it all the time.
   // The live session and the play layer take `signalRoom`, which also hands on hands, reactions, waves and notes.
@@ -2263,6 +2270,16 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
 
   // Cards being edited here, by id (see CardActions.kept).
   const edits = useRef(new Map<string, CardDraft>());
+  // Those whose words differ from the card's are kept by the app too (SessionProps.unsaved), so they outlive this screen.
+  const keepUnsaved = useCallback((id: string, d: CardDraft | null) => {
+    const at = unsentKey(opening.session, id);
+    if (d && d.text !== d.base.text) unsaved?.set(at, { base: d.base, text: d.text }); else unsaved?.delete(at);
+  }, [unsaved, opening.session]);
+  // The edits left unfinished here on an earlier visit, by card.
+  const leftHere = useCallback((): [string, CardDraft][] => {
+    const here = unsentKey(opening.session, "");
+    return [...(unsaved ?? [])].flatMap(([at, d]): [string, CardDraft][] => (at.startsWith(here) ? [[at.slice(here.length), d]] : []));
+  }, [unsaved, opening.session]);
   // Cards kept in the lane shown while they are edited, though someone moved them to a lane not shown: id to the lane
   // they are kept in. Closing such an edit draws the board again, so the card goes to its lane.
   const held = useRef(new Map<string, string>());
@@ -2528,13 +2545,22 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       // The live session deduplicates focus and clears it on stop; an idle gesture does not publish.
       ctxRef.current.live?.lookAt(id);
     },
-    kept: (id) => edits.current.get(id) ?? null,
+    kept(id) {
+      const open = edits.current.get(id);
+      if (open) return open;
+      const left = ctxRef.current.room?.readOnly ? undefined : unsaved?.get(unsentKey(opening.session, id));
+      if (!left) return null;
+      const again = { ...left, back: true };
+      edits.current.set(id, again);
+      return again;
+    },
     keep(id, d) {
+      keepUnsaved(id, d);
       if (d) { edits.current.set(id, d); return; }
       edits.current.delete(id);
       if (held.current.has(id)) { letGone.current.add(id); letGo((n) => n + 1); }
     },
-  }), [failed, retried, host, patchCard, track, offerUndo, dropUndo]);
+  }), [failed, retried, host, patchCard, track, offerUndo, dropUndo, keepUnsaved, unsaved, opening.session]);
 
   // Dragging a card to another lane: the drop goes through act.move, as the menu's "Move to" does. Escape puts it back.
   const [dragging, setDragging] = useState<Dragging | null>(null);
@@ -2578,6 +2604,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const [drafts, setDrafts] = useState<{ id: string; text: string; reason: string }[]>([]);
   useLayoutEffect(() => {
     const retire = () => { addEpoch.current++; setDrafts([]); edits.current.clear(); heldEdits.current.clear(); };
+    // The room says these edits can no longer be saved: the app lets go of them too. Only leaving the session keeps them.
+    const forget = () => { for (const [id] of leftHere()) keepUnsaved(id, null); retire(); };
     const held = heldEdits.current;
     const off = [
       room?.subscribe("change", () => {
@@ -2597,9 +2625,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
         setDrafts((previous) => [...previous.filter((d) => d.id !== `offline-${id}`),
           { id: `offline-${id}`, text, reason: now === undefined ? EDIT_GONE_OFFLINE : EDIT_OVERTAKEN }]);
       }),
-      room?.subscribe("replaced", retire),
-      room?.subscribe("access", ({ readOnly }) => { if (readOnly) retire(); }),
-      room?.subscribe("status", ({ status }) => { if (status === "closed" || status === "access-removed") retire(); }),
+      room?.subscribe("replaced", forget),
+      room?.subscribe("access", ({ readOnly }) => { if (readOnly) forget(); }),
+      room?.subscribe("status", ({ status }) => { if (status === "access-removed") forget(); else if (status === "closed") retire(); }),
     ];
     return () => { for (const remove of off) remove?.(); retire(); };
   }, [room, opening.session, me.id]);
@@ -2637,12 +2665,14 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     setFind((f) => (finding(f) && !cardMatches({ text, by: ctxRef.current.me }, f) ? NO_FIND : f));
     add(lane, text, about);
   }, [add]);
-  // A card deleted by someone else while it was being edited here: what was written is kept to copy, as a failed add is.
+  // A card deleted by someone else while it was being edited here, or since it was left unfinished: what was written is kept
+  // to copy, as a failed add is.
   useEffect(() => {
     if (!ready || rs.room !== room) return;
-    for (const [id, d] of edits.current) {
+    for (const [id, d] of new Map([...(rs.readOnly ? [] : leftHere()), ...edits.current])) {
       if (cards.has(id)) continue;
       edits.current.delete(id);
+      keepUnsaved(id, null);
       const text = d.text.trim();
       if (text !== "" && text !== d.base.text) setDrafts((previous) => [...previous, { id: `edit-${id}`, text, reason: EDIT_GONE }]);
     }
