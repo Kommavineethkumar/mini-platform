@@ -513,7 +513,8 @@ function OneEntryMenu({ m, onClose, onSnooze, snooze }: EntryMenuProps) {
   const inProject = projectMenuFor([e], m), toTeam = shareRowMenu(e);
   // Pages across workspaces (labs.pagesacross): to another of the person's workspaces.
   useAcross();
-  const across = acrossMenuFor([e], mKeep things on Home (labs.keptOnHome): onto the home page, or off it.
+  const across = acrossMenuFor([e], m);
+  // Keep things on Home (labs.keptOnHome): onto the home page, or off it.
   const onHome = homeMenuFor(e);
   const shellRows = [true, inProject, onHome, toTeam, across, page, file, madeNote, fromChat, kin, front, beside, toAgent, stackLabel, linksLabel, unpin, liveCard, canSnooze, canClose].filter(Boolean).length
     + dangerActs.length + runDangerActs.length;
