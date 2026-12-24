@@ -2,9 +2,12 @@
 // pages, the reading view or the list. Finding tables (tableReader.ts, tables.ts) is fetched when one is first asked for.
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Block } from "../reading/model";
+import type { TableBox } from "./tables";
 import type { LabDeps } from "./useReaderLabs";
 
-export interface ShownTable { page: number; nth: number; rows: string[][]; header: boolean; unsure: boolean }
+export interface ShownTable { page: number; nth: number; rows: string[][]; header: boolean; unsure: boolean;
+  /** Where it and its cells stand, for one found on its page. */
+  box?: TableBox; spots?: (TableBox | null)[][] }
 export type TableBlock = Extract<Block, { type: "table" }>;
 export interface TablesApi {
   shown: ShownTable | null;

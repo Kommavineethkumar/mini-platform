@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.reader",
   "name": "Reader",
-  "version": "1.8.0",
+  "version": "1.10.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -723,6 +723,13 @@
       "default": false
     },
     {
+      "key": "labsTableMath",
+      "type": "boolean",
+      "title": "Labs: Work with a table on the page",
+      "description": "Rest on a column of figures in a PDF's table and its total is pencilled under the last one. Drag down over part of the column to add up only those cells, and press the figure for the average, the highest, the lowest or how many. When the table has a total of its own, a small tick says that it adds up, or a line says by how much it does not. Open in Tables saves the cells as a CSV file in the folder Tables from PDFs, only when you press it. Read on this device; percentages and mixed currencies are never added up. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsReferences",
       "type": "boolean",
       "title": "Labs: See what a reference points to",
@@ -755,7 +762,7 @@
     },
     {
       "id": "storage.kv",
-      "reason": "Remember your recent PDFs, where on the web each came from, reading position, the PDFs you pin and where you were in them, and reading preferences on this device"
+      "reason": "Remember your recent PDFs, where on the web each came from, reading position, the PDFs you pin and where you were in them, reading preferences, and which tables you saved for Tables, on this device"
     },
     {
       "id": "portal.api",
@@ -763,13 +770,21 @@
     },
     {
       "id": "shell.views",
-      "reason": "Open Notes when you choose Save PDF to Notes, Notes about this PDF or Send to Notes, Canvas when you map a study or put excerpts on a board, and the Browser when you choose Open the web page"
+      "reason": "Open Notes when you choose Save PDF to Notes, Notes about this PDF or Send to Notes, Canvas when you map a study or put excerpts on a board, the Browser when you choose Open the web page, and Tables when you choose Open in Tables"
     },
     {
       "id": "shell.sidebar",
       "create": "Open a PDF",
       "reason": "Show the PDFs you have open and the ones you pin in Mini's sidebar",
       "privacy": "private"
+    },
+    {
+      "id": "actions.invoke",
+      "reason": "With Labs: Work with a table on the page, save the cells of a PDF's table as a new CSV file in the folder Tables from PDFs with Files, only when you press Open in Tables, after you see the file's name. It never writes over a file",
+      "actions": [
+        "files.create.v1",
+        "files.folder.create.v1"
+      ]
     }
   ]
 }

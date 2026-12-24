@@ -1,14 +1,18 @@
-// The "Copy table" button by each table on a page of the page view (Labs, `labsCopyTable`). It shows while the pointer is on
+// The "Copy table" button by each table on a page of the page view (Labs, `labsCopyTable`), and with `labsTableMath` the figures
+// pencilled under its columns (tablemath/Pencil.tsx). It shows while the pointer is on
 // the table or the button has the focus, and always where there is no pointer to rest. A page is looked at once it has been
 // near the view for a moment, so turning pages fast reads nothing.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
 import type { Rotation } from "../core";
+import { lazyPanel } from "../lazyPanel";
 import type { PdfDocument } from "../pdf";
 import type { PageBox } from "../view/layout";
 import { readTables, type PageTable } from "./tableReader";
 import { turnBox } from "./tables";
 import type { LabsApi } from "./useReaderLabs";
+
+const Pencil = lazyPanel(() => import("../tablemath/Pencil").then((m) => m.Pencil));
 
 const REST_MS = 250;
 /** How far above a table the pointer still counts as on it, so the button can be reached. */
@@ -21,6 +25,7 @@ export function PageTables({ api, doc, box, rotation, label }: { api: LabsApi; d
   const { page } = box;
   useEffect(() => {
     let stop = false;
+    setTables((was) => (was.length ? [] : was)); // another PDF's tables do not stay on this one while it is read
     const t = setTimeout(() => { readTables(doc, page).then((found) => { if (!stop) setTables(found); }, () => { /* a page that cannot be read has no button */ }); }, REST_MS);
     return () => { stop = true; clearTimeout(t); };
   }, [doc, page]);
@@ -52,6 +57,7 @@ export function PageTables({ api, doc, box, rotation, label }: { api: LabsApi; d
           </div>
         );
       })}
+      {api.on.tableMath && <Pencil api={api} tables={tables} box={box} rotation={rotation} label={label} />}
     </div>
   );
 }

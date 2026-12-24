@@ -32,6 +32,7 @@ src/review.ts        document reviews: share plan, anchors, links, Portal client
 src/live/            live reviews: who else is reading, comments that arrive by themselves, following a teammate, the review as a shared item
 src/team/            team highlights (Labs): Study's excerpts shared with a team workspace, their marks, cards and replies
 src/reviewMarks/     review notes on the page (Labs): underlined passages and their numbered markers
+src/tablemath/       work with a table on the page (Labs): figures pencilled under a column, and the way to the Tables app
 src/worker.ts        library, progress, preferences, widget (QuickJS worker, no pdf.js)
 src/App.tsx          view, Chrome.tsx glass toolbar + sidebar, PageList.tsx canvases, Reflow.tsx article
 vendor/pdfjs/        pdf.js 4.5.136 (Apache-2.0), minified; see its README
@@ -81,6 +82,18 @@ do not matter, and `MarksLayer` draws it where Find's marks go.
   and an HTML table) or a CSV file, with formulas made inert. Known limits: names set over several columns go to the first of
   them, and cells closer together than about half a letter's height are read as one. A page of tens of thousands
   of words, such as a drawing, is given up on rather than hold the window.
+* **Work with a table on the page** (`labsTableMath`, `src/tablemath/`). The same tables, with either switch on; this one adds figures.
+  Rest on a column, or bring the keyboard to it, and its total is pencilled under it in the page; a drag down it, or Shift with the
+  arrow keys, adds up only those cells; a press on the figure turns it (average, highest, lowest, how many).
+  `figures.ts` reads a cell and adds exactly (whole numbers of the smallest unit, never floats): marks and groups of either kind,
+  negatives in brackets, note marks, dashes for nothing. A column whose decimal mark could be either is not offered, a cell that
+  cannot be read is left out and counted, two currencies are never added, percentages only averaged. `columns.ts` picks the columns
+  and checks the PDF's own total: "adds up" needs the sum, within one in the last place; "the total here is 10.00 more" is said only
+  when nothing else could explain it (no subtotals, deductions, rows set under others, unread cells, or a table that may go on from
+  the page before). Add to `test/tablemath-columns.test.ts` whenever it speaks wrongly. `Pencil.tsx` draws it, laid out straight and
+  turned with the page. **Open in Tables** (`desk.ts`) saves the cells as a new file in `Tables from PDFs/` with Files' actions, after
+  the name was shown, and opens it by Tables' view; it is not there without both apps. `store.ts` remembers the file, so the table's
+  "In Tables" mark opens the same one again.
 * **See what a reference points to** (`labsReferences`, `references.ts`). `Table 3`, `Section 4.2`, `Appendix B`, `footnote 7`, `[12]`
   and their like, matched to the one caption, heading, note or reference entry that carries the label. Nothing is offered for a
   label that is missing or found twice, or that names another document (`section 12 of the Act`). It has no panel and no More

@@ -320,6 +320,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   teammarks: "Share your PDF highlights with teammates who have the same file.",
   pagebeside: "Keep one page of a PDF in view while you read on.",
   copytable: "Copy a table from a PDF into a spreadsheet as real cells.",
+  tablemath: "Add up a column of a PDF's table on the page, or open the table in Tables.",
   pdfchanges: "Compare two versions of a PDF and go to each change.",
   keyfacts: "Lists the dates, amounts, duties and contacts in a PDF.",
   termsexplained: "Rest on a term in a PDF to see how the PDF defines it.",

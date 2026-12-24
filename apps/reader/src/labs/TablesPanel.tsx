@@ -2,6 +2,7 @@
 // and look over its cells. The pages are read from the one on screen outward, and the list fills as they are.
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { Spinner } from "@mini/kit";
+import { lazyPanel } from "../lazyPanel";
 import { extractionOrder } from "../reading/extract";
 import type { DocState } from "../session";
 import { onRowKey, PanelShell } from "./PanelShell";
@@ -10,6 +11,7 @@ import { readTables, type PageTable } from "./tableReader";
 import { turnBox } from "./tables";
 import type { LabsApi } from "./useReaderLabs";
 
+const ColumnFigures = lazyPanel(() => import("../tablemath/ColumnFigures").then((m) => m.ColumnFigures));
 const TITLE = "Tables in this PDF";
 /** Room left above a table that is gone to, as a share of the page. */
 const ABOVE = 0.06;
@@ -70,6 +72,7 @@ export function TablesPanel({ api, s, narrow }: { api: LabsApi; s: DocState; nar
               <span class="labs-meta"><span class="tbl-name">{t.rows.find((r) => r.filter(Boolean).length > 1)?.filter(Boolean).join(", ")}</span><span class="labs-page">p. {label(t.page)}</span></span>
               <span class="labs-sub">{tableSize(t.rows)}{t.unsure ? ", columns not certain" : ""}</span>
             </button>
+            {api.on.tableMath && <ColumnFigures api={api} table={t} label={label(t.page)} list />}
           </li>
         ))}
       </ol>
