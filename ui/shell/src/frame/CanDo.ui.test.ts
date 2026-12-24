@@ -79,7 +79,7 @@ describe("What your team can do", () => {
   it("lets what a job does wrap, so that larger text cuts none of it", () => {
     act(openCanDo);
     const rows = [...must(dialog()).querySelectorAll(".team-list .mini-lr")];
-    expect([rows.length, rows.every((r) => r.hasAttribute("data-wrap"))]).toEqual([10, true]);
+    expect([rows.length, rows.every((r) => r.hasAttribute("data-wrap"))]).toEqual([11, true]);
   });
 
   it("starts with what is in front, when the team can talk about it", async () => {

@@ -197,7 +197,7 @@ Somebody who makes a workspace is alone in it until they invite people, and that
 ## What your team can do
 
 Most of what a team has in Mini is found only by somebody who knows its name. "What your team can do here…" in the command bar, and the
-last row of "Here now" › More, name ten everyday jobs in three groups, each one press from what does it (`frame/CanDoDialog.tsx`,
+last row of "Here now" › More, name eleven everyday jobs in three groups, each one press from what does it (`frame/CanDoDialog.tsx`,
 `state/canDoStore.ts`).
 
 * **A job, not a feature.** "Find out who to ask", and never the name of a dialog. One short line under it says what is there.
