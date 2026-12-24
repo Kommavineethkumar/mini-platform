@@ -42,12 +42,32 @@ button.adm-stat:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 .adm-queue-head { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--pt-page-y) var(--sp-4) var(--sp-3) var(--pt-page-x); }
 /* A row's own inset keeps its words on the page's edge and its fill just outside it. */
 .adm-queue-rows { display: flex; flex-direction: column; padding: 0 var(--sp-2) var(--sp-3) calc(var(--pt-page-x) - var(--sp-25)); }
-.adm-queue-detail { display: flex; flex-direction: column; gap: var(--sp-4); min-height: 100%; box-sizing: border-box; padding: var(--pt-page-y) var(--pt-page-x); }
+.adm-queue-row {
+  appearance: none; border: 0; margin: 0; width: 100%; box-sizing: border-box; display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-2) var(--sp-25);
+  border-radius: var(--c-row-r, var(--r-md)); background: transparent; color: var(--ink); font: inherit; text-align: left; transition: background-color var(--dur-fast) var(--ease);
+}
+.adm-queue-row:hover { background: var(--c-row-hov-c, var(--hover)); }
+.adm-queue-row:active { background: var(--press); }
+.adm-queue-row[aria-current="true"] { background: var(--c-row-sel-c, var(--sel)); }
+.adm-queue-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+/* What is asked is the thing being decided on, so it may take a second line before it is cut. */
+.adm-queue-what { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+/* The request's own name starts where its cards start, not one row inset further in. */
+.adm-queue-title { padding-inline: 0; }
+.adm-queue-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: var(--sp-3); }
+.adm-queue-detail { display: flex; flex-direction: column; gap: var(--sp-4); flex: 1 0 auto; box-sizing: border-box; padding: var(--pt-page-y) var(--pt-page-x); }
 .adm-queue-find { display: flex; flex-direction: column; gap: var(--sp-15); padding: 0 var(--sp-4) var(--sp-3) var(--pt-page-x); }
 .adm-queue-find > p { margin: 0; font-size: var(--fs-sm); }
 .adm-queue-soon { display: block; font-size: var(--fs-meta); color: var(--warn-ink); }
-.adm-queue-main { flex: 1; min-width: 0; overflow: auto; container-type: inline-size; }
+.adm-queue-main { flex: 1; min-width: 0; overflow: auto; container-type: inline-size; display: flex; flex-direction: column; }
+/* Four cells in a row only where each has room for a few words. */
+.adm-queue-main .pt-card-cells { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@container (min-width: 720px) { .adm-queue-main .pt-card-cells { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 @container (min-width: 1000px) { .adm-queue-list { width: 360px; } }
+/* Nothing to show beside the list (it is empty, or its rows are decided where they stand): the list has the page to itself, with no blank half. */
+.adm-queue:has(> .adm-queue-main > .adm-queue-notes:empty:only-child) { display: block; height: auto; }
+.adm-queue:has(> .adm-queue-main > .adm-queue-notes:empty:only-child) > .adm-queue-list { width: auto; border: 0; }
+.adm-queue:has(> .adm-queue-main > .adm-queue-notes:empty:only-child) > .adm-queue-main { display: none; }
 @container (max-width: 640px) {
   .adm-queue { flex-direction: column; height: auto; }
   .adm-queue-list { width: auto; border-right: 0; border-bottom: 1px solid var(--hair); overflow: visible; }
