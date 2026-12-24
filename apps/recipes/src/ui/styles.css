@@ -53,14 +53,14 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   background: var(--raised);
   border: 0;
   border-radius: var(--c-card-r, var(--r-lg));
-  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
+  box-shadow: var(--c-card-sh, var(--card-shadow));
   color: var(--ink);
   font: inherit;
   transition: background var(--t-swap, 0ms), box-shadow var(--t-swap, 0ms);
 }
 /* One card under the other: each is as tall as its words, with no empty half. */
 .rc.compact .rc-grid > .rc-card { min-height: 0; }
-.rc-card:hover { background: var(--raised2); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair2)); }
+.rc-card:hover { background: var(--raised2); box-shadow: var(--c-card-sh, var(--card-lift)); }
 .rc-card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .rc-card .top { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
 .rc-card .title { flex: 1; min-width: 0; font-weight: var(--fw-semibold); font-size: var(--fs-body); letter-spacing: -.01em; color: var(--ink); overflow-wrap: anywhere; }
@@ -104,7 +104,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 }
 
 .rc-list { display: flex; flex-direction: column; gap: var(--sp-2); }
-.rc-list > .card, .rc-list > * { border-radius: var(--c-card-r, var(--r-lg)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); border: 0; background: var(--c-card-c, var(--raised)); }
+.rc-list > .card, .rc-list > * { border-radius: var(--c-card-r, var(--r-lg)); box-shadow: var(--c-card-sh, var(--card-shadow)); border: 0; background: var(--c-card-c, var(--raised)); }
 .rc-row { display: flex; align-items: center; gap: var(--sp-3); padding: 11px var(--sp-35); }
 .rc-row .main { flex: 1; min-width: 0; }
 .rc-row .t { display: block; font-weight: var(--fw-semibold); font-size: calc(13.5px * var(--text-scale)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -183,7 +183,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   padding: var(--sp-2) var(--sp-25);
   border-radius: var(--c-card-r, var(--r-md));
   background: var(--c-card-c, var(--raised));
-  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
+  box-shadow: var(--c-card-sh, var(--card-shadow));
   font-size: var(--fs-body);
 }
 .rc-app .grow { flex: 1; min-width: 0; font-weight: var(--fw-medium); }
@@ -286,7 +286,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   min-height: 40px;
   border-radius: var(--c-card-r, var(--r-md));
   background: var(--raised);
-  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
+  box-shadow: var(--c-card-sh, var(--card-shadow));
   font-size: calc(12.5px * var(--text-scale));
   transition: background var(--t-swap, 0ms);
 }
@@ -363,7 +363,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-evt-cap { font-size: var(--fs-sm); color: var(--muted); font-weight: var(--fw-medium); }
 .rc-evt-opt { display: flex; justify-content: space-between; gap: var(--sp-2); align-items: baseline; text-align: left; padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; cursor: pointer; }
 .rc-evt-opt:hover { background: var(--hover); }
-.rc-evt-opt[aria-pressed="true"] { background: var(--sel-strong); box-shadow: inset 0 0 0 1.5px var(--ink2); font-weight: var(--fw-medium); } /* style-ok: the chosen row's edge */
+.rc-evt-opt[aria-pressed="true"] { background: var(--sel-strong); box-shadow: inset 0 0 0 var(--bw-md) var(--ink2); font-weight: var(--fw-medium); } /* style-ok: the chosen row's edge */
 .rc-evt-opt code { overflow-wrap: anywhere; }
 .rc-evt-foot { display: flex; gap: var(--sp-2); }
 .rc-ev-in { display: flex; flex-direction: column; gap: var(--sp-15); }
@@ -459,8 +459,8 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 
 /* "Run a recipe on this" (ui/PickRecipe.tsx): one row a recipe. */
 .pk { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-2); }
-.pk-row { width: 100%; display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-25) var(--sp-3); border: 0; border-radius: var(--c-card-r, var(--r-md)); background: var(--raised); box-shadow: var(--c-card-sh, 0 0 0 var(--bw) var(--hair)); color: var(--ink); font: inherit; text-align: left; cursor: default; }
-.pk-row:hover { background: var(--raised2); box-shadow: var(--c-card-sh, 0 0 0 var(--bw) var(--hair2)); }
+.pk-row { width: 100%; display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-25) var(--sp-3); border: 0; border-radius: var(--c-card-r, var(--r-md)); background: var(--raised); box-shadow: var(--c-card-sh, var(--card-shadow)); color: var(--ink); font: inherit; text-align: left; cursor: default; }
+.pk-row:hover { background: var(--raised2); box-shadow: var(--c-card-sh, var(--card-lift)); }
 .pk-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .pk-row > svg { flex: none; color: var(--muted); }
 .pk-what { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
@@ -513,7 +513,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .wk-switch { display: flex; }
 .wk { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; container: rc-week / inline-size; }
 .wk-days { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--sp-2); }
-.wk-day { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; padding: var(--sp-2); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 var(--bw) var(--hair)); }
+.wk-day { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; padding: var(--sp-2); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 .wk-day.today { box-shadow: 0 0 0 var(--bw-md) var(--hair2); }
 .wk-date { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink2); font-variant-numeric: tabular-nums; }
 .wk-day.today .wk-date { color: var(--ink); }
@@ -663,7 +663,7 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 /* In a narrow window the words have a line to themselves, under the state and the time. */
 @media (max-width: 480px) { .rc-result-h { flex-wrap: wrap; } .rc-result-h > .rc-sub { margin-left: auto; } .rc-result-h > .sum { order: 1; flex-basis: 100%; } }
 /* What ran by itself since the person last looked, on top of Routines (ui/Away.tsx). */
-.rc-away { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-2) var(--sp-1) var(--sp-35); border-radius: var(--c-card-r, var(--r-lg)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); background: var(--c-card-c, var(--raised)); }
+.rc-away { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-2) var(--sp-1) var(--sp-35); border-radius: var(--c-card-r, var(--r-lg)); box-shadow: var(--c-card-sh, var(--card-shadow)); background: var(--c-card-c, var(--raised)); }
 .wk-switch + .rc-away { margin-bottom: var(--sp-3); }
 .rc-away > .btn { align-self: flex-start; }
 .aw-head { display: flex; align-items: center; gap: var(--sp-2); }

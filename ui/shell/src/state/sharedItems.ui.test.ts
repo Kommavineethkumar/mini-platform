@@ -96,6 +96,10 @@ describe("the messages", () => {
     expect(read({ type: "shared.did", words: "  added 3\ntasks. ", params: { x: 1 } })).toEqual({ type: "shared.did", words: "added 3 tasks" });
     for (const words of [undefined, "", 4, { a: 1 }, "\u202e"]) expect(read({ type: "shared.did", words })).toEqual({ type: "shared.did" });
   });
+  it("a change may name its item, clean or not at all", () => {
+    expect(read({ type: "shared.did", words: "took it", item: { key: "b1", title: " Camera ", scope: "x" } })).toEqual({ type: "shared.did", words: "took it", item: { key: "b1", title: "Camera" } });
+    for (const item of [null, "b1", {}, { key: "a\nb", title: "Camera" }, { key: "b1" }]) expect(read({ type: "shared.did", words: "took it", item })).toBeNull();
+  });
   it("lets through a clean item, null and the two asks, and drops the rest", () => {
     expect(read({ type: "shared.show", item: { key: "b1", title: "Launch", params: { x: 1 } } })).toEqual({ type: "shared.show", item: { key: "b1", title: "Launch" } });
     expect(read({ type: "shared.show", item: { key: "b1", title: "Launch", discussion: false } })).toEqual({ type: "shared.show", item: { key: "b1", title: "Launch", discussion: false } });

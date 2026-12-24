@@ -34,7 +34,7 @@ A date is:
 
 | Field | What it is |
 | --- | --- |
-| `id` | Yours, stable, at most 128 characters. One id for one date: the payment in May is another than the one in June. |
+| `id` | Yours, stable, at most 128 characters. One id for one date: the payment in May is another than the one in June. Keep it when that date moves to another day (so leave the day out of it): Schedule can then offer to move the time a person set aside for it. |
 | `title` | One line, at most 120 characters. |
 | `day` | The local day, `YYYY-MM-DD`; the first one if it runs over several. |
 | `until?` | The last day, included. Not together with `time`. |

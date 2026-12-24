@@ -3,7 +3,7 @@
 .canvas-app:has(.board-dock) { --bottom-inset: var(--dock-h, 60px); }
 /* One surface that grows. Its width is written by the script from the words; everything in it is laid out at the open width (--full), so
    nothing re-flows on the way. */
-.canvas-app .board-dock { position: absolute; left: 50%; bottom: var(--sp-3); z-index: 8; translate: -50% 0; overflow: hidden; border-radius: 22px; background: rgb(var(--mat-rgb) / .8); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), 0 0 0 1px var(--hair), var(--card-shadow); color: var(--ink); user-select: text; transition: width calc(var(--dur-slow) * 1.7) var(--ease), background-color var(--dur-slow), box-shadow var(--dur-slow); } /* style-ok: over the board and its marks (5), under the toasts (10); half its face, so the face is a circle; see-through at rest, solid when open */
+.canvas-app .board-dock { position: absolute; left: 50%; bottom: var(--sp-3); z-index: 8; translate: -50% 0; overflow: hidden; border-radius: 22px; background: rgb(var(--mat-rgb) / .8); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--card-lift); color: var(--ink); user-select: text; transition: width calc(var(--dur-slow) * 1.7) var(--ease), background-color var(--dur-slow), box-shadow var(--dur-slow); } /* style-ok: over the board and its marks (5), under the toasts (10); half its face, so the face is a circle; see-through at rest, solid when open */
 .canvas-app .board-dock[data-state="say"] { background: rgb(var(--mat-rgb) / .92); } /* style-ok: words need more behind them than a face */
 .canvas-app .board-dock[data-state="open"] { background: var(--mat-regular); box-shadow: var(--mat-rim), var(--pop-shadow); }
 .canvas-app .dock-top { display: flex; align-items: flex-start; width: var(--full); }
@@ -44,8 +44,8 @@
 .canvas-app .dock-about { background: var(--fill2); color: var(--ink); font-weight: 600; }
 .canvas-app .dock-about:hover { background: var(--sel-strong); }
 .canvas-app .dock-about:not(:hover) svg { color: var(--muted); }
-.canvas-app .dock-send { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: var(--r-lg); background: var(--ink); color: var(--ground-solid); }
-.canvas-app .dock-more .dock-send:hover { background: color-mix(in srgb, var(--ink) 84%, var(--ground-solid)); }
+.canvas-app .dock-send { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: var(--r-lg); background: var(--fill-sheen), var(--ink); box-shadow: var(--fill-shadow); color: var(--ground-solid); }
+.canvas-app .dock-more .dock-send:hover { background: var(--fill-sheen), color-mix(in srgb, var(--ink) 84%, var(--ground-solid)); }
 .canvas-app .dock-send:disabled { display: none; }
 .canvas-app .dock-tools { display: inline-flex; align-items: center; gap: var(--sp-1); }
 .canvas-app .dock-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-1); padding: var(--sp-1) var(--sp-2) var(--sp-15); color: var(--muted); }
@@ -58,7 +58,7 @@
 .canvas-app .dock-bar:is(:hover, :focus-within) i { height: 5px; }
 .canvas-app .dock-bar i[data-past] { background-size: 100% 100%; }
 .canvas-app .dock-bar i[data-now] { animation: dock-fill linear forwards; }
-.canvas-app .dock-back { position: absolute; left: var(--sp-3); bottom: calc(var(--sp-3) + var(--bottom-inset, 0px)); z-index: 7; display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: var(--r-round); background: rgb(var(--mat-rgb) / .8); box-shadow: 0 0 0 1px var(--hair); opacity: .7; transition: opacity var(--dur-base); } /* style-ok: over the board and its marks (5), under the toasts (10) */
+.canvas-app .dock-back { position: absolute; left: var(--sp-3); bottom: calc(var(--sp-3) + var(--bottom-inset, 0px)); z-index: 7; display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: var(--r-round); background: rgb(var(--mat-rgb) / .8); box-shadow: var(--pill-shadow); opacity: .7; transition: opacity var(--dur-base); } /* style-ok: over the board and its marks (5), under the toasts (10) */
 .canvas-app .dock-back:is(:hover, :focus-visible) { opacity: 1; }
 .canvas-app .film-drawing { position: absolute; z-index: 6; pointer-events: none; animation: film-in calc(var(--dur-slow) * 2.5) var(--dur-slow) var(--ease) backwards; } /* style-ok: over the board and its marks (5), under the toasts (10) */
 .canvas-app .film-drawing img { display: block; width: 100%; height: 100%; filter: drop-shadow(0 18px 28px rgb(0 0 0 / .22)); } /* style-ok: a soft shade under a floating drawing, in both themes */
@@ -93,4 +93,4 @@
 }
 :root[data-transparency="reduced"] .canvas-app .board-dock, :root[data-contrast="more"] .canvas-app .board-dock { background: var(--pop); -webkit-backdrop-filter: none; backdrop-filter: none; }
 @media (prefers-reduced-transparency: reduce) { :root:not([data-transparency="full"]) .canvas-app .board-dock { background: var(--pop); -webkit-backdrop-filter: none; backdrop-filter: none; } }
-@media (forced-colors: active) { .canvas-app .board-dock { border: 1px solid ButtonText; } }
+@media (forced-colors: active) { .canvas-app :is(.board-dock, .dock-back) { border: 1px solid ButtonText; } }
