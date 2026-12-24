@@ -20,7 +20,7 @@ describe("submission status filter", () => {
     expect(filterSubmissions(rows, "all")).toHaveLength(4);
   });
   it("shows the chips with counts and narrows the table", async () => {
-    const session = { org: { id: "org/one", name: "Org" }, role: "member", isOperator: false, me: { user: { id: "u1" } }, account: "a" } as unknown as Session;
+    const session = { org: { id: "org/one", name: "Org" }, role: "member", isOperator: false, me: { user: { id: "u1" } }, account: "a", nav: { section: "requests", params: {} } } as unknown as Session;
     document.body.append(root);
     act(() => render(h(SessionProvider, { session }, h(MyRequests, {})), root));
     await vi.waitFor(() => expect([...root.querySelectorAll("button")].some((b) => b.textContent === "My submissions")).toBe(true));

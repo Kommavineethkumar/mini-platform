@@ -74,7 +74,9 @@ describe("the way in", () => {
     await act(async () => { for (const cb of m.cbs["apps.changed"] ?? []) cb({}); }); await tick();
     await more();
     expect(menuRow("Add to-dos to Board…")).toBeUndefined();
-    expect(menuRow("Open Team board")).toBeTruthy();
+    // The note itself can still go on a task, so the row that only opens the board is not needed either.
+    expect(menuRow("Add to a task…")).toBeTruthy();
+    expect(menuRow("Open Team board")).toBeUndefined();
   });
   it("is not there for a note with nothing open", async () => {
     await start("# Done\n- [x] Order lunch"); await more();

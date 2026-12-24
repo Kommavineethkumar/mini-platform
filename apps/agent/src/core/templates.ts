@@ -166,6 +166,28 @@ export function findTemplate(name: string, templates: readonly PromptTemplate[] 
   return [...templates, ...BUILTIN_TEMPLATES].find((t) => t.name.toLowerCase() === n);
 }
 
+// ---------------------------------------------------------------- saved prompts
+
+/** The words of a saved prompt, as they were kept. */
+export const savedWords = (t: PromptTemplate): string => expandPromptTemplate(t.body, "");
+
+/** The saved prompt that holds this message, if it was kept. */
+export function savedPromptOf(text: string, templates: readonly PromptTemplate[] = []): PromptTemplate | undefined {
+  const words = text.trim();
+  return words ? templates.find((t) => t.saved && savedWords(t) === words) : undefined;
+}
+
+/** A message kept to send again: named after its first words (a number after a name that is taken), its "$" plain text. */
+export function savedPrompt(text: string, taken: readonly string[]): Omit<PromptTemplate, "id" | "createdAt"> {
+  const words = text.trim();
+  const slug = words.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().match(/[a-z0-9]+/g)?.slice(0, 4).join("-").slice(0, 34).replace(/-+$/, "") || "prompt";
+  const used = new Set(taken.map((n) => n.toLowerCase()));
+  let name = slug;
+  for (let n = 2; used.has(name); n++) name = `${slug}-${n}`;
+  const line = words.replace(/\s+/g, " ");
+  return { name, description: line.length > 100 ? `${line.slice(0, 99).trimEnd()}…` : line, body: words.replace(/\$/g, "$$$$"), saved: true };
+}
+
 // ---------------------------------------------------------------- @ mentions
 
 export type MentionKind = "file" | "skill" | "bot" | "memory" | "doc" | "run" | "tab" | "chat" | "history" | "note";

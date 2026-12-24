@@ -1,0 +1,113 @@
+// The "To-dos in notes" widget and what its box and tick boxes do to a note's text. Pure logic: worker.ts reads and saves.
+import { APP_ID, TASK_LINE, scanLines, titleOf, type UndoHint } from "../core";
+import { addDays, dateOf, openParam, setTodo, withoutDate, type Todo } from "./model";
+
+/**
+ * How far the widget looks, because a glance has 50 ms to work with: the notes edited last, the text it fetches at most, and
+ * the text of notes with an open box, whose every line is gone through.
+ */
+export const WIDGET_NOTES = 200;
+export const WIDGET_TEXT = 600_000;
+export const WIDGET_LINES_TEXT = 120_000;
+/** Longer lines are shown cut short and are ticked in their note: a widget's button does not carry a page of text. */
+const TICK_MOST = 500;
+
+export const TODO_CHANGED = "That to-do changed in its note since, so the note was left as it is. Open the note to tick it there.";
+/** Storage key of the note the widget's box writes to: `{ id }`. */
+export const TODO_NOTE_KEY = "todos.note";
+
+export interface TodoTick { id: string; line: number; text: string; done?: boolean }
+
+export interface TodosWidget {
+  kind: "list" | "empty"; title: string; updatedAt: number; value?: number; subtitle?: string;
+  glance: { text: string; icon: string; tint?: "warn" };
+  items?: {
+    id: string; title: string; subtitle?: string; tint?: "warn" | "danger"; icon: string; private: true;
+    open: { app: string; view: string; params: { noteId: string; todo?: string } };
+    action?: { id: string; label: string; icon: "check"; input: TodoTick; done: string; undo: { id: string; input: TodoTick } };
+  }[];
+  empty?: { text: string };
+  add: { id: string; label: string; field: string; placeholder: string; done: string };
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** A day in a few letters: Tomorrow, 29 Dec, 3 Jan 2028. Written out here because the worker's runtime has no `Intl`. */
+function dayLabel(day: string, today: string): string {
+  if (day === addDays(today, 1)) return "Tomorrow";
+  const d = dateOf(day);
+  const year = day.slice(0, 4) === today.slice(0, 4) || day <= addDays(today, 183) ? "" : ` ${d.getFullYear()}`;
+  return `${d.getDate()} ${MONTHS[d.getMonth()]}${year}`;
+}
+
+/** Today's first, so that a pile of old ones never hides them; then what is overdue, latest first; then what is ahead; then the rest as the notes come. */
+const rank = (t: Todo, today: string): number => (t.due === null ? 3 : t.due === today ? 0 : t.due < today ? 1 : 2);
+export function byUrgency(todos: readonly Todo[], today: string): Todo[] {
+  return todos.map((t, at) => ({ t, at, r: rank(t, today) }))
+    .sort((a, b) => a.r - b.r || (a.r === 1 ? (b.t.due ?? "").localeCompare(a.t.due ?? "") : (a.t.due ?? "").localeCompare(b.t.due ?? "")) || a.at - b.at)
+    .map((x) => x.t);
+}
+
+/** `todos` come from the notes read, newest note first. `more`: there are notes or text the widget did not get to. */
+export function todosWidget(todos: readonly Todo[], today: string, { limit = 8, more = false, now = Date.now() } = {}): TodosWidget {
+  const title = "To-dos in notes";
+  const add = { id: "notes.todo.add.v1", label: "Add a to-do", field: "text", placeholder: "Add a to-do", done: "Added to your To-dos note" };
+  if (!todos.length) {
+    return { kind: "empty", title, updatedAt: now, glance: { text: "No open to-dos", icon: "check" }, add,
+      empty: { text: more ? "No open to-dos in the notes you edited last." : "No open to-dos in your notes. Add one, or start a line in a note with “- [ ]”." } };
+  }
+  const due = todos.filter((t) => t.due !== null && t.due <= today).length;
+  const count = `${todos.length}${more ? "+" : ""}`;
+  const items = byUrgency(todos, today).slice(0, limit).map((t) => {
+    const words = t.due ? withoutDate(t.shown, t.due, today) : t.shown;
+    const late = t.due !== null && t.due < today;
+    // The day leads the second line, not a badge: beside a badge a narrow card has no room for the words themselves.
+    const when = t.due === null ? "" : late ? `Overdue since ${dayLabel(t.due, today)}` : t.due === today ? "Today" : dayLabel(t.due, today);
+    const input = { id: t.noteId, line: t.line, text: t.text };
+    const short = t.text.length <= TICK_MOST;
+    const from = [when, t.note === t.shown ? "" : t.note.slice(0, 80)].filter(Boolean).join(" · ");
+    return {
+      id: `${t.noteId}:${t.line}`, title: words.slice(0, 160), ...(from ? { subtitle: from } : {}), icon: "note", private: true as const,
+      ...(late ? { tint: "danger" as const } : t.due === today ? { tint: "warn" as const } : {}),
+      open: { app: APP_ID, view: "main", params: { noteId: t.noteId, ...(short ? { todo: openParam(t) } : {}) } },
+      ...(short ? { action: { id: "notes.todo.set.v1", label: "Done", icon: "check" as const, input: { ...input, done: true }, done: "Ticked in the note", undo: { id: "notes.todo.set.v1", input: { ...input, done: false } } } } : {}),
+    };
+  });
+  return {
+    kind: "list", title, updatedAt: now, value: todos.length, subtitle: due ? `to-dos, ${due} due` : todos.length === 1 ? "to-do" : "to-dos",
+    glance: due ? { text: `${due} due, ${count} open`, icon: "check", tint: "warn" } : { text: `${count} open to-do${todos.length === 1 ? "" : "s"}`, icon: "check" },
+    items, add,
+  };
+}
+
+/** The note's text with the to-do ticked (or open again), or the reason it was left alone. */
+export function tickIn(text: string, input: TodoTick): string {
+  if (!Number.isSafeInteger(input?.line) || input.line < 0) throw new Error('"line" must be a line number, 0 for the first');
+  if (typeof input.text !== "string" || !input.text) throw new Error('"text" must be the words after the box');
+  const next = setTodo(text, { line: input.line, text: input.text }, input.done !== false);
+  if (!next) throw new Error(TODO_CHANGED);
+  return next.text;
+}
+
+export const undoTick = (input: TodoTick, note: string): UndoHint =>
+  ({ action: "notes.todo.set.v1", input: { id: input.id, line: input.line, text: input.text, done: input.done === false }, title: `${input.done === false ? "Tick" : "Untick"} a to-do in “${titleOf(note)}”` });
+
+/** What was typed, as the words of one to-do: one line, without a box or bullet typed with it. */
+export function todoWords(v: unknown): string {
+  if (typeof v !== "string") throw new Error('"text" must be a string');
+  const words = v.replace(/\s+/g, " ").trim().replace(/^(?:[-*+] )?(?:\[[ xX]?\] ?)?/, "").trim();
+  if (!words) throw new Error("Write what there is to do.");
+  if (words.length > 2000) throw new Error("That is too long for one to-do. Write it as a note.");
+  return words;
+}
+
+/** A note with one more to-do, after the last one it has (an indented part of a to-do included), else at its end. */
+export function withTodo(text: string, words: string): string {
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const lines = text.split(/\r?\n/);
+  let last = -1;
+  scanLines(text).forEach((l, i) => { if (!l.code && TASK_LINE.test(l.text)) last = i; });
+  if (last >= 0) { lines.splice(last + 1, 0, `- [ ] ${words}`); return lines.join(eol); }
+  const body = text.replace(/\s+$/, "");
+  return `${body}${body ? `${eol}${eol}` : ""}- [ ] ${words}`;
+}
+export const newTodoNote = (words: string): string => `To-dos\n\n- [ ] ${words}`;

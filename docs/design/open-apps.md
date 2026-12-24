@@ -68,7 +68,7 @@ A row's items come from the app (`shell.sidebar`, CONTRACT § 3.4). These apps l
 
 **Boards of your own.** Canvas had one board per workspace or project. A new board is a room on this device, the same kind that Copy already made; until now such a copy could not be found again once its pane was closed. Boards have a name, changed in the header or with Rename… in the row's menu. Delete board takes it off the list at once, offers Undo for ten seconds, and then empties it. These boards are not shared with a team; the shared board stays the place for that.
 
-**One view for each thing open** (`sdk/js/src/openItems.ts`). Files, Reader, Moldable, Recipes and Board share one small module for this. A view shows one thing (a folder, a PDF, a page, a recipe being written, a task) and says so with a row it owns. A press on the row of something else never takes its place: that opens in a view of its own, and the first stays as it was, with what was typed in it. A row stays when its view goes, and opens the thing again. What the Agent, another app or a link opens in Files or Reader goes into a view that is there, and what that view showed keeps its row. At most 20 are kept, the ones left alone longest go first. An app that lists other rows as well publishes those with `setRest`, because `set` would take the open ones away.
+**One view for each thing open** (`sdk/js/src/openItems.ts`). Files, Reader, Moldable, Recipes and Board share one small module for this. A view shows one thing (a folder, a PDF, a page, a recipe being written, a task) and says so with a row it owns. A press on the row of something else never takes its place: that opens in a view of its own, and the first stays as it was, with what was typed in it. A row stays when its view goes, and opens the thing again. What the Agent, another app or a link opens in Files or Reader goes into a view that is there, and what that view showed keeps its row. A task on another project's board opens in a pane beside when the open task has unsaved words, since showing it here would take the whole window to that board. At most 20 are kept, the ones left alone longest go first. An app that lists other rows as well publishes those with `setRest`, because `set` would take the open ones away.
 
 **Long lists fold.** Past the newest five, an app's open items wait behind "More", under an open app and in every layout's own list, whether the app is open or not. The one on screen, and one that works or waits for the person, always shows.
 
@@ -76,7 +76,7 @@ A row's items come from the app (`shell.sidebar`, CONTRACT § 3.4). These apps l
 | --- | --- | --- |
 | Files | Each folder or file the person went to, one per view; going on to another folder renames it | Open another folder |
 | Reader | Each open PDF of the workspace; a pinned one keeps its pin's row only | Open a PDF |
-| Moldable | Each notebook page the person opened | New page |
+| Moldable | Each notebook page and code file the person opened, and the script in Play once it is edited or run | New page |
 | Recipes | A recipe being written or changed and not saved yet, beside the running and recent ones | New recipe |
 | Board | An open task that is not one of the person's own, which have a row already | New task |
 | Terminal | Each session, by its folder and the program that runs in it, counted when two read the same. They all keep running in one view | New session |

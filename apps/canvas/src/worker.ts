@@ -6,7 +6,7 @@ import type { BoardKit } from "@mini/boardkit";
 import { chatBoard } from "./chatBoard";
 import { chatRooms, goneKey } from "./chatGone";
 import { type BrokenKit, type KitStore, listKits, removeKit, saveKit, useKit } from "./kits";
-import { READ_CAP, boardPrefixes, boardsWidget, summarizeBoard, type Board, type CanvasWidget } from "./widgets";
+import { READ_CAP, boardPrefixes, boardsWidget, ownBoards, ownBoardsKey, summarizeBoard, type Board, type BoardKind, type CanvasWidget } from "./widgets";
 
 export type CanvasActions = {
   "canvas.widget.boards.v1": { input: Record<string, never> | undefined; output: CanvasWidget };
@@ -39,15 +39,35 @@ async function forgetChatBoard(ctx: WorkerCtx, board: string): Promise<boolean> 
   return forgotten;
 }
 
+/** The first entries of a board, by id: one `getPrefix`, or one `get` each on a host without it. */
+async function readEntries(ctx: WorkerCtx, prefix: string, keys: readonly string[]): Promise<{ ids: string[]; values: unknown[] }> {
+  const first = keys.slice(0, READ_CAP);
+  const ids = first.map((k) => k.slice(prefix.length));
+  if (!first.length) return { ids, values: [] };
+  try {
+    const rows = (await ctx.cap<{ entries?: { key: string; value?: unknown }[] }>("storage.kv", "getPrefix", { prefix, limit: READ_CAP }))?.entries;
+    if (Array.isArray(rows)) return { ids: rows.map((r) => r.key.slice(prefix.length)), values: rows.map((r) => r.value ?? null) };
+  } catch { /* one get per entry */ }
+  return { ids, values: await Promise.all(first.map(async (key) => (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key }))?.value ?? null)) };
+}
+
 async function readBoards(ctx: WorkerCtx): Promise<Board[]> {
   const listed = await ctx.cap<{ keys?: string[] }>("storage.kv", "list", { prefix: "collab/v1/" });
   const keys = listed?.keys ?? [];
   const out: Board[] = [];
-  for (const { prefix, kind } of boardPrefixes(keys).slice(0, 4)) {
-    const entryKeys = keys.filter((k) => k.startsWith(`${prefix}/canvas/e/`));
-    const read = await Promise.all(entryKeys.slice(0, READ_CAP).map(async (k) => (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: k }))?.value ?? null));
-    out.push(summarizeBoard(kind, read, entryKeys.length));
-  }
+  const add = async (kind: BoardKind, room: string, own?: { id: string; title: string; at: number }) => {
+    const entries = `${room}/e/`;
+    const entryKeys = keys.filter((k) => k.startsWith(entries));
+    if (own && !entryKeys.length) return;
+    const { ids, values } = await readEntries(ctx, entries, entryKeys);
+    const board = summarizeBoard(kind, values, entryKeys.length, ids);
+    // A board too large to read whole was changed when it was last opened, at the latest that is known.
+    out.push(own ? { ...board, editedAt: board.capped ? Math.max(board.editedAt ?? 0, own.at) : board.editedAt, own: { id: own.id, title: own.title } } : board);
+  };
+  for (const { prefix, kind } of boardPrefixes(keys).slice(0, 4)) await add(kind, `${prefix}/canvas`);
+  // The person's own boards, by the names they gave them. Without the list the shared ones are still shown.
+  const mine = await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: ownBoardsKey(ctx.context.workspace) }).then((r) => ownBoards(r?.value), () => []);
+  for (const b of mine) await add("personal", `collab/v1/p/${b.id}`, b);
   return out;
 }
 
