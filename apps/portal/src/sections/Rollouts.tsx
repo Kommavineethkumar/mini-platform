@@ -32,7 +32,7 @@ function RolloutsView({ account, org, canManage, canReport }: { account: string;
         void res.reload();
       }} />}
     <Async res={res} isEmpty={(r) => r.length === 0} empty={<EmptyState icon="box" title="No rollouts yet" sub={canManage ? "Start one to try a version with a few workspaces first." : "Rollouts you manage or pilot appear here."} />}>
-      {(rows) => <div>{rows.map((r) => <RolloutCard key={r.id} rollout={r} canManage={canManage} canReport={canReport} reload={res.reload} />)}</div>}
+      {(rows) => <div class="pt-rollouts">{rows.map((r) => <RolloutCard key={r.id} rollout={r} canManage={canManage} canReport={canReport} reload={res.reload} />)}</div>}
     </Async>
   </Page>;
 }
@@ -200,6 +200,8 @@ export function availableActions(r: api.Rollout): api.RolloutAction[] {
   return actions;
 }
 
+const stageWord = (stage: string) => stage === "rolledBack" ? "Rolled back" : stage.charAt(0).toUpperCase() + stage.slice(1);
+
 function RolloutCard({ rollout: r, canManage, canReport, reload }: { rollout: api.Rollout; canManage: boolean; canReport: boolean; reload: () => Promise<void> }) {
   const [note, setNote] = useState("");
   const latestNote = useRef("");
@@ -224,7 +226,7 @@ function RolloutCard({ rollout: r, canManage, canReport, reload }: { rollout: ap
     if (await run({ done: "Pilot report saved" }, () => api.reportRolloutCheck(r.id, { workspaceId, ok, ...(note ? { note } : {}) }), reload)) editNote("");
   });
   return <Section title={`${r.subject.id} · ${r.toVersion}`}>
-    <div><Pill kind={r.stage === "broad" ? "ok" : r.stage === "paused" ? "warn" : "neutral"}>{r.stage === "rolledBack" ? "Rolled back" : r.stage}</Pill></div>
+    <div><Pill kind={r.stage === "broad" ? "ok" : r.stage === "paused" ? "warn" : "neutral"}>{stageWord(r.stage)}</Pill></div>
     <p>Earlier version: {r.fromVersion || "None"}. {r.stage === "pilot" ? (r.readyToPromote ? "All pilots passed." : "Waiting for passing reports from all pilots.") : ""}</p>
     <h3>Pilot workspaces</h3>
     {r.pilots.map((p) => <div key={p.workspaceId} style={{ marginBottom: "var(--sp-3)" }}>
@@ -241,6 +243,6 @@ function RolloutCard({ rollout: r, canManage, canReport, reload }: { rollout: ap
       <TextArea label="Note for next report or action (optional)" value={note} disabled={busy} onInput={next => { if (!inFlight.current) editNote(next); }} />
     </div>}
     {canManage && availableActions(r).length > 0 && <div class="pt-rollout-line">{availableActions(r).map((a) => <Button key={a} disabled={busy} onClick={() => act(a)}>{labels[a]}</Button>)}</div>}
-    <details><summary>Stage history</summary>{r.history.map((h, i) => <div key={i}>{h.stage} · {ago(h.at)} by {h.by}{h.note ? ` · ${h.note}` : ""}</div>)}</details>
+    <details><summary>Stage history</summary>{r.history.map((h, i) => <div key={i}>{stageWord(h.stage)} · {ago(h.at)} by {h.by}{h.note ? ` · ${h.note}` : ""}</div>)}</details>
   </Section>;
 }

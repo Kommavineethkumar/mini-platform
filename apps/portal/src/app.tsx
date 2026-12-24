@@ -270,7 +270,7 @@ export function Shell({ session: s, pendingSection, pendingParams, clearPending,
           </div>
         )}
         {/* The open section stays mounted behind the list, so Back and reopening it keeps its place. */}
-        <main ref={page} hidden={narrow && picking} style={{ flex: 1, minWidth: 0, minHeight: 0, position: "relative", overflow: "auto", containerType: "inline-size" }} aria-label={sectionLabel}>
+        <main ref={page} hidden={narrow && picking} style={{ flex: 1, minWidth: 0, minHeight: 0, position: "relative", overflow: "auto", scrollPaddingBlock: "var(--sp-2)", containerType: "inline-size" }} aria-label={sectionLabel}>
           <SectionView key={section} id={section} />
         </main>
       </div>
