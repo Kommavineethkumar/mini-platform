@@ -7,7 +7,7 @@ import { names } from "../state/firstDay";
 import { whatWords } from "../state/coming";
 import { noStepsYet, openSteps } from "../state/firstStepsStore";
 import { lookAbout, notSaidYet, openTeam } from "../state/aboutStore";
-import { helpedElsewhere, joined, lookWhoJoined, openHelp, settled } from "../state/firstDayStore";
+import { crewCame, helpedElsewhere, joined, lookWhoJoined, openHelp, settled } from "../state/firstDayStore";
 import { teamPlace } from "../state/homeTeamStore";
 import { placeName } from "../state/starters";
 import { connection, eventTaps } from "../state/store";
@@ -19,7 +19,7 @@ import "./firstDay.css";
 export function FirstDayCard({ quiet }: { quiet: boolean }) {
   const place = teamPlace(), online = connection.value === "online", it = joined.value;
   useEffect(() => { void lookWhoJoined(); }, [place, online]);
-  useEffect(() => { eventTaps.add(helpedElsewhere); return () => { eventTaps.delete(helpedElsewhere); }; }, []);
+  useEffect(() => { for (const t of [helpedElsewhere, crewCame]) eventTaps.add(t); return () => { for (const t of [helpedElsewhere, crewCame]) eventTaps.delete(t); }; }, []);
   const up = !!it;
   useEffect(() => { if (up) void lookAbout(); }, [up, place, online]);
   if (!it || quiet) return null;
