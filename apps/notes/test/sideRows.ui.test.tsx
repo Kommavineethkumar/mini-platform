@@ -158,3 +158,29 @@ it("a note made elsewhere joins the list on screen, and the open note's own save
   expect(apiMocks.list).toHaveBeenCalledTimes(1);
   expect(host.textContent).toContain("From the Agent");
 });
+
+it("the open note shows a line added elsewhere, and never over what the person has typed and not saved yet", async () => {
+  await mount();
+  await command("activate", { id: "n_1" });
+  const words = () => host.querySelector("textarea")?.value;
+  const added = (text: string) => { apiMocks.list.mockResolvedValue(NOTES.map((n) => (n.id === "n_1" ? { ...n, text, updatedAt: n.updatedAt + 1 } : n))); };
+  added("# Queue notes\nIntro.\n- Launch post");
+  await act(async () => { sdk.events.get("visibility")?.(true); });
+  await tick();
+  expect(words()).toBe("# Queue notes\nIntro.\n- Launch post");
+  expect(apiMocks.update).not.toHaveBeenCalled();
+  // On screen beside the app that added it, while the person is over there.
+  const focus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+  added("# Queue notes\nIntro.\n- Launch post\n- Budget");
+  await act(async () => { sdk.events.get("storage.changed")?.({ workspace: "local:ws_1", key: "note:n_1" }); await new Promise((r) => setTimeout(r, 350)); });
+  expect(words()).toContain("- Budget");
+  focus.mockRestore();
+  apiMocks.update.mockReturnValue(new Promise(() => {}));
+  const box = host.querySelector("textarea");
+  if (!box) throw new Error("no editor");
+  await act(async () => { box.value = "Mine"; box.dispatchEvent(new Event("input", { bubbles: true })); });
+  added("# Queue notes\nTheirs");
+  await act(async () => { sdk.events.get("visibility")?.(true); });
+  await tick();
+  expect(words()).toBe("Mine");
+});

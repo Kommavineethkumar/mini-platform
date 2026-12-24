@@ -241,6 +241,9 @@ meeting, dropped 30 days after the meeting. The event's title is not kept. With 
 words, so a second press adds nothing. In the note a line is plain words, "Write the launch post (from Board)": Notes opens web and mail
 links only, so the way back to the task is in the record and not in the text.
 
+A note that is open in Notes while the line is added follows the change as soon as the person is back (`meeting/openNote.ts`), so their
+next keystroke does not save the older words over it. Words typed and not saved yet are never replaced.
+
 ## Notes and Board
 
 "Add to-dos to Board…" in a note's More menu, offered while Board is installed and the note has open to-dos (`apps/notes/src/board/`).

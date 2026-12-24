@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/worker";
 import type { Note } from "../src/core";
 import { BRING_KEY, KEEP_DAYS, KEPT, PER_MEETING, bringCount, bringFrom, bringList, bringOf, hasLine, keptLines, putLines, takeLine, type MeetingAddInput } from "../src/meeting/bring";
+import { caretAfter, changedElsewhere } from "../src/meeting/openNote";
 import { MEETING_KEY } from "../src/meeting/record";
 import { fakeCtx } from "./fake-ctx";
 
@@ -156,4 +157,13 @@ it("finds its place in notes people write themselves", () => {
   expect(hasLine("## To bring up\n\n## Notes\n- New", "- New")).toBe(false);
   expect(takeLine("## To bring up\n\n- New\n  - said yes\n", "- New", true)).toBeNull();
   expect(takeLine("## To bring up\n\n- New\n\nKeep me\n\n## Notes", "- New", true)).toBe("## To bring up\n\n\nKeep me\n\n## Notes");
+});
+
+it("the open note follows a change made elsewhere, with the caret where the person left it", () => {
+  const was = "Weekly\n\n## To bring up\n\n- One\n\n## Notes\n\nHello", now = "Weekly\n\n## To bring up\n\n- One\n- Two\n\n## Notes\n\nHello";
+  expect(changedElsewhere([{ id: "n_1", text: now }], "n_1", was)).toBe(now);
+  expect([changedElsewhere([{ id: "n_1", text: was }], "n_1", was), changedElsewhere([], "n_1", was)]).toEqual([null, null]);
+  expect(caretAfter(was, now, 3)).toBe(3);
+  expect(now.slice(caretAfter(was, now, was.indexOf("Hello") + 2))).toBe("llo");
+  expect(caretAfter(now, was, now.length)).toBe(was.length);
 });

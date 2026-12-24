@@ -104,7 +104,7 @@ export function useBringUp(m: BringUpHost): { can: boolean; ask: (thing: BringUp
     menu: on && (
       <Popover x={on.at.x} y={on.at.y} {...(on.at.up ? { up: true } : {})} width={WIDTH} label={`Bring up in a meeting. ${ONLY_YOU}`} onClose={() => setOn(null)}>
         <div ref={rows} class="bring-up" aria-busy={found === undefined}>
-          <p>Bring up in</p>
+          {(found === undefined || !!found?.length) && <p>Bring up in</p>}
           {found === undefined && <p role="status">Looking for your next meetings…</p>}
           {found === null && <>
             <p role="status">Schedule did not answer.</p>
