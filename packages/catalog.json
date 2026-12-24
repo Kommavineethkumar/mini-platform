@@ -62394,14 +62394,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.51.0",
-    "sha256": "faf8c09fef0d2fd5097ba5dc539d4d461b6f85e86d6fb15621a8d66a12ad3c6b",
-    "size": 471833,
+    "version": "0.52.0",
+    "sha256": "8eddb2a90a507e802ced565ae43a276e0a91465e512a306d207a484e366d5196",
+    "size": 473394,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.51.0",
+      "version": "0.52.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -64125,6 +64125,13 @@
           "type": "boolean",
           "title": "Labs: Find what was said",
           "description": "The search in Schedule also looks through what was written down in the meetings of this schedule: decisions, next steps with who has them, and what there was to talk about. The latest meeting comes first, each line says which meeting it is from, and a press opens that meeting. It finds only what you can read in the events already, as far back as meetings keep it. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsCatchUp",
+          "type": "boolean",
+          "title": "Labs: Catch up on meetings",
+          "description": "Adds “Catch up on meetings…” to More: what came of your meetings in the last two weeks, the latest first, with what was decided and who does what next. It marks what others wrote since you last closed the list, and the meetings you said you could not come to. It shows only what you can read in the events already. When you last looked stays on this device. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -73416,14 +73423,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.30.0",
-    "sha256": "843ec3afa9ed21474f5c87f82b218aea26bd7245fe2aa971d1377b4137aa75fc",
-    "size": 684615,
+    "version": "1.31.0",
+    "sha256": "9ccdbc3e85ad6eac2b62a74c2fd6df061160318753c29ad1d88e33bf1f76eb42",
+    "size": 693298,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.30.0",
+      "version": "1.31.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -75554,7 +75561,7 @@
         },
         {
           "id": "storage.person",
-          "reason": "With its Labs switch on, list your workspaces and keep a short list of each personal board's open tasks on this device, so My tasks can show them all"
+          "reason": "List your workspaces, so you can copy a task from your personal board to a team's. With its Labs switch on, also keep a short list of each personal board's open tasks on this device, so My tasks can show them all"
         },
         {
           "id": "shell.views",

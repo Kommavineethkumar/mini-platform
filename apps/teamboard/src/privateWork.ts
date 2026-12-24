@@ -24,10 +24,12 @@ export const FULL_PRIVATE = `This board holds ${PRIVATE_PER_BOARD} links that on
 
 const APP_ID = /^(?=.{1,100}$)[a-z0-9][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$/;
 export const isAppId = (v: unknown): v is string => typeof v === "string" && APP_ID.test(v);
-const BOARD = "dev.mini.teamboard";
+export const BOARD = "dev.mini.teamboard";
 
 type Params = Record<string, unknown>;
 const matches = (v: unknown, rule: RegExp): v is string => typeof v === "string" && rule.test(v);
+/** The portal's own id of a workspace, a project or an organisation, without the account before it. */
+const PLACE_ID = /^[A-Za-z0-9._:-]{1,200}$/;
 const count = (v: unknown, max: number): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 1 && v <= max;
 
 const PATH_MAX = 1024;
@@ -73,6 +75,14 @@ const KNOWN: Record<string, Known> = {
   // apps/builder/src/core/handoff.ts projectParam
   "dev.mini.builder": { name: "Builder", icon: "box", read: (p) => (only(p, ["project"]) && matches(p.project, /^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/) ? { project: p.project } : null) },
   // apps/schedule/src/openAt.ts readEventAt
+  // A task on another board this person copied to or from (copyTo.ts). Only an organisation's board: nothing here can name a
+  // personal one. Board writes these itself; no app can send one (`mayLink`).
+  [BOARD]: { name: "Board", icon: "kanban", thing: ({ task }) => ({ task }), read: (p) => {
+    const { task, account, org, workspace, project } = p;
+    if (!only(p, ["task", "account", "org", "workspace", "project"]) || !matches(task, TASK_ID) || !matches(account, PLACE_ID) || !matches(org, PLACE_ID) || !matches(workspace, PLACE_ID)) return null;
+    if (project !== undefined && !matches(project, PLACE_ID)) return null;
+    return { task, account, org, workspace, ...(project !== undefined ? { project } : {}) };
+  } },
   "dev.mini.schedule": { name: "Schedule", icon: "cal", read: (p) => (only(p, ["eventId", "day"]) && matches(p.eventId, /^[^\s\p{Cc}]{1,256}$/u) && typeof p.day === "string" && isDay(p.day) ? { eventId: p.eventId, day: p.day } : null) },
 };
 const known = (app: string): Known | undefined => (Object.hasOwn(KNOWN, app) ? KNOWN[app] : undefined);
@@ -180,8 +190,15 @@ export function faceOf(w: AnyWork, names: AppNames): WorkFace {
   return { app: app.id, icon: app.icon, name: names.get(app.id) ?? app.name, ...(site ? { site } : {}) };
 }
 
+/** A task on another board, in a pane beside this one. An older Mini goes there instead. */
+export function openOnItsBoard({ task, account, org, workspace, project }: Params, open: OpenHost["openView"]): void {
+  open({ app: BOARD, view: "main", params: { task }, beside: true,
+    context: { account: String(account), org: String(org), workspace: `${account}/${workspace}`, ...(project !== undefined ? { project: String(project) } : {}) } });
+}
+
 export const openAny = (w: AnyWork, host: OpenHost): Promise<string | null> =>
-  (isPrivate(w) ? openAt({ app: w.app, name: known(w.app)?.name ?? "The app this is in", view: w.back.view, params: { ...w.back.params } }, host) : openWork(w, host));
+  (isPrivate(w) && w.app === BOARD ? Promise.resolve(w.back.params).then((at) => { openOnItsBoard(at, host.openView); return null; })
+    : isPrivate(w) ? openAt({ app: w.app, name: known(w.app)?.name ?? "The app this is in", view: w.back.view, params: { ...w.back.params } }, host) : openWork(w, host));
 
 export const ONLY_YOU = "Only you will see this link.";
 export const TEAM_SEES = "Everyone on this board will see its title and address.";
