@@ -99,7 +99,7 @@ export async function makeStarter(scope: CollabScope, set: Pick<StarterSet, "id"
     // One at a time: the board keeps them in the order they arrive.
     const tasks: { id: string; canvas?: true }[] = [];
     for (const p of of("task")) {
-      const r = await api.portal<{ task: { id: string; updatedAt: number } }>(scope.account ?? "", "POST", `${placePath(scope)}/tasks`, { title: p.title, due: p.due, ...(p.notes ? { notes: p.notes } : {}) });
+      const r = await api.portal<{ task: { id: string; updatedAt: number } }>(scope.account ?? "", "POST", `${placePath(scope)}/tasks`, { title: p.title, ...(p.due ? { due: p.due } : {}), ...(p.notes ? { notes: p.notes } : {}) });
       made.tasks.push({ id: r.task.id, title: p.title, updatedAt: r.task.updatedAt });
       tasks.push({ id: r.task.id, ...(p.canvas ? { canvas: true } : {}) });
     }

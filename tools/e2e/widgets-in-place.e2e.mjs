@@ -101,6 +101,30 @@ try {
     await type(await read("dev.mini.builder", "drafts"), "A list of books I lent out");
     assert.ok((await read("dev.mini.builder", "drafts")).items?.length);
   });
+  await check("Habits: add one, tick it, put it back", async () => {
+    const today = () => read("dev.mini.habits", "today");
+    const first = await today();
+    await type(first, "Stretch");
+    const row = titled(await today(), "Stretch");
+    assert.ok(row?.action, JSON.stringify(row));
+    await press(row.action);
+    if (row.action.undo) await press(row.action.undo);
+    assert.ok(titled(await today(), "Stretch")?.action);
+  });
+  await check("Cookbook: write a shopping line, tick it off, put it back", async () => {
+    const list = () => read("dev.mini.cookbook", "shopping");
+    await type(await list(), "Tomatoes");
+    const row = titled(await list(), "Tomatoes");
+    await press(row.action);
+    assert.equal(titled(await list(), "Tomatoes"), undefined);
+    await press(row.action.undo);
+    assert.ok(titled(await list(), "Tomatoes"));
+  });
+  await check("Spending: type an amount and what it was for", async () => {
+    const month = () => read("dev.mini.spending", "month");
+    await type(await month(), "12.50 lunch");
+    assert.notEqual((await month()).kind, "empty");
+  });
   if (process.env.KEEP) { console.log(`up ${host.url}`); await new Promise(() => {}); }
 } finally { if (!process.env.KEEP) await host.close(); }
 if (failed) { console.log(`${failed} failed`); process.exit(1); }
