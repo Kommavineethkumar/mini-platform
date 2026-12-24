@@ -3,6 +3,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, ErrorNote, Icon, LinkButton, Select } from "@mini/kit";
+import { mini } from "@mini/sdk";
 import { didReview } from "../live/useSharedReview";
 import type { Note, ReviewView } from "../review";
 import type { TaskLife } from "../reviewwork/seam";
@@ -57,7 +58,8 @@ function TaskRow({ view, note, tasks, life, say }: { view: ReviewView; note: Not
     setBusy(true);
     setWhy("");
     const done = await tasks.make(note, title, draft.to);
-    if (!live.current) return;
+    // The panel was closed, or another revision opened: that there is no task still has to be said.
+    if (!live.current) { if (done.is === "refused") mini.ui.toastError(done.why); return; }
     setBusy(false);
     if (done.is === "refused") { setWhy(done.why); return; }
     setDraft(null);

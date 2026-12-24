@@ -178,6 +178,9 @@ async fn call_as(
         // Other vault ops (`use`) are refused by the provider for apps; keep the grant check.
         dispatch::grant_constraints(state, &app, cap)?;
     }
+    if crate::service::asks_workspace(cap, op, &args) {
+        crate::service::check_workspace_grant(state, &app)?;
+    }
     if per_use_vault {
         vault_check(state, &actor, &app, op, &args, &ctx).await?;
     }
