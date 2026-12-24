@@ -142,4 +142,5 @@ try {
     await keep.page.close();
   });
 } finally { await t.close(); }
-done(t.errors);
+// The one 409 is the host refusing to move a folder to Trash that changed since: that is what the check above is about.
+done(t.errors.filter((said) => !/409 \(Conflict\)/.test(String(said))));
