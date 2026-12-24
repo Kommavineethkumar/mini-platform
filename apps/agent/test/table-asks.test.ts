@@ -222,7 +222,7 @@ describe("what the platforms tell Tables", () => {
     const cap = vi.fn(async (..._a: unknown[]) => ({ status: "ok", output: {}, invocation: "i" }));
     await createWorkerPlatform({ cap, settings: {}, context: {}, actor: { kind: "user" }, log() {} } as never).invoke("tables.answer.v1", given, "run_1", "full", undefined, { askedByPerson: true });
     expect(cap.mock.calls[0]?.[2]).toMatchObject({ input: { path: "a.csv", sheet: "One" } });
-    expect((cap.mock.calls[0]?.[2] as { input: object }).input).not.toHaveProperty("asked");
+    expect(cap.mock.calls[0]?.[2]).not.toHaveProperty("input.asked");
   });
 });
 

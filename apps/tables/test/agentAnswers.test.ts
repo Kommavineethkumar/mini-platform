@@ -26,7 +26,7 @@ const AGENT: TestCaller = { actor: { kind: "agent", runId: "run_1", appId: "dev.
 const ASKED = { asked: true, dayFirst: true, tzOffsetMinutes: 330 };
 /** The folder in memory; a long file is packed here, for the stand-in host spreads its bytes over one call. */
 const fs = async (op: string, a: unknown): Promise<unknown> => {
-  const { path } = a as { path: string }, node = host.files.get(path.replace("${workspace}/", ""));
+  const { path } = a as { path: string }, node = host.files.get(path.replace(/^\$\{workspace\}\//, ""));
   return op === "read" && node && node.bytes.length > 50_000 ? { data: Buffer.from(node.bytes).toString("base64"), size: node.bytes.length } : host.fs(op, a as never);
 };
 let mini: ReturnType<typeof createTestHost>;

@@ -2081,7 +2081,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     // or a sandbox changed nothing, so it leaves memory as it was too. A chat that answered from a table keeps that to itself:
     // memory is read in other chats, by bots and by scheduled runs, and the person's yes was to this one.
     if (memoryActive && !dryRun && !ephemeral) {
-      if (status === "done" && opts.rememberTasks !== false && toolSteps() > 0 && !tableSeen(conv!.history)) {
+      if (status === "done" && opts.rememberTasks !== false && toolSteps() > 0 && !tableSeen(conv?.history ?? [])) {
         const web = webHostsSeen(run.sources.flatMap((s) => (s.url ? [hostOf(s.url)] : [])));
         // Labs (Stain): the episode keeps the agent's last words; a page's value in them goes into memory with its mark.
         if (carry && !parent) carry.noteEpisode(text);
@@ -3576,7 +3576,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       // Once a goal has the run go on by itself, it is no longer the answer to what the person asked.
       if (!tablesAsked || goalDriven) return { type: "tool_result", toolUseId: tu.id, content: NOT_ASKED, isError: true };
       const path = tablePath(input);
-      if (path && !tablesAnswered.has(path) && !namesTable(run.prompt, path) && !tableSeen(conv!.history, path)) {
+      if (path && !tablesAnswered.has(path) && !namesTable(run.prompt, path) && !tableSeen(conv?.history ?? [], path)) {
         if (!p.ask) return { type: "tool_result", toolUseId: tu.id, content: NO_ONE, isError: true };
         const q = tableQuestion(path);
         const { res: r, error } = await askPerson({ prompt: q.prompt, choices: [{ id: "allow", label: q.look }, { id: "deny", label: "Don't look" }], allowText: false }, q.title);
