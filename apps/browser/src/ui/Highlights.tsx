@@ -23,6 +23,7 @@ import { copyRich } from "../clipboardRich";
 import { escapeHtml, markdownWithSource, quoteHtml, sourceHtml } from "../core/copySource";
 import { focusFell } from "./focusFell";
 import { quietToast } from "../live";
+import { highlightsBoard, sendToBoard } from "../boardSend";
 import { mini } from "../mini";
 import { kinPageFor, openKin, type KinPageRow } from "../kinPage";
 import { ListFilterField } from "./ListFilterField";
@@ -518,6 +519,13 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
     if (highlightsToNotes({ title: readingNoteTitle(q, onSite), markdown: forNotes(r.text), private: page.private }) && r.cut)
       quietToast(`Notes got ${r.count} highlights. ${r.cut} more didn't fit. Search to narrow them down.`);
   };
+  // One press sends once: the apps are asked first, which can take a moment.
+  const boarding = useRef(false);
+  const toBoard = (board: Parameters<typeof sendToBoard>[0]) => {
+    if (boarding.current || !visible.current || workspace !== mini.context?.workspace) return;
+    boarding.current = true;
+    void sendToBoard(board, { private: page.private }).finally(() => { boarding.current = false; });
+  };
   return (
     <aside ref={rail} tabIndex={-1} class="hl-rail" aria-label={view === "page" ? "Highlights on this page" : "Highlights from your reading"}>
       <div class="hl-head">
@@ -526,12 +534,14 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
           <IconButton icon="agent" size={14} label="Ask the agent about your highlights" onClick={askPage} />
           <IconButton icon="copy" size={14} label="Copy all highlights" onClick={() => void copyFrom(items, items.length === 1 ? "Highlight" : "Highlights")} />
           <IconButton icon="note" size={14} label="Send all highlights to Notes" onClick={() => toNotes(items)} />
+          <IconButton icon="grid" size={14} label="Put on a board" onClick={() => toBoard(highlightsBoard([{ url: page.url, title: page.title, items }]))} />
         </span>}
         {view === "all" && shown.length > 0 && <span class="hl-head-acts">
           <IconButton icon="agent" size={14} label="Ask the agent about these highlights" onClick={askAll} />
           <IconButton icon="copy" size={14} label="Copy these highlights" onClick={() => void copy(readingMarkdown(shown).text, "Highlights")} />
           {/* No Kin link here: these are many pages' highlights, and no one tab shows them. */}
           <IconButton icon="note" size={14} label="Send these highlights to Notes" onClick={readingToNotes} />
+          <IconButton icon="grid" size={14} label="Put these on a board" onClick={() => toBoard(highlightsBoard(pages, readingNoteTitle(q, onSite)))} />
         </span>}
       </div>
       {(elsewhere || view === "all") && <div class="hl-views">

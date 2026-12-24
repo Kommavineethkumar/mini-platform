@@ -24,7 +24,7 @@ export interface DiscussionEntry extends SharedItem {
   last: Actor;
   resolved?: { by: Actor; at: number };
   /** Handed over: who it is with, and who handed it. */
-  with?: { to: Actor; by: Actor; at: number };
+  with?: { to: Actor; by: Actor; at: number; /** The agent that handed it for them. */ via?: string };
   /** The entry's place in the room, for `ifSeq`. */
   seq: number;
 }
@@ -39,6 +39,8 @@ const count = (v: unknown): number | null => (typeof v === "number" && Number.is
 export const time = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 8.64e15 ? v : null);
 /** A name a teammate's Mini wrote: one line, no hidden characters, not endless. */
 const cleanName = (v: unknown): string => parseSharedItem({ key: "n", title: v })?.title.slice(0, NAME_MAX) ?? "A teammate";
+/** The agent or app that did something for a person, or undefined: they did it themselves. */
+export const viaName = (v: unknown): string | undefined => parseSharedItem({ key: "n", title: v })?.title.slice(0, NAME_MAX);
 export const actor = (id: unknown, name: unknown): Actor | null => (typeof id === "string" && ID.test(id) ? { id, name: cleanName(name) } : null);
 
 /** An index entry as a teammate wrote it, or null when any part that matters is not usable. */
@@ -52,12 +54,12 @@ export function parseEntry(e: Pick<CoreEntry, "id" | "value" | "seq">): Discussi
   if (lastSeq === null || n === null || lastAt === null || !last) return null;
   const r = isObj(v.resolved) ? v.resolved : null, w = isObj(v.with) ? v.with : null;
   const rBy = r && actor(r.by, r.byName), rAt = r && time(r.at);
-  const wTo = w && actor(w.to, w.toName), wBy = w && actor(w.by, w.byName), wAt = w && time(w.at);
+  const wTo = w && actor(w.to, w.toName), wBy = w && actor(w.by, w.byName), wAt = w && time(w.at), wVia = w ? viaName(w.via) : undefined;
   return {
     id: e.id, app: v.app, key: item.key, title: item.title, conversation: v.conversation, count: Math.min(n, lastSeq), lastSeq, lastAt, last, seq: e.seq,
     ...(typeof v.view === "string" && ID.test(v.view) ? { view: v.view } : {}),
     ...(rBy && rAt !== null ? { resolved: { by: rBy, at: rAt } } : {}),
-    ...(wTo && wBy && wAt !== null ? { with: { to: wTo, by: wBy, at: wAt } } : {}),
+    ...(wTo && wBy && wAt !== null ? { with: { to: wTo, by: wBy, at: wAt, ...(wVia ? { via: wVia } : {}) } } : {}),
   };
 }
 
@@ -67,7 +69,7 @@ export function entryValue(e: DiscussionEntry): Record<string, unknown> {
     v: 1, app: e.app, ...(e.view ? { view: e.view } : {}), key: e.key, title: e.title, conversation: e.conversation,
     count: e.count, lastSeq: e.lastSeq, lastAt: e.lastAt, lastBy: e.last.id, lastByName: e.last.name,
     ...(e.resolved ? { resolved: { by: e.resolved.by.id, byName: e.resolved.by.name, at: e.resolved.at } } : {}),
-    ...(e.with ? { with: { to: e.with.to.id, toName: e.with.to.name, by: e.with.by.id, byName: e.with.by.name, at: e.with.at } } : {}),
+    ...(e.with ? { with: { to: e.with.to.id, toName: e.with.to.name, by: e.with.by.id, byName: e.with.by.name, at: e.with.at, ...(e.with.via ? { via: e.with.via } : {}) } } : {}),
   };
 }
 
@@ -79,7 +81,7 @@ export type DiscussionChange =
   | { kind: "resolve"; at: number; by: Actor }
   | { kind: "reopen" }
   /** Handed over, with the message that says so. */
-  | { kind: "hand"; seq: number; at: number; by: Actor; to: Actor }
+  | { kind: "hand"; seq: number; at: number; by: Actor; to: Actor; via?: string }
   | { kind: "done" };
 
 /**
@@ -88,14 +90,15 @@ export type DiscussionChange =
  */
 export function applyChange(current: DiscussionEntry | null, base: { app: string; view?: string; key: string; title: string; conversation: string }, c: DiscussionChange): DiscussionEntry {
   const from: DiscussionEntry = current ?? { ...base, id: discussionEntryId(base.app, base.key), count: 0, lastSeq: 0, lastAt: 0, last: { id: "", name: "" }, seq: 0 };
-  const next: DiscussionEntry = { ...from, title: base.title, conversation: base.conversation, ...(base.view ? { view: base.view } : {}) };
+  // Whoever opens a discussion from their inbox may not know the item's name: that never takes the known one away.
+  const next: DiscussionEntry = { ...from, title: base.title || from.title, conversation: base.conversation, ...(base.view ? { view: base.view } : {}) };
   if ((c.kind === "said" || c.kind === "hand") && c.seq > from.lastSeq || c.kind === "heal") {
     next.lastSeq = next.count = c.seq; next.lastAt = c.at; next.last = c.by;
   }
   if (c.kind === "resolve") next.resolved = { by: c.by, at: c.at };
   if (c.kind === "reopen" || c.kind === "hand") delete next.resolved;
   if (c.kind === "done") delete next.with;
-  if (c.kind === "hand") next.with = { to: c.to, by: c.by, at: c.at };
+  if (c.kind === "hand") next.with = { to: c.to, by: c.by, at: c.at, ...(c.via ? { via: c.via } : {}) };
   return next;
 }
 
@@ -108,8 +111,8 @@ export function listRows(entries: Iterable<DiscussionEntry>, filter: ListFilter,
   return [...entries].filter((e) => !!e.resolved === (filter === "resolved")).sort((a, b) => mine(a) - mine(b) || b.lastAt - a.lastAt || (a.id < b.id ? -1 : 1));
 }
 
-/** "With Priya, from Sara", with "you" for whoever is reading. */
+/** "With Priya, from Sara", with "you" for whoever is reading, and the agent that did it for Sara. */
 export function withWords(w: NonNullable<DiscussionEntry["with"]>, me: string | undefined): string {
   const to = w.to.id === me ? "you" : w.to.name, by = w.by.id === me ? "you" : w.by.name;
-  return w.to.id === w.by.id ? `With ${to}` : `With ${to}, from ${by}`;
+  return `${w.to.id === w.by.id ? `With ${to}` : `With ${to}, from ${by}`}${w.via ? ` via ${w.via}` : ""}`;
 }

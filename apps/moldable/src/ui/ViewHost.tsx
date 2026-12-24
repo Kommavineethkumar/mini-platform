@@ -5,7 +5,7 @@ import type { ViewSpec } from "../core/views";
 import { CodeView, ListView, TableView, TextView, TreeView, type Inspect } from "./BasicViews";
 import { ChartView, toTable } from "./ChartViews";
 
-type Chart = Extract<ViewSpec, { kind: "graph" | "bars" | "treemap" }>;
+type Chart = Extract<ViewSpec, { kind: "graph" | "bars" | "treemap" | "line" }>;
 
 const MODES = [{ value: "chart", label: "Chart" }, { value: "table", label: "Table" }] as const;
 

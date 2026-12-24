@@ -32,6 +32,7 @@ import { statusView, wireStatus } from "./status";
 import { VOICE_ID } from "./island";
 import { createMicElsewhere, type MicRequest } from "./micElsewhere";
 import { keyOf } from "./sidebarModel";
+import { appWords } from "./askWords";
 import { appById, islandEntries, islands, navigate, openCore, openView, pendingRequests, reviewRequestId } from "./store";
 import type { OfferId } from "./trustModel";
 import { pressTopbarAction } from "./topbarActions";
@@ -101,7 +102,7 @@ const rows = computed(() => entries.value.filter((e) => appById.value.get(e.appI
 /** The pins of the sidebar, all of them, in its order. */
 const pinnedApps = computed(() => sidebarAppSet.value.pinned.map((a) => ({ appId: a.id, name: a.manifest.name })));
 
-const nameOf = (appId: string) => appById.value.get(appId)?.manifest.name ?? appId;
+const nameOf = appWords;
 const manifestOf = (appId: string) => appById.value.get(appId)?.manifest;
 
 /** The widgets (placed, and the default ones) and pinned actions installed apps still offer (menubarPrefs.ts). */
@@ -259,7 +260,7 @@ export const glanceEnv: GlanceEnv = {
     if (r.status === "refused") throw new Error(r.why);
     // One that needs a yes is now listed under Needs you, above the row.
     if (r.status === "pending") return;
-    offerUndo(button.undo ? { appId, widget, text: button.done?.slice(0, GLANCE_TEXT_MAX) || "Done", button: { ...button.undo, label: "Undo" } } : null);
+    offerUndo(r.undo ? { appId, widget, text: button.done?.slice(0, GLANCE_TEXT_MAX) || "Done", button: { ...r.undo, label: "Undo" } } : null);
     // The answer waits for what the press changed, but not for long: a slow widget is no reason to say the press failed.
     await Promise.race([readWidget({ app: appId, widget }, true), new Promise((done) => setTimeout(done, WIDGET_REREAD_MS))]);
   },

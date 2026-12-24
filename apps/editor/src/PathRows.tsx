@@ -1,4 +1,3 @@
-import type { ComponentChildren } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { MenuItem } from "@mini/kit";
@@ -22,8 +21,8 @@ export function CopyPathRow({ path, folder, run }: { path: string; folder?: bool
   return <MenuItem icon="copy" onClick={run(() => copy(path, `Copied the ${folder ? "folder" : "file"}'s path`, "path"))}>Copy path</MenuItem>;
 }
 
-/** The rows about the open file in the More menu. The rarer things to copy, and `rare`, wait behind one row, so the menu stays short. */
-export function PathRows({ path, withLine, to, run, rare }: { path: string; /** "src/a.ts:12", asked at the press; left out where no line is shown. */ withLine?: () => string | undefined; to: Neighbours; run: (fn: () => void) => () => void; rare?: ComponentChildren }) {
+/** The rows about the open file in the More menu. What can be copied waits behind one row, so the menu stays short. */
+export function PathRows({ path, withLine, to, run }: { path: string; /** "src/a.ts:12", asked at the press; left out where no line is shown. */ withLine?: () => string | undefined; to: Neighbours; run: (fn: () => void) => () => void }) {
   const [all, setAll] = useState(!withLine);
   const list = useRef<HTMLDivElement>(null);
   const unfold = () => {
@@ -32,12 +31,11 @@ export function PathRows({ path, withLine, to, run, rare }: { path: string; /** 
     requestAnimationFrame(() => list.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus());
   };
   return <>
-    <CopyPathRow path={path} run={run} />
     {all ? <div ref={list} style={{ display: "contents" }}>
+      <CopyPathRow path={path} run={run} />
       {withLine && <MenuItem icon="copy" onClick={run(() => { const text = withLine(); if (text) copy(text, `Copied ${text}`, "path"); })}>Copy path with line</MenuItem>}
       <MenuItem icon="copy" onClick={run(() => copy(basename(path), "Copied the file's name", "name"))}>Copy file name</MenuItem>
-      {rare}
-    </div> : <MenuItem icon="more" onClick={unfold}>{rare ? "More…" : "Copy line or name…"}</MenuItem>}
+    </div> : <MenuItem icon="copy" onClick={unfold}>Copy path or name…</MenuItem>}
     <GoRows path={path} to={to} run={run} />
   </>;
 }

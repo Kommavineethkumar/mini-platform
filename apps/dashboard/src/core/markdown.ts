@@ -1,7 +1,7 @@
 // A small, safe Markdown reader. It produces a tree of text, never HTML: nothing the widget sends can inject markup.
 // Supported: # headings, paragraphs, - / * / 1. lists, > quotes, ``` code, ---, **bold**, *italic*, `code`, [links](https://…).
 export type Inline =
-  | { t: "text"; v: string } | { t: "strong"; c: Inline[] } | { t: "em"; c: Inline[] } | { t: "code"; v: string } | { t: "link"; href: string; c: Inline[] };
+  | { t: "text"; v: string } | { t: "strong"; c: Inline[] } | { t: "em"; c: Inline[] } | { t: "code"; v: string } | { t: "br" } | { t: "link"; href: string; c: Inline[] };
 export type Block =
   | { t: "h"; level: 1 | 2 | 3; c: Inline[] } | { t: "p"; c: Inline[] } | { t: "ul"; items: Inline[][] } | { t: "ol"; items: Inline[][] }
   | { t: "quote"; c: Inline[] } | { t: "code"; v: string } | { t: "hr" };
@@ -51,7 +51,8 @@ export function parseInline(src: string, depth = 0): Inline[] {
   return out;
 }
 
-export function parseMarkdown(src: string): Block[] {
+/** `breaks`: a line break in a paragraph stays one (a note typed line by line), instead of running on as Markdown would have it. */
+export function parseMarkdown(src: string, breaks = false): Block[] {
   const lines = src.replace(/\r\n?/g, "\n").split("\n");
   const blocks: Block[] = [];
   let i = 0;
@@ -85,7 +86,7 @@ export function parseMarkdown(src: string): Block[] {
     }
     const para: string[] = [];
     while (i < lines.length && lines[i].trim() && !(para.length && startsBlock(lines[i]))) para.push(lines[i++].trim());
-    blocks.push({ t: "p", c: parseInline(para.join(" ")) });
+    blocks.push({ t: "p", c: breaks ? para.flatMap((l, n) => [...(n ? [{ t: "br" } as const] : []), ...parseInline(l)]) : parseInline(para.join(" ")) });
   }
   return blocks;
 }

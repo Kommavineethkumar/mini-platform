@@ -18,7 +18,9 @@ import { installFileOpen } from "./ui/openPlace";
 import { installToTerminal } from "./ui/toTerminal";
 import { publishSidebar } from "./ui/sidebar";
 import { watchKinMoved } from "./ui/kinMovedHeard";
+import { offerWhereFrom } from "./ui/whereFromAsk";
 import { answerSeams, placeChatSeams, watchSeams } from "./seams";
+import { watchPageDrops } from "./ui/pageDrop";
 import { watchPointParts } from "./pointParts";
 import { answerDuplicates } from "./duplicate";
 import { watchCopyCall } from "./ui/copyCall";
@@ -170,6 +172,10 @@ async function boot() {
   watchSeams(undefined, answerSeams(mini, c).landing);
   // Round seventy: a copy or drag out of a chat names the chat and the message (ids only), so the seam's ledger can lead back.
   placeChatSeams(c);
+  // Words selected in an answer that read something can be asked where they come from, on the shell's card beside them.
+  offerWhereFrom(mini);
+  // A Browser tab dropped on the chat waits on the message as a chip, as its "@" pick does. Nothing is sent.
+  watchPageDrops(c, mini.pages);
   // ⌘K palette, ⌘/ shortcuts, ⌘I inspector, ⌘⇧B Bot Studio, ⌘⇧M memory, ⌘. stop. All need ⌘ or Ctrl, so typing is never taken.
   installShortcuts(c);
   // Opened by another view with a prompt or context (Browser "Ask the agent", Terminal hand-off, the palette): start a fresh chat for it.

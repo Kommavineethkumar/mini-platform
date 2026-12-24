@@ -944,6 +944,30 @@ describe("App keys act on the state the previous key left", () => {
     expect(host.querySelector('input[aria-label="Find in PDF"]')).toBe(field);
   });
 
+  it("takes the results panel away with Find when Find brought it, and leaves one the person opened", async () => {
+    // A wide pane, which Find shares with its results. The test DOM lays nothing out, so the size is told by hand.
+    const real = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      constructor(private cb: ResizeObserverCallback) {}
+      observe() { this.cb([{ contentRect: { width: 1000, height: 700 } } as ResizeObserverEntry], this); }
+      unobserve() {}
+      disconnect() {}
+    };
+    try {
+      await act(() => { render(null, host); render(<App />, host); });
+      await settle();
+      const close = () => act(() => { must(host.querySelector<HTMLButtonElement>('button[aria-label="Close find"]')).click(); });
+      await act(() => { key("f", { ctrlKey: true }); });
+      expect(host.querySelector(".side")).not.toBeNull();
+      await close();
+      expect(host.querySelector(".side")).toBeNull();
+      await pressAll("s");
+      await act(() => { key("f", { ctrlKey: true }); });
+      await close();
+      expect(host.querySelector(".side")).not.toBeNull();
+    } finally { globalThis.ResizeObserver = real; }
+  });
+
   it("opens Find with the field and Close alone; the steps and options come with text", async () => {
     await act(() => { key("f", { ctrlKey: true }); });
     const field = host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]');

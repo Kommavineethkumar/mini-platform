@@ -64,7 +64,7 @@ it("keeps the path bar to the everyday controls, with Find in files and Pin behi
   const more = root.querySelectorAll(".phead > button");
   expect(more[more.length - 1]?.getAttribute("aria-label")).toBe("More"); // More is the last control
   await openMore();
-  expect(rows().map((b) => b.querySelector(".t")?.textContent)).toEqual(["Find in files", "Go to line", "New file", "Rename file", "Copy path", "More…", "Show in Files", "Open a terminal here", "Send to…", "Pin this file"]);
+  expect(rows().map((b) => b.querySelector(".t")?.textContent)).toEqual(["Find in this file", "Find in files", "Go to line", "Rename file", "Copy path or name…", "Show in Files", "Open a terminal here", "Send to…", "Pin this file", "More…"]);
 });
 
 it("opens Find in files, Go to line and New file from the More menu", async () => {
@@ -79,8 +79,17 @@ it("opens Find in files, Go to line and New file from the More menu", async () =
   await vi.waitFor(() => expect(root.querySelector(".cm-gotoLine, .cm-panel")).toBeTruthy());
 
   await openMore();
+  await pressRow("More…");
   await pressRow("New file");
   expect([...document.querySelectorAll('[role="dialog"]')].some((d) => d.textContent?.includes("New file"))).toBe(true);
+});
+
+it("opens the file's own find bar from the More menu", async () => {
+  await openUtil();
+  await openMore();
+  await pressRow("Find in this file");
+  await vi.waitFor(() => expect(root.querySelector(".cm-panel.cm-search [name=search]")).toBeTruthy());
+  expect(rows()).toHaveLength(0);
 });
 
 it("copies the file's path from the More menu", async () => {
@@ -88,11 +97,12 @@ it("copies the file's path from the More menu", async () => {
   Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
   await openUtil();
   await openMore();
+  await pressRow("Copy path or name…");
   await pressRow("Copy path");
   expect(writeText).toHaveBeenCalledWith("util.ts");
   expect(rows()).toHaveLength(0);
   await openMore();
-  await pressRow("More…");
+  await pressRow("Copy path or name…");
   expect(rows().length).toBeLessThanOrEqual(12); // opened in place, on the person's press
   await pressRow("Copy file name");
   expect(writeText).toHaveBeenLastCalledWith("util.ts");

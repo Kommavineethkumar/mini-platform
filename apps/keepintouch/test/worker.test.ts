@@ -226,6 +226,16 @@ describe("the widget", () => {
     expect(JSON.stringify([w.title, w.subtitle, w.glance, w.footer])).not.toMatch(/Ravi|Ann/);
     await undo(w.items?.[1]?.action && { action: w.items[1].action.id, input: w.items[1].action.input as Record<string, unknown> });
     expect((await data()).items?.[1]?.title).toBe("Say hello to Ben");
+    const back = w.items?.[1]?.action?.undo;
+    await undo(back && { action: back.id, input: back.input as Record<string, unknown> });
+    expect(await data()).toEqual(w);
+  });
+  it("does not take back a talk with a line written to it, and nothing noted is nothing to do", async () => {
+    const p = await add("Ann", { every: "week" });
+    expect(await run("keepintouch.talked.v1", { id: p.id, talked: false })).toMatchObject({ already: false, person: { talkedToday: false } });
+    await run("keepintouch.talked.v1", { id: p.id, note: "New job" });
+    await expect(run("keepintouch.talked.v1", { id: p.id, talked: false })).rejects.toThrow("You wrote what was said that day");
+    expect(await get(p.id)).toMatchObject({ talkedToday: true });
   });
 });
 

@@ -42,13 +42,13 @@
 .notes .links-side ul { list-style-type: ""; display: flex; flex-direction: column; gap: var(--sp-2); margin: var(--sp-2) 0 0; padding: 0; }
 .notes .links-none { margin: var(--sp-2) 0 0; font-size: var(--fs-sm); line-height: 1.45; color: var(--muted); }
 .notes .links-rest { margin: var(--sp-1) 0 0 calc(-1 * var(--sp-2)); }
-.notes .links-middle { min-width: 0; padding: var(--sp-35) var(--sp-4) var(--sp-4); border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: 0 0 0 1px var(--hair3), var(--card-lift); }
+.notes .links-middle { min-width: 0; padding: var(--sp-35) var(--sp-4) var(--sp-4); border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 .notes .links-middle h3 { font-size: var(--fs-lead); line-height: 1.3; color: var(--ink); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
 .notes .links-middle p { margin: var(--sp-1) 0 0; font-size: var(--fs-sm); color: var(--muted); }
 .notes .links-middle .links-opening { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; margin-top: var(--sp-2); line-height: 1.45; color: var(--ink2); overflow-wrap: anywhere; }
 .notes .links-middle .btn { margin-top: var(--sp-3); }
 
-.notes .links-card { position: relative; border-radius: var(--r-lg); background: var(--c-card-c, var(--raised)); box-shadow: var(--card-shadow); }
+.notes .links-card { position: relative; border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 .notes .links-go { display: block; width: 100%; padding: var(--sp-2) var(--sp-3) var(--sp-25); border: 0; border-radius: inherit; background: none; font: inherit; text-align: start; color: var(--ink); cursor: pointer; }
 .notes .links-go:hover { background: var(--hover); }
 .notes .links-title { display: block; font-size: var(--fs-body); font-weight: var(--fw-semibold); line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
