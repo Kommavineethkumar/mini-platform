@@ -1,0 +1,54 @@
+// @vitest-environment happy-dom
+// The chat list: what waits on the person first, then the days in words, and a word for a chat that failed.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import { ConvList } from "../src/ui/Chat";
+import { chatDays } from "../src/ui/chatDays";
+import type { Controller, UiState } from "../src/ui/controller";
+
+let root: HTMLElement;
+beforeEach(() => { root = document.createElement("div"); document.body.append(root); });
+afterEach(async () => { await act(() => render(null, root)); root.remove(); });
+
+const DAY = 86_400_000;
+const noon = () => new Date().setHours(12, 0, 0, 0);
+const show = (convs: Partial<UiState["convs"][number]>[]) => {
+  const s = { convs, sessions: {}, runs: {}, search: { query: "", hits: null } } as unknown as UiState;
+  const c = { mini: {}, get state() { return s; }, runSearch: async () => undefined } as unknown as Controller;
+  return act(() => render(<ConvList c={c} s={s} />, root));
+};
+/** Each heading with the titles under it, as read down the list. */
+const read = () => [...root.querySelectorAll(".list-head, .conv-open .t")].map((n) => (n.classList.contains("list-head") ? `# ${n.textContent}` : n.textContent));
+const status = (title: string) => root.querySelector(`.conv-open:has([title="${title}"]) .status`);
+
+it("puts chats under days in words, counted by the calendar", () => {
+  const now = noon();
+  const at = (days: number) => ({ updatedAt: now - days * DAY });
+  expect(chatDays([at(-1), at(0), at(1), at(2), at(7), at(8), at(30), at(31)], now).map((g) => [g.title, g.list.length]))
+    .toEqual([["Today", 2], ["Yesterday", 1], ["Last 7 days", 2], ["Last 30 days", 2], ["Older", 1]]);
+  // Late last night is yesterday, though it is only some hours ago.
+  const early = new Date(now).setHours(1, 0, 0, 0);
+  expect(chatDays([{ updatedAt: early - 2 * 3_600_000 }], early)[0]?.title).toBe("Yesterday");
+});
+
+it("lists a chat that waits on the person first, however old, and once", async () => {
+  const now = noon();
+  await show([
+    { id: "a", title: "Trip", updatedAt: now },
+    { id: "b", title: "Bills", updatedAt: now - DAY },
+    { id: "p", title: "House", updatedAt: now - 3 * DAY, pinned: true },
+    { id: "w", title: "Photos", updatedAt: now - 90 * DAY, pinned: true, lastStatus: "waiting" },
+  ]);
+  expect(read()).toEqual(["# Needs you", "Photos", "# Pinned", "House", "# Today", "Trip", "# Yesterday", "Bills"]);
+  // What the heading says leaves the row's room to its title; a screen reader still hears it.
+  expect(status("Photos")?.className).toContain("visually-hidden");
+  expect(status("Photos")?.textContent).toBe("Needs you");
+  expect(status("Bills")?.className).toContain("visually-hidden");
+  expect(status("Trip")?.className).not.toContain("visually-hidden");
+});
+
+it("keeps a project's chats under its name", async () => {
+  await show([{ id: "a", title: "Plan", updatedAt: noon(), project: "Garden" }, { id: "b", title: "Trip", updatedAt: noon() }]);
+  expect(read()).toEqual(["# Garden", "Plan", "# Today", "Trip"]);
+});

@@ -8,6 +8,7 @@ import { createPortal, memo } from "preact/compat";
 import type { ComponentChild } from "preact";
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { sourceLabel, sourceOpenLabel, sourceView } from "@mini/sdk";
+import { dayKey } from "../core/stream/days";
 import { runMayShare, runWasPrivate } from "../core/run-card";
 import { keptSources } from "../core/sources";
 import type { Conversation, ConversationSummary, ConvItem, Run } from "../core/types";
@@ -56,6 +57,7 @@ import { keptWords } from "./keptWords";
 import { LongText } from "./LongText";
 import { SentAt } from "./SentAt";
 import { TURN_RAIL_MAX, TURN_RAIL_PANE_MIN, TurnRail, longEnoughForRail } from "./TurnRail";
+import { chatDays, YESTERDAY } from "./chatDays";
 import { pinChat, useThreadPlace } from "./chatPlace";
 import { CheckpointPicker } from "./Checkpoints";
 import { GoBack } from "./GoBack";
@@ -574,7 +576,7 @@ function ShortAgo({ at }: { at: number }) {
   return short === full ? <span>{full}</span> : <span title={full}>{short}<span class="visually-hidden"> ago</span></span>;
 }
 
-const ConvRow = memo(function ConvRow({ c, s, cv, onPicked, onArchived }: { c: Controller; s: UiState; cv: ConversationSummary; onPicked?: () => void; onArchived?: (cv: ConversationSummary) => void }) {
+const ConvRow = memo(function ConvRow({ c, s, cv, under, onPicked, onArchived }: { c: Controller; s: UiState; cv: ConversationSummary; /** What the heading over this row already says of it: only a screen reader hears it again, and the title gets the room. */ under?: "status" | "day" | undefined; onPicked?: () => void; onArchived?: (cv: ConversationSummary) => void }) {
   const [menu, setMenu] = useState<RowMenuState>();
   const row = useRef<HTMLDivElement>(null);
   const sess = s.sessions[cv.id];
@@ -601,7 +603,7 @@ const ConvRow = memo(function ConvRow({ c, s, cv, onPicked, onArchived }: { c: C
           {cv.worktree && <span class="ag-fork-badge ag-wt-badge" role="img" aria-label={`Worktree on ${cv.worktree.branch}`} title={`Works in ${tidyPath(cv.worktree.path)} on ${cv.worktree.branch}`}><Icon name="folder" size={12} />{cv.worktree.branch.replace(/^mini\//, "")}</span>}
           {(cls || live === "error") && <span class={`ag-status-dot ${live === "error" ? "failed" : cls === "needs" ? "waiting" : "running"}`} aria-hidden="true" />}
           {unread && <span class="ubadge" role="img" aria-label="Unread: finished or needs you since you last looked" />}
-          <span class={`status ${cls}`}>{cls ? label : <ShortAgo at={cv.updatedAt} />}</span>
+          <span class={`status ${cls}${under === "status" || (under === "day" && !cls) ? " visually-hidden" : ""}`}>{cls ? label : <ShortAgo at={cv.updatedAt} />}</span>
         </button>
       )}
       {!renaming && <span class="del"><IconButton icon="more" size={14} label={`Actions for chat ${cv.title}`} haspopup="menu" expanded={!!menu} onClick={() => setMenu({ id: cv.id, kind: "menu" })} /></span>}
@@ -609,7 +611,7 @@ const ConvRow = memo(function ConvRow({ c, s, cv, onPicked, onArchived }: { c: C
     </div>
   );
 }, (prev, next) => {
-  if (prev.c !== next.c || prev.cv !== next.cv || prev.onPicked !== next.onPicked || prev.onArchived !== next.onArchived) return false;
+  if (prev.c !== next.c || prev.cv !== next.cv || prev.under !== next.under || prev.onPicked !== next.onPicked || prev.onArchived !== next.onArchived) return false;
   const id = next.cv.id;
   const prevCur = prev.s.conv?.id === id;
   const nextCur = next.s.conv?.id === id;
@@ -740,13 +742,14 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
   // with none, it is where the first one is made.
   const filled = new Set(CHAT_FILTERS.map(([f]) => f).filter((f) => s.convs.some((x) => !x.archived && matchesFilter(s, x, f))));
   // Which chats those are: the list below is made again when one starts or stops waiting, not on every token.
-  const needing = filter === "needs" ? s.convs.filter((x) => matchesFilter(s, x, "needs")).map((x) => x.id).join() : "";
+  const needing = want.needs ? s.convs.filter((x) => needsYou(s, x)).map((x) => x.id).join() : "";
+  const today = dayKey(Date.now());
   // One pass over the chats, redone only when the list, the sessions, the open chat or a filter changes: not on every
   // streamed token, which re-renders this list with the same inputs.
   const openId = s.conv?.id;
   const list = useMemo(() => {
     const projects = new Map<string, string>();
-    const active: ConversationSummary[] = [], bots: ConversationSummary[] = [], pinned: ConversationSummary[] = [], archived: ConversationSummary[] = [];
+    const active: ConversationSummary[] = [], waiting: ConversationSummary[] = [], bots: ConversationSummary[] = [], pinned: ConversationSummary[] = [], archived: ConversationSummary[] = [];
     const eligible: string[] = [];
     const groups = new Map<string, ConversationSummary[]>();
     const byId = new Map<string, ConversationSummary>();
@@ -761,7 +764,8 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
       if (x.archived) archived.push(x);
       else active.push(x);
       if (x.archived) continue;
-      if (x.bot) bots.push(x);
+      if (needsYou(scope, x)) waiting.push(x);
+      else if (x.bot) bots.push(x);
       else if (x.pinned) pinned.push(x);
       else {
         const g = groups.get(key);
@@ -771,11 +775,12 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
     // Sorted, so a chat moving up the list while it runs does not search again (and flicker the results).
     const eligibleKey = [...eligible].sort().join("\n");
     return {
-      projects: [...projects.entries()], active, bots, pinned, archived, eligible, eligibleKey, byId,
-      groups: [...groups.entries()].map(([key, list]) => ({ key, list })),
+      projects: [...projects.entries()], active, waiting, bots, pinned, archived, eligible, eligibleKey, byId,
+      // Chats of a project stand under its name; the rest under the days they were last used.
+      groups: [...groups.entries()].flatMap(([key, list]): { title: string; list: ConversationSummary[] }[] => (key ? [{ title: list[0]?.project || list[0]?.projectId || "", list }] : chatDays(list))),
     };
-  }, [s.convs, s.sessions, openId, project, filter, needing, s.showArchived]);
-  const { projects, active, bots, pinned, archived, eligible, eligibleKey, groups, byId } = list;
+  }, [s.convs, s.sessions, openId, project, filter, needing, today, s.showArchived]);
+  const { projects, active, waiting, bots, pinned, archived, eligible, eligibleKey, groups, byId } = list;
   // Kept answers whose chat is still here, and in the project picked above. Archived chats count: the mark was the person's.
   const chatOf = new Map(s.convs.map((x) => [x.id, x]));
   const kept = (s.keptAnswers ?? []).filter((k) => { const x = chatOf.get(k.chat); return x && (!project || projectKey(x) === project); });
@@ -843,7 +848,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
   };
   // A chat pinned, archived or deleted: its row travels or goes, and the rest close up. Another filter is another list.
   // A long list draws its first rows, and more as it is scrolled or walked to.
-  const listed = query || composing || listRead || missingProject ? [] : [...bots, ...pinned, ...groups.flatMap((g) => g.list), ...(s.showArchived ? archived : [])];
+  const listed = query || composing || listRead || missingProject ? [] : [...waiting, ...pinned, ...bots, ...groups.flatMap((g) => g.list), ...(s.showArchived ? archived : [])];
   useListMotion(chatRows, listed.map((x) => x.id), { view: `${filter}|${project}|${query}` });
   const [listBox, setListBox] = useState<HTMLElement | null>(null);
   useEffect(() => setListBox(chatRows.current), []);
@@ -856,11 +861,11 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
     if (id && (order.get(id) ?? -1) >= chunk.shown - LIST_AHEAD) chunk.loadMore();
   };
   const more = chunk.shown < listed.length && <div key={`more-${chunk.shown}`} ref={chunk.sentinelRef} aria-hidden="true" style={{ flex: "none", height: 1 }} />;
-  const section = (title: string, all: ConversationSummary[], list = drawn(all)) =>
+  const section = (title: string, all: ConversationSummary[], under?: "status" | "day", list = drawn(all)) =>
     list.length > 0 && (
       <>
         <div class="list-head" data-flip-key={`head:${title}`}>{title}</div>
-        {list.map((cv) => <ConvRow key={cv.id} c={c} s={s} cv={cv} onPicked={onPicked} onArchived={setArchivedNow} />)}
+        {list.map((cv) => <ConvRow key={cv.id} c={c} s={s} cv={cv} under={under} onPicked={onPicked} onArchived={setArchivedNow} />)}
       </>
     );
   return (
@@ -940,9 +945,10 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
                 action={filter === "bots" && onNewBot ? { label: "New bot", haspopup: "dialog", onClick: onNewBot } : s.convs.length > 0 ? { label: "Show all chats", onClick: () => c.setChatFilter("all") } : undefined}
                 secondary={filter === "bots" && onNewBot && s.convs.length > 0 ? { label: "Show all chats", onClick: () => c.setChatFilter("all") } : undefined} />
             )}
+            {section("Needs you", waiting, "status")}
             {section("Pinned", pinned)}
             {section("Bots", bots)}
-            {groups.map((g) => section(g.list[0]?.project || g.list[0]?.projectId || "Chats", g.list))}
+            {groups.map((g) => section(g.title, g.list, g.title === YESTERDAY ? "day" : undefined))}
             {!s.showArchived && more}
             {archived.length > 0 && (
               <button type="button" data-flip-key="head:archived" class="list-head toggle" aria-expanded={s.showArchived} onClick={() => c.setShowArchived(!s.showArchived)}>
