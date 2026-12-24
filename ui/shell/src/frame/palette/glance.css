@@ -11,3 +11,4 @@
 .pal-glance li[data-is="now"] :is(.pal-glance-when, .pal-glance-what > :first-child) { color: var(--ink); font-weight: var(--fw-semibold); }
 .pal-glance p { color: var(--muted); }
 .pal-glance-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.pal-glance-acts > .btn { max-width: 100%; height: auto; min-height: var(--hit-sm); padding-block: var(--sp-1); white-space: normal; overflow-wrap: anywhere; text-align: start; }

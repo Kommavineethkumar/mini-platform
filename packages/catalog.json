@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.98.0",
+    "version": "1.99.0",
     "sha256": "25d1da7fb6c353e851dde8106eecae7be6357982ed72d16365f08b821d3405d8",
     "size": 3051302,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.98.0",
+      "version": "1.99.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -19736,14 +19736,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.102.0",
+    "version": "1.103.0",
     "sha256": "706189e839b226dcd5ce747624e017ae4b8765c3f32273f49688e9308eb9bc1d",
     "size": 1976177,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.102.0",
+      "version": "1.103.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -23224,6 +23224,99 @@
               "state": "undoable",
               "note": "Stop it any time in the Browser"
             }
+          },
+          "sideEffect": "external",
+          "handler": "worker",
+          "timeoutMs": 120000
+        },
+        {
+          "id": "browser.table.keep.v1",
+          "title": "Keep a page's table up to date",
+          "description": "Makes a CSV table in Tables out of a table on a public web page and keeps it up to date from then on, for the person who pressed Keep it up to date. The page is read signed in nowhere. Agents and other apps cannot use it.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string",
+                "description": "The page's address, on the public web"
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 120
+              },
+              "tabId": {
+                "type": "string",
+                "description": "The tab the page is open in"
+              },
+              "private": {
+                "type": "boolean",
+                "description": "The page is in a private tab: it is refused"
+              },
+              "table": {
+                "type": "object",
+                "description": "Which table of the page: its name, columns and first rows as the person saw them"
+              },
+              "take": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                },
+                "description": "Which of its columns, by place. All when left out"
+              },
+              "every": {
+                "type": "string",
+                "description": "How often to look, as for browser.watch.create.v1. Default day."
+              },
+              "at": {
+                "type": "string",
+                "description": "Time of day of the checks, such as 08:00, when every is a day or more."
+              }
+            },
+            "required": [
+              "url",
+              "table"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "description": "Where the file is, or nothing when it could not be made"
+              },
+              "key": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The columns that tell its rows apart"
+              },
+              "had": {
+                "type": "boolean",
+                "description": "This table was kept already"
+              },
+              "differs": {
+                "type": "boolean",
+                "description": "The page shows the person other figures than it shows Mini"
+              },
+              "why": {
+                "type": "string"
+              },
+              "words": {
+                "type": "string",
+                "description": "Why it could not be made, for the person"
+              },
+              "watch": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "path"
+            ]
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Keeps a table of {url} up to date in Tables"
           },
           "sideEffect": "external",
           "handler": "worker",
