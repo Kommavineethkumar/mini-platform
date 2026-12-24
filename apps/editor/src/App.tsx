@@ -2287,6 +2287,8 @@ export function App() {
       else if (i.intent === "show.changes") void tabsBack.then(() => act.current.showChanges(i.data));
       else if (i.intent === "share.text") act.current.openDraft(i.data);
     });
+    // A teammate's link to a file that has comments (mini.shared, ./comments).
+    const offShared = mini.shared?.onOpen((key) => void tabsBack.then(() => openShared(key))) ?? (() => {});
     // New params for a view that is already open (the shell's search, another app's "open at line").
     const offCmd = mini.on("command", (c) => {
       if (c.name === "toast.action" && (c.args as { action?: unknown } | undefined)?.action === UNDO_RENAME) void act.current.undoRename();
@@ -2329,7 +2331,7 @@ export function App() {
       else if (e.shiftKey && (k === "e" || k === "r" || k === "x") && modeRef.current === "edit" && view.current?.hasFocus) { e.preventDefault(); void act.current.ask(k === "e" ? "explain" : k === "r" ? "review" : "fix"); }
     };
     window.addEventListener("keydown", key);
-    return () => { autosaver.clear(); saver.flush(); openTabs.flush(); offCheckpoint(); offVis(); offCtx(); offOpen(); offSbOpen(); offSbAct(); offIntent(); offCmd(); ro.disconnect(); window.removeEventListener("focus", onFocus); window.removeEventListener("pagehide", onHide); window.removeEventListener("keydown", key); };
+    return () => { autosaver.clear(); saver.flush(); openTabs.flush(); offCheckpoint(); offVis(); offCtx(); offOpen(); offSbOpen(); offSbAct(); offIntent(); offShared(); offCmd(); ro.disconnect(); window.removeEventListener("focus", onFocus); window.removeEventListener("pagehide", onHide); window.removeEventListener("keydown", key); };
   }, []);
 
   useEffect(() => { if (compact) setShowTree(false); else setShowTree(true); }, [compact]);
@@ -2422,7 +2424,7 @@ export function App() {
   if (shown === "table" || shown === "outline" || shown === "log") modeRef.current = shown;
   const showEditor = isText && shown === "edit";
   const scriptHere = moreMenu && showEditor ? scripts.atCaret() : undefined;
-  const { desk: comments, open: commentsOpen } = useComments(view, isText && !tab.draft && !tab.unavailable ? tab.path : null, textShows, wsRef, openFile);
+  const { desk: comments, open: commentsOpen, openShared } = useComments(view, isText && !tab.draft && !tab.unavailable ? tab.path : null, textShows, wsRef, openFile);
   /** The last commit is a choice only where there is one. */
   const diffBase = diffAgainst === "commit" && (!git.ready || !frontFile) ? "saved" : diffAgainst;
   const picked = view.current?.state.selection.main;

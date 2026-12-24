@@ -42,7 +42,7 @@ export { makeSurface, type MiniSurface, type SurfacePlaceIn, type SurfaceState, 
 export { makeActionDid, type MiniActionDid } from "./actionDid";
 export { onLifecycle, lifecycleState, withLifecycle, type LifecycleState, type LifecycleInfo } from "./lifecycle";
 export { ADD_ON_MENU_TIMEOUT_MS, ADD_ON_RUN_TIMEOUT_MS, type AddOnRunResult, type MiniAddOns } from "./addOns";
-export { intentOf, INTENT_TIMEOUT_MS, type MiniIntents, type IntentRequest, type IntentDelivery } from "./intents";
+export { intentOf, parseIntentBack, INTENT_BACK_MAX_BYTES, INTENT_TIMEOUT_MS, type MiniIntents, type IntentRequest, type IntentDelivery } from "./intents";
 export { makeStatus, type MiniStatus } from "./status";
 export * from "./activities";
 export * from "./link";

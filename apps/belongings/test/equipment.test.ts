@@ -1,6 +1,6 @@
 // The rules of the team's shared things: what may be in the room, who may do what, and how it is said.
 import { describe, expect, it } from "vitest";
-import { askKey, askOf, backBy, clean, entryProblem, type Entry, handTo, type Item, leftOver, mayHand, mayTake, needsMe, rowsOf, rowText, sameWords, search, setDown, stateText, sumText, tell } from "../src/equipment";
+import { askKey, askOf, backBy, clean, entryProblem, type Entry, handTo, type Item, leftOver, mayHand, mayTake, needsMe, rowsOf, rowText, sameItem, sameWords, search, setDown, stateText, sumText, tell } from "../src/equipment";
 
 const DAY = "2026-12-24";
 const asha = { id: "u1", name: "Asha", manages: false }, ben = { id: "u2", name: "Ben", manages: false }, boss = { id: "u9", name: "Root", manages: true };
@@ -47,6 +47,9 @@ describe("having a thing", () => {
     expect(entryProblem("i:1", many)).toBeNull();
     expect(backBy(one, "").holder).not.toHaveProperty("back");
     expect(sameWords(one, drill)).toBe(true);
+    // The Portal gives the fields back in an order of its own.
+    expect(sameItem({ ...drill, owner: { name: "Asha", id: "u1" } }, drill)).toBe(true);
+    expect(sameItem(one, drill)).toBe(false);
   });
   it("lets anyone take a free thing, unless whoever looks after it is asked first", () => {
     expect(mayTake(drill, ben)).toBe(true);
