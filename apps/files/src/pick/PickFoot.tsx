@@ -1,7 +1,7 @@
 // Pick several files (Labs): what sits under the list. While rows are picked, what can be done with them; while a job
 // runs, how far it is; once it ends, one line about it with one Undo.
 import { Button, Icon, IconButton, ProgressLine, RollingTally } from "@mini/kit";
-import { MoreMenu } from "../MoreMenu";
+import { MoreMenu, type MoreRow } from "../MoreMenu";
 import { formatBytes } from "../core";
 import { failedWords, progressWords, resultWords, type JobKind, type JobResult } from "./job";
 import { leafName, type Picks } from "./usePicks";
@@ -15,8 +15,8 @@ export const pickedWords = (rows: readonly { kind: string; size: number }[]) => 
   return { count: `${rows.length} picked`, size: files.length ? formatBytes(bytes) : "" };
 };
 
-export function PickBar({ picks, busy, onMove, onCopy, onRename, onTrash, onCopyNames, onClear, onCompare, onReady, onZip, onPapers, share }: {
-  picks: Picks; busy: boolean; onMove: () => void; onCopy: () => void; onRename: () => void; onTrash: () => void; onCopyNames: () => void; onClear: () => void; onCompare?: () => void; onReady?: () => void; onZip?: () => void; onPapers?: () => void; share?: { label: string; open: () => void };
+export function PickBar({ picks, busy, onMove, onCopy, onRename, onTrash, onCopyNames, onClear, onCompare, onReady, onZip, onPapers, share, runOn = [] }: {
+  picks: Picks; busy: boolean; onMove: () => void; onCopy: () => void; onRename: () => void; onTrash: () => void; onCopyNames: () => void; onClear: () => void; onCompare?: () => void; onReady?: () => void; onZip?: () => void; onPapers?: () => void; share?: { label: string; open: () => void }; /** "Run a recipe on these…" */ runOn?: MoreRow[];
 }) {
   const { count, size } = pickedWords(picks.picked);
   return <fieldset class="pick-bar" aria-label="Picked items" data-mini-region="file-column/picked" data-mini-region-label="Picked items"
@@ -28,6 +28,7 @@ export function PickBar({ picks, busy, onMove, onCopy, onRename, onTrash, onCopy
       <MoreMenu label="More for picked items" menuLabel="Picked items" groups={[[
         { key: "copy-names", label: "Copy names", icon: "copy", onSelect: onCopyNames },
         ...(onZip ? [{ key: "zip", label: "Make a zip", icon: "box", disabled: busy, onSelect: onZip }] : []),
+        ...runOn,
         { key: "pick-all", label: "Pick all shown", icon: "list", onSelect: picks.all },
       ]]} />
       <IconButton icon="x" label="Let go of picked items" onClick={onClear} />

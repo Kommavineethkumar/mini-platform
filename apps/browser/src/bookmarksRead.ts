@@ -4,8 +4,8 @@ import { tabsMarkdown, EXPORT_CHARS_AGENT, EXPORT_CHARS_PERSON } from "./core/ta
 import { withoutTop } from "./core/noteText";
 import type { Bookmark, BookmarksState } from "./core/types";
 
-export type BookmarksAsk = { sinceMs?: unknown; folder?: unknown; limit?: unknown } | undefined;
-const LIMIT_MAX = 5000;
+export type BookmarksAsk = { sinceMs?: unknown; folder?: unknown; urls?: unknown; limit?: unknown } | undefined;
+const LIMIT_MAX = 5000, URLS_MAX = 200;
 const invalid = (message: string) => Object.assign(new Error(message), { code: "invalid_input" });
 const given = (v: unknown) => v !== undefined && v !== null && v !== "";
 
@@ -23,6 +23,13 @@ export function readBookmarks(b: BookmarksState, seen: readonly Bookmark[], inpu
     const ids = new Set(b.folders.filter((f) => f.name.trim().toLowerCase() === want.trim().toLowerCase()).map((f) => f.id));
     if (!ids.size) throw invalid("There is no bookmark folder with that name.");
     items = items.filter((x) => x.folder !== null && ids.has(x.folder));
+  }
+  if (given(input?.urls)) {
+    const urls = input?.urls;
+    if (!Array.isArray(urls) || urls.length > URLS_MAX || !urls.every((u) => typeof u === "string" && u.length <= 4000)) throw invalid(`urls must be a list of at most ${URLS_MAX} addresses.`);
+    // As they were asked for; one that is not bookmarked is not there.
+    const by = new Map(items.map((x) => [x.url, x]));
+    items = [...new Set(urls as string[])].flatMap((u) => by.get(u) ?? []);
   }
   if (given(input?.limit)) {
     const n = input?.limit;

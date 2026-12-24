@@ -19,6 +19,7 @@ import { JobLine, JobProgress, PickBar } from "./PickFoot";
 import { TagPicker } from "./TagPicker";
 import { changesTags, type TagChange } from "./tags";
 import { useJob } from "./useJob";
+import { useRecipeThese } from "../runs/recipeThis";
 import { usePicks } from "./usePicks";
 import "./pick.css";
 
@@ -147,6 +148,7 @@ export function usePickNotes(refs: NotesRefs, host: PickHost): PickNotes {
     create: async (text) => keep((await api.create(text, false, ws)).note),
   };
 
+  const recipe = useRecipeThese(picks.picked, (n) => n.title, !host.own);
   const job = useJob({
     workspace: ws, holds, steps, shows: () => active,
     finished: (result) => {
@@ -280,7 +282,9 @@ export function usePickNotes(refs: NotesRefs, host: PickHost): PickNotes {
           onOpen={made && openId !== made.id ? () => void host.openNote(made.id, true) : undefined} />}
         {running ? <JobProgress job={running} onStop={job.stop} />
           : any ? <PickBar count={picks.picked.length} note={picks.note} busy={!!running} pinned={pinned} shared={!host.own} onPin={pin} onTrash={trash} onSave={() => void save()} onAll={all} onClear={clear}
-            onTag={(from) => { const at = from.getBoundingClientRect(); setTagging({ x: at.left, y: at.top - 4, from }); }} onJoin={openJoin} />
+            onTag={(from) => { const at = from.getBoundingClientRect(); setTagging({ x: at.left, y: at.top - 4, from }); }} onJoin={openJoin}
+            // The open note's last words are saved before a recipe reads it.
+            recipe={recipe && { label: recipe.label, run: () => void host.flush().then((ok) => { if (ok) recipe.run(); else refuse("The open note could not be saved first, so nothing was sent."); }) }} />
           : summary}
       </div>;
     },

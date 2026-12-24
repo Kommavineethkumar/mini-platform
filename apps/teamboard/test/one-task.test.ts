@@ -5,7 +5,7 @@ import manifest from "../manifest.json";
 import type { BoardData, Task } from "../src/core";
 import { NO_TASK, aboutOf, oneTask, weekLater } from "../src/oneTask";
 import { personalKey, seedState } from "../src/personal";
-import { forTask, onThisBoard } from "../src/recipeThis";
+import { forTask, onThisBoard, recipesForTasks } from "../src/recipeThis";
 import worker from "../src/worker";
 import { columns, fakePortal } from "./fake-portal";
 
@@ -83,4 +83,11 @@ it("hands over the id and the title, and only of a task on the board that is ope
   expect(onThisBoard({ projectId: "prj_2" }, false, "prj_1")).toBe(false);
   expect(onThisBoard({ projectId: "prj_2" }, false, undefined)).toBe(false);
   expect(onThisBoard({ projectId: null }, true, undefined)).toBe(true);
+});
+
+it("several go together, without the ones of another project's board, which are counted", () => {
+  const all = [task({ id: "tsk_1", projectId: "prj_1" }), task({ id: "tsk_2", projectId: "prj_2" })];
+  expect(recipesForTasks(all, false, "org_1/prj_1")?.label).toBe("Run a recipe on this…");
+  expect(recipesForTasks(all, true, undefined)?.label).toBe("Run a recipe on these 2…");
+  expect(recipesForTasks(all, false, "prj_3")).toBeNull();
 });

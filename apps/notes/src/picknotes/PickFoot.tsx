@@ -7,13 +7,15 @@ import type { Running } from "./useJob";
 
 const MENU_WIDTH = 232;
 
-export function PickBar({ count, note, busy, pinned, shared, onPin, onTag, onJoin, onSave, onTrash, onAll, onClear }: {
+export function PickBar({ count, note, busy, pinned, shared, onPin, onTag, onJoin, onSave, onTrash, onAll, onClear, recipe }: {
   count: number; note: string; busy: boolean;
   /** Every picked note is pinned, so the button unpins them. */
   pinned: boolean;
   /** Notes of a shared space: they can be saved as files, and nothing else. */
   shared: boolean;
   onPin: () => void; onTag: (from: HTMLElement) => void; onJoin: () => void; onSave: () => void; onTrash: () => void; onAll: () => void; onClear: () => void;
+  /** "Run a recipe on these…", while Recipes is here. */
+  recipe?: { label: string; run: () => void };
 }) {
   const [menu, setMenu] = useState<{ x: number; y: number }>();
   const more = useRef<HTMLElement | null>(null);
@@ -30,6 +32,7 @@ export function PickBar({ count, note, busy, pinned, shared, onPin, onTag, onJoi
       <IconButton icon="x" label="Let go of picked notes" onClick={onClear} />
       {menu && <Popover up x={menu.x} y={menu.y} width={MENU_WIDTH} label="Picked notes" onClose={() => { setMenu(undefined); more.current?.focus({ preventScroll: true }); }}>
         {!shared && <MenuItem icon="download" onClick={() => choose(onSave)}>{count === 1 ? "Save as a Markdown file" : "Save as Markdown files"}</MenuItem>}
+        {recipe && <MenuItem icon="play" onClick={() => choose(recipe.run)}>{recipe.label}</MenuItem>}
         <MenuItem icon="list" onClick={() => choose(onAll)}>Pick all shown</MenuItem>
       </Popover>}
     </div>
