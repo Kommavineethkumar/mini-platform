@@ -332,6 +332,28 @@ describe("Store", () => {
     s.dispose();
   });
 
+  it("adds a pasted list one by one, says once how many with one Undo, and answers why one was not added", async () => {
+    const ran: [string, unknown][] = [];
+    const def = (id: string) => ({ id, appId: "dev.mini.notes", title: id, sideEffect: "local" as const });
+    const host = fakeHost({
+      async actions() { return [def("notes.todo.add.v1"), def("notes.todo.remove.v1")]; },
+      async invokePerson(a, i) {
+        ran.push([a, i]);
+        const { text } = i as { text: string };
+        if (text === "Eggs") throw new Error("That note is no longer here.");
+        return a === "notes.todo.add.v1" ? { undo: { action: "notes.todo.remove.v1", input: { text } } } : {};
+      },
+    });
+    const s = new Store({ host, kv: memoryKv(), saveDelayMs: 0, clock: manual() });
+    await s.load();
+    const list = ["Milk", "Eggs", "Bread"].map((text) => ({ id: "notes.todo.add.v1", label: "Add a to-do", input: { text }, done: "Added" }));
+    expect(await s.runMany(s.doc.value?.items[0]?.id ?? "", list)).toEqual([null, "That note is no longer here.", null]);
+    expect(s.toastText.value).toBe("2 added");
+    s.toastUndo.value?.(); await tick(); await tick();
+    expect(ran.slice(3)).toEqual([["notes.todo.remove.v1", { text: "Bread" }], ["notes.todo.remove.v1", { text: "Milk" }]]);
+    s.dispose();
+  });
+
   it("an unreadable stored dashboard falls back to the default instead of failing", async () => {
     const s = new Store({ host: fakeHost(), kv: memoryKv({ [DOC_KEY]: "garbage" }), saveDelayMs: 0, clock: manual() });
     await s.load();

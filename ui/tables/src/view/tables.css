@@ -241,7 +241,7 @@
 /* Two periods side by side */
 .tb-figure.still { padding-inline: var(--sp-2); }
 .tb-beside { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); margin-top: var(--sp-3); }
-.tb-side { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-05); padding: var(--sp-25) var(--sp-3); border: var(--bw) solid var(--hair2); border-radius: var(--r-lg); background: transparent; color: inherit; font: inherit; text-align: start; }
+.tb-side { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-05); padding: var(--sp-25) var(--sp-3); border: var(--bw) solid var(--hair); border-radius: var(--r-lg); background: transparent; color: inherit; font: inherit; text-align: start; }
 .tb-side:hover:not(:disabled) { background: var(--hover); }
 .tb-side[aria-pressed="true"] { background: var(--sel); border-color: transparent; }
 .tb-side-l { max-width: 100%; color: var(--ink2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
