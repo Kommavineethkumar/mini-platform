@@ -276,6 +276,16 @@ describe("doing things in place", () => {
     expect(input.value).toBe("");
   });
 
+  it("says Add for a box that adds, and Send for one that asks or describes", async () => {
+    for (const [label, word] of [["Add a task", "Add"], ["Ask the agent", "Send"]] as const) {
+      render(<WidgetBody data={{ kind: "list", items: [], add: { id: "t.add.v1", label, field: "title" } }} act={{ run: () => true }} />, root);
+      const input = root.querySelector<HTMLInputElement>(".wv-add input") as HTMLInputElement;
+      input.value = "x"; input.dispatchEvent(new Event("input", { bubbles: true })); await tick();
+      expect(root.querySelector(".wv-add button")?.textContent).toBe(word);
+      render(null, root);
+    }
+  });
+
   it("offers no box where nothing can be pressed", () => {
     render(<WidgetBody data={{ kind: "list", items: [{ title: "A" }], add: { id: "t.add.v1", label: "Add", field: "title" } }} />, root);
     expect(root.querySelector("form")).toBeNull();

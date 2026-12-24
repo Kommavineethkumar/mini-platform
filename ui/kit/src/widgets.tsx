@@ -191,6 +191,8 @@ function AddBox({ add, act }: { add: WgAdd; act?: WgActions }) {
   const [busy, setBusy] = useState(false);
   const box = useRef<HTMLInputElement>(null);
   const run = act?.run;
+  // "Add a task" adds; a box that asks or describes something sends it.
+  const adds = /^add\b/i.test(add.label);
   if (!run) return null;
   const send = async () => {
     const words = text.trim();
@@ -205,7 +207,7 @@ function AddBox({ add, act }: { add: WgAdd; act?: WgActions }) {
       <input ref={box} type="text" value={text} maxLength={500} placeholder={add.placeholder ?? add.label} aria-label={add.label} readOnly={busy} autocomplete="off"
         onInput={(e) => setText((e.target as HTMLInputElement).value)}
         onKeyDown={(e) => { if (!e.metaKey && !e.ctrlKey && !e.altKey) e.stopPropagation(); if (e.key === "Escape" && text) { e.preventDefault(); setText(""); } }} />
-      {text.trim() !== "" && <button type="submit" class="wv-act" data-wact={add.id} disabled={busy}>{busy ? "Adding…" : "Add"}</button>}
+      {text.trim() !== "" && <button type="submit" class="wv-act" data-wact={add.id} disabled={busy}>{adds ? (busy ? "Adding…" : "Add") : busy ? "Sending…" : "Send"}</button>}
     </form>
   );
 }
