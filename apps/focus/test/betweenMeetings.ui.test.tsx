@@ -94,6 +94,16 @@ describe("before a block", () => {
     expect(line()).toBe(`Lunch starts at ${t(at(12, 30))}, in 1 hour 30 minutes.`);
   });
 
+  it("says what is on until when during a meeting, and offers no block over it until it ends", async () => {
+    schedule(event("Design review", "10:00", { end: "2026-06-03T10:45" }), event("Lunch", "11:30"));
+    await mount();
+    expect(line()).toBe(`Design review is on until ${t(at(10, 45))}.`);
+    expect(button("Focus until")).toBeUndefined();
+    await act(async () => { vi.advanceTimersByTime(28 * 60_000); host.tick(); }); await flush();
+    expect(line()).toBe(`Lunch starts at ${t(at(11, 30))}, in 45 minutes.`);
+    expect(button(`Focus until ${t(at(11, 25))}`)).toBeDefined();
+  });
+
   it("drops the answer of a workspace that was left", async () => {
     let answer: (v: unknown) => void = () => {};
     host.state.actions.set(LIST, () => new Promise((r) => { answer = r; }));

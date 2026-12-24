@@ -15,9 +15,16 @@ export const LEAD_MIN = 5;
 /** The lengths a block set by an event may have. */
 const UNTIL_MIN = 10, UNTIL_MAX = 180;
 const TITLE_MAX = 60;
+const DAY_MS = 24 * 60 * MIN;
+/** Schedule's kind for time the person set aside to work. */
+const WORK_KIND = "build";
 
-/** `title` is "" for one whose words Schedule keeps to itself. `team`: on a shared schedule, and not known to be the person's. */
-export interface DayEvent { title: string; start: number; team: boolean }
+/**
+ * `title` is "" for one whose words Schedule keeps to itself. `team`: on a shared schedule, and not known to be the person's.
+ * `until`: when something they are taken up with ends. Left out for time set aside to work, which is what a block is for, and for
+ * one as long as a day, which nobody sits in.
+ */
+export interface DayEvent { title: string; start: number; team: boolean; until?: number }
 
 const rec = (v: unknown): Record<string, unknown> | null => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 
@@ -54,8 +61,8 @@ export function eventsOf(answer: unknown, shared: boolean): DayEvent[] {
     // `mine` in the day, `yours` in the list: the same word on whose it is.
     const own = e?.mine ?? e?.yours;
     if (!e || start === null || own === false) return [];
-    const busy = e.busy === true;
-    return [{ title: busy ? "" : lineOf(e.title), start, team: shared && !busy && own !== true }];
+    const busy = e.busy === true, end = localTime(e.end), taken = end !== null && end > start && end - start < DAY_MS && e.kind !== WORK_KIND;
+    return [{ title: busy ? "" : lineOf(e.title), start, team: shared && !busy && own !== true, ...(taken ? { until: end } : {}) }];
   }).sort((a, b) => a.start - b.start || Number(a.team) - Number(b.team) || Number(!a.title) - Number(!b.title));
 }
 
@@ -73,6 +80,16 @@ export function clashOf(answer: unknown, shared: boolean, from: number, to: numb
 /** The first event still to start, at most `within` ms from now. */
 export const nextOf = (events: readonly DayEvent[], now: number, within = Infinity): DayEvent | undefined =>
   events.find((e) => e.start > now && e.start - now <= within);
+
+/**
+ * What the person is in at `now`, the one that ends last when two overlap. Only what is theirs: an event of the team that may be
+ * someone else's keeps nobody from a block.
+ */
+export function onNow(events: readonly DayEvent[], now: number): DayEvent & { until: number } | undefined {
+  let found: DayEvent & { until: number } | undefined;
+  for (const e of events) if (!e.team && e.until !== undefined && e.start <= now && e.until > now && (!found || e.until > found.until)) found = { ...e, until: e.until };
+  return found;
+}
 
 /** When a block set by this event ends. */
 export const untilTime = (e: DayEvent): number => e.start - LEAD_MIN * MIN;
@@ -114,6 +131,9 @@ function starts(e: DayEvent, at: string): string {
   if (!e.title) return `${e.team ? "Something on the team schedule" : "Something on your schedule"} starts at ${at}`;
   return `${e.team ? "On the team schedule, " : ""}${e.title} starts at ${at}`;
 }
+
+/** The idle screen's one line while something is on: a block that ends before the next event would run over this one, so none is offered. */
+export const onWords = (e: { title: string; until: number }, timeOf: (ms: number) => string): string => `${e.title || "Something on your schedule"} is on until ${timeOf(e.until)}.`;
 
 /** The idle screen's one line: when the next event starts, or that a block of `minutes` would run into it. */
 export function idleWords(e: DayEvent, minutes: number | null, now: number, timeOf: (ms: number) => string): string {

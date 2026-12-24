@@ -15,7 +15,7 @@ import { handedTask } from "./focusTasks";
 import { FromLine, RecentFrom } from "./FromLine";
 import { LineToNote, noteOf } from "./LineToNote";
 import { BEST_HOURS_LAB, BLOCK_PLAN_LAB, FOCUS_TASKS_LAB, GOAL_LAB, NEXT_STEP_LAB, PARK_LAB, PLANNED_LAB, QUIET_DIAL_LAB } from "./labs";
-import { AHEAD_MS, breaksThatFit, nextOf, runsInto } from "./nextEvent";
+import { AHEAD_MS, breaksThatFit, nextOf, onNow, runsInto } from "./nextEvent";
 import { NextEventLine, RunningEventLine, UNREAD, useDayEvents } from "./NextEventView";
 import { minutesLeft, type PlanRow } from "./focusTogether";
 import { JOIN_MIN, peopleWords, type FocusRow } from "./inFocus";
@@ -838,11 +838,11 @@ export function App() {
   const planTaken = minutesPlanned !== null && !!planned.shown?.lead.taskId && planned.shown.lead.taskId === taskLink.fromPick(title.trim())?.taskId;
   // What speaks under Start, one at a time (underTimer.ts). The goal waits until the plan and the schedule have been read, so it does not
   // move as they arrive; opened, it stays where it was pressed.
-  const nextEvent = nextOf(events, Date.now(), AHEAD_MS);
+  const nextEvent = nextOf(events, Date.now(), AHEAD_MS), inEvent = !!onNow(events, Date.now());
   const stepOffered = nextLab && composing && !(planning && plan.blocks.some(b => b.title === nextStep.offer?.step));
   const now = underTimer({
     planned: !!planned.shown && !planTaken,
-    eventClose: !!nextEvent && (breakTime || runsInto(nextEvent, dialMinutes, Date.now())),
+    eventClose: inEvent || !!nextEvent && (breakTime || runsInto(nextEvent, dialMinutes, Date.now())),
     step: stepOffered && !!nextStep.offer,
     eventLater: !!nextEvent,
     tasks: tasksLab && composing,
