@@ -4,6 +4,7 @@ import type { CollabScope } from "@mini/types";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { type Recipe, KEY } from "../core";
 import type { Offer, Suggestion } from "../suggestions";
+import type { NewResult, TeamResult } from "../teamResults";
 import { type TeamLink, type TeamLinks, type TeamRecipe, type TeamRecipes, openTeamRecipes, readLinks, recipeDigest, teamKey } from "../teamRecipes";
 
 export interface Team {
@@ -19,6 +20,8 @@ export interface Team {
   links: TeamLinks;
   /** What people suggest for the shared recipes, newest first. */
   suggestions: Suggestion[];
+  /** What runs made, newest first. */
+  results: TeamResult[];
   retry(): void;
   /** The person's recipe as they shared it. */
   own(recipeId: string): TeamRecipe | undefined;
@@ -31,6 +34,9 @@ export interface Team {
   withdraw(s: Suggestion): Promise<void>;
   answer(s: Suggestion, did: "taken" | "declined" | null): Promise<void>;
   shareInstead(item: TeamRecipe, recipe: Recipe): Promise<() => Promise<void>>;
+  /** Share what a run made, in place of the person's own `instead`. */
+  shareResult(r: NewResult, instead: readonly TeamResult[]): Promise<void>;
+  stopResult(r: TeamResult): Promise<void>;
   /** Remember that `copy` holds what `item` shares now. */
   added(item: TeamRecipe, copy: Recipe): Promise<void>;
   /** Put a link back as it was, after an update is undone. */
@@ -69,6 +75,7 @@ export function useTeam(recipes: readonly Recipe[] | null): Team | null {
   const room = here?.room ?? null;
   const items = useMemo(() => room?.list() ?? [], [room, version]);
   const suggestions = useMemo(() => room?.suggestions() ?? [], [room, version]);
+  const results = useMemo(() => room?.results() ?? [], [room, version]);
 
   const [read, setRead] = useState<{ id: string; links: TeamLinks }>({ id: "", links: {} });
   const [kept, setKept] = useState(0);
@@ -90,7 +97,7 @@ export function useTeam(recipes: readonly Recipe[] | null): Team | null {
   const status = room?.status();
   const phase = (here && !room) || status === "access-removed" || status === "closed" ? "failed" : !room || status === "loading" ? "opening" : "open";
   return {
-    id, phase, items, links, suggestions,
+    id, phase, items, links, suggestions, results,
     name: scope.label.project || scope.label.workspace || "your team",
     offline: status === "offline",
     // Until the room is open the shell's word on the role stands, so nothing jumps in later.
@@ -104,6 +111,8 @@ export function useTeam(recipes: readonly Recipe[] | null): Team | null {
     withdraw: async (s) => ready().withdraw(s),
     answer: async (s, did) => ready().answer(s, did),
     shareInstead: async (item, recipe) => ready().shareInstead(item.key, recipe),
+    shareResult: async (r, instead) => ready().shareResult(r, instead.map((x) => x.key)),
+    stopResult: async (r) => ready().stopResult(r.key),
     added: (item, copy) => keep(copy, { key: item.key, digest: item.digest, copy: recipeDigest(copy) }),
     relink: (recipe, { key, digest, copy }) => keep(recipe, { key, digest, copy }),
   };
