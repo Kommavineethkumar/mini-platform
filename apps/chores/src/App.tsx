@@ -54,7 +54,7 @@ export function App() {
   const [wanted, setWanted] = useState(() => sharedOf(mini.view?.params));
   useEffect(() => mini.on("params", (p) => { const id = choreOf(p); if (id) { setSide("yours"); setAsked(id); } else if (sideOf(p) === "shared") { setSide("shared"); setWanted(sharedOf(p)); } }), []);
   useEffect(() => mini.shared?.onOpen((key) => { setSide("shared"); setWanted(key); }), []);
-  const yourTurn = shared?.list?.filter((c) => waitsFor(c, shared.me.id) && (c.line.length > 1 || c.helps)).length ?? 0;
+  const yourTurn = shared?.list?.filter((c) => waitsFor(c, shared.me.id)).length ?? 0;
   // In a personal workspace there is nobody to share with, and nothing here says so.
   const switcher = shared && <Segmented label="Whose chores" value={side} onChange={setSide} items={[
     { value: "yours", label: "Yours" }, { value: "shared", label: <><span class="ch-place">{shared.place}</span>{yourTurn > 0 && <span class="ch-yours"><Badge>{yourTurn}</Badge><span class="sr-only"> waiting for you</span></span>}</> }]} />;
