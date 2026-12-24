@@ -167,6 +167,15 @@ Added 2026-12-24. "Add a task or project" in Portal's Messages puts one or more 
 - **Closing the box keeps the words** while the window is open. Escape closes the box and then the inbox. When something newer about the same work arrives, the row stays on what is being answered, and the newer one is still unread afterwards.
 - **Reviews are not answered here.** Approving needs the work in view, so the row opens it.
 
+### Muting in the inbox
+
+`frame/InboxMuted.tsx` draws it, `state/inboxMutes.ts` keeps the list, `state/inboxMuteLogic.ts` holds the rules.
+
+- **What can be muted.** From a row: the task, conversation or item it is about, or everything in its project (or its workspace, outside a project). A direct message has no place, so its button mutes it at once. An app's notice says one thing once and cannot be muted by itself.
+- **One rule.** A mute keeps back unread mentions and news. What is given to the person always comes through: a task, a hand-over, a review, a plan, a teammate asking to share an app.
+- **Kept back means quiet, not read.** What is held is not on the bell's count, not read out, not on Home ("With your team") and not in a focus block's dot. It stays unread on the Portal, waits under **Muted** at the end of the list, where it can be opened, and is back in the list when the mute ends. An item's own discussion count is not changed.
+- **Where it is kept.** The core setting `inbox.mutes`, at most 200, on this computer: the Portal and the person's other devices do not know of it. Every window follows it.
+
 ### Team shelf
 
 Added 2026-12-24. The few items a workspace or project is working from, on one short list that everyone there sees (`ui/shell/src/state/teamShelf.ts`, `teamShelfLogic.ts`, `frame/TeamShelf.tsx`). It holds the items apps name with `mini.shared.show`; no app takes part. A person's own pins stay their own, and the Dashboard's Team links stay the place for web addresses and app pages.
