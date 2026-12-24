@@ -27,6 +27,8 @@ export interface SeveralEventsProps {
   /** The New event form instead, with all of it in its notes. Left out where the list is not one thing. */
   onOne?: (() => void) | undefined;
   onClose: () => void;
+  /** The list as it stands when it is closed by a press beside it, Escape or the ✕, which are easy to do by mistake. */
+  onKeep?: ((rows: ManyRow[]) => void) | undefined;
 }
 const VISIBILITY = [{ value: "everyone" as const, label: "Everyone here" }, { value: "me" as const, label: "Only me" }];
 const daysOn = (r: ManyRow): number => daysBetween(dayFromKey(r.date) ?? 0, dayFromKey(r.last) ?? 0) + 1;
@@ -70,7 +72,7 @@ export function SeveralEvents(p: SeveralEventsProps) {
   return (
     <Dialog title={p.page ? (p.title ? `Dates on “${p.title}”` : "Dates on this page") : p.title ? `Events from “${p.title}”` : p.pasted ? "Events from what you pasted" : "Events from this text"} class="several" width={600} first=".df .btn.primary"
       sub={<span class="audience"><Icon name={audience.startsWith("Only") ? "lock" : "users"} size={12} /> {audience}</span>}
-      onClose={() => { if (!busy.current) p.onClose(); }}
+      onClose={() => { if (!busy.current) { p.onKeep?.(rows); p.onClose(); } }}
       footer={<>
         {p.onOne && <Button kind="ghost" onClick={p.onOne} disabled={adding}>Make one event</Button>}
         <span class="grow" />
