@@ -205,14 +205,14 @@ Declare the tables once, before the app's script. A type is one of ${FIELD_TYPES
 Then, in the script (nothing here is asynchronous, and Mini saves it):
 - const leads = mini.table("leads"); leads.all() -> copies of the records, oldest first: { id, createdAt, updatedAt } and all the fields. Empty text is "", an empty number, date or link is null, a list is []. date is "YYYY-MM-DD", datetime "YYYY-MM-DDTHH:MM", yesno true or false, a link the other record's id (contacts.get(lead.contact) may be null).
 - leads.get(id); leads.add({ company: "Acme" }) -> the new record, with its id; leads.update(id, { stage: "Won" }) changes only those fields; leads.remove(id) -> the record, and leads.restore(record) puts it back with the same id (Undo). null or "" clears a field that is not required. Removing a record leaves links to it as they are, so clear or remove those too when the app needs it.
-- An edit form passes update() only the fields the person changed in it, not all of them: someone else may have changed another one while the form was open.
+- An edit form keeps const opened = leads.get(id) from when it opens and saves with leads.update(id, values, opened): what the person left alone then does not undo a change made meanwhile.
 - add and update throw an Error with a plain sentence when a value does not fit: catch it and show err.message by the form.
 - leads.onChange(render): called right after the current code finishes, for every change by the person here or by Mini's Agent. Draw from all() in it, and do not call render() after a change yourself. A form being typed in must survive a redraw.
 - leads.examples([{ company: "Birch Dental", stage: "Talking" }]) shows examples until the person has a record of their own; they carry demo: true, are never saved and need no demo(), and update() and remove() on one change it on screen only. Give examples of a linked table first, with ids to link to; one that a new record links to is kept by itself. The examples of every table go with the first record of the person's own.
 ${FILES_BUILD_TEXT}
 - Work out every total and count from the records each time; never store one. Keep settings with save(), not in a table. Changing an app: a new field is empty on old records; to rename or retype a field, add a new one, copy the value once at start where the new one is empty, and leave the old in the declaration. Do not keep a second copy of the records in localStorage.
-- A person can share the records with their workspace: Mini draws that line itself, at the top of the page or in an empty <div data-mini-team></div> where you want it. Never write your own sharing, sync or sign-in, and never say that only this person can see the records. Teammates' changes come through onChange. A shared record also has addedBy (the name of who added it) and mine (true when that is the person here); both are undefined while the records are only theirs, so a "Mine" filter is r.mine !== false. Show the name where who asked or who paid matters, and do not declare fields with those names.
-- mini.people() -> [{ name, me }], the teammates who use the shared records, [] while they are only this person's; records.onChange also runs when it changes. For a field that says who does something, offer these names as suggestions (<input list> with a <datalist>) and keep the name as text, so it works alone too.`;
+- A person can share the records with their workspace: Mini draws that line itself, at the top of the page or in an empty <div data-mini-team></div>. Write no sharing, sync or sign-in, and never say that only this person can see the records. Teammates' changes come through onChange. A shared record also has addedBy (a name) and mine (true for the person here), undefined while the records are private, so a "Mine" filter is r.mine !== false. Declare no fields with those names.
+- mini.people() -> [{ name, me }], the teammates who use the shared records, [] while private. For who does something, suggest these names (<input list> with a <datalist>) and keep the name as text.`;
 
 /** What is wrong with an app's tables: the declaration itself, and uses in the script that it does not cover. */
 export function tableProblems(html: string, script: string): string[] {
@@ -673,10 +673,17 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
             save(t, r);
             return copy(r);
           },
-          update: (id: unknown, patch: unknown) => {
+          // `opened`: the record as it was when a form opened on it. What the person did not change there is not put back over
+          // what a teammate, the Agent or a job wrote since.
+          update: (id: unknown, patch: unknown, opened?: unknown) => {
             const from = live(t.name).get(String(id));
             if (!from) throw new Error(`This ${t.one} is not there any more.`);
-            const r = { ...from, ...tools.make(cfg.tables, t, patch, from, rowsOf), updatedAt: Date.now() } as AppRecord;
+            const made = tools.make(cfg.tables, t, patch, from, rowsOf);
+            if (opened && typeof opened === "object") {
+              const had = opened as Record<string, unknown>;
+              for (const f of t.fields) if (had[f.name] !== undefined && JSON.stringify(made[f.name]) === JSON.stringify(had[f.name])) made[f.name] = from[f.name];
+            }
+            const r = { ...from, ...made, updatedAt: Date.now() } as AppRecord;
             // An example is tried out in place and stays an example: nothing about it is saved.
             if (real) save(t, r);
             else {
