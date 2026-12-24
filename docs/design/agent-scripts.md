@@ -77,7 +77,7 @@ out, not measured: 1.5 seconds for a model to begin a reply and 70 tokens a seco
 | 12 files read and added up, one at a time | 18 | $0.191 | 31 s |
 | **12 files read and added up, a script** | **3** | **$0.033** | **7 s** |
 
-Offering the tool costs every other job a little: about 2% in the task score.
+Offering the tool costs every other job a little: about 2% each in the task score.
 
 ## Not done
 

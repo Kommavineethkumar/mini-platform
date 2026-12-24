@@ -1707,8 +1707,8 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .run-steps > .explore > :is(.explore-head) { gap: var(--sp-25); padding-inline: var(--sp-1); }
 .explore-body { display: flex; flex-direction: column; gap: var(--sp-05); margin: var(--sp-05) 0 var(--sp-05) var(--sp-2); padding-left: var(--sp-2); border-left: 1px solid var(--hair2); min-width: 0; }
 /* A script's list (`run_script`): a change still to come is its line alone, set under the words of the steps above it. */
-.script-next { overflow: hidden; padding: var(--sp-05) var(--sp-1) var(--sp-05) calc(var(--sp-1) + 18px + var(--sp-2)); color: var(--muted); font-size: var(--fs-sm); text-overflow: ellipsis; white-space: nowrap; }
-.script-all { align-self: flex-start; border: 0; border-radius: var(--r-sm); background: transparent; padding: var(--sp-05) var(--sp-1); margin-left: calc(18px + var(--sp-2)); color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.script-next { overflow: hidden; padding: var(--sp-05) var(--sp-1) var(--sp-05) calc(var(--sp-1) + var(--sp-4) + var(--sp-25)); color: var(--muted); font-size: var(--fs-sm); text-overflow: ellipsis; white-space: nowrap; }
+.script-all { align-self: flex-start; border: 0; border-radius: var(--r-sm); background: transparent; padding: var(--sp-05) var(--sp-1); margin-left: calc(var(--sp-4) + var(--sp-25)); color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
 .script-all:hover { color: var(--ink); text-decoration: underline; }
 
 /* The chat's run timeline: no box around a run's steps, rows lined up under the head's chevron, one muted line each.

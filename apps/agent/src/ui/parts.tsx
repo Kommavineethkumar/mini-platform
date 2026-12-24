@@ -927,10 +927,10 @@ export function ScriptSteps({ step, steps, c, compact, marks }: { step: Step; st
             {typeof error === "string" && !listed.length && <div class="step-err">{shown(error)}</div>}
             {reads.length > 1 ? <ExploreBatch steps={reads} c={c} compact={compact} marks={marks} /> : reads.map((s) => <StepRow key={s.id} step={s} compact={compact} c={c} mark={marks?.get(s.id)} />)}
             {rows.map((line, i) => {
-              const s = made[all ? i : start + i];
+              const at = all ? i : start + i, s = made[at];
               return s
                 ? <StepRow key={s.id} step={{ ...s, title: line }} compact={compact} c={c} mark={marks?.get(s.id)} />
-                : <div key={`${all ? i : start + i}`} class="script-next" title={shown(line)}>{shown(line)}</div>;
+                : <div key={at} class="script-next" title={shown(line)}>{shown(line)}</div>;
             })}
             {!all && listed.length > LIST_ROWS && <button type="button" class="script-all" onClick={() => setAll(true)}>Show all {listed.length}</button>}
           </QuietLiveSteps.Provider>
