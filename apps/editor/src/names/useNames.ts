@@ -55,7 +55,6 @@ const IDLE_MS = 10 * 60_000;
 /** Reading steps back this long after a key. */
 const TYPING_MS = 600;
 let typedAt = -TYPING_MS;
-const near = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
 
 export type Names = ReturnType<typeof useNames>;
 export function useNames(parts: NamesParts) {
