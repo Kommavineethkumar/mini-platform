@@ -220,7 +220,7 @@ describe("a narrow window", () => {
     const side = () => root.querySelector(".bd-working")?.getAttribute("data-side");
     expect(side()).toBe("app");
     await type("what does it count?");
-    await click("Ask");
+    await click("Ask a question");
     await until(() => side() === "chat", "the chat");
     model.release();
     await until(() => root.textContent!.includes("It counts things."), "the answer");
