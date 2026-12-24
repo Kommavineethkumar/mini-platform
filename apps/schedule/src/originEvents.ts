@@ -50,14 +50,14 @@ function matched(from: Origin | null | undefined, app: string, params: readonly 
  * `origins`: what this device kept of the events others see. `onlyMe`: the Only me events, which a personal workspace's own schedule
  * is not. `known`: this device has heard of that shared event, also of one that was deleted.
  */
-export function originEvents(events: readonly Stored[], input: unknown, now: number, o: { origins: Origins; onlyMe: ReadonlySet<Stored>; known: (id: string) => boolean; incomplete?: boolean }): OriginEvents {
+export function originEvents(events: readonly Stored[], input: unknown, now: number, o: { origins: Origins; onlyMe: ReadonlySet<Stored>; known: (id: string) => boolean; incomplete?: boolean; /** Without the way back, for who only asks when it is. */ brief?: boolean }): OriginEvents {
   const { app, params, ids } = readAsk(input), kept = new Map(o.origins);
   const found = events.flatMap((s): OriginEvent[] => {
     const at = matched(s.private ? readOrigin(s.value.from) : kept.get(s.id), app, params);
     if (!at && (s.private || !ids.has(s.id))) return [];
     const { start, end, title, repeats, private: mine } = eventWhen([{ ...s, private: o.onlyMe.has(s) }], { id: s.id }, now, { includePrivate: false });
     if (start === undefined || end === undefined || end <= now) return [];
-    return [{ id: s.id, start, end, ...(title ? { title } : {}), ...(repeats ? { repeats } : {}), ...(mine ? { private: mine } : {}), ...(at ? { params: at } : {}) }];
+    return [{ id: s.id, start, end, ...(title && !(o.brief && s.private) ? { title } : {}), ...(repeats ? { repeats } : {}), ...(mine ? { private: mine } : {}), ...(at && !o.brief ? { params: at } : {}) }];
   }).sort((a, b) => a.start - b.start || (a.id < b.id ? -1 : 1));
   const more = o.incomplete || found.length > MAX_EVENTS || [...ids].some((id) => !o.known(id));
   return { events: found.slice(0, MAX_EVENTS), ...(more ? { incomplete: true } : {}) };

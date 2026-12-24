@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.schedule",
   "name": "Schedule",
-  "version": "0.58.0",
+  "version": "0.59.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -541,7 +541,7 @@
     {
       "id": "schedule.event.create.v1",
       "title": "Add an event to my schedule",
-      "description": "Adds one event to the person's Schedule as an Only me event: nobody else sees it, nobody is invited, and a team schedule is never touched (if the person shares when they are busy, others see only that they are busy then). Give a title, the local date (YYYY-MM-DD) and the start time (HH:mm, 24-hour). minutes is the length: default 30, at least 5 (use 5 for a reminder). Optional notes and an https link. Needs Schedule to be open; Mini opens it. Asking twice for the same event adds it once. If the answer says reminders are off, tell the person.",
+      "description": "Adds one event to the person's Schedule as an Only me event: nobody else sees it, nobody is invited, and a team schedule is never touched (if the person shares when they are busy, others see only that they are busy then). Give a title, the local date (YYYY-MM-DD) and the start time (HH:mm, 24-hour); minutes is the length: default 30, at least 5 (use 5 for a reminder). For whole days, like a trip or a day off, give the last day as until and no time. Optional notes, an https link, and from: the thing in another app it is for. Needs Schedule to be open; Mini opens it. Asking twice for the same event adds it once. If the answer says reminders are off, tell the person.",
       "input": {
         "type": "object",
         "properties": {
@@ -558,7 +558,12 @@
           "time": {
             "type": "string",
             "title": "Starts at",
-            "description": "The time it starts, like 14:30 (HH:mm, 24-hour, local time)."
+            "description": "The time it starts, like 14:30 (HH:mm, 24-hour, local time). Left out for whole days."
+          },
+          "until": {
+            "type": "string",
+            "title": "Last whole day",
+            "description": "For whole days: the last one, like 2026-12-28 (YYYY-MM-DD), or the same day for one. At most 14 days."
           },
           "minutes": {
             "type": "number",
@@ -574,6 +579,34 @@
             "type": "string",
             "title": "Link to join",
             "description": "A web address to join it at, starting with https, for a call somewhere outside Mini."
+          },
+          "from": {
+            "type": "object",
+            "description": "Optional: the thing in another app this event is for, such as a trip, so that the event leads back to it and can be moved along with it (schedule.origin.events.v1 finds it again).",
+            "properties": {
+              "app": {
+                "type": "string",
+                "description": "The app's id, like dev.mini.trips"
+              },
+              "title": {
+                "type": "string",
+                "description": "What the thing is called there"
+              },
+              "view": {
+                "type": "string",
+                "description": "The app's view that opens it"
+              },
+              "params": {
+                "type": "object",
+                "description": "The ids that open it there, such as a trip's id"
+              }
+            },
+            "required": [
+              "app",
+              "title",
+              "view",
+              "params"
+            ]
           },
           "about": {
             "type": "object",
@@ -601,8 +634,7 @@
         },
         "required": [
           "title",
-          "date",
-          "time"
+          "date"
         ]
       },
       "output": {
@@ -622,6 +654,10 @@
           },
           "end": {
             "type": "string"
+          },
+          "until": {
+            "type": "string",
+            "description": "For whole days: the last of them"
           },
           "where": {
             "type": "string"
@@ -716,7 +752,7 @@
     {
       "id": "schedule.event.undo.v1",
       "title": "Take back an event that was just added",
-      "description": "Takes back the Only me event an app added for one of its own tasks (that app asks), or the one a person just had added (they ask), only while it is exactly as it was added. An event that was moved or edited since is left alone. No other event can be named.",
+      "description": "Takes back the Only me event an app added for one of its own tasks (that app asks), or the one a person just had added (they ask), only while it is exactly as it was added. Also puts back an event that schedule.event.change.v1 or schedule.event.remove.v1 just changed or took off, with the id and version from their undo. An event that was moved or edited since is left alone. No other event can be named.",
       "input": {
         "type": "object",
         "properties": {
@@ -749,6 +785,64 @@
         ]
       },
       "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
+      "id": "schedule.event.change.v1",
+      "title": "Move or change an event of mine",
+      "description": "Moves or renames one of the person's own Only me events, by its id: from the answer that added it, from schedule.events.list.v1, or from schedule.origin.events.v1 for the event of a thing in another app. Give only what changes: a new date keeps the time and the length. Refused for an event other people are on or that repeats: the person changes those in Schedule. Needs Schedule to be open; Mini opens it.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "string", "title": "Event", "description": "The event's id"},
+          "date": {"type": "string", "title": "Day", "description": "The new day, or the first of its whole days, YYYY-MM-DD, local"},
+          "until": {"type": "string", "title": "Last whole day", "description": "For whole days: the last one, YYYY-MM-DD. Left out, it stays as many days as it was"},
+          "time": {"type": "string", "title": "Starts at", "description": "The time it starts, HH:mm, 24-hour, local"},
+          "minutes": {"type": "number", "title": "How many minutes", "description": "How long it lasts, at least 5"},
+          "title": {"type": "string", "title": "What it is called", "description": "A new name, up to 120 characters"},
+          "notes": {"type": "string", "title": "Notes", "description": "New notes in place of the old ones. Empty takes them away"}
+        },
+        "required": ["id"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "changed": {"type": "boolean"},
+          "id": {"type": "string"},
+          "title": {"type": "string", "description": "Left out for an event the asker may not read"},
+          "start": {"type": "string", "description": "local time, YYYY-MM-DDTHH:mm"},
+          "end": {"type": "string", "description": "local time, YYYY-MM-DDTHH:mm"},
+          "until": {"type": "string", "description": "For whole days: the last of them"},
+          "undo": {"type": "object", "description": "How to put it back as it was", "properties": {"action": {"type": "string"}, "input": {"type": "object"}, "title": {"type": "string"}}},
+          "message": {"type": "string", "description": "Why it was not changed, in plain words"}
+        },
+        "required": ["changed"]
+      },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
+      "id": "schedule.event.remove.v1",
+      "title": "Take an event of mine off",
+      "description": "Takes one of the person's own Only me events off their Schedule, by its id. Use it only when they ask, or when the thing it was for is off, like a trip they dropped. Refused for an event other people are on or that repeats. The answer says how to put it back. Needs Schedule to be open; Mini opens it.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "string", "title": "Event", "description": "The event's id"}
+        },
+        "required": ["id"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "removed": {"type": "boolean"},
+          "id": {"type": "string"},
+          "undo": {"type": "object", "description": "How to put it back", "properties": {"action": {"type": "string"}, "input": {"type": "object"}, "title": {"type": "string"}}},
+          "message": {"type": "string", "description": "Why it was not taken off, in plain words"}
+        },
+        "required": ["removed"]
+      },
+      "sideEffect": "destructive",
       "handler": "ui"
     },
     {
@@ -1193,11 +1287,11 @@
     {
       "id": "schedule.origin.events.v1",
       "title": "Events made from an app's own things",
-      "description": "The events on now or still to come that were made from something an app sent to Schedule, such as the follow-up of a session: each one's id, its start and end, its title unless only the person can see it, and the way back it was made with. Events the app heard of from the person's teammates can be named by id. Answered only to that app itself and to the person.",
+      "description": "The events on now or still to come that were made from something an app sent to Schedule, such as the follow-up of a session: each one's id, its start and end, its title unless only the person can see it, and the way back it was made with. Events the app heard of from the person's teammates can be named by id. Answered to that app itself, to the person, and to an assistant at work for them, which hears when an event is but not the title of one only the person can see.",
       "input": {
         "type": "object",
         "properties": {
-          "app": {"type": "string", "description": "The id of the app that asks."},
+          "app": {"type": "string", "description": "The id of the app whose thing it is; an app asks about its own only."},
           "params": {
             "type": "object",
             "description": "What the way back of the thing holds, 1 to 4 short texts, such as a session's id. An event whose way back holds all of them is found.",

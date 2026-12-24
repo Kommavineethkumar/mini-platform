@@ -28,7 +28,7 @@ import { datesDay, mayAskDates, type DatesDay } from "./datesDay";
 import { sendMorning } from "./datesMorning";
 import { nextScreen } from "./launcherScreen";
 import { openTimesFor, personKey, readPerson, type OpenTimes } from "./openTime";
-import { mayAskAbout, mayAskToday, plannedFor, plannedToday, type PlannedEvents, type PlannedToday } from "./about";
+import { isAssistant, mayAskAbout, mayAskToday, plannedFor, plannedToday, type PlannedEvents, type PlannedToday } from "./about";
 import { appAsking, eventsFromApp, type FromApp } from "./fromApp";
 import { eventPageLinks } from "./pageLinks";
 import { dayFor, mayReadDay, showsTitles, type DayList } from "./day";
@@ -436,12 +436,15 @@ export default defineWorker<ScheduleActions>({
   },
 
   // The events an app's own things led to (originEvents.ts), for Creative to say when a session's follow-up is. It tells that an Only
-  // me event is there, so it is answered as about.list is: to that app alone (as the host names it) and to the person.
+  // me event is there, so it is answered as about.list is: to that app alone (as the host names it) and to the person. An assistant at
+  // work for the person hears when such an event is as well, so that it can move the event along with the thing (askedChange.ts):
+  // schedule.events.list.v1 tells it as much of any event. It never hears a title that is not its to read, nor more of the way back than it gave.
   async "schedule.origin.events.v1"(input, ctx) {
-    if (!mayAskAbout(ctx.actor, input?.app, ctx.task)) throw Object.assign(new Error("Only the app that sent something to Schedule can ask which events were made from it."), { code: "forbidden" });
+    const assistant = isAssistant(ctx.actor, ctx.task);
+    if (!assistant && !mayAskAbout(ctx.actor, input?.app, ctx.task)) throw Object.assign(new Error("Only the app that sent something to Schedule can ask which events were made from it."), { code: "forbidden" });
     const [{ events, capped, keys, onlyMe }, kept] = await Promise.all([readEvents(ctx, { cap: ALL_CAP }), readKv(ctx, ORIGINS_KEY)]);
     const shared = scheduleRooms(keys, ctx.context).find((r) => !r.private), heard = new Set(keys);
-    return originEvents(events, input, Date.now(), { origins: readOrigins(kept), onlyMe, incomplete: capped, known: (id) => !!shared && heard.has(`${shared.prefix}/e/${id}`) });
+    return originEvents(events, input, Date.now(), { origins: readOrigins(kept), onlyMe, incomplete: capped, known: (id) => !!shared && heard.has(`${shared.prefix}/e/${id}`), brief: assistant });
   },
 
   // When the events on Board tasks are (taskEvents.ts). Only the schedule everyone here sees is read: an Only me event is answered

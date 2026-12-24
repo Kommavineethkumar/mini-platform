@@ -27,6 +27,9 @@ export interface Asker { kind: string; appId?: string | undefined }
 export const mayAskAbout = (actor: Asker | undefined, app: unknown, task?: string): boolean =>
   !task && typeof app === "string" && (actor?.kind === "user" || (actor?.kind === "app" && actor.appId === app));
 
+/** An assistant at work for the person: a run of the Agent, or one connected from outside. */
+export const isAssistant = (actor: Asker | undefined, task?: string): boolean => !!task || actor?.kind === "agent" || actor?.kind === "external";
+
 const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 
 /** The to-dos in Notes that Board asks about, by the name they go by here, each with the ids Board knows it by (which come back as `task`). */
