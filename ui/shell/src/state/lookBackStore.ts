@@ -13,7 +13,7 @@ import { NotKept, whyNotKept } from "./firstStepsStore";
 import { activeTeamScope } from "./itemDiscussions";
 import type { Actor } from "./itemDiscussionsLogic";
 import { makeTask } from "./itemTask";
-import { homesUp } from "./pollsStore";
+import { homesUp, pollsSheet } from "./pollsStore";
 import { seenEnds } from "./seenEnds";
 import { now } from "./sidebar";
 import { randomWord } from "./starterValues";
@@ -211,13 +211,14 @@ export async function readNext(scope: CollabScope): Promise<void> {
   try { tasks = workOf(await api.portal<unknown>(scope.account ?? "", "GET", `${placePath(scope)}/board`), null).tasks; } catch { /* said as not known */ }
   nextWork.value = { key: scope.key, tasks: tasks ?? (nextWork.peek()?.key === scope.key ? nextWork.peek()?.tasks ?? null : null) };
 }
-/** A task moved on the board while the dialog is open. */
+/** A task moved on the board while the dialog of look backs, or of polls, is open. */
 export function nextMoved(ev: MiniEvent): void {
-  const scope = looksSheet.peek()?.scope, e = ev as unknown as Record<string, unknown>;
+  const scope = (looksSheet.peek() ?? pollsSheet.peek())?.scope, e = ev as unknown as Record<string, unknown>;
   if (scope && ev.type === "portal.event" && e.account === scope.account && typeof e.action === "string" && e.action.startsWith("task.")) void readNext(scope);
 }
 export type Stands = "done" | "open" | "gone" | "unknown";
-export const standsOf = (n: Next, scope: CollabScope): { is: Stands; title: string } => {
+export const STANDS: Record<Stands, string> = { done: "Done", open: "Still open", gone: "Not on the board any more", unknown: "On the board" };
+export const standsOf = (n: Pick<Next, "task" | "title">, scope: CollabScope): { is: Stands; title: string } => {
   const w = nextWork.value, t = w?.key === scope.key ? w.tasks?.get(n.task) : undefined;
   return { is: w?.key !== scope.key || !w.tasks ? "unknown" : t ? (t.done ? "done" : "open") : "gone", title: t?.title ?? n.title };
 };

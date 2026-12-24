@@ -1700,15 +1700,15 @@ async function messagesNonmember() {
 async function messagesGrant() {
   const m = (metrics.scenarios["messages-grant"] = {});
   const conversations = (h, token) => h.call("GET", `/api/v1/messages/conversations?account=${enc(h.acct ?? "")}&org=${enc(ORG)}`, undefined, { token, allow: ["*"] });
-  // An app that never asked for collab.messages: Notes (installed next to Canvas on B, or the app under test itself).
+  // An app that never asked for collab.messages: System Monitor (installed on B next to the app under test, or that app itself).
   let undeclared = B.appToken;
-  if (APP !== "dev.mini.notes") {
-    const { json: r } = await B.call("POST", "/api/v1/apps/install", { source: { kind: "file", path: resolve(root, "packages/.local", "dev.mini.notes.minipkg") } });
+  if (APP !== "dev.mini.sysmon") {
+    const { json: r } = await B.call("POST", "/api/v1/apps/install", { source: { kind: "file", path: resolve(root, "packages/.local", "dev.mini.sysmon.minipkg") } });
     if (r.status === "review") await B.call("POST", "/api/v1/apps/install/confirm", { reviewId: r.review.id, grants: r.review.capabilities.filter((c) => !c.autoGranted).map((c) => c.id) });
-    undeclared = secret((await B.call("POST", "/api/v1/apps/dev.mini.notes/token", {})).json.token);
+    undeclared = secret((await B.call("POST", "/api/v1/apps/dev.mini.sysmon/token", {})).json.token);
   }
   const a = await conversations(B, undeclared);
-  m.undeclared = { app: "dev.mini.notes", status: a.status, code: a.json?.error?.code };
+  m.undeclared = { app: "dev.mini.sysmon", status: a.status, code: a.json?.error?.code };
   must(a.status === 403 && a.json?.error?.code === "capability_not_declared", `an app without collab.messages: ${JSON.stringify(m.undeclared)}`);
   // Canvas asks for it and the person declines (a fresh host, so nothing else changes): still 403.
   E ??= await startHost("E");

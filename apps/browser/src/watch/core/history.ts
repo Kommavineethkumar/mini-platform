@@ -88,9 +88,11 @@ function thinned(list: readonly Version[], now: number): Version[] {
 /** What a watch goes by: the lines it looks at, or, when it brings an answer, the answer. */
 const said = (w: Watch, m: Memory | undefined): string[] | undefined => (w.rule.kind === "answer" ? w.answer?.parts.map((p) => [p.label, p.line].filter(Boolean).join(": ")) : m?.lines);
 /** What counts as different for this watch: the same rules as when it was checked. */
-export const differ = (w: Pick<Watch, "rule" | "part">, before: readonly string[], now: readonly string[]): Diff =>
-  (w.rule.kind === "details" ? diffDetails : w.part || w.rule.kind === "answer" ? partDiff : diffLines)(before, now);
-const samePrice = (a: PricePoint | undefined, b: PricePoint | undefined): boolean => a?.n === b?.n && a?.u === b?.u && !a?.out === !b?.out;
+export function differ(w: Pick<Watch, "rule" | "part" | "table">, before: readonly string[], now: readonly string[]): Diff {
+  // Headlines: an old one that slid off the end of the list is no news.
+  if (w.rule.kind === "posts" && !w.part) { const had = new Set(before), added = now.filter((l) => !had.has(l)); return { added, gone: [], worth: added.length > 0 }; }
+  return (w.rule.kind === "details" ? diffDetails : w.part || w.table || w.rule.kind === "answer" ? partDiff : diffLines)(before, now);
+}
 
 /** The price before a check and after it, and whether that is another one (./shop.ts `addPoint`). */
 export interface Costs { was?: PricePoint; now?: PricePoint; moved: boolean }

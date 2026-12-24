@@ -751,6 +751,7 @@ const out = await ctx.invoke("notes.create.v1", { text: "Call the plumber" });
 | `note.updatedAt` | number | ms time. |
 | `note.agentAccess` | string | read when agents and apps may not change it. Left out otherwise. |
 | `undo` | object | How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press. |
+| `message` | string | Where the note went, when a team's workspace or project is open: to your own notes, which only you see. |
 
 ## Take a to-do out of a note
 

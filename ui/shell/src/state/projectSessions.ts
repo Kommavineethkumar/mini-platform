@@ -2,12 +2,13 @@
 // keeps a tab in the project it was opened in or moved to. The sidebar lists those sessions among the project's things while they run, and
 // writes nothing down: a project only keeps what the person put in it, so a terminal that ends leaves nothing behind. In memory only, and
 // empty with the switch off (frame/projectSessionFrames.ts hears it, checks it and forgets it).
+import * as MINI from "@mini/types/appIds";
 import { signal } from "@preact/signals";
 import { holds, itemOf, teamId, type Project } from "./projects";
 import { entries } from "./sidebar";
 import { keyOf, type SbEntry } from "./sidebarModel";
 
-export const TERMINAL_APP = "dev.mini.terminal";
+export const TERMINAL_APP = MINI.terminal;
 /** A team's project gets an id of the person's own once they put something in it: the team's id is what stays, and what apps are told. */
 export const deskId = (p: Pick<Project, "id" | "team">): string => (p.team ? teamId(p.team) : p.id);
 

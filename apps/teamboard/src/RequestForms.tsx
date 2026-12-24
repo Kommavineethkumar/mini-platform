@@ -4,6 +4,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Badge, Banner, Button, Checkbox, Chip, DateField, Dialog, Disclosure, Empty, ErrorNote, Field, Icon, IconButton, ListRow, MenuItem, MenuSep, Popover, Select, TextArea, ago, useFieldId } from "@mini/kit";
 import { mini } from "@mini/sdk";
+import { itemLink } from "@mini/types/itemLink";
 import type { BoardData, Ctx, FieldDef, FieldValues, Person, Task } from "./core";
 import { FieldControl } from "./fields";
 import {
@@ -14,7 +15,7 @@ import {
 import { OtherTeams } from "./OtherTeams";
 import { factsOf, openThere, sendToOther, whereWords, type OtherBoard } from "./otherForms";
 import { shortDay } from "./plan";
-import type { NewTask } from "./portal";
+import { APP_ID, type NewTask } from "./portal";
 import type { FormPlace, FormStore } from "./useForms";
 import type { TakeBack } from "./useSavedViews";
 import { useTakeBack } from "./useTakeBack";
@@ -33,8 +34,8 @@ export interface RequestFormsProps {
   /** This person may add tasks here. */
   canWrite: boolean;
   tasks: readonly Task[];
-  /** The form to open first, when a link or a command named one. */
-  start?: string | null;
+  /** The form to open first, when a link named one. Another object is another press, also for the same form. */
+  start?: { start: string | null };
   /** Makes the task. Throws, with the reason in words, when it was not made. */
   onSend: (task: NewTask, form: RequestForm) => Promise<Task>;
   onOpen: (task: string) => void;
@@ -44,11 +45,24 @@ export interface RequestFormsProps {
 interface There { at: OtherBoard; data: BoardData; me: string; follows?: boolean }
 type At = { is: "list" } | { is: "fill"; id: string } | { is: "edit"; id: string | null } | { is: "sent"; task: Task; form: RequestForm; there?: There } | { is: "others" } | { is: "ask"; form: RequestForm; there: There };
 
+/** A link that opens the form for a teammate who can open this board. It holds ids and no name. */
+const copyLink = (form: RequestForm, ctx: Ctx) => {
+  const text = itemLink({ app: APP_ID, key: form.id, workspace: ctx.workspace, ...(ctx.project ? { project: ctx.project } : {}) }), no = () => mini.ui.toastError("Could not copy the link.");
+  if (!text || !navigator.clipboard?.writeText) { no(); return; }
+  navigator.clipboard.writeText(text).then(() => mini.ui.toast(`Link to “${form.name}” copied. It opens for people who can open this board.`), no);
+};
 const askAccess = (item: string) => mini.collab?.who?.({ item, ask: true });
 
 export function RequestForms(p: RequestFormsProps) {
-  const [at, setAt] = useState<At>(() => (p.start ? { is: "fill", id: p.start } : { is: "list" }));
-  useEffect(() => { if (p.start) setAt({ is: "fill", id: p.start }); }, [p.start]);
+  const [at, setAt] = useState<At>(() => (p.start?.start ? { is: "fill", id: p.start.start } : { is: "list" })), first = useRef(p.start);
+  // A link pressed while this is open. One that is being filled in or written stays, with what was typed.
+  useEffect(() => {
+    const id = p.start?.start;
+    if (!id || p.start === first.current) return;
+    first.current = p.start;
+    if (at.is === "list" || at.is === "others" || at.is === "sent") setAt({ is: "fill", id });
+    else if (at.is !== "fill" || at.id !== id) mini.ui.toast("Close this form first, then open the link again.");
+  }, [p.start]);
   const list = () => setAt({ is: "list" }), others = () => setAt({ is: "others" });
   /** The same screens for another board: its people, columns and fields, and its task when the request is sent. */
   const over = ({ at: b, data, me }: There): RequestFormsProps => ({ ...p, ...factsOf(data), place: whereWords(b.target, p.ctx), meId: me, canWrite: true, onOpen: (task) => { p.onClose(); openThere(b.target, task, (o) => mini.ui.openView(o)); } });
@@ -118,6 +132,7 @@ function FormList({ p, place, onOthers, onFill, onEdit }: { p: RequestFormsProps
       {menu && picked && (
         <Popover x={menu.x} y={menu.y} width={220} label={`${picked.name}: more`} onClose={() => setMenu(null)}>
           <MenuItem icon="edit" onClick={then(() => onEdit(picked.id))}>Change this form</MenuItem>
+          <MenuItem icon="link" onClick={then(() => copyLink(picked, p.ctx))}>Copy link</MenuItem>
           <MenuItem icon={picked.shut ? "check" : "pause"} onClick={then(() => void change(store.shut(picked, !picked.shut), picked.shut ? `“${picked.name}” takes requests again` : `“${picked.name}” takes no requests for now`))}>{picked.shut ? "Take requests again" : "Stop taking requests"}</MenuItem>
           <MenuSep />
           <MenuItem icon="trash" danger onClick={then(() => void change(store.remove(picked), `Removed “${picked.name}”. Its tasks stay on the board.`))}>Remove for everyone</MenuItem>

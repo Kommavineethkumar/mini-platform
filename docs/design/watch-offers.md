@@ -72,6 +72,6 @@ Kept on this device, per workspace (`browser.watchOffers`): when Mini last asked
 
 ## What it can't do yet
 
-- The words are in English, German, French, Spanish, Italian, Portuguese and Dutch. The page's own data works in every language.
+- The words are in English and the languages of [watch-languages.md](watch-languages.md). The page's own data works in every language.
 - A page drawn in a frame (the web preview) can't be read, so it gets no offer there.
 - A shop that says a thing is sold out only in a picture is not noticed.

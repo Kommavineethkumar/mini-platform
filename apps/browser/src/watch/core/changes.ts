@@ -94,7 +94,7 @@ export function priceChange(was: PricePoint | undefined, now: PricePoint | undef
 }
 
 /** Everything that is different, in the order of the page. */
-export function changesOf(w: Pick<Watch, "rule" | "part">, was: Side, now: Side): Changes {
+export function changesOf(w: Pick<Watch, "rule" | "part" | "table">, was: Side, now: Side): Changes {
   const diff = differ(w, was.lines, now.lines), cost = priceChange(was.price, now.price), extra = cost ? { price: cost, ...(!was.price?.out !== !now.price?.out ? { stock: true as const } : {}) } : {};
   // These are pairs already: a gate, a time or a status, and what it was.
   if (w.rule.kind === "details") return { ...extra, list: diff.added.map((text, i): Change => { const before = diff.gone[i]; return before ? became(before, text) : { kind: "new", text }; }) };

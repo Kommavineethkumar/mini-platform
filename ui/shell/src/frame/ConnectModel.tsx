@@ -1,6 +1,7 @@
 // "Connect a model", over what the person is doing (state/connectModel.ts): the shortest ways to give the agent a model, in one
 // sheet. What Mini finds on this computer, a key to paste, and, when nothing local answers, the free app that runs one here.
 // It uses the same calls as Settings › Models and first run, and closes by itself once there is a model to think with.
+import * as MINI from "@mini/types/appIds";
 import "./connectModel.css";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote, Field, Icon, LinkButton, Pill, Segmented, Spinner } from "@mini/kit";
@@ -16,7 +17,7 @@ import { appById, modelsTick } from "../state/store";
 import { OLLAMA_PULL, foundRows, modelReady, modelsFor, ollamaEmpty, ollamaHere, type FoundRow, type KeyKind } from "./connectModelLogic";
 
 const OLLAMA_PAGE = "https://ollama.com/download";
-const TERMINAL = "dev.mini.terminal";
+const TERMINAL = MINI.terminal;
 const kindOf = (k: KeyKind) => PROVIDER_KINDS.find((p) => p.value === k) ?? { label: k, sample: "" };
 
 export function ConnectModelMount() {

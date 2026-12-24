@@ -51,7 +51,7 @@ import { noteTrailSaved, startProjectTrail } from "../projectTrail";
 import { startWatchesPages, watchesPages } from "../watchesPages";
 import { laterReadyAsk, startLaterReady } from "../laterReady";
 import { laterReading, learnArticle, markTabRead, saveTabForLater, startReadLater, waitingRow } from "../readLater";
-import { WATCHED_LABEL, canWatch, openWatched, startWatched, watchAsk, watchLabel, watchTab, watchesAny } from "../watchPages";
+import { WATCHED_LABEL, canWatch, openWatched, startWatched, tableAsk, watchAsk, watchLabel, watchTab, watchesAny } from "../watchPages";
 import { signedAsk, startSigned } from "../signedWatch";
 import { closeRewrite, openRewrite, rewriteFor } from "../rewrite";
 import { cancelDownload, downloads, downloadsUnseen, dismissToast, forgetAnswer, forgetSiteAnswers, prompts, queuePrompt, permissionSiteKey, sitePerms, toasts } from "../live";
@@ -168,6 +168,7 @@ const LazyPageSetDialog = lazyModule(() => import("./PageSetDialog").then((m) =>
 const LazyTeamGroupDialog = lazyModule(() => import("./TeamGroupDialog").then((m) => m.TeamGroupDialog));
 const LazyTeamLinkDialog = lazyModule(() => import("./TeamLinkDialog").then((m) => m.TeamLinkDialog));
 const LazyTeamSiteNote = lazyModule(() => import("./TeamSiteNote").then((m) => m.TeamSiteNote));
+const LazyWatchTable = lazyModule(() => import("./WatchTable").then((m) => m.WatchTable));
 const LazyTeamWatchDialog = lazyModule(() => import("./TeamWatchDialog").then((m) => m.TeamWatchDialog));
 const LazyTeamSiteDialog = lazyModule(() => import("./TeamSiteDialog").then((m) => m.TeamSiteDialog));
 const LazyTeamPageNote = lazyModule(() => import("./TeamPageNote").then((m) => m.TeamPageNote));
@@ -954,6 +955,13 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     void zoomTab(current.id, factor).catch(toastErr);
   }
   function runCommand(name: string) {
+    // The tabs in order, 1 to 8; 9 is the last one, as in other browsers.
+    const nth = /^browser\.tab([1-9])$/.exec(name)?.[1];
+    if (nth) {
+      const t = nth === "9" ? switchableTabs().at(-1) : switchableTabs()[Number(nth) - 1];
+      if (t) void activate(t.id);
+      return;
+    }
     switch (name) {
       case "browser.newTab": {
         const current = activeTab.peek();
@@ -1117,9 +1125,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     if (e.shiftKey && !e.altKey && (e.key.toLowerCase() === "l" || e.code === "KeyL")) return;
     if (!e.altKey && !e.shiftKey && /^[1-9]$/.test(e.key)) {
       e.preventDefault();
-      const openTabs = switchableTabs();
-      const t = openTabs[e.key === "9" ? openTabs.length - 1 : Number(e.key) - 1];
-      if (t) void activate(t.id);
+      runCommand(`browser.tab${e.key}`);
       return;
     }
     if (e.metaKey && !e.altKey && e.shiftKey && ["BracketLeft", "BracketRight"].includes(e.code)) {
@@ -2201,6 +2207,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
       {bookmarkAsk && <BookmarkDialog title={bookmarkAsk.title} url={bookmarkAsk.url} folders={bookmarks.value.folders} onSave={(c) => saveBookmark(bookmarkAsk, c)} onClose={() => setBookmarkAsk(null)}
         editing={bookmarkAsk.edit ? { folder: bookmarkAsk.edit.bookmark.folder, onRemove: () => removeBookmarkAsked(bookmarkAsk) } : undefined} />}
       {watchAsk.value && <LazyWatchDialog />}
+      {tableAsk.value && <LazyWatchTable />}
       {signedAsk.value && <LazySignedDialog />}
       {teamAsk.value && <LazyTeamPageDialog />}
       {teamLinkAsk.value && <LazyTeamLinkDialog />}

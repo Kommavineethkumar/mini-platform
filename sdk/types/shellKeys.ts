@@ -130,6 +130,19 @@ export function runKeyOf(e: Pick<KeyboardEvent, "code" | "metaKey" | "ctrlKey" |
   return e.code === "F11" && !e.ctrlKey && !e.altKey && !e.shiftKey ? "F11" : null;
 }
 
+// The Browser's own keys pressed on a native page (Windows and Linux, which have no native menu to catch them): the page script
+// (assets/automation/page-peek.js) names what the press means, the desktop accepts only these names, and the shell runs
+// `browser.<name>` in the Browser view that has the page (`window.__MINI_SHELL__.browserKey`, ui/shell/src/frame/pageBrowserKeys.ts).
+
+/** What a native page may ask of the Browser. `tab1` to `tab8` are the tabs in order, `tab9` the last one. */
+export const BROWSER_KEYS = [
+  "newTab", "closeTab", "reopenClosedTab", "newPrivateTab", "prevTab", "nextTab", "tab1", "tab2", "tab3", "tab4", "tab5", "tab6", "tab7", "tab8", "tab9",
+  "focusAddress", "find", "findInTabs", "reload", "back", "forward", "zoomIn", "zoomOut", "zoomReset", "bookmark", "history", "downloads", "savePdf",
+  "reader", "readLater", "pinTab", "inspect", "inspectPick", "reopenWindow", "copyMarkdownLink", "sendPage", "agentStorage",
+] as const;
+export type BrowserKey = (typeof BROWSER_KEYS)[number];
+export const isBrowserKey = (v: unknown): v is BrowserKey => typeof v === "string" && (BROWSER_KEYS as readonly string[]).includes(v);
+
 // Recent tabs (the Browser's Ctrl+Tab list): the Browser's own window reads Ctrl+Tab, Control let go and Escape. When the
 // keyboard is in the shell or on a native page the shell says what happened instead: `shell.recents {act}`, and the runtime
 // replays it as those same key events in that frame.

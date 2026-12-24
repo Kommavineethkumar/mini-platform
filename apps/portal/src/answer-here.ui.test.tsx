@@ -4,6 +4,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { OrgNotification } from "@mini/types";
+import { discussionEntryId } from "@mini/types/itemDiscussion";
 import { askHowBody, handoverBody, looksGoodBody, movedBody, readyBody, remindBody, stuckBody, takeBody, trackBody } from "@mini/briefs/handover";
 import { CollaborationInbox } from "./sections/CollaborationInbox";
 import { ProjectHome } from "./sections/ProjectHome";
@@ -653,4 +654,20 @@ it("shows a message from another app without its link, and offers to open what i
   expect(text()).toContain("Please look at a card: Is the blue right?");
   expect(text()).not.toContain("mini://");
   expect(names().some(n => n.startsWith("Open in Creative"))).toBe(true);
+});
+
+it("calls an item's discussion what the item is called, and says it in words until that is known", async () => {
+  chat();
+  const title = "comments:dev.mini.notes:budget", id = discussionEntryId("dev.mini.notes", "budget");
+  notices = [notice({ kind: "message", conversationId: "conv", messageId: "m1", title, body: "Ready?" })];
+  const conversations = async () => [{ id: "conv", kind: "channel", open: true, title, scope: { kind: "workspace", id: "w" }, members: ["user:ana", "user:ben"], mine: [], head: 4 }];
+  world.messages = { at: () => ({ conversations }) };
+  let names: unknown = null;
+  on = (_m, path) => (path === "/orgs/one/collab/workspace/w/core/items" ? { entries: names ? { [id]: { value: names, seq: 1 } } : {} } : undefined);
+  await mount();
+  expect(text()).toContain("Ana Ruiz mentioned you in a discussion in Notes");
+  await act(async () => { render(null, root); });
+  names = { v: 1, app: "dev.mini.notes", key: "budget", title: "Budget for the quarter" };
+  await mount();
+  await vi.waitFor(() => expect(text()).toContain("Ana Ruiz mentioned you in Budget for the quarter"));
 });

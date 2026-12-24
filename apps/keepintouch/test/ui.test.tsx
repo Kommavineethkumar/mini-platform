@@ -196,6 +196,27 @@ describe("home", () => {
     await press("Show everyone");
     expect(group("Everyone")).toContain("Someone 5");
   });
+  it("adds the name that was looked for and not found", async () => {
+    for (let i = 0; i < 6; i++) await add(`Someone ${i}`);
+    await mount();
+    await type("Search people and notes", "Bob"); await settle(250);
+    await press("Add “Bob”");
+    expect(document.querySelector<HTMLInputElement>('[role="dialog"] input')?.value).toBe("Bob");
+    await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="dialog"] button')].find((b) => nameOf(b) === "Add person")?.click(); }); await settle();
+    expect(group("Everyone")).toContain("Bob");
+  });
+  it("asks for a birthday on the page of someone without one, with the keyboard on the day", async () => {
+    await add("Bob");
+    await mount();
+    await press("Bob");
+    await press("Add a birthday");
+    await settle(50);
+    expect([[...document.querySelectorAll('[role="dialog"]')].some((d) => d.textContent?.includes("Edit person")), document.activeElement?.getAttribute("aria-label")]).toEqual([true, "Birthday: day"]);
+    await type("Birthday: day", "12"); await pick("Birthday: month", "5");
+    await press("Save changes");
+    expect(text()).toContain("12 May");
+    expect(has("Add a birthday")).toBe(false);
+  });
   it("deletes with a way back, and never loses the keyboard", async () => {
     await mount();
     await press("More for Hannah"); await press("Delete");

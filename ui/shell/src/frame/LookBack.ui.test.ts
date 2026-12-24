@@ -214,6 +214,19 @@ describe("reading", () => {
     expect(dialog()?.querySelector(".look-who")?.textContent).toBe("You. On the board");
     expect(document.activeElement?.id).toBe("look-next");
   });
+  it("copies all of it as text, once it can be read", async () => {
+    const copied: string[] = [];
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (v: string) => { copied.push(v); } } });
+    looks("a"); wrote("a", "u_asha", "1", "The plan was clear"); wrote("a", "u_leo", "2", "Name one reviewer", "change");
+    put(tooKey("a", "u_asha"), tooValue(["u_leo:2"]), "u_asha"); put(nextKey("a", "u_leo", "1"), nextValue({ task: "t1", title: "Name a reviewer" }), "u_leo");
+    portal.tasks = [{ id: "t1", title: "Name a reviewer for each page", column: "done" }];
+    await enter(); await open({ at: "a" });
+    expect(button("Copy")).toBeUndefined();
+    await click(button("Read them now")); await flush(40); await click(button("Copy"));
+    const day = new Date().toLocaleDateString(undefined, { dateStyle: "medium" });
+    expect(copied).toEqual([`Look back at Launch a (Design, ${day})\n\nWent well\n- The plan was clear (Asha)\n\nChange next time\n- Name one reviewer (Leo, and 1 more says so)\n\nNext steps\n- Name a reviewer for each page (Done)`]);
+    expect(toasts.value.at(-1)?.text).toBe("The look back is copied.");
+  });
   it("starts with what came of the last one", async () => {
     looks("old", "u_asha", { closed: Date.now() - 1000 }, Date.now() - 9 * 86_400_000);
     for (const n of ["1", "2"]) put(nextKey("old", "u_asha", n), nextValue({ task: `t${n}`, title: `Step ${n}` }), "u_asha");
@@ -236,13 +249,13 @@ describe("reading", () => {
     await click(dialog()?.querySelector<HTMLElement>(".look-rows button, .look-rows [role=button]"));
     expect(notes("well")).toEqual(["Good plan", "Mine"]);
   });
-  it("lets somebody who may only look read all of it, and offers them nothing to press", async () => {
+  it("lets somebody who may only look read and copy all of it, and offers them nothing else", async () => {
     looks("a"); wrote("a", "u_leo", "1", "Good plan");
     await enter("viewer");
     expect(home()?.querySelector(".home-row-sub")?.textContent).toBe("1 person wrote");
     await open({ at: "a" });
     expect(notes("well")).toEqual(["Good plan"]);
-    expect([...(dialog()?.querySelectorAll("button") ?? [])].map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Close", "Close"]);
+    expect([...(dialog()?.querySelectorAll("button") ?? [])].map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Close", "Copy", "Close"]);
     expect(dialog()?.textContent).toContain("Only people who can make changes in Design can write.");
   });
   it("says when it is gone, and when it could not be read", async () => {

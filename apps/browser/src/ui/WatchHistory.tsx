@@ -16,7 +16,7 @@ import { focusFell } from "./focusFell";
 import { PriceTrail } from "./WatchPrice";
 import "./WatchHistory.css";
 
-type Like = Pick<ShownWatch, "rule" | "part">;
+type Like = Pick<ShownWatch, "rule" | "part" | "table">;
 /** Changes in sight at first, and how many more each press brings. */
 const SHOWN = 20;
 /** Of one change: lines in sight before "Show all". */
@@ -34,7 +34,7 @@ export function WatchHistory({ watch, onBack }: { watch: ShownWatch; onBack(): v
   useEffect(() => { let live = true; Promise.all([versionsOf(watch.id), shop ? watchedPrices(watch.id) : []]).then(([v, p]) => { if (live) { setVersions(v); setPrices(p); } }, () => { if (live) setVersions(null); }); return () => { live = false; }; }, [watch.id, watch.updatedAt, watch.lastChangeAt, watch.shop?.seen?.n, watch.shop?.stock, round]);
 
   // The list of watches comes anew with every check; what counts as a change in this one does not.
-  const like = useMemo((): Like => ({ rule: watch.rule, ...(watch.part ? { part: watch.part } : {}) }), [JSON.stringify([watch.rule, watch.part])]);
+  const like = useMemo((): Like => ({ rule: watch.rule, ...(watch.part ? { part: watch.part } : {}), ...(watch.table ? { table: watch.table } : {}) }), [JSON.stringify([watch.rule, watch.part, watch.table])]);
   const list = versions ?? [], newest = list[list.length - 1], oldest = list[0];
   // Newest first, each with the one it is compared with.
   const steps = useMemo(() => list.map((v, i) => ({ v, was: list[i - 1] })).reverse(), [versions]);

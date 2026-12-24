@@ -84,6 +84,12 @@ describe("what changed, in words", () => {
     const part = { ...any, part: { says: "84.91" } } as unknown as Watch;
     expect(say(["USD to INR", "84.91", "Updated 2 min ago"], ["USD to INR", "85.02", "Updated 1 min ago"], part)).toBe("“84.91” became “85.02”");
   });
+  it("tells a cell of a table that is kept, and of new posts only what is new", () => {
+    expect(say(["Team Points", "Rovers 41", "United 39"], ["Team Points", "Rovers 41", "United 42"], { ...any, table: {} } as unknown as Watch)).toBe("“United 39” became “United 42”");
+    const posts = { rule: { kind: "posts" } } as Watch;
+    expect(say(["Third", "Second", "First"], ["Fifth", "Fourth", "Third"], posts)).toBe("New: “Fifth”, and 1 more change");
+    expect(changesOf(posts, { lines: ["Third", "Second", "First"] }, { lines: ["Fifth", "Fourth", "Third"] }).list.map((c) => c.kind)).toEqual(["new", "new"]);
+  });
   it("tells a gate or a time as what it was and what it is", () => {
     const flight = { rule: { kind: "details" } } as Watch;
     expect(say(["Gate", "B12", "Departs 10:15"], ["Gate", "C4", "Departs 11:05"], flight)).toBe("“Gate B12” became “Gate C4”, and 1 more change");
