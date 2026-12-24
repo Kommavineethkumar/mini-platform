@@ -8,9 +8,10 @@ import { asksFirstStep, Button, Chip, EmptyPanel, ErrorNote, IconButton, LinkBut
 import type { ComponentChildren, RefObject } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type EntryOut, type MonthOut, nameOf } from "./answers";
+import { ASIDE_TEXT, newlyAside } from "./aside";
 import { MONTH_MAX } from "./book";
 import { CategoriesDialog, CurrencyDialog, LimitsDialog } from "./BookDialogs";
-import { currencyOf, guessCurrency } from "./currencies";
+import { currencyOf, guessCurrency } from "@mini/types/currencies";
 import { addMonths, dayOf, isMonth, monthName, monthOf, monthTitle } from "./days";
 import { EntryForm } from "./EntryForm";
 import { EntryLine } from "./EntryLine";
@@ -128,6 +129,7 @@ export function App() {
   }, []);
 
   useEffect(() => { void refresh(); }, [month, today, refresh]);
+  useEffect(() => { if (version) newlyAside((...a) => mini.cap(...a)).then((yes) => { if (yes) tell(ASIDE_TEXT); }, () => { /* asked again with the next change */ }); }, [version]);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
     const soon = (): void => { clearTimeout(timer); timer = setTimeout(() => void refresh(), SETTLE_MS); };
@@ -231,7 +233,7 @@ export function App() {
           <div class="first-ways">
             <p class="muted">{`Or see where ${monthName(thisMonth, today)} went, all at once.`}</p>
             <div><Button haspopup="dialog" onClick={() => setPanel("so-far")}>Add the month so far</Button><Button icon="upload" haspopup="dialog" onClick={() => setPanel("import")}>Import a file</Button></div>
-            <p class="first-note muted">Have a receipt? <LinkButton size="inline" onClick={fromReceipt}>Add it from a photo</LinkButton></p>
+            <p class="first-note muted">Have a receipt? <LinkButton size="inline" onClick={fromReceipt}>Add it from a photo or PDF</LinkButton></p>
             <p class="first-note muted">{`Amounts are in ${setup.currency.name}. `}<LinkButton size="inline" onClick={() => setPanel("currency")}>Change currency</LinkButton></p>
           </div>
         </EmptyPanel>

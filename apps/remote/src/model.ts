@@ -364,18 +364,22 @@ const cannotType = (schema: unknown) => {
   const props = isObj(schema) && isObj(schema.properties) ? schema.properties : {};
   return requiredKeys(schema).some((k) => /^(id|key|item|doc)s?$|(Id|Ids|Key|Hash|Version)$/.test(k) || ["array", "object"].includes(String((props[k] as { type?: unknown } | undefined)?.type)));
 };
+/** Made for agents or for tidying up, whatever its first word: it reads, takes something back, or is about files and setup. */
+const NOT_FOR_THE_BAR = /^(read|get|list|fetch|import|export|take (back|off|something off)|set how|choose the|change the currency|trigger|set my name|delete|remove|stop keeping|bring back|hand a sub-task|register|fire)\b|\b(import of|workspace file|in its code|bot state)\b|\(.* name\)$/i;
 const NOT_EVERYDAY = 4;
 /**
  * How soon a person would want an action on the bar, 0 first. The host's list is written for agents, in the app's own order, so
  * "Read one event" and "Delete a chore" stand among the few things somebody opens an app for.
  */
 export function everydayRank(a: Pick<RemoteActionSchema, "title" | "input" | "sideEffect" | "handler" | "previewed">): number {
-  if (a.sideEffect === "destructive" || cannotType(a.input)) return NOT_EVERYDAY;
+  if (a.sideEffect === "destructive" || cannotType(a.input) || NOT_FOR_THE_BAR.test(a.title)) return NOT_EVERYDAY;
   // What only reads is of use on a screen (an app's own "Open search"), not as an answer nobody sees.
   if (a.sideEffect === "none" && (a.handler !== "ui" || isReader(a))) return NOT_EVERYDAY;
   // One the app's worker runs with nothing to say is mostly made for a schedule ("Send the morning reminder"): it only fills room.
   if (a.handler !== "ui" && runsAtOnce(a)) return 3;
-  return STARTS.test(a.title) ? 0 : runsAtOnce(a) ? 1 : 2;
+  // The one word people come with goes before the rest: "Ask Mini's agent" before "Create an agent bot".
+  if (/^(add|ask|write|post|say)\b/i.test(a.title)) return 0;
+  return STARTS.test(a.title) ? 0.5 : runsAtOnce(a) ? 1 : 2;
 }
 
 export interface TopbarEntry { topbar: RemoteTopbarAction; action?: RemoteActionSchema }

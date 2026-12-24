@@ -10,6 +10,7 @@ import { roleFromBot } from "./roles";
 import { AgentStore } from "./store";
 import { matchesAllowedAction, parseModelKey } from "./tools";
 import type { ActionInfo, AgentPlatform, ContextAttachment, Conversation, InteractionMode, QueuedMessage, RunContext, RunOptions } from "./types";
+import { spelledAs } from "./workspaceId";
 
 type LoopModule = typeof import("./engine-entry");
 type ResumeModule = typeof import("./resume-entry");
@@ -41,7 +42,7 @@ export function errMessage(e: unknown): string {
 
 /** The context a chat's calls run in: its project's when it is scoped to one, a bot's view context, else the caller's scope. */
 export function chatScope(conv: Pick<Conversation, "bot" | "projectId" | "projectWorkspace"> | undefined, opts: RunOptions): RunContext | undefined {
-  if (conv?.projectId) return { workspace: conv.projectWorkspace ?? opts.context?.workspace, project: conv.projectId };
+  if (conv?.projectId) return { workspace: spelledAs(conv.projectWorkspace, opts.context?.workspace) ?? opts.context?.workspace, project: conv.projectId };
   if (conv?.bot) return { workspace: opts.context?.workspace, project: opts.context?.project };
   return opts.scope;
 }
@@ -456,6 +457,10 @@ export class AgentSession {
     return this.drainP;
   }
 
+  /** Whether the run in this session can still be moved to another model, and the move (`Control.useModel`). */
+  get running() { return !!this.ctl && this.state.running; }
+  useModel(m: { provider?: string; model: string }) { this.ctl?.useModel(m); }
+
   resumeRun() {
     this.ctl?.resume();
     if (this.state.pauseRequested) this.set({ pauseRequested: false });
@@ -516,6 +521,7 @@ export class AgentSession {
         ...(roleSpec.maxSteps ? { maxSteps: Math.min(o.maxSteps || 25, roleSpec.maxSteps) } : {}),
         ...(budget ? { tokenBudget: o.tokenBudget && o.tokenBudget > 0 ? Math.min(o.tokenBudget, budget) : budget } : {}),
         ...(bot.botModel ? parseModelKey(bot.botModel) : {}),
+        ...(bot.botFallbackModel ? { fallbackModel: bot.botFallbackModel } : {}),
       };
     }
     return q.reviewedGoalRoute

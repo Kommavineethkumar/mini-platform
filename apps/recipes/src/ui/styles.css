@@ -346,6 +346,9 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 /* Why the last run of a closed row stopped, and the step that puts it right (whyFailed.ts). */
 .rc-row-fix { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: 0 var(--sp-35) var(--sp-3) 50px; /* style-ok: lines up with .rc-fail under the row's chevron */ color: var(--danger-ink); font-size: var(--fs-sm); }
 .rc-row-fix > span { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+/* Under the sentence: what the app said itself, and in a form where a moved folder is now (ui/FixIt.tsx). */
+.rc-own-words { padding: var(--sp-1) 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.rc-found { display: flex; align-items: baseline; gap: var(--sp-15); margin-top: var(--sp-1); overflow-wrap: anywhere; }
 .rc-fail-t { font-weight: var(--fw-semibold); }
 .rc-fail-why { overflow-wrap: anywhere; }
 .rc-fail-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-1); }
@@ -391,6 +394,8 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-evt-opt[aria-pressed="true"] { background: var(--sel-strong); box-shadow: inset 0 0 0 var(--bw-md) var(--ink2); font-weight: var(--fw-medium); } /* style-ok: the chosen row's edge */
 .rc-evt-opt code { overflow-wrap: anywhere; }
 .rc-evt-foot { display: flex; gap: var(--sp-2); }
+/* Fields that a choice asks for (useMakesRoom): the box around them stands them as far apart as the sheet does. */
+.rc-parts { display: flex; flex-direction: column; gap: inherit; }
 .rc-ev-in { display: flex; flex-direction: column; gap: var(--sp-15); }
 .rc-ev-in + .rc-ev-in { margin-top: var(--sp-2); }
 .rc-evt > legend { padding: 0; }
@@ -899,3 +904,9 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 .sw-say { flex: 1; min-width: 0; }
 @media (max-width: 480px) { .sw-more { margin-left: 0; } }
 .sw-found { display: flex; flex-direction: column; gap: var(--sp-4); }
+
+/* Windows contrast themes take fills and shadows away: these groups had no edge there, a saved routine's card among them. */
+@media (forced-colors: active) { .rc-list > :not(.st-fold), .rc-app, .rc-group, .rc-older, .ri-intro, .rd-diff, .rc-step-refs, .rc-finds, .pkl-rows, .rq-list, .pv-paper { border: 1px solid CanvasText; } .rc-finds .pv-paper { border: 0; } }
+/* More contrast: a group that stands on its fill alone gets a drawn edge, since the fill is too close to the ground to show one. */
+@media (prefers-contrast: more) { :root :is(.rc-steps li, .rc-group, .rc-result, .rc-fail, .rc-paused, .wk-clash, .wt-days, .wt-warn, .rc-older, .ri-intro, .rd-diff, .rc-step-refs) { box-shadow: inset 0 0 0 var(--bw) var(--hair2); } }
+:root[data-contrast="more"] :is(.rc-steps li, .rc-group, .rc-result, .rc-fail, .rc-paused, .wk-clash, .wt-days, .wt-warn, .rc-older, .ri-intro, .rd-diff, .rc-step-refs) { box-shadow: inset 0 0 0 var(--bw) var(--hair2); }

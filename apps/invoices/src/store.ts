@@ -3,7 +3,7 @@
 // them, `logo:<id>`, and `undo:<token>` for what can be taken back. Every write raises `book.rev` and is made in one step only if
 // `book` is still what was read, so two changes at the same moment can neither take the same number nor lose each other.
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { guessCurrency, isCurrency } from "./currencies";
+import { guessCurrency, isCurrency } from "@mini/types/currencies";
 import { dayOf, yearOf } from "./days";
 import { type Client, type Details, DUE_DAYS_MAX, type Invoice, isObj, listOf, NO_DETAILS, readClients, readDetails, readInvoice, readRows, readTaxes, type Row, rowOf } from "./invoice";
 import { canCount, freeFrom, numberKey } from "./numbers";
@@ -52,6 +52,15 @@ function readBook(v: unknown, today: string): Book {
   };
 }
 
+/** Money papers are never begun again over something that could not be read: it is left as it is, and the person is told. */
+function whole(v: unknown, what: string, fits: (v: Record<string, unknown>) => boolean): unknown {
+  if (v === undefined || v === null || (isObj(v) && fits(v))) return v;
+  throw refuse(`${what} could not be read. Nothing was changed, and what was kept is still there. An update of Invoices, or a backup, may bring it back.`, "conflict");
+}
+const wholeBook = (v: unknown): unknown => whole(v, "Your details", (b) => isCurrency(b.currency));
+const wholeClients = (v: unknown): unknown => whole(v, "Your clients", (c) => Array.isArray(c.list));
+const wholeYear = (y: Pair): unknown => whole(y.value, `Your list of invoices for ${y.key.slice(YEAR.length)}`, (r) => Array.isArray(r.rows));
+
 type Pair = { key: string; value: unknown };
 const under = async (ctx: WorkerCtx, prefix: string): Promise<Pair[]> => (await ctx.cap<{ entries?: Pair[] }>("storage.kv", "getPrefix", { prefix, limit: 500 })).entries ?? [];
 async function getMany(ctx: WorkerCtx, keys: string[]): Promise<Record<string, unknown>> {
@@ -63,9 +72,9 @@ export interface Shelf { book: Book; rows: Row[] }
 /** The book and a row of every invoice, in no order. */
 export async function read(ctx: WorkerCtx, today: string): Promise<Shelf> {
   const [values, years] = await Promise.all([getMany(ctx, [BOOK]), under(ctx, YEAR)]);
-  return { book: readBook(values[BOOK], today), rows: years.flatMap((y) => readRows(y.value)) };
+  return { book: readBook(wholeBook(values[BOOK]), today), rows: years.flatMap((y) => readRows(wholeYear(y))) };
 }
-export const clients = async (ctx: WorkerCtx): Promise<Client[]> => readClients((await getMany(ctx, [CLIENTS]))[CLIENTS]);
+export const clients = async (ctx: WorkerCtx): Promise<Client[]> => readClients(wholeClients((await getMany(ctx, [CLIENTS]))[CLIENTS]));
 export const invoice = async (ctx: WorkerCtx, id: string): Promise<Invoice | null> => readInvoice((await getMany(ctx, [INVOICE + id]))[INVOICE + id]);
 export const logo = async (ctx: WorkerCtx, id: string): Promise<string | null> => { const v = (await getMany(ctx, [LOGO + id]))[LOGO + id]; return typeof v === "string" ? v : null; };
 /** A logo is kept by itself and never replaced: an invoice that went out keeps the one that was on it. */
@@ -85,11 +94,11 @@ export class Draft {
   spent: string | null = null;
 
   constructor(private readonly ctx: WorkerCtx, private readonly before: Record<string, unknown>, years: readonly Pair[], today: string) {
-    this.book = readBook(before[BOOK], today);
+    this.book = readBook(wholeBook(before[BOOK]), today);
     this.rev = this.book.rev + 1;
     this.nextWas = this.book.next;
-    this.clients = readClients(before[CLIENTS]);
-    for (const y of years) this.years.set(y.key, readRows(y.value));
+    this.clients = readClients(wholeClients(before[CLIENTS]));
+    for (const y of years) this.years.set(y.key, readRows(wholeYear(y)));
   }
 
   rows(): Row[] { return [...this.years.values()].flat(); }

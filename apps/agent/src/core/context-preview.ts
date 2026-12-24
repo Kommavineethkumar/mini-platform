@@ -8,6 +8,7 @@
  */
 import { contextItems, deniedItems, readBotSkills, selectMemory, NO_MEMORY, type ContextItem, type ContextPreview, type ContextProblem, type ContextReview, type ContextScope, type MemorySelection, type RunSources } from "./context-review";
 import { chatScope } from "./session";
+import { loadRules } from "./person-rules";
 import { loadProjectInstructions } from "./project-context";
 import { walledInstructions } from "./customs-instructions";
 import { withGuide } from "./team/guide";
@@ -84,6 +85,7 @@ export async function previewContext(p: AgentPlatform, input: PreviewInput): Pro
     memoryPages: memory.profilePages,
     skills,
     unverifiedSkills: [...unverified, ...waiting],
+    rules: (await loadRules(p).catch(() => [])).filter((r) => r.on),
   };
   return {
     scope,

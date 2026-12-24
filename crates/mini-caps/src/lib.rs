@@ -10,6 +10,7 @@ mod util;
 pub use listen::stop_owned_by as stop_owned_listeners;
 pub use process::{holds_commands_in, kill_owned_by as kill_owned_processes, running_owned_by as running_owned_processes};
 pub use roots::{file_within, grants_workspace, workspace_root};
+pub use sandbox::{can_hold, end_held, hold, too_much, Held, Opens};
 
 pub mod agent_cli;
 pub mod agent_status;
@@ -35,6 +36,7 @@ pub mod pty_host;
 pub mod pty_remote;
 pub mod pty_stream;
 pub mod pty_transcript;
+mod repo_head;
 pub mod shell_integration;
 pub mod speech;
 pub mod vault;

@@ -64,6 +64,8 @@
 :root[data-frame="poster"] .po-num { display: block; min-height: 1em; font-size: 15cqi; font-weight: 800; line-height: var(--lh-flat); letter-spacing: -.06em; }
 :root[data-frame="poster"] .po-head { min-height: calc(21cqi * .86); display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-2); margin-top: var(--sp-3); }
 :root[data-frame="poster"] .po-name { margin: 0; min-width: 0; font-size: 21cqi; font-weight: 800; line-height: .86; letter-spacing: -.065em; overflow-wrap: anywhere; }
+/* A single long word ("Dashboard") is set a little smaller rather than broken before its last letter; never under 15cqi, where it does break. */
+@media (min-width: 721px) and (min-height: 781px) { :root[data-frame="poster"] .po-name { font-size: clamp(15cqi, calc(172cqi / var(--po-word, 8)), 21cqi); } }
 :root[data-frame="poster"] .po-field .po-lbtn { display: none; }
 
 :root[data-frame="poster"] .po-body { display: flex; flex-direction: column; flex: 1; min-height: 0; margin-top: var(--sp-6); }
@@ -96,12 +98,15 @@
   flex: 1; display: grid; grid-template-columns: 3ch minmax(0, 1fr); align-items: center; gap: var(--sp-2); min-width: 0; height: var(--po-row);
   padding: 0 var(--sp-1); text-align: left; font-size: var(--fs-body); font-weight: var(--fw-medium);
 }
+/* a run that waits or has stopped: its sign takes a column of its own, in place of the square */
+:root[data-frame="poster"] .po-field .po-pick:has(.sb-run) { grid-template-columns: 3ch minmax(0, 1fr) auto; }
 :root[data-frame="poster"] .po-pick b { font-weight: 800; font-variant-numeric: tabular-nums; }
-:root[data-frame="poster"] .po-pick span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-frame="poster"] .po-pick > span:not(.frame-run) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :root[data-frame="poster"] .po-field .po-pick[aria-current="true"] { background: var(--k); color: var(--c); }
-:root[data-frame="poster"] :is(.po-row[data-st="working"], .po-row[data-st="new"]) .po-pick span::after {
+:root[data-frame="poster"] :is(.po-row[data-st="working"], .po-row[data-st="new"]) .po-pick > span:not(.frame-run)::after {
   content: ""; display: inline-block; width: 8px; height: 8px; margin-left: var(--sp-2); background: currentColor; animation: po-blink 1s steps(1) infinite;
 }
+:root[data-frame="poster"] .po-row[data-st] .po-pick:has(.sb-run) > span:not(.frame-run)::after { content: none; }
 /* The close button: the mock's 32px square, shown on hover, focus, the current row and wherever there is no hover. */
 :root[data-frame="poster"] .po-field .po-x { --hit: 32px; --draw: 32px; opacity: 0; }
 :root[data-frame="poster"][data-pointer="coarse"] .po-field .po-x { --hit: 44px; --draw: 44px; }
@@ -160,7 +165,7 @@
 :root[data-frame="poster"] .po-me span { min-width: 0; line-height: var(--lh-tight); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :root[data-frame="poster"] .po-me small { display: block; font-size: var(--fs-meta); font-weight: var(--fw-medium); overflow: hidden; text-overflow: ellipsis; }
 /* The hover underlines come after every plain span rule above (a hover rule outranks them, so it must not precede one). */
-:root[data-frame="poster"] .po-pick:hover span { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+:root[data-frame="poster"] .po-pick:hover > span:not(.frame-run) { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
 :root[data-frame="poster"] .po-work:hover span { text-decoration: underline; text-underline-offset: 3px; }
 :root[data-frame="poster"] .po-blk:hover span { text-decoration: underline; text-underline-offset: 3px; }
 :root[data-frame="poster"] :is(.po-me:hover span, .po-key:hover, .po-inbox:hover) { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
@@ -254,7 +259,10 @@
     /* em of the name's own size: room for g, y and p, which its .86 lines leave none for. A name long enough for a fourth line gives that up, or the tops of the fourth would show. */
     --po-tail: clamp(.02em, (24 - var(--po-len, 8)) * .1em, .2em); padding-block: .1em var(--po-tail); margin-block: -.1em calc(-1 * var(--po-tail)); /* style-ok: em, as above */
   }
-  :root[data-frame="poster"] .po-dock:has(> :nth-child(13)) { max-height: 352px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+  /* In every other case the blocks give way too when the field runs out of height (a long name, larger text, eleven or twelve apps), or the
+     foot stood on them. Two rows always stay. */
+  :root[data-frame="poster"] .po-dock { flex: 0 1 auto; min-height: 88px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+  :root[data-frame="poster"] .po-dock:has(> :nth-child(13)) { max-height: 352px; }
   :root[data-frame="poster"] .po-dock::-webkit-scrollbar { display: none; }
 }
 @media (min-width: 721px) and (max-height: 660px) { :root[data-frame="poster"] .po-dock:has(> :nth-child(13)) { max-height: 242px; } }
@@ -273,6 +281,7 @@
    44px (number over name, tight padding), which hands the list 120px more. */
 @media (min-width: 721px) and (max-height: 660px) {
   :root[data-frame="poster"] .po-field .po-blk { height: 44px; padding-block: var(--sp-1); }
+  :root[data-frame="poster"] .po-blk :is(b, span) { line-height: var(--lh-tight); }
 }
 /* Shorter than 540px nothing more can give: the list keeps its one row and "More", and the field itself scrolls, so the foot and the
    app blocks stay clear of each other and everything stays reachable. */
@@ -342,7 +351,7 @@
 /* The setting's mark and the system's media query cannot share a selector list; the two blocks below must stay identical. */
 :root[data-frame="poster"][data-motion="reduced"] .po-work i,
 :root[data-frame="poster"][data-motion="reduced"] .po-band[data-working]::after,
-:root[data-frame="poster"][data-motion="reduced"] .po-row[data-st] .po-pick span::after,
+:root[data-frame="poster"][data-motion="reduced"] .po-row[data-st] .po-pick > span:not(.frame-run)::after,
 :root[data-frame="poster"][data-motion="reduced"] .po-blk::after { animation: none; }
 :root[data-frame="poster"][data-motion="reduced"] .po-work i { width: 100%; }
 :root[data-frame="poster"][data-motion="reduced"] .po-band[data-working]::after { width: 100%; }
@@ -350,7 +359,7 @@
 @media (prefers-reduced-motion: reduce) {
   :root[data-frame="poster"]:not([data-motion="full"]) .po-work i,
   :root[data-frame="poster"]:not([data-motion="full"]) .po-band[data-working]::after,
-  :root[data-frame="poster"]:not([data-motion="full"]) .po-row[data-st] .po-pick span::after,
+  :root[data-frame="poster"]:not([data-motion="full"]) .po-row[data-st] .po-pick > span:not(.frame-run)::after,
   :root[data-frame="poster"]:not([data-motion="full"]) .po-blk::after { animation: none; }
   :root[data-frame="poster"]:not([data-motion="full"]) .po-work i { width: 100%; }
   :root[data-frame="poster"]:not([data-motion="full"]) .po-band[data-working]::after { width: 100%; }
@@ -369,7 +378,7 @@
     :root[data-frame="poster"] .po-field .po-blk[aria-current="true"] { border-bottom-width: 6px; }
   }
   :root[data-frame="poster"] .po-blk::after,
-  :root[data-frame="poster"] .po-row[data-st] .po-pick span::after,
+  :root[data-frame="poster"] .po-row[data-st] .po-pick > span:not(.frame-run)::after,
   :root[data-frame="poster"] .po-band[data-working]::after { forced-color-adjust: none; background: Highlight; }
   :root[data-frame="poster"] :is(.po-work, .po-me b, .po-lbtn) { border: 2px solid CanvasText; }
   :root[data-frame="poster"] .po-work i { forced-color-adjust: none; background: Highlight; }

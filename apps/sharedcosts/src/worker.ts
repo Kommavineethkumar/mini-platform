@@ -5,11 +5,11 @@ import { datesInRange, type DatesInput, type DatesList, datesRefused, mayReadDat
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { balancesScreen, balancesWidget, entryOut, type EntryOut, explain, type ExplainOut, findScreen, type GroupFull, type GroupOut, groupOut, type GroupRow, groupRow, inOrder, sayIn, summary, toCsv } from "./answers";
 import { changedFields, type CostFields, costFrom, fieldsOf, paymentFrom, type PaymentFields, personIn, type Problem } from "./costs";
-import { guessCurrency, isCurrency } from "./currencies";
-import { dayCount, dayInWords, dayOf, isDay, monthOf } from "./days";
+import { guessCurrency, isCurrency } from "@mini/types/currencies";
+import { addDays, dayCount, dayInWords, dayOf, isDay, monthOf } from "./days";
 import { type FileActions, fileActions } from "./fileActions";
 import { type Cost, type Entry, forMe, type Group, GROUP_NAME_MAX, isPayment, isTripId, ME, nameProblem, NO_SUMS, oneLine, type Payment, PEOPLE_MAX, QUESTION_MAX, type Person, sumsOf, tally } from "./group";
-import { costDates } from "./forSchedule";
+import { type Ahead, costDates, costsAhead } from "./forSchedule";
 import { plainMoney, readAmount, toDecimal } from "./money";
 import { mineIn, type MineOut, whyNot } from "./mine";
 import { comingUp, nextOf } from "./monthly";
@@ -46,7 +46,7 @@ export type Actions = FileActions & {
   "sharedcosts.entry.delete.v1": { input: { id: string }; output: Saved };
   "sharedcosts.entry.restore.v1": { input: { id: string; /** False: its share was not in Spending when it was deleted. */ share?: boolean }; output: Saved };
   "sharedcosts.group.add.v1": { input: { name: string; people: string[]; currency?: string; trip?: string }; output: GroupSaved };
-  "sharedcosts.group.update.v1": { input: { group: string; name?: string; currency?: string; archived?: boolean; intoSpending?: boolean; trip?: string; settleBy?: string; budget?: string | number }; output: GroupSaved };
+  "sharedcosts.group.update.v1": { input: { group: string; name?: string; currency?: string; archived?: boolean; intoSpending?: boolean; spendFrom?: string; trip?: string; settleBy?: string; budget?: string | number }; output: GroupSaved };
   "sharedcosts.group.delete.v1": { input: { group: string }; output: GroupSaved };
   "sharedcosts.group.restore.v1": { input: { id: string }; output: GroupSaved };
   "sharedcosts.person.save.v1": { input: { group: string; person?: string; name: string }; output: GroupSaved };
@@ -56,6 +56,7 @@ export type Actions = FileActions & {
   "sharedcosts.spending.write.v1": { input: InGroup; output: { written: number; message: string; more: boolean } };
   "sharedcosts.myname.set.v1": { input: { name: string }; output: { name: string } };
   "sharedcosts.dates.list.v1": { input: DatesInput; output: DatesList };
+  "sharedcosts.coming.v1": { input: { to?: string }; output: { today: string; coming: Ahead[] } };
   "sharedcosts.launcher.balances.v1": { input: Record<string, never>; output: LauncherAnswer };
   "sharedcosts.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
   "sharedcosts.widget.balances.v1": { input: Record<string, never>; output: WidgetData };
@@ -65,6 +66,8 @@ const APP = "dev.mini.sharedcosts";
 const LIST_USUAL = 50;
 /** The most days of one\'s own costs asked for at once. */
 const MINE_DAYS = 400;
+/** What is coming up, when no last day is named. */
+const COMING_DAYS = 31;
 const SCREEN_GROUPS = 20;
 
 const today = (): string => dayOf(new Date());
@@ -425,9 +428,12 @@ export default defineWorker<Actions>({
       }
       if (input.intoSpending !== undefined) {
         const { spend, ...rest } = d.group;
+        // An undo starts on the day that it had, and not today: what came in between is not left out.
+        const from = spend ?? (isDay(input.spendFrom) && input.spendFrom < today() ? input.spendFrom : today());
         before.intoSpending = spend !== undefined;
-        d.group = input.intoSpending ? { ...rest, spend: spend ?? today() } : rest;
-        said = input.intoSpending ? "From today, your shares go into Spending:" : "Your shares no longer go into Spending by themselves:";
+        if (spend) before.spendFrom = spend;
+        d.group = input.intoSpending ? { ...rest, spend: from } : rest;
+        said = input.intoSpending ? `From ${dayInWords(from, today())}, your shares go into Spending:` : "Your shares no longer go into Spending by themselves:";
       }
       return groupSaved(d, `${said} ${d.group.name}.${also}`, { action: "sharedcosts.group.update.v1", input: before, title: `Put ${was.name} back as it was` });
     });
@@ -508,6 +514,14 @@ export default defineWorker<Actions>({
     const range = parseDatesInput(input), groups: Draft[] = [];
     for (const g of await listGroups(ctx)) if (!g.archived) groups.push(await open(ctx, g.id));
     return { icon: "users", dates: datesInRange(costDates(groups, range, today()), range) };
+  },
+
+  async "sharedcosts.coming.v1"(input, ctx) {
+    const day = today(), to = input?.to === undefined ? addDays(day, COMING_DAYS) : input.to, groups: Draft[] = [];
+    if (!isDay(to)) throw refuse("to is a day written like 2026-12-31.");
+    if (dayCount(to) - dayCount(day) > MINE_DAYS) throw refuse(`Ask for at most ${MINE_DAYS} days ahead.`);
+    for (const g of await listGroups(ctx)) if (!g.archived) groups.push(await open(ctx, g.id));
+    return { today: day, coming: costsAhead(groups, to, day).filter((c) => c.date <= to).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)) };
   },
 
   async "sharedcosts.launcher.balances.v1"(_input, ctx) {

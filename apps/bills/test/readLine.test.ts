@@ -41,6 +41,12 @@ describe("a bill in one line", () => {
     expect(readBillLine("Loan 100 on the 31st", USD, "2027-02-03")).toMatchObject({ bill: { next: "2027-02-28", lastDayOfMonth: true } });
     expect(bill("Loan 100 last day of the month")).toMatchObject({ name: "Loan", next: "2026-12-31" });
   });
+  it("keeps the 31st when the first payment falls in a shorter month", () => {
+    expect(readBillLine("Netflix 10", USD, "2027-01-31")).toMatchObject({ bill: { next: "2027-02-28", lastDayOfMonth: true } });
+    expect(readBillLine("Loan 100 monthly from 31 January", USD, "2027-02-10")).toMatchObject({ bill: { next: "2027-02-28", lastDayOfMonth: true } });
+    expect(readBillLine("Netflix 10", USD, "2027-01-28")).toMatchObject({ bill: { next: "2027-02-28" } });
+    expect(readBillLine("Netflix 10", USD, "2027-01-28")).not.toHaveProperty("bill.lastDayOfMonth");
+  });
   it("says what is missing", () => {
     expect(help("Rent")).toBe("Add the amount, like Music 11 monthly on the 5th.");
     expect(help("649", INR)).toBe("Say what it is for, like Music 119 monthly on the 5th.");

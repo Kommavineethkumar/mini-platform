@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.tables",
   "name": "Tables",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "Open Excel (.xlsx) and CSV files from your workspace as tables and ask them something in plain words: what was spent on each category, how many orders each month. Every figure is counted from the table, and pressing it shows the rows behind it. Find, sort, keep only some rows, change cells, rows and columns, and save back to the same file. Add columns from another table, or see what is new, gone and changed between two. Start a new table, paste one, or take one from a web page. In a team workspace, share a copy that several people edit at once.",
   "icon": "icon.svg",
@@ -177,7 +177,7 @@
         },
         "required": ["name", "columns"]
       },
-      "output": { "type": "object", "properties": { "path": { "type": "string", "description": "Where the table is, or nothing when it could not be made" }, "words": { "type": "string" } }, "required": ["path"] },
+      "output": { "type": "object", "properties": { "path": { "type": "string", "description": "Where the table is, or nothing when it could not be made" }, "why": { "type": "string", "description": "Why it could not be made, as one word. noFolder: the workspace has no folder yet" }, "words": { "type": "string" } }, "required": ["path"] },
       "sideEffect": "local",
       "preview": { "kind": "text", "template": "Makes an empty table called {name} in the workspace folder" },
       "handler": "worker"
@@ -187,7 +187,7 @@
       "title": "Tables a log can go into",
       "description": "The names of the CSV tables in the workspace, newest first, for the list a person chooses a log's table from. Nothing that is in a file is answered. Agents cannot use it.",
       "input": { "type": "object", "properties": {} },
-      "output": { "type": "object", "properties": { "files": { "type": "array", "items": { "type": "object" } } }, "required": ["files"] },
+      "output": { "type": "object", "properties": { "files": { "type": "array", "items": { "type": "object" } }, "why": { "type": "string", "description": "noFolder: the workspace has no folder, so there are none" } }, "required": ["files"] },
       "sideEffect": "none",
       "handler": "worker"
     },

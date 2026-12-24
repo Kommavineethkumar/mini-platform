@@ -1,7 +1,7 @@
 // "Suggested commands" under a shared command that is open to read (SharedPanel.tsx): what teammates say to run instead, and the fields
 // to suggest one. What stands in the fields when Share is pressed is what goes; nothing has left this device before that. A suggestion
 // goes to the reader's own prompt, without Enter; the sharer marks the one that worked.
-import { Button, ErrorNote, Icon, LinkButton, TextArea, useKeepFocus, useListMotion } from "@mini/kit";
+import { Button, ErrorNote, Icon, LinkButton, TextArea, useKeepFocus, useListMotion, useMakesRoom } from "@mini/kit";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { NOTE_MAX } from "./commandShare";
 import { placeholders } from "./profiles";
@@ -44,6 +44,7 @@ export function Suggestions(p: {
   const [writing, setWriting] = useState(() => !!acts?.kept());
   useKeepFocus(box);
   useListMotion(list, suggestions.map((s) => s.key));
+  useMakesRoom(box, writing ? "form" : "", ":scope > .suggestform");
   // The keyboard goes to the fields when they open and back to the button when they close.
   const was = useRef(writing);
   useLayoutEffect(() => {
@@ -105,7 +106,7 @@ function SuggestForm(p: SuggestActs & { onDone(): void }) {
       <ErrorNote error={error} />
       <div class="suggestfoot">
         <Button onClick={done}>Cancel</Button>
-        <Button kind="primary" icon="users" busy={busy} disabled={busy || asks || !!wrong || !tidySuggestion(draft).command} onClick={share}>Share with {p.team}</Button>
+        <Button kind="primary" icon="share" busy={busy} disabled={busy || asks || !!wrong || !tidySuggestion(draft).command} onClick={share}>Share with {p.team}</Button>
       </div>
     </div>
   );

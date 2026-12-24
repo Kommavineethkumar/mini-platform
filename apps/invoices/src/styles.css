@@ -72,6 +72,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .line-sum { min-height: var(--field-h); display: grid; align-content: center; text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .line > .ib { margin-top: calc((var(--field-h) - var(--icon-hit)) / 2); }
 .line-head { display: none; }
+.line-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 /* Narrow: the quantity and the price stand under the words, with the sign between them that says what they do. */
 .line > :nth-child(3) { position: relative; margin-inline-start: var(--sp-2); }
 .line > :nth-child(3)::before { content: "×"; position: absolute; inset-inline-end: calc(100% + var(--sp-05)); top: 0; line-height: var(--field-h); color: var(--muted); }

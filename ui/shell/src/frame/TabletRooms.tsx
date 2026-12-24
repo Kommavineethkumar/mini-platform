@@ -3,7 +3,7 @@
 // Pin in / Close bar. Every part draws nothing unless `tabletMode` (store.ts) is on, which it never is with the lab off.
 // The pure part is state/tabletRooms.ts, the live part state/tabletRoomsStore.ts. Styles: tabletRooms.css.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Icon, useOverlayHold, useOverlayReady } from "@mini/kit";
+import { Icon, useOverlayHold, useOverlayReady, useExit, useLeaving } from "@mini/kit";
 import { announce } from "../state/announce";
 import { CORE, columns, dockOf, type ViewItem } from "../state/layout";
 import { pageTitle } from "../state/pages";
@@ -52,6 +52,8 @@ function RoomsSheet() {
   useOverlayHold("sheet");
   const ready = useOverlayReady();
   const box = useRef<HTMLDivElement>(null);
+  useExit(box);
+  const scrim = useLeaving<HTMLDivElement>();
   const list = useRef<HTMLUListElement>(null);
   const returnTo = useRef<HTMLElement | null>(typeof document !== "undefined" ? (document.activeElement as HTMLElement | null) : null);
   const grab = useRef<{ y: number; id: number } | null>(null);
@@ -104,7 +106,7 @@ function RoomsSheet() {
 
   return (
     <>
-      <div class="tr-scrim" aria-hidden="true" onClick={closeRoomsSheet} />
+      <div ref={scrim} class="tr-scrim" aria-hidden="true" onClick={closeRoomsSheet} />
       <div ref={box} class="tr-sheet" role="dialog" aria-modal="true" aria-labelledby="tr-sheet-title" aria-describedby="tr-sheet-sub" data-ready={ready ? "" : undefined} onKeyDown={onKey}>
         {/* Drag the grabber down to put the sheet away (a press does the same). */}
         <button type="button" class="tr-grab" aria-label="Close Rooms"

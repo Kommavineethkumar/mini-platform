@@ -1,5 +1,5 @@
 // The dialogs about a whole trip: its name and dates, another one like it, its plan as text, a packing list to keep, deleted trips.
-import { BusyButton, Button, Checkbox, DateField, Dialog, Disclosure, ErrorNote, Field, Segmented, TextArea } from "@mini/kit";
+import { BusyButton, Button, Checkbox, DateField, Dialog, Disclosure, ErrorNote, Field, Segmented, TextArea, textPx } from "@mini/kit";
 import { useState } from "preact/hooks";
 import { plural, type TripRow } from "./core";
 import { addDays, addYears, dayTitle, daysBetween, isDay } from "./days";
@@ -73,7 +73,7 @@ export function DuplicateForm({ trip, today, onSave, onClose }: { trip: TripRow;
       {/* biome-ignore lint/a11y/noStaticElementInteractions: Enter is about the boxes inside */}
       <div class="tr-form" onKeyDown={enterSaves(save)}>
         <Field label="Name" {...wrong(name)} value={name} onInput={setName} onEnter={save} autoFocus />
-        <div class="tr-field"><DateField label="First day" value={from} onInput={setFrom} width={170} />
+        <div class="tr-field"><DateField label="First day" value={from} onInput={setFrom} width={textPx(170)} />
           <p class="hint">{from ? (trip.days && trip.days > 1 ? `${trip.days} days, like this one. The plan moves along.` : "The plan moves along.") : "Without a first day, everything on the plan waits under Ideas."}</p></div>
         <ErrorNote id={errorId} error={error} />
       </div>

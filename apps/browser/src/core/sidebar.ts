@@ -219,6 +219,8 @@ export const COMPARE_ACTION = "comparePages";
  * what would be shared. The shell keeps it out of a tab's own menu, as it does "Ungroup".
  */
 export const SHARE_GROUP_ACTION = "shareGroup";
+/** "Open at a set time…" in a group's header menu (../pageSets.ts): it opens the dialog that asks for the time. The shell keeps it out of a tab's own menu. */
+export const PAGE_SET_ACTION = "pageSet";
 /** The tab-menu rows that save the tab's group, or every tab, into a new bookmarks folder (apps/browser/src/sidebar.ts `bookmarkOpenTabs`). */
 export const BOOKMARK_TABS_GROUP = "bookmarkTabs:group";
 export const BOOKMARK_TABS_WINDOW = "bookmarkTabs:window";
@@ -252,7 +254,7 @@ export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = 
       out.push({ id: RENAME_GROUP_ACTION, label: "Rename group…" });
       out.push({ id: UNGROUP_ACTION, label: "Ungroup" });
       if (shareGroup) out.push({ id: SHARE_GROUP_ACTION, label: shareGroup });
-      if (isWebUrl(t.url)) out.push({ id: READ_GROUP_LATER_ACTION, label: "Read this group later" });
+      if (isWebUrl(t.url)) out.push({ id: READ_GROUP_LATER_ACTION, label: "Read this group later" }, { id: PAGE_SET_ACTION, label: "Open at a set time…" });
     }
   }
   if (away) out.push({ id: "rehome", label: "Pin this page instead" });
@@ -578,7 +580,9 @@ function cachedTabToEntry(t: Tab, s: TabsState, index: number, h: HoistedEnv, ix
   const closeGroup = offersCloseGroup(t, h.closeGroups);
   const shareGroup = t.group ? h.shareGroups?.get(t.group) : undefined;
   const reopenGroup = t.private ? "" : h.reopenGroup;
-  const copyRows = copyRowsOf(t, h.copy);
+  const copyAllowed = !t.private && !t.agent;
+  const copyAll = copyAllowed && h.copy.all;
+  const copyGroup = copyAllowed && !!t.group && h.copy.groups.has(t.group);
   const siteMute = h.siteMuted ? h.siteMuted(t) : undefined;
   const media = h.media ? h.media[tid] : undefined;
   const changed = h.changed ? h.changed.has(tid) : false;
@@ -627,8 +631,8 @@ function cachedTabToEntry(t: Tab, s: TabsState, index: number, h: HoistedEnv, ix
     prev.shareGroup === shareGroup &&
     prev.compare === h.compare &&
     prev.reopenGroup === reopenGroup &&
-    prev.copyAll === copyRows.all &&
-    prev.copyGroup === copyRows.group &&
+    prev.copyAll === copyAll &&
+    prev.copyGroup === copyGroup &&
     prev.siteMute === siteMute &&
     prev.media === media &&
     prev.changed === changed
@@ -637,13 +641,14 @@ function cachedTabToEntry(t: Tab, s: TabsState, index: number, h: HoistedEnv, ix
     return prev.entry;
   }
 
+  const copyRows: CopyLinkRows = { all: copyAll, group: copyGroup };
   const entry = tabToEntry(t, s, index, h.env, needTabMap ? { tabs: tabMap, groups: ix.groups } : ix, copyRows);
   tabEntryCache.set(t, {
     index, active, isStateActive, loading, audible, sharing, asking, mute, ownerInstance, ownerEngine,
     group: g, groupsRef: h.groupsRef, parent, openerPrivate: opener?.private,
     originalId: original?.id, originalPrivate: original?.private,
     iconsRef: h.icons, icon, enginesList: h.enginesList, enginesCurrent: h.enginesCurrent, enginesRules: h.enginesRules, effectiveEngine,
-    inspect, reopenAll, tidyReady, closeGroup, shareGroup, compare: h.compare, reopenGroup, copyAll: copyRows.all, copyGroup: copyRows.group, siteMute, media, changed, entry, thumb: undefined, withThumb: undefined,
+    inspect, reopenAll, tidyReady, closeGroup, shareGroup, compare: h.compare, reopenGroup, copyAll, copyGroup, siteMute, media, changed, entry, thumb: undefined, withThumb: undefined,
   });
   return entry;
 }
@@ -1230,6 +1235,8 @@ export type Effect =
   | { kind: "closeGroup"; id: string; groupId: string }
   /** Ask what of a group the team should see (../teamGroups.ts). */
   | { kind: "shareGroup"; id: string; groupId: string }
+  /** Ask when the pages of a group should open by themselves (../pageSets.ts). */
+  | { kind: "pageSet"; id: string; groupId: string }
   /** A group was taken apart (`ungroup`): its tabs stay open. Only the words for the toast. */
   | { kind: "ungrouped"; id: string; name: string; count: number }
   /** Bring back the tabs of one closed group (`reopenSessionGroup`); the view reads the ring when it performs. */
@@ -1598,6 +1605,11 @@ export function planAction(s: TabsState, t: Tab, action: string, env: PlanEnv, a
       if (t.agent) throw new CommandError("conflict", "The agent's tabs are not in a group of yours.");
       if (!t.group) throw new CommandError("conflict", "Put this tab in a group first.");
       return { actions: [], effects: [{ kind: "readGroupLater", id: t.id, groupId: t.group }] };
+    case PAGE_SET_ACTION:
+      if (t.private) throw new CommandError("conflict", "Private tabs can't open by themselves: Mini keeps nothing of them.");
+      if (t.agent) throw new CommandError("conflict", "The agent's tabs are not in a group of yours.");
+      if (!t.group) throw new CommandError("conflict", "Put this tab in a group first.");
+      return { actions: [], effects: [{ kind: "activate", id: t.id }, { kind: "pageSet", id: t.id, groupId: t.group }] };
     case COPY_LINKS_GROUP: case COPY_LINKS_WINDOW: {
       if (t.private) throw new CommandError("conflict", "Private tabs can't copy other tabs' links.");
       if (t.agent) throw new CommandError("conflict", "Agent tabs can't copy other tabs' links.");

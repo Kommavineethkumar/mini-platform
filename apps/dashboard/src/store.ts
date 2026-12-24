@@ -366,14 +366,20 @@ export class Store {
       const doc = seen.size !== (this.doc.value.inboxSeen?.length ?? 0) ? { ...result.doc, inboxSeen: [...seen], edited: true } : result.doc;
       const changed = doc !== this.doc.value;
       let replaced = false;
-      if (changed) { replaced = this.arrived(this.doc.value, doc); this.doc.value = doc; this.sync(); this.saveSoon(); }
+      // What was taken off, put back or changed is one step for Undo, which leaves what arrived with it.
+      if (changed) {
+        replaced = this.arrived(this.doc.value, result.before ?? doc);
+        if (result.before) this.keep(result.before, { said: "Your Dashboard is as it was before." });
+        this.doc.value = doc; this.sync(); this.saveSoon();
+      }
       if (changed || consumedKeys.length) {
         await this.flush();
         if (epoch !== this.epoch || this.workspace() !== workspace || this.pending.has(workspace)) return doc;
         if (this.kv.delete) for (const key of consumedKeys) await this.kv.delete(key, workspace);
       }
       // ponytail: legacy arrays stay intact because old writers lack compare-and-swap.
-      if (added.length) this.say(added.length === 1 ? `Added ${added[0] ? `“${added[0]}”` : "a tile"} to your Dashboard` : `Added ${added.length} tiles to your Dashboard`, "check", replaced ? "undo" : undefined);
+      if (result.said) this.say(`${result.said}.`, "check", "undo");
+      else if (added.length) this.say(added.length === 1 ? `Added ${added[0] ? `“${added[0]}”` : "a tile"} to your Dashboard` : `Added ${added.length} tiles to your Dashboard`, "check", replaced ? "undo" : undefined);
       return added.length ? doc : null;
     } catch (e) { this.say(`Couldn't process dashboard inbox: ${asDashError(e).message}`, "warn"); return null; }
     finally { this.pulling.delete(epoch); }
@@ -1053,6 +1059,11 @@ export class Store {
   /** The time the person set aside for tasks and for focus, or null, as `readHours`. */
   readBlocks(input: unknown): Promise<unknown> {
     return this.stopped(INVOKE_CAP) || !this.host.readBlocks ? Promise.resolve(null) : this.host.readBlocks(input).catch(() => null);
+  }
+
+  /** What came of the person's team meetings on some days; null when Schedule is not here or cannot say. It rejects when it could not be read. */
+  readOutcomes(input: unknown): Promise<unknown> {
+    return this.stopped(INVOKE_CAP) || !this.host.readOutcomes ? Promise.resolve(null) : this.host.readOutcomes(input);
   }
 
   /** Another app's action that changes something, on the person's press, unless other apps' actions were taken back. A question from Mini is waited for (`o`). */

@@ -116,6 +116,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .tr-copy { display: flex; align-items: center; gap: var(--sp-3); min-height: var(--hit); }
 .tr-who { display: flex; align-items: center; gap: var(--sp-2); overflow-wrap: anywhere; }
 .tr-pick { flex: 1; min-width: 0; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.tr-call { display: inline-flex; align-items: center; min-height: var(--hit); color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
 .tr-code { font-family: var(--mono); font-feature-settings: var(--mono-features); font-size: calc(var(--fs-head) * 1.2); font-weight: var(--fw-semibold); letter-spacing: .04em; line-height: var(--lh-tight); }
 
 /* ---------------------------------------------------------------- costs */
@@ -188,4 +189,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .tr-next dt { font-size: var(--fs-sm); }
   .tr-code { font-size: var(--fs-head); }
   .tr-bookings-bar > p.tr-grow { flex-basis: 100%; }
+}
+
+/* Forced colours drop shadows and fills: the cards keep an edge, and how far a trip or a budget is keeps its bar. */
+@media (forced-colors: active) {
+  .tr-main, .tr-card, .tr-booking { border: 1px solid CanvasText; }
+  .tr-track { border: 1px solid CanvasText; }
+  .tr-track > span { background: CanvasText; forced-color-adjust: none; }
 }

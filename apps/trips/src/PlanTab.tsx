@@ -9,7 +9,7 @@ import { ItemForm } from "./ItemForm";
 import { newsText, type Pages } from "./PagePart";
 import { AddedBy, AddSection, dots, TypeIcon, useTicks, type Ticks } from "./parts";
 import { forText, itemEvent, sitText, type Day, type Entry, type TripEvent } from "./plan";
-import { useRowStops } from "./rowStops";
+import { useRowStops } from "@mini/kit/src/rowStops";
 import { useSchedule } from "./schedule";
 import { attempt, moveRows, sitOut, trips, under, type Desk } from "./shared";
 import { useSteady, useWants, Wants } from "./Wants";

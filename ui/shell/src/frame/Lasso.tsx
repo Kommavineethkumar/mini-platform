@@ -5,7 +5,7 @@
 // from it that takes a quote (state/seamQuote.ts); only that press carries the selection, with its source, into that pane.
 // "Add to People" shows only beside someone's contact details, while People is on (state/lassoPeople.ts).
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Icon, ListRow, Portal, Spinner, useOverlayHold, useOverlayReady } from "@mini/kit";
+import { Button, Icon, ListRow, Portal, Spinner, useOverlayHold, useOverlayReady, useExit } from "@mini/kit";
 import { addSelection, addToLabel } from "../state/addTo";
 import { visibleActions, type LassoContext } from "../state/lassoActions";
 import {
@@ -69,6 +69,7 @@ function LassoPanel({ sel }: { sel: LassoSelection }) {
   const [typed, setTyped] = useState("");
   const [pos, setPos] = useState<{ left: number; top: number; side: Side } | null>(null);
   const root = useRef<HTMLDivElement>(null);
+  useExit(root);
   useOverlayHold("lasso"); // native pages are swapped for pictures while this is up, so the card sits above them
   const ready = useOverlayReady();
   const idle = run.status === "idle";

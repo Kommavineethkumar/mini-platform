@@ -51,6 +51,7 @@ import { FOCUS_ACTION, START_LABEL, focusActionId } from "./focusCard";
 import { findNotes, type MeetingId, type NotesFound } from "./meetingNotes";
 import { asksForOwnTimes, hoursFor, hoursOf, mayReadHours, type HoursList } from "./workHours";
 import { mayAskNext, nextMeetings, sharedAhead, type NextMeeting } from "./nextMeetings";
+import { outcomeDays, outcomesOf, sharedIn, type MeetingOutcome } from "./outcomes";
 import { askedIds, everyonesRoom, lastChange, mayAskTaskEvents, taskEvents, type TaskEvents } from "./taskEvents";
 import { collabScopeKey, type LauncherAnswer, type WidgetChoice, type WidgetData } from "@mini/types";
 
@@ -82,6 +83,7 @@ export type ScheduleActions = {
   "schedule.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number; unattended?: boolean }; output: { items: LinkedItem[] } };
   "schedule.meetings.next.v1": { input: Record<string, never> | undefined; output: { meetings: NextMeeting[] } };
   "schedule.day.plan.v1": { input: Record<string, unknown> | undefined; output: DayPlanAnswer };
+  "schedule.meetings.outcomes.v1": { input: { from: string; to: string }; output: { meetings: MeetingOutcome[]; incomplete?: true; problem?: string } };
   "schedule.meeting.brief.v1": { input: BriefAsk | undefined; output: MeetingBrief };
   "schedule.meeting.steps.v1": { input: BriefAsk & { steps: unknown[] }; output: StepsAnswer };
 };
@@ -264,19 +266,49 @@ function isOnlyMe(kept: ReadonlySet<Stored>): (o: Occurrence) => boolean {
   return (o) => o.private && ids.has(o.eventId);
 }
 
+/** Batch KV reads via `storage.kv/getMany` (chunked at 500 keys), falling back to `get` on older hosts/test doubles. */
+async function readKvMany(ctx: WorkerCtx, keys: readonly string[]): Promise<Map<string, unknown>> {
+  const out = new Map<string, unknown>();
+  if (keys.length === 0) return out;
+  const unique = keys.length === 1 ? keys : [...new Set(keys)];
+  for (let i = 0; i < unique.length; i += 500) {
+    const slice = unique.slice(i, i + 500);
+    if (slice.length === 1) {
+      out.set(slice[0]!, await readKv(ctx, slice[0]!));
+      continue;
+    }
+    let values: Record<string, unknown> | undefined;
+    try {
+      const r = await ctx.cap<{ values?: Record<string, unknown> }>("storage.kv", "getMany", { keys: slice });
+      if (r && typeof r === "object" && r.values && typeof r.values === "object") values = r.values;
+    } catch {
+      values = undefined;
+    }
+    if (values) {
+      for (const k of slice) out.set(k, Object.hasOwn(values, k) ? values[k] : null);
+    } else {
+      const fallback = await Promise.all(slice.map((k) => readKv(ctx, k)));
+      for (let j = 0; j < slice.length; j++) out.set(slice[j]!, fallback[j] ?? null);
+    }
+  }
+  return out;
+}
+
 /** The events in the rooms this person reads (or only their own), and whether a room held more entries than were read (`capped`). */
 async function readEvents(ctx: WorkerCtx, { cap = ALL_CAP, own = false } = {}): Promise<{ events: Stored[]; capped: boolean; keys: string[]; /** The ones kept as Only me, apart from a personal workspace's own schedule. */ onlyMe: ReadonlySet<Stored> }> {
   const listed = await ctx.cap<{ keys?: string[] }>("storage.kv", "list", { prefix: "collab/v1/" });
   const keys = listed?.keys ?? [];
   const rooms = scheduleRooms(keys, ctx.context).slice(0, 3).filter((r) => !own || r.private);
   let capped = false;
-  const perRoom = await Promise.all(rooms.map(async (room) => {
+  const perRoomKeys = rooms.map((room) => {
     const all = keys.filter((k) => k.startsWith(`${room.prefix}/e/`));
     if (all.length > cap) capped = true;
-    const kept = await readMany(ctx, all.slice(0, cap));
-    const read = all.slice(0, cap).map((k) => ({ id: k.slice(room.prefix.length + 3), record: kept.get(k) ?? null }));
-    return storedEvents(read, room.private);
-  }));
+    return { room, wanted: all.slice(0, cap) };
+  });
+  const allWanted = perRoomKeys.flatMap((r) => r.wanted);
+  const values = await readKvMany(ctx, allWanted);
+  const perRoom = perRoomKeys.map(({ room, wanted }) =>
+    storedEvents(wanted.map((k) => ({ id: k.slice(room.prefix.length + 3), record: values.get(k) ?? null })), room.private));
   return { events: perRoom.flat(), capped, keys, onlyMe: new Set(perRoom.filter((_, i) => rooms[i]?.prefix === ONLY_ME_ROOM).flat()) };
 }
 
@@ -285,17 +317,39 @@ async function readAnswers(ctx: WorkerCtx, keys: string[], events: Stored[], eve
   const rooms = scheduleRooms(keys, ctx.context);
   const prefix = repliesRoom(keys, rooms), times = whichRoom(keys, rooms);
   if ((!prefix && !times) || eventIds.length === 0) return undefined;
-  const entriesOf = async (room: string | null, starts: (id: string) => string) => {
-    const wanted = room ? keys.filter((k) => eventIds.some((id) => k.startsWith(`${room}/e/${starts(id)}`))) : [];
-    if (!room || wanted.length > READ_CAP) return room ? null : [];
-    const read = await Promise.all(wanted.map(async (k) => ({ id: k.slice(room.length + 3), record: await readKv(ctx, k) as { value?: unknown; by?: unknown; seq?: unknown; tomb?: unknown } | null | undefined })));
-    return read.flatMap(({ id, record: r }) =>
-      r && r.tomb !== true && typeof r.by === "string" && typeof r.seq === "number" ? [{ id, value: r.value, by: r.by, seq: r.seq }] : []);
+  const wantedIdSet = new Set(eventIds);
+  const entriesOf = async (room: string | null, mode: "reply" | "time") => {
+    if (!room) return [];
+    const base = `${room}/e/`;
+    const wanted: string[] = [];
+    for (const k of keys) {
+      if (!k.startsWith(base)) continue;
+      const tail = k.slice(base.length);
+      if (mode === "reply") {
+        const tilde = tail.indexOf("~");
+        if (tilde > 0 && wantedIdSet.has(tail.slice(0, tilde))) wanted.push(k);
+      } else if (tail.startsWith("a~")) {
+        const tilde = tail.indexOf("~", 2);
+        if (tilde > 2 && wantedIdSet.has(tail.slice(2, tilde))) wanted.push(k);
+      }
+    }
+    if (wanted.length > READ_CAP) return null;
+    const values = await readKvMany(ctx, wanted);
+    const out: { id: string; value: unknown; by: string; seq: number }[] = [];
+    for (const k of wanted) {
+      const r = values.get(k) as { value?: unknown; by?: unknown; seq?: unknown; tomb?: unknown } | null | undefined;
+      if (r && r.tomb !== true && typeof r.by === "string" && typeof r.seq === "number") {
+        out.push({ id: k.slice(base.length), value: r.value, by: r.by, seq: r.seq });
+      }
+    }
+    return out;
   };
-  const [replies, before] = await Promise.all([entriesOf(prefix, (id) => `${id}~`), entriesOf(times, (id) => `a~${id}~`)]);
+  const [replies, before] = await Promise.all([entriesOf(prefix, "reply"), entriesOf(times, "time")]);
   if (!replies || !before) return undefined;
+  const sharedById = new Map<string, Stored["value"]>();
+  for (const s of events) if (!s.private && !sharedById.has(s.id)) sharedById.set(s.id, s.value);
   // What someone said of the time before it was an event counts until they answer the event itself.
-  const out = carried(readTimeAnswers(before), (id) => events.find((s) => !s.private && s.id === id)?.value);
+  const out = carried(readTimeAnswers(before), (id) => sharedById.get(id));
   for (const [id, said] of readReplies(replies)) out.set(id, [...(out.get(id) ?? []), ...said]);
   return prefix || out.size > 0 ? out : undefined;
 }
@@ -352,9 +406,10 @@ async function readOthersBusy(ctx: WorkerCtx, keys: string[], events: Stored[], 
   const prefix = busyRoom(keys, scheduleRooms(keys, ctx.context));
   const wanted = prefix ? keys.filter((k) => k.startsWith(`${prefix}/e/`)).slice(0, READ_CAP) : [];
   if (!prefix || wanted.length === 0) return [];
-  const [device, told, ...read] = await Promise.all([readKv(ctx, BUSY_DEVICE_KEY), readMe(ctx), ...wanted.map((k) => readKv(ctx, k))]);
-  const entries = wanted.flatMap((k, i): BusyEntry[] => {
-    const r = read[i] as { value?: unknown; by?: unknown; at?: unknown; tomb?: unknown } | null | undefined;
+  const [values, told] = await Promise.all([readKvMany(ctx, [BUSY_DEVICE_KEY, ...wanted]), readMe(ctx)]);
+  const device = values.get(BUSY_DEVICE_KEY) ?? null;
+  const entries = wanted.flatMap((k): BusyEntry[] => {
+    const r = values.get(k) as { value?: unknown; by?: unknown; at?: unknown; tomb?: unknown } | null | undefined;
     return r && r.tomb !== true && typeof r.by === "string" ? [{ id: k.slice(prefix.length + 3), value: r.value, by: r.by, ...(typeof r.at === "number" ? { at: r.at } : {}) }] : [];
   });
   // Who this person is: whoever this computer shares as, and the ids kept for reminders.
@@ -466,7 +521,9 @@ export default defineWorker<ScheduleActions>({
 
   // One event in full, for a recipe run on it (oneEvent.ts). Whose word opens an Only me event is the same as in the list.
   async "schedule.event.get.v1"(input, ctx) {
-    const [{ events, onlyMe }, me] = await Promise.all([readEvents(ctx, { cap: ALL_CAP }), readMe(ctx).catch(() => [])]);
+    // Reminders remember who the person is only while they are on, so the one who opened Schedule here counts too.
+    const [{ events, onlyMe }, told, self] = await Promise.all([readEvents(ctx, { cap: ALL_CAP }), readMe(ctx).catch((): string[] => []), personHere(ctx).catch(() => null)]);
+    const me = self ? [...told, self.id] : told;
     return oneEvent(events, input, Date.now(), { includePrivate: mayReadPrivate(ctx, input), me, onlyMe });
   },
 
@@ -603,6 +660,20 @@ export default defineWorker<ScheduleActions>({
     const now = Date.now();
     const replies = me ? await readAnswers(ctx, keys, events, sharedAhead(events, now)).catch(() => undefined) : undefined;
     return { meetings: nextMeetings(events, now, { me, onlyMe, replies }) };
+  },
+
+  // What came of the person's meetings on some days (outcomes.ts), for the Dashboard's "Your week in review". Who asks is settled first.
+  async "schedule.meetings.outcomes.v1"(input, ctx) {
+    if (!mayAskToday(ctx.actor, ctx.task)) throw Object.assign(new Error("Only the Dashboard and you can ask what came of your meetings."), { code: "forbidden" });
+    const days = outcomeDays(input);
+    if (!days) throw Object.assign(new Error("Give the first and the last day as YYYY-MM-DD, at most 31 days."), { code: "invalid_input" });
+    try {
+      const [{ events, capped, keys }, me] = await Promise.all([readEvents(ctx, { cap: ALL_CAP }), personHere(ctx)]);
+      // Nothing is written down in common where nobody else is, or before Schedule was open here.
+      if (!me) return { meetings: [] };
+      const now = Date.now(), [talk, replies] = await Promise.all([readMeetingTalk(ctx, keys, events, now), readAnswers(ctx, keys, events, sharedIn(events, days)).catch(() => undefined)]);
+      return { meetings: talk ? outcomesOf({ events, left: talk.left, replies, me, days, now }) : [], ...(capped ? { incomplete: true as const } : {}) };
+    } catch (e) { return { meetings: [], problem: readProblem(e) }; }
   },
 
   // The events that name a web page (interface `page.links`, pageLinks.ts), for the Browser acting for the person and nobody

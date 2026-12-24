@@ -1,7 +1,7 @@
 // What a text from another app says about a cost: what it was for, how much, in which currency and on which day. It fills in the form,
 // and nothing is kept until the person adds the cost. The text is anybody's: it is read as plain text, cut to size, and what is not in
 // it or can be read two ways is left empty. The words it knows are mostly English; signs and figures are read in any text. Pure.
-import { CURRENCIES } from "./currencies";
+import { CURRENCIES } from "@mini/types/currencies";
 import { addDays, dayCount, isDay, MONTHS } from "./days";
 import { WHAT_MAX } from "./group";
 import { digitsOf, MAX_MINOR, readAmount, toDecimal } from "./money";
@@ -113,6 +113,8 @@ function amountsIn(lines: readonly string[], home: string, today: string): Found
     if (NOT_BEFORE.test(tail) || EACH.test(tail) || (signed ? /[-−\d]$/.test(head) || /(?:^|[ \d])[x×*@] ?$/i.test(head) : NOT_AFTER.test(head) || UNIT.test(tail))) return [];
     const read = readAmount(raw, code ?? home);
     if (word) {
+      // "1.250 lakh" is one and a quarter to some and over a thousand to others.
+      if (/^[1-9]\d{0,2}\.\d{3}$/.test(raw) && digitsOf(code ?? home) !== 3) return [];
       const minor = "minor" in read ? read.minor * (HOW_MANY[(word[1] ?? "").toLowerCase().replace(/s$/, "")] ?? 0) : 0;
       return minor > 0 && minor <= MAX_MINOR ? [{ line, at, end, raw: String(toDecimal(minor, code ?? home)), minor, neat: true, ...(code === undefined ? {} : { code }) }] : [];
     }

@@ -222,6 +222,20 @@ describe("cooking", () => {
     await press("All steps");
     expect(document.querySelectorAll(".cook-all li")).toHaveLength(3);
   });
+  it("can be finished with all steps on screen too, which clears the ticks for the next time", async () => {
+    await open({ dish: await add("Dal", ["1 cup dal", "2 onions"]), cook: true });
+    await press("1 cup dal"); await press("All steps");
+    expect(text()).toContain("1 of 2 ticked"); expect(controls().filter((e) => nameOf(e) === "Finish")).toHaveLength(1);
+    await press("Finish"); expect(h1()).toBe("Dal");
+    await press("Cook"); expect(text()).not.toContain("ticked"); expect(text()).toContain("Step 1 of 3");
+  });
+  it("shows the person's own notes beside the steps, and nothing where there are none", async () => {
+    await open({ dish: await add("Dal", ["1 cup dal"], { notes: "Less salt than it says.\nSoak it overnight." }), cook: true });
+    expect(document.querySelector(".cook-side .lines")?.textContent).toBe("Less salt than it says.\nSoak it overnight.");
+    await press("Next step"); expect(text()).toContain("Soak it overnight.");
+    await press("Stop cooking"); await open({ dish: await add("Rice", ["1 cup rice"]), cook: true });
+    expect(has("Notes")).toBe(false);
+  });
 });
 
 /** What is animated during `work`, on a page where every element stands under the one before it. */
@@ -301,6 +315,25 @@ describe("the week", () => {
 });
 
 describe("shopping", () => {
+  const paste = async (value: string): Promise<boolean> => {
+    const e = Object.assign(new Event("paste", { bubbles: true, cancelable: true }), { clipboardData: { getData: () => value } });
+    await act(async () => { find("Add something to buy").dispatchEvent(e); }); await settle(); return e.defaultPrevented;
+  };
+  const entry = (): HTMLInputElement => find("Add something to buy") as HTMLInputElement;
+  it("keeps the lines of a pasted list apart, shows them first, and adds each as its own thing", async () => {
+    await open({ tab: "shopping" });
+    entry().focus(); expect(await paste("- 2 onions\r\n\r\n\u2022 milk\npaneer, cubed\n")).toBe(true);
+    expect(entry().tagName).toBe("TEXTAREA"); expect(entry().value).toBe("- 2 onions\n\u2022 milk\npaneer, cubed"); expect(document.activeElement).toBe(entry()); expect(items()).toEqual([]);
+    await key("Enter");
+    expect(items().map((i) => i.toLowerCase()).sort()).toEqual(["milk", "onions, 2", "paneer"].sort());
+    expect(entry().tagName).toBe("INPUT"); expect(entry().value).toBe(""); expect(document.activeElement).toBe(entry());
+    await press("Undo"); expect(items()).toEqual([]);
+  });
+  it("leaves one pasted line to the box, and a list that is too long says so", async () => {
+    await open({ tab: "shopping" });
+    expect(await paste("milk\n")).toBe(false);
+    await paste(Array(500).fill("two onions").join("\n")); expect(text()).toContain("Paste a shorter list."); expect(entry().tagName).toBe("INPUT");
+  });
   it("adds by typing, ticks, moves ticked things down with the focus on the next one, and clears with a way back", async () => {
     await open({ tab: "shopping" });
     for (const t of ["2 onions", "carrots", "milk"]) { await write("Add something to buy", t); await key("Enter"); expect(focused()).toBe("Add something to buy"); }
@@ -440,6 +473,15 @@ describe("a week that plans itself", () => {
     expect(text()).toContain("write what you do not eat, like meat, fish");
     expect((find("Leave out") as HTMLInputElement).value).toBe("vegan");
   });
+});
+
+it("copies one's own week as text, and offers it only once something is planned", async () => {
+  await open({ tab: "week" }); await press("More"); expect(has("Copy this week as text")).toBe(false);
+  await act(async () => { render(null, root); });
+  await run("cookbook.week.plan.v1", { text: "Leftovers" });
+  await open({ tab: "week" }); await press("More"); await press("Copy this week as text");
+  expect(h.copied).toBe("Dinners, 24 to 30 December\n\nThursday 24 December: Leftovers");
+  expect(text()).toContain("Copied these days.");
 });
 
 describe("into a note", () => {

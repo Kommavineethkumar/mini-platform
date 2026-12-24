@@ -96,6 +96,9 @@ html, body, #app { height: 100%; }
 .ts-pairs { display: flex; flex-direction: column; gap: var(--sp-15); }
 .ts-pair { display: grid; grid-template-columns: 22px minmax(0, 2fr) minmax(0, 3fr) var(--icon-hit); gap: var(--sp-05) var(--sp-15); align-items: center; }
 .ts-pairs > .ts-pair:not(:has(> .ts-pair-on)) { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) var(--icon-hit); }
+/* The waiting row alone has nothing to remove: its two fields fill the line. */
+.ts-pairs > .ts-pair:only-child:not(:has(> .mini-ib)) { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+.ts-pair:only-child > .ts-pair-x { display: none; }
 .ts-pair .inp { font-family: var(--mono); font-size: var(--fs-sm); min-width: 0; width: 100%; }
 .ts-pair[data-off] .inp { opacity: var(--op-dim); text-decoration: line-through; }
 .ts-pair[data-secret] .ts-pair-value:not(:focus) { -webkit-text-security: disc; }
@@ -381,9 +384,10 @@ button.ts-cell:hover { box-shadow: inset 0 0 0 1px currentColor; }
 /* ---- a narrow pane: the list and the request take turns, and the address gets a line of its own */
 .ts[data-narrow] .ts-side { border-right: 0; }
 .ts[data-narrow] .ts-main { padding: var(--sp-2) var(--sp-3) var(--sp-10); gap: var(--sp-3); }
-.ts[data-narrow] .ts-head { flex-wrap: wrap; }
-.ts[data-narrow] .ts-title { order: -2; flex: 1 0 calc(100% - 60px); }
-.ts[data-narrow] .ts-head > .mini-ib:last-of-type { order: -1; }
+/* Only with the choice of a set too is there more than the line of the name holds. */
+.ts[data-narrow] .ts-head:has(> :nth-child(4)) { flex-wrap: wrap; }
+.ts[data-narrow] .ts-head:has(> :nth-child(4)) > .ts-title { order: -2; flex: 1 0 calc(100% - 60px); }
+.ts[data-narrow] .ts-head:has(> :nth-child(4)) > .mini-ib:last-of-type { order: -1; }
 .ts[data-narrow] .ts-ask .ts-line { flex-wrap: wrap; }
 .ts[data-narrow] .ts-ask .ts-address { order: -1; flex: 1 0 100%; border-left: 0; border-bottom: var(--bw) solid var(--hair); }
 .ts[data-narrow] .ts-ask .ts-method { flex: 1; }
@@ -488,3 +492,9 @@ html:is([data-motion="reduced"], [data-motion="off"]) .ts-called { animation: no
 .ts[data-narrow] .ts-give-do { box-sizing: border-box; flex: 1 1 100%; flex-wrap: wrap; padding: var(--sp-2) var(--sp-4) var(--sp-3); }
 .ts[data-narrow] .ts-give-do > div { flex: 1 1 100px; width: auto; min-width: 0; }
 .ts[data-narrow] .ts-give-do > div:first-child { flex-basis: 100%; }
+
+/* Windows contrast themes take fills and shadows away: the cards get a drawn edge, and what is chosen or open an outline. */
+@media (forced-colors: active) {
+  .ts-line, .ts-panel, .ts-key, .ts-sheet, .ts-check[data-open], .ts-steps, .ts-grid-box, .ts-look, .ts-card, .ts-socket, .ts-calls-none { border: 1px solid CanvasText; }
+  .ts-req:has(> [aria-current="page"]), .ts-part[aria-expanded="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+}
