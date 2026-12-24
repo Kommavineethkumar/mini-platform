@@ -6,7 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { mini, type WorkOutline, type WorkScreen } from "@mini/sdk";
 import { keepTrail, Trail, TRAIL_APP_ICON, TrailArrive, TRAIL_APP_NAME, TRAIL_HERE_WHERE, trailFor, armTrailSendOff, trailSendOff, useCollabRoom, type TrailArrival, type TrailEntry, type TrailHere, type TrailStop } from "@mini/kit";
 import { Home } from "./Home";
-import { listSessions, newSessionId, parseParams, sameSession, SESSIONS_ROOM, validSession, type Kind, type Opening, type SessionInfo } from "./model";
+import { listedFields, listSessions, newSessionId, parseParams, sameSession, SESSIONS_ROOM, validSession, type Kind, type Opening, type SessionInfo } from "./model";
 import { addSeen, APP_NAME, readSeen, readSessionArrival, sendTo, HANDOFF_SEEN_KEY, type Back, type SessionArrival } from "./handoff";
 import { StartOffer } from "./StartOffer";
 import { readBook, sessionTrail, TRAIL_BOOK_KEY, trailLab, useServeSessionHere, useStopsHere } from "./trail";
@@ -177,7 +177,8 @@ export function App() {
     setSent(null);
     const have = room.get(sent.opening.session)?.value;
     if (list.readOnly || sameSession(have, sent.opening)) return;
-    const { session, ...rest } = sent.opening;
+    const { session } = sent.opening;
+    const rest = listedFields(sent.opening);
     // Listing the session is a convenience: when it cannot be written the session itself still opens, so say nothing.
     // The talk and the review travel with the board (talkAgain.ts, reviewFollows.ts): a listing's keys and app stay with it.
     const talk = talkKeyOf(have), review = reviewSketchOf(have), made = listedMadeOf(have);
@@ -343,7 +344,8 @@ export function App() {
   const rename = useCallback(async (next: string, base: string) => {
     const room = index.room;
     if (!room || !open || room.scope.key !== open.scope || mini.collab.scope().key !== open.scope) throw new Error("This session is not in the list of this workspace any more.");
-    const { session, ...rest } = open.opening;
+    const { session } = open.opening;
+    const rest = listedFields(open.opening);
     const have = room.get(session)?.value;
     // Against the title the edit started from, as a card edit is: a rename someone else made meanwhile is not overwritten.
     if (have) return room.patch(session, { title: next }, { ...have, title: base });

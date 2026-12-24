@@ -5,6 +5,7 @@
 // live-session layer of the SDK (`liveSession`), which any app can put on a room of its own.
 
 import { HELPER_ID, helperProblem, NOTE_PREFIX, noteProblem, type HelperIn, type HelperNote } from "./helperItems";
+import { inviteOf } from "./lobby";
 import { ROUND_ID, roundProblem, type Round } from "./round";
 import { isTogetherKind, togetherIdProblem, togetherProblem, type TogetherItem } from "./together";
 import { SHOW_ID, showProblem, type Show } from "./showItems";
@@ -399,7 +400,16 @@ export const validItem = (id: string, value: unknown): string | null => validEnt
 
 // ---------------------------------------------------------------- opening a session
 
-export interface Opening { session: string; title: string; kind: Kind; starts?: number; ends?: number }
+export interface Opening {
+  session: string; title: string; kind: Kind; starts?: number; ends?: number;
+  /** From Schedule: who hosts the event, and who it invited (the waiting room, lobby.ts). Never written to the list. */
+  host?: Person; invited?: Person[];
+}
+
+/** What the session list keeps of an opening: everything but the session's id and the people Schedule named. */
+export function listedFields(o: Opening): Omit<Opening, "session" | "host" | "invited"> {
+  return { title: o.title, kind: o.kind, ...(o.starts !== undefined && o.ends !== undefined ? { starts: o.starts, ends: o.ends } : {}) };
+}
 
 /**
  * What another app asked Creative to open (Schedule's "Join in Mini"), or null when the request cannot be read.
@@ -411,6 +421,9 @@ export function parseParams(params: unknown): Opening | null {
   const title = typeof params.title === "string" ? params.title.trim().slice(0, LIMITS.title) : "";
   const out: Opening = { session: params.session, title: title || "Untitled session", kind: isKind(params.kind) ? params.kind : "meeting" };
   if (isTime(params.starts) && isTime(params.ends) && params.ends > params.starts) { out.starts = params.starts; out.ends = params.ends; }
+  const invite = inviteOf(params);
+  if (invite.host) out.host = invite.host;
+  if (invite.invited?.length) out.invited = invite.invited;
   return out;
 }
 
