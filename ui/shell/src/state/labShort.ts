@@ -82,7 +82,6 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   focusframe: "Fade everything except one frame.",
   dotvote: "Vote on notes with dots, hidden until you show the result.",
   tidyup: "Arrange a loose selection into a neat grid.",
-  boardfind: "Search the notes on a board and move between the matches.",
   listnotes: "Paste a list and each line becomes a sticky note.",
   outandback: "Keep a board as a note, a table, a picture or slides, and bring both up to date later.",
   speakernotes: "Write notes for each slide and read them while you present.",

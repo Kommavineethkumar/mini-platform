@@ -297,6 +297,12 @@ describe("mini.collab", () => {
     mini.collab.setMode("personal");
     await tick();
     expect(shell.fromApp.find((m) => m.type === "collab.mode")).toMatchObject({ mini: 1, mode: "personal" });
+    mini.collab.who?.();
+    mini.collab.who?.({ item: "Price list", ask: true });
+    await tick();
+    const asked = shell.fromApp.filter((m) => m.type === "collab.who");
+    expect(asked[0]).not.toHaveProperty("ask");
+    expect(asked[1]).toMatchObject({ mini: 1, item: "Price list", ask: true });
   });
 
   it("keeps explicit team rooms separate from personal mode and closes them when the actor changes", async () => {

@@ -116,6 +116,15 @@ describe("platform.team.question.answer", () => {
     expect(await (worker as unknown as Record<string, (i: unknown, c: WorkerCtx) => Promise<Out>>)["platform.team.question.answer.v1"](answer, ctx)).toMatchObject({ changed: false, note: expect.stringContaining("closed meanwhile") });
   });
 
+  it("takes no more answers after the time the question had", async () => {
+    const { p, put, m } = asked(), soon = Date.now() + 60_000;
+    put(askId(m.id), askValue(m, undefined, soon), "u_ben");
+    expect((await list(p)).questions[0]).toMatchObject({ open: true, closes: new Date(soon).toISOString() });
+    put(askId(m.id), askValue(m, undefined, Date.now() - 1), "u_ben");
+    expect((await list(p)).questions).toEqual([]);
+    await expect(pick(p, answer)).rejects.toMatchObject({ code: "conflict" });
+  });
+
   it("tells someone who may only look", async () => {
     const { p } = asked(), q = fakePortal({ refuse: { "POST orgs/o1/collab/project/p1/core/picks": { status: 403, code: "forbidden", message: "No." } } });
     Object.assign(q.rooms, p.rooms); q.channels.push(...p.channels);
@@ -125,6 +134,8 @@ describe("platform.team.question.answer", () => {
 
 describe("platform.team.question.ask and close", () => {
   it("asks on an item the team does not have yet, finds it among those the person asked, and closes it", async () => {
+    const closes = new Date(Date.now() + 86_400_000).toISOString(), timed = fakePortal({}), at = await ask(timed, { ...board, text: "Which day?", answers: ["Mon", "Tue"], closes }, claude);
+    expect([at, [...timed.rooms.picks.values()][0].value]).toEqual([{ asked: true, seq: 1 }, expect.objectContaining({ until: Date.parse(closes) })]);
     const p = fakePortal({}), made = await ask(p, { ...board, text: "Which day?", answers: ["Mon", "Tue"], several: true, view: "board" }, claude);
     expect(made).toEqual({ asked: true, seq: 1 });
     expect(p.channels[0].messages[0]).toMatchObject({ subject: "question", body: "Which day?\n1. Mon\n2. Tue\nPick one or several." });
@@ -150,7 +161,7 @@ describe("platform.team.question.ask and close", () => {
 
   it("sends nothing but the words the person saw", async () => {
     const p = fakePortal({}), good = { ...board, text: "Which day?", answers: ["Mon", "Tue"] };
-    for (const bad of [{ answers: ["Mon"] }, { answers: ["1", "2", "3", "4", "5", "6"] }, { answers: ["Mon", "mon"] }, { answers: ["Mon", ""] }, { answers: ["Mon", "Tu\u202ee"] }, { answers: ["Mon", "x".repeat(61)] }, { answers: "Mon" }, { text: "" }, { text: "Which\nday?" }, { text: "x".repeat(201) }, { text: "@{user:u_ben}?" }])
+    for (const bad of [{ answers: ["Mon"] }, { answers: ["1", "2", "3", "4", "5", "6"] }, { answers: ["Mon", "mon"] }, { answers: ["Mon", ""] }, { answers: ["Mon", "Tu\u202ee"] }, { answers: ["Mon", "x".repeat(61)] }, { answers: "Mon" }, { text: "" }, { text: "Which\nday?" }, { text: "x".repeat(201) }, { text: "@{user:u_ben}?" }, { closes: "Friday" }, { closes: new Date(Date.now() - 1).toISOString() }, { closes: new Date(Date.now() + 31 * 86_400_000).toISOString() }, { closes: 7 }])
       await expect(ask(p, { ...good, ...bad }), JSON.stringify(bad)).rejects.toMatchObject({ code: "invalid_input" });
     expect(p.sent).toEqual([]);
   });

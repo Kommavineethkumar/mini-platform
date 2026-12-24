@@ -1,5 +1,6 @@
 // The release checklist everyone in a shared project has: each line with who signed it in words, and your own word on it.
 // See useSignoffs.ts for the room. A personal workspace keeps its own list, drawn in App.tsx.
+import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, ErrorNote, Field, Icon, IconButton, LinkButton, MenuItem, Popover, useListMotion } from "@mini/kit";
 import { useFocusNext } from "./keepFocus";
@@ -124,7 +125,7 @@ export function SignoffList({ signs }: { signs: SharedSigns }) {
     {undo && canWrite && removed.some(r => r.id === undo.id) && <p class="sign-undo muted" role="status">Removed “{undo.title}” for everyone. <LinkButton onClick={() => void putBack(undo.id)}>Undo</LinkButton></p>}
     <ErrorNote error={problem ?? signs.lost} />
     {signs.ready && signs.offline && <p class="muted" role="status">You are offline. This is the checklist as it was last read here.{canWrite ? " What you change goes out when you are back online." : ""}</p>}
-    {signs.ready && !canWrite && <p class="muted">Your access to this {place === "this workspace" ? "workspace" : "project"} is view only, so you can read the checklist but not sign it.</p>}
+    {signs.ready && !canWrite && <p class="muted">Your access to this {place === "this workspace" ? "workspace" : "project"} is view only, so you can read the checklist but not sign it. <LinkButton onClick={() => mini.collab.who?.({ ask: true })}>Ask for access…</LinkButton></p>}
     {earlier.length > 0 && <LinkButton class="signs-fold" tone="muted" icon={showRemoved ? "down" : "right"} expanded={showRemoved} onClick={() => setShowRemoved(v => !v)}>{`${earlier.length} removed this week`}</LinkButton>}
     {earlier.length > 0 && showRemoved && <ul class="signs-removed" aria-label="Removed this week">{earlier.map(r => <li key={r.id} class="sign-gone muted">
       <span dir="auto">“{r.title}”, removed by {r.mine ? "you" : r.name}, {signedWhen(r.at, now)}</span>
