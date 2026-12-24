@@ -6,7 +6,7 @@
 import { DEBRIEF_TAKEN, HELD_LINE, MIC_CAP, nextTaken, type AccessWord, type MicTaken } from "../accessTaken";
 import { explainMic } from "../core/errors";
 import {
-  addLine, buildDraft, buildPreview, editLine, renameTerm, setExcerptRemoved, setKeepTranscript, setProject, setTaskAssignee, setTitle,
+  addLine, buildDraft, buildPreview, debriefMarkdown, editLine, renameTerm, setExcerptRemoved, setKeepTranscript, setProject, setTaskAssignee, setTitle,
   type Draft, type Member, type Preview, type PreviewItem, type Project,
 } from "../core/debrief";
 import type { Clip, Recording } from "../platform/recorder";
@@ -258,6 +258,15 @@ export class DebriefSession {
   }
 
   // ---------------------------------------------------------------- preview and share
+
+  /** The draft as text for "Send to…", or null when it may not leave yet: the same reasons as the preview, said in the same place. */
+  forSending(): { title: string; text: string } | null {
+    const d = this.s.draft;
+    if (!d || this.s.phase !== "draft") return null;
+    const { blocked: [why], ...out } = debriefMarkdown(d);
+    this.set({ error: why ? { kind: "blocked", message: why } : null });
+    return why ? null : out;
+  }
 
   /** Show exactly what would reach the project. Nothing is sent. */
   showPreview(): boolean {

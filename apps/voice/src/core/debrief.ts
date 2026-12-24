@@ -1,5 +1,5 @@
 // A spoken debrief, as plain data: the draft built from a transcript, the edits a person can make to it, and the exact
-// preview of what would reach a project. Pure and deterministic (no model, no network); the session that records, transcribes and
+// preview of what would reach a project, or another app as text. Pure and deterministic (no model, no network); the session that records, transcribes and
 // publishes lives in session/debrief.ts.
 //
 // Privacy rules, kept here so they are testable without a browser:
@@ -213,17 +213,49 @@ export const leftOutNote = (d: Draft, l: Line): string => (d.excerpts.find((x) =
 const live = (d: Draft, l: Line) => l.included && norm(l.text) !== "" && !leftOut(d, l);
 const bullets = (ls: string[]) => ls.map((t) => `- ${t}`).join("\n");
 
+/** What may leave this view, whichever way it goes: the one place that decides it. Nothing here comes from a removed excerpt or an unticked line. */
+export interface Leaving {
+  title: string;
+  summary: string[];
+  questions: string[];
+  tasks: { id: string; text: string; assignee: { id: string; name: string } | null }[];
+  /** The checked transcript lines, only when the person switched them on. */
+  transcript: string[];
+}
+export function leaving(d: Draft): Leaving {
+  const words = (ls: Line[]) => ls.filter((l) => live(d, l)).map((l) => norm(l.text));
+  return {
+    title: norm(d.title),
+    summary: words(d.summary),
+    questions: words(d.questions),
+    tasks: d.tasks.filter((t) => live(d, t)).map((t) => ({ id: t.id, text: norm(t.text), assignee: t.assignee.member ? { id: t.assignee.member.id, name: t.assignee.member.name } : null })),
+    transcript: d.keepTranscript ? d.excerpts.filter((x) => !x.removed).map((x) => norm(x.text)).filter(Boolean) : [],
+  };
+}
+
+const EMPTY = "There is nothing to share: every line was removed.";
+const SENSITIVE_LEFT = "Something that looks like a secret, number or contact detail is still in the text. Edit or remove it.";
+
 export function handoffNotes(d: Draft): string {
-  const parts: string[] = [];
-  const s = d.summary.filter((l) => live(d, l)).map((l) => norm(l.text));
-  const q = d.questions.filter((l) => live(d, l)).map((l) => norm(l.text));
-  if (s.length) parts.push(`Summary\n${bullets(s)}`);
-  if (q.length) parts.push(`Open questions\n${bullets(q)}`);
-  if (d.keepTranscript) {
-    const t = d.excerpts.filter((x) => !x.removed).map((x) => norm(x.text));
-    if (t.length) parts.push(`Transcript (text only, edited by the speaker)\n${t.join(" ")}`);
-  }
+  const l = leaving(d), parts: string[] = [];
+  if (l.summary.length) parts.push(`Summary\n${bullets(l.summary)}`);
+  if (l.questions.length) parts.push(`Open questions\n${bullets(l.questions)}`);
+  if (l.transcript.length) parts.push(`Transcript (text only, edited by the speaker)\n${l.transcript.join(" ")}`);
   return parts.join("\n\n");
+}
+
+/** The draft as a document any app can take: what "Send to…" hands over. */
+export interface DebriefText { title: string; text: string; /** Reasons it cannot be sent yet, as in `Preview`. Empty means ready. */ blocked: string[] }
+export function debriefMarkdown(d: Draft): DebriefText {
+  const l = leaving(d), parts: string[] = [];
+  if (l.summary.length) parts.push(`## Summary\n\n${bullets(l.summary)}`);
+  if (l.questions.length) parts.push(`## Open questions\n\n${bullets(l.questions)}`);
+  if (l.tasks.length) parts.push(`## Tasks\n\n${l.tasks.map((t) => `- [ ] ${t.text}${t.assignee ? ` (${t.assignee.name})` : ""}`).join("\n")}`);
+  if (l.transcript.length) parts.push(`## Transcript\n\n${l.transcript.join(" ")}`);
+  const text = parts.join("\n\n"), blocked: string[] = [];
+  if (!text) blocked.push(EMPTY);
+  if (looksSensitive(`${l.title}\n${text}`)) blocked.push(SENSITIVE_LEFT);
+  return { title: l.title || "Debrief", text, blocked };
 }
 
 function fnv(s: string): string {
@@ -236,14 +268,14 @@ export function buildPreview(d: Draft): Preview | null {
   if (!d.project) return null;
   const items: PreviewItem[] = [];
   const notes = handoffNotes(d);
-  const tasks = d.tasks.filter((t) => live(d, t));
-  if (notes || tasks.length) items.push({ key: `${d.id}:handoff`, kind: "handoff", title: norm(d.title), notes, assignee: null, labels: ["debrief"] });
-  for (const t of tasks) items.push({ key: `${d.id}:${t.id}`, kind: "task", title: norm(t.text), notes: "", assignee: t.assignee.member ? { id: t.assignee.member.id, name: t.assignee.member.name } : null, labels: ["debrief"] });
+  const { title, tasks } = leaving(d);
+  if (notes || tasks.length) items.push({ key: `${d.id}:handoff`, kind: "handoff", title, notes, assignee: null, labels: ["debrief"] });
+  for (const t of tasks) items.push({ key: `${d.id}:${t.id}`, kind: "task", title: t.text, notes: "", assignee: t.assignee, labels: ["debrief"] });
   const blocked: string[] = [];
-  if (!items.length) blocked.push("There is nothing to share: every line was removed.");
+  if (!items.length) blocked.push(EMPTY);
   if (items.some((i) => !i.title)) blocked.push("Every item needs a title.");
   if (items.some((i) => i.title.length > MAX_TASK_TITLE)) blocked.push(`A title is longer than ${MAX_TASK_TITLE} characters.`);
-  if (items.some((i) => looksSensitive(`${i.title}\n${i.notes}`))) blocked.push("Something that looks like a secret, number or contact detail is still in the text. Edit or remove it.");
+  if (items.some((i) => looksSensitive(`${i.title}\n${i.notes}`))) blocked.push(SENSITIVE_LEFT);
   const body = JSON.stringify({ p: d.project.id, items });
   return { project: d.project, items, transcriptIncluded: d.keepTranscript && items.some((i) => i.notes.includes("Transcript (")), blocked, digest: fnv(body) };
 }

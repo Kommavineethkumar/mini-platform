@@ -1,4 +1,5 @@
-// The debrief view: Record (explicit, with a visible "Recording" banner) or paste → editable draft → exact preview → share.
+// The debrief view: Record (explicit, with a visible "Recording" banner) or paste → editable draft, which goes to any app with "Send to…"
+// or, for a person with a team project, there: exact preview → share.
 // Everything shown here lives in a DebriefSession, which holds it in memory only.
 import { useEffect, useMemo, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
@@ -8,6 +9,7 @@ import type { AccessChange } from "@mini/types/accessChange";
 import { libraryTarget, micTakenBanner } from "../accessTaken";
 import { leftOut, leftOutNote, type Line, type Project } from "../core/debrief";
 import { DebriefSession, type DebriefPlatform, type DebriefState } from "../session/debrief";
+import { sendTo } from "./sendTo";
 import "./debrief.css";
 
 function useSession(platform: DebriefPlatform): [DebriefSession, DebriefState] {
@@ -45,7 +47,8 @@ function phaseSaid(st: Pick<DebriefState, "phase" | "draft" | "published">): str
   }
 }
 
-export function Debrief({ platform }: { platform: DebriefPlatform }) {
+/** `onHold`: whether there is work here that leaving this page would lose, so the page is kept while the person looks elsewhere in Voice. */
+export function Debrief({ platform, onHold }: { platform: DebriefPlatform; onHold?: (hold: boolean) => void }) {
   const [s, st] = useSession(platform);
   const [pasted, setPasted] = useState("");
   const [projects, setProjects] = useState<Project[] | null>(null);
@@ -53,6 +56,19 @@ export function Debrief({ platform }: { platform: DebriefPlatform }) {
   const [more, setMore] = useState(false);
   const d = st.draft;
   const none = projects?.length === 0;
+  /** A team project is the main way only for somebody who has one. "Send to…" always works. */
+  const team = !!projects?.length;
+  const hold = pasted.trim() !== "" || ["draft", "previewing", "publishing", "publish_failed"].includes(st.phase);
+  useEffect(() => { onHold?.(hold); }, [hold]);
+  const [sending, setSending] = useState(false), [sent, setSent] = useState("");
+  useEffect(() => setSent(""), [d]);
+  const send = async () => {
+    const out = s.forSending();
+    if (!out || sending) return;
+    setSending(true);
+    const ok = await sendTo(out.title, out.text).finally(() => setSending(false));
+    if (ok) setSent("Sent. The draft stays here until you discard it.");
+  };
   // Read for each draft, and again when the person comes back to a draft that had no project to go to (they may have just made one in Board).
   useEffect(() => {
     if (!d) return;
@@ -110,8 +126,8 @@ export function Debrief({ platform }: { platform: DebriefPlatform }) {
           {st.phase === "cancelled" && <p class="deb-said muted">Draft discarded. Nothing was kept or shared.</p>}
           <section class="vcard">
             <div>
-              <h2 class="title">Hand off to your team</h2>
-              <p class="sub">Say or type what happened. Voice sorts it into a summary, open questions and tasks, and you check every line before it is shared.</p>
+              <h2 class="title">Write a debrief</h2>
+              <p class="sub">Say or type what happened. Voice sorts it into a summary, open questions and tasks. You check every line, then send it to another app or a team project.</p>
             </div>
             <TextArea ariaLabel="Debrief text" rows={6} resizable value={pasted} onInput={setPasted} placeholder="We finished the export and it is on staging. Who owns the rota over the holidays? Priya will write the runbook." />
             <div class="btns">
@@ -150,7 +166,7 @@ export function Debrief({ platform }: { platform: DebriefPlatform }) {
           <Disclosure class="deb-fold" title="More options" sub="Transcript lines, name fixes, full transcript" open={more} onToggle={setMore}>
             <div class="deb-more">
               {d.excerpts.length > 0 && (
-                <Group title="Transcript excerpts" sub="Uncheck anything you don't want to reach the project. Lines that look like secrets or contact details start unchecked.">
+                <Group title="Transcript excerpts" sub="Uncheck anything you don't want to send. Lines that look like secrets or contact details start unchecked.">
                   {d.excerpts.map((x) => (
                     <div key={x.id} class={`excerpt ${x.removed ? "removed" : ""}`}>
                       <Checkbox checked={!x.removed} onChange={(v) => s.setExcerptRemoved(x.id, !v)} label={<>{x.flagged && <><Pill kind="warn">Looks sensitive</Pill> </>}{x.text}</>} />
@@ -167,20 +183,26 @@ export function Debrief({ platform }: { platform: DebriefPlatform }) {
                 </form>
               </Group>
 
-              <SettingRow title="Include the transcript" sub="Adds the checked lines above to what is shared, word for word." control={<Toggle label="Include the transcript in what is shared" on={d.keepTranscript} onChange={(v: boolean) => s.setKeepTranscript(v)} />} />
+              <SettingRow title="Include the transcript" sub="Adds the checked lines above to what is sent, word for word." control={<Toggle label="Include the transcript in what is sent" on={d.keepTranscript} onChange={(v: boolean) => s.setKeepTranscript(v)} />} />
             </div>
           </Disclosure>
 
-          <label class="deb-field"><span class="deb-h">Share to project</span>
-            <select class="inp" aria-label="Project" disabled={none} value={d.project?.id ?? ""} onChange={(e) => { const p = projects?.find((x) => x.id === (e.target as HTMLSelectElement).value) ?? null; void s.chooseProject(p); }}>
-              <option value="">{projects ? (projects.length ? "Choose a project…" : "No projects yet") : "Loading projects…"}</option>
-              {(projects ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
-            {none && <span class="sub">Voice found no team projects in Board. A debrief goes to a project of an organisation you belong to.</span>}
-          </label>
+          {team && (
+            <label class="deb-field"><span class="deb-h">Team project</span>
+              <select class="inp" aria-label="Project" value={d.project?.id ?? ""} onChange={(e) => { const p = projects?.find((x) => x.id === (e.target as HTMLSelectElement).value) ?? null; void s.chooseProject(p); }}>
+                <option value="">Choose a project…</option>
+                {(projects ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+            </label>
+          )}
 
           {st.projectPending && <p class="sub" role="status">Loading project members…</p>}
-          <div class="btns"><Button kind="primary" disabled={!d.project || st.projectPending} onClick={() => s.showPreview()}>Preview what will be shared</Button><Button kind="ghost" onClick={() => s.cancel()}>Discard draft</Button></div>
+          <div class="btns">
+            {team && <Button kind="primary" disabled={!d.project || st.projectPending} onClick={() => s.showPreview()}>Preview what will be shared</Button>}
+            <Button kind={team ? "" : "primary"} icon="send" disabled={sending} onClick={() => void send()}>Send to…</Button>
+            <Button kind="ghost" onClick={() => s.cancel()}>Discard draft</Button>
+          </div>
+          <p class="sub" role="status">{sent || (none ? "The ticked lines go to an app you pick. To hand them to a team, add a project in Board." : "")}</p>
         </section>
       )}
 
