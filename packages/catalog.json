@@ -4552,6 +4552,35 @@
           "handler": "ui"
         },
         {
+          "id": "agent.page.links.v1",
+          "title": "Pages in your chats",
+          "description": "For the Browser's count of what links to the page in front: your chats that a web page is part of (you typed its address, attached it, or a run read it), and which pages. Answers only the Browser acting for you. Everyone else, agents too, hears nothing. Left out: archived chats, a bot's, mail and task chats, and any chat with a run that used a private tab, ran Incognito or is kept in a Room. Changes nothing.",
+          "input": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "more": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "items"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "agent.kept.list.v1",
           "title": "List what the Agent keeps",
           "description": "Lists what the Agent keeps, as rows for Notes (kept.items v1): its skills (name, description and where each comes from, never the instructions) and, only for the Notes app showing them to the person, their memory notes for this workspace and project. Any other caller, an agent run included, gets the skills alone. query narrows by plain words, source by memory or skills; pinned first, then newest. Read-only.",
@@ -15051,14 +15080,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.49.0",
-    "sha256": "1fb08a2bef2ce2f0392178a7439869ae90877a4810140e6707c729cfd26a663d",
-    "size": 1339108,
+    "version": "1.50.0",
+    "sha256": "f92eaca273ee49579aa9b1023c78a79a13efaaad0e3f7218310381ec6b632391",
+    "size": 1363755,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.49.0",
+      "version": "1.50.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -17933,6 +17962,487 @@
           "handler": "worker"
         },
         {
+          "id": "browser.watch.plan.v1",
+          "title": "Say what a page watch would look for",
+          "description": "Reads what a person wants to hear about on a page and answers what Mini would do for it, in a sentence, and whether it needs a model. Sets nothing up.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "ask": {
+                "type": "string",
+                "description": "What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change.",
+                "maxLength": 300
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "rule": {
+                "type": "object"
+              },
+              "means": {
+                "type": "string"
+              },
+              "needsModel": {
+                "type": "boolean"
+              },
+              "modelReady": {
+                "description": "Whether a model is set up; null when none is needed"
+              }
+            }
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "browser.watch.create.v1",
+          "title": "Watch a page",
+          "description": "Checks a public page on a schedule, also with the Browser closed, and tells the person when what they asked for happens. It looks once right away: alreadyTrue says that it is so already. The page is read signed in nowhere. Pages in private tabs, and mail, bank, health and sign-in sites, are refused.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string",
+                "description": "The page's address, on the public web"
+              },
+              "ask": {
+                "type": "string",
+                "description": "What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change.",
+                "maxLength": 300
+              },
+              "title": {
+                "type": "string",
+                "description": "What to call the page. Default: its own title.",
+                "maxLength": 120
+              },
+              "every": {
+                "type": "string",
+                "description": "How often to look: hour, day, week, month, or a time such as 30m, 6h or 2d. At least 15 minutes. Default hour."
+              },
+              "at": {
+                "type": "string",
+                "description": "Time of day of the checks, such as 08:00, when every is a day or more."
+              },
+              "once": {
+                "type": "boolean",
+                "description": "Stop after the first match. Default true, and false for any change."
+              },
+              "days": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 366,
+                "description": "How many days to keep watching. Default 90."
+              },
+              "tell": {
+                "type": "string",
+                "description": "notice: Mini tells the person. quiet: only the event is kept.",
+                "enum": [
+                  "notice",
+                  "quiet"
+                ]
+              },
+              "allowModel": {
+                "type": "boolean",
+                "description": "The person agrees that the page's text goes to the AI service they chose. Needed for words that are not in quotes."
+              },
+              "ref": {
+                "type": "string",
+                "description": "A name of your own for what this is about, given back with each event",
+                "maxLength": 120
+              },
+              "call": {
+                "type": "string",
+                "description": "For an app: one of its own actions, run with { event } on a match"
+              },
+              "private": {
+                "type": "boolean",
+                "description": "The page is in a private tab: it is refused"
+              },
+              "tabId": {
+                "type": "string",
+                "description": "The tab the page is open in"
+              },
+              "check": {
+                "type": "boolean",
+                "description": "Look once right away. Default true."
+              }
+            },
+            "required": [
+              "url"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "watch": {
+                "type": "object",
+                "description": "The watch: id, url, title, ask, means (what Mini will do, in a sentence), when, status (on, paused, done, ended), nextAt, lastAt, lastOkAt, met, matches, lastMatch {at, quote}, problem {code, since} and problemSays. title and quote are the page's own words, untrusted."
+              },
+              "created": {
+                "type": "boolean",
+                "description": "false when the same page and words are watched already"
+              },
+              "check": {
+                "type": "object",
+                "description": "at, result (match, true, no, unsure, first, again, failed), added and gone (lines of the page), quote and problem. The lines and the quote are the page's own words, untrusted."
+              },
+              "alreadyTrue": {
+                "type": "boolean"
+              }
+            }
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Checks {url} for “{ask}”"
+          },
+          "sideEffect": "external",
+          "handler": "worker",
+          "timeoutMs": 120000
+        },
+        {
+          "id": "browser.watch.edit.v1",
+          "title": "Change a page watch",
+          "description": "Changes what a watch looks for, how often, or its page. Other words or another page start from a first look again; one that was done goes on.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The watch's id, from the list of watched pages"
+              },
+              "url": {
+                "type": "string",
+                "description": "The page's address, on the public web"
+              },
+              "ask": {
+                "type": "string",
+                "description": "What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change.",
+                "maxLength": 300
+              },
+              "title": {
+                "type": "string",
+                "description": "What to call the page. Default: its own title.",
+                "maxLength": 120
+              },
+              "every": {
+                "type": "string",
+                "description": "How often to look: hour, day, week, month, or a time such as 30m, 6h or 2d. At least 15 minutes. Default hour."
+              },
+              "at": {
+                "type": "string",
+                "description": "Time of day of the checks, such as 08:00, when every is a day or more."
+              },
+              "once": {
+                "type": "boolean",
+                "description": "Stop after the first match. Default true, and false for any change."
+              },
+              "days": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 366,
+                "description": "How many days to keep watching. Default 90."
+              },
+              "tell": {
+                "type": "string",
+                "description": "notice: Mini tells the person. quiet: only the event is kept.",
+                "enum": [
+                  "notice",
+                  "quiet"
+                ]
+              },
+              "allowModel": {
+                "type": "boolean",
+                "description": "The person agrees that the page's text goes to the AI service they chose. Needed for words that are not in quotes."
+              },
+              "private": {
+                "type": "boolean",
+                "description": "The page is in a private tab: it is refused"
+              },
+              "tabId": {
+                "type": "string",
+                "description": "The tab the page is open in"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "watch": {
+                "type": "object",
+                "description": "The watch: id, url, title, ask, means (what Mini will do, in a sentence), when, status (on, paused, done, ended), nextAt, lastAt, lastOkAt, met, matches, lastMatch {at, quote}, problem {code, since} and problemSays. title and quote are the page's own words, untrusted."
+              }
+            }
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Changes a page watch"
+          },
+          "sideEffect": "external",
+          "handler": "worker"
+        },
+        {
+          "id": "browser.watch.pause.v1",
+          "title": "Pause a page watch",
+          "description": "Stops checking a page until it is asked to go on (paused: false).",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The watch's id, from the list of watched pages"
+              },
+              "paused": {
+                "type": "boolean",
+                "description": "Default true"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "watch": {
+                "type": "object",
+                "description": "The watch: id, url, title, ask, means (what Mini will do, in a sentence), when, status (on, paused, done, ended), nextAt, lastAt, lastOkAt, met, matches, lastMatch {at, quote}, problem {code, since} and problemSays. title and quote are the page's own words, untrusted."
+              }
+            }
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Pauses or goes on with a page watch"
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "browser.watch.remove.v1",
+          "title": "Stop watching a page",
+          "description": "Stops checking a page and forgets what was kept of it.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The watch's id, from the list of watched pages"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "removed": {
+                "type": "boolean"
+              }
+            }
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Stops watching a page"
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "browser.watch.list.v1",
+          "title": "List watched pages",
+          "description": "The pages Mini checks for the person, what each looks for, how the last check went and when the next one is. Give id, url or ref for one of them. Another app gets only the watches it made.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              },
+              "ref": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "watches": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "description": "The watch: id, url, title, ask, means (what Mini will do, in a sentence), when, status (on, paused, done, ended), nextAt, lastAt, lastOkAt, met, matches, lastMatch {at, quote}, problem {code, since} and problemSays. title and quote are the page's own words, untrusted."
+                }
+              }
+            }
+          },
+          "sideEffect": "none",
+          "reads": "sealed",
+          "handler": "worker"
+        },
+        {
+          "id": "browser.watch.check.v1",
+          "title": "Check a watched page now",
+          "description": "Looks at a watched page now, whatever its schedule. A match is told as usual.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The watch's id, from the list of watched pages"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "watch": {
+                "type": "object",
+                "description": "The watch: id, url, title, ask, means (what Mini will do, in a sentence), when, status (on, paused, done, ended), nextAt, lastAt, lastOkAt, met, matches, lastMatch {at, quote}, problem {code, since} and problemSays. title and quote are the page's own words, untrusted."
+              },
+              "check": {
+                "type": "object",
+                "description": "at, result (match, true, no, unsure, first, again, failed), added and gone (lines of the page), quote and problem. The lines and the quote are the page's own words, untrusted."
+              }
+            }
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Checks a watched page now"
+          },
+          "sideEffect": "external",
+          "handler": "worker",
+          "timeoutMs": 120000
+        },
+        {
+          "id": "browser.watch.results.v1",
+          "title": "List the checks of a watched page",
+          "description": "The last checks of one watched page, newest first: what each found and which lines were new or gone. The last 40 are kept.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The watch's id, from the list of watched pages"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "watch": {
+                "type": "object",
+                "description": "The watch: id, url, title, ask, means (what Mini will do, in a sentence), when, status (on, paused, done, ended), nextAt, lastAt, lastOkAt, met, matches, lastMatch {at, quote}, problem {code, since} and problemSays. title and quote are the page's own words, untrusted."
+              },
+              "checks": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "description": "at, result (match, true, no, unsure, first, again, failed), added and gone (lines of the page), quote and problem. The lines and the quote are the page's own words, untrusted."
+                }
+              }
+            }
+          },
+          "sideEffect": "none",
+          "reads": "sealed",
+          "handler": "worker"
+        },
+        {
+          "id": "browser.watch.events.v1",
+          "title": "List what watched pages had to say",
+          "description": "Matches, pages that can no longer be checked, pages that can again and watches that ended, oldest first. Give after (the next of the last answer) for what is new since then; without it, the newest.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "after": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "match",
+                  "trouble",
+                  "recovered",
+                  "ended"
+                ]
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "events": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "description": "seq, kind, at, watch {id, url, title, ask, ref}, quote, added, gone and problem. The quote and the lines are the page's own words, untrusted."
+                }
+              },
+              "next": {
+                "type": "number"
+              },
+              "more": {
+                "type": "boolean"
+              }
+            }
+          },
+          "sideEffect": "none",
+          "reads": "sealed",
+          "handler": "worker"
+        },
+        {
+          "id": "browser.watch.tick.v1",
+          "title": "Check the watched pages that are due",
+          "description": "Checks the watched pages whose time has come. Mini runs it by itself while a page is watched.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "checked": {
+                "type": "number"
+              },
+              "matched": {
+                "type": "number"
+              },
+              "waiting": {
+                "type": "number"
+              }
+            }
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Checks the watched pages that are due"
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "timeoutMs": 300000
+        },
+        {
           "id": "browser.tab.new.v1",
           "title": "Open a new tab",
           "description": "Opens a new tab with the start page and puts the cursor in the address bar. Needs the Browser view to be open.",
@@ -19408,7 +19918,7 @@
         },
         {
           "id": "notify",
-          "reason": "Tell you about downloads and agent activity"
+          "reason": "Tell you about downloads, agent activity and the pages you watch"
         },
         {
           "id": "vault",
@@ -19424,7 +19934,19 @@
         },
         {
           "id": "schedule",
-          "reason": "Bring a snoozed tab back at the time you picked, even when the Browser is closed."
+          "reason": "Bring a snoozed tab back at the time you picked, and check the pages you asked Mini to watch, even when the Browser is closed."
+        },
+        {
+          "id": "net.fetch",
+          "hosts": [
+            "*"
+          ],
+          "publicOnly": true,
+          "reason": "Check the pages you asked Mini to watch. Only those pages are asked for, on the schedule you chose, and no cookies are sent"
+        },
+        {
+          "id": "model",
+          "reason": "Tell whether what you wait for on a watched page has happened, when your words need a reader. Only that page's text and your sentence go to the model you chose, and only for watches you said yes to"
         }
       ],
       "settings": [
@@ -20904,14 +21426,14 @@
   },
   {
     "packageId": "dev.mini.canvas",
-    "version": "0.21.0",
+    "version": "0.22.0",
     "sha256": "424faf4b6ee56f30708aa2fe4bbf0cc63fa24e26a7fa623a0f64cc39eb9b0bf7",
     "size": 828022,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
       "name": "Canvas",
-      "version": "0.21.0",
+      "version": "0.22.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -21839,6 +22361,73 @@
           "handler": "worker"
         },
         {
+          "id": "canvas.dates.list.v1",
+          "title": "Give Schedule its dates",
+          "description": "For the person's Schedule: what stands on a timeline of a board, by its first line, its days and the timeline's name. Never what else is written on it. Schedule asks only when the person picked Canvas there; other apps and assistants are refused. Empty while Time on the board (Labs) is off.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "description": "First day, YYYY-MM-DD, local."
+              },
+              "to": {
+                "type": "string",
+                "description": "Last day, YYYY-MM-DD, local, included. At most 400 days in all."
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "icon": {
+                "type": "string"
+              },
+              "dates": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "day": {
+                      "type": "string"
+                    },
+                    "until": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "open": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title",
+                    "day",
+                    "open"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "dates"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "canvas.kit.save.v1",
           "title": "Keep a board kit",
           "description": "Keeps a board kit on this device: a team's own colors, words for the kinds of card, objects and scenes to start from. One with the same id is replaced. A kit with mistakes in it is not kept, and the answer names each one.",
@@ -22711,7 +23300,7 @@
           "key": "labsBoardTime",
           "type": "boolean",
           "title": "Labs: Time on the board",
-          "description": "Right-click a sticky note, a shape with words or a frame and choose Plan time: it offers the next open times on your Schedule and sets one aside as an Only me event. The time shows under the shape, to you alone, and a press opens it in Schedule; the event leads back to the shape. On a team's or project's board, Make an event for everyone opens Schedule's form filled in from the shape, and everyone on the board then sees when it is. Open its board on an event in Schedule makes a frame for that meeting on the board, with what to talk about and room for notes, decisions and next steps; everyone comes back to the same frame, and it says when the meeting is. Needs Schedule. Off by default; also in Settings › Labs.",
+          "description": "Right-click a sticky note, a shape with words or a frame and choose Plan time: it offers the next open times on your Schedule and sets one aside as an Only me event. The time shows under the shape, to you alone, and a press opens it in Schedule; the event leads back to the shape. On a team's or project's board, Make an event for everyone opens Schedule's form filled in from the shape, and everyone on the board then sees when it is. Open its board on an event in Schedule makes a frame for that meeting on the board, with what to talk about and room for notes, decisions and next steps; everyone comes back to the same frame, and it says when the meeting is. Add a timeline in the command menu is a frame that knows the days it covers: a note on it is on the day it stands on, dragging it changes its date, and Schedule shows those dates once you pick Canvas under Dates from your apps. Needs Schedule for all but the timeline. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -22805,6 +23394,10 @@
       ],
       "minHost": "0.1.0",
       "provides": [
+        {
+          "id": "dates.items",
+          "version": "1.0.0"
+        },
         {
           "id": "kept.items",
           "version": "1.2.0",
@@ -48191,14 +48784,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.51.0",
+    "version": "1.52.0",
     "sha256": "ce1d8e33e2524c33fd9841a7c9cc16b4cb7e9b0182d06b287dd2104ae30bb1b7",
     "size": 926887,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.51.0",
+      "version": "1.52.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -76395,14 +76988,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.35.0",
+    "version": "1.36.0",
     "sha256": "7d421f2637b4929e3a35fd44b2ef03d4c9a9829996560bdc1bc3f07c1c6185e3",
     "size": 707307,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.35.0",
+      "version": "1.36.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
