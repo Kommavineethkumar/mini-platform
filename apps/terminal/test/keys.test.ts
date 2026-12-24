@@ -111,6 +111,18 @@ describe("the command list's shortcut", () => {
   });
 });
 
+describe("run a script's shortcut", () => {
+  it("exists only while that lab is on, and never takes plain Ctrl+J, which is a line feed", () => {
+    const mac = k("J", { metaKey: true, shiftKey: true }), other = k("J", { ctrlKey: true, shiftKey: true });
+    expect(shortcutFor(mac, "mac", false, true)).toBeNull();
+    expect(shortcutFor(other, "linux", false, true)).toBeNull();
+    expect(shortcutFor(mac, "mac", false, false, false, true)).toBe("scripts");
+    expect(shortcutFor(other, "win", false, false, false, true)).toBe("scripts");
+    expect(shortcutFor(k("j", { ctrlKey: true }), "linux", false, false, false, true)).toBeNull();
+    expect(shortcutLabel("scripts", "linux")).toBe("Ctrl+Shift+J");
+  });
+});
+
 describe("run the last command again", () => {
   it("is Cmd+Shift+Y, or Ctrl+Shift+Y, and leaves every other Y to the shell", () => {
     expect(shortcutFor(k("y", { metaKey: true, shiftKey: true }), "mac", false)).toBe("runAgain");

@@ -6,6 +6,7 @@
 // A side of a card holds at most TEXT_MAX characters, so a full chunk of the longest cards stays well under the 1 MB of a value.
 import { counted, dayOf, grouped, inMinutes, nextMidnight, onDay } from "./days";
 import { type At, cleanPlan, isReady, learnReady, MINUTE, NEW_PLAN, type Plan } from "./schedule";
+import { cleanMark, cleanTeam, type Mark, putBack, takenOut, type TeamLink, touched } from "./team";
 
 export const TEXT_MAX = 1000;
 export const NAME_MAX = 60;
@@ -19,7 +20,8 @@ export const MORE_NEW = 10;
 /** The deck a card goes to when there is none yet and none was named. */
 export const FIRST_DECK = "My cards";
 
-export interface Card { id: string; front: string; back: string; paused?: true; plan: Plan }
+/** `shared`: which card of the workspace's deck this is, in a deck that is shared (team.ts). */
+export interface Card { id: string; front: string; back: string; paused?: true; plan: Plan; shared?: Mark }
 export interface Pair { front: string; back: string }
 
 export interface Deck {
@@ -40,6 +42,8 @@ export interface Deck {
   days: Record<string, number>;
   /** New cards begun on `day`, and how many more than usual the person asked for. */
   begun: { day: number; count: number; extra: number };
+  /** The workspace's deck this one is a copy of, when it is shared. */
+  team?: TeamLink;
 }
 
 /** A refusal in words for a person. */
@@ -119,13 +123,13 @@ export function cleanDeck(v: unknown): Deck | null {
   const days: Record<string, number> = {};
   // Plain loops here and below: a deck can have a few hundred days, and the widget goes through all of them in a few milliseconds.
   if (isObj(v.days)) for (const day in v.days) { const n = whole(v.days[day]); if (n > 0 && +day >= 0) days[day] = n; }
-  const begun = isObj(v.begun) ? v.begun : {};
+  const begun = isObj(v.begun) ? v.begun : {}, team = cleanTeam(v.team);
   return {
     v: 1, id: v.id, name: v.name, createdAt: whole(v.createdAt), changedAt: whole(v.changedAt), seq: Math.max(1, whole(v.seq, 1)),
     chunks: (Array.isArray(v.chunks) ? v.chunks : []).filter((c): c is [number, number] => Array.isArray(c) && Number.isInteger(c[0]) && whole(c[1]) > 0).map(([n, c]) => [n, c]),
     total: whole(v.total), paused: whole(v.paused), fresh: whole(v.fresh),
     learn: (Array.isArray(v.learn) ? v.learn : []).filter((t): t is number => typeof t === "number" && Number.isFinite(t)),
-    days, begun: { day: whole(begun.day), count: whole(begun.count), extra: whole(begun.extra) },
+    days, begun: { day: whole(begun.day), count: whole(begun.count), extra: whole(begun.extra) }, ...(team ? { team } : {}),
   };
 }
 
@@ -133,8 +137,8 @@ export function cleanCards(v: unknown): Card[] {
   const list = isObj(v) && Array.isArray(v.cards) ? v.cards : [];
   return list.flatMap((c: unknown) => {
     if (!isObj(c) || typeof c.id !== "string") return [];
-    const front = tidy(c.front), back = tidy(c.back);
-    return front && back ? [{ id: c.id, front, back, ...(c.paused === true ? { paused: true as const } : {}), plan: cleanPlan(c.plan) }] : [];
+    const front = tidy(c.front), back = tidy(c.back), shared = cleanMark(c.shared);
+    return front && back ? [{ id: c.id, front, back, ...(c.paused === true ? { paused: true as const } : {}), plan: cleanPlan(c.plan), ...(shared ? { shared } : {}) }] : [];
   });
 }
 
@@ -196,7 +200,12 @@ function put(book: Book, chunk: number, card: Card): Card {
 }
 
 /** Add one card. The chunk it goes to must have been read (`chunksFor`). */
-export function addCard(book: Book, card: Omit<Card, "id" | "plan"> & { plan?: Plan }): Card {
+export function addCard(book: Book, { shared: _elsewhere, ...card }: Omit<Card, "id" | "plan"> & { plan?: Plan }): Card {
+  touched(book.deck);
+  return insertCard(book, card);
+}
+/** The same for a card that comes from the workspace's deck, or goes back to it: it keeps its mark, and nobody is told of it. */
+export function insertCard(book: Book, card: Omit<Card, "id" | "plan"> & { plan?: Plan }): Card {
   if (book.deck.total >= DECK_CARDS_MAX) throw new Refusal(`A deck holds up to ${grouped(DECK_CARDS_MAX)} cards. Start another deck for the rest.`, "conflict");
   const [chunk = 1] = chunksFor(book.deck, 1);
   return put(book, chunk, { ...card, id: `${chunk}-${book.deck.seq++}`, plan: card.plan ?? { ...NEW_PLAN } });
@@ -211,6 +220,7 @@ export function cardIn(book: Book, id: string): Card {
 export function replaceCard(book: Book, next: Card): Card {
   const chunk = chunkOf(next.id) ?? -1;
   const before = cardIn(book, next.id);
+  if (before.front !== next.front || before.back !== next.back) touched(book.deck);
   book.chunks.set(chunk, (book.chunks.get(chunk) ?? []).map((c) => (c.id === next.id ? next : c)));
   book.touched.add(chunk);
   tally(book.deck, before, -1);
@@ -219,6 +229,12 @@ export function replaceCard(book: Book, next: Card): Card {
 }
 
 export function removeCard(book: Book, id: string): Card {
+  const card = dropCard(book, id);
+  takenOut(book.deck, card);
+  return card;
+}
+/** The same for a card that is gone from the workspace's deck already. */
+export function dropCard(book: Book, id: string): Card {
   const chunk = chunkOf(id) ?? -1;
   const card = cardIn(book, id);
   const rest = (book.chunks.get(chunk) ?? []).filter((c) => c.id !== id);
@@ -230,10 +246,11 @@ export function removeCard(book: Book, id: string): Card {
 }
 
 /** Put a deleted card back under its own id, or, when its place has been filled since, as a card with a new one. */
-export function returnCard(book: Book, card: Card): Card {
+export function returnCard(book: Book, gone: Card): Card {
+  const card = putBack(book.deck, gone);
   const chunk = chunkOf(card.id);
   const taken = chunk === null || orderOf(card.id) >= book.deck.seq || (book.chunks.get(chunk) ?? []).some((c) => c.id === card.id);
-  if (chunk === null || taken || room(book.deck, chunk) <= 0 || book.deck.total >= DECK_CARDS_MAX) return addCard(book, card);
+  if (chunk === null || taken || room(book.deck, chunk) <= 0 || book.deck.total >= DECK_CARDS_MAX) return insertCard(book, card);
   return put(book, chunk, card);
 }
 
@@ -299,9 +316,12 @@ export interface DeckRow {
   cards: number; ready: number; paused: number; newWaiting: number;
   /** What comes after the ready ones, in words, or null. */
   next: string | null;
+  /** The workspace or project it is shared with, `where` in words. `edits` goes up with every change that is for everyone. */
+  team?: { place: string; id: string; where: string; edits: number };
 }
 export function deckRow(deck: Deck, now: At, limit: number): DeckRow {
-  return { id: deck.id, name: deck.name, cards: deck.total, ready: readyIn(deck, now, limit), paused: deck.paused, newWaiting: deck.fresh - newLeft(deck, now, limit), next: nextText(nextUp([deck], now, limit)) };
+  const team = deck.team && { place: deck.team.place, id: deck.team.id, where: deck.team.where, edits: deck.team.edits };
+  return { id: deck.id, name: deck.name, cards: deck.total, ready: readyIn(deck, now, limit), paused: deck.paused, newWaiting: deck.fresh - newLeft(deck, now, limit), next: nextText(nextUp([deck], now, limit)), ...(team ? { team } : {}) };
 }
 export const byName = (a: { name: string }, b: { name: string }): number => { const x = plain(a.name), y = plain(b.name); return x < y ? -1 : x > y ? 1 : 0; };
 

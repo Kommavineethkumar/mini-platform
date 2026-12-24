@@ -199,3 +199,88 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("focus together at a time", async () => 
     for (const p of [asha, ben, late, dov, vic]) p.close();
   } finally { globalThis.Date = Real; vi.doUnmock("@mini/sdk"); await t.end(); }
 }, 60_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("focus together at a time that repeats", async () => {
+  // As above: only the pages' clock is moved on.
+  const Real = globalThis.Date;
+  let ahead = 0;
+  class Moved extends Real { constructor(...a: unknown[]) { super(...((a.length ? a : [Real.now() + ahead]) as [number])); } static now() { return Real.now() + ahead; } }
+  const goTo = (ms: number) => { ahead = ms - Real.now(); document.dispatchEvent(new Event("visibilitychange")); };
+  const t = await team({ people: ["Asha", "Ben", "Cara", { name: "Vic", role: "viewer" }], apps: [APP] });
+  try {
+    const open = async (who: string) => { const mini = await t.of(who).mini(APP); return { mini, ...(await openFocus(mini)) }; };
+    const asha = await open("Asha"), ben = await open("Ben"), cara = await open("Cara"), vic = await open("Vic");
+    globalThis.Date = Moved as DateConstructor;
+    type Page = typeof asha;
+    const plans = (p: Page) => [...p.root.querySelectorAll(".coming li .coming-line")].map((l) => [...l.children].map((c) => c.textContent).join(" | ")).join();
+    const due = (p: Page) => p.root.querySelector(".coming-due")?.textContent ?? "";
+    const chip = (p: Page) => p.root.querySelector<HTMLButtonElement>(".coming li button[aria-pressed]");
+    const session = async (who: string) => (await t.of(who).action("focus.session.status.v1") as { session: { title: string; durationMin: number } | undefined }).session;
+    const menu = async (p: Page, words: string) => {
+      (await until("More", () => p.root.querySelector<HTMLButtonElement>(".coming li [aria-haspopup=menu]"))).click();
+      (await until(words, () => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((m) => m.textContent?.startsWith(words)))).click();
+    };
+    const room = await vic.mini.collab.room("focus-plans", { presenceMs: 0 });
+    await until("the switches", () => [asha, ben, cara].every((p) => p.toggle() && p.button("Propose a time")));
+
+    // Asha plans the next half hour, every weekday. Everyone reads it, and Vic has nothing to press.
+    await asha.press("Propose a time");
+    const f = await until("the form", () => asha.root.querySelector("fieldset"));
+    const often = [...f.querySelectorAll("select")].at(-1), words = f.querySelector<HTMLInputElement>(".note-field input");
+    if (!often || !words) throw new Error("No form");
+    words.value = "Writing hour"; words.dispatchEvent(new Event("input", { bubbles: true }));
+    often.value = "weekdays"; often.dispatchEvent(new Event("change", { bubbles: true }));
+    await until("the first time", () => f.textContent?.includes("The first time is"));
+    await asha.press("Propose");
+    for (const p of [ben, cara, vic]) await until("the plan", () => /, every weekday, 25 min \| Writing hour \| Asha is in$/.test(plans(p)));
+    expect(vic.root.querySelector(".in-focus button")).toBeNull();
+
+    // Ben is in every time and Cara once; each wrote one entry of their own. Then Ben is out this once, and in again.
+    (await until("I’m in", () => chip(ben))).click();
+    await until("Ben in", () => plans(vic).includes("Asha and Ben are in"));
+    await cara.press("Just this time");
+    await until("Cara in", () => plans(vic).includes("Asha, Ben and Cara are in"));
+    await ben.press("Not ");
+    await until("Ben out", () => plans(vic).includes("Asha and Cara are in"));
+    await until("Ben's own line", () => plans(ben).includes("You are out this time only"));
+    chip(ben)?.click();
+    await until("Ben in again", () => plans(asha).includes("You, Ben and Cara are in"));
+    const id = (who: string) => t.of(who).id, entries = room.entries().map((e) => ({ by: e.by, id: e.id.replace(/\.[a-z0-9]+:/, ":"), value: e.value as Record<string, unknown> }));
+    expect(entries.map((e) => e.id).sort()).toEqual([`every:${id("Asha")}`, ...["Asha", "Ben", "Cara"].map((w) => `in:${id(w)}`)].sort());
+    expect(entries.every((e) => e.id.endsWith(`:${e.by}`))).toBe(true);
+    const plan = entries.find((e) => e.id.startsWith("every:"))?.value as { at: number; first: string; zone: string };
+    const start = new Real(`${plan.first}T00:00:00`).setMinutes(plan.at);
+
+    // Asha leaves the first day out and puts it back: everyone reads each at once.
+    await menu(asha, "Skip ");
+    for (const p of [ben, cara, vic]) await until("the skipped day", () => plans(p).includes("Skipped for everyone: "));
+    expect(plans(cara)).toContain("Asha and Ben are in");
+    await asha.press("Put ");
+    for (const p of [ben, cara, vic]) await until("the day again", () => !plans(p).includes("Skipped") && /Cara are in/.test(plans(p)) || plans(p).includes("You, Asha and Ben are in"));
+
+    // The time comes: one line each, nothing starts by itself, and the one after it stands under it without Cara.
+    await until("room in this minute", () => new Real().getSeconds() < 50);
+    goTo(start + 2_000);
+    await until("Asha's line", () => due(asha).startsWith("Your block with Ben and Cara starts now"));
+    await until("Ben's line", () => due(ben).startsWith("Your block with Asha and Cara starts now"));
+    await until("Cara's line", () => due(cara).startsWith("Your block with Asha and Ben starts now"));
+    expect(due(vic)).toBe("");
+    await until("the next one", () => plans(vic).endsWith("every weekday, 25 min | Writing hour | Asha and Ben are in"));
+    expect(await session("Asha")).toBeUndefined();
+    (await until("Start", () => [...ben.root.querySelectorAll<HTMLButtonElement>(".coming-due button")].find((b) => b.textContent === "Start"))).click();
+    await until("Ben's timer", () => ben.button("Pause"));
+    expect(await session("Ben")).toMatchObject({ title: "Writing hour", durationMin: 25 });
+    expect(await session("Asha")).toBeUndefined();
+    await ben.press("Cancel");
+
+    // Asha stops it: it is gone for everyone and Ben reads why. Undo brings it back with Ben still in.
+    await until("Ben's plans", () => plans(ben).includes("You and Asha are in"));
+    await menu(asha, "Stop ");
+    await until("gone", () => !plans(ben) && !plans(vic));
+    await until("why", () => ben.root.querySelector(".coming-stopped")?.textContent?.startsWith("Asha stopped “Writing hour”"));
+    await asha.press("Undo");
+    await until("back", () => plans(vic).includes("Asha and Ben are in"));
+    room.close();
+    for (const p of [asha, ben, cara, vic]) p.close();
+  } finally { globalThis.Date = Real; vi.doUnmock("@mini/sdk"); await t.end(); }
+}, 60_000);

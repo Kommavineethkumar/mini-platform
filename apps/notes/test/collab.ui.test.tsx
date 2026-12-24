@@ -1239,6 +1239,43 @@ describe("Notes for a view-only role", () => {
   });
 });
 
+describe("How your notes connect (labs)", () => {
+  beforeEach(async () => { (await import("@mini/sdk")).mini.settings.labsConnections = true; });
+  afterEach(async () => { delete (await import("@mini/sdk")).mini.settings.labsConnections; });
+  const until = async (ok: () => unknown) => { for (let i = 0; i < 60 && !ok(); i++) { await act(async () => { await new Promise((r) => setTimeout(r, 25)); }); await tick(); } expect(ok()).toBeTruthy(); };
+  const tidy = async () => {
+    await click(host.querySelector(".links-way button"));
+    await until(() => host.querySelector(".links-middle"));
+    await click([...host.querySelectorAll('[role="tab"]')].find((b) => b.textContent?.startsWith("To tidy")));
+    await until(() => host.querySelector(".links-item"));
+  };
+
+  it("reads the team's notes and changes a link in the shared note, on top of a teammate's newest text, with Undo", async () => {
+    const asha = await teammate();
+    await asha.batch([{ op: "set", id: "n_a", value: note("n_a", "Plan\nSee the [[Budgte]].") }, { op: "set", id: "n_b", value: note("n_b", "Budget") }]);
+    await mount(teamScope("member"));
+    await tidy();
+    await asha.update("n_a", note("n_a", "Plan for May\nSee the [[Budgte]] first.", false, 2));
+    await tick();
+    await click([...host.querySelectorAll("button")].find((b) => b.textContent === "Change to “Budget”"));
+    await until(() => asha.get("n_a")?.value.text === "Plan for May\nSee the [[Budget]] first.");
+    await click(host.querySelector(".links-notice .btn"));
+    await until(() => asha.get("n_a")?.value.text === "Plan for May\nSee the [[Budgte]] first.");
+    expect(mocks.api.update).not.toHaveBeenCalled(); expect(mocks.api.list).not.toHaveBeenCalled();
+  });
+
+  it("a viewer sees how the notes connect, with no count and no fix", async () => {
+    const asha = await teammate();
+    await asha.batch([{ op: "set", id: "n_a", value: note("n_a", "Plan\nSee the [[Budgte]].") }, { op: "set", id: "n_b", value: note("n_b", "Budget") }]);
+    await mount(teamScope("viewer"));
+    await tidy();
+    expect(host.querySelector(".links-way .rail-count")).toBeNull();
+    expect(host.querySelector(".links-item")?.textContent).toContain("Perhaps “Budget” is meant.");
+    expect([...host.querySelectorAll(".links-item button")].map((b) => b.className)).toEqual(["links-place"]);
+    expect(host.textContent).toContain("View only: these can be tidied by someone who can edit the notes.");
+  });
+});
+
 describe("A note for today (labs)", () => {
   beforeEach(async () => { (await import("@mini/sdk")).mini.settings.labsToday = true; });
   afterEach(async () => { delete (await import("@mini/sdk")).mini.settings.labsToday; });

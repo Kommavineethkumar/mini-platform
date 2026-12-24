@@ -1,4 +1,4 @@
-// The ⋯ button and its menu, as the Dashboard's cards and bar use it, and the two things a person can start for the whole team.
+// The ⋯ button and its menu, as the Dashboard's cards and bar use it, and what a person can start for the whole team.
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { IconButton, MenuItem, Popover } from "@mini/kit";
@@ -33,6 +33,7 @@ export function ForEveryone({ store, pick }: { store: Store; pick: Pick }) {
   return (
     <>
       <MenuItem icon="pin" onClick={pick(() => { modal.value = { t: "notice" }; })}>Put up a notice…</MenuItem>
+      <MenuItem icon="chat" onClick={pick(() => { modal.value = { t: "question" }; })}>Ask the team…</MenuItem>
       {!datesOnPage(store) && <MenuItem icon="cal" onClick={pick(() => { modal.value = { t: "date" }; })}>Add a date for the team…</MenuItem>}
     </>
   );

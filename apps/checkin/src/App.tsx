@@ -28,6 +28,9 @@ import { EntryTalk } from "./Talk";
 import { useTalk } from "./useTalk";
 import { BlockerList } from "./BlockerList";
 import { useOpenBlockers } from "./useOpenBlockers";
+import { DaysLine } from "./DaysLine";
+import { useCheckinDays } from "./useCheckinDays";
+import { releaseKey, releaseOf, useShownRelease } from "./sharedRelease";
 import { RoundLine, RoundPage, RoundStart } from "./RoundPage";
 import { useRound } from "./useRound";
 import { HoldingList } from "./HoldingList";
@@ -179,6 +182,8 @@ export function App() {
   const addingMilestone = useRef(false);
   const confirmedGatesRead = useRef<number>();
   const [gatesReadError, setGatesReadError] = useState<string | null>(null);
+  /** A teammate's release checklist that was asked for and is not open yet: it waits for the milestones to be read. */
+  const wantedRelease = useRef<string | null>(null);
   const gatesReading = useRef<{ ctx: Context; seq: number }>();
   const [checkingGates, setCheckingGates] = useState(false);
   const client = useMemo(() => clientFor(ctx.account), [ctx.account]);
@@ -218,7 +223,7 @@ export function App() {
     setCheckingGates(false);
     confirmedMilestonesRead.current = fm.status === "fulfilled" ? seq : undefined;
     setMilestonesLoaded(fm.status === "fulfilled");
-    if (fm.status === "fulfilled") { const m = fm.value; setList(m); setSelected(s => m.some(x => x.id === s) ? s : m[0]?.id ?? ""); }
+    if (fm.status === "fulfilled") { const m = fm.value; setList(m); setSelected(s => [wantedRelease.current, s].find(id => m.some(x => x.id === id)) ?? m[0]?.id ?? ""); }
     if (fb.status === "fulfilled") { setTasks(fb.value.tasks); setDoneColumn(fb.value.doneColumn); }
     const failed = [fm, fb].find((r): r is PromiseRejectedResult => r.status === "rejected");
     confirmedGatesRead.current = failed ? undefined : seq;
@@ -414,6 +419,26 @@ export function App() {
   const chosen = list.find(m => m.id === selected);
   // In a shared project the checklist is everyone's (useSignoffs.ts). What this person kept here before is only offered to it.
   const sharedSigns = !personal(ctx) && canShareSignoffs();
+  // A chosen release is one of the team's shared items (sharedRelease.ts): only the checklist everyone in a project has.
+  useShownRelease(mode === "gates" && sharedSigns && sharedProject && milestonesLoaded && wantedRelease.current === null && chosen ? { key: releaseKey(chosen.id), title: chosen.title } : null, shared => {
+    const id = releaseOf(shared), now = activeContext.current;
+    setNotice("");
+    if (!id || personal(now) || !now.project) { setError(id ? "That release checklist belongs to a team’s project. Open that project, then open it again." : "That is not something Check-ins can open."); return; }
+    setError(null);
+    wantedRelease.current = id;
+    round.stepAside();
+    if (mode !== "gates") setMode("gates");
+    // It may be newer than the milestones shown here, so they are read again.
+    else void reload();
+  });
+  useEffect(() => {
+    const id = wantedRelease.current;
+    if (id === null || mode !== "gates" || !milestonesLoaded || confirmedMilestonesRead.current !== generation.current) return;
+    wantedRelease.current = null;
+    if (list.some(m => m.id === id)) setSelected(id);
+    else setError("That release is not among this project’s open milestones any more. Someone may have closed or removed it.");
+    paintMilestoneDrafts(n => n + 1);
+  });
   const openMilestones = useMemo(() => milestonesLoaded ? list.map(m => m.id) : null, [milestonesLoaded, list]);
   const signs = useSignoffs({ on: sharedSigns && mode === "gates" && !!selected, ctx, client, feed, milestone: selected, milestones: openMilestones, giveBack: (milestone, title) => {
     if (signoffDrafts.current.get(milestone)?.trim()) return;
@@ -487,6 +512,7 @@ export function App() {
   const round = useRound({ on: sharedFeed, ctx, feed, refresh: () => { void reload(); } });
   const roundSays = sharedFeed && (round.aside || (round.going && !round.inside));
   const way = useOpenBlockers({ on: sharedFeed, ctx, client, feed });
+  const days = useCheckinDays({ on: sharedFeed, ctx, client, feed, refresh: () => { void reload(); } });
   const feedHeading = useRef<HTMLHeadingElement>(null);
   const [onScreen, setOnScreen] = useState(true);
   useEffect(() => mini.on("visibility", setOnScreen), []);
@@ -621,7 +647,7 @@ export function App() {
       }}>Add milestone</Button></div>;
   return <main class={`mini-root page${shell ? " in-shell" : ""}`}>
     {shell ? <h1 class="sr-only">{viewTitle}</h1> : <h1>{APP_NAME}</h1>}
-    <div class="viewbar" data-mini-region="mode-switch" data-mini-region-label="Views"><Segmented label="Check-ins views" value={mode} onChange={value => { setGatesLoaded(false); setSignsLoaded(false); setError(null); setNotice(""); setMode(value); }} items={[...MODES]} /></div>
+    <div class="viewbar" data-mini-region="mode-switch" data-mini-region-label="Views"><Segmented label="Check-ins views" value={mode} onChange={value => { wantedRelease.current = null; setGatesLoaded(false); setSignsLoaded(false); setError(null); setNotice(""); setMode(value); }} items={[...MODES]} /></div>
     {mode !== "check" && <><ErrorNote error={error} /><p aria-live="polite" class="muted">{notice}</p></>}
     <div ref={view} class="mode-view">
     {mode === "check" ? <CheckPanel ctx={ctx} /> : mode === "checkins" ? <section ref={stack} class="stack">
@@ -786,6 +812,7 @@ export function App() {
       {sharedFeed && <BlockerList key={milestoneScope} way={way} talk={talk} onGone={() => feedHeading.current?.focus({ preventScroll: true })} />}
       {labs.blockersStay && feed && <BlockersStay key={milestoneScope} feed={feed} cleared={way.cleared} shared={sharedFeed} brief={!!leftOff.view || !!weeks.weeks || (way.ready && way.open.length > 0)} onNotice={setNotice} onOpen={id => { setSearch(""); setOnlyHealth(null); weeks.pick(null); marked.open(id); }} />}
       <div class="feed-head"><h2 ref={feedHeading} tabIndex={-1}>Recent check-ins</h2>{feed && !feedError && streak(feed) >= 2 && <span class="muted streak" role="status">{streak(feed)} days in a row</span>}{labs.roundUp && feed && <RoundUpPage key={milestoneScope} feed={feed} shared={sharedFeed} />}{sharedFeed && <RoundStart key={milestoneScope} round={round} />}</div>
+      {sharedFeed && !!feed && (feed.length > 0 || !!days.plan) && <DaysLine key={milestoneScope} days={days} onWrite={firstBox} />}
       {labs.whosIn && sharedFeed && !!feed?.length && <WhoLine key={milestoneScope} feed={feed} ctx={ctx} client={client} />}
       {feedError && <div class="actions">
         <ErrorNote error={feedError} />
@@ -793,8 +820,9 @@ export function App() {
           {retryingFeed === ctx ? "Checking recent check-ins…" : "Retry recent check-ins"}
         </Button>
       </div>}
-      {talk.problem && !!feed?.length && <div class="actions"><p class="muted">{talk.problem}</p><Button size="sm" kind="ghost" onClick={() => { talk.retry(); if (way.problem) way.retry(); }}>Retry replies</Button></div>}
-      {way.problem && !talk.problem && <div class="actions"><p class="muted">{way.problem}</p><Button size="sm" kind="ghost" onClick={way.retry}>Try again</Button></div>}
+      {talk.problem && !!feed?.length && <div class="actions"><p class="muted">{talk.problem}</p><Button size="sm" kind="ghost" onClick={() => { talk.retry(); if (way.problem) way.retry(); if (days.problem) days.retry(); }}>Retry replies</Button></div>}
+      {way.problem && !talk.problem && <div class="actions"><p class="muted">{way.problem}</p><Button size="sm" kind="ghost" onClick={() => { way.retry(); if (days.problem) days.retry(); }}>Try again</Button></div>}
+      {days.problem && !!feed?.length && !talk.problem && !way.problem && <div class="actions"><p class="muted">{days.problem}</p><Button size="sm" kind="ghost" onClick={days.retry}>Try again</Button></div>}
       {feed?.length === 0 && !feedError && <Empty icon="check" title="No check-ins yet." sub="Your check-ins show up here once you post one." action={<Button onClick={() => (view.current?.querySelector(".composer textarea") as HTMLTextAreaElement | null)?.focus()}>Write your first check-in</Button>} />}
       {feed === null && !feedError && <p class="muted" role="status">Loading check-ins…</p>}
       {weeks.weeks && <HealthWeeks key={milestoneScope} filter={weeks} />}
@@ -818,6 +846,7 @@ export function App() {
       </div>}
       {!gatesReadError && !milestonesLoaded && <p role="status">Checking active milestones…</p>}
       {list.length ? <Select label="Milestone" value={selected} onChange={value => {
+        wantedRelease.current = null;
         signView.current = { mode, selected: value };
         setSignsLoaded(false); setSelected(value);
       }} options={list.map(m => ({ value: m.id, label: m.title }))} /> : milestonesLoaded ? <p class="muted">No active milestones. {personal(ctx) ? "Add one below." : "Add one to this project or workspace first."}</p> : null}
