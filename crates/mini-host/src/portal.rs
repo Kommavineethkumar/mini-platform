@@ -60,6 +60,8 @@ pub struct PortalResponse {
     pub body: Vec<u8>,
     /// The `Retry-After` header in milliseconds, when the portal sent one in seconds (an HTTP date is ignored).
     pub retry_after_ms: Option<u64>,
+    /// An app's own server on the Portal answered, not the Portal itself (team_server.rs).
+    pub from_app: bool,
 }
 
 /// How long to leave a rate-limiting portal alone when it names no time, and the bounds of what it may ask for.
@@ -221,6 +223,7 @@ fn blocking_request(
         .get("retry-after")
         .and_then(|v| v.to_str().ok())
         .and_then(parse_retry_after);
+    let from_app = resp.headers().contains_key("x-mini-from-app");
     let mut resp = resp;
     let body = resp
         .body_mut()
@@ -238,6 +241,7 @@ fn blocking_request(
         content_type,
         body,
         retry_after_ms,
+        from_app,
     })
 }
 
@@ -1212,7 +1216,7 @@ pub fn app_blocked_error() -> MiniError {
 }
 
 /// `%41` → `A`. A `%` that is not followed by two hex digits stays as it is.
-fn percent_decode(s: &str) -> String {
+pub(crate) fn percent_decode(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
@@ -3447,6 +3451,7 @@ mod tests {
             content_type: "application/json".into(),
             body: serde_json::to_vec(&body).unwrap(),
             retry_after_ms: None,
+            from_app: false,
         }
     }
 
