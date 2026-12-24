@@ -9,7 +9,7 @@ import { takesTimeOf } from "./freeTime";
 import { KNOWN_KEY, LEFT, isPlanned, landed, lookRange, movedAllSaid, movesFor, pairsIn, placeRange, readKnown, taskOf, withKnown, type Known, type Move } from "./landedOn";
 import { eventProblem, expandEvents, skipDay, type Occurrence, type Person, type ScheduleEvent, type Span, type Stored } from "./model";
 import { oneOf } from "./oneDate";
-import type { BoardTask } from "./taskBlocks";
+import type { PlanTask } from "./taskBlocks";
 import { movedSaid, type Undoable } from "./undo";
 import { useBoardTasks, type BoardState } from "./useBoardTasks";
 
@@ -30,7 +30,7 @@ export interface LandedArgs {
   week: Span;
   declined: (o: Occurrence) => boolean;
   /** The Board as "Fit my tasks" already reads it; null while that is off. */
-  board: { board: BoardState; tasks: BoardTask[] } | null;
+  board: { board: BoardState; tasks: PlanTask[] } | null;
   roomNow: (own: boolean) => Room | null;
   /** Said above the grid when nothing, or not all of it, was moved. */
   onCannot: (why: string) => void;

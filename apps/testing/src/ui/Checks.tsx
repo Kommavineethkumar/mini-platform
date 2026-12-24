@@ -31,7 +31,7 @@ export function Checks({ m, req, outcome, fresh, onFresh }: { m: Tests; req: Req
         <Button class="ts-add-check" size="sm" kind="ghost" icon="plus" haspopup="menu" expanded={!!adding} onClick={(e) => setAdding(adding ? null : spotOf(e.currentTarget as HTMLElement, 240))}>Add</Button>
       </header>
       {req.checks.length === 0 ? <p class="ts-hint">{judged ? "Press a value in the answer to check that it stays that way. Until then, any answer that is a success passes." : "Send the request, then press what you see in the answer to make a check of it."}</p> : (
-        <ul ref={box}>{req.checks.map((c) => <CheckRow key={c.id} c={c} r={results.get(c.id)} judged={judged} open={fresh === c.id} onOpen={(o) => onFresh(o ? c.id : undefined)} onChange={(x) => set(c.id, x)} onRemove={() => remove(c)} />)}</ul>
+        <ul ref={box}>{req.checks.map((c) => <CheckRow key={c.id} c={c} r={results.get(c.id)} judged={judged} open={fresh === c.id} onOpen={(o) => onFresh(o ? c.id : undefined)} named={m.state.labs.rows} onChange={(x) => set(c.id, x)} onRemove={() => remove(c)} />)}</ul>
       )}
       {req.keeps.length > 0 && (
         <div class="ts-keeps">
@@ -53,7 +53,7 @@ export function Checks({ m, req, outcome, fresh, onFresh }: { m: Tests; req: Req
   );
 }
 
-function CheckRow({ c, r, judged, open, onOpen, onChange, onRemove }: { c: Check; r?: CheckResult; judged: boolean; open: boolean; onOpen: (open: boolean) => void; onChange: (c: Check) => void; onRemove: () => void }) {
+function CheckRow({ c, r, judged, open, named, onOpen, onChange, onRemove }: { c: Check; r?: CheckResult; judged: boolean; open: boolean; /** Labs: a check may compare with a value by its name, so the box takes more than a number. */ named: boolean; onOpen: (open: boolean) => void; onChange: (c: Check) => void; onRemove: () => void }) {
   const row = useRef<HTMLLIElement>(null), was = useRef(open), tone = !judged || !r ? "none" : r.ok ? "ok" : "bad", says = sentence(c);
   useEffect(() => {
     if (open) { const f = row.current?.querySelector<HTMLInputElement>("input"); f?.focus(); f?.select(); }
@@ -69,7 +69,7 @@ function CheckRow({ c, r, judged, open, onOpen, onChange, onRemove }: { c: Check
           <span class="ts-check-who">{subjectOf(c)}</span>
           {ops.length > 1 && <Select<CheckOp> ariaLabel="What to check" value={c.op} options={ops.map((o) => ({ value: o.op, label: o.label }))} onChange={(op) => onChange(withOp(c, op))} />}
           {c.op === "type" && <Select ariaLabel="Kind of value" value={c.value} options={TYPES as { value: string; label: string }[]} onChange={(v) => onChange({ ...c, value: v })} />}
-          {needsValue(c) && <Field ariaLabel={c.on === "time" ? "Milliseconds" : "Expected value"} value={c.value} type={c.on === "time" || c.op === "atLeast" || c.on === "status" ? "number" : "text"} width={c.on === "time" || c.on === "status" || c.op === "atLeast" ? 96 : 200} onInput={(v) => onChange(withValue(c, v))} />}
+          {needsValue(c) && <Field ariaLabel={c.on === "time" ? "Milliseconds" : "Expected value"} value={c.value} type={!named && (c.on === "time" || c.op === "atLeast" || c.on === "status") ? "number" : "text"} width={!named && (c.on === "time" || c.on === "status" || c.op === "atLeast") ? 96 : 200} onInput={(v) => onChange(withValue(c, v))} />}
           {ops.length === 1 && c.on === "time" && <span class="muted">ms</span>}
           <span class="ts-check-end"><Button size="sm" onClick={() => onOpen(false)}>Done</Button><IconButton icon="trash" label="Remove this check" size={14} onClick={onRemove} /></span>
         </fieldset>

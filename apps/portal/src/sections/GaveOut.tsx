@@ -106,6 +106,8 @@ function GaveOutList({ today }: { today: string }) {
       close(id);
     } catch (e) {
       setAsk({ task: id, text: ask.text, error: whyNot(e, row.holder.name) });
+      // The field was off while it was being sent, which took the keyboard out of it: the words are still there to send again.
+      requestAnimationFrame(() => { const at = document.activeElement; if (!at || at === document.body) list.current?.querySelector<HTMLElement>(".pt-gave-ask input")?.focus(); });
     } finally { sending.current = false; }
   };
 

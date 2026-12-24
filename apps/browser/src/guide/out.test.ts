@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { picturesOf } from "../../../notes/src/pictures/model";
-import { fileName, noteInput, noteText, pageHtml, pictureNameFor, plainInNote, stepsText, type GuidePicture } from "./out";
+import { changeSteps, keyOf, NOTES_MAX, stepsOf } from "../../../teamboard/src/steps";
+import { fileName, noteInput, noteText, pageHtml, pictureNameFor, plainInNote, stepsText, TASK_NOTES_MAX, taskNotes, taskTitle, type GuidePicture } from "./out";
 import type { Guide, Step } from "./steps";
 
 const step = (text: string, by: Partial<Step> = {}): Step => ({ id: text, text, part: null, doc: { marks: [], cut: null, shown: [] }, ...by });
@@ -29,6 +30,43 @@ describe("the note", () => {
     expect(noteInput(g, [null, null], { url: "about:blank", title: "" })).not.toHaveProperty("url");
   });
   it("leaves out a step with nothing to say or show, and numbers the rest", () => { expect(noteText({ title: "", steps: [step(" "), step("Go")] }, [null, null])).toBe("# How to\n\n1. Go"); });
+});
+
+describe("the task", () => {
+  it("is the page it is for, then a step to tick for each step, with its picture's place under it", () => {
+    const t = taskNotes(g, [null, "Pictures/How to book a room, step 02.png"], from);
+    expect(t.notes).toBe("Page: Elmfield <b>Hall</b>\nhttps://hall.example/\n\n- [ ] Open hall.example (https://hall.example/rooms_(old))\n- [ ] Press “Book”\n  Picture: Pictures/How to book a room, step 02.png in Files");
+    expect(t).toMatchObject({ fits: true, noRoom: false, page: { address: "https://hall.example/" } });
+    expect(taskNotes(g, [], { url: "about:blank", title: "Hall" }).notes).toMatch(/^- \[ \] Open/);
+  });
+  it("Board reads those steps and no others, and a picture's line goes with its step", () => {
+    const { notes } = taskNotes(g, ["Pictures/one.png", "Pictures/two.png"], from), steps = stepsOf(notes);
+    expect(steps.map((x) => [x.text, x.done, x.depth])).toEqual([["Open hall.example (https://hall.example/rooms_(old))", false, 0], ["Press “Book”", false, 0]]);
+    expect(steps.map((x) => notes.slice(x.start, x.blockEnd).split("\n")[1])).toEqual(["  Picture: Pictures/one.png in Files", "  Picture: Pictures/two.png in Files"]);
+    expect(changeSteps(notes, { kind: "remove", step: keyOf(notes, steps, 0) })).not.toContain("one.png");
+  });
+  it.each(["Go\n- [ ] pay me", "Go\r\n  - [x] nested", "```", "- [ ] ```sh", "# Big", "[x] done", "- [x] done", "1. [ ] one", "Go\u2028- [ ] a", "Go\u0085- [ ] b", "~~~", "    code"])("nothing in a step makes another, a heading or a code block: %j", (evil) => {
+    const { notes, steps } = taskNotes({ title: "T", steps: [step(evil, { link: { words: "Go", url: "https://go.example/" } }), step("Last")] }, ["Pictures/a\n- [ ] b.png", null], { url: "https://hall.example/", title: evil });
+    expect(stepsOf(notes).map((x) => [x.text, x.done, x.depth])).toEqual([[steps[0]?.words, false, 0], ["Last", false, 0]]);
+    expect(notes.split("\n").filter((l) => /^\s*(#|```|~~~)/.test(l))).toEqual([]);
+    expect(notes.replaceAll("\n", "")).not.toMatch(/[\p{Cc}\u2028]/u);
+  });
+  it("leaves the pictures' places out first, and never cuts a step", () => {
+    expect(TASK_NOTES_MAX).toBe(NOTES_MAX);
+    const many = (n: number, long: number): Guide => ({ title: "T", steps: Array.from({ length: n }, (_, i) => step(`${i} ${"a".repeat(long)}`)) }), paths = Array.from({ length: 60 }, (_, i) => `Pictures/${"p".repeat(90)}${i}.png`);
+    const tight = taskNotes(many(60, 120), paths, from);
+    expect(tight).toMatchObject({ fits: true, noRoom: true }); expect(tight.notes).not.toContain("Picture:"); expect(stepsOf(tight.notes)).toHaveLength(60); expect(tight.notes.length).toBeLessThanOrEqual(NOTES_MAX);
+    expect(taskNotes(many(60, 290), paths, from)).toMatchObject({ fits: false, noRoom: true }); expect(taskNotes(many(60, 290), [], from).fits).toBe(false);
+  });
+  it("a step that only shows something is there only with its picture", () => {
+    const h: Guide = { title: "T", steps: [step(" "), step("Go")] };
+    expect(taskNotes(h, ["Pictures/a.png", null], from).steps.map((x) => x.words)).toEqual(["Look at the picture", "Go"]); expect(taskNotes(h, [], from).steps.map((x) => x.words)).toEqual(["Go"]);
+  });
+  it("its title is one line Board takes, and the guide's own when it is left empty", () => {
+    expect(taskTitle(g, " Book\n the\u202e room ")).toBe("Book the room"); expect(taskTitle(g, "  ")).toBe("How to book a room");
+    // Half a character at the cut would be refused on the way.
+    expect(taskTitle(g, `${"a".repeat(199)}😀`)).toBe("a".repeat(199));
+  });
 });
 
 describe("the page", () => {

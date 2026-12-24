@@ -44,7 +44,7 @@ describe("event desks", () => {
 
   it("an event within the lead time gets Schedule beside Notes searched for its title", () => {
     const [p] = proposeMise(input({ events: [ev] }));
-    expect(p).toMatchObject({ title: "Set the desk for Design review", because: "Because your 9:52 Design review starts in 12 minutes.", rule: "event:design review", source: { kind: "event", eventId: "e1" } });
+    expect(p).toMatchObject({ title: "Get panes ready for Design review", because: "Because your 9:52 Design review starts in 12 minutes.", rule: "event:design review", source: { kind: "event", eventId: "e1" } });
     expect(p!.layout.panes).toEqual([{ col: 0, appId: SCHEDULE_APP, viewId: "main" }, { col: 1, appId: NOTES_APP, viewId: "main", params: { query: "Design review" } }]);
     expect(p!.roomId).toBeUndefined();
     expect(p!.until).toBe(ev.start + 15 * MIN);
@@ -58,7 +58,7 @@ describe("event desks", () => {
 
   it("a room the title names is the desk, and setting it up enters that room", () => {
     const [p] = proposeMise(input({ events: [{ ...ev, title: "Weekly design review" }], rooms: [room("rm_a", "Design review", ["dev.mini.canvas", NOTES_APP])] }));
-    expect(p).toMatchObject({ roomId: "rm_a", title: "Set the desk for Weekly design review" });
+    expect(p).toMatchObject({ roomId: "rm_a", title: "Get panes ready for Weekly design review" });
     expect(p!.layout.panes!.map((x) => x.appId)).toEqual(["dev.mini.canvas", NOTES_APP]);
   });
 
@@ -71,7 +71,7 @@ describe("event desks", () => {
 
   it("the sooner event ranks first", () => {
     const later = { id: "e2", title: "Lunch with Sam", start: NOW + 25 * MIN };
-    expect(proposeMise(input({ events: [later, ev] })).map((p) => p.title)).toEqual(["Set the desk for Design review", "Set the desk for Lunch with Sam"]);
+    expect(proposeMise(input({ events: [later, ev] })).map((p) => p.title)).toEqual(["Get panes ready for Design review", "Get panes ready for Lunch with Sam"]);
   });
 });
 
@@ -88,7 +88,7 @@ describe("habits", () => {
 
   it("a room opened on two Wednesdays around now is proposed for this Wednesday", () => {
     const [p] = proposeMise(input({ rooms: [room("rm_w", "Writing", ["dev.mini.editor", NOTES_APP], [at(7, 9, 30), at(14, 9, 40)])] }));
-    expect(p).toMatchObject({ title: "Set the desk for Writing", because: "Because you usually open Writing on Wednesdays around 9:40.", roomId: "rm_w", rule: "room:rm_w" });
+    expect(p).toMatchObject({ title: "Get panes ready for Writing", because: "Because you usually open Writing on Wednesdays around 9:40.", roomId: "rm_w", rule: "room:rm_w" });
   });
   it("a room opened on three different days around now is a daily habit", () => {
     const [p] = proposeMise(input({ rooms: [room("rm_m", "Morning", ["dev.mini.reader"], [at(1, 9, 0), at(2, 9, 10), at(3, 9, 5)])] }));

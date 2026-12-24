@@ -105,7 +105,7 @@ function fromCatalog(e: CatalogEntry, w: CatalogWidget): GalleryWidget {
 
 /** Schedule's "Up next" widget: while Schedule's River lab is on, its worker answers the next two islands instead. */
 export const RIVER_WIDGET_KEY = "dev.mini.schedule/next";
-export const ISLANDS_TITLE = "Next two islands";
+export const ISLANDS_TITLE = "Next two events";
 const SCHEDULE_OPEN = { app: "dev.mini.schedule", view: "main" };
 /**
  * The gallery's sample of the next two islands, in the words Schedule's worker uses (apps/schedule/src/widgets.ts,
@@ -116,7 +116,7 @@ export const ISLANDS_PREVIEW: WidgetData = {
   value: 45, subtitle: "min to go",
   glance: { text: "Next in 45 min", icon: "cal" },
   items: [
-    { id: "design-review", title: "Design review", subtitle: "45 minutes free before the next island", time: 1700000000000, icon: "eye", private: false, open: SCHEDULE_OPEN },
+    { id: "design-review", title: "Design review", subtitle: "45 minutes free before the next event", time: 1700000000000, icon: "eye", private: false, open: SCHEDULE_OPEN },
     { id: "1-1", title: "Private appointment", subtitle: "30 minutes free between them", time: 1700004600000, icon: "users", private: true, open: SCHEDULE_OPEN },
   ],
   add: { id: "schedule.event.type.v1", label: "Add an event", field: "line", placeholder: "Add: lunch tomorrow 1pm" },
@@ -191,11 +191,11 @@ export function targetsFor(w: GalleryWidget, o: { teamLayout: boolean; canEditTe
   return out;
 }
 
-/** What to do before a widget of this app can be placed: nothing, turn the app on, or install it ("Install X to use"). */
+/** What adding a widget of this app does first: nothing, turn the app on, or install it, in words the card shows. */
 export function prerequisite(w: GalleryWidget): { kind: "none" } | { kind: "enable"; label: string } | { kind: "install"; label: string } {
   if (w.availability === "installed") return { kind: "none" };
-  if (w.availability === "disabled") return { kind: "enable", label: `Turn on ${w.appName} to use` };
-  return { kind: "install", label: `Install ${w.appName} to use` };
+  if (w.availability === "disabled") return { kind: "enable", label: `Adding this also turns on ${w.appName}.` };
+  return { kind: "install", label: `Adding this also installs ${w.appName}.` };
 }
 
 /** An id for a Dashboard team-layout row: `app:<appId>:<widgetId>`. */

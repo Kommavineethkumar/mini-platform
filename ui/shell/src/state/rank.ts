@@ -6,6 +6,7 @@ import { fold as norm, meantWord, variantsOf, wordsIn } from "./words";
 /**
  * `calc` and `quicklink` lead the list; `tab` … `bot` come from other apps (P3, P5, P6) and are never ranked here;
  * `launch` is a command an app adds or the person made (frame/picker/rows.ts);
+ * `shared` is an item of the team's, whichever app has it (state/teamFind.ts);
  * `thing` is one of an app's own things, found by the app (frame/picker/appThings.ts), and `typed` a command or an app's search
  * that takes whatever is typed (frame/picker/typedRows.ts);
  * `verb` rows do something with the typed text (save it as a note, add a task), `agent` asks the agent and `web` searches
@@ -15,7 +16,7 @@ export type PaletteKind =
   | "calc" | "quicklink" | "launch" | "action" | "app" | "view" | "setting"
   | "clipboard" | "tiling" | "sysapp" | "system"
   | "tab" | "bookmark" | "history" | "recent" | "chat" | "note" | "file" | "task" | "recipe" | "bot" | "verb" | "agent" | "web"
-  | "event" | "document" | "notebook" | "capital" | "session" | "routine" | "thing" | "typed";
+  | "event" | "document" | "notebook" | "capital" | "session" | "routine" | "folder" | "shared" | "live" | "thing" | "typed";
 export type Scope = "all" | "actions" | "apps" | "views" | "settings";
 
 export interface PaletteItem {
@@ -40,21 +41,21 @@ export const SCOPE_KINDS: Record<Scope, PaletteKind[] | null> = {
 export const KIND_ORDER: PaletteKind[] = [
   "calc", "quicklink", "launch", "action", "app", "view", "setting",
   "clipboard", "tiling", "sysapp", "system",
-  "tab", "bookmark", "history", "recent", "chat", "event", "note", "notebook", "file", "document", "task", "capital", "recipe", "routine", "bot", "session", "thing", "typed", "verb", "agent", "web",
+  "tab", "bookmark", "history", "recent", "chat", "event", "live", "note", "notebook", "folder", "file", "document", "task", "shared", "capital", "recipe", "routine", "bot", "session", "thing", "typed", "verb", "agent", "web",
 ];
 export const KIND_TITLE: Record<PaletteKind, string> = {
   calc: "Calculator", quicklink: "Quicklinks", launch: "Commands", action: "Actions", app: "Apps", view: "Views", setting: "Settings",
   clipboard: "Clipboard history", tiling: "Window management", sysapp: "Applications", system: "System commands",
   tab: "Open tabs", bookmark: "Bookmarks", history: "History", recent: "Open in the Editor",
   chat: "Agent chats", note: "Notes", file: "Files", task: "Board tasks", recipe: "Recipes", bot: "Bots", verb: "Quick actions", agent: "Agent", web: "Web",
-  event: "Events", document: "Recent PDFs", notebook: "Moldable pages", capital: "Capital", session: "Terminal sessions", routine: "Routines",
-  thing: "In your apps", typed: "With what you typed",
+  event: "Events", document: "Recent PDFs", notebook: "Moldable pages", capital: "Capital", session: "Terminal sessions", routine: "Routines", folder: "Folders",
+  shared: "With your team", live: "Creative sessions", thing: "In your apps", typed: "With what you typed",
 };
 const KIND_BONUS: Record<PaletteKind, number> = {
   calc: 0, quicklink: 0, launch: 4, action: 3, app: 2, view: 1, setting: 0,
   clipboard: 0, tiling: 0, sysapp: 0, system: 0,
   tab: 0, bookmark: 0, history: 0, recent: 0, chat: 0, note: 0, file: 0, task: 0, recipe: 0, bot: 0, verb: -1, agent: -1, web: -1,
-  event: 0, document: 0, notebook: 0, capital: 0, session: 0, routine: 0, thing: 0, typed: -1,
+  event: 0, document: 0, notebook: 0, capital: 0, session: 0, routine: 0, folder: 0, shared: 0, thing: 0, live: 0, typed: -1,
 };
 
 // ---------------------------------------------------------------- frecency (AK10 counts, this device only)
@@ -138,13 +139,14 @@ function runsOver(token: string, words: readonly string[]): boolean {
 
 /**
  * A short abbreviation of a title: the first letters of words in a row ("nn", "gtw"), or a few consonants of it in order ("tms"
- * for "Terminal session"). Letters with a vowel among them make a word, so they count only when every one starts a word in a row.
+ * for "Terminal session"). Letters with a vowel among them make a word, so they count only when every one starts a word in a row,
+ * and "a" is no such word: "sam" is a name, not "See a month's spending".
  */
 function initials(q: string, words: readonly string[]): number {
   if (q.length < 2 || q.length > 8 || !words.some((w) => w[0] === q[0])) return 0;
   for (let from = 0; from + q.length <= words.length; from++) {
     let i = 0;
-    while (i < q.length && words[from + i][0] === q[i]) i++;
+    while (i < q.length && words[from + i][0] === q[i] && words[from + i] !== "a") i++;
     if (i === q.length) return from ? INITIALS_LATER : INITIALS;
   }
   if (q.length < 3 || !/^[a-z][^aeiou\W\d_]+$/.test(q)) return 0;
@@ -351,7 +353,7 @@ const MEANT: Partial<Record<PaletteKind, number>> = { app: 4, setting: 3, view: 
 const vocabularies = new WeakMap<readonly PaletteItem[], Map<string, number>>();
 
 /** Every word the rows are called or known by. Built once for a list, and only when something typed finds nothing. */
-function vocabularyOf(items: readonly PaletteItem[]): Map<string, number> {
+export function knownWords(items: readonly PaletteItem[]): Map<string, number> {
   let known = vocabularies.get(items);
   if (known) return known;
   known = new Map<string, number>();
@@ -369,7 +371,7 @@ function vocabularyOf(items: readonly PaletteItem[]): Map<string, number> {
 
 /** `query` with each word that nothing here is called turned into the one it is a slip from, or null when none is. */
 function meantQuery(items: readonly PaletteItem[], tokens: readonly PreparedToken[]): string | null {
-  const known = vocabularyOf(items);
+  const known = knownWords(items);
   let changed = false;
   const words = tokens.map(({ text }) => {
     if (text.length < 4) return text;
@@ -474,6 +476,7 @@ function rankTokens(items: readonly PaletteItem[], tokens: PreparedToken[], inSc
  * so does a command (shell or system) whose title words the query names in any order ("toggle theme"). An app ranks like
  * a page: typing its name opens it ("Vault" opens Vault, not the "Vault status widget" action).
  * Last comes the row an ordinary word stands for ("web" opens the Browser, state/otherWords.ts).
+ * An app's action leads only when its whole title is typed ("open trash" runs Open Trash, not "Open a file in the editor: trash").
  * Otherwise the groups are returned unchanged.
  */
 export function pinCommandTitleMatch<G extends { items: PaletteItem[] }>(groups: G[], query: string): G[] {
@@ -498,6 +501,8 @@ export function pinCommandTitleMatch<G extends { items: PaletteItem[] }>(groups:
     const page = i.id.startsWith("page:");
     // an app named in full ("Vault", "Notes") opens the app, not an action that mentions it
     const app = i.kind === "app" && i.id.startsWith("app:");
+    // an app's list ("Search notes") before an action of the same name, which would ask for its words in a form
+    if (i.kind === "launch" || (i.kind === "action" && i.id.startsWith("action:"))) return normalizedOf(i).titleClean === q ? (i.kind === "launch" ? 2.6 : 2.5) : 0;
     if (!page && !app && !command(i)) return 0;
     const n = normalizedOf(i);
     const t = n.titleClean;
@@ -533,6 +538,12 @@ export function pinCommandTitleMatch<G extends { items: PaletteItem[] }>(groups:
   const g = groups[gi];
   const lead = { ...g, items: [hit, ...g.items.filter((i) => i !== hit)] };
   return [lead, ...groups.filter((_, j) => j !== gi)];
+}
+
+/** Whether `query` is the whole title of `item`. */
+export function namedInFull(item: PaletteItem | undefined, query: string): boolean {
+  const q = norm(query).trim().replace(/\s+/g, " ");
+  return !!item && !!q && normalizedOf(item).titleClean === q;
 }
 
 /** Group a ranked list into labelled sections while keeping the global order stable inside each group. */

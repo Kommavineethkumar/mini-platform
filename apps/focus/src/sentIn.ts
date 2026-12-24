@@ -123,6 +123,17 @@ export function blockOrigin(input: { from?: unknown; back?: unknown; title?: unk
   return back ? readOrigin({ app: actor.appId, title: input.title, back }) : null;
 }
 
+/** Where the last blocks came from, by the moment each started, which no other block has. Before there was a list it held one. */
+export const FROM_MAX = 60;
+export type Kept = [startedAt: string, origin: Origin][];
+export function readFrom(v: unknown): Kept {
+  return (Array.isArray(v) ? v : [v]).flatMap((x): Kept => {
+    const origin = isRecord(x) && typeof x.startedAt === "string" ? readOrigin(x.origin) : null;
+    return origin ? [[(x as { startedAt: string }).startedAt, origin]] : [];
+  }).slice(-FROM_MAX);
+}
+export const packFrom = (list: Kept): { startedAt: string; origin: Origin }[] => list.slice(-FROM_MAX).map(([startedAt, origin]) => ({ startedAt, origin }));
+
 /** One hand-off to one pane, by the pane and a short sum of the params: they come back when a frame reloads (`focus.sent.v1`). */
 export const DONE_KEY = "focus.sent.v1", DONE_MAX = 40;
 export function handoffKey(instance: unknown, params: unknown): string {

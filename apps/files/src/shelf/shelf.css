@@ -87,6 +87,17 @@
 .shelf-whyline { margin: 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--fill); overflow-wrap: anywhere; }
 .shelf-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 
+/* What changed: the line about this version, the comparison (its own look is in compare.css), and the version before. */
+.shelf-version { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-3); margin: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.shelf-version > span { min-width: 0; }
+.shelf-kept { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--fill); }
+.shelf-view, .shelf-compare { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; outline: 0; }
+.shelf-changes .cmp-body { max-height: 42vh; }
+.shelf-answer { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.shelf-before { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--fill); }
+.shelf-before-what { display: flex; flex-direction: column; min-width: 0; margin: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.shelf-before-what > span { color: var(--ink2); }
+
 .shelf-inside { display: flex; min-width: 0; max-height: 46vh; overflow: auto; border-radius: var(--r-md); background: var(--ground); box-shadow: inset 0 0 0 1px var(--hair); /* style-ok: hairline ring */ }
 .shelf-inside > * { flex: 1; min-width: 0; }
 .shelf-wait { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); padding: var(--sp-8) var(--sp-4); color: var(--muted); }
@@ -115,6 +126,6 @@
 @media (max-height: 480px) { .shelf-inside { max-height: 80vh; } }
 @media (forced-colors: active) {
   .shelf-row.picked { outline: 2px solid Highlight; outline-offset: -2px; }
-  .shelf-what, .shelf-whyline { border: 1px solid ButtonText; }
+  .shelf-what, .shelf-whyline, .shelf-kept, .shelf-before { border: 1px solid ButtonText; }
   .shelf-mark > i, .more-news > i { forced-color-adjust: none; background: Highlight; }
 }

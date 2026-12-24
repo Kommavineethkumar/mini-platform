@@ -48,6 +48,7 @@ import type { Tool } from "./tools";
 import { tidyTargets } from "./align";
 import { tidyScope } from "./lineup";
 import type { TidyAction } from "./Tidy";
+import { ADD_WORK_ICON, ADD_WORK_LABEL } from "./addWork";
 import { ArrangeMenu, BoardMoreMenu, ShapePicker, useAnchored, ZoomMenu, type MoreRow } from "./boardMenus";
 import { ToolIcon } from "./toolIcons";
 import { hintText } from "./CommandMenu";
@@ -85,6 +86,7 @@ import { freshSince, markerOf, newFromOthers, replay } from "./commentMotion";
 import { SessionNewsLine } from "./SessionNews";
 import { LineUpNote, type LineUpNoteProps } from "./LineUpNote";
 import { SketchSinceLine } from "./SketchSinceLine";
+import { openWords } from "./asks";
 
 /** The Agent's place in the kit presence palette: its cursor is always this colour, with its name beside it. */
 const AGENT_HUE = 5;
@@ -119,6 +121,9 @@ export interface BoardViewProps {
   cheer?: import("preact").ComponentChild;
   /** Tasks made from the board (MakeTask.tsx): the shape menu's row, and the dialog while it is open. */
   tasks?: Pick<import("./MakeTask").BoardTasks, "row" | "dialog">;
+  /** Asking a teammate to look (useAsks.ts), and what the board has to say since you last looked (SinceLine.tsx). */
+  asks?: import("./useAsks").Asks | null;
+  boardSince?: { key: string; node: JSX.Element; going: boolean } | null;
   /** Peek (Labs): the whole board while Z is held, with where letting go lands. */
   peek?: import("preact").ComponentChild;
   /** Board timer (Labs): the clock in the corner. */
@@ -288,6 +293,8 @@ export interface BoardViewProps {
   askAgent?: () => void;
   /** What Export has in scope as one note, with its sources (boardWords.ts). */
   saveToNotes?: (scope: ExportScope) => void;
+  /** Add to a task… (addWork.ts): the selection, or the whole board, as linked work on a task of Board. */
+  addToTask?: (what: "selection" | "board") => void;
   /** What the board's right-click menu (BoardContextMenu.tsx) needs beside the rest: what is under the pointer, the clipboard, and adding a shape there. */
   pressMenu?: { under(e: MouseEvent): { at: { x: number; y: number }; shape: ShapeId | null }; clipboard: BoardClipboard; duplicate(): void; add(kind: "sticky" | "text", at: { x: number; y: number }): void; frame(): void; unframe(): void; reshape(kind: ReshapeKind): void };
   setToast: Dispatch<StateUpdater<string | null>>;
@@ -400,6 +407,25 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     if (more?.isConnected) more.focus({ preventScroll: true });
     else canvasRef.current?.focus({ preventScroll: true });
   };
+  // Opened from the keyboard, Layers takes it: the list is how a shape is reached without a pointer, and it sits past the board
+  // in the tab order. Asked once the menu that opened it has handed focus back; opened with the pointer, focus stays where it is.
+  const byKey = useRef(false);
+  useEffect(() => {
+    const win = canvasRef.current?.ownerDocument.defaultView;
+    const on = (e: Event) => { byKey.current = e.type === "keydown"; };
+    for (const type of ["keydown", "pointerdown"]) win?.addEventListener(type, on, true);
+    return () => { for (const type of ["keydown", "pointerdown"]) win?.removeEventListener(type, on, true); };
+  }, []);
+  useEffect(() => {
+    const doc = canvasRef.current?.ownerDocument;
+    if (!layersOpen || unavailable || !doc || !byKey.current) return;
+    const t = setTimeout(() => {
+      const at = doc.activeElement;
+      // Still on the button that opened it, or on the board (the command menu): not once something else has been gone on to.
+      if (doc.hasFocus() && (at === canvasRef.current || at === doc.body || at?.closest(".bar"))) layersRef.current?.querySelector<HTMLElement>('button[data-layer-id][tabindex="0"]')?.focus();
+    }, LAYERS_FOCUS_MS);
+    return () => clearTimeout(t);
+  }, [layersOpen, unavailable]);
   // After an export: "Saved as canvas-board.png" in the notice at the bottom, which leaves by itself. It takes no focus, and
   // its own status role is the one announcement (the shell's toast is not used for it). A problem goes to the warning toast.
   const [exported, setExported] = useState<{ text: string; at: number } | null>(null);
@@ -478,6 +504,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   const inUse = SHAPE_TOOLS.find((t) => t.value === tool);
   if (inUse) lastShape.current = inUse;
   const tabs = TOOLS.filter((t) => TAB_TOOLS.includes(t.value) || t === lastShape.current);
+  const forYou = p.asks?.mine.size ?? 0;
   const toggleWorkshop = () => {
     if (!workshopOpen) setWorkshopOpen(true);
     else if (workshopCloseRequest.current) workshopCloseRequest.current(() => setWorkshopOpen(false));
@@ -658,7 +685,6 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   const news = p.sessionNews ? { key: `session-news:${p.sessionNews.arrival}`, cls: "toast-wrap", node: <SessionNewsLine {...p.sessionNews} /> } : null;
   // Quieter still: what Builder changed on a sketch since you looked (Labs, Trail; SketchSinceLine.tsx).
   const since = p.sketchSince ? { key: `sketch-since:${p.sketchSince.frame}`, cls: "toast-wrap", node: <SketchSinceLine {...p.sketchSince} /> } : null;
-  const bottomNotice = useLeavingValue(notice ?? news ?? since, unavailable || reducedMotion() ? 0 : NOTICE_EXIT_MS);
 
   // The notes under the toolbar share one slot, most urgent first; the rest wait behind "Show N more notes".
   const notes: { key: string; node: JSX.Element }[] = [];
@@ -725,6 +751,12 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     </p>
   ) });
 
+  // What teammates did here since you last looked waits for its turn too, and only while no note under the toolbar needs reading
+  // and no panel is open whose message box it could lie over.
+  const covered = feedbackOpen || chatOpen || workshopOpen || reviewOpen || (narrow && layersOpen);
+  const boardSince = p.boardSince && !covered && (p.boardSince.going || notes.length === 0) ? { ...p.boardSince, cls: "toast-wrap" } : null;
+  const bottomNotice = useLeavingValue(notice ?? news ?? boardSince ?? since, unavailable || reducedMotion() ? 0 : NOTICE_EXIT_MS);
+
   // The More menu: what a person reaches for now and then, each row only when it applies. The rest waits behind "More…".
   const moreDaily: MoreRow[] = [];
   // With a selection, its words can go to another app (handoff.ts); the rows show only then, first, as they are about it.
@@ -749,7 +781,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   if (diagram.shown) moreDaily.push({ label: "Describe a diagram", icon: "wand", run: diagram.open });
   moreDaily.push({ label: "Layers", icon: "layers", check: layersOpen, run: () => setLayersOpen(!layersOpen) });
   // A narrow pane folds Comments and the zoom figure into More; wide, they are on the bar.
-  if (narrow && room) moreDaily.push({ label: "Comments", icon: "chat", check: feedbackOpen, sub: openThreads > 0 ? `${openThreads} open` : undefined, run: toggleFeedback });
+  if (narrow && room) moreDaily.push({ label: "Comments", icon: "chat", check: feedbackOpen, sub: openWords(openThreads, forYou) || undefined, run: toggleFeedback });
   if (chat.status !== "off") moreDaily.push({ label: "Chat", icon: "users", check: chatOpen, sub: chat.unread > 0 && !chatOpen ? `${chat.unread} unread` : undefined, run: toggleChat });
   if (team) moreDaily.push({ label: "Workshop", icon: "list", check: workshopOpen, run: toggleWorkshop });
   if (reviewOn && room) moreDaily.push({ label: "Inspect", icon: "edit", check: reviewOpen, run: () => setReviewOpen(!reviewOpen) });
@@ -759,6 +791,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     { label: "Zoom out", icon: "minus", run: () => zoomBy(1 / 1.25) },
   ] : [];
   if (selection.length) moreRest.unshift(...starting);
+  // One row for both: what is selected, or the whole board when nothing is. The words beside it say which.
+  if (p.addToTask && room && !nav.presenting) { const add = p.addToTask, what = selection.length > 0 ? "selection" : "board"; moreRest.push({ label: ADD_WORK_LABEL, icon: ADD_WORK_ICON, sub: what === "board" ? "This board" : "Selection", run: () => add(what) }); }
   if (p.overview) { const ov = p.overview; moreRest.push({ label: "Overview", icon: "map", check: ov.on, run: () => ov.set(!ov.on) }); }
   moreRest.push(
     { label: "Board history", icon: "history", disabled: !past.available, run: past.show },
@@ -814,6 +848,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     edit: (id) => (menuUp.inList && p.renameShape ? startRename(id) : p.dispatch({ type: "edit", id })),
     cut: p.pressMenu.clipboard.cut, copy: p.pressMenu.clipboard.copy, paste: () => p.pressMenu?.clipboard.paste(menuUp.inList ? undefined : menuUp.at),
     duplicate: p.pressMenu.duplicate, frame: p.pressMenu.frame, unframe: p.pressMenu.unframe, reshape: p.pressMenu.reshape, order: reorderSelection, tidyUp: () => p.lineUp?.(), remove: removeSelection,
+    ...(p.addToTask ? { addToTask: () => p.addToTask?.("selection") } : {}),
     copyLink: () => (focus ? nav.copyLink([focus], "frame") : nav.copyLink(selection, "selection")),
     zoomToSelection: () => nav.goTo(selection), add: (kind) => p.pressMenu?.add(kind, menuUp.at),
     selectAll: () => setSelection(selectable(store.current)), selectAlike: (by) => setSelection(alike(store.current.doc, selectable(store.current), selection, by)), fit, layouts: () => p.setLayoutPicker(true), commandMenu: nav.openMenu,
@@ -912,8 +947,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           {!unavailable && <ExportMenu room={room} boardKey={room ? JSON.stringify([room.scope.key, room.name]) : ""} doc={() => store.current.doc} selection={selection} say={sayExport} onCopyMermaid={mermaid.copy} onSaveNotes={p.saveToNotes}
             palette={() => palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null)} team={() => mini.team ?? null} />}
           {room && !narrow && (
-            <Button size="sm" kind="ghost" icon="chat" pressed={feedbackOpen} label={openThreads ? `Comments, ${openThreads} open` : "Comments"} onClick={toggleFeedback}>
-              <span class="bar-word">Comments</span>{openThreads > 0 && <span ref={countRef} class="fb-count"><Badge kind="progress">{openThreads}</Badge></span>}
+            <Button size="sm" kind="ghost" icon="chat" pressed={feedbackOpen} label={openThreads ? `Comments, ${openWords(openThreads, forYou)}` : "Comments"} onClick={toggleFeedback}>
+              <span class="bar-word">Comments</span>{openThreads > 0 && <span ref={countRef} class="fb-count"><Badge kind="progress">{forYou > 0 ? openWords(0, forYou) : openThreads}</Badge></span>}
             </Button>
           )}
           {chat.status !== "off" && chat.unread > 0 && !chatOpen && !narrow && (
@@ -1109,7 +1144,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
         )}
         {chatOpen && chat.status !== "off" && chatMod && <chatMod.ChatPanel key={JSON.stringify([chat.identity, chatDraftKey, draftWorkspace])} chat={chat} peers={rs.peers} readingVisible={!nav.presenting && !past.open && shown}
           draftStorage={kv?.compareExchange && draftWorkspace && chatDraftKey ? { kv, workspace: draftWorkspace, key: chatDraftKey } : undefined}
-          closeRequest={chatCloseRequest} onClose={() => setChatOpen(false)} />}
+          closeRequest={chatCloseRequest} opens={p.asks?.opener} onClose={() => setChatOpen(false)} />}
         {feedbackPane.mounted && room && feedbackMod && (
           <feedbackMod.FeedbackPanel key={feedbackOpenings.current} leaving={feedbackPane.leaving} room={feedback.room} state={fs} error={feedback.error} onRetryOpen={feedback.retry} views={views} focus={focus} frameName={commentFrameName} me={me}
             draftStorage={kv?.compareExchange ? { kv, workspace: mini.context.workspace } : undefined}
@@ -1117,7 +1152,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
             {...(team && rs.status === "live" ? { reviewQueue: { board: room, current: reviewQueueCurrent,
               frameName: (id: ShapeId) => frameNo.has(id) ? commentFrameName(id) : undefined } } : {})}
             composeRequest={composeRequest} readRequest={readRequest} focusFromRead={focusFromRead} focusFromComment={focusFromComment} onShow={(id) => { if (id) showComment(id); else setSelection([]); }} onClose={closeFeedback} closeRequest={feedbackCloseRequest}
-            {...(tagBots.on ? { tagBots } : {})}
+            {...(tagBots.on ? { tagBots } : {})} asks={p.asks ?? null}
             {...(reviewOn ? { pinnedName: (id: ShapeId) => (store.current.doc.has(id) ? shapeName(store.current.doc.get(id)) : null) } : {})} />
         )}
         {reviewOn && room && reviewMod && (
@@ -1424,6 +1459,8 @@ function LayersList({
 
 /** How many rows Layers starts with, and how many more each time it is scrolled to its end. */
 const LAYERS_FIRST = 60;
+/** How long after Layers opens its list takes the keyboard: the menu that opened it gives focus back to its button first. */
+const LAYERS_FOCUS_MS = 60;
 const LAYERS_MOVING = `li[data-flip-key]:nth-child(-n + ${LAYERS_FIRST})`;
 
 /** Where the board's description for a screen reader is: the selected shape, or where every shape is listed. */

@@ -8,7 +8,7 @@ Files, Labs switch `labsShelf` ("Labs: Shared files"), off by default. Code: `ap
   one-line why, and who will see it. **Share file** puts a copy there. The file on disk stays, and later edits are not shared.
 - The folder's More menu has **Shared files** (with "2 new" or the count). A search in Files says when shared files match too.
 - One shared file shows its preview, who shared it and why, and **Discuss** (see "Gathering around a file"). **Save a copy** puts it in the open folder under a free
-  name, with Undo. The sharer gets **Update shared copy** once their own file differs. The sharer, and an owner or admin (a manager in
+  name, with Undo. The sharer gets **Update shared copy…** once their own file differs. The sharer, and an owner or admin (a manager in
   a project), get **Stop sharing…**, which asks first.
 - **Ask for a file…** and **Share with \<workspace\>…** for several picked files: see the two sections below.
 - Marks: "New" and "Updated" for what somebody else shared or changed since the person last opened it (see "New since you looked"), and
@@ -67,6 +67,46 @@ With "Pick several files" on, the bar under the list has **Share with \<workspac
 from them, the ones left out with the reason. One Why goes with all. Files go one after the other, each as a share of its own, 50 at most.
 What arrived stays: after a failure or Cancel the dialog says which did not go and offers to share only those.
 
+## What changed
+
+A person who saved a copy wants to know what is different now, and to have the new version without keeping two files. The person who
+shares wants to say in one line what they did.
+
+**On screen**
+
+- *Before an update.* The sharer changed their own file: **Update shared copy…** opens a dialog with what differs between the copy
+  teammates see and the file as it is now, a line **What changed (optional)** (120 characters), and who will see it. Nothing goes out
+  before **Update shared copy** there. What was on screen is what goes, also when the file is saved again meanwhile.
+- *After.* Under the file's name: "Version 3: New dates on page 2", for everybody, also in the list. **See what changed** puts the
+  comparison where the preview was; **Show the file** goes back.
+- *Compared with what.* The person's own saved copy when it is from an earlier version, otherwise the version before. With both, one
+  link changes over. Text is compared line by line (the drawing of Compare two files), pictures stand side by side, anything else says
+  size and date before and after.
+- **Update my copy**, for a saved copy from an earlier version. As it was saved: replaced in place, with **Undo**. Changed by the person,
+  or open here with edits that are not saved: nothing is replaced; they are told, and choose **Keep both** (the new version beside it,
+  under a free name) or **See what changed**. Moved outside Files or gone: they are told where it was, and **Save a copy** is there.
+- **Look at version 2** shows the version before, with **Save this version** and, for the sharer, **Bring it back…**. That goes through
+  the same dialog and is a new version: nothing is rewound. Saving an old version does not count as "my copy".
+- *Offline* what was opened stays readable; the rest says it needs a connection. *Someone who may only look* has all of it except
+  updating and bringing back: their copy is on their own disk. *Nothing before* (version 1, or an older Files made the update): none of
+  these buttons are there.
+
+**Data.** An older Files refuses an entry of `shelf` with a field it does not know, so none of this is in that list. The room
+`shelf-versions` has one entry per updated share, `id, by, at, versions`: at most three of `{ version, copy, sha256, size, pieces, at,
+note? }`, the one in use and the one before (a third only while an update is on its way). It is opened with Shared files, not before.
+
+- An entry counts only when the sharer of that file wrote it. The version in use is the one the list names; a line belongs to it only when
+  its `copy` is the same. Unknown fields are left out instead of refused, so a later Files can add some.
+- **Update:** the new bytes, then the entry with the new, the current and the earlier version, then the list at its exact revision, then
+  the entry without the oldest, then the oldest bytes go. Until the list has changed, nothing teammates see has; if it is refused, the
+  entry goes back to what it was and the new bytes go. If the answer is lost, all three stay until Shared files next opens.
+- **Clearing.** Two versions of a file stay, so at most 4 MB of a 2 MB file, each in a room of its own (each fits: 2.8 MB of 4).
+  Leftovers go when their sharer next opens Shared files, after ten minutes; those of a file no longer shared by anyone's after a week. A
+  copy that any entry of the list names is never cleared.
+- **An older Files** sees and updates the same list. It removes the version it replaces, so after its update there is no line and no
+  version before from that moment; an earlier one that is still there can be opened.
+- **On the device:** `kept`, by share: where the person's copy is, which version, and its hash. A rename or move in Files follows it.
+
 ## Data
 
 | Room | Entries |
@@ -74,6 +114,7 @@ What arrived stays: after a failure or Cancel the dialog says which did not go a
 | `shelf` | one per share: `id, name, size, why?, by {id, name}, at, updatedAt, version, sha256, pieces, copy` |
 | `shelf-copy-<copy>` | one version's bytes: `p0000…`, each `{ d: <up to 30,000 base64 characters> }` |
 | `shelf-talk-<id>` | one per comment: `id, text, by, at` |
+| `shelf-versions` | one per updated share, see "What changed" |
 | `shelf-asks` | one per request: `kind: "ask", id, what, by, at, due?, to?`; one per answer: `kind: "answer", id, ask, by, at` |
 
 Each version has a room of its own. A 2 MB file is 2.8 MB as base64 and a room holds 4 MB, so an old and a new version do not fit in one.
@@ -82,7 +123,7 @@ Requests have their own room because an older Files checks every entry of `shelf
 answer has the id of the file it names, and counts only when the same person wrote it and shared that file.
 
 - **Share:** bytes first, each piece confirmed by the portal, then the entry in `shelf`.
-- **Update:** the new version's bytes, then the entry at its exact revision (`writeNow`), then the old bytes go.
+- **Update:** the new version's bytes, then the entry at its exact revision (`writeNow`), see "What changed". The version before stays.
 - **Stop:** the entry goes first, then the bytes and the comments, and its answer to a request.
 - **Answer:** the file is shared first, then the answer is written. An answer whose request or file is gone is cleared by its writer's
   Files after ten minutes, and by anyone's after a week.
@@ -92,7 +133,7 @@ answer has the id of the file it names, and counts only when the same person wro
 - **Opening:** size, piece count and SHA-256 must match, or the copy is not shown and cannot be saved.
 
 The device keeps, in the app's own storage per workspace: which version of a share was looked at, which requests were on screen,
-which version was saved, which local file is behind each of the person's own shares, and which rooms still need clearing.
+which version was saved and where, which local file is behind each of the person's own shares, and which rooms still need clearing.
 
 ## Limits
 
@@ -124,4 +165,9 @@ which version was saved, which local file is behind each of the person's own sha
   Both refuse to replace a file.
 - A request reaches people only when they open Files. A request taken back while someone was sharing for it leaves a shared file whose Why
   still names the request.
-- No folders, no versions to go back to, no notice outside Files when something is shared.
+- No folders, no more than one version to go back to, no notice outside Files when something is shared.
+- Replacing a saved copy writes over it: Mini has no "replace only if unchanged" for files. It is read and checked just before. Undo
+  lasts while the file is open in Shared files.
+- A copy saved before this was built, or on another device, is not known here: it is compared with the version before, and there is no
+  **Update my copy**.
+- Tables are compared line by line, as text.

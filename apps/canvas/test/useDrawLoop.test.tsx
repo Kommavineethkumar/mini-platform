@@ -10,7 +10,7 @@ import { ARRIVE_MS, GUIDE_FADE_MS, LEAVE_MS, SELECT_FADE_MS } from "../src/motio
 import { createSnapper } from "../src/snap";
 import { Layout, placedBounds } from "../src/spatial";
 import type { Mode } from "../src/tools";
-import { useDrawLoop, type DrawLoopApi, type DrawLoopHost } from "../src/useDrawLoop";
+import { PARKED_MS, useDrawLoop, type DrawLoopApi, type DrawLoopHost } from "../src/useDrawLoop";
 import { FIXED_PALETTE, recorder, rect } from "./fixtures/boards";
 
 const A = "a:1" as ShapeId, B = "a:2" as ShapeId;
@@ -74,6 +74,25 @@ afterEach(() => {
 });
 
 describe("useDrawLoop", () => {
+  it("draws a board that is not on screen once its changes stop, and at once when it is shown", async () => {
+    mount();
+    document.documentElement.setAttribute("data-frame-hidden", "");
+    try {
+      await tick(); // the attribute itself is heard, and waits like any other change
+      vi.useFakeTimers();
+      for (let i = 0; i < 20; i++) { api.invalidate(); vi.advanceTimersByTime(100); flush(); }
+      expect(paints()).toBe(0);
+      vi.advanceTimersByTime(PARKED_MS);
+      expect(paints()).toBe(1);
+      api.invalidate();
+      vi.useRealTimers();
+      document.documentElement.removeAttribute("data-frame-hidden");
+      await tick();
+      flush();
+      expect(paints()).toBe(2);
+    } finally { vi.useRealTimers(); document.documentElement.removeAttribute("data-frame-hidden"); }
+  });
+
   it("mounting paints the board once", () => {
     mount();
     expect(frames.size).toBe(0);

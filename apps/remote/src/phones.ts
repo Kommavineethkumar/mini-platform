@@ -1,5 +1,5 @@
 // Which phones are paired now, and until when. A phone's access ends a fixed time after it paired ("Stays paired for", 4 hours
-// unless the person changed it), but the host lists the phone until something next asks for it. So whatever says a phone is there
+// unless the person changed it). A host from before 24 December 2026 lists it until something asks for it, so whatever says a phone is there
 // (this app, and the shell before it offers "Send to my phone") reads the list through `livePhones`.
 interface PairedPhone { pairedAt?: number }
 /** The parts of the host's pairing status (protocol.ts `PairingStatus`) read here. */

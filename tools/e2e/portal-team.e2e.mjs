@@ -71,7 +71,7 @@ const heading = async (page) => ((await page.locator("h1").first().textContent()
 
 async function operatorToTeamForm(page, host, portal, email = "olive@acme.test") {
   await page.goto(`${host.base}/`);
-  await btn(page, "Get started").click();
+  await btn(page, "Choose each step").click();
   await btn(page, "Continue").click();
   await page.getByRole("radio", { name: /Set up a team portal/ }).click();
   await btn(page, "Continue").click();
@@ -140,7 +140,7 @@ async function joinByInvite(tag, email) {
   const token = await invite(email, tag === "with" ? [ws] : []);
   const host = await startHost(`profile-${tag}`); const page = await newPage();
   await page.goto(`${host.base}/`);
-  await btn(page, "Get started").click(); await btn(page, "Continue").click();
+  await btn(page, "Choose each step").click(); await btn(page, "Continue").click();
   await page.getByRole("radio", { name: /Join my organisation/ }).click(); await btn(page, "Continue").click();
   await page.getByLabel("Invite link or token").first().fill(token);
   await page.getByLabel("Portal address").first().fill(portalB.url);

@@ -495,3 +495,56 @@ describe("sound from the menu bar window", () => {
     for (const bad of [null, { op: "open", mime: "text/html" }, { op: "level", v: "loud" }, { op: "clip", mime: "audio/webm", audio: "<script>" }, { op: "clip", mime: "audio/webm", audio: "A".repeat(1_900_001) }, { op: "more" }]) expect(mic(bad)).toBeNull();
   });
 });
+
+describe("a widget's row that opens in place", () => {
+  const w = { appId: "dev.mini.teamboard", widget: "my-open" };
+  const row = { ...w, title: "My open tasks", text: "3 open" };
+  const unfolded = { ...w, appName: "Team board", rows: [{ key: "t1", title: "Send the invoice", button: { id: "t.done.v1", label: "Done", icon: "check" } }], actions: [{ id: "t.plan.v1", label: "Plan" }], add: { id: "t.add.v1", label: "Add a task" } };
+  const over = { widgets: [row], unfolds: ["dev.mini.teamboard/my-open", "dev.mini.gone/w"], unfolded };
+  const open = buildGlance(input(over));
+  const tick = { kind: "widget", ...w, id: "t.done.v1", label: "Done", row: "t1" } as const;
+
+  it("carries what is under the open one, and only for a row that is there and opens", () => {
+    expect(open.unfolds).toEqual(["dev.mini.teamboard/my-open"]);
+    expect(open.unfolded).toEqual(unfolded);
+    expect(buildGlance(input({ ...over, audience: "dnd" })).unfolded).toEqual(unfolded);
+    expect(buildGlance(input({ ...over, unfolds: [] }))).not.toHaveProperty("unfolded");
+    expect(buildGlance(input({ ...over, widgets: [] }))).not.toHaveProperty("unfolded");
+    expect(buildGlance(input({ ...over, widgets: [{ ...row, library: true }] }))).not.toHaveProperty("unfolded");
+  });
+
+  it("carries nothing of it while locked or presenting, and lets nothing in it be pressed", () => {
+    for (const audience of ["locked", "presenting"] as const) {
+      const m = buildGlance(input({ ...over, audience }));
+      expect(m).not.toHaveProperty("unfolds");
+      expect(JSON.stringify(m)).not.toMatch(/invoice|Plan|Add a task/);
+      for (const act of [tick, { kind: "unfold", ...w, on: true }, { kind: "widgetAdd", ...w, id: "t.add.v1", text: "x" }] as const) expect(glanceAllows(m, act), act.kind).toBe(false);
+    }
+  });
+
+  it("allows the presses it shows and no other", () => {
+    expect(glanceAllows(open, tick)).toBe(true);
+    expect(glanceAllows(open, { ...tick, row: "t2" })).toBe(false);
+    expect(glanceAllows(open, { ...tick, label: "Delete" })).toBe(false);
+    expect(glanceAllows(open, { kind: "widget", ...w, id: "t.done.v1", label: "Done" })).toBe(false);
+    expect(glanceAllows(open, { kind: "widget", ...w, id: "t.plan.v1", label: "Plan" })).toBe(true);
+    expect(glanceAllows(open, { kind: "widgetAdd", ...w, id: "t.add.v1", text: "Call Ana" })).toBe(true);
+    // The words go to the box's own action, not to another one of the widget.
+    expect(glanceAllows(open, { kind: "widgetAdd", ...w, id: "t.plan.v1", text: "Call Ana" })).toBe(false);
+    expect(glanceAllows(open, { kind: "widgetAdd", ...w, widget: "other", id: "t.add.v1", text: "Call Ana" })).toBe(false);
+    expect(glanceAllows(open, { kind: "unfold", appId: "dev.mini.gone", widget: "w", on: true })).toBe(false);
+    const folded = buildGlance(input({ ...over, unfolded: null }));
+    expect(glanceAllows(folded, tick)).toBe(false);
+    expect(glanceAllows(folded, { kind: "unfold", ...w, on: true })).toBe(true);
+  });
+
+  it("reads its presses strictly", () => {
+    expect(parseGlanceAct({ ...tick, input: { x: 1 } })).toEqual(tick);
+    expect(parseGlanceAct({ ...tick, row: 3 })).toBeNull();
+    expect(parseGlanceAct({ kind: "unfold", ...w, on: "yes" })).toBeNull();
+    expect(parseGlanceAct({ kind: "widgetAdd", ...w, id: "t.add.v1", text: " Call\nAna ", field: "other" })).toEqual({ kind: "widgetAdd", ...w, id: "t.add.v1", text: "Call Ana" });
+    expect(parseGlanceAct({ kind: "widgetAdd", ...w, id: "t.add.v1", text: "x".repeat(501) })).toBeNull();
+    expect(parseGlance(JSON.parse(JSON.stringify(open)))).not.toBeNull();
+    expect(parseGlance({ ...open, unfolded: { rows: 3 } })).toBeNull();
+  });
+});

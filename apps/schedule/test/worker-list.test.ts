@@ -7,6 +7,7 @@ import { READ_CAP } from "../src/widgets";
 import { ALL_CAP } from "../src/worker";
 import { dayKey, type Person, type ScheduleEvent } from "../src/model";
 import { replyId, type Reply } from "../src/replies";
+import { swapId, turnsId } from "../src/turns";
 
 const at = (day: number, hour: number, minute = 0) => new Date(2024, 1, day, hour, minute).getTime();
 const rico: Person = { id: "u1", name: "Rico" };
@@ -196,6 +197,47 @@ describe("the list action in the worker", () => {
       expect(out.events).toHaveLength(1);
       expect(out.events[0]).not.toHaveProperty("answers");
       expect(h.reads.some((k) => k.startsWith(WHICH))).toBe(false);
+    });
+  });
+
+  describe("who leads", () => {
+    const TALK = `${teamPrefix()}-talk`, ORDER = "00000000-0000-0000-0000-000000000001";
+    const sam: Person = { id: "u2", name: "Sam" }, kim: Person = { id: "u3", name: "Kim" };
+    const series = { repeat: "daily" as const, attendees: [sam, kim] };
+    const turns = (event: string, people: Person[] = [rico, sam, kim]) =>
+      [`${TALK}/e/${turnsId(event)}`, { value: { name: "Rico", at: 0, orders: [{ key: ORDER, start: at(5, 10), of: at(5, 10), first: 0, people }] }, by: "u1", seq: 2 }] as const;
+    const swapped = (from: Person, to: Person, a: number, b: number, by = from.id) =>
+      [`${TALK}/e/${swapId("00000000-0000-0000-0000-000000000009", by)}`, { value: { turns: ORDER, a, b, from, to, name: from.name, at: 0 }, by, seq: 3 }] as const;
+    const days = { from: "2024-02-05", to: "2024-02-08" };
+    const shared = { [`${teamPrefix()}/e/t1`]: saved(series), [`${TALK}/meta`]: {} };
+    const leads = async (kv: Record<string, unknown>, input: unknown = days) => (await run(harness({ context: teamContext, kv }), input)).events.map((e) => e.leads);
+
+    it("names who leads each date, with the swaps, and only a swap its own person made", async () => {
+      expect(await leads({ ...shared, ...Object.fromEntries([turns("t1")]) })).toEqual(["Rico", "Sam", "Kim", "Rico"]);
+      expect(await leads({ ...shared, ...Object.fromEntries([turns("t1"), swapped(sam, kim, 1, 2)]) })).toEqual(["Rico", "Kim", "Sam", "Rico"]);
+      expect(await leads({ ...shared, ...Object.fromEntries([turns("t1"), [swapped(sam, kim, 1, 2)[0], { ...swapped(sam, kim, 1, 2)[1], by: "u3" }]]) })).toEqual(["Rico", "Sam", "Kim", "Rico"]);
+    });
+
+    it("says nothing where nobody takes turns, of a date whose leader is not on it, or of bad data", async () => {
+      expect(await leads(shared)).toEqual([undefined, undefined, undefined, undefined]);
+      const h = harness({ context: teamContext, kv: { ...shared, [`${TALK}/e/p~a~u1`]: { value: { text: "Hiring" }, by: "u1", seq: 1 } } });
+      expect((await run(h, days)).events[0]).not.toHaveProperty("leads");
+      expect(h.reads.some((k) => k.startsWith(TALK))).toBe(false);
+      expect(await leads({ ...shared, [turns("t1")[0]]: { value: { name: "Rico", at: 0, orders: "all" }, by: "u1", seq: 2 } })).toEqual([undefined, undefined, undefined, undefined]);
+      expect(await leads({ ...shared, [turns("t1")[0]]: { tomb: true, by: "u1", seq: 2 } })).toEqual([undefined, undefined, undefined, undefined]);
+    });
+
+    it("never says it of an Only me event, not even one that is shown in full", async () => {
+      const kv = { ...shared, ...Object.fromEntries([turns("t1"), turns("m1")]), [`${ONLY_ME}/e/m1`]: saved({ ...series, title: "Therapy", start: at(5, 11), end: at(5, 12) }) };
+      const out = await run(harness({ context: teamContext, kv, settings: { chatReadsPrivate: true } }));
+      expect(out.events.map((e) => [e.title, e.leads])).toEqual([["Standup", "Rico"], ["Therapy", undefined]]);
+    });
+
+    it("says nothing rather than the wrong name when there is more than one refresh reads", async () => {
+      const links = Object.fromEntries(Array.from({ length: READ_CAP }, (_, i) => [`${TALK}/e/l~e${i}`, { value: { event: "t1", start: at(5, 10), of: at(5, 10) }, by: "u1", seq: 1 }]));
+      expect(await leads({ ...shared, ...Object.fromEntries([turns("t1")]), ...links })).toEqual([undefined, undefined, undefined, undefined]);
+      const many = Object.fromEntries(Array.from({ length: ALL_CAP + 1 }, (_, i) => [`${teamPrefix()}/e/x${i}`, saved({ start: at(20, 10), end: at(20, 11) })]));
+      expect((await leads({ ...many, ...shared, ...Object.fromEntries([turns("t1")]) })).every((x) => x === undefined)).toBe(true);
     });
   });
 

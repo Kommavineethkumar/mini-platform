@@ -1,15 +1,18 @@
-// Widgets of the Portal app (CONTRACT § 3.7): "Waiting for approval" and "Organisation". Pure: the worker reads the portal and
-// hands what it got here, so the shaping is tested without a host. No imports: it is bundled into worker.js.
+// Widgets of the Portal app (CONTRACT § 3.7): "Waiting for approval" and "Organisation", and the shape all of them share
+// ("Projects" is in projectsWidget.ts). Pure: the worker reads the portal and hands what it got here, so the shaping is tested
+// without a host. It is bundled into worker.js, so nothing here or in what it imports may need a browser.
 
 export const APP_ID = "dev.mini.portal";
 type Tint = "accent" | "agent" | "ok" | "warn" | "danger";
-type Open = { app: string; view: string; params?: { section: string; request?: string; tab?: string } };
+type Open = { app: string; view: string; params?: { section: string; request?: string; tab?: string; project?: string } };
 
 export interface PortalWidget {
   kind: "list" | "empty";
   title: string; subtitle?: string; updatedAt: number;
   /** The count a card leads with; `subtitle` says what it counts. */
   value?: number;
+  /** The word beside a count that is not the number of rows. */
+  unit?: string;
   items?: { id: string; title: string; subtitle?: string; badge?: string; time?: number; tint?: Tint; icon: string; private?: boolean; open: Open }[];
   footer?: { text: string; open: Open };
   empty?: { text: string };
@@ -19,7 +22,7 @@ export interface PortalWidget {
 /** What a portal request row has, as far as the widget cares (`GET /orgs/{o}/agent-requests`). */
 export interface RequestRow { id?: unknown; summary?: unknown; risk?: unknown; status?: unknown; createdAt?: unknown; expiresAt?: unknown; user?: { name?: unknown } | null }
 
-const section = (s: string, more?: { request?: string; tab?: string }): Open => ({ app: APP_ID, view: "main", params: { section: s, ...more } });
+export const section = (s: string, more?: { request?: string; tab?: string; project?: string }): Open => ({ app: APP_ID, view: "main", params: { section: s, ...more } });
 const REQUEST_ID = /^[A-Za-z0-9_-]{1,100}$/;
 /** The request a row of the widget opens the Portal on (`{ section: "approvals", request }`), or nothing for any other params. */
 export function requestParam(params: unknown): string | undefined {
@@ -54,7 +57,10 @@ const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? on
 
 /** No signed-in portal account (a local workspace), or no organisation in the context. */
 export function notConnected(title: string, reason: "account" | "org", now = Date.now()): PortalWidget {
-  return { kind: "empty", title, updatedAt: now, empty: { text: reason === "account" ? "Connect an account in Mini to see this." : "Open a team workspace in Mini to see this." } };
+  return {
+    kind: "empty", title, updatedAt: now, empty: { text: reason === "account" ? "Connect an account in Mini to see this." : "Open a team workspace in Mini to see this." },
+    ...(reason === "account" ? { footer: { text: "Connect an account", open: { app: "core", view: "settings", params: { section: "accounts" } } } } : {}),
+  };
 }
 
 /**

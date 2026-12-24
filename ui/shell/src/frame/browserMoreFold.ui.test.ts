@@ -32,7 +32,7 @@ const APP_MENU: ToolbarMenuEntry[] = [
   { id: "s2", kind: "sep" },
   { id: "zoom", kind: "zoom", label: "Zoom", sub: "100%" },
   { id: "menu:copyLink", label: "Copy link" },
-  { id: "menu:share", label: "Share page…" },
+  { id: "menu:share", label: "Send to…" },
   { id: "menu:openSystem", label: "Open in system browser" },
   { id: "menu:find", label: "Find in page" },
   { id: "page:askPage", label: "Ask Agent about Page" },

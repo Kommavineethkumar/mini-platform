@@ -75,6 +75,58 @@ it("keeps focus on an event moved to another day, or past its neighbour, with Al
   expect(at()).toBe("b");
 });
 
+it("says the keys that move an event on the event, and in a line that shows only while the keyboard is on it", async () => {
+  await act(() => render(<Page start={[occ("a", d(0), 9), occ("b", d(0), 11, { readOnly: true })]} />, root));
+  const a = need(root.querySelector<HTMLElement>('[data-event="a"]')), b = need(root.querySelector<HTMLElement>('[data-event="b"]'));
+  expect(a.title).toContain("Alt+");
+  expect(a.getAttribute("aria-keyshortcuts")).toContain("Alt+Shift+ArrowDown");
+  act(() => a.focus());
+  const end = () => root.querySelector('[data-event="a"] .ev-time')?.textContent;
+  const before = end();
+  press("ArrowDown", { altKey: true, shiftKey: true });
+  expect(end()).not.toBe(before);
+  // One that cannot be moved promises nothing.
+  expect(b.title).toBe("");
+  expect(b.hasAttribute("aria-keyshortcuts")).toBe(false);
+  expect(root.querySelector(".keys-line")?.textContent).toContain("Change its length with");
+  const css = readFileSync("src/styles.css", "utf8");
+  expect(css).toMatch(/\.keys-line \{ display: none;/);
+  expect(css).toMatch(/\.grid:has\(\.ev-body\[aria-keyshortcuts\]:focus-visible\) \.keys-line \{ display: block; \}/);
+});
+
+function Slips() {
+  const page = useRef<HTMLElement>(null);
+  const [rows, setRows] = useState(["a", "b", "c"]);
+  const [writing, setWriting] = useState(false);
+  useKeepFocus(page);
+  // As Fit my tasks does: every button is off while the block is taken away, and the row goes before they are on again.
+  const drop = async (id: string) => { setWriting(true); await Promise.resolve(); setRows((all) => all.filter((x) => x !== id)); await new Promise((r) => setTimeout(r, 0)); setWriting(false); };
+  return <main ref={page}>
+    <div class="bar"><button type="button" role="tab" aria-selected="true">Week</button></div>
+    <aside class="fit-panel" tabIndex={-1}><div class="fit-body">
+      {rows.length > 0 && <ul>{rows.map((id) => <li key={id}><button type="button" disabled={writing}>Move {id}</button><button type="button" disabled={writing} onClick={() => void drop(id)}>Drop {id}</button></li>)}</ul>}
+      <button type="button" disabled={writing}>Show all</button>
+    </div></aside>
+  </main>;
+}
+
+it("stays in Fit my tasks when a row there goes: on the same button of the next one, else in the panel", async () => {
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  await act(() => render(<Slips />, root));
+  const drop = async (id: string) => {
+    const b = need([...root.querySelectorAll<HTMLButtonElement>("button")].find((x) => x.textContent === `Drop ${id}`));
+    act(() => b.focus());
+    await act(async () => { b.click(); await new Promise((r) => setTimeout(r, 10)); });
+  };
+  await drop("b");
+  expect(document.activeElement?.textContent).toBe("Drop c");
+  await drop("c");
+  expect(document.activeElement?.textContent).toBe("Drop a");
+  await drop("a");
+  expect(document.activeElement?.textContent).toBe("Show all");
+  vi.restoreAllMocks();
+});
+
 it("goes to the next event of the day after the one in hand is deleted, else to the view switch", async () => {
   await act(() => render(<Page start={[occ("a", d(0), 9), occ("b", d(0), 11)]} />, root));
   const remove = (id: string) => {

@@ -45,7 +45,7 @@ it("offers the selection's steps on a right-click with words selected, and leave
   expect((await rightClick('[data-b="0"]')).defaultPrevented).toBe(false);
   document.getSelection()?.selectAllChildren(root.querySelector('[data-b="0"]') as Element);
   expect((await rightClick('[data-b="0"]')).defaultPrevented).toBe(true);
-  expect(labels()).toEqual(["Copy", "Copy with source", "Copy link to this passage", "Ask the agent about the selection", "Save selection to Notes"]);
+  expect(labels()).toEqual(["Copy", "Copy with source", "Copy link to this passage", "Ask the agent about the selection", "Save selection to Notes", "Send to…"]);
   await press("Copy link to this passage");
   expect(copyPassage).toHaveBeenCalledExactlyOnceWith("t", "link", "Pick the plan that fits.", { tabId: "t" });
   expect(root.querySelector(".popup")).toBeNull();

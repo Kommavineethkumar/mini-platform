@@ -104,6 +104,8 @@ export const lab = {
   repliesError: undefined as Error | undefined,
   /** The rooms the page opened, by name. */
   opened: [] as string[],
+  /** What each of them was opened with. */
+  openedWith: {} as Record<string, { notifySetConfirmation?: boolean } | undefined>,
   /** Set to refuse the Only me room, as when it cannot be opened. */
   privateError: undefined as Error | undefined,
   /** The item the view names for the team, each time it said another, and whoever opens a teammate's key. */
@@ -149,8 +151,9 @@ export const sdkMock = (real: object) => ({
     },
     intents: { send: (req: unknown) => lab.sendIntent(req) },
     collab: {
-      room: async (name: string) => {
+      room: async (name: string, options?: { notifySetConfirmation?: boolean }) => {
         lab.opened.push(name);
+        lab.openedWith[name] = options;
         if (name === "schedule") return lab.shared;
         if (name === "schedule-replies") {
           if (lab.repliesError) throw lab.repliesError;
@@ -229,6 +232,7 @@ export function setUp(now: number, width = 1200) {
   lab.whichError = undefined;
   lab.busyError = undefined;
   lab.opened = [];
+  lab.openedWith = {};
   lab.privateError = undefined;
   lab.sharedItems = [];
   lab.onShared = undefined;

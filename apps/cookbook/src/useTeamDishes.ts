@@ -9,6 +9,7 @@ import { type Dish, readDish } from "./dish";
 import { counted, listed } from "./sentences";
 import { myName, type Person, same } from "./shared";
 import { lostWishes, readTeamDishes, TEAM_DISHES, TEAM_DISHES_MAX, type TeamDish, teamDishKey, teamDishProblem, type TeamEntry, type TeamOp, type TeamRow, type TeamValue, wishKey } from "./teamDishes";
+import { told } from "./told";
 import { placeName, problem, roomError, useTeamRoom } from "./useTeamRoom";
 
 export interface TeamDishes {
@@ -81,6 +82,7 @@ export function useTeamDishes(team: CollabScope | undefined): TeamDishes | undef
       });
       if (have.length + made.filter((m) => !m.was).length > TEAM_DISHES_MAX) throw problem(`The team can keep up to ${TEAM_DISHES_MAX} dishes together. Take some off first.`, "conflict");
       await send([...lostWishes(all()), ...made.map((m): TeamOp => ({ op: "set", id: m.key, value: m.value }))]);
+      told({ dishes: made.every((m) => m.was) ? "shared a newer version of a dish" : made.length === 1 ? "shared a dish" : `shared ${made.length} dishes` });
       const [one] = fresh, newer = made.length === 1 && made[0]?.was, what = fresh.length <= 3 ? listed(fresh.map((f) => f.dish.name)) : counted(fresh.length, "dish", "dishes");
       return {
         message: `${newer ? `Your newest ${what} is shared now.` : `Shared ${what}.`}${fresh.length === 1 && one?.dish.short ? ` ${HIDDEN_STEPS}` : ""}`,
@@ -101,6 +103,7 @@ export function useTeamDishes(team: CollabScope | undefined): TeamDishes | undef
       const key = teamDishKey(id), value = valueAt(key);
       if (!value) throw problem(GONE_DISH, "not_found");
       await send([{ op: "del", id: key }]);
+      told({ dishes: "took a dish off" });
       return { message: `Took ${name} off the shared dishes.`, undo: () => send([{ op: "set", id: key, value }]) };
     },
   };
