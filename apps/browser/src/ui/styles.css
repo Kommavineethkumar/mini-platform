@@ -408,6 +408,10 @@ section:first-child > .start-sec { padding-top: var(--sp-1); }
    written on it takes the paper's ink and not the theme's: a quiet ink (4.5:1 or more on all three papers), a line, and a link. */
 .reader { --reader-soft: color-mix(in srgb, currentColor 78%, transparent); --reader-link: #1f5fd1; --line: color-mix(in srgb, currentColor 24%, transparent); } /* style-ok: the kit's light --link, for light and sepia paper in either theme */
 .reader.dark { --reader-link: var(--link); }
+/* Light or sepia paper in the dark theme: the controls on it (length switch, tick boxes, buttons, search) take the light theme's ink, or they
+   would be pale grey on white. The dark paper does the same the other way round through the kit's own .dark. */
+.dark .reader:not(.dark) { color-scheme: light; --ground: #fafafb; --side: #f2f2f3; --raised: #fff; --field: #fff; --pill: #fff; --ink: #111216; --ink2: #24262d; --muted: #545663; --faint: #636572; --ink-fill: #111216; --on-ink: #fff; --link: #1f5fd1; --hair: rgba(0,0,0,.10); --hair2: rgba(0,0,0,.16); --hair3: rgba(0,0,0,.24); --fill: rgba(0,0,0,.035); --fill2: rgba(0,0,0,.055); --press: rgba(0,0,0,.065); --hover: rgba(0,0,0,.035); --sel: rgba(0,0,0,.06); --highlight: transparent; --pill-shadow: 0 0 0 1px rgba(0,0,0,.14), 0 1px 1.5px rgba(0,0,0,.07); --card-shadow: 0 0 0 .5px rgba(0,0,0,.16), 0 1px 2px rgba(0,0,0,.06); --pop-shadow: 0 0 0 .5px rgba(0,0,0,.15), 0 2px 6px rgba(0,0,0,.05), 0 22px 56px -16px rgba(0,0,0,.26); } /* style-ok: the kit's light values, for paper that stays light in either theme */
+.dark .reader:not(.dark) .mini-seg .thumb { background: var(--raised); }
 .reader .cap { color: var(--reader-soft); }
 .reader .ib.mini-ib, .reader .ib.mini-ib:hover:not(:disabled) { color: inherit; }
 .reader .ib.mini-ib:hover:not(:disabled) { background-color: color-mix(in srgb, currentColor 10%, transparent); }
@@ -424,12 +428,12 @@ section:first-child > .start-sec { padding-top: var(--sp-1); }
 /* The article's own type, at the weight of one class: the highlights rail and the rewrite sit inside the Reader and set their own. */
 .reader :where(p) { line-height: 1.7; margin: 0 0 1.05em; }
 .reader :where(h2, h3, h4, h5, h6) { line-height: 1.25; margin: 1.5em 0 .5em; }
-.reader :where(blockquote) { margin: 0 0 1.05em; padding: .1em 0 .1em 1em; border-left: 3px solid var(--line); color: var(--reader-soft); font-style: italic; line-height: 1.65; }
+.reader :where(blockquote) { margin: 0 0 1.05em; padding: .1em 0 .1em 1em; border-left: 3px solid var(--line); color: var(--reader-soft); font-style: italic; line-height: 1.65; } /* style-ok: grows with the article size */
 .reader :where(pre) { margin: 0 0 1.05em; padding: .8em 1em; border-radius: var(--r-md); background: rgba(127,127,127,.14); overflow: auto; font: .85em/1.5 var(--mono); }
 .reader-table { margin: 0 0 1.05em; overflow-x: auto; }
 .reader-table:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.reader-table table { width: 100%; border-collapse: collapse; font-size: .88em; line-height: 1.45; font-variant-numeric: tabular-nums lining-nums; }
-.reader-table :is(th, td) { padding: .5em .9em .5em 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.reader-table table { width: 100%; border-collapse: collapse; font-size: .88em; line-height: 1.45; font-variant-numeric: tabular-nums lining-nums; } /* style-ok: follows the article size the reader chose */
+.reader-table :is(th, td) { padding: .5em .9em .5em 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; } /* style-ok: grows with the article size */
 .reader-table tbody tr:last-child td { border-bottom: 0; }
 .reader-table th { color: var(--reader-soft); font-weight: var(--fw-semibold); }
 .reader :where(ul, ol) { margin: 0 0 1.05em; padding-left: 1.4em; line-height: 1.65; }
