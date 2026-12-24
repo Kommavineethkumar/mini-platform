@@ -59,6 +59,9 @@ The earlier grep found `dashboard` to have no widgets: that was wrong. It declar
 | `belongings` | new | 1 | `coming` | s m l (m) | sidebar, dashboard | private | list | Filled from returns and warranties ending soon, and what is lent out. A tick box marks a lent thing as back, with Undo (2026-12-24). |
 | `trips` | new | 1 | `next` | s m l (m) | sidebar, dashboard, menubar | private | list | Filled from the next trip: days to go, what is next and what is packed. No booking codes. Until the trip starts, a box adds to its packing list, and in the last three days the card is that list: a ring with what is packed and a tick box for the rest (2026-12-24). A person can have it show one trip: then what is left to pack stands on it with a tick box however far away the trip is (2026-12-24). |
 | `sharedcosts` | new | 1 | `balances` | s m (s) | sidebar, menubar, dashboard | private | list | Filled from your own balance in each group, in words. No button: a payment needs its amount and who paid, and cannot be named beforehand for Undo. |
+| `workouts` | new | 1 | `week` | s m l (m) | sidebar, dashboard | private | list | This week's workouts, or the last one, with a box to write one down. |
+| `invoices` | new | 1 | `waiting` | s m l (m) | sidebar, dashboard | private | list | The invoices still to be paid, overdue ones first. |
+| `watchread` | new | 1 | `underway` | s m l (m) | sidebar, dashboard | private | list | What is under way with its next step, or one idea for the day. |
 
 Total: 24 apps, 20 widgets before, **30** after the audit (10 added in 8 apps: browser 2, builder 1, canvas 1, editor 1, moldable 1, portal 2, vault 1, voice 1), and **32** with the Editor and Voice `recent` widgets of 2026-12-16, and **34** with Voice's `messages` and Notes' `todos` of 2026-12-24 (the small apps marked "new", and Schedule's, the Editor's `changes` and Cookbook's `shopping`, are not in these totals). The Tests app (2026-12-24) adds one more, `testing/tests`. Apps with no widget by design: `browser-chromium`, `island`, `voice-island`.
 
@@ -101,6 +104,9 @@ Read together on 2026-12-24 with an ordinary week of data (`tools/e2e/widgets-ev
 | `belongings/coming` | `storage.kv` | kv: the list of things, never a photo | nothing marked, so all of it is redacted |
 | `trips/next` | `storage.kv` | kv: the list of trips and the next one | nothing marked, so all of it is redacted; the glance is a number of days |
 | `sharedcosts/balances` | `storage.kv` | kv: one summary per group | nothing marked, so all of it is redacted; the glance is a count, never an amount |
+| `workouts/week` | `storage.kv` | kv records of the app's own workouts | nothing marked, so all of it is redacted |
+| `invoices/waiting` | `storage.kv` | kv records of the app's own invoices | every row `private: true`; the glance is a count, never an amount |
+| `watchread/underway` | `storage.kv` | kv records of the app's own titles | nothing marked, so all of it is redacted |
 
 Every `needs` is a subset of the app's own capabilities; no capability was added to any app. The Editor and Voice `recent` widgets (2026-12-16) also use capabilities those apps already declared.
 
