@@ -197,7 +197,7 @@ b.pt-who-name { font-weight: var(--fw-semibold); }
 
 /* A section head inside Mini's shell (kitx PageHead): the shell names the section, so only the summary and actions show. */
 .portal-head.embedded { display: flex; align-items: center; gap: var(--sp-25); min-height: 32px; flex-wrap: wrap; }
-.portal-head-sub { flex: 1; min-width: 0; font-size: var(--fs-sm); }
+.portal-head-sub { flex: 1 1 160px; min-width: 0; font-size: var(--fs-sm); }
 .portal-head-right { display: flex; align-items: center; gap: var(--sp-2); margin-left: auto; }
 
 /* A list row that opens something; actions sit beside it, never inside it. */
@@ -1097,12 +1097,13 @@ details > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-
 :where(.mini-sheet > .db, .mini-dialog > .db) > :where([role="status"]:empty) { position: absolute; }
 /* A section's title keeps its line; the longer words beside it are the ones that wrap. */
 :where(.portal-page) section > div > h3:has(+ .muted) { flex: 0 0 auto; max-width: 60%; }
-/* In a narrow pane the longer words go under the title and its button, instead of a thin column between them. */
+/* In a narrow pane the words beside a title go under it, and under its button, when they do not fit; a short count stays beside it. */
 @container (max-width: 520px) {
   .portal-page section > div:first-child:has(> h3) { flex-wrap: wrap; }
-  .portal-page section > div:first-child > h3:has(~ .muted) { flex: 1 1 50%; max-width: none; }
-  .portal-page section > div:first-child:has(> h3) > span.muted { flex: 1 1 100%; order: 1; }
+  .portal-page section > div:first-child > h3:has(~ .muted) { flex: 0 1 auto; max-width: none; }
   .portal-page section > div:first-child:has(> h3) > span[style*="flex: 1"]:empty { display: none; }
+  .portal-page section > div:first-child > h3:has(~ span[style*="flex: 1"]:empty + *) { flex: 1 1 auto; }
+  .portal-page section > div:first-child:has(> h3):has(> span[style*="flex: 1"]:empty + *) > span.muted { flex: 1 1 100%; order: 1; }
 }
 /* The button after a row's words stands a step away from them. */
 .portal-list > li > strong ~ .btn { margin: var(--sp-05) 0 var(--sp-05) var(--sp-2); }
