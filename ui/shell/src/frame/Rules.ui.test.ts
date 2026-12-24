@@ -161,6 +161,8 @@ describe("the rules a team has", () => {
     await click(button("Change the rule: When a task is added, put it on the team shelf"));
     await click(button("Take this rule out"));
     expect(kept()).toEqual([]);
+    // The keyboard is on the first thing to do now, not nowhere.
+    expect(document.activeElement?.closest(".rules-ideas")).not.toBeNull();
   });
   it("says when a column or a person a rule names is gone, and what a newer Mini wrote", async () => {
     rule("a", { does: [{ do: "give", to: { id: "u_zoe", name: "Zoe" } }] });
@@ -178,8 +180,12 @@ describe("the rules a team has", () => {
     expect(box()?.checked).toBe(true);
     await click(box());
     expect(portal.rooms.rules?.["off-u_me"]?.value).toEqual({ v: 1, off: true });
+    // It stays that way on this device, whatever becomes of the entry.
+    if (portal.rooms.rules) delete portal.rooms.rules["off-u_me"];
+    await act(async () => { rulesHeard.value++; }); await flush(340);
+    expect(box()?.checked).toBe(false);
     await click(box());
-    expect(portal.rooms.rules?.["off-u_me"]).toBeUndefined();
+    expect([portal.rooms.rules?.["off-u_me"], box()?.checked]).toEqual([undefined, true]);
   });
   it("shows a teammate's change while it is open", async () => {
     await open(); rule("a");
@@ -189,6 +195,18 @@ describe("the rules a team has", () => {
 });
 
 describe("what they did", () => {
+  it("is shown when a notice asks for it, also while the rules are open, and leaves a rule that is being written", async () => {
+    rule("a"); await open();
+    const shown = () => must(dialog()).querySelector("[aria-label='Team rules'] [aria-checked=true], [aria-label='Team rules'] [aria-selected=true], [aria-label='Team rules'] [aria-pressed=true]")?.textContent;
+    expect(shown()).toBe("Rules");
+    await act(async () => { openRules(undefined, true); }); await flush();
+    expect(shown()).toBe("What they did");
+    await act(async () => { openRules(); }); await flush();
+    await click([...must(dialog()).querySelectorAll<HTMLElement>("button, [role=radio], [role=tab]")].find((b) => b.textContent === "Rules"));
+    await click(button("Add a rule")); await choose("What the rule does", "say"); await type("The comment", "Hello");
+    await act(async () => { openRules(undefined, true); }); await flush();
+    expect(named<HTMLInputElement>("The comment")?.value).toBe("Hello");
+  });
   const run = (id: string, who: typeof ME, title: string, o: object = {}) => put("ruleruns", `run-${id}`, runValue({ rule: "a", words: "When a task is finished, put it on the team shelf", item: { app: "dev.mini.teamboard", key: id, title }, steps: [{ words: "Put it on the team shelf", ok: true, back: { kind: "shelf" } }], state: "done", who, at: 0, ...o }), who.id);
   it("lists what each did and who set it off, and offers to take back only your own", async () => {
     rule("a"); run("t1", ASHA, "Launch page"); run("t2", ME, "Beta", { steps: [{ words: "Not given to Priya: you may not do that here", ok: false }, { words: "Put it on the team shelf", ok: true, back: { kind: "shelf" } }] });

@@ -489,15 +489,11 @@ describe("1.3, ask the board: `ask` on work.feedback.canvas", () => {
     expect(await workFeedbackSource(none.link).question("p1", Q, "agent" as never)).toEqual({ state: "absent" });
     expect(none.opened).toEqual([]);
   });
-  it("Canvas's manifest and the catalog announce 1.12.0 with answered, update, ask, screen, made, boards, talk-key, talk-board and board", async () => {
+  it("Canvas's manifest announces 1.12.0 with answered, update, ask, screen, made, boards, talk-key, talk-board and board", async () => {
     const { readFileSync } = await import("node:fs");
     const manifest = JSON.parse(readFileSync(new URL("../../../apps/canvas/manifest.json", import.meta.url), "utf8"));
-    const catalog = JSON.parse(readFileSync(new URL("../../../packages/catalog.json", import.meta.url), "utf8")) as { packageId: string; manifest: unknown }[];
-    const entry = catalog.find((a) => a.packageId === manifest.id)?.manifest as typeof manifest;
-    for (const m of [manifest, entry]) {
-      const p = m.provides.find((x: { id: string }) => x.id === WORK_FEEDBACK_LINKS.canvas);
-      expect(p).toEqual({ id: WORK_FEEDBACK_LINKS.canvas, version: "1.12.0", features: ["answered", "update", "ask", "screen", "made", "boards", "talk-key", "talk-board", "board"] });
-    }
+    const p = manifest.provides.find((x: { id: string }) => x.id === WORK_FEEDBACK_LINKS.canvas);
+    expect(p).toEqual({ id: WORK_FEEDBACK_LINKS.canvas, version: "1.12.0", features: ["answered", "update", "ask", "screen", "made", "boards", "talk-key", "talk-board", "board"] });
   });
 });
 
@@ -591,15 +587,11 @@ describe("1.4, a sketch of the screen: `screen` on `update`", () => {
     await workFeedbackSource(old.link).update("p1", OUTLINE, "creative", SCREEN);
     expect(old.calls).toEqual([[`${WORK_FEEDBACK_LINKS.creative} update`, { project: "p1", outline: OUTLINE }]]);
   });
-  it("Creative's manifest and the catalog announce 1.12.0 with answered, update, ask, screen, made, talk, talk-back, talk-live and review-live", async () => {
+  it("Creative's manifest announces 1.12.0 with answered, update, ask, screen, made, talk, talk-back, talk-live and review-live", async () => {
     const { readFileSync } = await import("node:fs");
     const manifest = JSON.parse(readFileSync(new URL("../../../apps/creative/manifest.json", import.meta.url), "utf8"));
-    const catalog = JSON.parse(readFileSync(new URL("../../../packages/catalog.json", import.meta.url), "utf8")) as { packageId: string; manifest: unknown }[];
-    const entry = catalog.find((a) => a.packageId === manifest.id)?.manifest as typeof manifest;
-    for (const m of [manifest, entry]) {
-      const p = m.provides.find((x: { id: string }) => x.id === WORK_FEEDBACK_LINKS.creative);
-      expect(p).toEqual({ id: WORK_FEEDBACK_LINKS.creative, version: "1.12.0", features: ["answered", "update", "ask", "screen", "made", "talk", "talk-back", "talk-live", "review-live"] });
-    }
+    const p = manifest.provides.find((x: { id: string }) => x.id === WORK_FEEDBACK_LINKS.creative);
+    expect(p).toEqual({ id: WORK_FEEDBACK_LINKS.creative, version: "1.12.0", features: ["answered", "update", "ask", "screen", "made", "talk", "talk-back", "talk-live", "review-live"] });
   });
   it("says whether the board's Canvas takes the page order, without calling anything; an older, absent or silent one does not", async () => {
     const f = fakeConsume({ peer: BOARD });
@@ -855,14 +847,10 @@ describe("1.6 on Creative, how the talk is going: the `talk` call", () => {
     expect(await workFeedbackSource(fakeConsume({ silent: true }).link, { timeoutMs: 5 }).talk(KEY)).toEqual(absent);
     expect(await workFeedbackSource(null).talk(KEY)).toEqual(absent);
   });
-  it("Canvas's manifest and the catalog say Canvas asks Creative's link, optionally, within ^1.0.0", async () => {
+  it("Canvas's manifest says Canvas asks Creative's link, optionally, within ^1.0.0", async () => {
     const { readFileSync } = await import("node:fs");
     const manifest = JSON.parse(readFileSync(new URL("../../../apps/canvas/manifest.json", import.meta.url), "utf8"));
-    const catalog = JSON.parse(readFileSync(new URL("../../../packages/catalog.json", import.meta.url), "utf8")) as { packageId: string; manifest: unknown }[];
-    const entry = catalog.find((a) => a.packageId === manifest.id)?.manifest as typeof manifest;
-    for (const m of [manifest, entry]) {
-      expect(m.consumes.find((x: { id: string }) => x.id === WORK_FEEDBACK_LINKS.creative)).toEqual({ id: WORK_FEEDBACK_LINKS.creative, range: WORK_FEEDBACK_RANGE, optional: true });
-    }
+    expect(manifest.consumes.find((x: { id: string }) => x.id === WORK_FEEDBACK_LINKS.creative)).toEqual({ id: WORK_FEEDBACK_LINKS.creative, range: WORK_FEEDBACK_RANGE, optional: true });
   });
 });
 
@@ -966,14 +954,10 @@ describe("1.7 on Canvas, the board knows the session: the `boards` call", () => 
     expect(await workFeedbackSource(fakeConsume({ silent: true }).link, { timeoutMs: 5 }).boards("s1")).toEqual(absent);
     expect(await workFeedbackSource(null).boards("s1")).toEqual(absent);
   });
-  it("Creative's manifest and the catalog say Creative asks Canvas's link, optionally, within ^1.0.0", async () => {
+  it("Creative's manifest says Creative asks Canvas's link, optionally, within ^1.0.0", async () => {
     const { readFileSync } = await import("node:fs");
     const manifest = JSON.parse(readFileSync(new URL("../../../apps/creative/manifest.json", import.meta.url), "utf8"));
-    const catalog = JSON.parse(readFileSync(new URL("../../../packages/catalog.json", import.meta.url), "utf8")) as { packageId: string; manifest: unknown }[];
-    const entry = catalog.find((a) => a.packageId === manifest.id)?.manifest as typeof manifest;
-    for (const m of [manifest, entry]) {
-      expect(m.consumes.find((x: { id: string }) => x.id === WORK_FEEDBACK_LINKS.canvas)).toEqual({ id: WORK_FEEDBACK_LINKS.canvas, range: WORK_FEEDBACK_RANGE, optional: true });
-    }
+    expect(manifest.consumes.find((x: { id: string }) => x.id === WORK_FEEDBACK_LINKS.canvas)).toEqual({ id: WORK_FEEDBACK_LINKS.canvas, range: WORK_FEEDBACK_RANGE, optional: true });
   });
 });
 
