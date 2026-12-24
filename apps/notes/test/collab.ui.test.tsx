@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   toast: vi.fn(),
   /** What this device's storage holds, and the view's listeners (the last one of each). */
   stored: new Map<string, unknown>(), on: new Map<string, (value: unknown) => void>(),
+  toastError: vi.fn(),
   openView: vi.fn(),
   sidebar: new Map<string, (value: { id: string; action: string }) => Promise<unknown>>(),
   request: vi.fn<(method: string, path: string, body?: unknown) => Promise<unknown>>(),
@@ -31,7 +32,7 @@ vi.mock("@mini/sdk", async (actual) => ({
       mocks.sidebar.set(name, cb);
       return () => { mocks.sidebar.delete(name); };
     } },
-    ui: { setTitle: vi.fn(), toast: mocks.toast, openView: mocks.openView },
+    ui: { setTitle: vi.fn(), toast: mocks.toast, toastError: mocks.toastError, openView: mocks.openView },
   },
 }));
 import { createCollabRoom, type CollabDriver, type CollabDriverContext, type CollabDriverEvent, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
@@ -1575,4 +1576,92 @@ it("does not mistake an offline shared Notes cache for an empty library", async 
   const asha = await teammate();
   await asha.update("n_shared", note("n_shared", "A teammate's first note"));
   await vi.waitFor(() => expect(titles()).toEqual(["A teammate's first note"]));
+});
+
+describe("Add to a task… from a team note", () => {
+  const ADD = "Add to a task…";
+  const sent = () => mocks.openView.mock.calls.filter(([o]) => o.app === "dev.mini.teamboard").map(([o]) => o.params);
+  const open = async (role: CollabRole = "member") => {
+    mocks.request.mockImplementation(async (_m, path) => (path === "/api/v1/apps?context=current" ? [{ id: "dev.mini.teamboard", enabled: true }] : undefined));
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "# Launch plan\nNot for the board"));
+    const c = await mount(teamScope(role));
+    await click(host.querySelector(".item"));
+    return { asha, c };
+  };
+
+  it("sends the note's title and the way back, and writes nothing", async () => {
+    await open();
+    const writes = net.log.length;
+    await click(more());
+    await click(moreRow(ADD));
+    expect(sent()).toEqual([{ addWork: { v: 1, id: expect.stringMatching(/^[a-z0-9]{16}$/), at: expect.any(Number), from: "notes", title: "Launch plan", back: { noteId: "n_a" } } }]);
+    expect(net.log).toHaveLength(writes);
+    expect(mocks.toastError).not.toHaveBeenCalled();
+  });
+
+  it("saves what was typed first, so the task gets the title teammates see", async () => {
+    const { asha } = await open();
+    await act(async () => { const ta = textarea(); ta.value = "# Launch plan, spring\nBody"; ta.dispatchEvent(new Event("input", { bubbles: true })); });
+    await click(more());
+    await click(moreRow(ADD));
+    expect(asha.get("n_a")?.value.text).toBe("# Launch plan, spring\nBody");
+    expect(sent()).toEqual([{ addWork: expect.objectContaining({ title: "Launch plan, spring" }) }]);
+  });
+
+  it("sends nothing when the save is refused, and says why", async () => {
+    await open();
+    await act(async () => { const ta = textarea(); ta.value = "Changed"; ta.dispatchEvent(new Event("input", { bubbles: true })); });
+    net.refuseNextWrite();
+    await click(more());
+    await click(moreRow(ADD));
+    expect(sent()).toEqual([]);
+    expect(mocks.toastError).toHaveBeenCalledExactlyOnceWith("This note is not saved yet, so it was not added to a task. Save it, then try again.");
+  });
+
+  it("a viewer can: Board says what they may do there", async () => {
+    await open("viewer");
+    await click(more());
+    await click(moreRow(ADD));
+    expect(sent()).toHaveLength(1);
+  });
+
+  it("is not offered in my personal copy, nor for a new note: nobody else could open those", async () => {
+    await open();
+    await click(host.querySelector(".collab-pill"));
+    await click(byText("Switch to my personal copy"));
+    await click(host.querySelector(".item"));
+    await click(more());
+    expect(moreRow("Copy as Markdown")).toBeTruthy();
+    expect(moreRow(ADD)).toBeUndefined();
+    await click(moreRow("Copy as Markdown"));
+    await click(host.querySelector(".collab-pill"));
+    await click(byText("Back to team"));
+    await click(byLabel("New note"));
+    await click(more());
+    expect(moreRow("Copy as Markdown")).toBeTruthy();
+    expect(moreRow(ADD)).toBeUndefined();
+  });
+
+  it("a task's link to a team note my personal copy does not have says where the note is", async () => {
+    const { asha } = await open();
+    await click(host.querySelector(".collab-pill"));
+    await click(byText("Switch to my personal copy"));
+    await asha.update("n_new", note("n_new", "Written later"));
+    await act(async () => { mocks.on.get("command")?.({ name: "view.params", args: { noteId: "n_new" } }); });
+    await tick();
+    expect(host.textContent).toContain("That note is in your team’s notes, not in your personal copy. Choose Back to team, then open it again.");
+    await act(async () => { mocks.on.get("command")?.({ name: "view.params", args: { noteId: "n_gone" } }); });
+    await tick();
+    expect(host.textContent).toContain("That note no longer exists.");
+  });
+
+  it("says that Board is not installed", async () => {
+    await open();
+    mocks.request.mockImplementation(async () => []);
+    await click(more());
+    await click(moreRow(ADD));
+    expect(sent()).toEqual([]);
+    expect(mocks.toastError).toHaveBeenCalledExactlyOnceWith("Board is not installed here. Install it from the Library, then try again.");
+  });
 });
