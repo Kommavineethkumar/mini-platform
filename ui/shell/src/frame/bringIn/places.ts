@@ -9,7 +9,9 @@ export const APP = {
   notes: { id: "dev.mini.notes", name: "Notes" }, files: { id: "dev.mini.files", name: "Files" },
   editor: { id: "dev.mini.editor", name: "Editor" },
   board: { id: "dev.mini.teamboard", name: "Board" }, spending: { id: "dev.mini.spending", name: "Spending" },
-  people: { id: "dev.mini.keepintouch", name: "Keep in touch" }, tables: { id: "dev.mini.tables", name: "Tables" },
+  people: { id: "dev.mini.keepintouch", name: "Keep in touch" },
+  flashcards: { id: "dev.mini.flashcards", name: "Flashcards" }, cookbook: { id: "dev.mini.cookbook", name: "Cookbook" },
+  belongings: { id: "dev.mini.belongings", name: "Belongings" },
 } as const;
 export type AppKey = keyof typeof APP;
 

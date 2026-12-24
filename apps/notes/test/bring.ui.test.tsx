@@ -9,12 +9,12 @@ import { fakeCtx } from "./fake-ctx";
 import { file, KEEP, NOTION, zip } from "./bring.files";
 
 type Handler = (e: unknown) => void;
-const sdk = vi.hoisted(() => ({ toast: vi.fn(), toastError: vi.fn(), on: new Map<string, Set<(e: unknown) => void>>(), call: vi.fn() }));
+const sdk = vi.hoisted(() => ({ toast: vi.fn(), toastError: vi.fn(), on: new Map<string, Set<(e: unknown) => void>>(), call: vi.fn(), handled: {} as Record<string, (input: unknown) => unknown> }));
 vi.mock("@mini/sdk", () => ({
   mini: {
     context: { workspace: "local:ws_1" }, settings: {}, view: { params: {}, slot: "pane" },
     on: (name: string, h: Handler) => { const all = sdk.on.get(name) ?? new Set(); all.add(h); sdk.on.set(name, all); return () => { all.delete(h); }; },
-    handle: () => () => {}, sidebar: { on: () => () => {} }, typed: () => ({ call: sdk.call }),
+    handle: (name: string, fn: (input: unknown) => unknown) => { sdk.handled[name] = fn; return () => {}; }, sidebar: { on: () => () => {} }, typed: () => ({ call: sdk.call }),
     ui: { setTitle: vi.fn(), toast: sdk.toast, toastError: sdk.toastError, openView: vi.fn() },
   },
 }));
@@ -55,6 +55,15 @@ async function choose(...files: { file: File }[]) {
 const toastAction = async (action: string) => { await act(async () => { for (const h of sdk.on.get("command") ?? []) h({ name: "toast.action", args: { action } }); }); await tick(); };
 
 describe("importing notes", () => {
+  it("opens the window with files brought in from Mini, each with its place in the folder, and adds nothing by itself", async () => {
+    await mount();
+    let said: unknown;
+    const files = ["Trip/Day 1.md", "Trip/Day 2.md"].map((path) => ({ file: new File(["# Hello\n\nSome words."], path.slice(5)), path }));
+    await act(async () => { said = sdk.handled["file.bring"]?.({ id: "1", file: files[0]?.file, files }); });
+    expect(said).toEqual({ taken: true });
+    await vi.waitFor(() => { if (!button("Add 2 notes")) throw new Error(said ? dialog()?.textContent ?? "no window yet" : ""); }, 5_000);
+    expect(live()).toEqual([]);
+  });
   it("shows what it would add before anything changes, adds it with one press, and the toast takes it back", async () => {
     await mount();
     await openImport();

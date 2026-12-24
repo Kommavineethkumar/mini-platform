@@ -1,5 +1,5 @@
 // Bringing in a file of cards: choose it, see what would be added and what is left out and why, then one button.
-import { BringFiles, BringPreview, type BroughtFile, FileRefusal, LastImport, readText, refusalWords } from "@mini/bring";
+import { BringFiles, BringPreview, type BroughtFile, FileRefusal, LastImport, readText, refusalWords, useGiven } from "@mini/bring";
 import { BusyButton, Button, Checkbox, Dialog, ErrorNote, Field, Select } from "@mini/kit";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import type { Tell } from "./App";
@@ -17,7 +17,7 @@ const IN_FILE = "file", NEW = "new";
 const cut = (s: string): string => (s.length > 200 ? `${s.slice(0, 200)}…` : s).replace(/\n/g, " ");
 type Last = Actions["flashcards.import.last.v1"]["output"]["last"];
 
-export function ImportDialog({ decks, tell, refresh, onClose }: { decks: DeckRow[]; tell: Tell; refresh: () => Promise<void>; onClose: () => void }) {
+export function ImportDialog({ decks, brought, tell, refresh, onClose }: { decks: DeckRow[]; /** Files chosen already, in Mini's "Bring something in". */ brought?: BroughtFile[] | undefined; tell: Tell; refresh: () => Promise<void>; onClose: () => void }) {
   const [file, setFile] = useState<{ name: string; text: string } | null>(null);
   const [header, setHeader] = useState<boolean | undefined>(), [sides, setSides] = useState<{ front?: number; back?: number }>({});
   const [where, setWhere] = useState(""), [name, setName] = useState("");
@@ -69,6 +69,8 @@ export function ImportDialog({ decks, tell, refresh, onClose }: { decks: DeckRow
       setFile({ name: picked.file.name, text });
     } catch (e) { setError(refusalWords(e)); }
   }
+
+  useGiven(brought, (given) => { if (!busy) void choose(given); });
 
   async function run(): Promise<void> {
     if (!plan || !file || busy) return;

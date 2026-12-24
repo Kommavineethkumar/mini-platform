@@ -10,12 +10,14 @@ import worker from "../src/worker";
 const shell = vi.hoisted(() => ({
   call: null as null | ((action: string, input: unknown) => Promise<unknown>),
   heard: new Map<string, Set<(v: unknown) => void>>(), params: {} as Record<string, unknown>, title: [] as unknown[],
+  handled: {} as Record<string, (input: unknown) => unknown>,
 }));
 vi.mock("@mini/sdk", async (orig) => {
   const call = (action: string, input: unknown): Promise<unknown> => shell.call?.(action, input) ?? Promise.reject(new Error("No host"));
   return {
     ...await orig<typeof import("@mini/sdk")>(),
     mini: {
+      handle: (name: string, f: (input: unknown) => unknown) => { shell.handled[name] = f; return () => { delete shell.handled[name]; }; },
       call, typed: () => ({ call }), ui: { setTitle: (...t: unknown[]) => { shell.title = t; } },
       on: (name: string, f: (v: unknown) => void) => { const set = shell.heard.get(name) ?? new Set(); shell.heard.set(name, set.add(f)); return () => set.delete(f); },
       onViewParams: (f: (p: Record<string, unknown>) => void) => { f(shell.params); return () => {}; },
@@ -384,6 +386,21 @@ describe("behind More", () => {
     await press("Take them back");
     expect(told()).toContain("Took back 2 entries from bank.csv.");
     expect(host.kv.has("month:2026-11")).toBe(false);
+  });
+  it("shows a file brought in from Mini in the same window, and turns one away while an entry is open", async () => {
+    await add("50 rent");
+    const bring = async (id: string): Promise<unknown> => {
+      let said: unknown;
+      await act(async () => { said = shell.handled["file.bring"]?.({ id, file: new File(["Date,Description,Amount\n2026-11-03,CAFE,-50\n"], "bank.csv") }); });
+      await settle(20);
+      return said;
+    };
+    expect(await bring("1")).toEqual({ taken: true });
+    expect(page()).toContain("1 entry to add");
+    expect(host.kv.has("month:2026-11")).toBe(false);
+    await press("Cancel");
+    await press(/rent/, ".days li button, .days li [tabindex]");
+    expect(await bring("2")).toEqual({ taken: false, why: "Finish or close what is open in Spending first." });
   });
 });
 
