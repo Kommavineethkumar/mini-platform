@@ -102,6 +102,13 @@ describe("a request's four cells in its toast, under Tide", () => {
     expect(req("a").actions?.map((a) => a.label)).toEqual(["Don't allow", "Allow once"]);
   });
 
+  it("puts one dot, not two, before a read that changes nothing", () => {
+    labTide.value = true;
+    pendingRequests.value = [ask("a", card({ undo: { text: "Read only", state: "readonly", source: "mini" } }))];
+    draw();
+    expect(must(shownCells("a").querySelector(".tide-cells-l2"), "line 2").textContent?.replace(/\s+/g, " ")).toBe("Cost: Free ·. Undo: Read only");
+  });
+
   it("Approve does nothing in the first moment after the toast appears, then allows once", async () => {
     labTide.value = true;
     pendingRequests.value = [ask("a")];

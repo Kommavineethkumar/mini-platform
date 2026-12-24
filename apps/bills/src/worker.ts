@@ -5,7 +5,7 @@ import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { type DatesInput, type DatesList, datesInRange, datesRefused, mayReadDates, parseDatesInput } from "@mini/sdk/dates";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import {
-  type Bill, type BillInput, BILLS_MAX, cancelBill, changeBill, findByName, keepBill, nameTaken, newBill, type PaidInput, payBill, paymentsIn, type PriceInput, problem, readBill, resumeBill, toPay,
+  answerPrice, type Bill, type BillInput, BILLS_MAX, cancelBill, changeBill, choosePrice, findByName, hasPrice, keepBill, nameTaken, newBill, type PaidInput, payBill, paymentsIn, type PriceInput, problem, readBill, resumeBill, readInTime, seenPage, toPay,
 } from "./core";
 import { currencyOf, guessCurrency, isCurrency } from "./currencies";
 import { addDays, compareDays, dateText, daysBetween, isDay, localDay, whenText } from "./days";
@@ -15,7 +15,10 @@ import { findScreen, upcomingScreen, upcomingWidget } from "./glances";
 import { billDates } from "./forSchedule";
 import { type Cash, plainMoney, toDecimal } from "./money";
 import { swap, TRIES, values } from "./kv";
-import { add, averageText, type BillOut, billOut, type BillPage, billPage, type CurrencyOut, currencyOut, type Decision, type MonthOut, type Overview, overview, paymentsWord, reminderText, type Say, toComeText, year } from "./outlook";
+import { add, averageText, type BillOut, billOut, type BillPage, billPage, type CurrencyOut, currencyOut, type Decision, type MonthOut, type Overview, overview, paymentsWord, priceChanges, reminderText, type Say, toComeText, year } from "./outlook";
+import { lookAtPages, pageChanged } from "./pageWatch";
+import { paymentsBetween, type PaymentsOut, rangeProblem } from "./payments";
+import type { Look } from "./pricePage";
 import { APP, remind } from "./remind";
 import { questionsFor } from "./asking";
 import { readCopies, readHere } from "./teamCopy";
@@ -35,11 +38,17 @@ export type Actions = FileActions & {
   "bills.list.v1": { input: Record<string, never>; output: Overview & { summary: string } };
   "bills.bill.v1": { input: Which; output: { bill: BillOut } & BillPage };
   "bills.year.v1": { input: Record<string, never>; output: { currency: string; months: MonthOut[] } };
+  "bills.payments.v1": { input: { from: string; to: string }; output: PaymentsOut };
   "bills.add.v1": { input: BillInput; output: Changed };
   "bills.update.v1": { input: { id: string } & BillInput & PriceInput; output: Changed };
   "bills.paid.v1": { input: Which & PaidInput; output: Changed & { dates: string[] } };
   "bills.keep.v1": { input: Which; output: Changed };
   "bills.cancel.v1": { input: Which; output: Changed };
+  "bills.price.choose.v1": { input: Which & { key?: string; none?: boolean }; output: Changed };
+  "bills.price.use.v1": { input: Which & { amount: number }; output: Changed };
+  "bills.price.stays.v1": { input: Which & { amount: number }; output: Changed };
+  "bills.price.look.v1": { input: Record<string, never>; output: { there: boolean; looked: number } };
+  "bills.price.changed.v1": { input: { event: Record<string, unknown> }; output: { ours: boolean } };
   "bills.resume.v1": { input: Which; output: Changed };
   "bills.delete.v1": { input: Which; output: { id: string; name: string; message: string; spending?: string; undo: Undo } };
   "bills.restore.v1": { input: { id: string; change?: number }; output: { id: string; name: string; message: string; spending?: string } };
@@ -106,6 +115,26 @@ async function change(ctx: WorkerCtx, id: string, make: (b: Bill, cash: Cash, da
   }
   throw elsewhere();
 }
+/** Takes in what a page showed, for every bill it is linked to. No change of the person's, so it raises no `rev` and Undo still holds. */
+async function noteLook(ctx: WorkerCtx, url: string, look: Look): Promise<{ again: boolean; news: string[] }> {
+  const day = today(), mine = (await readAll(ctx)).bills.filter((b) => b.page?.url === url && hasPrice(b, day));
+  let again = false;
+  const news: string[] = [];
+  for (const { id } of mine) {
+    const key = KEY + id;
+    for (let i = 0; i < TRIES; i++) {
+      const seen = await values(ctx, [BOOK, key]), { cash } = readBook(seen[BOOK]), b = readBill(seen[key], cash);
+      // Unlinked, or linked to another page, while this one was read.
+      if (b?.page?.url !== url) break;
+      const next = seenPage(b, look, cash, day);
+      if (!(await swap(ctx, seen, [key], { [key]: next }))) continue;
+      if (next.page?.now && !next.page.now.sure) again = true;
+      if (next.page?.now?.sure && next.page.now.amount !== (b.page.now?.sure ? b.page.now.amount : undefined)) news.push(id);
+      break;
+    }
+  }
+  return { again, news };
+}
 const undoOf = (id: string, rev: number) => (title: string): Undo => ({ action: "bills.restore.v1", input: { id, change: rev }, title });
 
 // ---------------------------------------------------------------- words
@@ -155,6 +184,13 @@ export default defineWorker<Actions>({
     return { currency: cash.code, months: year(bills, cash, today()) };
   },
 
+  async "bills.payments.v1"(input, ctx) {
+    const wrong = rangeProblem(input?.from, input?.to);
+    if (wrong) throw problem(wrong);
+    const { bills, cash } = await readAll(ctx);
+    return paymentsBetween(bills, cash, today(), input.from, input.to);
+  },
+
   async "bills.add.v1"(input, ctx) {
     const day = today(), { bills, cash, decided } = await readAll(ctx);
     const b = newBill(newId(), input ?? {}, cash, day), had = nameTaken(bills, b.name);
@@ -200,6 +236,36 @@ export default defineWorker<Actions>({
     const { after, cash, undo } = await change(ctx, await idOf(ctx, input), (b, _cash, day) => cancelBill(b, day)), bill = billOut(after, cash, today());
     return { bill, message: `Marked ${after.name} as cancelled here. The company was not told. That is ${sayIn(cash)(bill.perYear, bill.changesEachTime)} less a year.`, undo: undo(`Take “${after.name}” up again`) };
   },
+
+  async "bills.price.choose.v1"(input, ctx) {
+    const { key, none } = input ?? {};
+    if (key !== undefined && typeof key !== "string") throw problem("Say which price by its key.");
+    const { after, cash, undo } = await change(ctx, await idOf(ctx, input), (b) => choosePrice(b, { key, none: none === true }));
+    const message = none ? `The prices on the page of ${after.name} are not followed.` : key === undefined ? `Bills asks again which price of ${after.name} is yours.` : `Bills tells you when the price of ${after.name} changes on its page.`;
+    return { bill: billOut(after, cash, today()), message, undo: undo(`Take back what was chosen for “${after.name}”`) };
+  },
+
+  async "bills.price.use.v1"(input, ctx) {
+    const { after, cash, undo } = await change(ctx, await idOf(ctx, input), (b, cash, day) => answerPrice(b, input.amount, true, cash, day)), bill = billOut(after, cash, today()), more = await followed(ctx, after, cash);
+    return { bill, ...more, message: said(`Saved the new price of ${after.name}: ${sentence(bill, cash)}`, more), undo: undo(`Give “${after.name}” its old price back`) };
+  },
+
+  async "bills.price.stays.v1"(input, ctx) {
+    const { after, cash, undo } = await change(ctx, await idOf(ctx, input), (b, cash, day) => answerPrice(b, input.amount, false, cash, day)), bill = billOut(after, cash, today());
+    return { bill, message: `${after.name} stays at ${sayIn(cash)(bill.amount, bill.changesEachTime)}. Bills tells you when its page changes again.`, undo: undo(`Ask about the new price of “${after.name}” again`) };
+  },
+
+  async "bills.price.look.v1"(_input, ctx) {
+    const day = today(), { bills } = await readAll(ctx), pages = bills.flatMap((b) => (b.page && !b.page.none && hasPrice(b, day) ? [{ ...b.page, near: !readInTime(b, day) }] : []));
+    return lookAtPages(ctx, pages.map((p) => ({ url: p.url, fresh: !p.read && !p.trouble, late: p.trouble?.why === "unread" || p.near })), (url, look) => noteLook(ctx, url, look), async (ids) => {
+      // One that was answered while it waited is no news any more.
+      const { bills, cash } = await readAll(ctx), news = priceChanges(bills, cash, day).filter((c) => ids.includes(c.id)).length;
+      // It may be seen by others, so it names no bill and no amount. Linking the page was asking to be told.
+      if (news) await ctx.cap("notify", "toast", { text: `${news === 1 ? "1 bill has a new price" : `${news} bills have a new price`} to look at`, action: "Open", view: { viewId: "main" }, deliver: true }).catch(() => { /* the list says it */ });
+    });
+  },
+
+  async "bills.price.changed.v1"(input, ctx) { return { ours: await pageChanged(ctx, input?.event) }; },
 
   async "bills.resume.v1"(input, ctx) {
     const { after, cash, undo } = await change(ctx, await idOf(ctx, input), (b, _cash, day) => resumeBill(b, day)), bill = billOut(after, cash, today());

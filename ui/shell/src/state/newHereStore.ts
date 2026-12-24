@@ -110,7 +110,7 @@ const day = (key: string): string => { const [y, m, d] = key.split("-").map(Numb
 
 const clock = (ts: number): string => new Date(ts).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 /** "Tomorrow at 10:00 AM". */
-function whenMeet(start: number, now: number): string {
+export function whenMeet(start: number, now: number): string {
   const at = new Date(start), from = new Date(now), days = Math.round((Date.UTC(at.getFullYear(), at.getMonth(), at.getDate()) - Date.UTC(from.getFullYear(), from.getMonth(), from.getDate())) / 864e5);
   return `${days <= 0 ? "Today" : days === 1 ? "Tomorrow" : at.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })} at ${clock(start)}`;
 }

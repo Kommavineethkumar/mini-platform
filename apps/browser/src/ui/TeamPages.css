@@ -6,6 +6,9 @@
 .tp-row.read .tp-why { color: var(--muted); }
 .tp-ask { display: flex; flex-direction: column; gap: var(--sp-3); }
 .tp-url { margin-top: var(--sp-1); max-height: 4.5em; overflow-y: auto; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+/* The day a page is needed by: said a little stronger than who added it, and in the colour of a warning from the day itself on. */
+.tp-needed { color: var(--ink2); font-weight: var(--fw-medium); }
+.tp-needed.now { color: var(--warn-ink); }
 .tp-look { list-style-type: ""; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); font-size: var(--fs-sm); }
 .tp-look li { display: flex; gap: var(--sp-2); }
 .tp-look svg { flex: none; margin-top: var(--sp-05); color: var(--warn-ink); }

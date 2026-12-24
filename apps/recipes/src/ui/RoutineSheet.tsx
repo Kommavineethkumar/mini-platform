@@ -20,6 +20,8 @@ import { useFocusBack } from "./focus";
 import { AppTiles, type CatalogueStatus, RunResult } from "./parts";
 import { RunQuestion } from "./RunQuestion";
 import { StartNote } from "./RoutineOffers";
+import { MayDo } from "./MayDo";
+import { pausedToast } from "./PauseAll";
 import { RunBeside } from "./Runners";
 import { WhenChoice, WhenGiven, WhenNote, useRoutineForm } from "./routineForm";
 import { ScheduleMoreControls, tzName, useActiveSheet } from "./scheduleFields";
@@ -125,7 +127,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, ready, onKe
         if (active.current) onSaved();
         return;
       }
-      mini.ui.toast(onEvent ? `Routine saved. It runs ${startWords(r).replace(/^[AW]/, (c) => c.toLowerCase())}` : `Routine saved · ${preview[0] ? `next ${midLine(formatWhen(preview[0], tz, Date.now(), form.timeZone))}` : "scheduled"}`);
+      mini.ui.toast(pausedToast() || (onEvent ? `Routine saved. It runs ${startWords(r).replace(/^[AW]/, (c) => c.toLowerCase())}` : `Routine saved · ${preview[0] ? `next ${midLine(formatWhen(preview[0], tz, Date.now(), form.timeZone))}` : "scheduled"}`));
       onSaved();
       close();
     } catch (e) { showError(explain(e)); } finally { mutating.current = false; setBusy(null); }
@@ -177,6 +179,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, ready, onKe
       <WhenChoice f={f} told={WHEN_LINE} />
       {!routine && <RunBeside team={team} recipe={recipe} />}
       <WhenGiven f={f} title="Inputs" actions={actions} />
+      <MayDo recipe={recipe} actions={actions} values={values} allow={keptAllow()} waits={onEvent} />
 
       <details class="rc-more" open={moreOpen} onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}>
         <summary>More options</summary>

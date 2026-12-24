@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { MONDAY_TO_FRIDAY, workDaysOf } from "../src/focusGoal";
-import { daysToAsk, takenOf, timesThatFit, type Taken } from "../src/planTimes";
+import { awayOf, awayOn, daysToAsk, keptWords, takenOf, timesThatFit, type Taken } from "../src/planTimes";
 
 // 3 June 2026 is a Wednesday.
 const at = (day: number, h: number, m = 0) => new Date(2026, 5, day, h, m).getTime();
@@ -56,4 +56,31 @@ it("goes by the working days Schedule knows, and when they end", () => {
   const work = workDaysOf({ own: true, days: [{ day: "2026-06-06", off: false, hours: [{ start: stamp(6, 8), end: stamp(6, 14) }] }, { day: "2026-06-07", off: true, hours: [] }] });
   expect(suits(none, at(6, 7), 60, work).times).toEqual(["6 9:00", "6 13:00"]);
   expect(suits(none, at(6, 7), 90, work).times).toEqual(["6 9:00"]);
+});
+
+it("puts a time the team keeps free of meetings first, one that the block fits in whole and nobody shares is busy at", () => {
+  const span = (day: number, from: number, to: number, m = 0) => ({ start: at(day, from, m), end: at(day, to) });
+  const offer = (kept: { start: number; end: number }[], taken = none, minutes = 45, now = at(3, 8)) => {
+    const f = timesThatFit(taken, MONDAY_TO_FRIDAY, minutes, now, kept), say = (t: number) => { const d = new Date(t); return `${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`; };
+    return { times: f.times.map(say), kept: f.kept?.map(say), clear: f.clear };
+  };
+  expect(offer([span(4, 10, 12)])).toEqual({ times: ["4 10:00", "3 9:00", "3 13:00"], kept: ["4 10:00"], clear: true });
+  expect(offer([span(3, 14, 16), span(4, 9, 12)])).toEqual({ times: ["3 14:00", "4 9:00", "3 9:00"], kept: ["3 14:00", "4 9:00"], clear: true });
+  // It may begin off the half hour, and a block longer than it does not lie in it.
+  expect(offer([span(4, 9, 10, 15)]).times[0]).toBe("4 9:15");
+  expect(offer([span(4, 9, 10, 15)], none, 60)).toEqual({ times: ["3 9:00", "3 13:00", "4 9:00"], kept: undefined, clear: true });
+  // All day is still a time in the working day, and what has begun is offered from here on.
+  expect(offer([{ start: at(3, 0), end: at(4, 0) }], none, 45, at(3, 10, 5)).times[0]).toBe("3 10:30");
+  // Somebody busy in it: a time that suits both goes before it.
+  expect(offer([span(4, 10, 12)], { mine: [], others: [span(4, 9, 12)] })).toEqual({ times: ["3 9:00", "3 13:00", "4 13:00"], kept: undefined, clear: true });
+  expect(offer([span(6, 10, 12)], none, 45, at(5, 17)).times).toEqual([]);
+  expect([keptWords(1), keptWords(2)]).toEqual(["Your team keeps this free of meetings", "Your team keeps these free of meetings"]);
+});
+
+it("says who is away on a day, by the names Schedule gives, once each", () => {
+  const away = awayOf({ away: [{ person: "Rico", from: "2026-06-04", to: "2026-06-05" }, { person: "Rico", from: "2026-06-04", to: "2026-06-04" }, { person: "Asha", from: "2026-06-04", to: "2026-06-04", yours: true }, { person: " ", from: "2026-06-04", to: "2026-06-04" }, { from: "2026-06-04", to: "2026-06-04" }, { person: "Eve", from: "x", to: "y" }, null] });
+  expect(awayOn(away, at(3, 23, 59))).toBeNull();
+  expect(awayOn(away, at(4, 0))).toEqual({ me: true, names: ["Rico"] });
+  expect(awayOn(away, at(5, 15))).toEqual({ me: false, names: ["Rico"] });
+  for (const bad of [null, {}, { away: "x" }]) expect(awayOf(bad)).toEqual([]);
 });

@@ -28,6 +28,8 @@
 /* Resolved: an outlined pin in its author's colour, so the initials keep their full ink and the shape says it without the colour. */
 .creative-app .pin.done { border: 2px dashed var(--peer, var(--accent)); background: var(--pop); color: var(--ink); }
 
+/* One lane fills a narrow window, so a pin on a card's end edge stands a little further in, whole and pressable, not cut by the screen's edge. */
+.creative-app .lanes.one .pin { --tx: -14px; }
 /* A small dot when something in it is new to you; a ring that breathes when it mentions you. */
 .creative-app .pin-dot { position: absolute; top: -2px; inset-inline-end: -2px; width: 9px; height: 9px; border-radius: var(--r-round); background: var(--accent); box-shadow: 0 0 0 2px var(--raised); /* style-ok: a cut-out ring so the dot reads on any colour */ }
 .creative-app .pin.for-me::after { content: ""; position: absolute; inset: -4px; border-radius: inherit; box-shadow: 0 0 0 2px var(--peer, var(--accent)); /* style-ok: the halo of a pin that mentions you */ opacity: 0; animation: creative-pin-halo var(--dur-loop-slow) var(--ease) infinite; pointer-events: none; }
@@ -90,7 +92,10 @@
   animation: creative-pin-dock var(--dur-enter) var(--ease-pop) both;
 }
 /* The pill keeps clear of what is pressed in that corner: the open recap's last row of buttons, and the last lane's field while there is no recap. */
-.creative-app:has(.pin-dock) .recap-inner { padding-block-end: calc(var(--hit) + var(--sp-4)); }
+/* Over the open recap the pill has a place of its own: beside the buttons at its foot, which stays at the very bottom so no row shows
+   under it. Where the page scrolls as one, the pill has the space below the recap instead. */
+.creative-app:has(.pin-dock) .recap-foot { padding-inline-end: calc(4 * var(--sp-10) + var(--sp-4)); }
+@media (max-width: 760px) { .creative-app:has(.pin-dock) .recap-foot { padding-inline-end: var(--sp-25); } .creative-app:has(.pin-dock) .recap { margin-block-end: calc(var(--hit) + var(--sp-4)); } }
 .creative-app:has(.pin-dock):not(:has(.recap)) .work { margin-block-end: calc(var(--hit) + var(--sp-4)); }
 .creative-app .pin-dock-add, .creative-app .pin-dock-list { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit); padding: 0 var(--sp-25) 0 var(--sp-15); border: 0; border-radius: var(--r-pill); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); font-weight: var(--fw-medium); cursor: pointer; transition: background-color var(--dur-fast) var(--ease); }
 .creative-app .pin-dock-list { min-width: var(--hit); padding: 0 var(--sp-15); justify-content: center; background: var(--fill); font-variant-numeric: tabular-nums; position: relative; }
@@ -105,13 +110,14 @@
 .creative-app .pin-error { position: fixed; inset-block-end: var(--sp-4); inset-inline-start: var(--sp-4); margin: 0; padding: var(--sp-1) var(--sp-25); border-radius: var(--r-pill); background: var(--pop); box-shadow: var(--pill-shadow); color: var(--muted); font-size: var(--fs-sm); }
 
 /* -------------------------------------------------------------- a thread (inside a kit Popover, so not under .creative-app) */
+/* Each stack here is one column no wider than the popover (minmax(0, 1fr)): a long card name or comment is cut or wraps, and never pushes the rest past the edge. */
 .pin-on { margin: 0; font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pin-thread { display: grid; gap: var(--sp-2); padding: var(--sp-25); }
+.pin-thread { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); padding: var(--sp-25); }
 .pin-thread-head { display: flex; align-items: center; gap: var(--sp-2); }
 .pin-thread-head > .pin-on { flex: 1; min-width: 0; }
 .pin-done { margin: 0; display: inline-flex; align-items: center; gap: var(--sp-05); font-size: var(--fs-sm); }
 .pin-resolve { color: var(--ok, var(--ink)); }
-.pin-msgs { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-25); max-height: 260px; overflow-y: auto; overscroll-behavior: contain; }
+.pin-msgs { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-25); max-height: 260px; overflow-y: auto; overscroll-behavior: contain; }
 .pin-msg { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--sp-15); align-items: start; animation: creative-pin-msg var(--dur-enter) var(--ease) both; animation-delay: calc(var(--i, 0) * var(--t-stagger) * 2); }
 .pin-msg-who { margin: 0; font-size: var(--fs-sm); }
 .pin-msg-who > .muted { font-size: var(--fs-meta); }
@@ -121,7 +127,7 @@
 .pin-avatar { display: grid; place-items: center; width: 24px; height: 24px; border-radius: var(--r-round) var(--r-round) var(--r-round) var(--r-2xs); background: var(--peer, var(--accent)); color: var(--on-peer); font-size: var(--fs-micro); font-weight: var(--fw-semibold); }
 .pin-avatar.sm { width: 20px; height: 20px; }
 .pin-writing { margin: 0; display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-sm); }
-.pin-compose { display: grid; gap: var(--sp-1); position: relative; }
+.pin-compose { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); position: relative; }
 .pin-compose > textarea { width: 100%; height: auto; padding-block: var(--sp-1); resize: none; min-height: var(--field-h); field-sizing: content; max-height: 140px; }
 .pin-compose-foot, .pin-thread-foot { display: flex; align-items: center; gap: var(--sp-1); }
 .pin-thread-foot { justify-content: space-between; }
@@ -129,19 +135,19 @@
 .pin-problem { color: var(--danger-ink); font-size: var(--fs-sm); margin: 0; }
 .pin-delete { color: var(--muted); }
 .pin-people { position: absolute; inset-inline: 0; bottom: calc(100% + var(--sp-05)); margin: 0; padding: var(--sp-05); list-style: none; border-radius: var(--r-md); background: var(--pop); box-shadow: var(--menu-shadow); }
-.pin-people > [role="option"] { padding: var(--sp-05) var(--sp-15); border-radius: var(--r-sm); font-size: var(--fs-body); cursor: pointer; }
+.pin-people > [role="option"] { display: flex; align-items: center; min-height: var(--menu-row); padding: 0 var(--sp-15); border-radius: var(--r-sm); font-size: var(--fs-body); cursor: pointer; }
 .pin-people > [role="option"][aria-selected="true"] { background: var(--accent-fill); color: var(--on-accent); }
 
 /* -------------------------------------------------------------- the list of every comment */
-.pin-list { display: grid; gap: var(--sp-1); padding: var(--sp-15); }
+.pin-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); padding: var(--sp-15); }
 .pin-list-head { margin: 0; padding: var(--sp-05) var(--sp-1); display: flex; align-items: baseline; justify-content: space-between; font-size: var(--fs-body); }
 .pin-list-head > .muted { font-size: var(--fs-sm); }
 .pin-list-empty { margin: 0; padding: var(--sp-1); font-size: var(--fs-sm); }
-.pin-list ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-05); max-height: 320px; overflow-y: auto; }
+.pin-list ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-05); max-height: 320px; overflow-y: auto; }
 .pin-row { width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--sp-15); align-items: start; padding: var(--sp-1); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
 .pin-row:hover { background: var(--hover); }
 .pin-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.pin-row-text { display: grid; gap: var(--sp-05); min-width: 0; font-size: var(--fs-sm); }
+.pin-row-text { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-05); min-width: 0; font-size: var(--fs-sm); }
 .pin-row-text > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pin-row-first { color: var(--ink); font-size: var(--fs-body); }
 .pin-row.done .pin-row-first { color: var(--muted); }

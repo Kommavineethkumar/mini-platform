@@ -9,6 +9,7 @@ import { type RoutineRow, api, explain } from "./api";
 import { useHeld } from "./drafts";
 import { BurstLine, type WhenKind, WhenSwitch } from "./EventWhen";
 import { EventTrigger } from "./parts";
+import { PausedNote, pausedToast } from "./PauseAll";
 import { eventCooldown, eventWhen } from "../events";
 import { ScheduleFields, ScheduleMoreControls, useActiveSheet, useScheduleFields } from "./scheduleFields";
 
@@ -139,7 +140,7 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
     try {
       await api.saveRoutine(r);
       if (!active.current) return;
-      mini.ui.toast(onEvent ? `Routine saved. It runs when ${eventWhen(trigger.trim())}` : `Routine saved · ${describeSchedule(form)}`);
+      mini.ui.toast(pausedToast() || (onEvent ? `Routine saved. It runs when ${eventWhen(trigger.trim())}` : `Routine saved · ${describeSchedule(form)}`));
       onSaved();
       close();
     } catch (e) { if (active.current) showError(explain(e)); }
@@ -167,6 +168,7 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
       <TextArea label="Message to send" value={prompt} onInput={setPrompt} rows={4} placeholder="Check what changed since yesterday and tell me." />
       <WhenSwitch value={when} onChange={pickWhen} />
       {onEvent ? <div class="rc-ev-in"><EventTrigger main value={trigger} onChange={pickEvent} /><BurstLine event={trigger} cooldown={cooldown} perDay={perDay} /></div> : <ScheduleFields s={sched} />}
+      <PausedNote />
       <details class="rc-more" open={moreOpen} onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}>
         <summary>More options</summary>
         <div class="rc-more-body">
