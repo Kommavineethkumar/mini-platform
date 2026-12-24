@@ -64,7 +64,8 @@ describe("the switch and the way in", () => {
   it("off: no row in More, nothing kept is read; on: with two headings; a flip shows at once", async () => {
     await start(false);
     await press("More"); expect(find("Arrange the parts…")).toBeUndefined();
-    expect(mini.kv.get).not.toHaveBeenCalled();
+    // Where the note was sent (wayBack.ts) is looked up for every note, whatever this switch says.
+    expect(vi.mocked(mini.kv.get).mock.calls.filter(([key]) => !key.startsWith("way:"))).toEqual([]);
     await flip(true);
     expect(find("Arrange the parts…")).toBeDefined();
     render(null, host);

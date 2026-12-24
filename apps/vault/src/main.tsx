@@ -4,7 +4,7 @@ import { mini, type VaultItemMeta } from "@mini/sdk";
 import { onBroughtFile } from "@mini/sdk/broughtFile";
 import { render } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { alphabets, entropy, filterItems, noMatchTitle, siteUrl, typedSite, generatePassphrase, generatePassword, kindIcon, kindLabel, ownedByMini, passphraseEntropy, passphraseWorth, siteLabel, strength, visibleFilters, type Filter, type Group, type Item } from "./core";
+import { alphabets, entropy, filterItems, noMatchTitle, siteUrl, typedSite, generatePassphrase, generatePassword, kindIcon, kindLabel, passphraseEntropy, passphraseWorth, siteLabel, strength, visibleFilters, type Filter, type Group, type Item } from "./core";
 import { WAIT_HINT_MS, refusalMessage, refusalOf } from "./approval";
 import { SORTS, changedAgo, changedAt, isOldLogin, sortItems, type Sort } from "./age";
 import { changeFromParams, changedSince, isKept, keptFor, saveTarget, savedId, type ChangeParams } from "./changeCore";
@@ -1027,8 +1027,8 @@ export function App() {
               <button type="button" class="item" aria-current={detail?.id === item.id ? "true" : undefined} tabIndex={index === tabRow ? 0 : -1} onFocus={() => setStop(index)} onKeyDown={onListKey} onClick={() => { setStop(index); if (changeStays()) return; setDetail(item); setSaid(`Showing details of ${item.name}.`); }}>
                 <span class="item-icon"><Icon name={kindIcon(item.kind)} size={15} /></span>
                 <span class="item-text">
-                  <strong>{item.name}</strong>{(item.site || item.username) && !ownedByMini(item) && <span class="sr-only">, {kindLabel(item.kind)}, </span>}
-                  <small>{item.site && !ownedByMini(item) ? siteLabel(item.site) : item.username || kindLabel(item.kind)}</small>
+                  <strong>{item.name}</strong>{(item.site || item.username) && <span class="sr-only">, {kindLabel(item.kind)}, </span>}
+                  <small>{item.site ? siteLabel(item.site) : item.username || kindLabel(item.kind)}</small>
                 </span>
                 {reused.has(item.id) && <Chip size="sm" tone="warn" icon="warn">Reused password</Chip>}
                 {item.hasTotp && <Chip size="sm" icon="clock">2FA</Chip>}
@@ -1064,7 +1064,7 @@ export function App() {
                 <IconSwapButton key={detail.id} icon="copy" activeIcon="check" size={13} label="Copy username" activeLabel="Username copied" kind="ghost" onClick={() => copyFromLogin(detail, detail.username ?? "")} />
               </dd></div>}
               <div>
-                <dt>{detail.kind === "api_key" ? "Key" : detail.kind === "note" ? "Note" : ownedByMini(detail) ? "Sign-in" : "Password"}</dt>
+                <dt>{detail.kind === "api_key" ? "Key" : detail.kind === "note" ? "Note" : "Password"}</dt>
                 <dd class="mono masked">
                   <span class="sr-only">Hidden. Stays in the vault; Vault reads only names, sites and short-lived 2FA codes.</span>
                   <span aria-hidden="true">••••••••••••</span>
@@ -1079,14 +1079,14 @@ export function App() {
               <Icon name="warn" size={13} />
               <span>Uses the same password as {reuseNames(reused.get(detail.id) ?? [], own)}. A different password for each site is safer. <small>Vault compares only passwords added while it is open.</small></span>
             </p>}
-            {ownedByMini(detail) ? <p class="changed-note">Mini made this to stay signed in to an organisation, and looks after it. There is nothing to change or delete here.</p> : <div class="detail-actions">
+            <div class="detail-actions">
               {detail.kind === "login" && <Button size="sm" icon="key" class="change-open" onClick={() => startChange(detail, false)}>Change password</Button>}
               <Button size="sm" kind="ghost" icon="edit" title="Opens Settings, Vault, where items are shown and edited" onClick={openVaultSettings}>{detail.kind === "note" ? "Read or edit in Settings" : "Show or edit in Settings"}</Button>
-            </div>}
+            </div>
             </>}
             {detail.kind === "login" && detail.hasTotp && <TotpCard key={detail.id} itemId={detail.id} waitingOn={waitingOn} onCopy={text => copyFromLogin(detail, text)} onMessage={setMessage} />}
             {copiedFrom === detail.id && <p class="beside-note" role="status">Copied for as long as Vault is in view. To paste it in Mini, move Vault to the side and copy it there. <button type="button" class="change-link" onClick={() => openBeside(detail, null)}>Move Vault to the side</button></p>}
-            {!isChanging && !ownedByMini(detail) && <div class="delete-area">
+            {!isChanging && <div class="delete-area">
               {deleteReview?.id === detail.id
                 ? <><span>Delete this item permanently?</span><Button size="sm" kind="danger" onClick={() => removeItem(deleteReview)}>Confirm delete</Button><Button size="sm" kind="ghost" onClick={() => setDeleteId("")}>Cancel</Button></>
                 : <Button size="sm" kind="ghost" icon="trash" class="danger-text" onClick={() => { setDeleteId(detail.id); setSaid(`Delete ${detail.name} permanently? Choose Confirm delete or Cancel.`); }}>Delete</Button>}

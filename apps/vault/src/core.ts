@@ -41,10 +41,8 @@ export function typedSite(text: string): string | null {
   if (/^[a-z][a-z0-9+.-]*:\/\/\S+$/i.test(site)) return site;
   return !/\s/.test(site) && siteUrl(site) ? `https://${site}` : null;
 }
-export const kindLabel = (kind: string): string => kind === "login" ? "Login" : kind === "api_key" ? "API key" : ownedByMini({ kind }) ? "Managed by Mini" : "Secure note";
-/** Mini put it here to stay signed in to an organisation. Vault may list it; changing or deleting it is refused. */
-export const ownedByMini = (item: Pick<Item, "kind">): boolean => item.kind === "portal_token";
-export const kindIcon = (kind: string): string => kind === "login" ? "globe" : kind === "api_key" ? "key" : ownedByMini({ kind }) ? "shield" : "note";
+export const kindLabel = (kind: string): string => kind === "login" ? "Login" : kind === "api_key" ? "API key" : "Secure note";
+export const kindIcon = (kind: string): string => kind === "login" ? "globe" : kind === "api_key" ? "key" : "note";
 const filterOrder: Filter[] = ["login", "api_key", "note", "totp", "old"];
 // A chip is offered only when it would split the list (some items match, not all); the chosen one always stays. "old" also
 // shows when every login is: it is there to say so.
