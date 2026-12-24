@@ -22,7 +22,7 @@ const SETTLE_MS = 300;
 /** The cursor moves with every key; where it rests is what counts. */
 const REST_MS = 500;
 /** A command as Terminal tells it that is all there: not cut, and nothing in it covered. */
-const WHOLE = /^[^…•]{1,299}$/;
+const WHOLE = /^[^…█]{1,299}$/;
 
 interface OpenTab { path: string; mtime: number; kind: string; dirty: boolean; draft?: boolean; unavailable?: boolean }
 export interface BranchFilesDeps {

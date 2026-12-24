@@ -22,7 +22,7 @@ export function BranchMenu({ work, beside }: { work: BranchFiles; beside: boolea
   const show = (e: MouseEvent) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMost(ROWS); setAt({ x: r.left, y: r.top - 6 }); };
   const rows = at ? branchRows(git.branches, current, work.sets(), Date.now(), platformKind() === "windows") : [], shown = rows.length <= most + 1 ? rows : rows.slice(0, most);
   return <>
-    <button type="button" class="sb ed-branch" aria-label={beside ? "Other branches" : `Branch ${current}. See the other branches`} title={beside ? "Other branches" : `Branch ${current}`} aria-haspopup="menu" aria-expanded={!!at} onClick={show}>
+    <button type="button" class={`sb ed-branch${beside ? " ed-branch-more" : ""}`} aria-label={beside ? "Other branches" : `Branch ${current}. See the other branches`} title={beside ? "Other branches" : `Branch ${current}`} aria-haspopup="menu" aria-expanded={!!at} onClick={show}>
       {!beside && name}<Icon name="up" size={11} />
     </button>
     {at && (
