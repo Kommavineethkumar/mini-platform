@@ -141,7 +141,7 @@ export function LineInput({ line, input, label, placeholder, busy, onEnter, onEs
       {!list && shown.hint && !shown.parts.length && <p class="ln-say">{shown.hint}</p>}
       {!list && help && !line.text && <p class="ln-say">{help}</p>}
       {/* There before it has words, so a screen reader hears them come. */}
-      <span id={`${id}-read`} class="sr-only" role="status">{words || (shown.hint ?? "")}</span>
+      <span id={`${id}-read`} class="sr-only" aria-live="polite">{words || (shown.hint ?? "")}</span>
     </div>
   );
 }

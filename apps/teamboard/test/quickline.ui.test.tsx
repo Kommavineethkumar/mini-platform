@@ -69,7 +69,7 @@ it("sends what the line named, and stays ready for the next one", async () => {
   expect(box.value).toBe("Send the slides @Asha Rao ");
   await type(box, "Send the slides @Asha Rao #launch !high Fri");
   expect(await chips()).toEqual(["Asha Rao", "launch", "High", "Fri, Mar 13"]);
-  expect(document.querySelector('.ln [role="status"]')?.textContent).toBe("For Asha Rao. Label launch. Priority High. Due Fri, Mar 13.");
+  expect(document.querySelector('.ln [aria-live]')?.textContent).toBe("For Asha Rao. Label launch. Priority High. Due Fri, Mar 13.");
   await key(box, "Enter");
   expect(sent).toEqual([{ title: "Send the slides", column: "todo", assignee: "user:asha", due: "2026-03-13", labels: ["launch"], fields: { prio: "hi" } }]);
   expect([field("New task in To do").value, document.activeElement === field("New task in To do"), await chips()]).toEqual(["", true, []]);
