@@ -1,6 +1,6 @@
 // Pick several files (Labs): what sits under the list. While rows are picked, what can be done with them; while a job
 // runs, how far it is; once it ends, one line about it with one Undo.
-import { Button, Icon, IconButton, ProgressLine } from "@mini/kit";
+import { Button, Icon, IconButton, ProgressLine, RollingTally } from "@mini/kit";
 import { MoreMenu } from "../MoreMenu";
 import { formatBytes } from "../core";
 import { failedWords, progressWords, resultWords, type JobKind, type JobResult } from "./job";
@@ -22,7 +22,7 @@ export function PickBar({ picks, busy, onMove, onCopy, onRename, onTrash, onCopy
   return <fieldset class="pick-bar" aria-label="Picked items" data-mini-region="file-column/picked" data-mini-region-label="Picked items"
     onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); onClear(); } }}>
     <div class="pick-head">
-      <strong>{count}</strong>{size && <span class="muted">{size}</span>}
+      <strong><RollingTally value={count} /></strong>{size && <span class="muted">{size}</span>}
       <span class="toolbar-grow" />
       {onCompare && <Button size="sm" onClick={onCompare}>Compare</Button>}
       <MoreMenu label="More for picked items" menuLabel="Picked items" groups={[[
