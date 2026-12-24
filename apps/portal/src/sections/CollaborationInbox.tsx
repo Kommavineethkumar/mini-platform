@@ -228,7 +228,7 @@ function InboxRows({ s, org, rows, chats, extra }: { s: Session; org: string; ro
     const destination = mentionDestination(item, s.account, s.org.workspaces, workspaceNames);
     const destinationId = destination ? `${destinationPrefix}-${item.id}` : undefined;
     const opensTask = item.kind === "task_assigned" || item.kind === "task_work" || item.kind === "review_requested";
-    const openLabel = item.kind === "message" ? "Open message" : opensTask ? "Open in Team Board" : "Open thread";
+    const openLabel = item.kind === "message" ? "Open message" : opensTask ? "Open in Board" : "Open thread";
     const sender = item.kind === "message" && typeof words.who === "string" ? words.who.trim() : "";
     const title = noticeTitle(item);
     const conversation = item.kind === "message" && typeof title === "string" ? title.trim() : "";
@@ -358,7 +358,7 @@ function AssignedPlanPreview({ account, person, org, row }: {
     {!view || view.kind === "error" ? <Button size="sm" onClick={() => void open()}>{outcome ? `Read ${what}` : revision ? `Preview ${plan}` : "Read feedback"}</Button> : null}
     {view?.kind === "loading" && <p role="status">Opening the {what}…</p>}
     {view?.kind === "error" && <p role="alert">Mini could not open the {what}. The review may have changed. Try again, or open the task on the board.</p>}
-    {view?.kind === "feedback" && revision && <p>Version {version} · Read-only preview. Open the review in Team Board to record a decision.</p>}
+    {view?.kind === "feedback" && revision && <p>Version {version} · Read-only preview. Open the review in Board to record a decision.</p>}
     {view?.kind === "feedback" && <p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{view.text}</p>}
     {view && <Button size="sm" onClick={close}>{outcome ? "Close decision" : revision ? "Close preview" : "Close feedback"}</Button>}
   </section>;

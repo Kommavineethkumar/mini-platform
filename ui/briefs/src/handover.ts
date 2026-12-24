@@ -39,6 +39,8 @@ const FINISHED = /^Finished\.(?:\s|$)/;
 const READY = /^Ready for review\.(?:\s|$)/;
 const ASKED = /^Asked for approval\.(?:\s|$)/;
 const SENT_BACK = /^Sent back\.(?:\s|$)/;
+/** Nothing else on its first line: "Looks good. @Ana, but the date is wrong" is a comment to be read. */
+const LOOKED = /^Looks good\.(?: @\{[^{}\s]+\})?[ \t]*(?:\n|$)/;
 const WANTED = /^Can I have this back\?(?:\s|$)/;
 
 const mention = (id: string) => `@{${id}}`;
@@ -62,6 +64,8 @@ export const finishedBody = (tell: readonly string[], what = "") =>
   [["Finished.", ...new Set(tell)].map((id, i) => i ? mention(id) : id).join(" "), what.trim()].filter(Boolean).join("\n");
 /** Work that waits for somebody's look, with what to look at. */
 export const readyBody = (reviewer: string, look = "") => [`Ready for review. ${mention(reviewer)}`, look.trim()].filter(Boolean).join("\n");
+/** The answer to `readyBody` when nothing has to change. A look between teammates, not an approval: it moves nothing. */
+export const looksGoodBody = (asker: string) => `Looks good. ${mention(asker)}`;
 /** What an approver should check. It names nobody: Portal itself tells the people who may approve. */
 export const askedBody = (check: string) => `Asked for approval.\n${check.trim()}`;
 /** Why a task was not approved, told to whoever asked. */
@@ -84,6 +88,9 @@ export const wantsBack = (c: HandoverComment): boolean => !c.from && WANTED.test
 export const finishedNote = (c: HandoverComment): string | undefined => noteOf(FINISHED, c);
 /** What to look at in a "Ready for review" note, what to check in a request for approval, and why a task was sent back: the same way. */
 export const readyNote = (c: HandoverComment): string | undefined => noteOf(READY, c);
+/** Did `who` say that the work asked about in this "Ready for review" note looks good, after it was asked? */
+export const saidLooksGood = (comments: readonly HandoverComment[], ask: HandoverComment, who: string): boolean =>
+  comments.some(c => c.author.id === who && c.createdAt >= ask.createdAt && noteOf(LOOKED, c) !== undefined);
 export const askedNote = (c: HandoverComment): string | undefined => noteOf(ASKED, c);
 export const sentBackNote = (c: HandoverComment): string | undefined => noteOf(SENT_BACK, c);
 
@@ -98,11 +105,12 @@ export function approvalSaid(comments: readonly HandoverComment[], status: strin
 }
 
 /**
- * What came of a task somebody handed over: its holder has it, gave it back (with why), or finished it (with what was done).
+ * What came of what somebody asked of a teammate: the holder of a task they gave has it, gave it back (with why) or finished it
+ * (with what was done), or whoever was asked for a look says it looks good.
  * Read from the text alone, for a list that has no author to check; undefined unless it names `giver`.
  */
-export function outcomeNote(body: string, giver: string): { came: "taken" | "returned" | "finished"; note: string } | undefined {
-  const came = TOOK.test(body) ? "taken" : BACK.test(body) ? "returned" : FINISHED.test(body) ? "finished" : undefined;
+export function outcomeNote(body: string, giver: string): { came: "taken" | "returned" | "finished" | "looked"; note: string } | undefined {
+  const came = TOOK.test(body) ? "taken" : BACK.test(body) ? "returned" : FINISHED.test(body) ? "finished" : LOOKED.test(body) ? "looked" : undefined;
   const first = body.split("\n")[0];
   return came && (first.includes(mention(giver)) || first.includes(mention(`user:${giver}`))) ? { came, note: rest(body) } : undefined;
 }
