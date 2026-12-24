@@ -17,6 +17,8 @@ A shared board for sketching with your team: rectangles, ellipses, text and fram
 
 **You can hand things to it** without naming the app, with `mini.intents.send` ([how](../integrating.md#intents-send-to)): `share.text` (Put on a board) and `share.url` (Put on a board).
 
+**It answers `kept.items`**: what it keeps about a page, a chat or a document ([how](../kept-items.md)).
+
 ## List the board kits
 
 `canvas.kit.list.v1`

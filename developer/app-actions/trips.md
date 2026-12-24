@@ -86,6 +86,7 @@ const out = await ctx.invoke("trips.list.v1", {});
 | `next.plan[].note` | string |  |
 | `next.plan[].type` | "flight", "train", "bus", "car", "stay", "ticket", "other" |  |
 | `next.plan[].what` | string | What happens with a booking then, like “Check in” or “Leaves, arrives 12:40”. |
+| `next.plan[].open` | boolean | On a shared trip, a booking that nobody made yet. |
 | `next.plan[].forYou` | boolean | On a shared trip, for a booking that is only for some: whether it is for the person. |
 | `next.plan[].forOthers` | list of strings | On a shared trip, for a booking that is only for some: the names of the others it is for. |
 | `next.packing` | object |  |
@@ -209,6 +210,7 @@ const out = await ctx.invoke("trips.get.v1", {});
 | `bookings[].addedBy` | string | On a shared trip, the teammate who added it. |
 | `bookings[].codeWith` | string | On a shared trip, the teammate who has its code and has not shared it. |
 | `bookings[].onlyYou` | boolean | On a shared trip, whether its code and phone number are known to the person alone. |
+| `bookings[].onlyYours` | "code", "phone" | With onlyYou, when the team knows the other one: which of the two is known to the person alone. |
 | `bookings[].who` | string | On a shared trip, who booked it: an id from “people”. |
 | `bookings[].open` | boolean | On a shared trip, whether nobody booked it yet. |
 | `bookings[].for` | list of strings | On a shared trip, whom it is for: ids from “people”. Left out when it is for everyone who goes. |
@@ -380,6 +382,7 @@ const out = await ctx.invoke("trips.update.v1", { trip: "…" });
 | `places` | string | The places it goes to, like “Florence, Pisa, Lucca”. At most 200 characters. |
 | `note` | string | At most 2000 characters. |
 | `movePlan` | boolean | True to move everything on the plan by as many days as the first day moves. Bookings keep their dates. |
+| `moveOnly` | list of strings | With movePlan, the ids of the only things on the plan to move. Left out: everything. |
 
 **What comes back**
 
@@ -610,6 +613,7 @@ const out = await ctx.invoke("trips.booking.add.v1", { title: "Call the plumber"
 | `booking.addedBy` | string | On a shared trip, the teammate who added it. |
 | `booking.codeWith` | string | On a shared trip, the teammate who has its code and has not shared it. |
 | `booking.onlyYou` | boolean | On a shared trip, whether its code and phone number are known to the person alone. |
+| `booking.onlyYours` | "code", "phone" | With onlyYou, when the team knows the other one: which of the two is known to the person alone. |
 | `booking.who` | string | On a shared trip, who booked it: an id from “people”. |
 | `booking.open` | boolean | On a shared trip, whether nobody booked it yet. |
 | `booking.for` | list of strings | On a shared trip, whom it is for: ids from “people”. Left out when it is for everyone who goes. |
@@ -666,6 +670,7 @@ const out = await ctx.invoke("trips.booking.update.v1", { item: "…" });
 | `booking.addedBy` | string | On a shared trip, the teammate who added it. |
 | `booking.codeWith` | string | On a shared trip, the teammate who has its code and has not shared it. |
 | `booking.onlyYou` | boolean | On a shared trip, whether its code and phone number are known to the person alone. |
+| `booking.onlyYours` | "code", "phone" | With onlyYou, when the team knows the other one: which of the two is known to the person alone. |
 | `booking.who` | string | On a shared trip, who booked it: an id from “people”. |
 | `booking.open` | boolean | On a shared trip, whether nobody booked it yet. |
 | `booking.for` | list of strings | On a shared trip, whom it is for: ids from “people”. Left out when it is for everyone who goes. |

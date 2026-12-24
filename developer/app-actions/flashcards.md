@@ -12,12 +12,15 @@ Learn words, names and facts with cards that come back when it is time. Share a 
 | [Find flashcards](#find-flashcards) | Finds cards by words on either side, in one deck or in all of them. | Reads |
 | [Read a flashcard deck](#read-a-flashcard-deck) | Returns a deck with all its cards and when each comes back. | Reads |
 | [List the flashcards to review now](#list-the-flashcards-to-review-now) | Returns the cards that are ready now, with both sides. | Reads |
+| [See the last import of flashcards](#see-the-last-import-of-flashcards) | Tells which file was imported last and how many cards it added, or that there is none to take back. | Reads |
 | [Add flashcards](#add-flashcards) | Adds 1 to 200 cards to a deck, and makes the deck when there is none with that name. | Changes |
 | [Change a flashcard](#change-a-flashcard) | Changes the text of one card, or pauses it: a paused card is kept but not shown in reviews. | Changes |
 | [Move flashcards to another deck](#move-flashcards-to-another-deck) | Moves cards to another deck that exists. | Changes |
 | [Rename a flashcard deck](#rename-a-flashcard-deck) | Gives a deck another name. | Changes |
 | [Bring back a flashcard deck](#bring-back-a-flashcard-deck) | Brings back a deck that was deleted in the last 30 days, with its cards. | Changes |
 | [Learn more new flashcards today](#learn-more-new-flashcards-today) | Allows 10 more new cards from a deck today, past the usual number for a day. | Changes |
+| [Import flashcards](#import-flashcards) | Adds up to 200 cards from a file to a deck, and makes the deck when there is none with that name. | Changes |
+| [Take back an import of flashcards](#take-back-an-import-of-flashcards) | Takes out the cards one import added. | Changes |
 | [Delete flashcards](#delete-flashcards) | Deletes cards from a deck, with what was learned about them. | Deletes |
 | [Delete a flashcard deck](#delete-a-flashcard-deck) | Deletes a deck and all its cards. | Deletes |
 
@@ -245,6 +248,30 @@ const out = await ctx.invoke("flashcards.review.list.v1", {});
 | `cards[].card.plan` | object |  |
 | `cards[].card.shared` | object |  |
 
+## See the last import of flashcards
+
+`flashcards.import.last.v1`
+
+Tells which file was imported last and how many cards it added, or that there is none to take back.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("flashcards.import.last.v1", {});
+```
+
+It takes nothing.
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `last` | object or null |  |
+| `last.id` | string |  |
+| `last.name` | string |  |
+| `last.at` | integer |  |
+| `last.cards` | integer | At least 0. |
+
 ## Add flashcards
 
 `flashcards.cards.add.v1`
@@ -448,6 +475,76 @@ const out = await ctx.invoke("flashcards.review.more.v1", { deck: "…" });
 | `deck.team.fresh` | integer | Its cards that the person has not begun. At least 0. |
 | `deck.team.begun` | integer | Its cards that the person began today. At least 0. |
 | `deck.team.by` | integer | The day by which the person wants to have begun them all, in days since 1 January 1970. |
+
+## Import flashcards
+
+`flashcards.import.v1`
+
+Adds up to 200 cards from a file to a deck, and makes the deck when there is none with that name. A card whose front the deck already has is not added again. A deck shared with a team is refused, since its cards go to everyone there. Flashcards uses it for its Import window, part by part, so that the whole import can be taken back at once. To add cards you wrote yourself, use Add flashcards.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("flashcards.import.v1", { deck: "…", cards: [ { front: "…", back: "…" } ] });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `import` | string | The import this part belongs to, from the answer to the first part. Leave it out for the first part. |
+| `name` | string | The file's name, to show the person. At most 200 characters. |
+| `deck` (needed) | string | The deck, by its name or its id. A new name makes a new deck. At most 200 characters. |
+| `cards` (needed) | list of objects | At most 200. |
+| `cards[].front` | string | At most 1000 characters. |
+| `cards[].back` | string | At most 1000 characters. |
+| `cards[].paused` | boolean |  |
+| `cards[].plan` | object | How far the card is learned, from a file Flashcards made. Only the person can bring this. |
+| `cards[].plan.k` | "new", "learn", "review" |  |
+| `cards[].plan.step` | integer | 0 to 1. |
+| `cards[].plan.due` | number |  |
+| `cards[].plan.ivl` | number |  |
+| `cards[].plan.ease` | number |  |
+| `cards[].plan.reps` | integer | At least 0. |
+| `cards[].plan.lapses` | integer | At least 0. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `import` | string |  |
+| `deck` | object |  |
+| `deck.id` | string |  |
+| `deck.name` | string |  |
+| `deck.created` | boolean |  |
+| `added` | integer | At least 0. |
+| `alreadyHere` | integer | At least 0. |
+| `undo` | object |  |
+
+## Take back an import of flashcards
+
+`flashcards.import.undo.v1`
+
+Takes out the cards one import added. Cards the person changed, practised or moved since then stay, and so do cards in a deck they shared since.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("flashcards.import.undo.v1", { import: "…" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `import` (needed) | string | The import's id, from Import flashcards or See the last import. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `removed` | integer | At least 0. |
+| `message` | string |  |
 
 ## Delete flashcards
 

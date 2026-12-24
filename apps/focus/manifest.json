@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.focus",
   "name": "Focus",
-  "version": "0.18.0",
+  "version": "0.20.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -44,7 +44,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "See what is next on your Schedule, suggest what to focus on from today's plan in Capital and your Board tasks, and move a task to done or tick a to-do in its note when you press for it"
+      "reason": "See what is next on your Schedule, suggest what to focus on from today's plan in Capital and your Board tasks, and when you press for it move a task to done, tick a to-do in its note or add a line to the note a block came from"
     },
     {
       "id": "schedule",
@@ -1235,6 +1235,47 @@
             }
           }
         }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "focus.task.time.v1",
+      "title": "Time focused on a task",
+      "description": "How many minutes of finished focus blocks were for one Board task, and when the last of them ended, from the blocks kept on this device. With since when older blocks are no longer kept. Answered only to Board and to the person.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "task": {
+            "type": "string",
+            "description": "The task's id on Board."
+          },
+          "expectedWorkspace": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "minutes": {
+            "type": "integer"
+          },
+          "last": {
+            "type": "number",
+            "description": "When the last block ended, in milliseconds."
+          },
+          "since": {
+            "type": "number",
+            "description": "Blocks from before this are no longer counted, in milliseconds."
+          }
+        },
+        "required": [
+          "minutes"
+        ]
       },
       "sideEffect": "none",
       "handler": "worker"

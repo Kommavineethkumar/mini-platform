@@ -12,6 +12,7 @@ Remembers what you own: where it is, its serial number and warranty, and who bor
 | [List belongings for insurance](#list-belongings-for-insurance) | Adds up what the person's things cost, by place, with a plain list (name, serial number, day bought, price) and the same as a CSV file. | Reads |
 | [List all belongings](#list-all-belongings) | Everything the Belongings view shows at once: all things, how many are lent or under warranty, and the places. | Reads |
 | [List deleted belongings](#list-deleted-belongings) | Lists the things and photos deleted in the last 30 days, which can still be brought back. | Reads |
+| [See the last import of belongings](#see-the-last-import-of-belongings) | Tells which file was imported last and how many things it added, or that there is none to take back. | Reads |
 | [See what the team shares](#see-what-the-team-shares) | Lists the things the team in front shares, like a projector, a camera or test phones: who has each one and until when, whether one does not work, where it is kept, who looks after it, who booked it for which days and who asked for it. | Reads |
 | [Add a belonging](#add-a-belonging) | Writes down something the person owns. | Changes |
 | [Change a belonging](#change-a-belonging) | Changes what is written down about one thing, like where it is kept or its serial number. | Changes |
@@ -22,6 +23,9 @@ Remembers what you own: where it is, its serial number and warranty, and who bor
 | [Show a photo in the list](#show-a-photo-in-the-list) | Makes one of a thing's photos the one that shows beside its name in the list. | Changes |
 | [Remove a photo](#remove-a-photo) | Takes a photo off a thing. | Changes |
 | [Bring back a deleted belonging](#bring-back-a-deleted-belonging) | Brings back a deleted thing with its photos and history, or a photo that was removed. | Changes |
+| [Import a list of belongings](#import-a-list-of-belongings) | Adds up to 100 things from a file. | Changes |
+| [Import a photo of a belonging](#import-a-photo-of-a-belonging) | Adds a photo from a file to a thing the same import added. | Changes |
+| [Take back an import of belongings](#take-back-an-import-of-belongings) | Removes the things one import added, with the photos that came along. | Changes |
 | [Choose the currency](#choose-the-currency) | Sets the currency the prices are in. | Changes |
 | [Delete a belonging](#delete-a-belonging) | Deletes a thing with its photos and its history. | Deletes |
 | [Delete for good](#delete-for-good) | Deletes for good everything in the list of deleted things and photos. | Deletes |
@@ -277,6 +281,30 @@ It takes nothing.
 | `deleted[].kind` | "thing", "photo" |  |
 | `deleted[].name` | string | The thing's name. |
 | `deleted[].when` | string | Like “Deleted 3 Nov”. |
+
+## See the last import of belongings
+
+`belongings.import.last.v1`
+
+Tells which file was imported last and how many things it added, or that there is none to take back.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("belongings.import.last.v1", {});
+```
+
+It takes nothing.
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `last` | object or null |  |
+| `last.id` | string |  |
+| `last.name` | string |  |
+| `last.at` | integer |  |
+| `last.things` | integer | At least 0. |
 
 ## See what the team shares
 
@@ -772,6 +800,104 @@ const out = await ctx.invoke("belongings.restore.v1", { id: "<its id>" });
 | Field | Type | What it is |
 | --- | --- | --- |
 | `name` | string |  |
+
+## Import a list of belongings
+
+`belongings.import.v1`
+
+Adds up to 100 things from a file. A thing with the same name, maker, model and serial number as one in the list is not added again. Belongings uses it for its Import window, part by part, so that the whole import can be taken back at once. To add a single thing, use Add a belonging.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("belongings.import.v1", { things: [ { name: "Trip" } ] });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `import` | string | The import this part belongs to, from the answer to the first part. Leave it out for the first part. |
+| `name` | string | The file's name, to show the person. At most 1000 characters. |
+| `things` (needed) | list of objects | At most 100. |
+| `things[].name` | string | What it is, like “Washing machine”. At most 200 characters. |
+| `things[].place` | string | Where it is kept, like Kitchen or Garage. At most 200 characters. |
+| `things[].maker` | string | Like Bosch. At most 200 characters. |
+| `things[].model` | string | Like WAN28281GB. At most 200 characters. |
+| `things[].serial` | string | Serial number. At most 200 characters. |
+| `things[].bought` | string | The day it was bought: YYYY-MM-DD, “today” or “yesterday”. |
+| `things[].from` | string | The shop it came from. At most 200 characters. |
+| `things[].price` | number | What it cost, in the app's currency, without a sign. At least 0. |
+| `things[].returnDays` | integer | How many days after buying it can be returned. Needs “bought”. 0 to 1000. |
+| `things[].returnUntil` | string | Or the last day itself, YYYY-MM-DD. |
+| `things[].warrantyMonths` | integer | How long the warranty is, in months from the day it was bought: 24 for 2 years. Needs “bought”. 0 to 600. |
+| `things[].warrantyUntil` | string | Or the last day itself, YYYY-MM-DD. |
+| `things[].notes` | string | Anything else worth knowing. At most 4000 characters. |
+| `things[].lent` | object | Who has it now. |
+| `things[].lent.to` | string |  |
+| `things[].lent.since` | string | A date like 2026-11-02. |
+| `things[].lent.back` | string | A date like 2026-11-02. |
+| `things[].gone` | string | The day it was sold or gone, like 2026-11-02. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `import` | string |  |
+| `ids` | list of string or nulls | The id each thing got, in the order given, or null for one that is there already. |
+| `undo` | object | How to take this change back: one of Belongings' own actions and its input, with what it does in words. |
+
+## Import a photo of a belonging
+
+`belongings.import.photo.v1`
+
+Adds a photo from a file to a thing the same import added. Belongings uses it for its Import window.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("belongings.import.photo.v1", { import: "…", id: "<its id>", photo: "…", thumb: "…" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `import` (needed) | string | The import the thing came with. |
+| `id` (needed) | string | The thing's id. |
+| `photo` (needed) | string | A JPEG picture as a data address, under 350 KB. At most 500000 characters. |
+| `thumb` (needed) | string | The same as a small square, under 8 KB. At most 8192 characters. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `added` | boolean |  |
+
+## Take back an import of belongings
+
+`belongings.import.undo.v1`
+
+Removes the things one import added, with the photos that came along. Things the person changed since then stay.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("belongings.import.undo.v1", { import: "…" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `import` (needed) | string | The import's id, from Import a list of belongings or See the last import. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `removed` | integer | At least 0. |
+| `message` | string |  |
 
 ## Choose the currency
 

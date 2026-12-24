@@ -2,7 +2,7 @@
 
 <!-- Written by tools/build-actions-list.mjs from the app's manifest. Do not edit this page: change the manifest and run the tool again. -->
 
-Agree on check-in days and on questions of your team’s own, share project check-ins, reply to them, see what is in the way and who is helping, turn a blocker into a task, go round them together, and sign off a release. Its id is `dev.mini.checkin`. How to declare and call an action, and what to do when it fails: [What Mini's apps offer](../actions-list.md).
+Agree on check-in days and on questions of your team’s own, share project check-ins, reply to them, see what is in the way and who is helping, ask a teammate about a blocker and get a one-press answer, turn a blocker into a task, go round them together, and sign off a release. Its id is `dev.mini.checkin`. How to declare and call an action, and what to do when it fails: [What Mini's apps offer](../actions-list.md).
 
 | Action | What it does | |
 | --- | --- | --- |

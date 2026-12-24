@@ -32,6 +32,10 @@ Write down who paid what in a group, and see who owes whom with the fewest payme
 | [Put my share into Spending](#put-my-share-into-spending) | Writes the person's own share of a cost into the Spending app, once, or takes it out again. | Changes |
 | [Delete a group](#delete-a-group) | Deletes a group with all its costs. | Deletes |
 
+**You can hand things to it** without naming the app, with `mini.intents.send` ([how](../integrating.md#intents-send-to)): `share.text` (Add a shared cost).
+
+**It answers `dates.items`**: its dates, which Schedule shows ([how](../dates-items.md)).
+
 ## List groups
 
 `sharedcosts.groups.list.v1`
@@ -465,7 +469,7 @@ const out = await ctx.invoke("sharedcosts.cost.update.v1", { id: "<its id>" });
 | `rate` | string or number | How much one unit of that currency is in the group's currency, like 90.5. |
 | `rateOtherWay` | boolean | True when rate says how much of that currency one unit of the group's currency buys. |
 | `note` | string | At most 500 characters. |
-| `monthly` | boolean | It comes every month, like rent. Nothing is added by itself: the next one is added from it when the person says so. False says that it no longer does. |
+| `monthly` | boolean or integer | It comes every month, like rent. Nothing is added by itself: the next one is added from it when the person says so. False says that it no longer does. A number is the day of the month it comes on. 1 to 31. |
 
 **What comes back**
 
@@ -798,6 +802,7 @@ const out = await ctx.invoke("sharedcosts.payment.add.v1", { to: "…", amount: 
 | `amount` (needed) | string or number | How much, in the group's currency. |
 | `date` | string | The day, like 2026-12-03. Without it, today. |
 | `note` | string | At most 500 characters. |
+| `owed` | boolean | True writes it down only when exactly this is owed now, as sharedcosts.balances.v1 gives it. So nothing is written down twice. |
 
 **What comes back**
 
@@ -1128,6 +1133,7 @@ const out = await ctx.invoke("sharedcosts.entry.restore.v1", { id: "<its id>" })
 | Field | Type | What it is |
 | --- | --- | --- |
 | `id` (needed) | string | The id it had. |
+| `share` | boolean | False when the person's share was not in Spending when it was deleted, so it does not go there now. Undo gives it. |
 
 **What comes back**
 

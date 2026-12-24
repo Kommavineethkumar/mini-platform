@@ -12,6 +12,7 @@ Markdown notes for each workspace, with checklists, #tags and [[links]]. Search,
 | [List to-dos with a date](#list-to-dos-with-a-date) | Lists the open checkboxes in notes whose line names a date between from and to (YYYY-MM-DD, both included), earliest first, each with its note. | Reads |
 | [List to-dos ticked lately](#list-to-dos-ticked-lately) | Lists the checkboxes in notes that were still open at or after a moment and are ticked now, going by the earlier versions Notes keeps of each note. | Reads |
 | [Find a meeting's notes](#find-a-meetings-notes) | Says whether an event on a calendar has its own note, and which note the last time of a repeating event has, with how many to-dos are still open in each and how many decisions this meeting's note holds. | Reads |
+| [Find the note a decision is from](#find-the-note-a-decision-is-from) | Says which of the person's own notes on this device a decision on Board was added from: the note's id and title, never its words. | Reads |
 | [List open to-dos](#list-open-to-dos) | Lists the unticked checkboxes in all notes, each with its note; the notes changed last come first. | Reads |
 | [List notes left alone for a while](#list-notes-left-alone-for-a-while) | Lists the notes nobody has changed for some days, the longest first, to go through and clear out. | Reads |
 | [Back up notes as files](#back-up-notes-as-files) | Gives notes as Markdown files to save, up to 200 notes or about 1 MB in one answer. | Reads |
@@ -239,6 +240,33 @@ const out = await ctx.invoke("notes.meeting.find.v1", { key: "2026-12-28" });
 | `last.openTodos` | number |  |
 | `last.stays` | boolean | true when its to-dos can't be moved, because the person marked the note read only. |
 | `bring` | number | How many things are to be brought up, in the note or waiting for it. Left out when there are none. |
+
+## Find the note a decision is from
+
+`notes.board.source.v1`
+
+Says which of the person's own notes on this device a decision on Board was added from: the note's id and title, never its words. Answers only for a decision added with Add to Board, and only Board or the person. Empty when there is none, or its note is in Trash.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("notes.board.source.v1", { task: "…" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `task` (needed) | string | The id of the task on Board. |
+| `expectedWorkspace` | string | Reject the read if the active workspace has changed. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `note` | object | The note. Left out when there is none. |
+| `note.noteId` | string |  |
+| `note.title` | string |  |
 
 ## List open to-dos
 

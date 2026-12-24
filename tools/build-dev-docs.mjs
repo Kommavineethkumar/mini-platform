@@ -5,6 +5,7 @@
 //   node tools/build-dev-docs.mjs sync        rewrite the generated parts of the pages in place (see below)
 //   node tools/build-dev-docs.mjs check       fail if a generated part is stale, a link is broken, or a page is missing
 //   node tools/build-dev-docs.mjs serve       build, then serve developer/dist on http://127.0.0.1:7430 (--port N)
+//   (both cover developer/actions-list.md and developer/app-actions/, written whole by tools/build-actions-list.mjs)
 //   options: --out DIR (default developer/dist)   --no-check (build even when generated parts are stale)
 //            --dir DIR (pages and order.txt; default developer/, used by tools/build-dev-docs.test.mjs)
 //
@@ -29,12 +30,15 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync,
 import { createServer } from "node:http";
 import { basename, dirname, extname, join, posix, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { stale as staleActions, write as writeActions } from "./build-actions-list.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
 const cmd = ["build", "sync", "check", "serve"].includes(args[0] ?? "") ? args[0] : "build";
 const opt = (n, d) => { const i = args.indexOf(`--${n}`); return i >= 0 ? args[i + 1] : d; };
 const devDir = resolve(opt("dir", join(root, "developer")));
+/** The pages of what Mini's apps offer are of this repo's apps, so another folder of pages (a test's) has none. */
+const ownPages = devDir === join(root, "developer");
 const outDir = resolve(opt("out", join(devDir, "dist")));
 
 // ================================================================ pages
@@ -657,6 +661,7 @@ function loadPages(sdk, { write }) {
 function build({ check }) {
   const sdk = loadSdk();
   const { groups, pages, problems } = loadPages(sdk, { write: false });
+  if (ownPages) problems.push(...staleActions().map((f) => `${f}: an app's actions changed (run: node tools/build-dev-docs.mjs sync)`));
   const known = new Set();
   const rendered = pages.map((p) => ({ p, ...renderMarkdown(p.md, known, p.file) }));
   // links to other pages and anchors
@@ -706,6 +711,7 @@ function build({ check }) {
 if (cmd === "sync") {
   const sdk = loadSdk();
   if (!sdk) { console.error("The typescript package is needed to generate the SDK tables (run pnpm install)."); process.exit(1); }
+  if (ownPages) writeActions();
   const { problems, pages } = loadPages(sdk, { write: true });
   if (problems.length) { console.error(problems.map((p) => `problem: ${p}`).join("\n")); process.exit(1); }
   console.log(`${pages.length} pages synced`);

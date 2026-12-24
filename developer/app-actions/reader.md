@@ -7,6 +7,7 @@ Read PDFs with a floating glass toolbar, Light, Dark, Sepia and HDR modes, and a
 | Action | What it does | |
 | --- | --- | --- |
 | [Get reading preferences](#get-reading-preferences) |  | Reads |
+| [Citation details of PDFs for Notes](#citation-details-of-pdfs-for-notes) | The title, authors, year, publisher, DOI, arXiv id and web address of the PDFs named by path, as the Reader found them in the files or as you corrected them, for a note's reference list. | Reads |
 | [Open a PDF in the Reader](#open-a-pdf-in-the-reader) | Opens a workspace PDF, reads its text and returns its title, page count and whether it has selectable text. | Reads |
 | [About the open PDF](#about-the-open-pdf) | Title, author, page count, current page, reading mode and whether the text could be read (scanned PDFs have none). | Reads |
 | [PDF outline](#pdf-outline) | The PDF's bookmarks with page numbers, or the headings found in the text when it has none. | Reads |
@@ -41,6 +42,30 @@ const out = await ctx.invoke("reader.prefs.get.v1", {});
 It takes nothing.
 
 **What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call reader.prefs.get.v1`.
+
+## Citation details of PDFs for Notes
+
+`reader.cite.details.v1`
+
+The title, authors, year, publisher, DOI, arXiv id and web address of the PDFs named by path, as the Reader found them in the files or as you corrected them, for a note's reference list. Answers only the Notes app acting for you; any other caller gets nothing. Never a document's text.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("reader.cite.details.v1", { paths: [] });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `paths` (needed) | list of strings | At most 100. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `documents` | list |  |
 
 ## Open a PDF in the Reader
 

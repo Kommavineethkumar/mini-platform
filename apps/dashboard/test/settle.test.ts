@@ -60,6 +60,8 @@ describe("what is still open", () => {
     for (const bad of [null, 1, {}, { tasks: [] }, { tasks: [], board: { columns: [] } }]) expect(boardOf(bad)).toBeNull();
     const b = boardOf({ board: { workspace: "Acme", project: null, columns: [{ id: "a", name: "To do" }, { id: "z", name: "Shipped" }], readOnly: true }, tasks: [null, { id: "t", title: " A  task ", columnId: "z", due: "soon", assignee: "bot:me/x", updatedAt: "x" }, { id: "u" }] });
     expect(b).toMatchObject({ doneName: "Shipped", doneColumn: "z", readOnly: true, review: false, place: "Acme", tasks: [{ id: "t", title: "A task", due: "", done: true, bot: true, changed: 0 }] });
+    // A team finishes its tasks on the board itself: none is ticked here.
+    expect(boardOf({ board: { columns: [{ id: "z", name: "Done" }], finishOnBoard: true }, tasks: [] })?.review).toBe(true);
   });
 });
 

@@ -15,6 +15,7 @@ Reusable tasks for Notes, Browser, Terminal, Editor and the Board. Run one with 
 | [Split text into lines](#split-text-into-lines) | Splits a text into its lines as a list, for a step that goes through them one by one. | Reads |
 | [Put texts together under headings](#put-texts-together-under-headings) | Puts several texts and lists together as one Markdown text, each part under its own heading, ready to save as one note. | Reads |
 | [List routines](#list-routines-1) | The routines, with their schedule, next run, whether the host paused them and why, and recent history. | Reads |
+| [List the events routines wait for](#list-the-events-routines-wait-for) | The names of the events that routines which are on wait for, like browser.download.finished. | Reads |
 | [Run a recipe](#run-a-recipe) | Runs a recipe's steps with the given inputs. | Changes |
 | [Save a recipe](#save-a-recipe) | Creates or updates a recipe. | Changes |
 | [Put back a recipe](#put-back-a-recipe) | Puts back a recipe deleted in the last 30 days, or the version a save replaced, as it was. | Changes |
@@ -24,6 +25,7 @@ Reusable tasks for Notes, Browser, Terminal, Editor and the Board. Run one with 
 | [Resume a routine](#resume-a-routine) | Turns a paused routine back on and clears its failure count. | Changes |
 | [Run a routine now](#run-a-routine-now) | Runs a routine now without waiting for its schedule. | Changes |
 | [Put back a deleted routine](#put-back-a-deleted-routine) | Puts a routine deleted in the last 30 days back as it was, with its schedule and run history. | Changes |
+| [Register a routine again](#register-a-routine-again) | Registers a saved routine with Mini's scheduler as it is, which changes nothing about the routine itself. | Changes |
 | [Delete a recipe](#delete-a-recipe) | Deletes one of your recipes, or hides a built-in one. | Deletes |
 | [Delete a routine](#delete-a-routine) | Removes a routine, its schedule and its run history. | Deletes |
 
@@ -118,6 +120,11 @@ const out = await ctx.invoke("recipes.offer.v1", { recipeId: "<its id>" });
 | `daily` | string | Time of day like 08:30. |
 | `days` | list of numbers | Days of the week, 0 = Sunday, with daily. |
 | `weekdays` | boolean |  |
+| `monthly` | string | Once a month at at: a date like 15 (the last day in shorter months), or last day, first monday, last friday, first working day, last working day. |
+| `weeks` | integer | Every N weeks at at, counted from the day from, on that weekday. 1 to 52. |
+| `from` | string | The day weeks counts from, like 2027-01-04. |
+| `once` | string | One day like 2027-01-04, at at. The routine turns itself off after it ran. |
+| `at` | string | Time of day like 09:00 for monthly, weeks and once. 09:00 if left out. |
 | `cron` | string | Five fields, only for a time the others can't say. |
 | `triggerOnEvent` | string | Start when this happens, one of the recipe's events from recipes.find.v1. |
 | `eventInputs` | object | Inputs to fill from what happened, by input name. What fits is filled when left out. |
@@ -302,6 +309,26 @@ It takes nothing.
 | --- | --- | --- |
 | `routines` | list of objects |  |
 
+## List the events routines wait for
+
+`recipes.events.wanted.v1`
+
+The names of the events that routines which are on wait for, like browser.download.finished. An app asks this first, so it tells Recipes only what somebody asked for.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("recipes.events.wanted.v1", {});
+```
+
+It takes nothing.
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `events` | list of strings |  |
+
 ## Run a recipe
 
 `recipes.run.v1`
@@ -407,7 +434,7 @@ const out = await ctx.invoke("recipes.restore.v1", { id: "<its id>", keptAt: 1 }
 
 `recipes.routine.create.v1`
 
-Schedules a routine. Give a recipeId to run a recipe, or a conversationId and prompt to send a heartbeat into a chat. Give exactly one of every, daily or cron, or triggerOnEvent alone for one that runs only when something happens. A routine made by the agent starts in Ask mode at most.
+Schedules a routine. Give a recipeId to run a recipe, or a conversationId and prompt to send a heartbeat into a chat. Give exactly one of every, daily, monthly, weeks, once or cron, or triggerOnEvent alone for one that runs only when something happens. A routine made by the agent starts in Ask mode at most.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
@@ -429,6 +456,11 @@ const out = await ctx.invoke("recipes.routine.create.v1", {});
 | `days` | list of numbers | Days of the week, 0 = Sunday. |
 | `weekdays` | boolean |  |
 | `catchUp` | boolean | Run once after waking if a scheduled run was missed. |
+| `monthly` | string | Once a month at at: a date like 15 (the last day in shorter months), or last day, first monday, last friday, first working day, last working day. |
+| `weeks` | integer | Every N weeks at at, counted from the day from, on that weekday. 1 to 52. |
+| `from` | string | The day weeks counts from, like 2027-01-04. |
+| `once` | string | One day like 2027-01-04, at at. The routine turns itself off after it ran. |
+| `at` | string | Time of day like 09:00 for monthly, weeks and once. 09:00 if left out. |
 | `cron` | string |  |
 | `notify` | "none", "toast", "island", "when-needed" | What a run tells the person: toast (a pop-up after every run), island (that and the island), when-needed (only a run that did not finish or that found what it was to tell) or none (nothing but a failure). If you leave it out: when-needed for a routine that runs only when something happens, else the person's setting. |
 | `mode` | "read", "ask", "full" |  |
@@ -592,6 +624,30 @@ const out = await ctx.invoke("recipes.routine.restore.v1", { id: "<its id>", kep
 | --- | --- | --- |
 | `routine` | object |  |
 | `undo` | object | How to take this change back: one of Recipes' own actions and its input, with what it does in a line. Mini's bar and the Agent's Replay offer it on the person's press. |
+
+## Register a routine again
+
+`recipes.routine.arm.v1`
+
+Registers a saved routine with Mini's scheduler as it is, which changes nothing about the routine itself. Without an id it reads Schedule again for the routines that start before an event. Recipes and Mini call it themselves.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("recipes.routine.arm.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` | string |  |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `armed` | boolean |  |
 
 ## Delete a recipe
 

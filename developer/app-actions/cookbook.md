@@ -9,6 +9,8 @@ Keep the dishes you cook, plan a few dinners for the week, and get one shopping 
 | [Find dishes](#find-dishes) | Lists the person's dishes, or finds those that match words in the name, a tag or an ingredient. | Reads |
 | [Read a dish](#read-a-dish) | Returns one dish with its ingredients, steps and notes. | Reads |
 | [See what the team shares](#see-what-the-team-shares) | Tells what the team in front shares in Cookbook: the dinners of the next seven days with who cooks and who eats along, the shared dishes with who would like them, and what is still to buy on the shared list. | Reads |
+| [Read whole recipes](#read-whole-recipes) | Returns up to 50 dishes with every line as it was written. | Reads |
+| [See the last import of recipes](#see-the-last-import-of-recipes) | Tells which file was imported last and how many dishes it added, or that there is none to take back. | Reads |
 | [See the week's plan](#see-the-weeks-plan) | Returns what is planned for seven days, from today or from another day. | Reads |
 | [See what is not on the shopping list yet](#see-what-is-not-on-the-shopping-list-yet) | Returns the dishes planned for some days and whether what they need is on the shopping list already: new, there, changed (planned for another number of people since) or nothing (no ingredients). | Reads |
 | [Read the shopping list](#read-the-shopping-list) | Returns the shopping list in its groups, with what is ticked. | Reads |
@@ -17,6 +19,8 @@ Keep the dishes you cook, plan a few dinners for the week, and get one shopping 
 | [Add a dish](#add-a-dish) | Keeps a new dish. | Changes |
 | [Change a dish](#change-a-dish) | Changes the fields given and leaves the others. | Changes |
 | [Delete a dish](#delete-a-dish) | Deletes a dish. | Changes |
+| [Import recipes](#import-recipes) | Adds up to 50 dishes from a file. | Changes |
+| [Take back an import of recipes](#take-back-an-import-of-recipes) | Removes the dishes one import added. | Changes |
 | [Plan a dish for a day](#plan-a-dish-for-a-day) | Puts a dish on a day, or a line of the person's own like Leftovers or Eating out. | Changes |
 | [Move a planned dish](#move-a-planned-dish) | Moves something planned to another day, or changes for how many it is. | Changes |
 | [Take something off the plan](#take-something-off-the-plan) | Takes something off a day. | Changes |
@@ -156,9 +160,69 @@ It takes nothing.
 | `toBuy[].name` | string |  |
 | `toBuy[].amount` | string | Like “2” or “200 g”. |
 | `toBuy[].for` | list of strings | What each part of it is for. |
+| `goesShopping` | list of objects | Who said they go shopping for the shared list, the first to go first. |
+| `goesShopping[].who` | string |  |
+| `goesShopping[].when` | string | Like “today at 6:00 PM”. |
 | `untrusted` | object |  |
 | `untrusted.source` | string |  |
 | `untrusted.notice` | string |  |
+
+## Read whole recipes
+
+`cookbook.dishes.export.v1`
+
+Returns up to 50 dishes with every line as it was written. Cookbook uses it to export them; to read one dish, or for another number of servings, use Read a dish.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("cookbook.dishes.export.v1", { ids: [ "…" ] });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `ids` (needed) | list of strings | The ids of the dishes. At most 50. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `dishes` | list of objects |  |
+| `dishes[].id` | string |  |
+| `dishes[].name` | string |  |
+| `dishes[].serves` | integer | At least 0. |
+| `dishes[].minutes` | integer | At least 0. |
+| `dishes[].ingredients` | list of strings |  |
+| `dishes[].steps` | list of strings |  |
+| `dishes[].notes` | string |  |
+| `dishes[].source` | string |  |
+| `dishes[].tags` | list of strings |  |
+
+## See the last import of recipes
+
+`cookbook.import.last.v1`
+
+Tells which file was imported last and how many dishes it added, or that there is none to take back.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("cookbook.import.last.v1", {});
+```
+
+It takes nothing.
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `last` | object or null |  |
+| `last.id` | string |  |
+| `last.name` | string |  |
+| `last.at` | integer |  |
+| `last.dishes` | integer | At least 0. |
 
 ## See the week's plan
 
@@ -451,6 +515,68 @@ const out = await ctx.invoke("cookbook.dish.delete.v1", {});
 | `id` | string |  |
 | `message` | string | What was done, as a sentence. |
 | `undo` | object | How to take this change back: one of Cookbook's own actions and its input. Mini's bar offers it on the person's press. |
+
+## Import recipes
+
+`cookbook.import.v1`
+
+Adds up to 50 dishes from a file. A dish whose name is already in the cookbook is not added again. Cookbook uses it for its Import window, part by part, so that the whole import can be taken back at once. To add a single dish, use Add a dish.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("cookbook.import.v1", { dishes: [ { name: "Trip" } ] });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `import` | string | The import this part belongs to, from the answer to the first part. Leave it out for the first part. |
+| `name` | string | The file's name, to show the person. At most 1000 characters. |
+| `dishes` (needed) | list of objects | At most 50. |
+| `dishes[].name` | string | What it is called. At most 120 characters. |
+| `dishes[].serves` | integer | How many people it is for (4 without it). 1 to 100. |
+| `dishes[].minutes` | integer or null | Minutes from start to table. At least 1. |
+| `dishes[].ingredients` | list of strings | One ingredient in each, as a person would write it: 200 g paneer, cubed. |
+| `dishes[].steps` | list of strings | One step in each. |
+| `dishes[].notes` | string or null |  |
+| `dishes[].source` | string or null | The web page it came from, http or https only. |
+| `dishes[].tags` | list of strings | A few short words, like quick or soup. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `import` | string |  |
+| `added` | integer | At least 0. |
+| `alreadyHere` | integer | At least 0. |
+| `undo` | object | How to take this change back: one of Cookbook's own actions and its input. Mini's bar offers it on the person's press. |
+
+## Take back an import of recipes
+
+`cookbook.import.undo.v1`
+
+Removes the dishes one import added. Dishes the person changed since then stay, and so do dishes planned for today or later.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("cookbook.import.undo.v1", { import: "…" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `import` (needed) | string | The import's id, from Import recipes or See the last import. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `removed` | integer | At least 0. |
+| `message` | string |  |
 
 ## Plan a dish for a day
 

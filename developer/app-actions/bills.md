@@ -2,7 +2,7 @@
 
 <!-- Written by tools/build-actions-list.mjs from the app's manifest. Do not edit this page: change the manifest and run the tool again. -->
 
-See which subscriptions and bills come out next, what they cost in a year, and when to cancel before they renew. In a team, also what the team pays for, who looks after it and what to keep. Its id is `dev.mini.bills`. How to declare and call an action, and what to do when it fails: [What Mini's apps offer](../actions-list.md).
+See which subscriptions and bills come out next, what they cost in a year, and when to cancel before they renew. In a team, also what the team pays for, who looks after it, what to keep and what somebody asks for. Its id is `dev.mini.bills`. How to declare and call an action, and what to do when it fails: [What Mini's apps offer](../actions-list.md).
 
 | Action | What it does | |
 | --- | --- | --- |
@@ -10,7 +10,7 @@ See which subscriptions and bills come out next, what they cost in a year, and w
 | [List all bills](#list-all-bills) | Lists every subscription and regular bill with its amount, next date and what it costs in a year, cancelled ones too, and what they cost together. | Reads |
 | [See one bill](#see-one-bill) | Returns one bill with its past payments, the prices it has had and what it has cost this year. | Reads |
 | [See the next 12 months](#see-the-next-12-months) | Returns this month and the eleven after it, each with its total and its bills. | Reads |
-| [See the team's subscriptions](#see-the-teams-subscriptions) | Lists the subscriptions the team in front shares: what each costs and how often, when it renews, whether it is to be kept or cancelled and by which day, who looks after it and who uses it. | Reads |
+| [See the team's subscriptions](#see-the-teams-subscriptions) | Lists the subscriptions the team in front shares: what each costs and how often, when it renews, whether it is to be kept or cancelled and by which day, who looks after it and who uses it; and, in “askedFor”, the ones somebody asks the team to pay for. | Reads |
 | [Add a bill](#add-a-bill) | Adds a subscription, a regular bill, or one that comes once, which the person has to pay. | Changes |
 | [Change a bill](#change-a-bill) | Changes the fields given and leaves the others. | Changes |
 | [Mark a bill as paid](#mark-a-bill-as-paid) | Marks a bill the person pays by hand as paid, or writes down what a payment came to for a bill that changes each time. | Changes |
@@ -261,7 +261,7 @@ It takes nothing.
 
 `bills.team.v1`
 
-Lists the subscriptions the team in front shares: what each costs and how often, when it renews, whether it is to be kept or cancelled and by which day, who looks after it and who uses it. Use this when the person asks what the team pays for, what renews soon or who uses something. It is read from the copy on this computer, so give the day in “readOn” when it is not today. It changes nothing, and Mini pays and cancels nothing. The person's own bills are in “bills.list.v1”.
+Lists the subscriptions the team in front shares: what each costs and how often, when it renews, whether it is to be kept or cancelled and by which day, who looks after it and who uses it; and, in “askedFor”, the ones somebody asks the team to pay for. Use this when the person asks what the team pays for or is asked for, what renews soon or who uses something. It is read from the copy on this computer, so give the day in “readOn” when it is not today. It changes nothing, and Mini pays and cancels nothing. The person's own bills are in “bills.list.v1”.
 
 **Changes nothing. Nobody is asked.**
 
@@ -297,6 +297,18 @@ It takes nothing.
 | `subscriptions[].costBefore[].until` | string | The day the price changed, YYYY-MM-DD. |
 | `subscriptions[].usedBy` | list of strings |  |
 | `subscriptions[].notNeededBy` | list of strings |  |
+| `askedFor` | list of objects | What somebody asks the team to pay for; nobody pays for these yet. |
+| `askedFor[].key` | string | The entry in the team's list. |
+| `askedFor[].name` | string |  |
+| `askedFor[].cost` | number | What it would cost each time. |
+| `askedFor[].currency` | string |  |
+| `askedFor[].howOften` | string |  |
+| `askedFor[].askedBy` | string | “You”, or a teammate's name. |
+| `askedFor[].askedOn` | string | YYYY-MM-DD. |
+| `askedFor[].whatFor` | string |  |
+| `askedFor[].wouldUse` | list of strings | Who said they would use it. |
+| `askedFor[].notNeededBy` | list of strings | Who said they do not need it. |
+| `askedFor[].notNow` | string | Who said not now, when somebody did. |
 | `count` | integer | How many there are, also when fewer are given. |
 | `untrusted` | object |  |
 | `untrusted.source` | string |  |

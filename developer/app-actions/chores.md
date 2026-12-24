@@ -102,6 +102,10 @@ It takes nothing.
 | `chores[].lastDone` | string | YYYY-MM-DD. |
 | `chores[].lastDoneBy` | list of strings | “You” for the person. |
 | `chores[].turn` | string | Whose turn it is, “You” for the person. Missing when nobody takes turns on it or all of them are away. |
+| `chores[].asksForHand` | object | Whoever has the turn asks someone else to do it this time, and nobody has offered yet. |
+| `chores[].asksForHand.name` | string |  |
+| `chores[].asksForHand.note` | string | Their own words with it. |
+| `chores[].doneFor` | string | Who asked, when “turn” does it for them this time. |
 | `chores[].takeTurns` | list of strings | Everyone who takes turns, whoever is next first. |
 | `chores[].away` | list of objects | Those who take turns but are away now. |
 | `chores[].away[].name` | string |  |

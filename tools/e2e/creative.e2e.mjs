@@ -139,6 +139,31 @@ try {
     await dark.page.close();
   });
 
+  await check("asks which session the words another app sent go into, and adds them there with the way back", async () => {
+    const source = "Source: [On budgets](https://example.com/budgets)";
+    const words = { intent: "share.text", from: "dev.mini.notes", data: { title: "Reading list", text: `- Latency is a budget\n- Measure first\n- Lunch\n\n${source}` } };
+    const into = await t.open(APP, { w: 1180, h: 760, params: words });
+    const sheet = into.frame.getByRole("dialog", { name: "Add to a session" });
+    await sheet.getByText("From Notes: Reading list").waitFor();
+    await sheet.getByRole("checkbox", { name: "Lunch" }).uncheck({ force: true });
+    // The one that is on is chosen first; the person picks another, and its second lane.
+    assert.equal(await sheet.getByRole("radio", { name: /^Design review: planner/ }).isChecked(), true);
+    await sheet.getByText("Offsite ideas").click();
+    await sheet.getByRole("radio", { name: "Shortlist" }).click();
+    await snap(into.page, "creative-add-to-session-light");
+    await sheet.getByRole("button", { name: "Add 2 cards" }).click();
+    const lane = into.frame.getByRole("region", { name: "Shortlist", exact: true });
+    await lane.locator(".card", { hasText: "Measure first" }).waitFor();
+    assert.equal(await lane.locator(".card", { hasText: "Lunch" }).count(), 0);
+    await into.frame.getByText("2 cards from Notes added to Shortlist.").waitFor();
+    await lane.getByRole("button", { name: "Open where this came from: On budgets · example.com" }).first().waitFor();
+    await snap(into.page, "creative-card-sources-light");
+    // One step to take back.
+    await into.frame.getByRole("button", { name: "Undo" }).click();
+    await lane.locator(".card", { hasText: "Measure first" }).waitFor({ state: "detached" });
+    await into.page.close();
+  });
+
   await check("refuses a session id it does not understand and says so", async () => {
     const bad = await t.open(APP, { w: 900, h: 600, params: { session: "../Not An Id", title: "Nope" } });
     await bad.frame.locator('.mini-banner-text[aria-live="assertive"]').getByText("could not be opened").waitFor();

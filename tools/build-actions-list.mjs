@@ -206,14 +206,21 @@ export function stale(devDir = join(root, "developer"), want = pages()) {
   return [...Object.keys(want).filter((name) => at(name) !== want[name]), ...gone];
 }
 
+/** Writes the pages that are stale and removes those of apps that are gone. Returns their names. */
+export function write(devDir = join(root, "developer"), want = pages()) {
+  const old = stale(devDir, want);
+  mkdirSync(join(devDir, FOLDER), { recursive: true });
+  for (const name of old) { if (Object.hasOwn(want, name)) writeFileSync(join(devDir, name), want[name]); else rmSync(join(devDir, name)); }
+  return old;
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const devDir = join(root, "developer"), want = pages(), old = stale(devDir, want);
   if (process.argv.includes("--check")) {
+    const old = stale();
     if (old.length) { console.error(`${old.join(", ")} ${old.length === 1 ? "is" : "are"} out of date: run node tools/build-actions-list.mjs`); process.exit(1); }
-    console.log(`${Object.keys(want).length} pages are up to date`);
+    console.log("The pages are up to date");
   } else {
-    mkdirSync(join(devDir, FOLDER), { recursive: true });
-    for (const name of old) { if (Object.hasOwn(want, name)) writeFileSync(join(devDir, name), want[name]); else rmSync(join(devDir, name)); }
-    console.log(old.length ? `wrote ${old.join(", ")}` : `${Object.keys(want).length} pages were up to date`);
+    const old = write();
+    console.log(old.length ? `wrote ${old.join(", ")}` : "The pages were up to date");
   }
 }

@@ -1,5 +1,6 @@
 // Handoffs the team shared in this workspace (session/handoffTeam.ts): under the debrief card what is still open in them and the list,
 // and one handoff opened, where questions are answered together and tasks are taken and finished. Everything a teammate wrote is drawn as text and nothing else.
+import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Avatar, Banner, Button, Dialog, Disclosure, Icon, LinkButton, ListRow, Pill, SETTLE_SM, Skeleton, Waiting, ago, personActed, settle, useListMotion } from "@mini/kit";
 import { ANSWER_MOST, pointOf, stillOpen, type Answer, type HandoffQuestion, type HandoffTask, type OpenPoint, type TeamHandoff } from "../core/teamHandoff";
@@ -13,6 +14,8 @@ export const count = (n: number, one: string, many = `${one}s`) => `${n} ${n ===
 export const problem = (e: unknown) => (e as Error).message || "That did not go through. Try again.";
 
 export const WAITING = "Waiting to send";
+/** Said of any press made without a connection. */
+export const LATER = "Kept on this device. It goes out when you are back online.";
 const byWhom = (h: TeamHandoff) => <>Shared by {h.mine ? "you" : <bdi>{h.by}</bdi>}</>;
 
 /** Offline is said in one place; each thing that waits says so too. */
@@ -90,7 +93,7 @@ export function HandoffList({ v, quiet, isNew, said, back, onOpen }: { v: Handof
                 <ListRow size="lg" wrap lead={<Avatar name={h.mine && v.team ? v.team.me : h.by} size={28} />} onClick={() => onOpen(h.key)}
                   title={<span class="ho-title" data-finished={h.finished ? "" : undefined} dir="auto">{h.title}</span>}
                   sub={<>{byWhom(h)} · <span class="num">{h.waiting ? WAITING : ago(h.at)}</span>{h.open > 0 && <> · <span class="num">{count(h.open, "open question")}</span></>}{h.left > 0 && <> · <span class="num">{count(h.left, "open task")}</span></>}{h.finished && " · Finished"}</>}
-                  trail={isNew(h) ? <span class="ho-new" role="img" aria-label="New" /> : undefined} />
+                  trail={isNew(h) ? <span class="ho-new"><span class="sr-only">, </span>New</span> : undefined} />
               </li>
             ))}
           </ul>
@@ -105,7 +108,7 @@ export function HandoffList({ v, quiet, isNew, said, back, onOpen }: { v: Handof
 
 type Act = (row: string, run: () => Promise<unknown>, done?: string) => Promise<boolean>;
 
-export function HandoffPage({ v, handoff: h, point, overDraft, onBack }: { v: HandoffsView; /** Undefined once its author stopped sharing it. */ handoff: TeamHandoff | undefined; /** The question or task it was opened at. */ point?: string; /** A draft waits under it: that is where Back goes. */ overDraft?: boolean; onBack: (said?: string) => void }) {
+export function HandoffPage({ v, at, handoff: h, point, overDraft, onBack }: { v: HandoffsView; /** Its key. */ at: string; /** Undefined once its author stopped sharing it. */ handoff: TeamHandoff | undefined; /** The question or task it was opened at. */ point?: string; /** A draft waits under it: that is where Back goes. */ overDraft?: boolean; onBack: (said?: string) => void }) {
   const root = useRef<HTMLDivElement>(null), card = useRef<HTMLElement>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [stopping, setStopping] = useState(false);
@@ -127,11 +130,11 @@ export function HandoffPage({ v, handoff: h, point, overDraft, onBack }: { v: Ha
   useEffect(() => team?.onBeaten((b) => { if (b.handoff === key) setNote({ row: b.task, text: `${b.by} took this first.` }); }), [team, key]);
   const act: Act = async (row, run, done = "") => {
     setNote(null); setSaid("");
-    try { await run(); setSaid(done); return true; } catch (e) { setNote({ row, text: problem(e) }); return false; }
+    try { await run(); setSaid(done && team?.status() === "offline" ? LATER : done); return true; } catch (e) { setNote({ row, text: problem(e) }); return false; }
   };
   const top = <div><Button class="ho-back" kind="ghost" size="sm" icon="left" onClick={() => onBack()}>{overDraft ? "Back to your draft" : "All handoffs"}</Button></div>;
   if (!h || !team) {
-    return <div ref={root} class="ho-page">{top}<Banner role="status">{v.status === "access-removed" ? "You no longer have access to this handoff." : v.status === "offline" ? "You are offline, and this handoff is not on this device yet. It shows here when you are back online." : "This handoff is no longer shared."}</Banner></div>;
+    return <div ref={root} class="ho-page">{top}<Banner role="status">{v.status === "access-removed" ? "You no longer have access to this handoff." : v.status === "offline" ? "You are offline, and this handoff is not on this device yet. It shows here when you are back online." : "This handoff is no longer shared."}</Banner><Written list={[...v.answers].filter(([place]) => place.startsWith(questionPlace(at, ""))).map(([, a]) => a)} /></div>;
   }
   const row = { h, team, canWrite: v.canWrite, answers: v.answers, act, note, point };
   return (
@@ -154,18 +157,19 @@ export function HandoffPage({ v, handoff: h, point, overDraft, onBack }: { v: Ha
         {h.transcript && <div data-flip-key="words"><Disclosure class="deb-fold" title="Transcript"><p class="ho-words" dir="auto">{h.transcript}</p></Disclosure></div>}
         {h.mine && v.canWrite && <div class="ho-foot" data-flip-key="foot"><Button kind="ghost" onClick={() => setStopping(true)}>Stop sharing</Button></div>}
       </article>
-      {stopping && <StopSharing name={team.name} title={h.title} onClose={() => setStopping(false)} stop={() => team.stop(h.key)} onDone={() => onBack(`You stopped sharing “${h.title}”.`)} />}
+      {stopping && <TakeAway title={`Stop sharing “${h.title}”?`} keep="Keep sharing" go="Stop sharing" onClose={() => setStopping(false)} run={() => team.stop(h.key)} onDone={() => onBack(team.status() === "offline" ? `“${h.title}” stops being shared when you are back online.` : `You stopped sharing “${h.title}”.`)}>It goes away for everyone in {team.name}, with its answers and who took which task.</TakeAway>}
     </div>
   );
 }
 
 /** What people answered to `to`, a question or a message; the person's own answer can be changed and taken away. */
 export function Answers({ list, to, canWrite, onChange, onRemove }: { list: readonly Answer[]; to: string; canWrite: boolean; onChange: () => void; onRemove: (key: string) => void }) {
+  if (!list.length) return null;
   return (
     <ul class="ho-answers" aria-label="Answers">
       {list.map((a) => (
         <li key={a.key}>
-          <p><strong>{a.by}</strong> <span class="ho-when num">{a.waiting ? WAITING : ago(a.at)}</span></p>
+          <p><strong><bdi>{a.by}</bdi></strong> <span class="ho-when num">{a.waiting ? WAITING : ago(a.at)}</span></p>
           <p class="ho-text" dir="auto">{a.text}</p>
           {a.mine && canWrite && <div class="ho-acts">
             <LinkButton tone="muted" label={`Change your answer to “${to}”`} onClick={onChange}>Change</LinkButton>
@@ -200,9 +204,7 @@ function Question({ h, team, canWrite, answers, act, note, point, q, editing, on
   return (
     <li class="ho-item" data-flip-key={q.id} tabIndex={point === pointOf("question", q.id) ? -1 : undefined}>
       <div class="ho-line"><span class="ho-text" dir="auto">{q.text}</span><Pill kind={q.open ? "progress" : "ok"}>{q.open ? "Open" : q.answers.length ? "Answered" : "Settled"}</Pill></div>
-      {q.answers.length > 0 && (
-        <Answers list={q.answers.filter((a) => !(editing && a.mine))} to={q.text} canWrite={canWrite} onChange={() => onEdit(true)} onRemove={(a) => void act(q.id, () => team.removeAnswer(a), "Your answer is removed.")} />
-      )}
+      <Answers list={q.answers.filter((a) => !(editing && a.mine))} to={q.text} canWrite={canWrite} onChange={() => onEdit(true)} onRemove={(a) => void act(q.id, () => team.removeAnswer(a), "Your answer is removed.")} />
       {editing ? (
         <div class="ho-form">
           <GrowField fieldRef={box} label={`Your answer to “${q.text}”`} describedBy={`${q.id}-who`} value={text} max={ANSWER_MOST} onInput={write} onEnter={() => void save()} onEscape={close} />
@@ -223,11 +225,11 @@ function Question({ h, team, canWrite, answers, act, note, point, q, editing, on
 
 function Task({ h, team, canWrite, act, note, point, t }: RowProps & { t: HandoffTask }) {
   const { taken } = t, done = taken?.doneAt;
-  const who = taken ? `${taken.mine ? "You" : taken.by} ${done === undefined ? "took" : "finished"} this` : t.for ? `For ${t.for}` : "";
+  const who = taken ? <><bdi>{taken.by}</bdi> {done === undefined ? "took" : "finished"} this</> : t.for ? <>For <bdi>{t.for}</bdi></> : null;
   return (
     <li class="ho-item" tabIndex={point === pointOf("task", t.id) ? -1 : undefined}>
       <div class="ho-line">
-        <div class="ho-text"><p dir="auto">{t.text}</p>{who && <p class="sub" dir="auto">{who}{taken?.waiting ? ` · ${WAITING}` : done !== undefined && <> · <span class="num" title={new Date(done).toLocaleString()}>{ago(done)}</span></>}</p>}</div>
+        <div class="ho-text"><p dir="auto">{t.text}</p>{who && <p class="sub">{who}{taken?.waiting ? ` · ${WAITING}` : done !== undefined && <> · <span class="num" title={new Date(done).toLocaleString()}>{ago(done)}</span></>}</p>}</div>
         {done !== undefined && <Pill kind="ok">Done</Pill>}
         {canWrite && !taken && <Button size="sm" label={`Take “${t.text}”`} onClick={() => void act(t.id, () => team.take(h.key, t.id))}>Take this</Button>}
       </div>
@@ -244,18 +246,25 @@ function Task({ h, team, canWrite, act, note, point, t }: RowProps & { t: Handof
   );
 }
 
-function StopSharing({ name, title, stop, onDone, onClose }: { name: string; title: string; stop: () => Promise<void>; onDone: () => void; onClose: () => void }) {
+/** What this person had written under something that is gone: nobody can be sent it there any more, but it can still be copied. */
+export function Written({ list }: { list: readonly ({ text: string } | undefined)[] }) {
+  const words = list.flatMap((a) => (a?.text.trim() ? [a.text] : []));
+  return words.length > 0 && <section class="vcard"><h2 class="deb-h">What you had written</h2>{words.map((t, i) => <p key={i} dir="auto">{t}</p>)}</section>;
+}
+
+/** The question before something of this person's goes away for everyone. `children` says what goes with it. */
+export function TakeAway({ title, keep, go, run, onDone, onClose, children }: { title: string; keep: string; go: string; run: () => Promise<void>; onDone: () => void; onClose: () => void; children: ComponentChildren }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const go = async () => {
+  const press = async () => {
     setBusy(true); setErr("");
-    try { await stop(); } catch (e) { setErr(problem(e)); setBusy(false); return; }
+    try { await run(); } catch (e) { setErr(problem(e)); setBusy(false); return; }
     onDone();
   };
   return (
-    <Dialog alert width={420} title={`Stop sharing “${title}”?`} onClose={onClose}
-      footer={<><Button onClick={onClose}>Keep sharing</Button><Button kind="danger" disabled={busy} busy={busy} onClick={() => void go()}>Stop sharing</Button></>}>
-      <p style={{ margin: 0 }}>It goes away for everyone in {name}, with its answers and who took which task. This cannot be undone, and people may already have read it.</p>
+    <Dialog alert width={420} title={title} onClose={onClose}
+      footer={<><Button onClick={onClose}>{keep}</Button><Button kind="danger" disabled={busy} busy={busy} onClick={() => void press()}>{go}</Button></>}>
+      <p style={{ margin: 0 }}>{children} This cannot be undone, and people may already have read it.</p>
       {err && <Banner tone="danger">{err}</Banner>}
     </Dialog>
   );

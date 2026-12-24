@@ -26,6 +26,7 @@ import { useRef } from "preact/hooks";
 import { Icon } from "../components";
 import { focusPlace, giveBack } from "../focusPlace";
 import type { IconOf } from "../icons";
+import { menuState } from "../popup";
 import { RollingTally } from "../roll";
 import "./chip.css";
 
@@ -109,7 +110,7 @@ export function Chip<N extends string>(props: { children?: ComponentChildren; to
     return (
       <span ref={ref as any} id={props.id} class={cls} title={props.title} style={props.style} {...data} data-removable="" data-pressed={pressed ? "" : undefined} data-disabled={disabled ? "" : undefined}>
         {interactive ? (
-          <button type="button" class="mini-chip-body mini-chip-main" aria-label={props.label} aria-pressed={pressed} aria-expanded={props.expanded} aria-haspopup={props.haspopup} aria-describedby={props.describedBy} disabled={disabled} tabIndex={props.tabIndex} onClick={onClick as any} onKeyDown={keys}>{body}</button>
+          <button type="button" class="mini-chip-body mini-chip-main" aria-label={props.label} aria-pressed={pressed} aria-expanded={menuState(props.expanded, props.haspopup)} aria-haspopup={props.haspopup} aria-describedby={props.describedBy} disabled={disabled} tabIndex={props.tabIndex} onClick={onClick as any} onKeyDown={keys}>{body}</button>
         ) : (
           <span class="mini-chip-body" aria-describedby={props.describedBy}>{staticBody}</span>
         )}
@@ -121,7 +122,7 @@ export function Chip<N extends string>(props: { children?: ComponentChildren; to
   }
   if (interactive) {
     return (
-      <button ref={ref as any} type="button" id={props.id} class={cls} title={props.title} style={props.style} {...data} aria-label={props.label} aria-pressed={pressed} aria-expanded={props.expanded} aria-haspopup={props.haspopup} aria-describedby={props.describedBy} disabled={disabled} tabIndex={props.tabIndex} onClick={onClick as any}>{body}</button>
+      <button ref={ref as any} type="button" id={props.id} class={cls} title={props.title} style={props.style} {...data} aria-label={props.label} aria-pressed={pressed} aria-expanded={menuState(props.expanded, props.haspopup)} aria-haspopup={props.haspopup} aria-describedby={props.describedBy} disabled={disabled} tabIndex={props.tabIndex} onClick={onClick as any}>{body}</button>
     );
   }
   return (

@@ -5,7 +5,7 @@ import type { FollowUp, Queued, SessionState } from "../core/session";
 import type { BotVersion } from "../core/bot-history";
 import type { BotMailRecord, MailOffReason } from "../core/mail";
 import type { AcceptsFrom, WorkTask } from "../core/work";
-import type { Commit, MemoryContext, MemoryFile, MemoryItem } from "../core/memory";
+import type { Commit, MemoryContext, MemoryFile, MemoryItem, MemoryUndo } from "../core/memory";
 import type { ActionInfo, BotPastChatSummary, BudgetQuestion, ContextAttachment, ContextBreakdown, Conversation, ConversationSummary, DeadLetterEntry, ErrorClass, InteractionMode, Mode, ModelInfo, PromptTemplate, ProviderGroup, QueuedMessage, Run, RunOwnerView, RunSummary, SkillInfo, Thinking } from "../core/types";
 import type { EffortLevel } from "@mini/kit";
 import type { TaskGraph } from "../core/task-graph";
@@ -259,7 +259,8 @@ export interface MemorySheetState {
   /** A refusal or an outcome worth saying ("Saved to this workspace instead"). */
   notice?: string;
   /** The last change that can be undone. */
-  undo?: { id: string; text: string };
+  /** `id`: a change in the notes' own log. `back`: what the notes said before, held here only and dropped when the sheet closes. */
+  undo?: { id?: string; text: string; back?: MemoryUndo };
   /** The same notes as a folder of files, as the agent reads them. */
   files: MemoryFile[];
   /** What changed and when, newest first. */
@@ -564,6 +565,8 @@ export interface UiState {
   setups: Setup[];
   setup?: Setup;
   setupsSheet: { open: boolean; edit?: Setup; isNew?: boolean; saving?: boolean; error?: string; notice?: string };
+  /** The Automatic checks sheet is open (ui/Hooks.tsx). It reads its own lists. */
+  hooksOpen?: boolean;
   /**
    * Customs (labs): what became of the person's press of "Bring it into this room" on a stop, by step id: `bringing`
    * while it runs, `brought` once the note is in the run's Room (or already was), else the reason it was not. For a stop

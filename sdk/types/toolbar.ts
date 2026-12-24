@@ -45,6 +45,8 @@ export interface ToolbarMenuEntry {
   sub?: string;
   disabled?: boolean;
   danger?: boolean;
+  /** A row that is on or off, and is on: drawn with a tick. */
+  check?: boolean;
   /** `sep`: a separator; `title`: a small heading; `zoom`: the zoom row (value in `sub`, presses `zoom:out`, `zoom:reset`, `zoom:in`). */
   kind?: "sep" | "title" | "zoom";
 }
@@ -207,6 +209,7 @@ function parseEntry(raw: unknown): ToolbarMenuEntry | null {
   const sub = str(r.sub, TOOLBAR_LIMITS.text); if (sub) e.sub = sub;
   if (r.disabled === true) e.disabled = true;
   if (r.danger === true) e.danger = true;
+  if (r.check === true) e.check = true;
   if (!e.kind && !e.label) return null;
   return e;
 }

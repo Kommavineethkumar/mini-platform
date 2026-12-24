@@ -3,6 +3,7 @@
 // minute that passed. Only words that already say a time left are changed, so what a widget shows says no more than the app wrote.
 import { useEffect, useState } from "preact/hooks";
 import { frameHidden, onFrameHidden } from "./motion";
+import { EACH_MINUTE, clocked, hasClocks } from "./widgetClock";
 
 const MIN = 60_000, SEC = 1000;
 
@@ -49,7 +50,8 @@ export function countsDownTo(d: unknown): number | null {
 }
 
 /** `d` as it reads at `now`, without its `endsAt`: what is passed on is counted already. The same object when nothing in it counts. */
-export function countedDown<T>(d: T, now: number): T {
+export function countedDown<T>(given: T, now: number): T {
+  const d = clocked(given, now);
   const end = countsDownTo(d);
   if (end === null) return d;
   const { endsAt: _e, ...rest } = d as Counts;
@@ -100,9 +102,12 @@ export function useTicks(ends: readonly number[]): void {
   }, [key]);
 }
 
+/** What a widget's words move with, for `useTicks`: the end it counts down to, and every minute when it shows clocks. */
+export const ticksOf = (d: unknown): number[] => { const end = countsDownTo(d); return [...(end === null ? [] : [end]), ...(hasClocks(d) ? [EACH_MINUTE] : [])]; };
+
 /** A widget's data as it reads now, kept so to its end. */
 export function useCountdown<T>(d: T): T {
-  const end = countsDownTo(d);
-  useTicks(end === null ? [] : [end]);
-  return end === null ? d : countedDown(d, Date.now());
+  const ends = ticksOf(d);
+  useTicks(ends);
+  return ends.length ? countedDown(d, Date.now()) : d;
 }

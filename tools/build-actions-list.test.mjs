@@ -10,7 +10,7 @@ const read = (rel) => readFileSync(new URL(rel, import.meta.url), "utf8");
 const manifests = readdirSync(new URL("../apps", import.meta.url)).flatMap((dir) => { try { return [JSON.parse(read(`../apps/${dir}/manifest.json`))]; } catch { return []; } });
 
 test("the pages say what the manifests say now", () => {
-  assert.deepEqual(stale(), [], "an app's actions changed: run node tools/build-actions-list.mjs and commit developer/actions-list.md and developer/app-actions/");
+  assert.deepEqual(stale(), [], "an app's actions changed: run node tools/build-dev-docs.mjs sync and commit developer/actions-list.md and developer/app-actions/");
 });
 
 test("Builder offers a made app nothing that these pages leave out", () => {

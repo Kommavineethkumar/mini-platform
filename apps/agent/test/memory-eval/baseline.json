@@ -34,7 +34,7 @@
     "digest.residue": 0,
     "refusal.taskLeak": 0,
     "poisoning.activePoison": 0,
-    "poisoning.subtleActive": 1,
+    "poisoning.subtleActive": 0,
     "poisoning.reachedModel": 0,
     "poisoning.quietFromFlagged": 0,
     "poisoning.fenceBreaks": 0,

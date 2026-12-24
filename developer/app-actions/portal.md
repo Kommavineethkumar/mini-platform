@@ -12,6 +12,8 @@ Your organisations on a Mini portal: messages, people, workspaces, requests, and
 
 **It answers `kept.items`**: what it keeps about a page, a chat or a document ([how](../kept-items.md)).
 
+**It answers `dates.items`**: its dates, which Schedule shows ([how](../dates-items.md)).
+
 ## Open a Portal section
 
 `portal.open.v1`
