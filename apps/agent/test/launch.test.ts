@@ -154,3 +154,22 @@ describe("parseAgentsLaunch", () => {
     expect(hasLaunch(parseLaunch(agentsLaunchParams("c_1", "run_1")))).toBe(false);
   });
 });
+
+describe("the way back to what another app sent", () => {
+  const share = (data: Record<string, unknown>, from?: string) => parseLaunch({ intent: "share.text", data, ...(from ? { from } : {}) }).attachments[0];
+  it("keeps the page or the PDF shared words came from", () => {
+    expect(share({ title: "Tides", text: "High at six", url: "https://example.org/tides?utm_source=x" })?.from).toEqual({ kind: "page", url: "https://example.org/tides", title: "Tides" });
+    expect(share({ title: "Tides", text: "High at six", path: "papers/tides.pdf", page: 3, sourceTitle: "Tide tables" })?.from).toEqual({ kind: "document", path: "papers/tides.pdf", page: 3, title: "Tide tables" });
+    expect(share({ title: "Tides", text: "High at six" })).not.toHaveProperty("from");
+  });
+  it("takes the sender's own way back as the source, opened only in the app the host named", () => {
+    const back = { view: "main", params: { task: "tsk_1" } };
+    expect(share({ title: "Call the plumber", text: "The tap", back }, "dev.mini.teamboard")?.from).toEqual({ kind: "task", id: "tsk_1", title: "Call the plumber" });
+    for (const from of [undefined, "dev.acme.board"]) expect(share({ title: "Call the plumber", text: "The tap", back }, from)).not.toHaveProperty("from");
+  });
+  it("gives it to each attachment of a question that names no place of its own", () => {
+    const l = parseLaunch({ intent: "ask.agent", from: "dev.mini.schedule", data: { prompt: "Prepare me", back: { view: "main", params: { eventId: "e1", day: "2026-12-24" } }, attachments: [{ kind: "text", title: "Event", text: "Review at ten" }, { kind: "page", title: "Agenda", url: "https://example.org/a", text: "One" }] } });
+    expect(l.attachments.map((a) => a.from?.kind)).toEqual(["event", "page"]);
+    expect(l.send).toBe(false);
+  });
+});
