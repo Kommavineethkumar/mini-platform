@@ -16,29 +16,30 @@
 // the map: it never asks for access, never grants it and never changes a grant. The one thing it offers is a way to Voice's
 // page in the Library, where the person can allow it again with their own press.
 
+import {
+  cameBack as capCameBack,
+  libraryTargetFor,
+  nextTakenFor,
+  wentAway as capWentAway,
+  type AccessWord,
+} from "@mini/sdk/access-taken";
+
+export type { AccessWord };
+
 /** The microphone (manifest: "Hear you while a voice session is listening"). The map's Microphone tile stands for it. */
 export const MIC_CAP = "device.microphone";
 
 /** The capabilities Voice says something about here. Any other id in a change is not Voice's to explain and is left out. */
 const KNOWN: readonly string[] = [MIC_CAP];
 
-export interface AccessWord { lost: readonly string[]; back: readonly string[] }
-
 /** What Voice can no longer reach after `change`, given what it could not reach before. */
-export function nextTaken(prev: readonly string[], change: AccessWord): string[] {
-  const now = new Set(prev.filter((c) => KNOWN.includes(c)));
-  for (const c of change.lost) if (KNOWN.includes(c)) now.add(c);
-  for (const c of change.back) now.delete(c);
-  return KNOWN.filter((c) => now.has(c));
-}
+export const nextTaken = (prev: readonly string[], change: AccessWord): string[] => nextTakenFor(KNOWN, prev, change);
 
 /** True when `change` gives back `cap` that `prev` had lost. */
-export const cameBack = (prev: readonly string[], change: AccessWord, cap = MIC_CAP): boolean =>
-  prev.includes(cap) && change.back.includes(cap) && !change.lost.includes(cap);
+export const cameBack = (prev: readonly string[], change: AccessWord, cap = MIC_CAP): boolean => capCameBack(prev, change, cap);
 
 /** True when `cap` is taken in `next` and was not in `prev`. */
-export const wentAway = (prev: readonly string[], next: readonly string[], cap = MIC_CAP): boolean =>
-  !prev.includes(cap) && next.includes(cap);
+export const wentAway = (prev: readonly string[], next: readonly string[], cap = MIC_CAP): boolean => capWentAway(prev, next, cap);
 
 /** What a debrief holds that stays when the microphone goes: text typed or pasted, or a draft. */
 export type Kept = "typed" | "draft" | null;
@@ -80,7 +81,4 @@ export const HELD_LINE = "Nothing was recorded, because the microphone is still 
 export const DEBRIEF_TAKEN = "You took the microphone away, so the recording stopped and its audio was not kept. Allow the microphone again on Voice's page in the Library to record.";
 
 /** Where "Open in Library" goes: Voice's own page in the Library, at what it can reach. It only opens the page. */
-export function libraryTarget(now = Date.now()) {
-  // `n` makes each press a new opening, so pressing again after closing the page opens it again.
-  return { app: "core", view: "library", params: { appId: "dev.mini.voice", section: "granted", n: now } };
-}
+export const libraryTarget = (now = Date.now()) => libraryTargetFor("dev.mini.voice", now);

@@ -217,6 +217,8 @@ describe("leaving a message", () => {
     await r.ctl.leaveMessage(scout, "home");
     await flush();
     expect(copyFor(r.ctl.s, r.ctl.face, "listen").status).toBe("Message for Scout");
+    // A long name ends in an ellipsis, not in the middle of a word with nothing to show for it.
+    expect(copyFor({ ...r.ctl.s, leaving: { ...scout, title: "Weekly planning and travel coordinator" } }, "listening", "listen").status).toMatch(/^Message for Weekly .*…$/);
     await r.talk();
     expect(r.ctl.s.phase).toBe("listening");
     r.ctl.done();
@@ -227,6 +229,19 @@ describe("leaving a message", () => {
     // Over, even with "keep listening" on: the next words would not be meant for the message.
     expect(r.ctl.s).toMatchObject({ phase: "answering", leaving: null });
     expect(r.log.recordings).toBe(1);
+  });
+
+  it("does not end the next call: a message kept before says nothing about it", async () => {
+    const r = rig({ heard: ["Move the review."], leave: async () => {} });
+    void r.ctl.leaveMessage(scout, "home");
+    await flush();
+    await r.ctl.stop();
+    await flush(200);
+    r.ctl.end();
+    await r.ctl.call(scout, "home");
+    await flush(200);
+    expect(r.log.spoken.at(-1)).toBe(pickUpLine(scout));
+    expect(r.ctl.s).toMatchObject({ phase: "listening", call: { title: "Scout" } });
   });
 
   it("says when the message could not be kept", async () => {

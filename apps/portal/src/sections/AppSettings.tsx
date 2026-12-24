@@ -8,8 +8,10 @@ import { Fold } from "../fold";
 import { useSession } from "../session";
 import { bare } from "../util";
 import { toPortalError } from "../host";
+import "./admin.css";
 import { LEVEL_LABEL, changedEdits, checkInput, columnsInUse, isSetHere, isTeamBoard, settingsAt, templateName, shownValue, sourceWords, summarize } from "../appsettings";
 import type { AppConfig, AppWithSettings, BoardTemplate, ConfigLevel, OrgSetting } from "../types";
+import { Panel } from "../moves";
 
 export function AppSettings() {
   const s = useSession();
@@ -30,7 +32,7 @@ export function AppSettings() {
               <nav aria-label="Apps with settings" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
                 {apps.map((a) => <AppRow key={a.appId} app={a} selected={a.appId === current.appId} onPick={() => setAppId(a.appId)} />)}
               </nav>
-              <AppEditor key={current.appId} app={current} onChanged={() => res.reload()} />
+              <Panel shows={current.appId}><AppEditor key={current.appId} app={current} onChanged={() => res.reload()} /></Panel>
             </div>
           );
         }}
@@ -407,8 +409,8 @@ function TemplatesCard({ cfg, writable, scopeName, targetId, openByDefault, onAp
 
   return (
     <section aria-label="Choose a template for your boards" style={{ borderRadius: "var(--r-xl)", padding: "var(--sp-35) var(--sp-4)", background: "var(--raised)", boxShadow: "0 0 0 1px var(--hair2), 0 1px 2px rgba(0,0,0,.04)", display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", flexWrap: "wrap" }}>
-        <div style={{ minWidth: 0, flex: 1 }}>
+      <div class="adm-tpl-head">
+        <div>
           <div style={{ fontWeight: 650, fontSize: "var(--fs-title)" }}>{cfg.values.onboarded === false ? "Choose a template for your boards" : "Board templates"}</div>
           <div class="muted" style={{ fontSize: textPx(12.5), marginTop: "var(--sp-05)" }}>
             {cfg.values.onboarded === false
@@ -436,7 +438,7 @@ function TemplatesCard({ cfg, writable, scopeName, targetId, openByDefault, onAp
                     <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-1)", flex: 1, alignContent: "flex-start" }} aria-label="Fields">
                       {t.fields.length ? t.fields.map((f) => <Pill key={f.id}>{f.name}</Pill>) : <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>No custom fields</span>}
                     </div>
-                    <Button size="sm" disabled={!writable || busy !== null} onClick={() => void apply(t)}>{busy === t.id ? "Applying…" : "Use this template"}</Button>
+                    <Button size="sm" disabled={!writable || busy !== null} onClick={() => void apply(t)}>{busy === t.id ? "Applying…" : current === t.id ? "Apply again" : "Use this template"}</Button>
                   </div>
                 ))}
               </div>

@@ -171,7 +171,8 @@ it.each([false, true])("keeps the member catalog visible while a deliberate retr
     expect(catalog()?.querySelector('[role="status"]')?.textContent).toBe("Checking the catalog…");
     expect(fx.catalog.mock.calls).toEqual([[{ org: "fixture-org", workspace: "studio" }], [{ org: "fixture-org", workspace: "studio" }]]);
     await act(async () => { finish(populated ? [{ packageId: "app", name: "Studio App", version: "2.0.0" }] : []); await held; });
-    if (populated) await vi.waitFor(() => expect(catalog()?.textContent).toContain("Studio Appv2.0.0"));
+    if (populated) await vi.waitFor(() => expect(catalog()?.textContent).toContain("Studio App"));
+    if (populated) expect(catalog()?.querySelector('[title="Studio App, version 2.0.0"]')).not.toBeNull();
     else await vi.waitFor(() => expect(catalog()).toBeUndefined());
     expect(fx.go).not.toHaveBeenCalled();
   } finally { finish([]); }

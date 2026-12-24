@@ -1640,6 +1640,12 @@ export interface RestoreProof {
   freshWithinMs: number;
 }
 export interface HealthReport { generatedAt: number; freshWithinMs?: number; overall: "healthy" | "attention"; attention: string[]; components: HealthComponent[]; restoreProof?: RestoreProof }
+export type SignUp = "open" | "invite";
+/** A setting of the portal itself; `fixed` when it was given where the server is started and cannot be changed here. */
+export interface PortalSettingsView { publicUrl: { value: string | null; fixed: boolean }; signUp: { value: SignUp; fixed: boolean } }
+export interface PortalSettingsPatch { publicUrl?: string | null; signUp?: SignUp }
+export const adminSettings = async (targetAccount?: string) => (await req<{ settings: PortalSettingsView }>("GET", "/admin/settings", undefined, targetAccount)).settings;
+export const adminSaveSettings = async (targetAccount: string, patch: PortalSettingsPatch) => (await req<{ settings: PortalSettingsView }>("PATCH", "/admin/settings", patch, targetAccount)).settings;
 export const adminHealthExport = (targetAccount?: string) => req<Record<string, unknown>>("GET", "/admin/health/export", undefined, targetAccount);
 export const adminSetBackupPolicy = (backupMaxAgeHours: number) => req<{ backupMaxAgeHours: number }>("PUT", "/admin/health/policy", { backupMaxAgeHours });
 export const adminHealth = (targetAccount?: string) => req<HealthReport>("GET", "/admin/health", undefined, targetAccount);

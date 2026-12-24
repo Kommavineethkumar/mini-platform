@@ -7,6 +7,9 @@ import { planSteps } from "../barPreview";
 import { NOTES_APP, api, explain, handOff, openLibrary } from "./api";
 import { AppTiles, type CatalogueStatus, RunResult, StepsPreview, copyText, stepsText } from "./parts";
 import { BoardUpdateDraft } from "./BoardUpdateDraft";
+import { useHeld } from "./drafts";
+import { useRecipeFileMore } from "./RecipeFile";
+import { PracticeButton, PracticePanel, usePractice } from "./Practice";
 
 export function initialValues(recipe: Recipe, given?: Record<string, string>): Record<string, string> {
   return Object.fromEntries(recipe.inputs.map((i) => [i.name, given?.[i.name] ?? i.default ?? ""]));
@@ -57,11 +60,14 @@ function reportText(run: RunOutput, recipeId: string) {
 
 type BoardUpdate = { scope: string; attempt: number; recipe: Recipe; text: string };
 
-export function Detail({ recipe, presetInputs, installed, catalogue = "pending", onClose, onEdit, onRoutine }: { recipe: Recipe; presetInputs?: Record<string, string>; installed: Set<string>; catalogue?: CatalogueStatus; onClose: () => void; onEdit: () => void; onRoutine: (values: Record<string, string>) => void }) {
+export function Detail({ recipe, presetInputs, installed, catalogue = "pending", onClose, onEdit, onRoutine, onHeld }: { recipe: Recipe; presetInputs?: Record<string, string>; installed: Set<string>; catalogue?: CatalogueStatus; onHeld?: (held: boolean) => void; onClose: () => void; onEdit: () => void; onRoutine: (values: Record<string, string>) => void }) {
   const [values, setValues] = useState(() => initialValues(recipe, presetInputs));
   const draft = useRef(values);
   const editValues = (next: Record<string, string>) => { draft.current = next; setValues(next); };
+  // The inputs as they were given, to tell what the person typed.
+  const given = useRef(values);
   useEffect(() => {
+    if (presetInputs) given.current = initialValues(recipe, { ...given.current, ...presetInputs });
     if (presetInputs) editValues(initialValues(recipe, { ...draft.current, ...presetInputs }));
   }, [presetInputs]);
   const [busy, setBusy] = useState<"checking" | "running" | null>(null);
@@ -85,6 +91,8 @@ export function Detail({ recipe, presetInputs, installed, catalogue = "pending",
   }, []);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<RunOutput | null>(null);
+  // A run going on, or the agent's answer (shown nowhere else), is lost with this panel as typed inputs are.
+  useHeld(busy !== null || !!result?.text || recipe.inputs.some((i) => (values[i.name] ?? "") !== (given.current[i.name] ?? "")), onHeld);
   const [background, setBackground] = useState(false);
   const backgroundChoice = useRef(false);
   const missing = recipe.apps.filter((a) => installed.size > 0 && !installed.has(a));
@@ -105,6 +113,9 @@ export function Detail({ recipe, presetInputs, installed, catalogue = "pending",
   const [review, setReview] = useState<symbol | null>(null);
   const activeReview = useRef<{ token: symbol; recipe: Recipe; inputs: Record<string, string>; background: boolean; context: number } | null>(null);
   const closeReview = () => { activeReview.current = null; setReview(null); };
+  // Labs, "Practice run": go through the steps without changing anything. A run and a practice never overlap.
+  const practice = usePractice(recipe, values, () => draft.current, () => !visible.current || composing.current.size > 0 || running.current || activeReview.current !== null);
+  const file = useRecipeFileMore(recipe); // Labs, "Share a recipe as a file": a More menu beside Edit
   const makeRoutine = () => {
     if (!visible.current || composing.current.size || running.current || activeReview.current) return;
     visible.current = false;
@@ -112,7 +123,7 @@ export function Detail({ recipe, presetInputs, installed, catalogue = "pending",
   };
   const run = async (confirmed?: number[], token?: symbol) => {
     const pending = activeReview.current;
-    if (!visible.current || currentRecipe.current !== recipe || composing.current.size > 0 || running.current || (confirmed ? !pending || token !== pending.token : pending !== null)) return;
+    if (!visible.current || currentRecipe.current !== recipe || composing.current.size > 0 || running.current || practice.running || (confirmed ? !pending || token !== pending.token : pending !== null)) return;
     setError(null); setResult(null); retireBoardUpdate();
     const attempt = boardAttempt.current;
     const reviewed = draft.current;
@@ -132,6 +143,7 @@ export function Detail({ recipe, presetInputs, installed, catalogue = "pending",
       return;
     }
     closeReview();
+    practice.clear();
     running.current = true;
     const needsInventory = planSteps(recipe, [], []).some((step) => step.fate === "unknown");
     setBusy(needsInventory ? "checking" : "running");
@@ -172,15 +184,20 @@ export function Detail({ recipe, presetInputs, installed, catalogue = "pending",
     finally { setKeeping(false); }
   };
 
-  return (
+  const aside = <>
+    <Button icon="edit" kind="ghost" onClick={() => { retireBoardUpdate(); onEdit(); }}>Edit</Button>
+    {notesThere && <Button icon="note" kind="ghost" onClick={() => void keep()} disabled={keeping} title="Make a copy of this recipe as a note in Notes, and run it from there">Keep in Notes</Button>}
+    {file.more}
+  </>;
+  const main = <>
+    <Button icon="clock" onClick={makeRoutine} disabled={inputComposing || busy !== null || review !== null}>Make it a routine</Button>
+    <Button kind="primary" icon="play" onClick={() => void run()} disabled={busy !== null || review !== null || missing.length > 0 || practice.running}>{busy === "checking" ? "Checking steps…" : busy === "running" ? "Running…" : "Run"}</Button>
+  </>;
+  return (<>
     <Sheet title={recipe.title} sub={recipe.description} width={460} onClose={() => { if (visible.current) { visible.current = false; closeReview(); onClose(); } }} label={`Recipe ${recipe.title}`}
-      footer={<>
-        <Button icon="edit" kind="ghost" onClick={() => { retireBoardUpdate(); onEdit(); }}>Edit</Button>
-        {notesThere && <Button icon="note" kind="ghost" onClick={() => void keep()} disabled={keeping} title="Make a copy of this recipe as a note in Notes, and run it from there">Keep in Notes</Button>}
-        <span style={{ flex: 1 }} />
-        <Button icon="clock" onClick={makeRoutine} disabled={inputComposing || busy !== null || review !== null}>Make it a routine</Button>
-        <Button kind="primary" icon="play" onClick={() => void run()} disabled={busy !== null || review !== null || missing.length > 0}>{busy === "checking" ? "Checking steps…" : busy === "running" ? "Running…" : "Run"}</Button>
-      </>}>
+      footer={practice.on || file.on
+        ? <div class="rc-foot"><div>{aside}</div><div>{practice.on && <PracticeButton p={practice} disabled={inputComposing || busy !== null || review !== null} />}{main}</div></div>
+        : <>{aside}<span style={{ flex: 1 }} />{main}</>}>
       {getApps.length > 0 && (
         <div class="rc-apps" aria-label="Apps this recipe uses">
           {getApps.map((a) => {
@@ -241,10 +258,12 @@ export function Detail({ recipe, presetInputs, installed, catalogue = "pending",
           </div>
         </fieldset>
       )}
+      <PracticePanel p={practice} />
       {error && <div class="rc-err" role="alert">{error}</div>}
       {result && <RunResult run={result} />}
       {boardUpdate && currentUpdate(boardUpdate) &&
         <BoardUpdateDraft key={boardUpdate.attempt} text={boardUpdate.text} current={() => currentUpdate(boardUpdate)} />}
     </Sheet>
-  );
+    {file.dialog}
+  </>);
 }

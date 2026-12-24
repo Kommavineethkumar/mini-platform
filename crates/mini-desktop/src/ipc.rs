@@ -19,8 +19,13 @@ pub const MAX_TRANSFER_VIEWS: usize = 4;
 /// `runtime.send`, `glass` and `glance` alone may be larger than [`MAX_BODY`]: they carry up to [`MAX_TRANSFER_VIEWS`] transfers,
 /// [`crate::glass::MAX_PANELS`] panels, or a glance model with the conversation held in the menu bar.
 const MAX_RUNTIME_BODY: usize = MAX_TRANSFER_VIEWS * MAX_TRANSFER_JSON + 1024;
-/// The envelope holds the message as a JSON string, so every quote in it is escaped.
-const MAX_ENVELOPE: usize = 2 * MAX_RUNTIME_BODY + 256;
+/// A `glance.act` that asks Mini's agent something may carry what the person copied (`act.files`, base64; the shell keeps them
+/// under `GLANCE_FILES_B64` in ui/shell/src/state/glanceFiles.ts). Nothing else may be this long.
+const MAX_ASK_BODY: usize = 2 * 1024 * 1024;
+/// How such a message starts, as the shell writes it: a longer message that starts any other way is refused unread.
+const ASK_START: &str = r#"{"type":"glance.act","#;
+/// The envelope holds the message as a JSON string, so every quote in it is escaped; base64 has none.
+const MAX_ENVELOPE: usize = MAX_ASK_BODY + 2 * MAX_RUNTIME_BODY + 256;
 const MAX_REASON: usize = 200;
 /// How wide a `stage` strip or a `grow` step may be asked for (the window code clamps further).
 const MAX_STEP: f64 = 16_000.0;
@@ -316,6 +321,8 @@ pub enum WindowOp {
     Float(bool),
     /// Put this window into full screen (`true`) or back (`false`). A window already there is left alone.
     FullScreen(bool),
+    /// Give the keyboard to the native page this view of the shell shows (its id), where it shows one.
+    PageKeyboard(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -465,8 +472,18 @@ pub enum ShellIpc {
     IslandExpand { expanded: bool },
     /// `{type:"menubar.ready"}`: menu bar popover mounted and asks for latest glance snapshot.
     MenubarReady,
+    /// `{type:"menubar.toggle"}`: open the menu bar window, or close it (the shell's command; its system-wide key is handled here).
+    MenubarToggle,
+    /// `{type:"menubar.drag"}`: the person pressed the window's head, with `window` `startDrag` right after it; dragged off, it stays open.
+    MenubarDrag,
+    /// `{type:"menubar.keep"}`: keep the window open where it is until it is closed.
+    MenubarKeep,
     /// `{type:"menubar.size", height}`: how tall the menu bar popover's content is, in points; the window is fitted to it.
     MenubarSize { height: f64 },
+    /// `{type:"menubar.picture", what}`: the person pressed for a picture of their screen, for the popover's box (crate::screen_picture).
+    MenubarPicture { want: crate::screen_picture::Want },
+    /// `{type:"menubar.picture.settings"}`: open the list where the system lets Mini record the screen.
+    MenubarPictureSettings,
     /// `{type:"menubar.action", op, params?}`: execute a quick action from the menu bar popover.
     MenubarAction { op: String, params: Option<Value> },
     /// `{type:"glance", model}`: the main shell's summary of what Mini is doing, for the menu bar popover and the notch island.
@@ -558,6 +575,11 @@ pub fn allowed_in_remote(msg: &ShellIpc) -> bool {
         | ShellIpc::MenubarClose
         | ShellIpc::MenubarReady
         | ShellIpc::MenubarSize { .. }
+        | ShellIpc::MenubarToggle
+        | ShellIpc::MenubarDrag
+        | ShellIpc::MenubarKeep
+        | ShellIpc::MenubarPicture { .. }
+        | ShellIpc::MenubarPictureSettings
         | ShellIpc::MenubarAction { .. }
         | ShellIpc::IslandReady
         | ShellIpc::IslandExpand { .. }
@@ -614,6 +636,11 @@ pub fn kind_of(msg: &ShellIpc) -> &'static str {
         ShellIpc::IslandExpand { .. } => "island.expand",
         ShellIpc::MenubarReady => "menubar.ready",
         ShellIpc::MenubarSize { .. } => "menubar.size",
+        ShellIpc::MenubarToggle => "menubar.toggle",
+        ShellIpc::MenubarDrag => "menubar.drag",
+        ShellIpc::MenubarKeep => "menubar.keep",
+        ShellIpc::MenubarPicture { .. } => "menubar.picture",
+        ShellIpc::MenubarPictureSettings => "menubar.picture.settings",
         ShellIpc::MenubarAction { .. } => "menubar.action",
         ShellIpc::Glance { .. } => "glance",
         ShellIpc::GlanceAct { .. } => "glance.act",
@@ -963,6 +990,14 @@ fn parse_overlay_rects(v: &Value) -> MiniResult<ShellIpc> {
     Ok(ShellIpc::OverlayRects { seq, region: Region { boxes, modal, keyboard } })
 }
 
+/// Whether a `glance.act` is a message to Mini's agent that carries files; its other parts still have to be small.
+fn ask_with_files(v: &Value) -> bool {
+    let Some(act) = v.get("act") else { return false };
+    let Some(files) = act.get("files").and_then(Value::as_array) else { return false };
+    let text = act.get("text").and_then(Value::as_str).map_or(0, str::len);
+    act.get("kind").and_then(Value::as_str) == Some("ask") && act.get("to").and_then(Value::as_str) == Some("agent") && !files.is_empty() && text <= MAX_BODY
+}
+
 /// Parse one message: `{"type":"window","op":"minimize|zoom|close|startDrag|moveBack"}`,
 /// `{"type":"window","op":"title","value":"…"}`, `{"type":"window.open","appId","viewId","params"?,"title"?,"nonce"}`,
 /// `{"type":"window","op":"appearance","value":"system|light|dark"}`, `{"type":"openExternal","url":"https://…"}`,
@@ -972,12 +1007,17 @@ fn parse_overlay_rects(v: &Value) -> MiniResult<ShellIpc> {
 /// `runtime.absorbed`, `runtime.focus` and `runtime.pull`; and `glass` (see [`ShellIpc`]).
 /// Anything else is an error (and is ignored).
 pub fn parse(body: &str) -> MiniResult<ShellIpc> {
-    if body.len() > MAX_RUNTIME_BODY {
+    if body.len() > MAX_ASK_BODY || (body.len() > MAX_RUNTIME_BODY && !body.starts_with(ASK_START)) {
         return Err(MiniError::invalid("That message is too large."));
     }
     let v: Value = serde_json::from_str(body).map_err(|_| MiniError::invalid("That message is not JSON."))?;
     let kind = v.get("type").and_then(|t| t.as_str());
-    if body.len() > MAX_BODY && !matches!(kind, Some("runtime.send" | "glass" | "glance")) {
+    let long = match kind {
+        Some("runtime.send" | "glass" | "glance") => body.len() <= MAX_RUNTIME_BODY,
+        Some("glance.act") => ask_with_files(&v),
+        _ => false,
+    };
+    if body.len() > MAX_BODY && !long {
         return Err(MiniError::invalid("That message is too large."));
     }
     match kind {
@@ -1046,6 +1086,10 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
                 let on = v.get("value").and_then(|x| x.as_bool()).ok_or_else(|| MiniError::invalid("value must be true or false."))?;
                 Ok(ShellIpc::Window(WindowOp::Float(on)))
             }
+            Some("pageKeyboard") => match v.get("instance").and_then(|i| i.as_str()).filter(|i| !i.is_empty() && i.len() <= 128) {
+                Some(i) => Ok(ShellIpc::Window(WindowOp::PageKeyboard(i.to_string()))),
+                None => Err(MiniError::invalid("window pageKeyboard needs the view's instance")),
+            },
             Some("fullscreen") => {
                 let on = v.get("value").and_then(|x| x.as_bool()).ok_or_else(|| MiniError::invalid("value must be true or false."))?;
                 Ok(ShellIpc::Window(WindowOp::FullScreen(on)))
@@ -1147,10 +1191,18 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
             Ok(ShellIpc::IslandExpand { expanded })
         }
         Some("menubar.ready") => Ok(ShellIpc::MenubarReady),
+        Some("menubar.toggle") => Ok(ShellIpc::MenubarToggle),
+        Some("menubar.drag") => Ok(ShellIpc::MenubarDrag),
+        Some("menubar.keep") => Ok(ShellIpc::MenubarKeep),
         Some("menubar.size") => {
             let height = v.get("height").and_then(|x| x.as_f64()).filter(|h| h.is_finite() && *h > 0.0).ok_or_else(|| MiniError::invalid("height must be a number above 0."))?;
             Ok(ShellIpc::MenubarSize { height })
         }
+        Some("menubar.picture") => {
+            let want = v.get("what").and_then(|x| x.as_str()).and_then(crate::screen_picture::Want::from_id).ok_or_else(|| MiniError::invalid("what must be window, area or screen."))?;
+            Ok(ShellIpc::MenubarPicture { want })
+        }
+        Some("menubar.picture.settings") => Ok(ShellIpc::MenubarPictureSettings),
         Some("menubar.action") => {
             let op = v.get("op").and_then(|x| x.as_str()).filter(|s| is_id(s, false)).ok_or_else(|| MiniError::invalid("op is required."))?.to_string();
             let params = v.get("params").filter(|p| !p.is_null()).cloned();
@@ -1316,6 +1368,9 @@ mod tests {
 
     #[test]
     fn window_fullscreen_parses_a_boolean_only() {
+        assert_eq!(parse(r#"{"type":"window","op":"pageKeyboard","instance":"v_1"}"#).unwrap(), ShellIpc::Window(WindowOp::PageKeyboard("v_1".into())));
+        assert!(parse(r#"{"type":"window","op":"pageKeyboard"}"#).is_err());
+        assert!(parse(r#"{"type":"window","op":"pageKeyboard","instance":""}"#).is_err());
         assert_eq!(parse(r#"{"type":"window","op":"fullscreen","value":true}"#).unwrap(), ShellIpc::Window(WindowOp::FullScreen(true)));
         assert_eq!(parse(r#"{"type":"window","op":"fullscreen","value":false}"#).unwrap(), ShellIpc::Window(WindowOp::FullScreen(false)));
         for bad in [
@@ -1478,6 +1533,26 @@ mod tests {
         assert!(matches!(parse(&format!(r#"{{"type":"glance","model":{{"v":1,"pad":"{long}"}}}}"#)).unwrap(), ShellIpc::Glance { .. }));
         assert!(parse(&format!(r#"{{"type":"glance","model":{{"v":1,"pad":"{long}{long}"}}}}"#)).is_err());
         assert!(parse(&format!(r#"{{"type":"glance.act","id":"g1","act":{{"kind":"ask","text":"{long}"}}}}"#)).is_err());
+    }
+
+    #[test]
+    fn only_a_message_to_the_agent_with_files_may_be_long() {
+        let msg = |act: Value| {
+            // The order the shell writes: `type` first.
+            format!(r#"{{"type":"glance.act","id":"g1","act":{act}}}"#)
+        };
+        let file = |n: usize| serde_json::json!({ "name": "Copied picture", "mimeType": "image/png", "data": "A".repeat(n) });
+        let ask = |to: &str, files: Vec<Value>| serde_json::json!({ "kind": "ask", "to": to, "text": "what is this?", "files": files });
+        let big = msg(ask("agent", vec![file(600_000), file(600_000), file(600_000)]));
+        assert!(matches!(parse(&big).unwrap(), ShellIpc::GlanceAct { .. }));
+        let nonce = "a".repeat(64);
+        assert_eq!(open_envelope(&serde_json::json!({ "n": nonce, "m": big }).to_string(), &nonce).as_deref(), Some(big.as_str()));
+        assert!(parse(&msg(ask("agent", vec![file(MAX_ASK_BODY)]))).is_err(), "over the limit");
+        assert!(parse(&msg(ask("notes", vec![file(20_000)]))).is_err(), "only the agent takes files");
+        assert!(parse(&msg(serde_json::json!({ "kind": "decide", "id": "r1", "decision": "allow", "files": [file(20_000)] }))).is_err());
+        assert!(parse(&msg(serde_json::json!({ "kind": "ask", "to": "agent", "text": "x".repeat(20_000), "files": [file(4)] }))).is_err(), "the words stay short");
+        assert!(parse(&msg(serde_json::json!({ "kind": "ask", "to": "agent", "text": "x", "files": [], "pad": "p".repeat(20_000) }))).is_err());
+        assert!(parse(&serde_json::json!({ "type": "runtime.send", "pad": "p".repeat(MAX_RUNTIME_BODY + 1) }).to_string()).is_err());
     }
 
     #[test]
@@ -1801,6 +1876,9 @@ mod tests {
         assert!(parse(r#"{"type":"island.expand","expanded":"yes"}"#).is_err());
         assert_eq!(island_url("http://127.0.0.1:7410/"), "http://127.0.0.1:7410/?island=1");
         assert_eq!(parse(r#"{"type":"menubar.ready"}"#).unwrap(), ShellIpc::MenubarReady);
+        assert_eq!(parse(r#"{"type":"menubar.toggle"}"#).unwrap(), ShellIpc::MenubarToggle);
+        assert_eq!(parse(r#"{"type":"menubar.drag"}"#).unwrap(), ShellIpc::MenubarDrag);
+        assert_eq!(parse(r#"{"type":"menubar.keep"}"#).unwrap(), ShellIpc::MenubarKeep);
         assert_eq!(
             parse(r#"{"type":"menubar.size","height":412.5}"#).unwrap(),
             ShellIpc::MenubarSize { height: 412.5 }
@@ -1808,6 +1886,14 @@ mod tests {
         for bad in ["", r#","height":0"#, r#","height":-3"#, r#","height":"tall""#] {
             assert!(parse(&format!(r#"{{"type":"menubar.size"{bad}}}"#)).is_err(), "{bad}");
         }
+        assert_eq!(
+            parse(r#"{"type":"menubar.picture","what":"area"}"#).unwrap(),
+            ShellIpc::MenubarPicture { want: crate::screen_picture::Want::Area }
+        );
+        for bad in ["", r#","what":"camera""#, r#","what":3"#] {
+            assert!(parse(&format!(r#"{{"type":"menubar.picture"{bad}}}"#)).is_err(), "{bad}");
+        }
+        assert_eq!(parse(r#"{"type":"menubar.picture.settings"}"#).unwrap(), ShellIpc::MenubarPictureSettings);
         assert_eq!(
             parse(r#"{"type":"menubar.action","op":"openApp","params":{"appId":"dev.mini.voice"}}"#).unwrap(),
             ShellIpc::MenubarAction { op: "openApp".into(), params: Some(serde_json::json!({"appId": "dev.mini.voice"})) }
@@ -1985,6 +2071,9 @@ mod tests {
             ShellIpc::PaletteDispatch { payload: Value::Null },
             ShellIpc::MenubarClose,
             ShellIpc::MenubarReady,
+            ShellIpc::MenubarToggle,
+            ShellIpc::MenubarDrag,
+            ShellIpc::MenubarKeep,
             ShellIpc::MenubarAction { op: "open".into(), params: None },
             ShellIpc::IslandReady,
             ShellIpc::IslandExpand { expanded: true },
@@ -2104,6 +2193,9 @@ mod tests {
             ShellIpc::IslandReady,
             ShellIpc::IslandExpand { expanded: true },
             ShellIpc::MenubarReady,
+            ShellIpc::MenubarToggle,
+            ShellIpc::MenubarDrag,
+            ShellIpc::MenubarKeep,
             ShellIpc::MenubarAction { op: "open".into(), params: None },
             ShellIpc::Glance { model: Value::Null },
             ShellIpc::GlanceAct { id: "g".into(), act: Value::Null },
@@ -2143,6 +2235,8 @@ mod tests {
             (crate::native::PALETTE_WINDOW, ShellIpc::PaletteClose),
             (crate::native::MENUBAR_WINDOW, ShellIpc::MenubarReady),
             (crate::native::MENUBAR_WINDOW, ShellIpc::MenubarSize { height: 300.0 }),
+            (crate::native::MENUBAR_WINDOW, ShellIpc::MenubarPicture { want: crate::screen_picture::Want::Window }),
+            (crate::native::MENUBAR_WINDOW, ShellIpc::MenubarPictureSettings),
             (crate::native::MENUBAR_WINDOW, ShellIpc::MenubarAction { op: "open".into(), params: None }),
             (crate::native::MENUBAR_WINDOW, ShellIpc::MenubarClose),
             (crate::native::ISLAND_WINDOW, ShellIpc::IslandReady),

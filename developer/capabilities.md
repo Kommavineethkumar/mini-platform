@@ -376,6 +376,22 @@ Saving a skill to the person's own skills folder. Reserved for Mini's own Agent 
 - **`save` never overwrites.** A name that is taken (in any letter case) is refused, and so is a 101st skill. The same name, description (one line, up to 300 characters) and size (64 KB) rules apply as for any skill.
 - **First party only.** Another app that declares and is granted `skills.write` still gets `forbidden`, as does a run, a remote session and any organisation context. Third-party apps should not plan around it.
 
+## shell.launcher
+
+The person's launcher (Mod+K): what they gave an alias, pinned or hid, and the commands they have of their own. For commands of **your** app you need none of this: declare them in the manifest's [`launcher` block](launcher.md).
+
+```json
+{ "id": "shell.launcher", "reason": "Add the searches you save to your launcher" }
+```
+
+- **Not granted automatically.** The person allows it at install.
+- **`get`** answers `{settings, commands}`: the whole setting, and the launcher commands of every app that is on, each with its row id.
+- **`update {changes}`** takes 1 to 50 changes and makes all of them or none. **`open {row?, query?}`** shows the launcher and never runs anything.
+- **A command you add is yours until the person agrees.** Mini writes who made it, and the person's first press shows what it does and asks. Changing it asks again. You cannot set or remove this.
+- **Ask first in your own screen.** The launcher is the person's; change it when they press something that says so.
+
+The changes and the shapes are in [Commands and screens in the launcher](launcher.md#what-the-person-changed-and-the-agent).
+
 ## portal.api and browser.data
 
 `portal.api` proxies requests to the person's connected portal as them. `browser.data` reads browser history and bookmarks. Both are reserved for first-party apps (the Portal app, Team board, the Browser) or granted by an administrator's rule; the portal's package scan flags `portal.api`. Third-party apps should not plan around them. A first-party reader that asks the same GET again and again (a tree walked a folder at a time) may pass `maxAgeMs` (up to 60000) to `portal.api/request`: the host then answers again with what it got for the same app, account, context and path no longer ago than that, and drops it on any write to that portal (HOST_API).

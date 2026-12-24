@@ -86,7 +86,7 @@ export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(
       {multi
         ? <textarea class="inp" rows={3} spellcheck={false} value={edit![k]} onInput={(e) => patch(k, e.currentTarget.value)}
           onCompositionEnd={(e) => endComposition(k, e.currentTarget.value)} placeholder={hint} />
-        : <input class="inp" spellcheck={false} value={edit![k]} onInput={(e) => patch(k, e.currentTarget.value)}
+        : <input class={k === "name" ? "inp words" : "inp"} spellcheck={false} value={edit![k]} onInput={(e) => patch(k, e.currentTarget.value)}
           onCompositionEnd={(e) => endComposition(k, e.currentTarget.value)} placeholder={hint} />}
     </label>
   );
@@ -112,7 +112,7 @@ export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(
           )}
           {edit.host === null ? (
             <>
-              {field("shell", "Program", "Empty for your login shell, or e.g. fish, /usr/local/bin/bash, node")}
+              {field("shell", "Program", "Empty for your login shell, or e.g. fish, node")}
               {field("cwd", "Start in", "Empty for the workspace folder, or e.g. ~/projects/api")}
             </>
           ) : (
@@ -139,7 +139,7 @@ export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(
           <div class="prow"><b>{DEFAULT_PROFILE.name}</b><span class="muted">Your login shell in the workspace folder</span></div>
           {list.map((p) => (
             <div class="prow" key={p.id} data-flip-key={p.id}>
-              <b>{p.name}</b><span class="muted">{[sshHost(p) ? "ssh" : p.shell || "login shell", sshHost(p) ?? p.args.join(" "), p.cwd && `in ${p.cwd}`, p.scheme && SCHEME_NAMES[p.scheme]].filter(Boolean).join(" · ")}</span>
+              <b title={p.name}>{p.name}</b><span class="muted pcmd">{[sshHost(p) ? "ssh" : p.shell || "login shell", sshHost(p) ?? p.args.join(" "), p.cwd && `in ${p.cwd}`, p.scheme && SCHEME_NAMES[p.scheme]].filter(Boolean).join(" · ")}</span>
               <span style={{ flex: 1 }} />
               <LinkButton disabled={busy} onClick={() => beginEdit(p.id)}>Edit</LinkButton>
               <LinkButton tone="danger" class="pdel" disabled={busy} onClick={() => remove(p.id)}>Delete</LinkButton>

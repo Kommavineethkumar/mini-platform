@@ -53,6 +53,8 @@ const frameDoc = () => root.querySelector('iframe[title="Your app"]')?.getAttrib
 const head = () => root.querySelector<HTMLElement>(".bd-work-head");
 const control = (label: string) =>
   [...(head()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === label);
+/** The open app's name: the screen's heading, labelled by its own words so a screen reader says which app is open. */
+const appName = () => head()?.querySelector<HTMLButtonElement>("h1 > button");
 /** The More menu is in a portal, so it is looked up in the whole document. */
 const menu = () => document.querySelector<HTMLElement>('[role="menu"]');
 const menuRows = () => [...(menu()?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])].map((b) => b.textContent?.trim() ?? "");
@@ -77,14 +79,14 @@ describe("Working screen header", () => {
     await act(async () => { settings({ labsNoCode: true }); });
     expect(buttons().slice(0, 3).map((b) => b.textContent)).toEqual(["No-code", "Undo", "Redo"]);
     await act(async () => { buttons()[0]!.click(); });
-    expect(control("App name")?.textContent?.trim()).toBe("Tally");
+    expect(appName()?.textContent?.trim()).toBe("Tally");
   });
 
   it("has exactly six controls: Apps, the app name, Undo, Redo, More and Publish, and says the version", async () => {
     await mount();
     const controls = [...(head()?.querySelectorAll("button, input") ?? [])];
-    expect(controls.map((c) => c.getAttribute("aria-label") ?? c.textContent?.trim())).toEqual(["Apps", "App name", "Undo", "Redo", "More", "Publish"]);
-    expect(control("App name")?.textContent?.trim()).toBe("Tally");
+    expect(controls.map((c) => c.getAttribute("aria-label") ?? c.textContent?.trim())).toEqual(["Apps", "Tally", "Undo", "Redo", "More", "Publish"]);
+    expect(appName()?.textContent?.trim()).toBe("Tally");
     expect(head()?.querySelector(".bd-work-version")?.textContent).toBe("Version 2");
     await act(async () => { control("Undo")?.click(); });
     expect(head()?.querySelector(".bd-work-version")?.textContent).toBe("Version 1");
@@ -97,7 +99,7 @@ describe("Working screen header", () => {
     await act(async () => { [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Make it")?.click(); });
     await settle();
     const controls = [...(head()?.querySelectorAll("button, input") ?? [])];
-    expect(controls.map((c) => c.getAttribute("aria-label") ?? c.textContent?.trim())).toEqual(["Apps", "App name", "More"]);
+    expect(controls.map((c) => c.getAttribute("aria-label") ?? c.textContent?.trim())).toEqual(["Apps", "New app", "More"]);
     await openMore();
     expect(menuRows()).toEqual(["Keyboard shortcuts"]);
   });
@@ -127,7 +129,7 @@ describe("Working screen header", () => {
 
   it("the app name is renamed in place: Enter keeps the new name, Escape keeps the old one", async () => {
     await mount();
-    await act(async () => { control("App name")?.click(); });
+    await act(async () => { appName()?.click(); });
     let field = head()?.querySelector<HTMLInputElement>('input[aria-label="App name"]');
     expect(field).toBeTruthy();
     expect(document.activeElement).toBe(field);
@@ -136,22 +138,22 @@ describe("Working screen header", () => {
       field.value = "Score";
       field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     });
-    expect(control("App name")?.textContent?.trim()).toBe("Score");
-    expect(document.activeElement).toBe(control("App name"));
+    expect(appName()?.textContent?.trim()).toBe("Score");
+    expect(document.activeElement).toBe(appName());
 
-    await act(async () => { control("App name")?.click(); });
+    await act(async () => { appName()?.click(); });
     field = head()?.querySelector<HTMLInputElement>('input[aria-label="App name"]');
     await act(async () => {
       if (!field) return;
       field.value = "Nope";
       field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     });
-    expect(control("App name")?.textContent?.trim()).toBe("Score");
-    expect(document.activeElement).toBe(control("App name"));
+    expect(appName()?.textContent?.trim()).toBe("Score");
+    expect(document.activeElement).toBe(appName());
   });
   it("keeps the name on blur without taking focus from where the person went", async () => {
     await mount();
-    await act(async () => { control("App name")?.click(); });
+    await act(async () => { appName()?.click(); });
     const field = head()?.querySelector<HTMLInputElement>('input[aria-label="App name"]');
     const chat = root.querySelector<HTMLTextAreaElement>(".bd-thread-composer textarea");
     expect(field).toBeTruthy();
@@ -161,7 +163,7 @@ describe("Working screen header", () => {
       field.value = "Agenda board";
       chat?.focus();
     });
-    expect(control("App name")?.textContent?.trim()).toBe("Agenda board");
+    expect(appName()?.textContent?.trim()).toBe("Agenda board");
     expect(document.activeElement).toBe(chat);
   });
 });
@@ -175,7 +177,7 @@ describe("More menu", () => {
     expect(rows).not.toContain("Share with my team");
     expect(rows).not.toContain("Edit the page");
     expect(rows).not.toContain("Try the bot");
-    expect(rows).toEqual(["Home widget", "Check before sharing", "What it can access", "Export a copy", "Keyboard shortcuts", "Code"]);
+    expect(rows).toEqual(["About this app", "Keyboard shortcuts", "Code", "Export the project"]);
   });
 
   it("puts the developer rows under a \"For developers\" separator", async () => {
@@ -183,7 +185,7 @@ describe("More menu", () => {
     await openMore();
     const dev = menu()?.querySelector<HTMLElement>('[role="group"][aria-label="For developers"]');
     expect(dev?.textContent).toContain("For developers");
-    expect([...(dev?.querySelectorAll('[role="menuitem"]') ?? [])].map((b) => b.textContent?.trim())).toEqual(["Code"]);
+    expect([...(dev?.querySelectorAll('[role="menuitem"]') ?? [])].map((b) => b.textContent?.trim())).toEqual(["Code", "Export the project"]);
     expect(dev?.previousElementSibling?.getAttribute("role")).toBe("separator");
   });
 
@@ -194,12 +196,18 @@ describe("More menu", () => {
     expect(moreRows({ visual: false, bot: false, org: false })).toHaveLength(6);
   });
 
+  it("the studio's panes an app no longer lists in More are one press away from Code", async () => {
+    await mount();
+    await openMore();
+    await pickRow("Code");
+    await settle();
+    const side = [...root.querySelectorAll(".bd-side button")].map((b) => b.textContent ?? "");
+    for (const pane of ["Widget", "Readiness", "Problems", "Ship"]) expect(side.some((t) => t.includes(pane)), pane).toBe(true);
+  });
+
   const paneRows: [string, string][] = [
-    ["Home widget", "Widget"],
-    ["Check before sharing", "Readiness"],
-    ["What it can access", "Problems"],
-    ["Export a copy", "Ship"],
     ["Code", "Code"],
+    ["Export the project", "Ship"],
   ];
   it.each(paneRows)("%s opens its pane, marked current, and Back to chat returns", async (row, pane) => {
     await mount();
@@ -232,7 +240,7 @@ describe("More menu", () => {
     const resume = root.querySelector<HTMLButtonElement>(".bd-start-continue");
     expect(resume?.textContent).toContain("Tally");
     await act(async () => { resume!.click(); });
-    expect(control("App name")?.textContent?.trim()).toBe("Tally");
+    expect(appName()?.textContent?.trim()).toBe("Tally");
     await act(async () => { control("Apps")?.click(); });
     expect(root.querySelector(".bd-start")).toBeTruthy();
   });

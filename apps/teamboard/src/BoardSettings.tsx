@@ -1,7 +1,7 @@
 // The admin's board settings: fields, columns and card fields, with a live preview of a card. Saved at the level the admin picks.
 import { useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, MenuItem, MenuSep, NumberField, Pill, Popover, Select, Sheet } from "@mini/kit";
+import { Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, MenuItem, MenuSep, NumberField, Pill, Popover, Select, Sheet, useListMotion } from "@mini/kit";
 import { FIELD_TYPES, NEW_ID, OPTION_COLORS, cardFieldDefs, cleanSetup, colorHue, explain, fieldTypeIcon, fieldTypeLabel, moveEntry, sampleValue, setupProblems, slugId, templateName, visibleFields } from "./core";
 import type { BoardData, Column, FieldDef, FieldOption, FieldType, SettingsLevel } from "./core";
 import type { BoardApi } from "./portal";
@@ -15,6 +15,10 @@ const SOURCE_WORDS: Record<string, string> = {
   workspace: "this workspace's setup",
   project: "this project's own setup",
 };
+
+/** The dot each column wears on the board: by its place, and green for the last one, where finished work goes. */
+const COLUMN_HUES = ["var(--faint)", "var(--progress)", "var(--private)", "var(--agent)", "var(--warn)"];
+const columnHue = (i: number, count: number) => i === count - 1 ? "var(--ok)" : COLUMN_HUES[i % COLUMN_HUES.length];
 
 export function BoardSettings({ api, data, today, onClose, onSaved }: { api: BoardApi; data: BoardData; today: string; onClose: () => void; onSaved: () => void }) {
   const { board, can } = data;
@@ -161,6 +165,11 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
     else leave();
   };
 
+  // A column or field that is added, removed or moved by its menu goes where the eye can follow.
+  const columnList = useRef<HTMLUListElement>(null);
+  const fieldList = useRef<HTMLUListElement>(null);
+  useListMotion(columnList, columns.map((c) => c.id));
+  useListMotion(fieldList, fields.map((f) => f.id));
   const setColumn = (id: string, name: string) => setColumns((cs) => cs.map((c) => (c.id === id ? { ...c, name } : c)));
   const addColumn = () => setColumns((cs) => [...cs, { id: slugId("New column", cs.map((c) => c.id), "column"), name: "" }]);
   const removeField = (i: number) => {
@@ -210,11 +219,12 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
           <section class="bs-sec">
             <div class="bs-title"><span class="bs-h">Columns</span><span class="muted">{columns.length} of 8</span><span class="grow" /><Button size="sm" icon="plus" onClick={addColumn} disabled={columns.length >= 8}>Add column</Button></div>
             <div class="muted">A task's status is its column. A column with tasks in it cannot be removed until they are moved.</div>
-            <ul class="bs-list">
+            <ul ref={columnList} class="bs-list">
               {columns.map((c, i) => {
                 const n = tasksIn(c.id);
                 return (
-                  <li key={c.id}>
+                  <li key={c.id} data-flip-key={c.id}>
+                    <span class="col-dot" aria-hidden="true" style={{ "--hue": columnHue(i, columns.length) } as never} />
                     <input class="inp bs-in" value={c.name} aria-label={`Column ${i + 1} name`} maxLength={40} placeholder="Column name" ref={!c.name ? focusOnMount : undefined}
                       onInput={(e) => setColumn(c.id, e.currentTarget.value)}
                       onCompositionStart={() => {
@@ -225,7 +235,7 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
                         setColumn(c.id, e.currentTarget.value);
                         setColumnComposition();
                       }} />
-                    {n > 0 && <span class="muted num" title={`${n} tasks on this board`}>{n}</span>}
+                    {n > 0 && <span class="muted num" title={`${n} ${n === 1 ? "task" : "tasks"} on this board`}>{n}</span>}
                     <IconButton icon="more" size={13} label={`More for ${c.name || "column"}`} haspopup="menu" expanded={rowMenu?.kind === "column" && rowMenu.id === c.id}
                       onClick={(e) => openRowMenu(e, "column", c.id)} />
                   </li>
@@ -238,9 +248,9 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
             <div class="bs-title"><span class="bs-h">Fields</span><span class="muted">{fields.length} of 30</span><span class="grow" /><Button size="sm" icon="plus" onClick={() => setEditing({ index: -1, def: { id: "", name: "", type: "text" } })} disabled={fields.length >= 30}>Add field</Button></div>
             <div class="muted">Title, status, assignee and due date are always there. These come on top, and each task keeps its own values.</div>
             {fields.length === 0 && <EmptyPanel size="inline" icon={null} class="tb-flush" title="No custom fields yet." />}
-            <ul class="bs-list">
+            <ul ref={fieldList} class="bs-list">
               {fields.map((f, i) => (
-                <li key={f.id} class={f.hidden ? "off" : ""}>
+                <li key={f.id} data-flip-key={f.id} class={f.hidden ? "off" : ""}>
                   <span class="bs-ico"><Icon name={fieldTypeIcon(f.type)} size={14} /></span>
                   <button type="button" class="bs-name" onClick={() => setEditing({ index: i, def: structuredClone(f) })} aria-label={`Edit ${f.name || "field"}`}>
                     <span class="n">{f.name || "Untitled field"}</span>
@@ -297,7 +307,7 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
 
           <section class="bs-sec">
             <div class="bs-row">
-              <div class="grow"><div class="bs-h">Start from a template</div><div class="muted">Replaces the columns and fields below. Tasks are kept.</div></div>
+              <div class="grow"><div class="bs-h">Start from a template</div><div class="muted">Replaces the columns and fields above. Tasks are kept.</div></div>
               <Button size="sm" icon="layers" onClick={() => setPicking(true)} disabled={dirty || (hasReviewSetting && reviewEnabled)}>Templates…</Button>
             </div>
             {dirty && <div class="hint">Save or cancel your edits to use templates.</div>}
@@ -393,6 +403,8 @@ function FieldEditor({ def, isNew, others, onCancel, onDone }: { def: FieldDef; 
   };
   const hasOptions = d.type === "select" || d.type === "multiselect";
   const options = d.options ?? [];
+  const optionList = useRef<HTMLUListElement>(null);
+  useListMotion(optionList, hasOptions ? options.map((o) => o.id) : []);
   const setOption = (i: number, p: Partial<FieldOption>) => set({ options: options.map((o, k) => (k === i ? { ...o, ...p } : o)) });
   const addOption = () => set({ options: [...options, { id: `${NEW_ID}${options.length}_${Date.now() % 100000}`, label: "", color: OPTION_COLORS[(options.length % (OPTION_COLORS.length - 1)) + 1]!.id }] });
   const validate = (field: FieldDef) => {
@@ -451,9 +463,9 @@ function FieldEditor({ def, isNew, others, onCancel, onDone }: { def: FieldDef; 
       {hasOptions && (
         <div>
           <div class="lbl">Options</div>
-          <ul class="opts">
+          <ul ref={optionList} class="opts">
             {options.map((o, i) => (
-              <li key={o.id}>
+              <li key={o.id} data-flip-key={o.id}>
                 <span class="swatch" style={{ background: colorHue(o.color) }} aria-hidden="true" />
                 <select class="inp sm" aria-label={`Colour of option ${i + 1}`} value={o.color} onChange={(e) => setOption(i, { color: (e.target as HTMLSelectElement).value })}>
                   {OPTION_COLORS.map((c) => <option value={c.id}>{c.label}</option>)}

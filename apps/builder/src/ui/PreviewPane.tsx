@@ -1,7 +1,7 @@
 import { deriveCaps } from "../core/app/permissions";
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Chip, frameHidden, Icon, IconButton, ListRow, MenuItem, motionLevel, Popover, Segmented, Tabs } from "@mini/kit";
+import { Button, Chip, frameHidden, Icon, IconButton, ListRow, motionLevel, Segmented, Tabs } from "@mini/kit";
 import { readPointed, type Pointed } from "../core/point";
 import { beforeLabel, clampSplit, splitKey, type Before } from "../core/compare";
 import { readRetext, type Retext } from "../core/words";
@@ -13,8 +13,8 @@ import type { PreviewAnswer } from "../core/app/reach";
 import { LOOK_WIDTH, LookPanel } from "./LookPanel";
 import { AllSizes } from "./AllSizes";
 
-/** The "Edit" menu on the stage bar, when it holds two or more ways to change the app by hand. */
-const EDIT_MENU_WIDTH = 260;
+/** Try it: the app works as it will in Mini. Edit: a press on the app picks what to change. */
+type StageMode = "try" | "edit";
 import { draftToManifest, skillName } from "../core/generate";
 import { buildAppDoc, previewSandbox, previewTabs, type PreviewTab } from "../core/preview";
 import type { Draft } from "../core/types";
@@ -79,7 +79,7 @@ export function PreviewPane({ draft, theme, onTheme, active = true, only, saves 
       {p.toast && <div class="pv-toast" role="status"><Icon name="info" size={13} />{p.toast}<IconButton icon="x" label="Dismiss message" size={12} onClick={p.clearToast} /></div>}
 
       <details class="calls" open>
-        <summary>Pretend SDK calls <span class="muted num">{p.calls.length}</span></summary>
+        <summary>Pretend calls to Mini <span class="bd-apps-count num">{p.calls.length}</span></summary>
         {p.calls.length === 0 ? <p class="muted small pad">Nothing yet. Use the preview and the calls it makes show up here, with the permission each one needs.</p> : (
           <ol class="log" aria-label="Calls the preview made">
             {p.calls.slice(-12).map((c) => (
@@ -118,7 +118,7 @@ export interface AppStageProps {
   point?: StagePoint;
   /**
    * Before and now (Labs `labsCompare`). Absent: no Compare button. `before` is the version the last change replaced, or null
-   * when there is none yet (the button then says so instead of comparing).
+   * when there is none yet (then there is no button either).
    */
   compare?: { before: Before | null };
   /** Change the words (Labs `labsWords`). Absent: no Edit text button and no editor in the frame. */
@@ -204,8 +204,9 @@ export interface StagePoint {
 }
 
 /**
- * The working screen's stage (build plan §2): the html app, live, under a toolbar of four controls: the data, the device size
- * with a label of its width, and Reload. It has no theme switch (the app follows Mini's), no tabs and no call log: an html app
+ * The working screen's stage (build plan §2): the html app, live, under a short toolbar: the data, the device size with a label
+ * of its width, and Reload. With two or more ways to change the app by hand it also has Try it and Edit (docs/design/
+ * builder-no-code.md, Part 4): Edit puts those ways on the bar in place of what only matters while trying. It has no theme switch (the app follows Mini's), no tabs and no call log: an html app
  * talks to no pretend SDK.
  */
 export function AppStage({ draft, theme, data, onData, width, onWidth, sample, busy, point, compare, words, look, sizes, answer, where, watch, pointAt, beside }: AppStageProps) {
@@ -217,19 +218,46 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
   const before = compare?.before ?? null;
   const showCompare = comparing && before !== null;
   const editing = words?.on === true;
-  // Two or more ways to change the app by hand (Point, Edit text, Style) share one "Edit" button with a menu, so the bar
-  // stays short; while one of them is on, the button names it and a press stops it.
-  const grouped = [point, words, look && draft.app].filter(Boolean).length >= 2;
-  const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
+  const styles = Boolean(look && draft.app);
+  // Two or more ways to change the app by hand (select a part, edit text, style) make one Edit mode, beside Try it; one way
+  // alone keeps its own button.
+  const grouped = [point, words, styles].filter(Boolean).length >= 2;
   const mode: "point" | "words" | null = point?.on ? "point" : editing ? "words" : null;
+  // Edit with no way in hand: every one of them waits for the change that is running.
+  const [idle, setIdle] = useState(false);
+  const inEdit = grouped && (mode !== null || styling !== null || idle);
   // Pointing, editing text and comparing work on the one live app, so starting any of them goes back to one size.
   const showAll = Boolean(sizes) && allSizes && !mode && !showCompare;
   useEffect(() => { if (mode || showCompare) setAllSizes(false); }, [mode, showCompare]);
-  const toggleCompare = () => {
-    if (!showCompare && point?.on) point.onToggle(false);
-    if (!showCompare && editing) words?.onToggle(false);
-    setComparing(!showCompare);
+  /** Takes up one way to change the app by hand, or none; each turns the others off. */
+  const take = (way: "point" | "words" | "style" | null) => {
+    setComparing(false);
+    setIdle(false);
+    if (way !== "style") setStyling(null);
+    if (point && point.on !== (way === "point")) point.onToggle(way === "point");
+    if (words && words.on !== (way === "words")) words.onToggle(way === "words");
   };
+  const startEdit = () => {
+    if (point) take("point");
+    else if (words && !words.busy) take("words");
+    else { take(null); setIdle(true); }
+  };
+  const openStyle = (e: MouseEvent) => {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    take("style");
+    setStyling({ x: Math.max(8, Math.min(r.left, window.innerWidth - LOOK_WIDTH - 8)), y: r.bottom + 4 });
+  };
+  const closeStyle = () => { if (grouped) startEdit(); else setStyling(null); };
+  const toggleCompare = () => { const on = !showCompare; take(null); setComparing(on); };
+  // Once the change is done, the way that was waiting is taken up.
+  useEffect(() => { if (idle && words && !words.busy) take("words"); }, [idle, words?.busy]);
+  // Pointing and editing text listen for Esc themselves (App.tsx, and the frame); Edit with nothing in hand listens here.
+  useEffect(() => {
+    if (!idle) return;
+    const off = (e: KeyboardEvent) => { if (e.key === "Escape") setIdle(false); };
+    window.addEventListener("keydown", off);
+    return () => window.removeEventListener("keydown", off);
+  }, [idle]);
   const pointRef = useRef(point);
   pointRef.current = point;
   const wordsRef = useRef(words);
@@ -249,7 +277,7 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
   dataRef.current = data;
   const toured = useRef(where?.tour?.key ?? 0);
   const walking = useRef(0);
-    const p = usePreview(draft, theme, true, true, 0, data === "sample" ? sample : undefined, point || words || look || where || watch || pointAt || answers ? {
+  const p = usePreview(draft, theme, true, true, 0, data === "sample" ? sample : undefined, point || words || look || where || watch || pointAt || answers ? {
     ...(answers ? { answer: answers } : {}),
     point: Boolean(point),
     words: Boolean(words),
@@ -297,12 +325,16 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
   const pathKey = paths.join("\n");
   // The frame forgets everything on a reload, so the pointer's state is sent again on every load as well as on every change.
   const sync = () => {
-    if (words) p.command("words", { on: editing });
-    if (!point) return;
-    p.command("point", { on });
-    p.command("pins", { paths });
+    const sendWords = () => { if (words) p.command("words", { on: editing, wait: words.busy === true }); };
+    // The one that is on goes last: turning the other off also puts the app's own pointer back.
+    if (!editing) sendWords();
+    if (point) {
+      p.command("point", { on });
+      p.command("pins", { paths });
+    }
+    if (editing) sendWords();
   };
-  useEffect(sync, [on, editing, pathKey, p.command]);
+  useEffect(sync, [on, editing, words?.busy, pathKey, p.command]);
   const glowed = useRef(point?.glow?.key ?? 0);
   // A walk is sent once the version on show is the current one; the frame starts it when its page has settled.
   const walk = () => {
@@ -355,97 +387,80 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
     <section class="bd-stage" aria-label="Your app" data-pointing={on ? "true" : undefined} data-editing={editing ? "true" : undefined}>
       <div class="bd-stage-bar">
         {grouped ? (
-          <Button size="sm" kind={mode ? "primary" : undefined} icon={mode === "point" ? "cursor" : "edit"} pressed={Boolean(mode)}
-            haspopup={mode ? undefined : "menu"} expanded={mode ? undefined : Boolean(menuAt)}
-            onClick={(e) => {
-              if (mode === "point") { point?.onToggle(false); return; }
-              if (mode === "words") { words?.onToggle(false); return; }
-              if (styling) { setStyling(null); return; }
-              if (menuAt) { setMenuAt(null); return; }
-              const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-              setMenuAt({ x: Math.max(8, Math.min(r.left, window.innerWidth - EDIT_MENU_WIDTH - 8)), y: r.bottom + 4 });
-            }}
-            title={mode === "point" ? "Stop pointing (Esc)" : mode === "words" ? "Stop editing text (Esc)" : "Change your app by hand: point at a part, edit its text or try another style."}>
-            {mode === "point" ? "Pointing" : mode === "words" ? "Editing text" : "Edit"}
-          </Button>
+          <Segmented<StageMode> label="Try your app or edit it" value={inEdit ? "edit" : "try"}
+            onChange={(v) => { if (v === "edit") { if (!inEdit) startEdit(); } else take(null); }}
+            items={[{ value: "try", label: "Try it" }, { value: "edit", label: "Edit" }]} />
         ) : (
           <>
           {point && (
-            <Button size="sm" kind={on ? "primary" : undefined} icon="cursor" pressed={on} onClick={() => { if (!on) { setComparing(false); words?.onToggle(false); } point.onToggle(!on); }}
+            <Button size="sm" kind={on ? "primary" : undefined} icon="cursor" pressed={on} onClick={() => take(on ? null : "point")}
               title={on ? "Stop pointing (Esc)" : "Point at a part of your app to change it. Shift adds another."}>
               Point
             </Button>
           )}
           {words && (
             <Button size="sm" kind={editing ? "primary" : undefined} icon="edit" pressed={editing} disabled={words.busy && !editing}
-              onClick={() => { if (!editing) { setComparing(false); point?.onToggle(false); } words.onToggle(!editing); }}
-              title={words.busy && !editing ? "Wait for the change that is running." : editing ? "Stop editing text (Esc)" : "Click any text in your app and type over it. Enter keeps it."}>
+              onClick={() => take(editing ? null : "words")}
+              title={words.busy && !editing ? WAITS : editing ? "Stop editing text (Esc)" : "Click any text in your app and type over it. Enter keeps it."}>
               Edit text
             </Button>
           )}
-          {look && draft.app && (
+          {look && styles && (
             <Button size="sm" icon="sliders" haspopup="dialog" expanded={Boolean(styling)} disabled={look.busy && !styling}
-              onClick={(e) => {
-                if (styling) { setStyling(null); return; }
-                setComparing(false); point?.onToggle(false); words?.onToggle(false);
-                const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-                setStyling({ x: Math.max(8, Math.min(r.left, window.innerWidth - LOOK_WIDTH - 8)), y: r.bottom + 4 });
-              }}
-              title={look.busy && !styling ? "Wait for the change that is running." : "Try another accent colour and typeface on your app."}>
+              onClick={(e) => { if (styling) setStyling(null); else openStyle(e); }}
+              title={look.busy && !styling ? WAITS : "Try another accent colour and typeface on your app."}>
               Style
             </Button>
           )}
           </>
         )}
-        {compare && (
-          <Button size="sm" kind={showCompare ? "primary" : undefined} icon="split" pressed={showCompare} disabled={!before}
-            onClick={toggleCompare}
-            title={!before ? "Nothing to compare yet: make a change first." : showCompare ? "Stop comparing (Esc)" : "See this version beside the one before the last change."}>
+        {/* Edit swaps what only matters while trying (the data, Compare, Reload) for the ways to change the app. */}
+        {inEdit && (
+          <fieldset class="bd-stage-tools">
+            <legend class="sr-only">Ways to edit</legend>
+            {point && (
+              <Button size="sm" kind="ghost" icon="cursor" pressed={on} onClick={() => take("point")} title="Press a part of your app, then say what to change.">Select a part</Button>
+            )}
+            {words && (
+              <Button size="sm" kind="ghost" icon="edit" pressed={editing} disabled={words.busy && !editing} onClick={() => take("words")}
+                title={words.busy && !editing ? WAITS : "Press any words in your app and type over them."}>Edit text</Button>
+            )}
+            {look && styles && (
+              <Button size="sm" kind="ghost" icon="sliders" haspopup="dialog" expanded={Boolean(styling)} disabled={look.busy && !styling} onClick={openStyle}
+                title={look.busy && !styling ? WAITS : "Try another colour and typeface on your app."}>Style</Button>
+            )}
+          </fieldset>
+        )}
+        {(!inEdit || beside?.panel) && beside?.toggle}
+        {!inEdit && (
+          <Segmented label="Data" value={data} onChange={onData}
+            items={[{ value: "empty", label: "Empty" }, { value: "sample", label: "With sample data" }]} />
+        )}
+        {compare && before && !inEdit && (
+          <Button size="sm" icon="split" pressed={showCompare} onClick={toggleCompare}
+            title={showCompare ? "Stop comparing (Esc)" : "See this version beside the one before the last change."}>
             Compare
           </Button>
         )}
-        {beside?.toggle}
-        <Segmented label="Data" value={data} onChange={onData}
-          items={[{ value: "empty", label: "Empty" }, { value: "sample", label: "With sample data" }]} />
         <span class="grow" />
         {/* The size label and the switch it describes stay on one row; on a narrow pane the label steps aside (styles.css). */}
         <span class="bd-stage-device">
           <span class="bd-stage-size muted small num" aria-live="polite">{showAll ? "Three sizes" : width === "wide" ? "" : STAGE_SIZE[width]}</span>
           <Segmented<StageWidth | "all"> label="Device size" value={showAll ? "all" : width}
             onChange={(v) => {
-              if (v === "all") { setStyling(null); setAllSizes(true); return; }
+              if (v === "all") { take(null); setAllSizes(true); return; }
               setAllSizes(false);
               onWidth(v);
             }}
             items={[{ value: "phone", label: "Phone" }, { value: "tablet", label: "Tablet" }, { value: "wide", label: "Wide" },
               ...(sizes ? [{ value: "all" as const, label: "All" }] : [])]} />
         </span>
-        <IconButton icon="refresh" label="Reload the app" onClick={p.reload} />
+        {!inEdit && <IconButton icon="refresh" label="Reload the app" onClick={p.reload} />}
       </div>
-      {menuAt && grouped && (
-        <Popover x={menuAt.x} y={menuAt.y} width={EDIT_MENU_WIDTH} label="Edit" onClose={() => setMenuAt(null)}>
-          {point && (
-            <MenuItem icon="cursor" sub="Shift adds another" onClick={() => {
-              setMenuAt(null); setComparing(false); words?.onToggle(false); point.onToggle(true);
-            }}>Point at a part</MenuItem>
-          )}
-          {words && (
-            <MenuItem icon="edit" sub="Enter keeps it" disabled={words.busy} onClick={() => {
-              setMenuAt(null); setComparing(false); point?.onToggle(false); words.onToggle(true);
-            }}>Edit text</MenuItem>
-          )}
-          {look && draft.app && (
-            <MenuItem icon="sliders" sub="Accent colour and type" disabled={look.busy} onClick={() => {
-              const at = { x: Math.max(8, Math.min(menuAt.x, window.innerWidth - LOOK_WIDTH - 8)), y: menuAt.y };
-              setMenuAt(null); setComparing(false); point?.onToggle(false); words?.onToggle(false); setStyling(at);
-            }}>Style</MenuItem>
-          )}
-        </Popover>
-      )}
       {styling && look && draft.app && (
         <LookPanel html={draft.app.html} x={styling.x} y={styling.y}
           show={(vars, font) => p.command("look", { vars, ...(font ? { font } : {}) })}
-          onKeep={look.onKeep} onClose={() => setStyling(null)} />
+          onKeep={look.onKeep} onClose={closeStyle} busy={look.busy === true} />
       )}
       {busy}
       {showAll && draft.app && (
@@ -462,7 +477,9 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
         )}
         {!showCompare && beside?.panel}
       </div>
-      {on && <p class="bd-point-hint" role="status">Click a part of your app to talk about it. Shift adds another; Esc stops.</p>}
+      {inEdit
+        ? <EditHint way={styling ? "style" : mode} picked={paths.length > 0} waiting={[...(words?.busy ? ["Edit text"] : []), ...(styles && look?.busy ? ["Style"] : [])]} />
+        : on && <p class="bd-point-hint" role="status">Click a part of your app to talk about it. Shift adds another; Esc stops.</p>}
       {data === "sample" && sample && Object.keys(sample).length === 0 && (
         <p class="muted small" role="status">The app saved nothing in its test run, so there is no sample data yet.</p>
       )}
@@ -472,6 +489,19 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
       {p.toast && <div class="pv-toast" role="status"><Icon name="info" size={13} />{p.toast}<IconButton icon="x" label="Dismiss message" size={12} onClick={p.clearToast} /></div>}
     </section>
   );
+}
+
+/** Why a way to edit is not to be had right now. */
+const WAITS = "Wait for the change that is running.";
+
+/** Edit's one line under the app: what to do now, and what waits while a change runs. The keys are left out where there are none. */
+function EditHint({ way, picked, waiting }: { way: "point" | "words" | "style" | null; picked: boolean; waiting: readonly string[] }) {
+  const held = waiting.length > 0 ? `${waiting.join(" and ")} ${waiting.length > 1 ? "wait" : "waits"} until this change is done.` : "";
+  const [now, keys] = held && way !== "point" ? ["", ""]
+    : way === "point" ? (picked ? ["Now pick a quick change by the chat box, or type what should change.", ""] : ["Press a part of your app to change it.", held ? "" : "Shift adds another. Esc goes back to Try it."])
+    : way === "words" ? ["Press any words in your app and type over them.", "Enter keeps them. Esc goes back to Try it."]
+    : ["Your app shows each choice straight away. Keep saves it.", ""];
+  return <p class="bd-point-hint" role="status">{now}{keys && <span class="bd-hint-keys"> {keys}</span>}{now && held ? " " : ""}{held}</p>;
 }
 
 interface Manifest {

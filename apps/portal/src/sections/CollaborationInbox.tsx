@@ -25,6 +25,7 @@ import type { MeWorkspace, OrgTask } from "../types";
 import { openBoard } from "./Projects";
 import { BlockedEscalation, type DecisionSummary } from "./BlockedEscalation";
 import { ApprovalsRow, DueLine, NEEDS_TITLE, NeedsEmpty, TaskRow } from "./WhatNeedsMe";
+import { Rows } from "../moves";
 
 /** What Home already has loaded and hands to the list, so one list shows it all: this person's tasks and the approvals count. */
 export type NeedsExtra = {
@@ -245,14 +246,12 @@ function InboxRows({ s, org, rows, extra }: { s: Session; org: string; rows: Res
       title={NEEDS_TITLE}
       sub={waiting > 0 ? <output class="num" aria-label={`${waiting} waiting`}>{waiting}</output> : undefined}
     >
-      {room && state.status !== "closed" && (
+      {/* Who else is here, once somebody is. How this place is shared is on the title bar's own button, so it is not said again. */}
+      {room && state.status !== "closed" && (state.status === "access-removed" || state.peers.some((p) => bare(p.id) !== bare(s.me.user.id))) && (
         <div class="pt-need-presence">
-          <CollabStatusPill
-            scope={room.scope}
-            peers={state.peers}
-            status={state.status}
-          />
-          <CollabAvatarStack peers={state.peers} />
+          {state.status === "access-removed"
+            ? <CollabStatusPill scope={room.scope} peers={state.peers} status={state.status} />
+            : <><span class="muted">Here now</span><CollabAvatarStack peers={state.peers} /></>}
         </div>
       )}
       <BlockedEscalation org={org} routedToMe hideEmpty onSummary={setDecisions} />
@@ -274,11 +273,11 @@ function InboxRows({ s, org, rows, extra }: { s: Session; org: string; rows: Res
           : "No items match this filter in the current list."}
       </p>}
       {visible.length > 0 && (
-        <ul class="portal-list" aria-label="Items that need you">
+        <Rows keys={visible.map((it) => it.key)} view={filter} class="portal-list" aria-label="Items that need you">
           {visible.map((it) => it.type === "approvals" ? <ApprovalsRow key={it.key} count={it.count} onOpen={extra?.onApprovals} />
             : it.type === "task" ? <TaskRow key={it.key} item={it} onOpen={() => openTask(it.task)} />
             : noticeRow(it))}
-        </ul>
+        </Rows>
       )}
       {list.length > NEEDS_LIMIT && (
         <div><Button size="sm" kind="ghost" expanded={showAll} onClick={toggleMore}>{showAll ? "Show fewer" : `Show all (${list.length})`}</Button></div>
@@ -384,7 +383,7 @@ function ExternalReviewLine({ account, review, onRefreshed }: { account: string;
       if (active.current) setBusy(false);
     }
   };
-  const color = w.tone === "ok" ? "var(--ok, #1a7f37)" : w.tone === "warn" ? "var(--warn, #9a6700)" : "var(--muted, #6e7781)";
+  const color = w.tone === "ok" ? "var(--ok-ink)" : w.tone === "warn" ? "var(--warn-ink)" : "var(--muted, #6e7781)";
   return (
     <section class="muted" style={{ marginTop: "var(--sp-1)", fontSize: "var(--fs-body)" }} aria-label="Linked review outside Mini">
       <div>

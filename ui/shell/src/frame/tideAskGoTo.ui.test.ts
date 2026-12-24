@@ -135,14 +135,14 @@ describe("the request's toast", () => {
   it("offers Go to Browser before its answer; only the press moves focus, nothing is answered and the toast stays", () => {
     pendingRequests.value = [ask("a")];
     draw();
-    expect(labels("a")).toEqual(["Go to Browser", "Deny", "Approve"]);
+    expect(labels("a")).toEqual(["Go to Browser", "Don't allow", "Allow once"]);
     expect(req("a").actions?.[0]?.kind).toBe("ghost");
     press("a", "Go to Browser");
     expect(focusedId.value).toBe("b1");
     expect(decide).not.toHaveBeenCalled();
     expect(pendingRequests.value.map((r) => r.id)).toEqual(["a"]);
     // In that pane now: the button goes, the answer stays.
-    expect(labels("a")).toEqual(["Deny", "Approve"]);
+    expect(labels("a")).toEqual(["Don't allow", "Allow once"]);
   });
 
   it("starts Approve's guard again when the button comes or goes, so a second click never lands on it", async () => {
@@ -152,14 +152,14 @@ describe("the request's toast", () => {
     expect(guardArmed("a")).toBe(true);
     press("a", "Go to Browser");
     expect(guardArmed("a")).toBe(false);
-    expect(must(req("a").actions?.find((a) => a.label === "Approve")).disabled).toBe(true);
-    press("a", "Approve");
+    expect(must(req("a").actions?.find((a) => a.label === "Allow once")).disabled).toBe(true);
+    press("a", "Allow once");
     expect(decide).not.toHaveBeenCalled();
     await act(async () => { vi.advanceTimersByTime(CLICK_GUARD_MS + 10); });
     expect(guardArmed("a")).toBe(true);
     // Moving away brings the button back, and the guard starts again.
     act(() => { focusedId.value = "n1"; });
-    expect(labels("a")).toEqual(["Go to Browser", "Deny", "Approve"]);
+    expect(labels("a")).toEqual(["Go to Browser", "Don't allow", "Allow once"]);
     expect(guardArmed("a")).toBe(false);
   });
 
@@ -168,7 +168,7 @@ describe("the request's toast", () => {
     pendingRequests.value = [ask("a")];
     draw();
     expect(labels("a")[0]).toBe("Go to Browser");
-    expect(labels("a").at(-1)).toBe("Approve");
+    expect(labels("a").at(-1)).toBe("Allow once");
     expect(labels("a").some((l) => l.startsWith("Snooze"))).toBe(true);
   });
 

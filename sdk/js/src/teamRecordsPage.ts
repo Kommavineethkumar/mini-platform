@@ -1,0 +1,174 @@
+// Shared records for a page with no SDK of its own: an app Builder made (docs/design/builder-team-data.md). Built as one
+// self-contained script (dist/team-records.iife.js, not committed), exported as `@mini/sdk/team-records.iife`. Builder puts
+// it in the page of an app that keeps records. It holds no credential: the page's own boot hands it a bridge.
+import { parseCollabScope, personalCollabScope, type CollabScope, type Context, type MiniEvent } from "@mini/types";
+import { makeKv, type CapCaller } from "./caps";
+import type { CollabHost } from "./collab";
+import { errorFrom } from "./http";
+import { MiniApiError } from "./errors";
+import { isRecord } from "./protocol";
+import { mountTeamBar } from "./teamBar";
+import { openTeamRecords, type RecordStore, type RecordValue, type TeamRecords } from "./teamRecords";
+
+/** What the page's boot gives. `raw` answers with the status and body as they came; it takes team room paths only. */
+export interface PageBridge {
+  init(): { context: Context; appId: string; collab?: unknown };
+  on(type: string, cb: (m: Record<string, unknown>) => void): void;
+  post(type: string, payload: Record<string, unknown>): void;
+  raw(method: string, path: string, body?: unknown): Promise<{ status: number; data: unknown; retryAfter?: string | null }>;
+  cap(capability: string, op: string, args: Record<string, unknown>): Promise<unknown>;
+}
+
+const EVENTS = ["portal.collab.ops", "portal.resync", "events.lagged"];
+
+export function pageHost(bridge: PageBridge): CollabHost {
+  const start = bridge.init();
+  let context = start.context;
+  const read = (x: unknown): CollabScope | null => { const r = parseCollabScope(x); return r.ok ? r.scope : null; };
+  // Mini said nothing, or something this page cannot read: a workspace of one, where nothing can be shared.
+  let scope = read(start.collab) ?? personalCollabScope(context.workspace);
+  const scopeSubs = new Set<(s: CollabScope) => void>(), visSubs = new Set<(v: boolean) => void>();
+  const localSubs = new Set<(m: { room: string; scopeKey: string; payload: unknown }) => void>();
+  const eventSubs = new Map<string, Set<(e: MiniEvent) => void>>();
+  const tell = <T>(subs: Iterable<(v: T) => void>, v: T) => { for (const cb of [...subs]) { try { cb(v); } catch (e) { console.error("[mini] shared records listener failed", e); } } };
+  bridge.on("context", (m) => { if (isRecord(m.context) && typeof m.context.workspace === "string") context = m.context as unknown as Context; });
+  bridge.on("collab.scope", (m) => { const next = read(m.scope); if (next) { scope = next; tell(scopeSubs, next); } });
+  bridge.on("collab.local", (m) => { if (typeof m.room === "string" && typeof m.scopeKey === "string") tell(localSubs, { room: m.room, scopeKey: m.scopeKey, payload: m.payload }); });
+  bridge.on("visibility", (m) => { if (typeof m.visible === "boolean") tell(visSubs, m.visible); });
+  bridge.on("host.event", (m) => { const e = m.event; if (isRecord(e) && typeof e.type === "string") tell(eventSubs.get(e.type) ?? [], e as unknown as MiniEvent); });
+  // Mini's own connection came back: anything said meanwhile was missed.
+  bridge.on("events.status", (m) => { if (m.connected === true) tell(eventSubs.get("hello") ?? [], { type: "hello", at: Date.now() } as MiniEvent); });
+
+  const request = async <R>(method: string, path: string, body?: unknown): Promise<R> => {
+    let r: Awaited<ReturnType<PageBridge["raw"]>>;
+    try { r = await bridge.raw(method, path, body); }
+    catch (e) { throw new MiniApiError("network_error", e instanceof Error ? e.message : String(e)); }
+    if (r.status >= 200 && r.status < 300) return r.data as R;
+    throw errorFrom(r.status, "", r.data, r.retryAfter);
+  };
+  const caller = { cap: (c: string, op: string, args?: unknown) => bridge.cap(c, op, (args ?? {}) as Record<string, unknown>), request } as unknown as CapCaller;
+  return {
+    kv: makeKv(caller),
+    scope: () => scope,
+    workspace: () => context.workspace,
+    appId: () => start.appId,
+    onScope(cb) { scopeSubs.add(cb); return () => { scopeSubs.delete(cb); }; },
+    request,
+    post: (type, payload) => bridge.post(type, payload),
+    onLocal(cb) { localSubs.add(cb); return () => { localSubs.delete(cb); }; },
+    hostEvent(type, cb) {
+      let subs = eventSubs.get(type);
+      if (!subs) { subs = new Set(); eventSubs.set(type, subs); if (EVENTS.includes(type)) bridge.post("events.sub", { types: EVENTS }); }
+      subs.add(cb);
+      return () => { subs.delete(cb); };
+    },
+    onVisibility(cb) { visSubs.add(cb); return () => { visSubs.delete(cb); }; },
+  };
+}
+
+/** A record as a built app keeps it (apps/builder/src/core/app/records.ts `AppRecord`), and the store its page works over. */
+export type PageRecord = Record<string, unknown> & { id: string; createdAt: number; updatedAt: number };
+export interface PageStore {
+  load(table: string): Promise<unknown[]>;
+  put(table: string, record: PageRecord): void;
+  drop(table: string, id: string): void;
+  flush(): Promise<void>;
+  /** One change to a shared record, for a caller that waits to hear whether it held: the app's own actions. Null removes. */
+  changeShared?(table: string, id: string, record: PageRecord | null): Promise<void>;
+  /** Who uses the shared records and may change them; nobody while they are private. */
+  people?(): { name: string; me: boolean }[];
+  watch(fn: (table?: string, id?: string, record?: unknown) => void): void;
+}
+
+const isRow = (r: unknown): r is PageRecord => isRecord(r) && typeof r.id === "string" && r.id !== "";
+/** The id names the row and the time belongs to the change, so neither is part of what two people edit. */
+const valueOf = ({ id: _id, updatedAt: _time, ...value }: PageRecord): RecordValue => value;
+
+/** Who added a record goes with it from the moment others can see it. An app that has a field of that name keeps its own. */
+const signed = (value: RecordValue, me: { id: string; name: string }): RecordValue => ("addedBy" in value ? value : { ...value, addedBy: me.name, addedById: me.id });
+/** The app's own store as the private side of the shared one. */
+function privateSide(own: PageStore, table: string, me: () => { id: string; name: string }): RecordStore {
+  let saving: Promise<void> | null = null;
+  // Many records at once are saved together, and each call settles when they are stored.
+  const saved = () => (saving ??= Promise.resolve().then(() => { saving = null; return own.flush(); }));
+  return {
+    async load() { return (await own.load(table)).filter(isRow).map((r) => ({ id: r.id, value: signed(valueOf(r), me()), at: r.updatedAt })); },
+    async set(id, value) { own.put(table, { createdAt: Date.now(), ...value, id, updatedAt: Date.now() }); await saved(); },
+    async remove(id) { own.drop(table, id); await saved(); },
+    // A change to the private records reaches the page from the app's own store, with the record it was (`watch` below).
+    subscribe: () => () => {},
+    readOnly: false,
+  };
+}
+
+/** One store for the page over both: the app's own while records are private, the team's while they are shared. */
+export function pageStore(own: PageStore, team: TeamRecords, tables: readonly string[]): PageStore {
+  /** What the page was last given of each shared record: what an edit started from. */
+  const given = new Map<string, Map<string, RecordValue>>(tables.map((t) => [t, new Map()]));
+  const seen = (t: string) => { const m = given.get(t) ?? new Map<string, RecordValue>(); given.set(t, m); return m; };
+  const shared = () => team.state().using === "team";
+  /** Tables with a field of the app's own called `mine`: there it is the app's, everywhere else this page works it out. */
+  const ownMine = new Set<string>();
+  /** A record as it is sent: signed when it is new, and without what only this page works out. */
+  const outgoing = (t: string, record: PageRecord): RecordValue => {
+    if ("mine" in record && typeof record.addedById !== "string") ownMine.add(t);
+    const { mine, ...rest } = valueOf(record);
+    const value = mine !== undefined && ownMine.has(t) ? { ...rest, mine } : rest;
+    return seen(t).has(record.id) ? value : signed(value, team.me());
+  };
+  let tell: Parameters<PageStore["watch"]>[0] = () => {};
+  /** The page already shows the change: say why it did not hold, and have the page read what is there. */
+  const undo = (e: unknown) => { team.say(e instanceof Error ? e.message : String(e)); tell(); };
+  return {
+    async load(t) {
+      if (!shared()) return own.load(t);
+      const rows = await team.store(t).load();
+      if (rows.some((r) => "mine" in r.value)) ownMine.add(t);
+      given.set(t, new Map(rows.map((r) => [r.id, r.value])));
+      return rows.map((r) => ({ ...r.value, ...(typeof r.value.addedById === "string" && !("mine" in r.value) ? { mine: r.value.addedById === team.me().id } : {}), id: r.id, updatedAt: r.at ?? 0 }));
+    },
+    put(t, record) {
+      if (!shared()) { own.put(t, record); return; }
+      const base = seen(t).get(record.id), value = outgoing(t, record);
+      seen(t).set(record.id, value);
+      team.store(t).set(record.id, value, base).catch(undo);
+    },
+    drop(t, id) {
+      if (!shared()) { own.drop(t, id); return; }
+      seen(t).delete(id);
+      team.store(t).remove(id).catch(undo);
+    },
+    flush: () => own.flush(),
+    people: () => team.people().map((p) => ({ name: p.name, me: p.id === team.me().id })),
+    async changeShared(t, id, record) {
+      // A page opened just for this has to know first whether sharing is still on and what this person may do.
+      await team.checked;
+      if (!shared()) throw new Error("These records are not shared.");
+      // The page hears of it like of anyone's change, once the Portal has it.
+      await team.now(t, id, record ? outgoing(t, record) : null);
+    },
+    watch(fn) {
+      tell = fn;
+      own.watch((t, id, record) => { if (!shared()) fn(t, id, record); });
+      // One look for a burst of changes: every table is read again from memory, not from the Portal.
+      let due = false;
+      const look = () => { if (due) return; due = true; queueMicrotask(() => { due = false; fn(); }); };
+      for (const t of tables) team.store(t).subscribe(look);
+    },
+  };
+}
+
+/** How long an app whose records are shared waits for them before it starts without. */
+const OPEN_WAIT_MS = 2500;
+
+/** Opens the app's shared records, draws the line that says who can see them, and answers with the store its page works over. */
+export async function openTeamPage(bridge: PageBridge, o: { key: string; tables: string[]; store: PageStore; doc?: Document }): Promise<PageStore> {
+  const mine = new Map<string, RecordStore>();
+  let who = () => ({ id: "", name: "" });
+  const team = await openTeamRecords(pageHost(bridge), { key: o.key, tables: o.tables, mine: (t) => { const s = mine.get(t) ?? privateSide(o.store, t, () => who()); mine.set(t, s); return s; } });
+  who = team.me;
+  const store = pageStore(o.store, team, o.tables);
+  mountTeamBar(team, o.doc ?? document);
+  await Promise.race([team.opened, new Promise((r) => setTimeout(r, OPEN_WAIT_MS))]);
+  return store;
+}

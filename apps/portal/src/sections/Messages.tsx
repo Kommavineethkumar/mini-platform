@@ -2,14 +2,14 @@
 // A list (kind filter, search, unread, last line) and the open thread (paged history, live messages, sends that wait
 // offline, mentions, the portal's own "not delivered" lines), with a composer that suggests people after @, a members
 // panel, and new conversations: a DM, a channel, or mail, to another portal too when the org exchanges mail outside it.
-import type { ComponentChildren } from "preact";
+import type { ComponentChildren, RefObject } from "preact";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { AutoChunkSentinel, Badge, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Pill, Segmented, Select, Sheet, Spinner, TextArea } from "@mini/kit";
 import type { ConversationHandle, MiniMessages } from "@mini/sdk";
 import { addressParts, noticeText, type Address, type ChatMessage, type Conversation, type ConversationKind, type MailItem, type Message } from "@mini/types";
 import * as api from "../portal";
 import { mini, plainText, toPortalError } from "../host";
-import { confirmDialog, toast, useWidth } from "../kitx";
+import { Avatar, confirmDialog, toast, useWidth } from "../kitx";
 import { useSession, type Session } from "../session";
 import { bare, workspaceDisplayNames } from "../util";
 import { findReference } from "../partnerShare";
@@ -20,6 +20,7 @@ import {
   mentionPeople, mentionQuery, mergeOlder, oldestSeq, olderPage, outsideHosts, readSeqOf, resolveRecipient, rowKey, segments, suggest,
   unreadOf, upsert, whoText, type KindFilter, type Names, type Person,
 } from "@mini/sdk/conversations";
+import { Rows, useArrive, useShown } from "../moves";
 
 /** The messages client aimed at the org this Portal shows (it may not be the shell's context org). */
 export function messagesFor(s: Pick<Session, "account" | "org">): MiniMessages {
@@ -46,6 +47,21 @@ function when(at: number, now = Date.now()): string {
 }
 
 const KIND_ICON: Record<ConversationKind, string> = { channel: "users", dm: "user", mail: "mail" };
+/** What stands for a conversation: the person's face in a direct message, as everywhere else in the Portal; else its kind. */
+function ConversationFace({ c, kind, title, me }: { c?: Conversation | undefined; kind: ConversationKind; title: string; me: Address }) {
+  const other = kind === "dm" ? c?.members.find((a) => a !== me) : undefined;
+  if (other && title && addressParts(other)?.kind === "user") return <Avatar name={title} size={26} />;
+  return <span class="msg-row-icon" aria-hidden="true"><Icon name={KIND_ICON[kind]} size={14} /></span>;
+}
+
+/** The bot, agent or app that wrote a message for the person, in words. Portal is where people write their own messages,
+ *  so it is not named; another of Mini's apps goes by its name ("Agent"), never by its id. */
+export function viaWords(via: string | undefined): string | undefined {
+  if (!via || via === "dev.mini.portal") return undefined;
+  const app = /^dev\.mini\.([a-z0-9-]+)$/.exec(via)?.[1]?.replace(/-/g, " ");
+  return app ? app.charAt(0).toUpperCase() + app.slice(1) : via;
+}
+
 const conversationFocusKey = (c: Conversation) => JSON.stringify([
   c.org, c.id, c.kind, c.scope.kind, c.scope.id, c.scope.kind === "project" ? c.scope.workspaceId : undefined,
 ]);
@@ -213,6 +229,8 @@ export function Messages() {
   }, [convs, msgs, previewReads]);
 
   const [openId, setOpenId] = useState<string | null>(s.nav.params.conversation || null);
+  const pane = useRef<HTMLElement>(null);
+  useShown(pane, openId ?? "none");
   const [focus, setFocus] = useState<string | null>(s.nav.params.message || null);
   type ListOrigin = { id: string; key: string; scope: typeof confirmedReads };
   const listOrigin = useRef<ListOrigin>();
@@ -466,8 +484,8 @@ export function Messages() {
       </div>
       <div class="msg-list-tools" role="search">
         <div class="msg-search-row">
-          <input ref={searchRef} class="inp" type="search" aria-label="Search conversations by title or member" placeholder="Search by title or member" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
-          <Button size="sm" kind="ghost" pressed={unreadOnly}
+          <span class="msg-search"><Icon name="search" size={14} /><input ref={searchRef} class="inp" type="search" aria-label="Search conversations by title or member" title="Search by title or member" placeholder="Title or member" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} /></span>
+          <Button size="sm" pressed={unreadOnly}
             onClick={() => setUnreadScope(scope => scope === confirmedReads ? undefined : confirmedReads)}>Unread</Button>
         </div>
         <Segmented<KindFilter> label="Show" value={kind} onChange={setKind} items={[{ value: "all", label: "All" }, { value: "channel", label: "Channels" }, { value: "dm", label: "Direct" }, { value: "mail", label: "Mail" }]} />
@@ -492,7 +510,7 @@ export function Messages() {
           : <Empty icon="mail" title="No conversations yet" sub="Message someone in your organisation, start a channel or send mail." action={<Button kind="primary" onClick={() => setCreating("dm")}>Start a conversation</Button>} />
       )}
       {state === "ready" && displayed.length > 0 && (
-        <ul class="msg-rows" onKeyDown={focusConversationByKey}>
+        <Rows keys={displayed.map((c) => c.id)} view={JSON.stringify([kind, unreadOnly])} class="msg-rows" onKeyDown={focusConversationByKey}>
           {displayed.map((c) => {
             const unread = unreadOf(c, me);
             const title = conversationTitle(c, names, me);
@@ -508,7 +526,7 @@ export function Messages() {
               <li key={c.id}>
                 <button type="button" class="msg-row" data-conversation={c.id} aria-current={c.id === openId ? "true" : undefined} data-unread={unread ? "" : undefined} onClick={e => pick(c.id, c, e)}
                   aria-label={`${KIND_LABEL[c.kind]}: ${title}${place ? `, ${place}` : ""}${unread ? `, ${unread} unread` : ""}${line ? `. ${line}` : ""}`}>
-                  <span class="msg-row-icon" aria-hidden="true"><Icon name={KIND_ICON[c.kind]} size={14} /></span>
+                  <ConversationFace c={c} kind={c.kind} title={title} me={me} />
                   <span class="msg-row-main">
                     <span class="msg-row-top">
                       <span class="msg-row-title ell">{c.kind === "channel" ? `# ${title}` : title}</span>
@@ -523,18 +541,20 @@ export function Messages() {
               </li>
             );
           })}
-        </ul>
+        </Rows>
       )}
     </section>
   );
 
   const thread = openId ? (
-    <Thread key={openId} id={openId} summary={open} msgs={msgs} me={me} receiptTarget={JSON.stringify([s.account, org, me])} contextOwner={confirmedReads}
+    <Thread key={openId} box={pane} id={openId} summary={open} msgs={msgs} me={me} receiptTarget={JSON.stringify([s.account, org, me])} contextOwner={confirmedReads}
       names={names} learn={learn} directory={directory} focus={focus}
       onFocused={() => setFocus(null)} onRead={markedRead} onBack={narrow ? backToList : undefined} onDm={dm}
       onLeft={() => { setOpenId(null); void load(); }} onChanged={load} />
   ) : (
-    <div class="msg-thread msg-thread-empty"><Empty icon="mail" title="Pick a conversation" sub="Or start one: a direct message, a channel or mail." action={<Button onClick={() => setCreating("dm")}>New conversation</Button>} /></div>
+    <div class="msg-thread msg-thread-empty">{state === "ready" && !error && !convs.length
+      ? <p class="muted msg-none">Conversations you start or are added to open here.</p>
+      : <Empty icon="mail" title="Pick a conversation" sub="Choose one from the list, or start a direct message, a channel or mail." action={<Button onClick={() => setCreating("dm")}>New conversation</Button>} />}</div>
   );
 
   return (
@@ -557,7 +577,9 @@ function noticeOriginal(notice: ChatMessage, items: readonly ChatMessage[], conv
   return original && !original.notice && original.conversation === conversation && original.seq < notice.seq ? original : undefined;
 }
 
-function Thread({ id, summary, msgs, me, receiptTarget, contextOwner, names, learn, directory, focus, onFocused, onRead, onBack, onDm, onLeft, onChanged }: {
+function Thread({ box, id, summary, msgs, me, receiptTarget, contextOwner, names, learn, directory, focus, onFocused, onRead, onBack, onDm, onLeft, onChanged }: {
+  /** The pane's own element: it settles when another conversation is opened. */
+  box: RefObject<HTMLElement>;
   receiptTarget: string;
   contextOwner: object;
   id: string; summary?: MailItem; msgs: MiniMessages; me: Address; names: Names; learn: (n?: Names) => void; directory: Person[];
@@ -820,10 +842,10 @@ function Thread({ id, summary, msgs, me, receiptTarget, contextOwner, names, lea
   const bots = conv ? conv.mine.filter((x) => x.address !== me).map((x) => whoText(x.address, names)) : [];
 
   return (
-    <section class="msg-thread" aria-label={title ? `${conv ? KIND_LABEL[conv.kind] : ""}: ${title}` : "Conversation"}>
+    <section ref={box} class="msg-thread" aria-label={title ? `${conv ? KIND_LABEL[conv.kind] : ""}: ${title}` : "Conversation"}>
       <header class="msg-thread-head">
         {onBack && <IconButton icon="left" label="All conversations" onClick={onBack} />}
-        <span class="msg-row-icon" aria-hidden="true"><Icon name={KIND_ICON[kind ?? "channel"]} size={14} /></span>
+        <ConversationFace c={conv ?? undefined} kind={kind ?? "channel"} title={title} me={me} />
         <div class="msg-thread-title">
           <h2 class="ell">{kind === "channel" ? `# ${title}` : title || " "}</h2>
           {conv && <span class="muted ell" title={place} id={historyScope && place ? `${historyId}-where` : undefined}>{kind === "dm" ? KIND_LABEL.dm : `${conv.members.length} member${conv.members.length === 1 ? "" : "s"}`}{conv.scope.kind !== "org" ? ` · ${place ?? conv.scope.kind}` : ""}</span>}
@@ -886,10 +908,16 @@ function MessageTime({ at }: { at: number }) {
   </time>;
 }
 
+/** How old an own message may be to still be the one just sent. */
+const JUST_SENT_MS = 10_000;
+
 function Row({ m, conversationId, me, names, kind, failed, highlight, onDm, onShowOriginal }: {
   m: ChatMessage; conversationId: string; me: Address; names: Names; kind?: ConversationKind; failed?: string; highlight: boolean;
   onDm: (a: Address) => void; onShowOriginal?: (event: MouseEvent) => void;
 }) {
+  // The message this person just sent settles into the log; one that comes in by itself does not move.
+  const item = useRef<HTMLLIElement>(null);
+  useArrive(item, m.from === me && Math.abs(Date.now() - m.at) < JUST_SENT_MS);
   // The portal's own line ("not delivered"): never shown as something a person wrote.
   if (m.notice) {
     return (
@@ -903,13 +931,14 @@ function Row({ m, conversationId, me, names, kind, failed, highlight, onDm, onSh
   const who = m.from ? whoText(m.from, names, me) : "You";
   const author = m.from && !mine ? addressLabel(m.from, names) : null;
   const id = m.pending ? undefined : m.id;
+  const via = m.pending ? undefined : viaWords(m.via);
   return (
-    <li class="msg-item" data-mine={mine ? "" : undefined} data-pending={m.pending ? "" : undefined} data-highlight={highlight ? "" : undefined} data-id={id} tabIndex={-1}>
+    <li ref={item} class="msg-item" data-mine={mine ? "" : undefined} data-pending={m.pending ? "" : undefined} data-highlight={highlight ? "" : undefined} data-id={id} tabIndex={-1}>
       <div class="msg-meta">
         <span class="msg-who">{author?.host
           ? <>{author.name}<span class="msg-host" title="On another portal">@{author.host}</span>{author.bot && ` (${author.owner ? `${author.owner}'s` : "a"} bot)`}</>
           : who}</span>
-        {!m.pending && m.via && <span class="msg-via">via {m.via}</span>}
+        {!m.pending && via && <span class="msg-via">via {via}</span>}
         {m.pending
           ? <span class="msg-state" role="status">{failed ? <><Icon name="warn" size={12} /> Not sent: {failed}</> : <><Icon name="clock" size={12} /> Waiting to send</>}</span>
           : <MessageTime at={m.at} />}

@@ -1158,6 +1158,55 @@ async fn channel_state_is_neither_read_nor_written_through_the_settings_api() {
     t.host.stop().await.unwrap();
 }
 
+/// A folder of this computer opens to a team workspace's apps only when the person says so in Settings (D104).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn only_the_shell_gives_a_team_workspace_a_folder_and_only_for_the_persons_own() {
+    let t = start_with(false, |profile| {
+        let s = mini_store::Store::open(&profile.join("mini.db")).unwrap();
+        s.account_upsert(&mini_store::AccountRow {
+            id: "acct1".into(),
+            portal_url: "http://127.0.0.1:9".into(),
+            user: json!({ "id": "u1", "email": "a@acme.test", "name": "A" }),
+            me: json!({ "orgs": [{ "id": "org1", "name": "Acme", "workspaces": [{ "id": "w1", "name": "Eng", "projects": [] }] }] }),
+            status: "online".into(),
+            token_item: None,
+            created_at: now_ms(),
+            updated_at: now_ms(),
+        })
+        .unwrap();
+    })
+    .await;
+    t.install(&tools_pkg(&t.pkgs), &[]).await;
+    let app = t.app_token("dev.test.tools").await;
+    let ext = t.external_token("Agent").await;
+    let folder = tempfile::tempdir().unwrap();
+    let path = "/api/v1/team/workspace-folder";
+    let body = |workspace: &str, folder: Value| json!({ "context": { "account": "acct1", "org": "org1", "workspace": workspace }, "folder": folder });
+    let dir = json!(folder.path().to_str().unwrap());
+    let shown = |tree: &Value| tree["accounts"][0]["orgs"][0]["workspaces"][0]["folder"].clone();
+
+    for token in [&app, &ext, &t.host.cli_token] {
+        let (st, r) = t.put(path, token, body("acct1/w1", dir.clone())).await;
+        assert_eq!((st, r["error"]["code"].as_str()), (403, Some("forbidden")), "{r}");
+    }
+    for (workspace, folder, status) in [("acct1/w9", dir.clone(), 404), ("acct1/w1", json!("relative/folder"), 400), ("acct1/w1", json!("/no/such/folder"), 400)] {
+        let (st, r) = t.put(path, &t.shell, body(workspace, folder)).await;
+        assert_eq!(st, status, "{workspace}: {r}");
+    }
+    let (_, tree) = t.get("/api/v1/contexts", &t.shell).await;
+    assert_eq!(shown(&tree), Value::Null, "nothing was set: {tree}");
+
+    let (st, r) = t.put(path, &t.shell, body("acct1/w1", dir.clone())).await;
+    assert_eq!((st, r["folder"].clone()), (200, dir.clone()), "{r}");
+    let (_, tree) = t.get("/api/v1/contexts", &t.shell).await;
+    assert_eq!(shown(&tree), dir);
+    let (st, r) = t.put(path, &t.shell, body("acct1/w1", Value::Null)).await;
+    assert_eq!(st, 200, "{r}");
+    let (_, tree) = t.get("/api/v1/contexts", &t.shell).await;
+    assert_eq!(shown(&tree), Value::Null);
+    t.host.stop().await.unwrap();
+}
+
 // ---------------------------------------------------------------- everyday basics: review findings
 
 fn seed_account(profile: &Path) {
@@ -1435,6 +1484,52 @@ async fn an_external_agent_cannot_run_a_program_through_platform_tools_without_t
     // An input the action does not declare is refused before anyone is asked (agents may only pass declared keys).
     let (st, e) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "platform.command.run.v1", "input": { "command": "ls", "shell": true } })).await;
     assert_eq!((st, code(&e)), (400, "invalid_input"), "{e}");
+    t.host.stop().await.unwrap();
+}
+
+/// The launcher (CONTRACT § 3.17): without the capability an app reads and changes nothing. With it, whoever makes a command
+/// through it (the app, an outside agent) is named by the host, whatever the call says, so the person is asked before
+/// their first press; and an app cannot write the setting the way the person's window does.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_launcher_needs_its_capability_and_nobody_can_say_the_person_made_a_command() {
+    let t = start().await;
+    t.install(&tools_pkg(&t.pkgs), &[]).await;
+    let none = t.app_token("dev.test.tools").await;
+    let command = |by: Value| json!({ "id": "tidy", "title": "Tidy my desk", "do": "run", "action": "tools.purge.v1", "madeBy": by });
+    let update = |by: Value| json!({ "changes": [{ "do": "command", "command": command(by) }] });
+    for (op, args) in [("get", json!({})), ("update", update(Value::Null)), ("open", json!({ "query": "tidy" }))] {
+        let (st, e) = t.post(&format!("/api/v1/cap/shell.launcher/{op}"), &none, args).await;
+        assert_eq!((st, code(&e)), (403, "capability_not_declared"), "{op}: {e}");
+    }
+
+    // An app that asked, and was not allowed yet.
+    let caps = json!([{ "id": "shell.launcher", "reason": "Adds commands" }]);
+    t.install(&pkg(&t.pkgs, "asks", manifest("dev.test.asks", "test", json!([]), caps.clone())), &[]).await;
+    let (st, e) = t.post("/api/v1/cap/shell.launcher/get", &t.app_token("dev.test.asks").await, json!({})).await;
+    assert_eq!((st, code(&e)), (403, "capability_not_granted"), "{e}");
+
+    t.install(&pkg(&t.pkgs, "adds", manifest("dev.test.adds", "test", json!([]), caps)), &["shell.launcher"]).await;
+    let app = t.app_token("dev.test.adds").await;
+    for forged in [Value::Null, json!({ "kind": "agent", "name": "You" }), json!({ "kind": "person", "name": "You" })] {
+        let (st, r) = t.post("/api/v1/cap/shell.launcher/update", &app, update(forged)).await;
+        assert_eq!(st, 200, "{r}");
+        assert_eq!(r["settings"]["commands"][0]["madeBy"], json!({ "kind": "app", "name": "dev.test.adds" }), "{r}");
+    }
+    let (_, saved) = t.get("/api/v1/settings", &t.shell).await;
+    assert_eq!(saved["launcher"]["commands"][0]["madeBy"]["kind"], "app", "{saved}");
+
+    // Only the person's window writes the setting whole, and it cannot name somebody else as the maker either.
+    let mut yes = command(Value::Null);
+    yes.as_object_mut().unwrap().remove("madeBy");
+    let (st, _) = t.put("/api/v1/settings", &app, json!({ "launcher": { "commands": [yes] } })).await;
+    assert_eq!(st, 403);
+    let (st, e) = t.put("/api/v1/settings", &t.shell, json!({ "launcher": { "commands": [command(json!({ "kind": "agent", "name": "Agent" }))] } })).await;
+    assert_eq!((st, code(&e)), (400, "invalid_input"), "{e}");
+    let (st, r) = t.put("/api/v1/settings", &t.shell, json!({ "launcher": { "commands": [yes] } })).await;
+    assert_eq!((st, &r["launcher"]["commands"]), (200, &json!([yes])), "the person's yes: {r}");
+    // A later change by the app asks again.
+    let (_, r) = t.post("/api/v1/cap/shell.launcher/update", &app, update(Value::Null)).await;
+    assert_eq!(r["settings"]["commands"][0]["madeBy"]["kind"], "app", "{r}");
     t.host.stop().await.unwrap();
 }
 

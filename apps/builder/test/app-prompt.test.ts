@@ -6,6 +6,8 @@ import { DEFAULT_STYLE } from "../src/core/app/look";
 import type { AppHeader } from "../src/core/app/format";
 import {
   BUILD_PROMPT_TOKEN_BUDGET,
+  EDIT_PROMPT_TOKEN_BUDGET,
+  briefSystemPrompt,
   createMessages,
   EDIT_INSTRUCTION,
   editMessages,
@@ -31,6 +33,13 @@ const sized = (bytes: number) => "a".repeat(bytes);
 describe("systemPrompt", () => {
   it("is the planned text", () => {
     expect(systemPrompt()).toMatchSnapshot();
+  });
+
+  it("plans for a team where the app is for one, and promises no roles or hidden records", () => {
+    const plan = briefSystemPrompt();
+    expect(plan).toContain("everyone in it sees and changes the same records");
+    expect(plan).toContain("There are no roles and no hidden records");
+    expect(plan).not.toMatch(/Not there:[^\n]*several people/);
   });
 
   it("carries the house rules the probes showed small models need", () => {
@@ -60,7 +69,7 @@ describe("systemPrompt", () => {
     expect(prompt).toContain("shows examples until the person has a record of their own");
     expect(prompt).toContain("Keep settings and single values under app: keys with load() and save().");
     // The declaration it is shown is one the checks take.
-    const shown = /<script type="application\/json"[\s\S]*?<\/script>/.exec(prompt)?.[0] ?? "";
+    const shown = /<script type="application\/json" data-mini-tables>[\s\S]*?<\/script>/.exec(prompt)?.[0] ?? "";
     expect(tableProblems(shown, 'mini.table("leads"); mini.table("contacts");')).toEqual([]);
   });
 
@@ -161,8 +170,9 @@ describe("repairMessages", () => {
 });
 
 describe("budgets", () => {
-  it("maxTokens follows min(28000, max(22000, round(bytes/3*1.3) + 3000))", () => {
-    expect(maxTokens("")).toBe(22000);
+  it("maxTokens follows min(28000, max(22000, round(bytes/3*1.3) + 3000)), and all of it for a new app", () => {
+    expect(maxTokens("")).toBe(28000);
+    expect(maxTokens(sized(1 * KB))).toBe(22000);
     expect(maxTokens(sized(40 * KB))).toBe(22000);
     expect(maxTokens(sized(50 * KB))).toBe(25187);
     expect(maxTokens(sized(60 * KB))).toBe(28000);
@@ -173,7 +183,7 @@ describe("budgets", () => {
     const messages = polishMessages(html, [{ code: "layout.overlap", message: "Text overlaps other text." }]);
     expect(messages?.[0]).toEqual({ role: "system", content: systemPrompt() });
     expect(messages?.[1].content).toBe(`The app's current file:\n${html}\n\n${POLISH_INSTRUCTION}\nDefects (measured by rendering the app):\n- Text overlaps other text.`);
-    expect(polishMessages(sized(BUILD_PROMPT_TOKEN_BUDGET * 3), [{ code: "layout.blank", message: "Empty." }])).toBeNull();
+    expect(polishMessages(sized(EDIT_PROMPT_TOKEN_BUDGET * 3), [{ code: "layout.blank", message: "Empty." }])).toBeNull();
   });
 
   it("polishMessages names what the first frame keeps, at most 350 characters, and at most three defects", () => {

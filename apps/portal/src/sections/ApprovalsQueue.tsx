@@ -1,18 +1,21 @@
 // PTL-37: the kinds of request the Approvals queue gathers beside agent requests — listings, devices, joint runs and
 // project access — as chips with counts, the rows under each, and the decision for a listing. Each kind is decided
 // through the endpoint its own page already uses; joint runs open on the Runs with partners page, which holds the money check.
+import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Chip, ChipGroup, Field, ListRow, ago } from "@mini/kit";
+import { Button, Chip, ChipGroup, Field, ListRow, Tile, ago } from "@mini/kit";
 import * as api from "../portal";
 import { toPortalError } from "../host";
 import { EmptyState, Note, confirmDialog, run, toast, useBusy } from "../kitx";
 import { useSession } from "../session";
 import { bare } from "../util";
+import { osName } from "../adminWords";
 import { KIND_LABEL, QUEUE_KINDS, jointTitle, listingSub, listingTitle, reasonError, type QueueCounts, type QueueKind } from "../approvalsQueue";
 import { sponsorLine, type JointRun } from "../jointRun";
 import { CapabilitiesCard, ChangesCard, ScanCard } from "./ListingFacts";
 import { ownSubmissionNote } from "../listingChanges";
 import type { Device, Listing } from "../types";
+import { answered, Rows } from "../moves";
 
 export function QueueChips({ counts, kind, onPick, projectCountKnown = true }: { counts: QueueCounts; kind: QueueKind; onPick: (k: QueueKind) => void; projectCountKnown?: boolean }) {
   return (
@@ -37,18 +40,20 @@ export function ListingRows({ list, selected, onSelect }: { list: Listing[]; sel
   const s = useSession();
   if (!list.length) return <QueueEmpty kind="listings" />;
   return (
-    <ul class="pt-queue-list" role="list" aria-label="Listings">
+    <Rows keys={list.map((l) => l.id)} class="pt-queue-list" role="list" aria-label="Listings">
       {list.map((l) => (
         <li key={l.id}>
-          <ListRow icon="box" title={listingTitle(l)} sub={listingSub(l, s.nameOf)} selected={selected === l.id} onClick={() => onSelect(l.id)} />
+          <ListRow lead={<Tile icon="box" size={26} svg={l.icon ?? undefined} />} title={listingTitle(l)} sub={listingSub(l, s.nameOf)} selected={selected === l.id} onClick={() => onSelect(l.id)} />
         </li>
       ))}
-    </ul>
+    </Rows>
   );
 }
 
 /** Scan and permissions side by side, then a reason that sending back requires. No Block here: blocking keeps no reason. */
-export function ListingDecision({ listing, onDecided, isCurrent = () => true }: {
+export function ListingDecision({ listing, onDecided, isCurrent = () => true, box }: {
+  /** The panel's own element: it settles when another listing is shown. */
+  box?: RefObject<HTMLDivElement>;
   listing: Listing; onDecided: () => unknown; isCurrent?: () => boolean;
 }) {
   const s = useSession();
@@ -79,8 +84,8 @@ export function ListingDecision({ listing, onDecided, isCurrent = () => true }: 
     } finally { deciding.current = false; }
   };
   return (
-    <div class="pt-queue-detail">
-      <ListRow icon="box" title={title} sub={`${listingSub(listing, s.nameOf)} · asked ${ago(listing.requestedAt)}`} />
+    <div ref={box} class="pt-queue-detail">
+      <ListRow lead={<Tile icon="box" size={32} svg={listing.icon ?? undefined} />} title={title} sub={`${listingSub(listing, s.nameOf)} · asked ${ago(listing.requestedAt)}`} />
       <div class="pt-queue-split">
         <ScanCard listing={listing} />
         <CapabilitiesCard listing={listing} />
@@ -107,14 +112,14 @@ export function DeviceRows({ list, onDecided }: { list: Device[]; onDecided: () 
   if (!list.length) return <QueueEmpty kind="devices" />;
   const approve = (d: Device) => wrap(() => run({ done: `${d.name} approved` }, () => api.approveDevice(org, d.id), onDecided));
   return (
-    <ul class="pt-queue-list" role="list" aria-label="Devices">
+    <Rows keys={list.map((d) => d.id)} class="pt-queue-list" role="list" aria-label="Devices">
       {list.map((d) => (
         <li key={d.id}>
-          <ListRow icon="laptop" title={d.name} sub={[d.ownerName ?? s.nameOf(d.userId), d.os].filter(Boolean).join(" · ")}
+          <ListRow icon="laptop" title={d.name} sub={[d.ownerName ?? s.nameOf(d.userId), osName(d.os)].filter(Boolean).join(" · ")}
             actions={<Button size="sm" disabled={busy} onClick={() => void approve(d)}>Approve</Button>} />
         </li>
       ))}
-    </ul>
+    </Rows>
   );
 }
 
@@ -122,13 +127,13 @@ export function JointRows({ list }: { list: JointRun[] }) {
   const s = useSession();
   if (!list.length) return <QueueEmpty kind="joint" />;
   return (
-    <ul class="pt-queue-list" role="list" aria-label="Runs with partners">
+    <Rows keys={list.map((r) => r.id)} class="pt-queue-list" role="list" aria-label="Runs with partners">
       {list.map((r) => (
         <li key={r.id}>
           <ListRow icon="layers" title={jointTitle(r)} sub={sponsorLine(r)} onClick={() => s.go("jointruns", { jointRun: r.id })} tip="Review this run on the Runs with partners page" />
         </li>
       ))}
-    </ul>
+    </Rows>
   );
 }
 
@@ -166,6 +171,7 @@ export function ProjectAccessRows({ list, onDecided }: { list: api.ProjectAccess
         await api.decideProjectAccess(r.projectId, r.id, decision);
         if (!current()) return;
         toast(approve ? `${r.requester} is back in ${r.projectName}` : `Request from ${r.requester} denied`);
+        answered();
         try { await onDecided(); } catch { /* The decision was already confirmed. */ }
       });
     } catch (e) {
@@ -173,7 +179,7 @@ export function ProjectAccessRows({ list, onDecided }: { list: api.ProjectAccess
     } finally { pending.current = undefined; }
   };
   return (
-    <ul class="pt-queue-list" role="list" aria-label="Project access">
+    <Rows keys={list.map((r) => r.id)} class="pt-queue-list" role="list" aria-label="Project access">
       {list.map((r) => (
         <li key={r.id}>
           <ListRow icon="folder" title={`${r.requester} wants back into ${r.projectName}`} sub={r.createdAt ? `Asked ${ago(r.createdAt)}` : undefined}
@@ -183,6 +189,6 @@ export function ProjectAccessRows({ list, onDecided }: { list: api.ProjectAccess
             </>} />
         </li>
       ))}
-    </ul>
+    </Rows>
   );
 }

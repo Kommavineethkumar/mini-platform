@@ -1,5 +1,6 @@
 // Small, pure edits to a draft: what each control in the studio does. Kept apart from the UI so they can be tested.
 import { reviveVisual } from "./visual";
+import { isTeamKey } from "./app/team";
 import { reviveApp } from "./app/history";
 import { blueprint, draftOf, tailoredFiles } from "./blueprints";
 import { newCapability } from "./capabilities";
@@ -45,6 +46,11 @@ export function parseHosts(text: string): string[] {
 }
 
 /** A draft from storage that may be old or damaged: anything missing comes from the blueprint, so the studio always opens. */
+/** Sent packages kept with a draft: enough to tell which one is installed after a few that were not accepted. */
+export const MAX_SENT = 5;
+const isSent = (v: unknown): v is NonNullable<Draft["sent"]>[number] =>
+  Boolean(v) && typeof (v as { version?: unknown }).version === "string" && typeof (v as { turn?: unknown }).turn === "string";
+
 export function revive(raw: unknown, fallback: string): Draft {
   const r = (raw && typeof raw === "object" ? raw : {}) as Partial<Draft>;
   const base = draftOf(typeof r.blueprint === "string" ? r.blueprint : fallback);
@@ -59,6 +65,7 @@ export function revive(raw: unknown, fallback: string): Draft {
   const intro = reviveIntro(r.intro); // drafts kept before First look have none
   const widgetDesign = reviveWidgetDesign(r.widgetDesign);
   const notes = reviveNotes(r.notes);
+  const sent = (Array.isArray(r.sent) ? r.sent : [r.sent]).filter(isSent).slice(0, MAX_SENT).map((x) => ({ version: x.version, turn: x.turn }));
   // A draft is a visual project or an html app, never both: if storage somehow holds both, the app wins.
   const app = reviveApp(r.app);
   const visual = app ? undefined : reviveVisual(r.visual);
@@ -68,6 +75,7 @@ export function revive(raw: unknown, fallback: string): Draft {
     ...(typeof r.copyOf === "string" && r.copyOf ? { copyOf: r.copyOf } : {}),
     ...(visual ? { visual } : {}),
     ...(app ? { app } : {}),
+    ...(typeof r.asked === "string" && r.asked ? { asked: r.asked } : {}),
     id: str(r.id, base.id), name: str(r.name, base.name), version: str(r.version, base.version), description: str(r.description, base.description),
     publisherId: str(r.publisherId, base.publisherId), publisherName: str(r.publisherName, base.publisherName),
     surfaces, capabilities: caps,
@@ -76,6 +84,8 @@ export function revive(raw: unknown, fallback: string): Draft {
     ...(intro ? { intro } : {}),
     ...(widgetDesign ? { widgetDesign } : {}),
     ...(notes ? { notes } : {}),
+    ...(isTeamKey(r.teamKey) ? { teamKey: r.teamKey } : {}),
+    ...(sent.length > 0 ? { sent } : {}),
   };
 }
 

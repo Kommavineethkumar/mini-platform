@@ -18,11 +18,11 @@ import { floatWaiting, floatWaitingEntries, waitsOnYou } from "./agentRow";
 export type SidebarLayout = "thread" | "rooms" | "browser" | "day" | "stacks" | "zero" | "sites" | "journal" | "tape";
 /** `aka`: the words a layout was called before, kept so a search for the old name still finds it. */
 export const LAYOUTS: { id: SidebarLayout; label: string; hint: string; aka?: readonly string[] }[] = [
-  { id: "thread", label: "Classic", hint: "Today's stacks on a timeline; Day, Stacks or Tabs in one tap", aka: ["Thread + Lens", "Lens"] },
+  { id: "thread", label: "Classic", hint: "Today's groups on a timeline; Day, Groups or Tabs in one tap", aka: ["Thread + Lens", "Lens"] },
   { id: "rooms", label: "Rooms", hint: "Your pane arrangements as tiny screens; one click puts a whole room back" },
   { id: "browser", label: "Browser", hint: "Favourites, tabs and folders, then your apps' sections" },
   { id: "day", label: "Day", hint: "Today on a timeline, with snoozed items under Later" },
-  { id: "stacks", label: "Stacks", hint: "One pile on screen, the rest waiting with thumbnails" },
+  { id: "stacks", label: "Groups", hint: "One group open, the others below it with small pictures", aka: ["Stacks"] },
   { id: "zero", label: "To do", hint: "Open and snoozed items in an inbox", aka: ["Tab Zero"] },
   { id: "sites", label: "Sites", hint: "Browse tabs by site" },
 ];
@@ -340,6 +340,26 @@ function foldsAway<T>(rows: readonly T[], held: (r: T) => boolean, newest: (r: T
   return away;
 }
 
+/**
+ * Which of an open app's documents show under it: every one that needs the person, then the newest, up to `max`. Unlike a list of
+ * chats nothing folds for being old: a board from last week is still the one to go back to. Order is kept.
+ */
+export function splitRecentNodes(nodes: readonly Node[], max = SECTION_FRESH_MAX): { fresh: Node[]; earlier: Node[] } {
+  if (nodes.length <= max + 1) return { fresh: [...nodes], earlier: [] };
+  const keep = new Set(nodes.filter(holdsOpenNode));
+  for (const n of [...nodes].sort((a, b) => (newestNode(b) ?? Infinity) - (newestNode(a) ?? Infinity))) {
+    if (keep.size >= max) break;
+    keep.add(n);
+  }
+  return { fresh: nodes.filter((n) => keep.has(n)), earlier: nodes.filter((n) => !keep.has(n)) };
+}
+
+/** `splitRecentNodes` for a flat list of rows. */
+export function splitRecentEntries(rows: readonly SbEntry[], max = SECTION_FRESH_MAX): { fresh: SbEntry[]; earlier: SbEntry[] } {
+  const { fresh, earlier } = splitRecentNodes(rows.map((entry) => ({ entry, children: [] })), max);
+  return { fresh: fresh.map((n) => n.entry), earlier: earlier.map((n) => n.entry) };
+}
+
 const holdsOpenNode = (n: Node): boolean => holdsOpen(n.entry) || n.children.some(holdsOpenNode);
 /** The newest time in a subtree; undefined when any node of it has none (as strict as `allBeforeCutoff`). */
 const newestNode = (n: Node): number | undefined => {
@@ -426,7 +446,27 @@ function folderRows(roots: readonly Node[]): TabRow[] {
   return rows;
 }
 
-export function buildArc(entries: readonly SbEntry[], now: number, appName: (appId: string) => string = (a) => a): ArcModel {
+/**
+ * The rows of each open app, for a list with a row per app: `of` holds one list per id of `open`, `rest` everything else. A tab a
+ * chat opened stays with its chat, as it does in "Chats and runs", unless the tab's own app has the row it came from.
+ */
+export function rowsByApp(entries: readonly SbEntry[], open: readonly string[]): { of: Map<string, SbEntry[]>; rest: SbEntry[] } {
+  const of = new Map<string, SbEntry[]>(open.map((id) => [id, []]));
+  const chats = new Map<string, string>();
+  const own = new Set<string>();
+  for (const e of entries) {
+    if (e.kind === "chat" || e.kind === "run") chats.set(e.id, e.appId);
+    else if (e.kind === "tab") own.add(keyOf(e));
+  }
+  const rest: SbEntry[] = [];
+  for (const e of entries) {
+    const chat = e.kind === "tab" && e.parentId && !own.has(keyOf({ appId: e.appId, id: e.parentId })) ? chats.get(e.parentId) : undefined;
+    (of.get(chat ?? e.appId) ?? rest).push(e);
+  }
+  return { of, rest };
+}
+
+export function buildArc(entries: readonly SbEntry[], now: number, appName: (appId: string) => string = (a) => a, foldItems = false): ArcModel {
   const live = present(entries, now);
   const pins: SbEntry[] = [];
   const tabs: SbEntry[] = [];
@@ -495,7 +535,7 @@ export function buildArc(entries: readonly SbEntry[], now: number, appName: (app
     if (!all.length) return;
     let count = 0;
     for (const node of all) count += countNodes(node);
-    const split = folds ? splitEarlierNodes(all, now) : { fresh: all, earlier: [], label: "" };
+    const split = folds ? splitEarlierNodes(all, now) : foldItems ? { ...splitRecentNodes(all), label: "More" } : { fresh: all, earlier: [], label: "" };
     sections.push({ id, title, nodes: split.fresh, count, earlier: split.earlier, earlierLabel: split.label });
   };
   if (tasks.length) push("task", SECTION_TITLE_BY_KIND.task, tree(tasks));
@@ -736,9 +776,9 @@ export function tidyPrompt(loose: readonly SbEntry[], piles: readonly Pile[]): s
   const lines = loose.slice(0, 60).map((t) => `- ${t.title}${t.url ? ` (${t.url})` : ""} [tab id ${t.id}]`);
   const existing = piles.filter((p) => p.id.startsWith("g:")).map((p) => `"${p.title}"`);
   return [
-    `Tidy my loose browser tabs into piles by task. There ${loose.length === 1 ? "is 1 loose tab" : `are ${loose.length} loose tabs`}:`,
+    `Tidy my loose browser tabs into groups by task. There ${loose.length === 1 ? "is 1 loose tab" : `are ${loose.length} loose tabs`}:`,
     ...lines,
-    existing.length ? `Existing piles: ${existing.join(", ")}. Put a tab into one of these when it fits; otherwise make a new pile with a short name.` : "Make a few piles with short names.",
+    existing.length ? `Existing groups: ${existing.join(", ")}. Put a tab into one of these when it fits; otherwise make a new group with a short name.` : "Make a few groups with short names.",
     "Use the Browser's actions to group the tabs. Do not close any tab.",
   ].join("\n");
 }
@@ -930,16 +970,10 @@ export function serializeWeights(weights: Weights): { v: 1; w: Record<string, [n
   return { v: 1, w };
 }
 
-/** The weight cue: 0 none, 1 light, 2 medium, 3 heavy. */
-export function weightLevel(w: number): 0 | 1 | 2 | 3 {
-  return w < GRAVITY.lift ? 0 : w < 2 ? 1 : w < 5 ? 2 : 3;
-}
-export const WEIGHT_WORD = ["", "light", "medium", "heavy"] as const;
-
 export type TabsSort = "recent" | "weight";
 export const TABS_SORTS: { id: TabsSort; label: string; hint: string }[] = [
   { id: "recent", label: "Recent", hint: "Newest first" },
-  { id: "weight", label: "By weight", hint: "Tabs you visit and stay on first" },
+  { id: "weight", label: "Most used", hint: "Tabs you open and stay on come first" },
 ];
 export const isTabsSort = (v: unknown): v is TabsSort => TABS_SORTS.some((s) => s.id === v);
 

@@ -9,6 +9,7 @@ import { Fold } from "../fold";
 import { bare, fmtTime, plural } from "../util";
 import { LIMITS, MODES, TEAM_BOT_IDENTITY, addToMyAgent, botAccessLine, blankBot, botFace, botInput, filterBots, formFromBot, modeLabel, newLookSeed, oneLine, openInAgent, validateBot, type BotForm, type FormLook } from "../bots";
 import type { TeamBot, Workspace } from "../types";
+import { Rows } from "../moves";
 
 const MAX_CHIPS = 5;
 
@@ -65,7 +66,7 @@ function ScopedTeamBots({ s }: { s: ReturnType<typeof useSession> }) {
           const shown = filterBots(bots, q);
           return (
             <>
-              <PageHead icon="zap" title="Team bots" count={bots.length} sub="Ready-made agent roles your organisation publishes. Add one to your own agent in a click."
+              <PageHead icon="zap" title="Team bots" sub="Ready-made agent roles your organisation publishes. Add one to your own agent in a click."
                 right={canPublish && bots.length > 0 ? <Button kind="primary" icon="plus" onClick={() => setEditing({ bot: null })}>New team bot</Button> : undefined} />
               {!canPublish && <Note icon="lock">Developers, admins and owners publish team bots. You can add any of them to your agent.</Note>}
               {bots.length > 0 && <div style={{ display: "flex" }}><SearchBox value={q} onInput={setQ} placeholder="Search bots" /></div>}
@@ -76,9 +77,9 @@ function ScopedTeamBots({ s }: { s: ReturnType<typeof useSession> }) {
                 <EmptyState icon="search" title="No bots match" sub={`Nothing matches “${q}”.`} />
               ) : (<>
                 {q.trim() !== "" && <p class="muted" role="status" style={{ margin: "0 0 var(--sp-2)", fontSize: "var(--fs-sm)" }}><span class="num">{shown.length}</span> of {plural(bots.length, "bot")}</p>}
-                <ul class="portal-cards" style={{ listStyle: "none", margin: 0, padding: 0 }} aria-label="Team bots">
+                <Rows keys={shown.map((b) => b.id)} rows=":scope > li > .card" class="portal-cards" style={{ listStyle: "none", margin: 0, padding: 0 }} aria-label="Team bots">
                   {shown.map((b) => <li key={b.id} style={{ display: "contents" }}><BotCard bot={b} scope={wsName(b.workspaceId)} access={access(b)} onAdd={() => add(b)} onEdit={() => { if (!deleted.current.has(b.id)) setEditing({ bot: b }); }} onDelete={() => remove(b)} /></li>)}
-                </ul>
+                </Rows>
               </>)}
               {editing && <BotSheet org={org} bot={editing.bot} workspaces={workspaces} roster={{ ...wsRes, account: s.account }} onClose={() => setEditing(null)} onSaved={async () => { setEditing((current) => current === editing ? null : current); await res.reload(); }} />}
             </>

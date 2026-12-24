@@ -117,7 +117,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 }
 .search-row:focus-within {
   color: var(--ink2);
-  box-shadow: 0 0 0 1.5px var(--focus-ring);
+  box-shadow: 0 0 0 var(--bw-md) var(--focus-ring);
 }
 .search-row input {
   flex: 1;
@@ -294,7 +294,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   background: var(--c-card-c, var(--raised));
   box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
 }
-.checkpoint-card.inspected { box-shadow: 0 0 0 1.5px var(--ink); }
+.checkpoint-card.inspected { box-shadow: 0 0 0 var(--bw-md) var(--ink); }
 /* Restore shows on the card in use (hover, focus, inspected); it stays in the tab order and clickable at rest. */
 .checkpoint-card .checkpoint-restore { opacity: 0; transition: opacity var(--dur-fast); }
 .checkpoint-card:hover .checkpoint-restore, .checkpoint-card:focus-within .checkpoint-restore, .checkpoint-card.inspected .checkpoint-restore { opacity: 1; }
@@ -312,8 +312,6 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .narrow .file-column { flex: 1; border-right: 0; }
 .narrow .preview-column { flex: 1; }
 .copy-buffer { position: fixed; opacity: 0; pointer-events: none; }
-.files .btn.primary { background: var(--ink-fill); color: var(--on-ink); box-shadow: none; border-radius: var(--c-btn-r, 7px); }
-.files .btn.primary:hover:not(:disabled) { filter: none; opacity: 0.9; box-shadow: none; }
 
 @media (min-width: 900px) { .file-column { flex-basis: 320px; } }
 /* Under 480px the toolbar can't hold the item count and the workspace select's full name ("Active worl" was cut: a
@@ -401,3 +399,6 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   font-size: var(--fs-meta);
   font-variant-numeric: tabular-nums;
 }
+
+/* Finger-sized rows also when touch is the pointer the page was told about (html[data-pointer]), as the density tokens do. */
+:root[data-pointer="coarse"] .file-row { min-height: 44px; contain-intrinsic-size: auto 44px; }

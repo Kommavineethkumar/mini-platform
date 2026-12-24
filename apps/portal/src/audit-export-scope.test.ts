@@ -113,7 +113,7 @@ it("applies a new audit link while already in the current organisation’s log",
     expect.objectContaining({ action: "device.approved", target: "old-device" })));
   fixture.link = { action: "device.denied", target: "current-device", range: "all" };
   await paint();
-  const target = root.querySelector<HTMLInputElement>('input[placeholder^="Target,"]');
+  const target = root.querySelector<HTMLInputElement>('input[placeholder^="Filter by name"]');
   expect(target?.value).toBe("current-device");
   await vi.waitFor(() => expect(fixture.list).toHaveBeenLastCalledWith("org_fixture",
     expect.objectContaining({ action: "device.denied", target: "current-device", since: undefined })));
@@ -132,7 +132,7 @@ it("does not export retained audit rows after Refresh is activated before repain
     await paint();
     await vi.waitFor(() => expect(button("Export CSV")?.disabled).toBe(false));
     const oldExport = button("Export CSV");
-    await act(async () => { button("Refresh").click(); oldExport.click(); });
+    await act(async () => { root.querySelector<HTMLButtonElement>('button[aria-label="Refresh"]')?.click(); oldExport.click(); });
     expect(fixture.export).not.toHaveBeenCalled();
     expect(fixture.download).not.toHaveBeenCalled();
     await act(async () => { finish(); });

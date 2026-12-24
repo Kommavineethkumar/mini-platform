@@ -196,18 +196,18 @@ export function SkillsSheet({ c, s }: { c: Controller; s: UiState }) {
       ) : !found.length ? (
         <Empty icon="wand" title="No skill matches" sub="Try another word." />
       ) : (
-        <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
+        <ul class="skill-list">
           {shown.map((k) => {
             const origin = sheet.canEdit ? editOrigin(s.skills ?? [], k) : undefined;
             const editing = sheet.edit?.name === k.name ? sheet.edit : undefined;
             const resetting = sheet.reset?.name === k.name ? sheet.reset : undefined;
             return (
-              <li key={k.id} style={{ display: "flex", flexDirection: "column" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
+              <li key={k.id}>
+                <div class="skill-row">
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontWeight: 600 }}>/{k.name}</div>
-                    {k.description && <div class="muted" style={{ fontSize: textPx(12.5) }}>{oneLine(k.description, 200)}</div>}
-                    <div class="muted" style={{ fontSize: textPx(11.5) }}>From {sourceLabel(k.source, k.scope)}</div>
+                    <div class="skill-name">/{k.name}</div>
+                    {k.description && <div class="muted skill-says">{oneLine(k.description, 200)}</div>}
+                    <div class="muted skill-from">From {sourceLabel(k.source, k.scope)}</div>
                   </div>
                   {origin && !editing && (
                     <Button size="sm" kind="ghost" label={`Edit /${k.name}`} disabled={busy} onClick={() => void c.openSkillEdit(k.name)}>Edit</Button>

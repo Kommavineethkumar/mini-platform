@@ -22,7 +22,9 @@ import { addFile, fileRecord, writePath } from "./files";
 import { RunGuard, inspectResult, isBlockedByDialog, stricterMode, withoutEnvelope, wrapUntrusted } from "./guard";
 import { LiveBoard } from "./liveboard/board";
 import { isRiskyClass } from "./liveboard/edits";
-import { BOARD_DRAW_TOOL, BOARD_RESPOND_TOOL } from "./virtual-names";
+import { onSide } from "./liveboard/view";
+import { BoardBlocks, drawsInWords, planItems, shownWords } from "./liveboard/words";
+import { BOARD_DRAW_TOOL, BOARD_RESPOND_TOOL, toolNameWords } from "./virtual-names";
 import { runWasPrivate } from "./run-card";
 import { stampTodo } from "./todoTimes";
 import { stainForHost } from "./stain";
@@ -260,6 +262,8 @@ export class InitialAdmissionError extends Error {
 
 const RESEARCH_MIN_STEPS = 50;
 const MAX_WAIT_ROUNDS = 1000;
+/** At most this many waits are kept on one step (a request asked again and again stays bounded). */
+const MAX_STEP_WAITS = 8;
 const MAX_THINKING_CHARS = 20_000;
 const MAX_AUTO_COMPACTIONS = 3;
 const MAX_TODO_CALLS = 30;
@@ -293,6 +297,8 @@ const SURFACE_LOOKBACK = 20;
 const MAX_CHECKPOINT_TEXT_TOTAL = 120_000;
 /** Child progress saves the parent's run record at most this often (its live event is sent every time). */
 const CHILD_SAVE_INTERVAL_MS = 250;
+/** With `saveWords`: how often a run is saved while it writes. What comes after the last one is in the save at its next step or end. */
+const WORDS_SAVE_INTERVAL_MS = 600;
 /** The person's limit on sub-agents of one fan-out at once (Labs: Crew), clamped to 1..4; none when it is not set. */
 const fanoutLimit = (v: number | undefined): number | undefined => (v === undefined ? undefined : clampConcurrency(v));
 /** `<bot_state>` shows the bot's memory as JSON up to this size, else as a compact summary. */
@@ -433,6 +439,12 @@ export function virtualApprovalPrompt(name: string, input: unknown): string {
     return body ? `${ask} It says:\n${body}` : ask;
   }
   return `Allow the agent to use ${name.replace(/_/g, " ")}?`;
+}
+
+/** What the island says while an action waits for a yes, in the request's own words: "Agent wants to open a page". */
+export function askLine(title: string): string {
+  const words = /^[A-Z][a-z]/.test(title) ? `${title[0]!.toLowerCase()}${title.slice(1)}` : title;
+  return title.includes(" ") || /^[A-Z]/.test(title) ? `Agent wants to ${words}` : `Agent wants to use ${title}`;
 }
 
 export function effectiveMaxSteps(o: RunOptions): number {
@@ -1179,6 +1191,14 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   // A save nobody waits for. One that fails (storage, or a chat deleted meanwhile) is not lost: every later awaited save
   // checks again and fails the run the same way, so nothing outlives a deletion unnoticed.
   const saveRunSoon = () => void saveRun().catch(() => undefined);
+  let lastWordsSave = 0;
+  const saveWords = () => {
+    if (!opts.saveWords || now() - lastWordsSave < WORDS_SAVE_INTERVAL_MS) return;
+    lastWordsSave = now();
+    saveRunSoon();
+    // Whoever reads along may also have written something for this run: it is looked for while it writes, not only between steps.
+    void opts.control?.poll?.();
+  };
   const saveRunThrottled = () => {
     p.emit({ type: "run", run: structuredCopy(run) });
     const t = Date.now();
@@ -1558,8 +1578,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   const wakeTools = opts.labsWakeLater === true && !!conv.bot && !isSub;
   const wakeConversationId = conv.id;
   // Labs (Live board, off by default): the run draws its thinking on a Canvas board and answers people's edits there.
+  if (opts.liveBoard?.canvas !== undefined && !isSub) conv.canvas = opts.liveBoard.canvas;
   const board = opts.liveBoard && !isSub
-    ? new LiveBoard({ p, kv: p.store, run, title: run.title, mode: () => guard.mode, context: runContext, now, newId, save: () => saveRun(), signal }, opts.liveBoard)
+    ? new LiveBoard({ p, kv: p.store, run, title: run.title, mode: () => guard.mode, context: runContext, now, newId, save: () => saveRun(), signal, inWords: () => drawsInWords(activeProvider) }, onSide(opts.liveBoard, conv.canvas))
     : undefined;
   const makeSpecs = () =>
     [...tools.specs, ...virtualSpecs({ ...virtualBase, executingPlan: !!executingPlan && !isSub && executingPlan.status === "executing", escalate: escalationAvailable, todoUpdate: !!conv?.todo?.length, readOutput: knownOutputRefs.size > 0, goal: !isSub && !!conv?.goal }), ...(wakeTools ? wakeToolSpecs() : []), ...(board?.specs() ?? [])].sort((a, b) => a.name.localeCompare(b.name));
@@ -1690,6 +1711,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     botSkills: botSkillsBlock(botSkills),
     toolsUnavailable,
   }) + (conv.bot ? `\n\nBot role: ${conv.botRole ?? "Assistant"}\nBot instructions: ${conv.botInstructions ?? ""}\nThese instructions do not change permissions or safety rules.` : "") + (board?.prompt() ? `\n\n${board.prompt()}` : "");
+  // The first message of a chat reaches an agent that Mini starts with the system prompt; after that it only gets what is new.
+  if (board?.lesson && !conv.history.some((m) => m.role === "assistant")) conv.boardTold = board.lesson;
   /** The non-history parts of the request, for the context meter's breakdown. */
   const breakdownParts = (): Omit<BreakdownParts, "history"> => ({ system, tools: specs, memory: [core.text, recalled.text].filter(Boolean).join("\n"), pinned: pinnedText });
   let overhead = estimateTokens([], system, specs);
@@ -1698,9 +1721,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   /** Redraw the board from the plan or checklist; a board that started or stopped changes the tools on offer. */
   const boardTools = () => (board ? board.specs().map((spec) => spec.name).join(",") : "");
   let boardOffered = boardTools();
+  /** The plan that an agent Mini starts reports: the board's steps. It stays the agent's own, so it is not this run's checklist. */
+  let agentItems: ReturnType<typeof planItems> | undefined;
   const syncBoard = () => {
     if (!board) return;
-    board.sync(boardPlan(), run.todo ?? conv.todo);
+    // A checklist left over from an earlier task never starts a board: only one that is there already is drawn from it.
+    board.sync(boardPlan(), agentItems ?? run.todo ?? (board.on ? conv.todo : undefined));
     const offered = boardTools();
     if (offered === boardOffered) return;
     boardOffered = offered;
@@ -1715,7 +1741,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     syncBoard();
     const opening = boardOpened ? "" : await board.opening();
     boardOpened = true;
-    const text = [opening, block].filter(Boolean).join("\n\n");
+    const lesson = board.lesson, told = conv.boardTold;
+    const teach = lesson && lesson !== told && told !== "on" ? board.prompt() : undefined;
+    if (teach && lesson) conv.boardTold = lesson;
+    const text = [teach, opening, block].filter(Boolean).join("\n\n");
     if (!text) return;
     appendUser(conv.history, tagMessage(text, runRoom));
     await saveRun();
@@ -1739,6 +1768,15 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     }
     return held?.content;
   };
+  /** What a reply's board blocks did (words.ts). Returns what the agent has to be told, or undefined. */
+  const drawFromWords = async (blocks: BoardBlocks["blocks"]): Promise<string | undefined> => {
+    if (!board || !blocks.length) return undefined;
+    const { ask, back } = board.takeWords(blocks);
+    syncBoard();
+    const answers: string[] = [];
+    for (const edit of ask) answers.push(await askBoardOwner(edit));
+    return [...answers, back].filter(Boolean).join("\n\n") || undefined;
+  };
   const cacheKey = /^[A-Za-z0-9_.:-]{1,64}$/.test(conv.id) ? conv.id : undefined;
   let compactions = 0;
   let shrinkThresholdActive = false;
@@ -1751,6 +1789,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       run.segments.push(textSeg);
     }
     textSeg.text += delta;
+    saveWords();
     p.emit({ type: "text", runId, delta });
   };
   const appendThinking = (delta: string) => {
@@ -2935,7 +2974,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       const content = `Tool arguments were truncated or were not valid JSON.${why} Retry with concise valid JSON, or split large writes into smaller calls.`;
       const action = resolveTool(tools, tu.name);
       // No `action` unless a declared tool resolved: the model wrote `tu.name`, so it only ever reaches the title.
-      const step: Step = { id: newId("step"), kind: "tool", ...(action ? { action: action.id } : {}), toolUseId: tu.id, title: action?.title ?? tu.name, input: storable(tu.input, 4000), status: "error", error: content, startedAt: now(), endedAt: now() };
+      const step: Step = { id: newId("step"), kind: "tool", ...(action ? { action: action.id } : {}), toolUseId: tu.id, title: action?.title ?? toolNameWords(tu.name), input: storable(tu.input, 4000), status: "error", error: content, startedAt: now(), endedAt: now() };
       run.steps.push(step);
       run.segments.push({ type: "step", stepId: step.id });
       await saveRun();
@@ -2968,7 +3007,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     }
     if (virtual) {
       if (denial) {
-        const step: Step = { id: newId("step"), kind: "tool", action: gated.call.action, toolUseId: tu.id, title: tu.name, status: "denied", cause: stepCause, error: denial, startedAt: now(), endedAt: now() };
+        const step: Step = { id: newId("step"), kind: "tool", action: gated.call.action, toolUseId: tu.id, title: toolNameWords(tu.name), status: "denied", cause: stepCause, error: denial, startedAt: now(), endedAt: now() };
         run.steps.push(step); run.segments.push({ type: "step", stepId: step.id }); await saveRun();
         return { type: "tool_result", toolUseId: tu.id, content: `Denied (policy): ${denial}`, isError: true };
       }
@@ -3251,8 +3290,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         step.request = res.request;
         step.requestExpiresAt = res.expiresAt;
         run.status = "waiting";
+        // Where the time went (labs): a wait starts here, once; a long-poll round that times out keeps the same wait open.
+        if (!step.waits) step.waits = [];
+        const waits = step.waits;
+        if (!waits.length || waits[waits.length - 1]?.to !== undefined) { if (waits.length < MAX_STEP_WAITS) waits.push({ from: now() }); }
         await saveRun();
-        island("needs", `Allow ${action.title || action.id}?`);
+        island("needs", askLine(action.title || action.id));
         await eventHook("Notification", { kind: "approval", action: action.id, request: res.request });
         const w = await p.waitRequest(res.request, signal);
         approval = w.status === "allowed" && !w.result ? (w.execution === "not_run" ? "not_run" : "unknown") : undefined;
@@ -3261,6 +3304,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         // a stop; what the stop then says depends on whether the host said it had not run it (`approval`).
         if (signal?.aborted && (w.status === "pending" || approval)) throw new StopError();
         if (w.status === "pending") continue; // long-poll timed out; keep waiting
+        const open = step.waits?.[step.waits.length - 1];
+        if (open && open.to === undefined) open.to = now();
         run.status = "running";
         step.status = "running";
         // Who settled it, as the host's request record names them; nothing when it does not say (an expiry has nobody).
@@ -3658,6 +3703,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       onFallback = true;
     }
     run.attempts.push({ attempt: run.attempts.length + 1, model: activeModel, provider: activeProvider, startedAt: t, ...(compacted ? { compacted: true } : {}), ...(remedy === "fallback" ? { fallback: true } : {}) });
+    // The person sees that it is tried again, not a run that only thinks (`retryWords`).
+    await saveRun();
     if (remedy === "retry" && !compacted) await sleep(retryAfterMs(failure) ?? decision.delayMs, signal);
     return signal?.aborted ? undefined : remedy;
   };
@@ -3723,6 +3770,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       if (signal?.aborted) return await finish("stopped", "stopped");
       let turn: ReturnType<TurnAssembler["finish"]>;
       let uses: ToolUse[];
+      let boardSays: string | undefined;
       let steered = false;
       const recoveringTurn = !!restoredTurn;
       invokeKeys.clear();
@@ -3773,6 +3821,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       textSeg = undefined;
       thinkSeg = undefined;
       let asm = new TurnAssembler();
+      let words: BoardBlocks | undefined;
+      /** An agent did something of its own since its last words, which did not end their line: the next ones start a new paragraph. */
+      let midLine = false, workedMidLine = false;
       let reply = new AbortController();
       // What a local agent reports about its own tool calls and plan during this reply. The agent did that work with
       // its own access, so each report is a step of its own kind: shown where it happened, and never counted, checked,
@@ -3785,6 +3836,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         run.segments.push({ type: "step", stepId: step.id });
         textSeg = undefined;
         thinkSeg = undefined;
+        workedMidLine = midLine;
         return step;
       };
       const noteAgentReport = (chunk: unknown): boolean => {
@@ -3810,6 +3862,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           agentPlan.endedAt = now();
           agentPlan.output = plan.text;
           agentPlan.summary = `${plan.done} of ${plan.total} done`;
+          if (board) { agentItems = planItems(agentItems ?? [], (chunk as { entries?: unknown }).entries); syncBoard(); }
         } else {
           return false;
         }
@@ -3830,6 +3883,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         const goalLimit = await accountGoal("check");
         if (goalLimit && !goalLimit.continue) return await finish("stopped", goalLimit.reason);
         asm = new TurnAssembler();
+        words = board && drawsInWords(activeProvider) ? new BoardBlocks() : undefined;
         const todo = isSub ? "" : todoBlock(conv.todo);
         awaitingHandoff = limitedHandoff && !requestedBotAnswered();
         const requestTools = awaitingHandoff ? specs.filter(s => recipientTool(s.name))
@@ -3907,8 +3961,15 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
             if (next.done) drained = true;
             if (next.done || link.signal.aborted) break;
             firstChunk = false;
-            const chunk = next.value;
+            let chunk = next.value;
             const type = (chunk as { type?: unknown }).type;
+            // Not every agent ends its line before it works, and a board block only opens on a line of its own.
+            if (words && type === "text" && (chunk as { text?: string }).text) {
+              const said = (chunk as { text: string }).text;
+              if (workedMidLine && !/^\r?\n/.test(said)) chunk = { ...(chunk as object), text: `\n\n${said}` };
+              workedMidLine = false;
+              midLine = !said.endsWith("\n");
+            }
             if (type === "agent_tool" || type === "agent_plan") externalAgent = true;
             // An agent that has reported work is under way: trying the reply again would make it do that work twice.
             if (noteAgentReport(chunk)) {
@@ -3921,7 +3982,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
             const delta = asm.push(chunk as never);
             if (typeof type === "string" && type.startsWith("tool_use")) workStarted = true;
             appendThinking(asm.lastThinking);
-            appendText(delta);
+            appendText(words ? words.push(delta) : delta);
           }
           // A stream that closed without its end marker was cut off, not finished.
           if (failure === undefined && !link.signal.aborted && !asm.done) failure = new ModelStreamError("The model stream ended early", "upstream_error");
@@ -3949,7 +4010,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           return await finish("error", "provider_outcome_unknown", PROVIDER_LOST);
         }
         if (failure instanceof CostLimit) { mStep.status = "stopped"; mStep.endedAt = now(); return await finish("stopped", failure.reason, failure.detail); }
-        if (failure === undefined) break;
+        if (failure === undefined) { if (words) appendText(words.end()); break; }
         const remedy = !workStarted && attempt < MAX_MODEL_ATTEMPTS && !signal?.aborted ? await recoverModelCall(failure, sameModel) : undefined;
         if (!remedy) {
           mStep.status = "error";
@@ -3993,6 +4054,11 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       for (const u of uses) blocks.push({ type: "tool_use", id: u.id, name: u.name, input: u.input });
       // Customs (labs): the turn's words and reasoning are kept with the Room the run is in, like its tool results.
       if (turn.text || uses.length) conv.history.push({ role: "assistant", content: tagReply(blocks, runRoom) });
+      // The history keeps the reply as the agent sent it: a kept agent carries on only from its own words. All else reads what is shown.
+      if (words?.blocks.length) {
+        turn.text = shownWords(turn.text);
+        if (!signal?.aborted && !steered) boardSays = await drawFromWords(words.blocks);
+      }
       // The history and every intent are durable before a tool can be dispatched.
       await saveConv();
       // Each call that can change something gets its retry key here, before it can be dispatched. The turn is told apart
@@ -4023,7 +4089,18 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         }
       }
       if (!uses.length) {
-        if (ownsSteers && control?.hasSteers()) continue; // a message arrived as the reply ended
+        if (boardSays) {
+          appendUser(conv.history, tagMessage(boardSays, runRoom));
+          textSeg = undefined;
+          thinkSeg = undefined;
+          await saveConv();
+          if (execution) await execution.boundary();
+          else await saveRun();
+          continue;
+        }
+        // A message that arrived as the reply ended. One sent from another call is in storage, so it is looked for there first.
+        if (ownsSteers && opts.saveWords) await control?.poll?.();
+        if (ownsSteers && control?.hasSteers()) continue;
         // `verify: "require"`: a run that changed something and never checked it gets one nudge to verify first.
         if (verify === "require" && unverified.length && !verifyNudged && (turn.stopReason ?? "end_turn") === "end_turn") {
           verifyNudged = true;

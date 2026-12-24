@@ -4,6 +4,7 @@
 import { AppIcon, Icon, ago } from "@mini/kit";
 import { ICONS } from "@mini/kit";
 import type { KeptItem, KeptSource } from "@mini/sdk/kept";
+import { countWords } from "../shelf/model";
 import { sectionPrivate, type KeptGroup } from "./about";
 
 /** The app's icon, served by Mini for the app id Notes asked. */
@@ -52,13 +53,13 @@ export function KeptGroups({ groups, hostUrl, onOpen }: { groups: readonly KeptG
               return (
                 <section key={sec.id} class="about-sec" aria-labelledby={sid}>
                   <h4 id={sid} class="cap">
-                    {locked && <span class="lock" role="img" aria-label={PRIVATE_WORDS} title={PRIVATE_WORDS}><Icon name="lock" size={11} /></span>}
-                    {sec.label} <span class="num">{sec.total}</span>
+                    {/* After the name, as in the sources rail: before it, this heading alone would start further in than the rest. */}
+                    {sec.label} {locked && <span class="lock" role="img" aria-label={PRIVATE_WORDS} title={PRIVATE_WORDS}><Icon name="lock" size={11} /></span>} <span class="num">{countWords(sec.total)}</span>
                   </h4>
                   {sec.items.map((item) => (
                     <KeptRow key={`${item.source}\n${item.id}`} item={item} source={g.sources.get(item.source)} lockRow={!locked && g.sources.get(item.source)?.private === true} onOpen={(i) => onOpen(g, i)} />
                   ))}
-                  {sec.total > sec.items.length && <p class="about-more">{`and ${sec.total - sec.items.length} more`}</p>}
+                  {sec.total > sec.items.length && <p class="about-more">{`and ${countWords(sec.total - sec.items.length)} more`}</p>}
                 </section>
               );
             })}

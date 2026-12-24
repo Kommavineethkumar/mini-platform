@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, DateField, Dialog, EmptyPanel, ErrorNote, Icon, Pill, Sheet } from "@mini/kit";
-import { explain } from "./core";
+import { dayString, daysUntil, explain } from "./core";
 import type { Milestone, Task } from "./core";
 import type { BoardApi, MilestonePatch } from "./portal";
 import { isDay, milestoneProgress, orderMilestones, shortDay } from "./plan";
@@ -17,6 +17,20 @@ export function MilestoneManager({ milestones, readError, retrying, onRetry, tas
   onClose: () => void; onChanged: () => void; onOpenTask: (t: Task) => void;
 }) {
   const [editing, setEditing] = useState<string | "new" | null>(focus ?? null);
+  // Going between the list and a milestone is a step inside one sheet: the sheet stays where it is and what it holds
+  // settles (styles.css, .mini-sheet[data-step]). The marker sits just before the sheet, to find it by.
+  const at = useRef<HTMLSpanElement>(null);
+  const marker = <span ref={at} hidden />;
+  const stepped = useRef(false);
+  const go = (to: string | "new" | null) => {
+    stepped.current = true;
+    at.current?.nextElementSibling?.setAttribute("data-step", "out");
+    setEditing(to);
+  };
+  useLayoutEffect(() => {
+    if (stepped.current) at.current?.nextElementSibling?.setAttribute("data-step", "in");
+    stepped.current = false;
+  }, [editing]);
   const current = editing && editing !== "new" ? milestones.find((m) => m.id === editing) ?? null : null;
   const opened = useRef<{ id: string; api: BoardApi }>();
   const missing = !current && !!opened.current && opened.current.id === editing && opened.current.api === api;
@@ -26,14 +40,14 @@ export function MilestoneManager({ milestones, readError, retrying, onRetry, tas
   }, [api, current, missing]);
   if (editing && (editing === "new" || current || missing)) {
     return (
-      <MilestoneForm key={editing} milestone={current} missing={missing} tasks={tasks} doneColumn={doneColumn} api={api} canWrite={canWrite}
-        onBack={() => setEditing(null)} onClose={onClose} onChanged={onChanged} onOpenTask={onOpenTask} />
+      <>{marker}<MilestoneForm key={editing} milestone={current} missing={missing} tasks={tasks} doneColumn={doneColumn} api={api} canWrite={canWrite}
+        onBack={() => go(null)} onClose={onClose} onChanged={onChanged} onOpenTask={onOpenTask} /></>
     );
   }
   const list = orderMilestones(milestones);
   return (
-    <Sheet label="Milestones" title="Milestones" sub="Group tasks by what they are for, with a target date." width={440} onClose={onClose}
-      footer={<><span class="grow" />{canWrite && <Button icon="plus" onClick={() => setEditing("new")}>New milestone</Button>}<Button onClick={onClose}>Close</Button></>}>
+    <>{marker}<Sheet label="Milestones" title="Milestones" sub="Group tasks by what they are for, with a target date." width={440} onClose={onClose}
+      footer={<><span class="grow" />{canWrite && <Button icon="plus" onClick={() => go("new")}>New milestone</Button>}<Button onClick={onClose}>Close</Button></>}>
       <div class="sheet-body">
         {readError && <div>
           <ErrorNote error={`${list.length ? "Showing the last confirmed milestones. " : ""}Could not load milestones: ${readError}`} />
@@ -43,12 +57,13 @@ export function MilestoneManager({ milestones, readError, retrying, onRetry, tas
         <ul class="ms-list">
           {list.map((m) => {
             const p = milestoneProgress(m, tasks, doneColumn);
+            const late = m.status !== "closed" && (p.total === 0 || p.done < p.total) ? -(daysUntil(m.dueDate ?? null, dayString(new Date())) ?? 0) : 0;
             return (
               <li key={m.id}>
-                <button type="button" class="ms-row" onClick={() => setEditing(m.id)}>
+                <button type="button" class="ms-row" onClick={() => go(m.id)}>
                   <span class="ms-main">
-                    <span class="ms-name ell">{m.title}</span>
-                    <span class="ms-meta muted">{isDay(m.dueDate) ? `Target ${shortDay(m.dueDate)}` : "No target date"}</span>
+                    <span class="ms-name">{m.title}</span>
+                    <span class="ms-meta muted">{isDay(m.dueDate) ? `Target ${shortDay(m.dueDate)}` : "No target date"}{late > 0 && <span class="ms-late"> · {late} {late === 1 ? "day" : "days"} late</span>}</span>
                   </span>
                   {m.status === "closed" && <Pill kind="ok" icon="check">Closed</Pill>}
                   <ProgressMark done={p.done} total={p.total} />
@@ -59,7 +74,7 @@ export function MilestoneManager({ milestones, readError, retrying, onRetry, tas
           })}
         </ul>
       </div>
-    </Sheet>
+    </Sheet></>
   );
 }
 

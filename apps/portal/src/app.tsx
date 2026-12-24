@@ -19,6 +19,7 @@ import { ROLE_LABEL, canOpenSection, isSectionId, sectionsFor, type SectionId } 
 import { ADMIN_FOLD, groupLabel, hasTabs, isAdminItem, navFrom, type NavId, type NavItem } from "./nav";
 import { bare, isLocalContext } from "./util";
 import { entryParam } from "./kept";
+import { Count } from "./moves";
 
 /** The `main` view. The topbar island is its own entry (`Island.tsx`), loaded by `main.tsx` instead of this module. */
 export function App({ initialSection, initialParams }: { initialSection?: string; initialParams?: unknown }) {
@@ -62,16 +63,12 @@ function NoOrganisation() {
         </div>
         <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
           <Button kind="primary" size="lg" onClick={open}>Join an organisation</Button>
-          <Button size="lg" onClick={open}>Set up a portal</Button>
         </div>
-        <div style={{ fontSize: textPx(12.5), color: "var(--muted)", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
-          <div><b style={{ color: "var(--ink)" }}>Join:</b> open the invitation link you were sent, or enter the address your organisation gave you, in Settings › Accounts › Add account.</div>
-          <div><b style={{ color: "var(--ink)" }}>Set up a portal:</b> start one for your team, then add its address under Settings › Accounts.</div>
-          {tried && <div style={{ color: "var(--ink)" }}>If Settings did not open, choose the account menu in the sidebar, then Settings, then Accounts.</div>}
-        </div>
-        <Disclosure class="pt-flush-disc" title="For the person setting up the server">
+        <p class="muted" style={{ fontSize: textPx(12.5), margin: 0 }}>Have your invitation link or your organisation's address ready. You enter it in Settings, under Connect a portal.</p>
+        {tried && <p role="status" style={{ fontSize: textPx(12.5), margin: 0 }}>If Settings did not open, choose the account menu in the sidebar, then Settings, then Accounts.</p>}
+        <Disclosure class="pt-flush-disc" title="Set up a portal for your team">
           <div style={{ fontSize: "var(--fs-sm)", color: "var(--muted)", display: "flex", flexDirection: "column", gap: "var(--sp-15)", paddingTop: "var(--sp-2)" }}>
-            <div>Run this command on the server, then give your team its address:</div>
+            <div>Run this on the computer that will host the portal. Then connect to its address in Settings, and give your team the same address.</div>
             <div class="pt-cmd">
               <code class="mono">{SERVER_COMMAND}</code>
               <CopyButton text={SERVER_COMMAND} />
@@ -154,7 +151,7 @@ export function Shell({ session: s, pendingSection, pendingParams, clearPending,
   const item = nav.find((n) => n.sections.some((x) => x.id === section)) ?? nav[0];
   /** What waits under a nav item: the counts of its sections, added up. */
   const itemBadge = (n: NavItem): number | undefined => n.sections.reduce((sum, x) => sum + badge(x.id), 0) || undefined;
-  const row = (n: NavItem) => ({ value: n.id, label: n.label, icon: n.icon, right: itemBadge(n) });
+  const row = (n: NavItem) => ({ value: n.id, label: n.label, icon: n.icon, right: itemBadge(n) === undefined ? undefined : <Count n={itemBadge(n)} /> });
   const inGroup = (g: NavItem["group"]) => nav.filter((n) => n.group === g);
   const items = [{ group: s.org.name }, ...inGroup("org").map(row)];
   /** Opening a nav item shows its first section; choosing the open item again leaves the open tab as it is. */
@@ -184,7 +181,7 @@ export function Shell({ session: s, pendingSection, pendingParams, clearPending,
   const showList = () => { setDrillAdmin(inAdmin); setPicking(true); };
   const openFound = (id: SectionId) => { setPicking(false); if (id !== section) s.go(id); };
   const find = <FindPage items={nav} groupLabel={whereLabel} onOpen={openFound} />;
-  const tabs = item && hasTabs(item) ? item.sections.map((x) => ({ value: x.id, label: badge(x.id) > 0 ? <>{x.label}<span class="num portal-navtabs-count" aria-hidden="true">{badge(x.id)}</span><span class="sr-only">, {badge(x.id)} waiting</span></> : x.label })) : undefined;
+  const tabs = item && hasTabs(item) ? item.sections.map((x) => ({ value: x.id, label: badge(x.id) > 0 ? <>{x.label}<span class="num portal-navtabs-count" aria-hidden="true"><Count n={badge(x.id)} /></span><span class="sr-only">, {badge(x.id)} waiting</span></> : x.label })) : undefined;
 
   return (
     <div ref={rootRef} class="portal-shell" style={{ height: "100%", display: "flex", flexDirection: narrow ? "column" : "row", minWidth: 0 }}>

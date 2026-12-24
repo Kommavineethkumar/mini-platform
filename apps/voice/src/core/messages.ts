@@ -74,14 +74,21 @@ function cap(list: VoiceMessage[]): VoiceMessage[] {
 /** There is something here the person has not heard: an answer, or a message left for them. */
 export const unheard = (m: VoiceMessage): boolean => !m.heard && (m.state === "left" || (m.state === "answered" && !!m.reply));
 export const unheardCount = (list: readonly VoiceMessage[]): number => list.filter(unheard).length;
+/** How many messages show before "Show more": the talk card and Recent stay close to each other. */
+export const SHOWN_FIRST = 4;
+/** The messages to show at first: the newest few, and every one that is new or still under way however old it is. Never hides just one. */
+export function shownFirst(list: readonly VoiceMessage[]): VoiceMessage[] {
+  const rows = list.filter((m, i) => i < SHOWN_FIRST || unheard(m) || m.state === "waiting" || m.state === "sending");
+  return list.length - rows.length > 1 ? rows : [...list];
+}
 /** The words Play says: the answer, or what was left. */
 export const spokenOf = (m: VoiceMessage): string => (m.state === "left" ? m.text : m.reply ?? "");
 
 /** One line on where a message stands. */
 export function messageLine(m: VoiceMessage): string {
   switch (m.state) {
-    case "waiting": return m.tries ? `${m.who} is busy. It is next.` : "Sending…";
-    case "sending": return `${m.who} is on it`;
+    case "waiting": return m.tries ? "Busy now. This is next." : "Sending…";
+    case "sending": return "Working on it";
     case "answered": return m.reply ? "Answered" : "Done, with nothing to say back";
     case "failed": return m.why || "Not sent";
     case "left": return `From ${m.who}`;

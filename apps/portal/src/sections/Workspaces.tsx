@@ -15,8 +15,10 @@ import { PrepareRehearsalShare } from "./PrepareRehearsalShare";
 import { PilotChecks } from "./PilotChecks";
 import { WorkOrderHistory } from "./WorkOrderHistory";
 import { MembershipEditor } from "./Memberships";
+import "./admin.css";
 import { openBoard } from "./Projects";
 import type { Project, Workspace } from "../types";
+import { Panel, Rows } from "../moves";
 
 type Dlg = { kind: "newWs" } | { kind: "renameWs"; ws: Workspace } | { kind: "team"; ws: Workspace } | { kind: "newProject"; ws: Workspace } | { kind: "renameProject"; ws: Workspace; p: Project } | null;
 
@@ -117,25 +119,25 @@ export function Workspaces({ manage, back, keepLinkedSelection = false }: { mana
       </div>}
       <Async res={list} isEmpty={(d) => d.length === 0} empty={awaitingCreated ? null : missingLinkedWorkspace ? linkedWorkspaceNotice : <EmptyState icon="layers" title="No workspaces yet" sub={canCreateWs ? "Create the first workspace for your team." : "An admin has not created a workspace you can see."} action={canCreateWs ? <Button kind="primary" onClick={() => setDlg({ kind: "newWs" })}>New workspace</Button> : undefined} />}>
         {(items) => (
-          <div class="portal-split">
+          <div class="adm-list-detail">
             {/* One real button per workspace inside a list item: no clickable wrapper around it. */}
-            <ul class="portal-list gap" aria-label="Workspaces">
+            <Rows keys={items.map((w) => w.id)} class="portal-list gap" aria-label="Workspaces">
               {items.map((w) => (
                 <li key={w.id}>
                   <button type="button" class="portal-cardbtn" aria-current={bare(w.id) === sel ? "true" : undefined} onClick={() => { setMenu(null); setCreated(undefined); setSel(bare(w.id)); }}
                     style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)" }}>
                     <Tile icon="layers" size={28} />
-                    <span style={{ flex: 1, minWidth: 0 }}><span class="ell" style={{ display: "block", fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{w.name}</span><span class="muted mono ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{w.slug}</span></span>
+                    <span style={{ flex: 1, minWidth: 0 }}><span class="ell" style={{ display: "block", fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{w.name}</span><span class="muted ell" title="Short name used in links" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{w.slug}</span></span>
                   </button>
                 </li>
               ))}
-            </ul>
+            </Rows>
 
             {missingLinkedWorkspace && linkedWorkspaceNotice}
             {ws && (
-              <div style={{ display: "flex", flexDirection: "column", gap: 22, minWidth: 0 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", flexWrap: "wrap" }}>
-                  <div style={{ flex: "1 1 180px", minWidth: 0 }}>
+              <Panel shows={ws.id} style={{ display: "flex", flexDirection: "column", gap: 22, minWidth: 0 }}>
+                <div class="adm-title">
+                  <div class="adm-title-words">
                     <div style={{ fontSize: textPx(17), fontWeight: 650, overflowWrap: "anywhere" }}>{workspaceName}</div>
                     <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{roleUnconfirmed ? "Workspace role not confirmed" : sessionRole ? <>You are {sessionRole === "admin" ? "a workspace admin" : sessionRole === "viewer" ? "a viewer" : "a member"}</> : s.isAdmin ? "You can manage this as an organisation admin" : "You are not a member of this workspace"}</div>
                   </div>
@@ -170,7 +172,7 @@ export function Workspaces({ manage, back, keepLinkedSelection = false }: { mana
                 <Section title="Members" sub={staffs ? "Workspace admins can manage this workspace." : undefined}>
                   <MembershipEditor kind="workspace" id={bare(ws.id)} editable={staffs} leadUserId={ws.leadUserId} onChanged={refresh} />
                 </Section>
-              </div>
+              </Panel>
             )}
           </div>
         )}
@@ -316,7 +318,7 @@ function ProjectsList({ ws, workspaceName, manage, editable, onOpen, onRename, o
   return (
     <Async res={visible} rows={2} isEmpty={(d) => d.length === 0} empty={<div class="muted" style={{ fontSize: textPx(12.5) }}>No projects in this workspace yet.</div>}>
       {(items) => (
-        <div style={{ display: "flex", flexDirection: "column" }}>
+        <Rows as="div" keys={items.map((p) => p.id)} style={{ display: "flex", flexDirection: "column" }}>
           {items.map((p) => (
             <div key={p.id} style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", padding: "9px 0", borderTop: "1px solid var(--hair)", flexWrap: "wrap" }}>
               <Tile icon="folder" size={26} />
@@ -327,7 +329,7 @@ function ProjectsList({ ws, workspaceName, manage, editable, onOpen, onRename, o
                         onClick={() => s.go("projects", { workspace, project: bare(p.id) })}>{p.name}</button>
                     : p.name}
                 </div>
-                <div class="muted mono ell" style={{ fontSize: "var(--fs-meta)" }}>{p.slug}</div>
+                <div class="muted ell" title="Short name used in links" style={{ fontSize: "var(--fs-meta)" }}>{p.slug}</div>
               </div>
               <Button size="sm" kind="ghost" icon="kanban" onClick={() => openBoard(s, { workspaceId: bare(ws.id), projectId: bare(p.id) })}>Board</Button>
               <MoreMenu label={`More for ${p.name}`} items={[
@@ -343,7 +345,7 @@ function ProjectsList({ ws, workspaceName, manage, editable, onOpen, onRename, o
             </div>
           ))}
           {!manage && <div class="hint">{plural(items.length, "project")}</div>}
-        </div>
+        </Rows>
       )}
     </Async>
   );

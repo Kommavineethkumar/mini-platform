@@ -144,7 +144,7 @@ describe("Kin in Thread + Lens, lab on", () => {
     press(btnOf("t3"), "k");
     expect(kinShown.value).toBe(K("t3"));
     expect(root.querySelectorAll(".rm-kin-item")).toHaveLength(2); // its opener, and where that came from
-    expect(root.querySelector(".rm-kin-stack")?.textContent).toBe("Stack 3 tabs"); // offered; nothing is grouped until pressed
+    expect(root.querySelector(".rm-kin-stack")?.textContent).toBe("Group 3 tabs"); // offered; nothing is grouped until pressed
     press(btnOf("t3"), "K");
     expect(kinShown.value).toBeNull();
     press(btnOf("t9"), "k");
@@ -186,7 +186,7 @@ describe("Kin in Thread + Lens, lab on", () => {
     const all = must(panel.querySelector<HTMLButtonElement>("button.rm-kin-all"), "Show all");
     expect([all.textContent, all.getAttribute("aria-label"), all.getAttribute("aria-expanded")]).toEqual(["Show all 15", "Show all 15 related on this thread", "false"]);
     expect(rowOf("k0").classList.contains("dim")).toBe(true); // not listed, so not lit
-    expect(must(panel.querySelector(".rm-kin-stack"), "stack").textContent).toBe("Stack 13 tabs");
+    expect(must(panel.querySelector(".rm-kin-stack"), "stack").textContent).toBe("Group 13 tabs");
     act(() => { all.focus(); all.click(); });
     await Promise.resolve();
     expect(document.activeElement).toBe(all);
@@ -200,7 +200,7 @@ describe("Kin in Thread + Lens, lab on", () => {
     expect(rowOf("k0").classList.contains("dim")).toBe(false);
     expect(rowOf("k0").querySelector(".rm-kin-rel")?.textContent).toBe("opened from it");
     // A stack gathers at most 12 opened straight from the row (state/kinStack.ts), so the 15 listed still make 13 tabs.
-    expect(must(panel.querySelector(".rm-kin-stack"), "stack").textContent).toBe("Stack 13 tabs");
+    expect(must(panel.querySelector(".rm-kin-stack"), "stack").textContent).toBe("Group 13 tabs");
     press(must(items[0], "first"), "End");
     expect(document.activeElement).toBe(items[14]);
     act(() => { all.focus(); all.click(); });
@@ -247,11 +247,11 @@ describe("Kin in Thread + Lens, lab on", () => {
     expect(panel.querySelector(".rm-kin-list")?.getAttribute("aria-label")).toBe("43 related");
     expect(panel.querySelector(".rm-kin-head .t")?.textContent).toBe("Opened from Page p1");
     const stack = must(panel.querySelector<HTMLButtonElement>(".rm-kin-stack"), "stack");
-    expect(stack.textContent).toBe("Stack 4 tabs");
+    expect(stack.textContent).toBe("Group 4 tabs");
     vi.mocked(sidebarCommand).mockResolvedValueOnce({ ok: true, groupId: "g_e", ids: ["p3", "p2", "p1", "e"] });
     act(() => stack.click());
     for (let i = 0; i < 4; i++) await act(async () => { await Promise.resolve(); });
-    const [anchor, c, extra] = must(vi.mocked(sidebarCommand).mock.calls[0], "stack call");
+    const [anchor, c, extra] = must(vi.mocked(sidebarCommand).mock.calls[0], "group call");
     expect([anchor.id, c, extra]).toEqual(["p3", "action", { action: "kin:stack", with: ["p2", "p1", "e"] }]);
   });
 
@@ -284,7 +284,7 @@ describe("Kin in Thread + Lens, lab on", () => {
     // Six newer chats fill the stack's rows in sight, so the related one folds away.
     sidebarEntries.value = [...ROWS, ...Array.from({ length: 6 }, (_, i) => chat(`c${i}`, (i + 1) * 60_000)), chat("old", 3_600_000, { title: "Queue notes", from: [{ rel: "opened", id: "t1" }] })];
     draw();
-    const head = must([...root.querySelectorAll<HTMLButtonElement>(".th-ghead")].find((b) => b.textContent?.includes("Chats and runs")), "chats stack");
+    const head = must([...root.querySelectorAll<HTMLButtonElement>(".th-ghead")].find((b) => b.textContent?.includes("Chats and runs")), "chats group");
     if (head.getAttribute("aria-expanded") !== "true") act(() => head.click());
     expect(findRow("c0")).not.toBeNull();
     expect(findRow("old")).toBeNull();
@@ -312,10 +312,10 @@ describe("Kin in Thread + Lens, lab on", () => {
     expect(kinShown.value).toBeNull();
     const stack = cmd("rooms.kinStack");
     expect(stack.available()).toBe(true);
-    expect(stack.title).toBe("Stack 2 tabs from this thread");
+    expect(stack.title).toBe("Group 2 tabs from this thread");
     act(() => must(ROOMS_COMMANDS["rooms.kinStack"], "rooms.kinStack")());
     for (let i = 0; i < 4; i++) await act(async () => { await Promise.resolve(); });
-    const [e, c, extra] = must(vi.mocked(sidebarCommand).mock.calls[0], "stack call");
+    const [e, c, extra] = must(vi.mocked(sidebarCommand).mock.calls[0], "group call");
     expect([e.id, c, extra]).toEqual(["t1", "action", { action: "kin:stack", with: ["t2"] }]);
     expect(JSON.stringify(extra)).not.toMatch(/Ring|Durable|http/);
     expect(toasts.value.at(-1)).toMatchObject({ action: "Undo", icon: "layers" });
@@ -328,7 +328,7 @@ describe("Kin in Thread + Lens, lab on", () => {
     vi.mocked(sidebarCommand).mockResolvedValueOnce({ ok: true, groupId: "g_k", ids: ["t1", "t2", "t3"] });
     draw();
     press(btnOf("t3"), "k");
-    const btn = must(root.querySelector<HTMLButtonElement>(".rm-kin-stack"), "stack button");
+    const btn = must(root.querySelector<HTMLButtonElement>(".rm-kin-stack"), "group button");
     act(() => { btn.focus(); btn.click(); });
     for (let i = 0; i < 4; i++) await act(async () => { await Promise.resolve(); });
     await frame();

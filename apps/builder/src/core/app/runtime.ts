@@ -24,8 +24,11 @@
 // `bootRuntime` is serialised with `toString()` (as package.ts does with installedRuntime), so it
 // must not reference anything outside its own body: constants come in through `config`.
 
+import { printBootSource } from "./print";
+import { jobBootSource } from "./jobs";
+import { toolBootSource } from "./tools";
 import { type AppSurfaces, surfaceBootSource } from "./surfaces";
-import { RECORD_PREFIX } from "./records";
+import { RECORD_PREFIX, type RecordStore } from "./records";
 import { PREVIEW_NOTES } from "./uses";
 
 /** The kv key prefix the shim keeps localStorage under, so it never collides with other keys. */
@@ -44,6 +47,12 @@ export interface AppHost {
   cap(capability: string, op: string, args: Record<string, unknown>): Promise<unknown>;
   /** Calls `fn` with the keys of the app's own storage that changed, by whom ever; null when some may have been missed. */
   watch?(fn: (keys: string[] | null) => void): void;
+  /** Moves one of the app's own daily triggers to another time (jobs.ts); null puts the app's own time back. */
+  moveTime?(trigger: string, at: string | null): Promise<unknown>;
+  /** For an app that keeps records: the store its page works over once its workspace can share them (docs/design/builder-team-data.md). */
+  share?(own: RecordStore, tables: string[]): Promise<RecordStore>;
+  /** For an app whose records can be shared: answers its actions that need the page. */
+  onCommand?(fn: (name: string, args: unknown) => Promise<unknown>): void;
 }
 
 /** Posted to the parent when the app's own code fails. `line` is in the model's file, when known. */
@@ -73,10 +82,11 @@ interface BootConfig {
 }
 
 /** The source the generated page runs before the model's script. */
-export function appBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders" | "tables">): string {
+export function appBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders" | "tables">, html = ""): string {
   const config: BootConfig = { prefix: KV_PREFIX, records: RECORD_PREFIX, limit: PRELOAD_LIMIT, flushMs: FLUSH_MS, batch: BATCH_MAX, notes: PREVIEW_NOTES };
-  // An app that keeps records in tables, uses `mini.inbox` or keeps reminders also gets their page side (surfaces.ts), through `__mb.plug`.
-  return `(${bootRuntime.toString()})(window,${JSON.stringify(config)});\n${reachBootSource()}${surfaceBootSource(surfaces)}`;
+  // An app that keeps records in tables, uses `mini.inbox` or keeps reminders also gets their page side (surfaces.ts), through `__mb.plug`;
+  // so does one with tools or scheduled jobs (tools.ts, jobs.ts, read from `html`).
+  return `(${bootRuntime.toString()})(window,${JSON.stringify(config)});\n${reachBootSource()}${surfaceBootSource(surfaces)}${toolBootSource(html)}${jobBootSource(html)}${printBootSource(html)}`;
 }
 
 type Listener = EventListenerOrEventListenerObject;
@@ -140,6 +150,7 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
   let local: ReturnType<typeof storage> | null = null;
   let ready: Promise<void> | null = null;
   let flush: () => Promise<void> = async () => {};
+  let refresh: (keys: string[]) => Promise<void> = async () => {};
   const session = storage(new Map());
 
   const kv = (h: typeof host, opts?: { notify?: boolean; reach?: unknown; use?: boolean; uses?: string[] }) => {
@@ -179,6 +190,16 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
         post({ type: "app-storage-error", message: `Could not save: ${e instanceof Error ? e.message : String(e)}` });
       }
     };
+    // What a job saved behind this page (jobs.ts): read again, unless the page has a newer write of its own on the way.
+    refresh = async (keys) => {
+      for (const key of keys) {
+        const res = (await host?.cap("storage.kv", "getPrefix", { prefix: config.prefix + key, limit: 100 })) as { entries?: Array<{ key?: unknown; value?: unknown }> } | null;
+        const row = (res?.entries ?? []).find((r) => r?.key === config.prefix + key);
+        if (sets.has(key) || dels.has(key)) continue;
+        if (row) values.set(key, typeof row.value === "string" ? row.value : JSON.stringify(row.value));
+        else values.delete(key);
+      }
+    };
     local = storage(
       values,
       (k, v) => {
@@ -214,14 +235,18 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
 
   // Records (records.ts) are kept beside localStorage, under their own keys: a seed and a dump name them as they are.
   const own = (key: string) => key.startsWith(config.records);
-  const memory = (seed?: Record<string, unknown>) => {
+  const memory = (seed?: Record<string, unknown>, sampleUse?: (action: string) => string | undefined) => {
     const data = new Map<string, unknown>();
     for (const [k, v] of Object.entries(seed ?? {})) data.set(own(k) ? k : config.prefix + k, v);
     return Object.freeze({
       async cap(capability: string, op: string, args: Record<string, unknown>) {
         // Nothing leaves the frame: what would reach the internet, files, a model or the activity log is refused in words
         // (`PREVIEW_NOTES` for the declared uses); another app's data is refused with its own sentence.
-        if (capability === "actions.invoke") throw new Error("Other apps' data shows once this app is installed in Mini.");
+        if (capability === "actions.invoke") {
+          const sample = sampleUse?.(String(args.action));
+          if (sample !== undefined) return { output: JSON.parse(sample) as unknown };
+          throw new Error("Other apps' data shows once this app is installed in Mini.");
+        }
         if (capability !== "storage.kv" && Object.hasOwn(config.notes, capability)) throw new Error(config.notes[capability]);
         if (capability !== "storage.kv") return { ok: true };
         if (op === "getPrefix") {
@@ -387,7 +412,7 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
       const extra: Record<string, unknown> = {};
       for (const plug of plugs) {
         try {
-          Object.assign(extra, plug(h, shim, (err) => report(describe(err), lineOf(err))));
+          Object.assign(extra, plug(h, shim, (err) => report(describe(err), lineOf(err)), () => given as Record<string, unknown>));
         } catch {
           // A plug that fails adds nothing; the app still runs.
         }
@@ -402,7 +427,7 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
   };
 
   // Extensions to `mini`, registered before the app's script runs and called once, when it starts.
-  type Plug = (host: unknown, local: unknown, fail: (err: unknown) => void) => Record<string, unknown>;
+  type Plug = (host: unknown, local: unknown, fail: (err: unknown) => void, mini: () => Record<string, unknown>) => Record<string, unknown>;
   const plugs: Plug[] = [];
   const before: Array<(host: unknown) => Promise<void>> = [];
   const saves: Array<() => Promise<void>> = [];
@@ -427,7 +452,15 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
   }
 
   Object.defineProperty(win, "__mb", {
-    value: Object.freeze({ kv, memory, start, flush: () => Promise.all([flush(), ...saves.map((save) => save())]).then(() => undefined), errors, plug }),
+    value: Object.freeze({
+      kv,
+      memory,
+      start,
+      flush: () => Promise.all([flush(), ...saves.map((save) => save())]).then(() => undefined),
+      refresh: (keys: string[]) => refresh(keys),
+      errors,
+      plug,
+    }),
     configurable: false,
     writable: false,
   });

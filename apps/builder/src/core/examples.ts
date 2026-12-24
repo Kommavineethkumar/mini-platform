@@ -9,10 +9,29 @@ export const EXAMPLES: readonly { label: string; text: string }[] = [
 ];
 
 /**
- * The starters on Builder's Start screen: everyday small apps a person might want, each a full sentence for the box. Kept apart
- * from EXAMPLES, which the describe bar and From sentence to app share with the hub.
+ * The starters on Builder's Start screen: tools for work, each a brief for the box that is full enough for an app with several
+ * screens (what it keeps, its screens, search and filter, editing, and a widget or a reminder where one helps). `gives` is the
+ * card's one line of what you get. Every one works for one person alone. An app's records can be shared with a workspace
+ * (docs/design/builder-team-data.md), so a starter may be for a team, but never needs others to be of use. Kept apart from EXAMPLES, which the describe bar and From sentence to
+ * app share with the hub.
  */
-export const STARTERS: readonly { label: string; text: string }[] = [
+export const WORK_STARTERS: readonly { label: string; icon: string; gives: string; text: string }[] = [
+  { label: "Project tracker", icon: "kanban", gives: "Projects and what is due",
+    text: "A project tracker for the work I look after. Keep each project with its owner, status, due date and notes, and a list of tasks inside it. Give me a board by status, a list I can search and filter by owner, and a page for each project where I can edit everything. Show how many tasks are due this week in a widget." },
+  { label: "Request desk", icon: "list", gives: "Requests and who has them",
+    text: "A request desk my team can use together. Keep each request with who asked, what they need, how urgent it is, who is on it, its status and a due date. Show open requests with the most urgent first, a view of mine, search and filters by person or status, and open one to edit it and add notes. Keep finished requests on their own page, and remind me when one is due." },
+  { label: "Team leave", icon: "cal", gives: "Who is away and when",
+    text: "A team leave calendar we keep up to date together. Keep each person with their days for the year, and each time off with its dates and whether it is agreed. Show who is away this week, a month calendar, and a page for each person with the days they have left. Let me filter by person and edit or remove a booking, and show who is away today in a widget." },
+  { label: "Meeting follow-ups", icon: "check", gives: "Who does what by when",
+    text: "A place for meeting follow-ups. Keep each meeting with its date, people and notes, and what was agreed with who does it and by when. Show everything still open across all meetings with late ones first, and a page for each meeting. Let me search the notes, edit a follow-up and tick it off, and remind me on the day one is due." },
+  { label: "Customer list", icon: "users", gives: "Contacts and next steps",
+    text: "A customer list for the people I work with. Keep each customer with their company, contact details, stage and the date to contact them next. Give me a list I can search and filter by stage, a page for each customer with dated notes I can add to and edit, and a view of who to contact this week. Remind me on the day of each contact." },
+  { label: "Decision log", icon: "book", gives: "Decisions and reasons",
+    text: "A decision log for my work. Keep each decision with its date, topic, reason, the options I looked at, who decided and its status. Show the newest first, let me search every word and filter by topic or status, and open one to read or edit it. Let me set a date to look at a decision again, show the ones that are due, and remind me on that day." },
+];
+
+/** More ideas on Start: everyday small apps for home, each a full sentence for the box. */
+export const HOME_STARTERS: readonly { label: string; text: string }[] = [
   { label: "Chore chart", text: "A chore chart that shares out jobs for the week and shows who has done theirs" },
   { label: "Shopping list", text: "A shopping list I can sort by aisle and tick off as I go" },
   { label: "Monthly budget", text: "A monthly budget that adds up what I spend in each category" },
@@ -38,6 +57,11 @@ export const SURPRISES: readonly string[] = [
   "A tip and bill splitter for a group dinner",
   "A countdown to the days that matter to me, like holidays and birthdays",
   "A pomodoro timer with a log of what I worked on in each session",
+  "An interview tracker with a page for each candidate, my notes and a score for each thing I look for",
+  "A checklist for new starters, with each person's first week and what is still left to do",
+  "A risk list for a project, sorted by how likely and how serious each one is, with what I plan to do about it",
+  "A log of my wins at work, by month and topic, that I can search when it is time to write a review",
+  "A stock count for office supplies that shows what is running low and what to order",
 ];
 
 /** A surprise idea that is not the one already in the box; `random` is in [0, 1). */
@@ -48,10 +72,10 @@ export function surprise(current: string, random: number = Math.random()): strin
 
 /** Follow-up asks offered under a finished turn. They only fill the chat box; nothing is sent until the person sends it. */
 export const FOLLOW_UPS: readonly string[] = [
-  "Make it look friendlier",
   "Add a search box",
-  "Make the buttons bigger",
   "Add a short summary at the top",
+  "Let me edit something after I add it",
+  "Let me save the list as a file",
 ];
 
 /** An ask as it compares with another: case, spacing and the full stop at the end do not count. */

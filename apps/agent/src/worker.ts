@@ -45,6 +45,7 @@ import { botMemoryKey, clearBotMemoryFor, deleteBotMemoryEntry, flattenBotMemory
 import { botMemCustomsNote, botMemoryFor } from "./core/customs-botmem";
 import { runBotSandboxTest } from "./core/bot-test";
 import { BOT_LIMITS, checkBotBound, isBotPersona, isBotScope, isBotTriggerKind, markTriggerMaker, parseBotHandoffs, parseBotIdentity, parseBotSkills, parseBotTriggers, portableBotIdentity } from "./core/bot-limits";
+import { boardForgetter } from "./core/liveboard/forget";
 import { deliverEdits, parseEdit } from "./core/liveboard/inbox";
 import { MAX_EDITS, type BoardEdit } from "./core/liveboard/types";
 import { liveBoardOptions } from "./core/liveboard/view";
@@ -137,6 +138,8 @@ interface AskInput {
   mode?: string;
   /** Fail with not_found when the chat is gone, instead of starting a new one (heartbeat routines). */
   mustExist?: boolean;
+  /** The owner's own window reads the answer while it is written (`agent.run.get.v1` with `live`). Ignored for anyone else. */
+  live?: boolean;
   interactionMode?: string;
   /** Write and send nothing. */
   dryRun?: boolean;
@@ -255,6 +258,12 @@ async function askGate(input: AskInput, ctx: WorkerCtx): Promise<AskGate> {
  * (`agent`, `external`). Undefined for the owner: the person, Mini itself, and the Agent's own view and worker (a model's run
  * reaches the host as `agent`).
  */
+/** What a run said since the person last wrote to it. A reader that shows their words between its answers needs the last one alone. */
+function saidSince(run: Pick<Run, "segments">): string {
+  const at = run.segments.map((s) => s.type).lastIndexOf("steer");
+  return run.segments.slice(at + 1).flatMap((s) => (s.type === "text" ? [s.text] : [])).join("\n\n").trim();
+}
+
 function notOwner(ctx: WorkerCtx): string | undefined {
   const a = ctx.actor as { kind?: string; appId?: string } | undefined;
   if (a?.kind === "user" || a?.kind === "system" || (a?.kind === "app" && a.appId === AGENT_APP_ID)) return undefined;
@@ -640,7 +649,8 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
   if (input.interactionMode !== undefined && !INTERACTION_MODES.includes(input.interactionMode as InteractionMode)) throw invalid("interactionMode must be act, plan or review");
   if (input.fallbackModel !== undefined && (typeof input.fallbackModel !== "string" || input.fallbackModel.length > BOT_LIMITS.model)) throw invalid(`fallbackModel must be at most ${BOT_LIMITS.model} characters`);
   const cfg = readSettings(ctx.settings);
-  const platform = createWorkerPlatform(ctx);
+  const live = input.live === true && !notOwner(ctx);
+  const platform = createWorkerPlatform(ctx, { live });
   const store = new AgentStore(platform.store);
   const conversationId = typeof input.conversationId === "string" && input.conversationId ? input.conversationId : undefined;
   const dryRun = input.dryRun === true;
@@ -712,6 +722,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
     },
     options: {
       control,
+      ...(live ? { saveWords: true } : {}),
       cause: o.cause,
       memoryConfig: cfg.memoryConfig,
       // Customs (labs), round twenty-six: no Agent window started this run, so with the lab on it runs in the hallway.
@@ -2611,7 +2622,7 @@ export default {
     if (jsonSize(input.pack) > MAX_PACK_BYTES) throw invalid(`pack must be at most ${MAX_PACK_BYTES / 1024} KB`);
     if (input.dryRun !== undefined && typeof input.dryRun !== "boolean") throw invalid("dryRun must be true or false");
     const kv = createWorkerPlatform(ctx).store;
-    const store = new AgentStore(kv);
+    const store = new AgentStore(kv, { onDeleted: boardForgetter(kv, (action, input) => ctx.invoke(action, input)) });
     const summaries = (await store.listConversations()).filter((c) => c.bot);
     const existing = (await Promise.all(summaries.map((c) => store.getConversation(c.id).catch(() => undefined)))).filter((c): c is Conversation => !!c?.bot);
     const result = importBotPack(input.pack, { existing, newId: (prefix) => (prefix === "bot" ? `bot_${globalThis.crypto.randomUUID()}` : newId(prefix)) });
@@ -2714,7 +2725,7 @@ export default {
       throw Object.assign(new Error(r.run.error ?? "The agent run failed."), { code: "upstream_error", detail: { runId: r.run.id } });
     }
     return {
-      ...(gate.withhold ? { text: "", resultsHeld: true as const } : { text: r.text }),
+      ...(gate.withhold ? { text: "", resultsHeld: true as const } : { text: (input.live === true && !notOwner(ctx) && saidSince(r.run)) || r.text }),
       runId: r.run.id,
       conversationId: r.conversation.id,
       status: r.run.status,
@@ -2865,7 +2876,7 @@ export default {
   },
 
   /** One run: its status and the plain text of its answer (CR V1: Voice speaks it). */
-  async "agent.run.get.v1"(input: { task?: string; card?: boolean; startingConversation?: string }, ctx: WorkerCtx) {
+  async "agent.run.get.v1"(input: { task?: string; card?: boolean; live?: boolean; startingConversation?: string }, ctx: WorkerCtx) {
     const kv = createWorkerPlatform(ctx).store;
     const store = new AgentStore(kv);
     const id = typeof input?.task === "string" ? input.task : "";
@@ -2905,6 +2916,8 @@ export default {
       ...(run.paused ? { paused: true } : {}),
       ...(held ? { resultsHeld: true as const } : {}),
       ...(over && !held && text ? { text: text.length > 8000 ? `${text.slice(0, 8000)}…` : text } : {}),
+      // The person's own window shows an answer as it is written. No app, agent or phone card gets words before the end.
+      ...(!over && input?.live === true && ctx.actor?.kind === "user" && saidSince(run) ? { soFar: saidSince(run).slice(0, 8000) } : {}),
       ...(run.error ? { error: run.error } : {}),
       steps: workSteps(run),
       // What it wrote, once it has finished: with its text, not before (D63).
@@ -3059,7 +3072,7 @@ export default {
    * the same way, in the same plain sentences (a bot, mail or task chat, the chat it is in, a chat that was private or in a
    * Room, a chat that is gone). Reads only. The words come back as untrusted data.
    */
-  async "agent.conversations.read.v1"(input: { id?: string; conversationId?: string }, ctx: WorkerCtx) {
+  async "agent.conversations.read.v1"(input: { id?: string; conversationId?: string; turns?: boolean }, ctx: WorkerCtx) {
     const id = trimmed(input?.id ?? input?.conversationId, 200);
     if (!id) throw invalid("id is required (a chat id from agent.conversations.search.v1)");
     const store = new AgentStore(createWorkerPlatform(ctx).store);
@@ -3070,7 +3083,7 @@ export default {
       throw Object.assign(new Error(read.message), { code: missing ? "not_found" : "forbidden", detail: { reason: read.why, conversation: id } });
     }
     const offset = await personOffsetMinutes(createWorkerPlatform(ctx).store);
-    return { id: read.id, title: read.title, date: localDay(read.updatedAt, offset), text: read.text, cut: read.cut, ...untrustedChats(read.text) };
+    return { id: read.id, title: read.title, date: localDay(read.updatedAt, offset), text: read.text, cut: read.cut, ...(input.turns === true ? { turns: read.turns } : {}), ...untrustedChats(read.text) };
   },
 
   /** The workspace's bots with their health: circuit, failures in a row, open dead letters, triggers. Most recently updated first. */

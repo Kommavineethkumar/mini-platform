@@ -195,14 +195,16 @@ const focusVisible = (el: Element): boolean => { try { return el.matches(":focus
 
 /**
  * One setting: a title, ONE line of explanation, the control. Anything longer (a caveat, how it works) goes in `help`, a tip
- * that opens from a "?" next to the title. `id` is what search jumps to (`focusSetting`).
+ * that opens from a "?" next to the title. `id` is what search jumps to (`focusSetting`). `what` is for a row whose name alone does
+ * not say what it is (a lab): the explanation in the text's own colour, with `sub` then left for its state.
  */
-export function Setting({ id, title, sub, help, control, lock }: { id?: string; title: ComponentChildren; sub?: ComponentChildren; help?: ComponentChildren; control?: ComponentChildren; lock?: OrgLockInfo }) {
+export function Setting({ id, title, what, sub, help, control, lock }: { id?: string; title: ComponentChildren; what?: ComponentChildren; sub?: ComponentChildren; help?: ComponentChildren; control?: ComponentChildren; lock?: OrgLockInfo }) {
   const label = typeof title === "string" ? title : "this setting";
   return (
     <div class="set-row" data-setting={id} data-locked={lock ? "" : undefined}>
       <div class="tx">
         <div class="ti">{title}{help && <HelpTip label={label}>{help}</HelpTip>}</div>
+        {what && <div class="wh">{what}</div>}
         {sub && <div class="su">{sub}</div>}
         {lock && <div class="su"><OrgLock {...lock} /></div>}
       </div>
@@ -276,6 +278,10 @@ export type FocusSettingOptions = {
 /** The first control a person would use in a setting's row or card: the "?" tip and roving radios off the Tab order are skipped. */
 const CONTROL = 'button:not(:disabled):not(.set-help-btn):not([tabindex="-1"]), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])';
 
+/** The control the keyboard goes to: a row's own switch when it can be used, before a button its words carry; else the first one. */
+const controlOf = (el: HTMLElement): HTMLElement | null =>
+  (el.classList.contains("set-row") ? el.querySelector<HTMLElement>('[role="switch"]:not(:disabled)') : null) ?? el.querySelector<HTMLElement>(CONTROL);
+
 /**
  * Scroll a setting into view and flash it, so the eye finds it (smoothly, unless motion is reduced). With `focus`, the
  * keyboard lands on its first control as well. Returns false when this section has no such row.
@@ -287,7 +293,7 @@ export function focusSetting(id: string, root: ParentNode = document, { ms = 180
   // link always lands on something the person can see.
   for (let d = el.closest("details"); d; d = d.parentElement?.closest("details") ?? null) d.open = true;
   el.scrollIntoView?.({ block: "center", behavior: reducedMotion() ? "auto" : "smooth" });
-  if (focus) el.querySelector<HTMLElement>(CONTROL)?.focus({ preventScroll: true });
+  if (focus) controlOf(el)?.focus({ preventScroll: true });
   el.classList.remove("set-flash");
   void el.offsetWidth; // restart the animation when the same row is found twice
   el.classList.add("set-flash");
@@ -295,11 +301,40 @@ export function focusSetting(id: string, root: ParentNode = document, { ms = 180
   return true;
 }
 
-/** `focusSetting` for a row that is not on the page yet (the section is still loading): look again every `every` ms, up to `tries` times. Returns the cancel. */
+/**
+ * Told to the document, with the row's id, when a jump looks for a row its section is not showing. A section that can hide rows
+ * behind a filter (Labs) listens and shows them all, so a link or a search pick still lands.
+ */
+export const SETTING_WANTED = "mini-setting-wanted";
+
+/**
+ * `focusSetting` for a row that is not on the page yet (the section is still loading): look again every `every` ms, up to `tries`
+ * times. With `focus`, a row whose switch is still off limits (its value is being read) gets the keyboard once it can be used,
+ * unless the person has moved on. Returns the cancel.
+ */
 export function focusSettingSoon(id: string, root: ParentNode = document, { tries = 30, every = 100, focus = false }: { tries?: number; every?: number; focus?: boolean } = {}): () => void {
   let n = 0;
   let t: ReturnType<typeof setTimeout> | undefined;
-  const look = () => { if (focusSetting(id, root, { focus }) || ++n >= tries) return; t = setTimeout(look, every); };
+  // A key, a press or typing since the pick means the person has moved on: the row still shows, and the keyboard stays with them.
+  let moved = !focus;
+  const MOVES = ["keydown", "input", "pointerdown"] as const;
+  const onMove = (e: Event) => { if (!(e as KeyboardEvent).repeat) moved = true; };
+  const done = () => { for (const type of MOVES) document.removeEventListener(type, onMove, true); };
+  if (focus) for (const type of MOVES) document.addEventListener(type, onMove, true);
+  const land = (from: Element | null) => {
+    const el = settingEl(id, root);
+    if (!el || moved || el.contains(document.activeElement) || document.activeElement !== from) { done(); return; }
+    const control = controlOf(el);
+    if (!control && ++n < tries) { t = setTimeout(() => land(from), every); return; }
+    control?.focus({ preventScroll: true });
+    done();
+  };
+  const look = () => {
+    if (focusSetting(id, root, { focus: !moved })) { land(document.activeElement); return; }
+    if (++n >= tries) { done(); return; }
+    if (n === 1) document.dispatchEvent(new CustomEvent(SETTING_WANTED, { detail: id }));
+    t = setTimeout(look, every);
+  };
   t = setTimeout(look, 0);
-  return () => clearTimeout(t);
+  return () => { clearTimeout(t); done(); };
 }

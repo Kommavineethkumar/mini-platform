@@ -52,15 +52,21 @@ export function readSpotPosition(text: string, ta: HTMLTextAreaElement | null, p
   return { pos: 0, end: 0 };
 }
 
-/** How far from the text box's top (its padding edge) the character at `pos` sits, measured on a hidden copy styled like it. */
-export function caretTop(ta: HTMLTextAreaElement, pos: number): number {
+/** A hidden copy of the text box, styled like it, holding `before`: what is appended to it sits where it would in the box. */
+function mirrorOf(ta: HTMLTextAreaElement, before: string): HTMLDivElement {
   const cs = getComputedStyle(ta);
   const m = document.createElement("div");
   for (const p of ["boxSizing", "width", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "borderTopWidth", "borderRightWidth", "borderBottomWidth", "borderLeftWidth", "fontFamily", "fontSize", "fontWeight", "fontStyle", "letterSpacing", "lineHeight", "tabSize", "wordSpacing", "textIndent"] as const) {
     (m.style as unknown as Record<string, string>)[p] = (cs as unknown as Record<string, string>)[p] ?? "";
   }
   Object.assign(m.style, { position: "absolute", visibility: "hidden", top: "0", left: "-9999px", whiteSpace: "pre-wrap", overflowWrap: "break-word", height: "auto" });
-  m.textContent = ta.value.slice(0, pos);
+  m.textContent = before;
+  return m;
+}
+
+/** How far from the text box's top (its padding edge) the character at `pos` sits, measured on a hidden copy styled like it. */
+export function caretTop(ta: HTMLTextAreaElement, pos: number): number {
+  const m = mirrorOf(ta, ta.value.slice(0, pos));
   const mark = document.createElement("span");
   mark.textContent = "​";
   m.appendChild(mark);
@@ -68,6 +74,25 @@ export function caretTop(ta: HTMLTextAreaElement, pos: number): number {
   const top = mark.offsetTop;
   m.remove();
   return top;
+}
+
+/**
+ * Where the character at `pos` is on screen, as the text box shows it now: its left edge and its line's top and bottom, in
+ * the window. `end` is where the word being typed ends, so a word that wrapped is found on the line it wrapped to.
+ */
+export function caretBox(ta: HTMLTextAreaElement, pos: number, end = pos): { left: number; top: number; bottom: number } {
+  const m = mirrorOf(ta, ta.value.slice(0, pos));
+  // The box's own scroll bar takes room from its lines; the copy has none.
+  Object.assign(m.style, { boxSizing: "border-box", width: `${ta.clientWidth}px`, borderWidth: "0", fontKerning: getComputedStyle(ta).fontKerning, fontFeatureSettings: getComputedStyle(ta).fontFeatureSettings });
+  const mark = document.createElement("span");
+  mark.textContent = ta.value.slice(pos, end) || "​";
+  m.appendChild(mark);
+  document.body.appendChild(m);
+  const box = ta.getBoundingClientRect(), from = m.getBoundingClientRect(), at = mark.getClientRects()[0];
+  const glyph = at ? { left: at.left - from.left, top: at.top - from.top, height: at.height } : { left: 0, top: 0, height: 0 };
+  m.remove();
+  const top = box.top + ta.clientTop + glyph.top - ta.scrollTop;
+  return { left: box.left + ta.clientLeft + glyph.left - ta.scrollLeft, top, bottom: top + glyph.height };
 }
 
 /** Put the person at `pos` (selecting to `end`) in whichever views show the note: the text box, the preview, or both. */
@@ -85,4 +110,38 @@ export function showSpot(text: string, pos: number, end: number, ta: HTMLTextAre
     else preview.scrollTop += target.getBoundingClientRect().top - preview.getBoundingClientRect().top - preview.clientTop;
     if (!ta?.isConnected) { try { preview.focus({ preventScroll: true }); } catch { preview.focus(); } }
   }
+}
+
+/** What is at the top of a view of the note: a 0-based line, or its very start (0) or end. */
+export type TopLine = number | "end";
+
+/** The line at the top of the pane showing the note (the text box when both show). Only reads. */
+export function topLine(ta: HTMLTextAreaElement | null, preview: HTMLElement | null): TopLine {
+  const pane = ta?.isConnected ? ta : preview?.isConnected ? preview : null;
+  if (!pane || pane.scrollTop <= 0) return 0;
+  if (pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 2) return "end";
+  let line = 0;
+  if (pane === ta) {
+    // The last line that starts at or above the top edge, in a few measurements however long the note is.
+    const lines = ta.value.split("\n").length;
+    let past = lines;
+    while (past - line > 1) {
+      const mid = (line + past) >> 1;
+      if (caretTop(ta, lineStart(ta.value, mid)) <= ta.scrollTop + 4) line = mid; else past = mid;
+    }
+    return line;
+  }
+  const top = pane.getBoundingClientRect().top + 8;
+  for (const block of previewBlocks(pane)) if (block.getBoundingClientRect().top <= top) line = blockLine(block);
+  return line;
+}
+
+/** Put `line` at the top of each pane showing the note. It moves no caret and takes no focus. */
+export function scrollToTopLine(line: TopLine, ta: HTMLTextAreaElement | null, preview: HTMLElement | null): void {
+  if (ta?.isConnected) ta.scrollTop = line === "end" ? ta.scrollHeight : line === 0 ? 0 : caretTop(ta, lineStart(ta.value, line));
+  if (!preview?.isConnected) return;
+  if (line === "end") { preview.scrollTop = preview.scrollHeight; return; }
+  let target: HTMLElement | null = null;
+  if (line > 0) for (const block of previewBlocks(preview)) if (blockLine(block) <= line) target = block;
+  preview.scrollTop = target ? preview.scrollTop + target.getBoundingClientRect().top - preview.getBoundingClientRect().top - 4 : 0;
 }

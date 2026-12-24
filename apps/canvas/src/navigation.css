@@ -43,3 +43,7 @@
 @media not ((forced-colors: active) or (prefers-contrast: more)) {
   :where(:root[data-look]:not([data-contrast="more"])) .canvas-app .canvas-follow li { box-shadow: var(--pop-shadow); }
 }
+/* Forced colours drop the washes that say which command the arrows are on and which slide is showing; both take the system's highlight. */
+@media (forced-colors: active) {
+  .canvas-app .canvas-cmd-row[aria-selected="true"], .canvas-app .canvas-present-deck li[data-current] { outline: 2px solid Highlight; outline-offset: -2px; }
+}

@@ -57,7 +57,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   flex: none;
 }
 .rc-tile.agent { color: var(--agent-ink); background: var(--agent-wash); box-shadow: none; }
-.rc-tile.missing { color: var(--faint); box-shadow: var(--c-tile-sh, inset 0 0 0 1px var(--hair)); opacity: .7; }
+.rc-tile.missing { color: var(--faint); background: transparent; box-shadow: none; outline: 1px dashed var(--faint); outline-offset: -1px; } /* an app that is not installed: an empty dashed tile, not a paler one */
 
 .rc-kind {
   font-size: var(--fs-meta);
@@ -166,10 +166,10 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 }
 .rc-group .cap { font-size: var(--fs-sm); letter-spacing: 0; text-transform: none; color: var(--muted); font-weight: var(--fw-medium); }
 
-.rc-days { display: flex; gap: var(--sp-15); }
+.rc-days { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .rc-day {
-  width: 32px;
-  height: 30px;
+  width: max(32px, var(--hit-sm));
+  min-height: max(30px, var(--hit-sm));
   border-radius: var(--c-chip-r, var(--r-sm));
   border: 0;
   background: var(--fill2);
@@ -237,7 +237,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 
 @media (prefers-reduced-motion: reduce) { .rc-card, .rc-day, .rc-side .item { transition: none; } }
 :root[data-motion="reduced"] :is(.rc-card, .rc-day, .rc-side .item) { transition: none; }
-@media (forced-colors: active) { .rc-card, .rc-steps li, .rc-prompt, .rc-day, .rc-kind, .rc-side .item { border: 1px solid CanvasText; box-shadow: none; } .rc-steps li:not(:last-child)::after { background: CanvasText; } }
+@media (forced-colors: active) { .rc-card, .rc-steps li, .rc-prompt, .rc-day, .rc-kind, .rc-side .item { border: 1px solid CanvasText; box-shadow: none; } .rc-steps li:not(:last-child)::after { background: CanvasText; } .rc-result, .rc-fail { border: 1px solid CanvasText; } }
 
 /* Long unbroken text (a URL in a description, a long input name) wraps inside a sheet instead of running past its edge. */
 .mini-sheet .dh .tt, .mini-sheet .dh .st, .mini-sheet .lbl, .mini-sheet .hint { overflow-wrap: anywhere; }
@@ -258,7 +258,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-evt-cap { font-size: var(--fs-sm); color: var(--muted); font-weight: var(--fw-medium); }
 .rc-evt-opt { display: flex; justify-content: space-between; gap: var(--sp-2); align-items: baseline; text-align: left; padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; cursor: pointer; }
 .rc-evt-opt:hover { background: var(--hover); }
-.rc-evt-opt[aria-pressed="true"] { background: var(--sel-strong); }
+.rc-evt-opt[aria-pressed="true"] { background: var(--sel-strong); box-shadow: inset 0 0 0 1.5px var(--ink2); font-weight: var(--fw-medium); } /* style-ok: the chosen row's edge */
 .rc-evt-opt code { overflow-wrap: anywhere; }
 .rc-evt-foot { display: flex; gap: var(--sp-2); }
 
@@ -298,12 +298,121 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-more > summary::-webkit-details-marker { display: none; }
 .rc-more > summary::before { content: ""; flex: none; width: 5px; height: 5px; margin: 0 var(--sp-05); border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); transition: transform var(--dur-fast) var(--ease); }
 .rc-more[open] > summary::before { transform: rotate(45deg); }
-.rc-more > summary:focus-visible { outline: 2px solid var(--focus, var(--accent)); outline-offset: 2px; }
+.rc-more > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .rc-more-body { display: flex; flex-direction: column; gap: var(--sp-3); margin-top: var(--sp-2); }
 
 /* The recipe search: a pill with the magnifier on the left and a "/" keycap (or Clear) on the right. */
-.rc-search .inp { border-radius: var(--r-round); padding-right: calc(var(--sp-6) + var(--sp-15)); }
+.rc-search .inp { border-radius: var(--r-pill); padding-right: calc(var(--sp-6) + var(--sp-15)); }
 .rc.compact .rc-search { width: 100%; }
 
 /* "New" on a recipe added in the last week: a small rounded badge in the accent wash. */
-.rc-new .mini-badge { border-radius: var(--r-round); font-weight: var(--fw-medium); }
+.rc-new .mini-badge { border-radius: var(--r-pill); font-weight: var(--fw-medium); }
+
+/* Windows contrast themes: the chosen days and the chosen event were only a fill. */
+@media (forced-colors: active) {
+  .rc-day[aria-pressed="true"], .rc-evt-opt[aria-pressed="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+}
+/* Labs: a readable value (ui/Readable.tsx), used by a practice and by a run's details. */
+.rv-rows, .rv-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.rv-row { display: grid; grid-template-columns: minmax(0, 96px) minmax(0, 1fr); /* style-ok: one column for the field names */ gap: var(--sp-2); align-items: baseline; }
+.rv-row dt { color: var(--muted); overflow-wrap: anywhere; }
+.rv-row dd { margin: 0; min-width: 0; }
+.rv-muted dd { color: var(--muted); font-size: var(--fs-meta); }
+.rv-wrap { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); min-width: 0; }
+.rv-wrap > .rv-rows, .rv-wrap > .rv-list { width: 100%; }
+/* A row inside a row, or inside a list, keeps its names above its values: there is no width left for a second column. */
+.rv-row .rv-row, .rv-list .rv-row { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.rv-list > li { padding-left: var(--sp-2); border-left: var(--bw-strong) solid var(--hair2); min-width: 0; }
+.rv-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.rv-quiet { color: var(--muted); }
+.rv-quiet > svg { vertical-align: -1px; }
+.rv-later { padding: 0 var(--sp-1); border-radius: var(--r-xs); background: var(--fill2); color: var(--ink2); }
+
+/* Labs: a practice in the recipe's sheet (ui/Practice.tsx). Its two groups of buttons wrap, as there is one more than fits. */
+.rc-foot { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-2); }
+.rc-foot > div { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.rc-foot > div:last-child { margin-left: auto; justify-content: flex-end; }
+.pr { font-size: var(--fs-sm); }
+.pr-title { margin: 0; }
+.pr-steps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
+.pr-step { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) 0; border-top: var(--bw) solid var(--hair); min-width: 0; }
+.pr-head { display: flex; align-items: baseline; gap: var(--sp-15); min-width: 0; }
+.pr-head > :first-child { flex: none; align-self: center; }
+.pr-name { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: var(--fw-medium); }
+.pr-fate { flex: none; color: var(--ink2); }
+.pr-step[data-fate="read"] :is(.pr-head > :first-child, .pr-fate) { color: var(--ok-ink); }
+.pr-step:is([data-fate="missing"], [data-fate="failed"]) :is(.pr-head > :first-child, .pr-fate) { color: var(--danger-ink); }
+.pr-step[data-fate="agent"] .pr-head > :first-child { color: var(--agent-ink); }
+.pr-body { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.pr-cap { font-weight: var(--fw-medium); color: var(--ink2); }
+.pr-stale { color: var(--warn-ink); }
+.pr-line { padding-top: var(--sp-2); border-top: var(--bw) solid var(--hair); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
+@media (forced-colors: active) { .rv-later { outline: 1px solid CanvasText; } }
+
+/* Labs: the week of routines (ui/Week.tsx): a column per day where there is room, a stacked agenda where there is not. */
+.wk-switch { display: flex; }
+.wk { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; container: rc-week / inline-size; }
+.wk-days { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--sp-2); }
+.wk-day { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; padding: var(--sp-2); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 var(--bw) var(--hair)); }
+.wk-day.today { box-shadow: 0 0 0 var(--bw-md) var(--hair2); }
+.wk-date { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink2); font-variant-numeric: tabular-nums; }
+.wk-day.today .wk-date { color: var(--ink); }
+.wk-list { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-05); min-width: 0; }
+.wk-entry, .wk-band { display: flex; gap: var(--sp-15); align-items: baseline; width: 100%; min-width: 0; margin: 0; padding: var(--sp-1) var(--sp-15); border: 0; border-radius: var(--r-sm); background: none; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: default; }
+.wk-entry { flex-direction: column; gap: 0; }
+.wk-entry:hover, .wk-band:hover { background: var(--hover); }
+.wk-entry:focus-visible, .wk-band:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; }
+.wk-time { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+.wk-what { display: flex; flex-direction: column; min-width: 0; }
+.wk-name { overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.wk-sub { color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+.wk-ran { display: inline-flex; align-items: center; gap: var(--sp-1); }
+.wk-entry.ran .wk-name { color: var(--ink2); }
+.wk-entry:is([data-ran="error"], [data-ran="partial"]) .wk-ran, .wk-band.bad .wk-sub { color: var(--danger-ink); }
+.wk-band > svg { flex: none; align-self: flex-start; margin-top: var(--sp-05); color: var(--muted); }
+.wk-now { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-05) var(--sp-15); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
+.wk-now::after { content: ""; flex: 1; height: var(--bw-md); background: var(--accent); }
+.wk-clash { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25) var(--sp-3); border-radius: var(--c-group-r, var(--r-lg)); background: var(--wash); box-shadow: var(--c-group-sh, 0 0 0 var(--bw) var(--hair)); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.wk-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.wk-acts .btn { max-width: 100%; white-space: normal; flex: 0 1 auto; }
+.wk-more { display: flex; flex-direction: column; gap: var(--sp-05); }
+@container rc-week (max-width: 860px) {
+  .wk-days { grid-template-columns: minmax(0, 1fr); }
+  .wk-day { flex-direction: row; gap: var(--sp-2); }
+  .wk-date { flex: none; width: 76px; padding: var(--sp-1) 0; }
+  .wk-list { flex: 1; }
+  .wk-entry { flex-direction: row; gap: var(--sp-2); }
+  .wk-list > .wk-sub { padding: var(--sp-1) var(--sp-15); }
+}
+@media (forced-colors: active) { .wk-day, .wk-clash { border: 1px solid CanvasText; box-shadow: none; } .wk-now::after { background: Highlight; } }
+
+/* Labs: a run in the history that opens (ui/RunDetail.tsx). */
+.rd { border-top: var(--bw) solid var(--hair); }
+.rc-hist > .rd:first-child { border-top: 0; }
+.rc-hist .rd-open { width: 100%; margin: 0; border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; font-size: var(--fs-sm); text-align: left; cursor: default; }
+.rd-open:hover { background: var(--hover); }
+.rd-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; }
+.rd-open .chev { flex: none; align-self: center; display: inline-flex; color: var(--muted); }
+.rd-body { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-1) 0 var(--sp-2) var(--sp-5); font-size: var(--fs-sm); min-width: 0; }
+.rd-diff { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--wash); }
+.rd-changes { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; }
+.rd-changes li { display: flex; align-items: baseline; gap: var(--sp-15); min-width: 0; }
+.rd-changes li > svg { flex: none; align-self: flex-start; margin-top: var(--sp-05); color: var(--muted); }
+.rd-changes li[data-change="added"] > svg { color: var(--ok-ink); }
+.rd-changes li[data-change="gone"] > svg { color: var(--danger-ink); }
+@media (max-width: 640px) { .rc-hist .rd-open { flex-wrap: wrap; } .rc-hist .rd-open .sum { flex-basis: 100%; } }
+
+/* Labs: a recipe saved as a file, and one looked over before it is added (ui/RecipeFile.tsx). */
+.rf { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; font-size: var(--fs-sm); }
+.rf-lbl { margin: 0; }
+.rf-part { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
+.rf-prompt { margin: 0; max-height: none; }
+.rf-list { margin: 0; padding-left: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-1); overflow-wrap: anywhere; }
+.rf-does { color: var(--ink2); }
+.rf-away { color: var(--warn-ink); }
+.rf-note { display: flex; gap: var(--sp-15); align-items: baseline; margin-top: var(--sp-1); color: var(--warn-ink); }
+.rf-note.quiet { margin: 0; align-items: center; color: var(--muted); }
+.pr-step[data-does] .pr-head > :first-child { color: var(--muted); }
+.pr-step:is([data-does="external"], [data-does="destructive"], [data-does="unknown"], [data-does="missing"]) :is(.pr-head > :first-child, .rf-does) { color: var(--warn-ink); }
+.rf-drop { position: absolute; z-index: 2; /* style-ok: above the gallery, below sheets and popovers */ inset: var(--sp-2); display: flex; align-items: center; justify-content: center; gap: var(--sp-2); border: 2px dashed var(--accent); border-radius: var(--r-lg); background: color-mix(in srgb, var(--ground) 86%, transparent); color: var(--ink); font-weight: var(--fw-medium); pointer-events: none; }
+@media (forced-colors: active) { .rf-drop { border-color: Highlight; background: Canvas; } }

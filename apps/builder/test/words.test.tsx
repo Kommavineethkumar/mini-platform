@@ -82,12 +82,12 @@ describe("the editor inside the preview", () => {
   // Each editor listens on the test window, so each is turned off again: one left on would swallow every later click.
   const offs: (() => void)[] = [];
   afterEach(() => { for (const off of offs.splice(0)) off(); });
-  function boot() {
+  function boot(getComputedStyle = window.getComputedStyle.bind(window)) {
     document.body.innerHTML = '<h1>Habits</h1><button id="go"><span>Go</span> now</button><p id="p">Keep going</p>';
     const posted: Record<string, unknown>[] = [];
     const parent = { postMessage: (m: { payload: string }) => posted.push(JSON.parse(m.payload)) };
     const win = {
-      document, parent, getComputedStyle: window.getComputedStyle.bind(window), addEventListener: window.addEventListener.bind(window),
+      document, parent, getComputedStyle, addEventListener: window.addEventListener.bind(window),
     } as unknown as Window;
     bootWords(win, { channel: "c1", max: MAX_WORDS });
     const cmd = (type: string, body: object) =>
@@ -107,6 +107,17 @@ describe("the editor inside the preview", () => {
     expect(box()?.value).toBe("Habits");
     expect(h1.style.visibility).toBe("hidden");
     expect(posted).toEqual([]);
+  });
+
+  it("keeps a heading's size and weight while its words are typed over, also where the browser has no short form of its font", () => {
+    // WebKit answers "" for the shorthand when a part of it has no short form.
+    const { cmd } = boot((el) => new Proxy(window.getComputedStyle(el), { get: (cs, k) => (k === "font" ? "" : Reflect.get(cs, k)) }));
+    const h1 = document.querySelector("h1") as HTMLElement;
+    h1.style.cssText = "font-size:28px;font-weight:700;font-variant-numeric:tabular-nums";
+    cmd("words", { on: true });
+    h1.click();
+    expect(box()?.style.fontSize).toBe("28px");
+    expect(box()?.style.fontWeight).toBe("700");
   });
 
   it("keeps the new words on Enter and reports them", () => {
@@ -132,6 +143,23 @@ describe("the editor inside the preview", () => {
     expect(posted).toEqual([]);
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     expect(posted).toEqual([{ type: "words-off" }]);
+  });
+
+  it("waits while a change runs: nothing opens and the app is still not pressed", () => {
+    const { posted, cmd } = boot();
+    cmd("words", { on: true });
+    (document.querySelector("h1") as HTMLElement).click();
+    cmd("words", { on: true, wait: true });
+    expect(box()).toBeNull();
+    let pressed = 0;
+    document.getElementById("p")?.addEventListener("click", () => pressed++);
+    (document.getElementById("p") as HTMLElement).click();
+    expect(box()).toBeNull();
+    expect(pressed).toBe(0);
+    expect(posted).toEqual([]);
+    cmd("words", { on: true, wait: false });
+    (document.getElementById("p") as HTMLElement).click();
+    expect(box()?.value).toBe("Keep going");
   });
 
   it("only opens on words that stand alone, not on a part that holds other parts", () => {
@@ -189,21 +217,12 @@ describe("the stage's Edit text", () => {
     expect(button("Edit text")?.title).toContain("Wait");
   });
 
-  it("stops pointing when editing starts, and the other way round (both sit in the Edit menu)", async () => {
-    const item = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.startsWith(name));
+  it("turns pointing off when editing text starts (both sit in Edit)", async () => {
     const words = vi.fn();
     const point = vi.fn();
-    stage({ on: false, onToggle: words }, { on: false, onToggle: point });
-    await act(async () => { button("Edit")?.click(); });
-    await act(async () => { item("Edit text")?.click(); });
+    stage({ on: false, onToggle: words }, { on: true, onToggle: point });
+    await act(async () => { button("Edit text")?.click(); });
     expect(point).toHaveBeenCalledWith(false);
     expect(words).toHaveBeenCalledWith(true);
-    render(null, root);
-    const words2 = vi.fn();
-    const point2 = vi.fn();
-    stage({ on: true, onToggle: words2 }, { on: false, onToggle: point2 });
-    await act(async () => { button("Editing text")?.click(); });
-    expect(words2).toHaveBeenCalledWith(false);
-    expect(point2).not.toHaveBeenCalled();
   });
 });

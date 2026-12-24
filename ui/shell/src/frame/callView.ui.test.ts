@@ -200,7 +200,7 @@ describe("top-bar strip while an action runs", () => {
     const badge = must(more.parentElement?.querySelector(".quiet-n"), "the count beside More");
     expect(badge.getAttribute("aria-hidden")).toBe("true");
     const note = must(document.getElementById(must(more.getAttribute("aria-describedby"), "aria-describedby")), "the description");
-    expect(note.textContent).toBe(`${badge.textContent} actions in this menu`);
+    expect(note.textContent).toBe(`${badge.textContent!.replace(/ more$/, "")} actions in this menu`);
   });
 });
 

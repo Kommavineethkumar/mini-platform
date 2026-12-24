@@ -3,20 +3,19 @@
 // only opens or arranges. When Mise en place has a desk to offer, its card stands alone, so the page never shows two.
 import { Button } from "@mini/kit";
 import { doWords, opensWords } from "../state/nextThing";
-import { doNextThing, notNowNextThing, theNextThing } from "../state/nextThingStore";
-import { miseTop } from "../state/miseStore";
+import { doNextThing, notNowNextThing, shownNextThing } from "../state/nextThingStore";
 import { appName } from "../state/sidebar";
 import "./nextThing.css";
 
 /** When the card goes after an answer, keep the keyboard in the empty pane (its first app button), not on the page body. */
 const keepFocus = () => setTimeout(() => {
   if (document.activeElement && document.activeElement !== document.body) return;
-  document.querySelector<HTMLElement>(".slot-empty .apps .btn")?.focus();
+  document.querySelector<HTMLElement>(".slot-empty .home-app")?.focus();
 }, 0);
 
 export function NextThingCard() {
-  const t = theNextThing.value;
-  if (!t || miseTop.value) return null;
+  const t = shownNextThing.value;
+  if (!t) return null;
   return (
     <section class="next-thing" aria-labelledby="next-thing-title" aria-describedby="next-thing-because" data-next={t.kind}>
       <p class="next-thing-label">The next thing</p>

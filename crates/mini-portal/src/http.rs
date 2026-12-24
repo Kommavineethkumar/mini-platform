@@ -34,13 +34,12 @@ use tower_http::cors::{AllowOrigin, CorsLayer};
 pub struct PortalState {
     pub store: Store,
     pub blobs: PathBuf,
-    pub public_url: Option<String>,
-    /// Anyone may register and create orgs. Off with `--closed` or `MINI_PORTAL_CLOSED=1`.
-    pub self_serve: bool,
     pub(crate) inner: Arc<Inner>,
 }
 
 pub(crate) struct Inner {
+    /// The address people reach the portal at and who may sign up, as they are now.
+    pub settings: crate::settings::Settings,
     pub gateway_admission: crate::gateway_proxy::Admission,
     /// PHC hash used to keep login timing uniform for unknown emails.
     pub dummy_hash: std::sync::OnceLock<String>,
@@ -61,6 +60,16 @@ pub(crate) struct Inner {
 }
 
 impl PortalState {
+    /// The address people reach this portal at (`--public-url`, or the operator's own setting).
+    pub fn public_url(&self) -> Option<String> {
+        self.inner.settings.public_url()
+    }
+
+    /// Anyone may register and create orgs. Off with `--closed`, `MINI_PORTAL_CLOSED=1` or the operator's own setting.
+    pub fn self_serve(&self) -> bool {
+        self.inner.settings.self_serve()
+    }
+
     /// Replaces the rate limits of the unauthenticated endpoints (and resets their counters). Tests use
     /// this for small, fast limits; operators use `MINI_PORTAL_RATE_LIMIT=off` / `MINI_PORTAL_TRUST_PROXY=1`.
     pub fn set_rate_limits(&self, limits: RateLimits) {
@@ -107,6 +116,7 @@ impl PortalState {
         // The knowledge folder sits next to the blob folder in the data folder.
         let knowledge_root = blobs.parent().map_or_else(|| blobs.join("knowledge"), |data| data.join("knowledge"));
         let inner = Inner {
+            settings: crate::settings::Settings::new(public_url, self_serve),
             dummy_hash: Default::default(),
             limiter: Default::default(),
             recovery_limiter: RateLimiter::new(RateLimits::default()),
@@ -120,8 +130,6 @@ impl PortalState {
         Self {
             store,
             blobs,
-            public_url,
-            self_serve,
             inner: Arc::new(inner),
         }
     }
@@ -353,14 +361,7 @@ async fn verify_password(password: String, hash: String) -> MiniResult<bool> {
 // ---------------------------------------------------------------- router
 
 pub fn router(state: PortalState) -> Router {
-    let public_origin = state.public_url.as_deref().and_then(|u| {
-        u.split('/')
-            .take(3)
-            .collect::<Vec<_>>()
-            .join("/")
-            .parse::<HeaderValue>()
-            .ok()
-    });
+    let settings = state.inner.clone();
     let cors = CorsLayer::new()
         .allow_origin(AllowOrigin::predicate(move |origin: &HeaderValue, parts: &Parts| {
             let path = parts.uri.path();
@@ -376,7 +377,7 @@ pub fn router(state: PortalState) -> Router {
             ]
             .iter()
             .any(|p| o == *p || (o.starts_with(p) && o.get(p.len()) == Some(&b':')));
-            local || public_origin.as_ref().map(|p| p == origin).unwrap_or(false)
+            local || settings.settings.is_public_origin(o)
         }))
         .allow_methods([
             Method::GET,
@@ -1007,6 +1008,8 @@ pub fn router(state: PortalState) -> Router {
             "/orgs/{org}/board-templates/{id}/apply",
             post(apply_board_template),
         )
+        .route("/setup", get(crate::setup_page::status))
+        .route("/admin/settings", get(admin_settings).patch(admin_patch_settings))
         .route("/admin/orgs", get(admin_orgs))
         .route("/admin/stats", get(admin_stats))
         .route("/admin/health", get(admin_health))
@@ -1038,7 +1041,8 @@ pub fn router(state: PortalState) -> Router {
         .fallback(not_found);
 
     Router::new()
-        .route("/", get(crate::relay::landing))
+        .route("/", get(crate::setup_page::front))
+        .merge(crate::setup_page::routes())
         .route("/invite/{token}", get(crate::invite_page::landing)
             .route_layer(middleware::from_fn_with_state((state.clone(), Class::InvitePreview), rate_limit))
             .layer(middleware::map_response(crate::invite_page::private_response)))
@@ -1121,13 +1125,13 @@ async fn ready(State(s): State<PortalState>) -> (StatusCode, [(HeaderName, &'sta
     (status, [(axum::http::header::CACHE_CONTROL, "no-store")], Json(json!({"ok": ok})))
 }
 
-/// Runs `f(tx, user)` in a write transaction.
-macro_rules! write {
-    ($state:expr, $caller:expr, |$tx:ident, $u:ident| $body:expr) => {{
+/// Runs `f(tx, user)` in a read or write transaction and encodes the result as JSON.
+macro_rules! tx_json {
+    ($op:ident, $state:expr, $caller:expr, |$tx:ident, $u:ident| $body:expr) => {{
         let user = $caller.user.clone();
         let v = $state
             .store
-            .write(move |$tx| {
+            .$op(move |$tx| {
                 let $u = &user;
                 $body
             })
@@ -1137,20 +1141,50 @@ macro_rules! write {
         ))
     }};
 }
+macro_rules! write {
+    ($state:expr, $caller:expr, |$tx:ident, $u:ident| $body:expr) => {
+        tx_json!(write, $state, $caller, |$tx, $u| $body)
+    };
+}
 macro_rules! read {
-    ($state:expr, $caller:expr, |$tx:ident, $u:ident| $body:expr) => {{
-        let user = $caller.user.clone();
-        let v = $state
-            .store
-            .read(move |$tx| {
-                let $u = &user;
-                $body
-            })
-            .await?;
-        Ok(Json(
-            serde_json::to_value(v).map_err(|e| MiniError::internal(e.to_string()))?,
-        ))
-    }};
+    ($state:expr, $caller:expr, |$tx:ident, $u:ident| $body:expr) => {
+        tx_json!(read, $state, $caller, |$tx, $u| $body)
+    };
+}
+
+macro_rules! tx_handler_item {
+    ($(#[$meta:meta])* read $name:ident ($($params:tt)*) |$tx:ident, $u:ident| $body:expr) => {
+        $(#[$meta])*
+        async fn $name(State(s): State<PortalState>, Auth(c): Auth, $($params)*) -> ApiResult {
+            read!(s, c, |$tx, $u| $body)
+        }
+    };
+    ($(#[$meta:meta])* write $name:ident ($($params:tt)*) |$tx:ident, $u:ident| $body:expr) => {
+        $(#[$meta])*
+        async fn $name(State(s): State<PortalState>, Auth(c): Auth, $($params)*) -> ApiResult {
+            write!(s, c, |$tx, $u| $body)
+        }
+    };
+    ($(#[$meta:meta])* private_read $name:ident ($($params:tt)*) |$tx:ident, $u:ident| $body:expr) => {
+        $(#[$meta])*
+        async fn $name(State(s): State<PortalState>, Auth(c): Auth, $($params)*) -> Response {
+            private_json_response(s.store.read(move |$tx| { let $u = &c.user; $body }).await)
+        }
+    };
+    ($(#[$meta:meta])* private_write $name:ident ($($params:tt)*) |$tx:ident, $u:ident| $body:expr) => {
+        $(#[$meta])*
+        async fn $name(State(s): State<PortalState>, Auth(c): Auth, $($params)*) -> Response {
+            private_json_response(s.store.write(move |$tx| { let $u = &c.user; $body }).await)
+        }
+    };
+}
+
+/// Declares thin Axum handlers that extract `State(s)`, `Auth(c)`, and optional extractors,
+/// then run a single `read!`, `write!`, or `private_json_response` store transaction.
+macro_rules! tx_handlers {
+    ($($(#[$meta:meta])* $kind:ident $name:ident ($($params:tt)*) |$tx:ident, $u:ident| $body:expr;)*) => {
+        $(tx_handler_item!($(#[$meta])* $kind $name ($($params)*) |$tx, $u| $body);)*
+    };
 }
 
 use axum::extract::State;
@@ -1174,7 +1208,7 @@ struct RegisterIn {
 
 async fn register(State(s): State<PortalState>, JsonIn(b): JsonIn<RegisterIn>) -> ApiResult {
     let hash = hash_password(b.password).await?;
-    let closed = !s.self_serve;
+    let closed = !s.self_serve();
     let (user, token, accepted, device) = s
         .store
         .write(move |tx| {
@@ -1311,6 +1345,31 @@ struct VerifyPasswordIn {
     password: String,
 }
 
+async fn verify_account_password(s: &PortalState, email: &str, password: String) -> Result<bool, Response> {
+    let account = email.trim().to_ascii_lowercase();
+    if let Err(limited) = s.inner.limiter.login_allowed(&account) {
+        return Err(limited.into_response());
+    }
+    let key = account.clone();
+    let found = s
+        .store
+        .read(move |tx| tx.user_by_email(&key))
+        .await
+        .map_err(|e| ApiError(e).into_response())?;
+    let Some((_, hash)) = found else {
+        return Err(ApiError(MiniError::new(ErrorCode::Unauthenticated, "Sign in to continue.")).into_response());
+    };
+    let valid = verify_password(password, hash)
+        .await
+        .map_err(|e| ApiError(e).into_response())?;
+    if valid {
+        s.inner.limiter.login_succeeded(&account);
+    } else {
+        s.inner.limiter.login_failed(&account);
+    }
+    Ok(valid)
+}
+
 /// Whether `password` is the signed-in account's password. Creates no device or token and writes no
 /// audit row. It shares the account's login failure budget with `login`, so it cannot be used to
 /// guess faster than `login` allows.
@@ -1319,32 +1378,9 @@ async fn verify_password_route(
     Auth(c): Auth,
     JsonIn(b): JsonIn<VerifyPasswordIn>,
 ) -> Response {
-    let account = c.user.email.trim().to_ascii_lowercase();
-    if let Err(limited) = s.inner.limiter.login_allowed(&account) {
-        return limited.into_response();
-    }
-    let email = account.clone();
-    let found = match s.store.read(move |tx| tx.user_by_email(&email)).await {
-        Ok(f) => f,
-        Err(e) => return ApiError(e).into_response(),
-    };
-    let Some((_, hash)) = found else {
-        return ApiError(MiniError::new(
-            ErrorCode::Unauthenticated,
-            "Sign in to continue.",
-        ))
-        .into_response();
-    };
-    match verify_password(b.password, hash).await {
-        Ok(valid) => {
-            if valid {
-                s.inner.limiter.login_succeeded(&account);
-            } else {
-                s.inner.limiter.login_failed(&account);
-            }
-            Json(json!({"valid": valid})).into_response()
-        }
-        Err(e) => ApiError(e).into_response(),
+    match verify_account_password(&s, &c.user.email, b.password).await {
+        Ok(valid) => Json(json!({"valid": valid})).into_response(),
+        Err(resp) => resp,
     }
 }
 
@@ -1362,29 +1398,16 @@ async fn change_password(
     Auth(c): Auth,
     JsonIn(b): JsonIn<ChangePasswordIn>,
 ) -> Response {
-    let account = c.user.email.trim().to_ascii_lowercase();
-    if let Err(limited) = s.inner.limiter.login_allowed(&account) {
-        return limited.into_response();
-    }
-    let email = account.clone();
-    let found = match s.store.read(move |tx| tx.user_by_email(&email)).await {
-        Ok(f) => f,
-        Err(e) => return ApiError(e).into_response(),
-    };
-    let Some((_, current)) = found else {
-        return ApiError(MiniError::new(ErrorCode::Unauthenticated, "Sign in to continue.")).into_response();
-    };
-    match verify_password(b.current_password, current).await {
-        Ok(true) => s.inner.limiter.login_succeeded(&account),
+    match verify_account_password(&s, &c.user.email, b.current_password).await {
+        Ok(true) => {}
         Ok(false) => {
-            s.inner.limiter.login_failed(&account);
             return ApiError(MiniError::new(
                 ErrorCode::Unauthenticated,
                 "Your current password is incorrect.",
             ))
             .into_response();
         }
-        Err(e) => return ApiError(e).into_response(),
+        Err(resp) => return resp,
     }
     let hash = match hash_password(b.new_password).await {
         Ok(h) => h,
@@ -1398,7 +1421,7 @@ async fn change_password(
 
 /// The caller of a request, looked up again inside the write that acts for them. The extractor may answer from the
 /// auth cache; a session that expired or was signed out since then must not change a password or end other sessions.
-fn caller_in_tx(tx: &mut dyn crate::store::Tx, raw: &str, expected: &Caller) -> MiniResult<Caller> {
+fn caller_in_tx(tx: &mut crate::store::Tx<'_>, raw: &str, expected: &Caller) -> MiniResult<Caller> {
     let (caller, _) = service::authenticate(tx, raw)?;
     if caller.user.id != expected.user.id || caller.token_id != expected.token_id {
         return Err(MiniError::new(ErrorCode::Unauthenticated, "Sign in again: your session is missing or expired."));
@@ -1447,54 +1470,26 @@ struct CreateOrgIn {
     slug: Option<String>,
 }
 
-async fn list_orgs(State(s): State<PortalState>, Auth(c): Auth) -> ApiResult {
-    read!(s, c, |tx, u| orgs::list_my_orgs(tx, u))
+tx_handlers! {
+    read list_orgs() |tx, u| orgs::list_my_orgs(tx, u);
 }
-
 async fn create_org(
     State(s): State<PortalState>,
     Auth(c): Auth,
     JsonIn(b): JsonIn<CreateOrgIn>,
 ) -> ApiResult {
-    let self_serve = s.self_serve;
+    let self_serve = s.self_serve();
     write!(s, c, |tx, u| {
         let o = orgs::create_org(tx, u, &b.name, b.slug.as_deref(), self_serve)?;
         orgs::get_org(tx, u, &o.id)
     })
 }
 
-async fn get_org(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(org): Path<String>,
-) -> ApiResult {
-    read!(s, c, |tx, u| orgs::get_org(tx, u, &org))
-}
-
-async fn patch_org(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(org): Path<String>,
-    JsonIn(b): JsonIn<orgs::OrgPatch>,
-) -> ApiResult {
-    write!(s, c, |tx, u| orgs::patch_org(tx, u, &org, b))
-}
-
-async fn get_member(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((org, user_id)): Path<(String, String)>,
-) -> ApiResult {
-    read!(s, c, |tx, u| orgs::get_member(tx, u, &org, &user_id))
-}
-
-async fn list_members(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(org): Path<String>,
-    Q(q): Q<orgs::MembersQuery>,
-) -> ApiResult {
-    read!(s, c, |tx, u| orgs::list_members(tx, u, &org, &q))
+tx_handlers! {
+    read get_org(Path(org): Path<String>) |tx, u| orgs::get_org(tx, u, &org);
+    write patch_org(Path(org): Path<String>, JsonIn(b): JsonIn<orgs::OrgPatch>) |tx, u| orgs::patch_org(tx, u, &org, b);
+    read get_member(Path((org, user_id)): Path<(String, String)>) |tx, u| orgs::get_member(tx, u, &org, &user_id);
+    read list_members(Path(org): Path<String>, Q(q): Q<orgs::MembersQuery>) |tx, u| orgs::list_members(tx, u, &org, &q);
 }
 
 #[derive(Deserialize, Default)]
@@ -1504,26 +1499,10 @@ struct PeopleQ {
     limit: Option<usize>,
 }
 
-async fn list_people(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(org): Path<String>,
-    Q(q): Q<PeopleQ>,
-) -> ApiResult {
-    read!(s, c, |tx, u| people::list_people(tx, u, &org, q.q.as_deref(), q.cursor.as_deref().filter(|c| !c.is_empty()), q.limit))
-}
-
-async fn get_network(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
-    read!(s, c, |tx, u| service::network::network(tx, u, &org))
-}
-
-async fn patch_member(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((org, user)): Path<(String, String)>,
-    JsonIn(b): JsonIn<people::MemberPatch>,
-) -> ApiResult {
-    write!(s, c, |tx, u| people::patch_member(tx, u, &org, &user, b))
+tx_handlers! {
+    read list_people(Path(org): Path<String>, Q(q): Q<PeopleQ>) |tx, u| people::list_people(tx, u, &org, q.q.as_deref(), q.cursor.as_deref().filter(|c| !c.is_empty()), q.limit);
+    read get_network(Path(org): Path<String>) |tx, u| service::network::network(tx, u, &org);
+    write patch_member(Path((org, user)): Path<(String, String)>, JsonIn(b): JsonIn<people::MemberPatch>) |tx, u| people::patch_member(tx, u, &org, &user, b);
 }
 
 #[derive(Deserialize)]
@@ -1535,64 +1514,14 @@ struct OffboardIn {
     at: Option<i64>,
 }
 
-async fn offboard_member(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((org, user)): Path<(String, String)>,
-    JsonIn(b): JsonIn<OffboardIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| orgs::offboard(
-        tx,
-        u,
-        &org,
-        &user,
-        b.transfer_to.as_deref().filter(|t| !t.is_empty()),
-        b.at
-    ))
-}
-
-async fn restore_member(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((org, user)): Path<(String, String)>,
-) -> ApiResult {
-    write!(s, c, |tx, u| orgs::restore_member(tx, u, &org, &user))
-}
-
-async fn member_password_reset(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((org, user)): Path<(String, String)>,
-) -> ApiResult {
-    write!(s, c, |tx, u| orgs::issue_member_password_reset(tx, u, &org, &user))
-}
-
-async fn delete_member(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((org, user)): Path<(String, String)>,
-) -> ApiResult {
-    write!(s, c, |tx, u| orgs::remove_member(tx, u, &org, &user))
-}
-
-async fn list_invites(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(org): Path<String>,
-) -> ApiResult {
-    read!(s, c, |tx, u| orgs::list_invites(tx, u, &org))
-}
-
-async fn get_invite_operation(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((org, operation)): Path<(String, String)>,
-) -> Response {
-    let response = s.store.read(move |tx| orgs::get_invite_operation(tx, &c.user, &org, &operation))
-        .await.map(Json).map_err(ApiError);
-    let mut response = response.into_response();
-    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    response
+tx_handlers! {
+    write offboard_member(Path((org, user)): Path<(String, String)>, JsonIn(b): JsonIn<OffboardIn>) |tx, u| orgs::offboard( tx, u, &org, &user, b.transfer_to.as_deref().filter(|t| !t.is_empty()), b.at );
+    write restore_member(Path((org, user)): Path<(String, String)>) |tx, u| orgs::restore_member(tx, u, &org, &user);
+    write member_password_reset(Path((org, user)): Path<(String, String)>) |tx, u| orgs::issue_member_password_reset(tx, u, &org, &user);
+    write delete_member(Path((org, user)): Path<(String, String)>) |tx, u| orgs::remove_member(tx, u, &org, &user);
+    read list_invites(Path(org): Path<String>) |tx, u| orgs::list_invites(tx, u, &org);
+    private_read get_invite_operation(Path((org, operation)): Path<(String, String)>) |tx, u| orgs::get_invite_operation(tx, u, &org, &operation);
+    private_read get_invite_replacement(Path((org, id)): Path<(String, String)>) |tx, u| orgs::get_invite_replacement(tx, u, &org, &id);
 }
 
 async fn create_invite(
@@ -1601,7 +1530,7 @@ async fn create_invite(
     Path(org): Path<String>,
     JsonIn(b): JsonIn<orgs::InviteIn>,
 ) -> ApiResult {
-    let url = s.public_url.clone();
+    let url = s.public_url();
     write!(s, c, |tx, u| orgs::create_invite(
         tx,
         u,
@@ -1611,29 +1540,16 @@ async fn create_invite(
     ))
 }
 
-async fn get_invite_replacement(
-    State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>,
-) -> Response {
-    let result = s.store.read(move |tx| orgs::get_invite_replacement(tx, &c.user, &org, &id)).await;
-    let mut response = result.map(Json).map_err(ApiError).into_response();
-    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    response
-}
-
 async fn replace_invite(
     State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>,
 ) -> ApiResult<Response> {
-    let url = s.public_url.clone();
+    let url = s.public_url();
     let value = s.store.write(move |tx| orgs::replace_invite(tx, &c.user, &org, &id, url.as_deref())).await?;
     Ok(([(header::CACHE_CONTROL, "no-store")], Json(value)).into_response())
 }
 
-async fn revoke_invite(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((org, id)): Path<(String, String)>,
-) -> ApiResult {
-    write!(s, c, |tx, u| orgs::revoke_invite(tx, u, &org, &id))
+tx_handlers! {
+    write revoke_invite(Path((org, id)): Path<(String, String)>) |tx, u| orgs::revoke_invite(tx, u, &org, &id);
 }
 
 #[derive(Deserialize)]
@@ -1641,14 +1557,9 @@ struct TokenIn {
     token: String,
 }
 
-async fn accept_invite(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    JsonIn(b): JsonIn<TokenIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| orgs::accept_invite(tx, u, &b.token))
+tx_handlers! {
+    write accept_invite(JsonIn(b): JsonIn<TokenIn>) |tx, u| orgs::accept_invite(tx, u, &b.token);
 }
-
 async fn preview_invite(State(s): State<PortalState>, Path(token): Path<String>) -> ApiResult {
     Ok(Json(
         s.store
@@ -1666,141 +1577,28 @@ struct NameIn {
     slug: Option<String>,
 }
 
-async fn list_workspaces(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(org): Path<String>,
-) -> ApiResult {
-    read!(s, c, |tx, u| orgs::list_workspaces(tx, u, &org))
+tx_handlers! {
+    read list_workspaces(Path(org): Path<String>) |tx, u| orgs::list_workspaces(tx, u, &org);
+    write create_workspace(Path(org): Path<String>, JsonIn(b): JsonIn<NameIn>) |tx, u| { let w = orgs::create_workspace(tx, u, &org, &b.name, b.slug.as_deref())?; orgs::get_workspace(tx, u, &w.id) };
+    read get_workspace(Path(ws): Path<String>) |tx, u| orgs::get_workspace(tx, u, &ws);
+    write patch_workspace(Path(ws): Path<String>, JsonIn(b): JsonIn<orgs::WorkspacePatch>) |tx, u| orgs::patch_workspace(tx, u, &ws, b);
+    write delete_workspace(Path(ws): Path<String>) |tx, u| orgs::delete_workspace(tx, u, &ws);
+    read ws_members(Path(ws): Path<String>) |tx, u| orgs::scope_members( tx, u, MemberScope::Workspace, &ws );
+    write put_ws_members(Path(ws): Path<String>, JsonIn(b): JsonIn<orgs::MembersIn>) |tx, u| orgs::put_scope_members( tx, u, MemberScope::Workspace, &ws, b );
+    read list_projects(Path(ws): Path<String>) |tx, u| orgs::list_projects(tx, u, &ws);
+    write create_project(Path(ws): Path<String>, JsonIn(b): JsonIn<orgs::ProjectCreateIn>) |tx, u| { let p = orgs::create_project_with_metadata(tx, u, &ws, b)?; orgs::get_project(tx, u, &p.id) };
+    read get_project(Path(p): Path<String>) |tx, u| orgs::get_project(tx, u, &p);
+    read workspace_project_summaries(Path(ws): Path<String>) |tx, u| service::project_management::workspace_project_summaries(tx, u, &ws);
+    read preview_project_export(Path(p): Path<String>) |tx, u| service::project_transfer::preview(tx, u, &p);
+    write export_project(Path(p): Path<String>, JsonIn(b): JsonIn<service::project_transfer::ExportIn>) |tx, u| service::project_transfer::export(tx, u, &p, b);
 }
-
-async fn create_workspace(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(org): Path<String>,
-    JsonIn(b): JsonIn<NameIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| {
-        let w = orgs::create_workspace(tx, u, &org, &b.name, b.slug.as_deref())?;
-        orgs::get_workspace(tx, u, &w.id)
-    })
-}
-
-async fn get_workspace(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(ws): Path<String>,
-) -> ApiResult {
-    read!(s, c, |tx, u| orgs::get_workspace(tx, u, &ws))
-}
-
-async fn patch_workspace(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(ws): Path<String>,
-    JsonIn(b): JsonIn<orgs::WorkspacePatch>,
-) -> ApiResult {
-    write!(s, c, |tx, u| orgs::patch_workspace(tx, u, &ws, b))
-}
-
-async fn delete_workspace(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(ws): Path<String>,
-) -> ApiResult {
-    write!(s, c, |tx, u| orgs::delete_workspace(tx, u, &ws))
-}
-
-async fn ws_members(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(ws): Path<String>,
-) -> ApiResult {
-    read!(s, c, |tx, u| orgs::scope_members(
-        tx,
-        u,
-        MemberScope::Workspace,
-        &ws
-    ))
-}
-
-async fn put_ws_members(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(ws): Path<String>,
-    JsonIn(b): JsonIn<orgs::MembersIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| orgs::put_scope_members(
-        tx,
-        u,
-        MemberScope::Workspace,
-        &ws,
-        b
-    ))
-}
-
-async fn list_projects(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(ws): Path<String>,
-) -> ApiResult {
-    read!(s, c, |tx, u| orgs::list_projects(tx, u, &ws))
-}
-
-async fn create_project(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(ws): Path<String>,
-    JsonIn(b): JsonIn<orgs::ProjectCreateIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| {
-        let p = orgs::create_project_with_metadata(tx, u, &ws, b)?;
-        orgs::get_project(tx, u, &p.id)
-    })
-}
-
-async fn get_project(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(p): Path<String>,
-) -> ApiResult {
-    read!(s, c, |tx, u| orgs::get_project(tx, u, &p))
-}
-
-async fn workspace_project_summaries(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(ws): Path<String>,
-) -> ApiResult {
-    read!(s, c, |tx, u| {
-        service::project_management::workspace_project_summaries(tx, u, &ws)
-    })
-}
-
-async fn preview_project_export(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(p): Path<String>,
-) -> ApiResult {
-    read!(s, c, |tx, u| service::project_transfer::preview(tx, u, &p))
-}
-
-async fn export_project(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(p): Path<String>,
-    JsonIn(b): JsonIn<service::project_transfer::ExportIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| service::project_transfer::export(tx, u, &p, b))
-}
-
 async fn import_project(
     State(s): State<PortalState>,
     Auth(c): Auth,
     Path(ws): Path<String>,
     JsonIn(b): JsonIn<service::project_transfer::ImportIn>,
 ) -> ApiResult {
-    let url = s.public_url.clone();
+    let url = s.public_url();
     write!(s, c, |tx, u| service::project_transfer::import(
         tx,
         u,
@@ -1810,269 +1608,39 @@ async fn import_project(
     ))
 }
 
-async fn project_summary(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(p): Path<String>,
-) -> ApiResult {
-    read!(s, c, |tx, u| {
-        service::project_management::project_summary_by_id(tx, u, &p)
-    })
-}
-
-async fn project_search(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(p): Path<String>,
-    Q(q): Q<service::project_search::ProjectSearchQ>,
-) -> ApiResult {
-    read!(s, c, |tx, u| service::project_search::search(tx, u, &p, &q))
-}
-
-async fn list_workspace_milestones(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(ws): Path<String>,
-) -> ApiResult {
-    read!(s, c, |tx, u| {
-        service::project_management::list_workspace_milestones(tx, u, &ws)
-    })
-}
-
-async fn create_workspace_milestone(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(ws): Path<String>,
-    JsonIn(b): JsonIn<service::project_management::MilestoneIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| {
-        service::project_management::create_workspace_milestone(tx, u, &ws, b)
-    })
-}
-
-async fn list_project_milestones(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(p): Path<String>,
-) -> ApiResult {
-    read!(s, c, |tx, u| {
-        service::project_management::list_project_milestones(tx, u, &p)
-    })
-}
-
-async fn create_project_milestone(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(p): Path<String>,
-    JsonIn(b): JsonIn<service::project_management::MilestoneIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| {
-        service::project_management::create_project_milestone(tx, u, &p, b)
-    })
-}
-
-async fn patch_milestone(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(id): Path<String>,
-    JsonIn(b): JsonIn<service::project_management::MilestonePatch>,
-) -> ApiResult {
-    write!(s, c, |tx, u| service::project_management::patch_milestone(
-        tx, u, &id, b
-    ))
-}
-
-async fn list_portfolios(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(org): Path<String>,
-) -> ApiResult {
-    read!(s, c, |tx, u| service::portfolio::list_portfolios(tx, u, &org))
-}
-
-async fn create_portfolio(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(org): Path<String>,
-    JsonIn(b): JsonIn<service::portfolio::PortfolioIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| service::portfolio::create_portfolio(tx, u, &org, b))
-}
-
-async fn read_portfolio(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(id): Path<String>,
-) -> ApiResult {
-    read!(s, c, |tx, u| service::portfolio::read_portfolio(tx, u, &id))
-}
-
-async fn portfolio_goal_options(
-    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>,
-    Q(query): Q<service::portfolio::goal_change::OptionsQuery>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| service::portfolio::goal_change::options(tx, &c.user, &id, query)).await)
-}
-
-async fn preview_portfolio_goal_change(
-    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>,
-    JsonIn(body): JsonIn<service::portfolio::goal_change::Draft>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| service::portfolio::goal_change::preview(tx, &c.user, &id, body)).await)
-}
-
-async fn submit_portfolio_goal(
-    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>,
-    JsonIn(body): JsonIn<service::portfolio::goal_change::Submit>,
-) -> Response {
-    private_json_response(s.store.write(move |tx| service::portfolio::goal_change::submit(tx, &c.user, &id, body)).await)
-}
-
-async fn read_latest_portfolio_goal_proposal(
-    State(s): State<PortalState>, Auth(c): Auth, Path((id, ws)): Path<(String, String)>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| service::portfolio::goal_change::latest(tx, &c.user, &id, &ws)).await)
-}
-
-async fn portfolio_goal_review_status(
-    State(s): State<PortalState>, Auth(c): Auth, Path((id, ws, revision)): Path<(String, String, i64)>,
-) -> Response {
-    use service::portfolio::goal_change::team_review as review;
-    private_json_response(s.store.read(move |tx| review::sender_status(tx, &c.user, &id, &ws, revision)).await)
-}
-
-async fn read_portfolio_goal_proposal(
-    State(s): State<PortalState>, Auth(c): Auth, Path((id, ws, revision)): Path<(String, String, i64)>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| service::portfolio::goal_change::read(tx, &c.user, &id, &ws, revision)).await)
-}
-
-async fn read_portfolio_goal_receipt(
-    State(s): State<PortalState>, Auth(c): Auth, Path((id, ws, request)): Path<(String, String, String)>,
-    Q(query): Q<service::portfolio::goal_change::ReceiptQuery>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| service::portfolio::goal_change::receipt(tx, &c.user, &id, &ws, &request, query)).await)
-}
-
-async fn preview_portfolio_goal_review_share(
-    State(s): State<PortalState>, Auth(c): Auth, Path((id, ws, rev, recipient)): Path<(String, String, i64, String)>,
-) -> Response {
-    use service::portfolio::goal_change::team_review as review;
-    private_json_response(s.store.read(move |tx| review::preview(tx, &c.user,
-        review::Exact { portfolio: &id, requester: &ws, revision: rev, recipient: &recipient })).await)
-}
-
-async fn send_portfolio_goal_review_share(
-    State(s): State<PortalState>, Auth(c): Auth, Path((id, ws, rev, recipient)): Path<(String, String, i64, String)>,
-    JsonIn(body): JsonIn<service::portfolio::goal_change::team_review::Confirm>,
-) -> Response {
-    use service::portfolio::goal_change::team_review as review;
-    private_json_response(s.store.write(move |tx| review::send(tx, &c.user,
-        review::Exact { portfolio: &id, requester: &ws, revision: rev, recipient: &recipient }, body)).await)
-}
-
-async fn list_received_goal_reviews(
-    State(s): State<PortalState>, Auth(c): Auth, Path(recipient): Path<String>,
-    Q(query): Q<service::portfolio::goal_change::team_review::DirectoryQuery>,
-) -> Response {
-    private_json_response(s.store.read(move |tx|
-        service::portfolio::goal_change::team_review::directory(tx, &c.user, &recipient, query)).await)
-}
-
-async fn read_received_goal_review(
-    State(s): State<PortalState>, Auth(c): Auth, Path((recipient, id)): Path<(String, String)>,
-) -> Response {
-    private_json_response(s.store.read(move |tx|
-        service::portfolio::goal_change::team_review::received(tx, &c.user, &recipient, &id)).await)
-}
-
-async fn preview_goal_acceptance_hold(
-    State(s): State<PortalState>, Auth(c): Auth, Path((recipient, id, order)): Path<(String, String, String)>,
-) -> Response {
-    use service::portfolio::goal_change::team_review::holds;
-    private_json_response(s.store.read(move |tx| holds::preview(tx, &c.user, &recipient, &id, &order)).await)
-}
-
-async fn place_goal_acceptance_hold(
-    State(s): State<PortalState>, Auth(c): Auth, Path((recipient, id, order)): Path<(String, String, String)>,
-    JsonIn(input): JsonIn<service::portfolio::goal_change::team_review::holds::Confirm>,
-) -> Response {
-    use service::portfolio::goal_change::team_review::holds;
-    private_json_response(s.store.write(move |tx| holds::place(tx, &c.user, &recipient, &id, &order, input)).await)
-}
-
-async fn read_placed_goal_hold(
-    State(s): State<PortalState>, Auth(c): Auth, Path((recipient, id, order, binding)): Path<(String, String, String, String)>,
-) -> Response {
-    use service::portfolio::goal_change::team_review::holds;
-    private_json_response(s.store.read(move |tx| holds::placed_receipt(tx, &c.user, &recipient, &id, &order, &binding)).await)
-}
-
-async fn read_goal_hold_receipt(
-    State(s): State<PortalState>, Auth(c): Auth, Path((order, id)): Path<(String, String)>,
-) -> Response {
-    use service::portfolio::goal_change::team_review::holds;
-    private_json_response(s.store.read(move |tx| holds::read_receipt(tx, &c.user, &order, &id)).await)
-}
-
-async fn release_goal_acceptance_hold(
-    State(s): State<PortalState>, Auth(c): Auth, Path((order, id)): Path<(String, String)>,
-) -> Response {
-    use service::portfolio::goal_change::team_review::holds;
-    private_json_response(s.store.write(move |tx| holds::release(tx, &c.user, &order, &id)).await)
-}
-
-async fn decide_received_goal_review(
-    State(s): State<PortalState>, Auth(c): Auth, Path((recipient, id)): Path<(String, String)>,
-    JsonIn(input): JsonIn<service::portfolio::goal_change::team_review::Decide>,
-) -> Response {
-    private_json_response(s.store.write(move |tx|
-        service::portfolio::goal_change::team_review::decide(tx, &c.user, &recipient, &id, input)).await)
-}
-
-async fn review_portfolio(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(id): Path<String>,
-    JsonIn(input): JsonIn<service::portfolio::ReviewIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| service::portfolio::record_review(tx, u, &id, input))
-}
-
-async fn share_portfolio_item(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(id): Path<String>,
-    JsonIn(b): JsonIn<service::portfolio::ShareIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| service::portfolio::share_item(tx, u, &id, b))
-}
-
-async fn withdraw_portfolio_share(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((id, share)): Path<(String, String)>,
-) -> ApiResult {
-    write!(s, c, |tx, u| service::portfolio::withdraw_share(tx, u, &id, &share))
-}
-
-async fn add_portfolio_dependency(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(id): Path<String>,
-    JsonIn(b): JsonIn<service::portfolio::DependencyIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| service::portfolio::add_dependency(tx, u, &id, b))
-}
-
-async fn delete_milestone(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(id): Path<String>,
-) -> ApiResult {
-    write!(s, c, |tx, u| service::project_management::delete_milestone(
-        tx, u, &id
-    ))
+tx_handlers! {
+    read project_summary(Path(p): Path<String>) |tx, u| service::project_management::project_summary_by_id(tx, u, &p);
+    read project_search(Path(p): Path<String>, Q(q): Q<service::project_search::ProjectSearchQ>) |tx, u| service::project_search::search(tx, u, &p, &q);
+    read list_workspace_milestones(Path(ws): Path<String>) |tx, u| service::project_management::list_workspace_milestones(tx, u, &ws);
+    write create_workspace_milestone(Path(ws): Path<String>, JsonIn(b): JsonIn<service::project_management::MilestoneIn>) |tx, u| service::project_management::create_workspace_milestone(tx, u, &ws, b);
+    read list_project_milestones(Path(p): Path<String>) |tx, u| service::project_management::list_project_milestones(tx, u, &p);
+    write create_project_milestone(Path(p): Path<String>, JsonIn(b): JsonIn<service::project_management::MilestoneIn>) |tx, u| service::project_management::create_project_milestone(tx, u, &p, b);
+    write patch_milestone(Path(id): Path<String>, JsonIn(b): JsonIn<service::project_management::MilestonePatch>) |tx, u| service::project_management::patch_milestone( tx, u, &id, b );
+    read list_portfolios(Path(org): Path<String>) |tx, u| service::portfolio::list_portfolios(tx, u, &org);
+    write create_portfolio(Path(org): Path<String>, JsonIn(b): JsonIn<service::portfolio::PortfolioIn>) |tx, u| service::portfolio::create_portfolio(tx, u, &org, b);
+    read read_portfolio(Path(id): Path<String>) |tx, u| service::portfolio::read_portfolio(tx, u, &id);
+    private_read portfolio_goal_options(Path(id): Path<String>, Q(query): Q<service::portfolio::goal_change::OptionsQuery>) |tx, u| service::portfolio::goal_change::options(tx, u, &id, query);
+    private_read preview_portfolio_goal_change(Path(id): Path<String>, JsonIn(body): JsonIn<service::portfolio::goal_change::Draft>) |tx, u| service::portfolio::goal_change::preview(tx, u, &id, body);
+    private_write submit_portfolio_goal(Path(id): Path<String>, JsonIn(body): JsonIn<service::portfolio::goal_change::Submit>) |tx, u| service::portfolio::goal_change::submit(tx, u, &id, body);
+    private_read read_latest_portfolio_goal_proposal(Path((id, ws)): Path<(String, String)>) |tx, u| service::portfolio::goal_change::latest(tx, u, &id, &ws);
+    private_read portfolio_goal_review_status(Path((id, ws, revision)): Path<(String, String, i64)>) |tx, u| { use service::portfolio::goal_change::team_review as review; review::sender_status(tx, u, &id, &ws, revision) };
+    private_read read_portfolio_goal_proposal(Path((id, ws, revision)): Path<(String, String, i64)>) |tx, u| service::portfolio::goal_change::read(tx, u, &id, &ws, revision);
+    private_read read_portfolio_goal_receipt(Path((id, ws, request)): Path<(String, String, String)>, Q(query): Q<service::portfolio::goal_change::ReceiptQuery>) |tx, u| service::portfolio::goal_change::receipt(tx, u, &id, &ws, &request, query);
+    private_read preview_portfolio_goal_review_share(Path((id, ws, rev, recipient)): Path<(String, String, i64, String)>) |tx, u| { use service::portfolio::goal_change::team_review as review; review::preview(tx, u, review::Exact { portfolio: &id, requester: &ws, revision: rev, recipient: &recipient }) };
+    private_write send_portfolio_goal_review_share(Path((id, ws, rev, recipient)): Path<(String, String, i64, String)>, JsonIn(body): JsonIn<service::portfolio::goal_change::team_review::Confirm>) |tx, u| { use service::portfolio::goal_change::team_review as review; review::send(tx, u, review::Exact { portfolio: &id, requester: &ws, revision: rev, recipient: &recipient }, body) };
+    private_read list_received_goal_reviews(Path(recipient): Path<String>, Q(query): Q<service::portfolio::goal_change::team_review::DirectoryQuery>) |tx, u| service::portfolio::goal_change::team_review::directory(tx, u, &recipient, query);
+    private_read read_received_goal_review(Path((recipient, id)): Path<(String, String)>) |tx, u| service::portfolio::goal_change::team_review::received(tx, u, &recipient, &id);
+    private_read preview_goal_acceptance_hold(Path((recipient, id, order)): Path<(String, String, String)>) |tx, u| { use service::portfolio::goal_change::team_review::holds; holds::preview(tx, u, &recipient, &id, &order) };
+    private_write place_goal_acceptance_hold(Path((recipient, id, order)): Path<(String, String, String)>, JsonIn(input): JsonIn<service::portfolio::goal_change::team_review::holds::Confirm>) |tx, u| { use service::portfolio::goal_change::team_review::holds; holds::place(tx, u, &recipient, &id, &order, input) };
+    private_read read_placed_goal_hold(Path((recipient, id, order, binding)): Path<(String, String, String, String)>) |tx, u| { use service::portfolio::goal_change::team_review::holds; holds::placed_receipt(tx, u, &recipient, &id, &order, &binding) };
+    private_read read_goal_hold_receipt(Path((order, id)): Path<(String, String)>) |tx, u| { use service::portfolio::goal_change::team_review::holds; holds::read_receipt(tx, u, &order, &id) };
+    private_write release_goal_acceptance_hold(Path((order, id)): Path<(String, String)>) |tx, u| { use service::portfolio::goal_change::team_review::holds; holds::release(tx, u, &order, &id) };
+    private_write decide_received_goal_review(Path((recipient, id)): Path<(String, String)>, JsonIn(input): JsonIn<service::portfolio::goal_change::team_review::Decide>) |tx, u| service::portfolio::goal_change::team_review::decide(tx, u, &recipient, &id, input);
+    write review_portfolio(Path(id): Path<String>, JsonIn(input): JsonIn<service::portfolio::ReviewIn>) |tx, u| service::portfolio::record_review(tx, u, &id, input);
+    write share_portfolio_item(Path(id): Path<String>, JsonIn(b): JsonIn<service::portfolio::ShareIn>) |tx, u| service::portfolio::share_item(tx, u, &id, b);
+    write withdraw_portfolio_share(Path((id, share)): Path<(String, String)>) |tx, u| service::portfolio::withdraw_share(tx, u, &id, &share);
+    write add_portfolio_dependency(Path(id): Path<String>, JsonIn(b): JsonIn<service::portfolio::DependencyIn>) |tx, u| service::portfolio::add_dependency(tx, u, &id, b);
+    write delete_milestone(Path(id): Path<String>) |tx, u| service::project_management::delete_milestone( tx, u, &id );
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -2080,17 +1648,9 @@ struct ProjectUpdatesQ {
     limit: Option<i64>,
 }
 
-async fn list_project_updates(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(p): Path<String>,
-    Q(q): Q<ProjectUpdatesQ>,
-) -> ApiResult {
-    read!(s, c, |tx, u| {
-        service::project_management::list_project_updates(tx, u, &p, q.limit)
-    })
+tx_handlers! {
+    read list_project_updates(Path(p): Path<String>, Q(q): Q<ProjectUpdatesQ>) |tx, u| service::project_management::list_project_updates(tx, u, &p, q.limit);
 }
-
 async fn create_project_update(
     State(s): State<PortalState>,
     Auth(c): Auth,
@@ -2105,137 +1665,22 @@ async fn create_project_update(
     Ok((StatusCode::CREATED, Json(result)))
 }
 
-async fn read_checkin_operation(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((p, operation)): Path<(String, String)>,
-) -> ApiResult {
-    read!(s, c, |tx, u| {
-        service::project_management::read_checkin_operation(tx, u, &p, &operation)
-    })
-}
-
-async fn write_checkin_operation(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((p, operation)): Path<(String, String)>,
-    JsonIn(input): JsonIn<service::project_management::CheckinOperationIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| {
-        service::project_management::write_checkin_operation(tx, u, &p, &operation, input)
-    })
-}
-
-async fn delete_project_update(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(id): Path<String>,
-) -> ApiResult {
-    write!(s, c, |tx, u| {
-        service::project_management::delete_project_update(tx, u, &id)
-    })
-}
-
-async fn patch_project(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(p): Path<String>,
-    JsonIn(b): JsonIn<orgs::ProjectPatch>,
-) -> ApiResult {
-    write!(s, c, |tx, u| orgs::patch_project(tx, u, &p, b))
-}
-
-async fn delete_project(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(p): Path<String>,
-) -> ApiResult {
-    write!(s, c, |tx, u| orgs::delete_project(tx, u, &p))
-}
-
-async fn project_members(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(p): Path<String>,
-) -> ApiResult {
-    read!(s, c, |tx, u| orgs::scope_members(
-        tx,
-        u,
-        MemberScope::Project,
-        &p
-    ))
-}
-
-async fn add_ws_member(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(ws): Path<String>,
-    JsonIn(b): JsonIn<orgs::MemberIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| orgs::add_scope_member(tx, u, MemberScope::Workspace, &ws, b))
-}
-
-async fn remove_ws_member(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((ws, user)): Path<(String, String)>,
-) -> ApiResult {
-    write!(s, c, |tx, u| orgs::remove_scope_member(tx, u, MemberScope::Workspace, &ws, &user))
-}
-
-async fn add_project_member(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(p): Path<String>,
-    JsonIn(b): JsonIn<orgs::MemberIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| orgs::add_scope_member(tx, u, MemberScope::Project, &p, b))
-}
-
-async fn remove_project_member(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((p, user)): Path<(String, String)>,
-) -> ApiResult {
-    write!(s, c, |tx, u| orgs::remove_scope_member(tx, u, MemberScope::Project, &p, &user))
-}
-
-async fn put_project_members(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(p): Path<String>,
-    JsonIn(b): JsonIn<orgs::MembersIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| orgs::put_scope_members(
-        tx,
-        u,
-        MemberScope::Project,
-        &p,
-        b
-    ))
-}
-
-async fn project_access(State(s): State<PortalState>, Auth(c): Auth, Path(p): Path<String>) -> ApiResult {
-    read!(s, c, |tx, u| service::project_access::access(tx, u, &p))
-}
-async fn preview_project_access(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(p): Path<String>,
-    JsonIn(b): JsonIn<service::project_access::Change>,
-) -> ApiResult {
-    read!(s, c, |tx, u| service::project_access::preview(tx, u, &p, b))
-}
-async fn apply_project_access(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(p): Path<String>,
-    JsonIn(b): JsonIn<service::project_access::ApplyIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| service::project_access::apply(tx, u, &p, b))
-}
-async fn my_access_notices(State(s): State<PortalState>, Auth(c): Auth) -> ApiResult {
-    read!(s, c, |tx, u| service::project_access::my_notices(tx, u))
+tx_handlers! {
+    read read_checkin_operation(Path((p, operation)): Path<(String, String)>) |tx, u| service::project_management::read_checkin_operation(tx, u, &p, &operation);
+    write write_checkin_operation(Path((p, operation)): Path<(String, String)>, JsonIn(input): JsonIn<service::project_management::CheckinOperationIn>) |tx, u| service::project_management::write_checkin_operation(tx, u, &p, &operation, input);
+    write delete_project_update(Path(id): Path<String>) |tx, u| service::project_management::delete_project_update(tx, u, &id);
+    write patch_project(Path(p): Path<String>, JsonIn(b): JsonIn<orgs::ProjectPatch>) |tx, u| orgs::patch_project(tx, u, &p, b);
+    write delete_project(Path(p): Path<String>) |tx, u| orgs::delete_project(tx, u, &p);
+    read project_members(Path(p): Path<String>) |tx, u| orgs::scope_members( tx, u, MemberScope::Project, &p );
+    write add_ws_member(Path(ws): Path<String>, JsonIn(b): JsonIn<orgs::MemberIn>) |tx, u| orgs::add_scope_member(tx, u, MemberScope::Workspace, &ws, b);
+    write remove_ws_member(Path((ws, user)): Path<(String, String)>) |tx, u| orgs::remove_scope_member(tx, u, MemberScope::Workspace, &ws, &user);
+    write add_project_member(Path(p): Path<String>, JsonIn(b): JsonIn<orgs::MemberIn>) |tx, u| orgs::add_scope_member(tx, u, MemberScope::Project, &p, b);
+    write remove_project_member(Path((p, user)): Path<(String, String)>) |tx, u| orgs::remove_scope_member(tx, u, MemberScope::Project, &p, &user);
+    write put_project_members(Path(p): Path<String>, JsonIn(b): JsonIn<orgs::MembersIn>) |tx, u| orgs::put_scope_members( tx, u, MemberScope::Project, &p, b );
+    read project_access(Path(p): Path<String>) |tx, u| service::project_access::access(tx, u, &p);
+    read preview_project_access(Path(p): Path<String>, JsonIn(b): JsonIn<service::project_access::Change>) |tx, u| service::project_access::preview(tx, u, &p, b);
+    write apply_project_access(Path(p): Path<String>, JsonIn(b): JsonIn<service::project_access::ApplyIn>) |tx, u| service::project_access::apply(tx, u, &p, b);
+    read my_access_notices() |tx, u| service::project_access::my_notices(tx, u);
 }
 // ---------------------------------------------------------------- packages
 
@@ -2415,22 +1860,10 @@ async fn upload_package(
     Ok(Json(publish_bytes(&s, &c.user, bytes, input).await?))
 }
 
-async fn get_package(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(id): Path<String>,
-) -> ApiResult {
-    read!(s, c, |tx, u| packages::get_package(tx, u, &id))
+tx_handlers! {
+    read get_package(Path(id): Path<String>) |tx, u| packages::get_package(tx, u, &id);
+    read list_versions(Path(id): Path<String>) |tx, u| packages::list_versions(tx, u, &id);
 }
-
-async fn list_versions(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(id): Path<String>,
-) -> ApiResult {
-    read!(s, c, |tx, u| packages::list_versions(tx, u, &id))
-}
-
 async fn download(
     State(s): State<PortalState>,
     Auth(c): Auth,
@@ -2601,68 +2034,23 @@ async fn catalog(State(s): State<PortalState>, Auth(c): Auth, Q(q): Q<CatalogQ>)
     read!(s, c, |tx, u| packages::catalog(tx, u, &q))
 }
 
-/// Where imported apps came from, and (operator only) the last bundle import with its reason.
-async fn catalog_bundle_status(State(s): State<PortalState>, Auth(c): Auth) -> ApiResult {
-    read!(s, c, |tx, u| crate::catalog_bundle::import::status(tx, u))
+tx_handlers! {
+    /// Where imported apps came from, and (operator only) the last bundle import with its reason.
+    read catalog_bundle_status() |tx, u| crate::catalog_bundle::import::status(tx, u);
 }
 
 // ---------------------------------------------------------------- staged rollouts
 
-async fn list_rollouts(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
-    read!(s, c, |tx, u| rollouts::list(tx, u, &org))
-}
-
-async fn create_rollout(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(org): Path<String>,
-    JsonIn(b): JsonIn<rollouts::CreateIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| rollouts::create(tx, u, &org, b))
-}
-
-async fn get_rollout(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>) -> ApiResult {
-    read!(s, c, |tx, u| rollouts::get(tx, u, &id))
-}
-
-async fn report_rollout_check(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(id): Path<String>,
-    JsonIn(b): JsonIn<rollouts::CheckIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| rollouts::report_check(tx, u, &id, b))
-}
-
-async fn read_rollout_promotion_receipt(
-    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>,
-    Q(query): Q<rollouts::PromotionReceiptQuery>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| rollouts::read_promotion_receipt(tx, &c.user, &id, query)).await)
-}
-
-async fn read_rollout_promotion_attempt(
-    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>,
-    Q(query): Q<rollouts::PromotionAttemptReview>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| rollouts::promotion_attempt_outcome(tx, &c.user, &id, query, false)).await)
-}
-
-async fn close_rollout_promotion_attempt(
-    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>,
-    JsonIn(input): JsonIn<rollouts::PromotionAttemptReview>,
-) -> Response {
-    private_json_response(s.store.write(move |tx| rollouts::promotion_attempt_outcome(tx, &c.user, &id, input, true)).await)
-}
-
-/// `promote`, `pause`, `resume`, `stop` or `rollback`, with an optional `{"note": ...}`.
-async fn change_rollout_stage(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((id, action)): Path<(String, String)>,
-    JsonIn(b): JsonIn<rollouts::StageIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| rollouts::change_stage(tx, u, &id, &action, b))
+tx_handlers! {
+    read list_rollouts(Path(org): Path<String>) |tx, u| rollouts::list(tx, u, &org);
+    write create_rollout(Path(org): Path<String>, JsonIn(b): JsonIn<rollouts::CreateIn>) |tx, u| rollouts::create(tx, u, &org, b);
+    read get_rollout(Path(id): Path<String>) |tx, u| rollouts::get(tx, u, &id);
+    write report_rollout_check(Path(id): Path<String>, JsonIn(b): JsonIn<rollouts::CheckIn>) |tx, u| rollouts::report_check(tx, u, &id, b);
+    private_read read_rollout_promotion_receipt(Path(id): Path<String>, Q(query): Q<rollouts::PromotionReceiptQuery>) |tx, u| rollouts::read_promotion_receipt(tx, u, &id, query);
+    private_read read_rollout_promotion_attempt(Path(id): Path<String>, Q(query): Q<rollouts::PromotionAttemptReview>) |tx, u| rollouts::promotion_attempt_outcome(tx, u, &id, query, false);
+    private_write close_rollout_promotion_attempt(Path(id): Path<String>, JsonIn(input): JsonIn<rollouts::PromotionAttemptReview>) |tx, u| rollouts::promotion_attempt_outcome(tx, u, &id, input, true);
+    /// `promote`, `pause`, `resume`, `stop` or `rollback`, with an optional `{"note": ...}`.
+    write change_rollout_stage(Path((id, action)): Path<(String, String)>, JsonIn(b): JsonIn<rollouts::StageIn>) |tx, u| rollouts::change_stage(tx, u, &id, &action, b);
 }
 
 #[derive(Deserialize, Default)]
@@ -2672,35 +2060,10 @@ struct PendingQ {
     project: Option<String>,
 }
 
-async fn pending_listings(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Q(q): Q<PendingQ>,
-) -> ApiResult {
-    read!(s, c, |tx, u| packages::pending(
-        tx,
-        u,
-        q.org.as_deref(),
-        q.scope.as_deref(),
-        q.project.as_deref()
-    ))
-}
-
-async fn decide_listing(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(id): Path<String>,
-    JsonIn(b): JsonIn<packages::DecideIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| packages::decide(tx, u, &id, b))
-}
-
-async fn withdraw_listing(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(id): Path<String>,
-) -> ApiResult {
-    write!(s, c, |tx, u| packages::withdraw(tx, u, &id))
+tx_handlers! {
+    read pending_listings(Q(q): Q<PendingQ>) |tx, u| packages::pending( tx, u, q.org.as_deref(), q.scope.as_deref(), q.project.as_deref() );
+    write decide_listing(Path(id): Path<String>, JsonIn(b): JsonIn<packages::DecideIn>) |tx, u| packages::decide(tx, u, &id, b);
+    write withdraw_listing(Path(id): Path<String>) |tx, u| packages::withdraw(tx, u, &id);
 }
 
 #[derive(Deserialize, Default)]
@@ -2708,18 +2071,8 @@ struct StatusQ {
     status: Option<String>,
 }
 
-async fn org_listings(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(org): Path<String>,
-    Q(q): Q<StatusQ>,
-) -> ApiResult {
-    read!(s, c, |tx, u| packages::org_listings(
-        tx,
-        u,
-        &org,
-        q.status.as_deref()
-    ))
+tx_handlers! {
+    read org_listings(Path(org): Path<String>, Q(q): Q<StatusQ>) |tx, u| packages::org_listings( tx, u, &org, q.status.as_deref() );
 }
 
 // ---------------------------------------------------------------- templates, policies, audit
@@ -2736,14 +2089,9 @@ struct TemplateIn {
     items: Vec<TemplateItem>,
 }
 
-async fn list_templates(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(org): Path<String>,
-) -> ApiResult {
-    read!(s, c, |tx, u| admin::list_templates(tx, u, &org))
+tx_handlers! {
+    read list_templates(Path(org): Path<String>) |tx, u| admin::list_templates(tx, u, &org);
 }
-
 async fn create_template(
     State(s): State<PortalState>,
     Auth(c): Auth,
@@ -2763,48 +2111,12 @@ async fn create_template(
     .map(|t| json!({"template": t})))
 }
 
-async fn read_template_creation(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((org, operation)): Path<(String, String)>,
-) -> ApiResult {
-    read!(s, c, |tx, u| admin::read_template_creation(tx, u, &org, &operation))
-}
-
-async fn write_template_creation(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((org, operation)): Path<(String, String)>,
-    JsonIn(input): JsonIn<admin::TemplateCreationIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| admin::write_template_creation(tx, u, &org, &operation, input))
-}
-
-async fn close_template_creation(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((org, operation)): Path<(String, String)>,
-    JsonIn(input): JsonIn<admin::TemplateCreationCloseIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| admin::close_template_creation(tx, u, &org, &operation, input))
-}
-
-async fn update_template(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(id): Path<String>,
-    JsonIn(b): JsonIn<admin::TemplatePatch>,
-) -> ApiResult {
-    write!(s, c, |tx, u| admin::update_template(tx, u, &id, b)
-        .map(|t| json!({"template": t})))
-}
-
-async fn delete_template(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(id): Path<String>,
-) -> ApiResult {
-    write!(s, c, |tx, u| admin::delete_template(tx, u, &id))
+tx_handlers! {
+    read read_template_creation(Path((org, operation)): Path<(String, String)>) |tx, u| admin::read_template_creation(tx, u, &org, &operation);
+    write write_template_creation(Path((org, operation)): Path<(String, String)>, JsonIn(input): JsonIn<admin::TemplateCreationIn>) |tx, u| admin::write_template_creation(tx, u, &org, &operation, input);
+    write close_template_creation(Path((org, operation)): Path<(String, String)>, JsonIn(input): JsonIn<admin::TemplateCreationCloseIn>) |tx, u| admin::close_template_creation(tx, u, &org, &operation, input);
+    write update_template(Path(id): Path<String>, JsonIn(b): JsonIn<admin::TemplatePatch>) |tx, u| admin::update_template(tx, u, &id, b) .map(|t| json!({"template": t}));
+    write delete_template(Path(id): Path<String>) |tx, u| admin::delete_template(tx, u, &id);
 }
 
 #[derive(Deserialize)]
@@ -2815,14 +2127,8 @@ struct ReviewedTemplatePatch {
     patch: admin::TemplatePatch,
 }
 
-async fn update_reviewed_template(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(id): Path<String>,
-    JsonIn(b): JsonIn<ReviewedTemplatePatch>,
-) -> ApiResult {
-    write!(s, c, |tx, u| admin::update_template_at(tx, u, &id, b.patch, Some(b.expected_updated_at))
-        .map(|t| json!({"template": t})))
+tx_handlers! {
+    write update_reviewed_template(Path(id): Path<String>, JsonIn(b): JsonIn<ReviewedTemplatePatch>) |tx, u| admin::update_template_at(tx, u, &id, b.patch, Some(b.expected_updated_at)) .map(|t| json!({"template": t}));
 }
 
 #[derive(Deserialize)]
@@ -2831,13 +2137,8 @@ struct ReviewedTemplateDelete {
     expected_updated_at: i64,
 }
 
-async fn delete_reviewed_template(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(id): Path<String>,
-    Q(q): Q<ReviewedTemplateDelete>,
-) -> ApiResult {
-    write!(s, c, |tx, u| admin::delete_template_at(tx, u, &id, Some(q.expected_updated_at)))
+tx_handlers! {
+    write delete_reviewed_template(Path(id): Path<String>, Q(q): Q<ReviewedTemplateDelete>) |tx, u| admin::delete_template_at(tx, u, &id, Some(q.expected_updated_at));
 }
 
 #[derive(Deserialize, Default)]
@@ -2845,18 +2146,8 @@ struct EffectiveQ {
     workspace: Option<String>,
 }
 
-async fn effective_template(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(org): Path<String>,
-    Q(q): Q<EffectiveQ>,
-) -> ApiResult {
-    read!(s, c, |tx, u| admin::effective_template(
-        tx,
-        u,
-        &org,
-        q.workspace.as_deref()
-    ))
+tx_handlers! {
+    read effective_template(Path(org): Path<String>, Q(q): Q<EffectiveQ>) |tx, u| admin::effective_template( tx, u, &org, q.workspace.as_deref() );
 }
 
 fn etag_json_response(headers: &HeaderMap, value: Value) -> Result<Response, ApiError> {
@@ -2910,49 +2201,21 @@ async fn list_skills(
 #[derive(Deserialize, Default)]
 struct SkillScopeQ { workspace: Option<String>, project: Option<String> }
 
-async fn list_workspace_skills(State(s): State<PortalState>, Auth(c): Auth, Path(ws): Path<String>) -> ApiResult {
-    read!(s, c, |tx, u| service::skills::list_scoped(tx,u,"workspace",&ws))
+tx_handlers! {
+    read list_workspace_skills(Path(ws): Path<String>) |tx, u| service::skills::list_scoped(tx,u,"workspace",&ws);
+    write publish_workspace_skill(Path(ws): Path<String>, JsonIn(b): JsonIn<Value>) |tx, u| service::skills::publish_scoped(tx,u,"workspace",&ws,b);
+    write retract_workspace_skill(Path((ws,name)): Path<(String,String)>) |tx, u| service::skills::retract_scoped(tx,u,"workspace",&ws,&name);
+    read get_workspace_skill(Path((ws,name)): Path<(String,String)>, Q(q): Q<SkillQ>) |tx, u| service::skills::get_scoped(tx,u,"workspace",&ws,&name,q.version);
+    read workspace_skill_versions(Path((ws,name)): Path<(String,String)>) |tx, u| service::skills::scoped_versions(tx,u,"workspace",&ws,&name);
+    read list_project_skills(Path(p): Path<String>) |tx, u| service::skills::list_scoped(tx,u,"project",&p);
+    write publish_project_skill(Path(p): Path<String>, JsonIn(b): JsonIn<Value>) |tx, u| service::skills::publish_scoped(tx,u,"project",&p,b);
+    write retract_project_skill(Path((p,name)): Path<(String,String)>) |tx, u| service::skills::retract_scoped(tx,u,"project",&p,&name);
+    read get_project_skill(Path((p,name)): Path<(String,String)>, Q(q): Q<SkillQ>) |tx, u| service::skills::get_scoped(tx,u,"project",&p,&name,q.version);
+    read project_skill_versions(Path((p,name)): Path<(String,String)>) |tx, u| service::skills::scoped_versions(tx,u,"project",&p,&name);
+    read list_joint_runs(Path(org): Path<String>) |tx, u| service::joint_run::list(tx, u, &org);
+    private_read get_joint_run(Path((org, id)): Path<(String, String)>) |tx, u| service::joint_run::get(tx, u, &org, &id);
+    write propose_joint_run(Path(org): Path<String>, JsonIn(b): JsonIn<Value>) |tx, u| service::joint_run::propose(tx, u, &org, b);
 }
-async fn publish_workspace_skill(State(s): State<PortalState>, Auth(c): Auth, Path(ws): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
-    write!(s, c, |tx, u| service::skills::publish_scoped(tx,u,"workspace",&ws,b))
-}
-async fn retract_workspace_skill(State(s): State<PortalState>, Auth(c): Auth, Path((ws,name)): Path<(String,String)>) -> ApiResult {
-    write!(s, c, |tx, u| service::skills::retract_scoped(tx,u,"workspace",&ws,&name))
-}
-async fn get_workspace_skill(State(s): State<PortalState>, Auth(c): Auth, Path((ws,name)): Path<(String,String)>, Q(q): Q<SkillQ>) -> ApiResult {
-    read!(s, c, |tx, u| service::skills::get_scoped(tx,u,"workspace",&ws,&name,q.version))
-}
-async fn workspace_skill_versions(State(s): State<PortalState>, Auth(c): Auth, Path((ws,name)): Path<(String,String)>) -> ApiResult {
-    read!(s, c, |tx, u| service::skills::scoped_versions(tx,u,"workspace",&ws,&name))
-}
-async fn list_project_skills(State(s): State<PortalState>, Auth(c): Auth, Path(p): Path<String>) -> ApiResult {
-    read!(s, c, |tx, u| service::skills::list_scoped(tx,u,"project",&p))
-}
-async fn publish_project_skill(State(s): State<PortalState>, Auth(c): Auth, Path(p): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
-    write!(s, c, |tx, u| service::skills::publish_scoped(tx,u,"project",&p,b))
-}
-async fn retract_project_skill(State(s): State<PortalState>, Auth(c): Auth, Path((p,name)): Path<(String,String)>) -> ApiResult {
-    write!(s, c, |tx, u| service::skills::retract_scoped(tx,u,"project",&p,&name))
-}
-async fn get_project_skill(State(s): State<PortalState>, Auth(c): Auth, Path((p,name)): Path<(String,String)>, Q(q): Q<SkillQ>) -> ApiResult {
-    read!(s, c, |tx, u| service::skills::get_scoped(tx,u,"project",&p,&name,q.version))
-}
-async fn project_skill_versions(State(s): State<PortalState>, Auth(c): Auth, Path((p,name)): Path<(String,String)>) -> ApiResult {
-    read!(s, c, |tx, u| service::skills::scoped_versions(tx,u,"project",&p,&name))
-}
-
-async fn list_joint_runs(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
-    read!(s, c, |tx, u| service::joint_run::list(tx, u, &org))
-}
-
-async fn get_joint_run(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>) -> Response {
-    private_json_response(s.store.read(move |tx| service::joint_run::get(tx, &c.user, &org, &id)).await)
-}
-
-async fn propose_joint_run(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
-    write!(s, c, |tx, u| service::joint_run::propose(tx, u, &org, b))
-}
-
 async fn approve_joint_run(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>) -> ApiResult {
     let user = c.user.clone();
     let first = {
@@ -2971,20 +2234,11 @@ async fn approve_joint_run(State(s): State<PortalState>, Auth(c): Auth, Path((or
     }
 }
 
-async fn decline_joint_run(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>, JsonIn(b): JsonIn<Value>) -> ApiResult {
-    write!(s, c, |tx, u| service::joint_run::decline(tx, u, &org, &id, b))
-}
-
-async fn cancel_joint_run(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>) -> ApiResult {
-    write!(s, c, |tx, u| service::joint_run::cancel(tx, u, &org, &id))
-}
-
-async fn attempt_joint_run(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>, JsonIn(b): JsonIn<Value>) -> ApiResult {
-    write!(s, c, |tx, u| service::joint_run::record_attempt(tx, u, &org, &id, b))
-}
-
-async fn reconcile_joint_run(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>) -> ApiResult {
-    write!(s, c, |tx, u| service::joint_run::reconcile(tx, u, &org, &id, None))
+tx_handlers! {
+    write decline_joint_run(Path((org, id)): Path<(String, String)>, JsonIn(b): JsonIn<Value>) |tx, u| service::joint_run::decline(tx, u, &org, &id, b);
+    write cancel_joint_run(Path((org, id)): Path<(String, String)>) |tx, u| service::joint_run::cancel(tx, u, &org, &id);
+    write attempt_joint_run(Path((org, id)): Path<(String, String)>, JsonIn(b): JsonIn<Value>) |tx, u| service::joint_run::record_attempt(tx, u, &org, &id, b);
+    write reconcile_joint_run(Path((org, id)): Path<(String, String)>) |tx, u| service::joint_run::reconcile(tx, u, &org, &id, None);
 }
 
 #[derive(serde::Deserialize)]
@@ -3000,29 +2254,12 @@ async fn reconcile_reviewed_joint_run(State(s): State<PortalState>, Auth(c): Aut
     write!(s, c, |tx, u| service::joint_run::reconcile(tx, u, &org, &id, Some(&b.review)))
 }
 
-async fn list_kits(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
-    read!(s, c, |tx, u| service::kits::list(tx, u, &org))
-}
-
-async fn get_kit(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((org, name)): Path<(String, String)>,
-    Q(q): Q<SkillQ>,
-) -> ApiResult {
-    read!(s, c, |tx, u| service::kits::get(tx, u, &org, &name, q.version))
-}
-
-async fn kit_versions(State(s): State<PortalState>, Auth(c): Auth, Path((org, name)): Path<(String, String)>) -> ApiResult {
-    read!(s, c, |tx, u| service::kits::versions(tx, u, &org, &name))
-}
-
-async fn publish_kit(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
-    write!(s, c, |tx, u| service::kits::publish(tx, u, &org, b))
-}
-
-async fn retract_kit(State(s): State<PortalState>, Auth(c): Auth, Path((org, name)): Path<(String, String)>) -> ApiResult {
-    write!(s, c, |tx, u| service::kits::retract(tx, u, &org, &name))
+tx_handlers! {
+    read list_kits(Path(org): Path<String>) |tx, u| service::kits::list(tx, u, &org);
+    read get_kit(Path((org, name)): Path<(String, String)>, Q(q): Q<SkillQ>) |tx, u| service::kits::get(tx, u, &org, &name, q.version);
+    read kit_versions(Path((org, name)): Path<(String, String)>) |tx, u| service::kits::versions(tx, u, &org, &name);
+    write publish_kit(Path(org): Path<String>, JsonIn(b): JsonIn<Value>) |tx, u| service::kits::publish(tx, u, &org, b);
+    write retract_kit(Path((org, name)): Path<(String, String)>) |tx, u| service::kits::retract(tx, u, &org, &name);
 }
 
 #[derive(Deserialize, Default)]
@@ -3030,103 +2267,34 @@ struct SkillQ {
     version: Option<i64>,
 }
 
-async fn get_skill(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((org, name)): Path<(String, String)>,
-    Q(q): Q<SkillQ>,
-) -> ApiResult {
-    read!(s, c, |tx, u| service::skills::get(
-        tx, u, &org, &name, q.version
-    ))
+tx_handlers! {
+    read get_skill(Path((org, name)): Path<(String, String)>, Q(q): Q<SkillQ>) |tx, u| service::skills::get( tx, u, &org, &name, q.version );
+    read skill_versions(Path((org, name)): Path<(String, String)>) |tx, u| service::skills::versions(tx, u, &org, &name);
+    write publish_skill(Path(org): Path<String>, JsonIn(b): JsonIn<Value>) |tx, u| service::skills::publish(tx, u, &org, b);
+    write retract_skill(Path((org, name)): Path<(String, String)>) |tx, u| service::skills::retract(tx, u, &org, &name);
+    private_read get_gateway(Path(org): Path<String>) |tx, u| service::gateway::get(tx, u, &org);
+    write put_gateway(Path(org): Path<String>, JsonIn(b): JsonIn<Value>) |tx, u| service::gateway::put(tx, u, &org, b);
+    write meter_gateway(Path(org): Path<String>, JsonIn(b): JsonIn<Value>) |tx, u| service::gateway::meter(tx, u, &org, b);
 }
-
-async fn skill_versions(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((org, name)): Path<(String, String)>,
-) -> ApiResult {
-    read!(s, c, |tx, u| service::skills::versions(tx, u, &org, &name))
-}
-
-async fn publish_skill(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(org): Path<String>,
-    JsonIn(b): JsonIn<Value>,
-) -> ApiResult {
-    write!(s, c, |tx, u| service::skills::publish(tx, u, &org, b))
-}
-
-async fn retract_skill(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((org, name)): Path<(String, String)>,
-) -> ApiResult {
-    write!(s, c, |tx, u| service::skills::retract(tx, u, &org, &name))
-}
-
-async fn get_gateway(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> Response {
-    private_json_response(s.store.read(move |tx| service::gateway::get(tx, &c.user, &org)).await)
-}
-
-async fn put_gateway(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
-    write!(s, c, |tx, u| service::gateway::put(tx, u, &org, b))
-}
-
-async fn meter_gateway(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
-    write!(s, c, |tx, u| service::gateway::meter(tx, u, &org, b))
-}
-
 /// `GET /orgs/{org}/gateway/requests`: the gateway's decision log, scoped to what the caller's role permits.
 async fn gateway_requests(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, Q(q): Q<std::collections::BTreeMap<String, String>>) -> ApiResult {
     let q = serde_json::to_value(q).unwrap_or_default();
     read!(s, c, |tx, u| service::gateway_log::list(tx, u, &org, &q))
 }
 
-async fn gateway_estimate_correction(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>) -> Response {
-    private_json_response(s.store.read(move |tx| service::gateway_log::estimate_correction_receipt(tx, &c.user, &org, &id)).await)
-}
-
-async fn gateway_correct_estimate(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>, JsonIn(input): JsonIn<service::gateway_log::EstimateCorrectionIn>) -> Response {
-    private_json_response(s.store.write(move |tx| service::gateway_log::correct_estimate(tx, &c.user, &org, &id, input)).await)
-}
-
-async fn gateway_estimate_review(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>) -> Response {
-    private_json_response(s.store.read(move |tx| service::gateway_log::estimate_review(tx, &c.user, &org, &id)).await)
-}
-
-async fn gateway_usage_hold_review(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>) -> Response {
-    private_json_response(s.store.read(move |tx| service::gateway_log::usage_hold_review(tx, &c.user, &org, &id)).await)
-}
-
-async fn gateway_usage_hold_release_receipt(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>) -> Response {
-    private_json_response(s.store.read(move |tx| service::gateway_log::usage_hold_release_receipt(tx, &c.user, &org, &id)).await)
-}
-
-async fn gateway_release_usage_hold(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>, JsonIn(input): JsonIn<service::gateway_log::UsageHoldReleaseIn>) -> Response {
-    private_json_response(s.store.write(move |tx| service::gateway_log::release_usage_hold(tx, &c.user, &org, &id, input)).await)
-}
-
-async fn gateway_usage_hold_charge_receipt(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>) -> Response {
-    private_json_response(s.store.read(move |tx| service::gateway_log::usage_hold_charge_receipt(tx, &c.user, &org, &id)).await)
-}
-
-async fn gateway_book_usage_hold(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>, JsonIn(input): JsonIn<service::gateway_log::UsageHoldChargeIn>) -> Response {
-    private_json_response(s.store.write(move |tx| service::gateway_log::book_usage_hold(tx, &c.user, &org, &id, input)).await)
-}
-
-async fn gateway_usage_review_closure(State(s): State<PortalState>, Auth(c): Auth, Path((org, id, revision)): Path<(String, String, i64)>) -> Response {
-    private_json_response(s.store.read(move |tx| service::gateway_log::usage_review_closure_receipt(tx, &c.user, &org, &id, revision)).await)
-}
-
-async fn gateway_close_usage_review(State(s): State<PortalState>, Auth(c): Auth, Path((org, id, revision)): Path<(String, String, i64)>, JsonIn(input): JsonIn<service::gateway_log::UsageReviewClosureIn>) -> Response {
-    private_json_response(s.store.write(move |tx| service::gateway_log::close_usage_review(tx, &c.user, &org, &id, revision, input)).await)
-}
-
-/// `POST /orgs/{org}/gateway/reconcile`: what the Portal booked for one Agent run next to the run's own outcome.
-async fn gateway_reconcile(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
-    read!(s, c, |tx, u| service::gateway_log::reconcile(tx, u, &org, &b))
+tx_handlers! {
+    private_read gateway_estimate_correction(Path((org, id)): Path<(String, String)>) |tx, u| service::gateway_log::estimate_correction_receipt(tx, u, &org, &id);
+    private_write gateway_correct_estimate(Path((org, id)): Path<(String, String)>, JsonIn(input): JsonIn<service::gateway_log::EstimateCorrectionIn>) |tx, u| service::gateway_log::correct_estimate(tx, u, &org, &id, input);
+    private_read gateway_estimate_review(Path((org, id)): Path<(String, String)>) |tx, u| service::gateway_log::estimate_review(tx, u, &org, &id);
+    private_read gateway_usage_hold_review(Path((org, id)): Path<(String, String)>) |tx, u| service::gateway_log::usage_hold_review(tx, u, &org, &id);
+    private_read gateway_usage_hold_release_receipt(Path((org, id)): Path<(String, String)>) |tx, u| service::gateway_log::usage_hold_release_receipt(tx, u, &org, &id);
+    private_write gateway_release_usage_hold(Path((org, id)): Path<(String, String)>, JsonIn(input): JsonIn<service::gateway_log::UsageHoldReleaseIn>) |tx, u| service::gateway_log::release_usage_hold(tx, u, &org, &id, input);
+    private_read gateway_usage_hold_charge_receipt(Path((org, id)): Path<(String, String)>) |tx, u| service::gateway_log::usage_hold_charge_receipt(tx, u, &org, &id);
+    private_write gateway_book_usage_hold(Path((org, id)): Path<(String, String)>, JsonIn(input): JsonIn<service::gateway_log::UsageHoldChargeIn>) |tx, u| service::gateway_log::book_usage_hold(tx, u, &org, &id, input);
+    private_read gateway_usage_review_closure(Path((org, id, revision)): Path<(String, String, i64)>) |tx, u| service::gateway_log::usage_review_closure_receipt(tx, u, &org, &id, revision);
+    private_write gateway_close_usage_review(Path((org, id, revision)): Path<(String, String, i64)>, JsonIn(input): JsonIn<service::gateway_log::UsageReviewClosureIn>) |tx, u| service::gateway_log::close_usage_review(tx, u, &org, &id, revision, input);
+    /// `POST /orgs/{org}/gateway/reconcile`: what the Portal booked for one Agent run next to the run's own outcome.
+    read gateway_reconcile(Path(org): Path<String>, JsonIn(b): JsonIn<Value>) |tx, u| service::gateway_log::reconcile(tx, u, &org, &b);
 }
 
 /// Prompts with files and long histories are larger than the default 2 MB body limit.
@@ -3165,28 +2333,13 @@ async fn gateway_chat_completions(State(s): State<PortalState>, Auth(c): Auth, P
     Ok(crate::gateway_proxy::handle(s.store.clone(), s.inner.gateway_admission.clone(), c.user, org, service::gateway::Wire::OpenAi, headers, b).await?)
 }
 
-async fn list_bots(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
-    read!(s, c, |tx, u| service::bots::list(tx, u, &org))
-}
-
-async fn create_bot(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
-    write!(s, c, |tx, u| service::bots::create(tx, u, &org, b))
-}
-
-async fn patch_bot(State(s): State<PortalState>, Auth(c): Auth, Path((org, bot)): Path<(String, String)>, JsonIn(b): JsonIn<Value>) -> ApiResult {
-    write!(s, c, |tx, u| service::bots::patch(tx, u, &org, &bot, b))
-}
-
-async fn delete_bot(State(s): State<PortalState>, Auth(c): Auth, Path((org, bot)): Path<(String, String)>) -> ApiResult {
-    write!(s, c, |tx, u| service::bots::delete(tx, u, &org, &bot))
-}
-
-async fn list_bot_members(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
-    read!(s, c, |tx, u| service::bots::members(tx, u, &org))
-}
-
-async fn register_bot_member(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
-    write!(s, c, |tx, u| service::bots::register_member(tx, u, &org, b))
+tx_handlers! {
+    read list_bots(Path(org): Path<String>) |tx, u| service::bots::list(tx, u, &org);
+    write create_bot(Path(org): Path<String>, JsonIn(b): JsonIn<Value>) |tx, u| service::bots::create(tx, u, &org, b);
+    write patch_bot(Path((org, bot)): Path<(String, String)>, JsonIn(b): JsonIn<Value>) |tx, u| service::bots::patch(tx, u, &org, &bot, b);
+    write delete_bot(Path((org, bot)): Path<(String, String)>) |tx, u| service::bots::delete(tx, u, &org, &bot);
+    read list_bot_members(Path(org): Path<String>) |tx, u| service::bots::members(tx, u, &org);
+    write register_bot_member(Path(org): Path<String>, JsonIn(b): JsonIn<Value>) |tx, u| service::bots::register_member(tx, u, &org, b);
 }
 
 #[derive(Deserialize)]
@@ -3194,84 +2347,23 @@ struct AddressQuery {
     address: String,
 }
 
-async fn unregister_bot_member(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, Q(q): Q<AddressQuery>) -> ApiResult {
-    write!(s, c, |tx, u| service::bots::unregister_member(tx, u, &org, &q.address))
-}
-
-async fn org_work(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, Q(q): Q<tasks::work::WorkQuery>) -> ApiResult {
-    read!(s, c, |tx, u| tasks::work::list(tx, u, &org, &q))
-}
-
-async fn control_room(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
-    read!(s, c, |tx, u| tasks::run_control::room(tx, u, &org))
-}
-
-async fn get_task_control(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>) -> ApiResult {
-    read!(s, c, |tx, u| tasks::run_control::get(tx, u, &id))
-}
-
-async fn pause_task_dispatch(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>, JsonIn(b): JsonIn<tasks::run_control::PauseIn>) -> ApiResult {
-    write!(s, c, |tx, u| tasks::run_control::pause(tx, u, &id, b))
-}
-
-async fn resume_task_dispatch(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>, JsonIn(b): JsonIn<tasks::run_control::ResumeIn>) -> ApiResult {
-    write!(s, c, |tx, u| tasks::run_control::resume(tx, u, &id, b))
-}
-
-async fn renew_task_work(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>, JsonIn(b): JsonIn<tasks::work::RenewIn>) -> ApiResult {
-    write!(s, c, |tx, u| tasks::work::renew(tx, u, &id, b))
-}
-
-async fn get_task_work(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>) -> ApiResult {
-    read!(s, c, |tx, u| tasks::work::get(tx, u, &id))
-}
-
-async fn post_task_work(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>, JsonIn(b): JsonIn<tasks::work::WorkIn>) -> ApiResult {
-    write!(s, c, |tx, u| tasks::work::transition(tx, u, &id, b))
-}
-
-async fn decline_task_report(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>, JsonIn(b): JsonIn<tasks::work::DeclineReportIn>) -> ApiResult {
-    write!(s, c, |tx, u| tasks::work::decline_report(tx, u, &id, b))
-}
-
-async fn get_access(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
-    read!(s, c, |tx, u| service::access::get(tx, u, &org))
-}
-
-async fn put_access(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
-    write!(s, c, |tx, u| service::access::put(tx, u, &org, b))
-}
-
-async fn list_policies(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
-    read!(s, c, |tx, u| admin::list_policies(tx, u, &org))
-}
-
-async fn put_policy(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((org, area)): Path<(String, String)>,
-    JsonIn(b): JsonIn<Value>,
-) -> ApiResult {
-    write!(s, c, |tx, u| admin::put_policy_draft(tx, u, &org, &area, b)
-        .map(|p| json!({"policy": p})))
-}
-
-async fn publish_policy(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((org, area)): Path<(String, String)>,
-) -> ApiResult {
-    write!(s, c, |tx, u| admin::publish_policy(tx, u, &org, &area)
-        .map(|p| json!({"policy": p})))
-}
-
-async fn create_policy_preview(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((org, area)): Path<(String, String)>,
-    JsonIn(b): JsonIn<crate::service::policy_preview::PreviewIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| crate::service::policy_preview::create_preview(tx, u, &org, &area, b))
+tx_handlers! {
+    write unregister_bot_member(Path(org): Path<String>, Q(q): Q<AddressQuery>) |tx, u| service::bots::unregister_member(tx, u, &org, &q.address);
+    read org_work(Path(org): Path<String>, Q(q): Q<tasks::work::WorkQuery>) |tx, u| tasks::work::list(tx, u, &org, &q);
+    read control_room(Path(org): Path<String>) |tx, u| tasks::run_control::room(tx, u, &org);
+    read get_task_control(Path(id): Path<String>) |tx, u| tasks::run_control::get(tx, u, &id);
+    write pause_task_dispatch(Path(id): Path<String>, JsonIn(b): JsonIn<tasks::run_control::PauseIn>) |tx, u| tasks::run_control::pause(tx, u, &id, b);
+    write resume_task_dispatch(Path(id): Path<String>, JsonIn(b): JsonIn<tasks::run_control::ResumeIn>) |tx, u| tasks::run_control::resume(tx, u, &id, b);
+    write renew_task_work(Path(id): Path<String>, JsonIn(b): JsonIn<tasks::work::RenewIn>) |tx, u| tasks::work::renew(tx, u, &id, b);
+    read get_task_work(Path(id): Path<String>) |tx, u| tasks::work::get(tx, u, &id);
+    write post_task_work(Path(id): Path<String>, JsonIn(b): JsonIn<tasks::work::WorkIn>) |tx, u| tasks::work::transition(tx, u, &id, b);
+    write decline_task_report(Path(id): Path<String>, JsonIn(b): JsonIn<tasks::work::DeclineReportIn>) |tx, u| tasks::work::decline_report(tx, u, &id, b);
+    read get_access(Path(org): Path<String>) |tx, u| service::access::get(tx, u, &org);
+    write put_access(Path(org): Path<String>, JsonIn(b): JsonIn<Value>) |tx, u| service::access::put(tx, u, &org, b);
+    read list_policies(Path(org): Path<String>) |tx, u| admin::list_policies(tx, u, &org);
+    write put_policy(Path((org, area)): Path<(String, String)>, JsonIn(b): JsonIn<Value>) |tx, u| admin::put_policy_draft(tx, u, &org, &area, b) .map(|p| json!({"policy": p}));
+    write publish_policy(Path((org, area)): Path<(String, String)>) |tx, u| admin::publish_policy(tx, u, &org, &area) .map(|p| json!({"policy": p}));
+    write create_policy_preview(Path((org, area)): Path<(String, String)>, JsonIn(b): JsonIn<crate::service::policy_preview::PreviewIn>) |tx, u| crate::service::policy_preview::create_preview(tx, u, &org, &area, b);
 }
 
 #[derive(Deserialize, Default)]
@@ -3279,21 +2371,9 @@ struct PreviewQ {
     team: Option<String>,
 }
 
-async fn get_policy_preview(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((org, area, id)): Path<(String, String, String)>,
-    Q(q): Q<PreviewQ>,
-) -> ApiResult {
-    read!(s, c, |tx, u| crate::service::policy_preview::get_preview(tx, u, &org, &area, &id, q.team.as_deref()))
-}
-
-async fn publish_policy_previewed(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((org, area, id)): Path<(String, String, String)>,
-) -> ApiResult {
-    write!(s, c, |tx, u| crate::service::policy_preview::publish_previewed(tx, u, &org, &area, &id))
+tx_handlers! {
+    read get_policy_preview(Path((org, area, id)): Path<(String, String, String)>, Q(q): Q<PreviewQ>) |tx, u| crate::service::policy_preview::get_preview(tx, u, &org, &area, &id, q.team.as_deref());
+    write publish_policy_previewed(Path((org, area, id)): Path<(String, String, String)>) |tx, u| crate::service::policy_preview::publish_previewed(tx, u, &org, &area, &id);
 }
 
 #[derive(Deserialize, Default)]
@@ -3305,17 +2385,9 @@ struct AuditQ {
     limit: Option<i64>,
 }
 
-async fn audit(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(org): Path<String>,
-    Q(q): Q<AuditQ>,
-) -> ApiResult {
-    read!(s, c, |tx, u| admin::query_audit(
-        tx, u, &org, q.actor, q.action, q.target, q.since, q.limit
-    ))
+tx_handlers! {
+    read audit(Path(org): Path<String>, Q(q): Q<AuditQ>) |tx, u| admin::query_audit( tx, u, &org, q.actor, q.action, q.target, q.since, q.limit );
 }
-
 async fn audit_csv(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, Q(q): Q<AuditQ>) -> Result<Response, ApiError> {
     let user=c.user.clone();
     let rows=s.store.read(move |tx| admin::audit_csv_rows(tx,&user,&org,q.actor,q.action,q.target,q.since,q.limit)).await?;
@@ -3327,119 +2399,59 @@ async fn audit_csv(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<
     Ok(response)
 }
 
-async fn list_webhooks(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult { read!(s, c, |tx, u| service::webhooks::list(tx, u, &org)) }
-async fn create_webhook(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult { write!(s, c, |tx, u| service::webhooks::create(tx, u, &org, b)) }
-async fn patch_webhook(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>, JsonIn(b): JsonIn<Value>) -> ApiResult { write!(s, c, |tx, u| service::webhooks::patch(tx, u, &org, &id, b)) }
-async fn delete_webhook(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>) -> ApiResult { write!(s, c, |tx, u| service::webhooks::delete(tx, u, &org, &id)) }
+tx_handlers! {
+    read list_webhooks(Path(org): Path<String>) |tx, u| service::webhooks::list(tx, u, &org);
+    write create_webhook(Path(org): Path<String>, JsonIn(b): JsonIn<Value>) |tx, u| service::webhooks::create(tx, u, &org, b);
+    write patch_webhook(Path((org, id)): Path<(String, String)>, JsonIn(b): JsonIn<Value>) |tx, u| service::webhooks::patch(tx, u, &org, &id, b);
+    write delete_webhook(Path((org, id)): Path<(String, String)>) |tx, u| service::webhooks::delete(tx, u, &org, &id);
+}
 #[derive(Deserialize, Default)] struct DeliveryQ { limit: Option<i64> }
-async fn webhook_deliveries(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>, Q(q): Q<DeliveryQ>) -> ApiResult { read!(s, c, |tx, u| service::webhooks::deliveries(tx, u, &org, &id, q.limit)) }
-async fn test_webhook(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>) -> ApiResult { write!(s, c, |tx, u| service::webhooks::test(tx, u, &org, &id)) }
+tx_handlers! {
+    read webhook_deliveries(Path((org, id)): Path<(String, String)>, Q(q): Q<DeliveryQ>) |tx, u| service::webhooks::deliveries(tx, u, &org, &id, q.limit);
+    write test_webhook(Path((org, id)): Path<(String, String)>) |tx, u| service::webhooks::test(tx, u, &org, &id);
+}
 
 #[derive(Deserialize, Default)] #[serde(rename_all = "camelCase")] struct AccessReviewQ { scope_kind: Option<String>, scope_id: Option<String> }
-async fn list_access_reviews(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, Q(q): Q<AccessReviewQ>) -> ApiResult { read!(s, c, |tx, u| service::access_reviews::list(tx, u, &org, q.scope_kind.as_deref(), q.scope_id.as_deref())) }
-async fn create_access_review(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult { write!(s, c, |tx, u| service::access_reviews::create(tx, u, &org, b)) }
-async fn get_access_review(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>) -> ApiResult { read!(s, c, |tx, u| service::access_reviews::get(tx, u, &id)) }
-async fn decide_access_review(State(s): State<PortalState>, Auth(c): Auth, Path((id, user)): Path<(String, String)>, JsonIn(b): JsonIn<Value>) -> ApiResult { write!(s, c, |tx, u| service::access_reviews::decide(tx, u, &id, &user, b)) }
-async fn close_access_review(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>) -> ApiResult { write!(s, c, |tx, u| service::access_reviews::close(tx, u, &id)) }
-
+tx_handlers! {
+    read list_access_reviews(Path(org): Path<String>, Q(q): Q<AccessReviewQ>) |tx, u| service::access_reviews::list(tx, u, &org, q.scope_kind.as_deref(), q.scope_id.as_deref());
+    write create_access_review(Path(org): Path<String>, JsonIn(b): JsonIn<Value>) |tx, u| service::access_reviews::create(tx, u, &org, b);
+    read get_access_review(Path(id): Path<String>) |tx, u| service::access_reviews::get(tx, u, &id);
+    write decide_access_review(Path((id, user)): Path<(String, String)>, JsonIn(b): JsonIn<Value>) |tx, u| service::access_reviews::decide(tx, u, &id, &user, b);
+    write close_access_review(Path(id): Path<String>) |tx, u| service::access_reviews::close(tx, u, &id);
+}
 async fn get_sso(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
-    let url = s.public_url.clone();
+    let url = s.public_url();
     read!(s, c, |tx, u| service::oidc::get_sso(tx, u, &org, url.as_deref()))
 }
 
 async fn put_sso(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
-    let url = s.public_url.clone();
+    let url = s.public_url();
     write!(s, c, |tx, u| service::oidc::put_sso(tx, u, &org, b, url.as_deref()))
 }
 
-async fn get_idp_mappings(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
-    read!(s, c, |tx, u| service::idp::get_mappings(tx, u, &org))
-}
-
-async fn put_idp_mappings(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
-    write!(s, c, |tx, u| service::idp::put_mappings(tx, u, &org, b))
-}
-
-async fn get_idp_grants(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
-    read!(s, c, |tx, u| service::idp::grants(tx, u, &org))
-}
-
-async fn idp_preview(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
-    read!(s, c, |tx, u| service::idp::preview(tx, u, &org, b))
-}
-
-async fn idp_apply(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
-    write!(s, c, |tx, u| service::idp::apply(tx, u, &org, b))
-}
-
-async fn idp_apply_reviewed(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
-    write!(s, c, |tx, u| service::idp::apply_reviewed(tx, u, &org, b))
-}
-
-async fn idp_prepare_reviewed(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
-    write!(s, c, |tx, u| service::idp::prepare_reviewed(tx, u, &org, b))
-}
-
-async fn idp_prepared_status(State(s): State<PortalState>, Auth(c): Auth, Path((org, event)): Path<(String, String)>) -> ApiResult {
-    read!(s, c, |tx, u| service::idp::prepared_status(tx, u, &org, &event))
-}
-
-async fn idp_close_prepared(State(s): State<PortalState>, Auth(c): Auth, Path((org, event)): Path<(String, String)>, JsonIn(b): JsonIn<Value>) -> ApiResult {
-    write!(s, c, |tx, u| service::idp::close_prepared(tx, u, &org, &event, b))
-}
-
-async fn idp_commit_reviewed(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
-    write!(s, c, |tx, u| service::idp::commit_reviewed(tx, u, &org, b))
-}
-
-async fn idp_reviewed_apply_receipt(State(s): State<PortalState>, Auth(c): Auth, Path((org, event)): Path<(String, String)>) -> ApiResult {
-    read!(s, c, |tx, u| service::idp::reviewed_apply_receipt(tx, u, &org, &event))
-}
-
-async fn idp_reconcile_group(State(s): State<PortalState>, Auth(c): Auth, Path((org, group)): Path<(String, String)>, JsonIn(b): JsonIn<Value>) -> ApiResult {
-    write!(s, c, |tx, u| service::idp::reconcile_group(tx, u, &org, &group, b))
+tx_handlers! {
+    read get_idp_mappings(Path(org): Path<String>) |tx, u| service::idp::get_mappings(tx, u, &org);
+    write put_idp_mappings(Path(org): Path<String>, JsonIn(b): JsonIn<Value>) |tx, u| service::idp::put_mappings(tx, u, &org, b);
+    read get_idp_grants(Path(org): Path<String>) |tx, u| service::idp::grants(tx, u, &org);
+    read idp_preview(Path(org): Path<String>, JsonIn(b): JsonIn<Value>) |tx, u| service::idp::preview(tx, u, &org, b);
+    write idp_apply(Path(org): Path<String>, JsonIn(b): JsonIn<Value>) |tx, u| service::idp::apply(tx, u, &org, b);
+    write idp_apply_reviewed(Path(org): Path<String>, JsonIn(b): JsonIn<Value>) |tx, u| service::idp::apply_reviewed(tx, u, &org, b);
+    write idp_prepare_reviewed(Path(org): Path<String>, JsonIn(b): JsonIn<Value>) |tx, u| service::idp::prepare_reviewed(tx, u, &org, b);
+    read idp_prepared_status(Path((org, event)): Path<(String, String)>) |tx, u| service::idp::prepared_status(tx, u, &org, &event);
+    write idp_close_prepared(Path((org, event)): Path<(String, String)>, JsonIn(b): JsonIn<Value>) |tx, u| service::idp::close_prepared(tx, u, &org, &event, b);
+    write idp_commit_reviewed(Path(org): Path<String>, JsonIn(b): JsonIn<Value>) |tx, u| service::idp::commit_reviewed(tx, u, &org, b);
+    read idp_reviewed_apply_receipt(Path((org, event)): Path<(String, String)>) |tx, u| service::idp::reviewed_apply_receipt(tx, u, &org, &event);
+    write idp_reconcile_group(Path((org, group)): Path<(String, String)>, JsonIn(b): JsonIn<Value>) |tx, u| service::idp::reconcile_group(tx, u, &org, &group, b);
 }
 
 // ---------------------------------------------------------------- devices, agent requests, overview
 
-async fn org_devices(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(org): Path<String>,
-) -> ApiResult {
-    read!(s, c, |tx, u| admin::org_devices(tx, u, &org))
+tx_handlers! {
+    read org_devices(Path(org): Path<String>) |tx, u| admin::org_devices(tx, u, &org);
+    write approve_device(Path((org, id)): Path<(String, String)>) |tx, u| admin::set_device_status( tx, u, &org, &id, true );
+    write revoke_device(Path((org, id)): Path<(String, String)>) |tx, u| admin::set_device_status( tx, u, &org, &id, false );
+    write create_agent_request(Path(org): Path<String>, JsonIn(b): JsonIn<admin::AgentRequestIn>) |tx, u| admin::create_agent_request(tx, u, &org, b) .map(|r| json!({"request": r}));
 }
-
-async fn approve_device(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((org, id)): Path<(String, String)>,
-) -> ApiResult {
-    write!(s, c, |tx, u| admin::set_device_status(
-        tx, u, &org, &id, true
-    ))
-}
-
-async fn revoke_device(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((org, id)): Path<(String, String)>,
-) -> ApiResult {
-    write!(s, c, |tx, u| admin::set_device_status(
-        tx, u, &org, &id, false
-    ))
-}
-
-async fn create_agent_request(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(org): Path<String>,
-    JsonIn(b): JsonIn<admin::AgentRequestIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| admin::create_agent_request(tx, u, &org, b)
-        .map(|r| json!({"request": r})))
-}
-
 async fn list_agent_requests(
     State(s): State<PortalState>,
     Auth(c): Auth,
@@ -3455,40 +2467,13 @@ async fn list_agent_requests(
     ))
 }
 
-async fn get_agent_request(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(id): Path<String>,
-) -> ApiResult {
-    write!(s, c, |tx, u| admin::get_agent_request(tx, u, &id))
+tx_handlers! {
+    write get_agent_request(Path(id): Path<String>) |tx, u| admin::get_agent_request(tx, u, &id);
+    write decide_agent_request(Path(id): Path<String>, JsonIn(b): JsonIn<admin::AgentDecideIn>) |tx, u| admin::decide_agent_request(tx, u, &id, b) .map(|r| json!({"request": r}));
+    read overview(Path(org): Path<String>) |tx, u| admin::overview(tx, u, &org);
+    read admin_orgs() |tx, u| admin::admin_orgs(tx, u);
+    read admin_stats() |tx, u| admin::admin_stats(tx, u);
 }
-
-async fn decide_agent_request(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(id): Path<String>,
-    JsonIn(b): JsonIn<admin::AgentDecideIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| admin::decide_agent_request(tx, u, &id, b)
-        .map(|r| json!({"request": r})))
-}
-
-async fn overview(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(org): Path<String>,
-) -> ApiResult {
-    read!(s, c, |tx, u| admin::overview(tx, u, &org))
-}
-
-async fn admin_orgs(State(s): State<PortalState>, Auth(c): Auth) -> ApiResult {
-    read!(s, c, |tx, u| admin::admin_orgs(tx, u))
-}
-
-async fn admin_stats(State(s): State<PortalState>, Auth(c): Auth) -> ApiResult {
-    read!(s, c, |tx, u| admin::admin_stats(tx, u))
-}
-
 /// Report age remains compatible with timestamp-only backups. A restore match requires a full modern identity.
 async fn read_backup_evidence(s: &PortalState) -> Option<service::restore_proof::BackupIdentity> {
     let path = s.blobs.parent()?.join("backup-report.json");
@@ -3502,16 +2487,23 @@ async fn read_backup_evidence(s: &PortalState) -> Option<service::restore_proof:
     serde_json::from_str::<service::restore_proof::BackupIdentity>(&text).ok().filter(|identity| identity.valid())
 }
 
+async fn admin_settings(State(s): State<PortalState>, Auth(c): Auth) -> ApiResult {
+    Ok(Json(crate::settings::get(&s, c.user.clone()).await?))
+}
+
+async fn admin_patch_settings(State(s): State<PortalState>, Auth(c): Auth, JsonIn(b): JsonIn<crate::settings::SettingsPatch>) -> ApiResult {
+    Ok(Json(crate::settings::patch(&s, c.user.clone(), b).await?))
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct HealthPolicyIn {
     backup_max_age_hours: i64,
 }
 
-async fn admin_health_policy(State(s): State<PortalState>, Auth(c): Auth, JsonIn(b): JsonIn<HealthPolicyIn>) -> ApiResult {
-    write!(s, c, |tx, u| admin::set_backup_policy(tx, u, b.backup_max_age_hours))
+tx_handlers! {
+    write admin_health_policy(JsonIn(b): JsonIn<HealthPolicyIn>) |tx, u| admin::set_backup_policy(tx, u, b.backup_max_age_hours);
 }
-
 /// A diagnostic report the operator can save and send for help. Never sent anywhere by the portal.
 async fn admin_health_export(State(s): State<PortalState>, Auth(c): Auth) -> ApiResult {
     let backup = read_backup_evidence(&s).await;
@@ -3552,136 +2544,23 @@ struct BlockIn {
     note: Option<String>,
 }
 
-async fn admin_block_version(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((id, v)): Path<(String, String)>,
-    JsonIn(b): JsonIn<BlockIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| admin::set_version_block(
-        tx,
-        u,
-        &id,
-        &v,
-        true,
-        b.note.as_deref()
-    ))
-}
-
-async fn admin_unblock_version(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((id, v)): Path<(String, String)>,
-    JsonIn(b): JsonIn<BlockIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| admin::set_version_block(
-        tx,
-        u,
-        &id,
-        &v,
-        false,
-        b.note.as_deref()
-    ))
+tx_handlers! {
+    write admin_block_version(Path((id, v)): Path<(String, String)>, JsonIn(b): JsonIn<BlockIn>) |tx, u| admin::set_version_block( tx, u, &id, &v, true, b.note.as_deref() );
+    write admin_unblock_version(Path((id, v)): Path<(String, String)>, JsonIn(b): JsonIn<BlockIn>) |tx, u| admin::set_version_block( tx, u, &id, &v, false, b.note.as_deref() );
 }
 
 // ---------------------------------------------------------------- team board
 
-async fn ws_board(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(ws): Path<String>,
-    Q(f): Q<tasks::TaskFilter>,
-) -> ApiResult {
-    read!(s, c, |tx, u| tasks::get_board(
-        tx,
-        u,
-        &ScopeRef::Workspace(ws),
-        &f
-    ))
+tx_handlers! {
+    read ws_board(Path(ws): Path<String>, Q(f): Q<tasks::TaskFilter>) |tx, u| tasks::get_board( tx, u, &ScopeRef::Workspace(ws), &f );
+    write put_ws_board(Path(ws): Path<String>, JsonIn(b): JsonIn<tasks::ColumnsIn>) |tx, u| tasks::put_columns( tx, u, &ScopeRef::Workspace(ws), b );
+    write create_ws_task(Path(ws): Path<String>, JsonIn(b): JsonIn<tasks::TaskIn>) |tx, u| tasks::create_task( tx, u, &ScopeRef::Workspace(ws), b );
+    read project_board(Path(p): Path<String>, Q(f): Q<tasks::TaskFilter>) |tx, u| tasks::get_board( tx, u, &ScopeRef::Project(p), &f );
+    write put_project_board(Path(p): Path<String>, JsonIn(b): JsonIn<tasks::ColumnsIn>) |tx, u| tasks::put_columns( tx, u, &ScopeRef::Project(p), b );
+    write create_project_task(Path(p): Path<String>, JsonIn(b): JsonIn<tasks::TaskIn>) |tx, u| tasks::create_task( tx, u, &ScopeRef::Project(p), b );
+    write publish_ws_workshop(Path(ws): Path<String>, JsonIn(b): JsonIn<tasks::WorkshopPublicationIn>) |tx, u| tasks::publish_workshop(tx, u, &ScopeRef::Workspace(ws), b);
+    write publish_project_workshop(Path(p): Path<String>, JsonIn(b): JsonIn<tasks::WorkshopPublicationIn>) |tx, u| tasks::publish_workshop(tx, u, &ScopeRef::Project(p), b);
 }
-
-async fn put_ws_board(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(ws): Path<String>,
-    JsonIn(b): JsonIn<tasks::ColumnsIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| tasks::put_columns(
-        tx,
-        u,
-        &ScopeRef::Workspace(ws),
-        b
-    ))
-}
-
-async fn create_ws_task(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(ws): Path<String>,
-    JsonIn(b): JsonIn<tasks::TaskIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| tasks::create_task(
-        tx,
-        u,
-        &ScopeRef::Workspace(ws),
-        b
-    ))
-}
-
-async fn project_board(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(p): Path<String>,
-    Q(f): Q<tasks::TaskFilter>,
-) -> ApiResult {
-    read!(s, c, |tx, u| tasks::get_board(
-        tx,
-        u,
-        &ScopeRef::Project(p),
-        &f
-    ))
-}
-
-async fn put_project_board(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(p): Path<String>,
-    JsonIn(b): JsonIn<tasks::ColumnsIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| tasks::put_columns(
-        tx,
-        u,
-        &ScopeRef::Project(p),
-        b
-    ))
-}
-
-async fn create_project_task(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(p): Path<String>,
-    JsonIn(b): JsonIn<tasks::TaskIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| tasks::create_task(
-        tx,
-        u,
-        &ScopeRef::Project(p),
-        b
-    ))
-}
-
-async fn publish_ws_workshop(
-    State(s): State<PortalState>, Auth(c): Auth, Path(ws): Path<String>, JsonIn(b): JsonIn<tasks::WorkshopPublicationIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| tasks::publish_workshop(tx, u, &ScopeRef::Workspace(ws), b))
-}
-
-async fn publish_project_workshop(
-    State(s): State<PortalState>, Auth(c): Auth, Path(p): Path<String>, JsonIn(b): JsonIn<tasks::WorkshopPublicationIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| tasks::publish_workshop(tx, u, &ScopeRef::Project(p), b))
-}
-
 async fn read_ws_workshop_receipt(
     State(s): State<PortalState>, Auth(c): Auth, Path((ws, key)): Path<(String, String)>,
     Q(q): Q<tasks::WorkshopReceiptQuery>,
@@ -3698,30 +2577,11 @@ async fn read_project_workshop_receipt(
     Ok(([(header::CACHE_CONTROL, "no-store")], Json(value)).into_response())
 }
 
-async fn org_tasks(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(org): Path<String>,
-    Q(f): Q<tasks::TaskFilter>,
-) -> ApiResult {
-    read!(s, c, |tx, u| tasks::org_tasks(tx, u, &org, &f))
+tx_handlers! {
+    read org_tasks(Path(org): Path<String>, Q(f): Q<tasks::TaskFilter>) |tx, u| tasks::org_tasks(tx, u, &org, &f);
+    read get_task(Path(id): Path<String>) |tx, u| tasks::get_task(tx, u, &id);
+    read assigned_agent_preflight(Path(id): Path<String>, JsonIn(input): JsonIn<tasks::AssignedAgentPreflightIn>) |tx, u| tasks::assigned_agent_preflight(tx, u, &id, &input);
 }
-
-async fn get_task(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(id): Path<String>,
-) -> ApiResult {
-    read!(s, c, |tx, u| tasks::get_task(tx, u, &id))
-}
-
-async fn assigned_agent_preflight(
-    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>,
-    JsonIn(input): JsonIn<tasks::AssignedAgentPreflightIn>,
-) -> ApiResult {
-    read!(s, c, |tx, u| tasks::assigned_agent_preflight(tx, u, &id, &input))
-}
-
 async fn start_assigned_agent(
     State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>,
     JsonIn(input): JsonIn<tasks::AssignedAgentStartIn>,
@@ -3760,10 +2620,8 @@ async fn read_assigned_agent_result(
     response
 }
 
-async fn read_assigned_revision_publication(
-    State(s): State<PortalState>, Auth(c): Auth, Path((id, operation)): Path<(String, String)>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| tasks::read_assigned_revision_publication(tx, &c.user, &id, &operation)).await)
+tx_handlers! {
+    private_read read_assigned_revision_publication(Path((id, operation)): Path<(String, String)>) |tx, u| tasks::read_assigned_revision_publication(tx, u, &id, &operation);
 }
 
 fn publish_assigned_plan_inbox_change(hub: &events::EventHub, (value, change): (Value, Option<tasks::AssignedPlanInboxChange>)) -> Value {
@@ -3780,12 +2638,9 @@ async fn publish_assigned_revision(
     private_json_response(s.store.write_after_commit(move |tx| tasks::publish_assigned_revision(tx, &c.user, &id, &operation, input), publish_assigned_plan_inbox_change).await)
 }
 
-async fn read_assigned_revision_decision(
-    State(s): State<PortalState>, Auth(c): Auth, Path((id, result, draft)): Path<(String, String, String)>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| tasks::read_assigned_revision_decision(tx, &c.user, &id, &result, &draft)).await)
+tx_handlers! {
+    private_read read_assigned_revision_decision(Path((id, result, draft)): Path<(String, String, String)>) |tx, u| tasks::read_assigned_revision_decision(tx, u, &id, &result, &draft);
 }
-
 async fn decide_assigned_revision(
     State(s): State<PortalState>, Auth(c): Auth, Path((id, result, draft)): Path<(String, String, String)>,
     JsonIn(input): JsonIn<tasks::AssignedAgentRevisionDecisionIn>,
@@ -3793,58 +2648,16 @@ async fn decide_assigned_revision(
     private_json_response(s.store.write_after_commit(move |tx| tasks::decide_assigned_revision(tx, &c.user, &id, &result, &draft, input), publish_assigned_plan_inbox_change).await)
 }
 
-async fn read_published_assigned_revision(
-    State(s): State<PortalState>, Auth(c): Auth, Path((id, result)): Path<(String, String)>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| tasks::read_published_assigned_revision(tx, &c.user, &id, &result)).await)
+tx_handlers! {
+    private_read read_published_assigned_revision(Path((id, result)): Path<(String, String)>) |tx, u| tasks::read_published_assigned_revision(tx, u, &id, &result);
+    private_read read_assigned_plan_revision(Path((id, operation)): Path<(String, String)>) |tx, u| tasks::read_assigned_plan_revision(tx, u, &id, &operation);
+    private_write save_assigned_plan_revision(Path((id, operation)): Path<(String, String)>, JsonIn(input): JsonIn<tasks::AssignedAgentRevisionSaveIn>) |tx, u| tasks::save_assigned_plan_revision(tx, u, &id, &operation, input);
+    private_read preview_assigned_plan_revision(Path((id, operation)): Path<(String, String)>, JsonIn(input): JsonIn<tasks::AssignedAgentRevisionPreviewIn>) |tx, u| tasks::preview_assigned_plan_revision(tx, u, &id, &operation, &input);
+    private_read preview_assigned_plan_successor(Path((id, operation)): Path<(String, String)>, JsonIn(input): JsonIn<tasks::AssignedPlanSuccessorPreviewIn>) |tx, u| tasks::preview_assigned_plan_successor(tx, u, &id, &operation, &input);
+    private_read read_assigned_plan_successor_draft(Path((id, operation, parent)): Path<(String, String, String)>) |tx, u| tasks::read_assigned_plan_successor_draft(tx, u, &id, &operation, &parent);
+    private_write save_assigned_plan_successor_draft(Path((id, operation, parent)): Path<(String, String, String)>, JsonIn(input): JsonIn<tasks::AssignedPlanSuccessorSaveIn>) |tx, u| tasks::save_assigned_plan_successor_draft(tx, u, &id, &operation, &parent, input);
+    private_read read_assigned_plan_successor_publication(Path((id, operation, parent)): Path<(String, String, String)>) |tx, u| tasks::read_assigned_plan_successor_publication(tx, u, &id, &operation, &parent);
 }
-
-async fn read_assigned_plan_revision(
-    State(s): State<PortalState>, Auth(c): Auth, Path((id, operation)): Path<(String, String)>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| tasks::read_assigned_plan_revision(tx, &c.user, &id, &operation)).await)
-}
-
-async fn save_assigned_plan_revision(
-    State(s): State<PortalState>, Auth(c): Auth, Path((id, operation)): Path<(String, String)>,
-    JsonIn(input): JsonIn<tasks::AssignedAgentRevisionSaveIn>,
-) -> Response {
-    private_json_response(s.store.write(move |tx| tasks::save_assigned_plan_revision(tx, &c.user, &id, &operation, input)).await)
-}
-
-async fn preview_assigned_plan_revision(
-    State(s): State<PortalState>, Auth(c): Auth, Path((id, operation)): Path<(String, String)>,
-    JsonIn(input): JsonIn<tasks::AssignedAgentRevisionPreviewIn>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| tasks::preview_assigned_plan_revision(tx, &c.user, &id, &operation, &input)).await)
-}
-
-async fn preview_assigned_plan_successor(
-    State(s): State<PortalState>, Auth(c): Auth, Path((id, operation)): Path<(String, String)>,
-    JsonIn(input): JsonIn<tasks::AssignedPlanSuccessorPreviewIn>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| tasks::preview_assigned_plan_successor(tx, &c.user, &id, &operation, &input)).await)
-}
-
-async fn read_assigned_plan_successor_draft(
-    State(s): State<PortalState>, Auth(c): Auth, Path((id, operation, parent)): Path<(String, String, String)>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| tasks::read_assigned_plan_successor_draft(tx, &c.user, &id, &operation, &parent)).await)
-}
-
-async fn save_assigned_plan_successor_draft(
-    State(s): State<PortalState>, Auth(c): Auth, Path((id, operation, parent)): Path<(String, String, String)>,
-    JsonIn(input): JsonIn<tasks::AssignedPlanSuccessorSaveIn>,
-) -> Response {
-    private_json_response(s.store.write(move |tx| tasks::save_assigned_plan_successor_draft(tx, &c.user, &id, &operation, &parent, input)).await)
-}
-
-async fn read_assigned_plan_successor_publication(
-    State(s): State<PortalState>, Auth(c): Auth, Path((id, operation, parent)): Path<(String, String, String)>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| tasks::read_assigned_plan_successor_publication(tx, &c.user, &id, &operation, &parent)).await)
-}
-
 async fn publish_assigned_plan_successor(
     State(s): State<PortalState>, Auth(c): Auth, Path((id, operation, parent)): Path<(String, String, String)>,
     JsonIn(input): JsonIn<tasks::AssignedPlanSuccessorPublishIn>,
@@ -3852,18 +2665,10 @@ async fn publish_assigned_plan_successor(
     private_json_response(s.store.write_after_commit(move |tx| tasks::publish_assigned_plan_successor(tx, &c.user, &id, &operation, &parent, input), publish_assigned_plan_inbox_change).await)
 }
 
-async fn read_published_assigned_successor(
-    State(s): State<PortalState>, Auth(c): Auth, Path((id, original, parent)): Path<(String, String, String)>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| tasks::read_published_assigned_successor(tx, &c.user, &id, &original, &parent)).await)
+tx_handlers! {
+    private_read read_published_assigned_successor(Path((id, original, parent)): Path<(String, String, String)>) |tx, u| tasks::read_published_assigned_successor(tx, u, &id, &original, &parent);
+    private_read read_assigned_plan_successor_decision(Path((id, original, parent, child)): Path<(String, String, String, String)>) |tx, u| tasks::read_assigned_plan_successor_decision(tx, u, &id, &original, &parent, &child);
 }
-
-async fn read_assigned_plan_successor_decision(
-    State(s): State<PortalState>, Auth(c): Auth, Path((id, original, parent, child)): Path<(String, String, String, String)>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| tasks::read_assigned_plan_successor_decision(tx, &c.user, &id, &original, &parent, &child)).await)
-}
-
 async fn decide_assigned_plan_successor(
     State(s): State<PortalState>, Auth(c): Auth, Path((id, original, parent, child)): Path<(String, String, String, String)>,
     JsonIn(input): JsonIn<tasks::AssignedAgentRevisionDecisionIn>,
@@ -3928,12 +2733,9 @@ async fn sign_off_assigned_plan(
     response
 }
 
-async fn read_assigned_plan_changes(
-    State(s): State<PortalState>, Auth(c): Auth, Path((id, result)): Path<(String, String)>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| tasks::read_assigned_plan_changes(tx, &c.user, &id, &result)).await)
+tx_handlers! {
+    private_read read_assigned_plan_changes(Path((id, result)): Path<(String, String)>) |tx, u| tasks::read_assigned_plan_changes(tx, u, &id, &result);
 }
-
 async fn request_assigned_plan_changes(
     State(s): State<PortalState>, Auth(c): Auth, Path((id, result)): Path<(String, String)>,
     JsonIn(input): JsonIn<tasks::AssignedAgentPlanChangesIn>,
@@ -3946,11 +2748,9 @@ async fn read_review_coverage(State(s): State<PortalState>, Auth(c): Auth, Path(
     Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(value)).into_response())
 }
 
-async fn offer_review_coverage(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>,
-    JsonIn(b): JsonIn<service::review_coverage::OfferIn>) -> ApiResult {
-    write!(s, c, |tx, u| service::review_coverage::offer(tx, u, &id, b))
+tx_handlers! {
+    write offer_review_coverage(Path(id): Path<String>, JsonIn(b): JsonIn<service::review_coverage::OfferIn>) |tx, u| service::review_coverage::offer(tx, u, &id, b);
 }
-
 async fn read_exact_review_coverage(State(s): State<PortalState>, Auth(c): Auth,
     Path((id, offer)): Path<(String, String)>) -> ApiResult<Response> {
     let value = s.store.read(move |tx| service::review_coverage::read_exact(tx, &c.user, &id, &offer)).await?;
@@ -3964,16 +2764,10 @@ async fn read_review_coverage_request(
     Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(value)).into_response())
 }
 
-async fn decide_review_coverage(State(s): State<PortalState>, Auth(c): Auth, Path((id, offer)): Path<(String, String)>,
-    JsonIn(b): JsonIn<service::review_coverage::DispositionIn>) -> ApiResult {
-    write!(s, c, |tx, u| service::review_coverage::disposition(tx, u, &id, &offer, b))
+tx_handlers! {
+    write decide_review_coverage(Path((id, offer)): Path<(String, String)>, JsonIn(b): JsonIn<service::review_coverage::DispositionIn>) |tx, u| service::review_coverage::disposition(tx, u, &id, &offer, b);
+    write accept_review_coverage(Path((id, offer)): Path<(String, String)>, JsonIn(b): JsonIn<service::review_coverage::AcceptIn>) |tx, u| service::review_coverage::accept(tx, u, &id, &offer, b);
 }
-
-async fn accept_review_coverage(State(s): State<PortalState>, Auth(c): Auth, Path((id, offer)): Path<(String, String)>,
-    JsonIn(b): JsonIn<service::review_coverage::AcceptIn>) -> ApiResult {
-    write!(s, c, |tx, u| service::review_coverage::accept(tx, u, &id, &offer, b))
-}
-
 async fn task_completion_receipt(
     State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>, Q(q): Q<tasks::CompletionReceiptQuery>,
 ) -> ApiResult<Response> {
@@ -3981,15 +2775,9 @@ async fn task_completion_receipt(
     Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(data)).into_response())
 }
 
-async fn patch_task(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(id): Path<String>,
-    JsonIn(b): JsonIn<tasks::TaskPatch>,
-) -> ApiResult {
-    write!(s, c, |tx, u| tasks::update_task(tx, u, &id, b))
+tx_handlers! {
+    write patch_task(Path(id): Path<String>, JsonIn(b): JsonIn<tasks::TaskPatch>) |tx, u| tasks::update_task(tx, u, &id, b);
 }
-
 async fn list_task_text_proposals(
     State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>,
 ) -> ApiResult<Response> {
@@ -3997,12 +2785,9 @@ async fn list_task_text_proposals(
     Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(item)).into_response())
 }
 
-async fn propose_task_text(
-    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>, JsonIn(b): JsonIn<tasks::ProposeTaskText>,
-) -> ApiResult {
-    write!(s, c, |tx, u| tasks::propose_task_text(tx, u, &id, b))
+tx_handlers! {
+    write propose_task_text(Path(id): Path<String>, JsonIn(b): JsonIn<tasks::ProposeTaskText>) |tx, u| tasks::propose_task_text(tx, u, &id, b);
 }
-
 async fn preview_task_text(
     State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>, JsonIn(b): JsonIn<tasks::PreviewTaskText>,
 ) -> ApiResult<Response> {
@@ -4010,106 +2795,21 @@ async fn preview_task_text(
     Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(item)).into_response())
 }
 
-async fn get_task_merge_receipt(
-    State(s): State<PortalState>, Auth(c): Auth, Path((id, request)): Path<(String, String)>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| tasks::task_merge_receipt(tx, &c.user, &id, &request)).await)
+tx_handlers! {
+    private_read get_task_merge_receipt(Path((id, request)): Path<(String, String)>) |tx, u| tasks::task_merge_receipt(tx, u, &id, &request);
+    write apply_task_text(Path(id): Path<String>, JsonIn(b): JsonIn<tasks::ApplyTaskText>) |tx, u| tasks::apply_task_text(tx, u, &id, b);
+    write request_task_approval(Path(id): Path<String>, JsonIn(b): JsonIn<tasks::ApprovalIn>) |tx, u| tasks::request_approval(tx, u, &id, b);
+    write decide_task_approval(Path(id): Path<String>, JsonIn(b): JsonIn<tasks::ApprovalIn>) |tx, u| tasks::decide_approval(tx, u, &id, b);
+    write reject_task_approval(Path(id): Path<String>, JsonIn(b): JsonIn<tasks::ApprovalIn>) |tx, u| tasks::reject_approval(tx, u, &id, b);
+    write delete_task(Path(id): Path<String>) |tx, u| tasks::delete_task(tx, u, &id);
+    private_read preview_task_delete(Path(id): Path<String>) |tx, u| tasks::preview_task_delete(tx, u, &id);
+    private_write delete_reviewed_task(Path(id): Path<String>, JsonIn(b): JsonIn<tasks::ReviewedTaskDelete>) |tx, u| tasks::delete_reviewed_task(tx, u, &id, b);
+    write move_task(Path(id): Path<String>, JsonIn(b): JsonIn<tasks::MoveIn>) |tx, u| tasks::move_task(tx, u, &id, b);
+    write add_task_dependency(Path(id): Path<String>, JsonIn(b): JsonIn<tasks::DependencyIn>) |tx, u| tasks::add_dependency(tx, u, &id, b);
+    write remove_task_dependency(Path((id, dep_id)): Path<(String, String)>) |tx, u| tasks::remove_dependency(tx, u, &id, &dep_id);
+    read get_decision(Path(id): Path<String>) |tx, u| service::decisions::view(tx, u, &id);
+    write suggest_decision(Path(id): Path<String>, JsonIn(b): JsonIn<service::decisions::VersionIn>) |tx, u| service::decisions::suggest(tx, u, &id, b);
 }
-
-async fn apply_task_text(
-    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>, JsonIn(b): JsonIn<tasks::ApplyTaskText>,
-) -> ApiResult {
-    write!(s, c, |tx, u| tasks::apply_task_text(tx, u, &id, b))
-}
-
-async fn request_task_approval(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(id): Path<String>,
-    JsonIn(b): JsonIn<tasks::ApprovalIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| tasks::request_approval(tx, u, &id, b))
-}
-
-async fn decide_task_approval(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(id): Path<String>,
-    JsonIn(b): JsonIn<tasks::ApprovalIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| tasks::decide_approval(tx, u, &id, b))
-}
-
-async fn reject_task_approval(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(id): Path<String>,
-    JsonIn(b): JsonIn<tasks::ApprovalIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| tasks::reject_approval(tx, u, &id, b))
-}
-
-async fn delete_task(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(id): Path<String>,
-) -> ApiResult {
-    write!(s, c, |tx, u| tasks::delete_task(tx, u, &id))
-}
-
-async fn preview_task_delete(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>) -> Response {
-    private_json_response(s.store.read(move |tx| tasks::preview_task_delete(tx, &c.user, &id)).await)
-}
-
-async fn delete_reviewed_task(
-    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>, JsonIn(b): JsonIn<tasks::ReviewedTaskDelete>,
-) -> Response {
-    private_json_response(s.store.write(move |tx| tasks::delete_reviewed_task(tx, &c.user, &id, b)).await)
-}
-
-async fn move_task(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(id): Path<String>,
-    JsonIn(b): JsonIn<tasks::MoveIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| tasks::move_task(tx, u, &id, b))
-}
-
-async fn add_task_dependency(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(id): Path<String>,
-    JsonIn(b): JsonIn<tasks::DependencyIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| tasks::add_dependency(tx, u, &id, b))
-}
-
-async fn remove_task_dependency(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((id, dep_id)): Path<(String, String)>,
-) -> ApiResult {
-    write!(s, c, |tx, u| tasks::remove_dependency(tx, u, &id, &dep_id))
-}
-
-async fn get_decision(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(id): Path<String>,
-) -> ApiResult {
-    read!(s, c, |tx, u| service::decisions::view(tx, u, &id))
-}
-
-async fn suggest_decision(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(id): Path<String>,
-    JsonIn(b): JsonIn<service::decisions::VersionIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| service::decisions::suggest(tx, u, &id, b))
-}
-
 /// `POST /tasks/{id}/decision/versions/{n}/approve` or `.../decline`.
 async fn decide_decision(
     State(s): State<PortalState>,
@@ -4124,89 +2824,21 @@ async fn decide_decision(
     write!(s, c, |tx, u| service::decisions::decide(tx, u, &id, n, approve))
 }
 
-async fn record_decision_review(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(id): Path<String>,
-    JsonIn(b): JsonIn<service::decisions::ReviewIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| service::decisions::record_review(tx, u, &id, b.kind, &b.id))
-}
-
-async fn task_decisions(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(id): Path<String>,
-) -> ApiResult {
-    read!(s, c, |tx, u| service::decisions::for_work(tx, u, DecisionLinkKind::Task, &id))
-}
-
-/// The snapshot must belong to the org in the path; anything else is not found.
-async fn snapshot_decisions(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((org, id)): Path<(String, String)>,
-) -> ApiResult {
-    read!(s, c, |tx, u| {
-        let o = service::find_org(tx, &org)?;
-        match tx.snapshot_by_id(&id)? {
-            Some(sn) if sn.org_id == o.id => service::decisions::for_work(tx, u, DecisionLinkKind::Snapshot, &id),
-            _ => Err(MiniError::not_found("Not found.")),
-        }
-    })
-}
-
-async fn list_task_comments(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(id): Path<String>,
-) -> ApiResult {
-    read!(s, c, |tx, u| tasks::list_comments(tx, u, &id))
-}
-
-async fn add_task_comment(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(id): Path<String>,
-    JsonIn(b): JsonIn<tasks::discussion::CommentInput>,
-) -> ApiResult {
-    write!(s, c, |tx, u| tasks::discussion::add(tx, u, &id, b))
-}
-
-async fn task_reaction(State(s): State<PortalState>, Auth(c): Auth, Path((id,comment)): Path<(String,String)>, JsonIn(b): JsonIn<tasks::discussion::ReactionInput>) -> ApiResult {
-    write!(s,c,|tx,u| tasks::discussion::react(tx,u,&id,&comment,b))
-}
-async fn org_notifications(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
-    read!(s,c,|tx,u| tasks::discussion::inbox(tx,u,&org))
-}
-async fn open_assigned_plan_change(
-    State(s): State<PortalState>, Auth(c): Auth, Path((org,id)): Path<(String,String)>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| tasks::discussion::open_assigned_plan_change(tx, &c.user, &org, &id)).await)
-}
-
-async fn open_assigned_plan_revision(
-    State(s): State<PortalState>, Auth(c): Auth, Path((org,id)): Path<(String,String)>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| tasks::discussion::open_assigned_plan_revision(tx, &c.user, &org, &id)).await)
-}
-
-async fn open_assigned_plan_outcome(
-    State(s): State<PortalState>, Auth(c): Auth, Path((org,id)): Path<(String,String)>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| tasks::discussion::open_assigned_plan_outcome(tx, &c.user, &org, &id)).await)
-}
-
-async fn open_assigned_plan_successor(State(s): State<PortalState>, Auth(c): Auth, Path((org,id)): Path<(String,String)>) -> Response {
-    private_json_response(s.store.read(move |tx| tasks::discussion::open_assigned_plan_successor(tx,&c.user,&org,&id,false)).await)
-}
-
-async fn open_assigned_plan_successor_outcome(State(s): State<PortalState>, Auth(c): Auth, Path((org,id)): Path<(String,String)>) -> Response {
-    private_json_response(s.store.read(move |tx| tasks::discussion::open_assigned_plan_successor(tx,&c.user,&org,&id,true)).await)
-}
-
-async fn read_notification(State(s): State<PortalState>, Auth(c): Auth, Path((org,id)): Path<(String,String)>) -> ApiResult {
-    write!(s,c,|tx,u| tasks::discussion::mark_read(tx,u,&org,&id))
+tx_handlers! {
+    write record_decision_review(Path(id): Path<String>, JsonIn(b): JsonIn<service::decisions::ReviewIn>) |tx, u| service::decisions::record_review(tx, u, &id, b.kind, &b.id);
+    read task_decisions(Path(id): Path<String>) |tx, u| service::decisions::for_work(tx, u, DecisionLinkKind::Task, &id);
+    /// The snapshot must belong to the org in the path; anything else is not found.
+    read snapshot_decisions(Path((org, id)): Path<(String, String)>) |tx, u| { let o = service::find_org(tx, &org)?; match tx.snapshot_by_id(&id)? { Some(sn) if sn.org_id == o.id => service::decisions::for_work(tx, u, DecisionLinkKind::Snapshot, &id), _ => Err(MiniError::not_found("Not found.")), } };
+    read list_task_comments(Path(id): Path<String>) |tx, u| tasks::list_comments(tx, u, &id);
+    write add_task_comment(Path(id): Path<String>, JsonIn(b): JsonIn<tasks::discussion::CommentInput>) |tx, u| tasks::discussion::add(tx, u, &id, b);
+    write task_reaction(Path((id,comment)): Path<(String,String)>, JsonIn(b): JsonIn<tasks::discussion::ReactionInput>) |tx, u| tasks::discussion::react(tx,u,&id,&comment,b);
+    read org_notifications(Path(org): Path<String>) |tx, u| tasks::discussion::inbox(tx,u,&org);
+    private_read open_assigned_plan_change(Path((org,id)): Path<(String,String)>) |tx, u| tasks::discussion::open_assigned_plan_change(tx, u, &org, &id);
+    private_read open_assigned_plan_revision(Path((org,id)): Path<(String,String)>) |tx, u| tasks::discussion::open_assigned_plan_revision(tx, u, &org, &id);
+    private_read open_assigned_plan_outcome(Path((org,id)): Path<(String,String)>) |tx, u| tasks::discussion::open_assigned_plan_outcome(tx, u, &org, &id);
+    private_read open_assigned_plan_successor(Path((org,id)): Path<(String,String)>) |tx, u| tasks::discussion::open_assigned_plan_successor(tx,u,&org,&id,false);
+    private_read open_assigned_plan_successor_outcome(Path((org,id)): Path<(String,String)>) |tx, u| tasks::discussion::open_assigned_plan_successor(tx,u,&org,&id,true);
+    write read_notification(Path((org,id)): Path<(String,String)>) |tx, u| tasks::discussion::mark_read(tx,u,&org,&id);
 }
 
 // ---------------------------------------------------------------- app configuration and board templates
@@ -4217,132 +2849,18 @@ struct ConfigQ {
     project: Option<String>,
 }
 
-async fn list_org_apps(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(org): Path<String>,
-) -> ApiResult {
-    read!(s, c, |tx, u| appconfig::list_apps(tx, u, &org))
-}
-
-async fn get_app_config(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((org, app)): Path<(String, String)>,
-    Q(q): Q<ConfigQ>,
-) -> ApiResult {
-    read!(s, c, |tx, u| appconfig::get_config(
-        tx,
-        u,
-        &org,
-        &app,
-        q.workspace.as_deref(),
-        q.project.as_deref()
-    ))
-}
-
-async fn get_ws_app_config(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((ws, app)): Path<(String, String)>,
-) -> ApiResult {
-    read!(s, c, |tx, u| {
-        let w = orgs::find_ws(tx, &ws)?;
-        appconfig::get_config(tx, u, &w.org_id, &app, Some(&w.id), None)
-    })
-}
-
-async fn get_project_app_config(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((p, app)): Path<(String, String)>,
-) -> ApiResult {
-    read!(s, c, |tx, u| {
-        let p = orgs::find_project(tx, &p)?;
-        appconfig::get_config(tx, u, &p.org_id, &app, Some(&p.workspace_id), Some(&p.id))
-    })
-}
-
-async fn put_org_app_config(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((org, app)): Path<(String, String)>,
-    JsonIn(b): JsonIn<appconfig::PutIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| appconfig::put_config(
-        tx,
-        u,
-        &app,
-        Level::Org,
-        &org,
-        b
-    ))
-}
-
-async fn put_ws_app_config(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((ws, app)): Path<(String, String)>,
-    JsonIn(b): JsonIn<appconfig::PutIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| appconfig::put_config(
-        tx,
-        u,
-        &app,
-        Level::Workspace,
-        &ws,
-        b
-    ))
-}
-
-async fn put_project_app_config(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((p, app)): Path<(String, String)>,
-    JsonIn(b): JsonIn<appconfig::PutIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| appconfig::put_config(
-        tx,
-        u,
-        &app,
-        Level::Project,
-        &p,
-        b
-    ))
-}
-
-async fn list_board_templates(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(org): Path<String>,
-) -> ApiResult {
-    read!(s, c, |tx, u| boardtpl::list_templates(tx, u, &org))
-}
-
-async fn save_board_template(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(org): Path<String>,
-    JsonIn(b): JsonIn<boardtpl::SaveIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| boardtpl::save_template(tx, u, &org, b))
-}
-
-async fn delete_board_template(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((org, id)): Path<(String, String)>,
-) -> ApiResult {
-    write!(s, c, |tx, u| boardtpl::delete_template(tx, u, &org, &id))
-}
-
-async fn apply_board_template(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((org, id)): Path<(String, String)>,
-    JsonIn(b): JsonIn<boardtpl::ApplyIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| boardtpl::apply_template(tx, u, &org, &id, b))
+tx_handlers! {
+    read list_org_apps(Path(org): Path<String>) |tx, u| appconfig::list_apps(tx, u, &org);
+    read get_app_config(Path((org, app)): Path<(String, String)>, Q(q): Q<ConfigQ>) |tx, u| appconfig::get_config( tx, u, &org, &app, q.workspace.as_deref(), q.project.as_deref() );
+    read get_ws_app_config(Path((ws, app)): Path<(String, String)>) |tx, u| { let w = orgs::find_ws(tx, &ws)?; appconfig::get_config(tx, u, &w.org_id, &app, Some(&w.id), None) };
+    read get_project_app_config(Path((p, app)): Path<(String, String)>) |tx, u| { let p = orgs::find_project(tx, &p)?; appconfig::get_config(tx, u, &p.org_id, &app, Some(&p.workspace_id), Some(&p.id)) };
+    write put_org_app_config(Path((org, app)): Path<(String, String)>, JsonIn(b): JsonIn<appconfig::PutIn>) |tx, u| appconfig::put_config( tx, u, &app, Level::Org, &org, b );
+    write put_ws_app_config(Path((ws, app)): Path<(String, String)>, JsonIn(b): JsonIn<appconfig::PutIn>) |tx, u| appconfig::put_config( tx, u, &app, Level::Workspace, &ws, b );
+    write put_project_app_config(Path((p, app)): Path<(String, String)>, JsonIn(b): JsonIn<appconfig::PutIn>) |tx, u| appconfig::put_config( tx, u, &app, Level::Project, &p, b );
+    read list_board_templates(Path(org): Path<String>) |tx, u| boardtpl::list_templates(tx, u, &org);
+    write save_board_template(Path(org): Path<String>, JsonIn(b): JsonIn<boardtpl::SaveIn>) |tx, u| boardtpl::save_template(tx, u, &org, b);
+    write delete_board_template(Path((org, id)): Path<(String, String)>) |tx, u| boardtpl::delete_template(tx, u, &org, &id);
+    write apply_board_template(Path((org, id)): Path<(String, String)>, JsonIn(b): JsonIn<boardtpl::ApplyIn>) |tx, u| boardtpl::apply_template(tx, u, &org, &id, b);
 }
 
 // ---------------------------------------------------------------- real-time events
@@ -4675,10 +3193,9 @@ async fn collab_delete(
 
 use crate::service::messages;
 
-async fn list_conversations(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, Q(q): Q<messages::ListQ>) -> ApiResult {
-    read!(s, c, |tx, u| messages::list(tx, u, &org, q))
+tx_handlers! {
+    read list_conversations(Path(org): Path<String>, Q(q): Q<messages::ListQ>) |tx, u| messages::list(tx, u, &org, q);
 }
-
 async fn create_conversation(
     State(s): State<PortalState>,
     Auth(c): Auth,
@@ -4689,19 +3206,10 @@ async fn create_conversation(
     write!(s, c, |tx, u| messages::create(tx, u, &org, b, &fed))
 }
 
-async fn get_conversation(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>) -> ApiResult {
-    read!(s, c, |tx, u| messages::get(tx, u, &org, &id))
+tx_handlers! {
+    read get_conversation(Path((org, id)): Path<(String, String)>) |tx, u| messages::get(tx, u, &org, &id);
+    read conversation_messages(Path((org, id)): Path<(String, String)>, Q(q): Q<messages::HistoryQ>) |tx, u| messages::history(tx, u, &org, &id, q);
 }
-
-async fn conversation_messages(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((org, id)): Path<(String, String)>,
-    Q(q): Q<messages::HistoryQ>,
-) -> ApiResult {
-    read!(s, c, |tx, u| messages::history(tx, u, &org, &id, q))
-}
-
 async fn conversation_message_receipt(
     State(s): State<PortalState>, Auth(c): Auth, Path((org, id, client_id)): Path<(String, String, String)>,
 ) -> Response {
@@ -4897,12 +3405,9 @@ fn cancelled_message_and_collab_handlers_still_publish_committed_events_in_order
     assert_eq!(p.ok(p.get(&feed, &w.op)), committed);
 }
 
-async fn list_playbook_publications(
-    State(s): State<PortalState>, Auth(c): Auth, Path(pid): Path<String>, Q(query): Q<service::playbooks::PlaybookListQuery>,
-) -> ApiResult {
-    read!(s, c, |tx, u| service::playbooks::list_project(tx, u, &pid, &query))
+tx_handlers! {
+    read list_playbook_publications(Path(pid): Path<String>, Q(query): Q<service::playbooks::PlaybookListQuery>) |tx, u| service::playbooks::list_project(tx, u, &pid, &query);
 }
-
 async fn list_my_retired_playbooks(
     State(s): State<PortalState>, Auth(c): Auth, Path(pid): Path<String>, Q(query): Q<service::playbooks::PlaybookListQuery>,
 ) -> ApiResult<Response> {
@@ -4910,79 +3415,25 @@ async fn list_my_retired_playbooks(
     Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(page)).into_response())
 }
 
-async fn list_playbook_shared_actions(
-    State(s): State<PortalState>, Auth(c): Auth, Path(pid): Path<String>,
-    Q(query): Q<service::shared_action_fixture::DirectoryQuery>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| service::playbooks::shared_action_options(tx, &c.user, &pid, query)).await)
+tx_handlers! {
+    private_read list_playbook_shared_actions(Path(pid): Path<String>, Q(query): Q<service::shared_action_fixture::DirectoryQuery>) |tx, u| service::playbooks::shared_action_options(tx, u, &pid, query);
+    private_read preview_playbook_shared_action(Path((pid, owner, revision)): Path<(String, String, i64)>) |tx, u| service::playbooks::shared_action_preview(tx, u, &pid, &owner, revision);
+    write publish_playbook_revision(Path(pid): Path<String>, JsonIn(b): JsonIn<service::playbooks::Publication>) |tx, u| service::playbooks::publish(tx, u, &pid, b);
 }
-
-async fn preview_playbook_shared_action(
-    State(s): State<PortalState>, Auth(c): Auth, Path((pid, owner, revision)): Path<(String, String, i64)>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| service::playbooks::shared_action_preview(tx, &c.user, &pid, &owner, revision)).await)
-}
-
-async fn publish_playbook_revision(State(s): State<PortalState>, Auth(c): Auth, Path(pid): Path<String>,
-    JsonIn(b): JsonIn<service::playbooks::Publication>) -> ApiResult {
-    write!(s, c, |tx, u| service::playbooks::publish(tx, u, &pid, b))
-}
-
 async fn get_playbook_revision(State(s): State<PortalState>, Auth(c): Auth,
     Path((pid, publisher, id, revision)): Path<(String, String, String, i64)>) -> ApiResult<Response> {
     let item = s.store.read(move |tx| service::playbooks::read_revision(tx, &c.user, &pid, &publisher, &id, revision)).await?;
     Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(item)).into_response())
 }
 
-async fn preview_playbook_fixture(
-    State(s): State<PortalState>, Auth(c): Auth, Path((pid, publisher, id, revision)): Path<(String, String, String, i64)>,
-    JsonIn(input): JsonIn<service::playbooks::fixture_rehearsal::Plan>,
-) -> Response {
-    use service::playbooks::fixture_rehearsal as fixture;
-    private_json_response(s.store.read(move |tx| fixture::preview(tx, &c.user,
-        fixture::ExactPlaybook { project: &pid, publisher: &publisher, id: &id, revision }, input)).await)
-}
-
-async fn run_playbook_fixture(
-    State(s): State<PortalState>, Auth(c): Auth, Path((pid, publisher, id, revision)): Path<(String, String, String, i64)>,
-    JsonIn(input): JsonIn<service::playbooks::fixture_rehearsal::Confirm>,
-) -> Response {
-    use service::playbooks::fixture_rehearsal as fixture;
-    private_json_response(s.store.write(move |tx| fixture::run(tx, &c.user,
-        fixture::ExactPlaybook { project: &pid, publisher: &publisher, id: &id, revision }, input)).await)
-}
-
-async fn read_playbook_fixture_receipt(
-    State(s): State<PortalState>, Auth(c): Auth,
-    Path((pid, publisher, id, revision, request)): Path<(String, String, String, i64, String)>,
-    Q(query): Q<service::playbooks::fixture_rehearsal::ReceiptQuery>,
-) -> Response {
-    use service::playbooks::fixture_rehearsal as fixture;
-    private_json_response(s.store.read(move |tx| fixture::receipt(tx, &c.user,
-        fixture::ExactPlaybook { project: &pid, publisher: &publisher, id: &id, revision }, &request, query)).await)
-}
-
-async fn retire_playbook_revision(State(s): State<PortalState>, Auth(c): Auth,
-    Path((pid, publisher, id, revision)): Path<(String, String, String, i64)>) -> ApiResult {
-    write!(s, c, |tx, u| service::playbooks::retire(tx, u, &pid, &publisher, &id, revision, None))
-}
-
-async fn retire_playbook_with_successor(State(s): State<PortalState>, Auth(c): Auth,
-    Path((pid, publisher, id, revision)): Path<(String, String, String, i64)>,
-    JsonIn(b): JsonIn<service::playbooks::ReviewedSuccessor>) -> ApiResult {
-    write!(s, c, |tx, u| service::playbooks::retire(tx, u, &pid, &publisher, &id, revision, Some(b)))
-}
-
-async fn preview_playbook_successor(State(s): State<PortalState>, Auth(c): Auth,
-    Path((pid, publisher, id, revision)): Path<(String, String, String, i64)>,
-    JsonIn(b): JsonIn<service::playbooks::ReviewedSuccessor>) -> ApiResult {
-    read!(s, c, |tx, u| service::playbooks::preview_successor(tx, u, &pid, &publisher, &id, revision, b))
-}
-
-async fn withdraw_playbook_successor(State(s): State<PortalState>, Auth(c): Auth,
-    Path((pid, publisher, id, revision)): Path<(String, String, String, i64)>,
-    JsonIn(b): JsonIn<service::playbooks::ReviewedSuccessor>) -> ApiResult {
-    write!(s, c, |tx, u| service::playbooks::withdraw_successor(tx, u, &pid, &publisher, &id, revision, b))
+tx_handlers! {
+    private_read preview_playbook_fixture(Path((pid, publisher, id, revision)): Path<(String, String, String, i64)>, JsonIn(input): JsonIn<service::playbooks::fixture_rehearsal::Plan>) |tx, u| { use service::playbooks::fixture_rehearsal as fixture; fixture::preview(tx, u, fixture::ExactPlaybook { project: &pid, publisher: &publisher, id: &id, revision }, input) };
+    private_write run_playbook_fixture(Path((pid, publisher, id, revision)): Path<(String, String, String, i64)>, JsonIn(input): JsonIn<service::playbooks::fixture_rehearsal::Confirm>) |tx, u| { use service::playbooks::fixture_rehearsal as fixture; fixture::run(tx, u, fixture::ExactPlaybook { project: &pid, publisher: &publisher, id: &id, revision }, input) };
+    private_read read_playbook_fixture_receipt(Path((pid, publisher, id, revision, request)): Path<(String, String, String, i64, String)>, Q(query): Q<service::playbooks::fixture_rehearsal::ReceiptQuery>) |tx, u| { use service::playbooks::fixture_rehearsal as fixture; fixture::receipt(tx, u, fixture::ExactPlaybook { project: &pid, publisher: &publisher, id: &id, revision }, &request, query) };
+    write retire_playbook_revision(Path((pid, publisher, id, revision)): Path<(String, String, String, i64)>) |tx, u| service::playbooks::retire(tx, u, &pid, &publisher, &id, revision, None);
+    write retire_playbook_with_successor(Path((pid, publisher, id, revision)): Path<(String, String, String, i64)>, JsonIn(b): JsonIn<service::playbooks::ReviewedSuccessor>) |tx, u| service::playbooks::retire(tx, u, &pid, &publisher, &id, revision, Some(b));
+    read preview_playbook_successor(Path((pid, publisher, id, revision)): Path<(String, String, String, i64)>, JsonIn(b): JsonIn<service::playbooks::ReviewedSuccessor>) |tx, u| service::playbooks::preview_successor(tx, u, &pid, &publisher, &id, revision, b);
+    write withdraw_playbook_successor(Path((pid, publisher, id, revision)): Path<(String, String, String, i64)>, JsonIn(b): JsonIn<service::playbooks::ReviewedSuccessor>) |tx, u| service::playbooks::withdraw_successor(tx, u, &pid, &publisher, &id, revision, b);
 }
 
 // ---------------------------------------------------------------- shared snapshots
@@ -5013,119 +3464,27 @@ async fn require_agent_progress_transport(request: Request, next: Next) -> Respo
 }
 
 #[cfg(feature = "agent-progress-checkpoints")]
-async fn share_agent_progress(
-    State(s): State<PortalState>, Auth(c): Auth, Path(pid): Path<String>,
-    JsonIn(input): JsonIn<service::agent_progress::ShareIn>,
-) -> Response {
-    private_json_response(s.store.write(move |tx| service::agent_progress::share(tx, &c.user, &pid, input)).await)
+tx_handlers! {
+    private_write share_agent_progress(Path(pid): Path<String>, JsonIn(input): JsonIn<service::agent_progress::ShareIn>) |tx, u| service::agent_progress::share(tx, u, &pid, input);
+    private_read read_agent_progress(Path((pid, id)): Path<(String, String)>) |tx, u| service::agent_progress::read(tx, u, &pid, &id);
+    private_read agent_progress_receipt(Path((pid, key)): Path<(String, String)>) |tx, u| service::agent_progress::receipt(tx, u, &pid, &key);
+    private_read agent_progress_terminal_receipt(Path((pid, key)): Path<(String, String)>) |tx, u| service::agent_progress::terminal_receipt(tx, u, &pid, &key);
+    private_read read_agent_progress_revocation(Path((pid, id)): Path<(String, String)>) |tx, u| service::agent_progress::revocation(tx, u, &pid, &id);
+    private_write revoke_agent_progress(Path((pid, id)): Path<(String, String)>) |tx, u| service::agent_progress::revoke(tx, u, &pid, &id);
 }
 
-#[cfg(feature = "agent-progress-checkpoints")]
-async fn read_agent_progress(
-    State(s): State<PortalState>, Auth(c): Auth, Path((pid, id)): Path<(String, String)>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| service::agent_progress::read(tx, &c.user, &pid, &id)).await)
+tx_handlers! {
+    write create_packet_correction(Path((pid, packet)): Path<(String, String)>, JsonIn(input): JsonIn<service::research_packets::corrections::CreateIn>) |tx, u| service::research_packets::corrections::create(tx, u, &pid, &packet, input);
+    private_read list_packet_corrections(Path((pid, packet)): Path<(String, String)>, Q(query): Q<service::research_packets::corrections::ListQuery>) |tx, u| service::research_packets::corrections::list(tx, u, &pid, &packet, query);
+    private_read read_packet_correction_receipt(Path((pid, packet, request)): Path<(String, String, String)>) |tx, u| service::research_packets::corrections::receipt(tx, u, &pid, &packet, &request);
+    private_read read_packet_correction_response(Path((pid, packet, id)): Path<(String, String, String)>, Q(query): Q<service::research_packets::corrections::ListQuery>) |tx, u| service::research_packets::corrections::response(tx, u, &pid, &packet, &id, query);
+    write respond_to_packet_correction(Path((pid, packet, id)): Path<(String, String, String)>, JsonIn(input): JsonIn<service::research_packets::corrections::RespondIn>) |tx, u| service::research_packets::corrections::respond(tx, u, &pid, &packet, &id, input);
+    private_read read_packet_correction_follow_up(Path((pid, packet, id)): Path<(String, String, String)>, Q(query): Q<service::research_packets::corrections::ListQuery>) |tx, u| service::research_packets::corrections::follow_up(tx, u, &pid, &packet, &id, query);
+    private_write record_packet_correction_follow_up(Path((pid, packet, id)): Path<(String, String, String)>, JsonIn(input): JsonIn<service::research_packets::corrections::FollowUpIn>) |tx, u| service::research_packets::corrections::record_follow_up(tx, u, &pid, &packet, &id, input);
+    private_read read_packet_correction_follow_up_attempt(Path((pid, packet, id, attempt)): Path<(String, String, String, String)>, Q(query): Q<service::research_packets::corrections::FollowUpIn>) |tx, u| service::research_packets::corrections::follow_up_attempt(tx, u, &service::research_packets::corrections::FollowUpAttemptRef { project: &pid, packet: &packet, id: &id, attempt: &attempt }, query, false);
+    private_write close_packet_correction_follow_up_attempt(Path((pid, packet, id, attempt)): Path<(String, String, String, String)>, JsonIn(input): JsonIn<service::research_packets::corrections::FollowUpIn>) |tx, u| service::research_packets::corrections::follow_up_attempt(tx, u, &service::research_packets::corrections::FollowUpAttemptRef { project: &pid, packet: &packet, id: &id, attempt: &attempt }, input, true);
+    write reserve_research_packet(Path((pid, packet)): Path<(String, String)>, JsonIn(input): JsonIn<service::research_packets::PrepareIn>) |tx, u| service::research_packets::reserve(tx, u, &pid, &packet, input);
 }
-
-#[cfg(feature = "agent-progress-checkpoints")]
-async fn agent_progress_receipt(
-    State(s): State<PortalState>, Auth(c): Auth, Path((pid, key)): Path<(String, String)>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| service::agent_progress::receipt(tx, &c.user, &pid, &key)).await)
-}
-
-#[cfg(feature = "agent-progress-checkpoints")]
-async fn agent_progress_terminal_receipt(
-    State(s): State<PortalState>, Auth(c): Auth, Path((pid, key)): Path<(String, String)>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| service::agent_progress::terminal_receipt(tx, &c.user, &pid, &key)).await)
-}
-
-#[cfg(feature = "agent-progress-checkpoints")]
-async fn read_agent_progress_revocation(
-    State(s): State<PortalState>, Auth(c): Auth, Path((pid, id)): Path<(String, String)>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| service::agent_progress::revocation(tx, &c.user, &pid, &id)).await)
-}
-
-#[cfg(feature = "agent-progress-checkpoints")]
-async fn revoke_agent_progress(
-    State(s): State<PortalState>, Auth(c): Auth, Path((pid, id)): Path<(String, String)>,
-) -> Response {
-    private_json_response(s.store.write(move |tx| service::agent_progress::revoke(tx, &c.user, &pid, &id)).await)
-}
-
-async fn create_packet_correction(
-    State(s): State<PortalState>, Auth(c): Auth, Path((pid, packet)): Path<(String, String)>,
-    JsonIn(input): JsonIn<service::research_packets::corrections::CreateIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| service::research_packets::corrections::create(tx, u, &pid, &packet, input))
-}
-
-async fn list_packet_corrections(
-    State(s): State<PortalState>, Auth(c): Auth, Path((pid, packet)): Path<(String, String)>,
-    Q(query): Q<service::research_packets::corrections::ListQuery>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| service::research_packets::corrections::list(tx, &c.user, &pid, &packet, query)).await)
-}
-
-async fn read_packet_correction_receipt(
-    State(s): State<PortalState>, Auth(c): Auth, Path((pid, packet, request)): Path<(String, String, String)>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| service::research_packets::corrections::receipt(tx, &c.user, &pid, &packet, &request)).await)
-}
-
-async fn read_packet_correction_response(
-    State(s): State<PortalState>, Auth(c): Auth, Path((pid, packet, id)): Path<(String, String, String)>,
-    Q(query): Q<service::research_packets::corrections::ListQuery>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| service::research_packets::corrections::response(tx, &c.user, &pid, &packet, &id, query)).await)
-}
-
-async fn respond_to_packet_correction(
-    State(s): State<PortalState>, Auth(c): Auth, Path((pid, packet, id)): Path<(String, String, String)>,
-    JsonIn(input): JsonIn<service::research_packets::corrections::RespondIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| service::research_packets::corrections::respond(tx, u, &pid, &packet, &id, input))
-}
-
-async fn read_packet_correction_follow_up(
-    State(s): State<PortalState>, Auth(c): Auth, Path((pid, packet, id)): Path<(String, String, String)>,
-    Q(query): Q<service::research_packets::corrections::ListQuery>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| service::research_packets::corrections::follow_up(tx, &c.user, &pid, &packet, &id, query)).await)
-}
-
-async fn record_packet_correction_follow_up(
-    State(s): State<PortalState>, Auth(c): Auth, Path((pid, packet, id)): Path<(String, String, String)>,
-    JsonIn(input): JsonIn<service::research_packets::corrections::FollowUpIn>,
-) -> Response {
-    private_json_response(s.store.write(move |tx| service::research_packets::corrections::record_follow_up(tx, &c.user, &pid, &packet, &id, input)).await)
-}
-
-async fn read_packet_correction_follow_up_attempt(
-    State(s): State<PortalState>, Auth(c): Auth, Path((pid, packet, id, attempt)): Path<(String, String, String, String)>,
-    Q(query): Q<service::research_packets::corrections::FollowUpIn>,
-) -> Response {
-    private_json_response(s.store.read(move |tx|
-        service::research_packets::corrections::follow_up_attempt(tx, &c.user, &service::research_packets::corrections::FollowUpAttemptRef { project: &pid, packet: &packet, id: &id, attempt: &attempt }, query, false)).await)
-}
-
-async fn close_packet_correction_follow_up_attempt(
-    State(s): State<PortalState>, Auth(c): Auth, Path((pid, packet, id, attempt)): Path<(String, String, String, String)>,
-    JsonIn(input): JsonIn<service::research_packets::corrections::FollowUpIn>,
-) -> Response {
-    private_json_response(s.store.write(move |tx|
-        service::research_packets::corrections::follow_up_attempt(tx, &c.user, &service::research_packets::corrections::FollowUpAttemptRef { project: &pid, packet: &packet, id: &id, attempt: &attempt }, input, true)).await)
-}
-
-async fn reserve_research_packet(
-    State(s): State<PortalState>, Auth(c): Auth, Path((pid, packet)): Path<(String, String)>,
-    JsonIn(input): JsonIn<service::research_packets::PrepareIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| service::research_packets::reserve(tx, u, &pid, &packet, input))
-}
-
 async fn read_packet_preparation(
     State(s): State<PortalState>, Auth(c): Auth, Path((pid, packet, key)): Path<(String, String, String)>,
 ) -> ApiResult<Response> {
@@ -5133,13 +3492,9 @@ async fn read_packet_preparation(
     Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(item)).into_response())
 }
 
-async fn publish_research_packet(
-    State(s): State<PortalState>, Auth(c): Auth, Path((pid, packet)): Path<(String, String)>,
-    JsonIn(input): JsonIn<service::research_packets::PublishIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| service::research_packets::publish(tx, u, &pid, &packet, input))
+tx_handlers! {
+    write publish_research_packet(Path((pid, packet)): Path<(String, String)>, JsonIn(input): JsonIn<service::research_packets::PublishIn>) |tx, u| service::research_packets::publish(tx, u, &pid, &packet, input);
 }
-
 async fn research_packet_history(
     State(s): State<PortalState>, Auth(c): Auth, Path((pid, packet)): Path<(String, String)>,
     Q(query): Q<service::research_packets::HistoryQuery>,
@@ -5148,13 +3503,9 @@ async fn research_packet_history(
     Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(item)).into_response())
 }
 
-async fn close_research_packet_submission(
-    State(s): State<PortalState>, Auth(c): Auth, Path((pid, packet, submission)): Path<(String, String, String)>,
-    JsonIn(input): JsonIn<service::research_packets::ReserveIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| service::research_packets::close(tx, u, &pid, &packet, &submission, input))
+tx_handlers! {
+    write close_research_packet_submission(Path((pid, packet, submission)): Path<(String, String, String)>, JsonIn(input): JsonIn<service::research_packets::ReserveIn>) |tx, u| service::research_packets::close(tx, u, &pid, &packet, &submission, input);
 }
-
 async fn research_packet_submission(
     State(s): State<PortalState>, Auth(c): Auth, Path((pid, packet, submission)): Path<(String, String, String)>,
 ) -> ApiResult<Response> {
@@ -5162,26 +3513,17 @@ async fn research_packet_submission(
     Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(item)).into_response())
 }
 
-async fn snapshot_storage(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
-    read!(s, c, |tx, u| service::snapshots::storage_usage(tx, u, &org))
+tx_handlers! {
+    read snapshot_storage(Path(org): Path<String>) |tx, u| service::snapshots::storage_usage(tx, u, &org);
+    read list_snapshots(Path(org): Path<String>, Q(q): Q<service::snapshots::ListQuery>) |tx, u| service::snapshots::list(tx, u, &org, &q);
 }
-
-async fn list_snapshots(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(org): Path<String>,
-    Q(q): Q<service::snapshots::ListQuery>,
-) -> ApiResult {
-    read!(s, c, |tx, u| service::snapshots::list(tx, u, &org, &q))
-}
-
 async fn create_snapshot(
     State(s): State<PortalState>,
     Auth(c): Auth,
     Path(org): Path<String>,
     JsonIn(b): JsonIn<service::snapshots::SnapshotIn>,
 ) -> ApiResult {
-    let url = s.public_url.clone();
+    let url = s.public_url();
     write!(s, c, |tx, u| service::snapshots::create(
         tx,
         u,
@@ -5191,49 +3533,13 @@ async fn create_snapshot(
     ))
 }
 
-async fn share_answer(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((project, attempt)): Path<(String, String)>,
-    JsonIn(answer): JsonIn<service::snapshots::AnswerShareIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| service::snapshots::share_answer(tx, u, &project, &attempt, answer))
+tx_handlers! {
+    write share_answer(Path((project, attempt)): Path<(String, String)>, JsonIn(answer): JsonIn<service::snapshots::AnswerShareIn>) |tx, u| service::snapshots::share_answer(tx, u, &project, &attempt, answer);
+    read read_answer_share(Path((project, attempt)): Path<(String, String)>) |tx, u| service::snapshots::read_answer_share(tx, u, &project, &attempt);
+    write update_page(Path((org, id)): Path<(String, String)>, JsonIn(b): JsonIn<service::snapshots::PageIn>) |tx, u| service::snapshots::update_page(tx, u, &org, &id, b);
+    write revoke_snapshot(Path((org, id)): Path<(String, String)>) |tx, u| service::snapshots::revoke(tx, u, &org, &id);
+    write pin_snapshot(Path((org, id)): Path<(String, String)>, JsonIn(b): JsonIn<service::snapshots::PinIn>) |tx, u| service::snapshots::pin(tx, u, &org, &id, b);
 }
-
-async fn read_answer_share(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((project, attempt)): Path<(String, String)>,
-) -> ApiResult {
-    read!(s, c, |tx, u| service::snapshots::read_answer_share(tx, u, &project, &attempt))
-}
-
-async fn update_page(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((org, id)): Path<(String, String)>,
-    JsonIn(b): JsonIn<service::snapshots::PageIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| service::snapshots::update_page(tx, u, &org, &id, b))
-}
-
-async fn revoke_snapshot(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((org, id)): Path<(String, String)>,
-) -> ApiResult {
-    write!(s, c, |tx, u| service::snapshots::revoke(tx, u, &org, &id))
-}
-
-async fn pin_snapshot(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((org, id)): Path<(String, String)>,
-    JsonIn(b): JsonIn<service::snapshots::PinIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| service::snapshots::pin(tx, u, &org, &id, b))
-}
-
 async fn open_snapshot(
     State(s): State<PortalState>,
     MaybeAuth(c): MaybeAuth,
@@ -5249,38 +3555,13 @@ async fn open_snapshot(
 
 // ---------------------------------------------------------------- cross-team work orders
 
-async fn list_shared_action_fixtures(
-    State(s): State<PortalState>, Auth(c): Auth, Path(ws): Path<String>,
-    Q(query): Q<service::shared_action_fixture::DirectoryQuery>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| service::shared_action_fixture::directory(tx, &c.user, &ws, query)).await)
+tx_handlers! {
+    private_read list_shared_action_fixtures(Path(ws): Path<String>, Q(query): Q<service::shared_action_fixture::DirectoryQuery>) |tx, u| service::shared_action_fixture::directory(tx, u, &ws, query);
+    private_read manage_shared_action_fixtures(Path(ws): Path<String>) |tx, u| service::shared_action_fixture::management(tx, u, &ws);
+    write publish_shared_action_fixture(Path((ws, revision)): Path<(String, i64)>, JsonIn(body): JsonIn<service::shared_action_fixture::Publish>) |tx, u| service::shared_action_fixture::publish(tx, u, &ws, revision, body);
+    write retire_shared_action_fixture(Path((ws, revision)): Path<(String, i64)>) |tx, u| service::shared_action_fixture::retire(tx, u, &ws, revision);
+    private_read preview_shared_action_fixture(Path((ws, owner, revision)): Path<(String, String, i64)>) |tx, u| service::shared_action_fixture::preview(tx, u, &ws, &owner, revision);
 }
-
-async fn manage_shared_action_fixtures(
-    State(s): State<PortalState>, Auth(c): Auth, Path(ws): Path<String>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| service::shared_action_fixture::management(tx, &c.user, &ws)).await)
-}
-
-async fn publish_shared_action_fixture(
-    State(s): State<PortalState>, Auth(c): Auth, Path((ws, revision)): Path<(String, i64)>,
-    JsonIn(body): JsonIn<service::shared_action_fixture::Publish>,
-) -> ApiResult {
-    write!(s, c, |tx, u| service::shared_action_fixture::publish(tx, u, &ws, revision, body))
-}
-
-async fn retire_shared_action_fixture(
-    State(s): State<PortalState>, Auth(c): Auth, Path((ws, revision)): Path<(String, i64)>,
-) -> ApiResult {
-    write!(s, c, |tx, u| service::shared_action_fixture::retire(tx, u, &ws, revision))
-}
-
-async fn preview_shared_action_fixture(
-    State(s): State<PortalState>, Auth(c): Auth, Path((ws, owner, revision)): Path<(String, String, i64)>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| service::shared_action_fixture::preview(tx, &c.user, &ws, &owner, revision)).await)
-}
-
 async fn list_agent_services(
     State(s): State<PortalState>, Auth(c): Auth, Path(ws): Path<String>,
 ) -> ApiResult<Response> {
@@ -5288,24 +3569,11 @@ async fn list_agent_services(
     Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(data)).into_response())
 }
 
-async fn publish_agent_service(
-    State(s): State<PortalState>, Auth(c): Auth, Path(ws): Path<String>, JsonIn(body): JsonIn<service::agent_services::ServiceSpec>,
-) -> ApiResult {
-    write!(s, c, |tx, u| service::agent_services::publish(tx, u, &ws, body))
+tx_handlers! {
+    write publish_agent_service(Path(ws): Path<String>, JsonIn(body): JsonIn<service::agent_services::ServiceSpec>) |tx, u| service::agent_services::publish(tx, u, &ws, body);
+    write revise_agent_service(Path((ws, id)): Path<(String, String)>, JsonIn(body): JsonIn<service::agent_services::Revise>) |tx, u| service::agent_services::revise(tx, u, &ws, &id, body);
+    write retire_agent_service(Path((ws, id)): Path<(String, String)>, JsonIn(body): JsonIn<service::agent_services::Retire>) |tx, u| service::agent_services::retire(tx, u, &ws, &id, body);
 }
-
-async fn revise_agent_service(
-    State(s): State<PortalState>, Auth(c): Auth, Path((ws, id)): Path<(String, String)>, JsonIn(body): JsonIn<service::agent_services::Revise>,
-) -> ApiResult {
-    write!(s, c, |tx, u| service::agent_services::revise(tx, u, &ws, &id, body))
-}
-
-async fn retire_agent_service(
-    State(s): State<PortalState>, Auth(c): Auth, Path((ws, id)): Path<(String, String)>, JsonIn(body): JsonIn<service::agent_services::Retire>,
-) -> ApiResult {
-    write!(s, c, |tx, u| service::agent_services::retire(tx, u, &ws, &id, body))
-}
-
 async fn read_service_transfer(
     State(s): State<PortalState>, Auth(c): Auth, Path((ws, id)): Path<(String, String)>,
 ) -> ApiResult<Response> {
@@ -5320,19 +3588,10 @@ async fn read_service_transfer_receipt(
     Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(data)).into_response())
 }
 
-async fn offer_service_transfer(
-    State(s): State<PortalState>, Auth(c): Auth, Path((ws, id)): Path<(String, String)>,
-    JsonIn(body): JsonIn<service::agent_services::stewardship::Offer>,
-) -> ApiResult {
-    write!(s, c, |tx, u| service::agent_services::stewardship::offer(tx, u, &ws, &id, body))
+tx_handlers! {
+    write offer_service_transfer(Path((ws, id)): Path<(String, String)>, JsonIn(body): JsonIn<service::agent_services::stewardship::Offer>) |tx, u| service::agent_services::stewardship::offer(tx, u, &ws, &id, body);
+    write settle_service_transfer(Path((ws, id, offer, action)): Path<(String, String, String, String)>) |tx, u| service::agent_services::stewardship::settle(tx, u, &ws, &id, &offer, &action);
 }
-
-async fn settle_service_transfer(
-    State(s): State<PortalState>, Auth(c): Auth, Path((ws, id, offer, action)): Path<(String, String, String, String)>,
-) -> ApiResult {
-    write!(s, c, |tx, u| service::agent_services::stewardship::settle(tx, u, &ws, &id, &offer, &action))
-}
-
 async fn open_agent_service(
     State(s): State<PortalState>, Auth(c): Auth, Path((ws, id, revision)): Path<(String, String, i64)>,
 ) -> ApiResult<Response> {
@@ -5340,13 +3599,9 @@ async fn open_agent_service(
     Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(data)).into_response())
 }
 
-async fn service_rehearsal_reviewers(
-    State(s): State<PortalState>, Auth(c): Auth, Path((ws, id, revision)): Path<(String, String, i64)>,
-    Q(query): Q<service::agent_services::rehearsals::ReviewerQuery>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| service::agent_services::rehearsals::reviewers(tx, &c.user, &ws, &id, revision, query)).await)
+tx_handlers! {
+    private_read service_rehearsal_reviewers(Path((ws, id, revision)): Path<(String, String, i64)>, Q(query): Q<service::agent_services::rehearsals::ReviewerQuery>) |tx, u| service::agent_services::rehearsals::reviewers(tx, u, &ws, &id, revision, query);
 }
-
 async fn preview_service_rehearsal(
     State(s): State<PortalState>, Auth(c): Auth, Path((ws, id, revision)): Path<(String, String, i64)>,
     JsonIn(body): JsonIn<service::agent_services::rehearsals::PreviewIn>,
@@ -5355,11 +3610,8 @@ async fn preview_service_rehearsal(
     Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(data)).into_response())
 }
 
-async fn publish_service_rehearsal(
-    State(s): State<PortalState>, Auth(c): Auth, Path((ws, id, revision)): Path<(String, String, i64)>,
-    JsonIn(body): JsonIn<service::agent_services::rehearsals::PublishIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| service::agent_services::rehearsals::publish(tx, u, &ws, &id, revision, body))
+tx_handlers! {
+    write publish_service_rehearsal(Path((ws, id, revision)): Path<(String, String, i64)>, JsonIn(body): JsonIn<service::agent_services::rehearsals::PublishIn>) |tx, u| service::agent_services::rehearsals::publish(tx, u, &ws, &id, revision, body);
 }
 
 fn private_json_response(result: Result<Value, MiniError>) -> Response {
@@ -5368,61 +3620,17 @@ fn private_json_response(result: Result<Value, MiniError>) -> Response {
     response
 }
 
-async fn service_rehearsal_receipt(
-    State(s): State<PortalState>, Auth(c): Auth, Path((ws, id, request)): Path<(String, String, String)>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| service::agent_services::rehearsals::receipt(tx, &c.user, &ws, &id, &request)).await)
-}
-
-async fn read_service_rehearsal(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>) -> Response {
-    private_json_response(s.store.read(move |tx| service::agent_services::rehearsals::read(tx, &c.user, &id)).await)
-}
-
-async fn service_rehearsal_pilot_readiness(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>) -> Response {
-    private_json_response(s.store.read(move |tx| service::agent_services::rehearsals::pilot_readiness(tx, &c.user, &id)).await)
-}
-
-async fn service_rehearsal_pilot_plan_preview(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>) -> Response {
-    private_json_response(s.store.read(move |tx| service::agent_services::rehearsals::pilot_plan_preview(tx, &c.user, &id)).await)
-}
-
-async fn read_service_pilot_plan(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>) -> Response {
-    private_json_response(s.store.read(move |tx| service::agent_services::rehearsals::pilot_review::read(tx, &c.user, &id)).await)
-}
-
-async fn share_service_pilot_plan(
-    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>,
-    JsonIn(body): JsonIn<service::agent_services::rehearsals::pilot_review::ShareIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| service::agent_services::rehearsals::pilot_review::share(tx, u, &id, body))
-}
-
-async fn decide_service_pilot_plan(
-    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>,
-    JsonIn(body): JsonIn<service::agent_services::rehearsals::pilot_review::DecideIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| service::agent_services::rehearsals::pilot_review::decide(tx, u, &id, body))
-}
-
-async fn list_service_rehearsals(
-    State(s): State<PortalState>, Auth(c): Auth, Path(ws): Path<String>,
-    Q(query): Q<service::agent_services::rehearsals::ListQuery>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| service::agent_services::rehearsals::list(tx, &c.user, &ws, query)).await)
-}
-
-async fn decide_service_rehearsal(
-    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>,
-    JsonIn(body): JsonIn<service::agent_services::rehearsals::DecisionIn>,
-) -> Response {
-    private_json_response(s.store.write(move |tx| service::agent_services::rehearsals::decide(tx, &c.user, &id, body)).await)
-}
-
-async fn request_agent_service(
-    State(s): State<PortalState>, Auth(c): Auth, Path((ws, id, revision)): Path<(String, String, i64)>,
-    JsonIn(body): JsonIn<service::agent_services::ServiceRequest>,
-) -> ApiResult {
-    write!(s, c, |tx, u| service::agent_services::request(tx, u, &ws, &id, revision, body))
+tx_handlers! {
+    private_read service_rehearsal_receipt(Path((ws, id, request)): Path<(String, String, String)>) |tx, u| service::agent_services::rehearsals::receipt(tx, u, &ws, &id, &request);
+    private_read read_service_rehearsal(Path(id): Path<String>) |tx, u| service::agent_services::rehearsals::read(tx, u, &id);
+    private_read service_rehearsal_pilot_readiness(Path(id): Path<String>) |tx, u| service::agent_services::rehearsals::pilot_readiness(tx, u, &id);
+    private_read service_rehearsal_pilot_plan_preview(Path(id): Path<String>) |tx, u| service::agent_services::rehearsals::pilot_plan_preview(tx, u, &id);
+    private_read read_service_pilot_plan(Path(id): Path<String>) |tx, u| service::agent_services::rehearsals::pilot_review::read(tx, u, &id);
+    write share_service_pilot_plan(Path(id): Path<String>, JsonIn(body): JsonIn<service::agent_services::rehearsals::pilot_review::ShareIn>) |tx, u| service::agent_services::rehearsals::pilot_review::share(tx, u, &id, body);
+    write decide_service_pilot_plan(Path(id): Path<String>, JsonIn(body): JsonIn<service::agent_services::rehearsals::pilot_review::DecideIn>) |tx, u| service::agent_services::rehearsals::pilot_review::decide(tx, u, &id, body);
+    private_read list_service_rehearsals(Path(ws): Path<String>, Q(query): Q<service::agent_services::rehearsals::ListQuery>) |tx, u| service::agent_services::rehearsals::list(tx, u, &ws, query);
+    private_write decide_service_rehearsal(Path(id): Path<String>, JsonIn(body): JsonIn<service::agent_services::rehearsals::DecisionIn>) |tx, u| service::agent_services::rehearsals::decide(tx, u, &id, body);
+    write request_agent_service(Path((ws, id, revision)): Path<(String, String, i64)>, JsonIn(body): JsonIn<service::agent_services::ServiceRequest>) |tx, u| service::agent_services::request(tx, u, &ws, &id, revision, body);
 }
 
 #[derive(Deserialize)]
@@ -5437,317 +3645,65 @@ async fn agent_service_receipt(
     Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(data)).into_response())
 }
 
-async fn list_work_orders(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(ws): Path<String>,
-) -> ApiResult {
-    read!(s, c, |tx, u| service::work_orders::list(tx, u, &ws))
-}
-
-async fn create_work_order(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(ws): Path<String>,
-    JsonIn(b): JsonIn<service::work_orders::WorkOrderIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| service::work_orders::create(tx, u, &ws, b))
-}
-
-async fn get_work_order(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(id): Path<String>,
-) -> ApiResult {
-    read!(s, c, |tx, u| service::work_orders::get(tx, u, &id))
-}
-
-async fn work_order_fixture_pool_choices(
-    State(s): State<PortalState>, Auth(c): Auth, Path(order): Path<String>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| service::p107_fixture_dispatch::choices(tx, &c.user, &order)).await)
-}
-
-async fn preview_work_order_fixture_dispatch(
-    State(s): State<PortalState>, Auth(c): Auth, Path(order): Path<String>,
-    JsonIn(input): JsonIn<service::p107_fixture_dispatch::Draft>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| service::p107_fixture_dispatch::preview(tx, &c.user, &order, input)).await)
-}
-
-async fn confirm_work_order_fixture_dispatch(
-    State(s): State<PortalState>, Auth(c): Auth, Path(order): Path<String>,
-    JsonIn(input): JsonIn<service::p107_fixture_dispatch::Confirm>,
-) -> Response {
-    private_json_response(s.store.write(move |tx| service::p107_fixture_dispatch::confirm(tx, &c.user, &order, input, mini_contract::now_ms())).await)
-}
-
-async fn work_order_fixture_dispatch_receipt(
-    State(s): State<PortalState>, Auth(c): Auth, Path((order, request)): Path<(String, String)>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| service::p107_fixture_dispatch::receipt(tx, &c.user, &order, &request)).await)
-}
-
-async fn preview_work_order_fixture_control(
-    State(s): State<PortalState>, Auth(c): Auth, Path((order, action)): Path<(String, String)>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| service::p107_fixture_dispatch::preview_control(tx, &c.user, &order, &action)).await)
-}
-
-async fn confirm_work_order_fixture_control(
-    State(s): State<PortalState>, Auth(c): Auth, Path((order, action)): Path<(String, String)>,
-    JsonIn(input): JsonIn<service::p107_fixture_dispatch::ConfirmControl>,
-) -> Response {
-    private_json_response(s.store.write(move |tx| service::p107_fixture_dispatch::confirm_control(tx, &c.user, &order, &action, input, mini_contract::now_ms())).await)
-}
-
-async fn work_order_fixture_control_receipt(
-    State(s): State<PortalState>, Auth(c): Auth, Path((order, request)): Path<(String, String)>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| service::p107_fixture_dispatch::control_receipt(tx, &c.user, &order, &request)).await)
-}
-
-async fn preview_work_order_fixture_renewal(
-    State(s): State<PortalState>, Auth(c): Auth, Path(order): Path<String>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| service::p107_fixture_dispatch::preview_renewal(tx, &c.user, &order)).await)
-}
-
-async fn work_order_fixture_replacement_goal_choice(
-    State(s): State<PortalState>, Auth(c): Auth, Path(order): Path<String>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| service::p107_fixture_dispatch::replacement_goal_choice(tx, &c.user, &order)).await)
-}
-
-async fn preview_work_order_fixture_replacement_goal(
-    State(s): State<PortalState>, Auth(c): Auth, Path(order): Path<String>,
-    JsonIn(input): JsonIn<service::p107_fixture_dispatch::ReplacementGoalPreview>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| service::p107_fixture_dispatch::preview_replacement_goal(tx, &c.user, &order, input)).await)
-}
-
-async fn confirm_work_order_fixture_replacement_goal(
-    State(s): State<PortalState>, Auth(c): Auth, Path(order): Path<String>,
-    JsonIn(input): JsonIn<service::p107_fixture_dispatch::ConfirmReplacementGoal>,
-) -> Response {
-    private_json_response(s.store.write(move |tx| service::p107_fixture_dispatch::confirm_replacement_goal(tx, &c.user, &order, input, mini_contract::now_ms())).await)
-}
-
-async fn confirm_work_order_fixture_renewal(
-    State(s): State<PortalState>, Auth(c): Auth, Path(order): Path<String>,
-    JsonIn(input): JsonIn<service::p107_fixture_dispatch::ConfirmControl>,
-) -> Response {
-    private_json_response(s.store.write(move |tx| service::p107_fixture_dispatch::confirm_renewal(tx, &c.user, &order, input, mini_contract::now_ms())).await)
-}
-
-async fn work_order_fixture_renewal_receipt(
-    State(s): State<PortalState>, Auth(c): Auth, Path((order, request)): Path<(String, String)>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| service::p107_fixture_dispatch::renewal_receipt(tx, &c.user, &order, &request)).await)
-}
-
-async fn read_work_order_fixture_result(
-    State(s): State<PortalState>, Auth(c): Auth, Path(order): Path<String>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| service::p107_fixture_dispatch::result::shared(tx, &c.user, &order)).await)
-}
-
-async fn preview_work_order_fixture_result(
-    State(s): State<PortalState>, Auth(c): Auth, Path(order): Path<String>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| service::p107_fixture_dispatch::result::preview(tx, &c.user, &order)).await)
-}
-
-async fn publish_work_order_fixture_result(
-    State(s): State<PortalState>, Auth(c): Auth, Path(order): Path<String>,
-    JsonIn(input): JsonIn<service::p107_fixture_dispatch::ConfirmControl>,
-) -> Response {
-    private_json_response(s.store.write(move |tx| service::p107_fixture_dispatch::result::publish(tx, &c.user, &order, input, mini_contract::now_ms())).await)
-}
-
-async fn work_order_fixture_result_receipt(
-    State(s): State<PortalState>, Auth(c): Auth, Path((order, request)): Path<(String, String)>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| service::p107_fixture_dispatch::result::receipt(tx, &c.user, &order, &request)).await)
-}
-
-async fn get_work_order_timeline(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(id): Path<String>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| service::work_orders::timeline::get(tx, &c.user, &id)).await)
-}
-
-async fn work_order_assignment_nominees(
-    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>,
-    Q(query): Q<service::work_orders::AssignmentNomineesQuery>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| service::work_orders::assignment_nominees(tx, &c.user, &id, query)).await)
-}
-
-async fn work_order_assignment_preflight(
-    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>,
-    Q(query): Q<service::work_orders::AssignmentPreflightQuery>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| service::work_orders::assignment_preflight(tx, &c.user, &id, query)).await)
-}
-
-async fn confirm_work_order_assignment_offer(
-    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>,
-    JsonIn(input): JsonIn<service::work_orders::assignment::Confirm>,
-) -> Response {
-    private_json_response(s.store.write(move |tx| service::work_orders::assignment::confirm(tx, &c.user, &id, input)).await)
-}
-
-async fn read_work_order_assignment_offer(
-    State(s): State<PortalState>, Auth(c): Auth, Path((order, offer)): Path<(String, String)>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| service::work_orders::assignment::read(tx, &c.user, &order, &offer)).await)
-}
-
-async fn accept_work_order_assignment_offer(
-    State(s): State<PortalState>, Auth(c): Auth, Path((order, offer)): Path<(String, String)>,
-    JsonIn(input): JsonIn<service::work_orders::assignment::Accept>,
-) -> Response {
-    private_json_response(s.store.write(move |tx| service::work_orders::assignment::accept(tx, &c.user, &order, &offer, input)).await)
-}
-
-async fn dismiss_work_order_assignment_offer(
-    State(s): State<PortalState>, Auth(c): Auth, Path((order, offer)): Path<(String, String)>,
-    JsonIn(input): JsonIn<service::work_orders::assignment::Dismiss>,
-) -> Response {
-    private_json_response(s.store.write(move |tx| service::work_orders::assignment::dismiss(tx, &c.user, &order, &offer, input)).await)
-}
-
-async fn read_work_order_assignment_offer_receipt(
-    State(s): State<PortalState>, Auth(c): Auth, Path((order, request)): Path<(String, String)>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| service::work_orders::assignment::receipt(tx, &c.user, &order, &request)).await)
-}
-
-async fn step_work_order(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((id, step)): Path<(String, String)>,
-    JsonIn(b): JsonIn<service::work_orders::StepIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| service::work_orders::step(tx, u, &id, &step, b))
+tx_handlers! {
+    read list_work_orders(Path(ws): Path<String>) |tx, u| service::work_orders::list(tx, u, &ws);
+    write create_work_order(Path(ws): Path<String>, JsonIn(b): JsonIn<service::work_orders::WorkOrderIn>) |tx, u| service::work_orders::create(tx, u, &ws, b);
+    read get_work_order(Path(id): Path<String>) |tx, u| service::work_orders::get(tx, u, &id);
+    private_read work_order_fixture_pool_choices(Path(order): Path<String>) |tx, u| service::p107_fixture_dispatch::choices(tx, u, &order);
+    private_read preview_work_order_fixture_dispatch(Path(order): Path<String>, JsonIn(input): JsonIn<service::p107_fixture_dispatch::Draft>) |tx, u| service::p107_fixture_dispatch::preview(tx, u, &order, input);
+    private_write confirm_work_order_fixture_dispatch(Path(order): Path<String>, JsonIn(input): JsonIn<service::p107_fixture_dispatch::Confirm>) |tx, u| service::p107_fixture_dispatch::confirm(tx, u, &order, input, mini_contract::now_ms());
+    private_read work_order_fixture_dispatch_receipt(Path((order, request)): Path<(String, String)>) |tx, u| service::p107_fixture_dispatch::receipt(tx, u, &order, &request);
+    private_read preview_work_order_fixture_control(Path((order, action)): Path<(String, String)>) |tx, u| service::p107_fixture_dispatch::preview_control(tx, u, &order, &action);
+    private_write confirm_work_order_fixture_control(Path((order, action)): Path<(String, String)>, JsonIn(input): JsonIn<service::p107_fixture_dispatch::ConfirmControl>) |tx, u| service::p107_fixture_dispatch::confirm_control(tx, u, &order, &action, input, mini_contract::now_ms());
+    private_read work_order_fixture_control_receipt(Path((order, request)): Path<(String, String)>) |tx, u| service::p107_fixture_dispatch::control_receipt(tx, u, &order, &request);
+    private_read preview_work_order_fixture_renewal(Path(order): Path<String>) |tx, u| service::p107_fixture_dispatch::preview_renewal(tx, u, &order);
+    private_read work_order_fixture_replacement_goal_choice(Path(order): Path<String>) |tx, u| service::p107_fixture_dispatch::replacement_goal_choice(tx, u, &order);
+    private_read preview_work_order_fixture_replacement_goal(Path(order): Path<String>, JsonIn(input): JsonIn<service::p107_fixture_dispatch::ReplacementGoalPreview>) |tx, u| service::p107_fixture_dispatch::preview_replacement_goal(tx, u, &order, input);
+    private_write confirm_work_order_fixture_replacement_goal(Path(order): Path<String>, JsonIn(input): JsonIn<service::p107_fixture_dispatch::ConfirmReplacementGoal>) |tx, u| service::p107_fixture_dispatch::confirm_replacement_goal(tx, u, &order, input, mini_contract::now_ms());
+    private_write confirm_work_order_fixture_renewal(Path(order): Path<String>, JsonIn(input): JsonIn<service::p107_fixture_dispatch::ConfirmControl>) |tx, u| service::p107_fixture_dispatch::confirm_renewal(tx, u, &order, input, mini_contract::now_ms());
+    private_read work_order_fixture_renewal_receipt(Path((order, request)): Path<(String, String)>) |tx, u| service::p107_fixture_dispatch::renewal_receipt(tx, u, &order, &request);
+    private_read read_work_order_fixture_result(Path(order): Path<String>) |tx, u| service::p107_fixture_dispatch::result::shared(tx, u, &order);
+    private_read preview_work_order_fixture_result(Path(order): Path<String>) |tx, u| service::p107_fixture_dispatch::result::preview(tx, u, &order);
+    private_write publish_work_order_fixture_result(Path(order): Path<String>, JsonIn(input): JsonIn<service::p107_fixture_dispatch::ConfirmControl>) |tx, u| service::p107_fixture_dispatch::result::publish(tx, u, &order, input, mini_contract::now_ms());
+    private_read work_order_fixture_result_receipt(Path((order, request)): Path<(String, String)>) |tx, u| service::p107_fixture_dispatch::result::receipt(tx, u, &order, &request);
+    private_read get_work_order_timeline(Path(id): Path<String>) |tx, u| service::work_orders::timeline::get(tx, u, &id);
+    private_read work_order_assignment_nominees(Path(id): Path<String>, Q(query): Q<service::work_orders::AssignmentNomineesQuery>) |tx, u| service::work_orders::assignment_nominees(tx, u, &id, query);
+    private_read work_order_assignment_preflight(Path(id): Path<String>, Q(query): Q<service::work_orders::AssignmentPreflightQuery>) |tx, u| service::work_orders::assignment_preflight(tx, u, &id, query);
+    private_write confirm_work_order_assignment_offer(Path(id): Path<String>, JsonIn(input): JsonIn<service::work_orders::assignment::Confirm>) |tx, u| service::work_orders::assignment::confirm(tx, u, &id, input);
+    private_read read_work_order_assignment_offer(Path((order, offer)): Path<(String, String)>) |tx, u| service::work_orders::assignment::read(tx, u, &order, &offer);
+    private_write accept_work_order_assignment_offer(Path((order, offer)): Path<(String, String)>, JsonIn(input): JsonIn<service::work_orders::assignment::Accept>) |tx, u| service::work_orders::assignment::accept(tx, u, &order, &offer, input);
+    private_write dismiss_work_order_assignment_offer(Path((order, offer)): Path<(String, String)>, JsonIn(input): JsonIn<service::work_orders::assignment::Dismiss>) |tx, u| service::work_orders::assignment::dismiss(tx, u, &order, &offer, input);
+    private_read read_work_order_assignment_offer_receipt(Path((order, request)): Path<(String, String)>) |tx, u| service::work_orders::assignment::receipt(tx, u, &order, &request);
+    write step_work_order(Path((id, step)): Path<(String, String)>, JsonIn(b): JsonIn<service::work_orders::StepIn>) |tx, u| service::work_orders::step(tx, u, &id, &step, b);
 }
 
 // ---------------------------------------------------------------- boundary releases (two-team approval)
 
-async fn list_boundary_releases(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(id): Path<String>,
-) -> ApiResult {
-    read!(s, c, |tx, u| service::boundary_release::list(tx, u, &id))
-}
-
-async fn propose_boundary_release(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(id): Path<String>,
-    JsonIn(b): JsonIn<service::boundary_release::ProposeIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| service::boundary_release::propose(tx, u, &id, b))
-}
-
-async fn get_boundary_release(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(id): Path<String>,
-) -> ApiResult {
-    read!(s, c, |tx, u| service::boundary_release::get(tx, u, &id))
-}
-
-async fn step_boundary_release(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((id, step)): Path<(String, String)>,
-    JsonIn(b): JsonIn<service::boundary_release::StepIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| service::boundary_release::step(tx, u, &id, &step, b))
+tx_handlers! {
+    read list_boundary_releases(Path(id): Path<String>) |tx, u| service::boundary_release::list(tx, u, &id);
+    write propose_boundary_release(Path(id): Path<String>, JsonIn(b): JsonIn<service::boundary_release::ProposeIn>) |tx, u| service::boundary_release::propose(tx, u, &id, b);
+    read get_boundary_release(Path(id): Path<String>) |tx, u| service::boundary_release::get(tx, u, &id);
+    write step_boundary_release(Path((id, step)): Path<(String, String)>, JsonIn(b): JsonIn<service::boundary_release::StepIn>) |tx, u| service::boundary_release::step(tx, u, &id, &step, b);
 }
 
 // ---------------------------------------------------------------- evidence grants (an excerpt lent to one run)
 
-async fn evidence_grant_lifecycle(
-    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| service::evidence_grant::lifecycle(tx, &c.user, &id)).await)
-}
-
-async fn list_evidence_grants(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(id): Path<String>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| service::evidence_grant::list(tx, &c.user, &id)).await)
-}
-
-async fn preview_evidence_grant(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(id): Path<String>,
-    JsonIn(b): JsonIn<service::evidence_grant::GrantIn>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| service::evidence_grant::preview(tx, &c.user, &id, b)).await)
-}
-
-async fn create_evidence_grant(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(id): Path<String>,
-    JsonIn(b): JsonIn<service::evidence_grant::GrantIn>,
-) -> Response {
-    private_json_response(s.store.write(move |tx| service::evidence_grant::create(tx, &c.user, &id, b)).await)
-}
-
-async fn get_evidence_grant(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(id): Path<String>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| service::evidence_grant::get(tx, &c.user, &id)).await)
-}
-
-async fn read_evidence_grant(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(id): Path<String>,
-    JsonIn(b): JsonIn<service::evidence_grant::ReadIn>,
-) -> Response {
-    private_json_response(s.store.write(move |tx| service::evidence_grant::read(tx, &c.user, &id, b)).await)
-}
-
-async fn revoke_evidence_grant(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(id): Path<String>,
-    JsonIn(b): JsonIn<service::evidence_grant::RevokeIn>,
-) -> Response {
-    private_json_response(s.store.write(move |tx| service::evidence_grant::revoke(tx, &c.user, &id, b)).await)
+tx_handlers! {
+    private_read evidence_grant_lifecycle(Path(id): Path<String>) |tx, u| service::evidence_grant::lifecycle(tx, u, &id);
+    private_read list_evidence_grants(Path(id): Path<String>) |tx, u| service::evidence_grant::list(tx, u, &id);
+    private_read preview_evidence_grant(Path(id): Path<String>, JsonIn(b): JsonIn<service::evidence_grant::GrantIn>) |tx, u| service::evidence_grant::preview(tx, u, &id, b);
+    private_write create_evidence_grant(Path(id): Path<String>, JsonIn(b): JsonIn<service::evidence_grant::GrantIn>) |tx, u| service::evidence_grant::create(tx, u, &id, b);
+    private_read get_evidence_grant(Path(id): Path<String>) |tx, u| service::evidence_grant::get(tx, u, &id);
+    private_write read_evidence_grant(Path(id): Path<String>, JsonIn(b): JsonIn<service::evidence_grant::ReadIn>) |tx, u| service::evidence_grant::read(tx, u, &id, b);
+    private_write revoke_evidence_grant(Path(id): Path<String>, JsonIn(b): JsonIn<service::evidence_grant::RevokeIn>) |tx, u| service::evidence_grant::revoke(tx, u, &id, b);
 }
 
 // ------------------------------------------------------------------- deliverables (contract, delivery, acceptance)
 
-async fn compare_recommendations(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(id): Path<String>,
-    Q(input): Q<service::deliverable::ComparisonIn>,
-) -> ApiResult {
-    read!(s, c, |tx, u| service::deliverable::compare(tx, u, &id, input))
+tx_handlers! {
+    read compare_recommendations(Path(id): Path<String>, Q(input): Q<service::deliverable::ComparisonIn>) |tx, u| service::deliverable::compare(tx, u, &id, input);
+    private_read check_recommendation_evidence(Path(id): Path<String>, Q(input): Q<service::deliverable::ComparisonIn>) |tx, u| service::deliverable::comparison_evidence(tx, u, &id, input);
 }
-
-async fn check_recommendation_evidence(
-    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>, Q(input): Q<service::deliverable::ComparisonIn>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| service::deliverable::comparison_evidence(tx, &c.user, &id, input)).await)
-}
-
 async fn preview_recommendation_summary(
     State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>, Q(input): Q<service::deliverable::ComparisonIn>,
 ) -> ApiResult<Response> {
@@ -5755,12 +3711,9 @@ async fn preview_recommendation_summary(
     Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(data)).into_response())
 }
 
-async fn publish_recommendation_summary(
-    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>, JsonIn(input): JsonIn<service::deliverable::PublishProviderSummaryIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| service::deliverable::publish_provider_summary(tx, u, &id, input))
+tx_handlers! {
+    write publish_recommendation_summary(Path(id): Path<String>, JsonIn(input): JsonIn<service::deliverable::PublishProviderSummaryIn>) |tx, u| service::deliverable::publish_provider_summary(tx, u, &id, input);
 }
-
 async fn read_recommendation_summary(
     State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>, Q(input): Q<service::deliverable::ProviderSummaryQuery>,
 ) -> ApiResult<Response> {
@@ -5768,19 +3721,10 @@ async fn read_recommendation_summary(
     Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(data)).into_response())
 }
 
-async fn decide_recommendations(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(id): Path<String>,
-    JsonIn(input): JsonIn<service::deliverable::ComparisonDecisionIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| service::deliverable::decide_comparison(tx, u, &id, input))
+tx_handlers! {
+    write decide_recommendations(Path(id): Path<String>, JsonIn(input): JsonIn<service::deliverable::ComparisonDecisionIn>) |tx, u| service::deliverable::decide_comparison(tx, u, &id, input);
+    read list_verification_checkpoints(Path(id): Path<String>) |tx, u| service::deliverable::verification_checkpoints(tx, u, &id);
 }
-
-async fn list_verification_checkpoints(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>) -> ApiResult {
-    read!(s, c, |tx, u| service::deliverable::verification_checkpoints(tx, u, &id))
-}
-
 async fn read_verification_proposal_receipt(
     State(s): State<PortalState>, Auth(c): Auth, Path((id, request)): Path<(String, String)>,
 ) -> ApiResult<Response> {
@@ -5795,75 +3739,18 @@ async fn read_verification_checkpoint(
     Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(item)).into_response())
 }
 
-async fn propose_verification_checkpoint(
-    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>,
-    JsonIn(b): JsonIn<service::deliverable::VerificationProposalIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| service::deliverable::propose_verification(tx, u, &id, b))
-}
-
-async fn approve_verification_checkpoint(
-    State(s): State<PortalState>, Auth(c): Auth, Path((id, checkpoint)): Path<(String, String)>,
-    JsonIn(b): JsonIn<service::deliverable::VerificationApprovalIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| service::deliverable::approve_verification(tx, u, &id, &checkpoint, b))
-}
-
-async fn delivery_evidence_options(
-    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>,
-    Q(query): Q<service::deliverable::ReferenceOptionsQuery>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| service::deliverable::evidence_reference_options(tx, &c.user, &id, query)).await)
-}
-
-async fn deliverable_submission_context(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>) -> Response {
-    private_json_response(s.store.read(move |tx| service::deliverable::submission_context(tx, &c.user, &id)).await)
-}
-
-async fn preview_deliverable_submission(
-    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>,
-    JsonIn(body): JsonIn<service::deliverable::DeliveryDraft>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| service::deliverable::preview_submission(tx, &c.user, &id, body)).await)
-}
-
-async fn submit_reviewed_delivery(
-    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>,
-    JsonIn(body): JsonIn<service::deliverable::ReviewedDeliveryIn>,
-) -> Response {
-    private_json_response(s.store.write(move |tx| service::deliverable::submit_reviewed(tx, &c.user, &id, body)).await)
-}
-
-async fn deliverable_submission_receipt(
-    State(s): State<PortalState>, Auth(c): Auth, Path((id,binding)): Path<(String,String)>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| service::deliverable::submission_receipt(tx, &c.user, &id, &binding)).await)
-}
-
-async fn review_deliverable_revision(
-    State(s): State<PortalState>, Auth(c): Auth, Path((id, revision)): Path<(String, u32)>,
-    JsonIn(body): JsonIn<service::deliverable::RevisionDecisionIn>,
-) -> Response {
-    private_json_response(s.store.write(move |tx| service::deliverable::review_revision(tx, &c.user, &id, revision, body)).await)
-}
-
-async fn get_deliverable_revision(
-    State(s): State<PortalState>, Auth(c): Auth, Path((id, revision)): Path<(String, u32)>,
-) -> Response {
-    private_json_response(s.store.read(move |tx| service::deliverable::get_revision(tx, &c.user, &id, revision)).await)
-}
-
-async fn get_deliverable(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>) -> ApiResult {
-    read!(s, c, |tx, u| service::deliverable::get(tx, u, &id))
-}
-
-async fn step_deliverable(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((id, step)): Path<(String, String)>,
-    JsonIn(b): JsonIn<service::deliverable::StepIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| service::deliverable::step(tx, u, &id, &step, b))
+tx_handlers! {
+    write propose_verification_checkpoint(Path(id): Path<String>, JsonIn(b): JsonIn<service::deliverable::VerificationProposalIn>) |tx, u| service::deliverable::propose_verification(tx, u, &id, b);
+    write approve_verification_checkpoint(Path((id, checkpoint)): Path<(String, String)>, JsonIn(b): JsonIn<service::deliverable::VerificationApprovalIn>) |tx, u| service::deliverable::approve_verification(tx, u, &id, &checkpoint, b);
+    private_read delivery_evidence_options(Path(id): Path<String>, Q(query): Q<service::deliverable::ReferenceOptionsQuery>) |tx, u| service::deliverable::evidence_reference_options(tx, u, &id, query);
+    private_read deliverable_submission_context(Path(id): Path<String>) |tx, u| service::deliverable::submission_context(tx, u, &id);
+    private_read preview_deliverable_submission(Path(id): Path<String>, JsonIn(body): JsonIn<service::deliverable::DeliveryDraft>) |tx, u| service::deliverable::preview_submission(tx, u, &id, body);
+    private_write submit_reviewed_delivery(Path(id): Path<String>, JsonIn(body): JsonIn<service::deliverable::ReviewedDeliveryIn>) |tx, u| service::deliverable::submit_reviewed(tx, u, &id, body);
+    private_read deliverable_submission_receipt(Path((id,binding)): Path<(String,String)>) |tx, u| service::deliverable::submission_receipt(tx, u, &id, &binding);
+    private_write review_deliverable_revision(Path((id, revision)): Path<(String, u32)>, JsonIn(body): JsonIn<service::deliverable::RevisionDecisionIn>) |tx, u| service::deliverable::review_revision(tx, u, &id, revision, body);
+    private_read get_deliverable_revision(Path((id, revision)): Path<(String, u32)>) |tx, u| service::deliverable::get_revision(tx, u, &id, revision);
+    read get_deliverable(Path(id): Path<String>) |tx, u| service::deliverable::get(tx, u, &id);
+    write step_deliverable(Path((id, step)): Path<(String, String)>, JsonIn(b): JsonIn<service::deliverable::StepIn>) |tx, u| service::deliverable::step(tx, u, &id, &step, b);
 }
 
 mod knowledge;
@@ -5891,14 +3778,9 @@ macro_rules! handoff_write {
     }};
 }
 
-async fn list_handoffs(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(org): Path<String>,
-) -> ApiResult {
-    read!(s, c, |tx, u| service::handoffs::list(tx, u, &org))
+tx_handlers! {
+    read list_handoffs(Path(org): Path<String>) |tx, u| service::handoffs::list(tx, u, &org);
 }
-
 async fn offer_handoff(
     State(s): State<PortalState>,
     Auth(c): Auth,
@@ -5908,14 +3790,9 @@ async fn offer_handoff(
     handoff_write!(s, c, |tx, u| service::handoffs::offer(tx, u, &org, b))
 }
 
-async fn get_handoff(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((org, id)): Path<(String, String)>,
-) -> ApiResult {
-    read!(s, c, |tx, u| service::handoffs::get(tx, u, &org, &id))
+tx_handlers! {
+    read get_handoff(Path((org, id)): Path<(String, String)>) |tx, u| service::handoffs::get(tx, u, &org, &id);
 }
-
 async fn handoff_continuation(
     State(s): State<PortalState>,
     Auth(c): Auth,
@@ -5925,31 +3802,11 @@ async fn handoff_continuation(
     Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(item)).into_response())
 }
 
-async fn prepare_handoff_continuation(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((org, id)): Path<(String, String)>,
-    JsonIn(input): JsonIn<service::handoffs::PrepareContinuationIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| service::handoffs::prepare_continuation(tx, u, &org, &id, input))
+tx_handlers! {
+    write prepare_handoff_continuation(Path((org, id)): Path<(String, String)>, JsonIn(input): JsonIn<service::handoffs::PrepareContinuationIn>) |tx, u| service::handoffs::prepare_continuation(tx, u, &org, &id, input);
+    write cancel_handoff_continuation(Path((org, id)): Path<(String, String)>, JsonIn(input): JsonIn<service::handoffs::CancelContinuationIn>) |tx, u| service::handoffs::cancel_continuation(tx, u, &org, &id, input);
+    write close_handoff_continuation(Path((org, id)): Path<(String, String)>, JsonIn(input): JsonIn<service::handoffs::CancelContinuationIn>) |tx, u| service::handoffs::close_continuation(tx, u, &org, &id, input);
 }
-
-async fn cancel_handoff_continuation(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path((org, id)): Path<(String, String)>,
-    JsonIn(input): JsonIn<service::handoffs::CancelContinuationIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| service::handoffs::cancel_continuation(tx, u, &org, &id, input))
-}
-
-async fn close_handoff_continuation(
-    State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>,
-    JsonIn(input): JsonIn<service::handoffs::CancelContinuationIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| service::handoffs::close_continuation(tx, u, &org, &id, input))
-}
-
 async fn read_closed_handoff_continuation(
     State(s): State<PortalState>, Auth(c): Auth, Path((org, id, successor)): Path<(String, String, String)>,
 ) -> ApiResult<Response> {
@@ -5957,20 +3814,10 @@ async fn read_closed_handoff_continuation(
     Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(item)).into_response())
 }
 
-async fn start_handoff_continuation(
-    State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>,
-    JsonIn(input): JsonIn<service::handoffs::StartContinuationIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| service::handoffs::start_continuation(tx, u, &org, &id, input))
+tx_handlers! {
+    write start_handoff_continuation(Path((org, id)): Path<(String, String)>, JsonIn(input): JsonIn<service::handoffs::StartContinuationIn>) |tx, u| service::handoffs::start_continuation(tx, u, &org, &id, input);
+    write finish_handoff_continuation(Path((org, id)): Path<(String, String)>, JsonIn(input): JsonIn<service::handoffs::FinishContinuationIn>) |tx, u| service::handoffs::finish_continuation(tx, u, &org, &id, input);
 }
-
-async fn finish_handoff_continuation(
-    State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>,
-    JsonIn(input): JsonIn<service::handoffs::FinishContinuationIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| service::handoffs::finish_continuation(tx, u, &org, &id, input))
-}
-
 async fn accept_handoff(
     State(s): State<PortalState>,
     Auth(c): Auth,

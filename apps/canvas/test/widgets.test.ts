@@ -3,6 +3,9 @@ import { checkWidgetData } from "@mini/sdk";
 import { checkManifest } from "@mini/sdk/vite";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import manifest from "../manifest.json";
+import { chatBoard, chatPast } from "../src/chatBoard";
+import { goneKey } from "../src/chatGone";
+import { historyRoomName } from "../src/useBoardHistory";
 import worker from "../src/worker";
 import { MAX_ROWS, READ_CAP, boardPrefixes, boardsWidget, describeBoard, summarizeBoard } from "../src/widgets";
 
@@ -117,5 +120,42 @@ describe("Canvas widget worker", () => {
     const w = await worker["canvas.widget.boards.v1"](undefined, ctx);
     expect(calls.filter((c) => c === "storage.kv.get")).toHaveLength(READ_CAP);
     expect(w.items![0]!.subtitle).toBe(`${READ_CAP}+ shapes`);
+  });
+});
+
+describe("forgetting a deleted chat's board", () => {
+  const agent = { kind: "app", appId: "dev.mini.agent" };
+  function device(initial: string[], actor: unknown = agent) {
+    const keys = new Set(initial);
+    const ctx = { ...fakeKv({}).ctx, actor, async cap(_c: string, op: string, args: { prefix?: string; keys?: string[]; key?: string }) {
+      if (op === "set") { keys.add(args.key!); return {}; }
+      if (op === "list") return { keys: [...keys].filter((k) => k.startsWith(args.prefix ?? "")) };
+      if (op !== "deleteMany" || args.keys!.length > 500) throw new Error(`unexpected ${op}`);
+      for (const k of args.keys!) keys.delete(k);
+      return { deleted: args.keys!.length };
+    } } as unknown as WorkerCtx;
+    return { keys, ctx };
+  }
+  const forget = (ctx: WorkerCtx, session: unknown) => Promise.resolve().then(() => worker["canvas.board.forget.v1"]({ session } as { session: string }, ctx));
+
+  it("removes the chat's board, its books and its moments, and no other room", async () => {
+    const mine = ["collab/v1/p/canvas.session.abc-123/meta", ...Array.from({ length: 1200 }, (_, i) => `collab/v1/p/canvas.session.abc-123/e/s:${i}`), "collab/v1/p/canvas-liveboard.abc-123/e/run", "collab/v1/p/canvas.past.chat.abc-123/e/m1"];
+    const others = ["collab/v1/p/canvas/e/s:1", "collab/v1/p/canvas-liveboard/e/run", "collab/v1/p/canvas.session.abc-1234/e/s:1", "collab/v1/p/canvas.session.bot.abc-123/e/s:1", "collab/v1/p/canvas.past.abc-123/e/m1", "collab/v1/t/w:a/o/ws/canvas/e/x"];
+    const { keys, ctx } = device([...mine, ...others]);
+    expect(await forget(ctx, "conv_abc-123")).toEqual({ forgotten: true });
+    expect([...keys]).toEqual([...others, goneKey("canvas.session.abc-123")]);
+    expect(await forget(ctx, "conv_abc-123")).toEqual({ forgotten: false });
+  });
+  it("is refused to everyone but the Agent app, an agent's run included", async () => {
+    for (const actor of [{ kind: "user" }, { kind: "app", appId: "dev.other" }, { kind: "agent", appId: "dev.mini.agent", runId: "r" }, { kind: "external" }, null]) {
+      const { keys, ctx } = device(["collab/v1/p/canvas.session.abc-123/meta"], actor);
+      await expect(forget(ctx, "conv_abc-123")).rejects.toMatchObject({ code: "forbidden" });
+      expect(keys.size).toBe(1);
+    }
+    await expect(forget(device([]).ctx, "")).rejects.toMatchObject({ code: "invalid_input" });
+  });
+  it("names the same rooms the pane opens", () => {
+    const board = chatBoard("conv_abc-123")!;
+    expect(historyRoomName(board)).toBe(chatPast(board));
   });
 });

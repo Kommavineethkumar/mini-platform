@@ -88,6 +88,32 @@ describe("Write / Split / Preview", () => {
   });
 });
 
+describe("where the panes stand", () => {
+  it("reads another note from its start, and keeps the place when the same note is saved", async () => {
+    await mount();
+    await click(tab("Split"));
+    const panes = () => [must(host.querySelector<HTMLElement>("textarea.body")), must(host.querySelector<HTMLElement>(".preview"))];
+    for (const p of panes()) p.scrollTop = 120;
+    await click(host.querySelector('.md input[type="checkbox"]') ?? undefined);
+    expect(panes().map((p) => p.scrollTop)).toEqual([120, 120]);
+    await click([...host.querySelectorAll(".item")].find((i) => i.querySelector(".title")?.textContent === "Roadmap"));
+    expect(host.querySelector(".bar .grow")?.textContent).toBe("Roadmap");
+    expect(panes().map((p) => p.scrollTop)).toEqual([0, 0]);
+  });
+
+  it("does not call a new note saved while nothing is written in it", async () => {
+    await mount();
+    await click(buttons(/^New note$/)[0]);
+    const foot = () => host.querySelector(".editor .foot")?.textContent ?? "";
+    expect(foot()).toContain("Saves as you type");
+    expect(foot()).not.toContain("Saved");
+    const field = must(host.querySelector<HTMLTextAreaElement>("textarea.body"));
+    await act(async () => { field.value = "Milk"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(foot()).not.toContain("Saves as you type");
+    expect(apiMocks.create).not.toHaveBeenCalled();
+  });
+});
+
 describe("tags and backlinks", () => {
   it("lists tag pills that filter the list", async () => {
     await mount();
@@ -568,7 +594,7 @@ describe("Trash", () => {
     expect(apiMocks.remove.mock.calls).toEqual([
       [newer.id, "local:ws_1", true, newer.trashedAt], [GONE.id, "local:ws_1", true, GONE.trashedAt],
     ]);
-    expect(sdk.toast).toHaveBeenLastCalledWith("2 reviewed notes deleted permanently");
+    expect(sdk.toast).toHaveBeenLastCalledWith("2 notes deleted permanently");
   });
 
   it("stops Empty Trash at an unconfirmed delete and rechecks without removing anything else", async () => {
@@ -608,7 +634,7 @@ describe("Trash", () => {
     await click(buttons(/^Empty Trash$/)[0]);
     await click(buttons(/^Empty Trash$/).pop());
     expect(apiMocks.remove).toHaveBeenCalledWith("n_8", "local:ws_1", true, GONE.trashedAt);
-    expect(sdk.toast).toHaveBeenLastCalledWith("1 reviewed note deleted permanently");
+    expect(sdk.toast).toHaveBeenLastCalledWith("1 note deleted permanently");
   });
 });
 

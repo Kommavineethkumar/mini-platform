@@ -76,6 +76,11 @@ function actionWords(action: string): string {
   return `${app.charAt(0).toUpperCase()}${app.slice(1)} · ${name || action}`;
 }
 
+const modeName = (mode: RecipeNoteDraft["mode"]): string => (mode === "read" ? "Read" : mode === "full" ? "Full" : "Ask");
+
+/** A problem's words, with what the engine put between backticks drawn as code (still plain text, never markup). */
+const withCode = (s: string) => s.split("`").map((part, i, all) => (i % 2 && i < all.length - 1 ? <code key={i}>{part}</code> : i % 2 ? `\`${part}` : part));
+
 const SHOW_RUNS = 5;
 
 /** A run's line under Recent runs: when, how it went, and whether the schedule started it. */
@@ -137,7 +142,7 @@ export function RunBlock({ kind, noteId, text, shared, client: given }: RunBlock
 
   const run = async (confirmed?: number[]) => {
     if (!canRun && phase !== "review") return;
-    if (kind === "recipe" && asking.length && !confirmed) { setPhase("review"); return; }
+    if (kind === "recipe" && asking.length && !confirmed) { setOpen(true); setPhase("review"); return; }
     const key = newRunKey();
     const abort = new AbortController();
     const mine = { key, abort, waiting: false };
@@ -217,6 +222,10 @@ export function RunBlock({ kind, noteId, text, shared, client: given }: RunBlock
   const stepOf = (i: number, action: string) => (recipeRun?.steps[i]?.action === action ? recipeRun.steps[i] : undefined);
   const cellOf = (i: number, cellKind: string) => (notebookRun?.cells.find((c) => c.index === i && c.kind === cellKind));
   const verdict = ran ? runVerdict(ran) : null;
+  // One run of text, so a narrow block wraps it like a sentence; the dot stays with the word before it.
+  const ranWhat = !ran ? "" : "cells" in ran ? notebookSummary(ran) : ran.summary;
+  const ranWhen = ran ? [!("cells" in ran) && ran.via === "schedule" ? "on schedule" : "", ran.at ? ago(ran.at) : ""].filter(Boolean).join("\u00a0· ") : "";
+  const askTitle = asking.length === 1 ? "This step asks you first" : "These steps ask you first";
   const region = `${words.label}: run`;
   const digest = useMemo(() => definitionDigest(text), [text]);
   const scheduleChanged = !!schedule && schedule.digest !== digest;
@@ -228,7 +237,7 @@ export function RunBlock({ kind, noteId, text, shared, client: given }: RunBlock
   return (
     <section class={`run-block${open ? "" : " closed"}`} aria-label={region} data-mini-region="editor/run" data-mini-region-label="Run block">
       <div class="run-head">
-        <Pill kind="agent" icon={kind === "recipe" ? "list" : "book"}>{words.label}</Pill>
+        <Pill icon={kind === "recipe" ? "list" : "book"}>{words.label}</Pill>
         <span class="run-sub">{words.sub}</span>
         <span class="run-actions">
           {busy
@@ -241,13 +250,27 @@ export function RunBlock({ kind, noteId, text, shared, client: given }: RunBlock
 
       <div class="run-status" role="status">
         {busy ? <><Spinner /> {phase === "stopping" ? (waiting === "stop" ? "Stop waits for your OK in Requests: your rules ask before it too." : `Stopping after the ${words.unit} that is running…`) : waiting === "run" ? "Waiting for your OK in Requests…" : `Running in ${engine.appName}…`}</>
-          : verdict && ran ? <><Pill kind={verdict.kind} dot>{verdict.text}</Pill> <span class="run-summary">{"cells" in ran ? notebookSummary(ran) : ran.summary}</span>{!("cells" in ran) && ran.via === "schedule" ? <span class="run-when"> · on schedule</span> : null}{ran.at ? <span class="run-when"> · {ago(ran.at)}</span> : null}</>
+          : phase === "review" ? <span>{asking.length === 1 ? "One step asks you before it runs." : `${asking.length} steps ask you before they run.`}</span>
+          : verdict && ran ? <><Pill kind={verdict.kind} dot>{verdict.text}</Pill> <span class="run-summary">{ranWhat}{ranWhen && <span class="run-when">{ranWhat ? `\u00a0· ${ranWhen}` : ranWhen}</span>}</span></>
           : avail === "checking" ? null
           : avail === "absent" ? null
           : <span class="muted">Not run yet</span>}
       </div>
 
       {open && <div class="run-body">
+        {/* First in the block, under the Run button that was pressed: below the steps it was out of sight. */}
+        {phase === "review" && (
+          <fieldset class="run-ask">
+            <legend class="sr-only">{askTitle}</legend>
+            <div class="run-card-title" aria-hidden="true">{askTitle}</div>
+            <ul>{asking.map((i) => <li key={i}>Step {i + 1}: {recipe?.recipe.steps[i]?.label ?? recipe?.recipe.steps[i]?.action}</li>)}</ul>
+            <div class="run-ask-actions">
+              <Button size="sm" kind="primary" onClick={() => void run(asking)}>{asking.length === 1 ? "Run it too" : "Run them too"}</Button>
+              <Button size="sm" onClick={() => void run([])}>{asking.length === 1 ? "Run without it" : "Run without them"}</Button>
+              <Button size="sm" kind="ghost" onClick={() => setPhase("idle")}>Cancel</Button>
+            </div>
+          </fieldset>
+        )}
         {avail === "unknown" && phase === "idle" && !last?.text && !failure && (
           <div class="run-note warn" role="status">
             <Icon name="warn" size={12} />
@@ -277,7 +300,7 @@ export function RunBlock({ kind, noteId, text, shared, client: given }: RunBlock
             <Icon name="warn" size={12} />
             <div>
               <div>{problems.length === 1 ? "One line needs a fix before this can run:" : `${problems.length} lines need a fix before this can run:`}</div>
-              <ul class="run-problems">{problems.slice(0, 6).map((p, i) => <li key={i}>{p.line ? `Line ${p.line}: ` : ""}{p.message}</li>)}</ul>
+              <ul class="run-problems">{problems.slice(0, 6).map((p, i) => <li key={i}>{p.line ? `Line ${p.line}: ` : ""}{withCode(p.line ? p.message : p.message.charAt(0).toUpperCase() + p.message.slice(1))}</li>)}</ul>
             </div>
           </div>
         )}
@@ -287,20 +310,8 @@ export function RunBlock({ kind, noteId, text, shared, client: given }: RunBlock
         {recipe?.recipe.prompt && (
           <Checkbox checked={background} onChange={setBackground} disabled={busy} label="Run the Agent part in the background" sub="Without opening the Agent; its answer shows here when it is done." />
         )}
-        {recipeRun?.text && <section class="run-answer" aria-label="The Agent's answer"><Clip text={recipeRun.text} label="the Agent's answer" /></section>}
+        {recipeRun?.text && <section class="run-answer" aria-label="The Agent's answer"><div class="cap" aria-hidden="true">The Agent's answer</div><Clip text={recipeRun.text} label="the Agent's answer" /></section>}
         {notebook && <NotebookParts cells={notebook.cells} cellOf={cellOf} busy={busy} />}
-
-        {phase === "review" && (
-          <fieldset class="run-ask">
-            <legend>{asking.length === 1 ? "This step asks you first" : "These steps ask you first"}</legend>
-            <ul>{asking.map((i) => <li key={i}>Step {i + 1}: {recipe?.recipe.steps[i]?.label ?? recipe?.recipe.steps[i]?.action}</li>)}</ul>
-            <div class="run-ask-actions">
-              <Button size="sm" kind="primary" onClick={() => void run(asking)}>{asking.length === 1 ? "Run it too" : "Run them too"}</Button>
-              <Button size="sm" onClick={() => void run([])}>{asking.length === 1 ? "Run without it" : "Run without them"}</Button>
-              <Button size="sm" kind="ghost" onClick={() => setPhase("idle")}>Cancel</Button>
-            </div>
-          </fieldset>
-        )}
 
         {earlier.length > 0 && (
           <section class="run-history" aria-label="Recent runs">
@@ -363,7 +374,7 @@ function RecipeParts({ recipe, inputValue, setValue, stepOf, busy }: {
             <li class="run-step tone-muted">
               <span class="run-num" aria-hidden="true">{recipe.steps.length + 1}</span>
               <div class="run-step-body">
-                <div class="run-step-top"><strong>Ask the Agent</strong><span class="run-kind">Agent · {recipe.mode === "read" ? "Read" : recipe.mode === "full" ? "Full" : "Ask"} mode</span></div>
+                <div class="run-step-top"><strong>Ask the Agent</strong><span class="run-kind">Agent · {modeName(recipe.mode)} mode</span></div>
                 <span class="run-state">{recipe.prompt.split("\n")[0]}</span>
               </div>
             </li>
@@ -372,7 +383,7 @@ function RecipeParts({ recipe, inputValue, setValue, stepOf, busy }: {
       )}
       {!recipe.steps.length && recipe.prompt && (
         <ol class="run-steps" aria-label="Steps">
-          <li class="run-step tone-muted"><span class="run-num" aria-hidden="true">1</span><div class="run-step-body"><div class="run-step-top"><strong>Ask the Agent</strong><span class="run-kind">Agent · {recipe.mode} mode</span></div><span class="run-state">{recipe.prompt.split("\n")[0]}</span></div></li>
+          <li class="run-step tone-muted"><span class="run-num" aria-hidden="true">1</span><div class="run-step-body"><div class="run-step-top"><strong>Ask the Agent</strong><span class="run-kind">Agent · {modeName(recipe.mode)} mode</span></div><span class="run-state">{recipe.prompt.split("\n")[0]}</span></div></li>
         </ol>
       )}
     </>
@@ -398,7 +409,7 @@ function NotebookParts({ cells, cellOf, busy }: { cells: { kind: "script" | "exa
               {got?.printed && <Clip mono text={got.printed.join("\n")} label={`what script ${i + 1} printed`} />}
               {got?.examples && (
                 <ul class="run-examples">
-                  {got.examples.map((e) => <li key={e.name} class={e.status === "pass" ? "tone-ok" : "tone-danger"}><Icon name={e.status === "pass" ? "check" : "x"} size={11} /> {e.name}{e.error ? `: ${e.error}` : ""}</li>)}
+                  {got.examples.map((e) => <li key={e.name} class={e.status === "pass" ? "tone-ok" : "tone-danger"}><Icon name={e.status === "pass" ? "check" : "x"} size={11} /> <span>{e.name}{e.error ? `: ${e.error}` : ""}</span></li>)}
                 </ul>
               )}
             </div>

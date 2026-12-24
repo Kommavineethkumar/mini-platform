@@ -64,6 +64,7 @@ Members of `mini` itself. The namespaces (`mini.kv`, `mini.ui` ...) have their o
 | `mini.theme: Theme` | `"light"` or `"dark"`. The SDK also toggles the `dark` class on `<html>`. |
 | `mini.settings: Record<string, unknown>` | The person's saved settings merged over the manifest defaults. Secrets read as `{set: boolean}`. |
 | `mini.collab: MiniCollab` | Collaborative rooms with personal/team isolation and role-based access: `await mini.collab.room("board")`. docs/design/collaborative-sdk-and-accessibility.md. |
+| `mini.team: TeamLook \| null` | The organisation this team workspace belongs to: its name, and its colour and logo when it chose them. Null in a personal workspace. For things that are the team's, like a report or slides; buttons and selections keep the person's accent. |
 | `mini.audience: AudienceContext` | Who is looking at widgets right now (AK9). Pass widget output through `mini.redactWidget` before drawing it. |
 | `mini.room: RoomContext \| null` | The Room the shell's window is in, told only to the Agent while the Customs lab is on (`hallway: true` with an empty id outside every Room); null otherwise. |
 | `mini.cap<T = any>(capability: string, op: string, args?: unknown): Promise<T>` | Call any capability you declared: `mini.cap("storage.kv", "get", {key})`. The typed helpers below are wrappers around this. |
@@ -102,6 +103,7 @@ Members of `mini` itself. The namespaces (`mini.kv`, `mini.ui` ...) have their o
 | `mini.duplicate: MiniDuplicate` | Answer the shell's Copy with a real duplicate: `mini.duplicate.handle(() => ({ params, title }))`. Optional. CONTRACT § 5, "Duplicating what a pane shows". |
 | `mini.surface: MiniSurface` | One surface (labs): this app's item as the same object as another app's item: `mini.surface.put(place, text, to)`. Optional. CONTRACT § 5, "One surface". |
 | `mini.seam: SeamUi` | Living seams: say that something was pasted or dropped in from outside, kinds only: `mini.seam.crossed({ kind: "link" })`, or `mini.seam.watch()` for every paste and drop the app takes. CONTRACT § 5, "Seam crossings". |
+| `mini.addOns: MiniAddOns` | The rows add-ons add to a menu of this app (`extensionPoints`), and running one: `mini.addOns.menu("editor.command")`. CONTRACT § 5. |
 | `mini.activities: MiniActivities` | Live-Activity-style entries in the top band: `mini.activities.start({id, kind, title})`. CONTRACT § 3.11. |
 | `mini.link: MiniLink` | Provide or consume a versioned interface of another app, through the shell: `mini.link.consume("voice.session", {range: "^1.0.0"})`. docs/INTEGRATION.md. |
 | `mini.messages: MiniMessages` | Team chat, |
@@ -144,6 +146,7 @@ Local events come from the shell; any other name is a **host event** (see [Conce
 | --- | --- | --- |
 | `theme` | `Theme` | `"light"` or `"dark"`. |
 | `context` | `Context` | The new context after a switch. |
+| `team` | `TeamLook \| null` | The organisation of this team workspace changed its look, or the view moved to another workspace (CONTRACT § 5 `team`); `mini.team` has the current one. |
 | `visibility` | `boolean` | `false` when the view is hidden: stop timers and animation. |
 | `rect` | `FrameRect` | The iframe's rectangle in window coordinates (after `requestRect`). |
 | `settings` | `Record<string, unknown>` | Saved settings changed. |
@@ -489,7 +492,7 @@ Everything that is the shell's to do: titles, toasts, the island, menus, opening
 | `mini.sidebar.upsert(entries: SidebarEntry[]): Promise<number>` | Add or replace entries by `id`. |
 | `mini.sidebar.remove(ids: string[]): Promise<number>` | Remove entries by id. |
 | `mini.sidebar.list(): Promise<SidebarEntry[]>` | This app's own entries. |
-| `mini.sidebar.on<K extends SidebarCommand>(command: K, fn: (args: SidebarCommandArgs[K]) => unknown): () => void` | Answer `sidebar.<command>`. Several listeners may listen to one command; the first that returns a value other than `undefined` supplies the `commandResult` output. Returns an unsubscribe function. |
+| `mini.sidebar.on<K extends SidebarCommand>(command: K, fn: (args: SidebarCommandArgs[K]) => unknown): () => void` | Answer `sidebar.<command>`. Several listeners may listen to one command; the first that returns a value other than `undefined` supplies the `commandResult` output. A view that is at work on something else answers `activate` or `create` with `{another: params}`: Mini opens another view of the app on those params and this one goes on hidden. Returns an unsubscribe function. |
 <!-- sdk:end -->
 
 <!-- sdk:begin type:SidebarEntry -->
@@ -615,6 +618,7 @@ export default defineWorker<Actions>({
 | `task?` | `string` | Agent/run id when called by an agent. |
 | `deadlineAt?` | `number` | Absolute wall-clock deadline of this invocation, in milliseconds since epoch. |
 | `cap` | `<T = any>(capability: string, op: string, args?: unknown) => Promise<T>` | Call a capability you declared in the manifest: `ctx.cap("storage.kv", "get", { key })`. |
+| `capStream?` | `(<T = any>(capability: string, op: string, args?: unknown) => AsyncIterableIterator<T>)` | The same call as `cap`, read as it comes: `for await (const chunk of ctx.capStream("model", "complete", req))`. `cap` waits for the whole stream. Leaving the loop stops the host's side. An op that answers one value gives that one value. At most 8 at once. Absent on a Mini from before it. |
 | `invoke` | `<T = unknown>(action: string, input?: unknown) => Promise<T>` | Invoke another action (yours or another app's) through the dispatcher. Resolves to the action's **output** (`const { id } = await ctx.invoke<{ id: string }>("notes.create.v1", { text })`); a denial rejects with an `Error` whose `code` is the contract error code, and a decision that does not come in time rejects with `code: "timeout"` and `detail.request` (CONTRACT § 6). Pass the output type as the type argument; it is `unknown` otherwise. |
 | `log` | `(...args: unknown[]) => void` | Write to the host log (never log secrets). |
 | `settings` | `Record<string, unknown>` | The person's saved settings merged over the manifest defaults; secrets are included. |
@@ -674,7 +678,7 @@ Three more codes are raised by the SDK itself: `not_in_mini` (no shell around th
 <!-- sdk:end -->
 
 <!-- sdk:begin type:CapabilityId -->
-`"storage.kv"` · `"storage.docs"` · `"storage.person"` · `"host.fs"` · `"host.git"` · `"host.pty"` · `"host.process"` · `"net.fetch"` · `"host.webview"` · `"vault"` · `"model"` · `"condense"` · `"actions.invoke"` · `"notify"` · `"portal.api"` · `"shell.views"` · `"activity.read"` · `"browser.data"` · `"schedule"` · `"speech"` · `"device.microphone"` · `"shell.sidebar"` · `"host.service"` · `"host.metrics"` · `"system.read"` · `"collab.messages"` · `"channels.read"` · `"channels.send"` · `"host.desktop"` · `"skills.write"`
+`"storage.kv"` · `"storage.docs"` · `"storage.person"` · `"host.fs"` · `"host.git"` · `"host.pty"` · `"host.process"` · `"net.fetch"` · `"host.webview"` · `"vault"` · `"model"` · `"condense"` · `"actions.invoke"` · `"notify"` · `"portal.api"` · `"shell.views"` · `"activity.read"` · `"browser.data"` · `"schedule"` · `"speech"` · `"device.microphone"` · `"shell.sidebar"` · `"host.service"` · `"host.metrics"` · `"system.read"` · `"collab.messages"` · `"channels.read"` · `"channels.send"` · `"host.desktop"` · `"skills.write"` · `"shell.launcher"`
 <!-- sdk:end -->
 
 ## The Vite preset

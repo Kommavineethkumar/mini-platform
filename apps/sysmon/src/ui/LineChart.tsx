@@ -9,6 +9,15 @@ import type { Series } from "../core/model";
 
 export const seriesColor = (slot: number) => (slot < 0 ? "var(--series-rest)" : `var(--s${slot + 1})`);
 
+/** A dash per slot, so two lines are told apart by their shape as well as their hue; "Everything else" is the finest dots. */
+const DASH = ["", "8 4", "3 4", "10 4 2 4", "14 4"];
+export const seriesDash = (slot: number): string | undefined => (slot < 0 ? "1 4" : DASH[slot % DASH.length]) || undefined;
+
+/** The short piece of a series' own line that names it in the legend and the tooltip. */
+const Key = ({ slot }: { slot: number }) => (
+  <svg class="key" viewBox="0 0 26 6" width="26" height="6" aria-hidden="true"><line x1="1" x2="25" y1="3" y2="3" stroke={seriesColor(slot)} stroke-dasharray={seriesDash(slot)} /></svg>
+);
+
 interface Props {
   times: number[];
   series: Series[];
@@ -117,7 +126,7 @@ export function LineChart({ times, series, format, floor, label, height = 180 }:
           <text key={i} class="axis" x={xAt(b, i, n)} y={height - 6} text-anchor={k === 0 ? "start" : k === xTicks.length - 1 ? "end" : "middle"}>{k === xTicks.length - 1 ? "now" : ago(times[i]!, x1)}</text>
         ))}
         {area !== null && series[0] && <path class="area" d={area} fill={seriesColor(series[0].slot)} />}
-        {lines.map((l) => <path key={l.id} class="line" d={l.d} stroke={seriesColor(l.slot)} />)}
+        {lines.map((l) => <path key={l.id} class="line" d={l.d} stroke={seriesColor(l.slot)} stroke-dasharray={series.length > 1 ? seriesDash(l.slot) : undefined} />)}
         {n > 0 && series.map((s) => {
           const i = at ?? n - 1;
           const v = s.values[i];
@@ -130,7 +139,7 @@ export function LineChart({ times, series, format, floor, label, height = 180 }:
           <div class="tip-t">{clock(times[at]!)} · {ago(times[at]!, x1)}</div>
           {series.map((s) => (
             <div class="tip-r" key={s.id}>
-              <i class="key" style={{ background: seriesColor(s.slot) }} />
+              {series.length > 1 && <Key slot={s.slot} />}
               <b class="num">{s.values[at] === null || s.values[at] === undefined ? "–" : format(s.values[at]!)}</b>
               <span class="muted">{s.name}</span>
             </div>
@@ -147,7 +156,7 @@ export function Legend({ series, format }: { series: Series[]; format: (v: numbe
   return (
     <ul class="legend" aria-label="Series">
       {series.map((s) => (
-        <li key={s.id}><i class="key" style={{ background: seriesColor(s.slot) }} /><span>{s.name}</span><b class="num">{format(s.current)}</b></li>
+        <li key={s.id}><Key slot={s.slot} /><span>{s.name}</span><b class="num">{format(s.current)}</b></li>
       ))}
     </ul>
   );

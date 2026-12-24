@@ -129,9 +129,16 @@ export function SettingsPage(props: PageProps) {
   const [jump, setJump] = useState<{ section: string; row: string; n: number; focus?: boolean } | null>(() => (props.params?.row ? { section: fromRoute, row: String(props.params.row), n: 0 } : null));
   // A row named by a link from another section (Privacy's "Where your data lives" → About) arrives as a new route, not a search pick.
   const routeRow = props.params?.row ? String(props.params.row) : "";
+  // The same row asked for again (picked twice in the command bar) carries a new `rowAt`, and jumps again.
+  const rowAt = typeof props.params?.rowAt === "number" ? props.params.rowAt : 0;
+  const lastRowAt = useRef(rowAt);
   useEffect(() => {
-    if (routeRow) setJump((j) => (j && j.section === fromRoute && j.row === routeRow ? j : { section: fromRoute, row: routeRow, n: Date.now() }));
-  }, [fromRoute, routeRow]);
+    const again = rowAt > 0 && rowAt !== lastRowAt.current;
+    lastRowAt.current = rowAt;
+    if (!routeRow) return;
+    setJump((j) => (!again && j && j.section === fromRoute && j.row === routeRow ? j : { section: fromRoute, row: routeRow, n: Date.now() }));
+    setDrill("page"); // a narrow Settings may be showing its list, also when the section is the same
+  }, [fromRoute, routeRow, rowAt]);
   const body = useRef<HTMLDivElement>(null);
   useNavScrollCue(body);
   const sectionBox = useRef<HTMLDivElement>(null);

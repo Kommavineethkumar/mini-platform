@@ -13,6 +13,8 @@ export interface FrameCtx {
   context?: Context;
   /** True once the app said `hello` and got `init`. */
   ready: boolean;
+  /** When it last became ready (`performance.now()`). An app may take a moment more to register its handlers. */
+  readyAt?: number;
   /** True when the app advertised `bundle: 1` on `hello` and already received look/appearance/state inside `init`. */
   bundledInit?: boolean;
   /** Called for every validated message except `commandResult` (handled here). */
@@ -143,6 +145,8 @@ const REFUSALS = new Map<string, (re: string) => Parameters<typeof post>[1]>([
   ["intent.send", (re) => ({ type: "intent.result", re, ok: false, handler: null, error: { code: "invalid_input", message: REFUSED } })],
   ["contextMenu", (re) => ({ type: "commandResult", re, error: { code: "invalid_input", message: REFUSED } })],
   ["ui/engineAction", (re) => ({ type: "ui/engineAction.result", re, ok: false, error: REFUSED })],
+  ["addons.menu", (re) => ({ type: "addons.menu.result", re, items: [] })],
+  ["addons.run", (re) => ({ type: "addons.run.result", re, ok: false, error: { code: "invalid_input", message: "That is too much to hand to an add-on." } })],
   ["room.ask", (re) => ({ type: "room.ask.result", re, ok: false, reason: "refused" })],
 ]);
 
@@ -241,6 +245,7 @@ export function onFrameReady(fn: (ctx: FrameCtx) => void): () => void {
 }
 
 export function markReady(ctx: FrameCtx) {
+  if (!ctx.ready) ctx.readyAt = performance.now();
   ctx.ready = true;
   const w = ctx.readyWaiters.splice(0);
   w.forEach((f) => f());

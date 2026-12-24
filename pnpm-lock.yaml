@@ -29,6 +29,12 @@ importers:
 
   apps/agent:
     dependencies:
+      '@mini/boardkit':
+        specifier: workspace:*
+        version: link:../../ui/boardkit
+      '@mini/deck':
+        specifier: workspace:*
+        version: link:../../ui/deck
       '@mini/genui':
         specifier: workspace:*
         version: link:../../ui/genui
@@ -153,6 +159,12 @@ importers:
 
   apps/canvas:
     dependencies:
+      '@mini/boardkit':
+        specifier: workspace:*
+        version: link:../../ui/boardkit
+      '@mini/deck':
+        specifier: workspace:*
+        version: link:../../ui/deck
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
@@ -487,6 +499,9 @@ importers:
 
   apps/notes:
     dependencies:
+      '@mini/deck':
+        specifier: workspace:*
+        version: link:../../ui/deck
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
@@ -900,8 +915,29 @@ importers:
 
   sdk/types: {}
 
+  ui/boardkit:
+    devDependencies:
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: 3.2.7
+        version: 3.2.7(@types/node@26.6.6)(happy-dom@21.0.4)
+
+  ui/deck:
+    devDependencies:
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: 3.2.7
+        version: 3.2.7(@types/node@26.6.6)(happy-dom@21.0.4)
+
   ui/genui:
     dependencies:
+      '@mini/deck':
+        specifier: workspace:*
+        version: link:../deck
       '@mini/kit':
         specifier: workspace:*
         version: link:../kit

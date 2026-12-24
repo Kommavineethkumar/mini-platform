@@ -13,6 +13,8 @@ import type { AppKind, Extends, PackBlock } from "./kinds";
 export * from "./kinds";
 // Language packs (CR IDE4): the `pack.languagePack` block and its checker, in ./languagePack.
 export * from "./languagePack";
+export * from "./extensionPoints"; // where an app lets add-ons in, and what they add (D25)
+import type { AddOnMenuItem, ExtensionPoint } from "./extensionPoints";
 import type { CatalogWidget, WidgetExt } from "./widgets";
 export * from "./widgets";
 // Surfaces and `system.read` (AK7, AK7b): the `surfaces` block, per-surface needs, StatusData. Rules in ./surfaces.
@@ -26,6 +28,7 @@ export * from "./topbar";
 // Commands and screens in the launcher: ./launcher.
 import type { LauncherBlock } from "./launcher";
 export * from "./launcher";
+export * from "./launcherSettings"; // what a person changed about it
 // Background work (AK11) and the host event allowlist (AK11, AK18): ./background, ./eventsAllowlist.
 import type { BackgroundBlock } from "./background";
 export * from "./background";
@@ -101,7 +104,7 @@ export type FsEncoding = "utf8" | "base64";
 export interface FsReadRangeOptions { offset: number; length: number; encoding?: FsEncoding }
 export interface FsReadRange { size: number; offset: number; length: number; eof: boolean; data: string; encoding: FsEncoding }
 export interface FsByteRange { start: number; end: number }
-export interface SettingDef { key: string; type: "string" | "number" | "boolean" | "enum" | "secret"; title: string; description?: string; options?: string[]; default?: unknown }
+export interface SettingDef { key: string; type: "string" | "number" | "boolean" | "enum" | "secret" | "json"; title: string; description?: string; options?: string[]; default?: unknown; min?: number; max?: number }
 
 import type { CAPABILITY_IDS } from "./capabilities";
 export * from "./capabilities"; // the capability list and what each means to a person, shared by the shell and Builder
@@ -163,7 +166,9 @@ export interface Manifest {
   kind?: AppKind;
   /** Plugins and packs: the host app extension points this package attaches to. */
   extends?: Extends[];
-  /** Plugins: what the package adds to each extension point, keyed by point id (validated against the point by AK2). */
+  /** Apps: where add-ons may add something (`./extensionPoints`). An add-on names one of these points in its own `extends`. */
+  extensionPoints?: ExtensionPoint[];
+  /** Plugins: what the package adds to each extension point, keyed by point id. The shell checks it against the point. */
   contributes?: Record<string, unknown>;
   /** Extensions: the WebExtension that runs inside a browser engine (shape settled by AK12). */
   webExtension?: Record<string, unknown>;
@@ -820,8 +825,23 @@ export type HostEvent<K extends keyof HostEventMap = keyof HostEventMap> = MiniE
 
 // Contexts tree (GET /api/v1/contexts)
 export interface ProjectNode { id: string; name: string; role: string }
-export interface WorkspaceNode { id: string; /** Raw Portal ID from the Host; never inferred from a display name or slug. */ portalId?: string; name: string; slug?: string; role: string; projects: ProjectNode[] }
-export interface OrgNode { id: string; name: string; slug?: string; role: string; workspaces: WorkspaceNode[] }
+export interface WorkspaceNode { id: string; /** Raw Portal ID from the Host; never inferred from a display name or slug. */ portalId?: string; name: string; slug?: string; role: string; projects: ProjectNode[]; /** The folder it has on this computer (D104). Only this host knows it. */ folder?: string }
+export interface OrgNode {
+  id: string; name: string; slug?: string; role: string; workspaces: WorkspaceNode[];
+  /** The organisation's own look, when it chose one: `#rrggbb`, and an SVG to show as a picture only (never put into a page as markup). */
+  color?: string; logoSvg?: string;
+}
+/**
+ * The organisation a team workspace belongs to, as an app may show it (CONTRACT § 5 `team`): on a report, a slide, a page it
+ * shares. It marks what is the team's; the person's accent stays the colour of buttons and selections (DECISIONS D150).
+ */
+export interface TeamLook {
+  name: string;
+  /** `#rrggbb`. */
+  color?: string;
+  /** An SVG. Show it as a picture (`<img>` with a `data:` address), never as markup. */
+  logoSvg?: string;
+}
 export interface AccountNode { id: string; portalUrl: string; user: { id: string; email: string; name: string }; orgs: OrgNode[]; status?: string }
 export interface ContextsTree { local: { id: string; name: string; folder?: string }[]; accounts: AccountNode[]; active: Context }
 
@@ -887,7 +907,7 @@ export type BridgeMessage =
   | { mini: 1; type: "hello"; id?: string; doc?: string; handoff?: 1 }
   // `view.resume`: the params were already applied by an earlier document of this view; `view.handoff`: the id of a
   // pop-out handoff in `params` that no document has completed yet (answer it with `handoff.done` once applied).
-  | { mini: 1; type: "init"; hostUrl: string; token: string; app: { id: string; version: string }; view: { id: string; instance: string; slot: Slot; params?: unknown; resume?: boolean; handoff?: string }; context: Context; theme: "light" | "dark"; settings: Record<string, unknown>; eventMux?: boolean; liveOverlays?: boolean; re?: string }
+  | { mini: 1; type: "init"; hostUrl: string; token: string; app: { id: string; version: string }; view: { id: string; instance: string; slot: Slot; params?: unknown; resume?: boolean; handoff?: string }; context: Context; team?: TeamLook; theme: "light" | "dark"; settings: Record<string, unknown>; eventMux?: boolean; liveOverlays?: boolean; re?: string }
   // Shell-multiplexed host events (100+ apps sharing the shell's single `/api/v1/events` WebSocket).
   | { mini: 1; type: "events.sub"; types: string[] }
   | { mini: 1; type: "host.event"; event: MiniEvent }
@@ -896,6 +916,8 @@ export type BridgeMessage =
   // Whether this document now has a handoff completion consumer (`mini.onViewParams`), when that changed after `hello`.
   | { mini: 1; type: "handoff.mode"; complete: boolean }
   | { mini: 1; type: "setTitle"; title: string; subtitle?: string }
+  /** The sidebar row this view shows now, or null (CONTRACT § 5): two views of one app publish one list, so its `active` cannot say which. */
+  | { mini: 1; type: "sidebar.shows"; id: string | null }
   | { mini: 1; type: "island"; state: string; text: string; progress?: number }
   // `context` opens the view in another workspace the person has (the shell switches to it first; CONTRACT § 5).
   // `undoName` (this app's own views and Mini's pages): the shell says "Opened “name” in a pane", with Undo while the panes
@@ -989,6 +1011,9 @@ export type BridgeMessage =
   // keeps only known names with safe values.
   | { mini: 1; type: "pack"; tokens: Record<string, string> | null; layout?: { field?: "top" | "bottom" | "island" } | null; frame?: string | null; look?: { c: Record<string, string>; m: string[] } }
   | { mini: 1; type: "context"; context: Context }
+  // The organisation of this team workspace changed its name, colour or logo, or the frame moved to another workspace: `null` in a
+  // personal one. `init` carries `team` when there is one. `mini.team` and `mini.on("team")`.
+  | { mini: 1; type: "team"; team: TeamLook | null }
   | { mini: 1; type: "visibility"; visible: boolean }
   | { mini: 1; type: "rect"; x: number; y: number; w: number; h: number; re?: string }
   | { mini: 1; type: "settings"; settings: Record<string, unknown> }
@@ -1084,6 +1109,8 @@ export type BridgeMessage =
   | { mini: 1; type: "surface.unlink"; id: string; why: "copy" | "deleted" }
   | { mini: 1; type: "surface.open"; id: string; app: string }
   | { mini: 1; type: "surface.restore"; id: string; place: { scope: string; item: string; where: string; params: Record<string, string> } }
+  | { mini: 1; type: "surface.long"; id: string; long: boolean }
+  | { mini: 1; type: "surface.choose"; id: string; rev: number; pick: number }
   // Shell → app while the person points at parts of Mini (`./pointParts`, CONTRACT § 5 "Pointing at an app's parts"): look at (x, y) in the
   // frame's viewport; `point.end` when pointing stops. App → shell: the named part there and its settings section, or `part: null`. Optional.
   | { mini: 1; type: "point.at"; x: number; y: number; seq: number }
@@ -1133,6 +1160,11 @@ export type BridgeMessage =
   // the app the send was made, read from `mini.seam.place` (ids only, `./seam` `parseSeamPlace`), for the seam's ledger to lead back to.
   | { mini: 1; type: "intent.send"; id: string; intent: string; data: unknown; choose?: boolean; place?: Record<string, string | number | boolean> }
   | { mini: 1; type: "intent.result"; re: string; ok: boolean; handler: string | null; output?: unknown; error?: MiniError; status?: string }
+  // Add-ons (CONTRACT § 5 "Add-ons in an app's menu"): the rows add-ons add to one of the app's own points, and running one of them.
+  | { mini: 1; type: "addons.menu"; id: string; point: string }
+  | { mini: 1; type: "addons.menu.result"; re: string; items: AddOnMenuItem[] }
+  | { mini: 1; type: "addons.run"; id: string; point: string; item: string; input: unknown }
+  | { mini: 1; type: "addons.run.result"; re: string; ok: boolean; output?: unknown; error?: MiniError }
   // Microphone bridge (CONTRACT § 5): apps declaring `device.microphone` (and holding an allow grant) record through the shell.
   | { mini: 1; type: "mic.start"; id: string; deviceId?: string; maxMs?: number; levelHz?: number }
   | { mini: 1; type: "mic.stop"; id: string }

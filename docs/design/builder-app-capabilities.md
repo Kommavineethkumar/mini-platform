@@ -75,9 +75,12 @@ depth and a clear early error, not a fence: a hostile script could tamper with t
 
 The preview runs the app in a sandboxed frame with no network (`default-src 'none'`) and no host.
 
-- **`mini.fetch` in the preview** always rejects with "Live data shows once the app is added to Mini. This preview
-  cannot reach the internet." Builder holds no `net.fetch` to lend, and routing the call through Builder would let a
-  draft reach sites nobody has reviewed.
+- **`mini.fetch` and `mini.use` in the preview** answer with a sample the app brings for that address or action
+  (`<script type="application/json" data-mini-sample="https://…">`, `samples.ts`), and the page then says "Sample data. The
+  real data shows once the app is in your Mini." Without one they reject with "Live data shows once the app is added to
+  Mini. This preview cannot reach the internet." The test run uses the samples too, so a worked example about live data can be
+  tried, except in its last pass, which checks that the app copes when a site is away. An installed app never uses them. A
+  sample is what the model remembers of a site's answer: it does not prove that the site still answers that way.
 - **`mini.ask` in the preview** is answered by Builder's own model (Builder's manifest has `model`) over the preview's
   message channel, only when the app's kept permissions include the AI model (the person pressed Allow). Builder
   bounds it: one question at a time, 20 per loaded preview, 600 tokens an answer, thinking off. Elsewhere (Rapid, Fan
@@ -117,3 +120,17 @@ The preview runs the app in a sandboxed frame with no network (`default-src 'non
   same attribute-by-attribute parser, so a script the browser runs is never taken for a data block.
 - **The person's words are cut at a quarter of the token budget** (`fitAsk`), so a pasted document cannot push a prompt
   past 16,000 tokens. A repair turn on a very large app can still exceed it: it resends the file and the failed reply.
+
+## An app an agent asks for
+
+`builder.draft.create.v1` keeps what the person asked their agent for (up to 2,000 characters) as `asked` in a new draft. It builds
+nothing and asks no model. When the person opens the draft, Start has the words in its box with the note "An agent wrote this for
+you", and Make it builds the app in that same draft. The press is theirs because a build uses their model, and because the words may
+come from something the agent read. A page laid out with blocks, and a copy of Builder with no model, keep the template draft.
+
+## Printing
+
+`await mini.print(element, title)` prints one part of the page, or saves it as a PDF from the computer's print window
+(`core/app/print.ts`). Everything around the element is hidden for the print, the paper is white in dark mode too, and buttons and
+anything marked `data-no-print` stay out. It needs no permission: the print window is the person's own. In the test run a press on
+Print counts as printed and opens nothing. Where a page cannot print (no `beforeprint` follows), the same part is saved as an HTML file.

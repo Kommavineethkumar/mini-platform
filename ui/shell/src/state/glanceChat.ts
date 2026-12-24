@@ -2,14 +2,16 @@
 // last made (a note, an app draft). The main shell owns both (state/glanceAsk.ts) and publishes them inside the glance model, so the
 // menu bar window keeps nothing: closed and opened again, or rebuilt, it shows the same conversation. No signals, no host calls.
 
+import type { GlanceFileMark } from "./glanceFiles";
+
 /** Where the box sends words: Mini's agent, the Builder (a draft from one sentence) or Notes. */
 export type GlanceAskTo = "agent" | "builder" | "notes";
 export const GLANCE_ASK_TO: readonly GlanceAskTo[] = ["agent", "builder", "notes"];
 
-/** The desktop drops a message over 8 KB (crates/mini-desktop/src/ipc.rs `MAX_BODY`), counted in bytes: room is left for the envelope. */
+/** The words of one message, in bytes: the desktop drops one over 8 KB (`MAX_BODY` in crates/mini-desktop/src/ipc.rs) unless files come with it. */
 export const GLANCE_ASK_BYTES = 6000;
-/** The Builder reads one sentence of at most this many characters (`builder.draft.create.v1`). */
-export const GLANCE_BUILD_MAX = 600;
+/** The Builder reads a request of at most this many characters (`builder.draft.create.v1`). */
+export const GLANCE_BUILD_MAX = 2000;
 export const GLANCE_TURNS_MAX = 12;
 export const GLANCE_TURN_TEXT_MAX = 6000;
 /** The conversation's share of a published model, which the desktop takes up to 33 KB of (`MAX_RUNTIME_BODY` in crates/mini-desktop/src/ipc.rs). */
@@ -20,9 +22,11 @@ export interface GlanceTurn {
   id: string;
   who: "you" | "mini";
   text: string;
+  /** What was sent with the words, by name only. */
+  files?: GlanceFileMark[];
   /** Mini's turns only. */
   state?: GlanceTurnState;
-  /** While working: the step the run is on, in plain words. */
+  /** While working: the step the run is on, in plain words. `text` is then what is written so far. */
   line?: string;
   /** While working with a plan: how far it is. */
   done?: number;
@@ -30,7 +34,11 @@ export interface GlanceTurn {
   /** The text was cut to fit; the whole answer is in the Agent. */
   cut?: true;
 }
+/** A bot to talk to: its name, the line it is known by, and what its avatar is drawn from. */
+export interface GlanceBot { id: string; title: string; line?: string; look: { seed: string; hue?: number; glyph?: string } }
 export interface GlanceChat {
+  /** Whose chat it is, when it is one of the person's bots. Absent: Mini's own. */
+  with?: GlanceBot;
   turns: GlanceTurn[];
   busy?: boolean;
   /** The Agent keeps this conversation, so it can be opened there. */
@@ -105,6 +113,21 @@ function parts(line: string): AnswerPart[] {
   }
   if (at < src.length) out.push({ text: src.slice(at) });
   return out.length ? out : [{ text: "" }];
+}
+
+/** An answer cut mid-word: its last line without the marks that have not been closed yet, so none of them shows while it is written. */
+export function closeOpenMarks(text: string): string {
+  if ((text.match(/^\s*```/gm) ?? []).length % 2) return text;
+  const at = text.lastIndexOf("\n") + 1;
+  let line = text.slice(at);
+  if (/^\s*(\d{1,3}[.)]?|[-*•]|#{1,6}|`{1,3})\s*$/.test(line)) return text.slice(0, at);
+  line = line.replace(/\[([^[\]]*)(\](\([^)\s]*)?)?$/, "$1");
+  if ((line.match(/`/g) ?? []).length % 2) line = line.endsWith("`") ? line.slice(0, -1) : `${line}\``;
+  else {
+    line = line.replace(/([^*]|^)\*$/, "$1");
+    if ((line.match(/\*\*/g) ?? []).length % 2) line = line.endsWith("**") ? line.slice(0, -2) : `${line.trimEnd()}**`;
+  }
+  return text.slice(0, at) + line;
 }
 
 /** The answer's Markdown as a few plain shapes: paragraphs, headings, lists and code. Anything else stays as it was written. */

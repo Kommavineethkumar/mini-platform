@@ -15,6 +15,7 @@ import { commit, MAX_PLAN_CHARS, withApp } from "./history";
 import { applyStyle, DEFAULT_STYLE, readStyle, type Style } from "./look";
 import { appSites, deriveCaps } from "./permissions";
 import {
+  appNow,
   CHANGE_PLAN_MAX_TOKENS,
   changePlanMessages,
   cleanChangePlan,
@@ -38,7 +39,7 @@ import {
   createMessages,
   pageText,
   editMessages,
-  BUILD_PROMPT_TOKEN_BUDGET,
+  EDIT_PROMPT_TOKEN_BUDGET,
   estimateTokens,
   isSmallMemory,
   MAX_POLISH_FINDINGS,
@@ -503,7 +504,7 @@ async function planBrief(request: TurnRequest): Promise<{ brief?: string; questi
 async function planChange(request: TurnRequest, brief: string): Promise<string | undefined> {
   request.emit(PROGRESS.planningChange);
   try {
-    const reply = await stream(request, changePlanMessages(brief, request.ask, request.appNotes, catalogText(request.actions, request.ask, true)), "", false, CHANGE_PLAN_MAX_TOKENS, PLANNING_THINKING);
+    const reply = await stream(request, changePlanMessages(brief, request.ask, request.appNotes, catalogText(request.actions, request.ask, true), appNow(request.draft.app?.html ?? "")), "", false, CHANGE_PLAN_MAX_TOKENS, PLANNING_THINKING);
     return cleanChangePlan(reply) ?? undefined;
   } catch (e) {
     if (e instanceof Stopped || e instanceof ModelAccessError || request.signal.aborted) throw e;
@@ -561,7 +562,7 @@ function withTrace(messages: PromptMessage[], rules: string): PromptMessage[] {
   const last = messages[messages.length - 1];
   if (last?.role !== "user") return messages;
   const traced = [...messages.slice(0, -1), { ...last, content: `${last.content}\n\n${reviewTrace(rules)}` }];
-  return traced.reduce((n, m) => n + estimateTokens(m.content), 0) <= BUILD_PROMPT_TOKEN_BUDGET ? traced : messages;
+  return traced.reduce((n, m) => n + estimateTokens(m.content), 0) <= EDIT_PROMPT_TOKEN_BUDGET ? traced : messages;
 }
 
 /** Stream one reply, emitting progress on the person's own turn. Model errors are thrown. */

@@ -1,11 +1,12 @@
-// The desk at this hour (labs.deskhour; docs/design/mini-vision/start.html#desk, CRITIQUE.md row "start | The desk at this
-// hour"; CRITIQUE's consolidation: "the desk scene is a skin of The next thing"). The start page (the first empty pane)
-// becomes a quiet scene of a desk whose light follows the hour on this device's clock: morning light, afternoon, the
-// evening lamp, night. The things on the desk are real: the one next thing (state/nextThing.ts) as a note, today's next
-// Schedule event as a card, the rest of today's Schedule as sticky notes (with Mise en place or The next thing on), a kept
-// Cairn stone, a mug when a break is due, the season on now as a wall calendar (labs.seasons), the pane the Ambient rim
-// lights (labs.rim) as the laptop, and the Agent as a plant (idle, working, waiting on you). Each opens with one press;
-// nothing runs on its own.
+// The desk at this hour (labs.deskhour): the home page (frame/Home.tsx) in the light of the hour, with the day's list. The
+// light follows this device's clock (morning, afternoon, evening, night) and the sun, then the moon, crosses a small arc
+// beside the greeting. The list is real: what is still to come on today's Schedule (the rest of the day with Mise en place or
+// The next thing on), a pane the Ambient rim lights (labs.rim), a kept Cairn stone, a break when one is due and the season on
+// now (labs.seasons). Each opens with one press; nothing runs on its own. The one next thing has its own card on the page
+// (frame/NextThingCard.tsx), so here it only keeps its meeting or stone from being listed twice.
+//
+// It began as a drawn desk (docs/design/mini-vision/start.html#desk) whose window, floor and plant took most of the page and
+// left the useful part in the middle; what stood on the desk is now this list (docs/design/home.md).
 //
 // Pure: no DOM, no signals, no network. The store (state/deskHourStore.ts) gathers the inputs; frame/DeskHour.tsx draws.
 import { LATE_MS, type MiseEvent } from "./mise";
@@ -20,17 +21,18 @@ export const PHASE_START: Record<DeskPhase, number> = { morning: 5 * 60, afterno
 /** The sun crosses the window from 6:00 to 20:00. */
 export const SUNRISE_MIN = 6 * 60;
 export const SUNSET_MIN = 20 * 60;
-/** Where the light stands in each phase when it must not drift (reduced motion): 9:00, 14:30, 19:00; the moon at night. */
-export const STILL_MIN: Record<DeskPhase, number> = { morning: 9 * 60, afternoon: 14 * 60 + 30, evening: 19 * 60, night: 0 };
+/** Where the light stands in each phase when it must not drift (reduced motion): 9:00, 14:30, 19:00, and 1:00 at night. */
+export const STILL_MIN: Record<DeskPhase, number> = { morning: 9 * 60, afternoon: 14 * 60 + 30, evening: 19 * 60, night: 60 };
 
-/** The scene's window, in its own units: the sun and moon are placed inside it. */
-export const WINDOW_W = 200;
-export const WINDOW_H = 160;
+/** The sky the sun and moon cross, in the arc's own units (its drawing is this many pixels too). */
+export const SKY_W = 120;
+export const SKY_H = 44;
+/** Where the ground is: a body on this line is rising or setting. */
+export const SKY_GROUND = 36;
 
 /** Minutes after local midnight of `t`, by this device's clock. */
 export const minuteOfDay = (t: number) => { const d = new Date(t); return d.getHours() * 60 + d.getMinutes(); };
 const dayKey = (t: number) => { const d = new Date(t); return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); };
-const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 
 /** Which phase of the day a minute after midnight is in. */
 export function deskPhase(minute: number): DeskPhase {
@@ -41,66 +43,55 @@ export function deskPhase(minute: number): DeskPhase {
   return "morning";
 }
 
-/** The scene, in a few words: what the light is doing. */
-export const PHASE_WORDS: Record<DeskPhase, string> = { morning: "Morning light", afternoon: "Afternoon light", evening: "Evening, the lamp is on", night: "Night, the lamp is on" };
-/** "this morning", for sentences. */
-export const PHASE_WHEN: Record<DeskPhase, string> = { morning: "this morning", afternoon: "this afternoon", evening: "this evening", night: "tonight" };
+export const PHASE_WORDS: Record<DeskPhase, string> = { morning: "Morning", afternoon: "Afternoon", evening: "Evening", night: "Night" };
 
 export interface Light {
-  /** The sun (day) or the moon (night), in window units. */
+  /** The sun (day) or the moon (night), in the sky's units. */
   body: "sun" | "moon";
   x: number;
   y: number;
 }
 
-/** The sun on its arc at `minute`: low on the left at sunrise, high at midday, low on the right at sunset. */
-function sunAt(minute: number): Light {
-  const f = clamp01((minute - SUNRISE_MIN) / (SUNSET_MIN - SUNRISE_MIN));
-  return { body: "sun", x: Math.round((20 + f * (WINDOW_W - 40)) * 10) / 10, y: Math.round((WINDOW_H - 24 - Math.sin(Math.PI * f) * (WINDOW_H - 60)) * 10) / 10 };
-}
-const MOON: Light = { body: "moon", x: WINDOW_W - 52, y: 40 };
+const round = (v: number) => Math.round(v * 10) / 10;
+/** A point of the arc, `f` of the way across: on the ground at either end, highest in the middle. */
+export const arcAt = (f: number): { x: number; y: number } => ({ x: round(8 + f * (SKY_W - 16)), y: round(SKY_GROUND - Math.sin(Math.PI * f) * (SKY_GROUND - 8)) });
+/** The arc as an SVG path. */
+export const ARC_PATH = `M${Array.from({ length: 25 }, (_, i) => { const p = arcAt(i / 24); return `${p.x} ${p.y}`; }).join("L")}`;
 
+const DAY_MIN = SUNSET_MIN - SUNRISE_MIN;
 /**
- * Where the light stands. `still` (reduced motion) keeps it at one place per phase, so it never drifts; otherwise the sun
- * follows the minute. The moon never moves.
+ * Where the light stands: the sun from 6:00 to 20:00, then the moon until 6:00, each low on the left when it rises, high
+ * half way and low on the right when it sets. `still` (reduced motion) keeps it at one place per phase, so it never drifts.
  */
 export function lightAt(minute: number, still = false): Light {
-  const phase = deskPhase(minute);
-  if (phase === "night") return MOON;
-  const m = still ? STILL_MIN[phase] : minute;
-  if (m < SUNRISE_MIN || m > SUNSET_MIN) return MOON; // before sunrise or after sunset, the moon is out
-  return sunAt(m);
+  const m = still ? STILL_MIN[deskPhase(minute)] : minute;
+  if (m >= SUNRISE_MIN && m <= SUNSET_MIN) return { body: "sun", ...arcAt((m - SUNRISE_MIN) / DAY_MIN) };
+  return { body: "moon", ...arcAt(((m - SUNSET_MIN + 1440) % 1440) / (1440 - DAY_MIN)) };
 }
 
-// ------------------------------------------------------------------ the things on the desk
+// ------------------------------------------------------------------ the day's list
 
 /** A Cairn stone as the desk needs it (state/cairn.ts `Stone`). */
 export interface DeskStone { id: string; title: string; app: string; state: "draft" | "kept" | "dissolved"; createdAt: number; keptAt?: number }
 /** The pane the Ambient rim lights most (state/rim.ts). */
 export interface DeskRim { paneId: string; app: string; kind: RimKind }
 
-/** One of today's Schedule items, as a sticky note. A private one is never named. */
-export interface DeskSticky { eventId: string; start: number; when: string; title: string; private: boolean }
 /** Why a break is due: a long stretch at the desk, or a focus block that just ended. `minutes`: how long it ran. */
 export interface DeskBreak { why: "stretch" | "focus"; minutes: number }
-/** The Agent, as the plant: idle, working on a run, or waiting on you (a run waits, or it asked something). */
-export type AgentMood = "idle" | "working" | "waiting";
-export interface DeskAgent { mood: AgentMood; /** The run a press opens (the waiting one first), when there is one. */ runId?: string }
 
 export type DeskObject =
-  | { kind: "plant"; mood: AgentMood; runId?: string }
-  | { kind: "note"; thing: NextThing }
-  | { kind: "event"; eventId: string; start: number; when: string; title: string; private: boolean }
-  | { kind: "stickies"; notes: DeskSticky[] }
+  | { kind: "pane"; paneId: string; app: string; rim: RimKind }
+  | { kind: "event"; eventId: string; start: number; time: string; when: string; title: string; private: boolean }
+  | { kind: "break"; why: DeskBreak["why"]; minutes: number }
   | { kind: "stone"; stoneId: string; title: string; app: string }
-  | { kind: "mug"; why: DeskBreak["why"]; minutes: number }
-  | { kind: "calendar"; season: string; day: string }
-  | { kind: "laptop"; paneId: string; app: string; rim: RimKind };
+  | { kind: "season"; season: string };
 
 export interface DeskInput {
   now: number;
-  /** The one next thing (null when there is none, or its card would not show). */
+  /** The one next thing, which has its own card (null when there is none, or its card would not show). */
   next: NextThing | null;
+  /** The event another card on the page already offers (Mise en place's): never a second row. */
+  offered?: string | null;
   /** Schedule's next events (empty when Schedule is missing, or titles must not show). */
   events: readonly MiseEvent[];
   /** Cairn's stones (empty with Cairn off). */
@@ -109,12 +100,10 @@ export interface DeskInput {
   season: string | null;
   /** The lit panes on screen (empty with the rim off). */
   rims: readonly DeskRim[];
-  /** Schedule's events for the sticky notes: the read Mise en place or The next thing already makes (empty with both off). */
+  /** Schedule's events for the rest of the day: the read Mise en place or The next thing already makes (empty with both off). */
   due?: readonly MiseEvent[];
   /** A break that is due now (state `breakDue`), or null. */
   rest?: DeskBreak | null;
-  /** The Agent, or null when no Agent app is installed. */
-  agent?: DeskAgent | null;
   /** "14:00" in the person's clock. */
   time: (t: number) => string;
 }
@@ -141,19 +130,19 @@ export function keptStone(stones: readonly DeskStone[]): DeskStone | null {
   return best;
 }
 
-/** The pane to put on the laptop: the strongest light (waiting on you, then listening, then working). */
+/** The pane to list: the strongest light (waiting on you, then listening, then working). */
 export function strongestRim(rims: readonly DeskRim[]): DeskRim | null {
   let best: DeskRim | null = null;
   for (const r of rims) if (!best || RIM_RANK[r.kind] > RIM_RANK[best.kind]) best = r;
   return best;
 }
 
-/** At most this many sticky notes: Schedule's widget hands over four rows, one of which is often the event's card. */
-export const MAX_STICKIES = 3;
+/** At most this many after the next event: Schedule's widget hands over four rows. */
+export const MAX_LATER = 3;
 
 /**
- * Today's other items, as sticky notes: still to come (or begun up to 10 minutes ago), today on this device's clock, soonest
- * first, leaving out the ids already on the desk (the event's card, the note's meeting).
+ * Today's other items: still to come (or begun up to 10 minutes ago), today on this device's clock, soonest
+ * first, leaving out the ids already on the page (the next event, the next thing's meeting).
  */
 export function dueToday(events: readonly MiseEvent[], now: number, skip: ReadonlySet<string>): MiseEvent[] {
   const today = dayKey(now);
@@ -165,10 +154,10 @@ export function dueToday(events: readonly MiseEvent[], now: number, skip: Readon
       return true;
     })
     .sort((a, b) => a.start - b.start || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-    .slice(0, MAX_STICKIES);
+    .slice(0, MAX_LATER);
 }
 
-// ------------------------------------------------------------------ the mug: a break, after a long stretch
+// ------------------------------------------------------------------ a break, after a long stretch
 
 /** A stretch at the desk this long and a break is due. */
 export const BREAK_AFTER_MIN = 90;
@@ -176,7 +165,7 @@ export const BREAK_AFTER_MIN = 90;
 export const STRETCH_GAP_MS = 5 * 60_000;
 /** A focus block at least this long earns a break when it ends. */
 export const FOCUS_BREAK_MIN = 25;
-/** After a focus block ends, the mug stays this long (unless the break is taken first). */
+/** After a focus block ends, the break is offered this long (unless the break is taken first). */
 export const FOCUS_BREAK_SHOWS_MS = 20 * 60_000;
 
 /** A stretch at the desk: when it began and when it was last seen going on. */
@@ -195,11 +184,11 @@ export function stepStretch(s: Stretch | null, now: number, away: boolean): Stre
 export interface BreakInput {
   now: number;
   stretch: Stretch | null;
-  /** When the person last took a break from the mug (a focus block that ended before that does not count again). */
+  /** When the person last took a break (a focus block that ended before that does not count again). */
   takenAt: number | null;
   /** The focus block that ended last (Focus dims the world, with its lab on), or null. */
   focus: { startedAt: number; endedAt: number } | null;
-  /** A focus block is running now: no mug in the middle of it. */
+  /** A focus block is running now: no break in the middle of it. */
   focusing: boolean;
 }
 
@@ -234,70 +223,53 @@ export function whenOf(start: number, now: number, time: (t: number) => string):
   return `started ${-d} ${d === -1 ? "minute" : "minutes"} ago`;
 }
 
-/** The event id a meeting note stands for ("event:<id>:<start>"), or null. */
-const noteEvent = (n: NextThing | null): string | null => (n?.kind === "meeting" && n.key.startsWith("event:") ? n.key.slice(6, n.key.lastIndexOf(":")) : null);
+/** The event id a meeting suggestion stands for ("event:<id>:<start>"), or null. */
+const meetingOf = (n: NextThing | null): string | null => (n?.kind === "meeting" && n.key.startsWith("event:") ? n.key.slice(6, n.key.lastIndexOf(":")) : null);
 
 /**
- * The things on the desk now, left to right: the plant, the note, the event, the sticky notes, the stone, the mug, the
- * calendar, the laptop. Each at most once, and one thing is never two objects.
+ * The day's list now: the pane that is lit, today's events by time, a break that is due, a kept stone, the season. Each
+ * thing at most once, and never what the next thing's card already is.
  */
 export function deskObjects(i: DeskInput): DeskObject[] {
   const out: DeskObject[] = [];
-  if (i.agent) out.push({ kind: "plant", mood: i.agent.mood, ...(i.agent.runId ? { runId: i.agent.runId } : {}) });
-  const n = i.next;
-  if (n) out.push({ kind: "note", thing: n });
-  const shown = new Set<string>();
-  const met = noteEvent(n);
-  if (met) shown.add(met);
-  const e = todaysNext(i.events, i.now);
-  // The note already is this meeting: one object for one thing.
-  if (e && !shown.has(e.id)) {
-    out.push({ kind: "event", eventId: e.id, start: e.start, when: whenOf(e.start, i.now, i.time), title: e.private ? "A private event" : e.title, private: !!e.private });
-    shown.add(e.id);
-  }
-  const due = dueToday(i.due ?? [], i.now, shown);
-  if (due.length) {
-    out.push({ kind: "stickies", notes: due.map((d) => ({ eventId: d.id, start: d.start, when: whenOf(d.start, i.now, i.time), title: d.private ? "A private event" : d.title, private: !!d.private })) });
-  }
-  const s = keptStone(i.stones);
-  if (s && !(n?.act.kind === "stone" && n.act.stoneId === s.id)) out.push({ kind: "stone", stoneId: s.id, title: s.title, app: s.app });
-  if (i.rest) out.push({ kind: "mug", why: i.rest.why, minutes: i.rest.minutes });
-  if (i.season) out.push({ kind: "calendar", season: i.season, day: new Date(i.now).toLocaleDateString([], { weekday: "long" }) });
   const r = strongestRim(i.rims);
-  if (r) out.push({ kind: "laptop", paneId: r.paneId, app: r.app, rim: r.kind });
+  if (r) out.push({ kind: "pane", paneId: r.paneId, app: r.app, rim: r.kind });
+  const shown = new Set<string>();
+  const met = meetingOf(i.next);
+  if (met) shown.add(met);
+  if (i.offered) shown.add(i.offered);
+  const first = todaysNext(i.events, i.now);
+  const today = first && !shown.has(first.id) ? [first] : [];
+  for (const e of today) shown.add(e.id);
+  today.push(...dueToday(i.due ?? [], i.now, shown));
+  for (const e of today) {
+    out.push({ kind: "event", eventId: e.id, start: e.start, time: i.time(e.start), when: whenOf(e.start, i.now, i.time), title: e.private ? "A private event" : e.title, private: !!e.private });
+  }
+  if (i.rest) out.push({ kind: "break", why: i.rest.why, minutes: i.rest.minutes });
+  const s = keptStone(i.stones);
+  if (s && !(i.next?.act.kind === "stone" && i.next.act.stoneId === s.id)) out.push({ kind: "stone", stoneId: s.id, title: s.title, app: s.app });
+  if (i.season) out.push({ kind: "season", season: i.season });
   return out;
 }
 
-/** The plant's words for the Agent's mood. */
-export const MOOD_WORD: Record<AgentMood, string> = { idle: "Idle", working: "Working", waiting: "Waiting on you" };
-
-/** A sticky note's name, for its button. */
-export const stickyLabel = (t: DeskSticky): string => `Due today: ${t.title}, ${t.when}. Opens Schedule.`;
-
-/** The object's name, for its button: what it is and what a press does. */
-export function objectLabel(o: DeskObject): string {
+/** The row's words: what it is, and the quieter line under it. */
+export function objectWords(o: DeskObject): { title: string; sub: string } {
   switch (o.kind) {
-    case "plant": return `The Agent, as a plant: ${MOOD_WORD[o.mood]}. ${o.runId ? (o.mood === "waiting" ? "Opens the run that waits on you." : "Opens the run it is working on.") : "Opens the Agent."}`;
-    case "stickies": return `Due today: ${o.notes.length === 1 ? "1 sticky note" : `${o.notes.length} sticky notes`}.`;
-    case "mug": return `A mug: a break is due, ${o.why === "focus" ? `after your ${lengthWords(o.minutes)} focus block` : `after ${lengthWords(o.minutes)} at the desk`}. Take it; the desk counts again from now.`;
-    case "note": return `Note: ${o.thing.title}. ${o.thing.because}`;
-    case "event": return `Today's next event, ${o.title}, ${o.when}. Opens Schedule.`;
-    case "stone": return `Kept stone: ${o.title} in ${o.app}. Reopens it where you left it.`;
-    case "calendar": return `${o.day}, ${o.season} season. Opens Seasons.`;
-    case "laptop": return `${o.app}: ${RIM_WORD[o.rim]}. Goes to that pane.`;
+    case "pane": return { title: o.app, sub: RIM_WORD[o.rim] };
+    case "event": return { title: o.title, sub: o.when.startsWith("at ") ? "" : `${o.when[0]?.toUpperCase()}${o.when.slice(1)}` };
+    case "break": return { title: "Take a break", sub: o.why === "focus" ? `After ${lengthWords(o.minutes)} of focus` : `After ${lengthWords(o.minutes)} without one` };
+    case "stone": return { title: o.title, sub: `Kept from ${o.app}` };
+    case "season": return { title: o.season, sub: "The season on now" };
   }
 }
 
-const NOUN: Record<DeskObject["kind"], string> = { plant: "the plant", note: "a note", event: "today's next event", stickies: "sticky notes", stone: "a kept stone", mug: "a mug", calendar: "the calendar", laptop: "the laptop" };
-
-/** "a, b and c". */
-function list(items: readonly string[]): string {
-  if (items.length <= 1) return items[0] ?? "";
-  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
-}
-
-/** The scene's sentence, for the region's name and the caption: "Morning light. On the desk: a note and today's next event." */
-export function deskSentence(phase: DeskPhase, objects: readonly DeskObject[]): string {
-  const on = objects.length ? `On the desk: ${list(objects.map((o) => NOUN[o.kind]))}.` : "The desk is clear.";
-  return `${PHASE_WORDS[phase]}. ${on}`;
+/** The row's name, for its button: what it shows, in the order it is read, so it can be said out loud, and what a press does. */
+export function objectLabel(o: DeskObject): string {
+  switch (o.kind) {
+    case "pane": return `${o.app}: ${RIM_WORD[o.rim]}. Goes to that pane.`;
+    case "event": return `${o.time} ${o.title}${o.when.startsWith("at ") ? "" : `, ${o.when}`}. Opens Schedule.`;
+    case "break": return `Take a break, ${o.why === "focus" ? `after ${lengthWords(o.minutes)} of focus` : `after ${lengthWords(o.minutes)} without one`}. Mini counts again from now.`;
+    case "stone": return `${o.title}, kept from ${o.app}. Reopens it where you left it.`;
+    case "season": return `${o.season}, the season on now. Opens Seasons.`;
+  }
 }

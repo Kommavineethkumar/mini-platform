@@ -14,9 +14,10 @@ app that uses none ships exactly as before: `manifest.json`, `icon.svg`, `ui/ind
 | Home widget | `localStorage.setItem("app:widget", JSON.stringify({ value, label, caption }))` or `{ label, items: [{ title, subtitle }] }` | names `"app:widget"` and writes localStorage | action `<app id>.widget.v1` (`sideEffect: "none"`) and a `widgets` entry (`summary`, Dashboard and sidebar, refreshed every 60 s) |
 | Added from Mini | `mini.inbox(function (text) { ... })` | uses `mini.inbox` | action `<app id>.add.v1`, title "Add to <name>", input `{ text }`, `sideEffect: "local"` |
 | Reminders | keeps `[{ at: <ms>, text }]` in localStorage `"app:reminders"` | names `"app:reminders"` and writes localStorage | action `<app id>.reminders.v1` (`local`) and a `background` block: `startup` and `interval` every 300 s |
+| Scheduled jobs | `<script type="text/mini-job">` blocks | has one | an action and two `background` triggers per job ([builder-app-jobs.md](builder-app-jobs.md)) |
 | Files | `<input type="file">` + `FileReader`; `Blob` + `URL.createObjectURL` + `a[download]` | n/a | nothing: no permission, no worker |
 
-Apps that keep lists of things declare them as tables, which the Agent and other apps can use: `builder-app-records.md`.
+Apps that keep lists of things declare them as tables, which the Agent and other apps can use: `builder-app-records.md`. What an app can work out or look up for them is a tool: `builder-app-tools.md`.
 
 When any of the middle three is on, the package also ships `worker.js`: one plain script with no imports, generated
 from functions in `surfaces.ts` (no toolchain), whose default export is the action table.

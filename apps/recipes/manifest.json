@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.recipes",
   "name": "Recipes",
-  "version": "1.5.0",
+  "version": "1.7.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -65,7 +65,14 @@
           "recipes": {
             "type": "array",
             "items": {
-              "type": "object"
+              "type": "object",
+              "properties": {
+                "id": {"type": "string"},
+                "title": {"type": "string"},
+                "description": {"type": "string"},
+                "category": {"type": "string"},
+                "prompt": {"type": "string"}
+              }
             }
           }
         },
@@ -1104,8 +1111,83 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "recipes.launcher.recipes.v1",
+      "title": "Search recipes in the launcher",
+      "description": "The recipes as a screen of Mini's launcher. To read them, use recipes.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "screen": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "screen"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "recipes.launcher.routines.v1",
+      "title": "Show routines in the launcher",
+      "description": "The routines as a screen of Mini's launcher. To read them, use recipes.routine.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "screen": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "screen"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     }
   ],
+  "launcher": {
+    "commands": [
+      {
+        "id": "recipes",
+        "title": "Search recipes",
+        "subtitle": "Find a recipe, then open or run it",
+        "icon": "wand",
+        "keywords": [
+          "run recipe",
+          "automation",
+          "workflow"
+        ],
+        "mode": "screen",
+        "action": "recipes.launcher.recipes.v1"
+      },
+      {
+        "id": "routines",
+        "title": "Show my routines",
+        "subtitle": "What runs on its own, with run now and pause",
+        "icon": "clock",
+        "keywords": [
+          "schedule",
+          "automation",
+          "pause routine",
+          "run routine"
+        ],
+        "mode": "screen",
+        "action": "recipes.launcher.routines.v1"
+      }
+    ]
+  },
   "topbar": {
     "activities": [
       {
@@ -1221,7 +1303,8 @@
     },
     {
       "id": "shell.sidebar",
-      "reason": "Show your running and recently run recipes in Mini's sidebar",
+      "create": "New recipe",
+      "reason": "Show your running and recently run recipes, and the ones you have not saved yet, in Mini's sidebar",
       "privacy": "private"
     }
   ],
@@ -1237,6 +1320,41 @@
         "none"
       ],
       "default": "toast"
+    },
+    {
+      "key": "labsPractice",
+      "type": "boolean",
+      "title": "Labs: Practice run",
+      "description": "A Practice button beside Run in a recipe goes through its steps without changing anything. Steps that only read are really read; every other step shows what it would send. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsRoutineWeek",
+      "type": "boolean",
+      "title": "Labs: Your week of routines",
+      "description": "A List and Week switch in Routines. Week shows the next seven days with each routine at its time, what ran earlier today and how it ended, and says when several start together. It only shows; nothing is moved. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsRunDetail",
+      "type": "boolean",
+      "title": "Labs: What this run found",
+      "description": "A run in a routine's history opens to show what each step returned, in readable form, and what is different from the last good run before it. Only what the history already keeps. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsRecipeFile",
+      "type": "boolean",
+      "title": "Labs: Share a recipe as a file",
+      "description": "Save a recipe as a file from its More menu, and open one from More in Recipes or by dropping it there. A file is shown step by step before anything is saved: what each step can do, which apps it needs and what the agent is asked. It never runs by itself. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsStepRetry",
+      "type": "boolean",
+      "title": "Labs: When a step fails",
+      "description": "Each step in a recipe's editor gets a choice for when it fails: stop, try again, or carry on without it. Only steps Mini has checked just read can be tried again, because repeating a change could do it twice. A run says what happened. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": [

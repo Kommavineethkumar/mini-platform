@@ -1,0 +1,32 @@
+// The Reader's own Labs switches for its reading tools (src/labs/): each a boolean in the app's settings, off until the
+// person turns it on, and read live so a change applies at once in an open Reader.
+import { useEffect, useMemo, useState } from "preact/hooks";
+import { mini } from "@mini/sdk";
+
+/** The tools that open in the panel beside the page, one at a time. */
+export type LabKind = "compare" | "facts" | "terms" | "beside" | "tables";
+export type LabSwitches = Record<LabKind, boolean>;
+
+const KEYS: Record<LabKind, string> = { compare: "labsCompare", facts: "labsKeyFacts", terms: "labsTerms", beside: "labsPageBeside", tables: "labsCopyTable" };
+const KINDS = Object.keys(KEYS) as LabKind[];
+
+/** Anything but `true` is off. */
+export const labSwitches = (settings: unknown): LabSwitches => {
+  const s = settings && typeof settings === "object" ? (settings as Record<string, unknown>) : {};
+  return Object.fromEntries(KINDS.map((k) => [k, s[KEYS[k]] === true])) as LabSwitches;
+};
+
+const settingsNow = (): unknown => { try { return mini.settings; } catch { return undefined; } };
+
+/** The switches, followed live (an older SDK, or a test without a host, reads as off). */
+export function useLabSwitches(): LabSwitches {
+  const [on, setOn] = useState(() => labSwitches(settingsNow()));
+  useEffect(() => {
+    let off: unknown;
+    try { off = mini.on("settings", (v) => setOn(labSwitches(v))); } catch { return undefined; }
+    return typeof off === "function" ? () => { (off as () => void)(); } : undefined;
+  }, []);
+  // The same object while nothing changed, so a settings event about something else redraws nothing.
+  const which = KINDS.filter((k) => on[k]).join();
+  return useMemo(() => on, [which]);
+}

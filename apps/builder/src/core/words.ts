@@ -111,7 +111,8 @@ export function retextPointed(r: Retext): Pointed {
 export const RETEXT_SAY = "Changed the words in place.";
 
 /**
- * Serialised into an html app's preview (`buildAppDoc` with `words`): listens for `words` (on/off) and posts `retext` (the old
+ * Serialised into an html app's preview (`buildAppDoc` with `words`): listens for `words` (on/off, and `wait` while a change
+ * runs, when nothing can be typed over) and posts `retext` (the old
  * and new words, where they are) and `words-off` (Escape with no text box open). It must not close over anything: it runs from
  * its source text inside the frame.
  */
@@ -154,6 +155,7 @@ export function bootWords(win: Window, cfg: { channel: string; max: number }) {
   };
 
   let on = false;
+  let wait = false;
   let hover: HTMLElement | null = null;
   let editing: { el: HTMLElement; box: HTMLInputElement | HTMLTextAreaElement; before: string } | null = null;
   const ring = () => {
@@ -194,7 +196,9 @@ export function bootWords(win: Window, cfg: { channel: string; max: number }) {
     s.cssText = "position:fixed;z-index:2147483647;margin:0;box-sizing:border-box;resize:none;outline:2px solid var(--accent,#4f6bed);outline-offset:2px;border:0;border-radius:3px;padding:0;"; // style-ok: drawn inside the sandboxed app, which has no kit tokens but --accent
     s.left = `${r.left}px`; s.top = `${r.top}px`;
     s.width = `${Math.max(r.width, 60)}px`; s.height = `${Math.max(r.height, 18)}px`;
-    s.font = cs.font; s.letterSpacing = cs.letterSpacing; s.textAlign = cs.textAlign; s.textTransform = cs.textTransform;
+    // One by one: the `font` shorthand reads as "" in WebKit when a part has no short form, and the words would shrink to plain text.
+    s.fontFamily = cs.fontFamily; s.fontSize = cs.fontSize; s.fontWeight = cs.fontWeight; s.fontStyle = cs.fontStyle;
+    s.letterSpacing = cs.letterSpacing; s.textAlign = cs.textAlign; s.textTransform = cs.textTransform;
     s.color = cs.color; s.background = paintOf(el); s.lineHeight = cs.lineHeight;
     box.addEventListener("keydown", (e) => {
       const k = e as KeyboardEvent;
@@ -211,7 +215,7 @@ export function bootWords(win: Window, cfg: { channel: string; max: number }) {
   };
 
   const move = (e: PointerEvent) => {
-    if (!on || editing) return;
+    if (!on || wait || editing) return;
     const el = editable(e.target);
     const h = ring();
     if (!el) { h.style.display = "none"; return; }
@@ -225,6 +229,7 @@ export function bootWords(win: Window, cfg: { channel: string; max: number }) {
   const click = (e: MouseEvent) => {
     if (!on || ours(e)) return;
     e.preventDefault(); e.stopPropagation();
+    if (wait) return;
     const el = editable(e.target);
     if (el) open(el); else close(true);
   };
@@ -240,7 +245,8 @@ export function bootWords(win: Window, cfg: { channel: string; max: number }) {
     const d = e.data;
     if (e.source !== win.parent || !d || d.mini_preview_cmd !== 1 || d.channel !== cfg.channel || d.type !== "words") return;
     on = d.on === true;
-    doc.documentElement.style.cursor = on ? "text" : "";
-    if (!on) { hide(); close(true); }
+    wait = on && d.wait === true;
+    doc.documentElement.style.cursor = on && !wait ? "text" : "";
+    if (!on || wait) { hide(); close(!wait); }
   });
 }

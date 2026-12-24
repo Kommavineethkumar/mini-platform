@@ -1,6 +1,8 @@
 // Where shapes are on the canvas. `Layout` derives every shape's world transform from its parent chain, once per doc
 // version, and keeps a uniform grid over world bounds: which shapes the viewport can see, and which ones lie under the
 // pointer, without looking at every shape.
+import type { Outline } from "@mini/boardkit";
+import { cableOf, ringsOf, runCables, type CableGroup } from "./cards";
 import { NO_CLIP, clipOf, cornersOf, inClips, sharedClips, shownBounds, type Clip } from "./clip";
 import { boxesOf, connectorPath, distanceTo, type BoxAt, type ConnectorPath } from "./connector";
 import { buildTree, isBox, isConnector, isPlaceholderBox, type BoxShape, type Connector, type Doc, type End, type ParentId, type Rect, type Shape, type ShapeId, type Tree, type World } from "./model";
@@ -243,6 +245,11 @@ export class Layout implements World {
   private connectorIds = new Set<ShapeId>();
   private connectorsByShape = new Map<ShapeId, Set<ShapeId>>();
   private connectorsByParent = new Map<ShapeId, Set<ShapeId>>();
+  /** The connectors drawn as cables between cards (cards.ts), and how each frame's cables were last run. */
+  private cableIds = new Set<ShapeId>();
+  private cableGroups = new Map<ParentId, CableGroup>();
+  /** The lines round the named groups of cards in a frame, worked out when first asked and kept until the doc changes. */
+  private ringed = new Map<ShapeId, readonly Outline[]>();
   private connectorDeps = new Map<ShapeId, { from?: ShapeId; to?: ShapeId; parent?: ShapeId }>();
 
   /** What a folded mind map branch keeps out of sight (mindTree.ts): in the doc, but not drawn and not hit. */
@@ -262,11 +269,13 @@ export class Layout implements World {
       if (isConnector(s)) this.indexConnector(id, s, tree.parents.get(id) ?? "root");
     }
     this.route(this.connectorIds);
+    this.runCables();
   }
 
   private indexConnector(id: ShapeId, s: Connector, parent: ParentId): void {
     this.unindexConnector(id);
     this.connectorIds.add(id);
+    if (cableOf(s)) this.cableIds.add(id);
     const from = "shape" in s.from ? s.from.shape : undefined;
     const to = "shape" in s.to ? s.to.shape : undefined;
     const p = parent !== "root" ? parent : undefined;
@@ -281,6 +290,7 @@ export class Layout implements World {
     if (!dep) return;
     this.connectorDeps.delete(id);
     this.connectorIds.delete(id);
+    this.cableIds.delete(id);
     if (dep.from) removeFromSetMap(this.connectorsByShape, dep.from, id);
     if (dep.to && dep.to !== dep.from) removeFromSetMap(this.connectorsByShape, dep.to, id);
     if (dep.parent) removeFromSetMap(this.connectorsByParent, dep.parent, id);
@@ -378,6 +388,7 @@ export class Layout implements World {
       }
     }
     this.shown.clear();
+    this.ringed.clear();
     const dirty: ShapeId[] = [];
     for (const [id, s] of doc) {
       const old = before.get(id);
@@ -405,6 +416,35 @@ export class Layout implements World {
       if (byParent) for (const cid of byParent) dirtyConns.add(cid);
     }
     if (dirtyConns.size) this.route(dirtyConns);
+    if (dirtyConns.size || movedBoxes.size) this.runCables();
+  }
+
+  rings(frame: ShapeId): readonly Outline[] {
+    let r = this.ringed.get(frame);
+    if (!r) { r = ringsOf(this.doc, this.tree.children.get(frame) ?? [], (id) => this.box.get(id), (id) => this.lines.get(id)); this.ringed.set(frame, r); }
+    return r;
+  }
+  /** The cards that stand in `parent` with their boxes as drawn: what a cable there must go round. */
+  private cardsIn(parent: ParentId, at: (id: ShapeId) => Rect | undefined): Map<ShapeId, Rect> {
+    const out = new Map<ShapeId, Rect>();
+    for (const id of this.tree.children.get(parent) ?? []) { const s = this.doc.get(id), b = isBox(s) && s.card ? at(id) : undefined; if (b) out.set(id, b); }
+    return out;
+  }
+  /**
+   * The cables, frame by frame, once every box is placed: they are run together so that they keep clear of the cards and of each
+   * other. A frame whose cards and cables have not changed keeps its lines.
+   */
+  private runCables(): void {
+    if (!this.cableIds.size) { this.cableGroups.clear(); return; }
+    const frames = new Map<ParentId, ShapeId[]>();
+    for (const id of this.cableIds) { const p = this.tree.parents.get(id) ?? "root"; frames.set(p, [...(frames.get(p) ?? []), id]); }
+    for (const p of this.cableGroups.keys()) if (!frames.has(p)) this.cableGroups.delete(p);
+    for (const [p, ids] of frames) {
+      ids.sort((a, b) => (this.tree.rank.get(a) ?? 0) - (this.tree.rank.get(b) ?? 0));
+      const group = runCables(this.doc, ids, this.cardsIn(p, (id) => this.box.get(id)), this.cableGroups.get(p));
+      this.cableGroups.set(p, group);
+      for (const [id, line] of group.lines) { this.lines.set(id, line); if (!sameRect(this.box.get(id), line.bounds)) { this.box.set(id, line.bounds); this.index.set(id, line.bounds); } }
+    }
   }
 
   private place(id: ShapeId, space: Mat, clips: readonly Clip[], all: boolean, moved?: Set<ShapeId>): void {
@@ -472,7 +512,9 @@ export class Layout implements World {
       const space = parent === "root" ? IDENTITY : out.get(parent)?.m ?? this.space(parent);
       const home = parent === "root" ? this.under(id, parent) : heldNow.get(parent) ?? this.under(id, parent);
       const clips = changes.has(id) ? NO_CLIP : this.lineClips(shape, home, (e) => out.get(e)?.clips ?? this.clipOf(e));
-      out.set(id, { shape, m: IDENTITY, path: connectorPath(shape, boxAt, space), clips });
+      // While a card is in hand each of its cables is run on its own, which is quick; they are run together again when it is let go.
+      const own = this.cableIds.has(id) ? runCables(new Map([[id, shape]]), [id], this.cardsIn(this.tree.parents.get(id) ?? "root", (c) => { const p = out.get(c); return p && isBox(p.shape) ? boxBounds(p.m, p.shape.w, p.shape.h) : this.box.get(c); })).lines.get(id) : undefined;
+      out.set(id, { shape, m: IDENTITY, path: own ?? connectorPath(shape, boxAt, space), clips });
     }
     return out;
   }

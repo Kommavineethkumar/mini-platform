@@ -17,9 +17,13 @@
   min-width: 140px;
 }
 
+/* The tabs take their own row under the field: beside it, the last four of the nine were cut off or out of sight at the
+   default size, and the field kept half its width. In a very narrow window they still scroll, with a faded edge. */
+.pal-head { flex-wrap: wrap; row-gap: var(--sp-2); }
 .pal-head .scopes {
-  flex: 0 1 auto;
-  max-width: 58%;
+  order: 3;
+  flex: 1 1 100%;
+  max-width: 100%;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -32,12 +36,6 @@
 /* style-ok: #000 is mask alpha, not a colour */ .pal-head .scopes[data-more-end] { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); }
 /* style-ok: #000 is mask alpha, not a colour */ .pal-head .scopes[data-more-start] { -webkit-mask-image: linear-gradient(to right, transparent, #000 32px); mask-image: linear-gradient(to right, transparent, #000 32px); }
 /* style-ok: #000 is mask alpha, not a colour */ .pal-head .scopes[data-more-start][data-more-end] { -webkit-mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent); }
-
-/* Narrow windows: the tabs take their own row under the field, which keeps the whole width for the query. */
-@media (max-width: 720px) {
-  .pal-head { flex-wrap: wrap; row-gap: var(--sp-2); }
-  .pal-head .scopes { order: 3; flex: 1 1 100%; max-width: 100%; }
-}
 
 .pal-extra-actions {
   display: flex;
@@ -61,6 +59,7 @@
 
 .pal-snippet-editor textarea {
   min-height: 90px;
+  padding: var(--sp-2) var(--sp-25);
   resize: vertical;
 }
 
@@ -133,7 +132,6 @@
 .pal-tile-box {
   border-radius: 3px;
   background: var(--accent);
-  opacity: 0.78;
 }
 
 /* The focused pane the palette acts on ("in Notes"). */
@@ -158,3 +156,40 @@
 .pal-scoped-label { display: inline-flex; align-items: center; gap: var(--sp-15); color: var(--muted); font-size: var(--fs-meta); }
 .pal-sec-app { display: flex; align-items: center; gap: var(--sp-15); }
 .pal-sec-count { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: var(--fw-regular); }
+
+/* The bar is text over whatever the page holds, so its material lets through less than the kit's regular one (4%): without a
+   blur behind it (a computer that draws without the graphics card) the page's words showed through the rows. Mixed from the
+   two tokens, so a look's own material and the opaque fallbacks still apply. One class more than native.css's `.palette`. */
+.palette[role="dialog"] { background: color-mix(in srgb, var(--mat-regular) 25%, var(--sheet)); }
+
+/* The faded edges are 28px: a row the arrow keys bring into view stops clear of them. */
+.pal-list { scroll-padding-block: var(--sp-8); }
+
+/* A name in a right-to-left script keeps its own order in the second line too (the first line has it in styles.css). */
+.pal-item .tl .b { unicode-bidi: plaintext; }
+.pal-item .tl :is(.a, .b) { text-align: start; }
+
+/* The detail's head: the row's second line in full, since the list shows one line of it. */
+.pal-detail-head { display: flex; align-items: flex-start; gap: var(--sp-25); }
+.pal-detail-name { min-width: 0; min-height: 34px; display: flex; flex-direction: column; justify-content: center; gap: var(--sp-05); } /* style-ok: as tall as the 34px picture beside it */
+.pal-detail-title { font-size: var(--fs-body); font-weight: var(--fw-semibold); line-height: 1.3; overflow-wrap: anywhere; }
+.pal-detail-sub { font-size: var(--fs-sm); line-height: 1.4; overflow-wrap: anywhere; }
+
+/* A symbol's own glyph in the place of a row's picture. */
+.pal-symbol { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; font-size: calc(20px * var(--text-scale)); line-height: 1; } /* style-ok: the row picture's 28px box, the glyph sized to it */
+.pal-symbol.big { width: 34px; height: 34px; font-size: calc(28px * var(--text-scale)); } /* style-ok: the detail picture's 34px box */
+
+/* An action's optional fields, folded (palette/MoreFields.tsx). */
+.pal-more > summary { list-style: none; display: flex; align-items: center; gap: var(--sp-15); width: fit-content; padding: var(--sp-05) var(--sp-1); margin-inline-start: calc(-1 * var(--sp-1)); border-radius: var(--r-sm); font-size: var(--fs-sm); color: var(--muted); cursor: default; }
+.pal-more > summary::-webkit-details-marker { display: none; }
+.pal-more > summary::before { content: ""; flex: none; width: 5px; height: 5px; margin: 0 var(--sp-05); border-inline-end: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); } /* style-ok: the settings pages' disclosure chevron (.set-disc) */
+.pal-more[open] > summary::before { transform: rotate(45deg); }
+.pal-more > summary:hover { color: var(--ink); }
+.pal-more > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.pal-more-fields { display: flex; flex-direction: column; gap: var(--sp-25); padding-top: var(--sp-2); }
+
+/* The sum above its answer, so the answer is said once. */
+.pal-calc-of { font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.pal-empty-text { overflow-wrap: anywhere; text-wrap: balance; }
+.pal-empty-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); margin-top: var(--sp-2); }
+.pal-empty-acts:empty { display: none; }

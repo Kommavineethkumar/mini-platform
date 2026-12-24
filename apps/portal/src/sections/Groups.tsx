@@ -6,6 +6,8 @@ import { ORG_ROLES, ROLE_BLURB, ROLE_LABEL, can, permissionGroups, type Cell, ty
 import { useSession } from "../session";
 import { bare, workspaceDisplayNames } from "../util";
 import { MembershipEditor } from "./Memberships";
+import "./admin.css";
+import { Panel } from "../moves";
 
 function CellView({ cell, role, perm }: { cell: Cell; role: string; perm: string }) {
   const label = `${ROLE_LABEL[role as keyof typeof ROLE_LABEL]}: ${cell === "yes" ? "allowed" : cell === "no" ? "not allowed" : cell === "scoped" ? "allowed in the scope they manage" : "allowed if the organisation policy says so"} for ${perm}`;
@@ -34,7 +36,7 @@ export function Groups() {
   return (
     <Page>
       <PageHead title="Groups and roles" sub="Roles decide what people can do; workspace and project memberships decide where." />
-      <div class="portal-split">
+      <div class="adm-roles">
         <Section title="Role permissions" sub="Built-in roles">
           <div style={{ maxWidth: 300, marginBottom: "var(--sp-3)" }}>
             <SearchBox value={q} onInput={setQ} placeholder="Find a permission" />
@@ -55,7 +57,7 @@ export function Groups() {
                   <tr key={g.group}><td colSpan={ORG_ROLES.length + 1} class="cap" style={{ background: "var(--wash)", height: 28 }}>{g.group}</td></tr>,
                   ...g.items.map((p) => (
                     <tr key={p.id}>
-                      <th scope="row" style={{ fontWeight: "var(--fw-regular)", textTransform: "none", letterSpacing: 0, fontSize: textPx(12.5), color: "var(--ink)", whiteSpace: "normal", padding: "var(--sp-15) var(--sp-25)", height: 40 }}>
+                      <th scope="row" style={{ fontWeight: "var(--fw-regular)", textTransform: "none", letterSpacing: 0, fontSize: textPx(12.5), color: "var(--ink)", whiteSpace: "normal", padding: "var(--sp-15) var(--sp-25)", height: 40, minWidth: 200 }}>
                         {p.label}{p.note && <span class="muted" style={{ display: "block", fontSize: textPx(11.5) }}>{p.note}</span>}
                       </th>
                       {ORG_ROLES.map((r) => <td key={r} style={{ textAlign: "center" }}><CellView cell={p.who[r]} role={r} perm={p.label} /></td>)}
@@ -97,6 +99,7 @@ function MembershipPanel({ editable }: { editable: boolean }) {
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
           <Select label="Workspace" value={ws} options={list.map((w) => ({ value: bare(w.id), label: labels.get(w.id) ?? w.name }))} onChange={(v) => { setWs(v); setProject(""); }} />
           <Segmented label="Level" value={level} onChange={setLevel} items={[{ value: "workspace", label: "Workspace members" }, { value: "project", label: "Project members" }]} />
+          <Panel shows={level}>
           {level === "project" && (
             <Async res={projects} rows={1} isEmpty={({ rows }) => rows.length === 0} empty={<div class="muted" style={{ fontSize: textPx(12.5) }}>This workspace has no projects.</div>}>
               {({ rows }) => <Select label="Project" value={project} options={rows.map((p) => ({ value: bare(p.id), label: p.name }))} onChange={setProject} />}
@@ -104,6 +107,7 @@ function MembershipPanel({ editable }: { editable: boolean }) {
           )}
           {level === "workspace" && ws && <MembershipEditor key={ws} kind="workspace" id={ws} editable={editable} />}
           {level === "project" && selected && <MembershipEditor key={project} kind="project" id={project} editable={editable} />}
+          </Panel>
         </div>
       )}
     </Async>

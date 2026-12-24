@@ -14,7 +14,7 @@ a release step and is not built.
 ## Sidebar layout
 
 One layout is the default: **Classic** (`DEFAULT_LAYOUT` in `state/sidebar.ts`). The other layouts
-(Rooms, Browser, Day, Stacks, To do, Sites) are chosen in Settings › Appearance or from the sidebar menu. Journal and
+(Rooms, Browser, Day, Groups, To do, Sites) are chosen in Settings › Appearance or from the sidebar menu. Journal and
 Tape appear only while their lab is on.
 
 ## Labs that are on by default
@@ -22,15 +22,15 @@ Tape appear only while their lab is on.
 These are the labs marked `defaultOn` in `state/labs.ts`. Each is fully working, waits on nothing from the host and never
 lets the Agent do more without asking. Each can be turned off in Settings › Labs.
 
-1. Kin
+1. Related tabs
 2. Change it by pointing
-3. What it can touch
-4. The bar knows the pane
-5. Pre-mended
-6. Gravity
-7. Tide
-8. The data receipt
-9. Accessibility that previews
+3. What an app can reach
+4. App commands first in the command bar
+5. Errors in plain words
+6. Sort tabs by how much you use them
+7. Notices that wait while you read
+8. What Mini keeps on this device
+9. Try accessibility settings first
 
 ## Adding to the list
 

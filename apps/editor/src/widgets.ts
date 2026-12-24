@@ -50,7 +50,7 @@ export async function scanChanged(list: (dir: string) => Promise<FsListEntry[]>)
   return { files, truncated };
 }
 
-const iconOf = (name: string) => { const l = langOf(name); return l === "markdown" ? "doc" : l ? "code" : "file"; };
+export const iconOf = (name: string) => { const l = langOf(name); return l === "markdown" ? "doc" : l ? "code" : "file"; };
 
 /** The project widget: folder name, how many files changed in the last day, and the files changed most recently. */
 export function projectWidget(o: { name?: string | null; files: Changed[]; truncated?: boolean; now?: number; noWorkspace?: boolean }) {

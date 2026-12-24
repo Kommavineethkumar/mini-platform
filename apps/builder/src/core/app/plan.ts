@@ -5,19 +5,22 @@
 import { notesText } from "../appnotes";
 import { MAX_CHANGE_PLAN_CHARS } from "./history";
 import { CHANGE_MARK, clip, doneWhen, MAX_DONE_WHEN, type PlanPart, planForPeople, withAnswer } from "./planread";
+import { jobsOf, jobWords } from "./jobs";
 import { platformPromptLines } from "./platform";
-import { BUILD_PROMPT_TOKEN_BUDGET, estimateTokens, fitBrief, type PromptMessage, stripThinking } from "./prompt";
+import { EDIT_PROMPT_TOKEN_BUDGET, estimateTokens, fitBrief, type PromptMessage, stripThinking } from "./prompt";
+import { TEAM_PLAN_TEXT, tablesOf } from "./records";
+import { toolsOf } from "./tools";
 
 export { clip, doneWhen, MAX_DONE_WHEN, type PlanPart, planForPeople, withAnswer };
 
 /** The most tokens a change-planning reply may take: a few lines, never the app. */
-export const CHANGE_PLAN_MAX_TOKENS = 1200;
+export const CHANGE_PLAN_MAX_TOKENS = 2000;
 /** The most tokens the review reply may take: one line, or a few edit blocks. */
 export const REVIEW_MAX_TOKENS = 4000;
 /** A change plan shorter than this says nothing the change did not. */
 const CHANGE_PLAN_MIN_CHARS = 40;
 /** The most later changes folded into the brief that is sent; older ones are already in the file. */
-const MAX_FOLDED_CHANGES = 6;
+const MAX_FOLDED_CHANGES = 8;
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The plan kept with the app
@@ -36,9 +39,10 @@ export interface PlanHistory {
 export function storedBrief(app: PlanHistory | undefined): string | undefined {
   const brief = app?.turns[0]?.plan?.trim();
   if (!app || !brief) return undefined;
+  // A change made without a plan is told in the person's words: the next planner has to know what the app has become.
   const changes = app.turns
     .slice(1, app.head + 1)
-    .filter((turn) => turn.plan?.trim())
+    .filter((turn) => turn.plan?.trim() || (turn.ask.trim().length >= SHORT_CHANGE_CHARS && !SMALL_CHANGE.test(turn.ask) && !LOOKS.test(turn.ask)))
     .slice(-MAX_FOLDED_CHANGES)
     .map((turn) => foldedChange(turn.ask, turn.plan ?? ""));
   return [brief, ...changes].join("\n\n");
@@ -50,7 +54,7 @@ export function foldChange(brief: string, ask: string, changePlan: string): stri
 }
 
 function foldedChange(ask: string, plan: string): string {
-  return `${CHANGE_MARK} (the person asked: ${clip(ask.replace(/\s+/g, " ").trim(), 200)})\n${plan.trim()}`;
+  return `${CHANGE_MARK} (the person asked: ${clip(ask.replace(/\s+/g, " ").trim(), 200)})${plan.trim() ? `\n${plan.trim()}` : ""}`;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -74,10 +78,10 @@ export function planQuestion(reply: string): string | null {
 
 const SMALL_CHANGE = /^\s*(?:please\s+)?(?:rename|recolou?r|reword|rephrase|fix|undo|revert|remove|delete|hide|move|swap|align|centre|center|resize|shrink|enlarge|tidy|polish|make\s+(?:it|the|this|that|them)\b)/i;
 const LOOKS = /\b(?:fonts?|bigger|smaller|larger|wider|narrower|taller|shorter|bold|italic|padding|margin|spacing|rounded|radius|shadow|darker|lighter|brighter|typo|spelling|wording)\b/i;
-const BUILDS = /\b(?:add|adds|adding|new|create|build|include|introduce|support|let\s+(?:me|us|people)|allow|able\s+to|so\s+(?:that\s+)?i\s+can|i\s+want\s+to|track|keep\s+track|record|remember|calculate|sum|total|filter|sort|search|group|remind|export|import|undo|history|archive|repeat|recurring|schedule)\b/i;
-const THINGS = /\b(?:view|views|page|pages|screen|screens|tab|tabs|section|sections|mode|chart|graph|report|summary|dashboard|calendar|categor(?:y|ies)|tags?|filters?|search|totals?|stats|statistics|streaks?|goals?|budgets?|reminders?|timer|form|list|board|column|columns|settings|history|notes?|due\s+dates?|priorit(?:y|ies)|subtasks?)\b/i;
+const BUILDS = /\b(?:add|adds|adding|new|create|build|include|introduce|support|keep|link|connect|split|separate|turn\s+into|show|let\s+(?:me|us|people)|allow|able\s+to|so\s+(?:that\s+)?i\s+can|i\s+want\s+to|track|keep\s+track|record|remember|calculate|sum|total|filter|sort|search|group|remind|export|import|undo|history|archive|repeat|recurring|schedule)\b/i;
+const THINGS = /\b(?:view|views|page|pages|screen|screens|tab|tabs|section|sections|mode|chart|graph|report|summary|dashboard|calendar|categor(?:y|ies)|tags?|filters?|search|totals?|stats|statistics|streaks?|goals?|budgets?|reminders?|timer|form|lists?|tables?|board|column|columns|settings|history|notes?|due\s+dates?|priorit(?:y|ies)|subtasks?)\b/i;
 /** A change this long describes something to work out, whatever its words. */
-const LONG_CHANGE_CHARS = 160;
+const LONG_CHANGE_CHARS = 120;
 /** A change this short is a tweak, whatever its words. */
 const SHORT_CHANGE_CHARS = 12;
 
@@ -95,12 +99,27 @@ export function isLargeChange(ask: string): boolean {
   return BUILDS.test(text) && THINGS.test(text);
 }
 
+/** What an app holds today, read from its file: its views, tables, tools and jobs in one line each. "" when it has none of them. */
+export function appNow(html: string): string {
+  const lines: string[] = [];
+  const views = [...new Set([...html.matchAll(/<section\b[^>]*\bdata-tab="([^"<>]{1,40})"/gi)].map((m) => m[1] ?? ""))];
+  if (views.length > 1) lines.push(`Views: ${views.join(", ")}`);
+  for (const t of tablesOf(html)) {
+    const type = (f: (typeof t.fields)[number]) => `${f.name} ${f.type}${f.required ? "!" : ""}${f.options ? ` (${f.options.join(" | ")})` : ""}${f.table ? ` to ${f.table}` : ""}`;
+    lines.push(`Table ${t.name}: ${t.fields.map(type).join(", ")}`);
+  }
+  for (const t of toolsOf(html)) lines.push(`Tool ${t.id}: ${t.title} (${t.input.map((f) => f.name).join(", ") || "no input"}; ${t.does})`);
+  for (const j of jobsOf(html)) lines.push(`Scheduled job ${j.id}: ${j.title}, ${jobWords(j.when).toLowerCase()}`);
+  return lines.length > 0 ? `What the app holds now (its file; where the plan says otherwise, this is right):\n${lines.join("\n")}` : "";
+}
+
 const CHANGE_SYSTEM_PROMPT = `You are a senior product planner for Builder, the no-code app maker inside Mini, a desktop app platform. An app already exists and was built from the plan below. The person now asks for a change that adds something new. A second model will edit the app's single HTML file. It cannot ask questions and it changes only what its prompt spells out. Your job is to write a short change plan for it.
 
 HOW TO WORK (think it through silently; write only the change plan)
 1. Keep what the person said, exactly: every name, field, number and word. Answer in the language the person wrote in.
 2. Fit the change into the app that exists: reuse its data, its saved keys and its screen. Say what is added and what changes; everything else stays as it is.
 3. Fill in what they left out: fields and defaults, where the new control goes, what happens with empty input, zero, duplicates and deleting, and what data saved before the change looks like afterwards (old entries must keep working).
+   Adding a field to a table is safe: old records have it empty. To rename or retype one, add a new field beside it, copy the old value across once where the new one is empty, and leave the old field in the table.
    An app that already keeps a list under an "app:" key keeps it there, with nothing moved, unless the change is for Mini's Agent or another app to use those records. Then move them once: read the old list, add() each to the table, and remove the old key.
 4. Stay inside what Mini gives an app (below); swap in the closest thing it can do for the rest, and say so.
 5. Keep it small. Big rewrites are slow, so plan the one change asked for, done fully. Choose sensible defaults yourself; never leave a question open.
@@ -108,15 +127,17 @@ HOW TO WORK (think it through silently; write only the change plan)
 WHAT MINI GIVES THE APP (nothing else exists for it)
 - One HTML file, plain JavaScript, charts and pictures as inline SVG or canvas.
 ${platformPromptLines().join("\n")}
-- Not there: accounts, sign-in, several people or devices, APIs that need a key, links to websites, camera and microphone, running programs, work while the app is closed other than the reminders above.
+${TEAM_PLAN_TEXT}
+- Not there: accounts, sign-in, roles or records only some people may see, APIs that need a key, links to websites, camera and microphone, running programs, work while the app is closed other than reminders and scheduled jobs.
 
 TOKEN BUDGET
-The editor's whole prompt (its instructions, the current file, the plan and your change plan) must fit in ${BUILD_PROMPT_TOKEN_BUDGET} tokens. Keep the change plan under 150 words; anything longer is cut from the end.
+The editor's whole prompt (its instructions, the current file, the plan and your change plan) must fit in ${EDIT_PROMPT_TOKEN_BUDGET} tokens. Keep the change plan under 250 words; anything longer is cut from the end.
 
 OUTPUT FORMAT (plain text, these headings, in this order; no code, no HTML, no markdown fences, nothing before or after). CHANGE, DOES and DONE WHEN are shown to the person, so write them in everyday words with no key names or code.
 CHANGE: <what is added or changed, one sentence>
 DATA: <new or changed tables and fields with their type, and any "app:" key; "No change" when there is none>
 DOES: <what the person does and exactly what happens, with the edge cases>
+JOB: <only when the change adds or changes a scheduled job, also when the plan above says there is none: its id, its times, what it reads, does and saves, and what it says when there is nothing to do; leave the line out otherwise>
 DONE WHEN: <1-3 plain statements that must be true after the change, which someone could check by clicking>`;
 
 export function changeSystemPrompt(): string {
@@ -125,10 +146,11 @@ export function changeSystemPrompt(): string {
 
 /**
  * The planning turn before a large change: the plan the app was built from, then the change the person asked for. `catalog` is
- * what the app may read from other apps (`catalogText`), when the change is about any of it.
+ * what the app may read from other apps (`catalogText`), when the change is about any of it. `now` is what the app's file holds
+ * today (`appNow`), which the plan may have fallen behind.
  */
-export function changePlanMessages(brief: string, change: string, notes?: readonly string[], catalog?: string): PromptMessage[] {
-  const asked = `The change the person asked for:\n${change}${notesText(notes)}${catalog ? `\n\n${catalog}` : ""}\n\nWrite the change plan.`;
+export function changePlanMessages(brief: string, change: string, notes?: readonly string[], catalog?: string, now = ""): PromptMessage[] {
+  const asked = `${now ? `${now}\n\n` : ""}The change the person asked for:\n${change}${notesText(notes)}${catalog ? `\n\n${catalog}` : ""}\n\nWrite the change plan.`;
   const intro = "The plan the app was built from:";
   const fitted = fitBrief(brief, estimateTokens(CHANGE_SYSTEM_PROMPT) + estimateTokens(intro) + estimateTokens(asked) + CHANGE_PLAN_MAX_TOKENS);
   return [
@@ -169,7 +191,7 @@ RULES
 - Fix only what a statement needs. Do not restyle, rename, reorder or add anything that is not asked for.
 - SEARCH text must match the file character for character and be unique in it; keep each block small; use several blocks. Do not rewrite the whole file. Do not write a header.
 - Keep the app's rules: everything inline, no external requests, records through mini.table() as the page declares them and settings under "app:" keys, events attached in the script, every function called, colours only through the CSS variables, no emoji and no alert(), the file no larger than the change needs.
-- This whole prompt is kept inside a ${BUILD_PROMPT_TOKEN_BUDGET}-token budget, and your reply must be short: at most a few small edit blocks.`;
+- This whole prompt is kept inside a ${EDIT_PROMPT_TOKEN_BUDGET}-token budget, and your reply must be short: at most a few small edit blocks.`;
 
 export function reviewSystemPrompt(): string {
   return REVIEW_SYSTEM_PROMPT;
@@ -182,7 +204,7 @@ export function reviewSystemPrompt(): string {
 export function reviewMessages(statements: readonly string[], html: string): PromptMessage[] | null {
   if (statements.length === 0) return null;
   const user = `These must be true of the app:\n${statements.map((s, i) => `${i + 1}. ${s}`).join("\n")}\n\nThe app's file:\n${html}\n\nReply with ${REVIEW_OK}, or with edit blocks that fix what is missing.`;
-  if (estimateTokens(REVIEW_SYSTEM_PROMPT) + estimateTokens(user) > BUILD_PROMPT_TOKEN_BUDGET) return null;
+  if (estimateTokens(REVIEW_SYSTEM_PROMPT) + estimateTokens(user) > EDIT_PROMPT_TOKEN_BUDGET) return null;
   return [
     { role: "system", content: REVIEW_SYSTEM_PROMPT },
     { role: "user", content: user },

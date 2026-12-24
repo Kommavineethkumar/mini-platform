@@ -17,6 +17,7 @@ import type { OrgTask, SnapshotMeta } from "../types";
 import { LINK_LIMIT, MAX_PORTFOLIOS_READ, linkLine, projectLinks, type LinkData, type LinkRow } from "../portfolioLinks";
 import { openBoard } from "./Projects";
 import { DocumentReviews } from "./DocumentReviews";
+import { Rows } from "../moves";
 
 export function ProjectHome({ row, tasks, today }: { row: ProjectRow; tasks: OrgTask[] | undefined; today: string }) {
   const s = useSession();
@@ -173,7 +174,7 @@ function ReviewRow({ r, onOpen }: { r: ReviewItem; onOpen: (t: OrgTask) => void 
         <span style={{ flex: 1, minWidth: 0 }}>
           <span class="ell" style={{ display: "block", fontSize: "var(--fs-body)" }}>{t.title}</span>
           <span class="muted ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>
-            {r.kind === "approval" ? "Agent run approval" : `In ${t.columnName ?? "review"}`} · {t.assigneeLabel || "Unassigned"}
+            {r.kind === "approval" ? "Agent run approval" : (t.columnName ?? "In review")} · {t.assigneeLabel || "Unassigned"}
             {t.updatedAt ? ` · ${ago(t.updatedAt)}` : ""}
           </span>
         </span>
@@ -225,7 +226,7 @@ function Pinned({ row, list, pinned, pinsKnown, checking, unavailable, onChanged
             ? "Nothing has been shared to this project yet. Share a board, run, note or report to the project from its app."
             : "Nothing pinned yet. Pin the few items a teammate should read first."}</div>
         : (
-          <ul class="portal-list" aria-label={`Pinned evidence in ${row.name}`}>
+          <Rows keys={pinned.map((m) => m.id)} class="portal-list" aria-label={`Pinned evidence in ${row.name}`}>
             {pinned.map((m) => (
               <li key={m.id} class="portal-row">
                 <button type="button" class="portal-rowbtn" onClick={() => { if (evidenceIsCurrent(m)) s.go("shared", { tab: "snapshots", snapshot: m.id }); }} aria-label={`Open ${m.title} in Shared`}>
@@ -238,7 +239,7 @@ function Pinned({ row, list, pinned, pinsKnown, checking, unavailable, onChanged
                 {mayPin(m) && <Button size="sm" kind="ghost" disabled={busy} onClick={() => void setPin(m.id, false)}>Unpin</Button>}
               </li>
             ))}
-          </ul>
+          </Rows>
         )}
       {candidates.length > 0 && pinned.length < HOME_LIMIT && (
         <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-end" }}>

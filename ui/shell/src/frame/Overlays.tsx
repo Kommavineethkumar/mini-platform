@@ -23,12 +23,14 @@ import { SHOW_CALLS_KEY } from "./palette/callToggle";
 import { PIN_KEY } from "./palette/pins";
 import { TideLine } from "./TideLine";
 import { EXPIRY_SOON_MS, EXPIRY_WATCH_MS, clearSnoozes, expiryOf, expiryText, snoozeLabel, snoozeRequest, snoozeState, snoozedRequests, waitText } from "../state/requestSnooze";
+import { homeRequests } from "../state/homeShown";
 import { TideCells, clearShown, guardArmed, guardEnds, noteShown, toastLine } from "./tideCells";
 import { noticeSourceMark, sourceSub } from "./tideSource";
 import { besideFor, besidePress, goToFor, goToPress } from "./tideGoTo";
 import { askGoToFor, askGoToPress } from "./tideAskGoTo";
 import { moreWaiting, moreWaitingText, requestToastOrder } from "./tideToastOrder";
-import { watchLapsedRequests } from "../state/requestLapsed";
+import { DONT_ALLOW } from "../pages/requests/logic";
+import { agentAskerName, watchLapsedRequests } from "../state/requestLapsed";
 import { watchAnsweredRequests } from "../state/requestAnswered";
 import { restoreSettled } from "../state/tideSettledKeep";
 import { quietActive, quietHeldRequests } from "../state/quietSignals";
@@ -109,12 +111,14 @@ export function requestToasts(tide = false, now = Date.now(), cells = false): St
   const held = unionHeld(quietHeldRequests.value, focusHeldRequests.value);
   // The Requests page already lists them: no toasts on top of it.
   if (layout.value.items.some((i) => i.appId === "core" && i.viewId === "requests")) return [];
+  // So does the home page, for the ones it is showing.
+  const listed = homeRequests.value;
   const snoozes = tide ? snoozedRequests.value : null;
   const stainLab = stainLabOn.value;
   const pending = pendingRequests.value;
   const toastable = pending
     .filter((r) => {
-      if (r.id === open || held.has(r.id) || (!snoozes && gone.has(r.id))) return false;
+      if (r.id === open || held.has(r.id) || listed.has(r.id) || (!snoozes && gone.has(r.id))) return false;
       // Requests wait for an answer: age never takes the toast away, only an answer or a snooze does (so a request
       // that was never snoozed is still raised after the freshness window, and after a reload that forgot its snooze).
       if (snoozes) return snoozeState(r.id, now, snoozes) !== "snoozed";
@@ -159,7 +163,7 @@ export function requestToasts(tide = false, now = Date.now(), cells = false): St
       const approve = () => (cells && !guardArmed(r.id) ? undefined : decide("allow_once"));
       const sub = seen.reduced ? seen.sub : `${actorName(r.actor)} · ${KIND_LABEL[r.kind] ?? r.kind}${r.risk !== "low" ? ` · ${r.risk} risk` : ""}`;
       const answer: StackToast["actions"] = quick
-        ? [{ label: "Deny", run: () => decide("deny") }, { label: "Approve", kind: "primary", run: approve, disabled: guarded }]
+        ? [{ label: DONT_ALLOW, run: () => decide("deny") }, { label: "Allow once", kind: "primary", run: approve, disabled: guarded }]
         : [{ label: question ? "Answer" : "Review", kind: "primary", run: review }];
       // Snooze only takes the toast away for a while: the request stays pending, in the island and on the Requests page.
       // It never runs past the request's own expiry, and is not offered when the request expires too soon for one.
@@ -406,7 +410,7 @@ const actorName = (a: Actor): string => {
   switch (a.kind) {
     case "user": return "You";
     case "app": return appById.value.get(a.appId)?.manifest.name ?? a.appId;
-    case "agent": return `Agent (${appById.value.get(a.appId)?.manifest.name ?? a.appId})`;
+    case "agent": return agentAskerName(appById.value.get(a.appId)?.manifest.name ?? a.appId);
     case "external": return a.name;
     default: return "Mini";
   }

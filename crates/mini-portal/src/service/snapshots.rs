@@ -52,7 +52,7 @@ pub struct SnapshotIn {
     pub redact: Option<bool>,
 }
 
-pub(crate) fn meta(tx: &mut dyn Tx, s: &SnapshotRow) -> MiniResult<Value> {
+pub(crate) fn meta(tx: &mut Tx<'_>, s: &SnapshotRow) -> MiniResult<Value> {
     let by = match tx.user_by_id(&s.created_by)? {
         Some(u) => json!({"id": u.id, "name": u.name}),
         None => json!({"id": s.created_by, "name": "Unknown"}),
@@ -86,7 +86,7 @@ fn secrets_error(found: &[(&str, redact::Finding)]) -> MiniError {
 }
 
 /// May `user` see the snapshot's workspace / project (true when it has none)?
-fn scope_visible(tx: &mut dyn Tx, user: &User, s: &SnapshotRow) -> bool {
+fn scope_visible(tx: &mut Tx<'_>, user: &User, s: &SnapshotRow) -> bool {
     if let Some(p) = &s.project_id {
         return perm::can(tx, user, Perm::ViewProject, &Target::Project(p.clone())).unwrap_or(false);
     }
@@ -104,7 +104,7 @@ pub(super) struct Retention {
 }
 
 impl Retention {
-    pub(super) fn of(tx: &mut dyn Tx, org_id: &str, now: i64) -> MiniResult<Self> {
+    pub(super) fn of(tx: &mut Tx<'_>, org_id: &str, now: i64) -> MiniResult<Self> {
         let data_policy = tx.policy_published(org_id, PolicyArea::Data)?.map(|p| p.json).unwrap_or(Value::Null);
         let days = |key: &str| data_policy.get(key).and_then(Value::as_i64).filter(|d| *d > 0);
         Ok(Self {
@@ -124,36 +124,60 @@ impl Retention {
 /// A report published into another team's project at a team boundary (Prompt 52). The two teams' approvals of
 /// exactly this text for exactly this project are the authority, so the publisher's own reach into the project is
 /// not asked for. The text must already be clean: what lands has to be what was approved, so nothing is rewritten.
-pub(super) fn publish_report(tx: &mut dyn Tx, publisher: &User, project: &Project, title: &str, content: &str, now: i64) -> MiniResult<SnapshotRow> {
+pub(super) fn publish_report(tx: &mut Tx<'_>, publisher: &User, project: &Project, title: &str, content: &str, now: i64) -> MiniResult<SnapshotRow> {
     publish_project_report(tx, publisher, project, title, "report", content, now)
 }
 
 pub(crate) const TASK_PROPOSAL_KIND: &str = "task_edit_proposal";
 
 /// Written only by the task proposal route after checking the author's reviewed task revision.
-pub(crate) fn publish_project_proposal(tx: &mut dyn Tx, author: &User, project: &Project, content: &str, now: i64) -> MiniResult<SnapshotRow> {
+pub(crate) fn publish_project_proposal(tx: &mut Tx<'_>, author: &User, project: &Project, content: &str, now: i64) -> MiniResult<SnapshotRow> {
     publish_project_report(tx, author, project, "Task edit proposal", TASK_PROPOSAL_KIND, content, now)
 }
 
-fn publish_project_report(tx: &mut dyn Tx, publisher: &User, project: &Project, title: &str, kind: &str, content: &str, now: i64) -> MiniResult<SnapshotRow> {
-    let title = clean_title(title)?;
-    let found: Vec<(&str, redact::Finding)> =
-        redact::scan(&title).into_iter().map(|f| ("title", f)).chain(redact::scan(content).into_iter().map(|f| ("content", f))).collect();
-    if !found.is_empty() {
-        return Err(secrets_error(&found));
-    }
-    let row = SnapshotRow {
+fn save_new_snapshot(
+    tx: &mut Tx<'_>,
+    actor: &User,
+    row: SnapshotRow,
+    redactions: usize,
+) -> MiniResult<SnapshotRow> {
+    tx.insert_snapshot(&row)?;
+    audit(
+        tx,
+        Some(&row.org_id),
+        Some(actor),
+        "snapshot.create",
+        "snapshot",
+        &row.id,
+        json!({
+            "title": row.title, "kind": row.kind, "visibility": row.visibility, "bytes": row.content.len(),
+            "workspaceId": row.workspace_id, "projectId": row.project_id, "expiresAt": row.expires_at, "redactions": redactions,
+        }),
+    )?;
+    Ok(row)
+}
+
+fn new_project_snapshot_row(
+    tx: &mut Tx<'_>,
+    actor: &User,
+    project: &Project,
+    title: String,
+    kind: &str,
+    content: String,
+    now: i64,
+) -> MiniResult<SnapshotRow> {
+    Ok(SnapshotRow {
         id: new_id("snap"),
         org_id: project.org_id.clone(),
         // An org-visible snapshot is opened by id; no link is ever handed out for this one.
         token_hash: super::hash_token(&random_token()),
         title,
         kind: kind.into(),
-        content: content.to_string(),
+        content,
         visibility: "org".into(),
         workspace_id: Some(project.workspace_id.clone()),
         project_id: Some(project.id.clone()),
-        created_by: publisher.id.clone(),
+        created_by: actor.id.clone(),
         created_at: now,
         expires_at: Retention::of(tx, &project.org_id, now)?.default_expiry(now),
         revoked_at: None,
@@ -163,76 +187,40 @@ fn publish_project_report(tx: &mut dyn Tx, publisher: &User, project: &Project, 
         revision: 1,
         updated_at: None,
         updated_by: None,
-    };
-    tx.insert_snapshot(&row)?;
-    audit(
-        tx,
-        Some(&row.org_id),
-        Some(publisher),
-        "snapshot.create",
-        "snapshot",
-        &row.id,
-        json!({
-            "title": row.title, "kind": row.kind, "visibility": row.visibility, "bytes": row.content.len(),
-            "workspaceId": row.workspace_id, "projectId": row.project_id, "expiresAt": row.expires_at, "redactions": 0,
-        }),
-    )?;
-    Ok(row)
+    })
+}
+
+fn publish_project_report(tx: &mut Tx<'_>, publisher: &User, project: &Project, title: &str, kind: &str, content: &str, now: i64) -> MiniResult<SnapshotRow> {
+    let title = clean_title(title)?;
+    let found: Vec<(&str, redact::Finding)> =
+        redact::scan(&title).into_iter().map(|f| ("title", f)).chain(redact::scan(content).into_iter().map(|f| ("content", f))).collect();
+    if !found.is_empty() {
+        return Err(secrets_error(&found));
+    }
+    let row = new_project_snapshot_row(tx, publisher, project, title, kind, content.to_string(), now)?;
+    save_new_snapshot(tx, publisher, row, 0)
 }
 
 /// One revision of a PDF under review (Prompt 32): an org-visible, project-scoped `document` snapshot, opened by id
 /// only (no link is handed out), so only people who can see the project can open it. The caller has already scanned
 /// the title, file name and page text for secrets; the base64 PDF bytes are not text and are not scanned.
-pub(super) fn publish_document(tx: &mut dyn Tx, author: &User, project: &Project, title: &str, content: String, now: i64) -> MiniResult<SnapshotRow> {
+pub(super) fn publish_document(tx: &mut Tx<'_>, author: &User, project: &Project, title: &str, content: String, now: i64) -> MiniResult<SnapshotRow> {
     let title = clean_title(title)?;
     if content.len() > MAX_CONTENT_BYTES {
         return Err(MiniError::invalid(format!("A shared revision is limited to {} KB, PDF and page text together.", MAX_CONTENT_BYTES / 1024)));
     }
-    let row = SnapshotRow {
-        id: new_id("snap"),
-        org_id: project.org_id.clone(),
-        token_hash: super::hash_token(&random_token()),
-        title,
-        kind: "document".into(),
-        content,
-        visibility: "org".into(),
-        workspace_id: Some(project.workspace_id.clone()),
-        project_id: Some(project.id.clone()),
-        created_by: author.id.clone(),
-        created_at: now,
-        expires_at: Retention::of(tx, &project.org_id, now)?.default_expiry(now),
-        revoked_at: None,
-        revoked_by: None,
-        pinned_at: None,
-        pinned_by: None,
-        revision: 1,
-        updated_at: None,
-        updated_by: None,
-    };
-    tx.insert_snapshot(&row)?;
-    audit(
-        tx,
-        Some(&row.org_id),
-        Some(author),
-        "snapshot.create",
-        "snapshot",
-        &row.id,
-        json!({
-            "title": row.title, "kind": row.kind, "visibility": row.visibility, "bytes": row.content.len(),
-            "workspaceId": row.workspace_id, "projectId": row.project_id, "expiresAt": row.expires_at, "redactions": 0,
-        }),
-    )?;
-    Ok(row)
+    let row = new_project_snapshot_row(tx, author, project, title, "document", content, now)?;
+    save_new_snapshot(tx, author, row, 0)
 }
 
-pub fn create(tx: &mut dyn Tx, user: &User, org_key: &str, input: SnapshotIn, public_url: Option<&str>) -> MiniResult<Value> {
+pub fn create(tx: &mut Tx<'_>, user: &User, org_key: &str, input: SnapshotIn, public_url: Option<&str>) -> MiniResult<Value> {
     create_with_token(tx, user, org_key, input, public_url, random_token())
 }
 
 /// [`create`] with a link token the caller drew with [`random_token`], so a project import can write links among the
 /// artifacts it creates before each one exists (`service::project_transfer`).
 pub(crate) fn create_with_token(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     org_key: &str,
     input: SnapshotIn,
@@ -243,7 +231,7 @@ pub(crate) fn create_with_token(
 }
 
 fn create_at_id(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     org_key: &str,
     input: SnapshotIn,
@@ -339,19 +327,7 @@ fn create_at_id(
         updated_at: None,
         updated_by: None,
     };
-    tx.insert_snapshot(&row)?;
-    audit(
-        tx,
-        Some(&org.id),
-        Some(user),
-        "snapshot.create",
-        "snapshot",
-        &row.id,
-        json!({
-            "title": row.title, "kind": row.kind, "visibility": row.visibility, "bytes": row.content.len(),
-            "workspaceId": row.workspace_id, "projectId": row.project_id, "expiresAt": row.expires_at, "redactions": redactions,
-        }),
-    )?;
+    let row = save_new_snapshot(tx, user, row, redactions)?;
     let path = format!("/portal/v1/snapshots/{token}");
     Ok(json!({
         "snapshot": meta(tx, &row)?,
@@ -392,7 +368,7 @@ pub struct PageIn {
 /// `PUT /orgs/{org}/snapshots/{id} {title, content, revision, redact?}`: a new revision of an organisation page, by its author
 /// or an organisation admin. Where it is shared never changes here. Anything that is not a page a reader could open answers
 /// `404`, and a page someone changed since `409` with the revision it is at.
-pub fn update_page(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: PageIn) -> MiniResult<Value> {
+pub fn update_page(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: PageIn) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::CreateSnapshot, &Target::Org(org.id.clone()))?;
     let now = now_ms();
@@ -448,7 +424,7 @@ pub struct AnswerShareIn {
     pub content: String,
 }
 
-fn answer_scope(tx: &mut dyn Tx, user: &User, project_id: &str) -> MiniResult<Project> {
+fn answer_scope(tx: &mut Tx<'_>, user: &User, project_id: &str) -> MiniResult<Project> {
     let project = tx.project_by_id(project_id)?.ok_or_else(|| MiniError::not_found("Project not found."))?;
     perm::require(tx, user, Perm::ViewProject, &Target::Project(project.id.clone()))?;
     perm::require(tx, user, Perm::CreateSnapshot, &Target::Org(project.org_id.clone()))?;
@@ -485,7 +461,7 @@ fn answer_receipt(row: &SnapshotRow, now: i64) -> Value {
     })
 }
 
-pub fn share_answer(tx: &mut dyn Tx, user: &User, project_id: &str, attempt: &str, input: AnswerShareIn) -> MiniResult<Value> {
+pub fn share_answer(tx: &mut Tx<'_>, user: &User, project_id: &str, attempt: &str, input: AnswerShareIn) -> MiniResult<Value> {
     let project = answer_scope(tx, user, project_id)?;
     let (id, at) = answer_attempt(user, attempt)?;
     let title = clean_title(&input.title)?;
@@ -511,7 +487,7 @@ pub fn share_answer(tx: &mut dyn Tx, user: &User, project_id: &str, attempt: &st
     Ok(answer_receipt(&row, now_ms()))
 }
 
-pub fn read_answer_share(tx: &mut dyn Tx, user: &User, project_id: &str, attempt: &str) -> MiniResult<Value> {
+pub fn read_answer_share(tx: &mut Tx<'_>, user: &User, project_id: &str, attempt: &str) -> MiniResult<Value> {
     let project = answer_scope(tx, user, project_id)?;
     let (id, _) = answer_attempt(user, attempt)?;
     let row = tx.snapshot_by_id(&id)?.filter(|r| is_answer_snapshot(r, user, &project))
@@ -545,7 +521,7 @@ impl ListQuery {
 
 /// Active snapshots of the org that `user` may see: their own, everything for org admins, and the others'
 /// whose workspace / project (if any) the user can see.
-pub fn list(tx: &mut dyn Tx, user: &User, org_key: &str, q: &ListQuery) -> MiniResult<Value> {
+pub fn list(tx: &mut Tx<'_>, user: &User, org_key: &str, q: &ListQuery) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let admin = perm::can(tx, user, Perm::ManageOrg, &Target::Org(org.id.clone()))?;
@@ -566,7 +542,7 @@ pub fn list(tx: &mut dyn Tx, user: &User, org_key: &str, q: &ListQuery) -> MiniR
 }
 
 /// Retained payload bytes, including expired and revoked rows, are visible only to policy administrators.
-pub fn storage_usage(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
+pub fn storage_usage(tx: &mut Tx<'_>, user: &User, org_key: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::EditPolicies, &Target::Org(org.id.clone()))?;
     let used = tx.snapshot_payload_bytes(&org.id)?;
@@ -577,7 +553,7 @@ pub fn storage_usage(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<
 }
 
 /// `GET /snapshots/{token}`: the snapshot, when it is live and `viewer` may open it.
-pub fn open(tx: &mut dyn Tx, viewer: Option<&User>, token: &str) -> MiniResult<Value> {
+pub fn open(tx: &mut Tx<'_>, viewer: Option<&User>, token: &str) -> MiniResult<Value> {
     let gone = || MiniError::not_found("This snapshot link is expired, revoked or does not exist.");
     if token.is_empty() || token.len() > 200 {
         return Err(gone());
@@ -611,7 +587,7 @@ pub fn open(tx: &mut dyn Tx, viewer: Option<&User>, token: &str) -> MiniResult<V
 }
 
 /// `DELETE /orgs/{org}/snapshots/{id}`: the creator or an org owner/admin revokes it at once.
-pub fn revoke(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str) -> MiniResult<Value> {
+pub fn revoke(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let s = tx.snapshot_by_id(id)?.filter(|s| s.org_id == org.id).ok_or_else(|| MiniError::not_found("Snapshot not found."))?;
@@ -636,7 +612,7 @@ pub struct PinIn {
 /// `POST /orgs/{org}/snapshots/{id}/pin {pinned}`: pin a live project-scoped snapshot to that project's home, or unpin it.
 /// Someone who cannot see the project gets the same `404` as for a snapshot that does not exist; among those who can, only
 /// the person who shared it or a manager of the project (project manager, workspace or org admin) may change the pin.
-pub fn pin(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: PinIn) -> MiniResult<Value> {
+pub fn pin(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: PinIn) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let now = now_ms();

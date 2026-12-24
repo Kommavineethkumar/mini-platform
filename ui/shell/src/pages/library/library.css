@@ -3,7 +3,7 @@
 /* Library cards as shops: a striped awning over the top edge, the vision's .shop. Scoped to the grid so other cards keep the kit's shape. */
 .lib-grid {
   --lb-aw-height: 16px;
-  --lb-aw-stripe: 12px;
+  --lb-aw-stripe: calc(100% / 23); /* about 12px on a usual card */
   --lb-pad-x: calc(var(--sp-25) + var(--sp-05) / 2); /* 11px */
   --lb-pad-top: calc(var(--lb-aw-height) + var(--sp-25)); /* 26px: the awning, then room to breathe */
 }
@@ -16,6 +16,7 @@
 /* The press area and the focus ring take the card's corners (the button itself has none to inherit). */
 .lib-grid .lib-open::after { border-radius: var(--c-card-r, var(--r-md) var(--r-md) var(--r-lg) var(--r-lg)); }
 /* Room for the name: the icon and the Get button share the top row, so a card narrower than --lb-card-min left the name a few letters ("Ag…"). A long name wraps to two lines before it is cut; the full name is the button's title. The Installed pill is wider than Get, so the minimum leaves a whole word such as "Dashboard" room beside it. */
+.lib-grid-wait,
 .lib-grid[role="list"] { --lb-card-min: 248px; grid-template-columns: repeat(auto-fill, minmax(var(--lb-card-min), 1fr)); }
 /* WebKit does not clamp a <button> itself, so the clamp sits on a span inside it (B18). */
 .lib-grid .lib-open { white-space: normal; }
@@ -25,6 +26,7 @@
   inset: 0 0 auto 0;
   height: var(--lb-aw-height);
   border-radius: var(--c-card-r, var(--r-md) var(--r-md) var(--r-2xl) var(--r-2xl) / var(--r-md) var(--r-md) var(--r-lg) var(--r-lg));
+  /* A share of the card, not a fixed width: an odd number of whole stripes, so both corners end alike and none is a sliver. */
   background: repeating-linear-gradient(90deg, var(--lb-aw-a) 0 var(--lb-aw-stripe), var(--lb-aw-b) var(--lb-aw-stripe) calc(var(--lb-aw-stripe) * 2));
   pointer-events: none;
 }
@@ -126,7 +128,7 @@
   --st-shop-min: 150px; /* the narrowest shop that keeps a name, its maker and a plaque readable */
   --st-lane-min: 220px; /* a lane is a column of shops a little wider than one shop */
   --st-aw-height: 14px; /* the awning, a touch lower than the plain grid's card awning */
-  --st-aw-stripe: 10px; /* awning stripe width */
+  --st-aw-stripe: calc(100% / 19); /* an odd number of whole stripes, about 10px each on a usual shop */
   --st-brass: color-mix(in oklab, var(--warn) 55%, var(--raised));
   --st-brass-ink: var(--warn-ink);
   --st-plank: color-mix(in oklab, var(--muted) 35%, var(--raised));
@@ -188,6 +190,8 @@
   background: repeating-linear-gradient(-8deg, transparent 0 var(--sp-35), var(--st-plank) var(--sp-35) var(--sp-5));
   border-radius: var(--r-xs);
 }
+/* The maker's line sits on the planks, which take contrast from the muted ink. */
+.st-shop[data-state="boarded"] .st-maker { color: var(--ink2); }
 .st-shop[data-state="boarded"] .st-icon { filter: grayscale(1); opacity: var(--op-soft); }
 .st-shop[data-state="boarded"] .st-lamp > i { background: var(--danger); }
 .st-shop[data-state="closed"] .st-lamp > i { background: var(--warn); }
@@ -289,7 +293,8 @@
 .tp-item { display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-3); }
 .tp-txt { display: flex; flex-direction: column; gap: var(--sp-05); font-size: var(--fs-sm); }
 .tp-txt b { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
-.tp-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }
+/* Scoped: the sidebar has its own `.tp-acts` (tape.css) with side padding, which pushed Get off the card's left edge. */
+.tp-item .tp-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); padding: 0; }
 .tp-why { font-size: var(--fs-sm); }
 .tp-win { display: flex; height: 112px; border-radius: var(--r-lg); overflow: hidden; background: var(--tp-ground); box-shadow: inset 0 0 0 1px var(--tp-hair, var(--hair)); }
 .tp-win.tp-none { display: grid; place-items: center; background: var(--wash); font-size: var(--fs-sm); }
@@ -302,8 +307,9 @@
 .tp-btn { padding: 0 var(--sp-2); border-radius: var(--r-pill); background: var(--tp-accent); color: var(--tp-on-accent); font-weight: var(--fw-semibold); }
 .tp-pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); }
 
-/* LIB-11: Installed › how often each app was opened (Mini's own local counters), with Remove… when it was not opened at all. */
-.lib-use { display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-meta); white-space: normal; }
+/* LIB-11: Installed › how often each app was opened (Mini's own local counters), with Remove… when it was not opened at all.
+   In a narrow pane the words go under the bar, with the whole column to themselves, instead of one or two words to a line beside it. */
+.lib-use { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-15); padding-top: var(--sp-05); font-size: var(--fs-meta); white-space: normal; }
 .lib-use-bar { flex: none; width: var(--sp-12); height: var(--sp-1); border-radius: var(--r-pill); background: var(--fill2); overflow: hidden; }
 .lib-use-fill { display: block; height: 100%; background: var(--accent); }
 
@@ -326,7 +332,7 @@
 .app-areas-stopped { flex: 1 1 100%; }
 
 /* The search box as a pill (index.tsx): "/" jumps to it, the × or Esc clears it. */
-.lib-search .inp { border-radius: var(--r-pill); padding-right: calc(var(--sp-5) + var(--sp-1)); }
+.lib-search .inp { border-radius: var(--r-pill); padding-right: calc(var(--hit-sm) + var(--sp-2)); }
 .lib-search-key {
   display: inline-flex; align-items: center; justify-content: center;
   min-width: 18px; height: 18px; padding: 0 var(--sp-1); box-sizing: border-box;
@@ -336,7 +342,7 @@
 }
 .lib-search-x {
   display: inline-flex; align-items: center; justify-content: center;
-  width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--r-pill);
+  width: var(--hit-sm); height: var(--hit-sm); padding: 0; border: 0; border-radius: var(--r-pill);
   background: transparent; color: var(--faint); cursor: default;
 }
 .lib-search-x:hover { background: var(--hover); color: var(--ink); }
@@ -353,7 +359,7 @@
 .lib-recent-row { display: flex; gap: var(--sp-15); flex-wrap: wrap; margin: 0; padding: 0; list-style: none; min-width: 0; }
 .lib-recent-chip {
   display: inline-flex; align-items: center; gap: var(--sp-15); min-height: var(--hit-sm); box-sizing: border-box;
-  max-width: 220px; padding: 2px 10px 2px 4px; border: 1px solid var(--hair); border-radius: var(--r-pill);
+  max-width: 220px; padding: var(--sp-05) var(--sp-25) var(--sp-05) var(--sp-1); border: 1px solid var(--hair); border-radius: var(--r-pill);
   background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); cursor: default;
 }
 .lib-recent-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -372,3 +378,65 @@
 
 /* The Back to top button under a long catalogue, centred and quiet. */
 .lib-backtop { display: flex; justify-content: center; padding: var(--sp-25) 0; }
+
+/* The tab bar: one hairline under the whole row (tabs, search and menu), with the tabs sitting on it, so the bar reads as one
+   edge of the page. When there is no room beside the tabs, the search takes its own full line and the hairline stays with the tabs. */
+.lib-barbox { container-type: inline-size; }
+.lib-bar { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; box-shadow: inset 0 -1px 0 var(--hair); }
+.lib-bar > * { margin-block-end: var(--sp-2); }
+.lib-bar > .mini-tabs { align-self: flex-end; margin-block-end: 0; box-shadow: none; }
+.lib-bar-gap { flex: 1; }
+@container (max-width: 520px) {
+  .lib-bar { box-shadow: none; gap: var(--sp-2); }
+  .lib-bar > * { margin-block-end: 0; }
+  .lib-bar > .mini-tabs { flex: 1 0 100%; box-shadow: inset 0 -1px 0 var(--hair); }
+  .lib-bar-gap { display: none; }
+  .lib-search { flex: 1; }
+  .lib-search > * { min-width: 100%; } /* the field's own width is an inline style */
+}
+
+/* A card's foot: what it can reach, level across a row, under the faintest line. An empty tag row takes no room. */
+.lib-tags:empty { display: none; }
+.lib-can {
+  display: flex; align-items: flex-start; gap: var(--sp-15);
+  padding-top: var(--sp-2); border-top: 1px solid var(--hair-0);
+  font-size: var(--fs-sm); line-height: 1.4;
+}
+.lib-can > svg { flex: none; margin-top: var(--sp-05); }
+.lib-can > span { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+/* Side by side, a one-line foot keeps two lines' room, so the hairlines stay level across the row. */
+@media (min-width: 640px) { .lib-can { min-height: calc(2.8em + var(--sp-2)); box-sizing: border-box; } }
+/* A pressed card answers before its details open. */
+.lib-grid .lib-open:active::after { background: var(--press); }
+.lib-recent-chip:active { background: var(--press); }
+.lib-grid-wait .lib-card { min-height: 148px; box-shadow: inset 0 0 0 1px var(--hair-0); background: transparent; padding-top: var(--sp-35); } /* style-ok: about a card's own height, so the page keeps its length */
+
+/* Installed: what could not be checked, as one quiet strip with its button at the end, not loose text over the list. */
+.lib-strip { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); flex-wrap: wrap; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: var(--warn-wash); font-size: var(--fs-sm); }
+.lib-strip p { margin: 0; }
+
+/* Installed: the toggle and the text sit on the row's centre line. */
+.lib-installed .tbl td { height: 48px; vertical-align: middle; } /* style-ok: two lines of text and a 28 px icon with air around them */
+.lib-on { display: inline-flex; vertical-align: middle; }
+
+/* App settings, Granted: the permission's name, and its exact id under it. */
+.lib-cap { display: inline-flex; flex-direction: column; line-height: 1.35; padding: var(--sp-15) 0; }
+.lib-cap b { font-weight: var(--fw-semibold); }
+.lib-cap .mono { font-size: var(--fs-meta); }
+
+/* Technical details, folded: at the foot of an app's details and of an install review. */
+.lib-tech { font-size: var(--fs-sm); }
+.lib-tech > :not(summary) { padding-block: var(--sp-1); }
+.lib-sha { overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+
+/* Screenshots: large enough to read, level with the text beside them, with an edge that shows on a white picture. */
+.shots .shots-strip { padding-inline: 0; }
+.shots .shot { width: min(360px, 82cqw, 82vw); border-color: var(--hair2); border-radius: var(--r-lg); box-shadow: var(--card-shadow); transition: border-color var(--dur-fast) var(--ease); }
+.shots .shot:hover { border-color: var(--hair3); }
+
+/* The details sheet's "What it can touch": the sentences lead, and the areas an app cannot reach drop their boxes, so the ones
+   it can reach are what the eye finds. */
+[data-testid="listing-touch"] .cmap-says { order: -1; }
+[data-testid="listing-touch"] .cmap-tile[data-state="dim"] { background: transparent; box-shadow: none; }
+[data-testid="listing-touch"] .cmap-says-text { font-size: var(--fs-body); }
+[data-testid="listing-touch"] .cmap-says-why, [data-testid="listing-touch"] .cmap-says-notes { font-size: var(--fs-sm); }

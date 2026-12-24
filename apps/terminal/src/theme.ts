@@ -53,6 +53,7 @@ export function termTheme(dark: boolean, read: TokenReader = readToken): ITheme 
     // A translucent selection keeps the text colour readable on both renderers.
     selectionBackground: dark ? "rgba(108,152,248,.42)" : "rgba(47,111,228,.26)",
     selectionInactiveBackground: dark ? "rgba(255,255,255,.16)" : "rgba(0,0,0,.12)",
+    overviewRulerBorder: bg, // no line beside the scroll bar's marks: xterm would draw one in the text colour
     ...ANSI[mode],
   };
 }
@@ -82,6 +83,7 @@ export function schemeTheme(id: SchemeId, miniDark: boolean, read: TokenReader =
     background: s.bg, foreground: s.fg, cursor: s.fg, cursorAccent: s.bg,
     selectionBackground: s.dark ? "rgba(108,152,248,.42)" : "rgba(47,111,228,.26)",
     selectionInactiveBackground: s.dark ? "rgba(255,255,255,.16)" : "rgba(0,0,0,.12)",
+    overviewRulerBorder: s.bg,
     ...s.ansi,
   };
 }

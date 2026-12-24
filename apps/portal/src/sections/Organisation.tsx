@@ -2,12 +2,13 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Disclosure, Field, KV, Section, TextArea } from "@mini/kit";
 import * as api from "../portal";
 import { Note, Page, run, useBusy, PageHead } from "../kitx";
-import { can } from "../perms";
+import { ROLE_LABEL, can, type OrgRole } from "../perms";
 import { useSession } from "../session";
 import { AccessSettings } from "./AccessSettings";
 import { BotSharing } from "./BotSharing";
 import { FederationSettings } from "./FederationSettings";
 import { bare, fmtDate, logoProblem } from "../util";
+import { LOGO_TYPES, readLogo } from "../logo";
 import { SsoSection, WebhooksSection } from "./Governance";
 import { IdentityGroupsSection } from "./IdentityGroups";
 
@@ -35,6 +36,10 @@ function ScopedOrganisation({ s }: { s: ReturnType<typeof useSession> }) {
   const [advanced, setAdvanced] = useState<boolean>();
   const mark = (key: string) => (on: boolean) => setInUse((x) => (!!x[key] === on ? x : { ...x, [key]: on }));
   const anyInUse = Object.values(inUse).some(Boolean);
+  const picker = useRef<HTMLInputElement>(null);
+  const picking = useRef(0);
+  const [pickProblem, setPickProblem] = useState("");
+  const [pasting, setPasting] = useState(false);
   const setDraft = (next: typeof draft) => { currentDraft.current = next; paintDraft(next); };
   const edit = (next: Partial<typeof draft>) => {
     if (!writing.current) setDraft({ ...currentDraft.current, ...next });
@@ -54,6 +59,16 @@ function ScopedOrganisation({ s }: { s: ReturnType<typeof useSession> }) {
     });
     if (!sameOrg) composingName.current = false;
   }, [s.account, org, savedName, savedColor, savedLogo]);
+
+  /** A picture chosen for the logo. A later choice, or another edit of the logo, wins over a slow one. */
+  const pick = async (file: File | undefined) => {
+    if (!file || writing.current) return;
+    const turn = ++picking.current, before = currentDraft.current.logo;
+    setPickProblem("");
+    const got = await readLogo(file);
+    if (scope.signal.aborted || turn !== picking.current || currentDraft.current.logo !== before) return;
+    if ("logo" in got) edit({ logo: got.logo }); else setPickProblem(got.problem);
+  };
 
   const { name, color, logo } = draft;
   const badColor = (color: string) => color !== "" && !HEX.test(color);
@@ -80,7 +95,7 @@ function ScopedOrganisation({ s }: { s: ReturnType<typeof useSession> }) {
 
   return (
     <Page>
-      <PageHead title="Organisation" sub="Name, colour and logo appear on invitations and at the top of this app." right={editable ? <Button kind="primary" disabled={busy || !dirty || !name.trim() || colorBad || !!logoBad} onClick={save}>Save changes</Button> : undefined} />
+      <PageHead title="Organisation" sub="Your name, colour and logo appear on invitations and at the top of this app." right={editable ? <Button kind="primary" disabled={busy || !dirty || !name.trim() || colorBad || !!logoBad} onClick={save}>Save changes</Button> : undefined} />
       {!editable && <Note icon="lock">Only owners and admins can change the organisation.</Note>}
       <div class="portal-orggrid">
         <div style={{ display: "flex", flexDirection: "column", gap: 18, maxWidth: 560 }}>
@@ -91,21 +106,31 @@ function ScopedOrganisation({ s }: { s: ReturnType<typeof useSession> }) {
             <div class="lbl">Colour</div>
             <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}>
               {SWATCHES.map((c) => <button key={c} type="button" disabled={!editable || busy} aria-label={`Use ${c}`} aria-pressed={color.toLowerCase() === c} onClick={() => edit({ color: c })} style={{ width: 24, height: 24, borderRadius: "var(--r-round)", border: 0, background: c, boxShadow: color.toLowerCase() === c ? "0 0 0 2px var(--ground), 0 0 0 4px var(--ink)" : "inset 0 0 0 1px var(--hair2)" }} />)}
-              <input class="inp mono" aria-label="Colour as hex" placeholder="#1f4fd1" disabled={!editable || busy} value={color} onInput={(e) => edit({ color: e.currentTarget.value.trim() })} style={{ width: 110, fontSize: "var(--fs-sm)", boxShadow: colorBad ? "0 0 0 1.5px var(--danger)" : undefined }} />
+              <input class="inp mono" aria-label="Colour as hex" placeholder="#1f4fd1" disabled={!editable || busy} value={color} onInput={(e) => edit({ color: e.currentTarget.value.trim() })} style={{ width: 110, fontSize: "var(--fs-sm)", boxShadow: colorBad ? "0 0 0 var(--bw-md) var(--danger)" : undefined }} />
               {color && editable && <Button size="sm" kind="ghost" disabled={busy} onClick={() => edit({ color: "" })}>Clear</Button>}
             </div>
             {colorBad && <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>Use a hex colour such as #1f4fd1.</div>}
           </div>
           <div>
-            <TextArea label="Logo" rows={5} mono value={logo} disabled={!editable || busy} onInput={logo => edit({ logo })} placeholder='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">…</svg>' />
-            {logoBad ? <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{logoBad}</div> : <div class="hint">Optional. Paste the code of an SVG image. Square works best. Scripts are not allowed.</div>}
-            {logo.trim() && !logoBad && <div style={{ marginTop: "var(--sp-25)", display: "flex", alignItems: "center", gap: "var(--sp-25)" }}><img alt="Logo preview" width={40} height={40} src={`data:image/svg+xml;utf8,${encodeURIComponent(logo.trim())}`} style={{ borderRadius: 9, background: "var(--raised)", boxShadow: "var(--pill-shadow)", objectFit: "contain" }} /><span class="muted" style={{ fontSize: "var(--fs-sm)" }}>Preview</span>{editable && <Button size="sm" kind="ghost" disabled={busy} onClick={() => edit({ logo: "" })}>Remove logo</Button>}</div>}
+            <div class="lbl">Logo</div>
+            <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", flexWrap: "wrap" }}>
+              {logo.trim() && !logoBad && <img alt="Logo preview" width={40} height={40} src={`data:image/svg+xml;utf8,${encodeURIComponent(logo.trim())}`} style={{ borderRadius: 9, background: "var(--raised)", boxShadow: "var(--pill-shadow)", objectFit: "contain" }} />}
+              {editable && <Button size="sm" disabled={busy} onClick={() => picker.current?.click()}>{logo.trim() ? "Choose another picture" : "Choose a picture"}</Button>}
+              {logo.trim() && editable && <Button size="sm" kind="ghost" disabled={busy} onClick={() => { setPickProblem(""); edit({ logo: "" }); }}>Remove logo</Button>}
+              <input ref={picker} hidden type="file" accept={LOGO_TYPES} aria-label="Logo picture" tabIndex={-1} onChange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ""; void pick(f); }} />
+            </div>
+            {logoBad || pickProblem ? <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{logoBad || pickProblem}</div> : <div class="hint">Optional. A square picture works best.</div>}
+            {/* Text that is not a usable logo opens the box, so what is wrong can be put right; it then stays as the person leaves it. */}
+            {editable && <details open={pasting || !!logoBad} onToggle={(e) => setPasting(e.currentTarget.open)} style={{ marginTop: "var(--sp-2)" }}>
+              <summary>Paste SVG code instead</summary>
+              <TextArea ariaLabel="Logo as SVG code" rows={5} mono value={logo} disabled={busy} onInput={logo => { setPickProblem(""); edit({ logo }); }} placeholder='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">…</svg>' />
+            </details>}
           </div>
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
           <Section title="About">
-            <KV keyWidth={100} rows={[["Name in links", <span class="mono" title="Short name used in links">{info?.slug ?? "—"}</span>], ["Created", info?.createdAt ? fmtDate(info.createdAt) : "—"], ["Portal", s.portalHost || "—"], ["Your role", s.role]]} />
+            <KV keyWidth={100} rows={[["Name in links", <span class="mono" title="Short name used in links">{info?.slug ?? "—"}</span>], ["Created", info?.createdAt ? fmtDate(info.createdAt) : "—"], ["Portal", s.portalHost || "—"], ["Your role", ROLE_LABEL[s.role as OrgRole] ?? s.role]]} />
           </Section>
         </div>
       </div>

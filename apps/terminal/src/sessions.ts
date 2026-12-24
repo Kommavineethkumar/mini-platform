@@ -1,7 +1,7 @@
 // Pure helpers for session lists (no DOM, no SDK): titles, status words, ordering, output slicing.
 import type { PtySession, SidebarEntry } from "@mini/sdk";
 import type { KinLink } from "@mini/types/sidebar";
-import { agentSidebarState, agentTitle, parseAgent, type AgentInfo, type WatchedSession } from "./agents";
+import { agentSidebarState, agentTitle, parseAgent, statusText, type AgentInfo, type WatchedSession } from "./agents";
 import { fileName } from "./paths";
 
 export interface SessionView {
@@ -17,6 +17,13 @@ export interface SessionView {
 }
 
 export const basename = (p: string) => fileName(p) || p.slice(0, 1) || "/";
+
+/** The "bash · " of a name the shell and its folder made: a narrow tab leaves it out. Empty for any other name. */
+export function shellPrefix(v: SessionView | undefined): string {
+  if (!v || v.customName || v.agent || !v.shell) return "";
+  const lead = `${basename(v.shell).replace(/\.exe$/i, "")} · `;
+  return v.title.startsWith(lead) && v.title.length > lead.length ? lead : "";
+}
 
 /** `~/mini`-style short folder name for titles. */
 export function shortCwd(cwd: string | undefined, home?: string): string {
@@ -108,10 +115,30 @@ export function orderSessions(list: PtySession[], opts: { agents?: boolean } = {
   return list.map((s, i) => ({ v: toView(s, opts), i, at: Number(s.startedAt ?? s.createdAt ?? 0) })).sort((a, b) => Number(a.v.ended) - Number(b.v.ended) || a.at - b.at || a.i - b.i).map((x) => x.v);
 }
 
-/** The side list's quiet second line, in words; the process id and exit code live in the row's tooltip (`rowTip`). */
-export function subline(v: SessionView, active: boolean): string {
-  if (v.ended) return typeof v.exitCode === "number" && v.exitCode !== 0 ? "Ended with an error" : "Ended";
-  return v.fg ? `Running ${v.fg}` : v.running ? "Running a command" : typeof v.lastExit === "number" && v.lastExit !== 0 ? "Last command failed" : active ? "In view" : "Background";
+/** When a session started, short: the time today, the day before that. */
+function startedText(at: number, now: number): string {
+  const d = new Date(at);
+  return d.toDateString() === new Date(now).toDateString()
+    ? `Started ${d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`
+    : `Started ${d.toLocaleDateString(undefined, { day: "numeric", month: "short" })}`;
+}
+
+/** What the agent is doing, without its name (the row's title or its tab says who): "Waiting for permission: Bash". */
+function agentLine(a: AgentInfo): string {
+  const t = statusText(a).slice(a.label.length + 1).replace(/^(?:is|was) /, "");
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
+/**
+ * The side list's quiet second line, in words; the process id and exit code live in the row's tooltip (`rowTip`). `inView`:
+ * its pane is on the screen now. `pane`: its place in a split tab, which tells panes with one name apart.
+ */
+export function subline(v: SessionView, inView: boolean, pane?: number, now = Date.now()): string {
+  const state = v.ended ? (typeof v.exitCode === "number" && v.exitCode !== 0 ? "Ended with an error" : "Ended")
+    : v.agent ? agentLine(v.agent)
+    : v.fg ? `Running ${v.fg}` : v.running ? "Running a command" : typeof v.lastExit === "number" && v.lastExit !== 0 ? "Last command failed"
+    : inView ? "In view" : v.startedAt ? startedText(v.startedAt, now) : "Background";
+  return pane ? `Pane ${pane} · ${state}` : state;
 }
 
 /** The side-list row's tooltip: the title, then the process id and exit code when they are known. */
@@ -126,6 +153,18 @@ export function dotState(v: SessionView | undefined): "ended" | "failed" | "busy
   if (v.running) return "busy";
   if (typeof v.lastExit === "number" && v.lastExit !== 0) return "failed";
   return "idle";
+}
+
+/** The Sessions list in the order of the tabs and their panes (`shown`), so a split tab's sessions stand together; the rest follow. */
+export function inTabOrder(sessions: readonly SessionView[], shown: readonly string[]): SessionView[] {
+  const at = new Map(shown.map((id, i) => [id, i]));
+  return [...sessions].sort((a, b) => (at.get(a.id) ?? shown.length) - (at.get(b.id) ?? shown.length));
+}
+
+/** The side row's dot: an agent's own state while one runs (it would otherwise pulse as one long command), else the shell's. */
+export function rowState(v: SessionView): ReturnType<typeof dotState> | "waiting" {
+  if (!v.agent || v.ended || v.agent.status === "unknown") return dotState(v);
+  return v.agent.status === "waiting" ? "waiting" : v.agent.status === "failed" ? "failed" : v.agent.status === "working" ? "busy" : "idle";
 }
 
 /** Last `n` lines of a text block, trailing blank lines removed. */
@@ -158,19 +197,37 @@ export function explainIntent(selection: string, title: string, cwd?: string, la
   };
 }
 
+/** The title most shells set at each prompt: "ana@laptop: ~/work/site". */
+const PROMPT_TITLE = /^[^\s@:]+@[^\s:]+:\s*(\S.*)$/u;
+
+/**
+ * A session's name in Mini's sidebar. A prompt's title is too long there and starts the same for every session, so its row says
+ * the folder, and the program that runs in it: "site", "site · node". Any other title stays as it is.
+ */
+export function rowName(v: SessionView): string {
+  const at = v.agent || v.customName ? null : PROMPT_TITLE.exec(v.title)?.[1]?.trim();
+  if (!at) return v.title;
+  const folder = at === "/" || at === "~" ? at : basename(at.replace(/[\\/]+$/, "")) || at;
+  return v.fg ? `${folder} · ${v.fg}` : folder;
+}
+
 /**
  * Running sessions as entries for Mini's sidebar (`shell.sidebar`, kind `session`). A session with a coding agent is
  * flagged like a chat in the Agent app: `agent`, `loading` while it works, `unread` while it waits for the person or
  * (`unseen`) finished while its tab was not being looked at.
  */
 export function sidebarEntries(list: SessionView[], activeId: string | null, unseen: ReadonlySet<string> = new Set(), openedFrom: (id: string) => KinLink | undefined = () => undefined): SidebarEntry[] {
-  return list.filter((v) => !v.ended).map((v) => {
+  const running = list.filter((v) => !v.ended), names = running.map(rowName);
+  const twice = (name: string) => names.indexOf(name) !== names.lastIndexOf(name);
+  return running.map((v, i) => {
+    const name = names[i] ?? v.title;
     // Kin (round ninety-three, src/kinStarted.ts): the row in another app that started this session, ids only.
     const from = openedFrom(v.id);
     return {
       id: v.id,
       kind: "session" as const,
-      title: v.title,
+      // Names that are the same are counted, as on the tabs.
+      title: twice(name) ? `${name} ${names.slice(0, i + 1).filter((n) => n === name).length}` : name,
       ...(v.cwd ? { subtitle: v.cwd } : {}),
       ...(v.startedAt ? { openedAt: v.startedAt } : {}),
       state: { active: v.id === activeId, ...(v.agent ? agentSidebarState(v.agent, unseen.has(v.id)) : {}) },

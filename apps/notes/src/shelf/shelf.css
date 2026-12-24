@@ -17,7 +17,7 @@
 .notes .shelf-picker { flex: none; display: flex; padding: var(--sp-15) var(--sp-2) 0; min-width: 0; }
 .notes .shelf-picker .picker-btn { max-width: 100%; min-width: 0; gap: var(--sp-15); }
 .notes .shelf-picker .picker-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: var(--fw-semibold); }
-.mi-cap { padding: var(--sp-15) var(--sp-3) var(--sp-05); font-size: var(--fs-meta); font-weight: var(--fw-semibold); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.mi-cap { padding: var(--sp-15) var(--sp-25) var(--sp-05); font-size: var(--fs-meta); font-weight: var(--fw-semibold); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 
 /* A source's rows in the list's place. */
 .notes .list.shelf-wide { width: 340px; }
@@ -28,12 +28,17 @@
 .notes .shelf-title .t { min-width: 0; font-size: var(--fs-title); font-weight: 650; letter-spacing: -0.015em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .notes .shelf-title .n { color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .notes .shelf-where { font-size: var(--fs-sm); line-height: 1.35; color: var(--muted); }
-.notes .kept-badge { flex: none; padding: 1px var(--sp-15); border-radius: var(--r-pill); background: var(--fill2); font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--ink2); }
 .notes .kept-row .sub.meta { margin-top: 0; }
 .notes .shelf-rows.grouped .kept-row .title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
-.notes .shelf-rows.grouped .kept-row .top { align-items: flex-start; }
-.notes .shelf-more { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); font-size: var(--fs-sm); }
-.notes .shelf-count { margin: 0; padding: var(--sp-2) var(--sp-3); font-size: var(--fs-sm); color: var(--muted); }
+/* The time and the pin stand on the title's first line, however many lines it takes. */
+.notes .shelf-rows.grouped .kept-row .top { align-items: baseline; }
+.notes .shelf-rows.grouped .kept-row .pin { align-self: flex-start; height: calc(var(--lh) * var(--fs-body)); align-items: center; }
+/* A group's heading is an h3: without this the browser's own margins set it far from its rows. */
+.notes .shelf-rows .sec { margin: 0; }
+/* Two bars to a row, and the space between rows larger than within one, as the rows that follow. */
+.notes .skel.shelf-skel { gap: var(--sp-5); padding: var(--sp-3) var(--sp-4); }
+.notes .shelf-more { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-4); font-size: var(--fs-sm); }
+.notes .shelf-count { margin: 0; padding: var(--sp-2) var(--sp-4); font-size: var(--fs-sm); color: var(--muted); }
 
 /* A row opened: read-only, with the way into the app that keeps it. */
 .notes .shelf-article { flex: 1; min-height: 0; overflow: auto; width: 100%; max-width: 680px; box-sizing: border-box; margin: 0 auto; padding: 28px var(--sp-8) var(--sp-10); display: flex; flex-direction: column; gap: var(--sp-25); } /* style-ok: no exact token for 28px */
@@ -47,12 +52,14 @@
 .notes .shelf-facts { display: flex; flex-direction: column; gap: var(--sp-15); margin-top: var(--sp-1); padding-top: var(--sp-25); border-top: 1px solid var(--hair); }
 .notes .shelf-facts dl { margin: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
 .notes .shelf-facts .fact { display: flex; gap: var(--sp-2); align-items: baseline; min-width: 0; }
-.notes .shelf-facts dt { flex: none; width: 92px; font-size: var(--fs-sm); color: var(--muted); }
+.notes .shelf-facts dt { flex: none; width: calc(92px * var(--text-scale)); font-size: var(--fs-sm); color: var(--muted); }
 .notes .shelf-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; color: var(--ink2); }
+.notes .shelf-retry { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); }
 .notes .shelf-note { margin: 0; font-size: var(--fs-sm); line-height: 1.4; color: var(--muted); }
 /* Refresh: at the foot of the rail, and in the head of another app's source. */
 .notes .rail-refresh { padding: 0 0 var(--sp-2); }
 /* The button's icon and label line up with the rows above it. */
-.notes .rail-refresh .btn { padding-inline: var(--sp-2); gap: var(--sp-2); }
+.notes .rail-refresh .btn { padding-inline: var(--sp-2); gap: var(--sp-2); color: var(--muted); font-weight: var(--fw-regular); }
+.notes .rail-refresh .btn:hover { color: var(--ink); }
 .notes .shelf-title .grow { flex: 1; }
-.notes .shelf-count.kinds-note { padding-top: 0; }
+.notes .shelf-count.kinds-note { padding: 0 var(--sp-25) var(--sp-2); }
