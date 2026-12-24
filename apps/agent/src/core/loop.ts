@@ -396,9 +396,9 @@ const MAX_CARRIED_ON = 3;
 const MAX_OPEN_REMINDERS = 5;
 /** How often the tool list is asked for again when it does not load, and the wait before each time. */
 const TOOL_LIST_WAITS_MS = [300, 1_200];
-/** The wait before a read that failed for a passing reason is tried once more. */
 /** The host lets a question stand for 30 minutes (dispatch.rs `QUESTION_TTL_MS`). */
 const QUESTION_LIVES_MS = 30 * 60_000;
+/** The wait before a read that failed for a passing reason is tried once more. */
 const READ_RETRY_MS = 500;
 /** How long one app has to answer a search over many (core/search-apps.ts): a slow one is named, and the others are not held up. */
 const SEARCH_ANSWER_MS = 6000;
