@@ -8,16 +8,17 @@ import { LaunchView } from "./LaunchView";
 import type { Opening } from "./model";
 import { explain, ME, useRoom } from "./rooms";
 import "./launch.css";
+import { onDevice } from "./kept";
 
 /** How many cards the shelf shows before "Show all". */
 export const SHELF_SHOWN = 4;
 const SEEN_KEY = "mini.creative.launchesSeen.";
 
 function readSeen(scope: string): number | null {
-  try { const v = Number(localStorage.getItem(SEEN_KEY + scope)); return Number.isFinite(v) && v > 0 ? v : null; } catch { return null; }
+  try { const v = Number(onDevice.getItem(SEEN_KEY + scope)); return Number.isFinite(v) && v > 0 ? v : null; } catch { return null; }
 }
 function writeSeen(scope: string, at: number): void {
-  try { localStorage.setItem(SEEN_KEY + scope, String(at)); } catch { /* a frame without storage: every visit is a first one */ }
+  try { onDevice.setItem(SEEN_KEY + scope, String(at)); } catch { /* a frame without storage: every visit is a first one */ }
 }
 
 export function LaunchShelf({ onOpen }: { onOpen: (o: Opening) => void }) {

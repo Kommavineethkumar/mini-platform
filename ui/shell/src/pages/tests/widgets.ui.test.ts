@@ -321,6 +321,18 @@ describe("the sidebar widget block", () => {
     expect(sidebarWidgets.value.map((w) => w.id)).toEqual(["c", "b", "a"]);
   });
 
+  it("shows the rows it holds back at a press, and puts them away when the card is folded", async () => {
+    await mountBlock(st({ data: { kind: "list", items: Array.from({ length: 5 }, (_, i) => ({ title: `Note ${i + 1}` })) } as never }));
+    const title = () => root.querySelector<HTMLButtonElement>(".sw-title")!, rows = () => root.querySelectorAll(".sw-body .wv-title").length;
+    await act(async () => { title().click(); });
+    expect(rows()).toBe(2);
+    await act(async () => { must(button(root, "Show 3 more")).click(); });
+    expect(rows()).toBe(5);
+    await act(async () => { title().click(); });
+    await act(async () => { title().click(); });
+    expect(rows()).toBe(2);
+  });
+
   it("opens the app while loading and after the initial read fails", async () => {
     sidebarWidgets.value = [{ id: "a", app: NOTES.id, widget: "recent" }];
     vi.spyOn(api, "widgetWatch").mockResolvedValue({ watching: 1 });

@@ -266,8 +266,11 @@ export function titleOf(text: string): string {
   const at = titleSpan(text);
   if (!at) return "Untitled";
   const line = text.slice(at.start, at.end);
-  return line.length > 80 ? `${line.slice(0, 79)}…` : line;
+  return line.length > 80 ? `${line.slice(0, wholeAt(line, 79))}…` : line;
 }
+
+/** `at`, or one less where that is in the middle of an emoji: half of one is no text, and the host refuses the whole answer it is in. */
+const wholeAt = (text: string, at: number): number => (/[\uD800-\uDBFF]/.test(text[at - 1] ?? "") && /[\uDC00-\uDFFF]/.test(text[at] ?? "") ? at - 1 : at);
 
 /** Unchecked task-list items outside fenced code blocks, in document order. */
 export function extractActionItems(markdown: string): string[] {
@@ -357,7 +360,7 @@ export function previewOf(text: string, max = 110): string {
     at = stop + 1;
   }
   if (!preview) return picturesSay(text, max);
-  return preview.length > max ? `${preview.slice(0, max - 1)}…` : preview;
+  return preview.length > max ? `${preview.slice(0, wholeAt(preview, max - 1))}…` : preview;
 }
 
 /** "2 pictures", for a note that holds nothing but its title and pictures. Empty when it holds none. */
@@ -483,12 +486,12 @@ export function snippetFor(text: string, ws: string[], radius = 48): string {
   const low = flat.toLowerCase();
   let at = -1;
   for (const w of ws) { const i = low.indexOf(w); if (i >= 0 && (at < 0 || i < at)) at = i; }
-  if (at < 0) return flat.slice(0, radius * 2);
+  if (at < 0) return flat.slice(0, wholeAt(flat, radius * 2));
   // From the start of a word, when one starts close enough.
   const lead = Math.max(0, at - SNIPPET_LEAD);
   const space = lead > 0 ? flat.indexOf(" ", lead - 1) : -1;
-  const from = space >= 0 && space < at ? space + 1 : lead;
-  const to = Math.min(flat.length, from + radius * 2);
+  const from = space >= 0 && space < at ? space + 1 : wholeAt(flat, lead);
+  const to = wholeAt(flat, Math.min(flat.length, from + radius * 2));
   return `${from > 0 ? "…" : ""}${flat.slice(from, to)}${to < flat.length ? "…" : ""}`;
 }
 
