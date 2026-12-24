@@ -620,6 +620,7 @@ body {
 }
 
 /* Leave yourself a next step: the line under a finished block, and the one card that offers it later (NextStep.tsx). */
+.hours-table thead th:last-child { padding-inline-end: 0; text-align: end; }
 .next-ask, .next-step { display: grid; gap: var(--sp-1); width: 100%; max-width: 320px; justify-items: center; }
 .next-card { display: grid; gap: var(--sp-2); width: 100%; padding: var(--sp-3); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, inset 0 0 0 1px var(--hair2)); }
 .next-say { margin: 0; font-size: var(--fs-body); line-height: var(--lh-tight); color: var(--ink); overflow-wrap: anywhere; }
@@ -683,12 +684,12 @@ body {
 
 /* Where your time went: a line for each task with its minutes and a plain bar (TimeByTask.tsx). */
 /* The fold's own edges stand out, so its arrow and words line up with the list above. */
-.spent-fold { margin-inline: calc(-1 * var(--sp-2)); }
-.spent-body { display: grid; gap: var(--sp-2); justify-items: start; padding-top: var(--sp-1); }
+.spent-fold, .hours-fold, .goal-fold { margin-inline: calc(-1 * var(--sp-2)); }
+.spent-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); justify-items: start; padding-top: var(--sp-1); }
 .spent-body p { margin: 0; text-wrap: pretty; }
 .spent-say { font-size: var(--fs-body); color: var(--ink2); }
 .recent .spent { width: 100%; gap: var(--sp-2); }
-.spent-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: var(--sp-05) var(--sp-3); }
+.spent-row, .recent .spent-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: var(--sp-05) var(--sp-3); }
 .spent-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-body); color: var(--ink2); }
 .spent-m { font-variant-numeric: tabular-nums; }
 .spent-bar { grid-column: 1 / -1; height: 4px; border-radius: var(--r-2xs); background: var(--fill2); overflow: hidden; }
