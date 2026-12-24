@@ -172,10 +172,21 @@ export function NoteEditor({
   }, [visit]);
   // Write, Split and Preview show the same text: changing between them keeps the line at the top. It is read here, while
   // the pane being left is still drawn, and put back once the new ones are.
-  const drawn = useRef<{ mode: Mode; visit: number; top: TopLine }>({ mode, visit, top: 0 });
-  if (drawn.current.mode !== mode) drawn.current = { mode, visit, top: drawn.current.visit === visit ? topLine(taRef.current, previewRef.current) : 0 };
-  else drawn.current.visit = visit;
-  useLayoutEffect(() => { if (drawn.current.top) scrollToTopLine(drawn.current.top, taRef.current, previewRef.current); }, [mode]);
+  // So do the caret and the keyboard: a pane that goes with either hands them to the one that comes.
+  const drawn = useRef<{ mode: Mode; visit: number; top: TopLine; keys?: boolean }>({ mode, visit, top: 0 });
+  const caret = useRef<{ visit: number; from: number; to: number }>();
+  if (drawn.current.mode !== mode) {
+    const ta = taRef.current, at = document.activeElement, same = drawn.current.visit === visit;
+    if (ta) caret.current = { visit, from: ta.selectionStart, to: ta.selectionEnd };
+    drawn.current = { mode, visit, top: same ? topLine(ta, previewRef.current) : 0, keys: !!at && (at === ta || at === previewRef.current) };
+  } else drawn.current.visit = visit;
+  useLayoutEffect(() => {
+    const ta = taRef.current, was = caret.current;
+    // The box is a new one after Preview, with its caret at the end.
+    if (ta && was?.visit === visit && document.activeElement !== ta) ta.setSelectionRange(was.from, was.to);
+    if (drawn.current.keys && (!document.activeElement || document.activeElement === document.body)) (ta ?? previewRef.current)?.focus({ preventScroll: true });
+    if (drawn.current.top) scrollToTopLine(drawn.current.top, ta, previewRef.current);
+  }, [mode]);
   useModeSettle(mode, taRef, previewRef);
   const saveWords = useSaveWords(key, save, failCard ? "" : checkSavedNote ? saveErr ?? "" : `Not saved: ${saveErr}`);
   const quickInsert = useLabSwitch("labsQuickInsert");
