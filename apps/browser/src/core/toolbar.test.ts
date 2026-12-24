@@ -253,6 +253,8 @@ describe("toolbarMenu", () => {
     expect(toolbarMenu({ ...base, refreshOnSave: false })[0]).toEqual({ id: "menu:refreshOnSave", label: "Refresh when files are saved", icon: "refresh", sub: "Files you save in the Editor" });
     expect(toolbarMenu({ ...base, refreshOnSave: true })[0]?.check).toBe(true);
     expect(parseToolbarState(toolbarState({ ...base, refreshOnSave: true }))?.menu[0]).toMatchObject({ id: "menu:refreshOnSave", check: true });
+    const later = (i: Partial<ToolbarInput>) => toolbarState({ ...base, ...i }).items.some((x) => x.id === "readLater");
+    expect([later({}), later({ refreshOnSave: false }), later({ refreshOnSave: false, waitsToBeRead: true })]).toEqual([true, false, true]);
   });
   it("offers Dark page only where it changes something, with a tick while the page is shown dark", () => {
     const row = (i: Partial<ToolbarInput>) => toolbarMenu({ ...base, ...i }).find((e) => e.id === "menu:darkPage");

@@ -249,7 +249,8 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
   const later: ToolbarItem = { id: "readLater", name: "Read later", title: i.waitsToBeRead ? "Mark as read" : "Read page later", icon: i.waitsToBeRead ? "check" : "book", default: "menu", shortcut: SAVE_LATER_KEY };
   if (i.waitsToBeRead) delete later.shortcut;
   if (!i.web || i.isPrivate) later.disabled = true;
-  list.push(later);
+  // A page this computer serves is there to be built, not read: its own row (REFRESH_ITEM) has the place in sight, and saving keeps its key.
+  if (i.refreshOnSave === undefined || i.waitsToBeRead) list.push(later);
   // The page to any app: a page item too, so it is one press away in More and can stand in the bar.
   if (!i.standalone && i.canShare) list.push({ id: "menu:share", name: "Send to…", title: "Send to…", icon: "send", default: "menu", shortcut: SEND_PAGE_KEY });
   const downloads: ToolbarItem = { id: "downloads", name: "Downloads", title: i.downloadsBusy ? `Downloads, ${i.downloadsBusy} in progress` : "Downloads", icon: "download", default: i.downloadsBusy || i.downloadsUnseen ? "band" : "menu" };
