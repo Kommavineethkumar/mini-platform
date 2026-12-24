@@ -148,6 +148,55 @@ describe("a text from another app", () => {
   });
 });
 
+describe("\"Read this page aloud\" pressed in another app", () => {
+  const page = (o: Record<string, unknown> = {}, from = "dev.mini.browser") => ({ intent: "share.text", from, data: { title: "Tea", text: "Tea is grown on hills. It is picked by hand.", back: { view: "main", params: { url: "https://tea.example/" } }, play: Date.now(), ...o } });
+
+  it("reads it at once, in the pane it opens, and goes on from its place when pressed again", async () => {
+    // The pane was opened with it: it arrives before Voice knows what can speak here.
+    const first = page(); h.params = first;
+    await mount(); await arrive(first);
+    expect(voice.now).toBe("Tea");
+    expect(root.querySelector(".rd-from")?.textContent).toBe("From Browser: Tea");
+    await act(async () => { voice.start(); await voice.end(); }); await flush();
+    expect(voice.now).toBe("Tea is grown on hills.");
+    await click("Pause");
+    await arrive(page());
+    expect(voice.now).toBe("Tea is grown on hills.");
+    await click("Pause"); await click("Close");
+    await arrive(page());
+    expect(voice.now).toBe("Tea is grown on hills.");
+  });
+
+  it("waits its turn while another text is read", async () => {
+    await mount(); await arrive(NOTE); await click("Play"); await act(async () => { voice.start(); });
+    await arrive(page());
+    expect(voice.now).toBe("Launch plan");
+    expect(root.querySelector(".un-next")?.textContent).toBe("Next: Tea");
+    await click("Read it now");
+    expect(voice.now).toBe("Tea");
+  });
+
+  it("takes the place of a text nobody pressed Play on, which is up next then", async () => {
+    await mount(); await arrive(NOTE); await arrive(page());
+    expect(voice.now).toBe("Tea");
+    expect(root.querySelector(".un-next")?.textContent).toBe("Next: Launch plan");
+  });
+
+  it("starts by itself only for Mini's own rows, only just after the press, and never over a talk", async () => {
+    await mount();
+    for (const i of [page({}, "com.example.other"), page({ play: Date.now() - 10 * 60_000 }), page({ play: true }), page({ play: undefined })]) { await arrive(i); expect(voice.said).toEqual([]); await click("Close"); }
+    await session({ phase: "listening" }); await arrive(page());
+    expect(voice.said).toEqual([]);
+    expect(button("Play")?.disabled).toBe(true);
+  });
+
+  it("says what is missing when nothing here can speak, and does not start later by itself", async () => {
+    hasTts = false; await mount(); await arrive(page());
+    expect(root.querySelector(".rd-novoice h2")?.textContent).toBe("Mini needs a voice to read aloud");
+    expect(voice.said).toEqual([]);
+  });
+});
+
 describe("a page", () => {
   it("says that Voice has only its title and a passage", async () => {
     await mount();
