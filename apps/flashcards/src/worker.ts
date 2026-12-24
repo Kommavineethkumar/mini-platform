@@ -17,6 +17,7 @@ import { type Answer, answered, ANSWERS, cleanPlan, comesBack, type Plan, samePl
 import type { Item } from "./session";
 import { deleteDeck, editBooks, loadDecks, readBook, restoreDeck } from "./store";
 import { bringTogether, freeName, isDay, link, looked, newsOf, type Outgoing, touched } from "./team";
+import { weekAhead } from "./widgetWeek";
 
 const APP = "dev.mini.flashcards";
 const ADD_MAX = PART_MAX;
@@ -425,14 +426,14 @@ export default defineWorker<Actions>({
 function dueWidget(decks: readonly Deck[], limit: number, one?: Deck): WidgetData {
   const t = now();
   const rows = decks.map((d) => ({ ...named(d), ready: readyIn(d, t, limit) })).filter((d) => d.ready).sort((a, b) => b.ready - a.ready || byName(a, b));
-  const next = nextText(nextUp(decks, t, limit));
+  const next = nextText(nextUp(decks, t, limit)), days = weekAhead(decks, t.day, rows.reduce((n, d) => n + d.ready, 0));
   if (!rows.length) {
     const words = !decks.length ? "No cards yet. Make your first deck in Flashcards." : next ? `Nothing to review now. ${capital(next)}.` : "Nothing to review now.";
-    return { kind: "empty", title: "Flashcards", empty: { text: words, icon: decks.length ? "check" : "layers" }, glance: { text: "Nothing to review", icon: "check" } };
+    return { kind: "empty", title: "Flashcards", ...(days ? { days } : {}), empty: { text: words, icon: decks.length ? "check" : "layers" }, glance: { text: "Nothing to review", icon: "check" } };
   }
   const count = rows.reduce((n, d) => n + d.ready, 0), ready = counted(count, "card");
   return {
-    kind: "list", title: "Flashcards", value: count, unit: count === 1 ? "card" : "cards", glance: { text: ready, icon: "layers" },
+    kind: "list", title: "Flashcards", value: count, unit: count === 1 ? "card" : "cards", glance: { text: ready, icon: "layers" }, ...(days ? { days } : {}),
     items: rows.slice(0, 20).map((d) => ({ id: d.id, title: d.name, badge: String(d.ready), icon: "layers", ...(one ? { subtitle: `${counted(one.total, "card")} in the deck` } : {}), open: { app: APP, view: "main", params: { review: true, deck: d.id } } })),
     footer: { text: `Review ${ready}`, open: { app: APP, view: "main", params: { review: true, ...(one ? { deck: one.id } : {}) } } },
   };

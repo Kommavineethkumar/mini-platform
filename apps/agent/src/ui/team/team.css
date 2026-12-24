@@ -145,3 +145,7 @@
 /* The dialog lays its own row of buttons out; this only holds them together, with the one that removes on its own side. */
 .tc-foot { display: contents; }
 .tc-first { margin-inline-end: auto; }
+
+/* It comes a moment after the page and takes no room in the centred stack, so the message box above it never moves. */
+.tc-news { height: 0; }
+.tc-news .hero-skills { padding-bottom: var(--sp-4); }

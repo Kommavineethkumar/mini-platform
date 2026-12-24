@@ -1,9 +1,9 @@
 // What the actions answer with: entries and months as plain numbers in the app's currency, the widget, and the launcher's
 // screen. Pure.
-import type { LauncherAnswer, LauncherItem, WidgetData } from "@mini/types";
+import type { LauncherAnswer, LauncherItem, WidgetData, WidgetDays } from "@mini/types";
 import { appName, type Book, categoryName, type Entry, signed, sum } from "./book";
 import { currencyOf } from "./currencies";
-import { addMonths, dayInWords, dayTitle, monthName, monthOf, monthTitle } from "./days";
+import { addMonths, dayInWords, dayNumber, daysInMonth, dayTitle, monthName, monthOf, monthTitle } from "./days";
 import { monthText } from "./forNote";
 import { entriesWord } from "./importPlan";
 import { example, plainMoney, toDecimal } from "./money";
@@ -73,7 +73,21 @@ export function monthOut(month: string, entries: readonly Entry[], before: reado
 
 // ------------------------------------------------------------------ the widget
 
-export function monthWidget(entries: readonly Entry[], book: Book, today: string): WidgetData {
+/**
+ * What was spent on each day of the month, and how it compares with the same day of the month before, or which day had the most when
+ * there is nothing to compare with. A day with more money back than spent is empty. Two days have to have something on them.
+ */
+export function monthDays(entries: readonly Entry[], before: readonly Entry[], book: Book, today: string): WidgetDays | undefined {
+  const month = monthOf(today), say = sayIn(book), minor = Array.from({ length: daysInMonth(month) }, () => 0);
+  for (const e of entries) minor[dayNumber(e.date) - 1] = (minor[dayNumber(e.date) - 1] ?? 0) + signed(e);
+  const spent = minor.map((n) => Math.max(0, n)), most = Math.max(...spent);
+  if (spent.filter((n) => n > 0).length < 2) return undefined;
+  const then = soFar(before, true, today), top = `${month}-${String(spent.indexOf(most) + 1).padStart(2, "0")}`, when = dayInWords(top, today);
+  const text = then ? compareWords(soFar(entries, true, today), then, month, today, say) : `Most ${/^\d/.test(when) ? `on ${when}` : when}: ${say(most)}`;
+  return { text, from: `${month}-01`, bars: spent.map((n) => toDecimal(n, book.cash)), today: dayNumber(today) - 1 };
+}
+
+export function monthWidget(entries: readonly Entry[], book: Book, today: string, before: readonly Entry[] = []): WidgetData {
   const month = monthOf(today), say = sayIn(book);
   const written = entries.filter((e) => e.date === today).length;
   const glance = { text: written ? `${entriesWord(written)} today` : "Nothing today", icon: "chart" };
@@ -81,11 +95,12 @@ export function monthWidget(entries: readonly Entry[], book: Book, today: string
   // The line the app itself reads: an amount, what it was for, and perhaps a day.
   const add = { id: "spending.add.v1", label: "Add spending", field: "text", placeholder: `${example(book.cash)} lunch`, done: "Written down" };
   if (!entries.length) return { kind: "empty", title, glance, add, empty: { text: `Nothing written down in ${monthName(month, today)} yet.` } };
-  const total = sum(entries);
+  const total = sum(entries), days = monthDays(entries, before, book, today);
   const top = byCategory(entries, book).filter((c) => c.total > 0).slice(0, 3).map((c) => `${c.name} ${say(c.total)}`);
   return {
     kind: "metric", title, glance, add, value: say(total),
     caption: book.limit === null ? `in ${monthName(month, today)}` : limitWords(total, book.limit, month, today, book.cash, say),
+    ...(days ? { days } : {}),
     ...(top.length ? { footer: { text: top.join(" · ") } } : {}),
   };
 }
