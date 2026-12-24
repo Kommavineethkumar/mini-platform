@@ -250,18 +250,24 @@ async function say(t: Thread, body: string, clientId: string, then: (m: Message,
   try { await changeEntry(item, id, then(message, by)); return { message, noted: null }; } catch (e) { return { message, noted: explain(e) }; }
 }
 
-/** Send what is in the composer. Null when it went, else why not; the draft is the caller's to keep. */
-export async function sendComment(t: Thread, d: Draft): Promise<string | null> {
+/** What became of something said. `warning`: it went, and there is something the person should still know. */
+export type Said = { ok: true; warning?: string } | { ok: false; message: string };
+
+/** Send what is in the composer; when it did not go, the draft is the caller's to keep. */
+export async function sendComment(t: Thread, d: Draft): Promise<Said> {
   const body = wireBody(d.text, d.picked);
-  if (!body) return null;
+  if (!body) return { ok: true };
   const clientId = d.sent?.body === body ? d.sent.clientId : newId();
   keepDraft(t.ref, { ...d, sent: { body, clientId } });
   try {
-    // The message is sent whether or not the index took it: the next person to open the discussion puts that right.
-    await say(t, body, clientId, (m, by) => ({ kind: "said", seq: m.seq, at: m.at, by }));
+    const known = !!untracked(() => entryOf(t.item));
+    const { message, noted } = await say(t, body, clientId, (m, by) => ({ kind: "said", seq: m.seq, at: m.at, by }));
     drafts.delete(t.ref);
-    return null;
-  } catch (e) { return isReadOnly(e) ? "You can read this discussion but not write in it." : explain(e); }
+    // When the index did not take it, the next person to open the discussion puts that right. For the first comment nobody can.
+    if (noted && !known) return { ok: true, warning: `Your comment is sent, but teammates will not see this discussion listed. ${noted}` };
+    const missed = message.mentions.length ? await notReached(t.ref, message.mentions, d.picked) : [];
+    return missed.length ? { ok: true, warning: cannotOpen(missed, t.item.scope) } : { ok: true };
+  } catch (e) { return { ok: false, message: isReadOnly(e) ? "You can read this discussion but not write in it." : explain(e) }; }
 }
 
 /** Resolve, reopen, or take back who it is with. Null when done, else why not. */
@@ -289,24 +295,28 @@ export async function undecide(t: Thread, id: string): Promise<string | null> {
   catch (e) { return isReadOnly(e) ? "You can read this discussion but not change it." : explain(e); }
 }
 
-export type HandResult = { ok: true; warning?: string } | { ok: false; message: string };
 /** Hand the item to someone: a message in the discussion that mentions them, and "With Priya, from Sara" for everyone. */
-export async function handOver(t: Thread, to: Actor, note: string, clientId: string): Promise<HandResult> {
+export async function handOver(t: Thread, to: Actor, note: string, clientId: string): Promise<Said> {
   if (!userAddress(to.id)) return { ok: false, message: "That person cannot be reached from here." };
   try {
     const { noted } = await say(t, handoverBody(to.id, note), clientId, (m, by) => ({ kind: "hand", seq: m.seq, at: m.at, by, to }), HANDOVER_SUBJECT);
     if (noted) return { ok: true, warning: `${to.name} was told, but Mini could not show the item as with them. ${noted}` };
-    return (await reached(t.ref, `user:${to.id}`)) ? { ok: true } : { ok: true, warning: `${to.name} cannot open this ${t.item.scope.kind}, so they were not told.` };
+    if (!(await notReached(t.ref, [`user:${to.id}`], [])).length) return { ok: true };
+    // Nobody is told an item is with someone who cannot open it.
+    const id = thread.peek()?.conversation;
+    if (id) await changeEntry(t.item, id, { kind: "done" }).catch(() => {});
+    return { ok: true, warning: cannotOpen([to.name], t.item.scope) };
   } catch (e) { return { ok: false, message: isReadOnly(e) ? "You can look here but not hand things over." : explain(e) }; }
 }
 export const newClientId = newId;
 
-/** Whether a mention reached someone: the Portal brings in whoever may see the place. Yes when it cannot be asked. */
-async function reached(ref: string, who: Address): Promise<boolean> {
+const cannotOpen = (names: string[], s: CollabScope): string => `${new Intl.ListFormat("en").format(names)} cannot open this ${s.kind}, so they were not told.`;
+/** Who a mention did not reach, by name: the Portal brings in whoever may see the place. Nobody when it cannot be asked. */
+async function notReached(ref: string, who: readonly Address[], picked: readonly Person[]): Promise<string[]> {
   const t = thread.peek();
-  if (t?.ref !== ref || !t.conversation) return true;
+  if (t?.ref !== ref || !t.conversation) return [];
   try {
     const c = parseConversation((await call<{ conversation?: unknown }>(t.item.scope, "GET", `conversations/${enc(t.conversation)}`))?.conversation);
-    return !c || c.members.includes(who);
-  } catch { return true; }
+    return who.filter((a) => c && a.startsWith("user:") && !c.members.includes(a)).map((a) => picked.find((p) => p.address === a)?.name ?? nameFor(t.names, a) ?? "Someone");
+  } catch { return []; }
 }

@@ -127,7 +127,8 @@ export const decisionsFull = (e: Pick<DiscussionEntry, "decided"> | null, id: st
  */
 export function applyChange(current: DiscussionEntry | null, base: { app: string; view?: string; key: string; title: string; conversation: string }, c: DiscussionChange): DiscussionEntry {
   const from: DiscussionEntry = current ?? { ...base, id: discussionEntryId(base.app, base.key), count: 0, lastSeq: 0, lastAt: 0, last: { id: "", name: "" }, seq: 0 };
-  const next: DiscussionEntry = { ...from, title: base.title, conversation: base.conversation, ...(base.view ? { view: base.view } : {}) };
+  // Whoever opens a discussion from their inbox may not know the item's name: that never takes the known one away.
+  const next: DiscussionEntry = { ...from, title: base.title || from.title, conversation: base.conversation, ...(base.view ? { view: base.view } : {}) };
   if ((c.kind === "said" || c.kind === "hand") && c.seq > from.lastSeq || c.kind === "heal") {
     next.lastSeq = next.count = c.seq; next.lastAt = c.at; next.last = c.by;
   }

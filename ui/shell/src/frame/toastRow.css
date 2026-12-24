@@ -5,3 +5,5 @@
 .toasts .mini-toast.acts:not(:has(> .td)):not(:has(.ta > :nth-child(2))) .ta { order: 0; width: auto; margin-inline-start: auto; }
 /* The line under the title wraps here instead of being cut in the middle of a letter ("expires in 4 r"). */
 .toasts .mini-toast.acts .ts { white-space: normal; overflow: visible; }
+/* Beside a title cut at two lines it takes two of its own at most. */
+.toasts .mini-toast.acts .tl + .ts { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
