@@ -7,6 +7,7 @@ import { Button, Icon, LinkButton, Pill, Spinner, ago } from "@mini/kit";
 import { Fragment, type ComponentChildren } from "preact";
 import { useEffect, useId, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import type { Conversation, Run, Step } from "../../core/types";
+import { AfterChanges } from "../afterChanges";
 import { AgentFaceStack } from "../agents/AgentFace";
 import { elapsedWords, flatFamily, runFamily, type AgentNode } from "../agents/family";
 import { reviewRequest } from "../askBridge";
@@ -590,6 +591,7 @@ export function PanelThread({ c, s, run }: { c: Controller; s: UiState; run: Run
         <Notes notes={current.notes} />
         <TurnRuns c={c} s={s} turn={current} conv={conv} needs={inTurn && run ? { runId: run.id, node: handoff } : undefined} />
       </div>
+      <AfterChanges c={c} s={s} runIds={current.runIds} />
       {!inTurn && handoff}
       {run && <AllowedLine c={c} run={run} request={waiting?.request ?? child?.step.request ?? leftOpen} />}
       {leftOpen && (

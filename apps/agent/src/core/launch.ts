@@ -23,7 +23,7 @@
 // and so does `source: "palette"`, where the person already pressed Enter. Everything here is untrusted input from another
 // app: strings are bounded, unknown kinds become "text", and anything malformed is dropped rather than thrown.
 import { crossingOf, type Crossing } from "./customs-arrival";
-import { MAX_PROVENANCE_EXCERPT, type ContextAttachment, type Mode } from "./types";
+import { MAX_PROVENANCE_EXCERPT, type ContextAttachment, type Mode, type RanCommand } from "./types";
 import { normalizedImageType } from "./vision";
 
 export const MAX_PREFILL = 20_000;
@@ -93,6 +93,25 @@ function imageOf(v: Record<string, unknown>): ContextAttachment | undefined {
   return { kind: "image", label: label(str(v.title) || v.label, "Image"), text: "", mediaType, data };
 }
 
+const MAX_COMMAND = 2000, MAX_FOLDER = 4096;
+/** Characters that end a line, do something at a prompt, or that a person could not see. */
+const UNSEEN = /[\p{Cc}\p{Cf}\u2028\u2029]/u;
+
+/**
+ * The command a terminal attachment is about: one line, the folder it ran in and the session's id, each checked, any other field
+ * dropped. A command that is not one plain line is dropped whole; it is shown to the person and put at a prompt only on their press.
+ */
+export function ranOf(v: unknown): RanCommand | undefined {
+  if (!isRecord(v)) return undefined;
+  const command = str(v.command).trim(), cwd = str(v.cwd), session = str(v.session);
+  if (!command || command.length > MAX_COMMAND || UNSEEN.test(command)) return undefined;
+  return {
+    command,
+    ...(cwd && cwd.length <= MAX_FOLDER && !UNSEEN.test(cwd) ? { cwd } : {}),
+    ...(AGENT_REF.test(session) ? { session } : {}),
+  };
+}
+
 function attachmentOf(v: unknown): ContextAttachment | undefined {
   if (!isRecord(v)) return undefined;
   if (v.kind === "image") return imageOf(v);
@@ -101,7 +120,8 @@ function attachmentOf(v: unknown): ContextAttachment | undefined {
   if (!text.trim()) return undefined;
   const kind = KINDS.includes(v.kind as ContextAttachment["kind"]) ? (v.kind as ContextAttachment["kind"]) : "text";
   const fallback = kind === "page" ? "This page" : kind === "terminal" ? "Terminal output" : kind === "file" ? "File" : "Context";
-  return { kind, label: label(str(v.title) || v.label, fallback), text: text.slice(0, MAX_ATTACHMENT_TEXT), ...provenance(url, body) };
+  const ran = kind === "terminal" ? ranOf(v.ran) : undefined;
+  return { kind, label: label(str(v.title) || v.label, fallback), text: text.slice(0, MAX_ATTACHMENT_TEXT), ...provenance(url, body), ...(ran ? { ran } : {}) };
 }
 
 /** `{url, title, text}` from the Browser as one page attachment. The URL leads the text so the model can cite it. */
