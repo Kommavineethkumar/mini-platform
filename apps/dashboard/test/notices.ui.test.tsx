@@ -339,6 +339,17 @@ it("the last known notices show at once and say so, for the same person only; a 
   expect(box()).toBeNull();
 });
 
+it("offline: changing or taking down one's own is said to wait", async () => {
+  put("a", "Freeze on Tuesday", "me");
+  await mount();
+  await now(() => { room.status = "offline"; room.say("status"); });
+  await press("More for your notice"); await item("Edit…");
+  await type('[name="notice-day"]', "2026-01-20"); await press("Save");
+  expect(store?.toastText.value).toBe("Your notice has a new last day. It is sent when Mini is back online.");
+  await press("More for your notice"); await item("Take down for everyone");
+  expect(store?.toastText.value).toBe("Your notice is taken down for everyone. It is sent when Mini is back online.");
+});
+
 it("offline: Got it waits and says so; one the Portal never took is told", async () => {
   put("a", "Freeze on Tuesday");
   await mount();

@@ -19,7 +19,7 @@ export class FakeRoom {
     const no = this.refuse.shift(); if (no) throw fail(no);
     if (ifSeq !== undefined && ifSeq !== (this.rows.get(id)?.seq ?? 0)) { this.say("conflict", { id, theirs: this.rows.get(id) }); throw fail("collab_conflict"); }
   }
-  async update(id: string, value: unknown, o?: { ifSeq?: number }) { this.check(id, o?.ifSeq); this.writes.push({ id, value }); this.put(id, structuredClone(value), "me"); return this.rows.get(id); }
+  async update(id: string, value: unknown, o?: { ifSeq?: number }) { this.check(id, o?.ifSeq); this.writes.push({ id, value }); this.put(id, structuredClone(value), "me"); const row = this.rows.get(id); if (row && this.status === "offline") row.pending = true; return row; }
   async remove(id: string, o?: { ifSeq?: number }) { this.check(id, o?.ifSeq); this.drop(id); }
   async batch(ops: { id: string }[]) { for (const o of ops) this.drop(o.id); }
   close() { this.closed = true; this.status = "closed"; }
