@@ -7,7 +7,7 @@ import { PRINT_BUILD_TEXT } from "./print";
 import { type EditFailure, FULL_DOCUMENT_WINS_BYTES } from "./edits";
 import { type AppHeader, documentOf } from "./format";
 import { appCapabilityBriefText } from "../capabilityBrief";
-import { notesText } from "../appnotes";
+import { type Minded, notesText } from "../appnotes";
 import { APP_KIT_CLASS_TEXT } from "./kit";
 import { DEFAULT_STYLE, frameFor, type Style } from "./look";
 import { clip, withoutStyle } from "./planread";
@@ -263,7 +263,7 @@ export function briefSystemPrompt(): string {
  * STYLE line never reaches the builder: code writes the style, and the builder only sees the structure it resolves to.
  * `others` is how the app may hand things to other apps (`sendsText`, sends.ts), when it may.
  */
-export function createMessages(request: string, notes?: readonly string[], brief?: string, style: Style = DEFAULT_STYLE, others = ""): PromptMessage[] {
+export function createMessages(request: string, notes?: Minded, brief?: string, style: Style = DEFAULT_STYLE, others = ""): PromptMessage[] {
   const asked = fitAsk(request) + notesText(notes) + (others ? `\n\n${others}` : "");
   const page = `\n\n${pageText(style)}`;
   const used = estimateTokens(SYSTEM_PROMPT) + estimateTokens(asked) + estimateTokens(page) + estimateTokens(`\n\n${BRIEF_INTRO}\n`);
@@ -294,7 +294,7 @@ export interface BriefAsk {
 }
 
 /** The planning turn before a new app is written: the meta-prompt, then the person's request and notes. */
-export function briefMessages(request: string, notes?: readonly string[], ask: BriefAsk = {}, catalog?: string): PromptMessage[] {
+export function briefMessages(request: string, notes?: Minded, ask: BriefAsk = {}, catalog?: string): PromptMessage[] {
   // The other apps' actions this Mini has (`catalogText`, core/app/crossApp.ts), shown when there are any.
   const others = catalog ? `\n\n${catalog}` : "";
   const rule = ask.answered
@@ -366,7 +366,7 @@ export function fitBrief(brief: string, used: number, budget: number = BUILD_PRO
  * A later turn: the first request, then the current file as if the model had just written it,
  * then the change. Older turns and older sources are left out on purpose.
  */
-export function editMessages(history: PromptHistory, current: string, change: string, notes?: readonly string[], plan: EditPlan = {}): PromptMessage[] {
+export function editMessages(history: PromptHistory, current: string, change: string, notes?: Minded, plan: EditPlan = {}): PromptMessage[] {
   const first = fitAsk(history.turns[0]?.ask ?? change);
   change = fitAsk(change);
   const file = `@@APP\n${JSON.stringify({ ...history.header, drawn: undefined })}\n@@END\n${current}`;

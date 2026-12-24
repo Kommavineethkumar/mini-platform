@@ -390,6 +390,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   repeatweek: "Makes last week's single events again in another week, the ones you tick.",
   appdates: "Trips, bills, chores and birthdays show beside your events, from the apps you pick.",
   weekwent: "Says how the week's hours went on your events, beside the week before.",
+  getready: "Says who is coming, what to talk about and what last time left, shortly before a meeting.",
   // Tests
   testrows: "Run a set of tests once for each row of a table, and see what the failing rows share.",
   testcompare: "Send the same requests to two servers and read what differs in their answers.",

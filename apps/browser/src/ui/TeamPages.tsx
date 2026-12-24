@@ -115,6 +115,7 @@ export function TeamPages({ heading, viewerId, onOpen, onOpenBackground, onOpenB
           {onOpenBeside && <MenuItem icon="split" onClick={() => { closeMenu(); onOpenBeside(menuRow.url); }}>Open beside this tab</MenuItem>}
           <MenuItem icon="copy" onClick={() => { closeMenu(); void copyAddress(menuRow.url); }}>Copy address</MenuItem>
           <MenuItem icon="chat" onClick={() => { closeMenu(); void discussTeamPage(menuRow); }}>Open and discuss</MenuItem>
+          {!readOnly && <MenuItem icon="users" onClick={() => { closeMenu(); void discussTeamPage(menuRow, "handOver"); }}>Send to a teammate…</MenuItem>}
           {menuRow.mine && !readOnly && <MenuItem icon="edit" onClick={() => { closeMenu(); editTeamPage(menuRow); }}>Edit title and note…</MenuItem>}
           {!readOnly && <MenuItem icon="trash" onClick={() => { closeMenu(); remove(menuRow); }}>{menuRow.mine ? "Remove for everyone" : "Remove for everyone…"}</MenuItem>}
         </Popup>
