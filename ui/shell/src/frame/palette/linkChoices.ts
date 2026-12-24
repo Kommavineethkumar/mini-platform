@@ -76,7 +76,7 @@ const row = (id: string, title: string, sub: string, icon: string, data: LinkRow
 
 export function snoozeRow(url: string, id: string, until: number, action: ActionInfo, now: number): PaletteItem {
   const said = untilSaid(until, now), page = shortAddress(url), short = page.length > 60 ? `${page.slice(0, 59)}…` : page;
-  return row(`snooze:${id}`, `Snooze until ${said}`, "Comes back as a tab in the Browser", "clock", {
+  return row(`snooze:${id}`, `Snooze until ${said}`, "Comes back as a tab", "clock", {
     do: "run", url, until, action, input: { url, until: new Date(until).toISOString() }, made: { made: `Snoozed until ${said}: ${short}`, kind: "link", appId: action.appId },
   });
 }

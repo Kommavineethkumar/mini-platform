@@ -2492,7 +2492,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       {settingCur && <SettingDetail data={settingCur} verb={mainLabel()} onRun={() => run(cur)} onOpen={() => settings.open(cur)} />}
       {(() => { const r = textRowOf(cur); return r ? <TextToolDetail key={cur.id} row={r} way={tools.way(cur, whereTextGoes())} verb={mainLabel()} onRun={() => run(cur)} onCopy={() => runTextTool(cur, tools, textRun, true)} onAnother={tools.another} /> : null; })()}
       <ThingDetail it={cur} />
-      {linkCur && <><div class="muted mono" style={{ fontSize: "var(--fs-meta)", wordBreak: "break-all" }}>{linkCur.url}</div><div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{linkCur.do === "say" ? linkCur.says : `The page is not opened now. It comes back as a tab, and nothing happens until you press ${enterWord()}.`}</div></>}
+      {linkCur && <><div class="muted mono" style={{ fontSize: "var(--fs-meta)", wordBreak: "break-all" }}>{linkCur.url}</div>{linkCur.do !== "say" && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{`The page is not opened now. It comes back as a tab, and nothing happens until you press ${enterWord()}.`}</div>}</>}
       {cur.kind === "verb" && !quickCur && !linkCur && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{cur.id.startsWith("sel:") ? "Runs as you, with the selected text." : cityOfferOf(cur) ? "Its time then shows in the World clock widget, which you can add to the sidebar." : "Runs as you, with the text you typed."}</div>}
       {(() => {
         const ans = barOn ? answerOfItem(cur) : null;
@@ -2565,7 +2565,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       {(() => { const t = recallThingRowNotIt(cur); return t ? <RecallThingNotItButton target={t} onNotIt={() => notItRecallRow(cur)} onTakeBack={() => takeBackRecallRow(cur)} /> : null; })()}
       {(() => { const t = recallRowForget(cur); return t ? <RecallRowForgetButton target={t} onForget={() => forgetRecallRow(cur)} /> : null; })()}
       {preview && <div class="pal-preview-note muted" style={{ fontSize: "var(--fs-sm)" }}>Preview: {preview.label}. Nothing changes until you press {enterWord()}.</div>}
-      {appPreview && (
+      {appPreview && !linkCur && (
         <div class="pal-app-preview" data-action={appPreview.actionId}>
           <div class="lbl">Preview</div>
           <div class="pal-app-preview-text"><PreviewText p={appPreview} /></div>

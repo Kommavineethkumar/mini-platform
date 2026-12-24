@@ -111,3 +111,11 @@ describe("a word of the person's own", () => {
     for (const kind of ["app", "note"] as const) expect(whyHere({ id: "x", kind, title: "Q3 plan" }, { query: "zed", first: true, groupKey: ALIAS_GROUP_KEY })).toEqual(["What you typed is your own word for it, so it comes first."]);
   });
 });
+
+describe("a web address", () => {
+  it("says why opening it leads and why the rest is there", () => {
+    const why = (it: PaletteItem) => whyHere(it, { query: "https://example.com", groupKey: "address", groupTitle: "Address", paneApp: null, usage: undefined, first: false });
+    expect(why({ id: "web:address", kind: "web", title: "Open example.com" })).toEqual(["What you typed is a web address, so opening it leads."]);
+    expect(why({ id: "link-do:snooze:tomorrow", kind: "verb", title: "Snooze" })).toEqual(["What you typed has a web address in it, and this can be done with the page."]);
+  });
+});

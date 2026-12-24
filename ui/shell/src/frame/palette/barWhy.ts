@@ -15,6 +15,7 @@ import { GET_GROUP_KEY } from "./getApps";
 import { GLANCE_GROUP_KEY } from "./glance";
 import { PICK_UP_GROUP_KEY } from "./pickUp";
 import { PINNED_GROUP_KEY } from "./pins";
+import { ADDRESS_GROUP_KEY, ADDRESS_ID } from "./linkChoices";
 import { MAKE_GROUP_KEY } from "./make";
 import { OPEN_NOW_GROUP_KEY } from "./openNow";
 import { QUICK_GROUP_KEY } from "./quickAdd";
@@ -166,6 +167,9 @@ export function whyHere(item: PaletteItem, ctx: WhyContext): string[] {
       if (query) add("What you typed names this setting. It changes right here, and nothing changes until you press it.");
       else add("With nothing typed, the settings you can change from here are listed after the Settings pages.");
       return out;
+    case ADDRESS_GROUP_KEY:
+      add(item.id === ADDRESS_ID ? "What you typed is a web address, so opening it leads." : "What you typed has a web address in it, and this can be done with the page.");
+      return out;
     case QUICK_GROUP_KEY:
       add("What you typed says what to make or when it is, so making it comes first.", "Nothing is made until you press it.");
       return out;
@@ -181,7 +185,7 @@ export function whyHere(item: PaletteItem, ctx: WhyContext): string[] {
       add("One of your quicklinks starts with what you typed.");
       return out;
     case "web":
-      add(ctx.groupKey === "address" ? "What you typed is a web address, so opening it leads." : "Nothing in Mini matched what you typed, so the web is offered.");
+      add("Nothing in Mini matched what you typed, so the web is offered.");
       return out;
     case "agent":
       add(query && ctx.first ? "Nothing in Mini matched what you typed, so asking the agent comes first." : query ? "Asking the agent is offered whenever you type, after what Mini found." : "Asking the agent is offered with what you selected.");
