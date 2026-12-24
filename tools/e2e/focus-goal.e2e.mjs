@@ -74,7 +74,7 @@ try {
   });
 
   await check("a finished block counts, and the line steps aside while one runs", async () => {
-    const before = await head(frame).innerText();
+    const before = await head(frame).textContent();
     await frame.locator(".btn.cta").click();
     await frame.getByRole("region", { name: "Focus timer" }).waitFor();
     assert.equal(await frame.locator(".week-goal").count(), 0);
@@ -82,7 +82,7 @@ try {
     await kv("set", { key: "focus.session", value: { ...value, endsAt: new Date(Date.now() - 500).toISOString() } });
     await frame.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); });
     await head(frame).waitFor();
-    await frame.waitForFunction((was) => { const l = document.querySelector(".week-goal .mini-disc-head")?.innerText; return l && l !== was; }, before);
+    await frame.waitForFunction((was) => { const l = document.querySelector(".week-goal .mini-disc-head")?.textContent; return l && l !== was; }, before);
     await snap(page, "goal-after-block-light");
   });
   await page.close();
