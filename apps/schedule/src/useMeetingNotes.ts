@@ -1,12 +1,13 @@
 // The notes of one meeting, for a button: asked of Notes when the button shows and when the schedule is back in view, made on the
 // press when there are none yet, and opened. One place for the event's dialog and the strip at the top (TakeNotes.tsx).
 import { useEffect, useRef, useState } from "preact/hooks";
+import { actionsHere } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { DAY_GONE, NOTES_APP, comesAlong, findNotes, refusedSaid, startNotes, type MeetingFacts, type MeetingId, type NotesClient, type NotesFound } from "./meetingNotes";
 
 export const notesClient: NotesClient = {
   invoke: (action, input) => mini.call(action, input) as Promise<unknown>,
-  actions: () => mini.cap<unknown>("actions.invoke", "list", {}),
+  actions: () => actionsHere<unknown>(mini),
 };
 
 /** Whoever shows the notes of a meeting, told when a line was put on its list from beside them (OpenWithLine.tsx). */

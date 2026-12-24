@@ -1,4 +1,5 @@
 // The real HostApi: the SDK for what it covers (invoke, activity, kv, views), plain fetch with the app token for the rest.
+import { oneAsk } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import type { Context } from "@mini/types";
 import type { Bridge } from "./bridge";
@@ -56,7 +57,8 @@ export function createHost(bridge: Bridge): HostApi {
   /** Every action a tile, the widget builder or a pinned button names goes through here. */
   const named = (action: string, input: unknown, wait: boolean, o?: PressOptions, at?: Context) =>
     action === BLOCKS_ACTION ? Promise.reject(new DashError("forbidden", "The time you set aside for tasks cannot be shown in a widget.")) : action === HOURS_ACTION ? Promise.reject(new DashError("forbidden", "Your working hours cannot be shown in a widget.")) : action === DAY_ACTION ? Promise.reject(new DashError("forbidden", "The day with its titles cannot be shown in a widget. Use Schedule's Up next widget.")) : unwrap(action, input, wait, o, at);
-  const listed = async () => parseActions(await get("/api/v1/actions?context=current"));
+  /** A card that needs a few of them (the day, the working hours, the time set aside) asks each by itself: one list answers all. */
+  const listed = () => oneAsk(mini, `listed ${JSON.stringify(mini.context ?? null)}`, async () => parseActions(await get("/api/v1/actions?context=current")));
 
   let requestsDenied = false;
   return {

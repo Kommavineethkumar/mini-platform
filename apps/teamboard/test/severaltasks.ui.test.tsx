@@ -4,6 +4,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { moment } from "./freshAsks";
 import type { Ctx, Task } from "../src/core";
 import { personalKey } from "../src/personal";
 
@@ -335,7 +336,7 @@ it("on the personal board, never moves back what an agent or another window move
 it("hands the selected tasks to Recipes by id and title, while Recipes is here", async () => {
   await mount(); await press(box("a"));
   expect(byText("Run a recipe…")).toBeUndefined();
-  await act(() => render(null, root)); h.actions = [{ id: "recipes.run.v1" }];
+  await act(() => render(null, root)); h.actions = [{ id: "recipes.run.v1" }]; moment();
   try {
     await mount(); await press(box("a")); await press(box("c"));
     await vi.waitFor(() => expect(byText("Run a recipe…")).toBeTruthy());
