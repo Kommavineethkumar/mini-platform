@@ -481,7 +481,7 @@ export function AppSettings(props: {
 
         {props.openLabs && labCount > 0 && (
           <div data-app-section="labs"><Section title="Experiments" sub={`New ideas for ${m.name}, each with its own switch.`}>
-            <div class="card" style={{ padding: "var(--sp-05) var(--sp-4)" }}>
+            <div class="card app-labs" style={{ padding: "var(--sp-05) var(--sp-4)" }}>
               <SettingRow first title={labCount === 1 ? "1 experiment in Labs" : `${labCount} experiments in Labs`} control={<Button onClick={() => props.openLabs?.(a.id)}>See experiments</Button>} />
             </div>
           </Section></div>

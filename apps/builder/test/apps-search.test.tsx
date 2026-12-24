@@ -212,6 +212,8 @@ describe("Describe hint", () => {
     expect(startHint("")).toMatch(/^Enter to make it/);
     expect(startHint("timer")).toMatch(/^A few more words help/);
     expect(startHint("a timer for my tea")).toMatch(/^Enter to make it/);
+    expect(startHint("", [], true)).toBe("Tap Make it when you are ready");
+    expect(startHint("timer", [], true)).toMatch(/^A few more words help/);
     const { WORK_STARTERS } = await import("../src/core/examples");
     expect(WORK_STARTERS.map((x) => startHint(x.text))).toContain("Change any of it first, or make it as it is");
   });
