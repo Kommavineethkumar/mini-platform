@@ -1,3 +1,4 @@
+/** biome-ignore-all lint/a11y/noNoninteractiveTabindex: a box of text that scrolls has to be reached with the keyboard */
 // Review and commit (Labs, `labsCommit`): what a check said when it stopped a commit (or the sending), as something to act on. The
 // places it names open at their line and F8 goes on from there; the rules a message broke; the files the check changed itself; and
 // the Agent, on a press. What the program printed is always there to read, folded once the box says it in fewer words.
@@ -17,7 +18,7 @@ interface Props {
   output: string;
   /** Not for a check that stopped the sending. */
   stopped?: Stopped;
-  /** Null while they are looked up. */
+  /** Null while they are looked up: what the check printed shows meanwhile. */
   here: PlacesHere | null | undefined;
   changes: readonly Change[];
   ticks: Ticks;
@@ -28,8 +29,7 @@ interface Props {
 
 export function StoppedBox({ id, output, stopped, here, changes, ticks, doing, onGo, onAdd }: Props) {
   const [asking, setAsking] = useState(false);
-  if (here === null) return null; // a moment
-  const list = here?.list ?? [], rules = list.length ? [] : rulesIn(output), ofMessage = stopped?.by === "message" && !list.length;
+  const list = here?.list ?? [], rules = list.length ? [] : rulesIn(output), ofMessage = stopped?.by === "message" && !list.length, looking = here === null;
   const moved = changes.filter((c) => stopped?.changed.includes(c.path)), out = moved.filter((c) => tickable(c, doing) && !ticked(c, ticks, doing));
   const several = new Set(list.map((p) => p.file)).size > 1, short = list.length > 0 || rules.length > 0;
   const printed = output && <section class="gc-out" tabIndex={0} aria-label="What the check said"><pre>{output}</pre></section>;
@@ -48,7 +48,7 @@ export function StoppedBox({ id, output, stopped, here, changes, ticks, doing, o
       </>}
       {rules.length > 0 && <ul class="gc-rules">{rules.map((r) => <li key={r}>{r}</li>)}</ul>}
       {short ? <details class="gc-more"><summary>All it said</summary>{printed}</details> : printed}
-      {ofMessage ? <p>Change the message below, then commit again.</p>
+      {ofMessage && looking ? null : ofMessage ? <p>Change the message below, then commit again.</p>
         : <div class="gc-stop-row">{stopped?.since && <p role="status">{SINCE_WORDS}</p>}{output && <Button size="sm" icon="agent" disabled={asking} title="Puts what the check said in the Agent's box, for you to read and send" onClick={ask}>Ask the Agent to fix it</Button>}</div>}
     </div>
   );
