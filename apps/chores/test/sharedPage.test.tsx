@@ -358,9 +358,9 @@ describe("a shared chore", () => {
     expect(team.all("chores").find((e) => e.id === noteId("bins1", "me1"))?.value).toEqual({ name: "Ben", day: TODAY, note: "The bags are nearly gone" });
     expect(shell.did.mock.calls.at(-1)?.[0]).toBe("left a note for next time");
     expect(dialog()).toContain("The bags are nearly gone"); expect(dialog()).toContain("You, today"); expect(row("bins1")).not.toContain("Note from");
-    await press("Change your note for next time"); await type("What they should know", "New bags are in the hall"); await press("Save changes");
+    await press("Change note"); await type("What they should know", "New bags are in the hall"); await press("Save changes");
     expect(dialog()).toContain("New bags are in the hall"); expect(dialog()).not.toContain("nearly gone");
-    await press("Change your note for next time"); await press("Take away");
+    await press("Change note"); await press("Take away");
     expect(ids()).not.toContain(noteId("bins1", "me1"));
     await press("Undo");
     expect(dialog()).toContain("New bags are in the hall");

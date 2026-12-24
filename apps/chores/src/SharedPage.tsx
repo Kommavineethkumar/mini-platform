@@ -44,7 +44,7 @@ export function SharedPage({ c, shared, today, onDone, onDoneOn, onAskHand, onNo
       {mayWrite && <div class="ch-acts">
         <Button icon={doneByMe ? "check" : undefined} disabled={doneByMe} onClick={onDone}>{doneByMe ? "Done today" : row.doneToday ? "I did it too" : "Done"}</Button>
         {/* Whoever just did it is the one who knows what the next person should. */}
-        {doneByMe && !c.notes.some((n) => n.by.id === me.id) ? <Button haspopup="dialog" onClick={onNote}>Leave a note</Button> : <Button haspopup="dialog" onClick={onDoneOn}>Done on another day</Button>}
+        {doneByMe ? <Button haspopup="dialog" onClick={onNote}>{c.notes.some((n) => n.by.id === me.id) ? "Change note" : "Leave a note"}</Button> : <Button haspopup="dialog" onClick={onDoneOn}>Done on another day</Button>}
         <Button haspopup="menu" onClick={(e) => onMenu(menuAt(e, row, "not-now"))}>Not now</Button>
         <span class="ch-grow" />
         <IconButton icon="more" label={`More for ${name}`} haspopup="menu" onClick={(e) => onMenu(menuAt(e, row))} />
@@ -60,7 +60,7 @@ export function SharedPage({ c, shared, today, onDone, onDoneOn, onAskHand, onNo
         {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
         <ul class="ch-line" role="list">{c.notes.map((n) => (
           <li key={n.by.id} class="ch-taker"><Avatar name={n.by.name} size={24} /><span class="ch-who">{n.note}<span class="muted">{`${n.by.id === me.id ? "You" : n.by.name}, ${doneWhen(n.day, today)}`}</span></span>
-            {mayWrite && n.by.id === me.id && <Button size="sm" kind="ghost" label="Change your note for next time" haspopup="dialog" onClick={onNote}>Change</Button>}</li>
+            {mayWrite && !doneByMe && n.by.id === me.id && <Button size="sm" kind="ghost" label="Change your note for next time" haspopup="dialog" onClick={onNote}>Change</Button>}</li>
         ))}</ul>
       </section>}
       {c.parts.length > 0 && <section>
