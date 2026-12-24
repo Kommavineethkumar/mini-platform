@@ -58,8 +58,8 @@ impl Config {
 
     pub fn validate(&self) -> anyhow::Result<()> {
         anyhow::ensure!(
-            !self.prevent_sleep || cfg!(target_os = "macos"),
-            "Keep awake is available on macOS only."
+            !self.prevent_sleep || super::power::SUPPORTED,
+            "Mini cannot keep this kind of computer awake."
         );
         anyhow::ensure!(
             matches!(self.mode.as_str(), "quick" | "named" | "direct"),

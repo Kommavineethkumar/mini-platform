@@ -647,8 +647,11 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
   const triggerSource = trimmed(input.triggerSource, 200);
   const handoffDepth = clampInt(input.handoffDepth, 0, 8, 0);
   let botConversation: Conversation | undefined;
+  // A chat the person keeps stricter than their default (Chat mode) stays that strict when something else asks in it.
+  let chatPermission: Mode | undefined;
   if (conversationId) {
     const conv = await store.getConversation(conversationId);
+    if (conv && !conv.bot) chatPermission = conv.permission;
     if (conv?.bot) botConversation = conv;
     if (!conv && input.mustExist === true) throw notFound("That chat no longer exists.", { conversation: conversationId });
     if (conv && !o.scheduled) checkChatAvailable(conv);
@@ -715,7 +718,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
       // Round fifty-five: a handoff stays in the Room of the run that handed it on, and a companion answers a note written
       // in a Room from that Room, so neither carries a Room's words out into the hallway (core/customs-companions.ts).
       context: { workspace: ctx.context?.workspace, project: ctx.context?.project, org: ctx.context?.org, ...(keptIn ? roomFields(keptIn) : await backgroundRoomFields(platform.store)) },
-      mode: effectiveMode(cfg.mode, input.mode, bot),
+      mode: stricterMode(effectiveMode(cfg.mode, input.mode, bot), chatPermission),
       provider,
       model: modelId,
       primaryModel: bot ? bot.botModel ?? cfg.model ?? undefined : undefined,

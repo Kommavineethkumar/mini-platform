@@ -2,7 +2,7 @@
 // Settings > Running (AK11): the words, the order and the buttons; the section is reachable from Diagnostics and the URL.
 import { describe, expect, it } from "vitest";
 import type { RunningList, RunningRow } from "@mini/types";
-import { agoText, nextText, offNote, pauseBanner, resultText, rowButtons, sortRows, stateKind, summaryLine, usageText } from "../settings/runningModel";
+import { agoText, nextText, offNote, pauseBanner, pillText, resultText, rowButtons, rowNext, sortRows, stateKind, summaryLine, turnOnOffer, usageText } from "../settings/runningModel";
 import { sectionOf } from "../settings";
 
 const NOW = new Date(2026, 10, 8, 12, 0, 0).getTime();
@@ -54,6 +54,32 @@ describe("Running page words", () => {
     expect(pauseBanner(l, NOW)).toBeUndefined();
     expect(pauseBanner({ ...l, pausedUntil: NOW + 3_600_000 }, NOW)).toMatch(/^All background work is paused until \d\d:\d\d\./);
     expect(pauseBanner({ ...l, pausedUntil: NOW - 1 }, NOW)).toBeUndefined();
+  });
+});
+
+describe("a row that needs a look", () => {
+  it("keeps a failure's own words out of the pill, and says when it tries again", () => {
+    const failing = row({ state: "error", stateText: "TypeError: cannot read properties of undefined (reading 'x')", lastStatus: "error", lastError: "TypeError" });
+    expect(pillText(failing)).toBe("Failing");
+    expect(rowNext(failing, false, NOW)).toBe("in 55 min");
+  });
+  it("says why a row is paused only when it is that row's own pause", () => {
+    expect(pillText(row({ state: "paused", pausedBy: "failures", stateText: "Failed 5 times in a row" }))).toBe("Failed 5 times in a row");
+    expect(pillText(row({ state: "paused", stateText: "All background work is paused" }))).toBe("Paused");
+    expect(rowNext(row({ state: "paused" }), true, NOW)).toBe("When the pause ends");
+    expect(rowNext(row({ state: "off" }), false, NOW)).toBe("Not scheduled");
+  });
+});
+
+describe("the offer to turn on background work", () => {
+  it("is made for work that is off and can be turned on, with when it runs", () => {
+    expect(turnOnOffer(row({ enabled: false, state: "off" }))).toEqual({ text: "Svc works in the background, and that part is off until you turn it on.", when: "Runs: When Mini starts" });
+  });
+  it("is not made for an app with none, or one that is on, blocked or turned off in the Library", () => {
+    expect(turnOnOffer(undefined)).toBeUndefined();
+    expect(turnOnOffer(row({}))).toBeUndefined();
+    expect(turnOnOffer(row({ enabled: false, blocked: true }))).toBeUndefined();
+    expect(turnOnOffer(row({ enabled: false, appOff: true }))).toBeUndefined();
   });
 });
 
