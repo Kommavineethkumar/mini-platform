@@ -4,7 +4,7 @@ import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { type DatesInput, type DatesList, datesInRange, datesRefused, mayReadDates, parseDatesInput } from "@mini/sdk/dates";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import {
-  answerPrice, type Bill, type BillInput, BILLS_MAX, cancelBill, changeBill, choosePrice, findByName, hasPrice, keepBill, nameTaken, newBill, type PaidInput, payBill, paymentsIn, type PriceInput, problem, readBill, resumeBill, seenPage, toPay,
+  answerPrice, type Bill, type BillInput, BILLS_MAX, cancelBill, changeBill, choosePrice, findByName, hasPrice, keepBill, nameTaken, newBill, type PaidInput, payBill, paymentsIn, type PriceInput, problem, readBill, resumeBill, readInTime, seenPage, toPay,
 } from "./core";
 import { currencyOf, guessCurrency, isCurrency } from "./currencies";
 import { addDays, compareDays, dateText, daysBetween, isDay, localDay, whenText } from "./days";
@@ -243,9 +243,9 @@ export default defineWorker<Actions>({
   },
 
   async "bills.price.look.v1"(_input, ctx) {
-    const day = today(), { bills } = await readAll(ctx), pages = bills.flatMap((b) => (b.page && !b.page.none && hasPrice(b, day) ? [b.page] : []));
+    const day = today(), { bills } = await readAll(ctx), pages = bills.flatMap((b) => (b.page && !b.page.none && hasPrice(b, day) ? [{ ...b.page, near: !readInTime(b, day) }] : []));
     let news = 0;
-    const r = await lookAtPages(ctx, pages.map((p) => ({ url: p.url, fresh: !p.read && !p.trouble, stuck: p.trouble?.why === "unread" })), async (url, look) => { const n = await noteLook(ctx, url, look); news += n.news; return n; });
+    const r = await lookAtPages(ctx, pages.map((p) => ({ url: p.url, fresh: !p.read && !p.trouble, late: p.trouble?.why === "unread" || p.near })), async (url, look) => { const n = await noteLook(ctx, url, look); news += n.news; return n; });
     // It may be seen by others, so it names no bill and no amount. Linking the page was asking to be told.
     if (news) await ctx.cap("notify", "toast", { text: `${news === 1 ? "1 bill has a new price" : `${news} bills have a new price`} to look at`, action: "Open", view: { viewId: "main" }, deliver: true }).catch(() => { /* the list says it */ });
     return r;

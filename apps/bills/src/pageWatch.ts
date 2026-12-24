@@ -3,9 +3,10 @@
 // which page, and which pages are to be read, is kept under `pages`.
 //
 // The Browser calls while it is in the middle of its own checks, so nothing is read then: the page is marked, and Mini's schedule
-// starts the reading a moment later. The same entry brings the second look a new price needs. It is there only while a page waits.
+// starts the reading a moment later. The same entry brings the second look a new price needs, and one look in the week before a bill
+// has to be decided on, should the watcher have missed a change. Else it runs once a day and finds nothing to read.
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { localDay } from "./days";
+import { daysBetween, isDay, localDay } from "./days";
 import { swap, TRIES, values } from "./kv";
 import type { Look, PlanPrice } from "./pricePage";
 
@@ -14,19 +15,21 @@ export const LOOK = "bills.price.look.v1", CHANGED = "bills.price.changed.v1";
 const MINUTE = 60_000, AGAIN_MS = 6 * 60 * MINUTE;
 /** Read in one go, and tried again after a page could not be read. */
 const AT_ONCE = 5, TRIES_MAX = 4;
-/** A watch ends by itself after this many days unless it is wanted still. */
-const DAYS = 366;
+/** A watch ends by itself after this many days unless it is wanted still, which is said this often. */
+const DAYS = 366, RENEW_DAYS = 7;
+/** The time of the daily run, when nothing is due before. */
+const DAILY = "08:20";
 
 /** `watch`: its id in the Browser. `due`: when to read its prices. `tries`: readings in a row that failed. */
 interface Kept { watch?: string; due?: number; tries?: number }
-interface Pages { /** The day the watches were last put right. */ day: string; pages: Record<string, Kept> }
+interface Pages { /** The day of the last run, and the day the watches were last kept going. */ day: string; renewed: string; pages: Record<string, Kept> }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const whole = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0;
 function readPages(v: unknown): Pages {
   const o = isObj(v) ? v : {};
   return {
-    day: typeof o.day === "string" ? o.day : "",
+    day: isDay(o.day) ? o.day : "", renewed: isDay(o.renewed) ? o.renewed : "",
     pages: Object.fromEntries(Object.entries(isObj(o.pages) ? o.pages : {}).flatMap(([url, k]) => (isObj(k) ? [[url, { ...(typeof k.watch === "string" ? { watch: k.watch } : {}), ...(whole(k.due) ? { due: k.due } : {}), ...(whole(k.tries) ? { tries: k.tries } : {}) }]] : []))),
   };
 }
@@ -62,16 +65,16 @@ async function read(ctx: WorkerCtx, url: string): Promise<Look> {
   } catch { return { failed: true }; }
 }
 
-/** One entry in Mini's schedule for the page that is due first, or none. */
+/** One entry in Mini's schedule while a page is linked: for the one that is due first, else for tomorrow. */
 async function plan(ctx: WorkerCtx, { pages }: Pages, now: number): Promise<void> {
+  if (!Object.keys(pages).length) { await ctx.cap("schedule", "remove", { id: ENTRY }); return; }
   const due = Object.values(pages).flatMap((k) => k.due ?? []).sort((a, b) => a - b)[0];
-  if (due === undefined) { await ctx.cap("schedule", "remove", { id: ENTRY }); return; }
   // The schedule goes by the minute, so the next whole one might be over already.
-  const at = new Date(Math.max(due, now + 2 * MINUTE)), clock = `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
+  const at = new Date(Math.max(due ?? now, now + 2 * MINUTE)), clock = due === undefined ? DAILY : `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
   await ctx.cap("schedule", "set", { id: ENTRY, action: LOOK, daily: clock, tzOffsetMinutes: 0 - at.getTimezoneOffset(), catchUp: true, label: LABEL });
 }
 
-export interface Wanted { url: string; /** Nothing is known of it yet. */ fresh: boolean; /** It could not be read last time. */ stuck: boolean }
+export interface Wanted { url: string; /** Nothing is known of it yet. */ fresh: boolean; /** To be read today if it was not: it could not be last time, or its bill has to be decided on soon. */ late: boolean }
 /**
  * Puts the watches right for the pages that are wanted, then reads those that are due. `note` takes in what a page showed and says
  * whether a new price there needs a second look.
@@ -81,18 +84,18 @@ export async function lookAtPages(ctx: WorkerCtx, wanted: readonly Wanted[], not
   if (!(await canWatch(ctx))) return { there: false, looked: 0 };
   if (!urls.size && !Object.keys(had.pages).length) return { there: true, looked: 0 };
 
-  const gone = Object.entries(had.pages).filter(([url]) => !urls.has(url)), ids: Record<string, string | undefined> = {};
+  const gone = Object.entries(had.pages).filter(([url]) => !urls.has(url)), ids: Record<string, string | undefined> = {}, renew = !had.renewed || daysBetween(had.renewed, day) >= RENEW_DAYS;
   for (const [, { watch }] of gone) if (watch) await ctx.invoke("browser.watch.remove.v1", { id: watch }).catch(() => { /* it is gone there already */ });
-  for (const url of urls) { const watch = had.pages[url]?.watch; ids[url] = watch && had.day === day ? watch : await watchOf(ctx, url, watch); }
+  for (const url of urls) { const watch = had.pages[url]?.watch; ids[url] = watch && !renew ? watch : await watchOf(ctx, url, watch); }
   const pages = await changePages(ctx, (p) => ({
-    day,
-    pages: Object.fromEntries([...urls].map((url) => { const k = p.pages[url] ?? {}, id = ids[url], fresh = wanted.some((w) => w.url === url && (w.fresh || (w.stuck && had.day !== day))); return [url, { ...k, ...(id ? { watch: id } : {}), ...(fresh && k.due === undefined ? { due: now } : {}) }]; })),
+    day, renewed: renew ? day : had.renewed,
+    pages: Object.fromEntries([...urls].map((url) => { const k = p.pages[url] ?? {}, id = ids[url], fresh = wanted.some((w) => w.url === url && (w.fresh || (w.late && had.day !== day))); return [url, { ...k, ...(id ? { watch: id } : {}), ...(fresh && k.due === undefined ? { due: now } : {}) }]; })),
   }));
 
   const due = Object.entries(pages.pages).filter(([, k]) => k.due !== undefined && k.due <= now).slice(0, AT_ONCE), after: Record<string, Kept> = {};
   for (const [url, { watch, tries = 0 }] of due) {
     const look = await read(ctx, url), failed = "failed" in look, { again } = await note(url, look), more = failed ? tries < TRIES_MAX : again;
-    after[url] = { ...(watch ? { watch } : {}), ...(more ? { due: now + AGAIN_MS } : {}), ...(failed && more ? { tries: tries + 1 } : {}) };
+    after[url] = { ...(watch ? { watch } : {}), ...(more ? { due: now + AGAIN_MS } : {}), ...(failed ? { tries: Math.min(tries + 1, TRIES_MAX) } : {}) };
   }
   const left = due.length ? await changePages(ctx, (p) => ({ ...p, pages: Object.fromEntries(Object.entries(p.pages).map(([url, k]) => [url, after[url] && k.due !== undefined && k.due <= now ? after[url] : k])) })) : pages;
   await plan(ctx, left, now);

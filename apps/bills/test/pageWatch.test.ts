@@ -33,7 +33,8 @@ describe("watching the linked pages", () => {
     expect(JSON.stringify([...browser.watches.values()])).not.toMatch(/Music|9\.99/);
     expect((await list()).bills.map((b) => b.pricePage?.state)).toEqual(["same", "same"]);
     expect(await look()).toEqual({ there: true, looked: 0 });
-    expect(entry()).toBeUndefined();
+    // Nothing waits: once a day it is seen whether something does.
+    expect(entry()?.spec.at).toBe("08:20");
   });
   it("does nothing at all without a page, and says so without a Browser", async () => {
     await add("Rent", { pricePage: undefined });
@@ -51,12 +52,12 @@ describe("watching the linked pages", () => {
     expect(browser.watches.size).toBe(1);
     await run("bills.delete.v1", { id }); await look();
     expect(browser.watches.size).toBe(0);
-    expect(host.kv.has("pages")).toBe(false);
+    expect([host.kv.has("pages"), entry()]).toEqual([false, undefined]);
   });
-  it("keeps a watch going day by day, and makes it again when it was removed in the Browser", async () => {
-    await add(); await look(); at(21, 10); await look();
+  it("keeps a watch going week by week, and makes it again when it is gone from the Browser", async () => {
+    await add(); await look(); at(21, 10); await look(); at(27, 10); await look(); at(28, 10); await look();
     expect(browser.asked.filter((a) => a === "browser.watch.edit.v1")).toHaveLength(1);
-    browser.watches.clear(); at(22, 10); await look();
+    browser.watches.clear(); host.clock.set(new Date(2027, 0, 3, 10)); await look();
     expect(browser.watches.size).toBe(1);
   });
 });
@@ -77,7 +78,7 @@ describe("when the page changes", () => {
     const all = await list();
     expect([all.priceChanges[0]?.amount, all.bills[0]?.amount]).toEqual([11.99, 9.99]);
     expect(mini.told).toEqual([{ text: "1 bill has a new price to look at", action: "Open", view: { viewId: "main" }, deliver: true }]);
-    expect(entry()).toBeUndefined();
+    expect(entry()?.spec.at).toBe("08:20");
     at(21, 21); await changed(); at(21, 22); await look();
     expect(mini.told).toHaveLength(1);
   });
@@ -91,7 +92,16 @@ describe("when the page changes", () => {
     await add(); await look();
     await expect(run("bills.price.changed.v1", { event: {} })).rejects.toThrow("Only the Browser");
     expect(await changed("w99")).toEqual({ ours: false });
-    expect(entry()).toBeUndefined();
+    expect(entry()?.spec.at).toBe("08:20");
+  });
+  it("reads the page once in the week before the decision, whether or not the Browser saw a change", async () => {
+    await add("Music", { cancelDaysBefore: 5 }); await look();
+    browser.pages[PAGE] = [solo(1199)];
+    host.clock.set(new Date(2027, 0, 2, 8, 20)); expect((await look()).looked).toBe(0);
+    host.clock.set(new Date(2027, 0, 3, 8, 20)); expect((await look()).looked).toBe(1);
+    host.clock.set(new Date(2027, 0, 3, 14, 21)); await look();
+    expect((await list()).priceChanges).toMatchObject([{ amount: 11.99, by: "2027-01-10" }]);
+    host.clock.set(new Date(2027, 0, 4, 8, 20)); expect((await look()).looked).toBe(0);
   });
 });
 
@@ -101,10 +111,11 @@ describe("a page that cannot be read", () => {
     expect((await list()).bills[0]?.pricePage).toMatchObject({ state: "waiting", trouble: { why: "unread" } });
     for (let h = 1; h <= 6; h++) { at(20 + Math.floor((10 + h * 6) / 24), (10 + h * 6) % 24, 1); await look(); }
     expect(browser.reads()).toBe(5);
-    // Then only on a later day that Bills is opened.
+    // Then once a day.
+    for (const h of [8, 15, 22]) { at(22, h); await look(); }
+    expect(browser.reads()).toBe(6);
     browser.pages[PAGE] = [solo(999)]; at(24, 9); await look();
     expect((await list()).bills[0]?.pricePage).toMatchObject({ state: "same" });
-    expect(entry()).toBeUndefined();
   });
   it("is still read when the Browser will not watch it", async () => {
     browser.pages["https://never.example/"] = [solo(999)]; await add("Bank", { pricePage: "https://never.example/" });

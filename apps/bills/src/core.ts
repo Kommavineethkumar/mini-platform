@@ -466,9 +466,18 @@ export function costsOf(b: Bill, cash: Cash, today: string): Costs {
 }
 const paged = (b: Bill): PricePage => { if (!b.page) throw problem(`“${b.name}” has no price page.`, "not_found"); return b.page; };
 
+/** How long before the last day to decide the page is read once more. */
+const LAST_LOOK_DAYS = 7;
+const decideBy = (b: Bill, today: string): string | undefined => cancelBy(b, today)?.by ?? nextPayment(b, today)?.date;
+/** Whether the page was read in the days before the bill has to be decided on, or that is still far away. */
+export function readInTime(b: Bill, today: string): boolean {
+  const by = decideBy(b, today), from = by && addDays(by, -LAST_LOOK_DAYS);
+  return !from || today < from || (b.page?.read ?? "") >= from;
+}
+
 /** After a look at its page. Only what is known of the page changes, never the bill. */
 export function seenPage(b: Bill, look: Look, cash: Cash, today: string): Bill {
-  const by = cancelBy(b, today)?.by ?? nextPayment(b, today)?.date;
+  const by = decideBy(b, today);
   return { ...b, page: looked(paged(b), look, costsOf(b, cash, today), today, by !== undefined && daysBetween(today, by) <= HURRY_DAYS) };
 }
 /** Which price on the page is the person's: one of the choices, none of them, or ask again. */

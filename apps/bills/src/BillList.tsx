@@ -14,11 +14,11 @@ interface Acts { onOpen: (id: string) => void; onPaid: (b: BillOut) => void; onK
 
 function Row({ bill, held, open, amounts, onOpen, onPaid }: Pick<Acts, "onOpen" | "onPaid"> & { bill: BillOut; held?: BillOut; open: boolean; amounts: readonly number[] }) {
   const m = useMoney(), b = held ?? bill, over = b.group === "over", lasts = over && b.howOften !== "once";
-  const facts = [<span key="when" class="bi-when" data-now={b.group === "to-pay" ? "" : undefined}>{capital(b.when)}</span>, lasts ? `it was ${sayAmount(m, b.amount, b.changesEachTime)} ${b.howOften}` : b.howOften, b.freeTrial && "free until then"].filter(Boolean);
+  const facts = [<span key="when" class="bi-when" data-now={b.group === "to-pay" ? "" : undefined}>{capital(b.when)}</span>, lasts ? `it was ${sayAmount(m, b.amount, b.changesEachTime)} ${b.howOften}` : b.howOften, b.freeTrial && "free until then", !over && b.pricePage?.state === "choose" && "choose your price"].filter(Boolean);
   const cost = lasts ? `${sayAmount(m, b.perYear, b.changesEachTime)} a year` : sayAmount(m, rowAmount(b), b.estimated);
   return (
     <li data-id={b.id} data-flip-key={over ? `over ${b.id}` : b.id}>
-      <ListRow size="lg" wrap selected={open} title={b.name} data-col="open" aria-label={spokenDates(`${b.name}, ${cost}, ${b.when}, ${b.howOften}${b.freeTrial ? ", free until then" : ""}`)} onClick={() => onOpen(b.id)}
+      <ListRow size="lg" wrap selected={open} title={b.name} data-col="open" aria-label={spokenDates(`${b.name}, ${cost}, ${b.when}, ${b.howOften}${b.freeTrial ? ", free until then" : ""}${!over && b.pricePage?.state === "choose" ? ", choose your price" : ""}`)} onClick={() => onOpen(b.id)}
         sub={facts.map((f, i) => <Fragment key={i}><span class="bi-fact">{f}{i < facts.length - 1 && " ·"}</span> </Fragment>)}
         actions={<>
           {/* A later one is marked from the bill itself: here its “Paid” would read as if it were. Just pressed: it stays a button, so the keyboard stays on it and the second press of a double click does nothing. */}

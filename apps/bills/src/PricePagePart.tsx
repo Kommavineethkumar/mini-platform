@@ -29,9 +29,9 @@ export function NewPrice({ bill, change, yourPrice, today, onUse, onStays, onCan
       <h3 id="bi-new-price">{change.yours ? `New price: ${insteadOf(change)}` : `The page now says ${insteadOf(change)}`}</h3>
       <p class="muted">{`${change.yours ? `That is ${aYear(change)}.` : `You pay ${yourPrice}, so check what it becomes for you.`} Seen on ${bill.pricePage?.site}${since ? ` ${dateText(since, today)}` : ""}. Your own price may change later, or not at all.`}</p>
       <div class="bi-acts">
-        {change.yours ? <Button kind="primary" onClick={() => onUse(change)}>Use new price</Button> : <Button kind="primary" haspopup="dialog" onClick={() => onEdit(bill)}>Change my price</Button>}
-        <Button onClick={() => onStays(change)}>My price stays</Button>
-        <Button onClick={() => onCancel(bill.id)}>I cancelled it</Button>
+        {change.yours ? <Button size="sm" kind="primary" onClick={() => onUse(change)}>Use new price</Button> : <Button size="sm" kind="primary" haspopup="dialog" onClick={() => onEdit(bill)}>Change my price</Button>}
+        <Button size="sm" onClick={() => onStays(change)}>My price stays</Button>
+        <Button size="sm" onClick={() => onCancel(bill.id)}>I cancelled it</Button>
       </div>
     </section>
   );
@@ -52,7 +52,7 @@ export function PricePagePart({ bill, page, watches, today, onChoose, onOpenPage
     <section aria-labelledby="bi-price-page">
       <h3 id="bi-price-page" class="bi-group">Price page</h3>
       {page.state === "waiting" && !stuck && <p>Bills looks at it soon, and tells you when the price changes.</p>}
-      {mine && <p>{`${mine.plan ? `${mine.plan}, ` : ""}${sayThere(mine.amount, mine.currency)} ${priceSub(mine)}. ${ago(page, today)}`.trim()}</p>}
+      {mine && <p>{`${mine.plan ? `${mine.plan}, ` : ""}${page.change ? "now " : ""}${sayThere(page.change?.amount ?? mine.amount, mine.currency)} ${priceSub(mine)}. ${ago(page, today)}`.trim()}</p>}
       {page.state === "none" && <p>None of its prices is yours, so no price is followed.</p>}
       {stuck && <p class="bi-stuck">{stuck}</p>}
       {choices && <>
