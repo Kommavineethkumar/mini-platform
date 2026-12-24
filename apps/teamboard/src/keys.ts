@@ -42,6 +42,13 @@ export function stepIndex(count: number, cur: number, dir: 1 | -1): number {
   return Math.max(0, Math.min(count - 1, cur + dir));
 }
 
+/** Of the cards of the next column (their middles, top to bottom), the one level with `y`. -1 when it has none. */
+export function nearestIndex(mids: readonly number[], y: number): number {
+  let best = -1;
+  mids.forEach((m, i) => { if (best < 0 || Math.abs(m - y) < Math.abs((mids[best] as number) - y)) best = i; });
+  return best;
+}
+
 export const SHORTCUTS: { keys: string[]; label: string; write?: boolean }[] = [
   { keys: ["/"], label: "Search tasks" },
   { keys: ["C"], label: "New task in the first column", write: true },
@@ -49,6 +56,7 @@ export const SHORTCUTS: { keys: string[]; label: string; write?: boolean }[] = [
   { keys: ["F"], label: "Show or hide filters" },
   { keys: ["J"], label: "Next task" },
   { keys: ["K"], label: "Previous task" },
+  { keys: ["←", "→", "↑", "↓"], label: "Go to the card beside, above or below" },
   { keys: ["Enter"], label: "Open the focused task" },
   { keys: ["E"], label: "Edit the focused task" },
   { keys: ["Z"], label: "Undo the last move", write: true },

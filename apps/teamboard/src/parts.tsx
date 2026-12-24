@@ -138,7 +138,8 @@ export function BotRun({ taskId }: { taskId: string }) {
 
 /** Done out of total, with a thin bar. The bar grows with `transform`, never with layout. */
 export function ProgressMark({ done, total }: { done: number; total: number }) {
-  const frac = total > 0 ? Math.min(1, done / total) : 0;
+  if (total <= 0) return <span class="ms-prog muted">No tasks yet</span>;
+  const frac = Math.min(1, done / total);
   return (
     <span class="ms-prog" role="img" aria-label={`${done} of ${total} tasks done`}>
       <span class="num">{done}/{total}</span>

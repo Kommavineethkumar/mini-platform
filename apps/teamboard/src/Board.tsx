@@ -33,7 +33,7 @@ import type { Sort, ViewMode, ViewPrefs } from "./table";
 import { useBoardMotion } from "./boardMotion";
 import { UNDO_MS, moveAnnouncement, planUndo, undoAnnouncement, undoLive, undoMessage } from "./undo";
 import type { UndoMove } from "./undo";
-import { keyIntent, stepIndex } from "./keys";
+import { keyIntent, nearestIndex, stepIndex } from "./keys";
 import { BlockedMoveDialog } from "./Blocked";
 import { applyKind, isDecision, reviewOverdue } from "./decisions";
 import type { KindFilter } from "./decisions";
@@ -706,6 +706,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const ffDef = fieldFilter ? filterDefs.find((f) => f.id === fieldFilter.id) : undefined;
   const groupDef = groupDefs.find((f) => f.id === groupId);
   const cardDefs = data ? cardFieldDefs(data.board) : [];
+  // The heading over a group already says the value the cards under it share.
+  const groupedCardDefs = groupDef ? cardDefs.filter((d) => d.id !== groupDef.id) : cardDefs;
   const requiredDefs = shownDefs.filter((f) => f.required && f.type !== "checkbox");
   const columns = data?.board.columns ?? [];
   const today = dayString(new Date());
@@ -1225,8 +1227,41 @@ export function Board({ ctx }: { ctx: Ctx }) {
     return () => window.clearTimeout(t);
   }, [undo]);
 
+  /** Walk the board and Who has room open from the More menu, whose rows are gone by the time they close: More gets the focus. */
+  const closeLab = () => {
+    labs.show(null);
+    window.setTimeout(() => { if (document.activeElement === document.body) document.querySelector<HTMLElement>('[data-mini-region="toolbar"] [aria-label="More"]')?.focus({ preventScroll: true }); }, 0);
+  };
+  /** A deleted card takes the keyboard's place with it: the card after it (or before it) in its list gets the focus. */
+  const focusBeside = (id: string) => {
+    const gone = [...document.querySelectorAll<HTMLElement>("[data-task]")].find((n) => n.dataset.task === id);
+    const list = [...(gone?.closest(".col, .tv, .tl-un, .tl-grid") ?? document).querySelectorAll<HTMLElement>("[data-task]")];
+    const at = gone ? list.indexOf(gone) : -1;
+    const beside = at < 0 ? undefined : list[at + 1] ?? list[at - 1];
+    window.setTimeout(() => { if (beside?.isConnected && document.activeElement === document.body) beside.focus({ preventScroll: true }); }, 0);
+  };
+  /** Plain arrows on a card go to the card above or below, or to the one level with it in the next column that has any. */
+  const onKeyGo = (e: KeyboardEvent) => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey || !(e.currentTarget instanceof HTMLElement)) return;
+    const card = e.currentTarget, col = card.closest<HTMLElement>(".col");
+    if (!col) return;
+    const cards = (el: Element) => [...el.querySelectorAll<HTMLElement>("[data-task]")];
+    let to: HTMLElement | undefined;
+    if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+      const list = cards(col);
+      to = list[list.indexOf(card) + (e.key === "ArrowDown" ? 1 : -1)];
+    } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      const step = e.key === "ArrowRight" ? "nextElementSibling" : "previousElementSibling";
+      const mid = (el: Element) => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; };
+      for (let c = col[step]; c && !to; c = c[step]) { const list = cards(c); to = list[nearestIndex(list.map(mid), mid(card))]; }
+    }
+    if (!to) return;
+    e.preventDefault();
+    to.focus();
+  };
   const onKeyMove = (e: KeyboardEvent, t: Task) => {
-    if (!e.altKey || !can.write) return;
+    if (!e.altKey) { onKeyGo(e); return; }
+    if (!can.write) return;
     const i = columns.findIndex((c) => c.id === t.column);
     const list = groups[t.column] ?? [];
     const pos = list.findIndex((x) => x.id === t.id);
@@ -1594,7 +1629,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
         <div ref={colsRef} class="tb-cols" role="list" aria-label="Board columns" data-mini-region="columns" data-mini-region-label="Board columns" onScroll={colsCue}>
           {columns.map((c) => (
             <ColumnView key={c.id} draftProbe={quickAddDraft} column={c} completed={c.id === doneColumn} tasks={groups[c.id] ?? []} total={(totalByColumn[c.id] ?? []).length} alsoOn={surface.alsoOn} quietDays={quiet.days}
-              heads={heads} cardDefs={cardDefs} people={people} msTitles={msTitles} personal={personal} requiredDefs={requiredDefs} agents={allAgents} meId={meId}
+              heads={heads} cardDefs={groupedCardDefs} people={people} msTitles={msTitles} personal={personal} requiredDefs={requiredDefs} agents={allAgents} meId={meId}
               filtered={filtering} nothingMatches={nothingMatches} today={today} selected={openId} drag={drag} dropIndex={dropAt?.column === c.id ? dropAt.index : null}
               canWrite={can.write} allowAdd={c.id !== reviewWorkflow?.doneColumn} adding={adding === c.id} onAdd={() => startAdding(c.id)} onCloseAdd={() => setAdding(null)} onQuickAdd={(t, v) => quickAdd(c.id, t, v)}
               onOpen={(t) => setOpenId(t.id)} onRun={onRun} onDragStart={startDrag} onDragEnd={endDrag} onDragOver={(e) => overColumn(e, c.id)} onDrop={(e) => dropOn(e, c.id)} onKey={onKeyMove} />
@@ -1605,11 +1640,11 @@ export function Board({ ctx }: { ctx: Ctx }) {
 
       {data && labs.view === "walk" && (
         <WalkBoard tasks={tasks} columns={columns} doneColumn={doneColumn} people={people} meId={meId} personal={personal} where={personal ? "Personal board" : subtitle} filtering={filtering}
-          stale={!!boardReadError} covered={labCovered} store={prefs} onOpen={(t) => setOpenId(t.id)} onClose={() => labs.show(null)} />
+          stale={!!boardReadError} covered={labCovered} store={prefs} onOpen={(t) => setOpenId(t.id)} onClose={closeLab} />
       )}
       {data && !personal && labs.view === "room" && (
         <WhoHasRoom tasks={tasks} columns={columns} doneColumn={doneColumn} people={people} meId={meId} today={today} where={subtitle} filtering={filtering}
-          stale={!!boardReadError} canWrite={can.write} onHand={handTask} onOpen={(t) => setOpenId(t.id)} onClose={() => labs.show(null)} />
+          stale={!!boardReadError} canWrite={can.write} onHand={handTask} onOpen={(t) => setOpenId(t.id)} onClose={closeLab} />
       )}
       {data && open && (
         <TaskSheet presenceRoom={presenceRoom} blockFollowing={blockFollowing} closeSheet={closeSheet} openTaskDraft={openTaskDraft} key={open.id} task={open} data={data}
@@ -1628,7 +1663,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
             setOpenId(null);
             void applyMove(open.id, column, undefined);
           }} onOpenTask={setOpenId} onRunWithAgent={onRun} onBotAssigned={() => void drive()} {...(local ? { onStartWork: (t: Task) => void startWork(t), heldReport: (t: Task) => local.work.held(t.id), onPostReport: (t: Task, text: string, reviewed: PersonalHeld) => void postReport(t, text, reviewed), onDeclineWork: (t: Task, reviewed?: PersonalHeld) => void declineWork(t, reviewed) } : {})} onCommented={afterComment}
-          onDeleted={(id) => { setOpenId(null); setData((d) => (d ? { ...d, tasks: d.tasks.filter((x) => x.id !== id) } : d)); mini.ui.toast(surface.deleted(id)); void sync(true); }} />
+          onDeleted={(id) => { focusBeside(id); setOpenId(null); setData((d) => (d ? { ...d, tasks: d.tasks.filter((x) => x.id !== id) } : d)); mini.ui.toast(surface.deleted(id)); void sync(true); }} />
       )}
       {recoveredTaskDraft?.api === api && <Dialog title={recoveredTaskDraft.draft.notes ? "Recover task draft" : "Recover comment draft"}
         footer={<Button onClick={() => setRecoveredTaskDraft(value => value === recoveredTaskDraft ? undefined : value)}>Discard draft</Button>}>
@@ -1902,7 +1937,10 @@ function QuickAdd({ column, defs, people, agents, meId, onSubmit, onClose, draft
     draftProbe.current = read;
     return () => { if (draftProbe.current === read) draftProbe.current = undefined; };
   }, [draftProbe]);
-  useEffect(() => { ref.current?.focus(); ref.current?.scrollIntoView({ block: "nearest" }); }, []);
+  // The whole form comes into view, its buttons too, not just the line you type on.
+  const box = useRef<HTMLDivElement>(null);
+  const reveal = () => box.current?.scrollIntoView?.({ block: "nearest" });
+  useEffect(() => { ref.current?.focus({ preventScroll: true }); reveal(); }, []);
   const missing = missingRequired(defs, values);
   const ready = !!text.trim() && missing.length === 0;
   const submit = async () => {
@@ -1918,15 +1956,26 @@ function QuickAdd({ column, defs, people, agents, meId, onSubmit, onClose, draft
         const input = ref.current;
         const focus = document.activeElement;
         if (input && (focus === document.body || input.parentElement?.contains(focus))) input.focus();
+        // the new card pushed the form down: bring it back for the next one
+        requestAnimationFrame(reveal);
       }
     } finally {
       submitting.current = false;
       setSending(false);
     }
   };
-  const close = () => { if (!submitting.current) onClose(); };
+  const close = () => {
+    if (submitting.current) return;
+    const col = box.current?.closest(".col");
+    const inside = box.current?.contains(document.activeElement);
+    onClose();
+    // the keyboard goes back to where the next one starts, not to the top of the page
+    if (col && inside) requestAnimationFrame(() => {
+      if (document.activeElement === document.body) col.querySelector<HTMLElement>(".col-add")?.focus({ preventScroll: true });
+    });
+  };
   return (
-    <div class="quick mini-settle-sm" data-flip-key={`foot:${column}`}>
+    <div ref={box} class="quick mini-settle-sm" data-flip-key={`foot:${column}`}>
       <input ref={ref} class="inp" value={text} aria-label={`New task in ${column}`} placeholder="Task title" maxLength={200} readOnly={sending} aria-busy={sending}
         onInput={(e) => { if (!submitting.current) updateTitle(e.currentTarget.value); }}
         onCompositionStart={() => { composingTitle.current = true; setTitleComposing(true); }}

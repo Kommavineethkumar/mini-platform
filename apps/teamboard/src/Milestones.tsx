@@ -62,11 +62,11 @@ export function MilestoneManager({ milestones, readError, retrying, onRetry, tas
               <li key={m.id}>
                 <button type="button" class="ms-row" onClick={() => go(m.id)}>
                   <span class="ms-main">
-                    <span class="ms-name ell">{m.title}</span>
+                    <span class="ms-name">{m.title}</span>
                     <span class="ms-meta muted">{isDay(m.dueDate) ? `Target ${shortDay(m.dueDate)}` : "No target date"}{late > 0 && <span class="ms-late"> · {late} {late === 1 ? "day" : "days"} late</span>}</span>
                   </span>
                   {m.status === "closed" && <Pill kind="ok" icon="check">Closed</Pill>}
-                  {p.total > 0 ? <ProgressMark done={p.done} total={p.total} /> : <span class="ms-meta muted">No tasks</span>}
+                  <ProgressMark done={p.done} total={p.total} />
                   <Icon name="right" size={13} />
                 </button>
               </li>

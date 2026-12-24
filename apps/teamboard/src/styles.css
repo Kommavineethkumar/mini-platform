@@ -89,6 +89,8 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 
 .quick { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair2)); flex: none; }
 .quick-actions { display: flex; gap: var(--sp-15); }
+/* Scrolled to in a long column, the form keeps the column's own gap under it, clear of the fade at that edge. */
+.quick { scroll-margin: var(--sp-6) 0 var(--sp-2); }
 
 /* ---------------------------------------------------------------- sheet */
 /* The title's box grows with its words: a hidden copy of them, set the same way in the same grid cell, gives the field its height. */
@@ -101,6 +103,12 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .sheet-sub { display: inline-flex; align-items: center; gap: var(--sp-15); }
 .sheet-body { display: flex; flex-direction: column; gap: var(--sp-4); }
 /* The decision buttons, the Notes label and its box are spaced like every other field. */
+/* Labels already used on the board, one press each. */
+.lbl-pick { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.lbl-add { display: inline-flex; align-items: center; gap: var(--sp-05); max-width: 100%; min-height: var(--hit-sm, 24px); padding: 0 var(--sp-2) 0 var(--sp-15); border: 0; border-radius: var(--r-pill); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-meta); box-shadow: inset 0 0 0 1px var(--hair2); cursor: pointer; }
+.lbl-add:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+.lbl-add:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.lbl-add svg { flex: none; }
 .notes-field { display: flex; flex-direction: column; gap: var(--sp-15); }
 .notes-field > .lbl { margin: var(--sp-1) 0 0; }
 /* A sheet's "nothing here" lines start where their section's caption starts. */
@@ -110,6 +118,9 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .kv .v { min-width: 0; display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
 .kv .stack { display: flex; flex-direction: column; gap: var(--sp-15); }
 .kv .due-row { display: flex; gap: var(--sp-15); align-items: center; }
+/* The date takes the room its row has, like every other field; what sits beside it (Clear, Today, Open) keeps its own width. */
+.kv .due-row > :first-child { flex: 1; min-width: 0; }
+.kv .due-row > :not(:first-child) { flex: none; }
 .kv select.inp, .kv input.inp { height: 30px; }
 .kv .inp:disabled, .inp.notes[readonly] { opacity: .75; }
 .inp.notes { height: auto; padding: var(--sp-2) var(--sp-25); resize: vertical; font: inherit; line-height: 1.45; font-size: var(--fs-body); }
@@ -262,6 +273,7 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 .tb-personal { display: inline-flex; }
 /* In a narrow pane the pill keeps its name and drops where the board lives, rather than being cut off mid-word. */
 @media (max-width: 560px) { .tb-personal-where, .tb-personal svg { display: none; } }
+@media (max-width: 480px) { .tb-head-done { display: none; } }
 .tb-pointer { display: flex; flex-wrap: wrap; gap: var(--sp-2); justify-content: center; }
 .task-wrap { position: relative; flex: none; }
 .task-wrap.dragging .t-run { visibility: hidden; }
@@ -350,6 +362,9 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 .tv-who { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .tv-status { width: 100%; min-width: 96px; }
 .tv-c-due { white-space: nowrap; }
+/* A tinted date reads as a chip; its words still start where the column's heading does. */
+.tv-c-due .due:is(.overdue, .today) { display: inline-block; margin-left: calc(-1 * var(--sp-15)); padding: 1px var(--sp-15); border-radius: var(--c-chip-r, 5px); }
+.tv-sub .due:is(.overdue, .today) { display: inline-block; padding: 0 var(--sp-1); border-radius: var(--c-chip-r, 5px); }
 @media (max-width: 640px) {
   .tv-wrap { padding: var(--sp-1) var(--sp-3) var(--sp-4); }
   .tv-c-assignee, .tv-c-field, .tv-c-ms { display: none; }
@@ -377,6 +392,7 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 .tv-c-ms { white-space: nowrap; max-width: 180px; }
 .tv-c-ms .t-ms { font-size: var(--fs-sm); }
 .ms-prog { display: inline-flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-sm); color: var(--ink2); flex: none; }
+.ms-prog.muted { color: var(--muted); }
 .ms-bar { display: inline-block; width: 44px; height: 4px; border-radius: var(--r-2xs); background: var(--hair2); overflow: hidden; }
 .ms-bar i { display: block; height: 100%; background: var(--ok); transform-origin: left center; }
 @media (prefers-reduced-motion: no-preference) { .ms-bar i { transition: transform 180ms ease; } }
@@ -391,7 +407,7 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 .ms-row:hover { background: var(--c-row-hov-c, var(--hover)); }
 .ms-row > svg { color: var(--faint); flex: none; }
 .ms-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
-.ms-name { font-weight: var(--fw-medium); font-size: var(--fs-body); }
+.ms-name { font-weight: var(--fw-medium); font-size: var(--fs-body); overflow-wrap: anywhere; text-wrap: pretty; }
 .ms-meta { flex: none; font-size: var(--fs-sm); }
 .ms-late { color: var(--danger-ink); font-weight: var(--fw-medium); }
 /* The rows start where their caption starts; only their hover wash reaches past it. */
@@ -416,8 +432,13 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 .dep-none { font-size: var(--fs-sm); }
 .dep-add { display: flex; flex-direction: column; gap: var(--sp-15); }
 .dep-find .inp.sm { max-width: none; width: 100%; padding-right: var(--sp-2); background-image: none; }
-.dep-find { width: 100%; }
+.dep-find { position: relative; width: 100%; }
+/* The magnifier sits inside the field, as in the board's own search, and the results start on the same line as it. */
+.dep-find > svg { position: absolute; left: var(--sp-25); pointer-events: none; }
+.dep-find .inp.sm { padding-left: var(--sp-8); }
+.dep-find input[type="search"]::-webkit-search-cancel-button { display: none; }
 .dep-pick { list-style: none; margin: 0; padding: var(--sp-1); display: flex; flex-direction: column; gap: var(--sp-05); border-radius: var(--c-card-r, var(--r-md)); background: var(--wash); box-shadow: var(--c-card-sh, inset 0 0 0 1px var(--hair)); }
+.blockers .dep-add > .dep-pick { padding: var(--sp-1); }
 .dep-opt { display: flex; align-items: center; gap: var(--sp-15); width: 100%; padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: left; }
 .dep-opt:hover:not(:disabled) { background: var(--c-row-hov-c, var(--hover)); }
 .dep-opt svg { color: var(--muted); flex: none; }
@@ -452,7 +473,8 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 /* The row names stay put on the left while the days scroll under them, so the start fades beside the names, not over them. */
 .tl-scroll[data-more-start] { -webkit-mask-image: linear-gradient(to right, var(--ink) var(--label), transparent var(--label), var(--ink) calc(var(--label) + var(--sp-8))); mask-image: linear-gradient(to right, var(--ink) var(--label), transparent var(--label), var(--ink) calc(var(--label) + var(--sp-8))); }
 .tl-scroll[data-more-start][data-more-end] { -webkit-mask-image: linear-gradient(to right, var(--ink) var(--label), transparent var(--label), var(--ink) calc(var(--label) + var(--sp-8)), var(--ink) calc(100% - var(--sp-8)), transparent); mask-image: linear-gradient(to right, var(--ink) var(--label), transparent var(--label), var(--ink) calc(var(--label) + var(--sp-8)), var(--ink) calc(100% - var(--sp-8)), transparent); }
-.tl-grid { --day: 26px; --lane: 30px; position: relative; width: calc(var(--label) + var(--days) * var(--day)); }
+/* The sideways scrollbar has its own room under the last row, instead of lying over its bars. */
+.tl-grid { --day: 26px; --lane: 30px; padding-bottom: var(--sp-3); position: relative; width: calc(var(--label) + var(--days) * var(--day)); }
 .tl-row { display: flex; border-top: 1px solid var(--hair); }
 .tl-head-row { border-top: 0; position: sticky; top: 0; z-index: 3; background: var(--wash); }
 .tl-row:first-child { border-top: 0; }
@@ -499,6 +521,7 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 .tl-ag-t { flex: 1; min-width: 0; font-size: var(--fs-body); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
 .tl-ag-m { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 5px; justify-content: flex-end; font-size: var(--fs-sm); }
 .tl-ag-ms { justify-content: flex-start; background: var(--progress-wash); color: var(--progress-ink); box-shadow: none; font-weight: var(--fw-semibold); font-size: var(--fs-body); }
+.tl-ag-m .due:is(.overdue, .today) { padding: 1px var(--sp-15); border-radius: var(--c-chip-r, 5px); }
 .tl-ag-ms svg { flex: none; }
 .tl-ag-ms .muted { margin-left: auto; font-weight: var(--fw-regular); font-size: var(--fs-sm); flex: none; }
 
@@ -735,6 +758,8 @@ button.tb-in-mention:focus-visible { outline: 2px solid var(--focus-ring); outli
 
 /* ---------------------------------------------------------------- Labs views over the board (WalkBoard.tsx, WhoHasRoom.tsx)
    They cover the board and its toolbar, under the task sheet, which opens above them. */
+/* What it covers is not drawn: a scrollbar of the board or the timeline would show through as a stray line. */
+.tb:has(> .tb-lab) > .tb-view { visibility: hidden; }
 .tb-lab { position: absolute; inset: 0; z-index: 10; /* style-ok: over the board's own sticky heads, under its undo bar (20) and the kit's sheet (30) */ display: flex; flex-direction: column; min-width: 0; background: var(--ground-solid); color: var(--ink); outline: none; }
 .tb-lab-head { flex: none; display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-3) var(--sp-4); min-width: 0; }
 .tb-lab-h { flex: none; margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
@@ -781,7 +806,7 @@ button.tb-in-mention:focus-visible { outline: 2px solid var(--focus-ring); outli
 .wb-facts dt { font-size: var(--fs-sm); color: var(--muted); }
 .wb-facts dd { margin: 0; font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
 .wb-foot { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); padding: var(--sp-3) var(--sp-4) calc(var(--sp-3) + var(--safe-bottom)); border-top: 1px solid var(--hair-0); }
-.wb-foot .wb-next { max-width: 100%; min-width: 0; }
+.wb-foot .wb-next { max-width: 100%; min-width: 0; margin-left: auto; }
 .wb-guide { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-25); font-size: var(--fs-sm); }
 .wb-bar { width: 72px; height: 4px; border-radius: var(--r-2xs); background: var(--fill2); overflow: hidden; }
 .wb-bar i { display: block; height: 100%; background: var(--muted); transform-origin: left center; transition: transform var(--dur-slow) var(--ease-linear); }
