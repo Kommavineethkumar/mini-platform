@@ -26,6 +26,7 @@ import { automationOf, currentEngine, engineById, engines as engineList, engineB
 import { reportsUnsupported } from "../core/automation";
 import { accessRequests } from "../access";
 import { quietToast } from "../live";
+import { sayBookmarkRemoved, watchBookmarkPutBack } from "../bookmarkActions";
 import { canCloseDuplicateTabs, canCloseUnpinned, closeDuplicatesWithUndo, closeTabWithUndo, closeUnpinnedWithUndo } from "../closeUndo";
 import { PALETTE_ACTION_IDS, runPaletteAction } from "../paletteActions";
 import { startReadPages } from "../agentReadPages";
@@ -579,6 +580,7 @@ export function Main() {
     const offSlot = onSlot(() => { void iframeRect().then(() => { shellSidebar.value = sidebarGuess(); scheduleBounds(); }); });
     void iframeRect().then(() => { shellSidebar.value = sidebarGuess(); scheduleBounds(); });
     const offCmd = mini.on("command", (c: { name: string }) => commandRef.current(c.name));
+    stops.push(watchBookmarkPutBack(mini));
     // Top-bar actions (AK17): "New tab" and "Reader" in the strip run the same commands as the keyboard shortcuts.
     const offNewTab = mini.handle("browser.tab.new.v1", async () => { commandRef.current("browser.newTab"); return { opened: true }; });
     stops.push(mini.handle("browser.open.v1", openAction));
@@ -960,8 +962,10 @@ export function Main() {
     const inScope = () => bookmarkAskInScope(ask);
     if (!inScope()) return "bookmark-changed";
     const reviewed = edit.bookmark;
-    let removed = false;
+    const workspace = mini.context?.workspace;
+    let removed = false, index = 0;
     await mutateBookmarks((s) => {
+      index = s.items.findIndex(item => item.id === reviewed.id);
       // This also runs against a fresher list after a rejected compare-and-swap.
       const [current, duplicate] = s.items.filter(item => item.id === reviewed.id);
       removed = inScope() && !!current && !duplicate && current.url === reviewed.url && current.title === reviewed.title &&
@@ -970,7 +974,7 @@ export function Main() {
     });
     if (!removed) return "bookmark-changed";
     setBookmarkAsk((current) => current === ask ? null : current);
-    if (inScope()) mini.ui.toast("Bookmark removed");
+    if (inScope()) sayBookmarkRemoved({ item: reviewed, index, workspace });
   }
   async function saveBookmark(ask: NonNullable<typeof bookmarkAsk>, choice: BookmarkChoice) {
     if (!bookmarkAskInScope(ask)) return "context-changed" as const;

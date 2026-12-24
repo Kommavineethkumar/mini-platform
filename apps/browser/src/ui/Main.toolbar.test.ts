@@ -1582,7 +1582,7 @@ it.each(["renamed", "moved", "removed", "new record", "scope changed", "moved du
       expect(approvedWrites).toBe(0);
       expect(attempts).toBe(change === "moved during compare" ? 1 : 0);
       expect(fallback).not.toHaveBeenCalledWith(key, expect.anything(), expect.anything());
-      expect(toast).not.toHaveBeenCalledWith("Bookmark removed");
+      expect(toast).not.toHaveBeenCalledWith("Bookmark removed", "Put it back");
       expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain("Reopen the bookmark dialog");
       expect(name.value).toBe("Unapplied fixture name");
 
@@ -1600,7 +1600,7 @@ it.each(["renamed", "moved", "removed", "new record", "scope changed", "moved du
         await vi.waitFor(() => expect(dialog()).toBeNull());
         expect(await mini.kv.get(key)).toEqual({ folders, items: [neighbor] });
         expect(approvedWrites).toBe(1);
-        expect(toast).toHaveBeenCalledExactlyOnceWith("Bookmark removed");
+        expect(toast).toHaveBeenCalledExactlyOnceWith("Bookmark removed", "Put it back");
       }
     } finally {
       compare.mockRestore(); scope.mockRestore(); fallback.mockRestore(); Object.defineProperty(mini, "ui", { value: ui });
@@ -1610,3 +1610,41 @@ it.each(["renamed", "moved", "removed", "new record", "scope changed", "moved du
     }
   },
 );
+
+it("a bookmark removed from the star's sheet comes back in its folder and place from the toast", async () => {
+  const key = "browser.bookmarks";
+  const original = await mini.kv.get(key);
+  const url = "https://put-back.fixture.invalid/page";
+  const mark = (id: string, at: string, folder: string | null, addedAt: number) => ({ id, title: `Fixture ${id}`, url: at, folder, addedAt });
+  const before = { folders: [{ id: "f", name: "Travel" }], items: [mark("a", "https://a.fixture.invalid/", null, 1), mark("b", url, "f", 2), mark("c", "https://c.fixture.invalid/", null, 3)] };
+  const button = (label: string) => must([...root.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(b => b.textContent?.trim() === label));
+  // What the shell sends back when the toast's button is pressed reaches every listener for `command`.
+  const listeners = new Set<(cmd: { name: string; args?: unknown }) => void>();
+  const on = mini.on.bind(mini);
+  const listen = vi.spyOn(mini, "on").mockImplementation(((event: string, fn: (cmd: { name: string; args?: unknown }) => void) => {
+    if (event !== "command") return on(event as "command", fn);
+    listeners.add(fn);
+    return () => { listeners.delete(fn); };
+  }) as typeof mini.on);
+  const pressToast = (action: string) => act(async () => { for (const fn of listeners) fn({ name: "toast.action", args: { action } }); await new Promise(r => setTimeout(r, 30)); });
+  try {
+    render(null, root);
+    await act(async () => { render(h(Main, {}), root); await new Promise(r => setTimeout(r, 60)); });
+    await mini.kv.set(key, before);
+    bookmarks.value = before;
+    await call("toolbar.commit", { text: url, row: null, alt: false, meta: false });
+    await call("toolbar.item", { id: "bookmark" });
+    await act(async () => { button("Remove").click(); });
+    await vi.waitFor(() => expect(bookmarks.value.items.map(b => b.id)).toEqual(["a", "c"]));
+    await pressToast("Undo"); // another toast's button
+    expect(bookmarks.value.items.map(b => b.id)).toEqual(["a", "c"]);
+    await pressToast("Put it back");
+    expect(bookmarks.value).toEqual(before);
+    expect(await mini.kv.get(key)).toEqual(before);
+  } finally {
+    listen.mockRestore();
+    if (original === undefined) await mini.kv.delete(key);
+    else await mini.kv.set(key, original);
+    bookmarks.value = { folders: [], items: [] };
+  }
+});
