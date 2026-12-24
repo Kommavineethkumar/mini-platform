@@ -7,9 +7,10 @@
 // That is all an app has to do. Name only what the rest of the workspace can open too: the title is seen by all of them. A key
 // that arrives in `onOpen` was sent by a teammate, so look it up as you would anything typed by somebody else.
 import {
-  NO_SHARED_INFO, parseSharedInfo, parseSharedItem,
+  NO_SHARED_INFO, parseSharedInfo, parseSharedItem, parseSharedKey,
   type SharedAsk, type SharedInfo, type SharedItem,
 } from "@mini/types/sharedItem";
+import type { Context } from "@mini/types";
 
 export { SHARED_KEY_MAX, SHARED_PARAM, SHARED_TITLE_MAX, type SharedInfo, type SharedItem } from "@mini/types/sharedItem";
 
@@ -25,6 +26,12 @@ export interface MiniShared {
   discuss(): void;
   /** Open "Hand to a teammate" for the item. Nothing happens while `info().available` is false. */
   handOver(): void;
+  /**
+   * Open an item in the app it belongs to, by the key that app named it with: the app gets that key in `onOpen` and nothing else.
+   * `context` is the workspace or project it is in, when that may be another one. For another app's item this app needs
+   * `shell.views`; Mini tells the person when the app is not there. False when `key` is no key.
+   */
+  openItem(o: { app: string; key: string; context?: Context }): boolean;
   /** The last thing Mini said about the item this view shows. */
   info(): SharedInfo;
   /** `cb(info)` now and whenever it changes, for a count beside the app's own button. Returns the stop function. */
@@ -84,6 +91,10 @@ export function makeShared(host: SharedHost): SharedRuntime {
       },
       discuss: () => ask("discuss"),
       handOver: () => ask("handOver"),
+      openItem({ app, key, context }) {
+        const clean = parseSharedKey(key);
+        return clean !== null && host.post("shared.open", { app, key: clean, ...(context ? { context } : {}) });
+      },
       info: () => info,
       onInfo(cb) { subs.add(cb); tell(cb); return () => { subs.delete(cb); }; },
     },

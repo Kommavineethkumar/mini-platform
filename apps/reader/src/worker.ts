@@ -5,6 +5,7 @@ import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { cleanPrefs, cleanRotation, DEFAULT_PREFS, DOC_PREFIX, MAX_RECENT, PREFS_KEY, RECENT_KEY, type DocRecord, type Prefs, type Rotation } from "./core";
 import { basename, requirePdfPath } from "./policy";
+import { continueWidget, type ContinueWidget } from "./continueWidget";
 import { readingScreen } from "./launcherScreen";
 import type { LauncherAnswer } from "@mini/types";
 import { EMPTY_LIST, keptAbout, keptList, listsLibrary, readsLibrary } from "./kept";
@@ -19,7 +20,7 @@ export type ReaderActions = {
   "reader.forget.v1": { input: { path: string }; output: { forgotten: boolean } };
   "reader.prefs.get.v1": { input: undefined; output: { prefs: Prefs } };
   "reader.prefs.save.v1": { input: Partial<Prefs>; output: { prefs: Prefs } };
-  "reader.widget.continue.v1": { input: { limit?: number } | undefined; output: { kind: string; title: string; subtitle?: string; updatedAt: number; private?: boolean; glance?: { text: string; icon: string }; items?: unknown[]; empty?: { text: string } } };
+  "reader.widget.continue.v1": { input: { limit?: number } | undefined; output: ContinueWidget };
   "reader.launcher.continue.v1": { input: Record<string, never> | undefined; output: LauncherAnswer };
   "reader.kept.list.v1": { input: KeptListInput | undefined; output: KeptList };
   "reader.kept.about.v1": { input: KeptAboutInput | undefined; output: KeptAbout };
@@ -219,14 +220,7 @@ export default defineWorker<ReaderActions>({
   },
 
   async "reader.widget.continue.v1"(input, ctx) {
-    const docs = await library(ctx, limit(input?.limit, 4, 12));
-    if (!docs.length) return { kind: "empty", title: "Continue reading", updatedAt: Date.now(), glance: { text: "Reader", icon: "reader" }, empty: { text: "Open a PDF in Reader and it will wait here." } };
-    // Privacy (app-kinds § 7.4): what you read is private. The file names and titles are marked, so a locked or shared screen shows bars
-    // there; the page count and percentage are not sensitive and stay as the widget's subtitle and its glance ("Reading · 42%").
-    const reading = `Reading · ${Math.round(docs[0]!.progress * 100)}%`;
-    return {
-      kind: "list", title: "Continue reading", subtitle: reading, updatedAt: Date.now(), private: false, glance: { text: reading, icon: "reader" },
-      items: docs.map((d) => ({ id: d.path, title: d.title, subtitle: `Page ${d.page} of ${d.pages} · ${Math.round(d.progress * 100)}%`, icon: "reader", time: d.updatedAt, private: true, open: { app: "dev.mini.reader", view: "main", params: { path: d.path, page: d.page } } })),
-    };
+    // All of the recents: what is finished must not push out something still being read.
+    return continueWidget(await library(ctx, MAX_RECENT), limit(input?.limit, 4, 12));
   },
 });

@@ -447,7 +447,8 @@ describe("Files view", () => {
   it("renders line numbers for code and a collapsible JSON tree", async () => {
     apiMocks.read.mockResolvedValueOnce({ preview: { kind: "code", content: "first\nsecond", size: 12 } } as any);
     await mount();
-    expect(host.querySelector(".line-numbers")?.textContent).toBe("1\n2");
+    // The numbers are drawn by the lines themselves (styles.css), so what is read and copied is the file's own text.
+    expect([...host.querySelectorAll(".code-line")].map((line) => line.textContent)).toEqual(["first\n", "second"]);
 
     render(null, host);
     apiMocks.read.mockResolvedValueOnce({ preview: { kind: "json", tree: { ok: true }, content: "{\"ok\":true}", size: 11 } } as any);
