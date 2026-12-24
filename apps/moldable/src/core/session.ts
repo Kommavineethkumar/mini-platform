@@ -5,7 +5,7 @@
 // of its own with only the standard globals and the view builders, so a saved view can reshape the object it is given and
 // cannot reach out to anything else, nor see another tool's variables.
 import { stdlib } from "./lang/builtins";
-import type { RunResult } from "./lang/errors";
+import { safeString, type RunResult } from "./lang/errors";
 import { Interpreter } from "./lang/interp";
 import { assert, assertEq, Examples } from "./examples";
 import { now } from "./clock";
@@ -60,8 +60,8 @@ export class Session {
       ...stdlib(), ...builders, ...host, print, console: Object.freeze({ log: print, info: print, warn: print, error: print }),
       defineView: (spec: unknown) => this.saveFromPlay(spec),
       inspect: (x: unknown) => { this.out.inspected.push(x); return x; },
-      example: (name: string, fn: (...d: unknown[]) => unknown, opts?: { after?: string | string[] }) =>
-        this.examples.register({ name, fn, after: [opts?.after ?? []].flat(), origin: this.origin }),
+      example: (name: unknown, fn: (...d: unknown[]) => unknown, opts?: { after?: unknown }) =>
+        this.examples.register({ name: safeString(name), fn, after: [opts?.after ?? []].flat().map(safeString), origin: this.origin }),
       assert, assertEq,
     });
   }

@@ -38,7 +38,11 @@ Design and accessibility spec: [DESIGN.md](DESIGN.md). Agent skill: `static/skil
   view (`src/core/dataFile.ts`), opens in the inspector and becomes a variable named after the file until Moldable closes. A CSV
   cell is a number only when nothing is lost by it: "00501" and "+44 20" stay text.
 - **Built-ins are frozen copies.** Scripts run in the host's JS realm, so `Array`, `JSON`, `Error`... are sealed stand-ins:
-  a script cannot change what host code sees.
+  a script cannot change what host code sees. A function it did not make itself (`[].slice`) cannot be given properties either:
+  host code calls `slice.call(...)` on its own objects.
+- **A script's output is words.** Every drawing is copied part by part with each word made a string (`asSpec` in
+  `src/core/views.ts`), and so are error messages and example names. An object shaped like an element of the page would
+  otherwise be drawn as one and hand the script the window.
 - **`git` is off for now.** Moldable does not ask to run programs: the host cannot yet keep a repository's own settings from
   running helpers, so there is no History tab and no `git()` in scripts. The read-only filter (`checkGit`) stays as the guard
   for when a safe host path exists.
