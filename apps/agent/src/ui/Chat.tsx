@@ -371,8 +371,8 @@ export function useStickToBottom(dep: unknown, chatId: string | undefined, sent:
     el.current = node;
     if (!node) return;
     pinned.current = true;
-    // The least height since the last scroll was told.
-    let raf = 0, low = node.scrollHeight;
+    // The height when the last scroll was told, and the least since then.
+    let raf = 0, last = node.scrollHeight, low = last;
     const pinNow = () => {
       raf = 0;
       if (pinned.current) node.scrollTop = node.scrollHeight;
@@ -387,9 +387,9 @@ export function useStickToBottom(dep: unknown, chatId: string | undefined, sent:
     // is told. It was at its end then, so it is not a person who went up.
     const on = () => {
       const foot = node.scrollTop + node.clientHeight, end = node.scrollHeight - foot < 80;
-      if (!end && pinned.current && low - foot < 80) schedulePin();
+      if (!end && pinned.current && low < last && low - foot < 80) schedulePin();
       else pinned.current = end;
-      low = node.scrollHeight;
+      last = low = node.scrollHeight;
     };
     node.addEventListener("scroll", on, { passive: true });
     // Follow thread growth once per frame via ResizeObserver on direct children (avoids synchronous reflow on every DOM charData mutation).
