@@ -755,7 +755,7 @@ async function enforceBotDeletion(store: KvStore, convId: string, now: number, s
 }
 
 const legacyDeadLetter = (id: string) =>
-  Object.assign(new Error(`Dead letter ${id} was kept by an older version of the agent, which may still change or retry it. It cannot be retried, discarded or reconciled here until it is imported: stop every older version, then import the older dead letters (Bot Studio's dead-letter queue, or op import_legacy).`), {
+  Object.assign(new Error(`Dead letter ${id} was kept by an older version of the agent, which may still change or retry it. It cannot be retried, discarded or reconciled here until it is imported: stop every older version, then import the older dead letters (under Activity in the bot's settings, or op import_legacy).`), {
     code: "legacy_dead_letter",
     detail: { reason: "legacy_dead_letter", deadLetterId: id, recoveryRequired: true },
   });

@@ -250,6 +250,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   nextstep: "Keeps a line about what comes next and offers it when you return.",
   blockplan: "Lines up a few focus blocks with breaks and shows when each would end.",
   quietdial: "Shows minutes only, or just the ring, while a focus block runs.",
+  siteswait: "Pages on sites you choose wait until your focus block ends, and Focus keeps them for you.",
   plannednext: "Starts a focus block from what you planned for now or next, with its length.",
   // Board
   walkboard: "Go through the board one person at a time in a stand-up, then copy a summary.",

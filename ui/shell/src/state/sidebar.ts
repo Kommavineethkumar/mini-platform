@@ -390,10 +390,6 @@ export const WIDGETS_FOLD = "widgets";
 /** Unfold a section, so what was just put in it is seen. */
 export function unfold(key: string) { if (folded.peek().has(key)) toggleFold(key); }
 
-const siteKey = () => `mini.sidebar.site.${activeWorkspaceId.value}`;
-export const chosenSite = signal<string | null>(null);
-export function chooseSite(host: string) { chosenSite.value = host; store.set(session, siteKey(), host); }
-
 const pileKey = () => `mini.sidebar.pile.${activeWorkspaceId.value}`;
 export const chosenPile = signal<string | null>(null);
 export function choosePile(id: string | null) { chosenPile.value = id; store.set(local, pileKey(), id); }
@@ -553,7 +549,6 @@ export function wireSidebar() {
     void apps.value;
     if (rowsWorkspace !== workspace) resetRows(workspace);
     chosenPile.value = store.get<string | null>(local, pileKey(), null);
-    chosenSite.value = store.get<string | null>(session, siteKey(), null);
     // The first load may have brought this workspace's entries with it (`seedSidebar`); every later run reads them.
     if (!takeSeed(workspace)) soon();
   });
