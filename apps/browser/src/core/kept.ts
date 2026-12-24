@@ -1,5 +1,5 @@
 // `kept.items` v1, the provider side: what the Browser keeps (bookmarks, and with Labs' Gathered highlights on, the pages
-// a person marked passages on) as rows another app (Notes) can list and open in the Browser. The actions are
+// a person marked passages on, and the pages waiting on Read later) as rows another app (Notes) can list and open in the Browser. The actions are
 // `browser.kept.list.v1` and `browser.kept.about.v1` in ../worker.ts; this file is the pure part they share.
 //
 // Pure: no SDK, no DOM and no `URL` (the worker runs in QuickJS, which has none). Address rules follow Notes'
@@ -7,7 +7,7 @@
 //
 // What may leave: a bookmark's title, the host it is on (as the Bookmarks page shows it), its folder name, when it was
 // added and its address (only in `open.params`, re-checked); a highlighted page's title, the first highlight's text (also in
-// `open.params.quote`, so the row opens at the passage) and how many there are. Never: history, open tabs, a reader's own note beside a highlight, where a page came from, a
+// `open.params.quote`, so the row opens at the passage) and how many there are; a page waiting on Read later: its title, host, address and when it was saved (never the saved words). Never: history, open tabs, a reader's own note beside a highlight, where a page came from, a
 // bookmark made in a private tab (`Bookmark.private`), any address that is not a plain http(s) address.
 import {
   keptHashId as hashId,
@@ -148,6 +148,30 @@ export function highlightRows(raw: unknown): Row[] {
   return rows;
 }
 
+/** The stored Read later list, read leniently (its own reader needs `URL`): the pages still waiting to be read. */
+export interface WaitingPage { id: string; url: string; title: string; addedAt: number; profile?: string }
+export function waitingPages(raw: unknown): WaitingPage[] {
+  const list = raw && typeof raw === "object" && (raw as { v?: unknown }).v === 1 ? (raw as { items?: unknown }).items : undefined;
+  return (Array.isArray(list) ? list : []).flatMap((x: unknown) => {
+    const r = x && typeof x === "object" ? x as Record<string, unknown> : {};
+    if (typeof r.id !== "string" || !r.id || r.id.length > KEPT_LIMITS.id || typeof r.url !== "string" || r.readAt !== undefined) return [];
+    return [{
+      id: r.id, url: r.url, title: typeof r.title === "string" ? r.title : "", addedAt: typeof r.addedAt === "number" && Number.isFinite(r.addedAt) ? r.addedAt : 0,
+      ...(typeof r.profile === "string" ? { profile: r.profile } : {}),
+    }];
+  });
+}
+
+/** Pages waiting on Read later as rows. */
+export function laterRows(raw: unknown): Row[] {
+  return waitingPages(raw).flatMap((p) => {
+    const address = parseAddress(p.url), open = address && openAt(p.url);
+    if (!address || !open) return [];
+    const shown = plain(address.authority.replace(/^www\./, ""), KEPT_LIMITS.title);
+    return [{ item: { id: p.id, source: "later", title: plain(p.title, KEPT_LIMITS.title) || shown, snippet: shown, ...(p.addedAt ? { updatedAt: p.addedAt } : {}), open }, address, at: p.addedAt }];
+  });
+}
+
 /** Each highlight on the pages that are `subject`, as its own row (for "Highlights on this page"), in reading order. */
 function highlightsOn(raw: unknown, subject: Address): KeptItem[] {
   const out: KeptItem[] = [];
@@ -173,14 +197,17 @@ export interface KeptInputs {
   bookmarks: BookmarksState | null | undefined;
   /** The stored `browser.highlights`, or undefined when highlights may not be shown (Labs off, or a caller that may not see them). */
   highlights?: unknown;
+  /** The stored Read later list, or undefined for a caller that may not see it. */
+  later?: unknown;
 }
 
 const newestFirst = (a: Row, b: Row) => b.at - a.at || (a.item.id < b.item.id ? -1 : a.item.id > b.item.id ? 1 : 0);
 
-/** The sources: Bookmarks always; Highlights only when they may be shown and there is at least one page. */
-export function keptSources(bookmarks: Row[], highlights: Row[] | null): KeptSource[] {
+/** The sources: Bookmarks always; Highlights and Read later only when they may be shown and there is at least one page. */
+export function keptSources(bookmarks: Row[], highlights: Row[] | null, later: Row[] = []): KeptSource[] {
   const out: KeptSource[] = [{ id: "bookmarks", label: "Bookmarks", icon: "bookmark", count: bookmarks.length }];
   if (highlights?.length) out.push({ id: "highlights", label: "Highlights", icon: "reader", count: highlights.length });
+  if (later.length) out.push({ id: "later", label: "Read later", icon: "book", count: later.length });
   return out;
 }
 
@@ -193,9 +220,10 @@ export interface ListInput { source?: string; query?: string; limit: number; off
 export function keptList(inputs: KeptInputs, input: ListInput): KeptList {
   const bm = bookmarkRows(inputs.bookmarks);
   const hl = inputs.highlights === undefined ? null : highlightRows(inputs.highlights);
-  const sources = keptSources(bm, hl);
-  const known = new Set(sources.map((s) => s.id));
-  let rows = input.source ? (known.has(input.source) ? (input.source === "bookmarks" ? bm : hl ?? []) : []) : [...bm, ...(hl ?? [])];
+  const later = inputs.later === undefined ? [] : laterRows(inputs.later);
+  const sources = keptSources(bm, hl, later);
+  const of: Record<string, Row[]> = { bookmarks: bm, highlights: hl ?? [], later };
+  let rows = input.source ? (sources.some((s) => s.id === input.source) ? of[input.source] ?? [] : []) : [...bm, ...(hl ?? []), ...later];
   const words = wordsOf(input.query ?? "");
   if (words.length) {
     rows = rows.filter((r) => {

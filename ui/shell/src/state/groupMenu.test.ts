@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
-import { CLOSE_GROUP_ACTION, COPY_LINKS_GROUP_ACTION, GROUP_MENU_HEADER_ONLY, UNGROUP_ACTION, groupMenuOf } from "./groupMenu";
+import { CLOSE_GROUP_ACTION, COPY_LINKS_GROUP_ACTION, GROUP_MENU_HEADER_ONLY, READ_GROUP_LATER_ACTION, UNGROUP_ACTION, groupMenuOf } from "./groupMenu";
 import type { SbEntry } from "./sidebarModel";
 
 const B = "dev.mini.browser";
@@ -63,6 +63,7 @@ describe("groupMenuOf", () => {
   });
 
   it("names the actions only a header shows", () => {
-    expect(GROUP_MENU_HEADER_ONLY).toEqual([UNGROUP_ACTION]);
+    expect(GROUP_MENU_HEADER_ONLY).toEqual([UNGROUP_ACTION, READ_GROUP_LATER_ACTION]);
+    expect(groupMenuOf([tab("a", { actions: [{ id: READ_GROUP_LATER_ACTION, label: "Read this group later" }, ...only(UNGROUP_ACTION)] })])?.items.map((i) => i.label)).toEqual(["Read this group later", "Ungroup"]);
   });
 });
