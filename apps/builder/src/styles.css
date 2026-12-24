@@ -362,7 +362,7 @@ p.bd-ask-none { margin: var(--sp-1) 0 0; color: var(--muted); font-size: var(--f
 .bd-earlier-row { color: var(--ink); }
 :is(.bd-earlier-head, .bd-earlier-row):hover { background: var(--fill2); }
 .bd-earlier-head > * { flex: none; }
-.bd-earlier-list { display: flex; flex-direction: column; padding-bottom: var(--sp-2); border-bottom: 1px solid var(--hair); }
+ol.bd-earlier-list { display: flex; flex-direction: column; padding-bottom: var(--sp-2); border-bottom: 1px solid var(--hair); }
 .bd-earlier-list .bd-turn { margin: var(--sp-2) 0 var(--sp-4); }
 .bd-earlier-n { flex: none; min-width: 20px; color: var(--muted); }
 /* About this app, and the Publish panel, which share the marked rows. */
@@ -407,7 +407,7 @@ ul.bd-about-list { display: flex; flex-direction: column; gap: var(--sp-1); padd
 .bd-keys-key { margin: 0; }
 .bd-changes-ask { margin: 0 0 var(--sp-1); overflow-wrap: anywhere; }
 .bd-changes-say { margin: 0 0 var(--sp-2); }
-.bd-changes { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0 0 var(--sp-2); padding-left: var(--sp-4); list-style: disc; }
+ul.bd-changes { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0; padding-left: var(--sp-4); list-style: disc; }
 .bd-stage[data-pointing] .bd-stage-view, .bd-stage[data-editing] .bd-stage-view { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: -1px; }
 .bd-point-hint { flex: none; margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 @media (hover: none) { .bd-hint-keys { display: none; } }
