@@ -220,7 +220,7 @@ export function PracticePanel({ p, names, stays }: { p: PracticeApi; names?: Rea
     <section ref={box} class={`rc-group pr${p.stale ? " stale" : ""}`} aria-label="Preview">
       <div class="pv-top">
         <div class="pr-line" role="status">{result ? previewLine(steps, result.agent, result.stopped, p.practice.actions) : at >= 0 ? `Reading step ${at + 1} of ${steps.length}…` : "Checking the steps…"}</div>
-        {!p.running && !stays && <IconButton icon="x" size={13} label="Close the preview" onClick={p.clear} />}
+        {!p.running && !stays && <IconButton icon="x" size={14} label="Close the preview" onClick={p.clear} />}
       </div>
       {p.stale && <div class="pr-stale" role="status">Something changed since this preview started, so it is out of date. {p.running ? "Stop it, then press Preview again." : "Press Preview to see how it goes now."}</div>}
       {steps.length > 0 && <ol class="pr-steps">{steps.map((s, i) => <StepRow key={i} s={s} n={i + 1} names={names} fold={steps.filter((x) => x.fate === "read").length > 2} />)}</ol>}

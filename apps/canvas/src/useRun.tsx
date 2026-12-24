@@ -270,7 +270,7 @@ export function useRun(host: RunHost): RunView {
           {ask?.words && (
             <form onSubmit={(e) => { e.preventDefault(); if (own.trim()) answer("own", { text: own.trim() }); }}>
               <input value={own} maxLength={2000} disabled={!!answering} aria-label="Answer in your own words" placeholder={ask.choices.length ? "Or say it in your own words" : "Your answer"} autocomplete="off" onInput={(e) => setOwn(e.currentTarget.value)} />
-              <button type="submit" class="dock-send" aria-label="Send the answer" disabled={!own.trim() || !!answering}><Icon name="send" size={16} /></button>
+              <button type="submit" class="dock-send" aria-label="Send the answer" title="Send the answer" disabled={!own.trim() || !!answering}><Icon name="send" size={16} /></button>
             </form>
           )}
           {trouble && <p class="run-trouble" role="alert">{trouble} <button type="button" onClick={() => { if (ask) live.current.shell.review(ask.request); }}>Open it in Mini</button></p>}

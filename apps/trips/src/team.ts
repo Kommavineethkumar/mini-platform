@@ -41,7 +41,8 @@ const ownOf = (b: Booking | undefined, k: Private): string | undefined => (b?.mi
 const bookingRow = (b: Booking): Obj => ({
   v: 1, type: b.type, title: b.title, at: [b.from ?? "", b.fromTime ?? "", b.to ?? "", b.toTime ?? ""], place: b.place ?? "", note: b.note ?? "",
   code: ownOf(b, "code") ? "" : (b.code ?? ""), phone: ownOf(b, "phone") ? "" : (b.phone ?? ""), by: b.by ?? null, keeper: b.keeper ?? null,
-  // Together in one list: "nobody yet", who will do it, and who did are never put next to each other.
+  // Together in one list: "nobody yet", who will do it, and who did are never put next to each other. A Trips before 0.13 writes the list
+  // without who will do it, so a change made there leaves the thing with nobody until someone takes it again.
   booked: b.open ? ["open", ...(b.taker ? [b.taker] : [])] : b.who ? ["by", b.who] : [], for: b.for ?? [],
 });
 const bringRow = (b: Bring): Obj => ({ v: 1, name: b.name, amount: b.amount, by: b.by ?? null, brought: b.who ? [b.who, b.packed] : [] });

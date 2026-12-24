@@ -94,7 +94,7 @@ function routineItem(r: Routine & { history?: RunRecord[] }, titleOf: (recipeId:
       // A one-time routine whose day is over has nothing to resume: it takes a new date, in its sheet.
       ...(!r.enabled && onceOver(r, now) ? [] : [(r.enabled
         ? { do: "run", title: "Pause routine", icon: "pause", key: "Mod+Shift+P", action: "recipes.routine.pause.v1", input: { id: r.id }, after: "refresh" }
-        : { do: "run", title: "Resume routine", icon: "refresh", key: "Mod+Shift+P", action: "recipes.routine.resume.v1", input: { id: r.id }, after: "refresh" }) as LauncherAction]),
+        : { do: "run", title: "Resume routine", icon: "play", key: "Mod+Shift+P", action: "recipes.routine.resume.v1", input: { id: r.id }, after: "refresh" }) as LauncherAction]),
       { do: "run", title: "Delete routine", icon: "trash", tone: "danger", action: "recipes.routine.delete.v1", input: { id: r.id }, after: "refresh" },
     ],
   };

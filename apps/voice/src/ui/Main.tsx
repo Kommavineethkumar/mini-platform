@@ -270,7 +270,7 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
 export function ModeNav({ section, reading = false, fresh, onSection }: { section: Page | "settings"; reading?: boolean; /** What a teammate shared since the last look. True is a handoff. */ fresh?: boolean | "handoff" | "message" | ""; onSection: (s: Page) => void }) {
   return (
     <Segmented<Page> label="Voice mode" value={section === "settings" ? "live" : section} onChange={onSection}
-      items={[{ value: "live", label: "Talk" }, { value: "read", label: reading ? <><Icon name="speaker" size={13} /> Read aloud<span class="sr-only">, reading now</span></> : "Read aloud" }, { value: "debrief", label: fresh ? <span class="ho-tab">Debrief<span class="ho-new" aria-hidden="true" /><span class="sr-only">, new {fresh === "message" ? "message" : "handoff"}</span></span> : "Debrief" }]} />
+      items={[{ value: "live", label: "Talk" }, { value: "read", label: reading ? <><Icon name="speaker" size={14} /> Read aloud<span class="sr-only">, reading now</span></> : "Read aloud" }, { value: "debrief", label: fresh ? <span class="ho-tab">Debrief<span class="ho-new" aria-hidden="true" /><span class="sr-only">, new {fresh === "message" ? "message" : "handoff"}</span></span> : "Debrief" }]} />
   );
 }
 
@@ -338,7 +338,7 @@ function Meter({ level, on }: { level: VoiceView["level"]; on: boolean }) {
 }
 
 function Orb({ kind, onClick, label, pressed, children }: { kind: "idle" | "on" | "ink" | "busy" | "muted"; onClick?: () => void; label: string; pressed?: boolean; children?: preact.ComponentChildren }) {
-  return <button type="button" class={`orb ${kind}`} aria-label={label} aria-pressed={pressed} onClick={onClick}>{children}</button>;
+  return <button type="button" class={`orb ${kind}`} aria-label={label} title={label} aria-pressed={pressed} onClick={onClick}>{children}</button>;
 }
 
 function AgentPill({ status }: { status: string | null }) {
@@ -566,7 +566,7 @@ function PackRow({ p, act }: { p: SpeechPack; act: (op: "install" | "cancel" | "
       <div class="pack-text">
         <strong>{p.role === "transcribe" ? "Speech to text" : "Voice"} · {p.name}</strong>
         <span class="muted">{p.detail}</span>
-        <span class="pack-status num" data-state={p.state} role="status">{p.state === "installed" ? <Icon name="check" size={13} /> : p.state === "failed" ? <Icon name="warn" size={13} /> : null}<span>{packStatus(p)}</span></span>
+        <span class="pack-status num" data-state={p.state} role="status">{p.state === "installed" ? <Icon name="check" size={14} /> : p.state === "failed" ? <Icon name="warn" size={14} /> : null}<span>{packStatus(p)}</span></span>
         {p.state === "installing" && <div class="pack-bar" role="progressbar" aria-label={`Downloading ${p.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={n ?? undefined}><i style={{ transform: `scaleX(${(n ?? 0) / 100})` }} /></div>}
         {p.notice && p.state !== "unsupported" && <span class="muted pack-notice">{p.notice}</span>}
       </div>

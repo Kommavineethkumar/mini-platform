@@ -91,7 +91,7 @@ export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate, on
   // parentId: the new tab remembers the page it was opened from (Kin), like a link that opens a new tab.
   const openLinkRow = <MenuItem icon="plus" onClick={() => run(() => openTab(hit.linkUrl!, { after: tabId, parentId: tabId, private: privateTab }))}>Open link in new tab</MenuItem>;
   // Read later never holds a page of a private tab, so its links are not offered there either.
-  const laterLinkRow = tab && !privateTab ? <MenuItem icon="clock" onClick={() => run(() => saveLinkForLater(hit.linkUrl ?? "", tab))}>Read link later</MenuItem> : null;
+  const laterLinkRow = tab && !privateTab ? <MenuItem icon="book" onClick={() => run(() => saveLinkForLater(hit.linkUrl ?? "", tab))}>Read link later</MenuItem> : null;
   const copyLinkRow = <MenuItem icon="link" onClick={() => copy(hit.linkUrl!)}>Copy link address</MenuItem>;
   // A PDF, behind the link or as the page itself: the one app that reads it is a press away (openPdf.ts, never from a private tab).
   const linkedPdf = pdfInLink(tab, hit.linkUrl);
@@ -133,7 +133,7 @@ export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate, on
       {copyLinkRow}
     </>}
     {hasLink && !laterAtRest && laterLinkRow}
-    {hasLink && <MenuItem icon="columns" onClick={() => run(async () => {
+    {hasLink && <MenuItem icon="beside" onClick={() => run(async () => {
         if (tabs.peek().activeId !== tabId) return;
         let stayed = true;
         const stopWatching = tabs.subscribe(state => { if (state.activeId !== tabId) stayed = false; });
@@ -167,7 +167,7 @@ export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate, on
       <MenuItem icon="eye" shortcut={formatShortcut("Mod+Shift+C")} onClick={() => run(() => inspectTab(tabId, { mode: "point", x: Math.round(menu.pageX), y: Math.round(menu.pageY) }))}>Inspect element</MenuItem>
     </>}
     {/* Directly below Inspect. */}
-    {offerAgentStorage && onAgentStorage && <MenuItem icon="box" onClick={() => run(onAgentStorage)}>Agent storage</MenuItem>}
+    {offerAgentStorage && onAgentStorage && <MenuItem icon="db" onClick={() => run(onAgentStorage)}>Agent storage</MenuItem>}
     </>}
   </Popup>;
 }

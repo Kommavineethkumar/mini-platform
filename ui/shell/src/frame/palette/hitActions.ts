@@ -97,7 +97,7 @@ const task: Rows = (h, c) => {
       ({ do: "run", action: TASK_UPDATE, input: { id: h.ref, ...input }, said, question, back: { input: { id: h.ref, ...before }, said: `Put ${name} back.` } });
     const move = (to: { id: string; name: string }): HitDo => change({ column: to.id }, { column: at.id }, `Moved ${name} to ${line(to.name)}.`, `Move ${name} to ${line(to.name)}?`);
     const last = columns.find((x) => x.id === doneColumn), first = columns[0];
-    if (done && first) out.push({ id: "undone", title: "Mark as not done", icon: "rotate-left", key: DONE, does: change({ column: first.id }, { column: at.id }, `${name} is open again.`, `Mark ${name} as not done?`) });
+    if (done && first) out.push({ id: "undone", title: "Mark as not done", icon: "undo", key: DONE, does: change({ column: first.id }, { column: at.id }, `${name} is open again.`, `Mark ${name} as not done?`) });
     else if (last && !f.reviewed && columns.length > 1) out.push({ id: "done", title: "Mark as done", icon: "check", key: DONE, does: change({ column: last.id }, { column: at.id }, `Marked ${name} as done.`, `Mark ${name} as done?`) });
     const others = columns.filter((x) => x.id !== at.id && x.id !== f.reviewed).slice(0, COLUMNS_MAX);
     // Not a list of one that says what the row above says.

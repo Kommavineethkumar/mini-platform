@@ -10974,14 +10974,14 @@
   },
   {
     "packageId": "dev.mini.bills",
-    "version": "0.14.0",
-    "sha256": "ab7798aef06998d864b7625de50325f8fcb4ce5522ed28d4cb005e1e3205e207",
-    "size": 287405,
+    "version": "0.16.0",
+    "sha256": "38e1925d1ceac512b8e0d5be74a3b4170fc034778d44f4092431d4aff3eba008",
+    "size": 291705,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.bills",
       "name": "Bills",
-      "version": "0.14.0",
+      "version": "0.16.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -11020,7 +11020,7 @@
         },
         {
           "id": "notify",
-          "reason": "Show the morning reminder"
+          "reason": "Show the morning reminder, and what a teammate did that is for you"
         },
         {
           "id": "actions.invoke",
@@ -11057,6 +11057,13 @@
           "title": "Time of the reminder",
           "description": "On a 24-hour clock, like 09:00.",
           "default": "09:00"
+        },
+        {
+          "key": "tellAtOnce",
+          "type": "boolean",
+          "title": "Tell me at once what is for me",
+          "description": "A notice when a teammate asks the team to pay for something and you look after the workspace, answers what you asked for, asks if you use a subscription, or decides about one you look after or use. Only while Bills is open behind another app.",
+          "default": true
         }
       ],
       "actions": [
@@ -14501,6 +14508,27 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "askedWhoUsesIt": {
+                      "type": "object",
+                      "description": "Somebody asked everyone whether they use it, and it is not decided yet",
+                      "properties": {
+                        "by": {
+                          "type": "string"
+                        },
+                        "on": {
+                          "type": "string"
+                        },
+                        "waitsForThePerson": {
+                          "type": "boolean",
+                          "description": "The person has not answered yet"
+                        }
+                      },
+                      "required": [
+                        "by",
+                        "on",
+                        "waitsForThePerson"
+                      ]
                     }
                   },
                   "required": [
@@ -23769,14 +23797,14 @@
   },
   {
     "packageId": "dev.mini.chores",
-    "version": "0.15.0",
-    "sha256": "4f5d5297bb1a4068c0f76d43b17c59b63b7b6741043e0f19e72eb5b92bdcd8dd",
-    "size": 260568,
+    "version": "0.16.0",
+    "sha256": "af2e1e371a5eb8c3ff4e59aaa39c29cc1a14b4ca08caed256a85408cf16f9568",
+    "size": 264272,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.chores",
       "name": "Chores",
-      "version": "0.15.0",
+      "version": "0.16.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -24095,6 +24123,28 @@
                         "required": [
                           "name",
                           "back"
+                        ]
+                      }
+                    },
+                    "parts": {
+                      "type": "array",
+                      "description": "What it takes, for a chore that several people do together",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "doneBy": {
+                            "type": "array",
+                            "description": "Who did it this time, “You” for the person. Missing while nobody has",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "required": [
+                          "name"
                         ]
                       }
                     },
@@ -38745,8 +38795,8 @@
   {
     "packageId": "dev.mini.habits",
     "version": "0.9.0",
-    "sha256": "011dd3fcd25ea9a6a5ecccc8611eb8a669d4d9e39b2d32d6184e2898fbeef7e3",
-    "size": 251793,
+    "sha256": "a9e5349cfb6f3274fe466d186cb056bedb5b592eecf915a7e72c6dfa48d0f559",
+    "size": 256268,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.habits",
@@ -38756,7 +38806,7 @@
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Keep a few things you want to do regularly, tick them when they are done, and see how it is going. Let one tick itself when you review in Flashcards or finish a focus block. Keep one together with people in your workspace, and cheer them on or say in a line how it went.",
+      "description": "Keep a few things you want to do regularly, tick them when they are done, and see how it is going. Let one tick itself when you review in Flashcards or finish a focus block. Keep one together with people in your workspace, and cheer them on, say in a line how it went or find a time to do it together.",
       "audience": "person",
       "icon": "icon.svg",
       "category": "productivity",
@@ -60257,14 +60307,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.46.0",
-    "sha256": "73bad34b7616f6e8900cbebcf7e773d909c11982384407fbd880c7b281049472",
-    "size": 459833,
+    "version": "0.47.0",
+    "sha256": "92c60aba426a7bdb69dca498c63f83798c72b1b81a0bb483e1a13dd30bc063a2",
+    "size": 443763,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.46.0",
+      "version": "0.47.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -61921,6 +61971,13 @@
           "default": false
         },
         {
+          "key": "labsFindSaid",
+          "type": "boolean",
+          "title": "Labs: Find what was said",
+          "description": "The search in Schedule also looks through what was written down in the meetings of this schedule: decisions, next steps with who has them, and what there was to talk about. The latest meeting comes first, each line says which meeting it is from, and a press opens that meeting. It finds only what you can read in the events already, as far back as meetings keep it. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "meetingReminders",
           "type": "boolean",
           "title": "Remind me before my events",
@@ -61996,8 +62053,8 @@
   {
     "packageId": "dev.mini.sharedcosts",
     "version": "0.13.0",
-    "sha256": "0d8c0767bc1ee58a3df1857650dccd018c3a903e327c5009bf725691e515a67a",
-    "size": 316440,
+    "sha256": "2199c19e2dd35336f84f96345365ab6a6c425dc99d029a776cd8171e61c603e8",
+    "size": 316543,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sharedcosts",
@@ -75142,8 +75199,8 @@
   {
     "packageId": "dev.mini.trips",
     "version": "0.13.0",
-    "sha256": "8471106f0ba4e971467dd3ef839db4da01c284f6387b0e51f04a42efa6e9d31c",
-    "size": 317888,
+    "sha256": "e6c65d373c57470591582d823e8b624356814263ab32f8921ecd8a9f49cd372b",
+    "size": 322000,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.trips",
@@ -75456,7 +75513,7 @@
                         },
                         "open": {
                           "type": "boolean",
-                          "description": "On a shared trip, a booking that nobody made yet"
+                          "description": "A booking that nobody made yet"
                         },
                         "forYou": {
                           "type": "boolean",
@@ -75491,6 +75548,10 @@
                       "packed",
                       "total"
                     ]
+                  },
+                  "toBook": {
+                    "type": "integer",
+                    "description": "How many things the person still has to book"
                   }
                 },
                 "required": [
@@ -75535,7 +75596,7 @@
         {
           "id": "trips.get.v1",
           "title": "Open a trip",
-          "description": "Gives one trip: its plan day by day, ideas without a day, its bookings and its packing list; for a trip the person's team shares also who booked what and for whom, who brings what for everyone, who wants which ideas, how each of them gets there or home and, until it has dates, which ones were suggested and whom they suit. Booking codes, phone numbers, addresses and the notes of bookings are left out unless “bookings” is true: ask for them only when the person asks for such a detail.",
+          "description": "Gives one trip: its plan day by day, ideas without a day, its bookings, among them what is still to book (“open”), and its packing list; for a trip the person's team shares also who booked or will book what and for whom, who brings what for everyone, who wants which ideas, how each of them gets there or home and, until it has dates, which ones were suggested and whom they suit. Booking codes, phone numbers, addresses and the notes of bookings are left out unless “bookings” is true: ask for them only when the person asks for such a detail.",
           "input": {
             "type": "object",
             "properties": {
@@ -75727,7 +75788,7 @@
                           },
                           "open": {
                             "type": "boolean",
-                            "description": "On a shared trip, a booking that nobody made yet"
+                            "description": "A booking that nobody made yet"
                           },
                           "forYou": {
                             "type": "boolean",
@@ -75817,7 +75878,7 @@
                     },
                     "open": {
                       "type": "boolean",
-                      "description": "On a shared trip, a booking that nobody made yet"
+                      "description": "A booking that nobody made yet"
                     },
                     "forYou": {
                       "type": "boolean",
@@ -75896,7 +75957,7 @@
                     },
                     "open": {
                       "type": "boolean",
-                      "description": "On a shared trip, a booking that nobody made yet"
+                      "description": "A booking that nobody made yet"
                     },
                     "iWant": {
                       "type": "boolean",
@@ -76017,7 +76078,11 @@
                     },
                     "open": {
                       "type": "boolean",
-                      "description": "On a shared trip, whether nobody booked it yet"
+                      "description": "Whether it is still to book: nobody booked it yet"
+                    },
+                    "taker": {
+                      "type": "string",
+                      "description": "On a shared trip, who will book it while nobody did: an id from “people”"
                     },
                     "for": {
                       "type": "array",
@@ -76786,7 +76851,7 @@
         {
           "id": "trips.duplicate.v1",
           "title": "Duplicate a trip",
-          "description": "Makes another trip with the same plan and packing list, nothing ticked and without the bookings. Use this for a trip the person makes again.",
+          "description": "Makes another trip with the same plan and packing list, nothing ticked. Of the bookings only what was still to book comes along. Use this for a trip the person makes again.",
           "input": {
             "type": "object",
             "properties": {
@@ -77329,7 +77394,7 @@
         {
           "id": "trips.booking.add.v1",
           "title": "Add a booking to a trip",
-          "description": "Keeps the details of a booking the person already has: flight, train, bus, car, stay or ticket, with times, code and address. It does not book anything. Give only what they gave you; leave out what you do not know.",
+          "description": "Keeps the details of a booking the person already has: flight, train, bus, car, stay or ticket, with times, code and address. Also notes something that is still to book, like “Hotel in Pisa”, with an empty “bookedBy”. It does not book anything. Give only what they gave you; leave out what you do not know.",
           "input": {
             "type": "object",
             "properties": {
@@ -77394,8 +77459,13 @@
               },
               "bookedBy": {
                 "type": "string",
-                "description": "On a shared trip: who booked it, by their name, or “me”. Empty when nobody booked it yet",
+                "description": "Empty when it is still to book. On a shared trip also who booked it, by their name, or “me”",
                 "maxLength": 120
+              },
+              "willBook": {
+                "type": "string",
+                "maxLength": 120,
+                "description": "On a shared trip, for something still to book: who will do it, by their name, or “me”. Empty for nobody"
               },
               "for": {
                 "type": "array",
@@ -77485,7 +77555,11 @@
                   },
                   "open": {
                     "type": "boolean",
-                    "description": "On a shared trip, whether nobody booked it yet"
+                    "description": "Whether it is still to book: nobody booked it yet"
+                  },
+                  "taker": {
+                    "type": "string",
+                    "description": "On a shared trip, who will book it while nobody did: an id from “people”"
                   },
                   "for": {
                     "type": "array",
@@ -77540,7 +77614,7 @@
         {
           "id": "trips.booking.update.v1",
           "title": "Change a booking",
-          "description": "Changes the details kept of a booking. What you leave out stays as it is; an empty text takes it away. Nothing changes at the airline, hotel or shop.",
+          "description": "Changes the details kept of a booking. What you leave out stays as it is; an empty text takes it away. Also marks something still to book as booked, with “bookedBy” “me”. Nothing changes at the airline, hotel or shop.",
           "input": {
             "type": "object",
             "properties": {
@@ -77609,8 +77683,17 @@
               },
               "bookedBy": {
                 "type": "string",
-                "description": "On a shared trip: who booked it, by their name, or “me”. Empty when nobody booked it yet",
+                "description": "Who booked it: “me”, or on a shared trip a name. Empty when it is still to book",
                 "maxLength": 120
+              },
+              "willBook": {
+                "type": "string",
+                "maxLength": 120,
+                "description": "On a shared trip, for something still to book: who will do it, by their name, or “me”. Empty for nobody"
+              },
+              "instead": {
+                "type": "boolean",
+                "description": "With willBook: also when somebody else said that they will book it. Only when the person asks for that"
               },
               "for": {
                 "type": "array",
@@ -77704,7 +77787,11 @@
                   },
                   "open": {
                     "type": "boolean",
-                    "description": "On a shared trip, whether nobody booked it yet"
+                    "description": "Whether it is still to book: nobody booked it yet"
+                  },
+                  "taker": {
+                    "type": "string",
+                    "description": "On a shared trip, who will book it while nobody did: an id from “people”"
                   },
                   "for": {
                     "type": "array",
