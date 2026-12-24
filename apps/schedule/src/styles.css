@@ -595,7 +595,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* The rows line up with the words around them, and their wash reaches past them. */
 .bring-list, .bring-found { margin-inline: calc(-1 * var(--sp-2)); }
 .bring-row > .mini-lr { flex: 1; }
-.bring-mark { display: grid; place-items: center; width: 26px; height: 26px; border-radius: var(--r-sm); background: var(--fill2); color: var(--muted); }
+.bring-mark { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: var(--r-sm); background: var(--fill2); color: var(--muted); }
 .bring-found .bring-mark { width: 22px; height: 22px; }
 .bring-said, .bring-news { margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .bring-news { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
@@ -605,6 +605,12 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .bring-input { flex: 1; min-width: 0; }
 .bring-found { max-height: 252px; overflow-y: auto; overscroll-behavior: contain; }
 .bring-found:empty { display: none; }
+/* Which meeting something sent here is for (ReadyForDialog.tsx). */
+.ready-for { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.ready-thing { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.ready-name { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.ready-list { max-height: 320px; margin-inline: calc(-1 * var(--sp-2)); overflow-y: auto; overscroll-behavior: contain; }
+.ready-list:empty { display: none; }
 
 /* ---------------------------------------------------------------- share when you are free (Labs: labsShareFree), a panel from More */
 .share-free { display: flex; flex-direction: column; gap: var(--sp-2); }
