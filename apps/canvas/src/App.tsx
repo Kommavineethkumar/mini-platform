@@ -70,6 +70,7 @@ import { lanternLab } from "./lantern";
 import { loopsLab } from "./loops";
 import { talliesLab } from "./tallies";
 import { gapsLab } from "./gaps";
+import { flagOps, flagWords, isHidden, isLocked, selectable, type LayerFlag } from "./layerFlags";
 import { groupOps, type GroupStart } from "./groupResize";
 import { sproutLab } from "./sprout";
 import { turnLab, wrap, type Corner } from "./turn";
@@ -1064,7 +1065,7 @@ export function App() {
     const like = (by: Alike, label: string, keywords: string[]) => commands.register({
       id: `select.${by}`, label, keywords: ["select similar", "same", "every", ...keywords],
       enabled: (ctx) => !ctx.presenting && ctx.selection.length > 0 && moreAlike(ctx.doc, [...ctx.doc.keys()], ctx.selection, by),
-      run: () => { const { doc, tree } = store.current; setSelection(alike(doc, drawnOrder(doc, tree), selRef.current, by)); },
+      run: () => { const { doc, tree } = store.current; setSelection(alike(doc, selectable({ doc, tree }), selRef.current, by)); },
     });
     const undo = [like("kind", "Select all of the same kind", ["type", "sticky notes"]), like("colour", "Select all in the same colour", ["color", "fill"])];
     return () => { for (const u of undo) u(); };
@@ -1100,6 +1101,29 @@ export function App() {
     else if (commit(ops)) sayEdit(orderWords(names, side));
   };
   /** Rows of Layers put somewhere else in the list (layerMove.ts): in front or behind, or into or out of a frame. */
+  /** The lock or the eye of a row in Layers (layerFlags.ts): one undo step. What is hidden is no longer selected, as there is nothing to see of it. */
+  const flagLayer = (ids: readonly ShapeId[], flag: LayerFlag, on: boolean) => {
+    if (readOnly || mode.current.kind !== "idle") return;
+    const ops = flagOps(store.current.doc, ids, flag, on), names = namesNow(ops.map((op) => op.id));
+    if (!ops.length || !commit(ops)) return;
+    if (flag === "hidden" && on) {
+      const left = selRef.current.filter((id) => !store.current.off.has(id));
+      if (left.length !== selRef.current.length) setSelection(left);
+    }
+    sayEdit(flagWords(names, flag, on));
+  };
+  const flagAct = useRef(flagLayer);
+  flagAct.current = flagLayer;
+  // The way back without looking for the row: offered only while something is locked or hidden.
+  useEffect(() => {
+    const having = (is: (s: Shape | undefined) => boolean) => (ctx: CommandContext) => !ctx.presenting && needsEditable(ctx) && [...ctx.doc.values()].some(is);
+    const all = (flag: LayerFlag) => () => flagAct.current([...store.current.doc.keys()], flag, false);
+    const undo = [
+      commands.register({ id: "layers.unlockAll", label: "Unlock everything", keywords: ["lock", "locked", "layers"], enabled: having(isLocked), run: all("locked") }),
+      commands.register({ id: "layers.showAll", label: "Show everything hidden", keywords: ["hide", "hidden", "visible", "layers"], enabled: having(isHidden), run: all("hidden") }),
+    ];
+    return () => { for (const u of undo) u(); };
+  }, []);
   const moveLayers = (ids: readonly ShapeId[], at: Landing) => {
     if (readOnly || mode.current.kind !== "idle") return;
     const { doc, tree } = store.current, ops = landingOps(store.current, ids, at), going = ops.map((op) => op.id).filter((id) => ids.includes(id));
@@ -1116,7 +1140,9 @@ export function App() {
   useEffect(() => () => clearTimeout(nudgeRest.current), []);
   const nudge = (dx: number, dy: number) => {
     if (!selRef.current.length) return;
-    if (commit(moveOps(store.current, selRef.current, dx, dy, false))) {
+    const free = selRef.current.filter((id) => !isLocked(store.current.doc.get(id)));
+    if (!free.length) { setToast("This is locked. Unlock it in Layers to move it."); return; }
+    if (commit(moveOps(store.current, free, dx, dy, false))) {
       clearTimeout(nudgeRest.current);
       nudgeRest.current = setTimeout(() => {
         const { doc, tree } = store.current, ids = topLevel(tree, selRef.current), [first] = ids, one = ids.length === 1 && first ? doc.get(first) : undefined;
@@ -2695,7 +2721,7 @@ export function App() {
     layer: taskPinsRef, stage: stageRef, vp, bounds: (id) => (store.current.hidden.has(id) ? undefined : store.current.bounds(id)), place: () => placePins(moved()), say: sayDone,
   });
   return (<>
-    <BoardView tasks={tasks} renameShape={rename} noteTab={noteTab} moveLayers={moveLayers} pointAt={pointAt} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
+    <BoardView tasks={tasks} renameShape={rename} noteTab={noteTab} moveLayers={moveLayers} flagLayer={flagLayer} pointAt={pointAt} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
       edges={edgeOn ? { go: (at, who, shift) => {
         const st = stageRef.current, w = st?.clientWidth ?? 0, h = st?.clientHeight ?? 0;
         if (w && h) easeTo(centredOn(at, vpRef.current, w, h), { ms: COMMENT_GLIDE_MS });

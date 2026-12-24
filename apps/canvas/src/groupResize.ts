@@ -1,6 +1,7 @@
 // Resizing several selected shapes together by the corners of the box round them: every shape grows, shrinks and moves with
 // the box, and the lines joined to them follow. Pure: what was selected is read once, when the press begins (`groupStart`),
 // so writes made part way through a long drag never add up their rounding, and Escape puts back exactly what was there.
+import { isLocked } from "./layerFlags";
 import { attached, isBox, isConnector, isOpaque, toLocal, topLevel, type BoxShape, type Connector, type DocOp, type End, type Rect, type Shape, type ShapeId } from "./model";
 import { handlePoints, handleShown, type Layout } from "./spatial";
 import type { Handle } from "./tools";
@@ -40,7 +41,7 @@ export function groupStart(layout: Layout, ids: readonly ShapeId[]): GroupStart 
   // A frame carries what it holds, so only the shapes at the top of the selection are written.
   for (const id of topLevel(tree, ids.filter((i) => doc.has(i)))) {
     const s = doc.get(id);
-    if (isOpaque(s)) return null;
+    if (isOpaque(s) || isLocked(s)) return null;
     if (isConnector(s)) {
       const line = layout.path(id), from = attached(s.from) || !line ? null : line.from.p, to = attached(s.to) || !line ? null : line.to.p;
       if (from || to) lines.push({ id, from, to, was: { from: s.from, to: s.to } });

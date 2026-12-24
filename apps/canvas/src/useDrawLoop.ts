@@ -12,6 +12,7 @@ import { connectorPath, type ConnectorPath } from "./connector";
 import { connectorBetween, reattachOps } from "./connectorOps";
 import { copyInHand } from "./leaveCopy";
 import { tellGlide } from "./glideSignal";
+import { isLocked } from "./layerFlags";
 import { groupNow, groupPatches } from "./groupResize";
 import { fingerOf, hoverOf, shapeUnder } from "./handleHover";
 import { GLIDE_MS, HANDLE_HOVER_SCALE, SWAY_SETTLE_MS, arrival, between, betweenRects, constrainEase, glideOffset, growth, guideFade, handleGrow, leaving, liftEase, readoutFade, selectionBoxEase, selectionFade, sizeText, sway } from "./motion";
@@ -767,7 +768,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
         // A connector just drawn: the dashed line it was drawn with, fading as the connector grows over it.
         : grown.under ? { path: grown.under.path, over: null, alpha: grown.under.alpha } : null,
       editing: m.kind === "editingText" ? m.id : null,
-      handles: !roomRef.current?.readOnly && m.kind !== "dragging",
+      handles: !roomRef.current?.readOnly && m.kind !== "dragging" && !(picked.length === 1 && isLocked(doc.get(picked[0]))),
       groupHandles: picked.length > 1 && (m.kind === "resizing" ? !!m.group : m.kind !== "editingText" && !!groupNow(layout, picked)),
       guides: guides.guides,
       grid: !host.plain?.(),

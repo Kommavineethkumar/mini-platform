@@ -6,6 +6,7 @@ import { liveOf, type CanvasRoom, type LiveDrag } from "./collab";
 import { isBox, isConnector, isKnown, removeOps, sameEnd, textOf, topLevel, type BoxKind, type End, type ParentId, type Rect, type ShapeId, type Side } from "./model";
 import { frameNameAt, frameNameOf } from "./frameLabel";
 import { groupCornerAt, groupNow, type GroupStart } from "./groupResize";
+import { isLocked } from "./layerFlags";
 import { aimPort } from "./ports";
 import { setFinger, setHover, setShapeUnder } from "./handleHover";
 import type { useMindMap } from "./mindmap";
@@ -424,7 +425,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
       snap: snapper.bind(layout, vpRef.current.zoom, snapModeFor(snapKeys.current)),
     });
     // A mind map node is dragged with its branch.
-    mode.current = r.mode.kind === "dragging" && before.kind !== "dragging" ? { ...r.mode, ids: mind.carried(r.mode.ids) } : r.mode;
+    mode.current = r.mode.kind === "dragging" && before.kind !== "dragging" ? { ...r.mode, ids: mind.carried(r.mode.ids).filter((id) => !isLocked(layout.doc.get(id))) } : r.mode;
     if (mode.current.kind === "dragging" && before.kind !== "dragging") {
       dragStart.current = { room: roomRef.current, frames: dragFrames(layout, mode.current.ids), doc: layout.doc };
     } else if (mode.current.kind !== "dragging") dragStart.current = null;
@@ -582,11 +583,11 @@ export function usePointerInput(host: PointerHost): PointerApi {
   const nameAt = (at: Pt, hit: ShapeId | null): ShapeId | null => {
     const { store, vpRef, canvasRef } = hostRef.current, layout = store.current;
     const named = frameNameAt(layout, at, vpRef.current.zoom, (text) => measureFor(fontOf(canvasRef.current))(text));
-    return named && (!hit || (layout.tree.rank.get(named) ?? -1) > (layout.tree.rank.get(hit) ?? -1)) ? named : null;
+    return named && !isLocked(layout.doc.get(named)) && (!hit || (layout.tree.rank.get(named) ?? -1) > (layout.tree.rank.get(hit) ?? -1)) ? named : null;
   };
   /** What a press at a canvas point takes hold of: the topmost shape there, or a frame by its name. */
   const shapeAt = (at: Pt): ShapeId | null => {
-    const hit = hitTest(hostRef.current.store.current, at.x, at.y, 3 / hostRef.current.vpRef.current.zoom);
+    const hit = hitTest(hostRef.current.store.current, at.x, at.y, 3 / hostRef.current.vpRef.current.zoom, true);
     return nameAt(at, hit) ?? hit;
   };
   const under = (e: MouseEvent): { at: Pt; shape: ShapeId | null } => {
@@ -608,7 +609,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
     }
     if (id === undefined) return null;
     const s = layout.doc.get(id), m = layout.transform(id);
-    if (!isBox(s) || !m) return null;
+    if (!isBox(s) || !m || isLocked(s)) return null;
     const handle = handleAt(ownBox(s), at.x, at.y, slop / vpRef.current.zoom, m, vpRef.current.zoom);
     return handle ? { handle, rot: turnOf(m) } : null;
   };
@@ -755,7 +756,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const hit = shapeAt(at);
     const wide = e.pointerType === "touch" || e.pointerType === "pen";
     const handle = handleUnder(at)?.handle ?? (wide && !(hit && sel.includes(hit)) ? handleUnder(at, TOUCH_GRAB_SLOP)?.handle : null) ?? null;
-    const end = line && !readOnly ? endAt(line, at.x, at.y, (wide ? TOUCH_GRAB_SLOP : GRAB_SLOP) / z) : null;
+    const end = line && !readOnly && !(only && isLocked(layout.doc.get(only))) ? endAt(line, at.x, at.y, (wide ? TOUCH_GRAB_SLOP : GRAB_SLOP) / z) : null;
     const { over, side } = toolRef.current === "connector" ? aimAt(layout, at, null) : { over: null, side: null };
     activePointer.current = e.pointerId;
     lastPoint.current = { at, screen };
@@ -907,7 +908,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const { readOnly, store, vpRef } = hostRef.current;
     if (readOnly) return;
     const at = toWorld(local(e)), layout = store.current;
-    const hit = hitTest(layout, at.x, at.y, 3 / vpRef.current.zoom);
+    const hit = hitTest(layout, at.x, at.y, 3 / vpRef.current.zoom, true);
     // On a frame's name: name the frame.
     const named = nameAt(at, hit);
     if (named) { dispatch({ type: "edit", id: named }); return; }
