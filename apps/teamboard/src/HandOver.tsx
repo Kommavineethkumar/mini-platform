@@ -148,6 +148,7 @@ export function useHandOver({ task, data, comments, meId, api, isOpen, locked, u
   const giver = s && nameOf(s.giver), receiver = s && nameOf(s.to), h = s?.handover;
   const quietLine = !s ? null
     : s.answer === "returned" ? `${s.to === meId ? "You gave this back" : `Came back from ${receiver}`}${s.why ? `: ${s.why}` : ""}`
+    : s.wantedBack && !mine ? `${s.giver === meId ? "You asked" : `${giver} asked`} ${receiver} for it back`
     : s.answer === "taken" ? (mine ? "You have this" : `${receiver} has this`)
     : !mine && (h || s.giver === meId) ? `${receiver} has not answered yet` : null;
 
@@ -160,11 +161,24 @@ export function useHandOver({ task, data, comments, meId, api, isOpen, locked, u
         <Button size="sm" disabled={sending} onClick={() => { if (!busy.current) setUnsent(null); }}>Leave it out</Button>
       </div>
     </section>
+  ) : s && mine && s.wantedBack ? (
+    <section class="ho-card" aria-label={`${giver} asked for this back`}>
+      <div class="ho-head"><Avatar name={giver ?? ""} size={22} /><b class="ho-title">{giver} asked for this back</b></div>
+      {canEdit && known(s.giver) && <>
+        <div class="ho-acts">
+          <Button kind="primary" size="sm" disabled={sending || locked} onClick={() => open({ mode: "back", to: s.giver, stands: "", next: "", why: "" })}>Give back</Button>
+          <Button size="sm" disabled={sending || locked} busy={sending && !form} onClick={() => void take(s.giver)}>I still have this</Button>
+        </div>
+        <p class="ho-note">{giver} will be told your answer.</p>
+      </>}
+      {!form && <ErrorNote error={error} />}
+    </section>
   ) : s && mine && s.answer === "waiting" ? (
     <section class="ho-card" aria-label={`${giver} handed you this`}>
       <div class="ho-head"><Avatar name={giver ?? ""} size={22} /><b class="ho-title">{giver} handed you this</b></div>
       {h?.stands && <p class="ho-words"><span class="muted">Where it stands</span> {h.stands}</p>}
       {h?.next && <p class="ho-words"><span class="muted">What is next</span> {h.next}</p>}
+      {h?.know && <p class="ho-words"><span class="muted">Good to know</span> {h.know}</p>}
       {canEdit && <>
         <div class="ho-acts">
           <Button kind="primary" size="sm" disabled={sending || locked} busy={sending && !form} onClick={() => void take(s.giver)}>I have this</Button>

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Badge, Button, Empty, ErrorNote, Icon, IconButton, Skeleton, inShell, useListMotion } from "@mini/kit";
+import { listStep, Badge, Button, Empty, ErrorNote, Icon, IconButton, Skeleton, inShell, useListMotion } from "@mini/kit";
 import { userAddress } from "@mini/types";
-import { bare, dayString, dueInfo, explain, isBotTask } from "./core";
+import { bare, dayString, dueInfo, explain, isAssignedTo, isBotTask } from "./core";
 import type { Ctx, MyTask } from "./core";
 import { apiFor, whoAmI } from "./api";
 import { AssigneeMark, BotRun } from "./parts";
@@ -10,6 +10,9 @@ import { onOpenRow, onSidebarActivate, publishSidebar } from "./sidebar";
 import { dueGroups } from "./dueGroups";
 import { useLiveSync } from "./live";
 import { HandedOver } from "./HandedOver";
+import { NewMark, useNewCommentsMine } from "./NewComments";
+import { HandedToMe } from "./HandedToMe";
+import { HandMany } from "./HandMany";
 
 const POLL_PLAIN_MS = 15_000;
 const POLL_LIVE_MS = 30_000;
@@ -20,6 +23,8 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
   const [tasks, setTasks] = useState<MyTask[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [quickAddUser, setQuickAddUser] = useState("");
+  const [meId, setMeId] = useState("");
+  const [handing, setHanding] = useState(false);
   const [text, setText] = useState("");
   const [adding, setAdding] = useState(false);
   const submission = useRef(false);
@@ -66,7 +71,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
     const ticket = ++scope.accessTicket;
     try {
       const [user, board] = await Promise.all([whoAmI(ctx.account ?? ""), api.board({ assignee: "me" })]);
-      if (scope.active && ticket === scope.accessTicket) setQuickAddUser(board.can.write ? user.id : "");
+      if (scope.active && ticket === scope.accessTicket) { setMeId(user.id); setQuickAddUser(board.can.write ? user.id : ""); }
     } catch {
       if (scope.active && ticket === scope.accessTicket) setQuickAddUser("");
     }
@@ -91,10 +96,14 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
     return mini.activeInterval(() => void load(), live ? POLL_LIVE_MS : POLL_PLAIN_MS, { resume: "never" });
   }, [load, live]);
 
+  const reads = useNewCommentsMine(ctx, tasks, api);
   const today = dayString(new Date());
   const open = (tasks ?? []).filter((t) => !t.done);
   const checkingEmpty = checkingScope === scope && tasks !== null && open.length === 0;
   const groups = useMemo(() => dueGroups(open, today), [tasks, today]);
+
+  // Whoever can only look at this board may still have tasks on a board they work on: the dialog says which can go.
+  const canHand = open.filter((t) => isAssignedTo(t, meId) && (quickAddUser || bare(t.workspaceId) !== bare(ctx.workspace) || bare(t.projectId) !== bare(ctx.project))).length > 1;
 
   const listRef = useRef<HTMLDivElement>(null);
   // A task added here settles in under its heading, and the ones below make room.
@@ -173,12 +182,23 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
     return openTask(task);
   }), [scope, ctx.workspace, openTask]);
 
+  /** The arrows, Home and End go from task to task, "Handed to others" included. */
+  const walk = (e: KeyboardEvent) => {
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.isComposing) return;
+    const rows = [...(listRef.current?.querySelectorAll<HTMLElement>("button.mine") ?? [])].filter((r) => !r.closest("details:not([open]), [data-exit]"));
+    const at = rows.indexOf(e.target as HTMLElement), to = at < 0 ? null : listStep(e.key, at, rows.length);
+    if (to === null) return;
+    e.preventDefault();
+    rows[to]?.focus();
+  };
+
   return (
     <div class="tb mini-root panel">
       <div class="panel-head">
         {inShell() ? <h1 class="sr-only">My tasks</h1> : <span class="panel-title">My tasks</span>}
         {tasks && !checkingEmpty && open.length > 0 && <Badge>{open.length}</Badge>}
         <span class="grow" />
+        {canHand && <Button size="sm" kind="ghost" haspopup="dialog" onClick={() => setHanding(true)}>Hand over my work</Button>}
         <IconButton icon="refresh" label="Refresh my tasks" onClick={refresh} />
         <IconButton icon="kanban" label="Open the board" onClick={() => mini.ui.openView({ view: "main" })} />
       </div>
@@ -195,8 +215,10 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
             }} />
         </div>
       )}
-      <div ref={listRef} class="panel-scroll">
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys are a second way between the tasks inside it */}
+      <div ref={listRef} class="panel-scroll" onKeyDown={walk}>
         {error && <div class="tb-pad"><ErrorNote error={tasks === null ? error : `${error} Showing your last confirmed tasks.`} /><div style={{ marginTop: "var(--sp-2)" }}><Button size="sm" icon="refresh" onClick={refresh}>Try again</Button></div></div>}
+        {meId && open.length > 0 && <HandedToMe api={api} ctx={ctx} meId={meId} tasks={open} asked={asked} onOpen={openTask} />}
         {tasks === null && !error && <div class="panel-skel" aria-busy="true" aria-label="Loading your tasks">{[0, 1, 2].map((i) => <div key={i}><Skeleton width={i % 2 ? "70%" : "85%"} height={11} /><div style={{ height: 6 }} /><Skeleton width="40%" height={9} /></div>)}</div>}
         {checkingEmpty && <p class="tb-pad muted" role="status">Checking for assigned tasks…</p>}
         {tasks && !error && !checkingEmpty && open.length === 0 && <Empty icon="check"
@@ -218,14 +240,16 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
                     <span class="mine-title" title={t.title}>{t.title}</span>
                     <span class="mine-meta"><span class="ell">{t.scope.project?.name ?? parent?.name}{parentName && <> · {parentName}</>} · {t.columnName}</span>{d && <><span class="mine-sep"> · </span><span class={`due ${d.tone}`}>{d.label}</span></>}</span>
                   </span>
+                  <NewMark taskId={t.id} by={reads} alone />
                   <Icon name="right" size={12} />
                 </button>{isBotTask(t) && <BotRun taskId={t.id} />}</div>
               );
             })}
           </div>
         ))}
-        {tasks !== null && <HandedOver api={api} ctx={ctx} today={today} asked={asked} onOpen={openTask} />}
+        {tasks !== null && <HandedOver api={api} ctx={ctx} today={today} asked={asked} onOpen={openTask} onBack={refresh} />}
       </div>
+      {handing && <HandMany api={api} ctx={ctx} meId={meId} tasks={open} today={today} onChanged={refresh} onClose={() => setHanding(false)} />}
     </div>
   );
 }

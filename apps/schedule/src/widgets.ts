@@ -27,6 +27,8 @@ export interface ScheduleWidget {
   /** How long until the next one starts, or until the one that is on ends; `subtitle` has the unit ("min to go"). */
   value?: number;
   subtitle?: string;
+  /** What `value` counts down to, while that is in minutes: Mini then keeps the figure right by itself. */
+  endsAt?: number;
   items?: { id: string; title: string; subtitle: string; time: number; icon: string; private: boolean; open: { app: string; view: string; params?: { eventId: string; day: string } } }[];
   footer?: { text: string; open: { app: string; view: string } };
   empty?: { text: string };
@@ -77,6 +79,13 @@ export function repliesRoom(keys: string[], rooms: Room[]): string | null {
 export function busyRoom(keys: string[], rooms: Room[]): string | null {
   const shared = rooms.find((r) => !r.private);
   const prefix = shared && `${shared.prefix}-busy`;
+  return prefix && keys.includes(`${prefix}/meta`) ? prefix : null;
+}
+
+/** The team room beside it that holds what to talk about and who takes turns (talk.ts, turns.ts), when this device has a copy of it. */
+export function talkRoom(keys: string[], rooms: Room[]): string | null {
+  const shared = rooms.find((r) => !r.private);
+  const prefix = shared && `${shared.prefix}-talk`;
   return prefix && keys.includes(`${prefix}/meta`) ? prefix : null;
 }
 
@@ -149,12 +158,13 @@ const JUST_STARTED = 15 * MINUTE;
  * The figure over the list: how long until the next one starts ("25" "min to go"). What began a moment ago, or has nothing
  * after it, says how long it still goes on ("20" "min left").
  */
-function countdown(rows: Occurrence[], now: number): Pick<ScheduleWidget, "value" | "subtitle"> {
+function countdown(rows: Occurrence[], now: number): Pick<ScheduleWidget, "value" | "subtitle" | "endsAt"> {
   const front = rows.find((o) => o.value.start >= now - JUST_STARTED) ?? rows[rows.length - 1];
   if (!front) return {};
   const on = front.value.start <= now;
-  const { value, unit } = longIn(now, on ? front.value.end : front.value.start);
-  return { value, subtitle: `${unit} ${on ? "left" : "to go"}` };
+  const at = on ? front.value.end : front.value.start;
+  const { value, unit } = longIn(now, at);
+  return { value, subtitle: `${unit} ${on ? "left" : "to go"}`, ...(unit === "min" ? { endsAt: at } : {}) };
 }
 
 /** What lies between a row and the ones above it on the same day: "45 min gap", "Right after", "Overlaps". */
