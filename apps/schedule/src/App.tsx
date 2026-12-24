@@ -269,7 +269,7 @@ export function App() {
     let alive = true;
     mini.cap<{ value?: unknown }>("storage.kv", "get", { key: ORIGINS_KEY }).then((r) => { if (alive) setOrigins(readOrigins(r?.value)); }, () => { /* the lines are not shown */ });
     return () => { alive = false; };
-  }, []);
+  }, [room]);
   // Polls and More menu reads share one freshness counter per source.
   const overlayReads = useRef({ board: 0, focus: 0, capital: 0, notes: 0 });
   // The day as a river (Labs): Schedule's own `labsRiver` setting, followed live. Off, the River view is not offered.
@@ -881,14 +881,15 @@ export function App() {
   const asOpened = (s: Stored, value: ScheduleEvent, day: string): ScheduleEvent => occurrenceOn({ ...s, value }, day, Date.now())?.value ?? value;
   const sendEvent = async (s: Stored, value: ScheduleEvent, day: string) => {
     const v = asOpened(s, value, day);
-    const data = { title: v.title, text: eventText(v, hour12), back: eventBack(s.id, (s.value.repeat ?? "none") === "none" ? undefined : day) };
+    const data = { title: v.title, text: eventText(v, hour12), back: eventBack(s.id, oneOff(s.value) ? undefined : day) };
     try {
       await mini.intents.send({ intent: "share.text", choose: true, data });
     } catch (e) { toast(`Could not send the event: ${explain(e)}`, true); }
   };
   /** Opens the note about this time of the event, making it the first time. The person writes it; nobody is told. */
   const writeNotes = async (s: Stored, day: string) => {
-    const at = noteKey(s.id, day), context = scheduleContext();
+    // A single event keeps its notes when it is moved; each time of a series has its own.
+    const at = noteKey(s.id, oneOff(s.value) ? "" : day), context = scheduleContext();
     if (notesFlight.current) return;
     notesFlight.current = true;
     try {

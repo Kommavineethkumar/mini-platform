@@ -24,7 +24,8 @@ describe("what was sent", () => {
     expect(readSent({ intent: "share.text", data: { title: "a" } })).toEqual({ title: "a", origin: null });
     const s = readSent({ intent: "share.text", data: { title: "\u202e\u0000😀".repeat(5000) } })?.title ?? "";
     expect(s.length).toBeLessThanOrEqual(120);
-    expect(s).not.toMatch(/[\u0000\u202e]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
+    expect(s).not.toMatch(/\u202e|[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
+    expect(s).not.toContain("\u0000");
   });
 
   it("a way back that is too big or not one is left out", () => {

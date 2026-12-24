@@ -128,7 +128,7 @@ describe("the form that opens", () => {
       const { draft } = send(intent, data);
       const event = eventOf(draft, host, []);
       expect(eventProblem(event)).toBeNull();
-      expect(`${draft.title}${draft.notes}`).not.toMatch(/[\u0000\u202e\ue000]/);
+      for (const c of ["\u0000", "\u202e", "\ue000"]) expect(`${draft.title}${draft.notes}`).not.toContain(c);
       expect(draft.title).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
     }
   });

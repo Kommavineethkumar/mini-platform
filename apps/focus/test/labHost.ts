@@ -25,6 +25,8 @@ export function createLabHost() {
     instance: "pane-1",
     apps: [] as unknown[],
     sent: [] as unknown[],
+    /** Steps told to a recipe being recorded. */
+    did: [] as { name: string; input: Args }[],
     actor: { kind: "user" } as { kind: string; appId?: string },
   };
   const ticks = new Set<() => void>();
@@ -74,7 +76,7 @@ export function createLabHost() {
       return () => { set.delete(fn); };
     },
     ui: { setTitle: () => {}, openView: (o: unknown) => { state.opened.push(o); } },
-    actions: { did: (name: string, input: Args) => { state.calls.push({ name: `did ${name}`, input }); return true; } },
+    actions: { did: (name: string, input: Args) => { state.did.push({ name, input }); return true; } },
     get view() { return { instance: state.instance }; },
     request: async () => state.apps,
     intents: { send: async (req: unknown) => { state.sent.push(req); return { ok: true, handler: null }; } },
@@ -103,7 +105,7 @@ export function createLabHost() {
     setContext: (context: Context) => { state.context = context; emit("context", context); },
     reset: () => {
       stores.clear(); listeners.clear(); ticks.clear(); onParams.clear(); invoke = () => ({ status: "ok", output: {} });
-      Object.assign(state, { context: { workspace: "local:one" }, settings: {}, actions: new Map(), listing: undefined, failKeys: undefined, calls: [], invokes: [], opened: [], instance: "pane-1", apps: [], sent: [], actor: { kind: "user" } });
+      Object.assign(state, { context: { workspace: "local:one" }, settings: {}, actions: new Map(), listing: undefined, failKeys: undefined, calls: [], invokes: [], opened: [], instance: "pane-1", apps: [], sent: [], did: [], actor: { kind: "user" } });
     },
   };
 }

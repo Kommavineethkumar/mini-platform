@@ -55,7 +55,7 @@ it("while the block runs, after a reload, and when it ends, one line opens the t
   await press("From Notes");
   expect(host.state.opened).toHaveLength(2);
   // A recipe being recorded keeps the step, not where this one came from.
-  expect(host.callsTo("did focus.session.start.v1")[0]?.input).toEqual({ title: "Launch plan", minutes: 25 });
+  expect(host.state.did).toEqual([{ name: "focus.session.start.v1", input: { title: "Launch plan", minutes: 25 } }]);
 });
 
 it("a reload before Start brings it back, and one that was cleared stays cleared", async () => {
