@@ -155,6 +155,10 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .kv > .plan-line > .btn:first-child, .hand-line > .btn { margin-left: calc(-1 * var(--sp-2)); }
 .kv select.inp, .kv input.inp { height: 30px; }
 .kv .inp:disabled, .inp.notes[readonly] { opacity: .75; }
+/* An empty date says so. Some systems draw today in it, in grey, which reads as a date that is set. The day, month and year to type
+   in are there once the field has the keyboard or its calendar is open. */
+.inp[type="date"][data-empty]:not(:focus)::before { content: "No date"; position: absolute; inset-block: 0; left: var(--sp-25); display: flex; align-items: center; color: var(--muted); pointer-events: none; }
+.inp[type="date"][data-empty]:not(:focus)::-webkit-datetime-edit { opacity: 0; }
 .inp.notes { height: auto; padding: var(--sp-2) var(--sp-25); resize: vertical; font: inherit; line-height: 1.45; font-size: var(--fs-body); }
 .comments { display: flex; flex-direction: column; gap: var(--sp-3); padding-top: var(--sp-1); border-top: 1px solid var(--hair); }
 .cm-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-3); }
