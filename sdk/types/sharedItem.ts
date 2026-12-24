@@ -36,7 +36,7 @@ export interface SharedInfo {
 export type SharedAsk = "discuss" | "handOver";
 export const SHARED_ASKS: readonly SharedAsk[] = ["discuss", "handOver"];
 
-// eslint-disable-next-line no-control-regex -- control characters are what it looks for
+// biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it looks for
 const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 // Direction overrides and invisible characters, which could make a title read as something it is not.
 const HIDDEN = /[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g;
