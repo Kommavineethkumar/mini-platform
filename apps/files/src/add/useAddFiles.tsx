@@ -6,6 +6,7 @@ import { mini } from "@mini/sdk";
 import { api, explain } from "../api";
 import { awayNote } from "../awayNote";
 import { WORKSPACE } from "../policy";
+import { noteAdded } from "../story/note";
 import { addedWords, addFiles, leaf, MAX_ADD_FILES, notAddedWords, type Added, type AddSteps, type Incoming } from "./addFiles";
 import "./add.css";
 
@@ -50,6 +51,7 @@ export function useAddFiles(host: AddHost): { choose: () => void; /** The hidden
         const note = awayNote({ kind: "add", done: result.added.length, total: files.length }, mini.visible === false, Date.now() - began);
         if (note) void mini.activities.trigger(note.name, note.data, note.fallback).catch(() => {});
         if (!current()) return;
+        void noteAdded(result.added.map((file) => file.path));
         if (result.added.length) host.added(result.added, addedWords(result.added));
         if (result.failed.length) host.failed(notAddedWords(result.failed));
       } finally { setProgress(""); }

@@ -12,6 +12,7 @@ import { keepActions, type KeepActions } from "./keepfolder/keepActions";
 import { PUT_BACK_PREFIX } from "./keepfolder/putBack";
 import { KEPT_PREFIX as SAVED_COPY_PREFIX, MINE_PREFIX } from "./shelf/shelf";
 import { tidyActions, type TidyActions } from "./tidyActions";
+import { inside, keeper, originStore } from "./story/origins";
 import { type FilesUndo, undoBookmark, undoCopy, undoMove, undoNewFile, undoRename, undoRestore, undoTrash, undoWrite } from "./undo";
 import { type PageFileActions, pageFileActions } from "./pageFiles";
 import { pruneMany, writeManyActions, type WriteManyActions } from "./writeMany";
@@ -235,11 +236,14 @@ function limitNumber(value: unknown, fallback: number, max: number) {
 }
 
 /** Bookmarks, Recent and checkpoints follow a renamed or moved file or folder (and anything inside it). False when some could not be updated. */
-const retrack = (ctx: WorkerCtx, from: string, to: string): Promise<boolean> =>
-  retrackAll(ctx, (p) => p === from ? to : p.startsWith(`${from}/`) ? to + p.slice(from.length) : p);
+const retrack = (ctx: WorkerCtx, from: string, to: string): Promise<boolean> => retrackAll(ctx, inside(from, to), to);
+
+/** Where files came from (Labs: story/). */
+const origins = originStore(kv);
 
 /** The same for many at once: `moved` answers where a path is now. */
-async function retrackAll(ctx: WorkerCtx, moved: (path: string) => string): Promise<boolean> {
+async function retrackAll(ctx: WorkerCtx, moved: (path: string) => string, to?: string): Promise<boolean> {
+  await origins.follow(ctx, moved, to);
   try {
     const [bookmarks, recent, rows, shared, kept] = await Promise.all([
       kv.get<string[]>(ctx, BOOKMARK_KEY),
@@ -403,7 +407,7 @@ async function stateOf(ctx: WorkerCtx, path: string): Promise<string | undefined
 }
 
 const writeMany = writeManyActions({ stat, list: listWire, read: readWire, state: stateOf, hostPath, outsideTrash: requireOutsideTrash, recent: noteRecent, slot: newSlot, kv });
-const pageFiles = pageFileActions({ stat, list: listWire, read: readWire, state: stateOf, hostPath, outsideTrash: requireOutsideTrash, kv, prune: (ctx) => pruneMany(kv, ctx) });
+const pageFiles = pageFileActions({ stat, list: listWire, read: readWire, state: stateOf, hostPath, outsideTrash: requireOutsideTrash, kv, prune: (ctx) => pruneMany(kv, ctx), saved: (ctx, path, size, source) => origins.note(ctx, { path, ...origins.page(source), by: keeper(ctx), size }) });
 const keep = keepActions({ stat, list: listWire, hostPath, outsideTrash: requireOutsideTrash, slot: newSlot, kv });
 const tidy = tidyActions({ list: listWire, hostPath, folder: requireFolder, renameToFreeName, retrack: retrackAll, isConflict, kv, skipped: SKIPPED_FOLDERS });
 
@@ -561,6 +565,7 @@ export default defineWorker<FilesActions>({
     if (checked !== undefined && (await readWire(ctx, path)).content !== checked) throw stale();
     await ctx.cap("host.fs", "write", { path: hostPath(path), content: input.content, ...(input.createDirs ? { createDirs: true } : {}) });
     await noteRecent(ctx, path, bytes);
+    if (!before.exists) await origins.note(ctx, { path, by: keeper(ctx), size: bytes });
     // One undo for the bar: the checkpoint just kept put back, or a file that was not there before moved to Trash, only while it still holds this text.
     const undo = before.exists ? undoWrite(path, checkpointId, beforeHash, input.content) : undoNewFile(path, input.content);
     return { path, bytes, ...(checkpointId ? { checkpointId } : {}), ...(expected === undefined ? {} : { revision: contentHash(input.content) }), ...(undo ? { undo } : {}) };
@@ -580,6 +585,7 @@ export default defineWorker<FilesActions>({
     }
     if ((await stat(ctx, path)).exists) throw new Error(`"${name}" already exists in this folder.`);
     await ctx.cap("host.fs", "create", { path: hostPath(path), content });
+    await origins.note(ctx, { path, by: keeper(ctx), size: bytes });
     return { path, bytes, undo: undoNewFile(path, content) };
   },
 
@@ -627,7 +633,9 @@ export default defineWorker<FilesActions>({
       await ctx.cap("host.fs", "rename", { path: hostPath(from), to: hostPath(to) });
     }
     // The disk rename is already confirmed, even if updating Files' saved references fails independently.
-    if (!await retrack(ctx, from, to)) return { path: to, from, trackingIncomplete: true };
+    const tracked = await retrack(ctx, from, to);
+    if (source.kind === "file") await origins.renamed(ctx, from, to);
+    if (!tracked) return { path: to, from, trackingIncomplete: true };
     const undo = undoRename(from, to);
     return { path: to, from, ...(undo ? { undo } : {}) };
   },
@@ -657,6 +665,7 @@ export default defineWorker<FilesActions>({
       const kept = recent?.filter((r) => r.path !== from && !r.path.startsWith(`${from}/`));
       if (recent && kept && kept.length !== recent.length) await kv.set(ctx, RECENT_KEY, kept);
     } catch { /* Recent is optional. */ }
+    await origins.follow(ctx, inside(from, `${slot}/${name}`));
     return { item, undo: undoTrash(item) };
   },
 
@@ -685,6 +694,7 @@ export default defineWorker<FilesActions>({
     const path = await renameToFreeName(ctx, `${slot}/${name}`, folder, leafOf(from), held.kind ?? item.kind);
     try { await ctx.cap("host.fs", "remove", { path: hostPath(slot) }); } catch { /* an empty slot is harmless */ }
     await kv.remove(ctx, TRASH_PREFIX + item.id);
+    await origins.follow(ctx, inside(`${slot}/${name}`, path), path);
     return { path, from, keptBoth: path !== from };
   },
 
@@ -700,6 +710,7 @@ export default defineWorker<FilesActions>({
       catch { left.add(slot.name); }
     }
     for (const key of await kv.keys(ctx, TRASH_PREFIX)) if (!left.has(key.slice(TRASH_PREFIX.length))) await kv.remove(ctx, key);
+    if (!left.size) await origins.emptied(ctx);
     if (left.size) throw new Error(`Files could not delete ${left.size} ${left.size === 1 ? "item" : "items"} from Trash. The rest of Trash was emptied.`);
     return { removed };
   },
@@ -752,6 +763,7 @@ export default defineWorker<FilesActions>({
         throw new Error(`Files could not finish copying “${name}”, so the partial copy was removed.${tail}`);
       }
     }
+    if (source.kind === "file") await origins.note(ctx, { path: to, how: "copy", of: [from], size: source.size ?? 0 });
     const state = await stateOf(ctx, to).catch(() => undefined);
     return { path: to, from, files: copied, bytes: plan.bytes, skipped: plan.skipped, ...(state ? { undo: undoCopy(to, state) } : {}) };
   },
@@ -765,7 +777,9 @@ export default defineWorker<FilesActions>({
     const source = await stat(ctx, from);
     if (!source.exists) throw coded("not_found", `${from} no longer exists.`);
     const to = await renameToFreeName(ctx, from, folder, name, source.kind ?? "file");
-    if (!await retrack(ctx, from, to)) return { path: to, from, trackingIncomplete: true };
+    const tracked = await retrack(ctx, from, to);
+    if (source.kind === "file") await origins.renamed(ctx, from, to);
+    if (!tracked) return { path: to, from, trackingIncomplete: true };
     const undo = undoMove(from, to);
     return { path: to, from, ...(undo ? { undo } : {}) };
   },
@@ -792,6 +806,7 @@ export default defineWorker<FilesActions>({
       try {
         // "create" never replaces, and the host decodes the whole picture before it makes the file.
         await ctx.cap("host.fs", "create", { path: hostPath(path), content: data, encoding: "base64" });
+        await origins.note(ctx, { path, ...origins.page(input.source), by: keeper(ctx), size: bytesOf(data) });
         return { path, name: free, bytes: bytesOf(data) };
       } catch (error) {
         const failure = error as { code?: unknown; message?: unknown } | null;
@@ -816,6 +831,7 @@ export default defineWorker<FilesActions>({
       const free = nextFreeName(name, (await listWire(ctx, folder)).map((e) => e.name)), path = requireOutsideTrash(joinPath(folder, free));
       try {
         await ctx.cap("host.fs", "create", { path: hostPath(path), content: data, encoding: "base64" });
+        await origins.note(ctx, { path, how: "keep", of: [beside], size: bytesOf(data) });
         return { path, name: free, bytes: bytesOf(data) };
       } catch (error) {
         const failure = error as { code?: unknown; message?: unknown } | null;

@@ -8,6 +8,7 @@ import type { MoreRow } from "../MoreMenu";
 import { leafName, type PickRow } from "../pick/usePicks";
 import { steps, type Jobs } from "../pick/useJobs";
 import { undoTidy } from "../tidy/run";
+import { noteJob } from "../story/note";
 import { disk as folders } from "../tidy/useTidy";
 import { writeNew } from "./disk";
 import { besideAll, canBeReady, MOST_PICTURES } from "./plan";
@@ -70,7 +71,7 @@ export function useSendReady(needs: ReadyNeeds): SendReady {
       mine.started?.();
       jobs.start({
         owner: READY_KEY, kind: "copy", total: items.length,
-        run: (watch) => runReady(items, besideAll(items.map(({ path }) => path)), steps, disk, watch),
+        run: (watch) => runReady(items, besideAll(items.map(({ path }) => path)), steps, disk, watch).then(noteJob("ready")),
         back: (job, watch) => undoTidy(job, steps, disk, watch),
         show: ({ ready, made }) => { if (ready?.show) needs.show(ready.show, made?.length ? "dir" : "file"); },
       });

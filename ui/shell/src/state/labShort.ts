@@ -374,6 +374,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   cleanpapers: "Makes one clean PDF from photos of papers, on this device.",
   lookphotos: "Look at a folder of photos in rows, and pick the good ones with one key each.",
   pdfpages: "Join PDFs, or take out, turn and move their pages, on this device.",
+  filestory: "See where a file came from and what still uses it, before you move or delete it.",
   // Editor
   twofiles: "Keep one file open to read beside the one you are writing.",
   fileproblems: "Names what is broken in JSON, tables and settings files, and repairs what is certain.",

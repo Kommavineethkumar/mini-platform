@@ -281,7 +281,9 @@ async function work(id: string, items: readonly Item[], names: readonly string[]
   change(id, (now) => ({ phase: "saving", stopping: false, trouble: undefined, told: undefined, folder, rows: { ...now.rows, ...Object.fromEntries(items.map((x) => [x.key, { state: "wait" } as RowState])) } }));
   let bytes = 0, count = 0, trouble: string | undefined, real = c.saved?.folder ?? folder;
   const numbers = wantsNumbers(c, items), rows: NoteRow[] = [];
-  const into = () => (r.batch ? { id: r.batch } : { folder, fresh: !c.there || !isThere(c.there, folder) });
+  // Files keeps where each file is from, while its own lab for that is on.
+  const page = sourceUrl(c.page.url), source = page ? { source: { url: page, title: c.page.title } } : {};
+  const into = () => ({ ...source, ...(r.batch ? { id: r.batch } : { folder, fresh: !c.there || !isThere(c.there, folder) }) });
   await r.d.run(c.tabId, handScript(id));
   for (const [i, x] of items.entries()) {
     if (collect.peek()?.stopping) break;
@@ -348,7 +350,7 @@ async function fetchFrom(id: string, x: Item, url: string, name: string, r: Run,
   let part: string | undefined, kept: Kept | null = null, asked = false, first = true, final = name, quietSince = d.now(), had = 0, sent = 0, held = "";
   /** Hand what came so far to Files. */
   const hand = async (more: boolean) => {
-    kept = readKept(await d.invoke("files.page.keep.v1", { ...(kept ? { id: kept.id } : into()), name: final, data: held, ...(part ? { part } : {}), ...(more ? { more: true } : {}) }));
+    kept = readKept(await d.invoke("files.page.keep.v1", { ...into(), ...(kept ? { id: kept.id } : {}), name: final, data: held, ...(part ? { part } : {}), ...(more ? { more: true } : {}) }));
     if (!kept) throw new Halt(keepProblem(null));
     r.batch = kept.id; part = kept.part; held = "";
     return kept;
