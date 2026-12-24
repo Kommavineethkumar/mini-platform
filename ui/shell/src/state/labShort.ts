@@ -42,6 +42,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   annotate: "Comment on a shape and send the comment to the Agent.",
   review: "Edit any shape in place and pin comments to it.",
   diagram: "Describe a diagram in words and get a draft you can edit.",
+  boardtalk: "Ask about your notes, or have them sorted, from a small face on the board.",
   flow: "Select a shape to see where its arrows lead.",
   lantern: "The grid lights up around your pointer and where other people are working.",
   ports: "Choose which side of a shape a line connects to.",
