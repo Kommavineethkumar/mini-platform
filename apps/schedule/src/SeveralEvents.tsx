@@ -98,10 +98,10 @@ export function SeveralEvents(p: SeveralEventsProps) {
         <ul ref={list} class="sv-rows" aria-label={p.page ? "Dates on this page" : p.pasted ? "Events in what you pasted" : "Events in what was sent"}>{rows.map((r) => {
           const problem = tried && r.include ? rowProblem(r) : null, hint = `sv-${r.key}`, bad = !problem ? "" : !r.title.trim() ? "title" : dayFromKey(r.date) === null ? "date" : r.last ? "last" : "time";
           // A row they don't want, or don't want yet, is a line to read. The fields to change it come with the tick.
-          const about = <>{r.there ? "On your schedule already. " : ""}{r.check && <strong>{r.check} </strong>}</>, more = <>{p.page && `${rowRepeats(r, now)} `}{r.said && `${r.said} `}</>;
+          const about = <>{r.there ? "On your schedule already. " : ""}{r.check && <strong>{r.check} </strong>}</>;
           return <li key={r.key} class="sv-row" data-off={r.include ? undefined : ""}>
             <Checkbox checked={r.include} disabled={adding} onChange={(include) => edit(r.key, { include })}
-              label={r.include ? <span class="sr-only">Add “{r.title}”</span> : <span class="sv-ti" dir="auto">{r.title}</span>} sub={!r.include && <>{about}{whenIs(r, now)}. {more}</>} />
+              label={r.include ? <span class="sr-only">Add “{r.title}”</span> : <span class="sv-ti" dir="auto">{r.title}</span>} sub={!r.include && <>{about}{[whenIs(r, now), p.page && rowRepeats(r, now).replace(/\.$/, ""), r.said].filter(Boolean).join(". ")}</>} />
             {r.include && <div class="sv-main">
               <div class="sv-fields">
                 <input class="inp sv-title" aria-label={`Title of event ${r.key}`} aria-describedby={hint} value={r.title} maxLength={LIMITS.title} readOnly={adding} aria-invalid={bad === "title" || undefined} onInput={(e) => edit(r.key, { title: e.currentTarget.value })} />
@@ -110,7 +110,7 @@ export function SeveralEvents(p: SeveralEventsProps) {
                 {r.last ? <><span class="sv-to" aria-hidden="true">to</span><input class="inp sv-date" type="date" aria-label={`Last day of “${r.title}”`} aria-describedby={bad === "last" ? hint : undefined} aria-invalid={bad === "last" || undefined} value={r.last} min={r.date} readOnly={adding} onInput={(e) => edit(r.key, { last: e.currentTarget.value })} /></>
                   : <input class="inp sv-time" type="time" aria-label={`Start of “${r.title}”, empty for the whole day`} aria-describedby={bad === "time" ? hint : undefined} aria-invalid={bad === "time" || undefined} value={r.start} readOnly={adding} onInput={(e) => edit(r.key, { start: e.currentTarget.value })} />}
               </div>
-              <p id={hint} class={`sv-line${problem ? " bad" : ""}`}>{problem ?? <>{about}{r.last ? `${daysOn(r)} days. ` : r.start ? "" : "Whole day. "}{more}{r.under && <><q>{r.under}</q>, </>}{r.line && <q>{r.line}</q>}</>}</p>
+              <p id={hint} class={`sv-line${problem ? " bad" : ""}`}>{problem ?? <>{about}{r.last ? `${daysOn(r)} days. ` : r.start ? "" : "Whole day. "}{p.page && `${rowRepeats(r, now)} `}{r.said && `${r.said} `}{r.under && <><q>{r.under}</q>, </>}{r.line && <q>{r.line}</q>}</>}</p>
             </div>}
           </li>;
         })}</ul>
