@@ -25,10 +25,16 @@ impl Power {
 /// Asked at most this often: it starts a program on macOS and reads files on Linux.
 const FRESH: Duration = Duration::from_secs(60);
 
+/// When it was asked, and the answer.
+type Held = Option<(Instant, Option<Power>)>;
+
 /// The answer of the last minute. Blocking (a few milliseconds) when it is older.
 pub fn now() -> Option<Power> {
-    static CACHE: OnceLock<Mutex<Option<(Instant, Option<Power>)>>> = OnceLock::new();
-    let mut held = CACHE.get_or_init(Mutex::default).lock().unwrap_or_else(|e| e.into_inner());
+    static CACHE: OnceLock<Mutex<Held>> = OnceLock::new();
+    let mut held = CACHE
+        .get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     if let Some((at, power)) = *held {
         if at.elapsed() < FRESH {
             return power;
@@ -47,17 +53,29 @@ fn read() -> Option<Power> {
 /// Linux: the platform profile, then what each supply says. A computer without a battery and without a mains entry says nothing.
 #[cfg(any(target_os = "linux", test))]
 fn read_sysfs(sys: &std::path::Path) -> Option<Power> {
-    let text = |p: std::path::PathBuf| std::fs::read_to_string(p).map(|s| s.trim().to_ascii_lowercase()).unwrap_or_default();
+    let text = |p: std::path::PathBuf| {
+        std::fs::read_to_string(p)
+            .map(|s| s.trim().to_ascii_lowercase())
+            .unwrap_or_default()
+    };
     if text(sys.join("firmware/acpi/platform_profile")) == "low-power" {
         return Some(Power::Saving);
     }
     let (mut mains, mut battery) = (None, None);
-    for supply in std::fs::read_dir(sys.join("class/power_supply")).ok()?.flatten() {
+    for supply in std::fs::read_dir(sys.join("class/power_supply"))
+        .ok()?
+        .flatten()
+    {
         let dir = supply.path();
         // `scope` is "device" for the battery of a mouse or a keyboard, which says nothing about the computer.
         match text(dir.join("type")).as_str() {
-            "mains" | "usb" => mains = Some(mains.unwrap_or(false) || text(dir.join("online")) == "1"),
-            "battery" if text(dir.join("scope")) != "device" => battery = Some(battery.unwrap_or(false) || text(dir.join("status")) == "discharging"),
+            "mains" | "usb" => {
+                mains = Some(mains.unwrap_or(false) || text(dir.join("online")) == "1")
+            }
+            "battery" if text(dir.join("scope")) != "device" => {
+                battery =
+                    Some(battery.unwrap_or(false) || text(dir.join("status")) == "discharging")
+            }
             _ => {}
         }
     }
@@ -70,7 +88,14 @@ fn read_sysfs(sys: &std::path::Path) -> Option<Power> {
 
 #[cfg(target_os = "macos")]
 fn read() -> Option<Power> {
-    let ask = |args: &[&str]| std::process::Command::new("/usr/bin/pmset").args(args).stdin(std::process::Stdio::null()).output().ok().map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
+    let ask = |args: &[&str]| {
+        std::process::Command::new("/usr/bin/pmset")
+            .args(args)
+            .stdin(std::process::Stdio::null())
+            .output()
+            .ok()
+            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+    };
     parse_pmset(&ask(&["-g", "batt"])?, &ask(&["-g"]).unwrap_or_default())
 }
 
@@ -115,7 +140,9 @@ fn read() -> Option<Power> {
     }
     let mut now = SystemPowerStatus::default();
     // SAFETY: the call fills the struct it is given, which has the layout Windows documents for it.
-    (unsafe { GetSystemPowerStatus(&mut now) } != 0).then(|| windows_power(now.ac_line, now.saver)).flatten()
+    (unsafe { GetSystemPowerStatus(&mut now) } != 0)
+        .then(|| windows_power(now.ac_line, now.saver))
+        .flatten()
 }
 
 /// `ACLineStatus` is 0 on the battery, 1 plugged in and 255 unknown; `SystemStatusFlag` is 1 while battery saver is on.
@@ -151,10 +178,26 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let sys = dir.path();
         assert_eq!(read_sysfs(sys), None, "a computer that says nothing");
-        supply(sys, "hidpp_battery_0", &[("type", "Battery"), ("scope", "Device"), ("status", "Discharging")]);
-        assert_eq!(read_sysfs(sys), None, "a mouse's battery is not the computer's");
+        supply(
+            sys,
+            "hidpp_battery_0",
+            &[
+                ("type", "Battery"),
+                ("scope", "Device"),
+                ("status", "Discharging"),
+            ],
+        );
+        assert_eq!(
+            read_sysfs(sys),
+            None,
+            "a mouse's battery is not the computer's"
+        );
         supply(sys, "AC", &[("type", "Mains"), ("online", "0")]);
-        supply(sys, "BAT0", &[("type", "Battery"), ("status", "Discharging")]);
+        supply(
+            sys,
+            "BAT0",
+            &[("type", "Battery"), ("status", "Discharging")],
+        );
         assert_eq!(read_sysfs(sys), Some(Power::Battery));
         supply(sys, "AC", &[("online", "1")]);
         supply(sys, "BAT0", &[("status", "Charging")]);
@@ -166,16 +209,37 @@ mod tests {
 
     #[test]
     fn macos_reads_pmset() {
-        let settings = |on: u8| format!("System-wide power settings:\nCurrently in use:\n standby              1\n lowpowermode         {on}\n");
-        assert_eq!(parse_pmset("Now drawing from 'Battery Power'\n -InternalBattery-0 (id=1)\t81%; discharging;", &settings(0)), Some(Power::Battery));
-        assert_eq!(parse_pmset("Now drawing from 'AC Power'\n", &settings(0)), Some(Power::Plugged));
-        assert_eq!(parse_pmset("Now drawing from 'AC Power'\n", &settings(1)), Some(Power::Saving));
+        let settings = |on: u8| {
+            format!("System-wide power settings:\nCurrently in use:\n standby              1\n lowpowermode         {on}\n")
+        };
+        assert_eq!(
+            parse_pmset(
+                "Now drawing from 'Battery Power'\n -InternalBattery-0 (id=1)\t81%; discharging;",
+                &settings(0)
+            ),
+            Some(Power::Battery)
+        );
+        assert_eq!(
+            parse_pmset("Now drawing from 'AC Power'\n", &settings(0)),
+            Some(Power::Plugged)
+        );
+        assert_eq!(
+            parse_pmset("Now drawing from 'AC Power'\n", &settings(1)),
+            Some(Power::Saving)
+        );
         assert_eq!(parse_pmset("", ""), None);
     }
 
     #[test]
     fn windows_reads_the_line_and_the_saver() {
-        assert_eq!((windows_power(0, 0), windows_power(1, 0), windows_power(255, 0)), (Some(Power::Battery), Some(Power::Plugged), None));
+        assert_eq!(
+            (
+                windows_power(0, 0),
+                windows_power(1, 0),
+                windows_power(255, 0)
+            ),
+            (Some(Power::Battery), Some(Power::Plugged), None)
+        );
         assert_eq!(windows_power(0, 1), Some(Power::Saving));
     }
 }

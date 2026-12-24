@@ -90,7 +90,8 @@ try {
   // Warm-up: the first background page makes Chromium start helpers that stay for its lifetime.
   const first = await open("/quiet"); await loaded(first); await call("close", { id: first });
   await sleep(GONE);
-  const rest = report.rest = await watch();
+  const rest = await watch();
+  report.rest = rest;
   say("one page in front", rest);
 
   for (const path of KINDS) {
