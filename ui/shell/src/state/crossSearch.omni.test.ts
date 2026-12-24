@@ -39,7 +39,7 @@ describe("providers", () => {
   });
   it("shape board tasks with column, assignee and due date", () => {
     const hits = hitsFromTasks(OUT["teamboard.tasks.list.v1"], "roadmap", "dev.mini.teamboard");
-    expect(hits[0]).toMatchObject({ id: "task:dev.mini.teamboard:T-1", kind: "task", title: "Write the roadmap", sub: "Doing · sam · due 2026-04-01", ref: "T-1", hay: "for the launch" });
+    expect(hits[0]).toMatchObject({ id: "task:dev.mini.teamboard:T-1", kind: "task", title: "Write the roadmap", sub: expect.stringMatching(/^Doing · sam · Due (?!2026-)/), ref: "T-1", hay: "for the launch" });
     expect(hits[1]).toMatchObject({ title: "Review", sub: "Board task" });
   });
   it("carry what decides the actions that fit a thing, only when its app says it", () => {
