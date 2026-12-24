@@ -72,7 +72,7 @@ const checklistOf = (t: Task): string => {
 
 export function oneTask(id: string, d: BoardData | null, today: string, doneColumn: string | undefined): OneTask {
   const t = d?.tasks.find((x) => x.id === id);
-  if (!d || !t) throw new Error(NO_TASK);
+  if (!d || !t) throw Object.assign(new Error(NO_TASK), { code: "not_found" });
   const notes = t.notes ?? "";
   const slim = slimTask(t, d.board.columns, Number.POSITIVE_INFINITY, d.board.fields ?? [], d.people);
   const person = assigneeKind(t) === "user" ? assigneeName(t) : "";

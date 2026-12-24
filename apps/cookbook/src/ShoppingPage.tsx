@@ -60,7 +60,12 @@ export function ShoppingPage({ shop, desk, more, top, empty, basics }: { shop: S
     try { setSaid(await shop.tick(i.id, ticked)); } catch (e) { desk.fail(e); }
     await desk.refresh();
   }
-  const remove = (i: ItemOut): Promise<boolean> => run(() => shop.remove({ ids: [i.id] }));
+  /** The focus goes to the thing beside it, or to the entry when it was the only one. */
+  async function remove(i: ItemOut): Promise<void> {
+    const here = items.findIndex((x) => x.id === i.id);
+    next.current = (items[here + 1] ?? items[here - 1])?.id ?? null;
+    if (await run(() => shop.remove({ ids: [i.id] })) && items.length === 1) entry.current?.focus();
+  }
   const get = (what: readonly ItemOut[], on: boolean): void => { if (shop.get) { const { get: say } = shop; void run(() => say(what.map((i) => i.id), on)); } };
   /** For a whole group: what nobody said they get, or else what the person said, to leave it to others. One button, so that the focus stays. */
   const groupGet = (g: ListOut["groups"][number]) => {
@@ -74,7 +79,7 @@ export function ShoppingPage({ shop, desk, more, top, empty, basics }: { shop: S
   function onKeyDown(e: KeyboardEvent): void {
     const id = (e.target as HTMLElement).closest<HTMLElement>("[data-item]")?.dataset.item, here = items.findIndex((i) => i.id === id), item = items[here];
     if (!item || e.altKey || e.ctrlKey || e.metaKey || (e.target as HTMLElement).closest(".item-more")) return;
-    if (e.key === "Delete" && mayWrite) { e.preventDefault(); next.current = (items[here + 1] ?? items[here - 1])?.id ?? null; void remove(item); return; }
+    if (e.key === "Delete" && mayWrite) { e.preventDefault(); void remove(item); return; }
     const to = items[e.key === "ArrowDown" ? here + 1 : e.key === "ArrowUp" ? here - 1 : e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : -1];
     if (to) { e.preventDefault(); setAt(to.id); boxOf(to.id)?.focus(); }
   }
