@@ -7,7 +7,7 @@ import { api, type ShellApp } from "../api/client";
 import { allFrames, callFrame, frameById, post } from "../frame/bridge";
 import { CORE, type ViewItem } from "./layout";
 import { DISCARD_GRACE_MS, DEFAULT_KEEP_ALIVE, checkpointDecision, clampLimit, park, planDiscard, removedItems, reusable, touch, type Parked } from "./frameLru";
-import { activeContext, appById, contexts, eventTaps, hiddenFrames, hooks, layout, openView, readSetting, titles, toast, windowMode } from "./store";
+import { activeContext, appById, contexts, eventTaps, focusView, focusedId, hiddenFrames, hooks, layout, openView, readSetting, setLayout, titles, toast, windowMode } from "./store";
 import { resolveContext, sameContext } from "./contextSwitch";
 import { connectOtherWorkspace, otherFrames, type OtherFrame } from "./otherWorkspace";
 import { innerIdOf, isOtherItem } from "./otherWorkspaceModel";
@@ -106,13 +106,24 @@ export function markUnsaved(id: string, on: boolean): void {
   if (!on && closedUnsaved.delete(id) && parked.peek().some((p) => p.item.id === id)) discard([id]);
 }
 /** True when the view stays for now because of what is not saved in it. */
-function keepsUnsaved(id: string): boolean {
+function keepsUnsaved(id: string, item: ViewItem): boolean {
   if (!unsavedViews.peek().has(id) || closedUnsaved.has(id)) return false;
   closedUnsaved.add(id);
-  const appId = frameById(id)?.appId ?? "";
-  const name = appById.peek().get(appId)?.manifest.name ?? "The app";
-  toast(`${name} is still open, because your latest changes in it aren't saved.`, { icon: "warn", ttl: 10000, action: "Open", onAction: () => void openView({ appId }), second: { label: "Close anyway", run: () => { if (parked.peek().some((p) => p.item.id === id)) drop(id); } } });
+  const other = isOtherItem(item);
+  const name = other ? hooks.otherTitle(item).app : appById.peek().get(item.appId)?.manifest.name ?? "The app";
+  toast(`${name} is still open, because your latest changes in it aren't saved.`, {
+    icon: "warn", ttl: 10000, action: "Open", onAction: () => { if (other) putBack(item); else openView({ appId: item.appId, viewId: item.viewId, back: id }); },
+    second: { label: "Close anyway", run: () => { if (parked.peek().some((p) => p.item.id === id)) drop(id); } },
+  });
   return true;
+}
+/** A pane from another workspace comes back as itself, in place of the one in front: a new pane would be a new page of its app. */
+function putBack(item: ViewItem): void {
+  const l = layout.peek();
+  if (l.items.some((i) => i.id === item.id)) return focusView(item.id);
+  const at = Math.max(0, l.items.findIndex((i) => i.id === focusedId.peek()));
+  setLayout({ ...l, items: l.items.length ? l.items.map((i, n) => (n === at ? item : i)) : [item] });
+  focusView(item.id);
 }
 
 /** Views the person closed (⌘W, Close view, Close and stop): their frames go at once. */
@@ -210,8 +221,8 @@ export function quitPrep(): Promise<void> {
  */
 export function closeParked(appId: string, only?: string): string[] {
   const ctx = activeContext.peek();
-  const ids = parked.peek().filter((p) => p.item.appId === appId && (!only || p.item.id === only) && (!p.context || sameContext(p.context, ctx))).map((p) => p.item.id);
-  const go = ids.filter((id) => !keepsUnsaved(id));
+  const items = parked.peek().filter((p) => p.item.appId === appId && (!only || p.item.id === only) && (!p.context || sameContext(p.context, ctx))).map((p) => p.item);
+  const go = items.filter((i) => !keepsUnsaved(i.id, i)).map((i) => i.id);
   for (const id of go) if (unsavedViews.peek().has(id)) drop(id);
   discard(go.filter((id) => !unsavedViews.peek().has(id)));
   return go;
@@ -231,7 +242,7 @@ export function startFrameLifecycle() {
   hooks.framesClosed = (items, appId) => {
     for (const i of items) {
       const id = isOtherItem(i) ? innerIdOf(i.id) : i.id;
-      if (!appId && keepsUnsaved(id)) continue;
+      if (!appId && keepsUnsaved(id, i)) continue;
       closing.add(id);
       postDesktop({ type: "view.closed", viewInstance: id });
     }
