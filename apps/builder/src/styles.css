@@ -1009,7 +1009,7 @@ select.inp { padding-right: var(--sp-2); }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .bd-turn-lifted { animation: none; } }
 
 /* Show where it changed (Labs, docs/design/builder-where.md): a quiet line under the current change, with Show me. */
-.bd-turn-where { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1); margin: 0; }
+.bd-turn-where { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1); margin: 0; padding-left: calc(var(--sp-35) + var(--sp-2)); }
 /* Stop is a filled square: an empty one reads as a checkbox. */
 .bd-thread-send[data-running] > .ib svg { fill: currentColor; }
 /* Every fold opens with the same small chevron, not the browser's black triangle. It points at what it opens. */
