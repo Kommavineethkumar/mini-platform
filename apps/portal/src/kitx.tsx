@@ -299,7 +299,7 @@ export function Avatar({ name, size = 24 }: { name: string; size?: number }) {
 }
 
 export function Who({ name, sub, size = 24 }: { name: string; sub?: ComponentChildren; size?: number }) {
-  return <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)" }}><Avatar name={name} size={size} /><span style={{ lineHeight: 1.25 }}>{name}{sub && <span class="muted" style={{ fontSize: "var(--pt-fs-sm)", display: "block", lineHeight: 1.2 }}>{sub}</span>}</span></span>;
+  return <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)" }}><Avatar name={name} size={size} /><span style={{ lineHeight: "var(--lh-tight)" }}>{name}{sub && <span class="muted" style={{ fontSize: "var(--pt-fs-sm)", display: "block" }}>{sub}</span>}</span></span>;
 }
 
 const STATUS_PILL_MAP: Record<string, ["ok" | "warn" | "danger" | "progress" | "neutral", string]> = {

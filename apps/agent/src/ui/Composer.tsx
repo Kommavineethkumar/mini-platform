@@ -6,7 +6,7 @@ import { swapOnce } from "../core/seam-box";
 // The composer: the message box with its pickers (context and images, mode, model and effort, Research, Double-check), the
 // context meter, the queue, the token-budget question and the model's checklist above it. A new chat shows it as the
 // hero card: smoked glass over the backdrop, its tools above it and the skills to run below it.
-import { Button, Chip, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner, shortcutTitle, useFieldId, useFocusScope, useKeepClear, useListMotion, type EffortLevel, type ModelOption, textPx } from "@mini/kit";
+import { Button, Chip, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner, shortcutTitle, useFieldId, useFocusScope, useKeepClear, useListMotion, type EffortLevel, type ModelOption } from "@mini/kit";
 import { BotFaceOf } from "./BotFace";
 import type { ComponentChildren, RefObject } from "preact";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -137,6 +137,9 @@ const DEFAULT_PERMISSION: Mode = "ask";
 /** The Mode menu's row for carrying the request out, among the single choices: "Work" there is the preset above it. */
 const ACT_ROW = "Do it";
 
+export const PLAN_FIRST_LABEL = "Plan before big jobs";
+export const PLAN_FIRST_SUB = "You see the steps first. Small requests go straight ahead";
+
 const RESEARCH_SUB = "Read more sources, cite them, allow more steps";
 
 /** What a new conversation's message box asks in Act mode (the empty-thread hero): the question a first-time person answers. */
@@ -179,6 +182,7 @@ function ModePicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean 
   }, [more]);
   // Outside the hero, Research and Ensemble live in this menu; the button's name says when either is on.
   const extras = hero ? "" : `${s.research ? ", Research on" : ""}${s.ensemble ? `, ${ENSEMBLE_LABEL} on` : ""}`;
+  const planFirst = c.planFirst?.();
   // A chat's setup (core/setups.ts) is named first: it holds limits the other words cannot show.
   const setup = s.conv?.bot ? undefined : s.setup?.name;
   const row = (checked: boolean, onPick: () => void, label: string, sub: string, icon?: string) => (
@@ -195,6 +199,12 @@ function ModePicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean 
       {open && (
         <Menu label="Mode" opener={opener} onClose={() => setOpen(false)}>
           {CHAT_MODES.map((m) => row(words.preset === m, () => c.setChatMode(m), CHAT_MODE_INFO[m].label, CHAT_MODE_INFO[m].sub, CHAT_MODE_INFO[m].icon))}
+          {planFirst !== undefined && !moreOpen && (
+            <button type="button" role="menuitemcheckbox" aria-checked={planFirst} class="mrow" onClick={() => void c.setPlanFirst(!planFirst)}>
+              <span class="l"><Icon name="list" size={12} />{PLAN_FIRST_LABEL}<span style={{ flex: 1 }} />{planFirst && <Icon name="check" size={13} />}</span>
+              <span class="s">{PLAN_FIRST_SUB}</span>
+            </button>
+          )}
           {!moreOpen && (
             <button type="button" role="menuitem" class="mrow" aria-expanded={false} onClick={openMore}>
               <span class="l"><Icon name="more" size={14} />More ways to work…</span>
@@ -206,7 +216,7 @@ function ModePicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean 
           {INTERACTION_MODES.map((m) => row(imode === m, () => c.setInteractionMode(m), m === "act" ? ACT_ROW : IMODE_INFO[m].label, IMODE_INFO[m].sub, IMODE_INFO[m].icon))}
           <div class="menu-head">How much it asks</div>
           {(["ask", "full", "read"] as Mode[]).map((m) => row(s.mode === m, () => c.setMode(m), MODE_INFO[m].label, MODE_INFO[m].sub))}
-          <div class="s muted" style={{ fontSize: textPx(11.5), padding: "var(--sp-15) var(--sp-2)" }}>Mini's own agent mode setting and your rules come first. Vibe goes on without asking only when that setting is Full.</div>
+          <div class="s muted" style={{ fontSize: "var(--fs-sm)", padding: "var(--sp-15) var(--sp-2)" }}>Mini's own agent mode setting and your rules come first. Vibe goes on without asking only when that setting is Full.</div>
           </>}
           {!hero && <>
             <div class="menu-head">Options</div>
@@ -397,10 +407,10 @@ function ModelPicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean
       {open && (
         <Pop label="Model and effort" onClose={() => setOpen(false)} width={300}>
           <ModelEffortSelector models={options} model={picked} onModelChange={(id) => s.recoveredDraftModel ? c.chooseRecoveredDraftModel(id, s.recoveredDraftModel) : c.setModel(id)} effort={effort} onEffortChange={(e) => c.setEffort(e)} label="Model and effort" />
-          {!s.models.length && <div class="muted" style={{ fontSize: textPx(12.5), padding: "var(--sp-05) var(--sp-1)" }}>
+          {!s.models.length && <div class="muted" style={{ fontSize: "var(--fs-sm)", padding: "var(--sp-05) var(--sp-1)" }}>
             {s.modelsError ? "Could not check available models." : "No models yet. Effort applies once you add one."}
           </div>}
-          <div class="s muted" style={{ fontSize: textPx(11.5), padding: "var(--sp-05) var(--sp-1)", lineHeight: 1.45 }}>{info.sub} Models without reasoning ignore effort; reasoning shows collapsed in the thread.</div>
+          <div class="s muted" style={{ fontSize: "var(--fs-sm)", padding: "var(--sp-05) var(--sp-1)", lineHeight: "var(--lh)" }}>{info.sub} Models without reasoning ignore effort; reasoning shows collapsed in the thread.</div>
           <div style={{ height: 1, background: "var(--hair)", margin: "var(--sp-05) 0" }} />
           {!s.conv?.bot && !!s.conv?.lastRunId && !s.session.running && s.models.length > 1 && typeof c.openModelCheck === "function" && <button type="button" class="mrow" onClick={() => { setOpen(false); void c.openModelCheck(); }}>
             <span class="l"><Icon name="columns" size={14} />Move to another model…</span>
@@ -2128,7 +2138,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
           <Button size="sm" kind="ghost" disabled={!!s.attaching || tabRead} onClick={retryTabs}>Try again</Button>
         </div>
         : <ErrorNote error={s.error} />)}
-      {s.info && <div class="muted" role="status" style={{ fontSize: textPx(12.5) }}>{s.info}</div>}
+      {s.info && <div class="muted" role="status" style={{ fontSize: "var(--fs-sm)" }}>{s.info}</div>}
       {mic && dict.error && <div class="muted" role="alert" style={{ fontSize: "var(--fs-sm)" }}>{dict.error}</div>}
       {mic && !dict.error && dict.note && !dict.listening && <div class="muted ag-dict-note" role="status">{dict.note}</div>}
     </>

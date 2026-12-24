@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.47.0",
+  "version": "1.49.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1013,7 +1013,7 @@
     {
       "id": "notes.todos.about.v1",
       "title": "List to-dos for the people you meet",
-      "description": "Lists the open checkboxes in your notes that start with the name of one of these people, like Asha: send the slides or @Asha. A first name counts only while one of them has it. Answered only to Schedule and to you. Notes in Trash are left out.",
+      "description": "Lists the open checkboxes in your notes that start with the name of one of these people, like Asha: send the slides, or name them with an @ anywhere, like Send the slides to @Asha. A first name counts only while one of them has it. Answered only to Schedule and to you. Notes in Trash are left out.",
       "input": {
         "type": "object",
         "properties": {
@@ -1894,6 +1894,35 @@
         },
         "required": [
           "sections"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "notes.page.links.v1",
+      "title": "Pages your notes link to",
+      "description": "For the Browser's count of what links to the page in front: the notes that name web pages, and which pages. Answers only the Browser acting for you. Everyone else, agents too, hears nothing. Changes nothing; notes in Trash are left out.",
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "more": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items"
         ]
       },
       "sideEffect": "none",
@@ -3055,6 +3084,13 @@
     "server"
   ],
   "minHost": "0.1.1-beta.2",
+  "provides": [
+    {
+      "id": "page.links",
+      "version": "1.0.0",
+      "features": []
+    }
+  ],
   "consumes": [
     {
       "id": "kept.items",

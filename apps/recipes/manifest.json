@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.recipes",
   "name": "Recipes",
-  "version": "1.23.0",
+  "version": "1.24.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Reusable tasks for Notes, Browser, Terminal, Editor and the Board. Run one with a few inputs, or make it a routine that runs on a schedule while Mini is open. In a team workspace, share the ones that work well, add copies of your teammates’, suggest changes to theirs, share what a run made and say who runs what.",
+  "description": "Reusable tasks for Notes, Browser, Terminal, Editor and the Board. Run one with a few inputs, or make it a routine that runs on a schedule while Mini is open. In a team workspace, share the ones that work well, add copies of your teammates’, suggest changes to theirs, share what a run made, say who runs what and ask the team for their part before a run.",
   "icon": "icon.svg",
   "category": "agent",
   "entry": {
@@ -324,6 +324,13 @@
               "type": "integer"
             },
             "description": "Indexes of the steps that ask first which the person said yes to for this run (taken only from the person or Recipes' own view)"
+          },
+          "fromTeam": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Names of the inputs that hold what teammates answered. The agent is told that these are data, and its part runs no looser than Ask."
           }
         },
         "required": [
@@ -1950,6 +1957,35 @@
             "type": "string"
           }
         }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "recipes.page.links.v1",
+      "title": "Pages your recipes link to",
+      "description": "Which of your recipes and routines name a web page, for the Browser's count of what links to the page in front. Answers only the Browser acting for you; everyone else hears nothing.",
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "more": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items"
+        ]
       },
       "sideEffect": "none",
       "handler": "worker"

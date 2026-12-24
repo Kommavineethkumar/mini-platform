@@ -28,13 +28,13 @@
 .rd-v[aria-disabled="true"] { cursor: default; }
 .rd-v:not([aria-disabled="true"]):hover { background: color-mix(in srgb, var(--sel), var(--ink) 8%); }
 .rd-fx { color: var(--muted); font-size: var(--fs-meta); overflow-wrap: anywhere; }
-.rd-note { margin: 0; color: var(--warn-ink); font-size: var(--fs-meta); line-height: 1.4; }
+.rd-note { margin: 0; color: var(--warn-ink); font-size: var(--fs-meta); line-height: var(--lh); }
 .rd-card[data-shown-only] .rd-note { color: var(--muted); }
 .rd-empty { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 .rd-ins { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); font-size: var(--fs-sm); }
 .rd-chip { padding: var(--sp-05) var(--sp-2); border-radius: var(--r-pill); background: var(--sel); color: var(--ink); }
 .rd-left { font-size: var(--fs-sm); color: var(--ink2); }
 .rd-left ul { margin: var(--sp-1) 0 0; padding-left: var(--sp-4); }
-.rd-mode { display: flex; align-items: flex-start; gap: var(--sp-1); margin: 0; color: var(--muted); font-size: var(--fs-meta); line-height: 1.4; }
+.rd-mode { display: flex; align-items: flex-start; gap: var(--sp-1); margin: 0; color: var(--muted); font-size: var(--fs-meta); line-height: var(--lh); }
 .rd-err { margin: 0; color: var(--danger-ink); font-size: var(--fs-sm); }
 @media (forced-colors: active) { .rd-pill, .rd-v[data-input] { border: 1px solid Highlight; } .rd-dot { background: Highlight; } }

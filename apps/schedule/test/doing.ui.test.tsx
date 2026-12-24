@@ -21,6 +21,8 @@ const start = async () => {
 };
 const dialog = () => need(document.querySelector<HTMLElement>(".mini-dialog"), "the dialog");
 const line = () => dialog().querySelector(".ask-times[role=status]")?.textContent?.trim();
+/** The buttons under the fields. */
+const acts = () => [...dialog().querySelectorAll(".known-row button")].map((b) => b.textContent?.trim());
 const pressEvent = (title: string) => click(root.querySelector<HTMLElement>(`.ev-body[aria-label^="${title},"]`), title);
 const inMenu = async (text: string) => { await press("More", dialog()); return need(buttons().find((b) => b.getAttribute("role") === "menuitem" && b.textContent?.startsWith(text)), text); };
 
@@ -31,7 +33,8 @@ it("starts a block for time of one's own that is on, up to the next event, with 
   lab.shared.rows = [row("w", event("Write the report", on(24, 13), on(24, 15))), row("s", event("Standup", on(24, 14), on(24, 14, 15), { attendees: [asha] }))];
   await start();
   await pressEvent("Write the report");
-  expect(line()).toMatch(/^On now, 1 hr 55 min left\. Focus on this/);
+  expect(line()).toBe("On now, 1 hr 55 min left.");
+  expect(acts()).toEqual(["Focus on this"]);
   await press("Focus on this", dialog());
   expect(lab.sendIntent).toHaveBeenCalledExactlyOnceWith({ intent: "focus.start", data: { title: "Write the report", minutes: expect.toBeOneOf([49, 50]), back: { view: "main", params: { eventId: "w", day: "2026-12-24" } }, expectedWorkspace: "team:first" } });
   expect(line()).toMatch(/^Focus started, until 1:5[45]\sPM\. “Standup” is at 2\sPM\./);
@@ -66,7 +69,8 @@ it("once over, plans the one that follows and then leads to it, and back", async
   lab.shared.rows = [row("r", event("Review", on(24, 11), on(24, 12, 25), { attendees: [asha], notes: "Old agenda" }))];
   await start();
   await pressEvent("Review");
-  expect(line()).toBe("Ended 40 min ago. Plan a follow-up");
+  expect(line()).toBe("Ended 40 min ago.");
+  expect(acts()).toEqual(["Plan a follow-up"]);
   await press("Plan a follow-up", dialog());
   expect(field("Title").value).toBe("Follow-up: Review");
   expect([field("Date").value, field("Starts").value, field("Ends").value]).toEqual(["2026-12-31", "11:00", "12:25"]);
