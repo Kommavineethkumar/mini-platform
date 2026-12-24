@@ -9,7 +9,8 @@ import { glow, type Lantern } from "./lantern";
 import { kindName } from "./kinds";
 import { LOOP_ALPHA, LOOP_MARK, LOOP_ROUND } from "./loops";
 import { PORT_DOT, PORT_DOT_ON, type PortMark } from "./ports";
-import { TALLY_BAR, TALLY_GAP, TALLY_SIZE, type ShownTally } from "./tallies";
+import { TALLY_BAR, TALLY_BAR_GAP, TALLY_GAP, TALLY_SIZE, tallyWidth, type ShownTally } from "./tallies";
+import { markFits, nameLimit } from "./frameStands";
 import { SPROUT_R, type SproutButton, type SproutGhost } from "./sprout";
 import { VOTE_DOTS_SHOWN, type VoteMark } from "./vote";
 import type { Dir } from "./connectorOps";
@@ -77,6 +78,8 @@ export interface Scene {
   loops?: ReadonlySet<ShapeId>;
   /** Frame tallies (Labs): what each frame holds, drawn after its name (tallies.ts). */
   tallies?: ReadonlyMap<ShapeId, ShownTally>;
+  /** Frames with a mark beside their name (FrameState.tsx): the name ends early enough to leave it room. */
+  marked?: ReadonlySet<ShapeId>;
   /** Sprout (Labs): the "+" buttons round the one selected shape, the one under the pointer, and what it would add (sprout.ts). */
   sprout?: { buttons: readonly SproutButton[]; hot: Dir | null; ghost: SproutGhost | null };
   /** Turn (Labs, turn.ts): the corner whose turning zone the pointer is in, and the way out from the shape there. */
@@ -480,12 +483,12 @@ export function hairline(css: number, zoom: number, dpr: number): number {
  * Draw `s` placed by its world transform `m`. An unturned shape is drawn straight at its world position. `up` (0..1)
  * puts a soft shadow under its fill, deeper the higher it is lifted; below 0 (the default) it is drawn flat.
  */
-function drawShape(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palette, zoom: number, editing: boolean, dpr = 1, up = -1, tally?: ShownTally, patch = pal.ground) {
-  if (!s.notInApp) { drawShapeBody(g, s, m, pal, zoom, editing, dpr, up, tally, patch); return; }
+function drawShape(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palette, zoom: number, editing: boolean, dpr = 1, up = -1, tally?: ShownTally, patch = pal.ground, marked = false) {
+  if (!s.notInApp) { drawShapeBody(g, s, m, pal, zoom, editing, dpr, up, tally, patch, marked); return; }
   // Keeping the board in step (Trail, Labs; boardInStep.ts): a part no longer in the app is dimmed and says so.
   g.save();
   g.globalAlpha = (typeof g.globalAlpha === "number" ? g.globalAlpha : 1) * NOT_IN_APP_ALPHA;
-  drawShapeBody(g, s, m, pal, zoom, editing, dpr, up, tally, patch);
+  drawShapeBody(g, s, m, pal, zoom, editing, dpr, up, tally, patch, marked);
   g.restore();
   drawNotInApp(g, s, m, pal, zoom);
 }
@@ -512,7 +515,7 @@ function drawNotInApp(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pal
   g.restore();
 }
 
-function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palette, zoom: number, editing: boolean, dpr = 1, up = -1, tally?: ShownTally, patch = pal.ground) {
+function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palette, zoom: number, editing: boolean, dpr = 1, up = -1, tally?: ShownTally, patch = pal.ground, marked = false) {
   const card = editing ? undefined : cardOf(s), thing = editing || card ? null : thingOf(s, thingsNow?.shared === true);
   if ((card || thing) && Math.max(s.w, s.h) * zoom >= 16) {
     g.save();
@@ -588,7 +591,9 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
     g.textBaseline = "bottom";
     // A long name ends in "…" at its frame's right side, so it never runs over the next frame's; on the board it has a
     // patch of ground under it, as a grid dot over a letter reads as an accent.
-    const name = nameWithin(s.text || FRAME_LABEL.fallback, Math.max(s.w, 48 / zoom), (t) => cachedTextWidth(g, t)), foot = crispAt(exact.y - FRAME_LABEL.gap / zoom, "y", 0);
+    const after = marked && tally ? tallyWidth(tally, (cachedTextWidth(g, String(tally.total)) * zoom * TALLY_SIZE) / FRAME_LABEL.size) : 0;
+    const room = marked && markFits(s.w * zoom, after) ? nameLimit(s.w * zoom, after) / zoom : Math.max(s.w, 48 / zoom);
+    const name = nameWithin(s.text || FRAME_LABEL.fallback, room, (t) => cachedTextWidth(g, t)), foot = crispAt(exact.y - FRAME_LABEL.gap / zoom, "y", 0);
     if (px) { g.fillStyle = patch; g.fillRect(exact.x, foot - (FRAME_LABEL.size + 1) / zoom, cachedTextWidth(g, name) + 2 / zoom, (FRAME_LABEL.size + 1) / zoom); g.fillStyle = pal.muted; }
     g.fillText(name, exact.x, foot);
     if (tally) drawTally(g, tally, box.x + cachedTextWidth(g, name), box.y - FRAME_LABEL.gap / zoom, pal, zoom);
@@ -622,7 +627,7 @@ function drawTally(g: CanvasRenderingContext2D, t: ShownTally, x: number, y: num
   g.fillText(text, at, y);
   const colours = t.parts.filter((p) => p.fill !== "none");
   if (colours.length > 1) {
-    const bx = at + cachedTextWidth(g, text) + 6 * k, by = y - (TALLY_SIZE * 0.5 + TALLY_BAR.h / 2) * k;
+    const bx = at + cachedTextWidth(g, text) + TALLY_BAR_GAP * k, by = y - (TALLY_SIZE * 0.5 + TALLY_BAR.h / 2) * k;
     const w = TALLY_BAR.w * k, h = TALLY_BAR.h * k, sum = colours.reduce((a, p) => a + p.n, 0);
     g.save();
     g.beginPath();
@@ -1237,11 +1242,11 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     if (a) {
       g.save();
       g.globalAlpha = a.alpha * dim;
-      drawShape(g, s, scaledAbout(m, s.w / 2, s.h / 2, a.scale), pal, zoom, id === editing, dpr, up, scene.tallies?.get(id), patchOf(s));
+      drawShape(g, s, scaledAbout(m, s.w / 2, s.h / 2, a.scale), pal, zoom, id === editing, dpr, up, scene.tallies?.get(id), patchOf(s), scene.marked?.has(id));
       g.restore();
       return;
     }
-    drawShape(g, s, m, pal, zoom, id === editing, dpr, up, scene.tallies?.get(id), patchOf(s));
+    drawShape(g, s, m, pal, zoom, id === editing, dpr, up, scene.tallies?.get(id), patchOf(s), scene.marked?.has(id));
     if (scene.crisp && zoom >= 0.22 && s.mind?.folded === true) drawFolded(g, layout, id, s, m, pal, patchOf(s), zoom, dpr);
   };
   for (const id of list) {
