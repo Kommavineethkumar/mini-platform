@@ -944,6 +944,10 @@
     {
       "id": "editor.saved",
       "version": "1.0.0"
+    },
+    {
+      "id": "editor.front",
+      "version": "1.0.0"
     }
   ],
   "consumes": [
@@ -951,12 +955,6 @@
       "id": "coding.lastrun",
       "range": "^1.0.0",
       "optional": true
-    }
-  ],
-  "provides": [
-    {
-      "id": "editor.front",
-      "version": "1.0.0"
     }
   ],
   "roles": [
