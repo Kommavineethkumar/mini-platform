@@ -17,7 +17,7 @@ interface Cursor { current: { line: number }; subscribe(fn: () => void): () => v
 
 /** What the Agent is told: nothing for a draft, a file from elsewhere, one that is not text, or one that may hold passwords or keys. */
 export function frontNow(t: FrontTab | undefined, line: number, sel: Lines | null): EditorFront | null {
-  if (!t || t.kind !== "text" || t.draft || t.external || t.unavailable || !pinnable(t.path) || maySecret(t.path)) return null;
+  if (t?.kind !== "text" || t.draft || t.external || t.unavailable || !pinnable(t.path) || maySecret(t.path)) return null;
   return { path: t.path, name: t.name, line, ...(sel ? { selection: { from: sel.from, to: sel.to } } : {}), ...(t.dirty ? { unsaved: true as const } : {}) };
 }
 

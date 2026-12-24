@@ -17,6 +17,7 @@ export function FromYourWork({ c, onDone }: { c: Controller; onDone: () => void 
   }, [c]);
   if (!rows.length) return null;
   return (
+    // biome-ignore lint/a11y/useSemanticElements: a group of a menu's rows; a fieldset is for a form
     <div role="group" aria-label="From your work" style={{ display: "contents" }}>
       <div class="menu-head" aria-hidden="true">From your work</div>
       {rows.map((r) => (
