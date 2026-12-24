@@ -2,6 +2,7 @@
 // well, what did not and what to change, "Me too", tasks made of it, and what Home says. What counts is sdk/types/lookBacks.ts; the room
 // they are in is askedRoom.ts, which polls share. How a task stands is read from the Board each time, and never kept.
 import { computed, signal } from "@preact/signals";
+import { RULE_VIA } from "@mini/types/teamRules";
 import type { CollabScope, MiniEvent } from "@mini/types";
 import type { CoreEntry, CoreOp } from "@mini/types/coreRoom";
 import { ABOUT_MAX, LOOKS_MAX, NOTES_MAX, NOTE_MAX, PARTS, lastTime, lineTooLong, linesOf, lookKey, lookValue, looksOf, nextKey, nextValue, noteKey, noteValue, parseLook, tidyLooks, tooKey, tooRefs, tooValue, type LookBack, type Looked, type Next, type Note, type Part } from "@mini/types/lookBacks";
@@ -106,8 +107,8 @@ async function keep(scope: CollabScope, ops: () => Promise<readonly CoreOp[]>): 
   try { const all = await ops(); if (all.length && (await writeAsked(scope, all)).size < all.length) throw new NotKept(MOVED); } catch (e) { throw whyNotKept(e, scope); }
 }
 
-/** Ask everybody here to look back at something. Gives its id. The same `id` again, after an answer that was lost, starts no second one. */
-export async function startLook(scope: CollabScope, about: string, name: string, until?: number, id = randomWord(12)): Promise<string> {
+/** Ask everybody here to look back at something. Gives its id. The same `id` again, after an answer that was lost, starts no second one. `via`: what started it for them. */
+export async function startLook(scope: CollabScope, about: string, name: string, until?: number, id = randomWord(12), via?: string): Promise<string> {
   const words = goalLine(about, ABOUT_MAX), me = scope.self?.id;
   if (!words || !me) throw new NotKept("Say what you want to look back on.");
   await keep(scope, async () => {
@@ -115,7 +116,7 @@ export async function startLook(scope: CollabScope, about: string, name: string,
     if (!had && looksOf(entries.values(), t).open.length >= LOOKS_MAX) throw new NotKept(FULL);
     // What nobody reads any more goes first. It is no reason not to start.
     await writeAsked(scope, tidyLooks(entries.values(), t)).catch(() => {});
-    return [{ op: "set", id: key, value: lookValue({ about: words, byName: name, asked: t, ...(until ? { until } : {}) }), ifSeq: had?.seq ?? 0 }];
+    return [{ op: "set", id: key, value: lookValue({ about: words, byName: name, asked: t, ...(until ? { until } : {}), ...(via ? { via } : {}) }), ifSeq: had?.seq ?? 0 }];
   });
   return id;
 }
@@ -256,7 +257,7 @@ function tell(scope: CollabScope, entries: readonly CoreEntry[]): void {
   for (const e of entries) {
     const l = parseLook(e);
     if (!l || l.by === scope.self?.id || l.closed || !justAsked(l)) continue;
-    withName(scope, l.by, l.byName, (name) => { if (!held()) toast(`${name} asks how it went: ${l.about}`, { icon: "refresh", action: "Write", onAction: () => openLooks(scope, { at: l.id, write: true }), private: true, alsoOnPage: true }); });
+    withName(scope, l.by, l.byName, (name) => { if (!held()) toast(`${l.via === RULE_VIA ? "A team rule" : name} asks how it went: ${l.about}`, { icon: "refresh", action: "Write", onAction: () => openLooks(scope, { at: l.id, write: true }), private: true, alsoOnPage: true }); });
   }
 }
 let wired = false;

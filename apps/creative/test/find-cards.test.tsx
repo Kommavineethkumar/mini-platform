@@ -214,6 +214,13 @@ describe("finding cards in a session", () => {
     // A small board has no search of its own, and shows it while it is narrowed.
     await act(() => { showAll()?.click(); });
     expect(search()).toBeNull();
+    // W on a card does what a press on its writer's name does.
+    const risk = root.querySelector<HTMLElement>('.card[data-card="risk"]');
+    expect(risk?.getAttribute("aria-keyshortcuts")).toContain(" W ");
+    risk?.focus();
+    await act(() => { risk?.dispatchEvent(new KeyboardEvent("keydown", { key: "w", bubbles: true, cancelable: true })); });
+    expect(document.activeElement).toBe(root.querySelector('.card[data-card="risk"]'));
+    expect([...shown("Ideas"), ...shown("Shortlist")]).toEqual(["risk", "who"]);
   });
 
   it("shows the questions nobody has answered yet, and says when the last one is", async () => {
