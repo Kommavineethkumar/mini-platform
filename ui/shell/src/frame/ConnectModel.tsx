@@ -11,6 +11,7 @@ import { Code } from "../pages/common/ui";
 import { PROVIDER_KINDS } from "../pages/settings/modelsLogic";
 import { connectModelAsk } from "../state/connectModel";
 import { openUrl } from "../state/openUrl";
+import { watchSignIn } from "../state/signInWatch";
 import { appById, modelsTick } from "../state/store";
 import { OLLAMA_PULL, foundRows, modelReady, modelsFor, ollamaEmpty, ollamaHere, type FoundRow, type KeyKind } from "./connectModelLogic";
 
@@ -81,7 +82,8 @@ export function ConnectModel({ first, onClose }: { first: "found" | "key"; onClo
         // The person asked for it to be used, so it is on for the agent as soon as it answers.
         await api.setAcpTurns(id, true).catch(() => undefined);
         shellOpenApp(TERMINAL, undefined, { sessionId: s.sessionId });
-        shellToast(s.instruction ?? `Sign in to ${a.name} in the Terminal, then connect a model again.`);
+        shellToast(s.instruction ?? `Sign in to ${a.name} in the Terminal. Mini connects it when you are done.`);
+        watchSignIn({ id, sessionId: s.sessionId, name: a.name, used: true });
         onClose();
       }
     });
