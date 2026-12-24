@@ -6,7 +6,7 @@ import { hostStatus, isSessionEnded, mini, toPortalError, type PortalError } fro
 import { seesAdminGroup, isAdminRole, canOpenSection, type SectionId } from "./perms";
 import { createCoalescer, publishLive, scopesOf, subscribeLive, touches, type HostPortalEvent, type LiveScope } from "./live";
 import type { Me, MeOrg, Member, Org } from "./types";
-import { bare, hostOf } from "./util";
+import { FORMER, bare, hostOf } from "./util";
 import { readWaiting, waitingTotal } from "./waitingApprovals";
 
 export interface Badges { approvals: number; catalog: number; devices: number; members: number; invited: number }
@@ -220,8 +220,9 @@ export function useBoot(account: string, orgHint: string | undefined, initialNav
           cache.legacy ??= api.members(bare(org.id));
           const rows = await cache.legacy;
           if (labels.current === cache && rosterScope.current === scope) setRoster({ scope, rows });
-        } else if (member) {
-          cache.values.set(id, member.name || member.email);
+        } else {
+          // Not in the organisation any more: say so, rather than a "Someone" that reads as if the name were still to come.
+          cache.values.set(id, member ? member.name || member.email : FORMER);
           setUpdatedLabels((n) => n + 1);
         }
       }).catch(() => { /* keep the neutral label until the next directory invalidation */ });

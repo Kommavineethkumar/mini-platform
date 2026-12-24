@@ -9,10 +9,12 @@ import { api } from "../api";
 import { basename, hostPath, WORKSPACE } from "../policy";
 import { hostRead } from "../ranged";
 import type { DocState, ReaderSession } from "../session";
+import { offerAction } from "../toastActions";
 import { moveBookmarks } from "../bookmarks";
 import { moveCite } from "../cite/kept";
 import { pathId, type PlaceKv } from "../filePlace";
 import { carryOver, keepsHere, type CarryKv } from "./carry";
+import { markLabs } from "./markLabs";
 import { pdfsUnder, rank, theSame, type Entry, type FoundPdf } from "./folderPdfs";
 import { EMPTY_HOME, homeOf, loadHome, movedTo, readPrint, relinked, sameFile, unlinked, updateHome, withPrint, withWeb, type Home, type WebHome } from "./home";
 
@@ -20,7 +22,7 @@ export interface HomeDeps {
   session: ReaderSession;
   /** The Study lab is on: excerpts are read and carried only then. */
   study: boolean;
-  tell(text: string, action?: string): void;
+  tell(text: string): void;
   /** The PDF at `from` is not there any more: a sidebar row that would open it has nothing to open. */
   left(from: string): void;
   /** The pins changed in storage. */
@@ -45,14 +47,7 @@ export interface HomeApi {
   stopFinding(): void;
   /** The missing PDF being looked for is the one at `to`. Resolves with whether it was put right. */
   isHere(to: string): Promise<boolean>;
-  /** A press of a button on one of Mini's messages (`toast.action`): true when it was the Undo of the last line said here. */
-  pressed(action: unknown): boolean;
-  /** Another message with an Undo of its own is shown: the next press is for that one. */
-  endUndo(): void;
 }
-
-/** How long the line's Undo is answered: longer than the line shows. */
-const UNDO_MS = 20_000;
 
 const kvNow = (): CarryKv | undefined => { try { return mini.kv as unknown as CarryKv; } catch { return undefined; } };
 const workspaceNow = (): string | undefined => { try { return mini.context?.workspace || undefined; } catch { return undefined; } };
@@ -75,11 +70,14 @@ export const namedApart = (path: string, other: string): string => (basename(pat
 export const renamedLine = (from: string, to: string): string =>
   basename(from) !== basename(to) ? `This PDF was renamed. It is ${basename(to)} now.` : `This PDF was moved. It is in ${to.includes("/") ? to.slice(0, to.lastIndexOf("/")) : "your workspace folder"} now.`;
 
-export function carriedLine(c: { excerpts: number; pin: boolean; page: number; bookmarks: number }, from: string, to: string): string {
+/** What the other Labs tools keep: marks, a ribbon, a stamp, dates. */
+const marksLine = (from: string, to: string): string => `What you kept on ${namedApart(from, to)} is here now.`;
+export function carriedLine(c: { excerpts: number; pin: boolean; page: number; bookmarks: number; marks?: number }, from: string, to: string): string {
   const name = namedApart(from, to);
   if (c.excerpts) return c.excerpts === 1 ? `Your excerpt from ${name} is here now.` : `Your ${c.excerpts} excerpts from ${name} are here now.`;
   if (c.pin) return `Your pin and your places from ${name} are here now.`;
   if (c.bookmarks) return `Your ${c.bookmarks === 1 ? "bookmark" : `${c.bookmarks} bookmarks`} from ${name} ${c.bookmarks === 1 ? "is" : "are"} here now.`;
+  if (c.marks) return marksLine(from, to);
   return c.page > 1 ? `Back at page ${c.page}, where you were in ${name}.` : "";
 }
 
@@ -91,7 +89,7 @@ export function useHome(d: HomeDeps, s: Pick<DocState, "path" | "status" | "gene
   const [moves, setMoves] = useState(0);
   const [hunt, setHunt] = useState<Hunt | null>(null);
   const huntNow = useRef(0);
-  const undoing = useRef<{ undo(): Promise<void>; until: number } | null>(null);
+  const endUndo = useRef(() => {});
   /** The opening that "This PDF was renamed" was said for. */
   const said = useRef(-1);
   const known = home.ws === workspace ? home.home : EMPTY_HOME;
@@ -122,22 +120,14 @@ export function useHome(d: HomeDeps, s: Pick<DocState, "path" | "status" | "gene
     return () => { session.renamedTo = undefined; };
   }, []);
 
-  // The Undo of the last line said here: answered once, for as long as it can be on screen, and not after another line's.
+  // Only the last of these lines can be undone: what an earlier one moved may have been moved on since.
   const say = useCallback((text: string, undo: () => Promise<void>) => {
-    undoing.current = { undo, until: Date.now() + UNDO_MS };
-    deps.current.tell(text, "Undo");
+    endUndo.current();
+    endUndo.current = offerAction(text, "Undo", () => void undo().catch(() => deps.current.tell("That could not be undone. Nothing was lost.")));
   }, []);
-  const pressed = useCallback((action: unknown): boolean => {
-    const last = undoing.current;
-    if (action !== "Undo" || !last || Date.now() > last.until) return false;
-    undoing.current = null;
-    void last.undo().catch(() => deps.current.tell("That could not be undone. Nothing was lost."));
-    return true;
-  }, []);
-  const endUndo = useCallback(() => { undoing.current = null; }, []);
 
   /** What was kept at `from` goes to `to`, and `from` leads there from now on. The line to say about it, with its Undo. */
-  const bring = useCallback(async (ws: string, kv: CarryKv, from: string, to: string): Promise<{ excerpts: number; pin: boolean; page: number; bookmarks: number; left: number; undo(): Promise<void> }> => {
+  const bring = useCallback(async (ws: string, kv: CarryKv, from: string, to: string): Promise<{ excerpts: number; pin: boolean; page: number; bookmarks: number; marks: number; left: number; undo(): Promise<void> }> => {
     const { session, study } = deps.current;
     const { generation } = session.state, open = session.state.path === to && session.inThisWorkspace() ? session.state : null;
     const records = await api.library(30).then((r) => r.documents, () => []);
@@ -146,6 +136,8 @@ export function useHome(d: HomeDeps, s: Pick<DocState, "path" | "status" | "gene
     const marks = await moveBookmarks({ kv: kv as PlaceKv, workspace: ws, account: mini.context?.account }, await pathId(from), await pathId(to)).catch(() => null);
     // Some of what is kept stayed: the old path is still where its own details are.
     const cited = carried.left ? null : await moveCite(kv, ws, from, to).catch(() => null);
+    const labs = carried.left ? null : markLabs();
+    const passed = labs && await import("./carryMarks").then((m) => m.carryMarks(kv, ws, from, to, labs)).catch(() => null);
     const before = await loadHome(kv, ws);
     // Some of it stayed: the old path is still where that is.
     if (!carried.left) await change(ws, (h) => relinked(h, from, to, Date.now()));
@@ -161,11 +153,12 @@ export function useHome(d: HomeDeps, s: Pick<DocState, "path" | "status" | "gene
     if (carried.pin) deps.current.pinsChanged();
     if (!carried.left) deps.current.left(from);
     return {
-      ...carried, page, bookmarks: marks?.count ?? 0,
+      ...carried, page, bookmarks: marks?.count ?? 0, marks: passed?.count ?? 0,
       undo: async () => {
         await carried.undo();
         await marks?.undo();
         await cited?.undo();
+        await passed?.undo();
         await change(ws, (h) => unlinked(h, before, from, to));
         if (place) await api.saveProgress(from, place.page, place.pages, place.title, place.rotation).catch(() => undefined);
         if (page > 1 && session.state.path === to && session.state.page === page) session.goto(1);
@@ -203,6 +196,14 @@ export function useHome(d: HomeDeps, s: Pick<DocState, "path" | "status" | "gene
         if (!here() || !(await keepsHere(kv, ws, at, true)) || (await look(at)) !== "gone" || (await keepsHere(kv, ws, path, true))) continue;
         const c = await bring(ws, kv, at, path), line = carriedLine(c, at, path);
         if (here() && line) say(line, c.undo);
+      }
+      // The same for a tool that was off then. Its marks only come to where it has none, so what is here is never in the way.
+      const labs = old.length ? markLabs() : null, m = labs && await import("./carryMarks");
+      for (const at of labs && m ? old : []) {
+        if (!labs || !m || !here() || !(await m.keepsMarks(kv, ws, at, labs)) || (await look(at)) !== "gone" || !here()) continue;
+        if (!(await m.carryMarks(kv, ws, at, path, labs)).count) continue;
+        setMoves((n) => n + 1);
+        if (here()) deps.current.tell(marksLine(at, path));
       }
       if (print && here()) await change(ws, (h) => withPrint(h, path, print, Date.now()));
     })().catch(() => { /* it is looked at again the next time it opens */ });
@@ -253,5 +254,5 @@ export function useHome(d: HomeDeps, s: Pick<DocState, "path" | "status" | "gene
   useEffect(() => stopFinding, [workspace, stopFinding]);
 
   const web = ready ? webOf(s.path) : null;
-  return useMemo(() => ({ web, webOf, arrived, forgetWeb, moves, hunt, find, stopFinding, isHere, pressed, endUndo }), [web, webOf, arrived, forgetWeb, moves, hunt, find, stopFinding, isHere, pressed, endUndo]);
+  return useMemo(() => ({ web, webOf, arrived, forgetWeb, moves, hunt, find, stopFinding, isHere }), [web, webOf, arrived, forgetWeb, moves, hunt, find, stopFinding, isHere]);
 }

@@ -1,4 +1,13 @@
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { FILES_KEEP } from "../src/fill/open";
+import { WANTED } from "../src/passon/apps";
+import { ASKED } from "../src/sitting/time";
+import { FILES_PICTURE } from "../src/cutout/sends";
+import { ACTIONS as PAPER } from "../src/paper/places";
+import { WANTED as LEARN } from "../src/learn/steps";
+import { NOTES_ABOUT } from "../src/echoes/model";
+import { SAVES } from "../src/tablemath/desk";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import manifest from "../manifest.json";
 import { checkWidgetData } from "@mini/sdk";
@@ -77,17 +86,29 @@ describe("manifest and code agree", () => {
     const handlers = makeHandlers({} as never, {} as never);
     expect(Object.keys(handlers).sort()).toEqual(declared);
   });
-  it("is read-only on files and asks for nothing else but one Files action for a filled copy, the optional Portal reach for reviews, its own sidebar rows and saving one PDF from the web", () => {
+  it("is read-only on files and asks for nothing else but the optional Portal reach for reviews, its own sidebar rows, named actions of other apps and saving one PDF from the web", () => {
     expect(manifest.capabilities.map((c) => c.id)).toEqual(["host.fs", "storage.kv", "actions.invoke", "portal.api", "shell.views", "shell.sidebar", "web.pdf"]);
-    // Fill in and sign (Labs): Files writes the new copy, and that one action is all the Reader may call.
-    expect(manifest.capabilities[2]).toMatchObject({ actions: ["files.pdf.keep.v1"] });
     expect(manifest.capabilities[3]!.reason).toMatch(/reading PDFs works without it/);
     expect(manifest.capabilities[0]).toMatchObject({ roots: ["${workspace}"], mode: "r" });
     // Save PDF to Notes and Where you used this PDF open Notes, which needs the person's say-so like any other view.
     expect(manifest.capabilities[4]?.reason).toMatch(/Open Notes when you choose/);
     // Pinned PDFs (Pins as places) are the person's own rows, private like the Editor's pinned files.
     expect(manifest.capabilities[5]).toMatchObject({ id: "shell.sidebar", privacy: "private" });
-    // The host saves the PDF (web.pdf): the Reader gets neither the network nor a way to write files.
+    // Each action of another app by its exact id: what the Labs tools that use one name in their code, and no more.
+    const { actions = [] } = manifest.capabilities[2] as { actions?: string[] };
+    expect([...actions].sort()).toEqual([...new Set<string>([FILES_KEEP, FILES_PICTURE, ...WANTED, ...ASKED, ...PAPER, ...LEARN, NOTES_ABOUT, ...SAVES])].sort());
+    // None of them deletes: an app of Mini's that has such an action marks it destructive.
+    const apps = new URL("../../", import.meta.url), manifests = readdirSync(apps).map((app) => new URL(`${app}/manifest.json`, apps)).filter((file) => existsSync(file));
+    const does = new Map(manifests.flatMap((file) => (JSON.parse(readFileSync(file, "utf8")) as { actions?: { id: string; sideEffect?: string }[] }).actions ?? []).map((a) => [a.id, a.sideEffect]));
+    for (const id of actions) expect([id, does.get(id)]).toEqual([id, expect.stringMatching(/^(none|local|external)$/)]);
+    // What Files may be asked to do is to make something new: a filled copy, a table's cells, their folder, a picture cut out. Nothing that writes over, moves or deletes.
+    expect(actions.filter((id) => id.startsWith("files.")).sort()).toEqual(["files.create.v1", "files.folder.create.v1", "files.pdf.keep.v1", "files.picture.keep.v1"]);
+    // The reason is one paragraph that names every switch, and says where the PDF's own path goes.
+    const reason = manifest.capabilities[2]?.reason ?? "";
+    expect(reason).not.toMatch(/\n/);
+    for (const key of ["labsFillSign", "labsPassOn", "labsReadTo", "labsPaperTag", "labsLearnWords", "labsEchoes", "labsTableMath"]) expect(reason).toContain(`${manifest.settings.find((s) => s.key === key)?.title.replace("Labs: ", "")}:`);
+    expect(reason).toMatch(/Notes gets the PDF's path/);
+    // The host saves the PDF (web.pdf): the Reader gets neither the network nor a way of its own to write files.
     expect(manifest.capabilities[6]?.reason).toMatch(/when you choose/);
   });
   it("only writes through actions that say so, and never destroys", () => {

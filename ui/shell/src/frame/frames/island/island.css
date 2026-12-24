@@ -104,7 +104,7 @@
 }
 :root[data-frame="island"] .is-well[data-hosted] { display: contents; }
 :root[data-frame="island"] .is-ttl {
-  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--is-well-fs); color: var(--faint);
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--is-well-fs); color: var(--muted);
 }
 /* back, forward and reload: round, beside the well and outside its fill */
 :root[data-frame="island"] .is-nav { grid-area: nav; display: flex; align-items: center; }
@@ -140,7 +140,7 @@
   display: grid; grid-template-columns: 84px minmax(0, 1fr) 32px; align-items: center; column-gap: var(--sp-1); height: 44px; padding: 0 var(--sp-25) 0 var(--sp-5);
 }
 :root[data-frame="island"] .is-row h3 {
-  margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(12px * var(--text-scale, 1)); font-weight: var(--fw-medium); color: var(--faint);
+  margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted);
 }
 :root[data-frame="island"] .is-row ul {
   display: flex; gap: var(--sp-15); min-width: 0; margin: 0; padding: var(--sp-15) 28px var(--sp-15) 3px; overflow-x: auto; list-style: none; scrollbar-width: none; scroll-padding-inline: 8px 36px;
@@ -160,7 +160,7 @@
 :root[data-frame="island"] .is-pl:hover { background: var(--hair); }
 :root[data-frame="island"] .is-hit {
   display: flex; align-items: center; gap: var(--sp-2); min-width: 0; height: 44px; margin: -6px 0; padding: 0 13px; border: 0; border-radius: var(--r-3xl);
-  background: none; color: inherit; font: inherit; font-size: calc(13px * var(--text-scale, 1)); font-weight: var(--fw-medium); cursor: default;
+  background: none; color: inherit; font: inherit; font-size: var(--fs-body); font-weight: var(--fw-medium); cursor: default;
 }
 :root[data-frame="island"] .is-hit span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The current pill is the selection: the accent as a fill with the accent's own ink on it. Pearl's accent is its ink, so this is
@@ -193,14 +193,14 @@
 :root[data-frame="island"] :is(.is-me, .is-key):hover { background: var(--is-fill); }
 :root[data-frame="island"] .is-av {
   flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--r-round); background: var(--is-bead); box-shadow: 0 0 0 1px var(--hair);
-  font-size: calc(12px * var(--text-scale, 1)); font-weight: var(--fw-semibold); line-height: 1;
+  font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: var(--lh-flat);
 }
-:root[data-frame="island"] .is-me span { display: grid; min-width: 0; font-size: calc(13px * var(--text-scale, 1)); font-weight: var(--fw-medium); line-height: 1.25; }
-:root[data-frame="island"] .is-me small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(12px * var(--text-scale, 1)); font-weight: var(--fw-regular); color: var(--faint); }
+:root[data-frame="island"] .is-me span { display: grid; min-width: 0; font-size: var(--fs-body); font-weight: var(--fw-medium); line-height: var(--lh-tight); }
+:root[data-frame="island"] .is-me small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); font-weight: var(--fw-regular); color: var(--muted); }
 :root[data-frame="island"] .is-key {
-  flex: none; display: flex; align-items: center; gap: var(--sp-2); height: 36px; padding: 0 var(--sp-3); border-radius: 18px; font-size: calc(13px * var(--text-scale, 1)); color: var(--muted);
+  flex: none; display: flex; align-items: center; gap: var(--sp-2); height: 36px; padding: 0 var(--sp-3); border-radius: 18px; font-size: var(--fs-body); color: var(--muted);
 }
-:root[data-frame="island"] .is-key kbd { font-family: inherit; font-size: calc(12px * var(--text-scale, 1)); font-weight: var(--fw-medium); line-height: var(--lh-flat); color: var(--faint); }
+:root[data-frame="island"] .is-key kbd { font-family: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); line-height: var(--lh-flat); color: var(--muted); }
 /* On the key's own hover fill the faint grey sits at the 4.5:1 line in the dark theme; the shortcut takes the key's muted there. */
 :root[data-frame="island"] .is-key:hover kbd { color: inherit; }
 
@@ -211,7 +211,7 @@
 :root[data-frame="island"] .is-tag {
   position: relative; display: flex; align-items: center; gap: var(--sp-2); max-width: calc(100% - 32px); height: 28px; margin: 0; padding: 0 var(--sp-3);
   border: 0; border-radius: var(--is-tag-r); background: var(--is-glass); -webkit-backdrop-filter: blur(22px) saturate(1.7); backdrop-filter: blur(22px) saturate(1.7);
-  box-shadow: var(--is-edge); font: inherit; font-size: calc(12px * var(--text-scale, 1)); font-weight: var(--fw-medium); white-space: nowrap; color: var(--faint);
+  box-shadow: var(--is-edge); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); white-space: nowrap; color: var(--muted);
 }
 :root[data-frame="island"] button.is-tag { cursor: default; transition: color var(--t-swap); }
 /* A tag that can be pressed darkens to the ink under the pointer (the mock, a still, draws no hover). */

@@ -136,6 +136,45 @@ describe("probation (LIB-10)", () => {
   });
 });
 
+describe("several apps updated at once", () => {
+  const app = (id: string, name: string) => ({ ...buddy, id, manifest: { ...buddy.manifest, name } }) as ShellApp;
+  const some = [app("dev.trips", "Trips"), app("dev.bills", "Bills"), app("dev.chores", "Chores")];
+  const mount = () => act(() => render(h(ProbationNotes, { apps: [...some, buddy], onChanged: vi.fn(), toast: vi.fn(), now: NOW }), root));
+  beforeEach(() => { probation.value = some.map((a, i) => ({ appId: a.id, version: "1.0.0", at: NOW - i * 3_600_000 })); });
+
+  it("share one line, and it opens to name each with the time that is left", async () => {
+    mount();
+    expect(root.querySelectorAll(".mini-banner")).toHaveLength(1);
+    expect(root.textContent).toContain("3 apps were updated today. The version before is kept for a day, in case one fails to start.");
+    expect(root.querySelector("[data-probation]")).toBeNull();
+    const show = must(button("Show them"));
+    expect(show.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => { show.click(); });
+    expect([...root.querySelectorAll("[data-probation]")].map((x) => x.textContent)).toEqual(["Bills 1.0.0 · 23 hours left", "Chores 1.0.0 · 22 hours left", "Trips 1.0.0 · 24 hours left"]);
+    await act(async () => { must(button("Hide them")).click(); });
+    expect(root.querySelector("[data-probation]")).toBeNull();
+  });
+
+  it("each can still be rolled back, and the last one left has its own note again", async () => {
+    labLibRollBack.value = true;
+    vi.spyOn(api, "rollBackApp").mockResolvedValue({ rolledBack: true, from: "1.0.0", version: "0.9.0" });
+    mount();
+    for (const name of ["Bills", "Chores"]) {
+      if (button("Show them")) await act(async () => { must(button("Show them")).click(); });
+      await act(async () => { must(root.querySelector<HTMLButtonElement>(`[aria-label="Roll back ${name}"]`)).click(); });
+      expect(document.body.textContent).toContain(`Roll back ${name}?`);
+      await act(async () => { must([...document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')].pop()).click(); await Promise.resolve(); });
+    }
+    expect(root.textContent).toContain("Updated, trying it out.Trips 1.0.0 is new.");
+  });
+
+  it("says the last day when one was updated yesterday, or nobody knows when", () => {
+    probation.value = some.map((a, i) => ({ appId: a.id, version: "1.0.0", ...(i ? { at: NOW - 20 * 3_600_000 } : {}) }));
+    mount();
+    expect(root.textContent).toContain("3 apps were updated in the last day.");
+  });
+});
+
 describe("sources on the card (LIB-24) and saved apps (LIB-27)", () => {
   const mountGrid = (entries: WithSaved<CatalogEntry>[], sources?: Map<string, string[]>, onGet = vi.fn()) => {
     act(() => render(h(CatalogGrid, { entries: entries as never, sources, tree: undefined, onOpen: vi.fn(), onGet, onUpdate: vi.fn() }), root));

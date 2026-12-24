@@ -1,6 +1,6 @@
 // WidgetData arrives from other apps' actions: treat it as untrusted. `normalizeWidgetData` clamps sizes, drops unknown
 // fields and wrong types, and turns anything undrawable into an "empty" widget, so the renderers can trust their input.
-import { BOT_HUES, BOT_IDENTITY_LIMITS, firstGrapheme } from "@mini/types";
+import { BOT_HUES, BOT_IDENTITY_LIMITS, botIconName, firstGrapheme } from "@mini/types";
 import type { ActionRef, AddRef, Kind, OpenTarget, Tint, WidgetData, WidgetItem } from "./types";
 import { KINDS, TINTS } from "./types";
 
@@ -57,6 +57,7 @@ function avatar(v: unknown): WidgetItem["avatar"] {
   if (typeof v.hue === "number" && Number.isFinite(v.hue)) out.hue = ((Math.floor(v.hue) % BOT_HUES) + BOT_HUES) % BOT_HUES;
   const glyph = typeof v.glyph === "string" ? firstGrapheme(v.glyph.trim()) : "";
   if (glyph) out.glyph = glyph;
+  const icon = botIconName(v.icon); if (icon) out.icon = icon;
   return out;
 }
 
@@ -122,8 +123,10 @@ export function normalizeWidgetData(raw: unknown): WidgetData {
       const items = rowsOf(raw.items);
       if (!items.length) {
         const e = isObj(raw.empty) ? raw.empty : {};
-        const out: WidgetData = { kind: "empty", empty: { text: str(e.text, 200) ?? "Nothing here yet." } };
+        const icon = str(e.icon, 40);
+        const out: WidgetData = { kind: "empty", empty: { text: str(e.text, 200) ?? "Nothing here yet.", ...(icon ? { icon } : {}) } };
         const a = action(e.action); if (a) out.empty!.action = a;
+        if (d.glance) out.glance = d.glance;
         if (d.title) out.title = d.title;
         if (d.footer) out.footer = d.footer;
         if (d.actions) out.actions = d.actions;
@@ -178,6 +181,7 @@ export function normalizeWidgetData(raw: unknown): WidgetData {
       const e = isObj(raw.empty) ? raw.empty : {};
       d.empty = { text: str(e.text, 300) ?? "Nothing here yet." };
       const a = action(e.action); if (a) d.empty.action = a;
+      const icon = str(e.icon, 40); if (icon) d.empty.icon = icon;
       break;
     }
   }

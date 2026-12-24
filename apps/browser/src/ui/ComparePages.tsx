@@ -215,7 +215,7 @@ function Table({ c, tabId }: { c: Comparison; tabId: string }) {
         <div class="cmp-acts">
           {c.pages.length < MAX_PAGES && <Button size="sm" icon="plus" onClick={() => setAsking("page")}>Add a page</Button>}
           {c.own.length < MAX_OWN_ROWS && <Button size="sm" icon="plus" onClick={() => setAsking("row")}>Add a row</Button>}
-          <Button size="sm" kind="primary" icon="file" disabled={!facts} onClick={() => saveToNotes(`Compared: ${c.pages.map((p) => p.name).join(", ")}`.slice(0, 280), asMarkdown(c))}>Save to Notes</Button>
+          <Button size="sm" kind="primary" icon="note" disabled={!facts} onClick={() => saveToNotes(`Compared: ${c.pages.map((p) => p.name).join(", ")}`.slice(0, 280), asMarkdown(c))}>Save to Notes</Button>
           <IconButton icon="more" label="More" haspopup="menu" active={menu?.kind === "all"} onClick={(e) => openMenu({ kind: "all" }, e.currentTarget as HTMLElement)} />
         </div>
       </header>
@@ -251,14 +251,14 @@ function Table({ c, tabId }: { c: Comparison; tabId: string }) {
             <MenuItem icon="globe" onClick={run(() => void goToValue(c.id, menu.page.id).catch(fail))}>Go to this page</MenuItem>
             {tabFor(menu.page) && <MenuItem icon="refresh" onClick={run(() => void readAgain(c.id, menu.page.id, true).catch(fail))}>Read it again</MenuItem>}
             <MenuSep />
-            <MenuItem icon="x" onClick={run(() => change((x) => withoutPage(x, menu.page.id)))}>Remove from the table</MenuItem>
+            <MenuItem icon="trash" onClick={run(() => change((x) => withoutPage(x, menu.page.id)))}>Remove from the table</MenuItem>
           </>}
           {menu.kind === "row" && <>
-            {menu.at !== 0 && <MenuItem icon="up" onClick={run(() => move(menu.row.key, 0))}>Move to the top</MenuItem>}
-            {menu.at > 0 && <MenuItem onClick={run(() => move(menu.row.key, menu.at - 1))}>Move up</MenuItem>}
-            {menu.at >= 0 && menu.at < shown.length - 1 && <MenuItem onClick={run(() => move(menu.row.key, menu.at + 1))}>Move down</MenuItem>}
+            {menu.at !== 0 && <MenuItem icon="move" onClick={run(() => move(menu.row.key, 0))}>Move to the top</MenuItem>}
+            {menu.at > 0 && <MenuItem icon="up" onClick={run(() => move(menu.row.key, menu.at - 1))}>Move up</MenuItem>}
+            {menu.at >= 0 && menu.at < shown.length - 1 && <MenuItem icon="down" onClick={run(() => move(menu.row.key, menu.at + 1))}>Move down</MenuItem>}
             <MenuSep />
-            <MenuItem icon="x" danger={!!menu.row.own} onClick={run(() => change((x) => hideRow(x, menu.row.key)))}>{menu.row.own ? "Delete this row and its notes" : "Remove row"}</MenuItem>
+            <MenuItem icon="trash" danger={!!menu.row.own} onClick={run(() => change((x) => hideRow(x, menu.row.key)))}>{menu.row.own ? "Delete this row and its notes" : "Remove row"}</MenuItem>
           </>}
         </Popup>
       )}
@@ -308,7 +308,7 @@ function RowDialog({ onAdd, onClose }: { onAdd(name: string): void; onClose(): v
   const [name, setName] = useState(""), ok = !!name.trim();
   return (
     <Dialog title="Add a row" sub="For something the pages don't say, or say in their own way. You fill it in for each page." width={400} onClose={onClose}
-      footer={<><Button kind="ghost" onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!ok} onClick={() => onAdd(name)}>Add row</Button></>}>
+      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!ok} onClick={() => onAdd(name)}>Add row</Button></>}>
       <Field label="Name" value={name} placeholder="Distance to work" onInput={(v) => setName(v.slice(0, MAX_ROW_NAME))} onEnter={() => { if (ok) onAdd(name); }} />
     </Dialog>
   );
@@ -320,7 +320,7 @@ function PageDialog({ c, onClose }: { c: Comparison; onClose(): void }) {
   const any = comparableTabs().some((t) => !without.includes(t.id)), n = picked.length;
   return (
     <Dialog title="Add a page" sub={any ? (room === 1 ? "One more page fits." : `Up to ${room} more pages fit.`) : undefined} width={460} onClose={onClose}
-      footer={<><Button kind="ghost" onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!n} onClick={() => { onClose(); void addPages(c.id, picked); }}>{n > 1 ? `Add ${n} pages` : "Add page"}</Button></>}>
+      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!n} onClick={() => { onClose(); void addPages(c.id, picked); }}>{n > 1 ? `Add ${n} pages` : "Add page"}</Button></>}>
       {any ? <div class="cmp-pick"><TabPicker picked={picked} onPick={setPicked} max={room} without={without} /></div> : <p class="muted">Every open page is in this table already. Open another one first.</p>}
     </Dialog>
   );

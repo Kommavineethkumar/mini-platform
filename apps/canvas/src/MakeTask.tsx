@@ -17,6 +17,7 @@ import {
   boardNow, canBeTask, CREATE_TASK, linkProblem, linksOf, LIST_PEOPLE, makeShapeTask, MAKING_MS, NOTES_MAX, openTask, standing, taskPlace, TASKS_ROOM, taskWords, TITLE_MAX, useBoardReads,
   type LinkRoom, type LinkValue, type NewTask, type Outcome, type ShapeTask,
 } from "./boardTasks";
+import { thingOf } from "./things";
 import { shownTasks, TaskMarks } from "./TaskMark";
 import "./taskMark.css";
 
@@ -218,7 +219,7 @@ export function useBoardTasks(o: {
   // Marks that are there when the board opens do not move: they wait for the first look at the Board, and arrive only after it.
   const looked = useRef<TaskRoom | null>(null);
   if (ready && doc.size > 0 && wanted.every(reads.tried)) looked.current = room;
-  const tasks = ready && looked.current === room ? shownTasks(links, (id) => doc.has(id), (task) => (reads.tried(task) ? standing(reads.read, task) : undefined)) : null;
+  const tasks = ready && looked.current === room ? shownTasks(links, (id) => doc.has(id) && !thingOf(doc.get(id), false), (task) => (reads.tried(task) ? standing(reads.read, task) : undefined)) : null;
   const askingHere = asking && asking.canvas === canvas ? asking : null;
   return {
     row,

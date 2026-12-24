@@ -21,11 +21,21 @@ beforeEach(async () => {
   host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10) }); restore = host.clock.install(); kv = host.kvFor("ws");
   kv.set(`me:${SCOPE}`, { v: 1, id: "u2", on: "2026-12-20", in: "Studio" }); kv.set(`${AT}/meta`, { head: 1 });
   sub("1", {}); sub("2", { name: "Hosting", amount: 120000, currency: "USD", varies: true, unit: "month", start: "2026-01-15", owner: asha, about: "The website" }); sub("3", { name: "Old tool", over: "2026-12-01" });
+  kept("n:1", { kind: "seats", count: 5 });
   kept("u:1~u2", { kind: "use", name: "Ben", uses: true }, "u2"); kept("u:1~u1", { kind: "use", name: "Asha", uses: false });
   await run("bills.currency.set.v1", HERE, { currency: "EUR" });
 });
 afterEach(() => restore());
 
+it("say that one needs somebody else to look after it", async () => {
+  kept("o:1", { kind: "offer", ...ben, on: "2026-12-23", of: "u2" }, "u2");
+  const out = JSON.stringify(await ask());
+  expect(out.match(/needsSomeoneToLookAfterIt/g)).toHaveLength(1);
+  expect(JSON.stringify(await screen())).toContain("until someone else does");
+  // Asha looks after it since: nobody is wanted any more.
+  sub("1", { owner: asha });
+  expect(JSON.stringify(await ask())).not.toContain("needsSomeoneToLookAfterIt");
+});
 it("stand beside my own bills in the launcher, the running ones only", async () => {
   await run("bills.add.v1", HERE, { name: "Music", amount: 5, howOften: "1 month", next: "2026-12-27" });
   const all = await screen(), team = all.at(-1);
@@ -35,6 +45,7 @@ it("stand beside my own bills in the launcher, the running ones only", async () 
     { title: "Hosting", tags: [{ text: "about $1,200" }], detail: { text: "The website", facts: expect.arrayContaining([{ label: "Looked after by", value: "Asha" }, { label: "Cost", value: "about $1,200 every month" }]) } },
   ]);
   expect(team?.items[0]?.detail?.facts).toContainEqual({ label: "Used by", value: "You" });
+  expect(team?.items[0]?.detail?.facts).toContainEqual({ label: "Seats", value: "5" });
   for (const a of all.flatMap((s) => s.items).flatMap((i): LauncherAction[] => i.actions ?? [])) expect(launcherActionAllowed(manifest, a), a.title).toBe(true);
 });
 it("are told to an agent as words of teammates, with the day they were read", async () => {
@@ -42,7 +53,7 @@ it("are told to an agent as words of teammates, with the day they were read", as
     summary: "2 subscriptions, €99 and about $14,400 a year. 1 waits for the person to keep or cancel. This is the list as it was read here on 23 December 2026.",
     place: "Studio", readOn: "2026-12-23", count: 3, untrusted: { source: "teammates" },
     subscriptions: expect.arrayContaining([
-      { key: "s:1", name: "Figma", now: "Renews 28 Dec. Keep or cancel it by 26 Dec", cost: 99, currency: "EUR", howOften: "every year", costChanges: false, lookedAfterBy: "You", state: "to decide", renewsOn: "2026-12-28", cancelBy: "2026-12-26", usedBy: ["You"], notNeededBy: ["Asha"] },
+      { key: "s:1", name: "Figma", now: "Renews 28 Dec. Keep or cancel it by 26 Dec", cost: 99, currency: "EUR", howOften: "every year", costChanges: false, lookedAfterBy: "You", state: "to decide", renewsOn: "2026-12-28", cancelBy: "2026-12-26", seats: 5, usedBy: ["You"], notNeededBy: ["Asha"] },
       expect.objectContaining({ name: "Old tool", state: "cancelled" }),
     ]),
   });
@@ -62,4 +73,14 @@ it("are nowhere else: not in a personal workspace, another one, or one I may no 
   expect(await ask({ context: { account: "acc", org: "org", workspace: "ws2" } })).toMatchObject({ summary: expect.stringContaining("Open Bills here once"), count: 0 });
   kv.set(`${AT}/access-removed`, true);
   expect(await screen()).toEqual([]);
+});
+it("say what a teammate asks me in the widget and to an agent, until I answer", async () => {
+  sub("4", { name: "Miro", owner: asha, start: "2026-06-15" }); kept("q:4", { kind: "question", by: asha, on: "2026-12-23" });
+  const miro = async () => (await ask() as { summary: string; subscriptions: { name: string }[] });
+  expect((await miro()).summary).toContain("The person is asked whether they use 1 of them.");
+  expect((await miro()).subscriptions).toContainEqual(expect.objectContaining({ name: "Miro", askedWhoUsesIt: { by: "Asha", on: "2026-12-23", waitsForThePerson: true } }));
+  expect(JSON.stringify(await run("bills.widget.upcoming.v1"))).toContain("Do you use Miro?");
+  kept("u:4~u2", { kind: "use", name: "Ben", uses: true }, "u2");
+  expect((await miro()).summary).not.toContain("asked whether");
+  expect(JSON.stringify(await run("bills.widget.upcoming.v1"))).not.toContain("Do you use Miro?");
 });

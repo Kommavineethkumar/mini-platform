@@ -7,6 +7,7 @@ import { type RunRecord, type StepResult, formatWhen, stepName } from "../core";
 import { type RunDiff, changeWords, diffRun, keptOutput } from "../runDiff";
 import { LongText, ReadableValue } from "./Readable";
 import { isLong, maskSecrets } from "../readable";
+import { plainWhy } from "../whyFailed";
 
 const STEP: Record<StepResult["status"], { word: string; icon: string }> = {
   ok: { word: "Done", icon: "check" },
@@ -30,7 +31,7 @@ function Different({ d, tz, many }: { d: RunDiff | null; tz: number; many: boole
       {shown.length > 0 && (
         <ul class="rd-changes">
           {shown.map(({ step, change }, i) => (
-            <li key={i} data-change={change.kind}><Icon name={MARK[change.kind]} size={11} /><span class="rv-text">{many ? <span class="rv-quiet">{step}. </span> : null}{changeWords(change)}</span></li>
+            <li key={i} data-change={change.kind}><Icon name={MARK[change.kind]} size={12} /><span class="rv-text">{many ? <span class="rv-quiet">{step}. </span> : null}{changeWords(change)}</span></li>
           ))}
         </ul>
       )}
@@ -55,7 +56,7 @@ export function RunBody({ run, history, tz, did, share }: { run: RunRecord; hist
             return (
               <li key={i} class="pr-step" data-fate={FATE[s.status]}>
                 <div class="pr-head"><Icon name={STEP[s.status].icon} size={12} /><span class="pr-name"><span class="rc-sub">{i + 1}.</span> <span title={s.action}>{stepName(s)}</span></span><span class="pr-fate">{s.quiet ? "Not needed" : STEP[s.status].word}</span></div>
-                {(s.error || s.note) && <div class="rc-sub rv-text">{maskSecrets([s.error, s.note].filter(Boolean).join(". "))}</div>}
+                {(s.error || s.note) && <div class="rc-sub rv-text">{plainWhy(maskSecrets([s.error?.replace(/\.$/, ""), s.note].filter(Boolean).join(". ")))}</div>}
                 {(s.status === "ok" || s.times) && s.output !== undefined && <ReadableValue value={kept.value} />}
                 {kept.cut && <div class="rc-sub">Only the start was kept.</div>}
               </li>

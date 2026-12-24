@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { connection, contexts, eventTaps, paletteOpen, status, toasts } from "../state/store";
-import { wordValue } from "../state/teamWords";
-import { openWords, resetWordsForTests, teamWords, wireWords, wordsSheet } from "../state/teamWordsStore";
+import { wordId, wordValue } from "../state/teamWords";
+import { keepWord, lookWords, openWords, resetWordsForTests, teamWords, wireWords, wordsIn, wordsScope, wordsSheet } from "../state/teamWordsStore";
 import { must } from "../testSupport";
 import { paletteCommands, runCommand } from "./commands";
 import { TeamWordsDialog } from "./TeamWordsDialog";
@@ -75,6 +75,20 @@ describe("looking a word up", () => {
     await type("Look up a word", "");
     // What waits for an answer stands first.
     expect(listed()).toEqual(["Zed", "GTM", "NPI"]);
+  });
+
+  it("marks them where they are used until that is switched off, which this computer remembers", async () => {
+    await start(); await open();
+    const box = () => dialog().querySelector<HTMLInputElement>("input[type=checkbox]");
+    // Nothing to mark yet.
+    expect(box()).toBeNull();
+    put("a", "NPI", "New product introduction"); await changed();
+    const here = must(wordsSheet.value).scope;
+    expect([must(box()).checked, wordsIn(here)?.length, wordsIn({ ...here, workspaceId: "acc/other" }), wordsIn({ ...here, workspaceId: "ws" })?.length]).toEqual([true, 1, null, 1]);
+    await act(async () => { must(box()).click(); });
+    expect([must(box()).checked, wordsIn(here), localStorage.getItem("mini.words.mark.v1")]).toEqual([false, null, "off"]);
+    await act(async () => { must(box()).click(); });
+    expect([wordsIn(here)?.length, localStorage.getItem("mini.words.mark.v1")]).toEqual([1, null]);
   });
 
   it("reads only, for somebody who may not write here", async () => {
@@ -157,6 +171,18 @@ describe("the list", () => {
     expect(listed()).toEqual(["NPI"]);
   });
 
+  it("adds a word once when two people do at the same moment, and says whose came first", async () => {
+    const id = wordId([], "npi", () => "x"), scope = () => must(wordsScope.value);
+    await start();
+    portal.before = () => { put(id.slice(5), "NPI", "New product introduction"); };
+    await expect(keepWord(scope(), "npi", "Something else", null)).rejects.toThrow("“NPI” is in the list already. Change that one instead.");
+    expect(kept().map((w) => w.means)).toEqual(["New product introduction"]);
+    // It says something else since, so the word is free again.
+    put(id.slice(5), "NPD", "New product development");
+    await lookWords(true);
+    await keepWord(scope(), "NPI", "New product introduction", null);
+    expect(kept().map((w) => w.word)).toEqual(["NPD", "NPI"]);
+  });
   it("shows what a teammate wrote meanwhile, and the next save goes over that", async () => {
     put("a", "NPI", "Old");
     await start(); await open(); await click("Change what NPI means");

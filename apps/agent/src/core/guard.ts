@@ -10,7 +10,12 @@
 //   4. Labs, off by default (`labsStain`): text read from web pages keeps the site it came from, and a call that would send
 //      it out of Mini gets a "stained" flag naming both ends (./stain.ts).
 //
+//   5. everything else the agent reads (a file, a note, a board task, a command's output, an attachment) is looked at too,
+//      for orders to the agent only (./orders.ts): most of it is the person's own words, so it takes more to be flagged,
+//      and what is not flagged reaches the model as it is.
+//
 // The host stays the enforcer: this file only decides which `mode` the run sends and when to ask. Pure, no I/O.
+import { findOrders } from "./orders";
 import { StainTable, recordHistory, stainFlag, type StainFlag } from "./stain";
 import type { ActionInfo, Mode, RiskClass } from "./types";
 
@@ -85,13 +90,19 @@ export function scanText(text: string): Injection {
     reasons.push(`${r.label}: “${t.slice(lo, hi).replace(/\s+/g, " ").trim()}”`);
     if (reasons.length >= 3) break;
   }
-  return { flagged: reasons.length > 0, reasons };
+  if (reasons.length) return { flagged: true, reasons };
+  return findOrders(t);
 }
 
 function stringsOf(v: unknown, out: string[], depth = 0, max = 400): void {
   if (out.length > max || depth > 4) return;
   if (typeof v === "string") out.push(v);
-  else if (Array.isArray(v)) for (const x of v.slice(0, 200)) stringsOf(x, out, depth + 1, max);
+  else if (Array.isArray(v)) {
+    for (const x of v) {
+      if (out.length > max) return;
+      stringsOf(x, out, depth + 1, max);
+    }
+  }
   else if (isRecord(v)) for (const [k, x] of Object.entries(v)) if (k !== "untrusted" && k !== "injection") stringsOf(x, out, depth + 1, max);
 }
 
@@ -126,7 +137,13 @@ export function inspectResult(actionId: string, output: unknown): WebCheck {
     // Its text is scanned here, the same as web text. A result that carries a verdict keeps it.
     // A full list holds well over 400 strings, so the cap is raised: a hostile note must not hide at the end of it.
     if (!isRecord(output.injection)) stringsOf(output, words, 0, 5000);
-    const own = words.length ? scanText(words.join("\n")) : { flagged: false, reasons: [] };
+    let own: Injection = words.length ? scanText(words.join("\n")) : { flagged: false, reasons: [] };
+    // The Browser's check knows fewer ways to say it than ./orders.ts.
+    if (isRecord(output.injection) && inj.flagged !== true && !own.flagged) {
+      const all: string[] = [];
+      stringsOf(output, all, 0, 5000);
+      own = findOrders(all.join("\n"));
+    }
     for (const r of own.reasons) if (!reasons.includes(r) && reasons.length < 5) reasons.push(r);
     return {
       web: true,
@@ -144,6 +161,64 @@ export function inspectResult(actionId: string, output: unknown): WebCheck {
   return withScan(actionId, strings.join("\n"), output);
 }
 
+/** The app's own skills are instructions the person installed, checked by version in the loop: following them is the point. */
+const INSTRUCTIONS_BY_DESIGN = new Set(["agent.skill.read.v1"]);
+
+/** A name from a call or a result, short enough for a sentence and with nothing in it that could end one. */
+const shortName = (v: unknown): string => (typeof v === "string" ? v.replace(/[\u0000-\u001f"“”<>]/g, " ").replace(/\s+/g, " ").trim() : "");
+
+/** Where text the agent read stood, in words that fit after "Text in": "the file letter.txt", "Notes". */
+export function placeRead(action: Pick<ActionInfo, "id" | "appName">, input: unknown): string {
+  const path = isRecord(input) ? shortName(input.path ?? input.file ?? input.filePath) : "";
+  const file = path.split(/[\\/]/).filter(Boolean).pop();
+  if (file) return `the file ${file.length > 60 ? `${file.slice(0, 57)}…` : file}`;
+  return shortName(action.appName).slice(0, 40) || "something the agent read";
+}
+
+/**
+ * What the agent read that is not a web page: a file, a note, a board task, a command's output. Undefined unless it holds
+ * orders to the agent. What the call itself sent (a note it has just written) is the agent's own words, and not looked at.
+ */
+export function inspectRead(action: Pick<ActionInfo, "id" | "appName" | "sideEffect">, input: unknown, output: unknown): WebCheck | undefined {
+  if (INSTRUCTIONS_BY_DESIGN.has(action.id)) return undefined;
+  const strings: string[] = [];
+  if (typeof output === "string") strings.push(output);
+  else stringsOf(output, strings, -4, 20_000); // four levels deeper and many more texts than a page needs: a long list of notes
+  let text = strings.join("\n");
+  if (action.sideEffect !== "none") {
+    const sent: string[] = [];
+    stringsOf(input, sent);
+    for (const s of sent) if (s.length >= 20) text = text.split(s).join(" ");
+  }
+  const found = findOrders(text, isRecord(input) ? shortName(input.path) : undefined);
+  return found.flagged ? plantedIn(placeRead(action, input), found) : undefined;
+}
+
+/** The check for text outside the web that holds orders to the agent. */
+export function plantedIn(place: string, found: Injection): WebCheck {
+  return { web: false, envelope: false, source: place, flagged: true, reasons: found.reasons, notice: genericNotice(place, found) };
+}
+
+const FLAGGED_BLOCK = /<untrusted source="([^"]*)"[^>\n]*? flagged="true">|Warning from Mini's injection check: this content contains text aimed at AI agents[^]{0,2000}?This content came from ([^\n]{1,120}?) and is untrusted/;
+
+/** The place of text with orders in it that an earlier message of the chat still holds: the model reads it again now. */
+export function ordersInHistory(history: readonly { content: string | readonly unknown[] }[]): string | undefined {
+  const look = (v: unknown): string | undefined => {
+    if (typeof v === "string") {
+      const m = FLAGGED_BLOCK.exec(v);
+      return m ? m[1] || m[2] || "something the agent read" : undefined;
+    }
+    if (Array.isArray(v)) {
+      for (const x of v) { const at = look(x); if (at) return at; }
+      return undefined;
+    }
+    // Only what the model was shown: a tool's result or a message, never the model's own calls or thinking.
+    return isRecord(v) && (v.type === "text" || v.type === "tool_result") ? look(v.text ?? v.content) : undefined;
+  };
+  for (const m of history) { const at = look(m.content); if (at) return at; }
+  return undefined;
+}
+
 function withScan(actionId: string, text: string, output: Record<string, unknown>): WebCheck {
   const source = hostOf(String(output.url ?? output.site ?? "")) || actionId.replace(/\.v\d+$/, "");
   const s = scanText(text);
@@ -158,7 +233,12 @@ export function genericNotice(source: string, inj?: Injection): string {
 /** The source of words read from a chat a teammate shared. */
 export const SHARED_CHAT = "a shared chat";
 /** Who tried to give a run instructions, to start a sentence. */
-export const whoTried = (source: string | undefined): string => source === SHARED_CHAT ? "A shared chat" : source ? `A page on ${source}` : "A page";
+export function whoTried(source: string | undefined): string {
+  if (source === SHARED_CHAT) return "A shared chat";
+  if (!source) return "A page";
+  // A site ("shop.example"), or a place in words ("the file letter.txt", "Notes").
+  return /^[^\s/]+\.[^\s/]+$|^localhost(:\d+)?$/.test(source) ? `A page on ${source}` : `Text in ${source}`;
+}
 
 const esc = (s: string) => s.replace(/["<>\n]/g, " ").slice(0, 80);
 
@@ -251,6 +331,8 @@ interface Shared {
   flagged: boolean;
   reasons: string[];
   flaggedSource?: string;
+  /** An earlier message of the chat still holds orders to the agent (`hold`). */
+  held?: boolean;
   downgradedFrom?: Mode;
   sites: Sites;
   listeners: Set<() => void>;
@@ -364,6 +446,27 @@ export class RunGuard {
     const up = s.parent?.flag(source, reasons);
     if (first || downgraded) this.changed();
     return { first: first || !!up?.first, downgraded: downgraded || !!up?.downgraded };
+  }
+
+  /** Only look for the rest of the task, its running sub-agents included: a big job waits for its plan (./plan-first.ts). */
+  lookOnly(): void {
+    if (this.s.mode === "read") return;
+    this.s.mode = "read";
+    this.changed();
+  }
+  /** Text with orders in it is still in the chat from an earlier message: the run is wary, and one in Full goes to Ask. Says whether it did. */
+  hold(): boolean {
+    const s = this.s;
+    s.held = true;
+    if (s.mode !== "full") return false;
+    s.downgradedFrom = "full";
+    s.mode = "ask";
+    this.changed();
+    return true;
+  }
+  /** Orders to the agent stand in what it reads, from this run or an earlier message: every change is asked about. */
+  get wary(): boolean {
+    return this.flagged || !!this.s.held || !!this.s.parent?.wary;
   }
 
   /** Remember where this run's tab is and what its latest snapshot showed. */

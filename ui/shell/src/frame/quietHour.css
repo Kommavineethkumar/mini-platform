@@ -1,6 +1,7 @@
 /* Quiet hour (Labs): the account dialog (frame/QuietHour.tsx). The band chip wears topbarActions.css's Do Not Disturb chip. */
-.qh-account { display: flex; flex-direction: column; gap: var(--sp-3); max-height: min(calc(60 * var(--dvh)), 560px); overflow: auto; }
-.qh-head { margin: 0; color: var(--ink); font-size: var(--fs-sm); line-height: 1.45; }
+/* No height of its own: the dialog scrolls it, with its faded edge and its button in sight, instead of one scroller inside another. */
+.qh-account { display: flex; flex-direction: column; gap: var(--sp-3); }
+.qh-head { margin: 0; color: var(--ink); font-size: var(--fs-sm); line-height: var(--lh); }
 .qh-sec h3 { display: flex; align-items: center; gap: var(--sp-15); margin: 0 0 var(--sp-1); font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); letter-spacing: .01em; }
 .qh-n { font-variant-numeric: tabular-nums; color: var(--ink); }
 .qh-sec ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }

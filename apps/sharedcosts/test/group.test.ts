@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import { explain, groupOut, summary, toCsv } from "../src/answers";
 import { changedFields, type CostFields, costFrom, fieldsOf, paymentFrom } from "../src/costs";
 import { addDays } from "../src/days";
-import { balancesOf, type Cost, effectsOf, type Entry, find, type Group, nameProblem, NO_SUMS, readEntry, readGroup, readMonth, splitNames, type Split, worthOf } from "../src/group";
+import { balancesOf, type Cost, effectsOf, type Entry, find, type Group, nameProblem, NO_SUMS, readEntry, readGroup, readMonth, settleDay, splitNames, type Split, sumsOf, worthOf } from "../src/group";
 import { plainMoney } from "../src/money";
 import { settle } from "../src/split";
-import { costSentence, forWords, otherWords, type Say } from "../src/words";
+import { beyondWords, costSentence, forWords, otherWords, type Say, settleWords } from "../src/words";
 
 const TODAY = "2026-12-20";
 const say: Say = (n, code) => plainMoney(n, code);
@@ -70,6 +70,53 @@ describe("a cost from what was typed", () => {
     const was = fieldsOf(cost({ amount: 100, paid: [{ person: "Ana", amount: 50 }, { person: "Ben", amount: 50 }], split: "parts", shares: [{ person: "Ana", value: 1 }] }), "INR");
     expect(cost(changedFields(was, { paidBy: "Me", for: ["Ben"] }))).toMatchObject({ paid: [["me", 10000]], split: "equally", of: [["ben", 1]] });
     expect(cost(changedFields(was, { what: "Lunch" }))).toMatchObject({ what: "Lunch", split: "parts" });
+  });
+});
+
+describe("a bill by who had what", () => {
+  const bill: CostFields = { amount: 1100, items: [{ what: "Pizza", amount: 600, for: ["Me", "Ana"] }, { what: "Wine", amount: "400", for: ["Ben"] }] };
+  it("shares what is on top, like tax and a tip, by how much each had", () => {
+    const c = cost(bill);
+    expect(parts(c)).toEqual({ me: 33000, ana: 33000, ben: 44000 });
+    expect(c).toMatchObject({ split: "amounts", items: [{ what: "Pizza", amount: 60000, for: ["me", "ana"] }, { what: "Wine", amount: 40000, for: ["ben"] }] });
+    expect(parts(cost({ ...bill, amount: 500 }))).toEqual({ me: 15000, ana: 15000, ben: 20000 });
+    expect(beyondWords(c.items ?? [], c.amount, "INR", plainMoney)).toBe("The bill is ₹100 more than the items, like tax or a tip. That is shared by how much each had.");
+    expect(beyondWords(c.items ?? [], 90000, "INR", plainMoney)).toBe("The bill is ₹100 less than the items, like a discount. That is taken off by how much each had.");
+    expect(beyondWords(c.items ?? [], 100000, "INR", plainMoney)).toBe("");
+  });
+  it("always adds up to the bill, whatever is on it, and is read back as it was kept", () => {
+    const roll = dice(5), g = group(["Ana", "Ben", "Carla", "Dev"]);
+    for (let n = 0; n < 300; n++) {
+      const items = Array.from({ length: 1 + roll(7) }, (_, i) => ({ what: `I${i}`, amount: (1 + roll(20_000)) / 100, for: g.people.map((p) => p.id).filter(() => roll(2)) })).filter((i) => i.for.length);
+      if (!items.length) continue;
+      const c = cost({ amount: (1 + roll(90_000)) / 100, items }, g);
+      expect(c.of.reduce((x, [, y]) => x + y, 0)).toBe(c.amount);
+      expect(readEntry(JSON.parse(JSON.stringify(c)), g.people)).toEqual(c);
+      expect(costFrom(fieldsOf(c, "INR"), g, TODAY, { id: c.id, at: c.at })).toEqual({ ok: c });
+    }
+  });
+  it("is for everyone where nobody is named, and passes over rows with nothing in them", () => {
+    expect(cost({ amount: 100, items: [{ what: "", amount: "", for: [] }, { amount: 100 }] })).toMatchObject({ items: [{ what: "Item 2", amount: 10000, for: ["me", "ana", "ben", "carla"] }] });
+  });
+  it.each<[CostFields, string]>([
+    [{ items: [] }, "item.0: Add what was on the bill, and who had it."],
+    [{ items: [{ what: "Tea", amount: 5, for: ["Me"] }, { what: "Cake", for: ["Me"] }] }, "item.1: Type what Cake cost."],
+    [{ items: [{ what: "Tea", amount: 5, for: [] }] }, "item.0: Choose who had Tea."],
+    [{ items: [{ what: "Tea", amount: 5, for: ["Zoe"] }] }, "item.0: There is no “Zoe” in the group. In it are: Me, Ana, Ben, Carla."],
+    [{ items: [{ amount: 5 }], for: ["Ana"] }, "for: Give items alone, without for, split or shares."],
+    [{ items: Array.from({ length: 41 }, () => ({ amount: 1 })) }, "for: A bill can have up to 40 items."],
+  ])("%j is answered with what to change", (f, words) => { expect(help(f)).toBe(words); });
+  it("is worked out again when only the total changes, and goes when it is split another way", () => {
+    const was = fieldsOf(cost(bill), "INR");
+    expect(parts(cost(changedFields(was, { amount: 2000 })))).toEqual({ me: 60000, ana: 60000, ben: 80000 });
+    for (const now of [{ for: ["Ana"] }, { split: "equally" }, { split: "parts", shares: [{ person: "Ana", value: 1 }] }] satisfies CostFields[]) expect(cost(changedFields(was, now)).items).toBeUndefined();
+    expect(cost(changedFields(fieldsOf(cost({ amount: 100, for: ["Ana"] }), "INR"), { items: bill.items })).items).toHaveLength(2);
+  });
+  it("loses its items, and nothing else, once an older version has changed how it is split", () => {
+    const c = cost(bill), { items: _items, ...plain } = c, changed = { ...c, of: [["me", 50000], ["ben", 60000]] as const };
+    expect(readEntry(changed, G.people)).toEqual({ ...plain, of: changed.of });
+    expect(readEntry({ ...c, items: [{ what: "Pizza", amount: -1, for: ["me"] }] }, G.people)).toEqual(plain);
+    expect(readEntry({ ...c, items: "all of it" }, G.people)).toEqual(plain);
   });
 });
 
@@ -154,6 +201,39 @@ describe("balances", () => {
   });
 });
 
+describe("a day to settle up by", () => {
+  const by = (day: string, entries: readonly Entry[]): string | undefined => { const g = { ...G, settleBy: day }; return settleDay({ ...g, sums: sumsOf(g, entries) }); };
+  const paid = (date: string, amount = 5000): Entry => ({ id: `p${date}${amount}`, date, at: 0, from: "me", to: "ana", amount });
+  const dinner = cost({ amount: 100, paidBy: "Ana", for: ["Me", "Ana"], date: "2026-12-10" });
+  it("stands until nobody owes anything, also when that is late", () => {
+    expect(by("2026-12-31", [])).toBeUndefined();
+    expect(by("2026-12-31", [dinner])).toBe("2026-12-31");
+    expect(by("2026-12-31", [dinner, paid("2026-12-12", 2000)])).toBe("2026-12-31");
+    expect(by("2026-12-15", [dinner, paid("2026-12-12", 2000)])).toBe("2026-12-15");
+    expect(by("2026-12-31", [dinner, paid("2026-12-12")])).toBeUndefined();
+    expect(settleDay({ sums: sumsOf(G, [dinner]) })).toBeUndefined();
+  });
+  it("does not come back with a cost after it, once it was met", () => {
+    const later = cost({ amount: 60, date: "2027-01-08" });
+    expect(by("2026-12-31", [later, dinner, paid("2026-12-30")])).toBeUndefined();
+    expect(by("2026-12-31", [later, dinner, paid("2027-01-04")])).toBeUndefined();
+    expect(by("2026-12-31", [later, dinner, paid("2027-01-09")])).toBe("2026-12-31");
+    expect(by("2027-01-31", [later, dinner, paid("2026-12-30")])).toBe("2027-01-31");
+    // Before the day, a new cost is one more to settle by then.
+    expect(by("2026-12-31", [cost({ amount: 60, date: "2026-12-20" }), dinner, paid("2026-12-12")])).toBe("2026-12-31");
+  });
+  it("is said in words, and in the text to take away while something is owed", () => {
+    expect(["", TODAY, "2026-12-21", "2026-12-31", "2027-01-05", "2026-12-10"].map((d) => settleWords(d, TODAY))).toEqual(["", "Settle up today", "Settle up by 21 December", "Settle up by 31 December", "Settle up by 5 January 2027", "Was to be settled by 10 December"]);
+    const text = (entries: readonly Entry[]): string => { const g = { ...G, settleBy: "2026-12-31" }; return summary({ ...g, sums: sumsOf(g, entries) }, entries, false, "Vin", TODAY); };
+    expect(text([dinner])).toBe("Goa\n\nVin pays Ana ₹50\n\nSettle up by 31 December.");
+    expect(text([dinner, paid("2026-12-12")])).toBe("Goa\n\nEveryone is even.");
+  });
+  it("is read only when it is a day", () => {
+    expect(readGroup({ ...G, settleBy: "2026-12-31", sums: { ...NO_SUMS, met: true } })).toMatchObject({ settleBy: "2026-12-31", sums: { met: true } });
+    for (const settleBy of ["soon", 5, "2026-02-31"]) expect(readGroup({ ...G, settleBy, sums: { ...NO_SUMS, met: 1 } })).toEqual(readGroup(G));
+  });
+});
+
 describe("texts to take away", () => {
   const entries: Entry[] = [cost({ what: "Boat", amount: 3000, date: "2026-12-18" }), cost({ what: "=HYPERLINK(1)", amount: 20, currency: "EUR", rate: 90, paidBy: "Ben", for: ["Ana"], date: "2026-12-19", note: "+1" }), { id: "p", date: TODAY, at: 99, from: "ana", to: "me", amount: 50000 }];
   it("says who pays whom under the person's own name, and lists the costs when asked", () => {
@@ -165,10 +245,10 @@ describe("texts to take away", () => {
   it("exports rows whose columns add up to the balances, with nothing that runs as a formula", () => {
     const csv = toCsv({ ...G, people: G.people.map((p) => (p.id === "ben" ? { ...p, name: "=Ben" } : p)) }, entries);
     const rows = csv.replace("\uFEFF", "").trim().split("\r\n");
-    expect(rows[0]).toBe('Date,Kind,What,Paid by,For,Amount,Currency,Amount as paid,Currency as paid,Rate,Note,"Me","Ana","\'=Ben","Carla"');
-    expect(rows[1]).toBe('2026-12-18,Cost,"Boat","Me","Me, Ana, =Ben, Carla",3000.00,INR,,,,"",2250.00,-750.00,-750.00,-750.00');
-    expect(rows[2]).toBe('2026-12-19,Cost,"\'=HYPERLINK(1)","\'=Ben","Ana",1800.00,INR,20.00,EUR,"1 EUR = 90 INR","\'+1",0.00,-1800.00,1800.00,0.00');
-    expect(rows[3]).toBe('2026-12-20,Payment,"","Ana","Me",500.00,INR,,,,"",-500.00,500.00,0.00,0.00');
+    expect(rows[0]).toBe('Date,Kind,What,Paid by,For,Amount,Currency,Amount as paid,Currency as paid,Rate,Note,"Me","Ana","\'=Ben","Carla",Kept by Mini');
+    expect(rows[1]).toBe('2026-12-18,Cost,"Boat","Me","Me, Ana, =Ben, Carla",3000.00,INR,,,,"",2250.00,-750.00,-750.00,-750.00,');
+    expect(rows[2]).toBe('2026-12-19,Cost,"\'=HYPERLINK(1)","\'=Ben","Ana",1800.00,INR,20.00,EUR,"1 EUR = 90 INR","\'+1",0.00,-1800.00,1800.00,0.00,');
+    expect(rows[3]).toBe('2026-12-20,Payment,"","Ana","Me",500.00,INR,,,,"",-500.00,500.00,0.00,0.00,');
   });
 });
 

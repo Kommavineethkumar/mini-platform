@@ -36,6 +36,16 @@ export function placeToasts(root: HTMLElement): void {
   if (lift) root.style.setProperty("--toast-lift", `${lift}px`); else root.style.removeProperty("--toast-lift");
 }
 
+/** Where the notices rest now, folded and with their lift, or null with none. */
+export function restingToasts(): ClearRect | null {
+  const stack = document.querySelector<HTMLElement>(".mini-toasts");
+  const cards = stack ? [...stack.querySelectorAll<HTMLElement>(".mini-toast:not(.leaving)")] : [];
+  const front = cards.find((c) => !c.inert) ?? cards[0];
+  if (!stack || !front || stack.hasAttribute("data-yield")) return null;
+  const b = stack.getBoundingClientRect(), h = front.offsetHeight + Math.min(cards.length - 1, PEEK) * PEEK_STEP + (stack.querySelector(".more") ? MORE : 0);
+  return b.width > 0 && h > 0 ? { x: b.left, y: b.bottom - h, w: b.width, h } : null;
+}
+
 /** `ids`: which toasts show, so the stack is placed again when one comes or goes. */
 export function useToastLift(ref: RefObject<HTMLElement>, ids: string): void {
   const rev = keepClearRev.value;

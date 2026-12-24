@@ -64,10 +64,10 @@ export function DatesPart({ data, desk, onDates }: { data: TripOut; desk: Desk; 
 }
 
 /** `days`: how many days the suggestion before it has. The next one is likely as long. */
-function SuggestDates({ days = 1, onSave, onClose }: { days?: number; onSave: (from: string, to: string) => Promise<void>; onClose: () => void }) {
+export function SuggestDates({ days = 1, onSave, onClose }: { days?: number; onSave: (from: string, to: string) => Promise<void>; onClose: () => void }) {
   const [from, setFrom] = useState(""), [to, setTo] = useState(""), { busy, error, save } = useSaving(() => onSave(from, to));
   return (
-    <Dialog title="Suggest dates" sub="Everyone on the trip can say if they suit." width={400} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Suggesting…" onClick={save}>Suggest</BusyButton></>}>
+    <Dialog title="Suggest dates" sub="Everyone on the trip can say if they suit." width={400} typed={[from, to]} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Suggesting…" onClick={save}>Suggest</BusyButton></>}>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: Enter is about the boxes inside */}
       <div class="tr-form" onKeyDown={enterSaves(save)}>
         <div class="tr-row">

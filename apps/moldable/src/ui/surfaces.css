@@ -78,11 +78,31 @@
 .sf-ran-failed .sf-error-text { min-width: 0; }
 .sf-ran-mine { flex-wrap: wrap; }
 .sf-ran-goes { padding: var(--sp-1) var(--sp-2); border: 1px solid var(--hair); border-radius: var(--r-sm); }
+/* What teammates changed since the person last looked: a quiet line at the top, a mark on each snippet, the removed ones. */
+.sf-news { margin-top: var(--sp-1); }
+.sf-news-line, .sf-news-go { flex-wrap: wrap; }
+.sf-news-line > .sf-muted { min-width: 0; margin-right: var(--sp-1); overflow-wrap: anywhere; }
+.sf-news-gone { list-style: none; margin: 0; padding: 0 var(--sp-1); }
+.sf-snip .mini-disc.sf-news-mark { margin: 0 calc(-1 * var(--sp-1)); }
+.sf-news-mark .mini-disc-title, .sf-news-gone .mini-disc-title { font-size: var(--fs-meta); }
+.sf-news-mark .mini-disc-sub { font-size: var(--fs-meta); }
+.sf-snip.text > p.sf-news-mark, .sf-snip.text > .sf-news-mark > .mini-disc-head { padding-right: calc(var(--hit-sm) + var(--sp-2)); }
+.sf-diff, .sf-old { box-sizing: border-box; width: 100%; min-width: 0; max-height: 320px; margin: 0; overflow: auto; border: 1px solid var(--hair); border-radius: var(--r-sm); font: var(--fs-meta)/1.6 var(--mono); }
+.sf-old { padding: var(--sp-1) var(--sp-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.sf-diff-line { display: flex; gap: var(--sp-15); margin: 0; padding: 0 var(--sp-2); }
+.sf-diff-line.same, .sf-diff-fold { color: var(--muted); }
+.sf-diff-line.added { background: var(--ok-wash); }
+.sf-diff-line.removed { background: var(--danger-wash); }
+.sf-diff-sign { flex: none; width: 1ch; }
+.sf-diff-text { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sf-diff-fold { margin: 0; padding: 0 var(--sp-2); }
 .sf-snip[data-found]:focus { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .sf-snips { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); }
 .sf-snip { border: 0; border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); padding: calc(var(--sp-1) + 1px) calc(var(--sp-2) + 1px) calc(var(--sp-2) + 1px); }
 @media (forced-colors: active) { .sf-snip { border: 1px solid CanvasText; } }
 .sf-snip-head { display: flex; gap: var(--sp-15); align-items: center; justify-content: flex-end; }
+/* The snippet's card has the edge: its script is a fill in it. */
+.sf-snip > .mo-editor { background: var(--fill); box-shadow: none; }
 /* Text has no kind or Run to show, so its More sits in the corner and the words start at the top. */
 .sf-snip.text { position: relative; padding-top: var(--sp-2); }
 .sf-snip.text > .sf-snip-head { position: absolute; top: var(--sp-1); right: var(--sp-2); }
@@ -93,7 +113,7 @@
 .sf-snip-more { display: inline-flex; opacity: 0; }
 .sf-snip:hover .sf-snip-more, .sf-snip:focus-within .sf-snip-more, .sf-snip-more:has([aria-expanded="true"]) { opacity: 1; }
 @media (hover: none), (forced-colors: active) { .sf-snip-more { opacity: 1; } }
-.sf-prose { min-height: 28px; padding: var(--sp-05) var(--sp-1); border-radius: var(--c-row-r, var(--r-sm)); font-size: var(--fs-body); line-height: 1.5; }
+.sf-prose { min-height: 28px; padding: var(--sp-05) var(--sp-1); border-radius: var(--c-row-r, var(--r-sm)); font-size: var(--fs-body); line-height: var(--lh); }
 .sf-prose:hover { background: var(--c-row-hov-c, var(--hover)); }
 .sf-still-prose:hover { background: none; }
 .sf-prose p, .sf-prose ul, .sf-prose ol, .sf-prose blockquote { margin: var(--sp-1) 0; }
@@ -117,11 +137,15 @@
 .sf-scroll { overflow: auto; padding: 0 var(--sp-3); }
 .sf-table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
 .sf-table th, .sf-table td { text-align: left; padding: var(--sp-1) var(--sp-2); border-bottom: 1px solid var(--hair); vertical-align: middle; }
+.sf-table tbody td { border-bottom-color: var(--hair-0); }
+.sf-table tbody tr:last-child td { border-bottom: 0; }
 .sf-table tr[aria-current="true"] { background: var(--c-row-sel-c, var(--sel)); }
-.sf-th { display: inline-flex; gap: var(--sp-1); align-items: center; min-height: 28px; border: 0; background: none; padding: 0; font: inherit; font-weight: var(--fw-semibold); color: var(--muted); }
+.sf-th { display: inline-flex; gap: var(--sp-1); align-items: center; min-height: 28px; border: 0; background: none; padding: 0; font: inherit; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .sf-th:hover, .sf-table th:is([aria-sort="ascending"], [aria-sort="descending"]) .sf-th { color: var(--ink); }
 .sf-num { font-family: var(--mono); white-space: nowrap; }
-.sf-actions { display: flex; gap: var(--sp-15); justify-content: flex-end; }
+/* A table cell, not a flex box, so the row's line runs under it at one height. */
+.sf-table td.sf-actions { text-align: end; white-space: nowrap; }
+.sf-actions > * + * { margin-inline-start: var(--sp-15); }
 
 /* tools */
 .sf-tools { display: grid; grid-template-columns: 260px minmax(0, 1fr); }
@@ -129,9 +153,9 @@
 /* With no view yet the templates are the screen, each a button that starts one. */
 .sf-tool-start { width: min(100%, 640px); margin: 0 auto; padding: var(--sp-8) var(--sp-4); }
 .sf-tool-start ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: var(--sp-2); margin: var(--sp-4) 0 0; padding: 0; list-style: none; }
-.sf-tool-start li button { display: grid; gap: var(--sp-05); width: 100%; height: 100%; align-content: start; padding: var(--sp-3); border: 0; border-radius: var(--c-card-r, var(--r-lg)); background: var(--raised); box-shadow: var(--card-shadow); color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: start; cursor: default; transition: background var(--dur-fast) var(--ease); }
+.sf-tool-start li button { display: grid; gap: var(--sp-05); width: 100%; height: 100%; align-content: start; padding: var(--sp-3); border: 0; border-radius: var(--c-card-r, var(--r-lg)); background: var(--raised); box-shadow: var(--c-card-sh, var(--card-shadow)); color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: start; cursor: default; transition: background var(--dur-fast) var(--ease); }
 .sf-tool-start li button:hover { background: color-mix(in srgb, var(--ink) 3%, var(--raised)); box-shadow: var(--card-lift); }
-.sf-tool-start li b { font-weight: var(--fw-semibold); }
+.sf-tool-start li b { font-size: var(--fs-body); font-weight: var(--fw-medium); }
 .sf-tool-start li span { color: var(--muted); font-size: var(--fs-sm); }
 .sf-tool-list ul { list-style: none; margin: 0; padding: 0; }
 .sf-tool-row { display: flex; gap: var(--sp-2); align-items: center; min-height: 32px; }
@@ -147,11 +171,25 @@
 .sf-share .sf-script .mo-code { max-height: 40vh; }
 .sf-tool-edit { display: flex; flex-direction: column; gap: var(--sp-2); padding-bottom: var(--sp-3); }
 .sf-tool-edit > .mo-editor { margin: 0 var(--sp-3); }
+/* A view people use together: what can be pressed, one under the other, each with who chose it. */
+.sf-together { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); padding: 0 var(--sp-3); overflow-wrap: anywhere; }
+.sf-together > * { max-width: 100%; }
+.sf-together > :is(ul, form, .mini-banner) { align-self: stretch; }
+.sf-preview > .sf-together { padding: 0; }
+.sf-picks { display: flex; flex-direction: column; gap: var(--sp-05); max-width: 560px; margin: 0; padding: 0; list-style: none; }
+.sf-picks li { display: flex; align-items: center; gap: var(--sp-1); }
+.sf-pick { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-2); min-width: 0; min-height: max(32px, var(--hit-sm)); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: none; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: start; }
+button.sf-pick:hover { background: var(--c-row-hov-c, var(--hover)); }
+.sf-pick:is([aria-pressed="true"], [data-on]) { background: var(--c-row-sel-c, var(--sel)); }
+.sf-pick-mark { display: inline-flex; flex: none; width: 14px; }
+.sf-pick-label { min-width: 0; font-weight: var(--fw-medium); }
+.sf-pick-detail { min-width: 0; margin-inline-start: auto; color: var(--muted); font-size: var(--fs-meta); }
+.sf-pick-ask { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-2); max-width: 560px; }
 .sf-preview { display: flex; flex-direction: column; gap: var(--sp-2); padding: 0 var(--sp-3); }
 /* Moldable by talking (Labs): the request, the proposed changes with their before and after, and the kept changes. */
 .sf-talk, .sf-talked { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2) 0 0; border-top: 1px solid var(--hair); }
 .sf-talked { margin: 0 var(--sp-3); }
-.sf-sub { margin: 0; font-size: var(--fs-meta); font-weight: var(--fw-semibold); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.sf-sub { margin: 0; font-size: var(--fs-meta); font-weight: var(--fw-semibold); letter-spacing: .01em; color: var(--muted); }
 .sf-talk-ask { display: flex; gap: var(--sp-2); align-items: flex-start; }
 .sf-talk-ideas, .sf-talk-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .sf-talk-ideas { margin: 0; padding: 0; border: 0; min-width: 0; }
@@ -207,13 +245,13 @@
 .sf-search-clear:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; color: var(--ink); }
 
 /* New badge on a view made in this visit. It eases in so a just-made view catches the eye without jumping. */
-.sf-new { flex: none; padding: 1px var(--sp-15); border-radius: var(--r-pill); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: 1.5; color: var(--accent-text); background: color-mix(in srgb, var(--accent) 14%, transparent); animation: sf-new-in var(--dur-layout) ease-out; }
+.sf-new { flex: none; padding: 1px var(--sp-15); border-radius: var(--r-pill); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: var(--lh); color: var(--accent-text); background: color-mix(in srgb, var(--accent) 14%, transparent); animation: sf-new-in var(--dur-layout) ease-out; }
 @keyframes sf-new-in { from { opacity: 0; transform: scale(.85); } to { opacity: 1; transform: none; } }
 :root[data-motion="reduced"] .sf-new { animation: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .sf-new { animation: none; } }
 
 /* Forced colours drop the wash every chosen page, example, tool, file and Spotter option is marked with, and the badge's fill. */
 @media (forced-colors: active) {
-  :is(.sf-opt, .sf-spot-opt, .sf-node)[aria-selected="true"], .sf-tool-title[aria-current="true"], .sf-table tr[aria-current="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  :is(.sf-opt, .sf-spot-opt, .sf-node)[aria-selected="true"], .sf-tool-title[aria-current="true"], .sf-pick:is([aria-pressed="true"], [data-on]), .sf-table tr[aria-current="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
   .sf-new { border: 1px solid CanvasText; }
 }

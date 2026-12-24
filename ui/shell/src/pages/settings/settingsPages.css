@@ -47,6 +47,14 @@
 .vault-hides { font-size: var(--fs-sm); }
 .vault-hides-soon { color: var(--ink); }
 .vault-secret { display: flex; align-items: center; gap: var(--sp-3); }
+/* Setting it up and unlocking it: the form sits under its picture, with as much room under it as over. */
+.vault-open { padding: 0 0 var(--sp-8); }
+.vault-open > .mini-empty { padding-bottom: var(--sp-2); }
+/* An item's name keeps room for its words: in a narrow pane Edit and Delete go under it. */
+.vault-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
+.vault-head > :nth-child(2) { flex: 1 1 160px; min-width: 0; }
+/* The mark of a note that runs to two lines stands level with the first. */
+.vault-note-i { flex: none; height: 1lh; display: inline-flex; align-items: center; }
 /* The switch between kinds, and in the same place (so the list under it does not jump) what a search found in all of them. */
 .vault-switch { min-height: calc(var(--seg-h) + var(--sp-1)); display: flex; align-items: center; min-width: 0; }
 .vault-found { font-size: var(--fs-sm); }
@@ -97,3 +105,40 @@
 .mdl-use > :is(p, ul) { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); overflow-wrap: anywhere; }
 .mdl-use > ul { padding: 0 0 0 var(--sp-5); font-variant-numeric: tabular-nums; }
 .mdl-use > strong { display: block; margin-bottom: var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+
+/* What an agent can do, and the tools it gets: a name, and beside it what it is for, each starting on its own line. */
+.set-terms { margin: 0; padding: var(--sp-1) 0 var(--sp-3); list-style: none; font-size: var(--fs-sm); line-height: var(--lh); }
+.set-terms > li { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 5fr); gap: var(--sp-05) var(--sp-4); padding: var(--sp-1) 0; }
+.set-terms > li > * { min-width: 0; overflow-wrap: anywhere; }
+@container (max-width: 620px) { .set-terms > li { grid-template-columns: minmax(0, 1fr); padding: var(--sp-15) 0; } }
+
+/* Connect an agent: the tabs already end in a line, so the first row under them draws none of its own. */
+.set-client-tabs { padding: var(--sp-1) 0 0; }
+.set-client-tabs + .set-row { border-top: 0; }
+
+/* A path and the buttons that use it: as tall as the field, and level with it when an error stands under it. */
+.set-path { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-2); padding: 0 0 var(--sp-35); }
+.set-path > :first-child { flex: 1 1 240px; min-width: 0; }
+.set-path > .btn, .pm-add > .btn { min-height: var(--field-h); }
+
+/* A quiet button that ends a row ends where the row does: its words, not the padding it keeps for its hover. */
+.set-list .tbl td:last-child > .btn.ghost, .set-long-bulk > .btn.ghost:last-child, .rcpt-act > .btn.ghost { margin-inline-end: calc(-1 * var(--sp-2)); }
+
+/* A cell of two lines (a widget over its app, a key over its date) keeps air between its words and the row's lines. */
+:is(.set-table, .set-list) .tbl td { padding-block: var(--sp-15); }
+
+/* Settings in a window of about 700 px: the list beside the page leaves it some 400. */
+@container (max-width: 760px) {
+  /* A table's words wrap, so its buttons are in sight and not past its edge. */
+  :is(.set-table, .set-list) .tbl td { white-space: normal; overflow-wrap: break-word; }
+  :is(.set-table, .set-list) .tbl :is(td, th):last-child { white-space: nowrap; }
+  /* A path with two buttons takes the line, and both stand under it. */
+  .set-path:has(> .btn ~ .btn) > :first-child { flex-basis: 100%; }
+  /* A vault item opens under the list, not beside it: a line says where the list ends. */
+  .vault-detail { border-top: 1px solid var(--hair); padding-top: var(--sp-35); }
+}
+@container (min-width: 440.02px) and (max-width: 760px) {
+  /* Two switches, or an action's keys, stay on the row of what they are for. */
+  .set-row.set-app-row > .tx { flex-basis: 130px; }
+  .set-row.sc-row > .tx { flex-basis: 160px; }
+}

@@ -162,7 +162,7 @@ if (base && !process.env.MINI_P68_EXPIRY_RESTART) it("lets both teams read the s
   };
   const sharedState = retainedId ? "Source shared · Work order closed" : "Source shared · Grant active";
   const revokedState = retainedId ? "Source revoked · Work order closed" : "Source revoked · Source no longer shared";
-  const reportLabel = `Declared in accepted report · revision ${retainedRevision}`;
+  const reportLabel = `Declared in accepted report · version ${retainedRevision}`;
   const reportDetails = () => {
     if (!retainedId) { expect(status()).not.toContain("Declared in accepted report"); return; }
     expect(status()).toContain(reportLabel);
@@ -216,7 +216,7 @@ if (base && process.env.MINI_P68_EXPIRY_RESTART) it("retains both exact report r
       expect(row?.textContent).toContain(state);
       expect(row?.textContent).toContain("Excerpt no longer available through this grant");
       expect(row?.textContent).toContain("1 recorded read");
-      expect(row?.textContent).toContain("Declared in accepted report · revision 1");
+      expect(row?.textContent).toContain("Declared in accepted report · version 1");
       expect(row?.querySelector('code[title="Accepted report ID"]')?.textContent).toBe(report);
       expect(row?.querySelector("a")).toBeNull();
     }

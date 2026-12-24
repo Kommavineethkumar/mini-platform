@@ -14,7 +14,7 @@ const nameOr = (c: Collection): string => c.name.trim() || "Collection";
 export interface WidgetItem { id: string; title: string; subtitle: string; icon: string; badge?: string; tint?: "ok" | "danger"; private: true; open: { app: string; view: string; params: { collection: string } } }
 export function testsWidget(rows: readonly Row[], now: number, app: string, limit = 6) {
   const ran = rows.filter((r) => r.c.requests.length);
-  if (!ran.length) return { kind: "empty" as const, title: "Tests", updatedAt: now, empty: { text: "No tests yet. Open Tests and send a first request." }, glance: { text: "No tests yet", icon: "check" } };
+  if (!ran.length) return { kind: "empty" as const, title: "Tests", updatedAt: now, empty: { text: "No tests yet. Open Tests and send a first request.", icon: "send" }, glance: { text: "No tests yet", icon: "check" } };
   const items = ran.map(({ c, book }): WidgetItem & { rank: number; part: boolean } => {
     const last = book.runs[book.runs.length - 1], said = truth(book.runs, now), part = !!last && runPart(last), bad = last && !part ? last.total - last.passed : 0;
     return {
