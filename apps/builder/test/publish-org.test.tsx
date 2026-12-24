@@ -79,7 +79,7 @@ async function until(check: () => boolean, what: string) {
 }
 const buttons = (scope: ParentNode = document) => [...scope.querySelectorAll<HTMLButtonElement>("button")];
 const publishButton = () => buttons(root.querySelector(".bd-work-head") ?? root).find((b) => b.textContent?.trim() === "Publish");
-const rows = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
+const rows = () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"][aria-label="Publish"] button')];
 const rowNamed = (label: string) => rows().find((b) => b.textContent?.startsWith(label));
 const page$ = () => document.body.textContent ?? "";
 
@@ -127,7 +127,7 @@ describe("Publish › share with the organisation", () => {
     expect(rowNamed("Add to my Mini")).toBeTruthy();
     expect(rowNamed("Send to Design for review")?.disabled).toBe(false);
     render(null, root);
-    for (const m of document.querySelectorAll('[role="menu"]')) m.remove();
+    for (const m of document.querySelectorAll('[role="menu"], [role="dialog"]')) m.remove();
     await mount({ share: share({ role: "maintainer" }) });
     await openMenu();
     expect(rowNamed("Publish to Design")?.disabled).toBe(false);

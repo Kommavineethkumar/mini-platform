@@ -18,6 +18,8 @@
   box-shadow: 0 0 0 1px var(--hair); cursor: default;
   transition: bottom var(--dur-slow) var(--ease);
 }
+/* In the sidebar's footer (TideLine.tsx `foot`): level with Settings and the account button, a pill of its own. */
+.tide[data-foot] .tide-count { bottom: var(--tide-foot); transform: translate(-50%, 50%); border-radius: var(--r-pill); box-shadow: none; background: var(--fill); }
 .tide-count:hover, .tide.open .tide-count { color: var(--ink); }
 /* Urgency (TideLine.tsx `tideTone`): the count, and the line under it, take the tone of the most urgent missed notice. */
 .tide[data-tone="act"] .tide-count { color: var(--sys-accent); }

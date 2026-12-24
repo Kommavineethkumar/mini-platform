@@ -24,6 +24,8 @@ agent-progress-checkpoints = []
 mini-assets = { workspace = true, optional = true }
 mini-trust = { path = "../mini-trust", optional = true }
 mini-contract = { workspace = true }
+# This computer's time zone, for background work at a time of day. The version and features mini-runtime already builds.
+jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-bundle-always"] }
 mini-store = { workspace = true }
 mini-caps = { workspace = true }
 mini-seal = { path = "../mini-seal" }

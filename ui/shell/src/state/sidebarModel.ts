@@ -340,6 +340,20 @@ function foldsAway<T>(rows: readonly T[], held: (r: T) => boolean, newest: (r: T
   return away;
 }
 
+/**
+ * Which of an open app's documents show under it: every one that needs the person, then the newest, up to `max`. Unlike a list of
+ * chats nothing folds for being old: a board from last week is still the one to go back to. Order is kept.
+ */
+export function splitRecentNodes(nodes: readonly Node[], max = SECTION_FRESH_MAX): { fresh: Node[]; earlier: Node[] } {
+  if (nodes.length <= max + 1) return { fresh: [...nodes], earlier: [] };
+  const keep = new Set(nodes.filter(holdsOpenNode));
+  for (const n of [...nodes].sort((a, b) => (newestNode(b) ?? Infinity) - (newestNode(a) ?? Infinity))) {
+    if (keep.size >= max) break;
+    keep.add(n);
+  }
+  return { fresh: nodes.filter((n) => keep.has(n)), earlier: nodes.filter((n) => !keep.has(n)) };
+}
+
 const holdsOpenNode = (n: Node): boolean => holdsOpen(n.entry) || n.children.some(holdsOpenNode);
 /** The newest time in a subtree; undefined when any node of it has none (as strict as `allBeforeCutoff`). */
 const newestNode = (n: Node): number | undefined => {
@@ -426,7 +440,27 @@ function folderRows(roots: readonly Node[]): TabRow[] {
   return rows;
 }
 
-export function buildArc(entries: readonly SbEntry[], now: number, appName: (appId: string) => string = (a) => a): ArcModel {
+/**
+ * The rows of each open app, for a list with a row per app: `of` holds one list per id of `open`, `rest` everything else. A tab a
+ * chat opened stays with its chat, as it does in "Chats and runs", unless the tab's own app has the row it came from.
+ */
+export function rowsByApp(entries: readonly SbEntry[], open: readonly string[]): { of: Map<string, SbEntry[]>; rest: SbEntry[] } {
+  const of = new Map<string, SbEntry[]>(open.map((id) => [id, []]));
+  const chats = new Map<string, string>();
+  const own = new Set<string>();
+  for (const e of entries) {
+    if (e.kind === "chat" || e.kind === "run") chats.set(e.id, e.appId);
+    else if (e.kind === "tab") own.add(keyOf(e));
+  }
+  const rest: SbEntry[] = [];
+  for (const e of entries) {
+    const chat = e.kind === "tab" && e.parentId && !own.has(keyOf({ appId: e.appId, id: e.parentId })) ? chats.get(e.parentId) : undefined;
+    (of.get(chat ?? e.appId) ?? rest).push(e);
+  }
+  return { of, rest };
+}
+
+export function buildArc(entries: readonly SbEntry[], now: number, appName: (appId: string) => string = (a) => a, foldItems = false): ArcModel {
   const live = present(entries, now);
   const pins: SbEntry[] = [];
   const tabs: SbEntry[] = [];
@@ -495,7 +529,7 @@ export function buildArc(entries: readonly SbEntry[], now: number, appName: (app
     if (!all.length) return;
     let count = 0;
     for (const node of all) count += countNodes(node);
-    const split = folds ? splitEarlierNodes(all, now) : { fresh: all, earlier: [], label: "" };
+    const split = folds ? splitEarlierNodes(all, now) : foldItems ? { ...splitRecentNodes(all), label: "More" } : { fresh: all, earlier: [], label: "" };
     sections.push({ id, title, nodes: split.fresh, count, earlier: split.earlier, earlierLabel: split.label });
   };
   if (tasks.length) push("task", SECTION_TITLE_BY_KIND.task, tree(tasks));

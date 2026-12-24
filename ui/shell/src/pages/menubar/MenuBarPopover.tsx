@@ -13,7 +13,7 @@ import { glance, sendGlanceAct } from "../../state/glancePresenter";
 import { formatChord, osOf } from "../../state/shortcutsModel";
 import { AskBox } from "./AskBox";
 import { ControlPanel } from "./ControlPanel";
-import { Conversation } from "./Conversation";
+import { Conversation, lastAsked } from "./Conversation";
 import { glanceIsQuiet, NeedsYou, PickUp, QuickActions, rowIcon, StatusRow, WorkingNow } from "./GlanceSections";
 import { MiniFace, type MiniMood } from "./MiniFace";
 import "./menubar.css";
@@ -149,6 +149,9 @@ export function MenuBarPopover() {
   const [mode, setMode] = useState<GlanceAskTo>("agent");
   // What is typed and not sent stays while the window is hidden: a click outside closes it, and must not lose the words.
   const [text, setText] = useState("");
+  // The desktop lets the hidden window go after a while, so what it is left with is handed to the main shell, and a new window starts
+  // from that. It is taken up once, before the person has done anything in this one.
+  const fresh0 = useRef(true);
   const { shown, snapshot: snap } = menubarSession.value;
   // The desktop learns of a lock before the main shell republishes: a model made for an unlocked session is not drawn then.
   const model = glance.value && (!snap.locked || glance.value.audience === "locked") ? glance.value : null;
@@ -159,6 +162,27 @@ export function MenuBarPopover() {
   const inPanel = view === "panel" && !!model && !locked;
   const now = modes.includes(mode) ? mode : modes[0] ?? "agent";
   useFit(root, shown);
+
+  const kept = model?.keep;
+  useEffect(() => {
+    if (!model || locked || !fresh0.current) return;
+    fresh0.current = false;
+    if (!kept) return;
+    if (kept.text) setText((t) => t || (kept.text ?? ""));
+    if (kept.to) setMode(kept.to);
+    if (kept.view === "panel") { rest.current = "panel"; setView((v) => (v === "home" ? "panel" : v)); }
+  }, [model, locked]);
+  const left = useRef({ text, mode, sent: "{}" });
+  left.current.text = text; left.current.mode = mode;
+  useEffect(() => {
+    if (shown || fresh0.current || locked) return;
+    const { text: words, mode: to } = left.current;
+    const keep = { ...(words.trim() ? { text: words, to } : {}), ...(rest.current === "panel" ? { view: "panel" as const } : {}) };
+    const json = JSON.stringify(keep);
+    if (json === left.current.sent) return;
+    left.current.sent = json;
+    void sendGlanceAct({ kind: "keep", keep });
+  }, [shown]);
 
   const write = (to: GlanceAskTo) => { show("home"); setMode(to); requestAnimationFrame(() => input.current?.focus()); };
   const back = () => write("agent");
@@ -242,7 +266,10 @@ export function MenuBarPopover() {
   const waiting = model ? model.counts.requests : snap.pendingApprovals;
   const running = model ? runningOf(model) : 0;
   const state = headLine({ locked, pausedUntil: snap.pausedUntil, now: Date.now(), waiting, running });
-  const line = inChat && state === QUIET_LINE ? "Your conversation" : state;
+  // In the conversation, what this run is doing and what it waits for is said once, under the words that started it. The head only
+  // adds what is not on this screen: a pause, and other work.
+  const others = running - (chat?.busy ? 1 : 0);
+  const line = !inChat || pauseLeft(snap.pausedUntil, Date.now()) ? state : others > 0 ? `${others} more running` : "Your conversation";
   const face: MiniMood = locked || paused ? "paused" : waiting > 0 ? "needs-you" : chat?.busy ? "thinking" : running > 0 ? "working" : "idle";
   const box = { modes, text, onText: setText, inputRef: input, voice: !!model?.voice, onVoice: () => sendMenubarAction("voice") };
   const fresh = !!model && glanceIsQuiet(model) && !model.recent?.length && !model.made && !chat && !model.widgets.length && !model.status.length;
@@ -298,7 +325,7 @@ export function MenuBarPopover() {
             <Conversation chat={chat} />
             <NeedsYou model={model} />
           </Body>
-          <AskBox {...box} modes={["agent"]} mode="agent" busy={!!chat.busy} hint={chat.busy ? "Mini is working…" : "Send a message"} />
+          <AskBox {...box} modes={["agent"]} mode="agent" busy={!!chat.busy} hint={chat.busy ? "Write your next message" : "Send a message"} recall={lastAsked(chat)} hold={chat.busy ? "going" : chat.turns[chat.turns.length - 1]?.state === "done" ? "done" : "stopped"} />
         </>
       ) : inPanel ? (
         <Body>
@@ -326,7 +353,7 @@ export function MenuBarPopover() {
                     <Icon name="right" size={14} />
                   </button>
                 )}
-                <PickUp model={model} />
+                <PickUp model={model} onHere={() => { setView("chat"); requestAnimationFrame(() => input.current?.focus()); }} />
                 {fresh && modes.length > 0 && (
                   <section class="mb-sec" aria-label="Try one of these">
                     <h2 class="mb-h">Try one of these</h2>

@@ -198,7 +198,20 @@ export function WorkingNow({ model }: { model: GlanceModel }) {
   );
 }
 
-export function PickUp({ model }: { model: GlanceModel }) {
+/**
+ * Chats and sessions to go back to. One of the Agent's chats goes on right here (`onHere`); one that has to stay in the Agent (a bot's,
+ * a private one) opens there instead, as does everything else.
+ */
+export function PickUp({ model, onHere }: { model: GlanceModel; onHere: () => void }) {
+  const [going, setGoing] = useState("");
+  const press = async (key: string, here?: true) => {
+    if (going) return;
+    if (!here) { open({ recent: key }); return; }
+    setGoing(key);
+    const r = await sendGlanceAct({ kind: "resume", key });
+    setGoing("");
+    if (r.ok) onHere(); else open({ recent: key });
+  };
   const recent = model.recent ?? [];
   if (!recent.length) return null;
   return (
@@ -206,7 +219,7 @@ export function PickUp({ model }: { model: GlanceModel }) {
       <h2 class="mb-h">Pick up where you left off</h2>
       <div class="mb-rows">
         {recent.map((r) => (
-          <button type="button" class="mb-row" key={r.key} aria-label={`${r.title}, ${r.appName}${r.at ? `, ${ago(r.at)}` : ""}`} onClick={() => open({ recent: r.key })}>
+          <button type="button" class="mb-row" key={r.key} aria-label={`${r.title}, ${r.appName}${r.at ? `, ${ago(r.at)}` : ""}`} aria-busy={going === r.key ? "true" : undefined} onClick={() => { void press(r.key, r.here); }}>
             <Icon name={rowIcon(r.appId)} size={15} />
             <span class="t">{r.title}</span>
             {r.at !== undefined && <span class="when num">{ago(r.at)}</span>}
