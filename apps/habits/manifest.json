@@ -1012,9 +1012,39 @@
       "output": {"type": "object", "properties": {"screen": {"type": "string"}}, "required": ["screen"]},
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "habits.launcher.find.v1",
+      "title": "Find a habit in the launcher",
+      "description": "The habits as a screen of Mini's launcher, opened first and ticked second. To read them, use habits.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "What the person typed."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "screen": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "screen"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     }
   ],
   "launcher": {
+    "search": {
+      "action": "habits.launcher.find.v1"
+    },
     "commands": [
       {
         "id": "tick",

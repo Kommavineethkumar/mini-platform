@@ -8,10 +8,10 @@ import type { PaletteItem, PaletteKind } from "../state/rank";
 
 // A Record, so a kind added to `PaletteKind` fails the type-check here until it is decided.
 const LEADS: Record<PaletteKind, boolean> = {
-  launch: true, app: true, view: true, setting: true, action: true, verb: true, agent: true,
+  launch: true, app: true, view: true, setting: true, action: true, typed: true, verb: true, agent: true,
   calc: false, quicklink: false, clipboard: false, tiling: false, sysapp: false, system: false, tab: false, bookmark: false,
   history: false, recent: false, chat: false, note: false, file: false, task: false, recipe: false, bot: false, web: false,
-  event: false, document: false, notebook: false, capital: false, session: false, routine: false,
+  event: false, document: false, notebook: false, capital: false, session: false, routine: false, thing: false,
 };
 const KINDS = Object.keys(LEADS) as PaletteKind[];
 
