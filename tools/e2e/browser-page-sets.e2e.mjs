@@ -104,9 +104,16 @@ try {
   await page.screenshot({ path: join(SHOTS, "page-sets-4-arrived.png") });
   check(open.activeId === ids.work, "the page in front stayed in front");
   check(open.tabs.filter((t) => t.group && !t.snoozedUntil).length === 3, "all three are in one group");
-  await page.getByRole("button", { name: "Show them" }).click();
+  // For who was away: it waits on the new tab page.
+  await side.getByRole("button", { name: /^New tab/ }).first().click();
+  await sleep(1000);
+  await page.keyboard.press("Escape");
+  const news = app().getByRole("button", { name: /3 pages are ready/ });
+  await news.waitFor({ timeout: 5_000 }).then(() => check(true, "it waits on the new tab page"), () => check(false, "it waits on the new tab page"));
+  await page.screenshot({ path: join(SHOTS, "page-sets-5-new-tab.png") });
+  await news.click();
   await sleep(1500);
-  await page.screenshot({ path: join(SHOTS, "page-sets-5-opened.png") });
+  await page.screenshot({ path: join(SHOTS, "page-sets-6-opened.png") });
   check(errors.length === 0, "no errors in the page", errors);
 
   // ---- with no Browser open

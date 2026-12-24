@@ -334,14 +334,18 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
 const HEADINGS: ReadonlySet<ToolbarMenuEntry> = new Set([...MENU_THIS_PAGE, ...MENU_SELECTED, MENU_SEP_10]);
 /**
  * The shell takes a set number of rows and cuts the rest off the end, where the rows that close tabs are. With nearly every Lab on
- * the headings go first, then the last snoozed tabs, which come back by themselves.
+ * the headings go first, then the last snoozed tabs, which come back by themselves, then the rows for pages that open at a set time,
+ * which the command bar has too.
  */
 function fitMenu(m: ToolbarMenuEntry[]): ToolbarMenuEntry[] {
   if (m.length <= TOOLBAR_LIMITS.menu) return m;
-  const plain = m.filter((e) => !HEADINGS.has(e));
-  for (let k = plain.length - 1; k >= 0 && plain.length > TOOLBAR_LIMITS.menu; k--) if (plain[k]?.id.startsWith("unsnooze:")) plain.splice(k, 1);
-  // With none of them left, their title has nothing under it.
-  return plain.some((e) => e.id.startsWith("unsnooze:")) ? plain : plain.filter((e) => e.id !== "t2" && e.id !== "s4");
+  let plain = m.filter((e) => !HEADINGS.has(e));
+  for (const [rows, title, sep] of [["unsnooze:", "t2", "s4"], ["pageSet:", "t3", "s11"]] as const) {
+    for (let k = plain.length - 1; k >= 0 && plain.length > TOOLBAR_LIMITS.menu; k--) if (plain[k]?.id.startsWith(rows)) plain.splice(k, 1);
+    // With none of them left, their title has nothing under it.
+    if (!plain.some((e) => e.id.startsWith(rows))) plain = plain.filter((e) => e.id !== title && e.id !== sep);
+  }
+  return plain;
 }
 
 export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
