@@ -1,10 +1,11 @@
 // "Find it": where is the PDF that used to be here? The very same file, when it is in the folder under another name, is offered
 // first with one press; else the person picks it from the PDFs of the folder. Nothing changes until they do, and it can be undone.
 import { useState } from "preact/hooks";
-import { Button, Dialog, Field, Icon, Spinner } from "@mini/kit";
+import { Button, Dialog, Icon, Spinner } from "@mini/kit";
 import { onRowKey } from "../labs/PanelShell";
 import { folderLabel } from "../openPdfs";
 import { basename } from "../policy";
+import { SearchField } from "../SearchField";
 import { matching } from "./folderPdfs";
 import "../labs/labs.css";
 import "./home.css";
@@ -22,7 +23,7 @@ export function FindPdf({ home, excerpts }: { home: HomeApi; excerpts: number })
   const same = hunt.pdfs.find((p) => p.path === hunt.same), found = matching(hunt.pdfs.filter((p) => p !== same), query), shown = found.slice(0, ROWS);
   const goes = excerpts > 0 ? `Its ${excerpts === 1 ? "excerpt goes" : `${excerpts} excerpts go`} with it.` : "What you kept in it goes with it.";
   const list = <>
-    {hunt.pdfs.length > 8 && <Field icon="search" ariaLabel="Search the PDFs" placeholder="Search by name or folder" value={query} onInput={setQuery} />}
+    {hunt.pdfs.length > 8 && <SearchField label="Search the PDFs" placeholder="Search by name or folder" value={query} onInput={setQuery} />}
     <ul class="find-pdf-list" onKeyDown={onRowKey}>
       {shown.map((p) => <li key={p.path}>
         <button type="button" class="labs-row" data-row="" disabled={putting} onClick={() => void pick(p.path)}>

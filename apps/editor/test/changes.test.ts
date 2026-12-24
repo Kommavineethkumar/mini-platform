@@ -1,6 +1,7 @@
 // See what you changed (Labs, `labsChanges`): which parts differ, without a view.
 import { expect, it } from "vitest";
 import { type Change, changesBetween, changeTitle, countLabel, stepTo } from "../src/changes/model";
+import { worked } from "./cpu";
 
 const L = (s: string) => s.split("");
 const brief = (cs: Change[]) => cs.map((c) => `${c.kind} ${c.was}-${c.wasTo}>${c.now}-${c.nowTo}`);
@@ -36,14 +37,14 @@ it("keeps two edits far apart in a 10,000-line file as two small parts, quickly"
   const a = Array.from({ length: 10_000 }, (_, i) => (i % 3 ? `  value(${i});` : "}"));
   const b = [...a];
   b[9_990] = "changed near the end"; b.splice(12, 0, "one more line"); b.splice(5_000, 2);
-  const t = performance.now();
+  const t = worked();
   const got = brief(changesBetween(a, b));
-  expect(performance.now() - t).toBeLessThan(150);
+  expect(worked() - t).toBeLessThan(150);
   expect(got).toEqual(["added 13-12>13-13", "removed 5000-5001>5001-5000", "changed 9991-9991>9990-9990"]);
   // Nothing in common at all: one part, not a long wait.
-  const u = performance.now();
+  const u = worked();
   expect(changesBetween(a, a.map((_, i) => `x${i}`))).toHaveLength(1);
-  expect(performance.now() - u).toBeLessThan(150);
+  expect(worked() - u).toBeLessThan(150);
 });
 
 it("names a change in words and steps round the list", () => {

@@ -1,5 +1,10 @@
 import type { ComponentChildren, ComponentType, RenderableProps } from "preact";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { appWords } from "@mini/types/itemDiscussion";
+import type { ItemLink } from "@mini/types/itemLink";
+import { openLinked } from "../itemDiscussions";
+import { linkAtEnd } from "../noticeLink";
+import { helpOffer, progressRead, remindedWords, requestNote } from "@mini/briefs/handover";
 import { mini } from "@mini/sdk";
 import {
   CollabAvatarStack,
@@ -141,6 +146,12 @@ function InboxRows({ s, org, rows, chats, extra }: { s: Session; org: string; ro
     })();
     return true;
   };
+  /** What the message is about, in its own app. The message itself stays in Messages. */
+  function openAbout(item: OrgNotification, link: ItemLink, also: readonly string[] = []) {
+    const why = openLinked(s, link);
+    if (why) { toast(why, "error"); return; }
+    if (!item.readAt) mark(item.id, "Could not mark this item as read. Try again.", also);
+  }
   function openRow(item: OrgNotification, also: readonly string[] = []) {
     if (!active.current || isAssignedPlanNotice(item) || (!item.readAt && !mark(item.id, "Could not mark this item as read. Open it again to retry.", also))) return;
     setReadError("");
@@ -224,12 +235,17 @@ function InboxRows({ s, org, rows, chats, extra }: { s: Session; org: string; ro
   const loaded = rows.data !== undefined;
   const noticeRow = (it: Extract<NeedItem, { type: "notice" }>) => {
     const item = it.notice;
-    const words = notificationWords(item);
+    // "I can help" names the holder in a comment: the row says it as what it is, and Reply answers it.
+    const helps = item.kind === "task" && helpOffer(item.body) === bare(s.me.user.id);
+    // "Ready for review" names whoever is asked for a look: the row says so, with what to look at beneath.
+    const request = item.kind === "task" ? requestNote(item.body, bare(s.me.user.id)) : undefined, look = request?.asks === "review" ? request : undefined;
+    const words = helps ? { who: item.sender, action: "can help with" } : look ? { who: item.sender, action: "asks you to look at" } : notificationWords(item);
     const pill = noticePill(item);
     const destination = mentionDestination(item, s.account, s.org.workspaces, workspaceNames);
     const destinationId = destination ? `${destinationPrefix}-${item.id}` : undefined;
     const opensTask = item.kind === "task_assigned" || item.kind === "task_work" || item.kind === "review_requested";
-    const openLabel = item.kind === "message" ? "Open message" : opensTask ? "Open in Board" : "Open thread";
+    const linked = item.kind === "message" ? linkAtEnd(asRead(item).body) : null;
+    const openLabel = linked ? `Open in ${appWords(linked.link.app)}` : item.kind === "message" ? "Open message" : opensTask ? "Open in Board" : "Open thread";
     const sender = item.kind === "message" && typeof words.who === "string" ? words.who.trim() : "";
     const title = noticeTitle(item);
     const conversation = item.kind === "message" && typeof title === "string" ? title.trim() : "";
@@ -245,9 +261,10 @@ function InboxRows({ s, org, rows, chats, extra }: { s: Session; org: string; ro
         <div class="pt-need-body">
           <b>{words.who}</b> {words.action} {item.kind === "message" && !item.title?.trim() ? "a direct message" : <b>{title}</b>}
           {destination && <span class="pt-need-due" id={destinationId}>{destination}</span>}
-          {(item.kind === "task" || item.kind === "message") && <p>{readable(item.kind === "message" ? asRead(item).body : item.body, namesOf(s))}</p>}
+          {((item.kind === "task" && !helps && look?.note !== "") || item.kind === "message") && <p>{readable(item.kind === "message" ? linked?.text ?? asRead(item).body : look?.note ?? progressRead(item.body), namesOf(s))}</p>}
           {!!it.more && !item.readAt && <span class="pt-need-due">{moreWords(it.more)}</span>}
           <Told lines={answer.lines} over={answer.over} />
+          {!!it.remindedAt && !item.readAt && <span class="pt-need-due">{remindedWords(it.remindedAt, Date.now())}</span>}
           {it.due && <DueLine due={it.due} />}
           {item.externalReview && <ExternalReviewLine key={JSON.stringify([item.id, ...reviewIdentity(item.externalReview)])}
             account={s.account} review={item.externalReview} onRefreshed={refresh} />}
@@ -259,7 +276,7 @@ function InboxRows({ s, org, rows, chats, extra }: { s: Session; org: string; ro
           !item.readAt && <Button size="sm" disabled={reading.has(item.id)} onClick={() => {
             if (mark(item.id, "Could not mark this item as read. Try again.", it.also)) setReadError("");
           }}>Mark as read</Button>
-        ) : <>{answer.actions}<Button size="sm" kind={answer.actions ? "ghost" : undefined} {...(messageLabel ? { label: messageLabel } : {})} {...(destinationId ? { describedBy: destinationId } : {})} disabled={reading.has(item.id)} onClick={() => { openRow(item, it.also); }}>
+        ) : <>{answer.actions}<Button size="sm" kind={answer.actions ? "ghost" : undefined} {...(messageLabel ? { label: messageLabel } : {})} {...(destinationId ? { describedBy: destinationId } : {})} disabled={reading.has(item.id)} onClick={() => { if (linked) openAbout(item, linked.link, it.also); else openRow(item, it.also); }}>
           {openLabel}
         </Button></>}
         {!item.readAt && <span role="img" aria-label="Unread" class="pt-need-dot" />}
