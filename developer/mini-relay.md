@@ -99,12 +99,13 @@ the configured relay once the local host is listening. An explicit Stop keeps it
 stopped until the next host launch or manual Start.
 
 **Keep this computer awake while Relay runs** holds off idle sleep while
-starting, running or reconnecting: `caffeinate -i -w <pid>` on macOS, and the
-desktop portal plus logind's idle inhibitor on Linux. Disabling it, stopping the
+starting, running or reconnecting: `caffeinate -i -w <pid>` on macOS, a power
+request on Windows, and the desktop portal plus logind's idle inhibitor on Linux. Disabling it, stopping the
 relay, connector failure or Mini exit releases it. It does not change power
 preferences, keep the screen on, or prevent explicit sleep or lid closure. On a
 Linux system with neither a desktop portal nor logind, Relay says it could not
-keep the computer awake. Windows builds reject this option.
+keep the computer awake. A Windows laptop on battery may still sleep, because
+Windows can end power requests there once the screen is off.
 
 Cloudflared reconnects preserve valid paired sessions while its tunnel remains
 alive. A named connector restarted at the same configured origin can preserve

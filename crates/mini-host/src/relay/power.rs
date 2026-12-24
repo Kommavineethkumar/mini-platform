@@ -3,6 +3,7 @@
 //! | System | How | Released |
 //! | --- | --- | --- |
 //! | macOS | `caffeinate -i`, watching Mini's process | when the guard drops or Mini ends |
+//! | Windows | a power request (`PowerRequestSystemRequired`) | when the guard drops or Mini ends |
 //! | Linux | the desktop portal's `Inhibit` (GNOME, KDE) and logind's idle inhibitor (`systemd-inhibit`) | when the guard drops or Mini ends |
 //!
 //! Each stops only the sleep that comes from nobody using the computer: the screen may still turn off, and a person
@@ -11,7 +12,7 @@
 pub(super) use os::KeepAwake;
 
 /// Whether this system has a way to stay awake. Whether it agrees is known only when [`KeepAwake::acquire`] asks.
-pub(super) const SUPPORTED: bool = cfg!(any(target_os = "macos", target_os = "linux"));
+pub(super) const SUPPORTED: bool = cfg!(any(target_os = "macos", windows, target_os = "linux"));
 
 /// Said after "Could not keep this computer awake:".
 pub(super) const REFUSED: &str = "the system did not accept the request.";
@@ -42,6 +43,51 @@ mod os {
         fn drop(&mut self) {
             let _ = self.0.kill();
             let _ = self.0.wait();
+        }
+    }
+}
+
+#[cfg(windows)]
+mod os {
+    use windows::core::{w, PWSTR};
+    use windows::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows::Win32::System::Power::{PowerClearRequest, PowerCreateRequest, PowerRequestSystemRequired, PowerSetRequest};
+    use windows::Win32::System::SystemServices::POWER_REQUEST_CONTEXT_VERSION;
+    use windows::Win32::System::Threading::{POWER_REQUEST_CONTEXT_SIMPLE_STRING, REASON_CONTEXT, REASON_CONTEXT_0};
+
+    pub struct KeepAwake(HANDLE);
+
+    // SAFETY: a power request is a process-wide kernel handle; any thread may clear and close it.
+    unsafe impl Send for KeepAwake {}
+
+    impl KeepAwake {
+        pub fn acquire() -> anyhow::Result<Self> {
+            let why = w!("Mini's Relay is running");
+            let context = REASON_CONTEXT {
+                Version: POWER_REQUEST_CONTEXT_VERSION,
+                Flags: POWER_REQUEST_CONTEXT_SIMPLE_STRING,
+                Reason: REASON_CONTEXT_0 { SimpleReasonString: PWSTR(why.as_ptr() as *mut u16) },
+            };
+            // SAFETY: `context` and its static string outlive the call, which copies them.
+            let request = Self(unsafe { PowerCreateRequest(&context) }?);
+            // SAFETY: the handle was just made and is owned by `request`, which closes it if this fails.
+            unsafe { PowerSetRequest(request.0, PowerRequestSystemRequired) }?;
+            Ok(request)
+        }
+
+        /// A request that was set stays set until it is cleared.
+        pub fn is_active(&mut self) -> bool {
+            true
+        }
+    }
+
+    impl Drop for KeepAwake {
+        fn drop(&mut self) {
+            // SAFETY: the handle is owned by this guard and closed once.
+            unsafe {
+                let _ = PowerClearRequest(self.0, PowerRequestSystemRequired);
+                let _ = CloseHandle(self.0);
+            }
         }
     }
 }
@@ -184,7 +230,7 @@ mod os {
     pub(super) const PORTAL_HELD: u8 = HELD;
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
 mod os {
     pub struct KeepAwake;
     impl KeepAwake {
@@ -209,6 +255,19 @@ mod tests {
         drop(guard);
         // No process is left to hold an assertion after the guard is released.
         assert_eq!(unsafe { libc::kill(pid as i32, 0) }, -1);
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_power_request_is_accepted_and_released() {
+        let mut guard = KeepAwake::acquire().unwrap();
+        assert!(guard.is_active());
+        drop(guard);
+        KeepAwake::acquire().unwrap();
     }
 }
 
