@@ -37,7 +37,7 @@ import { hasStyle, planFocus, rulesOf, styleOf, type TryStep, tryLines } from ".
 import { armTries } from "./tries";
 import { type Accent, drawIcon, drawPicture } from "../draw/draw";
 import { type Art, applyArt, artIn, artWanted, EMPTY_ART, withoutArt } from "../draw/pictureArt";
-import { hueOf } from "../draw/tones";
+import { ACCESS_CODES, hueOf } from "@mini/draw";
 import { splitPointed } from "../point";
 import { type AskedUse, type CatalogAction, addedUses as addedCrossApp, catalogText, useProblems } from "./crossApp";
 import {
@@ -71,6 +71,8 @@ import { STEPS_ASK_CHANGE, STEPS_ASK_NEW, type StepsRead, stepReader, stripSteps
 import { approvalAsks } from "./reach";
 import { sanitize } from "./sanitize";
 import { sendProblems, sendsText } from "./sends";
+import { showProblems, showsText } from "./shows";
+import { watchText } from "./watch";
 import { type AppUse, addedUses as addedDeclaredUses, checkUses, effectiveUses, usesCapabilities } from "./uses";
 
 /** Options for one model request. `temperature` is `REQUEST_OPTIONS`; `thinking` is on for planning turns only. */
@@ -156,6 +158,8 @@ export interface TurnRequest {
    * false: a new app may not call it. An app that calls it already keeps it, and a change to it is told how it is called.
    */
   sends?: boolean;
+  /** Open things in their own app (Labs, `labsOpens`; core/app/shows.ts): the same for `mini.show`. */
+  shows?: boolean;
   /**
    * Asked before an app that reads from other apps' actions it did not read from before is kept, a new app included:
    * true is Allow, false is Not now, which drops the turn. Absent: it is kept (Mini's install review still asks).
@@ -209,7 +213,7 @@ export class ModelAccessError extends Error {
 }
 
 /** Error codes from `complete()` that mean the person must change a setting, not retry (plan-review 10). */
-export const ACCESS_CODES: ReadonlySet<string> = new Set(["capability_not_granted", "capability_not_declared", "denied_by_rule"]);
+export { ACCESS_CODES };
 
 export const PROGRESS = {
   reading: "Reading your request…",
@@ -378,7 +382,7 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
     // A new app's icon and first picture need only the plan, so they are drawn while the app is written and hold nothing up.
     const early = request.draw && !small && !app ? drawNew(request, brief, style ?? DEFAULT_STYLE) : undefined;
     // What a change may read from other apps, told only when its words name some of it, and how an app hands things to them.
-    const others = app ? otherApps(request) : sendsText(request.sends);
+    const others = app ? otherApps(request) : [watchText(brief), sendsText(request.sends), showsText(request.shows)].filter(Boolean).join("\n\n");
     let sent = app
       ? editMessages({ header: app.header, turns: app.turns.slice(0, app.head + 1) }, current, ask, request.appNotes, {
           limit: sourceLimit(request.contextWindow),
@@ -599,7 +603,8 @@ async function withDrawings(request: TurnRequest, candidate: Candidate, asked: r
 /** What a planner or a change is told of the person's other apps: what may be read (for a change, only what its words name), and how to add to them. */
 function otherApps(request: TurnRequest): string {
   const app = request.draft.app;
-  return [catalogText(request.actions, request.ask, Boolean(app), !app), sendsText(request.sends, app?.html)].filter(Boolean).join("\n\n");
+  const reads = catalogText(request.actions, request.ask, Boolean(app), !app);
+  return [reads || watchText(app?.html), sendsText(request.sends, app?.html), showsText(request.shows, app?.html)].filter(Boolean).join("\n\n");
 }
 
 /**
@@ -940,6 +945,7 @@ async function inspectOnce(request: TurnRequest, candidate: Candidate): Promise<
   const errors: RepairProblem[] = checked.filter((problem) => problem.severity === "error").map(({ severity: _severity, ...problem }) => problem);
   errors.push(...useProblems(candidate.html, request.actions, request.draft.app?.html));
   errors.push(...sendProblems(candidate.html, request.sends, request.draft.app?.html));
+  errors.push(...showProblems(candidate.html, request.shows, request.draft.app?.html));
   errors.push(...checkUses(candidate.html, candidate.header.uses, candidate.useProblems));
   const warnings = (keep: (code: string) => boolean) =>
     checked.filter((problem) => problem.severity === "warn" && keep(problem.code)).map(({ severity: _severity, ...problem }) => problem);

@@ -13,7 +13,7 @@ import { Main, meterScale } from "../src/ui/Main";
 
 const voice = vi.hoisted(() => ({ state: null as unknown as VoiceSessionState, call: (async () => undefined) as (...a: unknown[]) => Promise<unknown>, kv: new Map<string, unknown>() }));
 vi.mock("@mini/sdk", () => ({ mini: {
-  on: () => () => {}, activities: { onOpen: () => () => {} },
+  context: { workspace: "local:mine" }, on: () => () => {}, activities: { onOpen: () => () => {} },
   app: async () => null, cap: async () => [], invoke: async () => ({ status: "denied" }),
   kv: { get: async (k: string) => voice.kv.get(k), set: async () => undefined, compareExchange: async (k: string, _was: unknown, v: unknown) => { voice.kv.set(k, v); return true; } },
   ui: { setTitle: () => {}, toastError: () => {}, openView: async () => undefined },
@@ -254,6 +254,13 @@ describe("a first look", () => {
     await act(() => render(null, el)); el.remove();
     const later = await mount({ history: [{ id: "h1", text: "Hello", at: Date.now(), agent: "done", reply: "" }] });
     expect(later.querySelectorAll(".starter, .lead")).toHaveLength(0);
+  });
+  it("is not for somebody who keeps requests of their own: those come next instead, also with nothing recent", async () => {
+    voice.kv.set("voice.often", ["What is on today"]);
+    const el = await mount({});
+    voice.kv.delete("voice.often");
+    expect(el.querySelectorAll(".starter, .lead")).toHaveLength(0);
+    expect([...el.querySelectorAll("h2")].map((h) => h.textContent)).toEqual(["Ask often"]);
   });
 });
 

@@ -176,6 +176,28 @@ describe("the colour bar on its own", () => {
     }
   });
 
+  it("on a crowded board stands where it hides least, and a line counts for less than a shape", () => {
+    const S = "a" as ShapeId;
+    const line = { kind: "connector", parent: { id: "root", pos: "V" }, from: { x: 0, y: 305 }, to: { x: 700, y: 340 }, route: "straight", fromHead: "none", toHead: "arrow", stroke: "neutral" } as Shape;
+    const around = (below: Shape, box: BoxShape) => {
+      const doc = new Map<ShapeId, Shape>([[S, rect({ x: 300, y: 200 })], ["n" as ShapeId, rect({ x: 200, y: 60, w: 300, h: 130 })], ["l" as ShapeId, rect({ x: 60, y: 200, w: 230 })], ["r" as ShapeId, rect({ x: 410, y: 200, w: 300 })], ["b" as ShapeId, below]]) as Doc;
+      const { stage } = mount({ doc, bounds: (id) => (id === ("b" as ShapeId) ? box : doc.get(id) as BoxShape), selection: [S], near: () => [...doc.keys()] });
+      return stage.querySelector<HTMLElement>(".colour-bar");
+    };
+    Object.defineProperties(HTMLElement.prototype, { clientWidth: { configurable: true, get: () => 800 }, clientHeight: { configurable: true, get: () => 600 } });
+    try {
+      // The note above would be hidden along the whole bar; the one below only at its top edge.
+      const low = rect({ x: 200, y: 340, w: 300 });
+      expect(around(low, low)?.hasAttribute("data-below")).toBe(true);
+      const full = rect({ x: 200, y: 305, w: 300 });
+      expect(around(full, full)?.hasAttribute("data-below")).toBe(false);
+      expect(around(line, rect({ x: 0, y: 305, w: 700, h: 35 }))?.hasAttribute("data-below")).toBe(true);
+    } finally {
+      delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
+      delete (HTMLElement.prototype as { clientHeight?: number }).clientHeight;
+    }
+  });
+
   it("does not cover the name of the frame the selection is in, while there is room elsewhere", () => {
     const F = "f" as ShapeId, A = "a" as ShapeId;
     const at = (x: number) => {
@@ -212,6 +234,15 @@ describe("the colour bar on its own", () => {
     act(() => { sticky.querySelector<HTMLButtonElement>('button[aria-label="Purple"]')?.click(); });
     expect(localStorage.getItem("canvas.stickyColour")).toBe("private");
     localStorage.removeItem("canvas.stickyColour");
+  });
+
+  it("leaves a locked shape its colour: not there for one alone, and passing it by among others", () => {
+    const some = new Map<ShapeId, Shape>([["a" as ShapeId, { ...rect({ x: 100, y: 200 }), locked: true } as Shape], ["b" as ShapeId, rect({ x: 300, y: 200 })]]) as Doc;
+    const bounds = (id: ShapeId) => some.get(id) as BoxShape | undefined;
+    expect(mount({ doc: some, bounds }).stage.querySelector(".colour-bar")).toBeNull();
+    const { stage, commit } = mount({ doc: some, bounds, selection: ["a" as ShapeId, "b" as ShapeId] });
+    act(() => { stage.querySelector<HTMLButtonElement>('[data-fill="danger"]')?.click(); });
+    expect(commit).toHaveBeenCalledWith([expect.objectContaining({ id: "b" })]);
   });
 
   it("is not shown when off (read-only, presenting, typing), with nothing selected, or for text alone", () => {

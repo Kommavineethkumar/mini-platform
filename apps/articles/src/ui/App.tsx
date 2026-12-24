@@ -238,7 +238,7 @@ export function App() {
         if (at >= 0) to?.click();
         return;
       }
-      const at = all.indexOf(document.activeElement as HTMLElement), stop = all.findIndex((r) => r.tabIndex === 0);
+      const here = document.activeElement as HTMLElement | null, at = all.indexOf((here?.closest(".row-end")?.closest(".row")?.querySelector("[data-row]") ?? here) as HTMLElement), stop = all.findIndex((r) => r.tabIndex === 0);
       const to = at >= 0 ? all[Math.max(0, Math.min(all.length - 1, at + by))] : all[Math.max(0, stop)];
       to?.focus({ preventScroll: true });
       to?.closest(".row")?.scrollIntoView?.({ block: "nearest" });

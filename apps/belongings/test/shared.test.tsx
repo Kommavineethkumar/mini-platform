@@ -521,6 +521,28 @@ it("opens the thing a teammate sent, or says that it is gone", async () => {
   expect(text()).toContain("That thing is no longer shared.");
 });
 
+describe("the shared things with the keyboard alone", () => {
+  it("are one stop for Tab, with the arrows, Home and End between them, and the keyboard stays when a thing goes", async () => {
+    vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
+    for (const [i, name] of ["Camera", "Drill", "Ladder", "Projector"].entries()) team.put("u1", `i:${i}`, { ...drill, name });
+    await mount();
+    await press("Studio");
+    const rows = () => [...root.querySelectorAll<HTMLElement>(".bl-card button")], stops = () => rows().filter((b) => b.tabIndex === 0);
+    const key = (k: string) => does(() => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
+    expect(rows()).toHaveLength(4);
+    expect(stops()).toHaveLength(1);
+    rows()[0]?.focus();
+    await key("End");
+    expect(stops()).toEqual([rows()[3]]);
+    expect(document.activeElement).toBe(rows()[3]);
+    await key("Home"); await key("ArrowDown");
+    expect(document.activeElement).toBe(rows()[1]);
+    await does(() => { team.drop("i:1"); });
+    expect(document.activeElement?.textContent).toContain("Ladder");
+    vi.restoreAllMocks();
+  });
+});
+
 describe("told at once", () => {
   const behind = () => does(() => shell.front?.(false));
   it("says what is for me while another app is in front, and opens the thing", async () => {

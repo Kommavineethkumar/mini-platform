@@ -156,11 +156,11 @@ function Body({ fit, now, hour12, goesBy, thisWeek }: Common & { goesBy: string;
 /** One quiet line for an app that did not say what it has. What the other one has is listed all the same. */
 function Unread({ board = "ok", notes = "ok", retry }: { board?: BoardState | undefined; notes?: BoardState | undefined; retry: () => void }) {
   const said = [
-    board === "missing" ? "Board is not installed here, so there are no tasks to fit."
+    board === "missing" ? "Board is not installed or is turned off, so there are no tasks to fit."
       : board === "denied" ? "Schedule isn’t allowed to read Board tasks."
       : board === "failed" ? "The Board did not answer, so its tasks cannot be listed right now." : "",
     // One permission covers both apps, and one missing beside the other needs no second sentence.
-    notes === "missing" && board === "ok" ? "Notes is not installed here, so only Board tasks are listed."
+    notes === "missing" && board === "ok" ? "Notes is not installed or is turned off, so only Board tasks are listed."
       : notes === "denied" && board !== "denied" ? "Schedule isn’t allowed to read to-dos in Notes."
       : notes === "failed" ? "Notes did not answer, so its to-dos are not listed." : "",
   ].filter(Boolean);

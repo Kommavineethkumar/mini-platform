@@ -54,8 +54,8 @@ const name = (el: Element): string =>
 describe("first open", () => {
   it("is alive at once: a blueprint, a live manifest, a preview and no empty state", async () => {
     await open();
-    expect(root.querySelectorAll('[aria-label="Blueprint"] [role="radio"]').length).toBe(6);
-    expect(root.querySelector('[role="radiogroup"][aria-label="Blueprint"] [aria-checked="true"]')!.textContent).toContain("Focus timer and notes");
+    expect(root.querySelectorAll('[aria-label="Template"] [role="radio"]').length).toBe(6);
+    expect(root.querySelector('[role="radiogroup"][aria-label="Template"] [aria-checked="true"]')!.textContent).toContain("Focus timer and notes");
     await go("Code");
     await vi.waitFor(() => { expect(root.querySelector("textarea.code")).toBeTruthy(); expect(root.querySelector("iframe")).toBeTruthy(); });
     expect((root.querySelector("textarea.code") as HTMLTextAreaElement).value).toContain("mini.ready()");

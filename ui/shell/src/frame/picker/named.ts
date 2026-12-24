@@ -5,7 +5,7 @@ import { KIND_TITLE, titleMatch, type PaletteItem, type PaletteKind } from "../.
 import type { PaletteGroup } from "../palette/bar";
 
 /** The kinds that move up, in this order when they are named equally well, and how many rows of each. */
-const LIFTED: ReadonlyMap<PaletteKind, number> = new Map([["tab", 5], ["recent", 3], ["note", 3], ["file", 3], ["document", 3], ["event", 3], ["live", 3], ["notebook", 3], ["chat", 3], ["thing", 3], ["shared", 4]]);
+const LIFTED: ReadonlyMap<PaletteKind, number> = new Map([["tab", 5], ["recent", 3], ["note", 3], ["file", 3], ["document", 3], ["event", 3], ["live", 3], ["notebook", 3], ["chat", 3], ["thing", 3], ["teampage", 3], ["shared", 4]]);
 const FIRST: ReadonlySet<string> = new Set(["calc", "quicklink"]);
 export const namedGroupKey = (kind: PaletteKind): string => `${kind}:named`;
 

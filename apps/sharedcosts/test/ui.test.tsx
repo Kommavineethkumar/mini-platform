@@ -178,6 +178,47 @@ describe("a cost", () => {
     await enter();
     expect(rows()).toEqual(["LunchYou paid, for everyone, by parts₹100"]);
   });
+  it("is split by who had what, with the tip on top shared by how much each had", async () => {
+    await goa();
+    await open();
+    await press("Add a cost");
+    await type("What for", "Dinner");
+    await press("Items");
+    await type("Item 1, what it was", "Pizza");
+    await type("Item 1, price (₹)", "600");
+    await pressIn("item.0", "Me");
+    await pressIn("item.0", "Ana");
+    await press("Add an item");
+    expect(document.activeElement).toBe(control("Item 2, what it was"));
+    await type("Item 2, what it was", "Wine");
+    await type("Item 2, price (₹)", "400");
+    await press("Set the amount to ₹1,000");
+    await type("Amount (₹)", "1100");
+    expect(said()).toBe("Choose who had Wine.");
+    await pressIn("item.1", "Ben");
+    expect(lines(".comes-to .facts > div")).toEqual(["Me₹330", "Ana₹330", "Ben₹440"]);
+    expect(document.querySelector(".comes-to > p")?.textContent).toBe("The bill is ₹100 more than the items, like tax or a tip. That is shared by how much each had.");
+    await enter();
+    expect(rows()).toEqual(["DinnerYou paid, for you, Ana and Ben, by who had what₹1,100"]);
+    await press(/^Dinner/);
+    expect((control("Item 2, what it was") as HTMLInputElement).value).toBe("Wine");
+    await press("Remove Pizza");
+    expect(lines(".comes-to .facts > div")).toEqual(["Ben₹1,100"]);
+    expect(document.activeElement?.closest("fieldset.item")).not.toBeNull();
+  });
+  it("goes to the item that is not complete when it is saved too early", async () => {
+    await goa();
+    await open();
+    await press("Add a cost");
+    await type("What for", "Dinner");
+    await type("Amount (₹)", "100");
+    await press("Items");
+    await type("Item 1, what it was", "Soup");
+    await enter();
+    expect(said()).toBe("Type what Soup cost.");
+    await new Promise((r) => setTimeout(r, 5));
+    expect(document.activeElement).toBe(control("Item 1, what it was"));
+  });
   it("is paid by several, in another currency at the rate the person types, with both numbers in the list", async () => {
     await goa();
     await open();
