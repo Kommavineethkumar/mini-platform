@@ -25,7 +25,8 @@ Tried on 2026-12-24 in Mini's real window, with a workspace admin and two member
 1. **Who gets it:** everyone in the workspace (or the open project), or only people the sender chooses.
 2. **What they get:** the app only, or the app and its records. These are different things, so the window always says which.
    "And its records" shares the app, then opens it on its own question (`builder-team-data.md`); the person still presses Share there.
-3. **Share.** Someone who may not let an app in presses **Ask to share** instead.
+3. **Share.** A member may share their own app in their own workspace. Where the organisation wants an admin asked first, or an
+   admin said no to the app before, it says **Ask to share** or waits for that yes.
 
 The people it is for find it in the inbox, "Asha shared an app with you", and on top of the Library under **Shared with you**. From
 the inbox one press adds it, for that person only, and the end offers Open. An app that asks for a permission shows its review first.
@@ -70,13 +71,13 @@ the inbox one press adds it, for that person only, and the end offers Open. An a
 - Chosen people are at most 50, and in the same workspace or project. For anyone else there is the file.
 - Records are shared with the whole workspace, never with chosen people only. The window says so where it matters.
 - A file cannot be taken back and has no updates.
-- A member needs an admin's yes, although D26 and D31 say a member may share within their team alone. See below.
+- The switch that asks an admin first (`memberShare: false`) has no row in Settings yet; it is set with the publishing policy.
 
 ## Other ways, and what a switch would take
 
 | Way | For | Against | To switch later |
 | --- | --- | --- | --- |
-| **Listings with people, an admin lets a member's app in** (this) | Nothing new to trust; the same checks as every other app | A member waits for an admin | |
-| A member shares alone in their workspace, as D26 and D31 say | No waiting | Apps nobody else looked at reach the whole workspace, though each person still chooses to add one | Easy: one policy. It loosens a permission, so it is the owner's call |
+| **Listings with people; a member shares alone in their workspace** (this, D154) | No waiting, as D26 and D31 say | Apps nobody else looked at reach the whole workspace, though each person still chooses to add one | |
+| An admin lets every member's app in | Someone looks first | A member waits for an admin | Easy: `memberShare: false` in the publishing policy |
 | A link anyone can open | Simplest for people outside | Code from a stranger, one press away; needs signing and a public Portal first | Large |
 | Updates by themselves | Nobody runs an old version | An app could change under someone's hands | Moderate; the update rules exist (`updates`) |

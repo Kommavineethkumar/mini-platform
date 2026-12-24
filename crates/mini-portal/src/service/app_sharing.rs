@@ -109,6 +109,23 @@ pub fn replace_older(tx: &mut Tx<'_>, l: &Listing) -> MiniResult<()> {
     Ok(())
 }
 
+/// Whether a member may share this app alone, besides being let to share in the scope: it is their own, not another person's the
+/// org also publishes, and the last answer an approver gave about it there was not a no. After a no, or a block, an approver
+/// says yes first.
+pub fn own_and_not_refused(tx: &mut Tx<'_>, user: &User, package_id: &str, kind: ScopeKind, scope: &str) -> MiniResult<bool> {
+    if tx.package_by_id(package_id)?.is_none_or(|p| p.publisher_user_id != user.id) {
+        return Ok(false);
+    }
+    let last = tx
+        .listings_for_package(package_id)?
+        .into_iter()
+        .filter(|l| l.scope_kind == kind && l.scope_id.as_deref() == Some(scope))
+        .filter(|l| matches!(l.status, ListingStatus::Approved | ListingStatus::Rejected | ListingStatus::Blocked))
+        .filter(|l| l.decided_by.as_deref().is_some_and(|by| by != user.id))
+        .max_by_key(|l| l.decided_at);
+    Ok(last.is_none_or(|l| l.status == ListingStatus::Approved))
+}
+
 /// Tells the people an approved listing is for, once per app: someone who could already get it hears of new versions as updates.
 pub fn tell_shared(tx: &mut Tx<'_>, l: &Listing) -> MiniResult<()> {
     let (Some(org), Some(scope)) = (l.org_id.clone(), l.scope_id.clone()) else { return Ok(()) };

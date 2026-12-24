@@ -5350,14 +5350,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.17.0",
-    "sha256": "62c2aff13b9998dccf265c9437e107d74e15a4aa6a48ba6da569fefbf133b969",
-    "size": 1237390,
+    "version": "1.18.0",
+    "sha256": "7f83f4f13321613e643434abb73a3cf4c16a02ca4a65ce25b449afb4cf48a071",
+    "size": 1243891,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.17.0",
+      "version": "1.18.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -7764,7 +7764,7 @@
         {
           "id": "browser.card.suggest.v1",
           "title": "Suggest a live card",
-          "description": "Suggests a live card for a website open in one of the person's own tabs: the few facts to show when they rest on that tab in the sidebar. Read the page first, then give each part a short label and the exact words the page shows for it now. The card opens filled in for the person, who saves or closes it. Nothing is saved by this action. Works only while Live cards for websites is on in Settings › Labs.",
+          "description": "Suggests a live card for a website open in one of the person's own tabs: the few parts of the page to show when they rest on that tab in the sidebar. Read the page first, then give each part a short label and the exact words the page shows for it now. The card opens filled in for the person, who saves or closes it. Nothing is saved by this action. Works only while Live cards for websites is on in Settings › Labs.",
           "input": {
             "type": "object",
             "properties": {
@@ -7793,7 +7793,12 @@
                     "text": {
                       "type": "string",
                       "maxLength": 400,
-                      "description": "The exact words the page shows for it now."
+                      "description": "The exact words the page shows for it now. For a larger part, its first words."
+                    },
+                    "to": {
+                      "type": "string",
+                      "maxLength": 400,
+                      "description": "For a larger part, such as a whole panel: its last words. The card then shows everything from text to here."
                     }
                   },
                   "required": [
@@ -7801,6 +7806,14 @@
                     "text"
                   ]
                 }
+              },
+              "look": {
+                "type": "string",
+                "enum": [
+                  "page",
+                  "facts"
+                ],
+                "description": "page (the default) shows the parts as the site draws them; facts shows only their words and numbers."
               },
               "runId": {
                 "type": "string",
