@@ -46413,8 +46413,57 @@
           },
           "sideEffect": "external",
           "handler": "worker"
+        },
+        {
+          "id": "portal.launcher.search.v1",
+          "title": "Find in your organisation in the launcher",
+          "description": "Projects, people and shared pages of your organisation as a screen of Mini's launcher. Answers only you, from Mini's own search; an agent or another app gets nothing.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "screen": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "screen"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
         }
       ],
+      "launcher": {
+        "commands": [
+          {
+            "id": "find",
+            "title": "Find in your organisation",
+            "subtitle": "Projects, people and shared pages",
+            "icon": "org",
+            "keywords": [
+              "project",
+              "people",
+              "person",
+              "teammate",
+              "colleague",
+              "workspace",
+              "shared page",
+              "snapshot",
+              "portal"
+            ],
+            "mode": "screen",
+            "action": "portal.launcher.search.v1"
+          }
+        ]
+      },
       "provides": [
         {
           "id": "kept.items",
