@@ -3,7 +3,10 @@
 // personal workspace has none of this.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, isCollabPermissionError, mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
-import { addName, Button, Dialog, Disclosure, ErrorNote, Field, Icon, IconButton, PickContact, Pill, useCollabRoom } from "@mini/kit";
+import { addName, Button, Dialog, Disclosure, ErrorNote, Field, Icon, IconButton, PickContact, Pill, useCollabRoom, useListMotion } from "@mini/kit";
+import { useParts } from "./partsMotion";
+import type { Away } from "./away";
+import type { KeptTime } from "./kept";
 import type { SharedBusy } from "./busy";
 import { LOOK_DAYS, clashSaid, slotLabel, timesThatSuit, type Clash } from "./findTime";
 import type { WorkHours } from "./workHours";
@@ -170,19 +173,21 @@ export function WhichTimeLine({ which, onOpen }: { which: WhichTime; onOpen: (id
     reveal.current = false;
     list.current?.querySelectorAll<HTMLElement>("button")[FEW]?.focus();
   }, [all]);
+  const rows = [...which.open.filter((t) => t.asksMe), ...which.open.filter((t) => t.mine)];
+  // One more is shown rather than a button for one.
+  const cut = !all && rows.length > FEW + 1 ? FEW : rows.length;
+  // A question that was answered or withdrawn leaves the line, and the ones under it, and the schedule, slide up.
+  useListMotion(list, rows.slice(0, cut).map((t) => t.id), { ready: which.state === "ready" });
   if (which.state === "failed") return (
     <div class="which-line"><p class="which-say" role="status">Questions about which time suits could not be loaded.</p><Button size="sm" onClick={which.retry}>Try again</Button></div>
   );
-  const rows = [...which.open.filter((t) => t.asksMe), ...which.open.filter((t) => t.mine)];
   if (rows.length === 0) return null;
-  // One more is shown rather than a button for one.
-  const cut = !all && rows.length > FEW + 1 ? FEW : rows.length;
   return (
     <section class="which-line" aria-label="Which time suits">
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets. */}
       <ul role="list" ref={list}>
         {rows.slice(0, cut).map((t) => (
-          <li key={t.id}>
+          <li key={t.id} data-flip-key={t.id}>
             <Icon name={t.mine ? "cal" : "mail"} size={14} />
             <span class="which-row">
               {t.mine ? <>You asked which time suits: <bdi class="which-title">{t.title}</bdi><span class="which-say"> · {t.pending ? "not sent yet, it goes out when you are back online" : progressSaid(t)}</span></>
@@ -306,6 +311,10 @@ export function WhichTimeDialog({ which, tally, made, me, now, hour12, busyThen,
 
   // What this window is doing itself is not news to it: the question stays until the dialog closes.
   const t = tally ?? (working ? last.current : undefined);
+  // The question about a time in use opens under that time, and an answer can add a line of names: the times under it slide.
+  const times = useRef<HTMLUListElement>(null);
+  useListMotion(times, t?.times.map((x) => String(x.start)) ?? [], { layout: `${sure}/${all}/${JSON.stringify(t?.choices)}` });
+  useParts(root, { [`sure/${sure}`]: sure !== null && ".which-sure" });
   const title = last.current?.title ?? "Which time suits";
   if (!t) {
     const asker = last.current?.asker;
@@ -359,12 +368,12 @@ export function WhichTimeDialog({ which, tally, made, me, now, hour12, busyThen,
           {waiting && <p class="which-say">{waiting}</p>}
         </div>
         {/* biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets. */}
-        <ul role="list" class="which-times">
+        <ul role="list" ref={times} class="which-times">
           {t.times.map((x, i) => {
             const label = `${ids}-${i}`;
             const clashes = x.passed ? [] : canChoose ? busyThen([me, ...which.invited(t, x.start)], x) : canAnswer ? busyThen([me], x) : [];
             return (
-              <li key={x.start} class={`which-time${x.passed ? " passed" : ""}`}>
+              <li key={x.start} data-flip-key={String(x.start)} class={`which-time${x.passed ? " passed" : ""}`}>
                 <div class="which-when">
                   <h3 id={label}>{slotLabel(x, now, hour12)}</h3>
                   {x.best && <Pill kind="ok" icon="check">{best.length > 1 ? "Equally good" : allAnswered(t) ? "Best" : "Best so far"}</Pill>}
@@ -413,6 +422,9 @@ export interface AskTimesProps {
   audience: string;
   stored: Stored[];
   shared: readonly SharedBusy[];
+  away: readonly Away[];
+  /** What the team keeps free of meetings. */
+  kept: readonly KeptTime[];
   now: number;
   hour12: boolean;
   /** The person's own working hours (workHours.ts), for the times it starts out with. */
@@ -423,7 +435,7 @@ export interface AskTimesProps {
   onBack: (typed: Pick<Draft, "title" | "people">) => void;
 }
 
-export function AskTimesDialog({ draft, chosen, me, known, audience, stored, shared, now, hour12, hours, busyThen, onAsk, onBack }: AskTimesProps) {
+export function AskTimesDialog({ draft, chosen, me, known, audience, stored, shared, away, kept, now, hour12, hours, busyThen, onAsk, onBack }: AskTimesProps) {
   const length = chosen.end - chosen.start;
   const [title, setTitle] = useState(draft.title);
   const [names, setNames] = useState(draft.people);
@@ -431,7 +443,7 @@ export function AskTimesDialog({ draft, chosen, me, known, audience, stored, sha
   /** The next times nobody asked is known to be busy, from a day on. */
   const openFrom = (day: number) => {
     const from = Math.max(startOfDay(now), day);
-    return timesThatSuit({ occurrences: expandEvents(stored, { start: from, end: addDays(from, LOOK_DAYS) }), shared, people: [me, ...invited], me, length, fromDay: from, now, hours });
+    return timesThatSuit({ occurrences: expandEvents(stored, { start: from, end: addDays(from, LOOK_DAYS) }), shared, away, kept, people: [me, ...invited], me, length, fromDay: from, now, hours });
   };
   const nextKey = useRef(0);
   const rowOf = (start: number): Row => ({ key: nextKey.current++, date: dateInput(start), start: timeInput(start) });
@@ -458,6 +470,7 @@ export function AskTimesDialog({ draft, chosen, me, known, audience, stored, sha
     inputs?.[Math.min(focusRow.current, inputs.length - 1)]?.focus();
     focusRow.current = null;
   }, [rows]);
+  useListMotion(list, rows.map((r) => String(r.key)));
 
   const at = rows.map((r) => {
     const day = dayOfInput(r.date), minute = minuteOfInput(r.start);
@@ -514,7 +527,7 @@ export function AskTimesDialog({ draft, chosen, me, known, audience, stored, sha
               const wrong = problem && (tried || start !== null) ? problem : undefined;
               const clashes = start && !problem ? busyThen([me, ...invited], { start, end: start + length }) : [];
               return (
-                <li key={r.key}>
+                <li key={r.key} data-flip-key={String(r.key)}>
                   <div class="which-fields">
                     <Field ariaLabel={`Time ${i + 1}, date`} type="date" value={r.date} onInput={(date) => patch(r.key, { date })} invalid={!!wrong} describedBy={`which-row-${r.key}`} disabled={asking} />
                     <Field ariaLabel={`Time ${i + 1}, starts`} type="time" value={r.start} onInput={(v) => patch(r.key, { start: v })} invalid={!!wrong} describedBy={`which-row-${r.key}`} disabled={asking} />

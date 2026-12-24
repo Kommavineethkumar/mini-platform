@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.bills",
   "name": "Bills",
-  "version": "0.24.0",
+  "version": "0.26.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -45,7 +45,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Write a payment into Spending when you ask for it, show the time you set aside for a bill in Schedule, and have the Browser watch a price page you linked",
+      "reason": "Write a payment into Spending when you ask for it, show the time you set aside for a bill in Schedule, have the Browser watch a price page you linked, and tell Recipes when you add a bill, for a routine you set to run then",
       "actions": [
         "spending.add.v1",
         "spending.linked.v1",
@@ -55,7 +55,8 @@
         "browser.watch.create.v1",
         "browser.watch.edit.v1",
         "browser.watch.remove.v1",
-        "browser.prices.read.v1"
+        "browser.prices.read.v1",
+        "recipes.trigger.event.v1"
       ]
     },
     {

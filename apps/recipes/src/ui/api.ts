@@ -25,13 +25,15 @@ import {
   defaultCatchUp,
   type ListPart,
 } from "../core";
+import { isLookedFor } from "../appLooks";
 
 import type { Answer } from "../asking";
 import { tellWaiting } from "../waitingRuns";
 import { isCalendarKind } from "../calendar";
 import { onceMissedWords, onceOver } from "../once";
+import { ended } from "../skip";
 import { chainProblem, mayOf } from "../chain";
-import { FINISHED } from "../events";
+import { FINISHED, knownEvent } from "../events";
 import { type DeletedItem, deletedItems, deletedReason } from "../recentlyDeleted";
 import { KEPT_RECIPE, type KeptRoutine } from "../undo";
 import { type EarlierVersion, earlierVersions } from "../versions";
@@ -199,10 +201,11 @@ export const api = {
       // Rows carry their history and host entry for display; only the routine itself is stored.
       const { history: _h, host: _s, held: _p, ...r } = row as Routine & { history?: unknown; host?: unknown; held?: unknown };
       if (r.enabled) { delete r.pausedReason; delete r.ranOnce; }
+      if (r.enabled && ended(r, Date.now())) { delete r.endsAt; delete r.cover; }
       // A deleted one-time routine put back after its day has nothing to run for: it comes back off, and says so.
       if (r.enabled && onceOver(r, Date.now())) { r.enabled = false; r.pausedReason = onceMissedWords(r, Date.now()); }
       // Checked against what is there now, whatever the sheet knew: another window may have made the other half of a circle.
-      if (r.enabled && r.triggerOnEvent === FINISHED) {
+      if (r.enabled && (r.triggerOnEvent === FINISHED || knownEvent(r.triggerOnEvent)?.causes)) {
         const circle = chainProblem(r, await api.routines(), mayOf(await api.list()));
         if (circle) throw new Error(circle);
       }
@@ -219,7 +222,8 @@ export const api = {
         await (before ? mini.cap("schedule", "set", hostSchedule(before)) : mini.cap("schedule", "remove", { id: r.id })).catch(() => {});
         throw e;
       }
-      if (before?.when) await arm(r.id).catch(() => {}); // it has a time now: what it waited for is let go
+      // It has a time now, or waits for something else: what it waited for is let go. And one that Recipes looks for is looked for.
+      if (before?.when || isLookedFor(r) || isLookedFor(before)) await arm(r.id).catch(() => {});
       return res.schedule;
     } finally { savingRoutines.delete(id); }
   },
@@ -290,7 +294,7 @@ export const api = {
     const was = await mini.kv.get<Routine>(KEY.routine + id).catch(() => null);
     await mini.kv.delete(KEY.routine + id);
     await mini.kv.delete(KEY.history + id);
-    if (was?.when) await arm(id).catch(() => {}); // it is gone, so this only tidies up (the worker does it later otherwise)
+    if (was?.when || was?.triggerOnEvent) await arm(id).catch(() => {}); // it is gone, so this only tidies up (the worker does it later otherwise)
   },
 };
 

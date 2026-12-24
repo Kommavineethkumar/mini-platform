@@ -138,8 +138,8 @@ export default defineConfig({
   server: { proxy: PROXY },
   test: {
     environment: "node",
-    // A working `localStorage` for the DOM tests on every Node version (see the file).
-    setupFiles: ["@mini/types/testStorage.ts"],
+    // A working `localStorage` for the DOM tests on every Node version, and no read shared from one test to the next (see the files).
+    setupFiles: ["@mini/types/testStorage.ts", "./src/testReads.ts"],
     include: ["src/**/*.test.ts"],
     // `ownReferer`'s tests live in this file. Vitest's default exclude names every tool's config file, this one
     // included; keep the defaults and let only `vite.config.*` through.

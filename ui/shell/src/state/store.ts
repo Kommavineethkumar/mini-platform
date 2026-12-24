@@ -77,6 +77,7 @@ import { parseOpenContext } from "./bridgeMsg";
 import { PREVIEW } from "./packPreview";
 import { startSwitchTimer } from "./switchTiming";
 import { setAppLookup } from "./askWords";
+import { readAnew } from "./sameRead";
 
 // ------------------------------------------------------------------ small persistence helpers
 const ls = {
@@ -1087,7 +1088,7 @@ export function openView(req: OpenRequest): string | null {
   const r = lOpen(
     layout.value,
     { appId: req.appId, viewId: viewId!, slot, params: req.params, newInstance: req.newInstance || named, id: reuse ?? (isRuntimeWindow ? runtimeItemId() : undefined) },
-    { focusedId: focusedId.value, placement: req.placement ?? (req.newInstance ? "beside" : undefined), column: req.column, index: req.index },
+    { focusedId: focusedId.value, placement: req.placement ?? (req.newInstance ? "beside" : undefined), column: req.column, index: req.index, ...(req.arrive ? { full: { panes: maxPanes.value, stays: focusedId.value } } : {}) },
   );
   if (!r.id) return null;
   // Opening a view that is already open re-focuses it; its running iframe read `init.view.params` once, so hand it the new ones.
@@ -2285,6 +2286,7 @@ export function handleEvent(ev: MiniEvent) {
   if (ev.type === "settings.changed" || ev.type === "data.restored" || ev.type === "events.lagged") {
     invalidateCoreSettingsCache();
   }
+  if (ev.type.startsWith("portal.") || ev.type === "events.lagged") readAnew(); // before the taps: they read again
   for (const tap of eventTaps) { try { tap(ev); } catch (e) { console.warn("[mini] event tap failed", e); } }
   if (ev.type !== "view.open.here") forwardHostEvent(ev);
   switch (ev.type) {

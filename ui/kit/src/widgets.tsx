@@ -379,7 +379,7 @@ function ListView({ d, act, max: room, now, form, under, wraps, count = true, un
       {/* One line for both: the rows held back here, and the ones the app did not send. */}
       {(held > 0 || more > 0) && (
         <li key="more" class="wv-li wv-more-li">
-          {held > 0 && unfold && <button type="button" class="wv-more wv-more-b num" aria-expanded={unfold.open} onClick={(e) => { e.stopPropagation(); unfold.toggle(); }}>{unfold.open ? "Show fewer" : `Show ${wgNumber(held)}${more > 0 ? ` of ${wgNumber(held + more)}` : ""} more`}</button>}
+          {held > 0 && unfold && <button type="button" class="wv-more wv-more-b num" aria-expanded={unfold.open} onClick={(e) => { e.stopPropagation(); unfold.toggle(); }}>{unfold.open ? "Show fewer" : `Show ${wgNumber(held)} more`}</button>}
           {!(held > 0 && !unfold?.open) && <More n={more} />}
         </li>
       )}

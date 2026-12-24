@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { parseActivityCall } from "@mini/sdk/activities";
-import { BREAK_KEY, breakNow, readBreak } from "../src/takeBreak";
+import { BREAK_KEY, breakNow, justEnded, readBreak } from "../src/takeBreak";
 import worker from "../src/worker";
 
 const MIN = 60_000, T0 = new Date(2026, 5, 3, 10).getTime();
@@ -92,4 +92,13 @@ it("refuses a length a break cannot have and another workspace, and works withou
 it("reads only what is a break", () => {
   for (const raw of [null, "x", {}, { until: "1", minutes: 5 }, { until: 1, minutes: 500 }]) expect(readBreak(raw)).toBeNull();
   expect(breakNow({ until: T0, minutes: 5 }, T0)).toBeNull();
+});
+
+it("a block has just ended for a quarter of an hour, by when it ran out and not by when the computer woke to write it down", () => {
+  const ago = (min: number) => new Date(T0 - min * MIN).toISOString();
+  expect([0, 14, 15, 300].map((m) => justEnded({ completedAt: ago(m), endsAt: ago(m - 10) }, T0))).toEqual([true, true, false, false]);
+  expect(justEnded({ completedAt: ago(0), endsAt: ago(600) }, T0)).toBe(false);
+  // Finished from a pause: its first end passed long ago and says nothing.
+  expect(justEnded({ completedAt: ago(1), endsAt: ago(60), remainingMs: 5 * MIN }, T0)).toBe(true);
+  expect(justEnded({}, T0)).toBe(true);
 });

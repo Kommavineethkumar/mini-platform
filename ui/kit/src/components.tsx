@@ -12,6 +12,7 @@ import { useFreeOfArrivals } from "./freeOverlay";
 import { useFootClear } from "./keepClear";
 import { useQuietTitles } from "./quietTitles";
 import { menuState, popups, type FocusableLike, type PopupReason } from "./popup";
+import { groundBack, growGround, type MenuBox } from "./menuSize";
 import { createTypeahead, listStep, matchTypeahead, typeaheadChar } from "./keys";
 import { textPx } from "./textScale";
 import { minTopBelowTraffic } from "./trafficZone";
@@ -488,7 +489,7 @@ export function Listbox<T extends string>(props: { label?: string; ariaLabel?: s
         <span class="mini-listbox-caret" aria-hidden="true"><Icon name="down" size={13} /></span>
       </button>
       {at && (
-        <Popover role="listbox" x={at.x} y={at.y} width={at.width} label={props.label ?? props.ariaLabel ?? "Options"} onClose={() => setAt(null)}>
+        <Popover role="listbox" x={at.x} y={at.y} width={at.width} label={props.label ?? props.ariaLabel ?? "Options"} from={ref.current} onClose={() => setAt(null)}>
           {props.options.map((o) => (
             <button key={o.value} type="button" role="option" aria-selected={o.value === props.value ? "true" : "false"} class={`mi mini-opt${o.value === props.value ? " sel" : ""}`} disabled={o.disabled} onClick={() => choose(o.value)}>
               {o.lead && <span class="mini-opt-lead" aria-hidden="true">{o.lead}</span>}
@@ -1354,6 +1355,8 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
   const byPress = useRef(false);
   const [pos, setPos] = useState({ left: x, top: y });
   useOverlayHold(onClose ? "menu-backdrop" : "menu");
+  // Before useExit: the picture a closing menu leaves is drawn with the menu's own ground.
+  useLayoutEffect(() => { const el = ref.current; return () => { if (el) groundBack(el); }; }, []);
   useExit(ref);
   useQuietTitles();
   const ready = useOverlayReady();
@@ -1421,6 +1424,7 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
     const el = ref.current;
     if (!el) return;
     const vv = window.visualViewport;
+    let box: MenuBox | null = null;
     const align = () => {
       // Layout dimensions are unaffected by the menu's entrance animation.
       el.style.maxHeight = "";
@@ -1435,11 +1439,13 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
       const top = Math.max(minTop, Math.min(y0, bottom - h - 8));
       if (minTop > 8 && top + h > bottom - 8) el.style.maxHeight = `${Math.max(0, bottom - 8 - top)}px`;
       setPos((p) => (p.left === left && p.top === top ? p : { left, top }));
+      box = { left, top, w, h: Math.min(h, Number.parseFloat(el.style.maxHeight) || h) };
     };
     align();
     window.addEventListener("resize", align);
     vv?.addEventListener("resize", align);
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(align);
+    // What it holds changed its size: the ground follows (menuSize.ts).
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => { const was = box; align(); if (was && box) growGround(el, was, box); });
     observer?.observe(el);
     return () => { window.removeEventListener("resize", align); vv?.removeEventListener("resize", align); observer?.disconnect(); };
   }, [x, y, width, up]);

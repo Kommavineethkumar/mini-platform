@@ -33,7 +33,7 @@ export function CloseOut({ hour, lookedAt, energy, setEnergy, onSave, onCancel }
   const form = useRef<HTMLElement>(null), offered = known !== "";
   useEffect(() => { if (form.current?.contains(document.activeElement)) form.current.scrollIntoView?.({ block: "nearest" }); }, [offered]);
   const name = text(hour.intention) || "this hour";
-  return <section ref={form}><h2>Close out</h2>
+  return <section ref={form} data-flip-key={`close/${text(hour.id)}`}><h2>Close out</h2>
     <form class="close-form" aria-label={`Close out ${name}`} onSubmit={e => { e.preventDefault(); onSave({ actualActivity: activity, output, score, focus, energy, interruptions, notes, followUp }, keep && followUp.trim() ? followUp.trim() : undefined); }}
       onKeyDown={e => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); onCancel(); } }}>
       <label class="close-activity">Actual activity<input id="close-activity" required value={activity} onInput={e => setActivity(e.currentTarget.value)}/></label>
