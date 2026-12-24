@@ -31,10 +31,14 @@
 .mk-effort-model:hover:not(:disabled) { color: var(--ink); background: var(--hover); }
 .mk-effort-model:active:not(:disabled) { transform: scale(var(--press-scale)); }
 .mk-effort-model[aria-checked="true"] { background: var(--raised); color: var(--ink); box-shadow: var(--pill-shadow); }
+/* The chosen model stays raised under the pointer: the hover wash took its fill away, so it looked let go. */
+.mk-effort-model[aria-checked="true"]:hover:not(:disabled) { background: var(--raised); }
 .mk-effort-models:has(> .mk-effort-group) { flex-direction: column; gap: var(--sp-15); max-height: 320px; overflow-y: auto; }
 .mk-effort-group { display: flex; flex-wrap: wrap; gap: var(--sp-05); }
 .mk-effort-group > .mk-effort-model { flex: 1 1 45%; }
 .mk-effort-group-h { flex-basis: 100%; padding: var(--sp-05) var(--sp-25) 0; font-size: var(--fs-micro); font-weight: var(--fw-semibold); color: var(--faint); }
+/* What a model is good for and its group's name are read to choose one: --faint fell under 4.5:1 on a dark menu in two theme packs. */
+.mk-effort-model .s, .mk-effort-group-h { color: var(--muted); }
 .mk-effort-model.is-unavailable { opacity: var(--op-disabled); cursor: not-allowed; }
 /* A disabled group is already dimmed as a whole; an unavailable model inside it must not dim again. */
 .mk-effort.is-disabled .mk-effort-model.is-unavailable { opacity: 1; }

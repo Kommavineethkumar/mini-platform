@@ -190,6 +190,9 @@ const ADDED_RULES: readonly string[] = [
   // An app's long action leaves its row's title, and an empty widget's words, room to be read (widgets.css).
   ".wv-empty > .wv-empty-t{flex-basis: calc(var(--sp-10) * 2.5);}",
   ".wv-li > :is(.wv-act, .wv-act-t){max-width: 50%;overflow: hidden;text-overflow: ellipsis;white-space: nowrap;}",
+  // The chosen model keeps its fill under the pointer, and the small words are read (tactile.css).
+  '.mk-effort-model[aria-checked="true"]:hover:not(:disabled){background: var(--raised);}',
+  ".mk-effort-model .s, .mk-effort-group-h{color: var(--muted);}",
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */
