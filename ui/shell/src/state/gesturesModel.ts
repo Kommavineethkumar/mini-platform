@@ -6,6 +6,8 @@
 // made over it, so assigning one here can never take a page's back swipe or a map's pinch.
 // No DOM and no host here; state/gestures.ts holds the signal, the saving and the running.
 
+import { trackpadName } from "@mini/kit";
+
 export const GESTURES_KEY = "gestures";
 
 /** What a two-way gesture steps through: back with one direction, on with the other. */
@@ -16,14 +18,14 @@ export type GestureId = SwipeGesture | PressGesture;
 
 /** Two-way gestures, as the page lists them. */
 export const SWIPES: readonly { id: SwipeGesture; title: string; sub: string }[] = [
-  { id: "sidebar.swipe", title: "Swipe sideways on the sidebar", sub: "Two fingers on a trackpad, one on a touch screen." },
-  { id: "topbar.swipe", title: "Swipe sideways on the top bar", sub: "Two fingers on a trackpad." },
+  { id: "sidebar.swipe", title: "Swipe sideways on the sidebar", get sub() { return `Two fingers on a ${trackpadName()}, one on a touch screen.`; } },
+  { id: "topbar.swipe", title: "Swipe sideways on the top bar", get sub() { return `Two fingers on a ${trackpadName()}.`; } },
 ];
 /** One-way gestures: each runs one action. */
 export const PRESSES: readonly { id: PressGesture; title: string; sub: string }[] = [
   { id: "pane.double", title: "Double-click a pane's name", sub: "The action works on that pane." },
   { id: "pane.middle", title: "Middle-click a pane's name", sub: "The action works on that pane." },
-  { id: "shell.pinch", title: "Pinch on the sidebar or top bar", sub: "In or out, on a trackpad." },
+  { id: "shell.pinch", title: "Pinch on the sidebar or top bar", get sub() { return `In or out, on a ${trackpadName()}.`; } },
 ];
 
 export const STEP_CHOICES: readonly { value: StepTarget | "none"; label: string }[] = [

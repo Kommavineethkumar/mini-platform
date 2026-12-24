@@ -1,5 +1,6 @@
 // The Changes pane: what changed in the chat's repository (its worktree, else the workspace folder), from git, in one
 // place with the diff of each file: unstaged, staged or against the branch's base; stage, unstage, discard and commit.
+import { tidyPath } from "@mini/kit/src/nativePath";
 import { Button, Checkbox, EmptyPanel, Icon, IconButton, Pill } from "@mini/kit";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { GitDiff, GitStatus } from "@mini/types";
@@ -317,7 +318,7 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
     <div ref={pane} class="ag-changes" aria-label="Changes in the repository">
       <div class="ag-changes-head">
         <Icon name="branch" size={13} />
-        <span class="ag-changes-where" title={wt?.path ?? st?.repo}>
+        <span class="ag-changes-where" title={tidyPath(wt?.path ?? st?.repo ?? "") || undefined}>
           <b>{st?.branch ?? wt?.branch ?? "—"}</b>
           <span class="muted">{wt ? ` · worktree ${shortPath(wt.path)}` : st?.repo ? ` · ${shortPath(st.repo)}` : ""}</span>
         </span>
@@ -368,7 +369,7 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
                     setDiscard({ file: f, repo: st.repo, generation: renderedGeneration });
                   }
                 }}
-                onOpen={() => openInEditor(c, `${(wt?.path ?? st?.repo ?? "").replace(/\/+$/, "")}/${f.path}`, undefined, undefined, chatKinFrom(s.conv, s.runs))} />
+                onOpen={() => openInEditor(c, tidyPath(`${(wt?.path ?? st?.repo ?? "").replace(/\/+$/, "")}/${f.path}`), undefined, undefined, chatKinFrom(s.conv, s.runs))} />
             ))}
           </ul>
           {visible < files.length && <Button onClick={() => setVisible((n) => n + 50)}>Show 50 more files</Button>}
@@ -426,7 +427,7 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
       {note && <div class="muted" role="status">{note}</div>}
       {wt && (
         <div class="ag-worktree-box">
-          <div><Pill kind="neutral" icon="branch">Worktree</Pill> <span class="muted" style={{ overflowWrap: "anywhere" }}>{wt.path}</span></div>
+          <div><Pill kind="neutral" icon="branch">Worktree</Pill> <span class="muted" style={{ overflowWrap: "anywhere" }}>{tidyPath(wt.path)}</span></div>
           {seedNote(wt.seeded) && <div class="muted" role="status" style={{ overflowWrap: "anywhere" }}>{seedNote(wt.seeded)}</div>}
           {wt.setup && conv && <WorktreeSetup key={wt.setup.taskId} c={c} convId={conv.id} setup={wt.setup} />}
           {wt.base && conv && (

@@ -59,6 +59,13 @@ describe("Look", () => {
     expect(api.saveCoreSettings).not.toHaveBeenCalled();
   });
 
+  it("says on Windows that Liquid Glass is a Mac's, not that something here is out of date", async () => {
+    vi.stubGlobal("navigator", { platform: "Win32", userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", maxTouchPoints: 0 });
+    page();
+    expect(lookSub()).toContain("Liquid Glass is only on a Mac, so this PC shows Classic.");
+    vi.unstubAllGlobals();
+  });
+
   it("shows the Liquid Glass group once picked and hides it again under Classic, keeping its values", async () => {
     setGlassSupported(true);
     page();

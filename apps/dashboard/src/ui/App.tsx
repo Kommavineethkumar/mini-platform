@@ -1,6 +1,6 @@
 import { useEffect, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, EmptyPanel, Icon, IconButton, MenuItem, MenuSep, Popover, Toast, Toolbar as KitToolbar, ToolbarButton, inShell } from "@mini/kit";
+import { Button, EmptyPanel, Icon, IconButton, MenuItem, MenuSep, Popover, Toast, Toolbar as KitToolbar, ToolbarButton, inShell, Waiting } from "@mini/kit";
 import { signal } from "@preact/signals";
 import { StoreCtx, catalogDrag, editing as editSignal, modal, wrapOpen } from "./ctx";
 import { Grid } from "./Grid";
@@ -149,7 +149,7 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
           {doc && holdShelves && <div class="setup-wrap"><Button size="sm" kind="ghost" onClick={() => setShowShelves(true)}>{`Show ${nSug} suggestion${nSug === 1 ? "" : "s"}`}</Button></div>}
           {doc && !holdShelves && <Suggested store={store} />}
           {doc && !holdShelves && !afterWrap && <WrittenForYou store={store} writer={writer} />}
-          {!doc ? !store.loadError.value && <div class="boot" role="status">Loading your dashboard…</div>
+          {!doc ? !store.loadError.value && <Waiting class="boot" role="status">Loading your dashboard…</Waiting>
             : doc.items.length === 0 && !store.editing.value ? (
               <EmptyPanel class="blank-start" icon="grid" level={2}
                 title={store.fixed.value ? "No team widgets are available" : "Your dashboard is empty"}

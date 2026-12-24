@@ -211,7 +211,7 @@ html.mini-linux .palette.standalone { box-sizing: border-box; background: var(--
 
 /* One size while it is open: the results change under the field, the window does not jump as you type. Over a pane (.anchored)
    it stays as small as its rows, since what it covers is the thing it acts on. */
-@media (min-width: 761px) { .palette:has(> .pal-root):not(.standalone, .anchored) { height: 560px; } } /* style-ok: as tall as .palette may be (styles.css); its max-height still keeps it in the window */
+@media (min-width: 761px) { .palette:has(> .pal-root):not(.standalone, .anchored) { height: var(--pal-h); } } /* as tall as .palette may be (styles.css); its max-height still keeps it in the window */
 /* A list with little room (over a narrow pane, a small window, very large text) gives the kind's width to the name. */
 .pal-list { container: pal-list / inline-size; }
 @container pal-list (max-width: 24em) { .pal-kind { display: none; } }

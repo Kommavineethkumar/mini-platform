@@ -1,7 +1,8 @@
 // From a Draft to a runnable Mini app: the manifest, and the whole folder (manifest, package.json, src/main.tsx, src/styles.css, README…).
 import { blueprint, partsOf } from "./blueprints";
 import { deriveCaps } from "./app/permissions";
-import { FALLBACK_ICON, surfaceManifest } from "./app/surfaces";
+import { surfaceManifest } from "./app/surfaces";
+import { faceOf, faceSvg } from "./appIcon";
 import { reachReason } from "./app/reach";
 import { invokeCapability } from "./app/crossApp";
 import { effectiveUses, usesCapabilities } from "./app/uses";
@@ -136,8 +137,8 @@ function describes(d: Draft): string {
   return own && d.description === blueprint(d.blueprint).draft.description ? own : d.description;
 }
 
-/** The starter icon. An html app's package draws the icon its header names instead (app/surfaces.ts `appIcon`). */
-export const ICON = FALLBACK_ICON;
+/** The app's icon. One made from a blueprint starts with the blueprint's own symbol. */
+const iconFile = (d: Draft): string => faceSvg(faceOf(d.app ? d : { ...d, icon: { glyph: blueprint(d.blueprint).icon, ...d.icon } }));
 
 function readme(d: Draft): string {
   const slug = slugify(d.name);
@@ -201,7 +202,7 @@ export function scaffoldFiles(d: Draft): Record<string, string> {
     }, null, 2)}\n`,
     "tsconfig.json": `${JSON.stringify({ extends: "../../tsconfig.base.json", compilerOptions: { noImplicitAny: false }, include: ["src", "test", "*.ts"] }, null, 2)}\n`,
     "vite.config.ts": `import { defineMiniApp } from "@mini/sdk/vite";\n\nexport default defineMiniApp({ root: import.meta.dirname${hasView ? "" : ", headless: true"} });\n`,
-    "icon.svg": ICON,
+    "icon.svg": iconFile(d),
     "src/worker.ts": d.files.worker,
     "README.md": readme(d),
   };

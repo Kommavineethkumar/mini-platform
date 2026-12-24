@@ -5,7 +5,7 @@
 // WAI-ARIA combobox + listbox (Z1).
 import { effect } from "@preact/signals";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { AppIcon, Banner, BotAvatar, Button, Icon, IconButton, Kbd, MenuItem, Pill, Popover, Segmented, Tile, enterWord, formatShortcut, isApplePlatform, modPressed, platformKind, popups, useExit, useFocusScope, textPx, longTip } from "@mini/kit";
+import { AppIcon, Banner, BotAvatar, Button, Icon, IconButton, Kbd, MenuItem, Pill, Popover, Segmented, Tile, formatShortcut, modPressed, platformKind, popups, useExit, useFocusScope, textPx, longTip, enterWord, isApplePlatform } from "@mini/kit";
 import { LeadTile } from "./LeadTile";
 import type { ActionInfo } from "@mini/types";
 import { needsComputer } from "@mini/types/needsComputer";
@@ -18,7 +18,7 @@ import { frameById, framesOf } from "./bridge";
 import { SCOPE_KINDS, groupByKind, pinCommandTitleMatch, rankItems, recentItems, scoreItem, usageCounts, type PaletteItem, type PaletteKind, type Scope } from "../state/rank";
 import { humanize, initialValues, schemaToFields, type Field, type FormValues } from "../state/schema";
 import { getPages } from "../state/pages";
-import { activeWorkspaceId, agentApp, appById, catalogVersion, contexts, focused, focusView, itemTitle, launchable, layout, navigate, openCore, openView, paletteOpen, palettePress, paletteRow, paletteSeed,  resolvedTheme, failToast, toast, apps, phoneMode, winH, winW } from "../state/store";
+import { activeWorkspaceId, agentApp, appById, catalogVersion, contexts, focused, focusView, itemTitle, layout, navigate, openCore, openView, paletteOpen, palettePress, paletteRow, paletteSeed,  resolvedTheme, failToast, toast, apps, phoneMode, winH, winW } from "../state/store";
 import { leftOutLine, offeredHere } from "../state/phoneShell";
 import { CORE } from "../state/layout";
 import { isTeamFrameReader } from "../state/teamFrameRoute";
@@ -170,6 +170,8 @@ const NOTE_CREATE = "notes.create.v1", TASK_CREATE = "teamboard.task.create.v1",
 /** How long a key bound to a row waits for the launcher to list it (its own set-up and the apps are read as it opens). */
 const PRESS_WAIT_MS = 3000;
 const NO_ANSWERS: BarAnswer[] = [];
+/** The text size in use, as a multiplier (the kit writes it on <html>; a phone's own size may be there too). */
+const textScaleNow = (): number => Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--text-scale")) || 1;
 // The bar switched off: its one undo goes with it.
 effect(() => { if (!labBar.value) forgetBarUndo(); });
 /** A DOM id for a result (ids may hold URLs). */
@@ -1026,7 +1028,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // Read only while the lab is on, so a palette with it off re-renders exactly as before.
   const wW = barOn ? winW.value : 0, wH = barOn ? winH.value : 0, lay = barOn ? layout.value : null;
   useLayoutEffect(() => {
-    setPlace(barPaneId ? barPlacement(paneAnchorRect(barPaneId), { w: wW, h: wH }) : null);
+    setPlace(barPaneId ? barPlacement(paneAnchorRect(barPaneId), { w: wW, h: wH }, textScaleNow()) : null);
   }, [barPaneId, wW, wH, lay]);
   // The pane the bar belongs to marks itself (Panes.tsx `data-bar-anchor`) while the bar is open over it.
   const anchoredTo = place ? barPaneId : null;
@@ -2324,7 +2326,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
                         {!call && descId && !preview && appPreview && <span class="sr-only" id={descId}>Preview: {appPreview.filled.text}.{paneShownLine ? ` ${paneShownLine}` : ""} Nothing runs until you press {enterWord()}.</span>}
                       </span>
                       {custom.aliases[it.id] && <span class="lp-alias" title="Its alias">{custom.aliases[it.id]}</span>}
-                      {barOn && modHeld && !call && flatIdx < 9 ? <Kbd>{formatShortcut(`Mod+${flatIdx + 1}`)}</Kbd> : selected && !call ? <Kbd>↵</Kbd> : !call && rowKey && <Kbd>{rowKey}</Kbd>}
+                      {barOn && modHeld && !call && flatIdx < 9 ? <Kbd>{formatShortcut(`Mod+${flatIdx + 1}`)}</Kbd> : selected && !call ? <Kbd>{formatShortcut("Enter")}</Kbd> : !call && rowKey && <Kbd>{rowKey}</Kbd>}
                       {kind && <span class="pal-kind">{kind}</span>}
                     </button>
                   );

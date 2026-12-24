@@ -370,8 +370,9 @@ export function ReviewDialog(props: {
         </Banner>
       )}
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)" }}>
-        {/* A fresh install keeps the listing's own picture from the card to here; the icon set dresses it once it is installed. */}
-        <AppIcon icon={target.icon} appId={props.updating || !target.icon ? target.appId ?? review.app.id : undefined} name={review.app.name} category={target.category} size={44} />
+        {/* A fresh install keeps the listing's own picture from the card to here; the icon set dresses it once it is installed.
+            With no listing (a file, an app from Builder), it is the picture the package brings. */}
+        <AppIcon icon={target.icon ?? review.app.icon} appId={props.updating || !target.icon ? target.appId ?? review.app.id : undefined} name={review.app.name} category={target.category} size={44} />
         <div style={{ flex: 1 }}>
           <div style={{ fontSize: "var(--fs-lead)", fontWeight: 650 }}>{review.app.name} {review.app.version}</div>
           <div class="muted" style={{ fontSize: textPx(12.5) }}>{review.app.publisher}{fromFile ? " (not verified)" : ""}{props.updating && from ? ` · updating from ${from}` : ""}</div>

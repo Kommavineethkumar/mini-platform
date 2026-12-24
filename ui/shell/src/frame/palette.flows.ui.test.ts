@@ -155,7 +155,7 @@ describe("SRC-17: keyboard only", () => {
   it("Escape clears what was typed first, then closes", async () => {
     await mount();
     await type("archive");
-    expect(root.querySelector(".pal-foot")?.textContent).toContain("esc clear");
+    expect(root.querySelector(".pal-foot")?.textContent).toMatch(/esc clear/i);
     await press("Escape");
     expect(paletteOpen.value).toBe(true);
     expect(field()!.value).toBe("");

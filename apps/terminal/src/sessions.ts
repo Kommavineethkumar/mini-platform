@@ -2,6 +2,7 @@
 import type { PtySession, SidebarEntry } from "@mini/sdk";
 import type { KinLink } from "@mini/types/sidebar";
 import { agentSidebarState, agentTitle, parseAgent, statusText, type AgentInfo, type WatchedSession } from "./agents";
+import { tidyPath, tildePath } from "@mini/kit/src/nativePath";
 import { fileName } from "./paths";
 
 export interface SessionView {
@@ -21,15 +22,36 @@ export const basename = (p: string) => fileName(p) || p.slice(0, 1) || "/";
 /** The "bash · " of a name the shell and its folder made: a narrow tab leaves it out. Empty for any other name. */
 export function shellPrefix(v: SessionView | undefined): string {
   if (!v || v.customName || v.agent || !v.shell) return "";
-  const lead = `${basename(v.shell).replace(/\.exe$/i, "")} · `;
+  const lead = `${shellName(v.shell)} · `;
   return v.title.startsWith(lead) && v.title.length > lead.length ? lead : "";
 }
 
 /** `~/mini`-style short folder name for titles. */
 export function shortCwd(cwd: string | undefined, home?: string): string {
-  if (!cwd) return "";
-  if (home && (cwd === home || cwd.startsWith(`${home}/`))) return `~${cwd.slice(home.length)}`;
-  return cwd;
+  return cwd ? tildePath(cwd, home) : "";
+}
+
+const WINDOWS_SHELLS: Record<string, string> = { cmd: "Command Prompt", powershell: "PowerShell", pwsh: "PowerShell", wsl: "WSL" };
+
+/** The name people know a shell by. Only a Windows program (`…\cmd.exe`) has a second name: `/bin/zsh` stays `zsh`. */
+export function shellName(shell: string): string {
+  const file = basename(shell);
+  const bare = file.replace(/\.exe$/i, "");
+  if (bare !== file && bare.toLowerCase() === "bash") return /\\git\\/i.test(shell) ? "Git Bash" : "Bash";
+  return (bare !== file && WINDOWS_SHELLS[bare.toLowerCase()]) || bare;
+}
+
+/**
+ * What a program set as the window title, as a tab should say it, or "" when it says nothing. On Windows the console sets the
+ * title itself: `C:\WINDOWS\system32\cmd.exe` at the prompt (nothing the tab needs) and `C:\…\cmd.exe - npm run dev` while a
+ * command runs (the command is the news). `Administrator:` is kept in front, since it matters.
+ */
+export function oscTitleShown(raw: string): string {
+  const t = raw.trim();
+  const m = /^((?:Administrator|Select):\s+)?(?:[A-Za-z]:\\[^"<>|?*]*\\)?(?:cmd|powershell|pwsh)\.exe\s*(?:-\s+(.+))?$/i.exec(t);
+  if (!m) return t;
+  const admin = /^admin/i.test(m[1] ?? "") ? "Administrator: " : "";
+  return m[2] ? `${admin}${m[2].trim()}` : admin ? `${admin}${shellName(t.replace(/^\w+:\s+/, "").replace(/\s+$/, ""))}` : "";
 }
 
 /** The name of the program in the foreground, when it is not the shell and the host could tell. */
@@ -44,8 +66,9 @@ export function titleFor(s: PtySession): string {
   if (typeof s.title === "string" && s.title.trim()) return s.title.trim();
   const fg = foregroundName(s);
   if (fg) return fg;
-  if (typeof s.oscTitle === "string" && s.oscTitle.trim()) return s.oscTitle.trim().slice(0, 80);
-  const shell = s.shell ? basename(String(s.shell)).replace(/\.exe$/i, "") : "shell";
+  const osc = typeof s.oscTitle === "string" ? oscTitleShown(s.oscTitle) : "";
+  if (osc) return osc.slice(0, 80);
+  const shell = s.shell ? shellName(String(s.shell)) : "shell";
   return s.cwd ? `${shell} · ${basename(String(s.cwd))}` : shell;
 }
 
@@ -71,7 +94,7 @@ function plainView(s: PtySession): SessionView {
   const at = Number(s.startedAt ?? s.createdAt ?? 0);
   const fg = foregroundName(s);
   return {
-    id: s.id, title: titleFor(s), cwd: String(s.cwd ?? ""), pid: typeof s.pid === "number" ? s.pid : undefined, ended, exitCode: typeof s.exitCode === "number" ? s.exitCode : null, ...(at > 0 ? { startedAt: at } : {}),
+    id: s.id, title: titleFor(s), cwd: tidyPath(String(s.cwd ?? "")), pid: typeof s.pid === "number" ? s.pid : undefined, ended, exitCode: typeof s.exitCode === "number" ? s.exitCode : null, ...(at > 0 ? { startedAt: at } : {}),
     ...(typeof s.lastExitCode === "number" ? { lastExit: s.lastExitCode } : {}),
     ...(s.commandRunning === true ? { running: true } : {}),
     ...(fg ? { fg } : {}),

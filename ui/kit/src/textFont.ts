@@ -16,6 +16,8 @@ export const WEB_FONT_NAME = "Google Sans";
 const SYSTEM_STACK = '-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, var(--cjk), sans-serif';
 /** The token's own value, kept in step with `--sans` in tokens.css (textFont.test.ts checks the two agree). */
 export const DEFAULT_STACK = SYSTEM_STACK;
+/** Windows' own stack: Windows 11's interface font, then Windows 10's. Kept in step with `--sans` in windows.css (windows.test.ts). */
+export const WINDOWS_STACK = '"Segoe UI Variable Text", "Segoe UI", "Mini Windows Symbols", var(--cjk), system-ui, sans-serif';
 /** Linux: `--sans` in linux.css. Only `-webkit-system-font` is the desktop's interface font in WebKitGTK; there `system-ui` is
  *  fontconfig's default sans, and "Segoe UI" is answered with a stand-in ahead of it. "Mini Emoji" is linux.css's colour emoji face. */
 export const LINUX_STACK = '"Mini Emoji", -webkit-system-font, system-ui, var(--cjk), sans-serif';
@@ -65,7 +67,7 @@ function stored(): TextFont | null {
 
 /** The `--sans` value for a font, or null for the default (the token's own value then stands). */
 export function fontStackOf(font: TextFont, p: PlatformKind = platformKind()): string | null {
-  const system = p === "linux" ? LINUX_STACK : SYSTEM_STACK;
+  const system = p === "linux" ? LINUX_STACK : p === "windows" ? WINDOWS_STACK : SYSTEM_STACK;
   if (font === "google") return `${WEB_FACES}, ${system}`;
   // DejaVu Sans has line-drawn emoji of its own, so the colour ones go ahead of it.
   if (FONT_FAMILIES.includes(font)) return `${p === "linux" && font === "DejaVu Sans" ? '"Mini Emoji", ' : ""}"${font}", ${system}`;
