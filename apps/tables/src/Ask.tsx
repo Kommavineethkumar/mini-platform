@@ -42,9 +42,9 @@ export function caveat(v: SheetView): string | undefined {
   if (!base.whole) out.push(`${base.notes.find((n) => /^Only the first/.test(n)) ?? "Not all of the file is open."} The figures cover only what is open.`);
   // "The 5 highest" are judged by a column too: a line of totals would be the first of them.
   const column = m.of === "rows" ? a.question.pick?.column : m.column;
-  if (column !== undefined && a.rows.includes(base.rows - 1)) out.push(...base.notes.filter((n) => /^The last row adds up/.test(n)));
+  if (column !== undefined && a.rows.includes(v.lastRow())) out.push(...base.notes.filter((n) => /^The last row adds up/.test(n)));
   // Only when the figure is made of such cells: a note about another column would cast doubt where there is none.
-  if (column !== undefined && base.formulas) { const note = base.notes.filter((n) => /worked out by formulas/.test(n)); if (note.length && a.rows.some((r) => r < base.rows && base.formula(r, column) !== null)) out.push(...note); }
+  if (column !== undefined && base.formulas) { const note = base.notes.filter((n) => /worked out by formulas/.test(n)); if (note.length && a.rows.some((r) => v.shown.formula(r, column) !== null)) out.push(...note); }
   return out.join(" ") || undefined;
 }
 

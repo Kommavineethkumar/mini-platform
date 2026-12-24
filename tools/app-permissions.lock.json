@@ -83,7 +83,7 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.36.0",
+    "version": "1.37.0",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
@@ -226,7 +226,7 @@
     }
   },
   "dev.mini.files": {
-    "version": "1.15.0",
+    "version": "1.15.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -425,7 +425,7 @@
     }
   },
   "dev.mini.portal": {
-    "version": "0.13.0",
+    "version": "0.13.1",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -516,7 +516,7 @@
     }
   },
   "dev.mini.tables": {
-    "version": "0.4.0",
+    "version": "0.5.0",
     "permissions": {
       "host.fs": {
         "mode": "rw",
