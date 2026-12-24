@@ -51,6 +51,7 @@ import { useShare } from "./study/useShare";
 import { ExcerptChip } from "./study/ExcerptChip";
 import { recallMarks, useRecall } from "./study/useRecall";
 import { RecallBar } from "./study/RecallBar";
+import { useTeamReading, type TeamSpot } from "./team/ReadingMarks";
 import { useTeamScope, withTeam, type TeamApi } from "./team/seam";
 import { useSaveCopy } from "./view/useSaveCopy";
 import { orderNotices } from "./notices";
@@ -74,6 +75,7 @@ const TeamMarks = lazyPanel(() => import("./team/TeamMarks").then((m) => m.TeamM
 const TermLayer = lazyPanel(() => import("./labs/TermLayer").then((m) => m.TermLayer));
 type ReviewTools = {
   source: "document" | "link";
+const NO_SPOTS: readonly TeamSpot[] = [];
   ownsDocument: () => boolean;
   context: ReturnType<typeof activeContext>;
   contextVisit: number;
@@ -721,6 +723,7 @@ export function App() {
   const recallCovered = recall.round && !recall.round.shown ? recall.current?.id ?? null : null;
   // Gravity, Pins as places (placePane.ts): tell the shell which pinned PDF this pane shows, so going back to it opens here.
   useGravityPlace(places.pinned ? places.rowNow() ?? null : null, gravityLab);
+  const teamReading = useTeamReading(team?.marks ?? NO_SPOTS, view === "reflow" ? model : null, openCard);
 
   // ---- reviews (Prompt 32) -----------------------------------------------------------------------------------
   const setReviewTools = (next?: ReviewTools) => {
@@ -1506,7 +1509,7 @@ export function App() {
     if (view === "reflow") {
       if (reflowModel) return <>
         {s.textFailed && shownNotices.includes("partial") && <div class="notice partial"><span role="status">Reader could prepare only part of the text.</span><Button onClick={() => change({ view: "page" })}>Show the pages</Button></div>}
-        <Reflow model={reflowModel} title={s.title} query={query} fontPx={prefs.fontPx} lineHeight={prefs.lineHeight} incomplete={s.textFailed} lit={labs.lit} terms={termIndex} onTable={labs.on.tables ? labs.tables.showBlock : undefined} notes={marks} />
+        <Reflow model={reflowModel} title={s.title} query={query} fontPx={prefs.fontPx} lineHeight={prefs.lineHeight} incomplete={s.textFailed} lit={labs.lit} terms={termIndex} onTable={labs.on.tables ? labs.tables.showBlock : undefined} notes={marks} team={teamReading} />
       </>;
       if (s.textFailed) return <div class="center"><Icon name="doc" size={22} /><p role="status">Reader couldn't prepare the text for this PDF.</p><Button onClick={() => change({ view: "page" })}>Show the pages</Button></div>;
       if (s.textless) return <div class="center"><Icon name="doc" size={22} /><p><b>No selectable text.</b> This PDF looks like a scan, and the Reader does not run OCR, so there is nothing to reflow.</p><Button onClick={() => change({ view: "page" })}>Show the pages</Button></div>;
@@ -1605,7 +1608,7 @@ export function App() {
             setPopover("");
             if (visibleReviewTools) closeReviewTools(visibleReviewTools);
             study.setOpen(true);
-          }}><Icon name="bookmark" size={14} />{study.study.excerpts.length ? "Study this PDF" : "Start studying this PDF"}</button>}
+          }}><Icon name="bookmark" size={14} />{study.study.excerpts.length || team?.fresh ? "Study this PDF" : "Start studying this PDF"}{team?.fresh ? ` (${team.fresh} new)` : ""}</button>}
           {team?.row && <button type="button" role="menuitem" onClick={() => { setPopover(""); team.row?.run(); }}><Icon name="users" size={14} />{team.row.label}</button>}
           {labs.on.beside && <button type="button" role="menuitem" onClick={() => { setPopover(""); labs.open("beside"); }}><Icon name="split" size={14} />Keep this page beside</button>}
           {labs.on.compare && <button type="button" role="menuitem" onClick={() => { setPopover(""); labs.open("compare"); }}><Icon name="columns" size={14} />Compare with another version…</button>}
