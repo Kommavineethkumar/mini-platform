@@ -4572,6 +4572,13 @@
       "default": false
     },
     {
+      "key": "labsHelperStory",
+      "type": "boolean",
+      "title": "Labs: A helper's work, told in order",
+      "description": "Open a sub-agent and read its work as a story: what it looked at, what it did, then its answer. Press a figure in the answer to see where it was read, and choose which steps of its plan to send to the chat. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsNightCrew",
       "type": "boolean",
       "title": "Labs: The night crew",

@@ -11,11 +11,11 @@ import { cardShown, mayHaveCard, siteCardsOn } from "./siteCards";
 import { tabs } from "./state";
 
 const wantedOf = (v: unknown): Wanted[] => (Array.isArray(v) ? v : []).flatMap((p: unknown) => {
-  const o = p as { label?: unknown; text?: unknown } | null;
-  return o && typeof o === "object" && typeof o.text === "string" && o.text.trim() ? [{ label: typeof o.label === "string" ? o.label : "", text: o.text }] : [];
+  const o = p as { label?: unknown; text?: unknown; to?: unknown } | null;
+  return o && typeof o === "object" && typeof o.text === "string" && o.text.trim() ? [{ label: typeof o.label === "string" ? o.label : "", text: o.text, ...(typeof o.to === "string" && o.to.trim() ? { to: o.to } : {}) }] : [];
 });
 
-export async function suggestCardAction(input: { tabId?: string; runId?: string; name?: unknown; parts?: unknown }) {
+export async function suggestCardAction(input: { tabId?: string; runId?: string; name?: unknown; parts?: unknown; look?: unknown }) {
   await assertNotStopped();
   if (!siteCardsOn.peek()) throw new MiniApiError("forbidden", "Live cards for websites is off. The person can turn it on in Settings › Labs.");
   const wanted = wantedOf(input?.parts);
@@ -25,7 +25,7 @@ export async function suggestCardAction(input: { tabId?: string; runId?: string;
   if (!mayHaveCard(t)) throw new MiniApiError("forbidden", "A live card is for a website in one of the person's own tabs, not a private or an agent tab.");
   assertNotBlocked(t);
   await ensureLive(t);
-  const out = await suggestCardDraft(t.id, typeof input.name === "string" ? input.name : "", wanted);
+  const out = await suggestCardDraft(t.id, typeof input.name === "string" ? input.name : "", wanted, {}, input.look === "facts" ? "facts" : "page");
   if (out.state === "busy") throw new MiniApiError("conflict", "The person is making a card right now. Try again when they are done.");
   if (out.state === "none") throw new MiniApiError("not_found", "None of those words are on the page, or each is there more than once. Read the page again and give the exact words it shows.");
   if (out.state !== "shown") throw new MiniApiError("conflict", "The page could not be read just now, or it moved to another address.");

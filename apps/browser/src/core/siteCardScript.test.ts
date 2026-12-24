@@ -84,7 +84,7 @@ describe("a part the person picked", () => {
 });
 
 describe("finding words the agent gave", () => {
-  const find = (html: string, ...words: { label: string; text: string }[]) => { show(html); return (run(findWordsScript(words)) as (string | null)[]).map((p) => (p ? document.querySelector(p) : null)); };
+  const find = (html: string, ...words: { label: string; text: string; to?: string }[]) => { show(html); return (run(findWordsScript(words)) as (string | null)[]).map((p) => (p ? document.querySelector(p) : null)); };
   it("finds the smallest part that says exactly that, also when it is made of pieces", () => {
     const [a, b] = find(`<main><p id="s"><b>On</b> the   way</p><div><span>Friday</span></div></main>`, { label: "", text: "On the way" }, { label: "", text: "Friday" });
     expect(a?.id).toBe("s");
@@ -98,6 +98,13 @@ describe("finding words the agent gave", () => {
   });
   it("finds nothing typed, hidden or only partly the same", () => {
     expect(find(`<div contenteditable="true">SECRET</div><script>Friday</script><p>Friday morning</p>`, { label: "", text: "SECRET" }, { label: "", text: "Friday" })).toEqual([null, null]);
+  });
+  it("finds a larger part from its first and last words, the nearest one, and never the whole page", () => {
+    const panel = `<main><section id="one"><h3>Tracking</h3><ul><li>Packed</li><li>Friday</li></ul></section><section id="two"><h3>Payment</h3><p>Friday</p></section></main>`;
+    expect(find(panel, { label: "", text: "Tracking", to: "Friday" })[0]?.id).toBe("one");
+    expect(find(panel, { label: "", text: "Payment", to: "Packed" })).toEqual([null]);
+    expect(find(`<p>Top</p><p>End</p>`, { label: "", text: "Top", to: "End" })).toEqual([null]);
+    expect(find(panel, { label: "", text: "Packed" }, { label: "", text: "Payment", to: "Friday" }).map((e) => e?.id || e?.localName)).toEqual(["li", "two"]);
   });
   it("holds the words as data", () => {
     expect(() => run(findWordsScript([{ label: `"]); throw 1 //`, text: "</script>" }]))).not.toThrow();

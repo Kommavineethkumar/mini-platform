@@ -18,6 +18,9 @@ const GOLDEN = join(here, "lookGolden.json");
  * contains `var(--c-`, and a rule has the same entry whether or not it carries its hooks.
  */
 const ADDED_RULES: readonly string[] = [
+  // Live cards for websites (Labs): a hover card wide enough for a part of a page, and that part's box (hovercard.css, pageCopy.css).
+  ".mini-hovercard[data-wide]{width: 320px;}",
+  ".mini-pagecopy{flex: none;overflow: hidden;contain: strict;pointer-events: none;user-select: none;border-radius: var(--r-xs);}",
   // A split widget card: a longer title, and the words beside a ring, take a second line before they are cut (widgets.css).
   ".wg[data-split] .wg-chip{height: auto;min-height: 24px;border-radius: var(--r-lg);}",
   ".wg[data-split] .wg-chip-t{display: -webkit-box;-webkit-box-orient: vertical;-webkit-line-clamp: 2;line-clamp: 2;white-space: normal;line-height: 1.25;padding-block: var(--sp-05);overflow-wrap: anywhere;}",

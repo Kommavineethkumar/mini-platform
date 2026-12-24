@@ -3,7 +3,7 @@
 // through the endpoint its own page already uses; joint runs open on the Runs with partners page, which holds the money check.
 import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Chip, ChipGroup, Field, ListRow, Tile, ago } from "@mini/kit";
+import { Button, Chip, ChipGroup, Field, ListRow, Tile, ago, useGrantReady } from "@mini/kit";
 import * as api from "../portal";
 import { toPortalError } from "../host";
 import { EmptyState, Note, confirmDialog, run, toast, useBusy } from "../kitx";
@@ -67,6 +67,8 @@ export function ListingDecision({ listing, onDecided, isCurrent = () => true, bo
   const [busy, wrap] = useBusy();
   const title = listingTitle(listing);
   const own = ownSubmissionNote(listing, s.me?.user.id);
+  // Approve waits half a second on a listing that just came into view, or whose version changed under it.
+  const ready = useGrantReady(JSON.stringify([listing.id, listing.version, listing.sha256]));
   const editReason = (value: string) => {
     if (!deciding.current) { currentReason.current = value; setReason(value); if (err) setErr(null); }
   };
@@ -99,10 +101,16 @@ export function ListingDecision({ listing, onDecided, isCurrent = () => true, bo
       <div class="pt-queue-acts">
         <span class="muted pt-queue-hint">They see your reason when you send it back</span>
         <Button disabled={busy} onClick={() => void decide("sendBack")}>Send back</Button>
-        <Button kind="primary" disabled={busy} onClick={() => void decide("approve")}>Approve</Button>
+        <Button kind="primary" disabled={busy || !ready} onClick={() => void decide("approve")}>Approve</Button>
       </div>
     </div>
   );
+}
+
+/** A device's Approve, which waits half a second as its row appears or moves to another place in the list. */
+function ApproveDevice({ d, place, busy, onApprove }: { d: Device; place: number; busy: boolean; onApprove: () => void }) {
+  const ready = useGrantReady(`${d.id} ${place}`);
+  return <Button size="sm" disabled={busy || !ready} onClick={onApprove}>Approve</Button>;
 }
 
 export function DeviceRows({ list, onDecided }: { list: Device[]; onDecided: () => unknown }) {
@@ -113,10 +121,10 @@ export function DeviceRows({ list, onDecided }: { list: Device[]; onDecided: () 
   const approve = (d: Device) => wrap(() => run({ done: `${d.name} approved` }, () => api.approveDevice(org, d.id), onDecided));
   return (
     <Rows keys={list.map((d) => d.id)} class="pt-queue-list" role="list" aria-label="Devices">
-      {list.map((d) => (
+      {list.map((d, i) => (
         <li key={d.id}>
           <ListRow icon="laptop" title={d.name} sub={[d.ownerName ?? s.nameOf(d.userId), osName(d.os)].filter(Boolean).join(" · ")}
-            actions={<Button size="sm" disabled={busy} onClick={() => void approve(d)}>Approve</Button>} />
+            actions={<ApproveDevice d={d} place={i} busy={busy} onApprove={() => void approve(d)} />} />
         </li>
       ))}
     </Rows>

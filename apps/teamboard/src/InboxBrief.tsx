@@ -1,0 +1,559 @@
+// The Inbox as briefs (Labs, Board's own `labsInboxBrief` setting; brief.ts holds what it works out): the list says whose turn
+// each conversation is, a conversation opens with what is still asked, the days it names and what was agreed, a mail is a
+// letter with the answers to its lines beside them, and one row of days runs along the foot. Every line it lists takes the
+// reader to the words it came from. Nothing here writes or sends by itself.
+import { Fragment, type ComponentChildren, type RefObject } from "preact";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { Avatar, Button, Icon, IconButton, Popover, MenuItem, Tabs, reducedMotion } from "@mini/kit";
+import { addressParts, noticeText, type Address, type ChatMessage, type Conversation, type MailItem, type Message } from "@mini/types";
+import { addressLabel, previewText, rowKey, whoText, type KindFilter, type Names } from "@mini/sdk/conversations";
+import { answersOf, briefOf, dayAt, dayLabel, lineKey, linesOf, readAnswer, answeredLine, short, stopsOf, type Answer, type Answers, type Brief, type Line, type Point, type Standing, type Stop, type Turn } from "./brief";
+import { MailHistoryTime, Words, when } from "./inboxParts";
+import "./inboxBrief.css";
+
+const NONE: Brief = { open: [], days: [], agreed: [] };
+
+/** A person's face, or the mark every bot has. */
+function Face({ from, names, me, size = 26 }: { from: string; names: Names; me: Address; size?: number }) {
+  const bot = addressParts(from as Address)?.kind === "bot";
+  return <span class="tb-in-face" aria-hidden="true">{bot
+    ? <span class="agent-av" style={{ width: size, height: size }}><Icon name="agent" size={Math.round(size / 2)} /></span>
+    : <Avatar name={from === me ? names[me] ?? "You" : addressLabel(from, names).name} size={size} />}</span>;
+}
+/** A first name, for a small space; an address on another portal and a bot keep what tells them apart. */
+function firstName(from: string, names: Names, me: Address): string {
+  const l = addressLabel(from, names);
+  return from === me ? "You" : l.host || l.bot ? whoText(from, names) : l.name.split(/\s+/)[0] || l.name;
+}
+
+// ---------------------------------------------------------------- whose turn
+
+const TURN_ICON: Record<Turn, string> = { yours: "edit", theirs: "clock", settled: "check" };
+export function turnWords(turn: Turn, c: Pick<Conversation, "members">, names: Names, me: Address): string {
+  if (turn === "yours") return "Your reply";
+  if (turn === "settled") return "Settled";
+  const rest = c.members.filter((a) => a !== me);
+  return rest.length === 1 && rest[0] ? `Waiting for ${firstName(rest[0], names, me)}` : "Waiting for a reply";
+}
+export function TurnChip({ turn, children }: { turn: Turn; children: ComponentChildren }) {
+  return <span class="tb-br-turn" data-turn={turn}><Icon name={TURN_ICON[turn]} size={11} />{children}</span>;
+}
+
+/** A mail shows who wrote last, with a small envelope; a channel and a direct message keep their marks. */
+export function MailMark({ from, names, me }: { from: string; names: Names; me: Address }) {
+  return <span class="tb-br-mark" aria-hidden="true"><Face from={from} names={names} me={me} /><span class="tb-br-kind"><Icon name="mail" size={9} /></span></span>;
+}
+/** A time as short as it can be said: the hour today, else the day. */
+export function shortWhen(at: number, now = Date.now()): string {
+  if (dayAt(at) === dayAt(now)) return when(at, now);
+  const d = new Date(at);
+  if (dayAt(at) === dayAt(now - 864e5)) return "Yesterday";
+  return d.toLocaleDateString([], { month: "short", day: "numeric", ...(d.getFullYear() === new Date(now).getFullYear() ? {} : { year: "numeric" }) });
+}
+/** What a last message says in the list: the words of an answer, not the line it quotes. */
+export const lastWords = (m: Message): Message => { const said = m.notice ? null : readAnswer(m); return said ? { ...m, body: said.words } as Message : m; };
+
+// ---------------------------------------------------------------- the list's tabs and its first screen
+
+export type Attention = "all" | "unread" | "drafts" | "yours" | "theirs";
+/** Which part of the list shows. A tab with nothing in it is left out, unless it is the one open. */
+export function AttentionTabs({ value, counts, onChange }: { value: Attention; counts: Record<Attention, number>; onChange: (v: Attention) => void }) {
+  const words: Record<Attention, string> = { all: "All", yours: "Your reply", theirs: "Waiting", unread: "Unread", drafts: "Drafts" };
+  const items = (Object.keys(words) as Attention[]).filter((k) => k === "all" || k === value || counts[k] > 0)
+    .map((k) => ({ value: k, label: <>{words[k]} <span class="tb-br-n num">{counts[k]}</span></> }));
+  return <div class="tb-br-tabs"><Tabs<Attention> label="Show" value={value} onChange={onChange} items={items} /></div>;
+}
+
+export function KindMenu({ value, onChange }: { value: KindFilter; onChange: (k: KindFilter) => void }) {
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const kinds: [KindFilter, string, string][] = [["all", "Everything", "org"], ["channel", "Channels", "users"], ["dm", "Direct messages", "user"], ["mail", "Mail", "mail"]];
+  const chosen = kinds.find(([k]) => k === value)?.[1] ?? "Everything";
+  return <>
+    <IconButton icon="filter" label={value === "all" ? "Kind of conversation" : `Showing ${chosen.toLowerCase()}`} active={value !== "all"} haspopup="menu" expanded={!!at}
+      onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt(at ? null : { x: r.right - 200, y: r.bottom + 4 }); }} />
+    {at && <Popover x={at.x} y={at.y} width={200} label="Kind of conversation" onClose={() => setAt(null)}>
+      {kinds.map(([k, label, icon]) => <MenuItem key={k} icon={icon} check={k === value} onClick={() => { setAt(null); onChange(k); }}>{label}</MenuItem>)}
+    </Popover>}
+  </>;
+}
+
+export interface Waiting { c: MailItem; title: string; ask: NonNullable<Standing["ask"]> }
+/** What stands where a conversation will open: the questions themselves, so the first thing read is what is being asked. */
+export function WaitingFirst({ rows, names, me, onOpen }: { rows: readonly Waiting[]; names: Names; me: Address; onOpen: (id: string, e: MouseEvent) => void }) {
+  const shown = rows.slice(0, 5);
+  return (
+    <div class="tb-br-first">
+      <h2>{rows.length === 1 ? "One conversation waits for your reply" : `${rows.length} conversations wait for your reply`}</h2>
+      <ul>
+        {shown.map(({ c, title, ask }) => (
+          <li key={c.id}>
+            <button type="button" onClick={(e) => onOpen(c.id, e)}>
+              <Face from={ask.from} names={names} me={me} size={32} />
+              <span class="tb-br-first-main">
+                <span class="tb-br-first-ask">{short(previewText(ask.text, names, 200), 140)}</span>
+                <span class="tb-br-first-sub ell">{firstName(ask.from, names, me)}{c.kind === "dm" ? "" : ` in ${c.kind === "channel" ? "#" : ""}${title}`} · {shortWhen(ask.at)}{ask.more ? ` · ${ask.more} more question${ask.more === 1 ? "" : "s"}` : ""}</span>
+              </span>
+              <Icon name="right" size={14} />
+            </button>
+          </li>
+        ))}
+      </ul>
+      {rows.length > shown.length && <p class="muted">{rows.length - shown.length} more under Your reply.</p>}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- one conversation
+
+type Go = (messageId: string, line?: Pick<Line, "start">) => void;
+export interface BriefThread {
+  brief: Brief; answers: Answers; stops: Stop[]; today: string;
+  /** The line or message just gone to, lit for a moment. */
+  lit: string | null;
+  opened: ReadonlySet<string>;
+  open: (id: string) => void;
+  /** The day being read. */
+  day: string | null;
+  go: Go;
+  /** The line being answered, and what is typed for each. */
+  answering: string | null;
+  answer: (key: string | null) => void;
+  typed: Map<string, string>;
+  /** How far the reader had read when the conversation opened. */
+  newFrom: number;
+}
+
+export function useBriefThread({ on, items, names, log, readSeq, ready }: {
+  on: boolean; items: readonly ChatMessage[]; names: Names; log: RefObject<HTMLDivElement>; readSeq: number; ready: boolean;
+}): BriefThread {
+  const today = dayAt(Date.now());
+  const answers = useMemo<Answers>(() => (on ? answersOf(items, names) : new Map()), [on, items, names]);
+  const brief = useMemo(() => (on ? briefOf(items, answers) : NONE), [on, items, answers]);
+  const stops = useMemo(() => (on ? stopsOf(items, brief.days, today) : []), [on, items, brief, today]);
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  const open = useCallback((id: string) => setOpened((s) => (s.has(id) ? s : new Set([...s, id]))), []);
+  const [lit, setLit] = useState<string | null>(null);
+  const [day, setDay] = useState<string | null>(null);
+  const [answering, answer] = useState<string | null>(null);
+  const typed = useRef(new Map<string, string>()).current;
+  // Fixed once, when the messages first show: reading them moves the read mark, and the "New" line must stay where it was.
+  const mark = useRef<number>();
+  if (ready && mark.current === undefined) mark.current = readSeq;
+
+  const target = useRef<string | null>(null);
+  const go = useCallback<Go>((id, line) => {
+    open(id);
+    const key = line ? lineKey(id, line) : id;
+    target.current = key;
+    setLit(null);
+    requestAnimationFrame(() => {
+      const box = log.current;
+      if (!box || target.current !== key) return;
+      const row = box.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`);
+      const el = (line && box.querySelector<HTMLElement>(`[data-line="${CSS.escape(key)}"]`)) || row;
+      if (!el || !row) return;
+      const top = el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - box.clientHeight / 3;
+      box.scrollTo?.({ top: Math.max(0, top), behavior: reducedMotion() ? "auto" : "smooth" });
+      row.focus({ preventScroll: true });
+      setLit(key);
+    });
+  }, [log, open]);
+  useEffect(() => {
+    if (!lit) return;
+    const t = setTimeout(() => setLit(null), 2400);
+    return () => clearTimeout(t);
+  }, [lit]);
+
+  // The day being read: the last one that starts above the middle of what shows, or the newest at the very end.
+  useEffect(() => {
+    const box = log.current;
+    if (!on || !box || !stops.length) return;
+    let frame = 0;
+    const read = () => {
+      frame = 0;
+      const rows = [...box.querySelectorAll<HTMLElement>("[data-day]")];
+      const edge = box.getBoundingClientRect().top + box.clientHeight / 2;
+      const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 4;
+      const row = atEnd ? rows.at(-1) : rows.filter((r) => r.getBoundingClientRect().top <= edge).at(-1) ?? rows[0];
+      setDay(row?.dataset.day ?? null);
+    };
+    const soon = () => { if (!frame) frame = requestAnimationFrame(read); };
+    soon();
+    box.addEventListener("scroll", soon, { passive: true });
+    return () => { cancelAnimationFrame(frame); box.removeEventListener("scroll", soon); };
+  }, [on, stops, log]);
+
+  return { brief, answers, stops, today, lit, opened, open, day, go, answering, answer, typed, newFrom: mark.current ?? 0 };
+}
+
+/** What the conversation comes to, in one row: whose turn, what is still asked, the next day it names, what was agreed. */
+export function Facts({ b, turn, conv, names, me }: { b: BriefThread; turn: Turn | null; conv: Conversation; names: Names; me: Address }) {
+  const [shown, setShown] = useState<"open" | "days" | "agreed" | null>(null);
+  const { open, days, agreed } = b.brief;
+  const next = days.find((d) => d.day >= b.today);
+  const list: Point[] = shown === "open" ? open : shown === "days" ? days : shown === "agreed" ? agreed : [];
+  useEffect(() => { if (shown && !list.length) setShown(null); }, [shown, list.length]);
+  if (!turn && !open.length && !days.length && !agreed.length) return null;
+  const fact = (id: "open" | "days" | "agreed", label: string, value: ComponentChildren) => (
+    <button type="button" class="tb-br-fact" aria-expanded={shown === id} aria-controls="tb-br-list" onClick={() => setShown(shown === id ? null : id)}>
+      <span class="tb-br-label">{label}</span><span class="tb-br-value">{value}<Icon name="down" size={11} /></span>
+    </button>
+  );
+  return (
+    <section class="tb-br-facts" aria-label="In short">
+      <div class="tb-br-row">
+        {turn && <div class="tb-br-fact"><span class="tb-br-label">Now</span><span class="tb-br-value"><TurnChip turn={turn}>{turnWords(turn, conv, names, me)}</TurnChip></span></div>}
+        {open.length > 0 && fact("open", open.length === 1 ? "Open question" : "Open questions", <span class="num">{open.length}</span>)}
+        {days.length > 0 && fact("days", next ? "Next date" : "Dates", next ? dayLabel(next.day, b.today) : <span class="num">{days.length}</span>)}
+        {agreed.length > 0 && fact("agreed", "Agreed", <span class="num">{agreed.length}</span>)}
+      </div>
+      <ul id="tb-br-list" class="tb-br-points" hidden={!shown}>
+        {list.map((p) => (
+          <li key={"day" in p ? String(p.day) : p.key}>
+            <button type="button" onClick={() => { setShown(null); b.go(p.message.id, p.line); }}>
+              {shown === "days" && <span class="tb-br-when num">{dayLabel((p as Point & { day: string }).day, b.today)}</span>}
+              <span class="tb-br-point">{previewText(p.line.text, names, 200)}</span>
+              <span class="tb-br-by">{firstName(p.message.from, names, me)}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** The days along the foot: written on, today, and ahead. Pressing one goes to it. */
+export function Days({ b, names, me }: { b: BriefThread; names: Names; me: Address }) {
+  const list = useRef<HTMLOListElement>(null);
+  const { stops, day, today } = b;
+  const current = stops.find((s) => s.kind === "said" && s.day === day)?.key;
+  // Keeps the day being read, and at first the newest, in view without moving the page.
+  useLayoutEffect(() => {
+    const box = list.current;
+    const at = box?.querySelector<HTMLElement>('[aria-current="true"]');
+    if (box && at) box.scrollLeft = Math.max(0, at.offsetLeft - box.clientWidth / 3);
+  }, [current, stops.length]);
+  if (!stops.length) return null;
+  return (
+    <nav class="tb-br-days" aria-label="Days in this conversation">
+      <ol ref={list}>
+        {stops.map((s, i) => {
+          const label = dayLabel(s.day, today);
+          const said = s.kind === "said" ? `${s.count} message${s.count === 1 ? "" : "s"}` : "";
+          const words = s.point ? previewText(s.point.line.text, names, 200) : "";
+          const inside = <>
+            <span class="tb-br-dot" aria-hidden="true" />
+            <span class="tb-br-day-name">{label}</span>
+            {s.kind === "said" && <span class="tb-br-who"><span class="tb-br-faces" aria-hidden="true">{s.who.slice(0, 3).map((a) => <Face key={a} from={a} names={names} me={me} size={16} />)}</span><span class="num">{s.count}</span></span>}
+            {s.point && <span class="tb-br-cap ell">{words}</span>}
+          </>;
+          const go = () => { if (s.point) b.go(s.point.message.id, s.point.line); else if (s.first) b.go(s.first); };
+          return (
+            <li key={s.key} data-kind={s.kind} data-ahead={stops[i + 1] && stops[i + 1]?.kind !== "said" ? "" : undefined}>
+              {s.kind === "today" ? <span class="tb-br-stop">{inside}</span>
+                : <button type="button" class="tb-br-stop" aria-current={s.key === current ? "true" : undefined} title={words || undefined}
+                  aria-label={s.point ? `${label}: ${words}` : `${label}, ${said}`} onClick={go}>{inside}</button>}
+            </li>
+          );
+        })}
+      </ol>
+    </nav>
+  );
+}
+
+// ---------------------------------------------------------------- the messages
+
+export interface BriefItemsProps {
+  b: BriefThread; items: readonly ChatMessage[]; conv: Conversation | null; title: string; me: Address; names: Names;
+  failed: Record<string, string>; canAnswer: boolean; onDm: (a: Address) => void;
+  onAnswer: (m: Message, line: Line, words: string) => Promise<boolean>;
+}
+
+const RUN_MS = 5 * 60_000;
+export function BriefItems(p: BriefItemsProps) {
+  const { b, items, conv, me, names } = p;
+  const mail = conv?.kind === "mail";
+  const byId = useMemo(() => new Map(items.flatMap((m) => (!m.pending && !m.notice ? [[m.id, m] as const] : []))), [items]);
+  const firstNew = items.find((m) => !m.pending && !m.notice && m.seq > b.newFrom && m.from !== me);
+  let day = "";
+  return (
+    <ol class={`tb-in-items tb-br-items${mail ? " tb-br-letters" : ""}`}>
+      {items.map((m, i) => {
+        const on = dayAt(m.at), turned = on !== day;
+        day = on;
+        const before = items[i - 1];
+        const fresh = m === firstNew && !!before;
+        const parent = m.replyTo ? byId.get(m.replyTo) : undefined;
+        const said = parent ? readAnswer(m) : null;
+        const line = parent && said ? answeredLine(parent, said.quote, names) : null;
+        const follows = !turned && !fresh && !said && !!before && !before.pending && !m.pending && !before.notice && !m.notice && before.from === m.from && before.via === m.via && m.at - before.at < RUN_MS;
+        return (
+          <Fragment key={rowKey(m)}>
+            {turned && !mail && <li class="tb-br-sep"><span>{dayLabel(on, b.today)}</span></li>}
+            {fresh && <li class="tb-br-new"><span>New</span></li>}
+            {m.notice ? <NoticeRow m={m} day={on} mail={mail} />
+              : mail && parent && said && line ? <AnsweredRow m={m} day={on} quote={said.quote} names={names} me={me} failed={m.pending ? p.failed[m.clientId] : undefined} onGo={() => b.go(parent.id, line)} />
+              : mail ? <Letter {...p} m={m} day={on} last={i >= items.length - 2} subject={m.subject && m.subject !== p.title ? m.subject : undefined} />
+              : <Said {...p} m={m} day={on} follows={follows} quote={parent && said ? { text: said.quote, words: said.words, go: () => b.go(parent.id, line ?? undefined) } : undefined} />}
+          </Fragment>
+        );
+      })}
+    </ol>
+  );
+}
+
+function NoticeRow({ m, day, mail }: { m: Message; day: string; mail: boolean }) {
+  return (
+    <li class="tb-in-notice" role="note" data-id={m.id} data-day={day} tabIndex={-1}>
+      <Icon name="server" size={12} /> <b>Portal</b> <span>{m.notice && noticeText(m.notice)}</span>
+      {mail ? <MailHistoryTime at={m.at} /> : <time class="num muted">{when(m.at)}</time>}
+    </li>
+  );
+}
+
+function SendState({ failed }: { failed?: string }) {
+  return <span class="tb-in-state" role="status">{failed ? <><Icon name="warn" size={12} /> Not sent: {failed}</> : <><Icon name="clock" size={12} /> Waiting to send</>}</span>;
+}
+
+/** In a letter thread the answer itself stands beside the line it answers; here is when it came, and the way there. */
+function AnsweredRow({ m, day, quote, names, me, failed, onGo }: { m: ChatMessage; day: string; quote: string; names: Names; me: Address; failed?: string; onGo: () => void }) {
+  const who = m.from ? firstName(m.from, names, me) : "You";
+  return (
+    <li class="tb-br-came" data-id={m.pending ? undefined : m.id} data-day={day} tabIndex={-1}>
+      <button type="button" onClick={onGo}>
+        <Face from={m.from ?? me} names={names} me={me} size={18} />
+        <span class="ell"><b>{who}</b> answered “{short(quote, 90)}”</span>
+        {m.pending ? <SendState failed={failed} /> : <MailHistoryTime at={m.at} />}
+      </button>
+    </li>
+  );
+}
+
+/** A mail as a letter: who, when, the words at a comfortable width, and the answers to its lines beside them. */
+function Letter({ b, m, day, last, subject, conv, names, me, failed, canAnswer, onDm, onAnswer }: BriefItemsProps & { m: ChatMessage; day: string; last: boolean; subject?: string }) {
+  const stored = m.pending || m.notice ? null : m;
+  // What was read before and asks nothing more is one line, so the letter that matters is the one on screen.
+  const waits = !!stored && b.brief.open.some((q) => q.message.id === stored.id);
+  const folded = !!stored && !last && !waits && stored.seq <= b.newFrom && !b.opened.has(stored.id);
+  const from = m.from ?? me;
+  const who = m.from ? whoText(m.from, names, me) : "You";
+  const to = (conv?.members ?? []).filter((a) => a !== from);
+  if (folded && stored) {
+    return (
+      <li class="tb-br-fold" data-id={stored.id} data-day={day} tabIndex={-1}>
+        <button type="button" aria-expanded={false} onClick={() => b.open(stored.id)}>
+          <Face from={from} names={names} me={me} size={22} /><b>{firstName(from, names, me)}</b>
+          <span class="ell">{previewText(stored.body, names, 160)}</span><MailHistoryTime at={stored.at} />
+        </button>
+      </li>
+    );
+  }
+  return (
+    <li class="tb-br-letter" data-id={stored?.id} data-day={day} data-mine={from === me ? "" : undefined} data-pending={m.pending ? "" : undefined} data-lit={stored && b.lit === stored.id ? "" : undefined} tabIndex={-1}>
+      <div class="tb-br-from">
+        <Face from={from} names={names} me={me} size={30} />
+        <div class="tb-br-names">
+          <span class="tb-in-who">{who}{stored?.via && <span class="tb-in-via">via {stored.via}</span>}</span>
+          {to.length > 0 && <span class="muted ell">to {to.map((a) => firstName(a, names, me)).join(", ")}</span>}
+        </div>
+        {stored && canAnswer && <ReplyButton b={b} m={stored} />}
+        {m.pending ? <SendState failed={failed[m.clientId]} /> : <MailHistoryTime at={m.at} />}
+      </div>
+      {subject && <div class="tb-in-subject">{subject}</div>}
+      {stored ? <Noted b={b} m={stored} margin names={names} me={me} canAnswer={canAnswer} onDm={onDm} onAnswer={onAnswer} />
+        : <p class="tb-in-body"><Words text={m.body} names={names} me={me} onDm={onDm} /></p>}
+    </li>
+  );
+}
+
+/** A chat message, with the line it answers above it when it answers one. */
+function Said({ b, m, day, follows, quote, names, me, failed, canAnswer, onDm, onAnswer }: BriefItemsProps & { m: ChatMessage; day: string; follows: boolean; quote?: { text: string; words: string; go: () => void } }) {
+  const stored = m.pending || m.notice ? null : m;
+  const from = m.from ?? me;
+  const host = m.from ? addressLabel(m.from, names).host : null;
+  return (
+    <li class="tb-in-item tb-br-said" data-follows={follows ? "" : undefined} data-mine={from === me ? "" : undefined} data-pending={m.pending ? "" : undefined} data-id={stored?.id} data-day={day}
+      data-lit={stored && b.lit === stored.id ? "" : undefined} tabIndex={-1}>
+      {!follows && <Face from={from} names={names} me={me} />}
+      <div class={follows ? "tb-in-meta sr-only" : "tb-in-meta"}>
+        <span class="tb-in-who">{m.from ? whoText(m.from, names, me) : "You"}</span>
+        {host && from !== me && <span class="tb-in-host" title="On another portal">@{host}</span>}
+        {stored?.via && <span class="tb-in-via">via {stored.via}</span>}
+        {m.pending ? <SendState failed={failed[m.clientId]} /> : <time class="num muted" dateTime={new Date(m.at).toISOString()}>{when(m.at)}</time>}
+      </div>
+      {quote && <button type="button" class="tb-br-quote" onClick={quote.go}><Icon name="up" size={11} /><span class="ell"><span class="sr-only">Answers: </span>{quote.text}</span></button>}
+      {stored && !quote ? <Noted b={b} m={stored} names={names} me={me} canAnswer={canAnswer} onDm={onDm} onAnswer={onAnswer} />
+        : <p class="tb-in-body"><Words text={quote?.words ?? m.body} names={names} me={me} onDm={onDm} /></p>}
+      {stored && canAnswer && !quote && <ReplyButton b={b} m={stored} />}
+    </li>
+  );
+}
+
+/** Replies to the words selected in this message, else to its open question, else to its first line. */
+function ReplyButton({ b, m }: { b: BriefThread; m: Message }) {
+  const press = (e: MouseEvent) => {
+    const row = (e.currentTarget as HTMLElement).closest<HTMLElement>("[data-id]");
+    const at = window.getSelection?.();
+    const from = at && !at.isCollapsed && at.anchorNode ? (at.anchorNode.nodeType === 1 ? at.anchorNode as Element : at.anchorNode.parentElement) : null;
+    const picked = from && row?.contains(from) ? from.closest<HTMLElement>("[data-line]")?.dataset.line : undefined;
+    const lines = linesOf(m.body).filter((l) => !l.quoted);
+    const line = lines.find((l) => b.brief.open.some((q) => q.key === lineKey(m.id, l))) ?? lines[0];
+    const key = picked ?? (line && lineKey(m.id, line));
+    if (key) b.answer(key);
+  };
+  // Pressing must not drop the selection it is about.
+  // biome-ignore lint/a11y/noStaticElementInteractions: it only keeps the selection; the button inside is what acts
+  return <span class="tb-br-reply" onMouseDown={(e) => e.preventDefault()}><Button size="sm" title="Reply to this message, or to the words you selected in it" onClick={press}>Reply</Button></span>;
+}
+
+/** The words of a message, line by line, with a way to answer each open question and the answers each line has. */
+function Noted({ b, m, margin, names, me, canAnswer, onDm, onAnswer }: {
+  b: BriefThread; m: Message; margin?: boolean; names: Names; me: Address; canAnswer: boolean; onDm: (a: Address) => void; onAnswer: BriefItemsProps["onAnswer"];
+}) {
+  const lines = useMemo(() => linesOf(m.body), [m.body]);
+  const box = useRef<HTMLDivElement>(null);
+  const parts: ComponentChildren[] = [];
+  // Notes about lines of the paragraph being written out: they follow it, so an answer is never a long letter away from its question.
+  const row: ComponentChildren[] = [];
+  let at = 0, notes = 0;
+  const between = (text: string, key: number) => {
+    const end = row.length ? text.indexOf("\n") : -1;
+    if (end < 0) { if (text) parts.push(text); return; }
+    if (end) parts.push(text.slice(0, end));
+    parts.push(...row.splice(0), <span key={`${key}:n`} class="tb-br-break">{"\n"}</span>, text.slice(end + 1));
+  };
+  for (const l of lines) {
+    const key = lineKey(m.id, l);
+    const got = b.answers.get(key);
+    const open = l.question && b.brief.open.some((q) => q.key === key);
+    between(m.body.slice(at, l.start), l.start);
+    parts.push(
+      <span key={key} data-line={key} class="tb-br-line" data-quoted={l.quoted ? "" : undefined} data-open={open ? "" : undefined} data-noted={(margin && got) || b.answering === key ? "" : undefined} data-lit={b.lit === key ? "" : undefined}>
+        <Words text={m.body.slice(l.start, l.end)} names={names} me={me} onDm={onDm} />
+      </span>);
+    if (open && canAnswer && m.from !== me && b.answering !== key) parts.push(" ", <button key={`${key}:a`} type="button" class="tb-br-ask" aria-label={`Answer: ${short(previewText(l.text, names, 200), 80)}`} onClick={() => b.answer(key)}>Answer</button>);
+    else if (got && !margin) {
+      const first = got[0]?.message;
+      parts.push(" ", <button key={`${key}:n`} type="button" class="tb-br-ask" data-done="" onClick={() => { if (first && !first.pending) b.go(first.id); }}>{got.length === 1 ? "1 answer" : `${got.length} answers`}</button>);
+    }
+    if (b.answering === key || (margin && got)) {
+      notes++;
+      row.push(<Note key={`${key}:w`} b={b} m={m} line={l} answers={margin ? got : undefined} names={names} me={me} canAnswer={canAnswer} onDm={onDm} onAnswer={onAnswer} />);
+    }
+    at = l.end;
+  }
+  between(m.body.slice(at), m.body.length);
+  parts.push(...row);
+  useBeside(box, !!margin && notes > 0, [notes, b.answering, b.answers]);
+  return (
+    <div ref={box} class="tb-br-noted" data-notes={notes && margin ? "" : undefined}>
+      <div class="tb-in-body">{parts}</div>
+    </div>
+  );
+}
+
+const BESIDE = 620, NOTE_GAP = 8;
+/** Where there is room, stands each note level with its line, one under another where two lines are close; else each follows its paragraph. */
+function useBeside(box: RefObject<HTMLDivElement>, on: boolean, deps: unknown[]) {
+  const place = useCallback(() => {
+    const el = box.current;
+    if (!el) return;
+    const beside = on && el.clientWidth >= BESIDE;
+    el.toggleAttribute("data-beside", beside);
+    const notes = [...el.querySelectorAll<HTMLElement>(".tb-br-note")];
+    if (!beside) { el.style.minHeight = ""; for (const n of notes) n.style.top = ""; return; }
+    const top = el.getBoundingClientRect().top;
+    let next = 0;
+    for (const n of notes) {
+      const line = el.querySelector<HTMLElement>(`[data-line="${CSS.escape(n.dataset.for ?? "")}"]`);
+      const level = (line?.getClientRects()[0]?.top ?? top) - top - NOTE_GAP;
+      const y = Math.max(next, level, 0);
+      n.style.top = `${Math.round(y)}px`;
+      // The lead is drawn only while it points at the note's own line.
+      n.toggleAttribute("data-level", Math.abs(y - level) < NOTE_GAP);
+      next = y + n.offsetHeight + NOTE_GAP;
+    }
+    el.style.minHeight = `${Math.round(next)}px`;
+  }, [box, on]);
+  useLayoutEffect(place, [place, ...deps]);
+  useEffect(() => {
+    const el = box.current;
+    if (!el || !on || typeof ResizeObserver === "undefined") return;
+    const seen = new ResizeObserver(place);
+    seen.observe(el);
+    for (const n of el.querySelectorAll(".tb-br-note")) seen.observe(n);
+    return () => seen.disconnect();
+  }, [place, on, ...deps]);
+}
+
+/** The talk about one line: the answers it has, and a box for one more. */
+function Note({ b, m, line, answers, names, me, canAnswer, onDm, onAnswer }: {
+  b: BriefThread; m: Message; line: Line; answers?: readonly Answer[]; names: Names; me: Address; canAnswer: boolean; onDm: (a: Address) => void; onAnswer: BriefItemsProps["onAnswer"];
+}) {
+  const key = lineKey(m.id, line);
+  const words = previewText(line.text, names, 200);
+  const writing = b.answering === key;
+  return (
+    <aside class="tb-br-note" data-for={key} data-lit={answers && b.lit === key ? "" : undefined} aria-label={`About: ${short(words, 80)}`}>
+      <p class="tb-br-about ell" title={words}>{words}</p>
+      {answers?.map(({ message: a, words: said }) => (
+        <div key={rowKey(a)} class="tb-br-reply-row">
+          <Face from={a.from ?? me} names={names} me={me} size={20} />
+          <div>
+            <span class="tb-br-note-who">{a.from ? firstName(a.from, names, me) : "You"} {a.pending ? <span class="muted">Waiting to send</span> : <time class="num muted" dateTime={new Date(a.at).toISOString()}>{when(a.at)}</time>}</span>
+            <p><Words text={said} names={names} me={me} onDm={onDm} /></p>
+          </div>
+        </div>
+      ))}
+      {writing ? <AnswerBox b={b} at={key} words={words} onSend={(text) => onAnswer(m, line, text)} />
+        : canAnswer && <button type="button" class="tb-br-more" onClick={() => b.answer(key)}>Reply</button>}
+    </aside>
+  );
+}
+
+function AnswerBox({ b, at, words, onSend }: { b: BriefThread; at: string; words: string; onSend: (text: string) => Promise<boolean> }) {
+  const [text, paint] = useState(() => b.typed.get(at) ?? "");
+  const [busy, setBusy] = useState(false);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const here = useRef(true);
+  useLayoutEffect(() => { field.current?.focus({ preventScroll: true }); field.current?.scrollIntoView?.({ block: "nearest" }); return () => { here.current = false; }; }, []);
+  const type = (v: string) => { b.typed.set(at, v); paint(v); };
+  // Closed, the keyboard is back on this line's button. Sent, it is on the next question's, so a letter is answered top to bottom.
+  const close = (sent = false) => {
+    const row = field.current?.closest<HTMLElement>("[data-id]");
+    b.answer(null);
+    if (!row) return;
+    row.focus({ preventScroll: true });
+    requestAnimationFrame(() => {
+      if (row.ownerDocument.activeElement !== row) return;
+      const line = `[data-line="${CSS.escape(at)}"]`, own = row.querySelector<HTMLElement>(`${line} + .tb-br-ask, .tb-br-note[data-for="${CSS.escape(at)}"] > .tb-br-more`);
+      const next = sent ? [...row.querySelectorAll<HTMLElement>(".tb-br-ask")].find((x) => row.querySelector(line)?.compareDocumentPosition(x) === Node.DOCUMENT_POSITION_FOLLOWING) : null;
+      (next ?? own)?.focus({ preventScroll: true });
+    });
+  };
+  const send = async () => {
+    const say = text.trim();
+    if (!say || busy) return;
+    setBusy(true);
+    const ok = await onSend(say);
+    if (ok) b.typed.delete(at);
+    if (!here.current) return;
+    setBusy(false);
+    if (ok) close(true);
+  };
+  return (
+    <form class="tb-br-box" onSubmit={(e) => { e.preventDefault(); void send(); }}>
+      <textarea ref={field} rows={1} class="inp" aria-label={`Your answer to: ${short(words, 120)}`} placeholder="Write your answer" value={text} readOnly={busy}
+        onInput={(e) => type(e.currentTarget.value)}
+        onKeyDown={(e) => {
+          if (e.isComposing || e.keyCode === 229) return;
+          if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
+          else if (e.key === "Enter" && !e.shiftKey && !e.altKey) { e.preventDefault(); void send(); }
+        }} />
+      <div class="tb-br-box-acts">
+        <Button size="sm" onClick={() => close()}>Close</Button>
+        <Button size="sm" type="submit" kind="primary" disabled={!text.trim() || busy}>{busy ? "Sending…" : "Send answer"}</Button>
+      </div>
+    </form>
+  );
+}

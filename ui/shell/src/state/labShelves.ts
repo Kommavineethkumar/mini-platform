@@ -9,7 +9,7 @@ export const LAB_SHELVES: Readonly<Record<string, readonly Shelf[]>> = {
   [AGENT_APP]: [
     ["Safety and memory", ["stain", "customs", "leash", "agentids", "notebook", "replay"]],
     ["Chatting", ["shades", "zoom", "genui", "stream"]],
-    ["Watching it work", ["porthole", "crew", "liveboard", "planactual", "awayrecap"]],
+    ["Watching it work", ["porthole", "crew", "helperstory", "liveboard", "planactual", "awayrecap"]],
     ["Time and cost", ["timesplit", "costsplit", "spendpace"]],
     ["Working by itself", ["wakelater", "nightcrew", "worktreeseed"]],
   ],

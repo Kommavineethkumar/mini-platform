@@ -15,13 +15,15 @@ import { evalIn } from "./pages";
 import { loadSiteCards, mayHaveCard, removeSiteCard, saveSiteCard, siteCards, siteCardsOn } from "./siteCards";
 import { tabs, uid } from "./state";
 
+/** How the parts are shown: as the page draws them, or only their words and numbers. */
+export type Look = "page" | "facts";
 /** Which pages the card is for. */
 export type Where = "page" | "similar" | "site";
 export interface CardDraft {
   tabId: string; url: string; host: string;
   /** The kept card being changed; a new one has none. */
   id?: string;
-  name: string; parts: CardPart[]; where: Where;
+  name: string; parts: CardPart[]; where: Where; look: Look;
   /** The pages a kept card is for, until the person picks another choice. */
   match?: CardMatch;
   /** Set on a card the agent suggested (agentCardAction.ts): the dialog says so. Nothing is kept until the person saves it. */
@@ -57,8 +59,8 @@ export async function openCardDraft(tabId: string): Promise<boolean> {
   if (editable(tabId)?.url !== tab.url) return false;
   const own = ownCardFor(siteCards.peek().cards, tab.url);
   cardDraft.value = own
-    ? { tabId, url: tab.url, host, id: own.id, name: own.name, parts: own.parts, where: whereOf(own.match, tab.url), match: own.match, changed: false }
-    : { tabId, url: tab.url, host, name: line(host.split(".").length > 2 ? host.split(".").slice(-2).join(".") : host, MAX_NAME), parts: [], where: whereChoices(tab.url)[0]?.value ?? "site", changed: false };
+    ? { tabId, url: tab.url, host, id: own.id, name: own.name, parts: own.parts, where: whereOf(own.match, tab.url), match: own.match, look: own.look ?? "facts", changed: false }
+    : { tabId, url: tab.url, host, name: line(host.split(".").length > 2 ? host.split(".").slice(-2).join(".") : host, MAX_NAME), parts: [], where: whereChoices(tab.url)[0]?.value ?? "site", look: "page", changed: false };
   return true;
 }
 export const closeCardDraft = (): void => { cardDraft.value = null; };
@@ -67,6 +69,7 @@ const patch = (p: Partial<CardDraft>): void => { const d = cardDraft.peek(); if 
 const upTo = (s: string, n: number): string => [...s].slice(0, n).join("");
 export const nameCard = (name: string): void => patch({ name: upTo(name, MAX_NAME) });
 export const placeCard = (where: Where): void => patch({ where, match: undefined });
+export const lookCard = (look: Look): void => patch({ look });
 export const labelPart = (id: string, label: string): void => patch({ parts: (cardDraft.peek()?.parts ?? []).map((p) => (p.id === id ? { ...p, label: upTo(label, MAX_LABEL) } : p)) });
 export const dropPart = (id: string): void => patch({ parts: (cardDraft.peek()?.parts ?? []).filter((p) => p.id !== id) });
 
@@ -84,11 +87,12 @@ function markOf(v: unknown): PartMark | undefined {
 type PartAt = CardPart | "unavailable" | "typed" | "empty";
 /** What is at a place on the page, as a part of a card. */
 async function partAt(tabId: string, selector: string, d: EditDeps, name?: string): Promise<PartAt> {
-  const raw = (await d.evalIn(tabId, pickedPartScript(selector)).catch(() => null)) as { typed?: unknown; text?: unknown; rows?: unknown; label?: unknown; mark?: unknown } | null;
+  const raw = (await d.evalIn(tabId, pickedPartScript(selector)).catch(() => null)) as { typed?: unknown; text?: unknown; rows?: unknown; label?: unknown; mark?: unknown; pictured?: unknown } | null;
   if (!raw || typeof raw !== "object") return "unavailable";
   if (raw.typed === true) return "typed";
-  const text = line(raw.text, 400), rows = Array.isArray(raw.rows) ? raw.rows.filter((r) => typeof r === "string" && r).length : 0;
-  if (!text && !rows) return "empty";
+  const text = line(raw.text, 400), pictured = raw.pictured === true, rows = Array.isArray(raw.rows) ? raw.rows.filter((r) => typeof r === "string" && r).length : 0;
+  // A picture has no words: it is fine on a card with the page's own look.
+  if (!text && !rows && !(pictured && cardDraft.peek()?.look === "page")) return "empty";
   const mark = markOf(raw.mark);
   return { id: d.newId(), label: line(name ?? raw.label, MAX_LABEL), as: guessKind(text, rows), find: { path: selector, ...(mark ? { mark } : {}) } };
 }
@@ -116,19 +120,19 @@ export async function addPart(deps: Partial<EditDeps> = {}): Promise<AddOutcome>
   } finally { cardPicking.value = false; }
 }
 
-/** Words the agent wants on a card: a name for each, and the words as the page shows them now. */
-export interface Wanted { label: string; text: string }
+/** Words the agent wants on a card: a name for each, and the words as the page shows them now; `to`: the last words of a larger part. */
+export interface Wanted { label: string; text: string; to?: string }
 export type SuggestOutcome = { state: "shown"; found: boolean[] } | { state: "none" | "busy" | "unavailable" };
 /**
  * A card the agent suggests for a tab: its words are looked up on the open page, and the ones found become a draft the person
  * sees filled in, changes and saves, or closes. It never keeps a card, and never replaces a draft the person is working on.
  */
-export async function suggestCardDraft(tabId: string, name: string, wanted: readonly Wanted[], deps: Partial<EditDeps> = {}): Promise<SuggestOutcome> {
+export async function suggestCardDraft(tabId: string, name: string, wanted: readonly Wanted[], deps: Partial<EditDeps> = {}, look: Look = "page"): Promise<SuggestOutcome> {
   const d = { ...defaults, ...deps }, url = editable(tabId)?.url;
   const working = () => cardPicking.peek() || !!cardDraft.peek()?.changed;
   if (!url) return { state: "unavailable" };
   if (working()) return { state: "busy" };
-  const words = wanted.slice(0, MAX_PARTS).map((w) => ({ label: line(w.label, MAX_LABEL), text: line(w.text, 400) }));
+  const words = wanted.slice(0, MAX_PARTS).map((w) => ({ label: line(w.label, MAX_LABEL), text: line(w.text, 400), ...(w.to ? { to: line(w.to, 400) } : {}) }));
   const at = await d.evalIn(tabId, findWordsScript(words)).catch(() => null);
   if (!Array.isArray(at)) return { state: "unavailable" };
   const parts: (CardPart | null)[] = [];
@@ -142,7 +146,7 @@ export async function suggestCardDraft(tabId: string, name: string, wanted: read
   if (!good.length) return { state: "none" };
   if (working()) return { state: "busy" };
   if (!(await openCardDraft(tabId))) return { state: "unavailable" };
-  patch({ parts: good, suggested: true, ...(line(name, MAX_NAME) ? { name: line(name, MAX_NAME) } : {}) });
+  patch({ parts: good, suggested: true, look, ...(line(name, MAX_NAME) ? { name: line(name, MAX_NAME) } : {}) });
   return { state: "shown", found: parts.map((p) => p !== null) };
 }
 
@@ -150,7 +154,7 @@ export async function suggestCardDraft(tabId: string, name: string, wanted: read
 export function describeAsk(d: Pick<CardDraft, "tabId" | "host">, want: string): string {
   return `Suggest a live card for the page on ${d.host} that is open in my tab ${d.tabId}. I want it to show: ${line(want, 300)}
 
-Read that tab, then use browser.card.suggest.v1 with its tab id, a short name for the card, and up to ${MAX_PARTS} parts. Give each part a short label and the exact words the page shows for it now. I check the card before it is saved.`;
+Read that tab, then use browser.card.suggest.v1 with its tab id, a short name for the card, and up to ${MAX_PARTS} parts. Give each part a short label and the exact words the page shows for it now; for a larger part, like a whole panel, give its first words as text and its last words as to. The card shows the parts in the page's own look unless I asked only for facts. I check the card before it is saved.`;
 }
 
 /** The card the draft would keep, or null while it has no name or no parts. */
@@ -161,6 +165,7 @@ export function draftCard(d: CardDraft, now: number): SiteCard | null {
     schema: SITE_CARD_SCHEMA, id: d.id ?? uid("card"), name: d.name, at: now,
     match: d.match ?? { host: d.host, ...(path === undefined ? {} : { path }) },
     parts: d.parts.map((p) => ({ ...p, label: line(p.label, MAX_LABEL) })),
+    ...(d.look === "page" ? { look: "page" } : {}),
   });
 }
 /** Keep the draft as a card. The draft stays when it could not be saved. */
