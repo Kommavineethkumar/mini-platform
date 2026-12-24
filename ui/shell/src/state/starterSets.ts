@@ -33,8 +33,9 @@ export interface StarterSet {
   notes: SetNote[];
   events: SetEvent[];
   board?: SetBoard;
-  /** Only in a team's own set. */
+  /** What everybody new does first here. */
   steps?: SetStep[];
+  /** What people will ask about: who looks after each is chosen when the set is used. */
   topics?: SetTopic[];
 }
 
@@ -61,6 +62,7 @@ export const STARTER_SETS: readonly StarterSet[] = [
       { title: "Look back on {name}", kind: "review", day: 7, minutes: 45 },
     ],
     board: { title: "{name} launch", columns: [{ title: "Before", stickies: ["What has to be true before we launch?"] }, { title: "On the day", stickies: ["Who does what, and when?"] }, { title: "After", stickies: ["What do we look at in the first week?"] }] },
+    steps: [{ text: "Read the launch brief", note: 0 }],
   },
   {
     id: "weekly", name: "A weekly team", blurb: "How you work, a weekly meeting and a look back", nameLabel: "What is the team called?", dateLabel: "First weekly meeting", dateIn: 7,
@@ -79,6 +81,7 @@ export const STARTER_SETS: readonly StarterSet[] = [
       { title: "{name} look back", kind: "review", day: 28, minutes: 60, repeat: "weekly", every: 4, notes: "What went well, what to improve, one thing to try." },
     ],
     board: { title: "Look back", columns: [{ title: "Went well", stickies: [""] }, { title: "To improve", stickies: [""] }, { title: "Try next", stickies: [""] }] },
+    steps: [{ text: "Read how we work", note: 0 }, { text: "Read what was decided in the last meeting", note: 1 }],
   },
   {
     id: "find-out", name: "Something to find out", blurb: "A question, conversations and what you learned", nameLabel: "What is it about?", dateLabel: "Share it by", dateIn: 21,
@@ -99,6 +102,82 @@ export const STARTER_SETS: readonly StarterSet[] = [
       { title: "What we learned: {name}", kind: "review", day: 0, minutes: 45 },
     ],
     board: { title: "{name}: what we heard", columns: [{ title: "We heard", stickies: [""] }, { title: "It could mean", stickies: [""] }, { title: "We will", stickies: [""] }] },
+    steps: [{ text: "Read what we want to learn", note: 0 }],
+  },
+  {
+    id: "event", name: "An event", blurb: "The place, the people, the day itself and what is left after it", nameLabel: "What is the event called?", dateLabel: "Day of the event", dateIn: 42,
+    tasks: [
+      { title: "Agree what it is for and what it may cost", day: -35 },
+      { title: "Book the place", day: -30, notes: "Ask what is there already, when you can get in, and until when you can cancel." },
+      { title: "Send the invitations", day: -25 },
+      { title: "Decide what happens when", day: -14, canvas: true },
+      { title: "Order food and drinks", day: -10, notes: "Ask first what people cannot eat." },
+      { title: "Tell everybody where to be and when", day: -3 },
+      { title: "{name}", day: 0 },
+      { title: "Thank the people who helped, and pay what is open", day: 5 },
+    ],
+    notes: [
+      { title: "{name}: the plan", text: "On {date}. The day itself is in [[{name}: on the day]].\n\n## What it is for\n\n\n## Who comes\n\n\n## Where\n\n\n## What it may cost\n- \n\n## Still open\n- " },
+      { title: "{name}: on the day", text: "What happens on {date}, in order, and who does it. The rest is in [[{name}: the plan]].\n\n- [ ] Get in and set up\n- [ ] Welcome people\n- [ ] Start\n- [ ] Clear up and give back the keys\n\n## If something goes wrong\nWho decides: \nWho to call at the place: " },
+    ],
+    events: [
+      { title: "{name}: where we are", kind: "meeting", day: 0, minutes: 30, repeat: "weekly", upTo: true, notes: "What is booked, what is not, who needs help. Go through the board together." },
+      { title: "Walk through the day: {name}", kind: "review", day: -2, minutes: 45, notes: "Read the note for the day out loud, from start to end. Write down what nobody does yet." },
+      { title: "Look back on {name}", kind: "review", day: 7, minutes: 30 },
+    ],
+    board: { title: "{name}: the day", columns: [{ title: "Before people come", stickies: ["What has to be there?"] }, { title: "While they are here", stickies: ["What happens when?"] }, { title: "After", stickies: ["Who clears up?"] }] },
+    steps: [{ text: "Read the plan", note: 0 }, { text: "See what is yours to do on the day", note: 1 }],
+    topics: [{ topic: "The place", covers: "The room, keys, getting in" }, { topic: "Guests", covers: "Invitations, names, the list" }, { topic: "What it costs", covers: "Budget, invoices" }],
+  },
+  {
+    id: "client", name: "Work for a client", blurb: "What was agreed, a weekly update and handing it over", nameLabel: "What is the work called?", dateLabel: "Hand it over by", dateIn: 42,
+    tasks: [
+      { title: "Write down what was agreed", day: -40 },
+      { title: "Hold the first meeting with the client", day: -38 },
+      { title: "Agree who answers the client", day: -37 },
+      { title: "Show a first version", day: -21, canvas: true, notes: "Early enough that they can still change their mind." },
+      { title: "Work in what they said", day: -12 },
+      { title: "Check it against what was agreed", day: -3 },
+      { title: "Hand over {name}", day: 0 },
+      { title: "Ask the client how it went", day: 10 },
+    ],
+    notes: [
+      { title: "{name}: what we agreed", text: "To hand over by {date}\n\n## What they get\n- \n\n## What is not in it\n- \n\n## What we need from them, and by when\n- \n\n## What changed since\nWrite each change here with the day and who said yes to it. Why we decided it is in [[{name}: talks with the client]].\n" },
+      { title: "{name}: talks with the client", text: "Newest on top. Everybody in this place can read it.\n\n## First meeting\n**Who was there**\n- \n\n**What they said**\n- \n\n**What we promised**\n- " },
+    ],
+    events: [
+      { title: "{name}: where we are", kind: "meeting", day: 0, minutes: 30, repeat: "weekly", upTo: true, notes: "What we can show, what we wait for, what to tell the client this week." },
+      { title: "Before we show it: {name}", kind: "review", day: -22, minutes: 45, notes: "Look at it as the client will. Go by the note on what we agreed." },
+      { title: "Look back on {name}", kind: "review", day: 12, minutes: 45, notes: "What the client said, what took longer than we thought, what to keep for the next one." },
+    ],
+    board: { title: "{name}: first version", columns: [{ title: "They asked for", stickies: [""] }, { title: "We show", stickies: [""] }, { title: "They said", stickies: [""] }] },
+    steps: [{ text: "Read what we agreed with the client", note: 0 }, { text: "Read the talks so far", note: 1 }],
+    topics: [{ topic: "The client", covers: "Customer, calls, questions" }, { topic: "What was agreed", covers: "Scope, contract, changes" }],
+  },
+  {
+    id: "hiring", name: "Hiring somebody", blurb: "What the job is, fair conversations and a decision", nameLabel: "What is the job called?", dateLabel: "Decide by", dateIn: 42,
+    tasks: [
+      { title: "Agree what this person will do", day: -38 },
+      { title: "Write the job text", day: -35 },
+      { title: "Choose the questions everybody is asked", day: -30, canvas: true, notes: "The same ones, in the same order, so that the answers can be compared." },
+      { title: "Read the applications", day: -18 },
+      { title: "Hold the conversations", day: -5 },
+      { title: "Decide", day: 0 },
+      { title: "Tell everybody who applied", day: 2, notes: "Those who did not get it too." },
+      { title: "Get their first day ready", day: 7, notes: "Mini can keep a first task and a few words for them. Type “coming” in the command bar." },
+    ],
+    notes: [
+      { title: "{name}: the job", text: "To decide by {date}. What everybody is asked is in [[{name}: questions]].\n\n## What this person will do\n- \n\n## What they have to know already\n- \n\n## What they can learn here\n- \n\n## Who decides\n" },
+      { title: "{name}: questions", text: "Ask everybody the same. Everybody in this place can read this, so keep notes about people somewhere only those who decide can.\n\n## The questions\n- Tell us about something you made that you are glad about\n- What would you do in your first month here?\n- What do you need from us to work well?\n\n## What a good answer has\n- " },
+    ],
+    events: [
+      { title: "What do we look for: {name}", kind: "meeting", day: -36, minutes: 45, notes: "Leave with the job in five lines, and the questions." },
+      { title: "Who do we meet: {name}", kind: "review", day: -16, minutes: 45 },
+      { title: "Decide: {name}", kind: "review", day: 0, minutes: 60, notes: "Everybody writes down what they think before anybody says it." },
+    ],
+    board: { title: "{name}: the job", columns: [{ title: "Will do", stickies: [""] }, { title: "Has to know", stickies: [""] }, { title: "Can learn here", stickies: [""] }] },
+    steps: [{ text: "Read what the job is", note: 0 }, { text: "Read the questions everybody is asked", note: 1 }],
+    topics: [{ topic: "Hiring", covers: "Applications, candidates, questions" }],
   },
 ];
 
