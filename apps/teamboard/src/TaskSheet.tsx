@@ -903,16 +903,16 @@ export function TaskSheet({ presenceRoom = null, reads, linked = null, linkedWor
             mini.ui.openView({ app: "dev.mini.agent", view: "task-proposal", slot: "pane",
               params: { account: ctx.account, org: bare(ctx.org), project: bare(ctx.project), taskId: task.id } });
           }}>Draft proposal with Agent</MenuItem>}
-          {compareProposals && <MenuItem icon="layers" disabled={dirty || saving} onClick={() => { closeSheetMenu(); setShowProposals(true); }}>Compare proposals</MenuItem>}
-          {canEdit && onDuplicate && <MenuItem icon="plus" disabled={dirty || saving || steps.busy()} onClick={() => { closeSheetMenu(); requestLeave(() => onDuplicate(task)); }}>Duplicate task</MenuItem>}
+          {compareProposals && <MenuItem icon="split" disabled={dirty || saving} onClick={() => { closeSheetMenu(); setShowProposals(true); }}>Compare proposals</MenuItem>}
+          {canEdit && onDuplicate && <MenuItem icon="copy" disabled={dirty || saving || steps.busy()} onClick={() => { closeSheetMenu(); requestLeave(() => onDuplicate(task)); }}>Duplicate task</MenuItem>}
           {canEdit && comesRound && <MenuItem icon="refresh" sub={comesRound.words} disabled={dirty || saving || steps.busy()} onClick={() => { closeSheetMenu(); comesRound.onOpen(); }}>Comes round…</MenuItem>}
-          {task.column !== boardDoneColumn(data.board) && <MenuItem icon="clock" onClick={() => { closeSheetMenu(); void passOn({ intent: "focus.start", data: taskFocus(task) }); }}>Start a focus block</MenuItem>}
+          {task.column !== boardDoneColumn(data.board) && <MenuItem icon="play" onClick={() => { closeSheetMenu(); void passOn({ intent: "focus.start", data: taskFocus(task) }); }}>Start a focus block</MenuItem>}
           <MenuItem icon="send" sub={dirty ? "As last saved" : undefined} onClick={() => { closeSheetMenu(); void passOn({ intent: "share.text", choose: true, data: taskShare(task, data.board, today) }); }}>Send to…</MenuItem>
           {bringUp.can && <MenuItem icon="users" onClick={() => {
             closeSheetMenu();
             bringUp.ask({ text: task.title, from: { app: "dev.mini.teamboard", label: "Board", params: { task: task.id } } }, { ...sheetMenu, up: true });
           }}>Bring up in a meeting…</MenuItem>}
-          {recipesHere && onThisBoard(task, !!data.board.personal, project) && <MenuItem icon="play" disabled={dirty || saving} onClick={() => { closeSheetMenu(); openRecipesFor(task); }}>Run a recipe on this…</MenuItem>}
+          {recipesHere && onThisBoard(task, !!data.board.personal, project) && <MenuItem icon="wand" disabled={dirty || saving} onClick={() => { closeSheetMenu(); openRecipesFor(task); }}>Run a recipe on this…</MenuItem>}
           <MenuItem icon="copy" onClick={copyTitle}>Copy title</MenuItem>
         </Popover>
       )}
@@ -1078,7 +1078,7 @@ export function TaskSheet({ presenceRoom = null, reads, linked = null, linkedWor
               onCompositionStart={() => startTaskComposition("labels")} onCompositionEnd={e => finishTaskComposition("labels", e.currentTarget.value)} />
             {canEdit && labelPicks.length > 0 && <ul class="lbl-pick" aria-label="Labels used on this board">
               {labelPicks.map((l) => <li key={l}><button type="button" class="lbl-add" aria-label={`Add label ${l}`} disabled={saving || composingTaskText.current.has("labels")}
-                onClick={() => { editDraft(() => setLabels(addLabel(currentLabels.current, l))); document.getElementById("ts-labels")?.focus(); }}><Icon name="plus" size={10} /><span class="ell">{l}</span></button></li>)}
+                onClick={() => { editDraft(() => setLabels(addLabel(currentLabels.current, l))); document.getElementById("ts-labels")?.focus(); }}><Icon name="plus" size={12} /><span class="ell">{l}</span></button></li>)}
             </ul>}
             </div>
             {shownFields.map((d) => {

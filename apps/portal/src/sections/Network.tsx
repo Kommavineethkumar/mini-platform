@@ -53,7 +53,7 @@ export function NetworkToolbar({ data, filter, onFilter, query, onQuery }: { dat
       </div>
       <div class="net-tools">
         <label class="net-search">
-          <Icon name="search" size={13} />
+          <Icon name="search" size={14} />
           <input ref={field} type="search" value={query} placeholder="Search people and bots" aria-label="Search people and bots" spellcheck={false}
             onInput={(e) => onQuery((e.currentTarget as HTMLInputElement).value)}
             onKeyDown={(e) => { if (e.key === "Escape" && !e.isComposing && query) { e.preventDefault(); e.stopPropagation(); onQuery(""); } }} />
@@ -61,7 +61,7 @@ export function NetworkToolbar({ data, filter, onFilter, query, onQuery }: { dat
         </label>
         <button type="button" class="net-tbtn" aria-haspopup="menu" aria-expanded={!!menu} aria-pressed={!!team}
           onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu(menu ? null : { x: r.left, y: r.bottom + 4 }); }}>
-          <Icon name="filter" size={13} />{team ?? "Filter by team"}
+          <Icon name="filter" size={14} />{team ?? "Filter by team"}
         </button>
         {menu && (
           <Popover x={menu.x} y={menu.y} width={220} label="Filter by team" onClose={() => setMenu(null)}>
@@ -549,11 +549,11 @@ export function NetworkCanvas(props: {
           return (
             <button key={l.id} type="button" data-info={l.id} tabIndex={stopId === l.from || stopId === l.to || pop?.id === l.id ? 0 : -1} class={`net-info net-chrome${show ? " show" : ""}${dim ? " dim" : ""}`}
               style={{ transform: `translate(${m.x}px, ${m.y}px) translate(-50%, -50%)` }}
-              aria-label={`Handoffs from ${nameOf(l.from)} to ${nameOf(l.to)}`} aria-haspopup="dialog" aria-expanded={pop?.id === l.id}
+              aria-label={`Handoffs from ${nameOf(l.from)} to ${nameOf(l.to)}`} title={`Handoffs from ${nameOf(l.from)} to ${nameOf(l.to)}`} aria-haspopup="dialog" aria-expanded={pop?.id === l.id}
               onMouseEnter={() => { setHoverLink(l.id); hoverPop(l.id); }}
               onMouseLeave={() => { setHoverLink((h) => (h === l.id ? null : h)); leavePop(); }}
               onClick={(e) => { clearTimeout(popTimer.current); setPop({ id: l.id, pinned: true, focus: e.detail === 0 }); }}>
-              <Icon name="info" size={11} />
+              <Icon name="info" size={12} />
             </button>
           );
         })}
@@ -624,14 +624,14 @@ export function NetworkCanvas(props: {
       {hint}
 
       <div class="net-zoom net-chrome" role="toolbar" aria-label="Zoom">
-        <button type="button" class="net-zbtn" aria-label="Zoom out" disabled={v.k <= K_MIN + 1e-6} onClick={() => zoomBy(0.8)}><Icon name="minus" size={14} /></button>
+        <button type="button" class="net-zbtn" aria-label="Zoom out" title="Zoom out" disabled={v.k <= K_MIN + 1e-6} onClick={() => zoomBy(0.8)}><Icon name="minus" size={14} /></button>
         <button type="button" class="net-zpct" aria-label={`Zoom ${pct}%`} aria-haspopup="menu" aria-expanded={!!zoomMenu}
           onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setZoomMenu(zoomMenu ? null : { x: r.left - 20, y: r.top - 6 }); }}>
           {pct}% <Icon name="down" size={12} />
         </button>
-        <button type="button" class="net-zbtn" aria-label="Zoom in" disabled={v.k >= K_MAX - 1e-6} onClick={() => zoomBy(1.25)}><Icon name="plus" size={14} /></button>
+        <button type="button" class="net-zbtn" aria-label="Zoom in" title="Zoom in" disabled={v.k >= K_MAX - 1e-6} onClick={() => zoomBy(1.25)}><Icon name="plus" size={14} /></button>
         <span class="net-zsep" aria-hidden="true" />
-        <button type="button" class="net-zbtn" aria-label="Fit to screen" title="Fit" onClick={fit}><FitIcon /></button>
+        <button type="button" class="net-zbtn" aria-label="Fit to screen" title="Fit to screen" onClick={fit}><FitIcon /></button>
       </div>
       {zoomMenu && (
         <Popover x={zoomMenu.x} y={zoomMenu.y} up width={150} label="Zoom" onClose={() => setZoomMenu(null)}>

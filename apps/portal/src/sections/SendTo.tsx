@@ -131,7 +131,7 @@ export function SentCard({ m, items, conv, me, names, onGotIt }: {
     <div class="msg-sent" data-mine={mine ? "" : undefined}>
       <Button size="sm" icon="eye" onClick={open}>{item.kind === "project" ? "Open project" : "Open shared item"}</Button>
       {taken === "yes" || (taken === "waiting" && !mine)
-        ? <span class="msg-sent-has" role="status"><Icon name={taken === "yes" ? "check" : "clock"} size={13} />{taken === "waiting" ? "Waiting to send" : mine && receiver ? `${whoText(receiver, names)} has this` : "You have this"}</span>
+        ? <span class="msg-sent-has" role="status"><Icon name={taken === "yes" ? "check" : "clock"} size={14} />{taken === "waiting" ? "Waiting to send" : mine && receiver ? `${whoText(receiver, names)} has this` : "You have this"}</span>
         : !mine && receiver && mayWriteMessages(meOf(s), null, null) && <Button size="sm" kind="primary" busy={busy} disabled={busy} onClick={() => void gotIt()}>Got it</Button>}
     </div>
   );

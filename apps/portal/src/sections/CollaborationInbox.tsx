@@ -8,6 +8,7 @@ import {
   Button,
   Chip,
   ChipGroup,
+  Icon,
   Pill,
   useCollabRoom,
 } from "@mini/kit";
@@ -257,7 +258,7 @@ function InboxRows({ s, org, rows, chats, extra }: { s: Session; org: string; ro
         ) : <>{answer.actions}<Button size="sm" kind={answer.actions ? "ghost" : undefined} {...(messageLabel ? { label: messageLabel } : {})} {...(destinationId ? { describedBy: destinationId } : {})} disabled={reading.has(item.id)} onClick={() => { openRow(item, it.also); }}>
           {openLabel}
         </Button></>}
-        {!item.readAt && <span role="img" aria-label="Unread" class="pt-need-dot">●</span>}
+        {!item.readAt && <span role="img" aria-label="Unread" class="pt-need-dot" />}
         {answer.panel}
       </li>}</AnswerHere>
     );
@@ -415,7 +416,7 @@ function ExternalReviewLine({ account, review, onRefreshed }: { account: string;
     <section class="muted" style={{ marginTop: "var(--sp-1)", fontSize: "var(--fs-body)" }} aria-label="Linked review outside Mini">
       <div>
         {w.label} · {w.upstream} ·{" "}
-        {w.href ? <a href={w.href} target="_blank" rel="noopener noreferrer">{w.open} ↗</a> : <span>{w.open}</span>}
+        {w.href ? <a href={w.href} target="_blank" rel="noopener noreferrer" class="pt-outlink">{w.open}<Icon name="popout" size={12} /></a> : <span>{w.open}</span>}
       </div>
       <div style={{ color }} role="status">
         {saved && <span>Portal saved this review status.{" "}</span>}

@@ -406,17 +406,17 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, a
             <Icon name={ghost ? "kanban" : KIND_ICON[v.kind]} size={12} /><span class="t">{v.title}</span>
             {!ghost && (occ.repeating || occ.private || v.live || task || clashes || (asks && size !== "md")) && (
               <span class="marks" aria-hidden="true">
-                {occ.repeating && <Icon name="sync" size={11} />}
-                {occ.private && <Icon name="lock" size={11} />}
-                {v.live && <Icon name="play" size={11} />}
+                {occ.repeating && <Icon name="sync" size={12} />}
+                {occ.private && <Icon name="lock" size={12} />}
+                {v.live && <Icon name="play" size={12} />}
                 {clashes && <ClashMark words={clashes} />}
-                {task && <span class="task-mark" title={task.words}><Icon name={task.done ? "check" : "history"} size={11} /></span>}
-                {asks && who && size !== "md" && <span class="ask-mark" title={askWords(who)}><Icon name="mail" size={11} /></span>}
+                {task && <span class="task-mark" title={task.words}><Icon name={task.done ? "check" : "history"} size={12} /></span>}
+                {asks && who && size !== "md" && <span class="ask-mark" title={askWords(who)}><Icon name="mail" size={12} /></span>}
               </span>
             )}
           </span>
           <span class="ev-time">{time}{cant && size !== "md" ? " · Can’t come" : ""}</span>
-          {size === "md" && asks && who && <span class="ev-ask"><Icon name="mail" size={11} /><span class="t">{askWords(who)}</span></span>}
+          {size === "md" && asks && who && <span class="ev-ask"><Icon name="mail" size={12} /><span class="t">{askWords(who)}</span></span>}
           {ghost && size === "md" && <span class="ev-meta">Proposed</span>}
           {task && size === "md" && <span class="ev-meta task-said">{task.words}</span>}
           {size === "md" && !ghost && <span class="ev-meta">{[status === "live" ? "Live now" : null, leading ? YOU_LEAD : null, cant ? CANT : null, coming, solo && people === 1 ? null : `${v.host.name}${people > 1 ? ` + ${people - 1}` : ""}`, ...marks].filter(Boolean).join(" · ")}</span>}
@@ -526,7 +526,7 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, a
               )}
               {(allDay[i] ?? []).map((it) => (
                 <button key={it.id} type="button" class={`ov-chip ${it.source}`} aria-label={itemLabel(it, dayLabel(d))} title={it.source === "notes" || it.source === "app" ? `${it.title}${it.detail ? ` · ${it.detail}` : ""} · Open in ${overlayApp(it)}` : `Open in ${overlayApp(it)}`} onClick={(e) => onOpenItem(it, e.currentTarget)}>
-                  <Icon name={overlayIcon(it)} size={11} /><span class="t">{it.title}</span>
+                  <Icon name={overlayIcon(it)} size={12} /><span class="t">{it.title}</span>
                 </button>
               ))}
             </div>
