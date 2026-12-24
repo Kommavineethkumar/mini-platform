@@ -54,6 +54,7 @@ it("lists each field with what goes in, fills the ones left ticked, and offers o
   await show();
   expect(box("Email").closest("label")?.textContent).toBe("Emailann@example.com");
   expect(said()).toContain("Not in your details, or not offered by the page: Company.");
+  expect(said()).toContain("On shop.example, which can read what you fill in here. Mini doesn't send the form for you.");
   expect(m.fillRows).not.toHaveBeenCalled();
   await act(async () => { box("City").click(); });
   await press("Fill in 1 field");
@@ -61,7 +62,7 @@ it("lists each field with what goes in, fills the ones left ticked, and offers o
   expect(detailsDialog.value).toBeNull();
   await vi.waitFor(() => expect(toasts.value).toHaveLength(1));
   const t = toasts.value[0] as Toast;
-  expect(t.text).toBe("Filled in 1 field. Nothing was sent.");
+  expect(t.text).toBe("Filled in 1 field. Mini didn't send the form.");
   expect(t.action).toBe("Undo filling in");
   undoToast();
   await flush();

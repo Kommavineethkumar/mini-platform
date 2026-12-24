@@ -136,7 +136,7 @@ function Fill({ read, details, onEdit, onLook }: { read: Extract<FormRead, { sta
     preferSet(set.id);
     close();
     const done = r.fill;
-    sayAboutPage(`${r.missed ? `Filled in ${r.count} of ${fields(r.count + r.missed)}` : `Filled in ${fields(r.count)}`}. ${r.held ? "The page tried to send the form, and Mini stopped it." : "Nothing was sent."}`,
+    sayAboutPage(`${r.missed ? `Filled in ${r.count} of ${fields(r.count + r.missed)}` : `Filled in ${fields(r.count)}`}. ${r.held ? "The page tried to send the form, and Mini stopped it." : "Mini didn't send the form."}`,
       done ? { label: "Undo filling in", run: () => void undo(done) } : undefined);
   };
   const picker = details.sets.length > 1 && <div class="md-sets"><SetPicker sets={details.sets} value={set.id} onChange={(id) => { setSetId(id); preferSet(id); }} /></div>;
@@ -155,7 +155,7 @@ function Fill({ read, details, onEdit, onLook }: { read: Extract<FormRead, { sta
   );
   const main = plan.rows.filter((r) => r.main), other = plan.rows.filter((r) => !r.main);
   return (
-    <Dialog title={TITLE} sub={`On ${hostOf(read.source.url)}. Nothing is sent, and you can undo it.`} width={480} onClose={close} class="md-dialog"
+    <Dialog title={TITLE} sub={`On ${hostOf(read.source.url)}, which can read what you fill in here. Mini doesn't send the form for you.`} width={480} onClose={close} class="md-dialog"
       footer={<>
         {said && <p class="md-said" role="alert">{said}</p>}
         <Button kind="ghost" onClick={onEdit} disabled={busy}>My details…</Button>

@@ -5,7 +5,7 @@
 // declared for it, so neither an agent nor another app can ask for it, and a tab an agent opened is refused whoever asks. The details live in the Browser's own storage under one key, which Mini encrypts on
 // this device like the rest of its data; they are read when the dialog opens and are kept in no signal, log or message.
 import { planFill, readPageForm, type FillPlan, type PageForm, type PlanRow } from "./core/formFields";
-import { emptyFormScript, fillFormScript, readEmptied, readFilled, readFormScript, type Filled } from "./core/formFillScript";
+import { emptyFormScript, fillFormScript, fillOrder, readEmptied, readFilled, readFormScript, type Filled } from "./core/formFillScript";
 import { DETAIL_LIMITS, NO_DETAILS, readDetails, type DetailSet, type MyDetails } from "./core/formDetails";
 import { KV } from "./core/types";
 import { capturePageActionSource, isCurrentPageActionSource, type PageActionSource } from "./integrations";
@@ -41,6 +41,8 @@ export function isSafeToFill(url: string): boolean {
   return u.protocol === "http:" && (/^(localhost|\[::1\]|127(\.\d{1,3}){3})$/.test(u.hostname) || u.hostname.endsWith(".localhost"));
 }
 
+const sameSite = (a: string, b: string): boolean => { try { return new URL(a).origin === new URL(b).origin; } catch { return false; } };
+
 export type FormRead = { state: "ready"; source: PageActionSource; form: PageForm } | { state: "insecure" | "loading" | "failed" | "changed" | "gone" };
 
 const ANSWER_MS = 8000;
@@ -60,7 +62,9 @@ export async function readForm(tabId: string): Promise<FormRead> {
   const form = readPageForm(await ask(tabId, readFormScript()));
   if (!capturePageActionSource(tabId)) return { state: "gone" };
   if (!isCurrentPageActionSource(source)) return { state: "changed" };
-  return form ? { state: "ready", source, form } : { state: "failed" };
+  if (!form) return { state: "failed" };
+  // What is filled in goes only to the address the page gave, so that has to be the site the person sees.
+  return sameSite(form.url, source.url) ? { state: "ready", source, form } : { state: "changed" };
 }
 
 export interface LastFill { source: PageActionSource; url: string; items: Filled[] }
@@ -85,9 +89,13 @@ export async function fillRows(read: { source: PageActionSource; form: PageForm 
   const { source, form } = read;
   const now = () => isCurrentPageActionSource(source) && !agentTab(source.tabId) && isSafeToFill(source.url);
   if (!now()) return { state: "changed" };
-  const orderOf = (r: PlanRow, f = form) => ({ key: r.key, texts: r.texts, ...(r.option !== undefined ? { option: { at: r.option, text: f.fields.find((x) => x.key === r.key)?.options[r.option]?.text ?? "" } } : {}) });
+  // Only fields that were asked for count as filled in, whatever the page answers.
+  const put = async (some: readonly PlanRow[], f: PageForm) => {
+    const r = readFilled(await ask(source.tabId, fillFormScript(form.url, some.map((x) => fillOrder(x, f)), Date.now() + ANSWER_MS)));
+    return r && { held: r.held, done: r.done.filter((d, i) => some.some((x) => x.key === d.key) && r.done.findIndex((x) => x.key === d.key) === i) };
+  };
   const ready = rows.filter((r) => r.option !== -1).sort((a, b) => Number(b.kind === "country") - Number(a.kind === "country"));
-  const first = readFilled(await ask(source.tabId, fillFormScript(form.url, ready.map((r) => orderOf(r)))));
+  const first = await put(ready, form);
   if (!first) return { state: now() ? "failed" : "changed" };
   const items = [...first.done];
   let held = first.held;
@@ -99,8 +107,9 @@ export async function fillRows(read: { source: PageActionSource; form: PageForm 
     if (!now()) break;
     const again = readPageForm(await ask(source.tabId, readFormScript()));
     if (!again || !now()) break;
-    const come = planFill(again, set).rows.filter((r) => (r.option ?? -1) >= 0 && left.some((l) => l.key === r.key));
-    const more = come.length ? readFilled(await ask(source.tabId, fillFormScript(form.url, come.map((r) => orderOf(r, again))))) : null;
+    // The list may ask for something else by now, such as the city: the person ticked a region.
+    const come = planFill(again, set).rows.filter((r) => r.kind === "region" && (r.option ?? -1) >= 0 && left.some((l) => l.key === r.key));
+    const more = come.length ? await put(come, again) : null;
     if (more) { items.push(...more.done); held ||= more.held; }
   }
   lastFill = items.length ? { source, url: form.url, items } : null;

@@ -94,6 +94,17 @@ describe("toolbarState", () => {
   });
 });
 
+it("offers to fill in a form only on a page that has one, past the menu's daily rows, and with every row there is the shell still takes them all", () => {
+  const m = toolbarMenu({ ...base, fillDetails: true });
+  // The band folds its menu after ten rows (frame/menuFold.ts), so this one waits behind More….
+  expect(m.filter((e) => !e.kind).findIndex((e) => e.id === "menu:fillDetails")).toBeGreaterThanOrEqual(10);
+  expect(toolbarMenu(base).some((e) => e.id === "menu:fillDetails")).toBe(false);
+  expect(toolbarMenu({ ...base, fillDetails: true, web: false }).some((e) => e.id === "menu:fillDetails")).toBe(false);
+  const all = toolbarMenu({ ...base, fillDetails: true, tables: true, siteSearch: "Search this site from the address field…", markPage: true, lassoRegion: true, practice: true, liveCard: true, designPick: true, print: "Print…",
+    snoozed: Array.from({ length: 9 }, (_, i) => ({ id: `s${i}`, title: "Later", until: "9:00" })), hasPrivateTabs: true, canCloseUnpinned: true, canCloseDuplicates: true });
+  expect(all.length).toBeLessThanOrEqual(TOOLBAR_LIMITS.menu);
+});
+
 it("offers a page's tables only where the page can be read", () => {
   expect(toolbarMenu({ ...base, tables: true }).find((m) => m.id === "menu:tables")).toEqual({ id: "menu:tables", label: "Get a table from this page…", icon: "grid" });
   expect(toolbarMenu(base).some((m) => m.id === "menu:tables")).toBe(false);

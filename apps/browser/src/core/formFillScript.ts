@@ -3,9 +3,13 @@
 //
 // What is read is what each field asks for, never what is typed in it: only that something is. A field counts as seen when a person
 // could look at it, because a form that hides extra fields to collect more is an old trick. A frame of another site cannot be reached
-// at all. Values go in through the page's own setter, with the events a site listens to, and while that runs the page cannot send
-// the form. Nothing of Mini's stays in the page: a field is found again by what it is (`key`), not by a mark.
-import { FORM_LIMITS as L } from "./formFields";
+// at all, and one that only shares a parent domain is left out. Values go in through the page's own setter, with the events a site
+// listens to, and while that runs the page cannot send the form. Nothing of Mini's stays in the page: a field is found again by what
+// it is (`key`), not by a mark, and is filled in only if it still asks for what the person was shown (`asks`).
+//
+// These run among the page's own scripts, so a page made to can read whatever they hold. That is why an order holds only what the
+// person ticked, why a frame or a page of another site gets no order, and why Mini never says that a page sent nothing.
+import { FORM_LIMITS as L, type PageForm, type PlanRow } from "./formFields";
 
 const lit = (v: unknown) => JSON.stringify(v).replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
 
@@ -22,7 +26,7 @@ function walk(root,doc,win,path,depth){
     if(el.shadowRoot&&depth<8)walk(el.shadowRoot,doc,win,path,depth+1);
     if((tag==='IFRAME'||tag==='FRAME')&&depth<3){
       var d=null;try{d=el.contentDocument;}catch(e){}
-      if(d&&d.body&&d.defaultView){frames.push([d.defaultView,el]);walk(d,d,d.defaultView,path+'f'+i+'/',depth+1);}
+      if(d&&d.body&&d.defaultView&&d.defaultView.origin===window.origin){frames.push([d.defaultView,el]);walk(d,d,d.defaultView,path+'f'+i+'/',depth+1);}
       continue;
     }
     if(tag!=='INPUT'&&tag!=='SELECT'&&tag!=='TEXTAREA')continue;
@@ -36,7 +40,7 @@ function walk(root,doc,win,path,depth){
 }
 function up(n){return n.assignedSlot||n.parentNode||n.host||null;}
 function closed(cs){
-  return cs.display==='none'||/^(rect\(0(px)?,? 0(px)?,? 0(px)?,? 0(px)?\)|rect\(1px,? 1px,? 1px,? 1px\))$/.test(cs.clip||'')||/^(inset\((5\d|[6-9]\d|100)(\.\d+)?%|circle\(0|polygon\(0(px|%)? 0(px|%)?(, 0(px|%)? 0(px|%)?)*\))/.test(cs.clipPath||'');
+  return cs.display==='none'||cs.contentVisibility==='hidden'||/opacity\(0?(\.0\d*|\.1[0-4]\d*)?%?\)/.test(cs.filter||'')||/^(rect\(0(px)?,? 0(px)?,? 0(px)?,? 0(px)?\)|rect\(1px,? 1px,? 1px,? 1px\))$/.test(cs.clip||'')||/^(inset\((5\d|[6-9]\d|100)(\.\d+)?%|inset\([^)]*\b100(\.0+)?%|circle\(0|polygon\(0(px|%)? 0(px|%)?(, 0(px|%)? 0(px|%)?)*\))/.test(cs.clipPath||'');
 }
 /** Whether a person could see this field, by scrolling to it if need be. */
 function seen(el,win){
@@ -80,13 +84,6 @@ function shown(f){
   for(var w=f.win,g=0;w!==window&&g<4;g++){var hit=null;for(var i=0;i<frames.length;i++)if(frames[i][0]===w)hit=frames[i][1];if(!hit)return false;w=hit.ownerDocument.defaultView;if(!seen(hit,w))return false;}
   return true;
 }
-function plain(o){return words(o.text,${L.optionWords});}
-function preset(el){for(var i=0;i<el.options.length;i++){var o=el.options[i];if(o.defaultSelected)return o.value===''||o.disabled?-1:i;}return -1;}
-function usual(el){for(var i=0;i<el.options.length;i++)if(el.options[i].defaultSelected)return i;return 0;}
-function filled(el){return el.tagName==='SELECT'?el.selectedIndex>=0&&el.selectedIndex!==usual(el)&&el.value!=='':/\S/.test(el.value);}
-`;
-
-export const readFormScript = () => `(function(){try{${COLLECT}${String.raw`
 function said(n,depth){
   var out='';
   for(var c=n.firstChild;c&&out.length<400;c=c.nextSibling){
@@ -106,6 +103,15 @@ function label(el){
   }
   return words(s||el.title,${L.words});
 }
+/** What a field asks for, as the person is shown it: compared with core/formFields.ts's cleaned words, so cleaned the same way. */
+function asks(el){return (label(el)||words(el.placeholder,${L.words})).replace(/[\p{Cc}\p{Cf}]/gu,'').trim();}
+function plain(o){return words(o.text,${L.optionWords});}
+function preset(el){for(var i=0;i<el.options.length;i++){var o=el.options[i];if(o.defaultSelected)return o.value===''||o.disabled?-1:i;}return -1;}
+function usual(el){for(var i=0;i<el.options.length;i++)if(el.options[i].defaultSelected)return i;return 0;}
+function filled(el){return el.tagName==='SELECT'?el.selectedIndex>=0&&el.selectedIndex!==usual(el)&&el.value!=='':/\S/.test(el.value);}
+`;
+
+export const readFormScript = () => `(function(){try{${COLLECT}${String.raw`
 walk(document,document,window,'',0);
 var a=document.activeElement;
 for(var g=0;a&&g<8;g++){var d=null;try{d=a.contentDocument;}catch(e){}var next=(a.shadowRoot&&a.shadowRoot.activeElement)||(d&&d.activeElement);if(!next)break;a=next;}
@@ -134,23 +140,34 @@ function unsent(work){
   var tried=false,stop=function(e){tried=true;e.preventDefault();e.stopImmediatePropagation();},no=function(){tried=true;},docs=[document],shut=[];
   for(var i=0;i<frames.length;i++)docs.push(frames[i][0].document);
   docs.forEach(function(d){d.defaultView.addEventListener('submit',stop,true);});
-  forms.forEach(function(f){if(f.nodeType!==1)return;['submit','requestSubmit'].forEach(function(n){try{var was=Object.getOwnPropertyDescriptor(f,n);Object.defineProperty(f,n,{value:no,configurable:true,writable:true});shut.push([f,n,was]);}catch(e){}});});
+  // On the kind of thing a form is, so that a form made meanwhile, or a call past the form's own method, is stopped as well.
+  docs.forEach(function(d){var F=d.defaultView.HTMLFormElement.prototype;['submit','requestSubmit'].forEach(function(n){try{var was=Object.getOwnPropertyDescriptor(F,n);if(!was)return;Object.defineProperty(F,n,{value:no,configurable:true,writable:true});shut.push([F,n,was]);}catch(e){}});});
   try{work();}finally{
     docs.forEach(function(d){d.defaultView.removeEventListener('submit',stop,true);});
-    shut.forEach(function(s){try{if(s[2])Object.defineProperty(s[0],s[1],s[2]);else delete s[0][s[1]];}catch(e){}});
+    shut.forEach(function(s){try{Object.defineProperty(s[0],s[1],s[2]);}catch(e){}});
   }
   return tried;
 }
 `;
 const samePage = (url: string) => `if(location.href.replace(/#.*$/,'')!==${lit(url.replace(/#.*$/, ""))})return null;`;
 
-export interface FillOrder { key: string; texts: string[]; option?: { at: number; text: string } }
+export interface FillOrder { key: string; /** What the field asked for when the person was shown it. */ asks: string; texts: string[]; option?: { at: number; text: string } }
 
-export const fillFormScript = (url: string, orders: readonly FillOrder[]) => `(function(){try{${samePage(url)}${COLLECT}${WRITE}
+/** What to put where, for one row of the list drawn from `form`. */
+export function fillOrder(r: PlanRow, form: PageForm): FillOrder {
+  const f = form.fields.find((x) => x.key === r.key);
+  return { key: r.key, asks: f?.label || f?.placeholder || "", texts: r.texts, ...(r.option !== undefined ? { option: { at: r.option, text: f?.options[r.option]?.text ?? "" } } : {}) };
+}
+
+/**
+ * `before`: after this moment (`Date.now()`) nothing is filled in, because the app has stopped waiting and said so. Every field is
+ * found and checked before the first is written: choosing a country may well rename the postcode's.
+ */
+export const fillFormScript = (url: string, orders: readonly FillOrder[], before?: number) => `(function(){try{${samePage(url)}${before === undefined ? "" : `if(Date.now()>${before})return null;`}${COLLECT}${WRITE}
 walk(document,document,window,'',0);
-var orders=${lit(orders)},done=[],held=unsent(function(){
-  orders.forEach(function(o){
-    var f=find(o.key),el=f&&f.el;
+var orders=${lit(orders)},done=[],to=orders.map(function(o){var f=find(o.key);return f&&asks(f.el)===o.asks?f:null;}),held=unsent(function(){
+  orders.forEach(function(o,n){
+    var f=to[n],el=f&&f.el;
     if(!el||el.type==='password'||el.matches(':disabled')||!shown(f)||filled(el))return;
     if(el.tagName==='SELECT'){
       var at=o.option&&el.options[o.option.at]&&plain(el.options[o.option.at])===o.option.text?o.option.at:-1,was=el.selectedIndex;

@@ -90,6 +90,39 @@ describe("what is refused", () => {
   });
 });
 
+describe("a page that works against it", () => {
+  const list = (label: string, options: string[][]) => f({ name: "x1", tag: "select", type: "select-one", label, options });
+  const country = f({ name: "country", tag: "select", type: "select-one", options: [["", "Choose"], ["GB", "United Kingdom"]] });
+  it("cannot turn a ticked region into a question about something that was not ticked", async () => {
+    open();
+    answer = { url: URL_, fields: [country, f({ name: "city" }), list("County", [])] };
+    const r = await readForm("t");
+    if (r.state !== "ready") throw new Error(r.state);
+    const scripts: string[] = [];
+    evalIn.mockImplementation(async (_: string, script: string) => {
+      if (!script.includes("var orders=")) return answer;
+      scripts.push(script);
+      answer = { url: URL_, fields: [{ ...country, filled: true }, list("City", [["", "Choose"], ["1", "Leeds"], ["2", "York"]])] };
+      return { held: false, done: script.includes("United Kingdom") ? [{ key: "country", now: "GB", was: 0 }] : [{ key: "x1", now: "1", was: 0 }] };
+    });
+    const rows = planFill(r.form, ann).rows.filter((x) => x.kind !== "city");
+    expect(await fillRows(r, rows, ann, [0])).toMatchObject({ count: 1, missed: 1 });
+    expect(scripts).toHaveLength(1);
+    expect(scripts.join()).not.toContain("Leeds");
+  });
+  it("is not believed when it answers for another site, or claims fields nobody asked it to fill in", async () => {
+    open();
+    answer = { url: "http://shop.example/pay", fields: [f({ name: "email" })] };
+    expect((await readForm("t")).state).toBe("changed");
+    answer = { url: `${URL_}#step2`, fields: [f({ name: "name" }), f({ name: "email" })] };
+    const r = await readForm("t");
+    if (r.state !== "ready") throw new Error(r.state);
+    const done = (key: string) => ({ key, now: "x", was: -1 });
+    evalIn.mockResolvedValue({ held: false, done: [done("email"), done("email"), done("other")] });
+    expect(await fillRows(r, planFill(r.form, ann).rows, ann)).toMatchObject({ count: 1, missed: 1 });
+  });
+});
+
 describe("filling in and undo", () => {
   it("sends the page only the rows that were left ticked, and Undo names the same fields", async () => {
     open();
