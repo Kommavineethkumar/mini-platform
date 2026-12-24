@@ -178,6 +178,11 @@ export interface MiniCollab {
    * For a press only. Nothing comes back, so an app never learns who is on the list or whether anybody asked.
    */
   who?(opts?: { item?: string; ask?: boolean }): void;
+  /**
+   * For changes to team work that this app keeps by itself, outside a room (Board's tasks): how many of them, in what it calls
+   * `name`, still wait to be sent. Mini counts them with the rooms' own, in the pill and when the app closes. Say 0 once they are sent.
+   */
+  keeps?(name: string, waiting: number): void;
 }
 
 /** What a room needs from its surroundings. `mini.collab` supplies it; tests pass fakes. */
@@ -2621,6 +2626,10 @@ export function makeCollab(c: CapCaller, a: CollabAccess): MiniCollab {
     who(opts = {}) {
       a.init();
       a.post("collab.who", { ...(opts.item ? { item: opts.item.slice(0, 120) } : {}), ...(opts.ask ? { ask: true } : {}) });
+    },
+    keeps(name, waiting) {
+      a.init();
+      a.post("collab.keeps", { room: name, waiting });
     },
   };
 }

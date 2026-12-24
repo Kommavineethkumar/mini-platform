@@ -5,6 +5,7 @@
 // it. That it was added to the list, or put away, is one entry for all of them, `missing-seen`, which anybody who may change the
 // place can write. Any teammate's Mini can write the room, so each part is checked, cut, and drawn as text.
 import type { CoreEntry } from "@mini/types/coreRoom";
+import { oneLine as line } from "@mini/types/oneLine";
 import { DONE_KEPT_MS, STEP_MAX } from "./firstSteps";
 
 const MISSING = "missing-";
@@ -17,7 +18,6 @@ export const EACH_MAX = 5;
 export interface Missing { id: string; who: { id: string; name: string }; text: string; at: number }
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
-const line = (v: unknown, max: number): string => (typeof v === "string" ? [...v.replace(/[\s\p{Cc}\p{Cf}]+/gu, " ").trim()].slice(0, max).join("").trim() : "");
 
 export const missingId = (word: string): string => `${MISSING}${word}`;
 export const cleanMissing = (v: string): string => line(v, STEP_MAX);
