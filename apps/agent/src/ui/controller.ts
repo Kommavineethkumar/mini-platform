@@ -858,7 +858,7 @@ export class Controller {
       setting: () => this.mini.settings?.hooks, saveSetting: (hooks) => this.mini.updateSettings({ hooks }),
       scope: () => ({ workspace: this.state.conv?.projectWorkspace ?? this.mini.context?.workspace, project: this.state.conv?.projectId ?? this.mini.context?.project }),
     });
-    this.rules = new RuleActions({ invoke: (action, input) => this.mini.invoke(action, input), stores: { store: platform.store, ...(platform.personStore ? { personStore: platform.personStore } : {}) }, set: (patch) => this.set(patch), isDisposed: () => this.disposed, newId: () => partId("pr"), now: () => Date.now() });
+    this.rules = new RuleActions({ stores: { store: platform.store, ...(platform.personStore ? { personStore: platform.personStore } : {}) }, set: (patch) => this.set(patch), isDisposed: () => this.disposed, newId: () => partId("pr"), now: () => Date.now() });
     const skillHost = {
       platform,
       getState: () => this.state, set: (patch: Partial<UiState>) => this.set(patch),

@@ -4,13 +4,12 @@
 import { Button, Checkbox, Chip, ErrorNote, Field, Icon, IconButton, Segmented, Select, SettingRow, TextArea, Toggle, ago, textPx } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { AGENT_APP_ID } from "../core/types";
-import { withoutAddress } from "../core/person-rule-check";
+import { isAddress, withoutAddress } from "../core/person-rule-check";
 import { readRule, checkWords, languagesRead, moneyOf, typedClock, type AppName } from "../core/person-rule-words";
 import { moneyWords } from "../core/money-words";
 import { RULE_KINDS, RULE_LIMITS, type PersonRule, type RuleCheck, type RuleKind, type RuleOutcome, type RuleUse, type RuleWhen } from "../core/person-rules";
 import { clock } from "./bots/lookWords";
 import type { Controller, UiState } from "./controller";
-import type { Reach } from "./controllerRules";
 
 const small = { fontSize: textPx(12.5) };
 const STARTERS = ["Never book before 10", "Ask me before you delete anything", "Never send messages after 9 pm"];
@@ -96,7 +95,7 @@ function CheckParts({ onBad, value, onChange, apps, disabled }: { /** A part can
 const clean = (c: RuleCheck | undefined): RuleCheck | undefined => (c ? JSON.parse(JSON.stringify(c)) as RuleCheck : undefined);
 const same = (a: RuleCheck | undefined, b: RuleCheck | undefined) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
-function RuleForm({ rule, start, starters, apps, busy, onSave, onCancel, onReach }: { onReach?: (names: readonly string[]) => Promise<Reach>; rule?: PersonRule; start?: string; starters?: boolean; apps: AppName[]; busy: boolean; onSave: (r: { id?: string; text: string; check?: RuleCheck }) => Promise<boolean>; onCancel?: () => void }) {
+function RuleForm({ rule, start, starters, apps, busy, onSave, onCancel }: { rule?: PersonRule; start?: string; starters?: boolean; apps: AppName[]; busy: boolean; onSave: (r: { id?: string; text: string; check?: RuleCheck }) => Promise<boolean>; onCancel?: () => void }) {
   const [text, setText] = useState(rule?.text ?? start ?? "");
   const box = useRef<HTMLDivElement>(null);
   const reading = useMemo(() => readRule(text, apps), [text, apps]);
@@ -112,20 +111,13 @@ function RuleForm({ rule, start, starters, apps, busy, onSave, onCancel, onReach
   const typed = !!text.trim();
   // A name alone does not say which address is theirs, so Mini would ask about each one it does not know.
   const lacks = check?.people && (check.kind === "send" || check.kind === "book") ? withoutAddress(check.people) : [];
-  const wrote = useRef(text);
-  wrote.current = text;
-  const [looking, setLooking] = useState(false);
-  const [found, setFound] = useState("");
-  const reach = async () => {
-    if (!onReach || !check || looking) return;
-    setLooking(true);
-    const got = await onReach(lacks).finally(() => setLooking(false));
-    // Other words were written meanwhile: what was found is not about them.
-    if (wrote.current !== text) return;
-    if (got.at.length) setOwn({ check: clean({ ...check, people: [...new Set([...(check.people ?? []).filter((p) => !got.at.some((a) => a.startsWith(`${p} <`))), ...got.at])].slice(0, RULE_LIMITS.names) }), found: true });
-    setFound(got.words);
+  const [address, setAddress] = useState<string>();
+  const at = (address ?? "").trim(), fits = isAddress(at);
+  const addAddress = () => {
+    if (!fits || !check || !lacks[0]) return;
+    setOwn({ check: clean({ ...check, people: (check.people ?? []).map((p) => (p === lacks[0] ? `${p} <${at}>` : p)) }), found: true });
+    setAddress(undefined);
   };
-  useEffect(() => { setFound(""); }, [text]);
   const looser = reading.is === "looser";
   useEffect(() => { if (rule || start) box.current?.querySelector("textarea")?.focus(); }, []);
   const save = async () => {
@@ -135,13 +127,15 @@ function RuleForm({ rule, start, starters, apps, busy, onSave, onCancel, onReach
   return (
     <form class="yr-form" aria-label={rule ? "Change this rule" : "Write a rule"} onSubmit={(e) => { e.preventDefault(); void save(); }}>
       <div ref={box} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && (e.target as HTMLElement).tagName === "TEXTAREA") { e.preventDefault(); void save(); } }}>
-        <TextArea label={rule ? "Your rule" : "Write a rule"} rows={2} value={text} onInput={(v) => { setText(v); if (own?.found) setOwn(undefined); }} maxLength={RULE_LIMITS.text} disabled={busy} placeholder="Never book before 10" />
+        <TextArea label={rule ? "Your rule" : "Write a rule"} rows={2} value={text} onInput={(v) => { setText(v); setAddress(undefined); if (own?.found) setOwn(undefined); }} maxLength={RULE_LIMITS.text} disabled={busy} placeholder="Never book before 10" />
       </div>
       {!typed && !rule && starters && <div class="hk-row" role="group" aria-label="Examples">{STARTERS.map((t) => <Chip key={t} size="sm" onClick={() => { setText(t); box.current?.querySelector("textarea")?.focus(); }}>{t}</Chip>)}</div>}
       {typed && <div role="status" class="yr-reads"><Icon name={looser ? "warn" : check ? "shield" : "agent"} size={14} /><span>{looser ? LOOSER : check ? checkWords(check, clock) : reading.is === "words" && reading.unread ? unread() : READ_ONLY}</span></div>}
-      {check && lacks.length > 0 && onReach && <div class="hk-row">
-        <Button size="sm" kind="ghost" icon="user" disabled={busy || looking} onClick={() => void reach()}>{lacks.length === 1 ? `Find ${lacks[0]}'s address in People` : "Find their addresses in People"}</Button></div>}
-      {found && <div role="status" class="muted" style={small}>{found}</div>}
+      {check && lacks.length > 0 && (address === undefined
+        ? <div class="hk-row"><Button size="sm" kind="ghost" icon="user" disabled={busy} onClick={() => setAddress("")}>{`Add ${lacks[0]}'s address`}</Button></div>
+        : <div class="hk-row yr-at" onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing && (e.target as HTMLElement).tagName === "INPUT") { e.preventDefault(); addAddress(); } }}>
+            <Field label={`${lacks[0]}'s email address or number`} value={address} autoFocus disabled={busy} placeholder="name@example.com" onInput={setAddress} />
+            <Button size="sm" disabled={busy || !fits} onClick={addAddress}>Add</Button></div>)}
       {typed && !looser && (
         <details class="ag-fold" open={parts || undefined} onToggle={(e) => setParts(e.currentTarget.open)}>
           <summary>Set what Mini checks</summary>
@@ -174,7 +168,6 @@ export function RuleList({ c, s, rules, uses, onRules }: RuleListProps) {
   const live = useRef(true);
   useEffect(() => () => { live.current = false; }, []);
   const running = !!s.session.running;
-  const onReach = c.rules.canReach(s.actions) ? c.rules.reach.bind(c.rules) : undefined;
   const act = async (work: () => Promise<PersonRule[]>, words: string): Promise<boolean> => {
     if (busy) return false;
     setBusy(true); setError(undefined); setSaid(""); setGone(undefined);
@@ -184,7 +177,7 @@ export function RuleList({ c, s, rules, uses, onRules }: RuleListProps) {
   };
   return (
     <section aria-label="Rules you wrote" class="hk-sheet">
-      <RuleForm key="new" start={start} starters={!rules.length} apps={apps} busy={busy} onReach={onReach} onSave={(r) => act(() => c.rules.save(r), r.check ? "Rule added." : "Rule added. Mini can't check it, so only the agent keeps to it.")} />
+      <RuleForm key="new" start={start} starters={!rules.length} apps={apps} busy={busy} onSave={(r) => act(() => c.rules.save(r), r.check ? "Rule added." : "Rule added. Mini can't check it, so only the agent keeps to it.")} />
       {error && <ErrorNote error={error} />}
       <div role="status" class={said ? "muted hk-row" : "visually-hidden"} style={small}>{said}
         {gone && <Button size="sm" onClick={() => { const g = gone; void act(() => c.rules.putBack(g.rule, g.at), "Rule is back."); }}>Undo</Button>}</div>
@@ -194,7 +187,7 @@ export function RuleList({ c, s, rules, uses, onRules }: RuleListProps) {
             <li key={r.id}>
               {editing === r.id
                 ? <div class="yr-edit">
-                    <RuleForm rule={r} apps={apps} busy={busy} onReach={onReach} onCancel={() => setEditing(undefined)} onSave={async (next) => { const ok = await act(() => c.rules.save(next), "Rule saved."); if (ok) setEditing(undefined); return ok; }} />
+                    <RuleForm rule={r} apps={apps} busy={busy} onCancel={() => setEditing(undefined)} onSave={async (next) => { const ok = await act(() => c.rules.save(next), "Rule saved."); if (ok) setEditing(undefined); return ok; }} />
                     <Button size="sm" kind="ghost" icon="trash" disabled={busy} onClick={() => void act(() => c.rules.remove(r.id), "Rule removed.").then((ok) => { if (ok && live.current) { setEditing(undefined); setGone({ rule: r, at: i }); } })}>Remove this rule</Button>
                   </div>
                 : <SettingRow first={i === 0} title={<span class={r.on ? undefined : "muted"}>{r.text}</span>}

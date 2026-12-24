@@ -272,6 +272,8 @@ export function namedIn(people: readonly string[]): Named[] {
   }
   return out;
 }
+/** An address or a number that can stand beside a name. */
+export const isAddress = (s: string): boolean => isMail(s) || isPhone(s);
 /** The names in a rule with no address and no number of theirs beside them. */
 export const withoutAddress = (people: readonly string[]): string[] => namedIn(people).flatMap((n) => (n.name && !n.at.length ? [n.name] : []));
 
