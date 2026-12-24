@@ -523,7 +523,7 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onN
         )}
         {searchable && (
           <>
-            <Segmented label="Sort apps" value={order} onChange={setOrder}
+            <Segmented kind="choice" label="Sort apps" value={order} onChange={setOrder}
               items={[{ value: "recent", label: "Recent" }, { value: "name", label: "A–Z" }]} />
             <AppsSearch value={query} onInput={setQuery} count={all?.length} onPick={() => { const first = list?.[0]; if (first) open(first.id); }} />
           </>

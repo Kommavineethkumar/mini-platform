@@ -97,7 +97,7 @@ import type { TaskLink } from "@mini/sdk/taskLink";
 import { askTitle, neverBuilt, neverMade, wantedArrival } from "../core/neverMade";
 import { buildingIn } from "../core/sideRows";
 import {
-  APP_ID as HANDOFF_APP, APP_NAME, addSeen, changeAppParam, handoffId, nameAppParam, nameProjectParam, projectParam, startParam, readPromptArrival, readSeen, screenOf, sendTo, toCanvas, toCreative, toTask, type Back, type PromptArrival,
+  APP_ID as HANDOFF_APP, APP_NAME, addSeen, changeAppParam, suggestParam, handoffId, nameAppParam, nameProjectParam, projectParam, startParam, readPromptArrival, readSeen, screenOf, sendTo, toCanvas, toCreative, toTask, type Back, type PromptArrival,
 } from "../core/handoff";
 import { type ForProject, forProjectParam, projectBackground } from "../core/forProject";
 import { rowOf } from "../core/sideRows";
@@ -1734,6 +1734,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     if (id) await team?.changed(a.id, id);
   };
   // In the app that a change is suggested to: first what is in it now and nobody was told, then what is still to be read.
+  /** The teammate's app that a change is being written for, once their team can read it. */
+  const suggesting = others?.open && team?.canWrite() ? others : null;
   const changes = team?.canWrite() && working && !atStart && draft.app ? changesFor(team.asks(), draft.id) : [];
   const ideaIn = changes.find((a) => wasAsked(draft.app, a.text) && !ideasLater.includes(`in ${a.id}`)), idea = ideaIn ?? changes.find((a) => !wasAsked(draft.app, a.text) && !ideasLater.includes(a.id));
   // Two people don't make the same app without knowing it: what a teammate shows or asked for that is like the words being typed.
@@ -1805,16 +1807,17 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       return;
     }
     // Mini's own menu for an installed app: Change in Builder. It opens where the app is made, on the version last worked on.
-    const change = changeAppParam(params);
+    // The line in a shared app sends its people here too, to say what they would change. Whoever makes it goes on building it.
+    const wants = suggestParam(params), change = wants ?? changeAppParam(params);
     if (change) {
       await catchUp.current();
       if (currentDraft.current?.id === change && currentDraft.current.projectId) { if (atStart) await openApp(currentDraft.current.projectId); else if (!working && currentDraft.current.app) setWorking(true); return; }
-      if (runCtl.current && host.another) { host.another({ changeApp: change }); return; }
+      if (runCtl.current && host.another) { host.another(wants ? params as Record<string, unknown> : { changeApp: change }); return; }
       const id = await host.store.projectOf(change).catch(() => null);
       if (id) { await openApp(id); return; }
       if (host.model) { setWorking(false); setAtStart(true); }
       const theirs = (await host.installed?.().catch(() => []))?.find((r) => r.id === change);
-      setOthers(theirs?.name ? { app: change, name: theirs.name, open: false } : null);
+      setOthers(theirs?.name ? { app: change, name: theirs.name, open: wants !== null } : null);
       setAppsNotice(NOT_HERE);
       return;
     }
@@ -2299,7 +2302,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           onContinue={() => { setAtStart(false); setWorking(Boolean(draft.app || running)); }}
           onUseReady={useReady} onChooseModel={connectModel}
           onOpenPermissions={openLibrary}
-          apps={apps} marks={marks} inMini={inMini} {...(host.openView ? { onOpenInMini: (id: string) => { const app = appIds[id]; if (app) host.openView?.({ app, view: "main" }); } } : {})} notice={appsNotice} {...(others && !others.open && appsNotice === NOT_HERE && team?.canWrite() ? { noticeAct: { label: "Suggest a change…", run: () => { setAppsNotice(undefined); setOthers({ ...others, open: true }); } } } : {})} {...(picturesLab ? { pictures } : {})} {...(waysLab ? { ways: true } : {})} onOpenApp={(id) => { if (runCtl.current && host.another) host.another({ project: id }); else void openApp(id); }}
+          apps={apps} marks={marks} inMini={inMini} {...(host.openView ? { onOpenInMini: (id: string) => { const app = appIds[id]; if (app) host.openView?.({ app, view: "main" }); } } : {})} notice={suggesting && appsNotice === NOT_HERE ? undefined : appsNotice} {...(others && !others.open && appsNotice === NOT_HERE && team?.canWrite() ? { noticeAct: { label: "Suggest a change…", run: () => { setAppsNotice(undefined); setOthers({ ...others, open: true }); } } } : {})} {...(picturesLab ? { pictures } : {})} {...(waysLab ? { ways: true } : {})} onOpenApp={(id) => { if (runCtl.current && host.another) host.another({ project: id }); else void openApp(id); }}
           onNameApp={(id) => { void naming.open(id); }} onDuplicateApp={(id) => { void duplicateApp(id); }} {...(canCarry ? { onCarryApp: (id: string) => { void carryApp(id); } } : {})} onDeleteApp={(id) => { void deleteApp(id); }} onClearNeverMade={() => { void clearNeverMade(); }}
           {...(!arrival?.asked && teamSameMod ? { same: (text: string) => sameLine(text, arrival ? {} : { onMake: (a) => {
             // The person's own words stay: they are for a teammate now, too.
@@ -2309,7 +2312,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           } }) } : {})}
           {...(team && (teamShelfMod || teamAsksMod || teamRulesMod) ? { team: <>{teamShelfMod && <teamShelfMod.TeamShelf team={team.name} canWrite={team.canWrite()} waits={(key) => { const h = team.hand(key); return Boolean(h && !h.next); }} apps={withoutHanded(team.list(), team).filter((a) => !a.of || !team.list().some((b) => b.key === a.of?.app))} said={(key) => ({ versions: team.suggested(key).filter((x) => !x.used).length, all: team.comments(key).length, fresh: teamUi.fresh(key), since: teamUi.since(key), good: team.answers(key).filter((x) => x.good && x.version === team.list().find((y) => y.key === key)?.version).length })} onOpen={openShown} />}
             {teamAsksMod && <teamAsksMod.TeamAsks team={team.name} asks={team} canWrite={team.canWrite()} onMake={makeAsked} onOpen={openShown} keeps={(app) => Object.values(appIds).includes(app)} onChange={(a) => { void changeAsked(a); }} onChanged={changedAsked}
-              about={others?.open ? { app: others.app, name: others.name } : null} onAboutEnd={() => setOthers(null)} {...(teamSameMod ? { same: (text: string, done: () => void) => sameLine(text, { done }) } : {})} />}
+              about={suggesting ? { app: suggesting.app, name: suggesting.name } : null} onAboutEnd={() => setOthers(null)} {...(teamSameMod ? { same: (text: string, done: () => void) => sameLine(text, { done }) } : {})} />}
             {rulesHere && teamRulesMod && <teamRulesMod.TeamRulesNote team={team.name} rules={team} canWrite={team.canWrite()} onOpen={() => setRulesOpen(true)} />}</> } : {})}
           {...(storageNote ? { trouble: storageNote } : {})} prefs={startPrefs} onPrefs={changeStartPrefs} onTemplate={openTemplates} />
         {/* Arrive where you were sent (Labs, Trail; ui/trailArrive.ts): the prompt settles into Start's box, saying where it came from. */}

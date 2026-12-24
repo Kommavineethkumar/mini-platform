@@ -456,7 +456,7 @@ export type LabId =
   | "lookphotos"
   | "pdfpages"
   | "fillsign"
-  | "collectpage" | "earliertimes" | "afterwards" | "during" | "nextSteps";
+  | "collectpage" | "earliertimes" | "afterwards" | "during" | "nextSteps" | "findSaid";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -2579,6 +2579,13 @@ export const LABS: readonly Lab[] = [
     sentence: "One list of what you said you would do, over all of your meetings: what is due first, then the rest. Tick a step off there or in the event, make it a task, or open the meeting it came from. What others took on in your meetings is below it.",
     where: "Schedule, More, \"Your next steps…\"",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsNextSteps" },
+  },
+  {
+    id: "findSaid",
+    name: "Find what was said",
+    sentence: "Searching your schedule also finds what was written down in its meetings: decisions, next steps and what there was to talk about. Each line says which meeting it is from, and a press opens it.",
+    where: "Schedule, type in the search at the top",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsFindSaid" },
   },
   {
     id: "todos",

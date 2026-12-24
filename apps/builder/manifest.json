@@ -569,7 +569,8 @@
     ]
   },
   "intents": [
-    { "intent": "builder.fanout", "title": "Fan out in Builder", "view": "main" }
+    { "intent": "builder.fanout", "title": "Fan out in Builder", "view": "main" },
+    { "intent": "builder.suggest", "title": "Suggest a change in Builder", "view": "main" }
   ],
   "roles": ["desktop", "server"],
   "minHost": "0.1.0",
