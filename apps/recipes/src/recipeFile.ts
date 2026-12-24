@@ -10,14 +10,23 @@
 // Pure: no DOM, nothing stored, nothing called.
 import { type Mode, type Recipe, type RecipeInput, type RecipeStep, type SideEffect, AGENT_APP, APP_ID, APP_INFO, BOT_TRIGGER, STEP_EVENT, allowed, mayRun, newId, OWN_THINGS, slugify, validateRecipe } from "./core";
 import { listedOf, practiceRight } from "./practice";
+import { type QuestionInput, answerWords, isQuestion } from "./question";
 import { eachAsks, eachLong, whenWords } from "./stepEach";
 import { hidesValue, keyLabel, keyWords, maskSecrets, secretKey, secretPair } from "./readable";
 
 export const FILE_FORMAT = "mini.recipe";
+<<<<<<< HEAD
 /** 2 (since 2026-12-24) only for a recipe with a step's `each` or `when`: an older Mini would drop them and run it another way.
  *  3 only for a condition that compares words or a text, or ends the run: a Mini that reads 2 would not end it. */
 export const FILE_VERSION = 3;
 const versionOf = (steps: readonly RecipeStep[]): number => (steps.some((s) => s.when && (s.when.otherwise || typeof s.when.than === "string")) ? 3 : steps.some((s) => s.each || s.when) ? 2 : 1);
+=======
+/**
+ * 2 (since 2026-12-24) only for a recipe with a step's `each` or `when`: an older Mini would drop them and run it another way.
+ * 3 only for one with a question to the person (question.ts), which an older Mini could not ask.
+ */
+export const FILE_VERSION = 3;
+>>>>>>> origin/main
 export const FILE_ENDING = ".mini-recipe.json";
 /** A recipe at every limit of `validateRecipe` is well under this. */
 export const MAX_FILE_BYTES = 256 * 1024;
@@ -107,7 +116,11 @@ export function makeRecipeFile(recipe: Recipe, o: { defaults: boolean; reader?: 
   });
   const out = {
     format: FILE_FORMAT,
+<<<<<<< HEAD
     version: versionOf(recipe.steps),
+=======
+    version: recipe.steps.some(isQuestion) ? FILE_VERSION : recipe.steps.some((s) => s.each || s.when) ? 2 : 1,
+>>>>>>> origin/main
     recipe: {
       title: words(recipe.title, "the title"), description: words(recipe.description, "the description"), icon: recipe.icon, category: recipe.category, mode: recipe.mode,
       inputs, steps, prompt: words(recipe.prompt, "what the agent is asked"), apps: recipe.apps, actions: recipe.actions,
@@ -225,9 +238,9 @@ export interface ReviewAction { id: string; appId: string; appName?: string; tit
 
 /**
  * What a step can do: the host's word for it, or `claims` (its app says it only reads, which nobody checked), `bot` (starts
- * one), `unknown` (the host doesn't say), `missing` (not listed).
+ * one), `question` (asks the person, and calls no app), `unknown` (the host doesn't say), `missing` (not listed).
  */
-export type ReviewDoes = SideEffect | "claims" | "bot" | "unknown" | "missing";
+export type ReviewDoes = SideEffect | "claims" | "bot" | "question" | "unknown" | "missing";
 
 export const DOES_WORDS: Record<ReviewDoes, string> = {
   none: "Only reads",
@@ -236,6 +249,7 @@ export const DOES_WORDS: Record<ReviewDoes, string> = {
   external: "Sends something outside Mini",
   destructive: "Deletes or replaces something",
   bot: "Starts a Bot",
+  question: "Asks you a question and waits for your answer",
   unknown: "Mini doesn’t say what this step changes",
   missing: "No app here can do this step, so a run stops here",
 };
@@ -286,6 +300,10 @@ export function reviewRecipe(recipe: Recipe, actions: readonly ReviewAction[]): 
     return l.side === "none" && practiceRight(id, l) !== "read" ? "claims" : l.side;
   };
   const steps = recipe.steps.map((s): ReviewStep => {
+    if (isQuestion(s)) {
+      const q = s.input as unknown as QuestionInput;
+      return { title: q.question, action: s.action, does: "question", notes: s.when ? [`Runs ${whenWords(s.when, recipe.inputs)}`] : [], rows: [{ label: "Answer", value: answerWords(q) }, ...(q.start ? [{ label: "Starts with", value: q.start }] : [])] };
+    }
     const d = does(s.action);
     const title = byId.get(s.action)?.title?.trim() || s.action;
     const side = sides.get(s.action);

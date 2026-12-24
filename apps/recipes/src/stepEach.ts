@@ -196,6 +196,7 @@ type Named = readonly Pick<RecipeInput, "name" | "label">[];
 /** "only if step 1 found something": one wording for the editor, a recipe's steps, a preview and a note (`@mini/sdk/runs`). */
 export const whenWords: (w: StepWhen, inputs?: Named, at?: number) => string = whenInWords;
 
+<<<<<<< HEAD
 /** What was there instead, for a step that was left out (or, where it fits, why it runs): "step 1 found nothing". `than`, `part`: as `whenFits`. */
 export function whenFound(w: StepWhen, value: unknown, inputs: Named = [], than: number | string | undefined = w.than, part = false): string {
   const l = whenSubject(w.value, inputs), subject = subjectWords(l);
@@ -211,6 +212,39 @@ export function whenFound(w: StepWhen, value: unknown, inputs: Named = [], than:
   if (withNumber(w.is) && n === undefined && some(value)) return `${subject} is not a number`;
   if ("name" in l) return `${subject} is ${n !== undefined ? n : some(value) ? "filled in" : "empty"}`;
   if (l.named && n !== undefined) return `${subject} is ${n}`;
+=======
+/** The step (0-based) whose yes or no this looks at (a question to the person, question.ts), or undefined. */
+const yesOf = (value: string): number | undefined => { const m = /^steps\.(\d{1,2})\.output\.yes$/.exec(wholePath(value) ?? ""); return m ? Number(m[1]) : undefined; };
+/** Does a condition look at one thing a step says ("changed", a note), rather than at what it found: a list, a count, a text? */
+function saysSo(value: string): boolean {
+  const field = (wholePath(value) ?? "").split(".").slice(3).pop();
+  return field !== undefined && !/^(?:text|markdown|content|body|count|total|size|\d+)$/i.test(field) && !/s$/.test(field);
+}
+
+/** "only if step 1 found something", as part of a step's line. With `at` (the step's index), one about the step just before is "only if there are any". */
+export function whenWords(w: StepWhen, inputs: Named = [], at?: number): string {
+  const yes = yesOf(w.value);
+  if (yes !== undefined && (w.is === "some" || w.is === "none")) return `only if you answered ${w.is === "some" ? "yes" : "no"} to step ${yes + 1}`;
+  const l = looksAt(w.value, inputs);
+  const than = String(w.than ?? 0);
+  if ("name" in l) {
+    const n = `“${l.name}”`;
+    return `only if ${n} is ${w.is === "some" ? "filled in" : w.is === "none" ? "empty" : `${w.is} ${than}`}`;
+  }
+  if (w.is === "some" || w.is === "none") { if (saysSo(w.value)) return `only if step ${l.step + 1} ${w.is === "some" ? "says so" : "does not say so"}`; }
+  if (at !== undefined && l.step === at - 1) return `only if there are ${w.is === "some" ? "any" : w.is === "none" ? "none" : `${w.is === "above" ? "more" : "fewer"} than ${than}`}`;
+  return `only if step ${l.step + 1} found ${w.is === "some" ? "something" : w.is === "none" ? "nothing" : `${w.is === "above" ? "more" : "fewer"} than ${than}`}`;
+}
+
+/** What was there instead, for a step that was left out (or, `fits`, why it runs): "step 1 found nothing". */
+export function whenFound(w: StepWhen, value: unknown, inputs: Named = []): string {
+  const yes = yesOf(w.value);
+  if (yes !== undefined && typeof value === "boolean") return `you answered ${value ? "yes" : "no"} to step ${yes + 1}`;
+  const l = looksAt(w.value, inputs);
+  const n = w.is === "above" || w.is === "below" ? amount(value) : undefined;
+  if ("name" in l) return `“${l.name}” is ${n !== undefined ? n : some(value) ? "filled in" : "empty"}`;
+  if (n === undefined && saysSo(w.value)) return `step ${l.step + 1} ${some(value) ? "says so" : "had nothing to say"}`;
+>>>>>>> origin/main
   return `step ${l.step + 1} found ${n ? n : some(value) ? "something" : "nothing"}`;
 }
 /** Why a step was left out quietly after one it needs was. */

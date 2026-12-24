@@ -176,13 +176,16 @@ export function refProblems(fields: readonly StepField[] | null, input: Record<s
 // ---------------------------------------------------------------- what can be put in a text
 
 /** Results that say the most in a text, best first. */
-const READS_WELL = ["text", "markdown", "summary", "title"];
+const READS_WELL = ["text", "markdown", "summary", "title", "answer"];
 
 export interface Offer { path: string; label: string }
 export interface Offers { inputs: Offer[]; date: Offer; results: Offer[]; more: Offer[] }
 
 /** Results that say how a call went, or are for an agent, and are no use in a text. */
 const NO_USE = new Set(["ok", "undo", "untrusted", "injection", "prompts", "dialogOpened", "settled", "trusted", "screen", "dryRun", "truncated", "remapped", "nextCursor"]);
+
+/** The fields of an answer that hold words or a number. */
+const plainNames = (props: unknown): string[] => (isRecord(props) ? Object.entries(props).filter(([k, p]) => /^\w+$/.test(k) && !NO_USE.has(k) && isRecord(p) && ["string", "number", "integer"].includes(String(p.type))).map(([k]) => k) : []);
 
 /**
  * What "Insert" offers in a field: the recipe's inputs, today's date and one result for each earlier step, then the rest.
@@ -196,10 +199,18 @@ export function offersFor(key: string, at: number, w: WordsFor & { inputs: reado
     const schema = outputs[n];
     const props = isRecord(schema) && isRecord(schema.properties) ? schema.properties : {};
     const base = `steps.${n}.output`;
+<<<<<<< HEAD
     const names = Object.entries(props).filter(([k, p]) => /^\w+$/.test(k) && !NO_USE.has(k) && isRecord(p) && ["string", "number", "integer", ...(lists ? ["array", "boolean"] : [])].includes(String(p.type))).map(([k]) => k);
     const main = ((k) => (k ? `${base}.${k}` : base))([key, ...READS_WELL].find((k) => names.includes(k)));
+=======
+    const names = plainNames(props);
+    // What a thing picked from a list holds (question.ts): its ID where an ID goes, else its name, which is the answer.
+    const picked = plainNames((props.picked as { properties?: unknown } | undefined)?.properties);
+    const inner = picked.find((k) => k === key) ?? (/id$/i.test(key) ? picked.find((k) => k === "id") : undefined);
+    const main = inner ? `${base}.picked.${inner}` : ((k) => (k ? `${base}.${k}` : base))([key, ...READS_WELL].find((k) => names.includes(k)));
+>>>>>>> origin/main
     results.push(offer(main));
-    more.push(...[...names.map((k) => `${base}.${k}`), base].filter((p) => p !== main).map(offer));
+    more.push(...[...names.map((k) => `${base}.${k}`), ...picked.map((k) => `${base}.picked.${k}`), base].filter((p) => p !== main).map(offer));
   }
   return { inputs: w.inputs.map((i) => offer(i.name)), date: offer(DATES[0]), results, more };
 }

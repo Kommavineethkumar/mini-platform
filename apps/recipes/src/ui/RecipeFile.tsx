@@ -188,7 +188,7 @@ export function useRecipeFiles({ ready, recipes, onAdded }: { ready: boolean; re
   };
 }
 
-const DOES_ICON: Record<ReviewDoes, string> = { none: "eye", claims: "eye", local: "edit", external: "send", destructive: "trash", bot: "agent", unknown: "warn", missing: "warn" };
+const DOES_ICON: Record<ReviewDoes, string> = { none: "eye", claims: "eye", local: "edit", external: "send", destructive: "trash", bot: "agent", question: "hand", unknown: "warn", missing: "warn" };
 
 function AppRow({ app }: { app: ReviewApp }) {
   return (

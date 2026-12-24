@@ -7,6 +7,7 @@
 //
 // Pure: no DOM, no calls.
 import { type Recipe, type RecipeInput, type RunRecord, resolveInputs, runFailed, stepName } from "./core";
+import { isQuestion } from "./question";
 import { readable } from "./readable";
 import { NOTHING_TO_DO } from "./stepEach";
 
@@ -35,6 +36,8 @@ export function listOffer(recipe: Recipe): { offered: boolean; why?: string } {
   if (!listInputs(recipe).length || recipe.prompt.trim() || !recipe.steps.length) return { offered: false };
   const asks = recipe.steps.find((s) => s.ask);
   if (asks) return { offered: false, why: `It can’t run for a list: “${stepName(asks)}” asks you first, at every run.` };
+  const asked = recipe.steps.find(isQuestion);
+  if (asked) return { offered: false, why: `It can’t run for a list: “${stepName(asked)}” waits for your answer, at every run.` };
   // The Browser keeps one page per watch ID and refuses a second one, so every run after the first would fail. With no ID it
   // goes by the page's address.
   if (recipe.steps.some((s) => s.action === "browser.page.compare.v1" && s.input?.watchId)) return { offered: false, why: "It can’t run for a list: each page needs a short name of its own." };
