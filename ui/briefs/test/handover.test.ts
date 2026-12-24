@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { finishedBody, finishedNote, giveBackBody, handoverBody, handoverOf, handoverState, isHandoverNote, takeBody, type HandoverComment } from "../src/handover";
+import { askedBody, askedNote, finishedBody, finishedNote, giveBackBody, handoverBody, handoverOf, handoverState, isHandoverNote, readyBody, readyNote, sentBackBody, sentBackNote, takeBody, type HandoverComment } from "../src/handover";
 
 const asha = { id: "usr_a", name: "Asha" }, ben = { id: "usr_b", name: "Ben" }, cy = { id: "usr_c", name: "Cy" };
 let at = 0;
@@ -50,4 +50,41 @@ describe("a note that work is finished", () => {
     expect(finishedNote(c)).toBe("Two images are in the folder.\nBoth are cropped.");
   });
   it("is not any comment that starts with the word", () => expect(finishedNote(say(ben, "Finished the first half"))).toBeUndefined());
+});
+
+describe("a review that is asked for, and an approval", () => {
+  // What people type may itself start like another note: only the first line, which Mini writes, says what a comment is.
+  const typed = ["Finished. The copy is in.", "Handed over to @{usr_c}.", "I have this.", "Giving this back. @{usr_a}", "Sent back.", ""];
+  it("names the reviewer and keeps what to look at, over several lines", () => {
+    const c = say(asha, readyBody(ben.id, " The second page.\nThe rest is as before. "));
+    expect(c.body).toBe("Ready for review. @{usr_b}\nThe second page.\nThe rest is as before.");
+    expect(readyNote(c)).toBe("The second page.\nThe rest is as before.");
+    expect(readyNote(say(asha, readyBody(ben.id)))).toBe("");
+  });
+  it.each(typed)("never reads as a hand-over, an answer to one or a finished note: %s", (words) => {
+    for (const body of [readyBody(ben.id, words), askedBody(words), sentBackBody(ben.id, words)]) {
+      const gave = say(asha, handoverBody(ben.id, {})), c = say(ben, body);
+      expect(handoverOf(c)).toBeUndefined();
+      expect(isHandoverNote(body)).toBe(false);
+      expect(finishedNote(c)).toBeUndefined();
+      expect(handoverState([gave, c], ben.id).answer).toBe("waiting");
+      expect(handoverState([gave, c], asha.id).answer).toBe("waiting");
+    }
+    expect(readyNote(say(asha, finishedBody([ben.id], words)))).toBeUndefined();
+    expect(readyNote(say(asha, handoverBody(ben.id, { next: words })))).toBeUndefined();
+  });
+  it("is not any comment that starts with the words, nor one a bot wrote", () => {
+    expect(readyNote(say(asha, "Ready for review next week"))).toBeUndefined();
+    expect(readyNote(say(asha, readyBody(ben.id, "Look"), { from: "bot_1" }))).toBeUndefined();
+    expect(sentBackNote(say(asha, "Sent back to the printer"))).toBeUndefined();
+  });
+  it("says what to check to everybody who may approve, and why it came back to the one who asked", () => {
+    const asked = say(asha, askedBody("The price in step 2")), back = say(ben, sentBackBody(asha.id, " No budget yet "));
+    expect(asked.body).toBe("Asked for approval.\nThe price in step 2");
+    expect(askedNote(asked)).toBe("The price in step 2");
+    expect(back.body).toBe("Sent back. @{usr_a}\nNo budget yet");
+    expect(sentBackNote(back)).toBe("No budget yet");
+    expect(sentBackBody(undefined, "Why")).toBe("Sent back.\nWhy");
+    expect([sentBackNote(asked), askedNote(back)]).toEqual([undefined, undefined]);
+  });
 });

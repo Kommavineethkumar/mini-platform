@@ -40,6 +40,7 @@ import { isTyping, keyIntent, nearestIndex, stepIndex } from "./keys";
 import { useKeepPlace } from "./keepPlace";
 import { BlockedMoveDialog } from "./Blocked";
 import { FinishedBar, useFinishedOffer } from "./FinishedOffer";
+import { reviewColumnOf, whoReviews } from "./reviewAsk";
 import { holderSays } from "./TaskWaits";
 import { applyKind, isDecision, reviewOverdue } from "./decisions";
 import type { KindFilter } from "./decisions";
@@ -50,6 +51,7 @@ import { QuietChip, QuietChoice, QuietLine, useQuietCards } from "./QuietCards";
 import { applyQuiet } from "./quiet";
 import { SinceChip, SinceLine, SinceNotice, useSinceYou } from "./SinceYou";
 import { seenKey } from "./since";
+import { NewBy, NewMark, useNewComments } from "./NewComments";
 import { RoomCount, RoomPanel, useColumnRoom } from "./ColumnLimit";
 import { columnRoomKey, overBy, overNote } from "./columnRoom";
 import { olderDone, olderLabel } from "./doneFold";
@@ -782,6 +784,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const quietOnly = quiet.only;
   const since = useSinceYou({ on: labs.since, store: prefs, storeKey: seenKey(ctx), boardId: data?.board.id, tasks, columns, doneColumn, meId, readAt: syncedAt }); // Labs
   const sinceOnly = since.only;
+  const reads = useNewComments({ on: !personal, store: prefs, org: ctx.org, meId, tasks, boardId: data?.board.id, api });
   const room = useColumnRoom({ on: labs.column, store: prefs, storeKey: columnRoomKey(ctx), doneColumn, onUnsaved: () => mini.ui.toastError("This number could not be kept on this device. It holds until you close the board.") }); // Labs
   const [roomAt, setRoomAt] = useState<{ column: string; opener: HTMLElement } | null>(null);
   const roomColumn = roomAt && room.offered(roomAt.column) ? columns.find((c) => c.id === roomAt.column) : undefined;
@@ -1046,7 +1049,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     onFound: (t, saved) => since.own(t, saved),
     onEnd: (changed, failed) => { if (changed) void sync(true); if (failed) void load(true); else flush(); },
   });
-  const finished = useFinishedOffer({ on: !personal && can.write, api, tasks, people, meId, doneColumn, say, onTold: () => void load(true) });
+  const finished = useFinishedOffer({ on: !personal && can.write, api, tasks, people, meId, doneColumn, reviewColumn: reviewColumnOf(data?.board, doneColumn), reviewer: (t) => whoReviews(t, data?.board, people, meId), say, onTold: () => void load(true) });
   // One surface (labs; BoardSurface.tsx): a card on the personal board can be the same object as a note and a sticky
   // Linked work (linkedWork.ts): what was added to these tasks from Notes, Canvas and Creative
   const linked = useBoardWork({ enabled: !!data, personal, ctx, tasks, canWrite: can.write,
@@ -1831,7 +1834,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       )}
 
       {data && !empty && <DueStrip due={due} part={filteringBy} />}
-      {data && !empty && <div ref={viewArea} class="tb-view">
+      {data && !empty && <div ref={viewArea} class="tb-view"><NewBy.Provider value={reads}>
       {view === "table" && (
         <TableView doneColumn={doneColumn} tasks={shown} columns={columns} defs={shownDefs} people={people} today={today} sort={sort} canWrite={can.write} selected={openId}
           view={shownBy} filtered={filtering} total={tasks.length} milestones={milestones} personal={personal} alsoOn={surface.alsoOn} since={sinceOnly} several={several} onSort={chooseSort} onOpen={(t) => setOpenId(t.id)} onStatus={(t, c) => void doMove(t.id, c)}
@@ -1867,7 +1870,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           </OpenBy.Provider>
         </div>
       )}
-      </div>}
+      </NewBy.Provider></div>}
 
       {data && labs.view === "walk" && (
         <WalkBoard tasks={tasks} columns={columns} doneColumn={doneColumn} people={people} meId={meId} personal={personal} where={personal ? "Personal board" : subtitle} filtering={filtering}
@@ -1889,7 +1892,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           }} onClose={() => labs.show(null)} />
       )}
       {data && open && (
-        <TaskSheet presenceRoom={presenceRoom} blockFollowing={blockFollowing} closeSheet={closeSheet} openTaskDraft={openTaskDraft} key={open.id} task={open} data={data}
+        <TaskSheet presenceRoom={presenceRoom} reads={reads} blockFollowing={blockFollowing} closeSheet={closeSheet} openTaskDraft={openTaskDraft} key={open.id} task={open} data={data}
           confirmedBlockerColumns={inspectionRead && inspectionRead.scope === inspectionScope && inspectionRead.epoch === openEpoch.current &&
             inspectionRead.data === data && activeInspectionScope(inspectionRead.scope.ctx) && open.boardId === data.board.id &&
             open.workspaceId === data.board.workspaceId && open.projectId === data.board.projectId ? data.board.columns : undefined} linked={surface.strip(open.id)}
@@ -2333,6 +2336,7 @@ function Card({ task, completed, alsoOn = "", linked, quietDays, since, several,
             : due && <span class={`due ${due.tone}`}>{due.label}</span>}
           {steps.length > 0 && <span class="cc"><Icon name="check" size={12} /> <span aria-hidden="true">{stepsDone}/{steps.length}</span><span class="sr-only">{stepsDone} of {steps.length} steps done</span></span>}
           {task.commentCount > 0 && <span class="cc" title={`${task.commentCount} ${task.commentCount === 1 ? "comment" : "comments"}`}><Icon name="chat" size={12} /> {task.commentCount}<span class="sr-only"> {task.commentCount === 1 ? "comment" : "comments"}</span></span>}
+          <NewMark taskId={task.id} />
           <LinkedCount count={linked} />
         </span>}
       </span>}

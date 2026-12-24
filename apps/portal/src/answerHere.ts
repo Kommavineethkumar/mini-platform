@@ -85,8 +85,7 @@ const chars = (s: string) => Array.from(s).length;
 
 /** A comment that names `to`, so that they are told: a reply alone tells nobody. */
 export const replyBody = (to: string | undefined, text: string): string => `${to ? `@{${to}} ` : ""}${text.trim()}`;
-/** Why a task came back, told to whoever asked. */
-export const sentBackBody = (to: string | undefined, why: string): string => `Sent back.${to ? ` @{${to}}` : ""}\n${why.trim()}`;
+export { sentBackBody } from "@mini/briefs/handover";
 
 export const replyProblem = (body: string): string | undefined =>
   chars(body) > COMMENT_LIMIT ? `Keep it under ${COMMENT_LIMIT.toLocaleString("en")} characters.` : undefined;

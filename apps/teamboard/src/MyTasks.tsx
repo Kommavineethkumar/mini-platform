@@ -9,6 +9,7 @@ import { AssigneeMark, BotRun } from "./parts";
 import { onOpenRow, onSidebarActivate, publishSidebar } from "./sidebar";
 import { useLiveSync } from "./live";
 import { HandedOver } from "./HandedOver";
+import { NewMark, useNewCommentsMine } from "./NewComments";
 
 const POLL_PLAIN_MS = 15_000;
 const POLL_LIVE_MS = 30_000;
@@ -90,6 +91,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
     return mini.activeInterval(() => void load(), live ? POLL_LIVE_MS : POLL_PLAIN_MS, { resume: "never" });
   }, [load, live]);
 
+  const reads = useNewCommentsMine(ctx, tasks, api);
   const today = dayString(new Date());
   const open = (tasks ?? []).filter((t) => !t.done);
   const checkingEmpty = checkingScope === scope && tasks !== null && open.length === 0;
@@ -228,6 +230,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
                     <span class="mine-title" title={t.title}>{t.title}</span>
                     <span class="mine-meta"><span class="ell">{t.scope.project?.name ?? parent?.name}{parentName && <> · {parentName}</>} · {t.columnName}</span>{d && <><span class="mine-sep"> · </span><span class={`due ${d.tone}`}>{d.label}</span></>}</span>
                   </span>
+                  <NewMark taskId={t.id} by={reads} />
                   <Icon name="right" size={12} />
                 </button>{isBotTask(t) && <BotRun taskId={t.id} />}</div>
               );
