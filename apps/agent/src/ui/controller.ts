@@ -93,6 +93,9 @@ import type { ControllerMail } from "./controllerMail";
 import type { ControllerWork } from "./controllerWork";
 import { HealthActions, type NoticeRead } from "./controllerHealth";
 import { SkillAddActions } from "./controllerSkillAdd";
+import { SetupActions } from "./controllerSetups";
+import type { ModelCheckActions } from "./controllerModelCheck";
+import type { Setup } from "../core/setups";
 import { SkillEditActions } from "./controllerSkillEdit";
 import type { BackgroundActions } from "./controllerBackground";
 import type { IssueChange } from "../core/run-health-issues";
@@ -232,7 +235,7 @@ export type GoalModelReview = {
   chatId: string; goalId: string; revision?: string; scope: string; navigation: number;
   from: string; to: string; fromLabel: string; toLabel: string; limits: string;
 };
-type SendOptions = { literal?: boolean; how?: FollowUp; attachments?: ContextAttachment[]; fromDraft?: boolean; contextReview?: ContextReview; /** Live board (labs): board choices for this message's run; absent, the composer's are used. */ board?: BoardChoice; /** What the person typed into the skill's card (`SkillAsk`): its `{{inputs}}`. */ skillValues?: Record<string, string> };
+type SendOptions = { literal?: boolean; how?: FollowUp; attachments?: ContextAttachment[]; fromDraft?: boolean; contextReview?: ContextReview; /** Live board (labs): board choices for this message's run; absent, the composer's are used. */ board?: BoardChoice; /** What the person typed into the skill's card (`SkillAsk`): its `{{inputs}}`. */ skillValues?: Record<string, string>; /** The setup a new chat was on when this was sent. */ setup?: Setup };
 const sameSettings = (c: Conversation, edits: BotSettings) => (Object.keys(edits) as (keyof BotSettings)[]).every((k) => JSON.stringify(c[k] ?? null) === JSON.stringify(edits[k] ?? null));
 
 /** The name of the app's own host event (`app.event`) by which a pane tells the others a run started, ended or was steered. */
@@ -465,6 +468,8 @@ export class Controller {
   /** Background AI in the Issues tab (controllerBackground.ts), once loaded (`loadBackground`). */
   private backgroundLoaded: BackgroundActions | undefined;
   private backgroundLoading: Promise<BackgroundActions> | undefined;
+  /** "Move to another model" (controllerModelCheck.ts), once loaded. */
+  private modelCheckLoaded: ModelCheckActions | undefined;
   /** Project playbooks: capture, publish, list, prepare and review (controllerPlaybooks.ts; Prompt 42), once loaded (`loadPlaybooks`). */
   private playbooksLoaded: PlaybookActions | undefined;
   private playbooksLoading: Promise<PlaybookActions> | undefined;
@@ -494,6 +499,8 @@ export class Controller {
   private readonly skillEdit: SkillEditActions;
   /** Adding a skill from a file (`controllerSkillAdd.ts`). */
   private readonly skillAdd: SkillAddActions;
+  /** Setups (core/setups.ts): the saved choices for one kind of work, picked from the Mode menu's sheet or ⌘K. */
+  readonly setups: SetupActions;
   private disposed = false;
   private memoryRead?: symbol;
   private switching = false;
@@ -670,6 +677,8 @@ export class Controller {
       compacting: false,
       memory: { open: false, loading: false, items: [], files: [], commits: [], personWide: false, ctx: {} },
       skillsSheet: { open: false, loading: false, usePage: true },
+      setups: [],
+      setupsSheet: { open: false },
       contexts: null,
       ensemble: false,
       interactionMode: cfg.interactionMode,
@@ -762,6 +771,15 @@ export class Controller {
       on: () => readSettings(this.mini.settings).runHealth,
       isDisposed: () => this.disposed,
     });
+    this.setups = new SetupActions({
+      kv: mini.kv,
+      getState: () => this.state, set: (patch) => this.set(patch),
+      isDisposed: () => this.disposed,
+      editConv: (fn) => this.editConv(fn),
+      setModel: (model) => this.setModel(model),
+      defaults: () => { const { mode, interactionMode } = readSettings(this.mini.settings); return { mode, interactionMode }; },
+      newId: () => partId("su"),
+    });
     const skillHost = {
       platform,
       getState: () => this.state, set: (patch: Partial<UiState>) => this.set(patch),
@@ -788,11 +806,13 @@ export class Controller {
   }
 
   /** What each new run starts with: the composer's choices (clamped/pinned by Bot Studio settings on a bot chat) and the app's settings. */
-  private runOptions(conversationId?: string, reviewedModelRoute?: string, permission?: Mode) {
+  private runOptions(conversationId?: string, reviewedModelRoute?: string, permission?: Mode, away = !!conversationId && this.openId() !== conversationId) {
+    // A run in another chat starts from the person's own choices, not from a setup that is only for the chat on screen.
+    const picked = away ? { ...this.state, ...this.setups.around() } : this.state;
     const conv = conversationId
       ? (this.state.conv?.id === conversationId ? this.state.conv : this.state.convs.find((c) => c.id === conversationId))
       : this.state.conv;
-    const chosenModel = conv?.bot && conv.botModel ? conv.botModel : this.state.model;
+    const chosenModel = conv?.bot && conv.botModel ? conv.botModel : picked.model;
     const pm = parseModelKey(chosenModel);
     const cfg = readSettings(this.mini.settings);
     // Labs (Live board): with the switch on, each run is told the setting (Automatic, Always, Only when I ask); off adds nothing.
@@ -806,9 +826,11 @@ export class Controller {
     const plan = full?.activePlan?.status === "approved" || full?.activePlan?.status === "executing" ? full.activePlan : undefined;
     const base = {
       mode,
+      // What the person picked for this chat stands as it is; anything else is held to the chat's setup too (core/setups.ts).
+      ...(away && permission === undefined && !conv?.permission ? {} : { modePicked: true as const }),
       provider: pm.provider,
       model: pm.model,
-      research: this.state.research,
+      research: picked.research,
       labsStain: cfg.labsStain,
       // Labs (Stain, round one hundred and fifty-five): the run's keeps reaching storage tell an open memory sheet here.
       // Round one hundred and fifty-eight: and the Agent's other views of this origin hear it too (`stainKept`).
@@ -819,7 +841,7 @@ export class Controller {
       ...(liveBoard ? { liveBoard } : {}),
       fanoutConcurrency: cfg.fanoutConcurrency,
       maxSteps: this.maxSteps(),
-      thinking: this.state.thinking,
+      thinking: picked.thinking,
       contextWindow: reviewedModelRoute
         ? this.state.models.find(m => modelKey(m) === reviewedModelRoute)?.contextWindow
         : windowFor(this.state.models, pm.provider, pm.model),
@@ -840,8 +862,10 @@ export class Controller {
       // The person's choice for this chat goes with it, so each chat comes back in its own mode (bots keep their Studio setting).
       ...(conv?.bot ? {} : { keepPermission: chatMode === cfg.mode ? null : chatMode }),
       // Always sent, "act" included: an explicit mode overrides a stored `conv.interactionMode` (e.g. "plan" after approving a plan).
-      interactionMode: this.state.interactionMode,
+      interactionMode: picked.interactionMode,
       ...(fallback ? { fallbackModel: fallback } : {}),
+      // The setup picked for a new chat; its first run keeps it on the chat, and every later run reads it there.
+      ...(!conversationId && !this.state.conv && this.state.setup ? { setup: this.state.setup } : {}),
       ...(full?.permissionRules?.length ? { permissionRules: full.permissionRules } : {}),
       ...(full?.pinnedContext?.length ? { pinnedContext: full.pinnedContext } : {}),
       ...(plan ? { activePlan: plan } : {}),
@@ -883,6 +907,12 @@ export class Controller {
     }
   }
 
+  /** Whether a session that began as a new chat is the one on screen: still the new chat, or the chat it became. */
+  private shows(sess: AgentSession): boolean {
+    const id = sess.snapshot.conversationId;
+    return id ? this.openId() === id : !this.openId() && this.draftSession === sess;
+  }
+
   /** The permission each session's last message was sent with, so a run that starts after the person moved on keeps to it. */
   private readonly sentPermission = new WeakMap<AgentSession, Mode>();
 
@@ -896,7 +926,7 @@ export class Controller {
   private makeSession(conversationId?: string): AgentSession {
     const sess: AgentSession = new AgentSession(
       this.platform,
-      (reviewedModelRoute) => this.runOptions(conversationId, reviewedModelRoute, this.sessionPermission(sess, conversationId)),
+      (reviewedModelRoute) => this.runOptions(conversationId, reviewedModelRoute, this.sessionPermission(sess, conversationId), conversationId ? undefined : !this.shows(sess)),
       conversationId,
       (st) => this.onSession(sess, st),
       this.slots,
@@ -1185,6 +1215,7 @@ export class Controller {
     // here, as soon as the chats are listed; its watcher is fetched now, apart from the view's own code.
     const bgBoot = Promise.allSettled([
       this.loadTemplates(),
+      this.setups.load(),
       this.startSchedules(),
       this.startMail().catch((e: unknown) => console.warn("[agent] bots' mail did not start", e)),
     ]);
@@ -2463,6 +2494,7 @@ export class Controller {
         ...(attachments ? { attachments, botStatus: undefined, botSuggestion: this.state.botSuggestion?.convId === id ? this.state.botSuggestion : undefined } : {}),
         ...(this.state.routines?.convId === id ? {} : { routines: undefined }),
       });
+      this.setups.follow(cached.conv);
       if (skillContextChanged) void this.loadSkills();
       this.rememberConv(id);
       if (!this.seenInSession.has(id)) {
@@ -2579,6 +2611,7 @@ export class Controller {
       ...(attachments ? { attachments, botStatus: undefined, botSuggestion: this.state.botSuggestion?.convId === id ? this.state.botSuggestion : undefined } : {}),
       ...(this.state.routines?.convId === id ? {} : { routines: undefined }),
     });
+    this.setups.follow(conv);
     if (!historyUnreadable) this.cacheChat(id, conv, runs, fresh ? failedSend : undefined);
     if (skillContextChanged) void this.loadSkills();
     if (historyUnreadable) {
@@ -2741,6 +2774,32 @@ export class Controller {
     }, (e: unknown) => { this.backgroundLoading = undefined; throw e; });
     return this.backgroundLoading;
   }
+  /** Open "Move to another model" on the chat that is showing. */
+  async openModelCheck(): Promise<void> {
+    try {
+      const { ModelCheckActions } = await import("./controllerModelCheck");
+      if (this.disposed) return;
+      this.modelCheckLoaded ??= new ModelCheckActions({
+        platform: this.platform, mini: this.mini,
+        getState: () => this.state, set: (patch) => this.set(patch), isDisposed: () => this.disposed,
+        getRun: (id) => this.store.getRun(id), getConversation: (id) => this.store.getConversation(id),
+        runOptions: () => this.runOptions(this.state.conv?.id),
+        setModel: (model) => this.setModel(model), setEffort: (effort) => this.setEffort(effort),
+        setSetupModel: (id, model) => this.setups.setModel(id, model),
+        setBotModel: async (id, model) => {
+          const bot = await this.store.getConversation(id);
+          if (!bot?.bot) throw new Error("That bot no longer exists.");
+          await this.bots((b) => b.configureBot(id, bot.botRole ?? "", bot.botInstructions ?? "", { model }));
+        },
+      });
+      await this.modelCheckLoaded.open();
+    } catch (e) {
+      this.set({ error: `Could not open this: ${errMessage(e)}` });
+    }
+  }
+  modelCheckAct(act: (a: ModelCheckActions) => void | Promise<void>): void { if (this.modelCheckLoaded) void act(this.modelCheckLoaded); }
+  closeModelCheck(): void { this.modelCheckLoaded?.close(); }
+
   /** Run a bot action once the actions are loaded. */
   private async bots<R>(act: (b: BotActions) => R): Promise<Awaited<R>> {
     const bots = await this.loadBots();
@@ -3045,6 +3104,7 @@ export class Controller {
       ...(started || leftBinding ? { newChatKey: this.state.newChatKey + 1 } : {}),
       ...(skillContextChanged ? { skills: [] } : {}),
     });
+    this.setups.follow(undefined, fromChat);
     if (skillContextChanged) void this.loadSkills();
     // A message kept aside (a new chat that never started, or one from before a reload) comes back now that a new chat
     // is empty: the oldest one, taken from storage first so two views never both restore it.
@@ -3949,6 +4009,7 @@ export class Controller {
       if (expanded) { this.applyCommandOptions(expanded.template); return this.send(expanded.text, { ...opts, literal: true }); }
     }
     const sendMode = this.state.interactionMode;
+    if (!this.openId() && this.state.setup && !opts.setup) opts = { ...opts, setup: this.state.setup };
     const sendPermission = this.state.mode;
     if (this.state.failedSend) { this.set({ error: "Resolve the unsent message before sending another." }); return; }
     // The open chat's run belongs to another view (the side panel, another window, Remote): this view has no session to
@@ -4147,7 +4208,7 @@ export class Controller {
     // person typed, sent unchanged: it may count toward a skill offer (`RunOptions.typed`). Not in a bot's chat: its runs
     // are the bot's work under its own role and limits, and are never counted.
     this.sentPermission.set(sess, sendPermission);
-    const sent = sess.send(t, attachments, journalId ? "queue" : opts.how, { id: journalId ?? attempt?.id, ...(target ? { targetBotId: target } : {}), ...(opts.contextReview ? { contextReview: opts.contextReview } : {}), ...(opts.fromDraft && !opts.literal && !invokesSkill && !conv?.bot ? { typed: true } : {}), ...(board ? { liveBoard: board } : {}), snapshotInteractionMode: sendMode, ...(pinnedModel ? { reviewedModelRoute: pinnedModel } : {}) }, admit);
+    const sent = sess.send(t, attachments, journalId ? "queue" : opts.how, { id: journalId ?? attempt?.id, ...(opts.setup ? { setup: opts.setup } : {}), ...(target ? { targetBotId: target } : {}), ...(opts.contextReview ? { contextReview: opts.contextReview } : {}), ...(opts.fromDraft && !opts.literal && !invokesSkill && !conv?.bot ? { typed: true } : {}), ...(board ? { liveBoard: board } : {}), snapshotInteractionMode: sendMode, ...(pinnedModel ? { reviewedModelRoute: pinnedModel } : {}) }, admit);
     // The composer's board choice was for this message; the next one starts from the setting again.
     if (board && !opts.board && choice) this.set({ boardChoice: undefined });
     // Where this went: a new chat's session may have been given its chat while a skill was read (`bind` moved its draft,

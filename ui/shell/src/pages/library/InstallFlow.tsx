@@ -31,6 +31,8 @@ export interface InstallTarget {
   appId?: string;
   /** Programs the listing says the app runs on this computer; checked when the flow opens. */
   needs?: string[];
+  /** What the app says it needs and this computer cannot do, as one ready line ("" when nothing is missing). */
+  missing?: string;
   /** Set when updating: the install keeps its scope and new permissions are marked. */
   updating?: ShellApp;
   updateOffer?: { version: string; expectedSource?: string; expectedSha256?: string };
@@ -147,6 +149,7 @@ export function InstallFlow(props: {
           <div style={{ flex: 1, minWidth: 0, fontSize: textPx(13.5) }}>{copy.line}</div>
         </div>
         {target.asks && target.asks.length > 0 && <p style={{ margin: 0, fontSize: textPx(12.5) }}>{capabilitySummary(target.asks)}</p>}
+        <MissingNote line={target.missing} />
         <p class="muted" style={{ margin: 0, fontSize: textPx(12.5) }}>{copy.next}</p>
         <ErrorNote error={act.error} />
       </Dialog>
@@ -168,10 +171,16 @@ export function InstallFlow(props: {
           ))}
         </div>
       )}
+      {!target.updating && <MissingNote line={target.missing} />}
       {!target.updating && <NeedsNote names={target.needs} />}
       <ErrorNote error={act.error} />
     </Dialog>
   );
+}
+
+/** What the app says it cannot work without and this computer does not offer (`requires`). It never blocks the install: the person may be setting Mini up for later. */
+function MissingNote({ line }: { line?: string }) {
+  return line ? <p role="note" data-testid="install-missing" style={{ margin: 0, fontSize: textPx(12.5), color: "var(--warn-ink)" }}>{line}</p> : null;
 }
 
 /**

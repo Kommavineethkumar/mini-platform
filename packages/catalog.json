@@ -22045,14 +22045,14 @@
   },
   {
     "packageId": "dev.mini.terminal",
-    "version": "1.4.0",
+    "version": "1.4.1",
     "sha256": "7fc2fc62398b59fa01fc81cdd9e2afd02bf4df8416a19381d037c74f55ddac84",
     "size": 515018,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
       "name": "Terminal",
-      "version": "1.4.0",
+      "version": "1.4.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -22809,6 +22809,9 @@
           "reason": "List your running shells in Mini's sidebar",
           "privacy": "private"
         }
+      ],
+      "requires": [
+        "host.pty"
       ],
       "settings": [
         {

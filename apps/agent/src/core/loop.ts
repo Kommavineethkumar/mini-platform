@@ -55,6 +55,7 @@ import { botMemCustomsNote, botMemStop, botMemWords, botMemoryFor, type BotMemWa
 import { blockedMessage, contextItems, deniedItems, gateContext, NO_MEMORY, readBotSkills, reviewedMemory, selectMemory, sendableAttachments, sendablePinned, sendableProject, sendableSkills, type ContextReview, type ContextScope, type MemorySelection } from "./context-review";
 import { holdForStops, keepSkillPlan, planWithStop, skillPlan, skillWithStop, untouched } from "./skillSteps";
 import { botSkillsBlock, extractSources, interactionPrompt, personaPrompt, pinnedContextBlock, projectInstructionsBlock, resultForModel, serializeForModel, stepTitle, storable, summarize, systemPrompt, tabByline } from "./prompt";
+import { setupOf, withSetup } from "./setups";
 import { refuseOutsideAgent, rehearsalPlatform } from "./rehearsal";
 import { NoProgressDetector, classifyError, retryAfterMs, shouldRetryError, sleep, stableKey } from "./resilience";
 import { ExecutionCheckpoint, ResumeDecisionRequired, forgetGoalRun, goalForModel, recoveryResult, supportsExecutionCheckpoint } from "./resume";
@@ -372,9 +373,13 @@ export function defaultId(prefix: string): string {
 }
 
 
-/** The actions a chat may change things with: a bot's own allowlist when it has one, else the caller's. Reads stay available. */
-export function scopeAllowed(conv: Pick<Conversation, "bot" | "botAllowedActions"> | undefined, opts: RunOptions): string[] | undefined {
-  return conv?.bot && conv.botAllowedActions?.length ? conv.botAllowedActions : opts.allowedActions;
+/**
+ * The actions a chat may change things with: a bot's own allowlist when it has one, or the chat's setup's (core/setups.ts), else
+ * the caller's. Reads stay available. The caller's own list always applies as well (`intersectActions`).
+ */
+export function scopeAllowed(conv: Pick<Conversation, "bot" | "botAllowedActions" | "setup"> | undefined, opts: RunOptions): string[] | undefined {
+  if (conv?.bot && conv.botAllowedActions?.length) return conv.botAllowedActions;
+  return setupOf(conv, opts)?.apps ?? opts.allowedActions;
 }
 
 /** A team turn's members call tools on the chat's behalf, so they get the chat's scope and allowlist (as an ordinary turn does). */
@@ -382,7 +387,7 @@ async function teamInput(p: AgentPlatform, input: TurnInput, conv: Conversation 
   const own = scopeAllowed(conv, input.options);
   const caller = input.options.allowedActions;
   const actions = own !== undefined && caller !== undefined ? await p.listTools().catch(() => []) : [];
-  return { ...input, options: { ...input.options, permissionRules: input.options.permissionRules ?? conv?.permissionRules, scope: chatScope(conv, input.options), allowedActions: intersectActions(actions, own, caller) } };
+  return { ...input, options: { ...withSetup(input.options, setupOf(conv, input.options)), permissionRules: input.options.permissionRules ?? conv?.permissionRules, scope: chatScope(conv, input.options), allowedActions: intersectActions(actions, own, caller) } };
 }
 
 /** The longest question Mini shows a person (the host's `actions.invoke/ask` limit). */
@@ -944,15 +949,16 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   const now = () => (p.now ? p.now() : Date.now());
   const newId = (x: string) => (p.newId ? p.newId(x) : defaultId(x));
   const store = new AgentStore(p.store);
-  const opts = { ...input.options };
-  validateCostOptions(opts);
-  const maxSteps = effectiveMaxSteps(opts);
+  const asked = { ...input.options };
+  validateCostOptions(asked);
   const signal = input.signal;
 
   // ---- conversation + run
-  const parent = opts.parent;
+  const parent = asked.parent;
   const isSub = !!parent;
   let conv = !isSub && input.conversationId ? await store.getConversation(input.conversationId) : undefined;
+  // The chat's setup: the one it already has, or the one a new chat starts with. Its limits hold from here on, resumed runs included.
+  const setup = setupOf(conv, asked);
   if (input.resume && !conv) throw new Error("The interrupted conversation no longer exists.");
   if (!conv) {
     const t = now();
@@ -965,6 +971,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     assertReviewedEdit(edit, conv);
     conv = { ...conv, ...structuredCopy(edit.prefix) };
   }
+  if (setup) conv.setup = setup;
+  const opts = withSetup(asked, setup);
+  const maxSteps = effectiveMaxSteps(opts);
   // A work run: mail, a team task, or anything run in a task's or a mail thread's chat (a personal board's task too). Its work is
   // someone else's words or the owner's board: whatever the bot's mode, every action asks the owner first, the loop's own tools
   // included. One predicate for every decision that depends on it.
