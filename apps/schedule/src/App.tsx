@@ -2290,7 +2290,7 @@ export function App() {
       onChange={setBlocks} onAdd={() => void addBlocks()} onClose={() => setBlocks(null)} />
   ) : stored.length === 0 && eventsRead && !canCreate ? <p class="hint">Nothing is planned here yet.</p>
     : stored.length === 0 && eventsRead && !q && !fitSays ? (
-      <StartLine onBlocks={openBlocks.current ?? undefined} onImport={importTo !== null ? () => setMoving("import") : undefined}
+      <StartLine onBlocks={openBlocks.current ?? undefined} onImport={importTo !== null ? () => setMoving("import") : undefined} onPaste={canCreate && readsEnglish(navigator.language) ? () => setOpen({ mode: "paste" }) : undefined}
         typed={readsEnglish(navigator.language) ? { base: plainDraft, names: otherNames, now, weekStart, hour12,
           onOpen: (draft, exact) => openNew(draft, exact) } : undefined} />
     ) : null;

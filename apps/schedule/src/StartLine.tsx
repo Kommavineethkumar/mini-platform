@@ -1,4 +1,4 @@
-// While a schedule has no events at all: three ways to put the first ones on it, where one sentence used to be. The typed line is
+// While a schedule has no events at all: a few ways to put the first ones on it, where one sentence used to be. The typed line is
 // read by typeEvent.ts and only fills in the event form; nothing is saved from here.
 import { useMemo, useState } from "preact/hooks";
 import { Button, Field, Icon } from "@mini/kit";
@@ -12,6 +12,8 @@ export interface StartLineProps {
   typed?: { base: (now: number) => Draft; names: string[]; now: number; weekStart: WeekStart; hour12: boolean; onOpen: (draft: Draft, exact: boolean) => void };
   onBlocks?: () => void;
   onImport?: () => void;
+  /** "Paste a plan" (PastePlan.tsx), which reads English too. */
+  onPaste?: (() => void) | undefined;
 }
 
 /** The line reads English only (typeEvent.ts). */
@@ -37,13 +39,14 @@ function TypedStart({ base, names, now, weekStart, hour12, onOpen }: NonNullable
   );
 }
 
-export function StartLine({ typed, onBlocks, onImport }: StartLineProps) {
+export function StartLine({ typed, onBlocks, onImport, onPaste }: StartLineProps) {
   return (
     <section class="start-line" aria-label="Start your schedule">
       {typed && <TypedStart {...typed} />}
       <div class="start-acts">
         {onBlocks && <Button size="sm" icon="cal" onClick={onBlocks}>Block out my week</Button>}
         {onImport && <Button size="sm" kind="ghost" icon="upload" onClick={onImport}>Bring in a calendar file</Button>}
+        {onPaste && <Button size="sm" kind="ghost" icon="list" onClick={onPaste}>Paste a plan</Button>}
       </div>
     </section>
   );
