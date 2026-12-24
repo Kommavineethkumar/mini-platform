@@ -19,7 +19,7 @@ import { type Bytes, type Desk, type ListRoom, shareFile, shelfWords, stopSharin
 import { isNewNeed, isNews, newsWords, note, shareKeyOf } from "./look";
 import { openRoom, scopeNow, teamName, useRoom, useTeam } from "./rooms";
 import { CAN_OPEN_APPS } from "./sent";
-import { checkFile, cleanWhy, copyRoom, filterRows, markOf, type Marks, mayStop, plural, sha256, type SharedFile, SHELF_ROOM, shelfRows } from "./shelf";
+import { checkFile, cleanLine, cleanWhy, copyRoom, filterRows, markOf, type Marks, mayStop, plural, sha256, type SharedFile, SHELF_ROOM, shelfRows } from "./shelf";
 import type { ShelfHost } from "./host";
 import type { ShareDialogProps } from "./ShareDialog";
 import { askWords, useAsks } from "./useAsks";
@@ -99,7 +99,8 @@ export function useShelf(needs: ShelfNeeds): Shelf {
   const { room, failed, retry } = useRoom(team ? SHELF_ROOM : null, scopeKey, checkFile);
   const live = useCollabRoom(room);
   const files = useMemo(() => shelfRows(live.entries), [live.entries]);
-  const me = team?.self?.id ? { id: team.self.id, name: (team.self.name || "Someone").trim() || "Someone" } : undefined;
+  // A name with a mark that doesn't show, or a very long one, would have everything this person writes refused by `isPerson`.
+  const me = team?.self?.id ? { id: team.self.id, name: cleanLine(team.self.name, 200) || "Someone" } : undefined;
   const readOnly = !team?.capabilities.canWrite || !me || (!!room && live.readOnly);
   const state: ShelfHost["state"] = failed ? "failed" : !room || live.status === "loading" ? "loading" : live.status === "access-removed" || live.status === "closed" ? "removed" : live.status === "offline" ? "offline" : "live";
 

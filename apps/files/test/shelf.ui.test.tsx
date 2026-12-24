@@ -147,6 +147,17 @@ it("says what goes, sends nothing before Share file, and then shares a copy with
   expect(pane()?.textContent).toContain("Is Tuesday right?");
 });
 
+it("lets someone share whose own name has a mark that doesn't show, or is very long", async () => {
+  await mount({ scope: { self: { id: AMY.id, name: "\u200fAmy\u200e Ito " } } });
+  await openShare("Plan.md");
+  await press(button(share(), "Share file")); await settle(20);
+  expect(share()).toBeNull();
+  await act(() => amy.setScope({ self: { id: AMY.id, name: "Amy".repeat(100) } })); await settle();
+  await openShare("Budget.csv");
+  await press(button(share(), "Share file")); await settle(20);
+  expect([...server.room("ws1", SHELF_ROOM).values()].map((e) => (e.value as SharedFile).by.name)).toEqual(["Amy Ito", "Amy".repeat(100).slice(0, 200)]);
+});
+
 it("shows what a teammate shares while the list is open, marks it, and draws it as text and never as HTML", async () => {
   await mount();
   await openShelf();
