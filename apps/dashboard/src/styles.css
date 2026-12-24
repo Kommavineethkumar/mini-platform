@@ -206,8 +206,6 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .g-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-05) var(--sp-5); min-width: 0; }
 .g-next { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; margin-inline: calc(-1 * var(--sp-15)); }
 .g-head > .g-top { flex: 1 1 auto; min-width: 0; }
-/* One line beside the greeting: what is on or begins within the hour goes before the way back, and the way back before what is later. */
-.g-head:has(.g-next[data-soon]) .g-back, .g-head:has(.g-back) .g-next:not([data-soon]) { display: none; }
 .g-next-b { display: inline-flex; align-items: center; gap: var(--sp-15); min-width: 0; min-height: var(--sp-6); padding: 0 var(--sp-15); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-body); text-align: start; cursor: pointer; }
 .g-next-b:hover { background: var(--hover); color: var(--ink); }
 .g-next-b svg { flex: none; }
@@ -278,6 +276,8 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .g-back-s { flex: none; font-size: var(--fs-sm); }
 .g-back-s::before { content: "· "; }
 .w[data-size="m"] .g-back-s { display: none; }
+/* One line beside the greeting: what is on or begins within the hour goes before the way back, and the way back before what is later. */
+.g-head:has(.g-next[data-soon]) .g-back, .g-head:has(.g-back) .g-next:not([data-soon]) { display: none; }
 
 /* ---- Pin to Dashboard (ui/PinTiles.tsx): what other apps sent here. A list row keeps its depth, a box its line. */
 .pin-li { display: flex; align-items: baseline; gap: var(--sp-2); padding: var(--sp-05) 0 var(--sp-05) calc(var(--depth, 0) * var(--sp-5)); font-size: var(--fs-body); line-height: 1.45; overflow-wrap: anywhere; }
