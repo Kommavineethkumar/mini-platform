@@ -1,6 +1,6 @@
 // Side chat: a panel off the top bar for a question about the open chat. The answer shows here only; the thread, its
 // context and its runs are not touched (core/side-chat.ts). Closing the panel stops a question in flight and drops it.
-import { useFocusScope } from "@mini/kit";
+import { Button, useFocusScope } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { PasteCrossing } from "../core/customs-paste";
 import type { SideAnswer } from "../core/side-chat";
@@ -140,8 +140,8 @@ export function SideChat({ c, onClose }: { c: SideAsker; onClose: () => void }) 
               {t.busy && !t.a && <div class="muted">Thinking…</div>}
               {t.error && <>
                 <div class="ag-aside-err" role="alert">{t.error}</div>
-                <button type="button" class="ag-look-reset" disabled={busy || composing || q !== ""}
-                  onClick={() => editQuestion(t)}>Edit question in draft</button>
+                <Button size="sm" class="ag-aside-edit" disabled={busy || composing || q !== ""}
+                  onClick={() => editQuestion(t)}>Edit question in draft</Button>
               </>}
             </div>
           ))}
@@ -162,8 +162,8 @@ export function SideChat({ c, onClose }: { c: SideAsker; onClose: () => void }) 
             if (!e.repeat) void ask();
           }} />
         {busy
-          ? <button type="button" class="ag-look-reset" onClick={() => stop.current?.abort()}>Stop</button>
-          : <button type="submit" class="ag-look-reset" disabled={composing || !q.trim()}>Ask</button>}
+          ? <Button size="sm" onClick={() => stop.current?.abort()}>Stop</Button>
+          : <Button type="submit" size="sm" kind="primary" disabled={composing || !q.trim()}>Ask</Button>}
       </form>
       {pasteCheck.line}
     </div>

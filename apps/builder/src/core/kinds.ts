@@ -21,7 +21,7 @@ export interface KindInfo {
 export const KINDS: readonly KindInfo[] = [
   { id: "app", title: "App", sub: "Something people open and use", made: "builder" },
   { id: "addon", title: "Add-on", sub: "Adds a panel to another app", made: "terminal" },
-  { id: "theme", title: "Theme", sub: "Colours and look", made: "settings" },
+  { id: "theme", title: "Theme", sub: "Colours for Mini", made: "settings" },
   { id: "widget", title: "Widget", sub: "A tile for the Dashboard", made: "builder" },
 ];
 

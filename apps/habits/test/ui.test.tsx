@@ -22,6 +22,7 @@ vi.mock("@mini/sdk", async (orig) => {
     },
   };
 });
+import { zipFile } from "@mini/bring/zip";
 import { createTestHost } from "@mini/sdk/testing";
 import manifest from "../manifest.json";
 import { App } from "../src/App";
@@ -67,7 +68,7 @@ describe("the first time", () => {
   it("offers one button and four plain starters; pressing one adds it for every day and leaves the others", async () => {
     await open();
     expect(heading()).toBe("No habits yet");
-    expect(names()).toEqual(["Add habit", "Read", "Walk", "Drink water", "Go to bed on time"]);
+    expect(names()).toEqual(["Add habit", "Read", "Walk", "Drink water", "Go to bed on time", "Import them"]);
     await press("Walk");
     expect(heading()).toBe("0 of 1 done");
     expect(text()).toContain("Every day");
@@ -322,6 +323,37 @@ describe("a habit's own page", () => {
     expect(heading()).toBe("Read");
     await act(async () => { for (const fn of fake.listeners.get("params") ?? []) fn({ habit: "h_gone" }); }); await settle();
     expect(heading()).toBe("0 of 1 done");
+  });
+});
+
+describe("files", () => {
+  const input = () => need(document.querySelector<HTMLInputElement>("input[type=file]"), "file input");
+  const choose = async (file: File) => {
+    Object.defineProperty(input(), "files", { configurable: true, value: [file] });
+    await act(async () => { input().dispatchEvent(new Event("change", { bubbles: true })); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); }); await settle();
+  };
+  const words = () => (document.body.textContent ?? "").replace(/\s+/g, " ");
+  it("brings in Loop's own file from the empty screen, and takes it back", async () => {
+    await open();
+    await press("Import them");
+    await choose(new File([zipFile([["Habits.csv", "Position,Name,Question,Description,NumRepetitions,Interval,Color\n001,Run,,,3,7,#ff0000\n"], ["Checkmarks.csv", "Date,Run,\n2026-12-24,2,\n2026-12-23,1,\n2026-12-22,2,\n"], ["Scores.csv", "x"], ["001 Run/Checkmarks.csv", "2026-12-24,2\n"]])], "Loop Habits CSV 2026-12-24.zip"));
+    expect(words()).toContain("1 habit to add, with 2 days marked.");
+    expect(words()).toContain("3 times a week");
+    await press("Add 1 habit");
+    expect(words()).toContain("Added 1 habit.");
+    expect(names()).toContain("Undo");
+    await press("Undo");
+    expect(words()).toContain("Took back 1 habit from Loop Habits CSV 2026-12-24.zip.");
+    expect(heading()).toBe("No habits yet");
+  });
+  it("says why a file cannot be read", async () => {
+    await open();
+    await press("Import them");
+    await choose(new File([zipFile([["notes.txt", "hello"]])], "a.zip"));
+    expect(words()).toContain("There is no list of habits in this file.");
+    await choose(new File(["just words"], "a.csv"));
+    expect(words()).toContain("This is not a file that Habits can read.");
   });
 });
 

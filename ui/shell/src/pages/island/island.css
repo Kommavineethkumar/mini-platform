@@ -27,7 +27,10 @@ html.isl-root, html.isl-root body, html.isl-root #root { background: transparent
 /* Words, so a plain box: a flex one cuts them mid-letter instead of ending them in "…". */
 .isl-ear.right { display: block; text-align: right; }
 
-.isl-card { display: flex; flex-direction: column; gap: 8px; padding: 6px 14px 12px; min-height: 0; }
+/* The card has one fixed height (crates/mini-desktop/src/island.rs `EXPANDED_H`): what does not fit scrolls instead of being cut. */
+.isl-card { display: flex; flex-direction: column; gap: 8px; padding: 6px 14px 12px; min-height: 0; overflow-y: auto; scrollbar-width: none; }
+.isl-card::-webkit-scrollbar { display: none; }
+.isl-card > * { flex: none; }
 .isl-act { display: flex; flex-direction: column; gap: 6px; }
 .isl-head { display: flex; flex-direction: column; gap: 1px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: default; min-width: 0; }
 .isl-title { font-size: var(--fs-body); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -67,6 +70,8 @@ html.isl-root, html.isl-root body, html.isl-root #root { background: transparent
 .isl-req-agent[data-outside] { color: var(--warn); }
 .isl-more { align-self: flex-start; padding: 0; border: 0; background: transparent; color: rgba(255, 255, 255, 0.62); font: inherit; cursor: default; text-decoration: underline; }
 .isl-more:hover { color: inherit; }
+/* After a row of buttons it stands at the end of that row: under it, the card's edge cut it in half. */
+.isl-card > :has(.isl-acts) + .isl-more { align-self: flex-end; height: 25px; margin-top: -33px; } /* style-ok: one button's height, and that with the card's 8px gap */
 .isl-err { color: var(--warn); }
 @media (prefers-reduced-motion: no-preference) {
   .isl-card { animation: isl-in 140ms ease-out; }
