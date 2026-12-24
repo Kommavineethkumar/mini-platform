@@ -2032,7 +2032,7 @@ export function App() {
   /** Files for each branch (Labs, ./branchfiles): what was open on each git branch, offered again when the folder is back on it. */
   const branchFiles = useBranchFiles({
     work: lastWork, workspace: () => wsRef.current, restored, taken: folderGone || storageTaken, shown: tabs, front: active, tabs: () => tabsRef.current, cursor,
-    at: (p) => { const st = stateOf(p); return st && { doc: st.doc, head: st.selection.main.head }; }, busy: (p) => isEdited(p) || saves.current.has(p), close: doClose,
+    at: (p) => { const st = stateOf(p); return st && { doc: st.doc, head: st.selection.main.head }; }, busy: (p) => isEdited(p) || saves.current.has(p) || !!together.now.current?.shares(p), close: doClose,
     reopen: async (files, front) => {
       const seq = contextSeq.current, ws = wsRef.current, had = new Set(tabsRef.current.map((t) => t.path));
       for (const f of files) if (f.line) left.keep(ws, f.path, { line: f.line, column: f.column ?? 1, hash: f.hash }, false); // loadTabRecord puts the cursor there

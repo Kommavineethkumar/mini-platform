@@ -39,7 +39,7 @@ export interface BranchFilesDeps {
   cursor: { subscribe(fn: () => void): () => void };
   /** The text and cursor of an open file. */
   at(path: string): { doc: Text; head: number } | undefined;
-  /** Has edits that are not on disk, or is being written. */
+  /** Has edits that are not on disk, is being written, or is typed in together with teammates. */
   busy(path: string): boolean;
   close(path: string): void;
   /** Open these in this order, each with its cursor where it was, and bring `front` up. Answers how many could not be opened. */
