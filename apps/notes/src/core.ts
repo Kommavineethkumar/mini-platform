@@ -931,8 +931,6 @@ export function extractWikiLinks(markdown: string): string[] {
   return [...seen.values()];
 }
 
-const sameTitle = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
-
 /** The note a `[[Title]]` points at: the one whose title matches (case-insensitively); the most recently edited when several do. */
 export function findNoteByTitle<T extends Note>(notes: T[], title: string): T | undefined {
   const needle = title.trim().toLowerCase();

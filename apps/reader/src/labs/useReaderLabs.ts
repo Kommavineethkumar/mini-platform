@@ -5,7 +5,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks"
 import type { DocState, ReaderSession } from "../session";
 import type { PageScrollerHandle, ScrollerFind } from "../view/PageScroller";
 import type { CompareMemory } from "./ComparePanel";
+import type { RenderQueue } from "../view/renderQueue";
+import { useBeside, type BesideApi } from "./useBeside";
 import { nthOnPage, type Passage } from "./passage";
+import { useTables, type TablesApi } from "./useTables";
 import { useTerms, type TermsState } from "./useTerms";
 import { useLabSwitches, type LabKind, type LabSwitches } from "./settings";
 
@@ -15,6 +18,8 @@ export interface Target { page: number; blockId: string; text: string; marks?: r
 export interface LabDeps {
   session: ReaderSession;
   pages: { current: PageScrollerHandle | null };
+  /** The app's one line of canvas work. */
+  queue: RenderQueue;
   /** The block the reading view's next jump lands on. */
   block: { current: string | null };
   view(): "page" | "reflow";
@@ -51,6 +56,10 @@ export interface LabsApi {
   back: { label: string } | null;
   goBack(): void;
   forgetBack(): void;
+  /** Keep a page beside: the page held there, and what moves it. */
+  beside: BesideApi;
+  /** Copy a table as cells: the one being looked over. */
+  tables: TablesApi;
   /** The last comparison, kept in memory while this PDF is open so that closing the panel does not lose it. */
   compared: { current: CompareMemory | null };
 }
@@ -70,14 +79,18 @@ export function useReaderLabs(deps: LabDeps, s: DocState, others: { open: boolea
   const othersRef = useRef(others);
   othersRef.current = others;
 
+  const beside = useBeside(depsRef);
+  const { keep } = beside;
+  const tables = useTables(depsRef, on.tables && ready, generation);
   const unlight = useCallback(() => setLit(null), []);
   const putAway = useCallback(() => { setOpened(null); setLit(null); }, []);
   const close = useCallback(() => { putAway(); depsRef.current.focusPage(); }, []);
   const open = useCallback((kind: LabKind) => {
     othersRef.current.close();
     setLit(null);
+    if (kind === "beside") keep();
     setOpened({ kind, generation: depsRef.current.session.state.generation });
-  }, []);
+  }, [keep]);
   // Opening Study or a review, turning the switch off, or another PDF puts the panel and its light away for good.
   const gone = opened !== null && (others.open || shown === null);
   useEffect(() => { if (gone) putAway(); }, [gone]);
@@ -125,5 +138,5 @@ export function useReaderLabs(deps: LabDeps, s: DocState, others: { open: boolea
 
   const showing = lit && lit.generation === generation ? lit : null;
   const find = useMemo<ScrollerFind | null>(() => (showing ? { query: "", opts: NO_OPTIONS, hit: null, passage: showing.passage } : null), [showing]);
-  return { on, deps, panel, open, close, go, unlight, find, lit: showing?.block ?? null, terms, visit, back: back?.generation === generation ? back : null, goBack, forgetBack, compared };
+  return { on, deps, panel, open, close, go, unlight, find, lit: showing?.block ?? null, terms, visit, back: back?.generation === generation ? back : null, goBack, forgetBack, beside, tables, compared };
 }

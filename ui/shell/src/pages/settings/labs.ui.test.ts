@@ -478,7 +478,7 @@ describe("Settings › Labs", () => {
     await press("copilot");
     expect(toggle("copilot").getAttribute("aria-checked")).toBe("false");
     const alert = must(row("copilot").querySelector('[role="alert"]'), "the note on the row");
-    expect(alert.textContent).toMatch(/^Co-pilot terminal is still off\. \S/);
+    expect(alert.textContent).toMatch(/^Finish commands as you type is still off\. \S/);
     expect(props.toast).not.toHaveBeenCalled();
     expect(root.querySelectorAll('[role="alert"]')).toHaveLength(1);
     // the next try clears it

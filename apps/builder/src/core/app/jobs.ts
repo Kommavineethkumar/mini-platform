@@ -672,7 +672,8 @@ export function jobWorkerTable(cfg: JobWorkerConfig, kit: ReturnType<typeof jobK
       const tables = records?.over(cfg.tables, records.tools, rows, cfg.rows);
       const asked = why ? {} : { asked: true };
       const box = kit.noteBox();
-      const due = missed ?? (why ? kit.lastDue(when, now) : null) ?? now;
+      // "Run now" in Mini's Settings looks like the clock from here: with no time waiting to be done, the run is for now.
+      const due = missed ?? (why && when.daily ? kit.dueSince(when, state, now) : null) ?? now;
       let held = false;
       try {
         const text = kit.clean(await (bodies[job.id] as JobFn)(over.storage, miniFor(cfg, ctx, { ...(tables ? { table: tables.table } : {}), notify: box.notify, due: new Date(due) }, " It tries again at its next time.")));

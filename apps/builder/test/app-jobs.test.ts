@@ -293,6 +293,9 @@ describe("a run while the app is closed", () => {
     expect((await run({ why: "start" }, m)).text).toBe(String(at(8, 30, 24)));
     vi.setSystemTime(at(7, 5, 25));
     expect((await run({}, m)).text).toBe(String(at(7, 5, 25)));
+    // "Run now" in Mini's Settings sends what its timer sends; nothing was waiting.
+    vi.setSystemTime(at(7, 10, 25));
+    expect((await run({ why: "time" }, m)).text).toBe(String(at(7, 10, 25)));
   });
 
   it("runs a monthly job on its day, and one for the last day only on the last day", async () => {
