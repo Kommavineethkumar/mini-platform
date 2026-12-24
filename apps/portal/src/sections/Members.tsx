@@ -236,7 +236,7 @@ export function Members() {
               { key: "who", title: "Person", render: (m) => <Who name={m.name || m.email} sub={personSub(m.email, "Joined", m.joinedAt)} /> },
               { key: "role", title: "Role", width: 140, render: roleCell },
               { key: "status", title: "Status", width: 100, render: (m) => <StatusPill status={m.status} /> },
-              ...(manage ? [{ key: "act", title: "", width: 150, align: "right" as const, render: actions }] : []),
+              ...(manage ? [{ key: "act", title: <span class="sr-only">Actions</span>, width: 150, align: "right" as const, render: actions }] : []),
             ]} /></TableRows>
           )}
         </Async>
@@ -258,7 +258,7 @@ export function Members() {
               { key: "who", title: "Person", render: (m) => <Who name={m.name || m.email} sub={personSub(m.email, "Removed", m.removedAt)} /> },
               { key: "role", title: "Role they had", width: 150, render: (m) => ROLE_LABEL[m.role as OrgRole] ?? m.role },
               { key: "left", title: "Can be restored", width: 170, render: (m) => <span class="muted">{daysLeftText(m)}</span> },
-              { key: "act", title: "", width: 110, align: "right", render: restoreButton },
+              { key: "act", title: <span class="sr-only">Actions</span>, width: 110, align: "right", render: restoreButton },
             ]} /></TableRows></>
           )}
         </Async>
@@ -281,7 +281,7 @@ export function Members() {
               { key: "role", title: "Role", width: 110, render: (i) => ROLE_LABEL[i.role as OrgRole] ?? i.role },
               { key: "state", title: "Status", width: 120, render: (i) => <StatusPill status={i.state ?? "pending"} /> },
               { key: "dates", title: "Dates", width: 240, render: (i) => <span class="muted">{inviteDates(i)}</span> },
-              { key: "act", title: "", width: 90, align: "right", render: revokeButton },
+              { key: "act", title: <span class="sr-only">Actions</span>, width: 90, align: "right", render: revokeButton },
             ]} /></TableRows>
           )}
         </Async>

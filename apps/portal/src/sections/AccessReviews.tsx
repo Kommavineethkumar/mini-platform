@@ -168,7 +168,7 @@ function ReviewSheet({ org, id, onClose, onChanged }: { org: string; id: string;
           {r.dueAt && open && <KV keyWidth={100} rows={[["Finish by", fmtDate(r.dueAt)]]} />}
           {open && items.length > 0 && (
             <div class="portal-toolbar">
-              <Select<"all" | "left"> label="" width={180} value={filter} onChange={setFilter} options={[{ value: "left", label: "Left to decide" }, { value: "all", label: "Everyone" }]} />
+              <Select<"all" | "left"> ariaLabel="People shown" width={180} value={filter} onChange={setFilter} options={[{ value: "left", label: "Left to decide" }, { value: "all", label: "Everyone" }]} />
             </div>
           )}
           {shown.length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{items.length ? "Everyone here has a decision." : "Nobody has access in this scope."}</div> : (

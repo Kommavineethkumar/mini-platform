@@ -166,7 +166,7 @@ export function People() {
       ) : (<>
       <div class="portal-toolbar" role="search">
         <SearchBox value={q} onInput={setQ} placeholder={view === "chart" ? "Search by name, title or team" : "Search by name or email"} />
-        {view === "list" && <Select label="" width={160} value={role} options={[{ value: "", label: "All roles" }, ...ORG_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))]} onChange={setRole} />}
+        {view === "list" && <Select ariaLabel="Role" width={160} value={role} options={[{ value: "", label: "All roles" }, ...ORG_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))]} onChange={setRole} />}
       </div>
       {guest && <Note>Guests see who is in the organisation. Titles, teams and reporting lines are for members.</Note>}
       <div ref={boxRef} style={{ minWidth: 0 }}>

@@ -268,7 +268,7 @@ function Health({ account }: { account: string }) {
       </div>
       {error && <div role="alert">{error}</div>}
       {!report && loading && <LoadingRows rows={4} />}
-      {report && <Table rows={report.components} columns={[
+      {report && <Table label="Parts of this server" rows={report.components} columns={[
         { key: "c", title: "Service", render: (c: api.HealthComponent) => <><b style={{ fontWeight: "var(--fw-semibold)" }}>{c.label}</b><div class="muted adm-wrap">{c.affectedWorkflow}</div></> },
         { key: "s", title: "State", width: 110, render: (c: api.HealthComponent) => stale
           ? <Pill kind="warn" dot>Out of date</Pill> : <Pill kind={HEALTH_KIND[c.status]} dot>{healthWords(c.status)}</Pill> },
@@ -471,7 +471,7 @@ function OrganisationDirectory({ account }: { account: string }) {
     {orgs.loading ? <LoadingRows rows={2} /> : orgs.error ?
       <p role="alert">Organisation list unavailable. {orgs.error.message}</p> :
       orgs.data?.length === 0 ? <EmptyState icon="org" title="No organisations" sub="Organisations created on this portal appear here." /> :
-      orgs.data && <Table rows={orgs.data} columns={[
+      orgs.data && <Table label="Organisations on this server" rows={orgs.data} columns={[
         { key: "n", title: "Organisation", render: o => <b style={{ fontWeight: "var(--fw-semibold)" }}>{o.name}</b> },
         { key: "s", title: "Short name", render: o => <span class="mono">{o.slug}</span> },
         { key: "m", title: "Members", width: 100, render: o => o.memberCount ?? o.members ?? "—" },

@@ -107,27 +107,37 @@ function TotpCard({ itemId, waitingOn, onCopy, onMessage }: {
     }
   }
 
+  // Said from a line that is always there: the code itself appears with its card, which a screen reader would miss.
+  const [codeSaid, setCodeSaid] = useState("");
+  const shownCode = liveCode?.code;
+  useEffect(() => {
+    setCodeSaid(was => shownCode ? `2FA code ${[...shownCode].join(" ")}. ${liveCode?.secondsRemaining ?? 0} seconds left.` : was ? "2FA code hidden." : "");
+  }, [shownCode]);
+
   const formattedCode = liveCode?.code.length === 8 ? `${liveCode.code.slice(0, 4)} ${liveCode.code.slice(4)}` : liveCode ? `${liveCode.code.slice(0, 3)} ${liveCode.code.slice(3)}` : "";
 
   return <div class="totp-card">
+    <p class="sr-only" role="status">{codeSaid}</p>
     {liveCode?.code ? <>
       <div class="totp-heading">
-        <div class="totp-code" aria-live="polite">{formattedCode}</div>
+        <div class="totp-code">{formattedCode}</div>
         <ProgressRing done={liveCode.secondsRemaining} total={liveCode.period} size={34} label={`${liveCode.secondsRemaining} seconds remaining`} />
       </div>
       <div class="totp-actions">
-        <span>{liveCode.secondsRemaining}s remaining</span>
+        <span aria-hidden="true">{liveCode.secondsRemaining}s remaining</span>
         <IconSwapButton icon="copy" activeIcon="check" label="Copy 2FA code" activeLabel="Copied" kind="ghost" onClick={() => onCopy(liveCode.code)}>Copy code</IconSwapButton>
       </div>
     </> : <Button size="sm" onClick={() => void showCode()}>Show 2FA code</Button>}
   </div>;
 }
 
-function PasswordGenerator({ store, hideSignal, onCopy, onMessage }: {
+function PasswordGenerator({ store, hideSignal, onCopy, onMessage, onSaid }: {
   store: GeneratedStore;
   hideSignal: number;
   onCopy: (text: string) => Promise<boolean>;
   onMessage: (text: string) => void;
+  /** Says a line to screen readers. */
+  onSaid: (text: string) => void;
 }) {
   const [mode, setMode] = useState<"password" | "phrase">("password");
   const [length, setLength] = useState(20);
@@ -177,6 +187,9 @@ function PasswordGenerator({ store, hideSignal, onCopy, onMessage }: {
       setSecret(next);
       publish(next, rating);
       setVisible(false);
+      onSaid("");
+      // Cleared first and said a moment later, so the same words are heard on every press.
+      setTimeout(() => onSaid(`New ${mode === "password" ? "password" : "passphrase"} made. Strength: ${rating}.`), 50);
       if (hadError.current) { hadError.current = false; onMessage(""); }
     } catch {
       setSecret("");
@@ -201,7 +214,8 @@ function PasswordGenerator({ store, hideSignal, onCopy, onMessage }: {
     </div>
 
     <div class="secret-box">
-      <input aria-label="Generated secret" readOnly value={visible ? secret : "••••••••••••"} />
+      <input aria-label="Generated secret" aria-describedby={visible ? undefined : "vault-gen-hidden"} readOnly value={visible ? secret : "••••••••••••"} />
+      <span id="vault-gen-hidden" hidden>Hidden. Reveal it to read it, or copy it without showing it.</span>
       <div class="secret-inline-actions">
         <button type="button" class="inline-btn" onClick={() => setVisible(!visible)} aria-label={visible ? "Hide generated secret" : "Reveal generated secret"}>{visible ? "Hide" : "Show"}</button>
         <button type="button" class="inline-btn" onClick={regenerate} title="Generate again"><Icon name="refresh" size={12} /> Generate again</button>
@@ -215,7 +229,7 @@ function PasswordGenerator({ store, hideSignal, onCopy, onMessage }: {
       </div>
 
       <div class="strength" title={`${bits.toFixed(1)} bits of entropy`}>
-        <Chip tone={rating === "Excellent" || rating === "Strong" ? "ok" : "neutral"}>{rating}</Chip>
+        <Chip tone={rating === "Excellent" || rating === "Strong" ? "ok" : "neutral"}><span class="sr-only">Strength: </span>{rating}</Chip>
       </div>
     </div>
 
@@ -247,6 +261,8 @@ export function App() {
   const searchRef = useRef<HTMLInputElement>(null);
   const [filter, setFilter] = useState<Filter>("all");
   const [message, setMessage] = useState("");
+  /** What just happened, for screen readers only: the list and the details beside it change without a word. */
+  const [said, setSaid] = useState("");
   const [detail, paintDetail] = useState<Item | null>(null);
   const selectedDetail = useRef<Item | null>(null);
   const [formOpen, setFormOpen] = useState(false);
@@ -296,7 +312,7 @@ export function App() {
   const generatedStore = useRef<GeneratedStore>({ secret: "", rating: "", listeners: new Set() }).current;
   const request = useRef(0);
   const items = useMemo(() => filterItems(vault.items, query, filter), [vault.items, query, filter]);
-  const listRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
   useListMotion(listRef, items.map(item => item.id), { view: `${filter}|${query}` });
   const reused = useMemo(() => reuse.current?.groups(vault.items.filter(item => item.kind === "login").map(item => item.id)) ?? new Map<string, string[]>(), [vault.items, reuseTick]);
 
@@ -337,7 +353,7 @@ export function App() {
     let wasVisible = bridgeVisible && docVisible;
     // Leaving the app hides what it shows and drops every code; coming back reads the vault again, so a lock or
     // unlock made in Mini Settings in the meantime shows at once.
-    const leave = () => { clearCopied(); request.current++; setDetail(null); setVault({ status: "connecting", items: [] }); setHideSignal(n => n + 1); };
+    const leave = () => { clearCopied(); request.current++; setDetail(null); setSaid(""); setVault({ status: "connecting", items: [] }); setHideSignal(n => n + 1); };
     const back = () => void refresh();
     const syncVisibility = () => {
       const next = bridgeVisible && docVisible;
@@ -397,6 +413,7 @@ export function App() {
       if (payload.kind === "login") notePasswords([{ id: created.id, password: payload.password }]);
       setFormOpen(false); setDetail(null); setMessage("");
       await refresh(created.id);
+      setSaid(`${payload.name} saved.`);
     } catch (error) {
       // Typed values leave the form while the save is pending; a refused save gives them back so nothing is retyped.
       setForm(typed);
@@ -415,6 +432,7 @@ export function App() {
       reuse.current?.forget(id);
       setVault(current => current.status === "unlocked" ? { ...current, items: current.items.filter(item => item.id !== id) } : current);
       if (selectedDetail.current?.id === id) { setDetail(null); setMessage(""); }
+      setSaid(`${reviewed.name} deleted.`);
     } catch (error) {
       if (selectedDetail.current === reviewed) setMessage(refusalMessage(error, "Could not delete this item. Check that the vault is unlocked and try again."));
     } finally { pendingDeletes.current.delete(id); }
@@ -470,7 +488,17 @@ export function App() {
   // Each chip says how many items it would show for the words in the search, so a search shows where its matches are.
   const chipCounts = useMemo(() => Object.fromEntries(chips.map(value => [value, filterItems(vault.items, query, value).length])) as Partial<Record<Filter, number>>, [vault.items, query, chips.join()]);
 
+  // What a search or filter found, said once the typing rests.
+  const found = !hasItems || (!query.trim() && filter === "all") ? "" : items.length ? `${items.length} of ${vault.items.length} ${vault.items.length === 1 ? "item" : "items"} shown.` : "No items match.";
+  useEffect(() => {
+    if (!found) return;
+    const timer = setTimeout(() => setSaid(found), 600);
+    return () => clearTimeout(timer);
+  }, [found]);
+
   return <main class={`shell${embedded ? " embedded" : ""}`}>
+    <h1 class="sr-only">Vault</h1>
+    <p class="sr-only" role="status">{said}</p>
     {!embedded && <header class="top">
       <div class="brand">
         <Icon name="lock" size={14} />
@@ -510,7 +538,7 @@ export function App() {
             <span class="sr-only">Search vault</span>
             <input ref={searchRef} type="search" placeholder="Search items…" value={query} onInput={e => setQuery(e.currentTarget.value)}
               onKeyDown={e => { if (e.key === "Escape" && query) { e.preventDefault(); e.stopPropagation(); setQuery(""); } }} />
-            {!query && <span class="search-key" title="Press / to search"><Kbd>/</Kbd></span>}
+            {!query && <span class="search-key" aria-hidden="true" title="Press / to search"><Kbd>/</Kbd></span>}
           </label>
           {chips.length > 1 && <ChipGroup label="Filter vault items">
             {chips.map(value => <Chip key={value} pressed={filter === value} count={chipCounts[value]} onClick={() => setFilter(value)}>{filterLabel[value]}</Chip>)}
@@ -559,27 +587,27 @@ export function App() {
         </section>}
 
         <div class={`browse${detail ? " with-detail" : ""}`}>
-          {vault.status === "unlocked" && (items.length ? <div class="item-list" ref={listRef}>
-            {items.map(item => <div key={item.id} data-flip-key={item.id} class={`item-row${detail?.id === item.id ? " selected" : ""}`}>
-              <button type="button" class="item" onClick={() => setDetail(item)}>
+          {vault.status === "unlocked" && (items.length ? // biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets.
+          <ul class="item-list" role="list" aria-label="Items" ref={listRef}>
+            {items.map(item => <li key={item.id} data-flip-key={item.id} class={`item-row${detail?.id === item.id ? " selected" : ""}`}>
+              <button type="button" class="item" aria-current={detail?.id === item.id ? "true" : undefined} onClick={() => { setDetail(item); setSaid(`Showing details of ${item.name}.`); }}>
                 <span class="item-icon"><Icon name={item.kind === "login" ? "globe" : item.kind === "api_key" ? "key" : "note"} size={15} /></span>
                 <span class="item-text">
-                  <strong>{item.name}</strong>
+                  <strong>{item.name}</strong>{(item.site || item.username) && <span class="sr-only">, {kindLabel(item.kind)}, </span>}
                   <small>{item.site ? siteLabel(item.site) : item.username || kindLabel(item.kind)}</small>
                 </span>
                 {reused.has(item.id) && <Chip size="sm" tone="warn" icon="warn">Reused password</Chip>}
                 {item.hasTotp && <Chip size="sm" icon="clock">2FA</Chip>}
                 <Icon name="right" size={13} />
               </button>
-            </div>)}
-          </div> : (vault.items.length > 0 || (!formOpen && !panel)) && <EmptyPanel size="compact" icon={vault.items.length ? "search" : "lock"}
+            </li>)}
+          </ul> : (vault.items.length > 0 || (!formOpen && !panel)) && <EmptyPanel size="compact" icon={vault.items.length ? "search" : "lock"}
             title={vault.items.length ? noMatchTitle(query, filter === "all" ? "" : filterLabel[filter]) : "Your vault is ready for its first item"}
             body={vault.items.length ? `${vault.items.length} ${vault.items.length === 1 ? "item is" : "items are"} saved. ${query.trim() ? "Clear the search" : "Show all items"} to see them again.` : "Save logins, API keys, and secure notes in your encrypted vault."}
             action={vault.items.length ? { label: query.trim() ? "Clear search" : "Show all items", icon: "x", onClick: () => { setQuery(""); setFilter("all"); searchRef.current?.focus(); } } : { label: "New item", icon: "plus", onClick: startCreate }}
             secondary={vault.items.length ? undefined : { label: "Import logins", icon: "upload", onClick: () => openPanel("import") }} />)}
 
-          {detail && <section class="detail" aria-label="Item details" onKeyDown={e => { if (e.key === "Escape") setDetail(null); }}>
-            <span class="sr-only">ITEM DETAILS</span>
+          {detail && <section class="detail" aria-label={`Item details: ${detail.name}`} onKeyDown={e => { if (e.key === "Escape") setDetail(null); }}>
             <span class="detail-close"><IconButton icon="x" label="Close item details" onClick={() => setDetail(null)} /></span>
             <div class="detail-head">
               <span class="item-icon lg" aria-hidden="true"><Icon name={detail.kind === "login" ? "globe" : detail.kind === "api_key" ? "key" : "note"} size={16} /></span>
@@ -610,7 +638,7 @@ export function App() {
             <div class="delete-area">
               {deleteReview?.id === detail.id
                 ? <><span>Delete this item permanently?</span><Button size="sm" kind="danger" onClick={() => void removeItem(deleteReview)}>Confirm delete</Button><Button size="sm" kind="ghost" onClick={() => setDeleteId("")}>Cancel</Button></>
-                : <Button size="sm" kind="ghost" icon="trash" class="danger-text" onClick={() => setDeleteId(detail.id)}>Delete</Button>}
+                : <Button size="sm" kind="ghost" icon="trash" class="danger-text" onClick={() => { setDeleteId(detail.id); setSaid(`Delete ${detail.name} permanently? Choose Confirm delete or Cancel.`); }}>Delete</Button>}
             </div>
           </section>}
         </div>
@@ -618,7 +646,7 @@ export function App() {
       </section>
 
       <Disclosure id="vault-gen" title="Password generator" sub="Strong passwords and passphrases" open={genOpen} onToggle={setGenOpenAndStore}>
-        <PasswordGenerator store={generatedStore} hideSignal={hideSignal} onCopy={copyAndReport} onMessage={setMessage} />
+        <PasswordGenerator store={generatedStore} hideSignal={hideSignal} onCopy={copyAndReport} onMessage={setMessage} onSaid={setSaid} />
       </Disclosure>
     </div>
   </main>;
