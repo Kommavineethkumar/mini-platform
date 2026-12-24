@@ -65,7 +65,6 @@ function Closed({ label, shown, empty, icon, onClear, children }: { label: strin
 function Panel({ children }: { children: ComponentChildren }) {
   const box = useRef<HTMLDivElement>(null);
   const keys = useRowKeys(box, ".tf-row");
-  // biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys between the rows inside, whichever has focus
   return <div ref={box} class="tf-pop" {...keys}>{children}</div>;
 }
 

@@ -160,7 +160,6 @@ export function EventTrigger({ value, onChange, events = KNOWN_EVENTS, main = fa
 function EventPick({ children }: { children: ComponentChildren }) {
   const box = useRef<HTMLDivElement>(null);
   const keys = useRowKeys(box, ".rc-evt-opt");
-  // biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys between the rows inside, whichever has focus
   return <div ref={box} class="rc-evt-pick" {...keys}>{children}</div>;
 }
 
