@@ -102,7 +102,7 @@ export function RunbookDialog(p: {
         {draft.steps.length < STEPS_MAX && <div><Button size="sm" icon="plus" onClick={add}>Add a step</Button></div>}
         <div class="sharefacts">
           <p>Read it through first. Anything private that you leave in goes too. Your name and the time go with it.</p>
-          {draft.key && <p>A step you change loses its ticks.</p>}
+          {draft.key && <p>A step you change loses its ticks and notes.</p>}
           {p.offline && <p>You are offline. It goes out when you are back online.</p>}
         </div>
         {banner}

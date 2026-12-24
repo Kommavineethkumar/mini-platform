@@ -9,6 +9,8 @@ import { ending } from "./cmdLog";
 import { linesLeftOut, runLine, runWord, shareTitle } from "./commandShare";
 import { doneWord, stepsWord } from "./runbook";
 import type { TeamRunbook } from "./runbookRoom";
+import { Names } from "./RunThroughs";
+import { dayWord } from "./runThrough";
 import { latest, newsAt, type TeamShare } from "./shareRoom";
 import { SidePanel, since } from "./SidePanel";
 import { Suggestions, type SuggestActs } from "./Suggestions";
@@ -82,9 +84,11 @@ export function SharedPanel(p: SharedPanelProps) {
     );
   };
 
+  const last = (x: { at: number; people: string[] }) => <>{dayWord(x.at, now)} by <Names of={x.people} /></>;
   const bookRow = (b: TeamRunbook) => (
     <ListRow data-prow="" tabIndex={b.key === tabRow ? 0 : -1} onFocus={() => setAt(b.key)} onClick={() => p.onOpenBook(b)}
-      lead={<Icon name="list" size={14} />} title={b.title} sub={<><bdi>{b.by}</bdi> · {b.waiting ? "not sent yet" : b.done ? doneWord(b.done, b.steps.length) : stepsWord(b.steps.length)}</>}
+      lead={<Icon name="list" size={14} />} title={b.title} sub={<><bdi>{b.by}</bdi> · {b.waiting ? "not sent yet" : b.done ? doneWord(b.done, b.steps.length) : stepsWord(b.steps.length)}
+        {b.lastDone && (b.done === b.steps.length ? <>, {last(b.lastDone)}</> : <span class="booklastdone"><span class="sr-only">. </span>Last done {last(b.lastDone)}</span>)}</>}
       trail={!b.mine && b.got > p.lookedAt && <span class="sharenew"><span class="sr-only">, </span>{b.at > p.lookedAt ? "New" : "Changed"}</span>} />
   );
 
