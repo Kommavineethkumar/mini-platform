@@ -13,3 +13,7 @@
   :root[data-platform="linux"] .wg-stage { box-shadow: inset 0 0 0 1px var(--hair); }
   :root[data-platform="linux"] .ed-num { box-shadow: var(--c-field-sh, 0 0 0 1px var(--hair2)); }
 }
+
+/* The sidebar's filter has its own clear button and takes the browser's away with `appearance: none`, which WebKitGTK does not obey: it
+   draws the button with a mask, so two stood side by side. */
+:root[data-platform="linux"] .sb-filter input[type="search"]::-webkit-search-cancel-button { display: none; }

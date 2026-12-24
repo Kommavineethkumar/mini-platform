@@ -179,6 +179,16 @@ export function inShell(win: Window | undefined = typeof window === "undefined" 
   try { return !!win && win.parent !== win; } catch { return false; }
 }
 
+/** Whether scrollbars take room in the page ("classic") or float over it ("overlay"), measured on a hidden box. */
+function scrollbarKind(doc: Document, root: HTMLElement): "classic" | "overlay" {
+  const box = doc.createElement("div");
+  box.style.cssText = "position:absolute;visibility:hidden;width:60px;height:60px;overflow:scroll;scrollbar-width:auto";
+  root.appendChild(box);
+  const room = box.offsetWidth - box.clientWidth;
+  box.remove();
+  return room > 0 ? "classic" : "overlay";
+}
+
 /** Mark the document with its platform, pointer and shell host state (`html[data-platform]`, `html[data-pointer]`,
  *  `html[data-in-shell]`). Safe to call again. */
 export function applyPlatform(doc: Document | undefined = typeof document === "undefined" ? undefined : document): void {
@@ -190,6 +200,8 @@ export function applyPlatform(doc: Document | undefined = typeof document === "u
     el.setAttribute("data-pointer", pointerKind());
     if (inShell()) el.setAttribute("data-in-shell", "true");
     else el.removeAttribute?.("data-in-shell");
+    // Linux only: the desktop chooses between the two kinds (linux.css draws the classic ones).
+    if (doc && platformKind() === "linux" && !el.hasAttribute("data-scrollbars")) el.setAttribute("data-scrollbars", scrollbarKind(doc, el));
   } catch { /* a stubbed DOM */ }
 }
 

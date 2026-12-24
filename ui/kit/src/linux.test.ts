@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FONT_FAMILIES, fontStackOf, LINUX_STACK } from "./textFont";
-import { skipUiMonospace } from "./platform";
+import { applyPlatform, skipUiMonospace } from "./platform";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const css = readFileSync(join(here, "linux.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
@@ -93,6 +93,36 @@ describe("hairlines below a 2x screen", () => {
   it("lets a theme pack's own shadows win", () => {
     expect(block).toContain(':root:where([data-platform="linux"]:not(.dark)) {');
     expect(block).toContain(':root.dark:where([data-platform="linux"]) {');
+  });
+});
+
+describe("scrollbars", () => {
+  const doc = (room: number, preset?: string) => {
+    const attrs = new Map<string, string>(preset ? [["data-scrollbars", preset]] : []);
+    const box = { style: { cssText: "" }, offsetWidth: 60, clientWidth: 60 - room, remove: vi.fn() };
+    const root = { setAttribute: (k: string, v: string) => attrs.set(k, v), removeAttribute: (k: string) => attrs.delete(k), hasAttribute: (k: string) => attrs.has(k), appendChild: vi.fn() };
+    return { attrs, box, d: { documentElement: root, createElement: () => box } as unknown as Document };
+  };
+  const on = (platform: string) => vi.stubGlobal("navigator", { platform });
+
+  it("marks which kind the desktop uses, by whether a bar takes room", () => {
+    on("Linux x86_64");
+    const classic = doc(20); applyPlatform(classic.d);
+    expect(classic.attrs.get("data-scrollbars")).toBe("classic");
+    expect(classic.box.remove).toHaveBeenCalled();
+    const overlay = doc(0); applyPlatform(overlay.d);
+    expect(overlay.attrs.get("data-scrollbars")).toBe("overlay");
+  });
+  it("measures once, and only on Linux", () => {
+    on("Linux x86_64");
+    const seen = doc(0, "classic"); applyPlatform(seen.d);
+    expect(seen.attrs.get("data-scrollbars")).toBe("classic");
+    for (const p of ["MacIntel", "Win32"]) { on(p); const x = doc(20); applyPlatform(x.d); expect(x.attrs.has("data-scrollbars")).toBe(false); }
+  });
+  it("leaves the general rules without weight, so a box that hides its bar keeps it hidden", () => {
+    expect(css).toContain(':where(:root[data-platform="linux"]) * { scrollbar-width: thin; }');
+    expect(tokens).toContain(':root:not([data-platform="mac"], [data-platform="linux"]) * { scrollbar-width: thin; }');
+    for (const line of css.split("\n").filter((l) => l.includes("*::-webkit-scrollbar"))) expect(line.replace(/:where\((?:[^()]|\([^()]*\))*\)/g, "")).not.toMatch(/\[|:root/);
   });
 });
 

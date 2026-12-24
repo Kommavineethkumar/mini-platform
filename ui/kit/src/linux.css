@@ -99,3 +99,22 @@
 :root[data-platform="linux"] meter::-webkit-meter-optimum-value { border-radius: var(--r-pill); background: var(--accent); }
 :root[data-platform="linux"] meter::-webkit-meter-suboptimum-value { border-radius: var(--r-pill); background: var(--warn); }
 :root[data-platform="linux"] meter::-webkit-meter-even-less-good-value { border-radius: var(--r-pill); background: var(--danger); }
+
+/* ---------------------------------------------------------------- scrollbars
+   GTK has two kinds. Overlay bars (GNOME's default) float over the content and fade: the thin themed bar suits them. Where the desktop
+   turns overlays off (KDE's default, and GNOME's "Always show scrollbars") WebKitGTK gives every scrolling box a 20 px strip with a line
+   down its side, which reads as a second border beside the box's own. platform.ts measures which kind is in use and marks the page
+   data-scrollbars="classic"; there the bar is drawn here instead, 10 px wide with no track.
+   No weight on the general rules, so a box that hides its bar (tab strips, chip rows) stays without one. */
+:where(:root[data-platform="linux"]) * { scrollbar-width: thin; }
+:root[data-platform="linux"][data-scrollbars="classic"] { scrollbar-width: auto; scrollbar-color: auto; }
+:where(:root[data-platform="linux"][data-scrollbars="classic"]) * { scrollbar-width: auto; }
+:root[data-platform="linux"][data-scrollbars="classic"] textarea.inp { scrollbar-width: auto; scrollbar-color: auto; }
+:where(:root[data-platform="linux"][data-scrollbars="classic"])::-webkit-scrollbar, :where(:root[data-platform="linux"][data-scrollbars="classic"]) *::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
+:where(:root[data-platform="linux"][data-scrollbars="classic"])::-webkit-scrollbar-track, :where(:root[data-platform="linux"][data-scrollbars="classic"]) *::-webkit-scrollbar-track,
+:where(:root[data-platform="linux"][data-scrollbars="classic"])::-webkit-scrollbar-corner, :where(:root[data-platform="linux"][data-scrollbars="classic"]) *::-webkit-scrollbar-corner { background: transparent; }
+:where(:root[data-platform="linux"][data-scrollbars="classic"])::-webkit-scrollbar-thumb, :where(:root[data-platform="linux"][data-scrollbars="classic"]) *::-webkit-scrollbar-thumb {
+  min-height: 32px; min-width: 32px; border: 2px solid transparent; border-radius: var(--r-pill); background-color: var(--hair3); background-clip: padding-box;
+}
+:where(:root[data-platform="linux"][data-scrollbars="classic"])::-webkit-scrollbar-thumb:hover, :where(:root[data-platform="linux"][data-scrollbars="classic"]) *::-webkit-scrollbar-thumb:hover { background-color: var(--faint); }
+:root[data-platform="linux"][data-scrollbars="classic"] textarea.inp::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: var(--r-pill); background-color: var(--hair3); background-clip: padding-box; }

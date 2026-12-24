@@ -116,7 +116,7 @@ describe("the kit stylesheet", () => {
   });
 
   it("shares no class name with Mini's own kit, so none of its rules reach a generated app", () => {
-    const shared = ["tokens", "tactile", "keyboard", "flow"].map((f) => readFileSync(new URL(`../node_modules/@mini/kit/src/${f}.css`, import.meta.url), "utf8")).join("\n");
+    const shared = ["tokens", "tactile", "keyboard", "flow", "linux"].map((f) => readFileSync(new URL(`../node_modules/@mini/kit/src/${f}.css`, import.meta.url), "utf8")).join("\n");
     for (const name of classesIn(APP_KIT_CSS)) {
       // A rule that needs one of Mini's classes next to the name (`.btn.primary`, `:not(.primary, .danger)`) cannot match here.
       const bare = [...shared.matchAll(new RegExp(`([^{}\\n]{0,80})\\.${name}(?![\\w-])`, "g"))].filter((m) => !/(?:\.[\w-]+|:not\([^)]*)$/.test(m[1] ?? ""));

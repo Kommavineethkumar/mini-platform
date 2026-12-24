@@ -279,7 +279,16 @@
   ":root[data-platform=\"linux\"] meter::-webkit-meter-bar{height: 6px;border: 0;border-radius: var(--r-pill);background: var(--fill2);}",
   ":root[data-platform=\"linux\"] meter::-webkit-meter-optimum-value{border-radius: var(--r-pill);background: var(--accent);}",
   ":root[data-platform=\"linux\"] meter::-webkit-meter-suboptimum-value{border-radius: var(--r-pill);background: var(--warn);}",
-  ":root[data-platform=\"linux\"] meter::-webkit-meter-even-less-good-value{border-radius: var(--r-pill);background: var(--danger);}"
+  ":root[data-platform=\"linux\"] meter::-webkit-meter-even-less-good-value{border-radius: var(--r-pill);background: var(--danger);}",
+  ":where(:root[data-platform=\"linux\"]) *{scrollbar-width: thin;}",
+  ":root[data-platform=\"linux\"][data-scrollbars=\"classic\"]{scrollbar-width: auto;scrollbar-color: auto;}",
+  ":where(:root[data-platform=\"linux\"][data-scrollbars=\"classic\"]) *{scrollbar-width: auto;}",
+  ":root[data-platform=\"linux\"][data-scrollbars=\"classic\"] textarea.inp{scrollbar-width: auto;scrollbar-color: auto;}",
+  ":where(:root[data-platform=\"linux\"][data-scrollbars=\"classic\"])::-webkit-scrollbar, :where(:root[data-platform=\"linux\"][data-scrollbars=\"classic\"]) *::-webkit-scrollbar{width: 10px;height: 10px;background: transparent;}",
+  ":where(:root[data-platform=\"linux\"][data-scrollbars=\"classic\"])::-webkit-scrollbar-track, :where(:root[data-platform=\"linux\"][data-scrollbars=\"classic\"]) *::-webkit-scrollbar-track, :where(:root[data-platform=\"linux\"][data-scrollbars=\"classic\"])::-webkit-scrollbar-corner, :where(:root[data-platform=\"linux\"][data-scrollbars=\"classic\"]) *::-webkit-scrollbar-corner{background: transparent;}",
+  ":where(:root[data-platform=\"linux\"][data-scrollbars=\"classic\"])::-webkit-scrollbar-thumb, :where(:root[data-platform=\"linux\"][data-scrollbars=\"classic\"]) *::-webkit-scrollbar-thumb{min-height: 32px;min-width: 32px;border: 2px solid transparent;border-radius: var(--r-pill);background-color: var(--hair3);background-clip: padding-box;}",
+  ":where(:root[data-platform=\"linux\"][data-scrollbars=\"classic\"])::-webkit-scrollbar-thumb:hover, :where(:root[data-platform=\"linux\"][data-scrollbars=\"classic\"]) *::-webkit-scrollbar-thumb:hover{background-color: var(--faint);}",
+  ":root[data-platform=\"linux\"][data-scrollbars=\"classic\"] textarea.inp::-webkit-scrollbar-thumb{border: 2px solid transparent;border-radius: var(--r-pill);background-color: var(--hair3);background-clip: padding-box;}"
  ],
  "motion.css": [
   ":root{--motion-pop: .97;--motion-shift: 6px;}",
@@ -1086,7 +1095,7 @@
   "@media (forced-colors: active){:focus-visible, .inp:focus{outline: 2px solid Highlight !important;}}",
   "@media (forced-colors: active){.mi:focus-visible{outline-offset: -2px;}}",
   ":root:not([data-platform=\"mac\"]){scrollbar-width: thin;scrollbar-color: var(--hair3) transparent;}",
-  ":root:not([data-platform=\"mac\"]) *{scrollbar-width: thin;}",
+  ":root:not([data-platform=\"mac\"], [data-platform=\"linux\"]) *{scrollbar-width: thin;}",
   "input[type=\"checkbox\"], input[type=\"radio\"], input[type=\"range\"], progress{accent-color: var(--sys-accent);}",
   "button, [role=\"button\"], [role=\"tab\"], [role=\"menuitem\"], [role=\"switch\"], select, summary, label, .btn, .ib, .chip{cursor: default;}",
   "button, [role=\"button\"], [role=\"tab\"], [role=\"menuitem\"], [role=\"switch\"], .btn, .ib, .chip, .kbd, .cap, .sec, .phead, [role=\"menu\"], [role=\"tablist\"]{-webkit-user-select: none;user-select: none;}",

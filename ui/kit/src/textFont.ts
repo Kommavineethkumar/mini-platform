@@ -28,7 +28,7 @@ export const WEB_FONT_STACK = `${WEB_FACES}, ${SYSTEM_STACK}`;
  * ({@link fontInstalled}) and only the ones found are shown. Interface faces first, in the order they are listed.
  */
 export const FONT_FAMILIES: readonly string[] = [
-  "Inter", "Roboto", "Helvetica Neue", "Avenir Next", "Segoe UI", "Ubuntu", "Cantarell", "Noto Sans", "DejaVu Sans",
+  "Inter", "Roboto", "Helvetica Neue", "Avenir Next", "Segoe UI", "Ubuntu Sans", "Ubuntu", "Adwaita Sans", "Cantarell", "Noto Sans", "DejaVu Sans",
   "Atkinson Hyperlegible", "Arial", "Verdana", "Tahoma", "Trebuchet MS", "Georgia",
 ];
 
