@@ -52,7 +52,7 @@ const key = async (name: string, o: object = {}) => { await act(async () => { do
 const type = (el: Element | null, v: string) => act(() => { (el as HTMLInputElement).value = v; el?.dispatchEvent(new Event("input", { bubbles: true })); });
 const control = (label: string) => { const l = [...document.querySelectorAll("label")].find((x) => x.textContent === label || x.textContent === `${label} (required)`); if (!l) throw new Error(`No ${label}`); return document.getElementById(l.htmlFor) as HTMLSelectElement; };
 const choose = (label: string, v: string) => act(() => { const c = control(label); c.value = v; c.dispatchEvent(new Event("change", { bubbles: true })); });
-const question = () => document.querySelector("fieldset.rq-ask");
+const question = () => document.querySelector(".rq-ask");
 
 const waiting = (asked: Partial<Asked>, o: Partial<RunOutput> = {}): RunOutput => ({
   id: "run_1", recipeId: "file-it", at: Date.now(), durationMs: 5, via: "manual", status: "waiting", summary: "",

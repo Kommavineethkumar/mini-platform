@@ -74,7 +74,7 @@ export function recipeEntries(
     seen.add(r.recipeId);
     recent++;
     const word = outcomeWord(r.status);
-    out.push({ id: rowId(r.recipeId), kind: "item", title, ...(word ? { subtitle: word } : {}), lastActiveAt: r.at, ...(r.status === "waiting" ? { state: { asks: true } } : {}) });
+    out.push({ id: rowId(r.recipeId), kind: "item", title, ...(word ? { subtitle: word } : {}), lastActiveAt: r.at, ...(r.status === "waiting" ? { state: { asks: true, unread: true } } : {}) });
   }
   return out;
 }

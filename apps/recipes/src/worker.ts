@@ -101,7 +101,7 @@ import { gateStep } from "./stepGate";
 import { type EachOutput, runEach } from "./runEach";
 import { type Asked, askNow, keptAnswer } from "./asking";
 import { QUESTION } from "./question";
-import { type RunState, ONLY_YOU_ANSWER, RUN_ANSWER, WAITING_NOTE, answerRun, dueToEnd, keepWaiting, replaceRun, resultsOf, routineWaits, runDigest, skippedWaiting, sweepWaiting, tellWaiting, waitingOutput } from "./waitingRuns";
+import { type RunState, ONLY_YOU_ANSWER, RUN_ANSWER, answerRun, dueToEnd, isSkippedWaiting, keepWaiting, replaceRun, resultsOf, routineWaits, runDigest, skippedWaiting, sweepWaiting, tellWaiting, waitingOutput } from "./waitingRuns";
 import { textList } from "./textList";
 import { RUN_UNDO, lettingGo, withHints, withoutHint } from "./runHints";
 import { ONLY_YOU, checkUndoCaller, claim, undoRun, undoTarget } from "./runUndo";
@@ -495,9 +495,9 @@ async function fireRoutine(ctx: WorkerCtx, id: string, manualAsked: boolean, eve
   const waits = await routineWaits(store(ctx), id, started, () => findRecipe(ctx, routine.recipeId));
   if (waits) {
     if (deferredRetry) await clearDeferral(ctx, id);
-    const rec: RunRecord = { ...skip(skippedWaiting(waits)), via: manual ? "manual" : "schedule", note: WAITING_NOTE };
+    const rec: RunRecord = { ...skip(skippedWaiting(waits)), via: manual ? "manual" : "schedule" };
     const past = (await kv.get<RunRecord[]>(ctx, KEY.history + id)) ?? [];
-    await kv.set(ctx, KEY.history + id, [rec, ...(past[0]?.note === WAITING_NOTE ? past.slice(1) : past)].slice(0, MAX_HISTORY));
+    await kv.set(ctx, KEY.history + id, [rec, ...(isSkippedWaiting(past[0]) ? past.slice(1) : past)].slice(0, MAX_HISTORY));
     if (!manual) await afterScheduledFire(ctx, id, rec, { reregister: !deferredRetry, held: true, slot: window ?? slotFor(routine, started) });
     return rec;
   }

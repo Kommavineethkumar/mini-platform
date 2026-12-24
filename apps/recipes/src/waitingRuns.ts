@@ -238,10 +238,10 @@ export async function routineWaits(d: WaitDeps, routineId: string, now: number, 
   return (await sweepWaiting(d, now, (l) => mine(l) && (!is || l.digest !== runDigest(is)))).find(mine);
 }
 
-/** The note on a scheduled run that did not start because the one before it still waits. */
-export const WAITING_NOTE = "Still waiting for your answer";
-/** Why it did not start. */
-export const skippedWaiting = (l: Pick<WaitingLine, "question">): string => `An earlier run still waits for your answer: ${l.question}`;
+const EARLIER = "An earlier run still waits for your answer";
+/** Why a run did not start, while the one before it still waits. */
+export const skippedWaiting = (l: Pick<WaitingLine, "question">): string => `${EARLIER}: ${l.question}`;
+export const isSkippedWaiting = (r: RunRecord | undefined): boolean => r?.status === "skipped" && r.summary.startsWith(EARLIER);
 
 /** Tell the person that a run waits. Pressing it opens the question. */
 export async function tellWaiting(ctx: Pick<WorkerCtx, "cap">, how: "toast" | "island" | "none", run: RunRecord, name: string): Promise<void> {

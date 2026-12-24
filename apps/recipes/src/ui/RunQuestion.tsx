@@ -7,7 +7,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Answer } from "../asking";
 import { type RunOutput, type RunRecord, type StepResult, KEY, deviceTzOffset, formatWhen, stepName } from "../core";
-import { WAIT_MS, stillWaits } from "../question";
+import { WAIT_MS, isQuestion, stillWaits } from "../question";
 import { maskSecrets } from "../readable";
 import { keptOutput } from "../runDiff";
 import { type ActionInfo, type RoutineRow, api, explain, handOff } from "./api";
@@ -27,7 +27,7 @@ const DONE: Record<StepResult["status"], { word: string; icon: string; fate: str
 
 /** The steps so far. The latest that found something is open, except the one whose list is the choices below. */
 function SoFar({ run, from }: { run: RunRecord; from?: number }) {
-  const says = (s: StepResult) => s.status === "ok" && s.output !== undefined && s.output !== null;
+  const says = (s: StepResult) => s.status === "ok" && !isQuestion(s) && s.output !== undefined && s.output !== null;
   const latest = run.steps.reduce((at, s, i) => (says(s) && i !== from ? i : at), -1);
   if (!run.steps.length) return null;
   return (
@@ -37,7 +37,7 @@ function SoFar({ run, from }: { run: RunRecord; from?: number }) {
           const d = DONE[s.status], kept = keptOutput(s.output);
           return (
             <li key={i} class="pr-step" data-fate={d.fate}>
-              <div class="pr-head"><Icon name={d.icon} size={12} /><span class="pr-name"><span class="rc-sub">{i + 1}.</span> <span title={s.action}>{stepName(s)}</span></span><span class="pr-fate">{s.quiet ? "Not needed" : d.word}</span></div>
+              <div class="pr-head"><Icon name={d.icon} size={12} /><span class="pr-name"><span class="rc-sub">{i + 1}.</span> <span title={s.action}>{stepName(s)}</span></span><span class="pr-fate">{s.quiet ? "Not needed" : isQuestion(s) && s.status === "ok" ? "Answered" : d.word}</span></div>
               {(s.error || s.note) && <div class="rc-sub rv-text">{maskSecrets([s.error, s.note].filter(Boolean).join(". "))}</div>}
               {says(s) && <details class="rc-more" open={i === latest}><summary>What it found</summary><div class="pr-body"><Found output={kept.value} bare />{kept.cut && <div class="rc-sub">Only the start is shown.</div>}</div></details>}
             </li>
@@ -63,7 +63,7 @@ export function RunQuestion({ run, caption, onRun, onTyped }: {
   const [error, setError] = useState<string | null>(null);
   const going = useRef(false);
   const live = useRef(true);
-  const box = useRef<HTMLFieldSetElement>(null);
+  const box = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const id = useId();
   useEffect(() => () => { live.current = false; }, []);
@@ -126,7 +126,8 @@ export function RunQuestion({ run, caption, onRun, onTyped }: {
     <div class="rq">
       {caption && <div class="rc-sub">{caption}</div>}
       <SoFar run={run} from={asked.from} />
-      <fieldset ref={box} class="rc-ask rq-ask" disabled={busy !== null} aria-describedby={error ? `${id}-e` : undefined}>
+      <div ref={box} class="rq-ask">
+      <fieldset class="rq-set" disabled={busy !== null} aria-describedby={error ? `${id}-e` : undefined}>
         <legend class="rq-q">{asked.question}</legend>
         {asked.kind === "words" && (long
           ? <div data-first onKeyDown={(e) => enter(e, true)}><TextArea ariaLabel="Your answer" value={text} rows={Math.min(10, Math.max(3, text.split("\n").length + 1))} onInput={(v) => { setText(v); setError(null); }} /></div>
@@ -161,6 +162,7 @@ export function RunQuestion({ run, caption, onRun, onTyped }: {
         {error ? <div id={`${id}-e`} class="rc-err" role="alert">{error}</div>
           : <div class="rc-sub">{long && asked.kind === "words" ? "Hold Ctrl or ⌘ and press Enter to go on. " : ""}You can close this. The run waits for your answer until {formatWhen(asked.at + WAIT_MS, deviceTzOffset(), Date.now()).replace(/^(Today|Tomorrow)\b/, (w) => w.toLowerCase())}.</div>}
       </fieldset>
+      </div>
     </div>
   );
 }

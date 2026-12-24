@@ -1,7 +1,7 @@
 import { Button, Field, Icon, Pill } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type Recipe, type RunRecord, type StepResult, AGENT_APP, KNOWN_EVENTS, appInfo, eventChoice, eventGroups, formatWhen, deviceTzOffset, looksLikeEvent } from "../core";
+import { type Recipe, type RunRecord, type StepResult, AGENT_APP, KNOWN_EVENTS, appInfo, eventChoice, eventGroups, formatWhen, deviceTzOffset, looksLikeEvent, runFailed } from "../core";
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
 import { isQuestion } from "../question";
 import { extrasLine } from "../stepEach";
@@ -169,7 +169,7 @@ export function StepsPreview({ recipe }: { recipe: Recipe }) {
   return (
     <ol class="rc-steps">
       {recipe.steps.map((s, i) => (
-        <li key={i}><span class="n">{i + 1}</span><span><span title={s.action}>{s.label ?? s.action}</span>{s.each || s.when ? <span class="rc-sub"> · {extrasLine(s, recipe.inputs, i)}</span> : null}{s.ask ? <> · <b>asks you first</b></> : isQuestion(s) ? <> · <b>waits for your answer</b></> : null}</span></li>
+        <li key={i}><span class="n">{i + 1}</span><span><span title={s.action}>{s.label ?? s.action}</span>{s.each || s.when ? <span class="rc-sub"> · {extrasLine(s, recipe.inputs, i)}</span> : null}{s.ask ? <> · <b>asks you first</b></> : isQuestion(s) ? <span class="rc-sub"> · waits for your answer</span> : null}</span></li>
       ))}
       {recipe.prompt.trim() && (
         <li><span class="n agent"><Icon name="agent" size={10} /></span><span>Mini's agent does the rest{recipe.actions.length ? <>, using only <span title={recipe.actions.join(", ")}>{recipe.actions.length} {recipe.actions.length === 1 ? "action" : "actions"}</span></> : null}</span></li>
@@ -199,7 +199,7 @@ function stepLine(s: StepResult) {
     <div style={{ display: "flex", gap: "var(--sp-15)", alignItems: "baseline" }}>
       <Icon name={icon} size={11} color={s.status === "ok" ? "var(--ok-ink)" : s.status === "skipped" ? "var(--muted)" : "var(--danger-ink)"} />
       <span style={{ flex: 1, minWidth: 0 }}>{s.label ?? s.action}{s.error ? <span class="rc-sub"> · {s.error}</span> : null}{s.note ? <span class="rc-sub"> · {s.note}</span> : null}</span>
-      <span class="rc-mono">{s.ms} ms</span>
+      {!isQuestion(s) && <span class="rc-mono">{s.ms} ms</span>}
     </div>
   );
 }
@@ -207,7 +207,7 @@ function stepLine(s: StepResult) {
 /** `actions`: the host's list, for "What this run did" under the result; without it every step is a line. */
 export function RunResult({ run, actions = [], onUndone }: { run: RunRecord; actions?: readonly ActionInfo[]; onUndone?: () => unknown }) {
   const did = actions.length > 0;
-  const tone = run.status === "ok" || run.status === "handoff" ? "good" : run.status === "skipped" || run.status === "waiting" ? "" : "bad";
+  const tone = run.status === "ok" || run.status === "handoff" ? "good" : run.status === "skipped" || run.status === "waiting" || (run.stopped && !runFailed(run)) ? "" : "bad";
   return (<>
     <div class={`rc-result ${tone}`} role="status">
       <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>

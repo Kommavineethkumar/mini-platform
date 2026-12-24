@@ -15,7 +15,7 @@ import { listOffer } from "../src/runList";
 import { recipeEntries } from "../src/sidebar";
 import { offersFor } from "../src/stepFields";
 import { pathWords } from "../src/stepWords";
-import { NOT_WAITING, ONLY_YOU_ANSWER, WAITING_NOTE, endedRecord } from "../src/waitingRuns";
+import { NOT_WAITING, ONLY_YOU_ANSWER, endedRecord } from "../src/waitingRuns";
 import worker from "../src/worker";
 import { type FakeOpts, fakeCtx } from "./fake-ctx";
 
@@ -232,7 +232,7 @@ describe("a routine", () => {
     expect(w.invoked.map((i) => i.action)).toEqual(["notes.books.v1"]); // no Bot yet
     later(60_000);
     const skipped = await fire(w);
-    expect(skipped).toMatchObject({ status: "skipped", note: WAITING_NOTE, summary: "An earlier run still waits for your answer: Save “Plan” to which notebook?" });
+    expect(skipped).toMatchObject({ status: "skipped", summary: "An earlier run still waits for your answer: Save “Plan” to which notebook?" });
     later(60_000);
     await fire(w);
     expect(history(w).map((r) => r.status)).toEqual(["skipped", "waiting"]); // several skips in a row keep one line
@@ -278,7 +278,7 @@ describe("a routine", () => {
     expect(routinesScreen(rows, () => "File a note").screen).toBe("list");
     expect(JSON.stringify(routinesScreen(rows, () => "File a note"))).toContain("Answer its question");
     const older = { recipeId: "other", at: rec.at + 5, status: "ok" as const };
-    expect(recipeEntries([older, ...history(w)], [], (id) => id, Date.now())[0]).toMatchObject({ subtitle: "Waiting for your answer", state: { asks: true } });
+    expect(recipeEntries([older, ...history(w)], [], (id) => id, Date.now())[0]).toMatchObject({ subtitle: "Waiting for your answer", state: { asks: true, unread: true } });
   });
 });
 

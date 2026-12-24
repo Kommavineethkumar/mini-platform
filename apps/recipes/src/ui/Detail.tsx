@@ -184,7 +184,9 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, ac
       if (needsInventory) {
         const actions = await api.actions({ verified: true }).catch(() => null);
         if (!visible.current) return;
-        if (currentRecipe.current !== recipe || draft.current !== reviewed || backgroundChoice.current !== background || contextVersion.current !== context || composing.current.size > 0) {
+        // Read again meanwhile (the window came back to the front) and the same: that is no change.
+        const same = currentRecipe.current === recipe || JSON.stringify(currentRecipe.current) === JSON.stringify(recipe);
+        if (!same || draft.current !== reviewed || backgroundChoice.current !== background || contextVersion.current !== context || composing.current.size > 0) {
           setError("The recipe or its run settings changed. Review the run again.");
           return;
         }
