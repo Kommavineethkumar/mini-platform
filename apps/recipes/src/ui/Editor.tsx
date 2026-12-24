@@ -15,6 +15,7 @@ import { useHeld } from "./drafts";
 import { MAX_STEPS, PromptRefs, StepCard, StepError, checkSteps, inputOf, stepAt, useSteps, useWords } from "./StepCard";
 import { StepFail } from "./StepFail";
 import { ShowFinds, StepFinds, canShow, foundWords, shownSteps, useFinds } from "./StepFinds";
+import { madeTables, madeTitle } from "../made";
 import { PickStep } from "./PickStep";
 import { TokenField } from "./TokenField";
 import { type Next, type NewStep, canBeStep, choicesOf, forEachOne, nextAfter, sayOf, startInput } from "../stepChoices";
@@ -134,7 +135,7 @@ export function Editor({ recipe, draft, actions, routines = NO_ROUTINES, recipes
   const nowWritten = JSON.stringify([title, icon, inputs, picked, steps.map((s) => [s.action, s.label, s.ask])]);
   const written = useMemo((): Recipe => ({ ...BLANK, id: base.id, title, icon, mode, actions: picked, inputs: inputs.map(asInput), steps: steps.map((s) => ({ action: s.action, label: s.label || actionsNamed(s.action), ...(s.ask ? { ask: true } : {}) })), ...(base.suggested ? { suggested: base.suggested } : {}) }), [nowWritten]);
   const itsRoutines = useMemo(() => (recipe ? routines.filter((r) => r.recipeId === recipe.id && !r.note) : []), [recipe, routines]);
-  const runs = useEditorWhen({ recipe: written, kept: start.runs, rows: itsRoutines, recipes, routines, installed });
+  const runs = useEditorWhen({ recipe: written, kept: start.runs, rows: itsRoutines, recipes, routines, installed, actions });
   const form: RecipeForm = { title, description, icon, category, mode, prompt, picked, inputs, steps, ...(runs.kept ? { runs: runs.kept } : {}) };
   const words = JSON.stringify(form);
   const changed = words !== asSaved;
@@ -207,7 +208,9 @@ export function Editor({ recipe, draft, actions, routines = NO_ROUTINES, recipes
   const own: readonly ActionInfo[] = useMemo(() => OWN_ACTIONS.map((o) => ({ ...o, ...actions.find((a) => a.id === o.id) })), [actions]);
   const known = useMemo(() => [...actions.filter((a) => !own.some((o) => o.id === a.id)), ...own], [actions, own]);
   // The steps that read a document are offered with their switch in Labs on, and where a recipe has one already.
-  const offered = (a: ActionInfo) => readsInside || (a.id !== FILE_TEXT && a.id !== TEXT_FIND) || start.picked.includes(a.id);
+  // So is what only Mini calls of an app the person made (../made.ts).
+  const made = useMemo(() => madeTables(actions), [actions]);
+  const offered = (a: ActionInfo) => (madeTitle(a, made) !== null && (readsInside || (a.id !== FILE_TEXT && a.id !== TEXT_FIND))) || start.picked.includes(a.id);
   const byApp = useMemo(() => {
     const m = new Map<string, ActionInfo[]>();
     for (const a of [...actions.filter((a) => a.appId !== "dev.mini.recipes" && a.appId !== AGENT_APP), ...own.filter((o) => o.id !== QUESTION)].filter(offered)) m.set(a.appId, [...(m.get(a.appId) ?? []), a]);

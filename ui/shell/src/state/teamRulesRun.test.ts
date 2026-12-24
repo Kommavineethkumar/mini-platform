@@ -39,6 +39,7 @@ vi.mock("../api/client", async (orig) => {
   return { ...m, req, api: { ...m.api, portal: call } };
 });
 
+import { looksGoodNote, type HandoverComment } from "@mini/briefs/handover";
 import { contexts, status, toasts } from "./store";
 import { rulesSheet } from "./teamRulesOpen";
 import { heard, resetRulesForTests } from "./teamRulesRun";
@@ -75,7 +76,7 @@ describe("when it runs", () => {
     task("t1", { title: "Launch page" });
     await move("t1", "done");
     expect(portal.calls).toEqual(["POST workspaces/ws/tasks", "COMMENT tasks/t1/comments"]);
-    expect(portal.bodies).toEqual([{ title: "Check it: Launch page", via: "Team rule", assignee: "user:u_priya", due: "2027-03-02" }, { body: "@{user:u_priya} Please look", via: "Team rule" }]);
+    expect(portal.bodies).toEqual([{ title: "Check it: Launch page", via: "Team rule", assignee: "user:u_priya", due: "2027-03-02" }, { body: "@{user:u_priya} Team rule: Please look", via: "Team rule" }]);
     expect(did()).toEqual([["Added the task “Check it: Launch page” for Priya", "Wrote “Please look” on it and told Priya", "Put it on the team shelf"]]);
     expect(runs()[0]).toMatchObject({ rule: "r", state: "done", who: BEN, item: { key: "t1", title: "Launch page" }, words: "When a task is finished, add a task “Check it” for Priya, due the next day, write “Please look” on it and tell Priya, and put it on the team shelf" });
     expect(Object.values(portal.rooms.shelf ?? {})[0]?.value).toMatchObject({ key: "t1", via: "Team rule" });
@@ -103,6 +104,14 @@ describe("when it runs", () => {
     heard(ev("task.created", "t2"));
     await settle();
     expect(runs().filter((r) => r.item.key === "t2")).toEqual([]);
+  });
+  it("never writes in that person's own voice: their answer to somebody stays theirs to give", async () => {
+    rule("r", { when: { on: "done" }, does: [{ do: "say", text: "Looks good." }] });
+    task("t1");
+    await move("t1", "done");
+    expect(portal.bodies.map((b) => b.body)).toEqual(["Team rule: Looks good."]);
+    const read = (body: string) => looksGoodNote({ id: "c", author: BEN, body, createdAt: 1 } satisfies HandoverComment);
+    expect([read("Looks good."), read(String(portal.bodies[0]?.body))]).toEqual(["", undefined]);
   });
   it("leaves out what is so already, and says nothing when that is all", async () => {
     rule("r", { when: { on: "moved", column: REVIEW }, does: [{ do: "give", to: PRIYA }] });
@@ -198,6 +207,13 @@ describe("taking it back", () => {
     expect(portal.rooms.shelf).toEqual({});
     expect(runs()[0]?.state).toBe("undone");
     expect(toasts.value.at(-1)?.text).toBe("What the rule did is taken back");
+  });
+  it("gives a task back to the bot that had it", async () => {
+    rule("r", { when: { on: "moved", column: REVIEW }, does: [{ do: "give", to: PRIYA }] }); task("t1", { assignee: "bot:u_ben/triage" });
+    await move("t1", "review");
+    expect(portal.tasks.t1?.assignee).toBe("user:u_priya");
+    await undo();
+    expect(portal.tasks.t1?.assignee).toBe("bot:u_ben/triage");
   });
   it("leaves what somebody has worked on since", async () => {
     rule("r", ALL); task("t1");

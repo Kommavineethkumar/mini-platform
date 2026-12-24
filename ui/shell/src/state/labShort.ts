@@ -195,6 +195,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   closedtabs: "Lists tabs you closed today in the sidebar. A paired device can read the list too.",
   filedrag: "Drop a file from Files on a note, a chat or an editor that is open beside it.",
   sitecards: "Rest on a website's tab to see what matters on its page. You choose what it shows.",
+  projectdesk: "Go into a project and its open files and terminals come back, with nothing closed.",
   pieces: "Use a working part of one website, like its search bar, anywhere in Mini.",
   projects: "Group pages, notes and chats into projects, and see one at a time in the sidebar.",
   pagesacross: "Move tabs to another workspace, and find a page in your other ones.",

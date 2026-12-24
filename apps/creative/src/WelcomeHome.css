@@ -160,10 +160,10 @@
 
 /* ---------------------------------------------------------------- reduced motion */
 @media (prefers-reduced-motion: reduce) {
-  .creative-app :is(.welcome-words > *, .drift-card, .live-tile, .live-tile-open::after, .tpl, .soon-tile, .soon-ring) { animation: none; }
+  .creative-app :is(.welcome-words > *, .drift-card, .live-tile, .live-tile-open, .live-tile-open::after, .tpl, .soon-tile, .soon-ring) { animation: none; }
   .creative-app :is(.tpl-card, .tpl-open, .live-tile-open, .live-tile-go, .soon-tile-open, .soon-ring, .soon-go) { transition: none; }
 }
-:root[data-motion="reduced"] .creative-app :is(.welcome-words > *, .drift-card, .live-tile, .live-tile-open::after, .tpl, .soon-tile, .soon-ring) { animation: none; }
+:root[data-motion="reduced"] .creative-app :is(.welcome-words > *, .drift-card, .live-tile, .live-tile-open, .live-tile-open::after, .tpl, .soon-tile, .soon-ring) { animation: none; }
 :root[data-motion="reduced"] .creative-app :is(.tpl-card, .tpl-open, .live-tile-open, .live-tile-go, .soon-tile-open, .soon-ring, .soon-go) { transition: none; }
 
 /* Narrow panes: the picture goes, the tiles and templates take one column. */
