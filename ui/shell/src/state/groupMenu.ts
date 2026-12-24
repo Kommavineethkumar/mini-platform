@@ -10,11 +10,12 @@ import { GROUP_RENAME_ACTION, canRenameGroup } from "./renameTab";
 export const CLOSE_GROUP_ACTION = "closeGroup";
 export const COPY_LINKS_GROUP_ACTION = "copyLinks:group";
 export const UNGROUP_ACTION = "ungroup";
+export const BOARD_GROUP_ACTION = "board:group";
 
 /** Actions only a group's header menu shows: a tab's own menu leaves them out. */
-export const GROUP_MENU_HEADER_ONLY: readonly string[] = [UNGROUP_ACTION];
+export const GROUP_MENU_HEADER_ONLY: readonly string[] = [UNGROUP_ACTION, BOARD_GROUP_ACTION];
 
-export type GroupMenuKind = "rename" | "fold" | "copy" | "ungroup" | "close";
+export type GroupMenuKind = "rename" | "fold" | "copy" | "board" | "ungroup" | "close";
 
 export interface GroupMenuItem {
   kind: GroupMenuKind;
@@ -52,6 +53,7 @@ export function groupMenuOf(rows: readonly SbEntry[], opts: GroupMenuOpts = {}):
   const members = rows.filter((e) => e.group?.id === groupId);
   const rename = members.find((e) => canRenameGroup(e));
   const copy = offering(members, COPY_LINKS_GROUP_ACTION);
+  const board = offering(members, BOARD_GROUP_ACTION);
   const ungroup = offering(members, UNGROUP_ACTION);
   const close = offering(members, CLOSE_GROUP_ACTION);
   const items: GroupMenuRows["items"] = [];
@@ -59,7 +61,8 @@ export function groupMenuOf(rows: readonly SbEntry[], opts: GroupMenuOpts = {}):
   add(rename ? { kind: "rename", label: "Rename group…", entry: rename, action: GROUP_RENAME_ACTION } : null, false);
   add(opts.fold ? { kind: "fold", label: opts.fold.open ? "Collapse" : "Expand", entry: first } : null, false);
   add(copy ? { kind: "copy", label: "Copy links", entry: copy, action: COPY_LINKS_GROUP_ACTION } : null, true);
-  add(ungroup ? { kind: "ungroup", label: "Ungroup", entry: ungroup, action: UNGROUP_ACTION } : null, !copy);
+  add(board ? { kind: "board", label: "Put on a board", entry: board, action: BOARD_GROUP_ACTION } : null, !copy);
+  add(ungroup ? { kind: "ungroup", label: "Ungroup", entry: ungroup, action: UNGROUP_ACTION } : null, !copy && !board);
   add(close ? { kind: "close", label: "Close group", entry: close, action: CLOSE_GROUP_ACTION, danger: true } : null, true);
   if (!items.length) return null;
   return { groupId, title: first.group?.title ?? "", items };

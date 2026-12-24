@@ -1,12 +1,13 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
-import { CLOSE_GROUP_ACTION, COPY_LINKS_GROUP_ACTION, GROUP_MENU_HEADER_ONLY, UNGROUP_ACTION, groupMenuOf } from "./groupMenu";
+import { BOARD_GROUP_ACTION, CLOSE_GROUP_ACTION, COPY_LINKS_GROUP_ACTION, GROUP_MENU_HEADER_ONLY, UNGROUP_ACTION, groupMenuOf } from "./groupMenu";
 import type { SbEntry } from "./sidebarModel";
 
 const B = "dev.mini.browser";
 const ALL = [
   { id: "renameGroup", label: "Rename group…" },
   { id: COPY_LINKS_GROUP_ACTION, label: "Copy links for this group" },
+  { id: BOARD_GROUP_ACTION, label: "Put this group on a board" },
   { id: UNGROUP_ACTION, label: "Ungroup" },
   { id: CLOSE_GROUP_ACTION, label: "Close group", destructive: true },
 ];
@@ -14,11 +15,12 @@ const tab = (id: string, extra: Partial<SbEntry> = {}): SbEntry => ({ appId: B, 
 const kinds = (rows: readonly SbEntry[], fold?: { key: string; open: boolean }) => groupMenuOf(rows, { fold })?.items.map((i) => i.kind);
 
 describe("groupMenuOf", () => {
-  it("lists Rename, Copy links, Ungroup and Close group in that order, with Close group last and in danger", () => {
+  it("lists Rename, Copy links, Put on a board, Ungroup and Close group in that order, with Close group last and in danger", () => {
     const m = groupMenuOf([tab("a"), tab("b")]);
     expect(m?.items.map((i) => [i.kind, i.label, i.sep, !!i.danger])).toEqual([
       ["rename", "Rename group…", false, false],
       ["copy", "Copy links", true, false],
+      ["board", "Put on a board", false, false],
       ["ungroup", "Ungroup", false, false],
       ["close", "Close group", true, true],
     ]);
@@ -63,6 +65,6 @@ describe("groupMenuOf", () => {
   });
 
   it("names the actions only a header shows", () => {
-    expect(GROUP_MENU_HEADER_ONLY).toEqual([UNGROUP_ACTION]);
+    expect(GROUP_MENU_HEADER_ONLY).toEqual([UNGROUP_ACTION, BOARD_GROUP_ACTION]);
   });
 });

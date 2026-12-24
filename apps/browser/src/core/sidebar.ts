@@ -41,7 +41,7 @@ export const MORE_PLACE_RESTORE = "restorePlace:";
 export const ADD_PLACE = "addPlace";
 
 /**
- * Keep a menu within `MAX_ACTIONS`, so the host never refuses the tab's entry: the "bookmark" row and the two "copy links" rows go first, then the
+ * Keep a menu within `MAX_ACTIONS`, so the host never refuses the tab's entry: the group's "board" row, the "bookmark" row and the two "copy links" rows go first, then the
  * moves to other groups (from the last), then the engine choices, the tidy row and "Reopen group", then the end of the list.
  */
 export function fitActions(out: SidebarAction[], max = MAX_ACTIONS): SidebarAction[] {
@@ -51,7 +51,7 @@ export function fitActions(out: SidebarAction[], max = MAX_ACTIONS): SidebarActi
     for (let i = next.length - 1; i >= 0 && next.length > max; i--) { const a = next[i]; if (a && pred(a)) next.splice(i, 1); }
     return next;
   };
-  let next = drop((a) => a.id === BOOKMARK_TABS_GROUP || a.id === BOOKMARK_TABS_WINDOW || a.id === COPY_LINKS_GROUP || a.id === COPY_LINKS_WINDOW, out);
+  let next = drop((a) => a.id === BOARD_GROUP_ACTION || a.id === BOOKMARK_TABS_GROUP || a.id === BOOKMARK_TABS_WINDOW || a.id === COPY_LINKS_GROUP || a.id === COPY_LINKS_WINDOW, out);
   next = drop((a) => a.id.startsWith("group:") && a.id !== "group:new" && a.id !== "group:none", next);
   next = drop((a) => a.id.startsWith("site:") || a.id.startsWith("reopen:") || a.id === TIDY_ACTION || a.id.startsWith(REOPEN_GROUP_PREFIX), next);
   return next.slice(0, max);
@@ -190,6 +190,8 @@ export const UNGROUP_ACTION = "ungroup";
 /** The tab-menu rows that save the tab's group, or every tab, into a new bookmarks folder (apps/browser/src/sidebar.ts `bookmarkOpenTabs`). */
 export const BOOKMARK_TABS_GROUP = "bookmarkTabs:group";
 export const BOOKMARK_TABS_WINDOW = "bookmarkTabs:window";
+/** "Put on a board" in a group's header menu: a sticky note for each of the group's pages, in Canvas (apps/browser/src/boardSend.ts). */
+export const BOARD_GROUP_ACTION = "board:group";
 
 /** "Read later" in a tab's menu: the tab's page goes on the list (../readLater.ts). */
 export const READ_LATER_ACTION = "readLater";
@@ -245,7 +247,7 @@ export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = 
       if (rows.group) out.push({ id: COPY_LINKS_GROUP, label: "Copy links for this group" });
       if (rows.all) out.push({ id: COPY_LINKS_WINDOW, label: "Copy all tab links" });
       // One row for the same condition as the copy rows: the group's for a grouped tab, every tab's otherwise.
-      if (rows.group) out.push({ id: BOOKMARK_TABS_GROUP, label: "Bookmark this group" });
+      if (rows.group) out.push({ id: BOOKMARK_TABS_GROUP, label: "Bookmark this group" }, { id: BOARD_GROUP_ACTION, label: "Put this group on a board" });
       else if (rows.all && !t.group) out.push({ id: BOOKMARK_TABS_WINDOW, label: "Bookmark all tabs" });
     }
   }
@@ -1079,6 +1081,8 @@ export type Effect =
   | { kind: "tidyInactive"; id: string }
   /** Close every tab of a group in one step (`closeGroupTabs`); the view works out which when it performs, so a stale menu can't close the wrong ones. */
   | { kind: "bookmarkTabs"; id: string; groupId?: string }
+  /** Put a group's pages on a board in Canvas; the view reads them again from its live tabs when it runs. */
+  | { kind: "boardGroup"; id: string; groupId: string }
   /** Save this tab's page to Read later (../readLater.ts). */
   | { kind: "readLater"; id: string }
   | { kind: "closeGroup"; id: string; groupId: string }
@@ -1449,6 +1453,12 @@ export function planAction(s: TabsState, t: Tab, action: string, env: PlanEnv, a
       }
       return { actions: [], effects: [inGroup && t.group ? { kind: "bookmarkTabs", id: t.id, groupId: t.group } : { kind: "bookmarkTabs", id: t.id }] };
     }
+    case BOARD_GROUP_ACTION:
+      if (t.private) throw new CommandError("conflict", "Private tabs can't be put on a board.");
+      if (t.agent) throw new CommandError("conflict", "Agent tabs can't put other tabs on a board.");
+      if (!t.group) throw new CommandError("conflict", "This tab isn't in a group.");
+      if (!shareableTabs(s, { group: t.group }).length) throw new CommandError("conflict", "There are no pages in this group to put on a board.");
+      return { actions: [], effects: [{ kind: "boardGroup", id: t.id, groupId: t.group }] };
     case REOPEN_ALL_ACTION:
       if (t.private) throw new CommandError("conflict", "Private tabs can't reopen closed tabs.");
       return { actions: [], effects: [{ kind: "reopenClosedAll", id: t.id }] };
