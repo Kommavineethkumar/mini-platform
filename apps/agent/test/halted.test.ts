@@ -93,6 +93,7 @@ describe("AGT-09 · Halted safely: what finished and what was left", () => {
     expect(haltedWhy(run({ reason: "max_steps", maxSteps: 3 }))).toBe("Reached the step limit (3 steps).");
     expect(haltedWhy(run({ reason: "budget", budget: 20000 }))).toBe("Stopped at the token budget (20,000 tokens).");
     expect(haltedWhy(run({ reason: "cost_budget" }))).toBe("Stopped at the cost budget.");
+    expect(haltedWhy(run({ reason: "cost_budget", costBudgetUsd: 2 }))).toBe("Stopped at the $2.00 spending limit.");
     expect(haltedWhy(run({ reason: "max_minutes" }))).toBe("Stopped at the goal's time limit.");
     expect(haltedWhy(run({ reason: "no_progress" }))).toBe("Stopped because it was not making progress.");
     expect(haltedWhy(run({ reason: "stopped" }))).toBe("Stopped before it finished.");
