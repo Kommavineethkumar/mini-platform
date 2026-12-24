@@ -10,6 +10,8 @@ export interface BuiltinSpec {
   schema?: JsonSchema; settings?: "links";
   /** Holds something another app sent (core/pins.ts): the widget lists do not offer it, and a team's or a shared layout cannot name it. */
   pinned?: true;
+  /** Says nothing without what this person set in it, so it does not travel in a shared or a team layout. */
+  own?: true;
   /** Holds something of the team's: offered only in a team workspace, and says so where it is opened without one. */
   team?: boolean;
 }
@@ -22,6 +24,7 @@ export const BUILTINS: BuiltinSpec[] = [
   { id: "links", title: "Quick links", description: "Your own shortcuts to views, pages and sites.", icon: "link", sizes: ["s", "m", "l"], defaultSize: "m", refreshSec: 0, settings: "links" },
   { id: "team-links", title: "Team links", description: "Links your whole team keeps together. Everyone sees the same list, and members can change it.", icon: "users", sizes: ["s", "m", "l"], defaultSize: "m", refreshSec: 0, team: true },
   { id: "clock", title: "Clock and date", description: "The time and today's date.", icon: "clock", sizes: ["s", "m"], defaultSize: "s", refreshSec: 0 },
+  { id: "countdown", title: "Countdown", description: "How many days are left until a day you pick, or how many have gone by since.", icon: "flag", sizes: ["s", "m"], defaultSize: "s", refreshSec: 0, own: true, schema: { type: "object", properties: { day: { type: "string", format: "date", title: "Day", description: "A day that is over counts up." } }, required: ["day"] } },
   { id: "summary", title: "Workspace summary", description: "Installed apps, widgets and what happened today.", icon: "layers", sizes: ["s", "m", "l"], defaultSize: "m", refreshSec: 60 },
   { id: "today", title: "Today", description: "Your daily briefing: waiting requests, agent runs, the bot fleet, focus, due tasks and next routines.", icon: "cal", sizes: ["m", "l", "xl"], defaultSize: "xl", refreshSec: 60 },
   { id: "note", title: "Note", description: "Words you sent here from another app.", icon: "note", sizes: ["s", "m", "l"], defaultSize: "m", refreshSec: 0, pinned: true },

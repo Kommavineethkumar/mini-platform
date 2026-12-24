@@ -14,6 +14,7 @@ import { TeamLinksView } from "./TeamLinks";
 import { buildBriefing, type AppSource, type BriefingInput, type SectionState } from "../core/briefing";
 import { audience, redact } from "./Redacted";
 import { Capture, Composer } from "./Capture";
+import { Countdown } from "./Countdown";
 import { PinTile } from "./PinTiles";
 import { NEEDS_YOU_LABEL, dashboardMayAllow, needsYouOffers } from "../core/needsYouOffers";
 
@@ -27,6 +28,7 @@ export function BuiltinView({ inst, state, id, preview }: { inst: Instance; stat
     case "activity": return <Activity state={state} />;
     case "links": return <Links inst={inst} />;
     case "team-links": return <TeamLinksView state={state} preview={preview} />;
+    case "countdown": return <Countdown inst={inst} preview={preview} />;
     case "clock": return <ClockView />;
     case "summary": return <Summary state={state} />;
     default: return <EmptyPanel size="compact" fill icon={null} title="This built-in widget is not available in this version." />;

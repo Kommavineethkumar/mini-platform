@@ -224,6 +224,37 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .pin-ticks { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .pin-count { font-size: var(--fs-meta); font-weight: var(--fw-medium); color: inherit; white-space: nowrap; }
 .w[data-size="s"] .pin-count, .w[data-size="s"] .pin-ticks { display: none; }
+.pin-foot .pin-ticks > * { vertical-align: middle; }
+/* A pinned task: its tick, its words, and one quiet row with the column and the day. */
+.pin-task-main { display: flex; align-items: flex-start; gap: var(--sp-2); }
+.pin-task-main > .wv-tick { margin-top: 2px; }
+.pin-task-main > .wv-tick[data-on] { color: var(--raised); background: var(--ok); border-color: var(--ok); }
+.pin-task-tx { min-width: 0; flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); }
+.pin-task-t { max-width: 100%; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--ink); font: inherit; font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: 1.35; text-align: start; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.pin-task-t:hover { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--faint); }
+.pin-task[data-done] .pin-task-t { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--faint); }
+.pin-task-m { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
+.pin-task-m [data-tone="late"] { color: var(--danger-ink); }
+.pin-task-m [data-tone="now"] { color: var(--ink); font-weight: var(--fw-medium); }
+.w[data-size="s"] .pin-task .pin-foot { display: none; }
+.pin-gone { gap: var(--sp-2); }
+.pin-gone-t { margin: 0; font-size: var(--fs-body); color: var(--muted); line-height: 1.45; overflow-wrap: anywhere; }
+.pin-gone-t > b { display: block; color: var(--ink); font-weight: var(--fw-medium); }
+.pin-gone-b { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+
+/* ---- Countdown (ui/Countdown.tsx): the figure carries the tile, everything else is one muted line. */
+.cd { gap: var(--sp-15); }
+.cd-main { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: var(--sp-05); padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--ink); font: inherit; text-align: start; }
+.wg-body .cd-main:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.cd-fig { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cd-big { font-size: calc(44px * var(--text-scale)); /* style-ok: the one figure of the tile */ line-height: 1.05; font-weight: var(--fw-semibold); letter-spacing: -0.02em; }
+.cd-fig[data-word] .cd-big { font-size: calc(34px * var(--text-scale)); /* style-ok: a word is wider than a number */ }
+.cd-fig[data-near] .cd-big { color: var(--accent-text); }
+.cd-unit { font-size: var(--fs-body); color: var(--muted); }
+.cd-line { margin: 0; font-size: var(--fs-sm); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.cd-main:hover .cd-line { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
+.cd-foot { flex: none; display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
+.cd-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pin-open { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--sp-1); padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; text-align: left; overflow: hidden; color: var(--ink); }
 .wg-body .pin-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .pin-site { flex: none; display: flex; align-items: center; gap: var(--sp-15); color: var(--muted); font-size: var(--fs-sm); min-width: 0; }

@@ -14,7 +14,8 @@ import { builtinSpec } from "./core/builtins";
 import { AGENT_APP, BRIEFING_SOURCES, type AppSource, type BriefingInput, type BriefingRun } from "./core/briefing";
 import { DayParts } from "./dayPartsState";
 import { Pins } from "./pinState";
-import { pinOf, pinTitle } from "./core/pins";
+import { pinTitle } from "./core/pins";
+import { LIVE_SEC } from "./core/livePins";
 import { addCommandCenter, presetDoc, presetOf, type PresetId } from "./core/presets";
 import { NO_POLICY, chooseDoc, parsePolicy, parseTeamLayout, resolveInline, type DashPolicy, type TeamLayout } from "./core/orgPolicy";
 import { labOn } from "./core/labs";
@@ -624,13 +625,13 @@ export class Store {
   }
   titleOf(inst: Instance): string {
     if (inst.title) return inst.title;
-    if (inst.ref.t === "builtin") { const pin = pinOf(inst); return pin ? pinTitle(pin) : builtinSpec(inst.ref.id)?.title ?? "Widget"; }
+    if (inst.ref.t === "builtin") { const pin = this.pins.current(inst); return pin ? pinTitle(pin) : builtinSpec(inst.ref.id)?.title ?? "Widget"; }
     if (inst.ref.t === "app") return this.decl(inst)?.title ?? "Widget";
     if (inst.ref.t === "action") return inst.ref.label;
     return this.custom(inst)?.title ?? "Widget";
   }
   refreshSecOf(inst: Instance): number {
-    if (inst.ref.t === "builtin") return builtinSpec(inst.ref.id)?.refreshSec ?? 0;
+    if (inst.ref.t === "builtin") return this.pins.refOf(inst) ? LIVE_SEC : builtinSpec(inst.ref.id)?.refreshSec ?? 0;
     if (inst.ref.t === "app") return this.decl(inst)?.refreshSec ?? 300;
     if (inst.ref.t === "action") return 0;
     return this.custom(inst)?.refreshSec ?? 300;
@@ -692,7 +693,7 @@ export class Store {
     this.dedupeCache.clear(); this.forced.add(id); this.scheduler.refresh(id);
   }
   /** Read an app's tiles again: something was just sent to it from here, and the tile that shows it should not wait its turn. */
-  refreshApp(app: string): void { for (const i of this.doc.peek()?.items ?? []) if (i.ref.t === "app" && i.ref.app === app) this.refresh(i.id); }
+  refreshApp(app: string): void { for (const i of this.doc.peek()?.items ?? []) if ((i.ref.t === "app" && i.ref.app === app) || (this.pins.refOf(i) && i.input?.from === app)) this.refresh(i.id); }
   refreshAll(): void { this.dedupeCache.clear(); for (const id of this.registered.keys()) this.forced.add(id); this.scheduler.refreshAll(); void this.pullInbox(); }
 
   private async load1(id: string): Promise<void> {
@@ -718,6 +719,7 @@ export class Store {
   private async fetchData(inst: Instance, look = false): Promise<unknown> {
     const r = inst.ref;
     // `look`: the person's own Refresh on a stopped tile asks once, past the stop, to see whether the area is back.
+    if (this.pins.refOf(inst)) return this.pins.read(inst);
     if (r.t === "builtin") return look && r.id === "activity" ? this.host.activity(30) : this.loadBuiltin(r.id);
     if (r.t === "app") {
       const d = this.decl(inst);
@@ -935,6 +937,9 @@ export class Store {
     const stop = this.stopped(INVOKE_CAP);
     return stop ? Promise.reject(stop) : this.host.invokeRead(action, input);
   }
+
+  /** The same, asked once for several tiles that read the same thing (pinned tasks all come from one list). */
+  sharedRead(action: string, input: unknown): Promise<unknown> { return this.deduped(`${action}:${JSON.stringify(input)}`, () => this.readOther(action, input)); }
 
   /** For a tile: the line it shows while stopped, or undefined. Reads the record, so the tile redraws when it comes or goes. */
   takenText(inst: Instance, st: WState): string | undefined {

@@ -6,6 +6,7 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 import { tellRoutines } from "@mini/sdk/routineEvents";
 import { READ_CAP, busyRoom, islandsWidget, nextWidget, repliesRoom, scheduleRooms, storedEvents, whichRoom, type ScheduleWidget } from "./widgets";
 import { daysUntilWidget } from "./daysUntil";
+import { eventWhen, type EventWhen } from "./eventWhen";
 import { riverLab } from "./river";
 import { chatReadsPrivate, listEvents } from "./agentEvents";
 import { withText } from "./eventsText";
@@ -33,6 +34,7 @@ export type ScheduleActions = {
   "schedule.launcher.next.v1": { input: Record<string, never> | undefined; output: LauncherAnswer };
   "schedule.time.open.v1": { input: { minutes: number; from?: string; until?: string; days?: number; limit?: number }; output: OpenTimes };
   "schedule.about.list.v1": { input: { app: string; tasks: string[] }; output: PlannedEvents };
+  "schedule.event.when.v1": { input: { id: string; day?: string }; output: EventWhen };
 };
 
 // Meeting reminders: one host schedule entry wakes the worker every minute while the setting is on (the host has no
@@ -228,6 +230,13 @@ export default defineWorker<ScheduleActions>({
     if (!mayAskAbout(ctx.actor, input?.app, ctx.task)) throw Object.assign(new Error("Only the app a task belongs to can ask when it is planned."), { code: "forbidden" });
     const { events, capped } = await readEvents(ctx, { cap: ALL_CAP, own: true });
     return plannedFor(events, input, Date.now(), capped);
+  },
+
+  // One event by the id an app was handed, for a tile that keeps showing it (eventWhen.ts). Times only for an Only me event.
+  async "schedule.event.when.v1"(input, ctx) {
+    const person = ctx.actor?.kind === "user" && !ctx.task;
+    const { events, capped } = await readEvents(ctx, { cap: ALL_CAP });
+    return eventWhen(events, input, Date.now(), { includePrivate: person || chatReadsPrivate(ctx.settings), incomplete: capped });
   },
 
   // The person's own time blocks, for Focus, the Board and Check-ins (blocksList.ts). Who asks is settled before anything is read.
