@@ -14,7 +14,6 @@ import { AppIcon, Icon, reducedMotion } from "@mini/kit";
 import { sidebarCreateLabel } from "@mini/types";
 import { api } from "../../api/client";
 import { categoryIcon } from "../../state/launcher";
-import { announce } from "../../state/announce";
 import { askingOf } from "../../state/askPulse";
 import { labProjects } from "../../state/labSignals";
 import { appsOf, canHold, holds, insideWords, itemKey, MAX_ABOUT, MAX_NAME, maskedTitle, appColor, heldBy, projectColor, shelvesOf, stripesOf, type Held, type Project, type ProjectItem } from "../../state/projects";
