@@ -1,12 +1,19 @@
 // Why a routine's last run did not finish, in plain words, and the one step that puts it right (its row in Routines, ui/App.tsx).
 // The host and the apps say why in sentences of their own; two of those name an action or ask about a view. Pure.
-import { type Recipe, type RunFailure, appInfo } from "./core";
+import { type Recipe, type RunFailure, type StepResult, appInfo } from "./core";
 import { switchFor } from "./privateReads";
 
 const NOBODY = /No installed app provides ([a-z][\w-]*(?:\.[\w-]+)+?)(?: here)?\.(?=\s|$)/g;
 const NOT_OPEN = /(\S[^.:;“”]*?) did not answer within \d+ s\. Is its view open\?/g;
 const appOf = (action: string): string => `dev.mini.${action.split(".")[0] ?? ""}`;
 const nameOf = (action: string): string => appInfo(appOf(action)).name;
+
+const NOT_HERE = " is turned off or not installed";
+/** Said of a step whose app is not here, in a recipe that does without it: "Schedule is turned off or not installed". */
+export const notHere = (action: string): string => `${nameOf(action)}${NOT_HERE}`;
+/** The apps a run did without, each once, by name: what they hold is not in what it made. */
+export const didWithout = (steps: readonly Pick<StepResult, "quiet" | "error">[]): string[] =>
+  [...new Set(steps.flatMap((s) => (s.quiet && s.error?.endsWith(NOT_HERE) ? [s.error.slice(0, -NOT_HERE.length)] : [])))];
 
 /** What the computer says of a full disk or a folder it may not change, in words. */
 export const diskWhy = (text: string): string => text
@@ -15,7 +22,7 @@ export const diskWhy = (text: string): string => text
 
 /** The same sentence without an action's id in it, or a question about a view. */
 export const plainWhy = (text: string): string => text
-  .replace(NOBODY, (_, action: string) => `${nameOf(action)} is turned off or not installed.`)
+  .replace(NOBODY, (_, action: string) => `${notHere(action)}.`)
   .replace(NOT_OPEN, (_, app: string) => `${app} was not open, so it could not do this.`);
 
 export type FixStep =
