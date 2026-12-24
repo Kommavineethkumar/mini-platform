@@ -35,3 +35,50 @@ it("a paused block says when it would end if you went on now, and that is later 
   await act(async () => { await vi.advanceTimersByTimeAsync(10 * MIN); }); await flush(); act(() => render(null, root)); await mount();
   expect(root.querySelector(".ends")?.textContent).toMatch(/^Resume now to end at 7:15\sPM$/);
 });
+
+const button = (name: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((x) => (x.getAttribute("aria-label") ?? x.textContent ?? "").trim().startsWith(name));
+const go = async (min: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(min * MIN); }); await flush(); };
+const log = () => host.store().get("focus.digests") as { focusedMin: number; completedAt: string }[];
+
+it("somebody who kept working after the time was up adds it in one press, and can take it back", async () => {
+  await mount(); await press("Start"); await go(26);
+  expect(button("Add ")).toBeUndefined();
+  await go(22); act(() => render(null, root)); await mount();
+  expect(root.querySelector(".went-on p")?.textContent).toMatch(/after 7:05\sPM\?$/);
+  await press("Add 23 min");
+  expect(log()).toMatchObject([{ focusedMin: 48 }]);
+  expect(root.querySelector(".fixed-end")?.textContent).toContain("now counts 48 min.");
+  expect(root.querySelector(".recent-m")?.textContent).toMatch(/^48 min · Today 7:28\sPM$/);
+  expect(document.activeElement).toBe(root.querySelector(".cta"));
+  await press("Undo");
+  expect(log()).toMatchObject([{ focusedMin: 25 }]);
+});
+
+it("No is remembered, and a break taken after the block is the same answer", async () => {
+  await mount(); await press("Start"); await go(32); act(() => render(null, root)); await mount(); await press("No");
+  act(() => render(null, root)); await mount();
+  expect(root.querySelector(".went-on")).toBeNull();
+  await press("Start"); await go(26); await press("Take a 5 min break"); await go(12); act(() => render(null, root)); await mount();
+  expect(root.querySelector(".recent")).not.toBeNull();
+  expect(root.querySelector(".went-on")).toBeNull();
+});
+
+it("a recent block's end is changed under it: a time that cannot be is said, and Cancel changes nothing", async () => {
+  await mount(); await press("Start"); await go(60);
+  const pencil = button("Change when"); if (!pencil) throw new Error("no pencil");
+  await act(async () => pencil.click());
+  const field = root.querySelector<HTMLInputElement>(".fix-end input"); if (!field) throw new Error("no field");
+  expect(field.value).toBe("19:05"); expect(document.activeElement).toBe(field);
+  const put = async (v: string) => { await act(async () => { field.value = v; field.dispatchEvent(new Event("input", { bubbles: true })); }); };
+  await put("21:00");
+  expect(root.querySelector(".fix-end p")?.textContent).toMatch(/^Pick a time from 6:41\sPM to 7:40\sPM\.$/);
+  expect(root.querySelector<HTMLButtonElement>(".fix-end [type=submit]")?.disabled).toBe(true);
+  await press("Cancel"); expect(log()).toMatchObject([{ focusedMin: 25 }]);
+  await act(async () => button("Change when")?.click());
+  const again = root.querySelector<HTMLInputElement>(".fix-end input"); if (!again) throw new Error("no field");
+  await act(async () => { again.value = "18:55"; again.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(root.querySelector(".fix-end p")?.textContent).toBe("It will count 15 min.");
+  await act(async () => { root.querySelector<HTMLFormElement>(".fix-end")?.requestSubmit(); }); await flush();
+  expect(log()).toMatchObject([{ focusedMin: 15 }]); expect(root.querySelector(".fix-end")).toBeNull();
+  expect(root.querySelector(".recent .fixed-end")?.textContent).toContain("now counts 15 min."); expect(root.querySelectorAll(".fixed-end")).toHaveLength(1);
+});
