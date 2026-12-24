@@ -8,7 +8,8 @@ import { actionIds, personalPlace, samePlace, type TaskPlace } from "./focusTask
 import { here } from "./FocusTasksView";
 import { AHEAD_MS, askFor, clashOf, cutShort, cutWords, DAY_ACTION, eventsOf, EVENTS_ACTION, idleWords, inWords, nextOf, runningWords, untilMinutes, untilTime, type DayEvent } from "./nextEvent";
 
-const NONE: DayEvent[] = [];
+/** What the hook answers until Schedule has been asked. */
+export const UNREAD: DayEvent[] = [];
 /** A time inside a sentence: "11:00 AM" stays on one line. */
 export const timeInLine = (ms: number): string => timeOfDay(ms).replace(/\s/g, "\u00a0");
 
@@ -43,7 +44,7 @@ export function useDayEvents(turn: string | undefined): DayEvent[] {
     const offContext = mini.on("context", () => { setRead((r) => (samePlace(r?.place, here()) ? r : undefined)); void load(); });
     return () => { asked.current++; offVisible(); offContext(); };
   }, [on]);
-  const events = read && samePlace(read.place, here()) ? read.events : NONE;
+  const events = read && samePlace(read.place, here()) ? read.events : UNREAD;
   const next = nextOf(events, Date.now())?.start;
   useEffect(() => {
     if (next === undefined) return;
