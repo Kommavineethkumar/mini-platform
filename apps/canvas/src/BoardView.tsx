@@ -750,7 +750,6 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   // Said after that name: which shape is selected, or where the shapes can be read one by one.
   const onlyShape = onlySelected !== undefined ? store.current.doc.get(onlySelected) : undefined;
   const boardHint = onlyShape ? selectedWords([layerName(onlyShape)]) : count ? "Layers, in the More menu, lists every shape." : "";
-  const boardHintId = useId();
   const [heldLabel, setHeldLabel] = useState<{ label: string | undefined } | null>(null);
   const pressEnd = () => setHeldLabel(null);
   // A press can lift off the board (outside the frame, or without pointer capture): let go of the words then too.
@@ -817,11 +816,11 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       <div class="main">
         <div ref={stageRef} class="stage" data-mini-region="off" aria-busy={room && rs.status === "loading" ? "true" : undefined}>
           <canvas ref={canvasRef} hidden={unavailable} style={unavailable ? { display: "none" } : undefined} tabIndex={unavailable ? -1 : 0} role="img" aria-label={unavailable ? undefined : heldLabel ? heldLabel.label : boardLabel}
-            aria-describedby={!unavailable && boardHint ? boardHintId : undefined}
+            aria-describedby={!unavailable && boardHint ? BOARD_HINT_ID : undefined}
             onPointerDown={(e) => { setHeldLabel((was) => was ?? { label: boardLabel }); onPointerDown(e); }} onPointerMove={onPointerMove}
             onPointerUp={(e) => { onPointerUp(e); pressEnd(); }} onPointerCancel={(e) => { onPointerCancel(e); pressEnd(); }} onLostPointerCapture={(e) => { onPointerCancel(e); pressEnd(); }}
             onPointerLeave={() => sendCursor(null)} onDblClick={onDblClick} onWheel={onWheel} />
-          {!unavailable && boardHint && <span id={boardHintId} hidden>{boardHint}</span>}
+          {!unavailable && boardHint && <span id={BOARD_HINT_ID} hidden>{boardHint}</span>}
           {!unavailable && pour}
           {unavailable ? <p class="hint" role="status">This board is no longer available.</p> : <>
           {doorwayOn ? door.items.map((it) => {
@@ -1119,6 +1118,7 @@ function LayersList({
       </div>
     )}
     {query && reversed.length === 0 && <div class="panel-empty"><EmptyState icon="search" title="No matching layers" sub="Try other words, or press Escape to see every layer." /></div>}
+    {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops the list role of a list drawn without markers, so it is given back. */}
     <ul ref={layersRef} class="layers" role="list" aria-label="Layers" data-mini-region="layers" data-mini-region-label="Layers">
       {visible.map((id) => {
         const s = store.current.doc.get(id);
@@ -1130,6 +1130,9 @@ function LayersList({
     </>
   );
 }
+
+/** Where the board's description for a screen reader is: the selected shape, or where every shape is listed. */
+const BOARD_HINT_ID = "canvas-board-hint";
 
 /** The layers whose name has every word typed, in any order and any case; all of them when nothing is typed. */
 export function filterLayers<S extends { kind: string; text?: unknown }>(ids: readonly ShapeId[], query: string, get: (id: ShapeId) => S | undefined): ShapeId[] {

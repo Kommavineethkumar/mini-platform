@@ -170,8 +170,9 @@ exports[`the board view > draws a board with shapes, one selected and the layer 
 </header>
 <div class="main">
 <div class="stage" data-mini-region="off">
-<canvas tabindex="0" role="img" aria-label="Canvas with 2 shapes, 1 selected" width="800" height="600">
+<canvas tabindex="0" role="img" aria-label="Canvas with 2 shapes, 1 selected" aria-describedby="*" width="800" height="600">
 </canvas>
+<span id="*" hidden="">Rectangle selected.</span>
 <div class="fb-pins">
 </div>
 <div class="colour-bar" role="group" aria-label="Colour" data-below="" style="left: 8px; top: 150px;">
@@ -224,7 +225,7 @@ exports[`the board view > draws a board with shapes, one selected and the layer 
 </div>
 </div>
 </div>
-<ul class="layers" aria-label="Layers" data-mini-region="layers" data-mini-region-label="Layers">
+<ul class="layers" role="list" aria-label="Layers" data-mini-region="layers" data-mini-region-label="Layers">
 <li style="padding-left: 8px;">
 <button type="button" data-layer-id="*" aria-pressed="false">Rectangle</button>
 </li>
@@ -234,8 +235,7 @@ exports[`the board view > draws a board with shapes, one selected and the layer 
 </ul>
 </div>
 </div>
-<div class="sr-only" role="status" aria-live="polite">
-</div>
+<div class="sr-only" role="status" aria-live="polite">Rectangle selected.</div>
 </div>"
 `;
 
@@ -381,7 +381,7 @@ exports[`the board view > draws an empty board with its first-run card 1`] = `
 <path d="M12 5v14">
 </path>
 </svg>Add a sticky note</button>
-<ul class="starter-row" aria-label="Start from a layout">
+<ul class="starter-row" role="list" aria-label="Start from a layout">
 <li>
 <button type="button" class="starter-card" data-starter="brainstorm" title="A title and six sticky notes">
 <svg class="starter-sketch" viewBox="0 0 82 50" width="82" height="50" aria-hidden="true" focusable="false">

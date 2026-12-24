@@ -930,7 +930,7 @@ export function App() {
     if (commit(moveOps(store.current, selRef.current, dx, dy, false))) {
       clearTimeout(nudgeRest.current);
       nudgeRest.current = setTimeout(() => {
-        const { doc, tree } = store.current, ids = topLevel(tree, selRef.current), one = ids.length === 1 ? doc.get(ids[0]!) : undefined;
+        const { doc, tree } = store.current, ids = topLevel(tree, selRef.current), [first] = ids, one = ids.length === 1 && first ? doc.get(first) : undefined;
         if (ids.length) sayEdit(movedWords(namesNow(ids), isBox(one) ? one : undefined));
       }, NUDGE_REST_MS);
     }

@@ -51,6 +51,7 @@ function StarterSketch({ id }: { id: StarterId }) {
 /** The row of layout cards: each one is a real button that adds its layout. */
 export function StarterCards({ onPick }: { onPick: (id: StarterId) => void }) {
   return (
+    // biome-ignore lint/a11y/noRedundantRoles: WebKit drops the list role of a list drawn without markers, so it is given back.
     <ul class="starter-row" role="list" aria-label="Start from a layout">
       {STARTERS.map((s) => (
         <li key={s.id}>

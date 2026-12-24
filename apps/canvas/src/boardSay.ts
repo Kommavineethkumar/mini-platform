@@ -25,7 +25,7 @@ export function addedShapes(before: Doc, selection: readonly ShapeId[]): ShapeId
 }
 
 /** What an edit did, told by the shape's own name when it was one shape: "Rectangle: First step", or "3 shapes". */
-const whichWords = (names: readonly string[]): string => (names.length === 1 ? names[0]! : `${names.length} shapes`);
+const whichWords = (names: readonly string[]): string => (names.length === 1 && names[0] !== undefined ? names[0] : `${names.length} shapes`);
 
 /** "Rectangle: First step selected.", "3 shapes selected." or "Nothing selected." */
 export const selectedWords = (names: readonly string[]): string => (names.length ? `${whichWords(names)} selected.` : "Nothing selected.");
