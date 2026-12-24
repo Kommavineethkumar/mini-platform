@@ -91,6 +91,15 @@ background](../performance/background-pages.md).
 The checks of all watches are one entry of the host's scheduler (`watch.tick`), every 15 minutes, or every 5 when something is
 checked more than once an hour or the last go did not get to everything, and there only while something is watched. "Pause background work" holds it as it does every routine.
 
+**When a watch is due** (`core/cadence.ts`). The next check stands on a shared mark, and the host's rounds fall between the marks, so a round
+takes what would be due before the next one (`isDue`): "every hour" is an hour, not 75 minutes. Two looks are 13 minutes apart at least. A
+time of day the person named, and a wait a site asked for, are never cut short. A daily check comes the next time the clock says so,
+however late the last one was.
+
+**A clock that was wrong** (`mended`, `mendTimes`). When the last check is ahead of the clock, the clock was put back since. The times of
+that stretch become now, in the watches, their events and what the person looked at, and every watch is looked at at once. A check at a
+time of day follows the clock where the person is.
+
 ## The page is a stranger's text
 
 * **It never steers anything.** Rules without a model compare text. For `meaning`, the model gets no tools and no memory; the page goes in
@@ -150,7 +159,7 @@ A **check** has a `result`: `match`, `true` (it holds, as before), `no`, `unsure
 decides) or `failed` with a `problem`.
 
 An **event** is `match`, `trouble`, `recovered` or `ended`, with a `seq` that only rises. Keep the `next` of the last answer and ask with it
-as `after`: nothing is missed or handled twice. The newest 300 are kept.
+as `after`: nothing is missed or handled twice. The newest 300 are kept, fewer when they hold very much text.
 
 Errors: `invalid_input` with `detail.reason` `needs_model` (with `means`; ask the person, then call again with `allowModel: true`) or
 `not_public`; `forbidden` with `private` or `never_kept`; `conflict` with `too_many` (100 watches), `held` (`retryAt`) or `changed`; `not_found`.
@@ -257,6 +266,10 @@ visitor half an article. Those are compared like any page.
    began. A watch the person paused, changed or removed meanwhile keeps their word, and two checks at once are told of once.
 4. Every sink in `tell.ts`, then, once for all that matched in the same go, what the person is told (`updates.ts`).
 
+The host takes at most a megabyte for one value, and 300 events in Tamil or Japanese can be more. `core/eventRoom.ts` keeps them within
+600,000 bytes and 300 events: the oldest give up all but one line first, and only then go. The newest event of each watch stays with all its
+words, so a page that changes at every look never pushes out what another one said before the summary has told of it.
+
 Stored in `storage.kv`: `browser.watch.list`, `.events`, `.ledger`, `.seen`, `.trouble` (the last notice about pages that cannot be read), `.page.<id>` (the lines of the last good check, 120,000 characters) and
 `.checks.<id>`.
 
@@ -286,7 +299,7 @@ not survive a translation as a label.
 | Screen | Where | Code |
 | --- | --- | --- |
 | Watch this page, and Edit watch | The page's menu, the command bar, the list's "Watch a page" and Edit | `ui/WatchDialog.tsx`, opened with `askWatch` in `watchPages.ts` |
-| Watched pages, `mini://watched` | The menu, once a page is watched; the command bar always | `ui/WatchedPages.tsx` |
+| Watched pages, `mini://watched` | The menu, once a page is watched or while changes since the last visit are shown; the command bar always | `ui/WatchedPages.tsx` |
 
 **The form answers while the person types.** It has the page read once, the way a check would (`try`), and then goes by the watcher's own
 rules on those lines (`core/ask.ts` `hintFor`), so a sentence never looks fine in the form and fails in a check. It says whether the words
@@ -305,6 +318,13 @@ months.
 is waited for and how often, and how it goes; the page's own words stand in quotes. Each row has one button, for the one thing to do
 about it: Pause, Resume, Keep watching (in its last week), Watch again, or the way out of a trouble (Open page, Change address, Watch the new page). The rest is in the row's menu. Removing can be undone.
 A check never moves a row. A search comes with more than eight.
+
+**Pages you visit.** The last part of the page is one switch, **Show what changed since your last visit** (`ui/VisitedChanges.tsx`, the
+setting `labsLookAgain`; before that it was What changed on a page in Labs). A watched page is one Mini checks by itself; this is for
+the pages a person opens themselves: when they come back, the address bar says what is new, and the changes open under it, with
+**Watch this page…** to have Mini do the looking from then on. It keeps the text of visited pages, so it is off until somebody turns it on,
+and the row says what is kept, for how long, and that turning it off deletes it. The rules of what is never kept are in
+`core/lookAgain.ts`; History has what is kept, to forget it all or one page. The menu shows Watched pages while this is on too.
 
 **Notifications.** They are off on a new Mini. The first time a watch is started, and in the list while something is watched, Mini says
 that it can tell the person only inside its own window, with the way to turn them on (`notify/dnd` `outside`).

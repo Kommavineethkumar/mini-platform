@@ -934,6 +934,15 @@ describe("LookAgain · seen", () => {
   });
 
   describe("seen change by change", () => {
+    it("offers to have Mini check the page from now on, where it can, and only then", async () => {
+      await changed();
+      await click(must(chip()));
+      expect(button("Watch this page…", must(panel()))).toBeUndefined();
+      const open = vi.fn();
+      await act(async () => { render(h(LookAgainPanel, { tab: tabs.value.tabs[0], now: () => t, watch: { label: "Watch this page…", open } }), env.root); });
+      await click(must(button("Watch this page…", must(panel()))));
+      expect(open).toHaveBeenCalledTimes(1);
+    });
     it("a row counts as seen once it has been on screen, and the baseline moves only when every row has been", async () => {
       await changed();
       expect(chip()?.textContent).toBe("Changed since Tue: 1 paragraph changed, 2 added, 1 removed");

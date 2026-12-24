@@ -1,16 +1,17 @@
 // Who has room (Labs): the board's open tasks by person, over the board, beside the next two weeks as people share them in
 // Schedule: days away and time taken (roomAhead.ts). It follows the board's live tasks. The one thing it
-// changes is who has a task, from the unassigned list, through the board's own save (Board.tsx `handTask`), with an undo.
+// changes is who has a task, whoever has it now, through the board's own save (Board.tsx `handTask`), with an undo.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, EmptyPanel, IconButton, Listbox, useFieldId, useFocusScope } from "@mini/kit";
 import { userAddress, type Address } from "@mini/types";
+import type { ComponentChildren } from "preact";
 import type { Column, Person, Task } from "./core";
 import { AssigneeMark } from "./parts";
 import { LabCard } from "./LabCard";
 import { RoomDayOpen, RoomHead, RoomStrip, moveDays } from "./RoomDays";
 import { SLICES, loadWords, roomOf, sliceWords } from "./room";
 import type { RoomRow, Slice } from "./room";
-import { awayLine, daysShown } from "./roomAhead";
+import { awayLine, awayWhenDue, daysShown } from "./roomAhead";
 import type { Ahead, RoomDay } from "./roomAhead";
 import { useRoomAhead } from "./useRoomAhead";
 
@@ -45,7 +46,7 @@ export function WhoHasRoom(p: WhoHasRoomProps) {
   // ---- handing a task over
   const pending = useRef(new Set<string>());
   const [, repaint] = useState(0);
-  const [said, setSaid] = useState<{ text: string; undo?: { id: string; to: Address } } | null>(null);
+  const [said, setSaid] = useState<{ text: string; undo?: Handed } | null>(null);
   const status = useRef<HTMLDivElement>(null);
   const live = useRef(true);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
@@ -59,13 +60,16 @@ export function WhoHasRoom(p: WhoHasRoomProps) {
   const hand = async (t: Task, to: Address, name: string) => {
     setSaid(null);
     const saved = await save(t, to);
-    if (saved && live.current) setSaid({ text: `“${saved.title}” is with ${name} now.`, undo: { id: t.id, to } });
+    if (!saved || !live.current) return;
+    // Back to a bot would set it to work again, and someone who left cannot be given it: those are for the task itself.
+    const from = t.assignee ?? null, before = options.find((o) => o.value === from);
+    setSaid({ text: `“${saved.title}” is with ${name} now.`, ...(from && !before ? {} : { undo: { id: t.id, to, from, was: before?.label ?? "" } }) });
   };
-  const undo = async (u: { id: string; to: Address }) => {
+  const undo = async (u: Handed) => {
     const t = p.tasks.find((x) => x.id === u.id);
     if (!t || t.assignee !== u.to) { setSaid({ text: "This task has changed hands since, so it was not taken back." }); return; }
-    const saved = await save(t, null);
-    if (saved && live.current) setSaid({ text: `“${saved.title}” is unassigned again.` });
+    const saved = await save(t, u.from);
+    if (saved && live.current) setSaid({ text: u.from ? `“${saved.title}” is with ${u.was} again.` : `“${saved.title}” is unassigned again.` });
   };
   // The row that was pressed goes with its task: focus moves to what happened instead of falling to the page.
   useEffect(() => { if (said && !root.current?.contains(document.activeElement)) status.current?.focus({ preventScroll: true }); }, [said]);
@@ -73,10 +77,19 @@ export function WhoHasRoom(p: WhoHasRoomProps) {
   const options = useMemo(() => room.people.flatMap((r) => {
     const person = r.here ? p.people.find((x) => `user:${x.id}` === r.key) : undefined;
     const to = person && userAddress(person.id);
-    return to ? [{ value: to as string, label: r.name, sub: loadWords(r) }] : [];
+    return person && to ? [{ value: to as string, label: r.name, id: person.id, load: r.open.length ? loadWords(r) : "Nothing open here" }] : [];
   }), [room, p.people]);
+  /** The choice of who gets a task, beside it: how much each has open, and whether they are away when it is due. */
+  const handTo = (t: Task) => {
+    const list = p.canWrite ? options.filter((o) => o.value !== t.assignee) : [];
+    return list.length === 0 ? null : (
+      <Listbox ariaLabel={`Hand “${t.title}” to`} placeholder="Hand to…" value="" disabled={pending.current.has(t.id)} width={150}
+        options={list.map((o) => ({ value: o.value, label: o.label, sub: [awayWhenDue(o.id, t.due, ahead, p.today), o.load].filter(Boolean).join(" · ") }))}
+        onChange={(v) => { const to = list.find((o) => o.value === v); if (to) void hand(t, to.value as Address, to.label); }} />
+    );
+  };
   const list = all || room.unassigned.length <= LIST_CAP + 1 ? room.unassigned : room.unassigned.slice(0, LIST_CAP);
-  const rowProps = { columnNames, today: p.today, onOpen: p.onOpen, onShow: (next: Shown) => setShown((cur) => (cur && sameShown(cur, next) ? null : next)) };
+  const rowProps = { columnNames, today: p.today, onOpen: p.onOpen, handTo, onShow: (next: Shown) => setShown((cur) => (cur && sameShown(cur, next) ? null : next)) };
 
   return (
     <section ref={root} class="tb-lab whr" role="dialog" aria-modal="true" aria-label="Who has room" tabIndex={-1}>
@@ -85,6 +98,9 @@ export function WhoHasRoom(p: WhoHasRoomProps) {
         <span class="tb-lab-where muted ell">{p.where}</span>
         <IconButton icon="x" label="Close Who has room" shortcut="Esc" onClick={p.onClose} />
       </header>
+      <div ref={status} class="whr-said" role="status" tabIndex={-1} hidden={!said}>
+        {said && <><span>{said.text}</span>{said.undo && <Button size="sm" disabled={pending.current.has(said.undo.id)} onClick={() => { if (said.undo) void undo(said.undo); }}>Undo</Button>}</>}
+      </div>
       <div class="wb-body">
         <div class="whr-in">
           <p class="whr-note muted">This counts tasks on this board only{ahead ? ", beside what people share in Schedule" : ""}. It does not know how big they are, or what anyone is doing elsewhere.
@@ -93,18 +109,14 @@ export function WhoHasRoom(p: WhoHasRoomProps) {
 
           <section class="wb-sec" aria-label="Unassigned tasks">
             <h3>Unassigned <span class="num muted">{room.unassigned.length}</span></h3>
-            <div ref={status} class="whr-said" role="status" tabIndex={-1} hidden={!said}>
-              {said && <><span>{said.text}</span>{said.undo && <Button size="sm" disabled={pending.current.has(said.undo.id)} onClick={() => { if (said.undo) void undo(said.undo); }}>Undo</Button>}</>}
-            </div>
             {room.unassigned.length === 0
               ? <p class="wb-sec-hint muted">Every open task on this board has someone.</p>
               : <>
-                <p class="wb-sec-hint muted">{p.canWrite ? "Hand a task to someone here, and they get the board's usual notice. To give one to a bot, open the task." : "You can view this board but not change it."}</p>
+                <p class="wb-sec-hint muted">{p.canWrite ? "Hand a task to someone here, and they get the board's usual notice. A task that has somebody already is handed on from their row. To give one to a bot, open the task." : "You can view this board but not change it."}</p>
                 <ul>{list.map((t) => (
                   <li key={t.id} class="whr-free">
                     <LabCard task={t} columnName={columnNames.get(t.column) ?? ""} today={p.today} onOpen={p.onOpen} />
-                    {p.canWrite && options.length > 0 && <Listbox ariaLabel={`Hand “${t.title}” to`} placeholder="Hand to…" value="" options={options} disabled={pending.current.has(t.id)} width={150}
-                      onChange={(v) => { const to = options.find((o) => o.value === v); if (to) void hand(t, to.value as Address, to.label); }} />}
+                    {handTo(t)}
                   </li>
                 ))}</ul>
                 {list.length < room.unassigned.length && <Button size="sm" kind="ghost" onClick={() => setAll(true)}>Show {room.unassigned.length - list.length} more</Button>}
@@ -136,13 +148,15 @@ export function WhoHasRoom(p: WhoHasRoomProps) {
   );
 }
 
+/** A hand-over that can be taken back: who has it now, and who had it before (nobody: null), by address and in words. */
+interface Handed { id: string; to: Address; from: Address | null; was: string }
 /** What is open under a row: the tasks behind a number, or one day. */
 type Shown = { key: string; slice: Slice } | { key: string; day: string };
 const sameShown = (a: Shown, b: Shown): boolean => a.key === b.key && ("day" in a ? "day" in b && a.day === b.day : "slice" in b && a.slice === b.slice);
 interface RowPlan { days: readonly RoomDay[]; ahead: Ahead | null; stop: string | null; onStop: (day: string) => void }
 
-function Row({ row, shown, plan, columnNames, today, onShow, onOpen }: {
-  row: RoomRow; shown: Shown | null; /** Left out for a bot, which has no days. */ plan?: RowPlan; columnNames: Map<string, string>; today: string; onShow: (next: Shown) => void; onOpen: (t: Task) => void;
+function Row({ row, shown, plan, columnNames, today, handTo, onShow, onOpen }: {
+  row: RoomRow; shown: Shown | null; /** Left out for a bot, which has no days. */ plan?: RowPlan; columnNames: Map<string, string>; today: string; handTo: (t: Task) => ComponentChildren; onShow: (next: Shown) => void; onOpen: (t: Task) => void;
 }) {
   const id = useFieldId("whr");
   const slices = SLICES.filter((s) => row[s].length > 0);
@@ -163,9 +177,9 @@ function Row({ row, shown, plan, columnNames, today, onShow, onOpen }: {
       </div>
       {plan && <RoomStrip name={row.name} id={person} open={row.open} days={plan.days} ahead={plan.ahead} shown={day} stop={plan.stop} panel={id} onStop={plan.onStop} onDay={(d) => onShow({ key: row.key, day: d })} />}
       {list.length > 0 && slice && <ul id={id} class="whr-tasks" aria-label={`${row.name}: ${sliceWords(slice, list.length)}`}>
-        {list.map((t) => <li key={t.id}><LabCard plain task={t} columnName={columnNames.get(t.column) ?? ""} today={today} onOpen={onOpen} /></li>)}
+        {list.map((t) => <li key={t.id} class="whr-free"><LabCard plain task={t} columnName={columnNames.get(t.column) ?? ""} today={today} onOpen={onOpen} />{handTo(t)}</li>)}
       </ul>}
-      {plan && day && plan.days.some((d) => d.day === day) && <RoomDayOpen panel={id} name={row.name} id={person} day={day} today={today} open={row.open} ahead={plan.ahead} columnNames={columnNames} onOpen={onOpen} />}
+      {plan && day && plan.days.some((d) => d.day === day) && <RoomDayOpen panel={id} name={row.name} id={person} day={day} today={today} open={row.open} ahead={plan.ahead} columnNames={columnNames} handTo={handTo} onOpen={onOpen} />}
     </li>
   );
 }
