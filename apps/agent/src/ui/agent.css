@@ -1352,13 +1352,16 @@ button.todo-strip:hover { background: var(--hover); }
 
 /* composer: unknown /command hint, editing a queued message */
 /* Flow AGT-04: Steer now / Queue for next, asked at the composer when a message is sent while a run is going */
-.ag-steer-ask { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; margin: 0 0 var(--sp-15); padding: var(--sp-2) var(--sp-25); border: 0; border-radius: var(--c-card-r, var(--r-lg)); background: var(--agent-wash); font-size: var(--fs-sm); line-height: 1.4; }
+.ag-steer-ask { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; margin: 0 0 var(--sp-15); padding: var(--sp-3); border: 0; border-radius: var(--c-card-r, var(--r-lg)); background: var(--agent-wash); font-size: var(--fs-sm); line-height: 1.4; }
 /* A floated legend lays out as an ordinary first line of the fieldset. */
 .ag-steer-ask-h { float: left; width: 100%; padding: 0; font-weight: var(--fw-semibold); color: var(--agent-ink); }
 .ag-steer-ask-q { clear: both; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ag-steer-ask-opts { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); }
-.ag-steer-ask-opt { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); }
-.ag-steer-ask-help, .ag-steer-ask-foot { font-size: var(--fs-meta); color: var(--muted); }
+/* Each answer is a line of its own: the buttons share one width, so what each does starts at the same place. */
+.ag-steer-ask-opts { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: var(--sp-2) var(--sp-25); margin: var(--sp-1) 0; }
+.ag-steer-ask-opt { display: contents; }
+.ag-steer-ask-pick { justify-content: center; width: 100%; }
+.ag-steer-ask-help { color: var(--ink2); }
+.ag-steer-ask-foot { font-size: var(--fs-meta); color: var(--muted); }
 /* Notes above the message box start where its text starts. */
 .ag-slash-unknown { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-1) var(--sp-05); font-size: var(--fs-meta); color: var(--warn-ink); }
 .ag-skill-run { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-1) var(--sp-05); font-size: var(--fs-meta); color: var(--muted); }

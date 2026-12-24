@@ -39,7 +39,7 @@ export function SteerAsk({ text, onPick, onCancel }: { text: string; onPick: (ho
   };
   return (
     <fieldset ref={box} class="ag-steer-ask" aria-describedby={`${uid}-q`} onKeyDown={onKeyDown}>
-      <legend class="ag-steer-ask-h">The agent is mid-run. What should your message do?</legend>
+      <legend class="ag-steer-ask-h">The agent is still working. When should it read this?</legend>
       <div class="ag-steer-ask-q" id={`${uid}-q`} title={text}>“{quoteOf(text)}”</div>
       <div class="ag-steer-ask-opts">
         {STEER_ASK_OPTIONS.map((o, i) => (
