@@ -693,7 +693,7 @@ describe("widget themes and the catalog visuals (docs/design/liquid-glass-and-wi
   });
 
   it("says in the list of places why one is full", async () => {
-    sidebarWidgets.value = Array.from({ length: 6 }, (_, i) => ({ id: `s${i}`, app: "dev.test.other", widget: `w${i}` })) as never;
+    sidebarWidgets.value = Array.from({ length: 6 }, (_, i) => ({ id: `s${i}`, app: SYS.id, widget: `w${i}` })) as never;
     await act(async () => { render(h(WidgetsPage, props()), root); });
     await settle();
     const [side, dash] = await placesOf(card(`${NOTES.id}/recent`));

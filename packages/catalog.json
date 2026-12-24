@@ -6592,6 +6592,13 @@
           "default": false
         },
         {
+          "key": "labsLiveCards",
+          "type": "boolean",
+          "title": "Labs: Live cards under answers",
+          "description": "Under an answer about your tasks, calendar, lists or spending, Show it live puts the app's own widget there, with its ticks and its box. What it shows goes to your screen only, never to the model. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsPageAfter",
           "type": "boolean",
           "title": "Labs: Your page after a change",

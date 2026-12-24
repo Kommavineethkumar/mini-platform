@@ -6,7 +6,7 @@ import { mini } from "@mini/sdk";
 import { Badge, Banner, Button, Chip, Dialog, EmptyPanel, ErrorCard, Icon, IconButton, IconSwapButton, inShell, isApplePlatform, Kbd, RewindScrubber, Sheet, Spinner, formatShortcut, fileNameProblem, keepLineEndings, platformKind, listStep, measureRows, rowRuns, useRowWindow, useScrollEdges, personActed, useListMotion, useMakeApp, useSettle, SETTLE_SM } from "@mini/kit";
 import type { RewindItem } from "@mini/kit";
 import { api, explain } from "./api";
-import { contentHash, fileIcon, fileTone, formatBytes, handOffPdf, isImage, isSortBy, previewOf, folderSummary, matchSummary, nameOnlyWords, sortFound, relativeTime, SORT_CHOICES, SORT_KEY, sortEntries, unifiedDiff, type Checkpoint, type FileEntry, type Preview, type RestoreReview, type SortBy } from "./core";
+import { contentHash, fileIcon, fileTone, formatBytes, handOffPdf, isImage, isSortBy, previewOf, folderSummary, matchSummary, nameOnlyWords, sortFound, relativeTime, rowTime, SORT_CHOICES, SORT_KEY, sortEntries, unifiedDiff, type Checkpoint, type FileEntry, type Preview, type RestoreReview, type SortBy } from "./core";
 import { copyText } from "./copyText";
 import { useFindInFile } from "./find/useFindInFile";
 import { useKeepPlace } from "./keepPlace";
@@ -34,6 +34,8 @@ import { FOLDER_CAP, folderCameBack, folderTakenView, libraryTarget, nextTaken, 
 import { tellMoved } from "./kinMoved";
 import { ProjectTray } from "./project/ProjectTray";
 import { comparisonShown } from "./comparisonShown";
+import { DiffLines } from "./DiffLines";
+import { numberColumns } from "./csvLook";
 import { checkpointNameShown } from "./checkpointName";
 import { MoreMenu, roomFor, type MoreRow } from "./MoreMenu";
 import { lineInView } from "./handoff/lineInView";
@@ -2157,10 +2159,13 @@ export function App() {
     }
     if (tablesLab && isTableFile(selection, preview)) return <TableView key={previewRequest.current} path={selection} preview={preview} copy={copyText} onTable={setTableRead} />;
     const editPicture = preview.kind === "image" ? pictureEdit.edit(selection) : undefined, noPicture = preview.kind === "image" && !labPreviews;
-    if (["image", "binary", "oversize"].includes(preview.kind)) return <EmptyPanel fill icon={preview.kind === "image" ? "image" : "file"} title={basename(selection)} body={preview.summary} action={editPicture ? { label: "Edit picture…", onClick: editPicture } : tablesRow(selection).map((r) => ({ label: r.label, icon: r.icon, onClick: r.onSelect }))[0]}
+    if (["image", "binary", "oversize"].includes(preview.kind)) return <EmptyPanel fill icon={fileIcon({ kind: "file", name: selection })} title={basename(selection)} body={preview.summary} action={editPicture ? { label: "Edit picture…", onClick: editPicture } : tablesRow(selection).map((r) => ({ label: r.label, icon: r.icon, onClick: r.onSelect }))[0]}
       secondary={noPicture ? { label: "Open Labs", onClick: () => { if (mounted.current) mini.ui.openView({ app: "core", view: "settings", params: { section: "labs", row: "lab-filepreviews" } }); } } : undefined}>{noPicture ? "To see pictures here, turn on “See files, not just names” in Labs." : undefined}</EmptyPanel>;
-    // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it.
-    if (preview.kind === "csv") return <section class="csv-wrap" aria-label="Table" tabIndex={0}><table>{preview.summary && <caption>{preview.summary}</caption>}<tbody>{(preview.rows ?? []).map((row, ri) => <tr key={ri}>{row.map((cell, ci) => ri === 0 ? <th key={ci} scope="col">{cell}</th> : <td key={ci} class={FIGURE.test(cell) ? "fig" : undefined}>{cell}</td>)}</tr>)}</tbody></table></section>;
+    if (preview.kind === "csv") {
+      const rows = preview.rows ?? [], figures = numberColumns(rows);
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it.
+      return <section class="csv-wrap" aria-label="Table" tabIndex={0}><table>{preview.summary && <caption>{preview.summary}</caption>}<tbody>{rows.map((row, ri) => <tr key={ri}>{row.map((cell, ci) => ri === 0 ? <th key={ci} scope="col" class={figures.has(ci) ? "num" : undefined}>{cell}</th> : <td key={ci} class={figures.has(ci) ? "fig num" : FIGURE.test(cell) ? "fig" : undefined}>{cell}</td>)}</tr>)}</tbody></table></section>;
+    }
     const content = edit ? draft : preview.kind === "html" ? preview.content ?? "" : preview.content ?? "";
     if (preview.kind === "json" && !edit && preview.tree !== undefined) return <div class="json-tree" role="group" aria-label="JSON preview">{memoJsonTree}</div>;
     // Keep the browser's marked text until composition ends, even if a save receipt rerenders before the first input.
@@ -2369,7 +2374,7 @@ export function App() {
             return <button type="button" key={entry.path} data-flip-key={entry.path} id={rowId(index)} role="option" tabIndex={-1} aria-posinset={inSight.long ? index + 1 : undefined} aria-setsize={inSight.long ? shown.length : undefined} {...(blocked || gone ? undefined : carry.row(entry.path, picking.active ? undefined : dragging.row(entry.path)))} {...tree.item(entry.path)} aria-selected={picking.on ? picking.has(entry.path) : selected} aria-current={picking.on && selection === entry.path ? "true" : undefined} class={`file-row ${selected ? "selected" : ""}${picking.on ? `${blocked || gone ? "" : " pickable"}${selected && pointed ? " at-cursor" : ""}${picking.has(entry.path) ? " picked" : ""}` : ""} ${blocked ? "blocked" : ""}${dry ? " dry-mark" : ""}${adding.over === entry.path || dragging.over === entry.path ? " add-over" : ""}${sub ? " with-sub" : ""}${gone ? " gone" : ""}${mark ? " marked" : ""}`} data-dry-row={dry ? "touched" : undefined} onClick={(e) => { if (tree.press(e, entry.path)) { rowCursor(entry.path); return; } if (picking.press(e, asPick(entry), selectedRow)) { rowCursor(entry.path); return; } pointAtRow(); selectEntry(entry); }} title={blocked ? (entry as FileEntry).blockReason : fresh.title(entry.path)}>
               {tree.arrow(entry.path)}
               {picking.on && !blocked && !gone && <PickBox picked={picking.has(entry.path)} />}
-              <span class={`ficon tone-${blocked ? "blocked" : fileTone({ kind: entry.kind, name })}`} aria-hidden="true"><Icon name={blocked ? "lock" : fileIcon({ kind: entry.kind, name })} size={14}/>{fresh.dot(entry.path)}</span>{sub ? <span class="file-text"><span class="file-name">{name}</span><span class="file-sub">{sub}</span></span> : <span class={`file-name${dry?.name ? " dry-old" : ""}`}>{name}</span>}{dry?.name && <span class="dry-name" aria-hidden="true">{dry.name}</span>}{fresh.words(entry.path)}{mark}{!gone && flags.row(entry.path)}{blocked ? <Badge kind="warn">Blocked</Badge> : entry.kind === "dir" ? tree.on ? <>{flags.inside(entry.path)}{tree.meta(entry.path)}</> : !mark && (flags.inside(entry.path) ?? <span class="row-meta">Folder</span>) : <>{"mtime" in entry && relativeTime(entry.mtime) && <span class="row-meta row-date" title={`Changed ${new Date(entry.mtime as number).toLocaleString()}`}>{relativeTime(entry.mtime)}</span>}{!inChanged && <span class="row-meta row-size" title={`${Number(entry.size).toLocaleString("en-US")} ${Number(entry.size) === 1 ? "byte" : "bytes"}`}>{formatBytes(entry.size)}</span>}</>}
+              <span class={`ficon tone-${blocked ? "blocked" : fileTone({ kind: entry.kind, name })}`} aria-hidden="true"><Icon name={blocked ? "lock" : fileIcon({ kind: entry.kind, name })} size={14}/>{fresh.dot(entry.path)}</span>{sub ? <span class="file-text"><span class="file-name">{name}</span><span class="file-sub">{sub}</span></span> : <span class={`file-name${dry?.name ? " dry-old" : ""}`}>{name}</span>}{dry?.name && <span class="dry-name" aria-hidden="true">{dry.name}</span>}{fresh.words(entry.path)}{mark}{!gone && flags.row(entry.path)}{blocked ? <Badge kind="warn">Blocked</Badge> : entry.kind === "dir" ? tree.on ? <>{flags.inside(entry.path)}{tree.meta(entry.path)}</> : !mark && (flags.inside(entry.path) ?? <span class="row-meta">Folder</span>) : <>{"mtime" in entry && relativeTime(entry.mtime) && <span class="row-meta row-date" title={`Changed ${new Date(entry.mtime as number).toLocaleString()}`}>{rowTime(entry.mtime)}</span>}{!inChanged && <span class="row-meta row-size" title={`${Number(entry.size).toLocaleString("en-US")} ${Number(entry.size) === 1 ? "byte" : "bytes"}`}>{formatBytes(entry.size)}</span>}</>}
             </button>;
           })])}
           {searching && !result && <p class="muted" role="status">{searchComposing ? "Finish typing to search." : "Searching files…"}</p>}
@@ -2404,7 +2409,7 @@ export function App() {
         </div>}
       </section>
       <section ref={previewPane} tabIndex={-1} class={`preview-column ${narrow && !showPreview ? "hidden-narrow" : ""}`} aria-label="File preview" data-mini-region="preview" data-mini-region-label="Preview">
-        <div class="preview-head" data-mini-region="preview/header" data-mini-region-label="Preview header">{narrow && <IconButton icon="left" label="Back to files" onClick={() => backToFiles("list")} />}<div class="preview-title"><span class="ficon" aria-hidden="true"><Icon name={selection ? fileIcon({ kind: "file", name: selection }) : "eye"} size={14}/></span><h2>{selection ? basename(selection) : "Preview"}</h2>{selection && <span class="preview-path" hidden={parent(selection) === path || !parent(selection) || undefined}>{parent(selection)}{parent(selection) && <span class="sr-only">/</span>}<span class="sr-only">{basename(selection)}</span></span>}{selection && <IconSwapButton key={pathCopyPreview} icon="copy" activeIcon="check" label="Copy path" activeLabel="Copied path" size={14} onClick={copyPath} />}</div><span class="toolbar-grow" />{selection && rawText(preview) !== undefined && <>{edit ? <><Button size="sm" onClick={cancelEdit}>Cancel</Button><Button size="sm" kind="primary" disabled={savingFile || renamingFile.current || !!pendingNav} onClick={() => void saveEdit()}>{savingFile ? "Saving file…" : "Save file"}</Button></> : <Button size="sm" onClick={() => { setAutoFile(null); changed.file(); editPressed.current = true; setEdit(true); }}>Edit</Button>}</>}{selection && <MoreMenu label={`More for ${basename(selection)}`} menuLabel="File actions" {...fileMenu(selection)} />}</div>
+        <div class="preview-head" data-mini-region="preview/header" data-mini-region-label="Preview header">{narrow && <IconButton icon="left" label="Back to files" onClick={() => backToFiles("list")} />}<div class="preview-title"><span class="ficon" aria-hidden="true"><Icon name={selection ? fileIcon({ kind: "file", name: selection }) : "eye"} size={14}/></span><h2 title={selection || undefined}>{selection ? basename(selection) : "Preview"}</h2>{selection && <span class="preview-path" hidden={parent(selection) === path || !parent(selection) || undefined}>{parent(selection)}{parent(selection) && <span class="sr-only">/</span>}<span class="sr-only">{basename(selection)}</span></span>}{selection && <IconSwapButton key={pathCopyPreview} icon="copy" activeIcon="check" label="Copy path" activeLabel="Copied path" size={14} onClick={copyPath} />}</div><span class="toolbar-grow" />{selection && rawText(preview) !== undefined && <>{edit ? <><Button size="sm" onClick={cancelEdit}>Cancel</Button><Button size="sm" kind="primary" disabled={savingFile || renamingFile.current || !!pendingNav} onClick={() => void saveEdit()}>{savingFile ? "Saving file…" : "Save file"}</Button></> : <Button size="sm" onClick={() => { setAutoFile(null); changed.file(); editPressed.current = true; setEdit(true); }}>Edit</Button>}</>}{selection && <MoreMenu label={`More for ${basename(selection)}`} menuLabel="File actions" {...fileMenu(selection)} />}</div>
         {!foreign && !changed.gone && flags.line(selection)}
         {!checkpointOpen && restoreNotice}
         {edit && saveError && (failCard ? <div class="files-save-fail" data-failure={failCard.kind}>
@@ -2457,7 +2462,7 @@ export function App() {
     </>}>
       {"pending" in diskReview ? <p role="status">Reading the current file…</p> : <>
         {diskReview.draftMatched && <p role="status">The file on disk matched your draft when checked.</p>}
-        <div class="diff-panel"><pre aria-label="Disk comparison" aria-live="polite" tabIndex={0}>{diskShown}</pre></div>
+        <div class="diff-panel"><pre aria-label="Disk comparison" aria-live="polite" tabIndex={0}><DiffLines text={diskShown} /></pre></div>
       </>}
     </Dialog>}
     {pendingNav && <Dialog title="Discard unsaved changes?" sub="You have edits that are not saved. Leaving now loses them." onClose={() => setPendingNav(null)} footer={<><Button onClick={() => setPendingNav(null)}>Keep editing</Button><Button kind="danger" onClick={discardAndGo}>Discard changes</Button></>} />}
@@ -2467,7 +2472,7 @@ export function App() {
     }}>Create checkpoint</Button> : undefined}>
       {restoreNotice}
       {timeline.length > 0 && <div class="rewind-wrap"><RewindScrubber items={timeline} value={inspectId} onChange={(id) => void inspectCheckpoint(id)} onRestore={askRestore} label={selection ? `Checkpoints of ${basename(selection)}` : "Workspace checkpoints"} restoreLabel="Restore" /></div>}
-      <div ref={checkpointListFocus} class="checkpoint-list" role="region" aria-label="Saved checkpoints" tabIndex={-1}>{checkpointRows.length > 0 && <ul class="checkpoint-rows">{checkpointRows.map((cp) => <li key={cp.id} class={`checkpoint-card${inspectId === cp.id ? " inspected" : ""}`}><button type="button" class="checkpoint-main" aria-pressed={inspectId === cp.id} onClick={() => void inspectCheckpoint(cp.id)}><Icon name="history"/><span><strong>{checkpointNameShown(cp.label)}</strong><small>{selection ? "" : `${cp.path} · `}{formatBytes(cp.size)} · {new Date(cp.createdAt).toLocaleString()}</small></span></button><Button size="sm" class="checkpoint-restore" label={`Restore ${checkpointNameShown(cp.label)}, ${new Date(cp.createdAt).toLocaleString()}`} onClick={() => askRestore(cp.id)}>Restore</Button></li>)}</ul>}{checkpointList === "ready" && !checkpointRows.length && <EmptyPanel size="compact" icon="history" title="No checkpoints yet" body={selection ? "Files also saves one before each change." : "Choose a file to make one."} />}</div>
+      <div ref={checkpointListFocus} class="checkpoint-list" role="region" aria-label="Saved checkpoints" tabIndex={-1}>{checkpointRows.length > 0 && <ul class="checkpoint-rows">{checkpointRows.map((cp) => <li key={cp.id} class={`checkpoint-card${inspectId === cp.id ? " inspected" : ""}`}><button type="button" class="checkpoint-main" aria-pressed={inspectId === cp.id} onClick={() => void inspectCheckpoint(cp.id)}><Icon name="history"/><span><strong>{checkpointNameShown(cp.label)}</strong><small>{selection ? "" : `${cp.path} · `}{formatBytes(cp.size)} · <span title={new Date(cp.createdAt).toLocaleString()}>{new Date(cp.createdAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</span></small></span></button><Button size="sm" class="checkpoint-restore" label={`Restore ${checkpointNameShown(cp.label)}, ${new Date(cp.createdAt).toLocaleString()}`} onClick={() => askRestore(cp.id)}>Restore</Button></li>)}</ul>}{checkpointList === "ready" && !checkpointRows.length && <EmptyPanel size="compact" icon="history" title="No checkpoints yet" body={selection ? "Files also saves one before each change." : "Choose a file to make one."} />}</div>
       {checkpointList === "loading" && <p role="status">Reading checkpoints…</p>}
       {typeof checkpointList === "object" && <div class="error-note">
         <p role="alert">{checkpointList.error}</p>
@@ -2487,7 +2492,7 @@ export function App() {
         <strong>Checkpoint comparison</strong>
         {checkpointComparison?.currentMissing && <p role="status">The current file was missing when Files checked.</p>}
         {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
-        <pre tabIndex={0}>{diffShown}</pre>
+        <pre tabIndex={0}><DiffLines text={diffShown} /></pre>
       </section>}
     </Sheet>}
     {trashOpen && <TrashSheet onClose={() => setTrashOpen(false)} onRestored={refreshShownFolder} />}
@@ -2499,6 +2504,6 @@ export function App() {
       ? "Files won’t overwrite a file that appears after this comparison."
       : "Restore only if the current file still matches this comparison."}</p>
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
-      <pre aria-label="Reviewed checkpoint comparison" tabIndex={0} style={{ maxHeight: "18rem", overflow: "auto" }}>{restoreShown}</pre></Dialog>}
+      <div class="diff-panel bare"><pre aria-label="Reviewed checkpoint comparison" tabIndex={0}><DiffLines text={restoreShown} /></pre></div></Dialog>}
   </main>;
 }
