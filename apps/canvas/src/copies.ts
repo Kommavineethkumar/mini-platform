@@ -43,6 +43,8 @@ export interface BoardCopy {
   lines: CopyLine[];
   /** A fingerprint of what the board showed then (a picture, slides). */
   drawn?: string;
+  /** Only a part of the note was laid out on the board (noteToBoard.ts): the frames that hold all of their heading. */
+  part?: ShapeId[];
 }
 
 const SHAPE = /^[a-z0-9]{1,16}:\d{1,9}$/;
@@ -63,9 +65,11 @@ function readCopy(v: unknown): BoardCopy | null {
   const lines = c.lines.map(readLine);
   // A line that cannot be read would look like one the person deleted, so the whole record goes instead.
   if (!lines.every((l) => l !== null)) return null;
+  // Without its part, what was left in the note on purpose would be told as changes.
+  if (c.part !== undefined && !(Array.isArray(c.part) && c.part.length <= COPIES_LIMITS.lines && c.part.every(shape))) return null;
   return {
     id: c.id, board: c.board, workspace: c.workspace, frame: c.frame, kind: c.kind as CopyKind, ref: c.ref, title: c.title, at: c.at, stamp: c.stamp, lines,
-    ...(text(c.drawn, 200) ? { drawn: c.drawn } : {}),
+    ...(text(c.drawn, 200) ? { drawn: c.drawn } : {}), ...(c.part ? { part: c.part as ShapeId[] } : {}),
   };
 }
 

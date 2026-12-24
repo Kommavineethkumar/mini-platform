@@ -107,6 +107,8 @@ const NEW_FRAME_MIN = NOTE_MIN + 2 * GAP;
 /** Room for a frame's name, drawn above its box. */
 const TOP = GAP + 8;
 const OUTSIDE_COLS = 4;
+/** What stays between two frames, one over the other, when the upper one grows: room for the lower one's name. */
+const ROOM = 2 * GAP;
 
 /** The words a shape is given: its rows that say the same stay as they are, and a last line that names where it came from stays the last. */
 function newText(s: BoxShape, words: string, source: ReturnType<WordsBoard["sourceOf"]>): string {
@@ -173,6 +175,37 @@ export function boardOps(input: BoardOpsInput): BoardOps {
   const grow = (id: ShapeId, w: number, h: number) => { const g = grown.get(id), s = box(id); if (s) grown.set(id, { w: Math.max(s.w, g?.w ?? 0, Math.round(w)), h: Math.max(s.h, g?.h ?? 0, Math.round(h)) }); };
   const kidsOf = (frame: ShapeId) => (tree.children.get(frame) ?? []).flatMap((id) => { const s = box(id); return s ? [{ id, s }] : []; });
   const lastPos = (frame: ShapeId): string | null => { const id = tree.children.get(frame)?.at(-1); return id ? doc.get(id)?.parent.pos ?? null : null; };
+  /** A frame that grew inside another: what stands under it there moves down as far as it has to, and the frame around them grows, the innermost first. */
+  const makeRoom = () => {
+    const outer = (id: ShapeId): ShapeId | null => { const p = doc.get(id)?.parent.id; return p && p !== "root" && box(p)?.kind === "frame" ? p : null; };
+    const deep = (id: ShapeId): number => { let n = 0; for (let p = outer(id); p && n < 50; p = outer(p)) n++; return n; };
+    const todo = new Set([...grown.keys()].flatMap((id) => outer(id) ?? []));
+    while (todo.size) {
+      const at = [...todo].sort((a, b) => deep(b) - deep(a))[0] as ShapeId, stood: { from: number; to: number }[] = [];
+      todo.delete(at);
+      const down = (y: number): number => Math.max(0, ...stood.flatMap((t) => (t.from <= y ? [t.to + Math.min(y - t.from, ROOM) - y] : [])));
+      let low = 0, changed = false;
+      for (const { id, s } of kidsOf(at).filter((k) => !moved.has(k.id) && !removed.has(k.id)).sort((a, b) => a.s.y - b.s.y)) {
+        const by = down(s.y), h = grown.get(id)?.h ?? s.h;
+        if (by) ops.push({ op: "update", id, patch: { y: s.y + by } });
+        if (by || h !== s.h) changed = true;
+        stood.push({ from: s.y + s.h, to: s.y + by + h });
+        low = Math.max(low, s.y + by + h);
+      }
+      if (!changed) continue;
+      // What came in was laid out under the frames as they were, so it moves down as one.
+      const came = ops.flatMap((o) => {
+        const to = o.op === "create" ? (isBox(o.shape) ? o.shape : null) : o.op === "update" && o.patch.parent ? (o.patch as { parent: { id: ParentId }; y: number }) : null;
+        return to?.parent.id === at ? [{ to, h: "h" in to && typeof to.h === "number" ? to.h : box(o.id)?.h ?? 0 }] : [];
+      });
+      const by = Math.max(0, ...came.map((c) => down(c.to.y)));
+      for (const c of came) { c.to.y += by; low = Math.max(low, c.to.y + c.h); }
+      const was = grown.get(at)?.h ?? box(at)?.h ?? 0;
+      grow(at, 0, low + GAP);
+      const next = outer(at);
+      if (next && (grown.get(at)?.h ?? 0) > was) todo.add(next);
+    }
+  };
   /** Frames inside the one this is about that grow it too. */
   let inner = 0, lastInner: string | null = null;
   for (const [id, what] of into) {
@@ -229,6 +262,7 @@ export function boardOps(input: BoardOpsInput): BoardOps {
     }
   }
 
+  makeRoom();
   for (const [id, g] of grown) { const s = box(id); if (s && (s.w !== g.w || s.h !== g.h)) ops.push({ op: "update", id, patch: { w: g.w, h: g.h } }); }
 
   // Last, what goes: after what it held has been moved out. A frame goes only when nothing is left in it.

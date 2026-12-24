@@ -27,6 +27,7 @@ import { APP_ID, handoffId } from "./handoff";
 import { boardEdits, changeCount, changeSign, compare, goesTo, nextBase, otherEdits, type InStep, type Picks } from "./inStep";
 import type { DocOp, ShapeId } from "./model";
 import { changeNote, lookAtNote, makeNote, undoNote, type NoteLook, type NoteNow } from "./notesLink";
+import { inPart } from "./noteToBoard";
 import type { Layout } from "./spatial";
 import type { Viewport } from "./tools";
 
@@ -154,7 +155,7 @@ export function useCopies(host: CopiesHost): Copies {
     const read = readScope(copy.frame, copy.lines), layout = live.current.layout();
     if (look?.is !== "read") return { copy, read, look, note: null, step: null };
     const note = linesOf(look.note, copy.frame ? copy.lines.find((l) => l.shape === copy.frame)?.words ?? copy.title : copy.title);
-    return { copy, read, look, note, step: compare({ base: copy.lines, board: read.lines, other: noteSide(note), top: copy.frame, same: sameInNote, holds: (f) => holdsBesides(layout.doc, layout.tree, read.items, f) }) };
+    return { copy, read, look, note, step: inPart(compare({ base: copy.lines, board: read.lines, other: noteSide(note), top: copy.frame, same: sameInNote, holds: (f) => holdsBesides(layout.doc, layout.tree, read.items, f) }), copy.part) };
   };
   const doc = host.layout().doc;
   const known = useMemo(() => copies.flatMap((c) => (c.frame === null || doc.get(c.frame)?.kind === "frame" ? [know(c, looks.get(c.id))] : [])), [book, looks, doc, there]);
