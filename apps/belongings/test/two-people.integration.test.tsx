@@ -44,7 +44,7 @@ async function openApp(mini: Mini) {
 it.skipIf(!process.env.MINI_E2E_BINARY)("share a thing, ask for it and hand it on", async () => {
   // Beside the list, so that both can be read.
   vi.stubGlobal("matchMedia", (q: string) => ({ matches: /min-width/.test(q), media: q, addEventListener() {}, removeEventListener() {} }));
-  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [APP] });
+  const t = await team({ people: [{ name: "Asha", role: "admin" }, "Ben", { name: "Vic", role: "viewer" }], apps: [APP] });
   try {
     const open = async (who: string) => { const mini = await t.of(who).mini(APP); return { mini, ...(await openApp(mini)) }; };
     const { thing } = await t.of("Asha").action("belongings.add.v1", { name: "Projector", place: "Cellar", price: 450, serial: "SN-77" }) as { thing: { id: string } };
@@ -165,9 +165,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a thing, ask for it and hand it o
     await asha.press("More for Projector");
     await asha.anywhere("Stop sharing");
     await vic.says("share?");
-    await until("Undo", () => [...document.querySelectorAll<HTMLButtonElement>("button")].filter((b) => words(b) === "Undo").length > 0);
-    const undo = [...asha.root.querySelectorAll<HTMLButtonElement>("button"), ...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => words(b) === "Undo" && /No longer shared/.test(words(b.closest("li,[role=status],.toast,.stack-toast") ?? b.parentElement?.parentElement ?? null)));
-    if (!undo) throw new Error("No Undo for it");
+    const undo = await until("its Undo", () => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => words(b) === "Undo" && /No longer shared/.test(words(b.closest("li,[role=status],.toast,.stack-toast") ?? b.parentElement?.parentElement ?? null))));
     undo.click();
     await vic.says("Ben has it since");
     await until("as it was", () => (things()[0]?.value as { holder?: { id: string } } | undefined)?.holder?.id === id("Ben"));
