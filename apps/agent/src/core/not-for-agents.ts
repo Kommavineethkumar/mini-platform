@@ -45,7 +45,7 @@ export const NOT_FOR_AGENTS: ReadonlySet<string> = new Set([
   "browser.media.control.v1", "browser.page.agentsRead.v1", "browser.page.copyMarkdownLink.v1", "browser.page.readAloud.v1",
   "browser.page.readLater.v1", "browser.page.snooze.undo.v1", "browser.page.takeNotes.v1", "browser.page.translate.v1",
   "browser.page.watch.v1", "browser.site.mute.v1", "browser.tabs.backToPin.v1", "browser.tabs.bookmarkAll.v1",
-  "browser.tabs.bookmarkGroup.v1", "browser.tabs.closeUnpinned.v1", "browser.tabs.compare.v1", "browser.tabs.newInGroup.v1",
+  "browser.tabs.bookmarkGroup.v1", "browser.tabs.closeUnpinned.v1", "browser.tabs.compare.v1", "browser.tabs.newInGroup.v1", "browser.tabs.pageSet.v1",
   "browser.tabs.readGroupLater.v1", "browser.tabs.receive.v1", "browser.tabs.receive.undo.v1", "browser.tabs.recent.v1",
   "browser.tabs.reopenAll.v1", "browser.tabs.tidy.v1", "browser.video.notes.v1", "browser.watch.restore.v1",
   "browser.watch.seen.v1", "browser.watched.open.v1", "builder.app.copies.v1", "builder.app.parcel.v1",
