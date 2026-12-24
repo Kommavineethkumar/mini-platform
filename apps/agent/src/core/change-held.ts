@@ -37,7 +37,7 @@ const DID_MANY = new Set(["removed", "deleted", "restored", "cleared", "added", 
 /** Why nothing had to be done, or what stayed: with one of these an empty count is an answer, not a failure. */
 const ALREADY = /^(already\w*|here|there|had|same|duplicates?|kept|unchanged|stays)$/i;
 /** What an app names as left out. */
-const LEFT_OUT = new Set(["failed", "notReached", "skipped", "skippedCount", "leftOut"]);
+const LEFT_OUT = new Set(["failed", "notReached", "skipped", "skippedCount", "leftOut", "leftCount"]);
 const REASONS = ["why", "reason", "note", "message", "problem", "text"];
 /** Actions whose answer is a finding (a test that fails, a page that errors), not a word on whether something was saved. */
 const FINDS = /\.(run|check|eval|compare|tick|refresh|sync|remind|due|morning|alarm|fire|check_url)\.v\d+$/;

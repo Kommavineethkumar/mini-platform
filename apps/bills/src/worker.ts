@@ -53,7 +53,7 @@ export type Actions = FileActions & {
   "bills.resume.v1": { input: Which; output: Changed };
   "bills.delete.v1": { input: Which; output: { id: string; name: string; message: string; spending?: string; undo: Undo } };
   "bills.restore.v1": { input: { id: string; change?: number }; output: { id: string; name: string; message: string; spending?: string } };
-  "bills.currency.set.v1": { input: { currency: string }; output: { currency: CurrencyOut } };
+  "bills.currency.set.v1": { input: { currency: string }; output: { currency: CurrencyOut; undo: Undo | null } };
   "bills.spending.state.v1": { input: { id?: string }; output: SpendingState };
   "bills.spending.set.v1": { input: Which & { dates?: string[]; there?: boolean }; output: { id: string; dates: string[]; message: string; undo?: Undo } };
   "bills.spending.write.v1": { input: Record<string, never>; output: { written: number; message: string; more: boolean } };
@@ -72,8 +72,12 @@ const WAS = "was:";
 const GONE_DAYS = 30;
 const DAYS_USUAL = 30;
 const DAYS_MAX = 366;
-/** `after` is the number of the change; no bill: it was added then. */
-interface Was { v: 1; after: number; on: string; bill: unknown }
+/** One change: its number, and the bill before it. No bill: it was added then. */
+interface Earlier { change: number; bill: unknown }
+/** `after`: the number the bill has while that change is its last one, and `change` the number it was made with, once a later one was
+ *  taken back. `earlier`: the changes before it, the last one first, so that several are taken back one after the other. */
+interface Was { v: 1; after: number; change?: number; on: string; bill: unknown; earlier?: Earlier[] }
+const WAS_MAX = 8;
 
 const today = () => localDay(Date.now());
 const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
@@ -112,12 +116,12 @@ async function idOf(ctx: WorkerCtx, i: Which | undefined): Promise<string> {
 async function change(ctx: WorkerCtx, id: string, make: (b: Bill, cash: Cash, day: string) => Bill | null): Promise<{ before: Bill; after: Bill; cash: Cash; undo: (title: string) => Undo }> {
   const key = KEY + id, day = today();
   for (let i = 0; i < TRIES; i++) {
-    const seen = await values(ctx, [BOOK, key]), { cash } = sure(readBook(seen[BOOK])), before = readBill(seen[key], cash);
+    const seen = await values(ctx, [BOOK, key, WAS + id]), { cash } = sure(readBook(seen[BOOK])), before = readBill(seen[key], cash);
     if (!before) throw notThere();
     const made = make(before, cash, day);
     if (!made) return { before, after: before, cash, undo: undoOf(id, before.rev) };
     const after = { ...made, rev: before.rev + 1 };
-    const was: Was = { v: 1, after: after.rev, on: day, bill: asStored(seen[key], before) };
+    const was: Was = { v: 1, after: after.rev, on: day, bill: asStored(seen[key], before), earlier: changesOf(seen[WAS + id], before.rev).slice(0, WAS_MAX - 1) };
     if (await swap(ctx, seen, [key], { [key]: toStore(seen[key], before, after), [WAS + id]: was })) return { before, after, cash, undo: undoOf(id, after.rev) };
   }
   throw elsewhere();
@@ -141,6 +145,12 @@ async function noteLook(ctx: WorkerCtx, url: string, look: Look): Promise<{ agai
     }
   }
   return { again, news };
+}
+/** The changes that can still be taken back from a bill whose number is `rev`, the last one first. */
+function changesOf(v: unknown, rev: number): Earlier[] {
+  if (!isObj(v) || v.after !== rev) return [];
+  const before = (Array.isArray(v.earlier) ? v.earlier : []).filter((e): e is Earlier => isObj(e) && typeof e.change === "number");
+  return [{ change: typeof v.change === "number" ? v.change : rev, bill: v.bill ?? null }, ...before];
 }
 const undoOf = (id: string, rev: number) => (title: string): Undo => ({ action: "bills.restore.v1", input: { id, change: rev }, title });
 
@@ -293,11 +303,11 @@ export default defineWorker<Actions>({
     const left = (await written(ctx, id)).length ? { spending: "What is in Spending stays there." } : {};
     for (let i = 0; i < TRIES; i++) {
       const [seen, old, kept] = await Promise.all([
-        values(ctx, [BOOK, key]), ctx.cap<{ entries: { key: string; value: unknown }[] }>("storage.kv", "getPrefix", { prefix: WAS, limit: 2000 }), ctx.cap<{ keys: string[] }>("storage.kv", "list", { prefix: KEY }),
+        values(ctx, [BOOK, key, WAS + id]), ctx.cap<{ entries: { key: string; value: unknown }[] }>("storage.kv", "getPrefix", { prefix: WAS, limit: 2000 }), ctx.cap<{ keys: string[] }>("storage.kv", "list", { prefix: KEY }),
       ]);
       const b = readBill(seen[key], readBook(seen[BOOK]).cash);
       if (!b) throw notThere();
-      const was: Was = { v: 1, after: b.rev + 1, on: day, bill: asStored(seen[key], b) };
+      const was: Was = { v: 1, after: b.rev + 1, on: day, bill: asStored(seen[key], b), earlier: changesOf(seen[WAS + id], b.rev).slice(0, WAS_MAX - 1) };
       // What was deleted long ago can go for good now. One that does not say when cannot be read, and stays.
       const stale = old.entries.filter((e) => e.key !== WAS + id && !kept.keys.includes(KEY + e.key.slice(WAS.length)) && isObj(e.value) && isDay(e.value.on) && daysBetween(e.value.on, day) > GONE_DAYS).map((e) => e.key);
       if (await swap(ctx, seen, [key], { [WAS + id]: was }, [key, ...stale.slice(0, 100).flatMap((k) => [k, SPENT + k.slice(WAS.length)])])) return { id, name: b.name, ...left, message: said(`Deleted ${b.name}.`, left), undo: undoOf(id, was.after)(`Bring back “${b.name}”`) };
@@ -309,10 +319,16 @@ export default defineWorker<Actions>({
     const id = input?.id;
     if (typeof id !== "string" || !id) throw problem("Say which bill, by its id.");
     const key = KEY + id, seen = await values(ctx, [BOOK, key, WAS + id]), { cash } = sure(readBook(seen[BOOK])), was = seen[WAS + id], now = readBill(seen[key], cash);
-    if (!isObj(was) || typeof was.after !== "number") throw problem("There is no change left to take back for this bill.", "not_found");
-    if ((input.change !== undefined && input.change !== was.after) || (now && now.rev !== was.after)) throw problem("This bill was changed again since. Open it to put it right.", "conflict");
-    const before = readBill(was.bill, cash);
-    const there = before ? [] : await written(ctx, id), done = before ? await swap(ctx, seen, [key, WAS + id], { [key]: { ...(asStored(was.bill, before) as object), rev: was.after + 1 } }, [WAS + id]) : await swap(ctx, seen, [key, WAS + id], {}, [key, WAS + id, SPENT + id]);
+    const none = () => problem("There is no change left to take back for this bill.", "not_found");
+    if (!isObj(was) || typeof was.after !== "number") throw none();
+    const [last, ...rest] = changesOf(was, was.after) as [Earlier, ...Earlier[]], next = rest[0];
+    // Without its number, only a change just made is meant, never the one before a change that was taken back.
+    if (input.change === undefined ? last.change !== was.after : input.change > last.change) throw none();
+    if ((input.change !== undefined && input.change !== last.change) || (now && now.rev !== was.after)) throw problem("This bill was changed again since. Open it to put it right.", "conflict");
+    const before = readBill(last.bill, cash), rev = was.after + 1;
+    const left: Was | undefined = next && { v: 1, after: rev, change: next.change, on: String(was.on), bill: next.bill, earlier: rest.slice(1) };
+    const there = before ? [] : await written(ctx, id);
+    const done = before ? await swap(ctx, seen, [key, WAS + id], { [key]: { ...(asStored(last.bill, before) as object), rev }, ...(left ? { [WAS + id]: left } : {}) }, left ? [] : [WAS + id]) : await swap(ctx, seen, [key, WAS + id], {}, [key, WAS + id, SPENT + id]);
     if (!done) throw elsewhere();
     const name = before?.name ?? now?.name ?? "The bill", gone = await takeAway(ctx, id, there), more = before ? await followed(ctx, before, cash) : gone ? { spending: gone } : {};
     return { id, name, ...more, message: said(before ? `${name} is as it was before.` : `${name} is removed again.`, more) };
@@ -325,7 +341,7 @@ export default defineWorker<Actions>({
       const seen = await values(ctx, [BOOK]), { cash, decided } = sure(readBook(seen[BOOK])), own = currencyOf(code).digits;
       // Amounts keep the decimals they have, so nothing is rounded on the way to another currency and back.
       const next = { code, scale: decided ? Math.max(own, cash.scale) : own };
-      if (await swap(ctx, seen, [BOOK], { [BOOK]: writeBook(next) })) return { currency: currencyOut(next, true) };
+      if (await swap(ctx, seen, [BOOK], { [BOOK]: writeBook(next) })) return { currency: currencyOut(next, true), undo: cash.code === code ? null : { action: "bills.currency.set.v1", input: { currency: cash.code }, title: `Back to ${currencyOf(cash.code).name}` } };
     }
     throw elsewhere();
   },

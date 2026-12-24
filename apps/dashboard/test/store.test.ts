@@ -19,7 +19,7 @@ function fakeHost(over: Partial<HostApi> = {}, decls: WidgetDecl[] = []): HostAp
     async widgets() { return { decls, source: "widgets" }; },
     async actions() { return []; },
     async invokeRead(action) { calls.push(action); return { kind: "metric", value: 7, title: action }; },
-    async invokePerson(action) { calls.push("person:" + action); return {}; },
+    async invokePerson(action) { calls.push(`person:${action}`); return {}; },
     async activity() { return []; },
     async requests() { return { ok: false, reason: "forbidden", message: "no" }; },
     async summary() { return { count: 0, apps: [], sessions: null, source: "actions" }; },
@@ -33,7 +33,7 @@ function fakeHost(over: Partial<HostApi> = {}, decls: WidgetDecl[] = []): HostAp
 }
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
-const manual = () => { const timers: { fn: () => void; at: number }[] = []; let t = 1_000_000; return { now: () => t, setTimer: (fn: () => void, ms: number) => { const h = { fn, at: t + ms }; timers.push(h); return h; }, clearTimer: (h: unknown) => { const i = timers.indexOf(h as never); if (i >= 0) timers.splice(i, 1); }, timers }; };
+const manual = () => { const timers: { fn: () => void; at: number }[] = []; const t = 1_000_000; return { now: () => t, setTimer: (fn: () => void, ms: number) => { const h = { fn, at: t + ms }; timers.push(h); return h; }, clearTimer: (h: unknown) => { const i = timers.indexOf(h as never); if (i >= 0) timers.splice(i, 1); }, timers }; };
 
 describe("a stored dashboard that cannot be read", () => {
   for (const [what, there] of [["a newer shape", { v: 2, boards: [{ widgets: ["mine"] }] }], ["cut short", '{"v":1,"items":[{"id"']] as const) it(`is not written over by the usual one, nor by a change to that (${what}), until the person resets it`, async () => {

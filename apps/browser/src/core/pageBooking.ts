@@ -23,7 +23,7 @@ export interface PageBooking {
   /** The page shows times to people, and the one its data gives for the start is not among them. */
   unseen?: true;
 }
-export interface PageBookings { url: string; lang?: string; bookings: PageBooking[]; lines: string[] }
+export interface PageBookings { url: string; lang?: string; bookings: PageBooking[]; lines: string[]; /** The page's data says that these are reservations, and not only flights or events. */ own?: true }
 
 type Rec = Record<string, unknown>;
 const rec = (v: unknown): Rec | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Rec) : null);
@@ -199,7 +199,7 @@ export function readPageBookings(raw: unknown): PageBookings | null {
     const at = b.start && b.start.length > 10 && !b.start.endsWith("Z") ? clocks(b.start) : null;
     return at && shows && !lines.some((l) => at.test(l)) ? { ...b, unseen: true } : b;
   }).sort((a, b) => ((a.start ?? "9") < (b.start ?? "9") ? -1 : (a.start ?? "9") > (b.start ?? "9") ? 1 : 0)).slice(0, BOOKING_LIMITS.bookings);
-  return { url: r.url.slice(0, 8192), ...(lang ? { lang } : {}), bookings, lines };
+  return { url: r.url.slice(0, 8192), ...(lang ? { lang } : {}), bookings, lines, ...(sure.length ? { own: true as const } : {}) };
 }
 
 const WORDS = /\b(?:booking|booked|reservations?|reserved|confirmation|confirmed|itinerary|e-?tickets?|boarding|flights?|departs?|departure|check[- ]?in|check[- ]?out|pick[- ]?up|admission|your (?:trip|stay|tickets?|order))\b/i;

@@ -309,7 +309,7 @@ it("runs the last search of a session again when Find opens there again, also af
   await openFind();
   expect(field()?.value).toBe("failed");
   expect(fixture.find.mock.calls).toEqual([["one", "failed", { caseSensitive: true, regex: false }, 1, true]]);
-  await act(() => { (fixture.panes.get("one")?.onFindResults as (i: number, n: number, id: string) => void)(2, 17, "one"); });
+  await act(() => { (fixture.panes.get("one")?.onFindResults as ((i: number, n: number, id: string) => void) | undefined)?.(2, 17, "one"); });
   expect(root.querySelector(".findn")?.textContent).toBe("3 of 17");
 
   await goTo("Second terminal");

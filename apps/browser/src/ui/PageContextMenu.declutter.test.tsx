@@ -91,7 +91,7 @@ it("blocks held Enter in the expanded menu without blocking a fresh choice or th
   expect(enter(byLabel("More…"), true)).toBe(false);
 });
 
-it("offers what is on the page under More…, only where Main hands in a way (Labs, Add from a page)", async () => {
+it("offers what is on the page under More…, only where Main hands in a way", async () => {
   show(); more(); expect(has("Add from this page…")).toBe(false);
   render(null, root);
   const onUsePage = vi.fn();

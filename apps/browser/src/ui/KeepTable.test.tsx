@@ -9,7 +9,7 @@ import type { ShownWatch } from "../watch/worker";
 const PAGE = "https://shop.example/prices";
 const tabs = signal({ tabs: [{ id: "a", url: PAGE, title: "The tea shop" }], activeId: "a" });
 const { evalIn, toast, openView, openTab } = vi.hoisted(() => ({ evalIn: vi.fn(), toast: vi.fn(), openView: vi.fn(), openTab: vi.fn() }));
-let sent: { action: string; input: any }[] = [], answers: Record<string, (i: any) => any> = {}, look: (() => void) | undefined;
+let sent: { action: string; input: unknown }[] = [], answers: Record<string, (i: unknown) => unknown> = {}, look: (() => void) | undefined;
 vi.mock("../state", () => ({ tabs, activeTab: computed(() => tabs.value.tabs.find((t) => t.id === tabs.value.activeId)) }));
 vi.mock("../pages", () => ({ pages: signal({ a: { wvId: "w1", loading: false, loadCompletion: 1 } }), evalIn }));
 vi.mock("../live", () => ({ quietToast: toast }));
@@ -18,7 +18,7 @@ vi.mock("../mini", () => ({ standalone: true, mini: {
   app: { id: "dev.mini.browser" }, context: { workspace: "personal" }, settings: {}, intents: { send: vi.fn() }, ui: { openView, toastError: vi.fn() }, notify: { dnd: async () => ({}) },
   activeInterval: (fn: () => void) => { look = fn; return () => { look = undefined; }; },
   cap: async (c: string, op: string, a: any) => (c === "storage.kv" && op === "get" ? { value: kv[a.key] } : c === "storage.kv" && op === "compareExchangeMany" ? (Object.assign(kv, a.entries), { swapped: true }) : {}),
-  call: async (action: string, input: any) => { sent.push({ action, input }); return answers[action]?.(input) ?? {}; },
+  call: async (action: string, input: unknown) => { sent.push({ action, input }); return answers[action]?.(input) ?? {}; },
 } }));
 let kv: Record<string, unknown> = {};
 

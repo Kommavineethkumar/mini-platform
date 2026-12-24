@@ -1006,7 +1006,7 @@ export class MemoryEngine {
           if (who.chatId && !it.chats.includes(who.chatId)) it.chats.push(who.chatId);
           it.lastUsedAt = now;
           it.uses++;
-          if (it.status === "dormant") (it.status = "active"), (it.dormantAt = undefined);
+          if (it.status === "dormant") { it.status = "active"; it.dormantAt = undefined; }
           if (typed) it.author = "person";
           // Said by the person now, whatever it was first learned from.
           else if (own && unconfirmed(it)) it.source.said = true;
@@ -1170,7 +1170,7 @@ export class MemoryEngine {
       else delete item.aliases;
       item.updatedAt = now;
       item.author = "person";
-      if (item.status === "dormant") (item.status = "active"), (item.dormantAt = undefined);
+      if (item.status === "dormant") { item.status = "active"; item.dormantAt = undefined; }
       return { status: "saved" as const, item, undo: e.id };
     });
     return out ?? { status: "refused", code: "invalid", reason: "That note is gone." };
@@ -1179,7 +1179,7 @@ export class MemoryEngine {
   async pin(id: string, on: boolean, ctx: MemoryContext): Promise<boolean> {
     return !!(await this.mutate(id, ctx, (shard, item) => {
       item.pinned = on;
-      if (on && item.status === "dormant") (item.status = "active"), (item.dormantAt = undefined);
+      if (on && item.status === "dormant") { item.status = "active"; item.dormantAt = undefined; }
       shard.log.push({ id: this.newId(), at: this.now(), op: "pin", itemId: id, by: "person" });
       return true;
     }));
@@ -1350,7 +1350,7 @@ export class MemoryEngine {
 
   private vouch(item: MemoryItem, now: number): void {
     item.checkedAt = item.cleared = item.lastUsedAt = now;
-    if (item.status === "dormant") (item.status = "active"), (item.dormantAt = undefined);
+    if (item.status === "dormant") { item.status = "active"; item.dormantAt = undefined; }
   }
 
   /** The notes that disagree with this one, and with each other, in its scope. */
@@ -1507,7 +1507,7 @@ export class MemoryEngine {
           shard.items = shard.items.filter((i) => i.id !== e.itemId);
           dropParts(shard, { ids: new Set([e.itemId]) }, this.tz);
           for (const i of shard.items) {
-            if (i.supersededBy === e.itemId) (i.status = "active"), (i.supersededBy = undefined), (i.supersededAt = undefined);
+            if (i.supersededBy === e.itemId) { i.status = "active"; i.supersededBy = undefined; i.supersededAt = undefined; }
             if (i.conflictWith?.includes(e.itemId)) i.conflictWith = i.conflictWith.filter((x) => x !== e.itemId);
           }
           shard.log = shard.log.filter((x) => x.itemId !== e.itemId);
@@ -1872,7 +1872,7 @@ export class MemoryEngine {
           if (!want.has(i.id)) continue;
           i.lastUsedAt = now;
           i.uses = Math.min(1_000_000, i.uses + 1);
-          if (i.status === "dormant") (i.status = "active"), (i.dormantAt = undefined);
+          if (i.status === "dormant") { i.status = "active"; i.dormantAt = undefined; }
           changed = true;
         }
         if (changed) await this.store(loc, shard, { aboutMe: true }).catch(() => undefined);

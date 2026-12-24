@@ -34,6 +34,8 @@ export interface MessagesHost {
   hostEvent?(type: string, cb: (e: MiniEvent) => void): () => void;
   /** Resolves once kv and host events can be used; a queue left by an earlier run is sent from then on. Default: now. */
   ready?(): Promise<unknown>;
+  /** How many sends the queue still holds for a portal that cannot be reached; 0 when none. Said once at the start and then on every change. */
+  waits?(count: number): void;
   newId?(): string;
   now?(): number;
 }
@@ -225,11 +227,20 @@ export function makeMessages(host: MessagesHost): MiniMessages {
   /** clientIds the stored queue holds: the only sends that may be called waiting. */
   const kept = new Set<string>();
   const handles = new Set<Handle>();
+  /** The count last given to `host.waits`: Mini names what a closed app still holds, so a queue that went out must say so too. */
+  let told = -1;
+  const tell = () => {
+    const n = (queue ?? []).reduce((sum, i) => sum + (offline.has(targetKey(i.target)) ? 1 : 0), 0);
+    if (n !== told) { told = n; host.waits?.(n); }
+  };
 
   const load = (): Promise<QueuedSend[]> => {
     if (queue) return Promise.resolve(queue);
     return (loading ??= host.kv.get<unknown>(MESSAGES_QUEUE_KEY).then(
-      (v) => { if (!queue) { queue = readQueue(v); for (const i of queue) kept.add(i.clientId); } return queue; },
+      (v) => {
+        if (!queue) { queue = readQueue(v); for (const i of queue) kept.add(i.clientId); if (!queue.length) tell(); }
+        return queue;
+      },
       () => (queue ??= []),
     ));
   };
@@ -464,9 +475,10 @@ export function makeMessages(host: MessagesHost): MiniMessages {
           confirmed(item, m);
         }
         offline.clear();
-        blocked.forEach((k) => offline.add(k));
+        for (const k of blocked) offline.add(k);
         if (offline.size) schedule();
         else { retries = 0; if (timer) { clearTimeout(timer); timer = null; } }
+        tell();
       } finally { flushing = null; }
     })());
   }
@@ -481,7 +493,7 @@ export function makeMessages(host: MessagesHost): MiniMessages {
     await save();
     const answer = new Promise<ChatMessage>((resolve, reject) => waiters.set(item.clientId, { resolve, reject }));
     // Already known to be offline: do not knock on every send, the retry timer and reconnect events will.
-    if (offline.has(targetKey(item.target)) && timer) await hold(q, item);
+    if (offline.has(targetKey(item.target)) && timer) { await hold(q, item); tell(); }
     else void flush();
     return answer;
   }

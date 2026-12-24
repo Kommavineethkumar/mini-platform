@@ -250,7 +250,7 @@ if (isMain) {
     const { token } = await (await fetch(H + "/api/v1/dev/shell-token")).json();
     const api = (m, p, b) => fetch(H + p, { method: m, headers: { "content-type": "application/json", authorization: "Bearer " + token }, body: b ? JSON.stringify(b) : undefined }).then((r) => r.json().catch(() => null));
     for (const id of ["dev.mini.notes", "dev.mini.terminal", "dev.mini.browser"]) {
-      let r = await api("POST", "/api/v1/apps/install", { source: { kind: "catalog", from: "local", packageId: id }, scope: { kind: "user" } });
+      const r = await api("POST", "/api/v1/apps/install", { source: { kind: "catalog", from: "local", packageId: id }, scope: { kind: "user" } });
       if (r?.status === "review") await api("POST", "/api/v1/apps/install/confirm", { reviewId: r.review.reviewId ?? r.review.id, grants: (r.review.capabilities ?? []).map((c) => c.id) });
     }
     browser = await chromium.launch({ executablePath: CHROME, args: ["--no-sandbox"] });

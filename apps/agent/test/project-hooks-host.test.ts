@@ -39,7 +39,7 @@ it.skipIf(!binary).each(["approve", "deny"] as const)(
         expect(match?.[1], "provider-disabled fixture listening on loopback").toBeTruthy();
         return match![1];
       }, { timeout: 8_000, interval: 30 });
-      const shellReply = await fetch(url + "/api/v1/dev/shell-token");
+      const shellReply = await fetch(`${url}/api/v1/dev/shell-token`);
       expect(shellReply.ok).toBe(true);
       const { token: shell } = await shellReply.json() as { token: string };
       const request = async <T,>(method: string, path: string, body?: unknown): Promise<T> => {

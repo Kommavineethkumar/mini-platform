@@ -102,6 +102,7 @@ export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number;
         return undefined; // an older host cannot say
       }
     },
+    cancelRequest: async (id) => ({ status: asWaitStatus((await bounded(ctx.cap<{ status?: string }>("actions.invoke", "withdraw", { request: id })))?.status) }),
     changeTogether: (task, o) => bounded(ctx.cap("actions.invoke", "together", { task, ...o })),
     ask(task, q, onRequest, signal) {
       return askAndWait((args) => bounded(ctx.cap("actions.invoke", "ask", args)), (id, s) => this.waitRequest(id, s), task, q, onRequest, signal);

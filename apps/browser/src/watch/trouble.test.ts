@@ -129,7 +129,7 @@ const good = (inner = "") => ({ body: `<html><head><title>Page</title></head><bo
 const DEAD = { code: "upstream_error", message: "could not reach" };
 function mini(sites: Record<string, Site>, policy?: Ctx["policy"]) {
   const kv = new Map<string, unknown>(), toasts: any[] = [], asked: string[] = [];
-  const cap = async (capability: string, op: string, args: any = {}): Promise<any> => {
+  const cap = async (capability: string, op: string, args: any = {}): Promise<unknown> => {
     switch (`${capability}/${op}`) {
       case "storage.kv/get": return { value: structuredClone(kv.get(args.key)) ?? null };
       case "storage.kv/set": kv.set(args.key, structuredClone(args.value)); return {};
@@ -198,7 +198,7 @@ describe("a bad day", () => {
   });
   it("a page that breaks at night is told of when quiet hours end, though its own next look is at night again", async () => {
     clock = new Date(2026, 11, 24, 23, 0, 0).getTime();
-    const m = mini(hosts(1, good)), woken: any[] = [], cap = m.ctx.cap;
+    const m = mini(hosts(1, good)), woken: unknown[] = [], cap = m.ctx.cap;
     m.ctx.cap = async (c, op, args) => { if (c === "schedule" && op === "set" && args?.id === "watch.updates") woken.push(args.cron); return cap(c, op, args); };
     await m.watchAll();
     m.sites["s0.example"] = { status: 404, body: "" };

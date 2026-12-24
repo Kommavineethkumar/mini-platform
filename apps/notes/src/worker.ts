@@ -237,6 +237,16 @@ async function indexedLive(ctx: WorkerCtx, order: DocumentOrder, limit: number, 
   return { notes, total: page.total };
 }
 
+/** How long a chat's own note stands in for the same one asked for again. A job that writes the same words every day still gets its note. */
+const SAME_NOTE_MS = 12 * 60 * 60 * 1000;
+/** The note this chat made a while ago with exactly these words, still as it was made. Looked for among the notes changed last; when they cannot be read, a second note is the lesser harm. */
+async function madeAlready(ctx: WorkerCtx, text: string, kind: NoteKind, by: NoteSource, now: number): Promise<Note | undefined> {
+  try {
+    const { notes } = (await indexedLive(ctx, "updated", 30, false)) ?? (await newestLive(ctx, 30, false));
+    return notes.find((n) => n.text === text && kindOf(n) === kind && n.madeBy?.id === by.id && n.madeBy.appId === by.appId && now - n.createdAt < SAME_NOTE_MS);
+  } catch (e) { ctx.log("same note not looked for", String((e as Error)?.message ?? e)); return undefined; }
+}
+
 /**
  * What a widget or the sidebar shows when the index cannot answer: the `limit` most recently edited live notes
  * (pinned ones only when `pinnedOnly`), newest first, and how many such notes there are. The library is read one
@@ -600,6 +610,7 @@ async function swapNote(ctx: WorkerCtx, was: Note | null, n: Note, expectedWorks
   } catch (e) { if (!unsupported(e)) throw e; await kv.set(ctx, n, expectedWorkspace); return true; }
 }
 type CreatedNote = NotesActions["notes.create.v1"]["output"];
+// region create
 /** Makes a note. `id`: one agreed on with others that may be making it too (`idTogether`); null when one of them already has. */
 async function createNote(input: NotesActions["notes.create.v1"]["input"], ctx: WorkerCtx, id?: string): Promise<CreatedNote | null> {
   if (input.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw Object.assign(new Error("Workspace changed; return to the original workspace to save."), { code: "conflict" });
@@ -618,6 +629,9 @@ async function createNote(input: NotesActions["notes.create.v1"]["input"], ctx: 
   // What it is: the kind asked for; else a copy is what its original is; else a capture that names a web page (its
   // `url`, or the Browser tab it was saved from) is a clip; else a plain note, which stores no `kind` at all.
   const kind = asked ?? (original ? kindOf(original) : source || /^https?:/i.test(safeUrl(input.url) ?? "") ? "clip" : "note");
+  // The same note asked for again in the same chat: one is enough, and it stays as it is.
+  const there = id === undefined && madeBy && !forkedFrom ? await madeAlready(ctx, text, kind, madeBy, now) : undefined;
+  if (there) return { id: there.id, note: view(there), already: true, undo: null };
   const note = withKind<Note>({ id: id ?? newId(now), text, pinned: input.pinned === true, createdAt: now, updatedAt: now, ...(source ? { source } : {}), ...(madeBy ? { madeBy } : {}), ...(forkedFrom ? { forkedFrom } : {}) }, kind);
   // "Kept about this": a note jotted in Notes' own panel about a chat cites that chat (about/source.ts).
   if (!note.source) { const about = aboutSource((input as { aboutChat?: unknown })?.aboutChat, ctx.actor); if (about) note.source = about; }
@@ -633,6 +647,7 @@ async function createNote(input: NotesActions["notes.create.v1"]["input"], ctx: 
   // In a team's place Notes shows the team's notes, and this one is not among them: whoever reads the answer is told where it went.
   return { id: note.id, note: view(note), undo: { ...undo, input: { ...undo.input, expectedMark: markOf(note.text) } }, ...(isTeamWorkspace(ctx.context) ? { message: OWN_NOTE } : {}) };
 }
+// endregion
 
 /** The open to-dos of the notes edited last, newest note first, and whether there was more than a widget may read. */
 async function recentTodos(ctx: WorkerCtx, today: string): Promise<{ todos: Todo[]; more: boolean }> {
@@ -695,9 +710,7 @@ async function noteTitled(ctx: WorkerCtx, title: string): Promise<Note | undefin
 export const OWN_NOTE = "Saved to your own notes, on this device. Only you see it.";
 
 const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActions>({
-  // region create
   async "notes.create.v1"(input, ctx) { return (await createNote(input, ctx)) as CreatedNote; },
-  // endregion
 
   async "notes.list.v1"(input, ctx) {
     const limit = clampLimit(input?.limit, LISTED, LISTED_MOST);
@@ -862,7 +875,8 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
     const cur = await kv.get(ctx, requireId(input?.id), input.expectedWorkspace);
     if (!cur) throw noNote(input.id);
     if (isTrashed(cur)) throw inTrash("That note is in Trash, so it can't be copied. Restore it first.");
-    return worker["notes.create.v1"]({ text: copiedText(cur.text, ask), kind: kindOf(cur), ...(input.expectedWorkspace === undefined ? {} : { expectedWorkspace: input.expectedWorkspace }) }, ctx);
+    const made = await worker["notes.create.v1"]({ text: copiedText(cur.text, ask), kind: kindOf(cur), ...(input.expectedWorkspace === undefined ? {} : { expectedWorkspace: input.expectedWorkspace }) }, ctx);
+    return { id: made.id, note: made.note, ...(made.undo ? { undo: made.undo } : {}) };
   },
   /** The notes nobody has changed for a while, the longest first (unchanged.ts). The whole library, a window at a time; read only. */
   async "notes.unchanged.v1"(input, ctx) {

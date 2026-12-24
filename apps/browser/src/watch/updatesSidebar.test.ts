@@ -21,7 +21,7 @@ function host(watches: Watch[], o: { tabs?: Tab[]; entries?: SidebarEntry[]; sti
   const kv = new Map<string, unknown>([[WATCH_KV.list, { v: 1, watches }], [WATCH_KV.events, { v: 1, next: 99, events }], [KV.tabs, { tabs: o.tabs ?? [], groups: [], activeId: null, rev: 1 }]]);
   const entries = new Map((o.entries ?? []).map((e) => [e.id, e]));
   let sends = 0;
-  const cap = async (c: string, op: string, a: any = {}): Promise<any> => {
+  const cap = async (c: string, op: string, a: any = {}): Promise<unknown> => {
     switch (`${c}/${op}`) {
       case "storage.kv/get": return { value: structuredClone(kv.get(a.key)) ?? null };
       case "storage.kv/compareExchangeMany":

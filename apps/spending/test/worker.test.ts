@@ -142,12 +142,19 @@ it("puts aside what it cannot read before writing over it", async () => {
 });
 
 describe("changing and deleting", () => {
+  it("puts back only what a change changed, so a later change to something else stays", async () => {
+    const { id } = (await run("spending.add.v1", { amount: 12, what: "Tea" })).entry;
+    const first = await run("spending.update.v1", { id, amount: 14 });
+    await run("spending.update.v1", { id, what: "Tea and cake" });
+    expect((await run("spending.update.v1", first.undo?.input as { id: string })).entry).toMatchObject({ amount: 12, what: "Tea and cake" });
+    expect((await run("spending.update.v1", { id, amount: 12 })).undo).toBeNull();
+  });
   it("changes the fields given, moves between months, and can be put back", async () => {
     const id = await add("300 groceries 2026-12-02");
     const r = await run("spending.update.v1", { id, amount: 310.5, date: "2026-11-30", note: "with Ana" });
     expect(r.entry).toMatchObject({ id, amount: 310.5, what: "groceries", category: "Food", date: "2026-11-30", note: "with Ana" });
     expect([await whats("2026-12"), await whats("2026-11")]).toEqual([[], ["groceries"]]);
-    const back = await run("spending.update.v1", r.undo.input as { id: string });
+    const back = await run("spending.update.v1", r.undo?.input as { id: string });
     expect(back.entry).toMatchObject({ amount: 300, date: "2026-12-02" });
     expect(back.entry.note).toBeUndefined();
     expect(await whats("2026-11")).toEqual([]);
@@ -225,11 +232,16 @@ describe("the currency, limits and categories", () => {
       const [e] = m.entries;
       await run("spending.update.v1", { id: e?.id ?? "", amount: e?.amount ?? 0 });
     }
+    const { undo } = await run("spending.currency.set.v1", { currency: "JPY" });
+    expect((await run("spending.currency.set.v1", undo?.input as never)).currency.code).toBe("INR");
+    expect((await run("spending.currency.set.v1", { currency: "INR" })).undo).toBeNull();
     expect(await refusal("spending.currency.set.v1", { currency: "Rupees" })).toContain("three-letter code");
   });
   it("adds, renames, hides and shows a category", async () => {
     expect((await run("spending.category.save.v1", { name: "Pets" })).category).toEqual({ id: "c_pets", name: "Pets", hidden: false, limit: null });
     await run("spending.add.v1", { amount: 20, what: "vet", category: "pets" });
+    const named = await run("spending.category.save.v1", { category: "Pets", name: "Dog" });
+    expect((await run("spending.category.save.v1", named.undo?.input as never)).category).toMatchObject({ id: "c_pets", name: "Pets", hidden: false });
     await run("spending.category.save.v1", { category: "Pets", name: "Dog" });
     await run("spending.category.save.v1", { category: "Dog", hidden: true });
     expect((await run("spending.month.v1", {})).byCategory).toMatchObject([{ name: "Dog", total: 20 }]);
@@ -243,7 +255,7 @@ describe("the currency, limits and categories", () => {
     const id = await add("20 cinema");
     await run("spending.category.save.v1", { category: "Fun", hidden: true });
     const moved = await run("spending.update.v1", { id, category: "Food" });
-    expect((await run("spending.update.v1", moved.undo.input as { id: string })).entry.category).toBe("Fun");
+    expect((await run("spending.update.v1", moved.undo?.input as { id: string })).entry.category).toBe("Fun");
     const s = await run("spending.launcher.month.v1", {}), items = "sections" in s ? s.sections.flatMap((x): LauncherItem[] => x.items) : [];
     const again = items.find((i) => i.title === "cinema")?.actions?.find((a) => a.title === "Add the same today");
     expect((await run("spending.add.v1", (again?.do === "run" ? again.input : {}) as { amount: number })).entry).toMatchObject({ what: "cinema", amount: 20 });
@@ -434,7 +446,7 @@ describe("entries another app writes", () => {
     expect((await as(bills, "spending.linked.v1", { prefix: "b1:" })).entries[0]?.changed).toBe(true);
     for (const work of [{ amount: 1 }, { remove: true }]) expect(await as(bills, "spending.linked.update.v1", { ...at, ...work })).toEqual({ result: "kept" });
     expect((await run("spending.month.v1", { month: "2026-11" })).total).toBe(13000);
-    await run("spending.update.v1", mine.undo.input as { id: string });
+    await run("spending.update.v1", mine.undo?.input as { id: string });
     expect(await as(bills, "spending.linked.update.v1", { ...at, remove: true })).toEqual({ result: "removed" });
     expect(await as(bills, "spending.linked.update.v1", { ...at, remove: true })).toEqual({ result: "gone" });
     // Out by mistake: it comes back as it was, still the app's.

@@ -176,6 +176,7 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
         return undefined; // an older host cannot say
       }
     },
+    cancelRequest: async (id) => ({ status: asWaitStatus((await mini.cap<{ status?: string }>("actions.invoke", "withdraw", { request: id }))?.status) }),
     changeTogether: (task, o, context) =>
       mini.cap("actions.invoke", "together", { task, ...o, ...(context?.workspace || context?.project ? { context: { workspace: context.workspace ?? workspace, ...(context.project ? { project: context.project } : {}) } } : {}) }),
     ask(task, q, onRequest, signal) {

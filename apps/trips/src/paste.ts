@@ -33,6 +33,8 @@ const DATES: readonly { re: RegExp; read: (m: RegExpExecArray, d: DateReader) =>
   { re: new RegExp(`\\b(?:(\\d{1,2})\\s*(?:-|–|to)\\s*)?(\\d{1,2})(?:st|nd|rd|th|\\.)?\\s+(?:of\\s+)?${MONTH}\\b\\.?,?(?:\\s+${YEAR}\\b(?!:))?`, "g"), read: (m, d) => [...(m[1] ? [d.named(m[1], m[3], m[4])] : []), d.named(m[2], m[3], m[4])] },
   // "May 14, 2027"
   { re: new RegExp(`\\b${MONTH}\\b\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?![:.]\\d)(?:,?\\s+${YEAR}\\b(?!:))?`, "g"), read: (m, d) => [d.named(m[2], m[1], m[3])] },
+  // "09-Jan-2027", "9/Jan/27", as tickets print it
+  { re: new RegExp(`\\b(\\d{1,2})([-/])${MONTH}\\2(20\\d\\d|\\d\\d)\\b(?!:)`, "g"), read: (m, d) => [d.named(m[1], m[3], m[4]?.padStart(4, "20"))] },
   { re: new RegExp(`\\b(\\d{1,2})([./-])(\\d{1,2})\\2${YEAR}\\b`, "g"), read: (m, d) => [d.figures(Number(m[1]), Number(m[3]), Number(m[4]), m[2] === ".", m[0])] },
 ];
 const TIME = /\b(\d{1,2})(?::([0-5]\d)(?::[0-5]\d)?|\.([0-5]\d)(?=\s*[ap]\.?m)|h([0-5]\d)?(?![a-z])|(?=\s*[ap]\.?m\b))(?:\s*([ap])\.?m\b\.?)?/gi;
@@ -188,14 +190,23 @@ const labelled = (text: string, words: string): string | undefined => tidy(new R
 /** The letters of a town or station, and of a title. */
 const PLACE = "\\p{Lu}[\\p{L}'’.() -]{1,40}?", TITLE = "\\p{Lu}[\\p{L}\\p{N}'’&.() -]{2,60}?";
 
+/** A place all in capitals, as tickets print it, without its code: "MUMBAI CSMT (CSMT)" is "Mumbai CSMT". What has no vowel is a code, and so are three letters alone. */
+function placeName(written: string | undefined): string | undefined {
+  const place = tidy(written?.replace(/\s*\([A-Z]{2,5}\)/g, ""));
+  if (!place || place.length <= 3 || /\p{Ll}/u.test(place)) return place;
+  return place.replace(/\p{Lu}+/gu, (w) => (/[AEIOU]/.test(w) ? w.charAt(0) + w.slice(1).toLowerCase() : w));
+}
+
 function titleOf(text: string, type: BookingType | undefined): string | undefined {
   if (type === "flight" || type === "train" || type === "bus") {
     const name = { flight: "Flight", train: "Train", bus: "Bus" }[type];
     const number = type === "flight" ? /\bflight(?:\s+(?:number|no\.?))?[ :]*([A-Z][A-Z0-9]|\d[A-Z])\s?(\d{1,4})\b/i.exec(text) ?? /^(?!AM|PM)([A-Z][A-Z0-9]|\d[A-Z])\s?(\d{2,4})$/m.exec(text) : null;
     const route = new RegExp(`(${PLACE})\\s*(?:→|➔|➝|->)\\s*(${PLACE})(?=\\s*(?:[,;|\\n]|\\d|$))`, "u").exec(text) ?? new RegExp(`\\b[Ff]rom:?\\s+(${PLACE})\\s+to:?\\s+(${PLACE})(?=\\s*(?:[,;|\\n]|\\.\\s|\\.$|\\d|$)|\\s+(?:on|at|is|departs?|arrives?|leaves?)\\b)`, "u").exec(text)
+      // "From: MUMBAI CSMT (CSMT)  To: MADGAON (MAO)" on one line; on two they may be the mail's own.
+      ?? new RegExp(`\\bFrom *: *(${PLACE}) +To *: *(${PLACE})(?=\\s*(?:[,;|\\n]|\\d|$))`, "u").exec(text)
       // "Chennai (MAA) to Goa (GOX)": the airports' letters say that these are two places.
       ?? new RegExp(`^(${PLACE}) \\([A-Z]{3}\\)\\s*(?:to|-|–)\\s*(${PLACE}) \\([A-Z]{3}\\)`, "mu").exec(text);
-    const way = route && `${tidy(route[1])} to ${tidy(route[2])}`;
+    const way = route && `${placeName(route[1])} to ${placeName(route[2])}`;
     const what = number ? `${name} ${number[1]?.toUpperCase()} ${number[2]}` : name;
     return way ? `${what}, ${way}` : number ? what : undefined;
   }
@@ -207,8 +218,9 @@ function titleOf(text: string, type: BookingType | undefined): string | undefine
 
 /** An address that stands without a word for it, right under the name of the place: "Calangute Road, Baga, Goa 403516, India". */
 function addressUnder(text: string, title: string | undefined): string | undefined {
-  const lines = text.split("\n"), next = lines[lines.findIndex((l) => l === title) + 1];
-  if (!title || !lines.includes(title) || !next || next.length > 120) return undefined;
+  if (!title) return undefined;
+  const lines = text.split("\n"), next = lines[lines.indexOf(title) + 1];
+  if (!lines.includes(title) || !next || next.length > 120) return undefined;
   return (next.match(/,/g) ?? []).length >= 2 && /\d/.test(next) && !/[:@]|https?|\b20\d\d\b(?!\d)|\b\d{1,2}[:.]\d\d\b/.test(next) ? tidy(next) : undefined;
 }
 
