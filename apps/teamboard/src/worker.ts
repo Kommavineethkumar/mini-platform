@@ -5,7 +5,7 @@ import { defineWorker } from "@mini/sdk/worker";
 import type { Actor, WorkerCtx } from "@mini/sdk/worker";
 import { tellRoutines } from "@mini/sdk/routineEvents";
 import { eventsOf } from "./tellRoutines";
-import { assigneeUserId, bare, boardDoneColumn, dayString, findField, inOrganisation, isBotAssignee, matchesFieldFilter, resolveAssignee, resolveColumn, serverAssignee, slimTask, visibleFields } from "./core";
+import { assigneeUserId, bare, boardDoneColumn, dayString, findField, inOrganisation, isBotAssignee, isBotTask, matchesFieldFilter, resolveAssignee, resolveColumn, serverAssignee, slimTask, visibleFields } from "./core";
 import type { BoardData, Comment, Ctx, FieldDef, Person, SlimTask, Task } from "./core";
 import { WORK_ROOM } from "./linkedWork";
 import { APP_ID, NoBoardError, boardApi, workspaceProjects } from "./portal";
@@ -19,8 +19,6 @@ import type { ListedToday } from "./todayPicks";
 import { dueSoonWidget, myOpenWidget, todayWidget, notInOrganisation, personalUnreadable } from "./widgets";
 import type { TaskWidget } from "./widgets";
 import { tasksScreen } from "./launcherScreen";
-import { WAITING_KEY, noteLink, sharedTask, withWaiting } from "./sharedTask";
-import type { WorkLink } from "./linkedWork";
 import { boardReport, type BoardReport } from "./report";
 import { keepWork, roomEntries, tasksOfWork, workAsked, workGiven, type LinkStore, type WorkTasks } from "./workTasks";
 import type { LauncherAnswer } from "@mini/types";
@@ -34,9 +32,6 @@ import { type OneTask, oneTask } from "./oneTask";
 import type { KvStore, PersonalRun, RunPersonal, StopPersonal } from "./personal";
 import { type ExportOut, type FileIn, type ImportOut, type PreviewOut, exportOut, previewImport, runImport, undoImport } from "./bringActions";
 import { dayStamp, fileTitle } from "@mini/bring/text";
-
-/** The way back from a new task (CONTRACT "Undo from the bar"): only on a personal board, where an action may delete one. */
-export interface TaskUndo { action: "teamboard.task.delete.v1"; input: { id: string; expectedUpdatedAt: number }; title: string }
 
 export type Actions = {
   "teamboard.tasks.list.v1": {
@@ -53,9 +48,8 @@ export type Actions = {
   };
   "teamboard.task.create.v1": {
     input: { title: string; notes?: string; column?: string; assignee?: string; due?: string; labels?: string[]; fields?: Record<string, unknown>; project?: string; work?: { from: string; title: string; back: Record<string, unknown> } };
-    output: { task: SlimTask; undo?: TaskUndo; /** Only with `work`: whether the task keeps its link to the item. */ linked?: boolean };
+    output: { task: SlimTask; /** Only with `work`: whether the task keeps its link to the item. */ linked?: boolean };
   };
-  "teamboard.task.share.v1": { input: { text: string; title?: string; url?: string; sourceTitle?: string; source?: unknown; back?: unknown }; output: { task: SlimTask; undo?: TaskUndo } };
   "teamboard.projects.list.v1": { input: Record<string, never>; output: { projects: { id: string; name: string }[] } };
   "teamboard.project.people.v1": { input: { project?: string }; output: { people: { id: string; name: string; email?: string }[] } };
   "teamboard.task.update.v1": {
@@ -63,7 +57,7 @@ export type Actions = {
     output: { task: SlimTask };
   };
   "teamboard.task.comment.v1": { input: { id: string; body: string }; output: { comment: Comment } };
-  "teamboard.task.delete.v1": { input: { id: string; expectedUpdatedAt?: number }; output: { deleted: boolean } };
+  "teamboard.task.delete.v1": { input: { id: string }; output: { deleted: boolean } };
   "teamboard.personal.work.v1": { input: Record<string, never>; output: { ran: number; open: number } };
   "teamboard.widget.due.v1": { input: { days?: number; limit?: number } | undefined; output: TaskWidget };
   "teamboard.widget.mine.v1": { input: { limit?: number } | undefined; output: TaskWidget };
@@ -73,7 +67,7 @@ export type Actions = {
   "teamboard.import.v1": { input: FileIn & { milestone?: boolean }; output: ImportOut };
   "teamboard.import.undo.v1": { input: { id: string }; output: { removed: number; kept: number; message: string } };
   "teamboard.export.v1": { input: { project?: string } | undefined; output: ExportOut };
-  "teamboard.launcher.tasks.v1": { input: { query?: string; mine?: boolean } | undefined; output: LauncherAnswer };
+  "teamboard.launcher.tasks.v1": { input: { query?: string; mine?: boolean; filter?: string } | undefined; output: LauncherAnswer };
 };
 
 /** A field as the fields action describes it: names and option labels, which is what `fields` accepts. */
@@ -329,45 +323,6 @@ async function todays(ctx: WorkerCtx): Promise<{ day: string; tasks: ListedToday
   return { day, tasks: listToday(raw, day, await need(ctx).board()) };
 }
 
-async function createTask(input: Actions["teamboard.task.create.v1"]["input"], ctx: WorkerCtx): Promise<Actions["teamboard.task.create.v1"]["output"]> {
-  const api = needIn(ctx, input?.project);
-  const title = requireText(input?.title, "title", 200);
-  const work = workGiven(input?.work, ctx.actor.kind === "app" ? ctx.actor.appId ?? "" : undefined);
-  const needsBoard = input?.column !== undefined || input?.assignee !== undefined || input?.fields !== undefined;
-  const data = needsBoard ? await api.board() : null;
-  const me = makeMe(ctx);
-  const column = data ? resolveColumn(data.board.columns, input.column) : undefined;
-  const assignee = data ? resolveAssignee(input.assignee, data.people, await me(input.assignee)) : undefined;
-  const fields = data ? fieldsInput(data.board.fields ?? [], input.fields, data.people, input.fields !== undefined ? await me("me") : "") : undefined;
-  const task = await api.createTask({
-    title,
-    notes: typeof input.notes === "string" ? input.notes : undefined,
-    column,
-    assignee: assignee ?? undefined,
-    due: dueOf(input.due) ?? undefined,
-    labels: labelsOf(input.labels),
-    fields,
-    via: viaOf(ctx.actor),
-    ...(viaAppOf(ctx.actor) ? { viaApp: viaAppOf(ctx.actor) } : {}),
-  });
-  ctx.log("created task", task.id);
-  // Before anything that can fail: the task is made, and it should not be left without its way back.
-  const linked = work && await keepWork(linkStore(ctx, input.project?.trim()), task.id, work, Date.now());
-  await tell(ctx, eventsOf(null, task, undefined));
-  const after = data ?? (await api.board());
-  return {
-    task: slimTask(task, after.board.columns, 600, after.board.fields ?? [], after.people),
-    ...(linked === undefined ? {} : { linked }),
-    ...(isPersonal(ctx) ? { undo: { action: "teamboard.task.delete.v1" as const, input: { id: task.id, expectedUpdatedAt: task.updatedAt }, title: `Take “${task.title.slice(0, 50)}” off the board` } } : {}),
-  };
-}
-
-/** Leave a link to a note for the board to keep on its task (sharedTask.ts). */
-async function keepWaiting(ctx: WorkerCtx, link: WorkLink): Promise<void> {
-  const kv = workerStore(ctx), was = await kv.get(WAITING_KEY);
-  await kv.set(WAITING_KEY, withWaiting(was, link));
-}
-
 export default defineWorker<Actions>({
   "teamboard.widget.due.v1"(input, ctx) {
     return widget(ctx, "Due soon", undefined, async (d) => {
@@ -402,7 +357,7 @@ export default defineWorker<Actions>({
   async "teamboard.launcher.tasks.v1"(input, ctx) {
     const query = typeof input?.query === "string" ? input.query.trim() : "";
     const mine = input?.mine === true;
-    return tasksScreen(await need(ctx).board({ ...(query ? { q: query } : {}), ...(mine && !isPersonal(ctx) ? { assignee: "me" } : {}) }), { query, mine, personal: isPersonal(ctx) });
+    return tasksScreen(await need(ctx).board({ ...(query ? { q: query } : {}), ...(mine && !isPersonal(ctx) ? { assignee: "me" } : {}) }), { query, mine, personal: isPersonal(ctx), ...(typeof input?.filter === "string" ? { filter: input.filter } : {}) });
   },
 
   async "teamboard.tasks.list.v1"(input, ctx) {
@@ -483,17 +438,33 @@ export default defineWorker<Actions>({
     return { people: data.people.map((p: Person) => ({ id: p.id, name: p.name, ...(p.email ? { email: p.email } : {}) })) };
   },
 
-  "teamboard.task.create.v1": createTask,
-
-  /** Text shared from another app (`share.text`, sharedTask.ts): a new task in the first column, for nobody yet. */
-  async "teamboard.task.share.v1"(input, ctx) {
-    const shared = sharedTask(input);
-    if (!shared) throw new Error("There are no words in it to make a task from.");
-    const made = await createTask({ title: shared.title, ...(shared.notes ? { notes: shared.notes } : {}) }, ctx);
-    const link = shared.note ? noteLink(made.task.id, shared.note, Date.now()) : null;
-    // The task is made: a link that could not be left for the board to keep never makes it look as if it was not.
-    if (link) await keepWaiting(ctx, link).catch((e) => ctx.log("the link back was not kept", String(e)));
-    return made;
+  async "teamboard.task.create.v1"(input, ctx) {
+    const api = needIn(ctx, input?.project);
+    const title = requireText(input?.title, "title", 200);
+    const work = workGiven(input?.work, ctx.actor.kind === "app" ? ctx.actor.appId ?? "" : undefined);
+    const needsBoard = input?.column !== undefined || input?.assignee !== undefined || input?.fields !== undefined;
+    const data = needsBoard ? await api.board() : null;
+    const me = makeMe(ctx);
+    const column = data ? resolveColumn(data.board.columns, input.column) : undefined;
+    const assignee = data ? resolveAssignee(input.assignee, data.people, await me(input.assignee)) : undefined;
+    const fields = data ? fieldsInput(data.board.fields ?? [], input.fields, data.people, input.fields !== undefined ? await me("me") : "") : undefined;
+    const task = await api.createTask({
+      title,
+      notes: typeof input.notes === "string" ? input.notes : undefined,
+      column,
+      assignee: assignee ?? undefined,
+      due: dueOf(input.due) ?? undefined,
+      labels: labelsOf(input.labels),
+      fields,
+      via: viaOf(ctx.actor),
+      ...(viaAppOf(ctx.actor) ? { viaApp: viaAppOf(ctx.actor) } : {}),
+    });
+    ctx.log("created task", task.id);
+    // Before anything that can fail: the task is made, and it should not be left without its way back.
+    const linked = work && await keepWork(linkStore(ctx, input.project?.trim()), task.id, work, Date.now());
+    await tell(ctx, eventsOf(null, task, undefined));
+    const after = data ?? (await api.board());
+    return { task: slimTask(task, after.board.columns, 600, after.board.fields ?? [], after.people), ...(linked === undefined ? {} : { linked }) };
   },
 
   async "teamboard.task.update.v1"(input, ctx) {
@@ -556,10 +527,7 @@ export default defineWorker<Actions>({
     const id = requireId(input?.id);
     // shared boards keep their deletes in the Team board view, where the portal records them in the audit log
     if (!isPersonal(ctx)) throw Object.assign(new Error("Only tasks on your personal board can be deleted this way. Delete team board tasks from the Board view."), { code: "forbidden" });
-    const api = need(ctx);
-    // An undo says how the task was when it was made: one that was worked on since is left alone.
-    if (input.expectedUpdatedAt !== undefined && (await api.task(id)).task.updatedAt !== input.expectedUpdatedAt) throw Object.assign(new Error("That task changed since, so it was left on the board."), { code: "conflict" });
-    await api.deleteTask(id);
+    await need(ctx).deleteTask(id);
     ctx.log("deleted personal task", id);
     return { deleted: true };
   },

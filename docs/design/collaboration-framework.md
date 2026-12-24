@@ -159,6 +159,15 @@ Added 2026-12-24. "Add a task or project" in Portal's Messages puts one or more 
 - **In words.** Lists, quotes and notifications say "Shared a task", with the person's own words before it if there are any (`previewText`). A link in the middle of a sentence stays a link.
 - **Between portals.** Offered only when everyone in the conversation is on this portal: an item of one portal does not open on another.
 
+### Work from a message
+
+Added 2026-12-24. "Add to…" beside a message in Portal's Messages makes a task, an event or a note of it, with the way back (`apps/portal/src/sections/FromMessage.tsx`; the rules are in `apps/portal/src/fromMessage.ts`).
+
+- **What it starts with.** The line the message is most about, or the words selected in it, and a day if it names one. Everything can be changed before it is added.
+- **What a board learns.** The title as typed, and a link back in the task's notes. Not who wrote the message, in which conversation, or what else it said: people on a board may not be in the conversation, and the form says so. An event and a note stay with the person who made them.
+- **The way back.** A shared item with the key `message:<conversation>/<message>` in the Portal app. Portal reads the message as whoever follows it, so it opens only for people in that conversation.
+- **In the conversation.** "Show the task in this conversation" sends the new task as a card (above). It is off to start with, since that is a message to everyone there.
+
 ### What comes first in the inbox
 
 Unread rows are in two groups. **Waiting on you** holds what is given to the reader: a task, a hand-over, a review, a plan to change or look over, their bot waiting for them, a teammate asking to share an app (`waitsOnMe` in `state/inboxLogic.ts`). **New** holds the rest: mentions, and news such as a finished bot. A row with both is worded by what waits. "Mark all read" stands on New alone, so clearing the mentions never clears work. `waitsOnMe` is also what no mute keeps back.
@@ -269,7 +278,7 @@ mini.shared.did(tasks.length === 1 ? "added a task" : `added ${tasks.length} tas
 - **Quiet.** Nothing that fails is said, because the change itself went through. Out of reach, a change is tried again once a minute, ten times.
 - **Privacy.** With "Show teammates what I have open" off nothing is written, by apps or by Mini. Viewers and guests read the list and never write it. A personal workspace, and an app in its personal copy, have none.
 - **Where.** One line at the end of "With your team" on the home page ([home.md](home.md)), and "What changed" in the command bar.
-- **Known limits.** A change is lost when the window closes in the seconds, or the minute, before it is written. What an agent does through Platform tools is not told. Turning the setting off stops new entries and does not take out old ones. Portal's shared projects are the first to call `did`; for other apps only Mini's own three show.
+- **Known limits.** A change is lost when the window closes in the seconds, or the minute, before it is written. What an agent does through Platform tools is not told. Turning the setting off stops new entries and does not take out old ones. Portal's shared projects, Trips and Shared costs call `did`; for other apps only Mini's own three show.
 
 ### Names follow the item
 

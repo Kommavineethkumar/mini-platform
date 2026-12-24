@@ -36,7 +36,7 @@ export function RiskPills({ task, personal = false }: { task: Pick<Task, "risk" 
       <Pill kind="danger" icon="warn">High risk</Pill>
       {!personal && a === "pending" && <Pill kind="warn" icon="clock">Approval pending</Pill>}
       {!personal && a === "approved" && <Pill kind="ok" icon="check">Approved</Pill>}
-      {!personal && a === "rejected" && <Pill kind="danger" icon="x">Approval rejected</Pill>}
+      {!personal && a === "rejected" && <Pill kind="danger" icon="x">Sent back</Pill>}
     </>
   );
 }

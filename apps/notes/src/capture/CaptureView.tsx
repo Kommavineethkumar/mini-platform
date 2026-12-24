@@ -1,9 +1,9 @@
 // "Save to Notes": the capture sheet (manifest view `capture`). Another app hands over a page or some text; the person
 // chooses what is kept and where, and nothing is saved until they press Save. Logic in capture.ts and store.ts.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { mini } from "@mini/sdk";
+import { mini, parseIntentBack } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
-import { Button, Field, Icon, ListRow, Radio, Select, Spinner, ago, formatShortcut } from "@mini/kit";
+import { Button, Field, Icon, LinkButton, ListRow, Radio, Select, Spinner, ago, formatShortcut } from "@mini/kit";
 import { explain } from "../api";
 import { NOTES_ROOM, scopeName, type NotesArrangement, type NotesRoom } from "../collab";
 import type { Note } from "../core";
@@ -14,11 +14,6 @@ import { teamStore, workerStore, type CaptureStore, type Saved, type Target } fr
 import { useLabSwitch } from "../labSwitch";
 import { CapturedPicture } from "../pictures/PictureViews";
 import "./capture.css";
-
-/** The manifest view that opens the sheet on "Existing note": another app's "Add to a note". */
-export const APPEND_VIEW = "append";
-const adding = () => mini.view?.id === APPEND_VIEW;
-const sheetName = () => (adding() ? "Add to a note" : "Save to Notes");
 
 type Place = "mine" | "team";
 type Phase = "form" | "saving" | "saved" | "cancelled";
@@ -65,8 +60,10 @@ type CaptureHandoff = {
   choose(offer: CaptureOffer, replace: boolean, keyboardFrom?: HTMLButtonElement): boolean;
 };
 
+const readBack = (value: unknown) => (value === undefined ? null : parseIntentBack(value));
+
 export function CaptureView() {
-  const [held, setHeld] = useState<HeldCapture>(() => ({ capture: parseCapture(mini.view?.params), n: 0 }));
+  const [held, setHeld] = useState<HeldCapture>(() => ({ capture: parseCapture(mini.view?.params, readBack), n: 0 }));
   const latest = useRef(held);
   const mounted = useRef(false);
   const busy = useRef(false);
@@ -97,7 +94,7 @@ export function CaptureView() {
   }, [held.n]);
 
   useEffect(() => {
-    try { mini.ui?.setTitle?.(sheetName(), hostOf(capture?.url) || undefined); } catch { /* not hosted */ }
+    try { mini.ui?.setTitle?.("Save to Notes", hostOf(capture?.url) || undefined); } catch { /* not hosted */ }
   }, [capture]);
 
   // Unedited captures still take the new hand-off immediately. Keep at most one preview waiting while local typing is unsaved.
@@ -105,7 +102,7 @@ export function CaptureView() {
     mounted.current = true;
     const off = mini.on("command", ({ name, args }) => {
       if (name !== "view.params" || !mounted.current || busy.current) return;
-      const next = parseCapture(args);
+      const next = parseCapture(args, readBack);
       if (!next) return;
       if (typed.current || latest.current.offer) show({ ...latest.current, offer: { capture: next, key: ++nextOffer.current } });
       else replace(next);
@@ -144,7 +141,7 @@ function Sheet({ capture, busy, handoff, setHeading }: {
     setLine(next);
   };
   const [place, setPlace] = useState<Place>("mine");
-  const [existing, setExisting] = useState(adding() || capture.into === "existing");
+  const [existing, setExisting] = useState(capture.into === "existing");
   const [target, setTarget] = useState<Target | null>(null);
   // The heading of the chosen note to add under, by its place in the list; null: at the end. It goes with the note it was chosen in.
   const [under, setUnder] = useState<{ note: Target; index: number } | null>(null);
@@ -214,7 +211,7 @@ function Sheet({ capture, busy, handoff, setHeading }: {
 
   const modes = captureModes(capture);
   const preview = previewOf(capture, mode);
-  const from = sourceLine(capture);
+  const from = sourceLine(capture), { back } = capture;
   const needsMore = line !== "" || place !== "mine" || existing;
   const showPicture = useLabSwitch("labsPictures");
   const pictureBox = capture.picture && <CapturedPicture picture={capture.picture} show={showPicture} />;
@@ -291,8 +288,9 @@ function Sheet({ capture, busy, handoff, setHeading }: {
   return (
     <div class="capture mini-root" ref={rootRef}>
       <header class="capture-head">
-        <h1 ref={capture.title ? undefined : setHeading} tabIndex={capture.title ? undefined : -1}>{sheetName()}</h1>
-        {from && <div class="muted capture-sm capture-from">{from}</div>}
+        <h1 ref={capture.title ? undefined : setHeading} tabIndex={capture.title ? undefined : -1}>Save to Notes</h1>
+        {from && <div class="muted capture-sm capture-from">{back && capture.fromApp
+          ? <LinkButton size="inline" tone="muted" underline="always" onClick={() => { mini.ui.openView({ app: capture.fromApp ?? "", view: back.view, params: back.params }); }}>{from}</LinkButton> : from}</div>}
         {capture.title && <h2 ref={setHeading} class="capture-title" tabIndex={-1}>{capture.title}</h2>}
       </header>
 

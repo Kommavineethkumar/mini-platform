@@ -349,16 +349,6 @@ it("works on a personal board, on this device alone", async () => {
   await until(() => expect(document.querySelector(".tb-cols")?.textContent).toContain("1 linked"));
 });
 
-it("keeps the link back on a task that was made from a note while the board was closed, once", async () => {
-  const { WAITING_KEY, noteLink } = await import("../src/sharedTask");
-  h.kv.set(WAITING_KEY, [noteLink("t1", { id: "n_9", title: "Roadmap" }, 5), noteLink("elsewhere", { id: "n_9", title: "Roadmap" }, 6)]);
-  await mount();
-  await until(() => expect(count("t1")).toBe("1 linked item"));
-  expect(kept()).toMatchObject([{ task: "t1", from: "notes", title: "Roadmap", back: { noteId: "n_9" } }]);
-  // One for a task of another board waits for that board.
-  await until(() => expect((h.kv.get(WAITING_KEY) as { task: string }[]).map((l) => l.task)).toEqual(["elsewhere"]));
-});
-
 it("shows the link of a task made from another app while the personal board is open, and reads nothing again for its own", async () => {
   const ctx = { workspace: "local" } as Ctx, store = new Map<string, unknown>(), mine = device(net, mineScope(), store);
   const opened = vi.fn(mine.room);

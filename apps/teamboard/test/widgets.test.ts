@@ -19,12 +19,12 @@ const board = (tasks: Task[]): BoardData => ({
 });
 
 describe("Board widgets", () => {
-  it("declares widgets on its own none actions and the create.task intent", () => {
+  it("declares widgets on its own none actions and what it takes from other apps", () => {
     expect(checkManifest(manifest)).toEqual([]);
     const se = Object.fromEntries(manifest.actions.map((a) => [a.id, a.sideEffect]));
     for (const w of manifest.widgets) expect(se[w.action]).toBe("none");
     expect(manifest.widgets.map((w) => w.id)).toEqual(["due-soon", "my-open", "today"]);
-    expect(manifest.intents.map((i) => [i.intent, i.action])).toEqual([["create.task", "teamboard.task.create.v1"], ["share.url", "teamboard.task.create.v1"], ["share.text", "teamboard.task.share.v1"]]);
+    expect(manifest.intents.map((i) => [i.intent, i.action ?? `view:${i.view}`])).toEqual([["create.task", "teamboard.task.create.v1"], ["share.url", "view:main"], ["share.text", "view:main"]]);
   });
 
   it("Due soon: overdue first, done and far-off tasks left out, tinted by urgency", () => {

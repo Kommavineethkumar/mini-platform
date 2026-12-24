@@ -74,7 +74,7 @@ export async function send(source: SendSource, actions: readonly ActionInfo[]): 
   if (showsLock(protection.peek())) return; // locked while its app was answering: nothing is shown or sent
   if (!got.ok) { toast(got.message, { icon: "warn" }); return; }
   const from = source.kind === "hit" ? source.hit.appId : source.appId;
-  if (from) { await sendIntent(from, got.intent, { ...got.data }, true, undefined, undefined, undefined, undefined, undefined, source.kind === "hit" ? source.hit.kind : undefined); return; }
+  if (from) { await sendIntent(from, got.intent, { ...got.data }, true); return; }
   const r = await sendOwn(source.kind === "words" ? source.from : "", got.intent, { ...got.data });
   if (r.ok) focusFrontView();
 }

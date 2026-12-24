@@ -46,7 +46,7 @@ export function sendSource(it: PaletteItem | undefined, words: { typed: string; 
   const sel = words.selection;
   if (it.id.startsWith("sel:")) return sel?.text.trim() ? { kind: "words", text: sel.text, label: "Send the selected text to…", from: sel.from, ...(sel.appId ? { appId: sel.appId } : {}) } : null;
   const typed = words.typed.trim();
-  return typed && TYPED_ROWS.has(it.id) ? { kind: "words", text: typed, label: "Send what you typed to…", from: "the launcher" } : null;
+  return typed && (it.kind === "typed" || TYPED_ROWS.has(it.id)) ? { kind: "words", text: typed, label: "Send what you typed to…", from: "the launcher" } : null;
 }
 
 // ---------------------------------------------------------------- reading it
