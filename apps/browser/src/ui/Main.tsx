@@ -110,6 +110,7 @@ import { askTeamPassage, startTeamPassages, teamLineFor, teamPassageAsk } from "
 import { copyPassage } from "../copyPassage";
 import { pickLabel, pickTab } from "../teamPicks";
 import { askTeamLink, teamLinkAsk } from "../teamLinks";
+import { askOldPage, oldNoteFor, startTeamOld, teamOldAsk } from "../teamOld";
 import { askSiteNote, siteNotesFor, startTeamSites, teamSiteAsk } from "../teamSites";
 import { askTeamWatch, startTeamWatches, teamWatchAsk } from "../teamWatches";
 import { askTeamPage, canAskTeamPage, sendPage, startTeamPages, teamAsk, teamLinks } from "../teamPages";
@@ -166,6 +167,8 @@ const LazyTeamLinkDialog = lazyModule(() => import("./TeamLinkDialog").then((m) 
 const LazyTeamSiteNote = lazyModule(() => import("./TeamSiteNote").then((m) => m.TeamSiteNote));
 const LazyTeamWatchDialog = lazyModule(() => import("./TeamWatchDialog").then((m) => m.TeamWatchDialog));
 const LazyTeamSiteDialog = lazyModule(() => import("./TeamSiteDialog").then((m) => m.TeamSiteDialog));
+const LazyTeamOldNote = lazyModule(() => import("./TeamOldNote").then((m) => m.TeamOldNote));
+const LazyTeamOldDialog = lazyModule(() => import("./TeamOldDialog").then((m) => m.TeamOldDialog));
 const LazyTeamPageNote = lazyModule(() => import("./TeamPageNote").then((m) => m.TeamPageNote));
 const LazyReaderView = lazyModule(() => import("./Reader").then((m) => m.ReaderView));
 const LazyTypesetView = lazyModule(() => import("./Typeset").then((m) => m.TypesetView));
@@ -599,7 +602,8 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
   const rewriting = readerRewrite(tab, rd);
   const rewriteFront = !!rewriting?.front;
   const web = !!tab && isWebUrl(tab.url);
-  const teamNote = teamLineFor(tab), siteNotes = siteNotesFor(tab);
+  // That a page is out of date comes before what anybody says about it.
+  const oldNote = oldNoteFor(tab), teamNote = oldNote ? undefined : teamLineFor(tab), siteNotes = siteNotesFor(tab);
   useEffect(() => { if (menu?.kind === "more" && tab) void articleMenuOpened(tab.id); }, [menu?.kind, tab?.id]);
   // One answer for every place that offers Agent storage (this menu, the page menu, the toolbar menu): the view has a site to show.
   const agentStorageSite = agentSiteOf(tab).kind === "site";
@@ -788,6 +792,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     stops.push(startTeamTakes());
     stops.push(startTeamWants());
     stops.push(startTeamSites());
+    startTeamOld();
     stops.push(startTeamWatches());
     stops.push(startSiteSearches());
     // The shell's top band draws this view's bar (docs/design/browser-chrome-in-topbar.md): it says when, and sends its presses here.
@@ -1746,6 +1751,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
         case "menu:pickPage": if (tab) void pickTab(tab); break;
         case "menu:teamLink": if (tab) askTeamLink(tab); break;
         case "menu:teamWatch": if (tab) askTeamWatch(tab); break;
+        case "menu:oldPage": if (tab) askOldPage(tab); break;
         case "menu:siteNote": if (tab) askSiteNote(tab); break;
         case "menu:sendPage": if (tab) sendPage(tab); break;
         case "menu:walkthrough": if (!walkthroughOn()) setWalkthroughOpen(true); break;
@@ -2032,9 +2038,10 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
       {fileAsk && fileAsk.kind === "file" && <FileBar key={fileAsk.requestId} prompt={fileAsk} host={tabHost} anchored={!perm} tab={tab ?? undefined} evalPage={tab ? (script) => evalIn(tab.id, script) : undefined} anchorPage={tab ? (a) => anchorIn(tab.id, a) : undefined} />}
 
       {/* A teammate put this page on the team reading list. It gives way to anything the page itself is waiting on. */}
+      {oldNote && !showFind && !askAccess[0] && !perm && !fileAsk && changePanel.value !== tab?.id && <LazyTeamOldNote key={`${tab?.id} ${oldNote.id}`} row={oldNote} onDone={() => focusSurface(info?.wvId)} />}
       {teamNote && !showFind && !askAccess[0] && !perm && !fileAsk && changePanel.value !== tab?.id && <LazyTeamPageNote key={`${tab?.id} ${teamNote.id}`} row={teamNote} tabId={tab?.id ?? ""} onDone={() => focusSurface(info?.wvId)} />}
       {/* The team has a note on the whole site. What a teammate says of this very page comes first. */}
-      {siteNotes.length > 0 && !teamNote && !showFind && !askAccess[0] && !perm && !fileAsk && changePanel.value !== tab?.id && <LazyTeamSiteNote key={`${tab?.id} site`} rows={siteNotes} onDone={() => focusSurface(info?.wvId)} />}
+      {siteNotes.length > 0 && !teamNote && !oldNote && !showFind && !askAccess[0] && !perm && !fileAsk && changePanel.value !== tab?.id && <LazyTeamSiteNote key={`${tab?.id} site`} rows={siteNotes} onDone={() => focusSurface(info?.wvId)} />}
       {guideOn.value && guideBegun.value && <LazyGuideBar />}
       <div class={`br-card ${tab?.peek ? "br-peek" : ""} ${mode.value === "native" ? "native" : ""} ${agentDriving ? "agent" : tab?.agent ? "agent-held" : ""}`} data-mini-region="off">
         {tab?.peek && <PeekBar tab={tab} />}
@@ -2197,6 +2204,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
       {teamAsk.value && <LazyTeamPageDialog />}
       {teamLinkAsk.value && <LazyTeamLinkDialog />}
       {teamSiteAsk.value && <LazyTeamSiteDialog />}
+      {teamOldAsk.value && <LazyTeamOldDialog />}
       {teamWatchAsk.value && <LazyTeamWatchDialog />}
       {teamPassageAsk.value && <LazyTeamPassageDialog />}
       {teamWantAsk.value && <LazyTeamWantDialog />}
@@ -2299,6 +2307,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
               {canAskTeamPage(tab) && <MenuItem icon="share" onClick={() => { setMenu(null); if (tab) askTeamPage(tab); }}>Add to team reading list…</MenuItem>}
               {canAskTeamPage(tab) && <MenuItem icon="eye" onClick={() => { setMenu(null); if (tab) askTeamWatch(tab); }}>Watch with the team…</MenuItem>}
               {canAskTeamPage(tab) && <MenuItem icon="link" onClick={() => { setMenu(null); if (tab) askTeamLink(tab); }}>Short link for this page…</MenuItem>}
+              {canAskTeamPage(tab) && <MenuItem icon="history" onClick={() => { setMenu(null); if (tab) askOldPage(tab); }}>This page is out of date…</MenuItem>}
               {canAskTeamPage(tab) && <MenuItem icon="edit" onClick={() => { setMenu(null); if (tab) askSiteNote(tab); }}>Note about this site…</MenuItem>}
               {pickLabel(tab) && <MenuItem icon="star" onClick={() => { setMenu(null); if (tab) void pickTab(tab); }}>{pickLabel(tab)}</MenuItem>}
               <MenuItem icon="users" disabled={walkthroughOn()} onClick={() => { setMenu(null); setWalkthroughOpen(true); }}>Live walkthrough…</MenuItem>
