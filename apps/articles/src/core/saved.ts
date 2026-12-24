@@ -6,6 +6,7 @@ import { isPictureData } from "./bytes";
 import { fetchPicture } from "./fetchPage";
 import { hash } from "./hash";
 import { fail, type Ctx } from "./net";
+import { willChange } from "./search";
 import { all, change, del, deletePictures, get, KEPT_DAYS, keptPageKey, PREFIX, set, type Kept, type StoredPage, type StoredPost } from "./store";
 import { cutAtWord, fold } from "./text";
 import { KEYS, LIMITS, type Block, type SavedBody } from "./types";
@@ -46,6 +47,7 @@ export async function putPage(ctx: Ctx, input: PutInput): Promise<{ page: Stored
     picturesFound: Math.max(want.length, typeof found === "number" && Number.isInteger(found) && found >= 0 ? Math.min(found, 10_000) : 0),
     ...(want.length ? { pending: true, want } : {}), ...(from ? { from } : {}), ...(input.auto === true ? { auto: true } : {}),
   };
+  await willChange(ctx, `p:${id}`);
   // The old copy goes, and so does one removed earlier: its pictures belong to other blocks.
   await deletePictures(ctx, id);
   await del(ctx, keptPageKey(id));
@@ -131,15 +133,10 @@ export async function finishPage(ctx: Ctx, id: string): Promise<StoredPage> {
   return done;
 }
 
-/** For looking: small letters, no accents. */
-const plain = (s: string): string => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-
-/** Saved pages, newest first, that have every word of `query` in their title, site or first lines. `bytes` is what all of them take. */
-export async function searchPages(ctx: Ctx, query = ""): Promise<{ pages: StoredPage[]; bytes: number }> {
+/** Saved pages, newest first, and the bytes that all of them take. */
+export async function listPages(ctx: Ctx): Promise<{ pages: StoredPage[]; bytes: number }> {
   const pages = (await pageList(ctx)).sort((a, b) => b.savedAt - a.savedAt);
-  const words = plain(query.slice(0, 200)).split(/\s+/).filter(Boolean);
-  const hit = (p: StoredPage) => { const text = plain(`${p.title}\n${p.site}\n${p.excerpt}\n${p.byline ?? ""}`); return words.every((w) => text.includes(w)); };
-  return { pages: words.length ? pages.filter(hit) : pages, bytes: pages.reduce((sum, p) => sum + (p.bytes || 0), 0) };
+  return { pages, bytes: pages.reduce((sum, p) => sum + (p.bytes || 0), 0) };
 }
 
 export async function getPage(ctx: Ctx, id: string): Promise<{ page: StoredPage; body: SavedBody }> {
@@ -176,6 +173,7 @@ export async function restorePage(ctx: Ctx, id: string): Promise<StoredPage> {
   const kept = await get<Kept<StoredPage>>(ctx, keptPageKey(id));
   if (!kept || Date.now() - kept.keptAt > KEPT_DAYS * 86_400_000) throw fail("not_found", `This page was removed more than ${KEPT_DAYS} days ago, so it cannot be put back.`);
   if ((await pageList(ctx)).length >= LIMITS.savedPages) throw fail("conflict", `You have ${LIMITS.savedPages} saved pages, which is the most Articles can keep. Remove one first.`);
+  await willChange(ctx, `p:${id}`);
   await set(ctx, KEYS.saved(id), kept.it);
   await del(ctx, keptPageKey(id));
   await markPost(ctx, kept.it.from, id, true);

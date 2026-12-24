@@ -826,15 +826,10 @@
     {
       "id": "articles.saved.list.v1",
       "title": "List saved pages",
-      "description": "Saved pages, newest first, all of them or those with every word of query in their title, site or first lines, and the room all of them take. Only for the person, never for an agent.",
+      "description": "Saved pages, newest first, and the room all of them take. Only for the person, never for an agent.",
       "input": {
         "type": "object",
-        "properties": {
-          "query": {
-            "type": "string",
-            "description": "Words to look for"
-          }
-        }
+        "properties": {}
       },
       "output": {
         "type": "object",
@@ -1018,6 +1013,83 @@
         },
         "required": [
           "page"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "articles.search.v1",
+      "title": "Search articles",
+      "description": "Looks in the text of saved pages and of the posts of the sites you follow for every word of query (as the start of a word, or in quotes as it stands). Answers what it found in a moment, best first, each with the line where the words stand; with more it goes on. Reads what is on this device and asks no site. Only for the person, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Words to look for"
+          },
+          "more": {
+            "type": "object",
+            "description": "Where to go on, from the answer before"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "found": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "A post or saved page: its kind, id, site, title, date, how well it fits, and the line where the words stand."
+            }
+          },
+          "more": {
+            "type": "object",
+            "description": "Handed back to go on"
+          },
+          "looking": {
+            "type": "boolean",
+            "description": "It has not looked everywhere yet"
+          },
+          "over": {
+            "type": "boolean",
+            "description": "There is more than it can show"
+          },
+          "short": {
+            "type": "boolean",
+            "description": "Some posts have only their first lines here"
+          }
+        },
+        "required": [
+          "found"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "articles.search.ready.v1",
+      "title": "Get ready to search",
+      "description": "Makes what is kept quick to search, a little in each call. Searching works without it, only slower. Only for the person, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "left": {
+            "type": "boolean",
+            "description": "There is more to do"
+          }
+        },
+        "required": [
+          "left"
         ]
       },
       "sideEffect": "local",

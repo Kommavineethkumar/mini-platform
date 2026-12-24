@@ -11,13 +11,14 @@ import { fetchPage, fetchPicture } from "./core/fetchPage";
 import { findFeeds } from "./core/find";
 import { fail } from "./core/net";
 import { refresh } from "./core/refresh";
-import { dropAuto, fetchMissing, waits, finishPage, getPage, putPage, putPicture, readTo, removePage, restorePage, searchPages } from "./core/saved";
+import { dropAuto, fetchMissing, waits, finishPage, getPage, putPage, putPicture, listPages, readTo, removePage, restorePage } from "./core/saved";
+import { catchUp, getReady, search } from "./core/search";
 import { keptLines, writeLine } from "./core/short";
 import { follow, restoreSite, syncSchedule, unfollow, updateSite } from "./core/sites";
-import { change, eachPosts, followedBy, FRESH, get, postsOf, publicPage, publicPost, publicSite, siteList, sweep, syncFresh, type FreshSite, type StoredPost } from "./core/store";
-import { ARTICLES_APP, BROWSER_APP, KEYS, type Actions, type Post, type PostBody } from "./core/types";
+import { change, eachPosts, followedBy, FRESH, get, postsOf, publicPage, publicPost, publicSite, siteList, sweep, syncFresh, type FreshSite, type StoredPage, type StoredPost } from "./core/store";
+import { ARTICLES_APP, BROWSER_APP, KEYS, type Actions, type Post, type PostBody, type SavedPage } from "./core/types";
 import { newWidget } from "./core/widgets";
-import { newScreen, savedScreen } from "./launcherScreen";
+import { foundPages, LAUNCHER_ROWS, newScreen, savedScreen } from "./launcherScreen";
 import { undoFollow, undoRemove, undoUnfollow } from "./undo";
 
 type All = { [K in keyof Actions]: Actions[K] } & {
@@ -49,11 +50,25 @@ async function quietly(ctx: WorkerCtx, what: string, run: () => Promise<unknown>
   try { await run(); } catch (e) { ctx.log(what, String((e as Error)?.message ?? e)); }
 }
 
+/** What was just kept or changed can be searched at once. What does not get done in time is marked, and done later. */
+const searchable = (ctx: WorkerCtx, ms: number): Promise<void> => quietly(ctx, "words", () => catchUp(ctx, Date.now() + ms));
+/** One call looks for so long; the next one goes on. Short, so that opening an article never waits for a search. */
+const SEARCH_MS = 180, READY_MS = 250;
+/** Mini's launcher waits for a screen for 10 seconds. This much is only needed before the words of all pages are kept. */
+const LAUNCHER_MS = 2500;
+
 const following = async (ctx: WorkerCtx): Promise<boolean> => (await siteList(ctx)).length > 0;
 /** The widget as it is now, where it is on screen. */
 const pushWidget = (ctx: WorkerCtx): Promise<void> => quietly(ctx, "widget not updated", async () => {
   if (ctx.widgets) await ctx.widgets.update("new", newWidget((await get<Record<string, FreshSite>>(ctx, FRESH)) ?? {}, await following(ctx)));
 });
+
+/** The saved pages a search finds, best first, with the line where the words stand. Mini's launcher asks once and waits. */
+async function searchSaved(ctx: WorkerCtx, query: string): Promise<{ page: SavedPage; line?: string }[]> {
+  const { found } = await search(ctx, { query }, { until: Date.now() + LAUNCHER_MS, pages: true, shown: LAUNCHER_ROWS });
+  const values = found.length ? (await ctx.cap<{ values?: Record<string, StoredPage> }>("storage.kv", "getMany", { keys: found.map((f) => KEYS.saved(f.id)) }))?.values ?? {} : {};
+  return found.flatMap((f) => { const page = values[KEYS.saved(f.id)]; return page ? [{ page: publicPage(page), ...(f.line ? { line: f.line } : {}) }] : []; });
+}
 
 /** Everything under New now, newest first, with the posts in `keep` though they were read. */
 async function newPosts(ctx: WorkerCtx, siteIds: string[], keep: ReadonlySet<string> = new Set()): Promise<Post[]> {
@@ -72,7 +87,7 @@ export default defineWorker<All>({
   async "articles.site.follow.v1"(input, ctx) {
     allowed(ctx, true);
     const { site, made } = await follow(ctx, input);
-    if (made) await pushWidget(ctx);
+    if (made) { await pushWidget(ctx); await searchable(ctx, 500); }
     return { site: publicSite(site), ...(made ? { undo: undoFollow(site) } : {}) };
   },
 
@@ -90,6 +105,7 @@ export default defineWorker<All>({
     allowed(ctx);
     const site = await restoreSite(ctx, idOf(input?.id));
     await pushWidget(ctx);
+    await searchable(ctx, 500);
     return { site: publicSite(site) };
   },
 
@@ -104,10 +120,12 @@ export default defineWorker<All>({
     allowed(ctx);
     const out = await refresh(ctx, { ...(input?.id !== undefined ? { id: idOf(input.id) } : {}), force: input?.force === true });
     if (out.added) await pushWidget(ctx);
+    await searchable(ctx, 3000);
     if (input?.id === undefined) {
       // A check with nobody waiting for it is the time to tidy up, and to put back an hourly check that is not there.
       await quietly(ctx, "sweep", () => sweep(ctx));
       await quietly(ctx, "copies", () => dropAuto(ctx));
+      if (input?.force !== true) await quietly(ctx, "words", () => getReady(ctx, Date.now() + 800));
       await quietly(ctx, "schedule", async () => syncSchedule(ctx, await following(ctx)));
     }
     return out;
@@ -193,6 +211,7 @@ export default defineWorker<All>({
     // The Browser saves the page in front of the person; which post that is a copy of is for Articles to say.
     const { fromPost, auto, ...page } = input;
     const put = await putPage(ctx, { ...page, ...(isBrowser(ctx) ? {} : { ...(fromPost ? { fromPost } : {}), ...(auto ? { auto } : {}) }) });
+    await searchable(ctx, 500);
     return { page: publicPage(put.page), replaced: put.replaced };
   },
 
@@ -212,9 +231,9 @@ export default defineWorker<All>({
     return { page: publicPage(await finishPage(ctx, id)) };
   },
 
-  async "articles.saved.list.v1"(input, ctx) {
+  async "articles.saved.list.v1"(_input, ctx) {
     allowed(ctx);
-    const { pages, bytes } = await searchPages(ctx, typeof input?.query === "string" ? input.query : "");
+    const { pages, bytes } = await listPages(ctx);
     return { pages: pages.map(publicPage), bytes };
   },
 
@@ -239,7 +258,19 @@ export default defineWorker<All>({
 
   async "articles.saved.restore.v1"(input, ctx) {
     allowed(ctx);
-    return { page: publicPage(await restorePage(ctx, idOf(input?.id))) };
+    const page = await restorePage(ctx, idOf(input?.id));
+    await searchable(ctx, 500);
+    return { page: publicPage(page) };
+  },
+
+  async "articles.search.v1"(input, ctx) {
+    allowed(ctx);
+    return search(ctx, input ?? { query: "" }, { until: Date.now() + SEARCH_MS });
+  },
+
+  async "articles.search.ready.v1"(_input, ctx) {
+    allowed(ctx);
+    return { left: !(await getReady(ctx, Date.now() + READY_MS)) };
   },
 
   async "articles.widget.new.v1"(input, ctx) {
@@ -258,6 +289,6 @@ export default defineWorker<All>({
   async "articles.launcher.saved.v1"(input, ctx) {
     allowed(ctx);
     const query = typeof input?.query === "string" ? input.query : "";
-    return savedScreen((await searchPages(ctx, query)).pages.filter((p) => !p.auto), query);
+    return query.trim() ? foundPages(await searchSaved(ctx, query), query) : savedScreen((await listPages(ctx)).pages.filter((p) => !p.auto));
   },
 });

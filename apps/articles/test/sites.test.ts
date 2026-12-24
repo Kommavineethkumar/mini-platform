@@ -156,7 +156,8 @@ describe("unfollowing", () => {
     f.store.set(`keptsite:${site.id}`, { ...kept, keptAt: Date.now() - 31 * DAY });
     await expect(f.worker["articles.site.restore.v1"]({ id: site.id }, f.ctx)).rejects.toMatchObject({ code: "not_found" });
     await f.worker["articles.refresh.v1"]({}, f.ctx);
-    expect([...f.store.keys()]).toEqual(["fresh"]);
+    expect([...f.store.keys()].filter((k) => !k.startsWith("words1"))).toEqual(["fresh"]);
+    expect([...f.store.keys()].filter((k) => k.startsWith("words1:s:"))).toEqual([]);
   });
 });
 

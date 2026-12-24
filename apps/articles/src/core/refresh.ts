@@ -6,6 +6,7 @@ import { ACCEPT_FEED, datesOf } from "./find";
 import { hash } from "./hash";
 import { ACCEPT_PAGE, LOST_AFTER, pageNews, pageRest } from "./pageCheck";
 import { postsFromPage } from "./pagePosts";
+import { willChange } from "./search";
 import { ask, CANNOT_READ_LETTERS, NO_POSTS, PAGE_CHANGED, refusal, SiteProblem, textOfAnswer, type Ctx } from "./net";
 import { change, deletePosts, set, siteList, syncFresh, type StoredPost, type StoredSite } from "./store";
 import { KEYS, LIMITS } from "./types";
@@ -79,6 +80,7 @@ export async function takePosts(ctx: Ctx, siteId: string, feed: ParsedFeed, o: {
     const kept = new Set(list.slice(0, LIMITS.bodiesPerSite).map((p) => p.id));
     // The texts go in before the list that names them, so a call cut off here is made good by the next check.
     const write = [...bodies].filter(([id, t]) => kept.has(id) && t.html);
+    await willChange(ctx, `s:${siteId}`, write.map(([id]) => id));
     for (let i = 0; i < write.length; i += AT_ONCE) {
       await Promise.all(write.slice(i, i + AT_ONCE).map(([id, t]) => set(ctx, KEYS.body(siteId, id), { html: t.html, ...(t.cut ? { cut: true } : {}) })));
     }
