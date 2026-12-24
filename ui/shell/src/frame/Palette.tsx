@@ -17,7 +17,7 @@ import { activeChordHints, rowWantsKey, shortcutOs } from "../state/shortcuts";
 import { DEFAULT_KEYS, GO_TO_OPEN, formatChord, platformKeys } from "../state/shortcutsModel";
 import { api } from "../api/client";
 import { frameById, framesOf } from "./bridge";
-import { SCOPE_KINDS, groupByKind, pinCommandTitleMatch, rankItems, recentItems, scoreItem, usageCounts, type PaletteItem, type PaletteKind, type Scope } from "../state/rank";
+import { SCOPE_KINDS, groupByKind, namedInFull, pinCommandTitleMatch, rankItems, recentItems, scoreItem, usageCounts, type PaletteItem, type PaletteKind, type Scope } from "../state/rank";
 import { humanize, initialValues, schemaToFields, type Field, type FormValues } from "../state/schema";
 import { getPages } from "../state/pages";
 import { activeWorkspaceId, agentApp, appById, catalogVersion, contexts, focused, focusView, itemTitle, layout, maxPanes, navigate, openCore, openView, paletteOpen, palettePress, paletteRow, paletteSeed,  resolvedTheme, failToast, toast, apps, phoneMode, winH, winW } from "../state/store";
@@ -1092,8 +1092,13 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if ("goals" in ranked && ranked.goals?.length) gs = withGoals(gs, ranked.goals, q);
     // The selection's rows, then the pinned ones, lead after the calculation and quicklinks.
     const lead: PaletteGroup[] = offers.length ? [{ kind: "view", key: PLACES_GROUP_KEY, title: "Look in one place", items: offerRows(offers) }] : [];
-    // Plain words for the pane's verbs lead: what was typed names one of the pane's own verbs and what it acts on.
-    if ("words" in ranked && ranked.words?.length) lead.push({ kind: "action", key: WORDS_GROUP_KEY, title: `In ${paneApp}, with your words`, items: ranked.words });
+    // Plain words for the pane's verbs lead: what was typed names one of the pane's own verbs and what it acts on. When it is
+    // some row's whole title ("open trash" in the Editor is Files' Open Trash), that row leads and these follow it.
+    if ("words" in ranked && ranked.words?.length) {
+      const words: PaletteGroup = { kind: "action", key: WORDS_GROUP_KEY, title: `In ${paneApp}, with your words`, items: ranked.words };
+      if (namedInFull(gs[0]?.items[0], q)) gs = [gs[0]!, words, ...gs.slice(1)];
+      else lead.push(words);
+    }
     if ("sel" in ranked && ranked.sel?.length) lead.push({ kind: "agent", key: SELECTION_GROUP_KEY, title: "With the selected text", items: ranked.sel });
     const suggestedFirst = "suggested" in ranked ? ranked.suggested?.[0] : undefined;
     if (suggestedFirst && "suggested" in ranked && ranked.suggested) lead.push({ kind: suggestedFirst.kind, key: SUGGESTED_GROUP_KEY, title: "Suggested", items: ranked.suggested });

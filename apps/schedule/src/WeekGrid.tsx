@@ -20,6 +20,7 @@ import type { Ghost } from "./weekBlocks";
 import { REPLACED, countedKeys, placeSig } from "./gridMotion";
 import type { TimeMark } from "./whichTime";
 import { CANT, askSaid, askWords, hasOthers, type Turnout } from "./replies";
+import { YOU_LEAD } from "./turns";
 
 export const HOUR_PX = 56;
 const STEP = 15;
@@ -71,6 +72,8 @@ export interface WeekGridProps {
   turnout?: ((o: Occurrence) => Turnout | undefined) | undefined;
   /** Blocks being chosen and not added yet ("Block out my week"): drawn where they would be, and the first one brought into sight. */
   planned?: readonly Ghost[] | undefined;
+  /** This person leads it (turns.ts). */
+  leads?: ((o: Occurrence) => boolean) | undefined;
   /** The whole grid, for the settle when another view takes its place. */
   rootRef?: Ref<HTMLDivElement>;
   /** The search in the header: what it leaves is another set of events, not a changed one. */
@@ -103,7 +106,7 @@ function Load({ of: load }: { of: DayLoad | undefined }) {
   );
 }
 
-export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, sharedMilestones, now, hour12, readOnly, solo, draftAudience, onOpen, onOpenItem, onCreate, onChange, onTimingConflict, secondClock, loads, turnout, rootRef, search = "", ghosts, planned, onLeaveOut, taskSaid }: WeekGridProps) {
+export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, sharedMilestones, now, hour12, readOnly, solo, draftAudience, onOpen, onOpenItem, onCreate, onChange, onTimingConflict, secondClock, loads, turnout, leads, rootRef, search = "", ghosts, planned, onLeaveOut, taskSaid }: WeekGridProps) {
   const entries = useMemo(() => (ghosts?.length ? [...events, ...ghosts] : events), [events, ghosts]);
   const proposed = useMemo(() => new Set(ghosts?.map((g) => g.id)), [ghosts]);
   /** How many events a day's column holds: what is only proposed is not one. */
@@ -348,7 +351,8 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, s
     const cant = who?.mine?.answer === "no";
     const coming = who && who.coming !== null && hasOthers(who) ? `${who.coming} coming` : null;
     // The marks are drawn as icons; what they mean is in the label, so the grid never says it with a symbol alone.
-    const said = [repeatSaid(v), occ.private ? "only you can see it" : null, v.live ? "live in Mini" : null, task?.words.toLowerCase() ?? null, other ? spanIn(v, other, hour12) : null, coming, cant ? CANT.toLowerCase() : null, asks && who ? askSaid(who) : null].filter(Boolean);
+    const leading = status !== "past" && !!leads?.(occ);
+    const said = [leading ? "you lead this one" : null, repeatSaid(v), occ.private ? "only you can see it" : null, v.live ? "live in Mini" : null, task?.words.toLowerCase() ?? null, other ? spanIn(v, other, hour12) : null, coming, cant ? CANT.toLowerCase() : null, asks && who ? askSaid(who) : null].filter(Boolean);
     const marks = [repeatSaid(v), occ.private ? "Only me" : null, v.live ? "Live in Mini" : null].filter(Boolean);
     return (
       <div
@@ -396,7 +400,7 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, s
           {size === "md" && asks && who && <span class="ev-ask"><Icon name="mail" size={11} /><span class="t">{askWords(who)}</span></span>}
           {ghost && size === "md" && <span class="ev-meta">Proposed</span>}
           {task && size === "md" && <span class="ev-meta task-said">{task.words}</span>}
-          {size === "md" && !ghost && <span class="ev-meta">{[status === "live" ? "Live now" : null, cant ? CANT : null, coming, solo && people === 1 ? null : `${v.host.name}${people > 1 ? ` + ${people - 1}` : ""}`, ...marks].filter(Boolean).join(" · ")}</span>}
+          {size === "md" && !ghost && <span class="ev-meta">{[status === "live" ? "Live now" : null, leading ? YOU_LEAD : null, cant ? CANT : null, coming, solo && people === 1 ? null : `${v.host.name}${people > 1 ? ` + ${people - 1}` : ""}`, ...marks].filter(Boolean).join(" · ")}</span>}
         </button>
         {!locked && !ghost && !b.continuesAfter && (
           <div
