@@ -103,6 +103,8 @@ describe("showing an app to the team", () => {
     expect(sinceSeen({ at: 9, mine: false }, [{ ...mine, mine: false }, back], 6)).toEqual({ replies: 0, version: true });
     expect(sinceSeen({ at: 9, mine: false }, [mine, back], undefined)).toEqual({ replies: 0, version: false });
     expect(shelfLine(card, { all: 2, fresh: 0, good: 0, versions: 0, since: { replies: 1, version: true } })).toBe("Asha · new version just now · 1 new reply");
+    // What is new stands alone: with the rest of it, the line did not fit the card.
+    expect(shelfLine(card, { all: 3, fresh: 0, good: 1, versions: 1, since: { replies: 0, version: true } })).toBe("Asha · new version just now");
     const idea: TeamApp = { key: "k2", name: "Habits", about: "", by: "Ben", mine: false, at: 9, number: 2, version: "w", question: "" };
     expect(teamNews([c], [good], 5, [idea])).toBe("Ben suggests a version of this app.");
     expect(teamNews([], [], 5, [idea, { ...idea, by: "Chen" }])).toBe("Your team suggests 2 versions of this app.");
