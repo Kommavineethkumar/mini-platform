@@ -74,7 +74,7 @@ try {
     const c = f2.locator(".rc-card", { has: f2.locator(".title", { hasText: "E2E recipe" }) });
     await c.hover();
     await c.locator('button:has-text("Preview")').click();
-    await f2.click('aside button:has-text("Edit")');
+    await f2.click('aside button[aria-label="More for this recipe"]'); await f2.click('[role="menuitem"]:has-text("Edit")');
     await f2.fill('aside input[placeholder="One line on what it does"]', "Edited by the e2e");
     await f2.click('aside button:has-text("Save")');
     await f2.waitForSelector("text=Edited by the e2e");
@@ -127,7 +127,7 @@ try {
     await frame.click('button:has-text("Recipes")');
     await frame.click('[aria-label="Category"] button:has-text("Yours")');
     await hoverBtn("Doomed", "Preview");
-    await frame.click('aside button:has-text("Edit")');
+    await frame.click('aside button[aria-label="More for this recipe"]'); await frame.click('[role="menuitem"]:has-text("Edit")');
     // Cancel keeps it.
     await frame.click('aside button:has-text("Delete recipe")');
     await frame.waitForSelector('.mini-dialog >> text=The routine that runs it is paused');
@@ -147,7 +147,7 @@ try {
     await frame.click('button:has-text("Recipes")');
     await frame.click('[aria-label="Category"] button:has-text("All")');
     await hoverBtn("Daily standup note", "Preview");
-    await frame.click('aside button:has-text("Edit")');
+    await frame.click('aside button[aria-label="More for this recipe"]'); await frame.click('[role="menuitem"]:has-text("Edit")');
     await frame.waitForSelector('aside button:has-text("Save")');
     assert.equal(await frame.locator('aside button:has-text("Delete recipe")').count(), 0);
     await frame.click('aside button:has-text("Cancel")');
