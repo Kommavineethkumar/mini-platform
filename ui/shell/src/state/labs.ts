@@ -1512,7 +1512,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "rim",
     name: "Light on busy panes",
-    sentence: "Orange means the pane is working, blue that it waits on you, green that it listens, each with its own small mark. The light goes out while you are Presenting, sharing or away, and keeps still with reduced motion.",
+    sentence: "A thin line in the pane's header: orange means the pane is working, blue that it waits on you, green that it listens, each with its own small mark. It goes out while you are Presenting, sharing or away.",
     where: "Pane headers, or the top bar when one view fills the window; the command bar: \"Light on busy panes\"",
     switch: { kind: "core", key: "labs.rim" },
     place: "panes",
