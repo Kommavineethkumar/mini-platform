@@ -335,7 +335,7 @@ export function ActivityPage(props: PageProps) {
             ["Who", `${actorLabel(selected.actor, names)}${actorSub(selected.actor, names) ? ` · ${actorSub(selected.actor, names)}` : ""}`],
             ...(selected.appId ? [["App", names[selected.appId] ?? appWords(selected.appId)] as [string, any]] : []),
             ["Result", why?.pill ?? resultView(selected).text],
-            ...(workspaceName(tree.data ?? undefined, selected.context?.workspace) ? [["Workspace", workspaceName(tree.data ?? undefined, selected.context?.workspace)] as [string, any]] : []),
+            ...((repeats.get(selected.id)?.workspaces.length ?? 0) > 1 ? [["Workspaces", String(repeats.get(selected.id)!.workspaces.length)] as [string, any]] : workspaceName(tree.data ?? undefined, selected.context?.workspace) ? [["Workspace", workspaceName(tree.data ?? undefined, selected.context?.workspace)] as [string, any]] : []),
             ...(selOrigin ? [["Called from", <span data-call-origin={selOrigin.kind}>{selOrigin.words}</span>] as [string, ComponentChildren]] : []),
           ]} />
           {selCall && (

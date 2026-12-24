@@ -82,9 +82,9 @@ export function TeamGroups({ viewerId, heading, rows, only, words }: { viewerId?
                       const chosenBy = isChosen ? `Chosen by ${chosen.mine ? "you" : chosen.by.name || "someone"}` : "";
                       return (
                         <li key={p.id} class={isChosen ? "tg-chosen" : undefined}>
-                          <button type="button" class="lnk tg-lnk" onKeyDown={rowKey} title={[p.url, `Shared by ${p.mine ? "you" : p.by.name || "a teammate"}`, chosenBy, pickedWords(at)].filter(Boolean).join("\n")} onClick={() => void openTeamGroupPage(x, p.url)}>
+                          <button type="button" class="lnk tg-lnk" onKeyDown={rowKey} title={[p.url, p.quote && `“${p.quote}”`, `Shared by ${p.mine ? "you" : p.by.name || "a teammate"}`, chosenBy, pickedWords(at)].filter(Boolean).join("\n")} onClick={() => void openTeamGroupPage(x, p)}>
                             <SiteTile url={p.url} title={name} />
-                            <span class="ti" dir="auto"><Found text={name} words={words} /></span>
+                            <span class="ti" dir="auto"><Found text={name} words={words} />{p.quote && <span class="tg-quote">{`“${p.quote}”`}</span>}</span>
                             {isChosen && <span class="tg-mark"><Icon name="check" size={12} />{chosenBy}</span>}
                             <span class="ho">{[pickedWords(at) || (p.mine ? "You" : p.by.name || "A teammate"), placeOf(p.url, name)].filter(Boolean).join(" · ")}</span>
                           </button>

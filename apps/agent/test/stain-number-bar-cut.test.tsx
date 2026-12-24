@@ -82,12 +82,12 @@ describe("a sub-agent at work, with no run named", () => {
   it("is quoted by its step's title with the digits the engine's cut left hidden, read against the task", () => {
     const s = state({ "run-a": parent([{ id: "sub-4", task: SPACED_TASK, title: SPACED_TITLE }]) });
     const r = dry(s, "run.cancel");
-    expect(r.run.detail[0]).toBe("With no run named, the Agent takes the newest run going: the sub-agent working on “Explore · Book the two of us on the Sunday ferry by card ••…”.");
+    expect(r.run.detail[0]).toBe("With no run named, the Agent takes the newest run going: the helper working on “Explore · Book the two of us on the Sunday ferry by card ••…”.");
     expect(r.run.detail.join("\n")).not.toMatch(/card \p{Nd}/u);
     expect(dry(s, "run.pause").run.detail[0]).toContain("card ••…”, not the run itself.");
     // A step whose input keeps no task is quoted masked as before.
-    const bare = state({ "run-a": { ...parent([{ id: "sub-4", task: SPACED_TASK, title: SPACED_TITLE }]), steps: [{ kind: "tool", status: "running", virtual: "delegate", subRunId: "sub-4", title: "Sub-agent · Pay card 4242 4242 4242 4242", startedAt: 2 }] } });
-    expect(dry(bare, "run.cancel").run.detail[0]).toContain("“Sub-agent · Pay card •••• 4242”");
+    const bare = state({ "run-a": { ...parent([{ id: "sub-4", task: SPACED_TASK, title: SPACED_TITLE }]), steps: [{ kind: "tool", status: "running", virtual: "delegate", subRunId: "sub-4", title: "Helper · Pay card 4242 4242 4242 4242", startedAt: 2 }] } });
+    expect(dry(bare, "run.cancel").run.detail[0]).toContain("“Helper · Pay card •••• 4242”");
   });
 });
 

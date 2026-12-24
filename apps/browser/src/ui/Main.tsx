@@ -3,7 +3,7 @@ import { computed, effect, signal, untracked, useComputed } from "@preact/signal
 import type { ReaderLinks } from "./ReaderLink";
 import { readerFinder } from "../typesetFind";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, Chip, Icon, IconButton, MenuItem, MenuSep, Pill, Spinner, formatShortcut, isApplePlatform, useListMotion } from "@mini/kit";
+import { Banner, Button, Chip, Icon, IconButton, MenuItem, MenuSep, Pill, Spinner, formatShortcut, isApplePlatform, useListMotion, useMakeApp } from "@mini/kit";
 import { isHistoryShortcut } from "../core/history";
 import { isReadable, type Article } from "../core/reader";
 import { bookmarkAddressTaken, findBookmark } from "../core/bookmarks";
@@ -38,6 +38,7 @@ import { laterReading, learnArticle, markTabRead, saveTabForLater, startReadLate
 import { closeRewrite, openRewrite, rewriteFor } from "../rewrite";
 import { cancelDownload, downloads, downloadsUnseen, dismissToast, forgetAnswer, forgetSiteAnswers, prompts, queuePrompt, permissionSiteKey, sitePerms, toasts } from "../live";
 import { activeTab, bm, bookmarks, dispatch, history, homeUrl, instanceId, mutateBookmarks, ready, readSavedPublicTab, refreshTabs, searchChoice, settings, tabs, uid, wakeSnoozed } from "../state";
+import { noteReturned } from "../startUpdates";
 import { dropWakeScheduleIfIdle, handleSidebarCommand, registerSidebarCommands, startSidebarPublisher } from "../sidebar";
 import { activate, closedCount, closedList, closeTab, copyAndToast, loadClosed, newTab, openFolderAsGroup, openTab, openToolTab, reopenClosedGroup, reopenClosedTab, reopenClosedWindow, switchableTabs } from "../tabActions";
 import { elementView } from "../elementView";
@@ -137,6 +138,7 @@ const LazyCardPartsBar = lazyModule(() => import("./CardPartsBar").then((m) => m
 const LazySiteCardDialog = lazyModule(() => import("./SiteCardDialog").then((m) => m.SiteCardDialog));
 const LazyDesignPickDialog = lazyModule(() => import("./DesignPickDialog").then((m) => m.DesignPickDialog));
 const LazySiteSearches = lazyModule(() => import("./SiteSearches").then((m) => m.SiteSearchesDialog));
+const LazyPageFilesDialog = lazyModule(() => import("./PageFilesDialog").then((m) => m.PageFilesDialog));
 const LazyPageTablesDialog = lazyModule(() => import("./PageTablesDialog").then((m) => m.PageTablesDialog));
 const LazyDownloadsPopover = lazyModule(() => import("./Downloads").then((m) => m.DownloadsPopover));
 import { AskedFromNote, AuthDialog, FileBar, PageDialog, PermissionBar, TaskPermissions } from "./Prompts";
@@ -179,6 +181,7 @@ import { PipItem } from "./PipItem";
 import { noticeMark, noticesOn } from "../noticesLab";
 import { PageActions } from "./PageActions";
 import { openKeptAbout } from "../keptAbout";
+import { canTakeFiles, filesTab } from "../pageFiles";
 import { articleMenuOpened, canFollow, followSite } from "../articles";
 import { readPageAloud } from "../readAloud";
 import { OPEN_PDF_ITEM, OPEN_PDF_LABEL, openPdfInReader, pdfInTab } from "../openPdf";
@@ -210,6 +213,8 @@ import { HandsLayer } from "./HandsLayer";
 import { downloadStatus, inProgress } from "../core/downloads";
 import { followDownloads } from "../downloadActivity";
 import { DownloadLanding } from "./Landing";
+import { SavingFiles } from "./SavingFiles";
+import { FILES_ITEM, FILES_LABEL } from "../core/toolbar";
 import { mayTranslate, translateOn, translateTab } from "../translateLab";
 import { miniIsDark, watchDarkPages } from "../darkPagesLab";
 import { DarkPageItem, DarkPageSection, darkOffer, setDarkPage } from "./DarkPageItem";
@@ -534,8 +539,11 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
   const stopped = !!blockedInfo || !!warnedInfo;
   const covered = !!internal || !!rd || !!waits;
   const engInfo = activeEngine.value;
+  const makeApp = useMakeApp();
   const canTables = !stopped && canTakeTables(tab, info, engInfo);
   const canTake = !stopped && canCollect(tab, info, engInfo);
+  // With the Labs switch for Save what's on this page on, that row does this job (into a folder of its own), so only one of the two shows.
+  const canFiles = !stopped && !canTake && canTakeFiles(tab, info, engInfo);
   const siteSearchLabel = !stopped && canAddSite(tab) ? siteMenuLabel(tab.url) : undefined;
   const badge = web ? badgeFor(engInfo, currentEngine.value) : null;
   // Labs, The extension-shaped hole: the dashed piece on a store listing (browse.html#extensions). Its panel closes
@@ -766,7 +774,9 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     }));
     const live = liveTabs(async () => {
       await refreshTabs();
-      for (const back of await wakeSnoozed()) mini.ui.toast(`${titleOf(back)} is back`);
+      const back = await wakeSnoozed();
+      noteReturned(back); // the new tab page names them until they are looked at
+      for (const t of back) mini.ui.toast(`${titleOf(t)} is back`);
       void dropWakeScheduleIfIdle();
     }, () => tabSummary(tabs.value.tabs).snoozed.map((t) => t.snoozedUntil));
     const offStorage = mini.on("storage.changed", (event) => {
@@ -1445,11 +1455,13 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     liveCard: siteCardsOn.value && !!tab && mayHaveCard(tab),
     lassoRegion: !!tab && canLassoRegion(tab),
     followSite: canFollow(tab),
+    makeApp,
     openPdf: !!pdfInTab(tab),
     markPage: markupOn.value && mode.value !== "iframe" && !!tab && canLassoRegion(tab),
     makeGuide: guideOn.value && mode.value !== "iframe" && !!tab && canLassoRegion(tab),
     collect: canTake,
     tables: canTables,
+    files: canFiles,
     siteSearch: siteSearchLabel,
     canSnooze: !!tab && !tab.agent && !tab.private,
     snoozed: snoozed.map((t) => ({ id: t.id, title: titleOf(t), until: snoozeLabel(t.snoozedUntil!) })),
@@ -1599,6 +1611,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
         case "menu:makeGuide": if (tab) makeGuide(tab.id); break;
         case "menu:collect": if (tab) collectFrom(tab.id); break;
         case TABLES_ITEM: if (tab && canTables) tablesTab.value = tab.id; break;
+        case FILES_ITEM: if (tab && canFiles) filesTab.value = tab.id; break;
         case SITE_SEARCH_ITEM: if (tab && siteSearchLabel) siteSearchPanel.value = { view: "page", tabId: tab.id }; break;
         case KEPT_ABOUT_ITEM: if (tab) openKeptAbout(tab.id); break;
         case READ_ALOUD_ITEM: if (tab) void readPageAloud(tab.id); break;
@@ -1949,6 +1962,8 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
 
       {/* Downloads land (Labs): a finished download lands here, under the page, with the shelf. Nothing with the switch off. */}
       <DownloadLanding />
+      {/* Save files from this page: how it is going, in one line. */}
+      <SavingFiles onDownloads={() => runCommand("browser.downloads")} />
 
       {mode.value === "iframe" && web && !standalone && !offscreenTab && !previewNoteDismissed && !visibleNote && !tabsNoteOffer.value && (() => {
         const alt = engineList.value.find((e) => e.available && !e.builtIn);
@@ -2077,6 +2092,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
             {tab && mode.value !== "iframe" && guideOn.value && canLassoRegion(tab) && <MenuItem icon="list" onClick={() => { setMenu(null); makeGuide(tab.id); }}>Make a how-to guide…</MenuItem>}
             {tab && canTake && <MenuItem icon="folder" onClick={() => { setMenu(null); collectFrom(tab.id); }}>Save what’s on this page…</MenuItem>}
             {tab && canTables && <MenuItem icon="grid" onClick={() => { setMenu(null); tablesTab.value = tab.id; }}>{TABLES_LABEL}</MenuItem>}
+            {tab && canFiles && <MenuItem icon="download" onClick={() => { setMenu(null); filesTab.value = tab.id; }}>{FILES_LABEL}</MenuItem>}
             {tab && siteSearchLabel && <MenuItem icon="search" onClick={() => { setMenu(null); siteSearchPanel.value = { view: "page", tabId: tab.id }; }}>{siteSearchLabel}</MenuItem>}
             {web && tab && <PageActions tabId={tab.id} onDone={() => setMenu(null)} />}
             {web && (inspectable || agentStorageSite) && <MenuSep />}
@@ -2153,6 +2169,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
       {pointedOut && <LazyDesignPickDialog />}
       {practised && <LazyPracticeDialog />}
       {tablesTab.value && <LazyPageTablesDialog />}
+      {filesTab.value && <LazyPageFilesDialog />}
       {siteSearchPanel.value && <LazySiteSearches />}
       {cardShown.value && <LazySiteCardDialog front={tab?.id} />}
       {menu?.kind === "downloads" && <LazyDownloadsPopover x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}

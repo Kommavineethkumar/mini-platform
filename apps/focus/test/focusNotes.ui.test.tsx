@@ -184,7 +184,7 @@ it("nothing tells the person of a note while their block runs or is paused; it s
   await press(named("Resume"));
   await press(named("Finish early"));
   expect(mine()?.querySelector("h2")?.textContent).toBe("While you were in focus");
-  expect(mine()?.querySelector("li")?.textContent).toMatch(/^Asha Today .*Tea at four\?$/);
+  expect(mine()?.querySelector("li")?.textContent).toMatch(/^Asha Today .*Tea at four\?Do it nextKeep for later$/);
   expect(said()).toContain("1 note came while you were in focus.");
   // Another block before it is cleared: it waits again.
   await press(named("Start"));
@@ -193,7 +193,9 @@ it("nothing tells the person of a note while their block runs or is paused; it s
   await press(named("Cancel"));
   expect(texts()).toEqual(["Tea at four?"]);
   await press(named("Done"));
-  expect(notes()).toEqual([]);
+  // What was said is gone from the room; only that it was read is left, for whoever wrote it.
+  expect(notes()).toEqual([expect.objectContaining({ id: expect.stringMatching(/^read:a:/), by: "me1", read: "a", name: "Ben" })]);
+  expect(JSON.stringify(notes())).not.toContain("Tea");
   expect(mine()).toBeNull();
   expect(document.activeElement).toBe(root.querySelector(".cta"));
 });
@@ -233,7 +235,7 @@ it("Done clears what is on the screen, and what is not stays; one that fails is 
   expect(document.activeElement).toBe(named("Done"));
 });
 
-it("a note leaves its writer's list when it is cleared, and nothing is claimed about it", async () => {
+it("a note that is gone without a word leaves its writer's list, and nothing is claimed about it", async () => {
   await mount();
   await someone("a", "Asha", 30);
   await act(async () => { team.note("me1", "a", "Tea?", { id: "me1:1", toName: "Asha" }); });
@@ -304,4 +306,216 @@ it("long words and right-to-left names stay in their own bounds", async () => {
   await key("Enter");
   expect(root.querySelector(".notes-left .note-text bdi")?.textContent).toHaveLength(270);
   expect(root.querySelector(".notes-left p:not(.note-text) bdi")?.textContent).toBe("نور".repeat(40));
+});
+
+const change = () => root.querySelector<HTMLElement>("fieldset[aria-label^='Change your note']");
+const readLine = () => root.querySelector(".notes-read")?.textContent;
+const kept = () => root.querySelector<HTMLElement>(".parked");
+const last = (text: string) => buttons().filter((b) => b.textContent?.trim() === text).at(-1);
+
+it("a waiting note is changed in place, by its writer alone, and stays one note", async () => {
+  team.note("me1", "a", "Tea at four?", { id: "me1:1", toName: "Asha" });
+  await mount();
+  await press(labelled("Change your note for Asha"));
+  expect(document.activeElement).toBe(field());
+  expect(field()?.value).toBe("Tea at four?");
+  await write("  Tea at five? ");
+  await key("Enter");
+  expect(change()).toBeNull();
+  expect(notes()).toEqual([{ id: "me1:1", by: "me1", to: "a", toName: "Asha", name: "", text: "Tea at five?" }]);
+  expect(leftHere()).toEqual(["“Tea at five?” Asha sees it once the block is over and Focus is open."]);
+  expect(said()).toBe("Your note for Asha is changed.");
+  expect(document.activeElement).toBe(labelled("Change your note for Asha"));
+  // Escape leaves it as it was, and nothing at all is no note.
+  await press(named("Change"));
+  await write("");
+  await key("Enter");
+  expect(change()).not.toBeNull();
+  await key("Escape");
+  expect(change()).toBeNull();
+  expect(notes()).toMatchObject([{ text: "Tea at five?" }]);
+});
+
+it("a note that is read while it is being changed is not brought back, and the words stay in the field", async () => {
+  team.note("me1", "a", "Tea?", { id: "me1:1", toName: "Asha" });
+  await mount();
+  await press(named("Change"));
+  await write("Tea at five?");
+  await act(async () => { team.drop("me1:1", KEY, "focus-notes"); team.read("a", "me1", "me1:1", "Asha"); });
+  await flush();
+  expect(change()?.textContent).toContain("Asha has read this note, so it cannot be changed any more.");
+  expect(field()?.value).toBe("Tea at five?");
+  expect(buttons(change() ?? root).map((b) => b.textContent)).toEqual(["Close"]);
+  await key("Enter");
+  expect(notes().map((n) => n.id)).toEqual(["read:me1:1"]);
+  await press(named("Close"));
+  expect(change()).toBeNull();
+  expect(readLine()).toBe("Asha has read your note. OK");
+});
+
+it("a change that meets the note being cleared loses, whoever's press reaches the Portal last", async () => {
+  team.note("me1", "a", "Tea?", { id: "me1:1", toName: "Asha" });
+  await mount();
+  await press(named("Change"));
+  await write("Tea at five?");
+  let go = () => {};
+  team.state.gate = new Promise((r) => { go = r; });
+  await key("Enter");
+  await act(async () => { team.drop("me1:1", KEY, "focus-notes"); team.read("a", "me1", "me1:1", "Asha"); });
+  go();
+  await flush();
+  expect(notes().map((n) => n.id)).toEqual(["read:me1:1"]);
+  expect(change()?.textContent).toContain("Asha has read this note");
+});
+
+it("a change that cannot be saved keeps its words and says why", async () => {
+  team.note("me1", "a", "Tea?", { id: "me1:1", toName: "Asha" });
+  await mount();
+  await press(named("Change"));
+  await write("Tea at five?");
+  team.state.refuse = new Error("down");
+  await key("Enter");
+  expect(change()?.querySelector("[role=alert]")?.textContent).toBe("Your change was not saved. Try again.");
+  expect(field()?.value).toBe("Tea at five?");
+  team.state.refuse = undefined;
+  await act(async () => { team.setStatus("offline"); });
+  await key("Enter");
+  expect(change()?.querySelector("[role=alert]")?.textContent).toBe("Mini cannot reach Studio right now, so your note is as it was. Try again later.");
+  expect(notes()).toMatchObject([{ text: "Tea?" }]);
+  // A block of one's own puts it aside, and it is there after it.
+  await press(named("Start"));
+  expect(change()).toBeNull();
+  await press(named("Cancel"));
+  expect(field()?.value).toBe("Tea at five?");
+});
+
+it("whoever wrote a note reads that it was read, once, quietly and not during a block, until they press OK", async () => {
+  await mount();
+  await press(named("Start"));
+  const before = root.innerHTML;
+  await act(async () => { team.read("a", "me1", "me1:1", "Asha"); team.read("a", "me1", "me1:2", "Asha"); });
+  await flush();
+  expect(root.innerHTML).toBe(before);
+  await press(named("Cancel"));
+  expect(readLine()).toBe("Asha has read your notes. OK");
+  expect(said()).not.toContain("read");
+  await act(async () => { team.read("b", "me1", "me1:3", "Bo"); });
+  expect(readLine()).toBe("Asha and Bo have read your notes. OK");
+  await press(labelled("OK, clear this message"));
+  expect(readLine()).toBeUndefined();
+  expect(notes()).toEqual([]);
+  expect(document.activeElement).not.toBe(document.body);
+});
+
+it("believes nobody else about it: not somebody a note was not for, the person's own hand, or one that is still there", async () => {
+  team.note("me1", "a", "Tea?", { id: "me1:1", toName: "Asha" });
+  team.read("a", "me1", "me1:1", "Asha"); // Changed just before it was cleared: it still waits.
+  team.read("a", "b", "b:1", "Asha");
+  team.read("me1", "me1", "me1:4", "Ben");
+  team.read("a", "me1", "b:7", "Asha");
+  await mount();
+  expect(readLine()).toBeUndefined();
+  expect(leftHere()).toHaveLength(1);
+});
+
+it("one of several notes is cleared by itself, and the keyboard goes to the next", async () => {
+  for (const [i, who] of ["Asha", "Bo", "Cara"].entries()) team.note(`u${i}`, "me1", `n${i}`, { name: who, at: NOW - (10 - i) * MIN });
+  await mount();
+  expect(mine()?.textContent).toContain("Whoever wrote a note can see that you have read it once it leaves this list.");
+  await press(labelled("Clear the note from Bo"));
+  expect(texts()).toEqual(["n0", "n2"]);
+  expect(document.activeElement).toBe(labelled("Clear the note from Cara"));
+  expect(said()).toContain("The note from Bo is cleared.");
+  expect(notes().filter((n) => "read" in n)).toEqual([expect.objectContaining({ by: "me1", read: "u1" })]);
+  await press(labelled("Clear the note from Cara"));
+  // The last one has only Done to clear it.
+  expect(labelled("Clear the note from Asha")).toBeUndefined();
+  expect(document.activeElement).toBe(labelled("Do it next, the note from Asha"));
+});
+
+it("words that change just before they are cleared are not taken for read", async () => {
+  team.note("a", "me1", "Tea at four?", { id: "a:1", name: "Asha" });
+  await mount();
+  let go = () => {};
+  team.state.gate = new Promise((r) => { go = r; });
+  await press(named("Done"));
+  await act(async () => { team.note("a", "me1", "Tea at five?", { id: "a:1", name: "Asha" }); });
+  team.state.gate = undefined;
+  go();
+  await flush();
+  expect(texts()).toEqual(["Tea at five?"]);
+  expect(mine()?.querySelector("[role=alert]")?.textContent).toBe("Asha changed this note just now. Read it again before you clear it.");
+  expect(notes().map((n) => n.id)).toEqual(["a:1"]);
+  await press(named("Done"));
+  expect(notes().map((n) => n.id)).toEqual(["read:a:1"]);
+});
+
+it("Do it next makes it the intention, starts nothing, and the note is there again after the block", async () => {
+  team.note("a", "me1", "Look at the budget", { name: "Asha" });
+  await mount();
+  await press(labelled("Do it next, the note from Asha"));
+  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+  const input = root.querySelector<HTMLInputElement>(".setup .intention input");
+  expect(input?.value).toBe("Look at the budget");
+  expect(document.activeElement).toBe(input);
+  expect(host.store().get("focus.session")).toBeUndefined();
+  expect(texts()).toEqual(["Look at the budget"]);
+  await press(named("Start"));
+  expect(host.store().get("focus.session")).toMatchObject({ title: "Look at the budget" });
+  expect(mine()).toBeNull();
+  await press(named("Finish early"));
+  expect(texts()).toEqual(["Look at the budget"]);
+});
+
+it("Keep for later moves it to the person's own list on this computer, where it can become a task", async () => {
+  host.state.actions.set("teamboard.task.create.v1", () => ({}));
+  team.note("a", "me1", "Look at the budget", { id: "a:1", name: "Asha" });
+  await mount();
+  expect(kept()).toBeNull();
+  await press(labelled("Keep the note from Asha for later"));
+  expect(mine()).toBeNull();
+  expect(said()).toContain("The note from Asha is kept for later.");
+  expect(kept()?.querySelector("h2")?.textContent).toBe("Kept for later");
+  expect(kept()?.querySelector("li")?.textContent).toMatch(/^Look at the budgetFrom AshaMake it a task/);
+  expect(host.store().get("focus.parked")).toEqual([{ id: expect.stringMatching(/^note-1-\d+$/), text: "Look at the budget", at: NOW, from: "Asha" }]);
+  expect(notes().map((n) => n.id)).toEqual(["read:a:1"]);
+  await press(last("Make it a task"));
+  expect(host.state.invokes.filter((i) => i.op === "invoke")).toMatchObject([{ action: "teamboard.task.create.v1", input: { title: "Look at the budget", assignee: "me" } }]);
+  expect(host.store().has("focus.parked")).toBe(false);
+});
+
+it("with the lab off the list holds teammates' notes alone; with it on, all of it under one heading", async () => {
+  host.store("acc/ws").set("focus.parked", [{ id: "t1", text: "My own", at: 1 }, { id: "note-1-1", text: "From her", at: 2, from: "Asha" }]);
+  await mount();
+  expect(kept()?.textContent).toContain("From her");
+  expect(root.textContent).not.toContain("My own");
+  act(() => { render(null, root); });
+  host.state.settings = { labsParkThought: true };
+  await mount();
+  expect(kept()?.querySelector("h2")?.textContent).toBe("Parked thoughts");
+  expect([...root.querySelectorAll(".parked-t")].map((t) => t.textContent)).toEqual(["My own", "From her"]);
+});
+
+it("a note that cannot be kept stays where it is, and says why", async () => {
+  team.note("a", "me1", "Budget", { name: "Asha" });
+  await mount();
+  host.state.failKeys = /parked/;
+  await press(labelled("Keep the note from Asha for later"));
+  expect(texts()).toEqual(["Budget"]);
+  expect(mine()?.querySelector("[role=alert]")?.textContent).toBe("The note from Asha could not be kept on this computer. Try again.");
+  host.state.failKeys = undefined;
+  host.store().set("focus.parked", Array.from({ length: 50 }, (_, i) => ({ id: `t${i}`, text: `x${i}`, at: i })));
+  await act(async () => { host.emit("visibility", true); }); await flush();
+  await press(labelled("Keep the note from Asha for later"));
+  expect(mine()?.querySelector("[role=alert]")?.textContent).toBe("50 lines are kept already, the most Focus holds. Clear one to make room.");
+  expect(notes()).toHaveLength(1);
+  // Kept, but not cleared: said, and a second press keeps no second copy.
+  host.store().delete("focus.parked");
+  team.state.refuse = new Error("down");
+  await press(labelled("Keep the note from Asha for later"));
+  expect(mine()?.querySelector("[role=alert]")?.textContent).toBe("The note could not be cleared. Try again.");
+  team.state.refuse = undefined;
+  await press(labelled("Keep the note from Asha for later"));
+  expect(host.store().get("focus.parked")).toHaveLength(1);
+  expect(mine()).toBeNull();
 });

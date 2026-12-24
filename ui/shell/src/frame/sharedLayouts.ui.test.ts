@@ -57,6 +57,7 @@ describe("the layout picker with shareable layouts", () => {
     openPicker();
     expect(picker()!.querySelector('[aria-label="Share Mine"]')).toBeNull();
     expect(picker()!.textContent).not.toContain("Shared with me");
+    click([...picker()!.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent?.includes("More…"))!);
     expect(picker()!.querySelector('[aria-label="Open a layout file"]')).not.toBeNull(); // the file lane needs no Portal
   });
 

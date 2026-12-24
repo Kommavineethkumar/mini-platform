@@ -2852,9 +2852,53 @@ function answerHeldDownload(wvId: string, downloadId: string, allow: boolean) {
   });
 }
 
+/**
+ * Pages opened for a tab without being its page: saving several files (pageFiles.ts) fetches them from one, so the tab's own page
+ * never moves. Their downloads count as the tab's; nothing else they do is shown.
+ */
+const sidePages = new Map<string, Tab>();
+export function addSidePage(wvId: string, tab: Tab): void { wv.onEvent(onEvent); sidePages.set(wvId, tab); }
+export const dropSidePage = (wvId: string): void => { sidePages.delete(wvId); };
+
+function onDownload(e: WebviewEvent, tab: Tab) {
+  if (e.state === "failed" && e.downloadId && isCancellationEvent(e.id, e.downloadId)) return;
+  const policy = downloadVerdict(orgPolicy.value, hostOf(e.url ?? ""));
+  // The engine waits for this answer before the file lands (CONTRACT § 3.1.1), so a blocked file is never saved. An
+  // engine that turns the answer down (an older host) gets today's stop below.
+  const heldId = e.state === "started" && e.awaitsAnswer === true ? e.downloadId : undefined;
+  const waits = !!heldId;
+  const answered = waits || (!!e.downloadId && heldDownloads.has(heldKey(e.id, e.downloadId)));
+  if (heldId) answerHeldDownload(e.id, heldId, policy.rule !== "block");
+  const row = noteDownload(e, { private: tab.private, tabId: tab.id, wvId: e.id, blocked: policy.rule === "block", pageUrl: tab.url });
+  // Labs, Projects: Downloads can show one project's (projectTrail.ts).
+  if (policy.rule !== "block" && (e.state === "started" || e.state === "completed")) noteTrailSaved(tab, tabs.peek().tabs, row.url);
+  if (e.state === "completed" || e.state === "failed") { if (e.downloadId) heldDownloads.delete(heldKey(e.id, e.downloadId)); }
+  // One of several files saved together (pageFiles.ts), whose one line speaks for them all.
+  if (row.batch && policy.rule !== "block") return;
+  if (policy.rule === "block") {
+    if (answered) { if (waits) quietToast(`${row.name} was blocked. ${policy.heldNote}`); }
+    else {
+      if (e.downloadId) void wv.cancelDownload(e.id, e.downloadId).catch(() => wv.stop(e.id).catch(() => {}));
+      else if (e.state === "started") void wv.stop(e.id).catch(() => {});
+      if (e.state !== "failed") quietToast(`${row.name} was blocked. ${policy.note}`);
+    }
+  } else if (e.state === "started" && askWhereOn.peek()) {
+    // Labs, Ask from where it asked (askDownload.ts): the note also says what on the page was just used, or that Mini couldn't
+    // tell. The download itself went on above exactly as before; the organization's own line, when it has one, is said first.
+    const policyLine = policy.rule === "ask" && policy.note ? policy.note : "";
+    if (policyLine) quietToast(policyLine);
+    void noteDownloadStart({ tab, rowId: row.id, name: row.name, say: !policyLine, plain: `Downloading ${row.name}`, at: Date.now() }, { run: evalIn, engine: anchorIn, toast: quietToast });
+  } else if (e.state === "started" && policy.rule === "ask" && policy.note) quietToast(policy.note);
+  else if (e.state === "completed") quietToast(`${row.name} downloaded`);
+  else if (e.state === "failed") quietToast(`${row.name} didn't download`);
+  else if (e.state === "started") quietToast(`Downloading ${row.name}`);
+}
+
 function onEvent(e: WebviewEvent) {
   const tabId = wvToTab.get(e.id);
   if (!tabId) {
+    const beside = sidePages.get(e.id);
+    if (beside) { if (e.event === "download") onDownload(e, beside); return; }
     if (e.event === "muteState" && [...pendingCommits.values()].some((p) => p.kind === "switch" && p.replacing.wvId === e.id)) {
       handleMuteState(e.id, e);
       return;
@@ -2941,38 +2985,7 @@ function onEvent(e: WebviewEvent) {
         else quietToast(plain, action);
       }
       break;
-    case "download": {
-      if (e.state === "failed" && e.downloadId && isCancellationEvent(e.id, e.downloadId)) break;
-      const policy = downloadVerdict(orgPolicy.value, hostOf(e.url ?? ""));
-      // The engine waits for this answer before the file lands (CONTRACT § 3.1.1), so a blocked file is never saved. An
-      // engine that turns the answer down (an older host) gets today's stop below.
-      const heldId = e.state === "started" && e.awaitsAnswer === true ? e.downloadId : undefined;
-      const waits = !!heldId;
-      const answered = waits || (!!e.downloadId && heldDownloads.has(heldKey(e.id, e.downloadId)));
-      if (heldId) answerHeldDownload(e.id, heldId, policy.rule !== "block");
-      const row = noteDownload(e, { private: tab.private, tabId, wvId: e.id, blocked: policy.rule === "block", pageUrl: tab.url });
-      // Labs, Projects: Downloads can show one project's (projectTrail.ts).
-      if (policy.rule !== "block" && (e.state === "started" || e.state === "completed")) noteTrailSaved(tab, tabs.peek().tabs, row.url);
-      if (e.state === "completed" || e.state === "failed") { if (e.downloadId) heldDownloads.delete(heldKey(e.id, e.downloadId)); }
-      if (policy.rule === "block") {
-        if (answered) { if (waits) quietToast(`${row.name} was blocked. ${policy.heldNote}`); }
-        else {
-          if (e.downloadId) void wv.cancelDownload(e.id, e.downloadId).catch(() => wv.stop(e.id).catch(() => {}));
-          else if (e.state === "started") void wv.stop(e.id).catch(() => {});
-          if (e.state !== "failed") quietToast(`${row.name} was blocked. ${policy.note}`);
-        }
-      } else if (e.state === "started" && askWhereOn.peek()) {
-        // Labs, Ask from where it asked (askDownload.ts): the note also says what on the page was just used, or that Mini couldn't
-        // tell. The download itself went on above exactly as before; the organization's own line, when it has one, is said first.
-        const policyLine = policy.rule === "ask" && policy.note ? policy.note : "";
-        if (policyLine) quietToast(policyLine);
-        void noteDownloadStart({ tab, rowId: row.id, name: row.name, say: !policyLine, plain: `Downloading ${row.name}`, at: Date.now() }, { run: evalIn, engine: anchorIn, toast: quietToast });
-      } else if (e.state === "started" && policy.rule === "ask" && policy.note) quietToast(policy.note);
-      else if (e.state === "completed") quietToast(`${row.name} downloaded`);
-      else if (e.state === "failed") quietToast(`${row.name} didn't download`);
-      else if (e.state === "started") quietToast(`Downloading ${row.name}`);
-      break;
-    }
+    case "download": onDownload(e, tab); break;
     case "permission": case "authRequest": case "dialog": case "fileChooser": {
       const parsed = parsePrompt(e as unknown as Record<string, unknown>, { wvId: e.id, tabId, now: Date.now() });
       if (!parsed) break;
