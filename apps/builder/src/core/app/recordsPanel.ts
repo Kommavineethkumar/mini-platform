@@ -161,7 +161,10 @@ function recordsWay(win: Window, io: RecordsIo, cfg: { css: string; file: string
 
   /** Beside the line that says who sees the records, where there is one; else at the top of the page, in the room above the title. */
   const place = () => {
-    const line = doc.querySelector("[data-mini-team-bar]:not([hidden]):not([data-open])>.mt-row");
+    const bar = doc.querySelector("[data-mini-team-bar]:not([hidden])");
+    const line = bar && !bar.hasAttribute("data-open") ? bar.querySelector(":scope>.mt-row") : null;
+    // While the person has something open in the line, it is away: at the top of the page it would push everything down.
+    if (bar?.getAttribute("data-open")) return way.remove();
     const page = doc.querySelector(".page") ?? doc.body;
     if (way.parentNode === (line ?? page)) return;
     if (line) {

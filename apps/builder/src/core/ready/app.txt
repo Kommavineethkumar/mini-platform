@@ -381,8 +381,13 @@ function openRecord(table, id) {
   scrollTo(0, 0);
   $("back").focus({ preventScroll: true });
 }
-/** Pressed in Mini's search. While a form is open here, Mini shows the record itself. */
-mini.onOpen((r, table) => ($("editor").open ? false : openRecord(table, r.id)));
+/** Pressed in Mini's search or among what is new. While a form is open here, Mini shows the record itself. */
+mini.onOpen((r, table) => {
+  if ($("editor").open) return false;
+  // A note, or anything else with no page of its own, is on the page of the record it belongs to.
+  const on = PAGES[table] ? [] : Object.keys(PAGES).flatMap((t) => (PAGES[t].lists || []).filter((l) => l.table === table && TABLES[t].get(r[l.by])).map((l) => [t, r[l.by]]));
+  openRecord(...(on[0] || [table, r.id]));
+});
 function drawRecord() {
   const { table, id } = page;
   const r = TABLES[table].get(id);
