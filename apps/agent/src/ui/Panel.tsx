@@ -264,7 +264,7 @@ export function Panel({ c }: { c: Controller }) {
         </div>
       </div>
       {/* More of the thread lies below: its foot fades out (the strip's own ::before) and a small pill floats over it. */}
-      {follow.away && (
+      {follow.away && !(noModels && !run) && (
         <div class="pn-jump">
           <Button size="sm" icon="down" class="pn-jump-btn" onClick={jump}>Jump to latest</Button>
         </div>

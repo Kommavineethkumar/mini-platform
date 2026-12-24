@@ -109,9 +109,9 @@ describe("the manifest", () => {
     actions: { id: string; input?: { properties?: Record<string, { enum?: string[] }> } }[];
     settings: { key: string; options?: string[] }[];
   };
-  it("offers agents the notify choices routines know (none, toast, island)", () => {
+  it("offers agents the notify choices routines know (none, toast, island, when-needed)", () => {
     const create = manifest.actions.find((a) => a.id === "recipes.routine.create.v1")!;
-    expect([...create.input!.properties!.notify!.enum!].sort()).toEqual(["island", "none", "toast"]);
-    expect([...manifest.settings.find((s) => s.key === "notify")!.options!].sort()).toEqual(["island", "none", "toast"]);
+    expect([...create.input!.properties!.notify!.enum!].sort()).toEqual(["island", "none", "toast", "when-needed"]);
+    expect([...manifest.settings.find((s) => s.key === "notify")!.options!].sort()).toEqual(["island", "none", "toast", "when-needed"]);
   });
 });

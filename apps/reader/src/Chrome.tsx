@@ -333,6 +333,8 @@ export interface SidebarProps<H extends ResultHit> {
   tab: SidebarTab;
   onTab: (t: SidebarTab) => void;
   outline: OutlineItem[];
+  /** Time left in this chapter (Labs): how long each item of the outline takes to read, "" for one that is not a chapter. */
+  times?: readonly string[];
   outlineRead?: DocState["outlineRead"];
   textFailed?: boolean;
   chapter: OutlineItem | null;
@@ -412,7 +414,7 @@ export function Sidebar<H extends ResultHit>(p: SidebarProps<H>) {
             <ul class="outline" {...outlineRows.props}>
               {p.outline.map((o, i) => (
                 <li key={i} style={{ paddingLeft: `${(o.level - 1) * 12}px` }}>
-                  <button type="button" tabIndex={outlineRows.tabIndex(i)} class={p.chapter === o ? "cur" : ""} aria-current={p.chapter === o ? "location" : undefined} onClick={() => p.onPage(o.page)}><span class="t">{o.title}</span><span class="n">{o.page}</span></button>
+                  <button type="button" tabIndex={outlineRows.tabIndex(i)} class={p.chapter === o ? "cur" : ""} aria-current={p.chapter === o ? "location" : undefined} onClick={() => p.onPage(o.page)}><span class="t">{o.title}</span>{p.times?.[i] && <span class="n chapter-time" title="Reading time">{p.times[i]}</span>}<span class="n">{o.page}</span></button>
                 </li>
               ))}
             </ul>

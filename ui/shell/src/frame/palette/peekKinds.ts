@@ -4,7 +4,8 @@
 import type { ActionInfo } from "@mini/types";
 import { FILES_APP, type CrossHit, type CrossKind } from "../../state/crossSearch";
 import { EVENTS_LIST } from "../../state/crossSources";
-import { bytes } from "../../pages/common/format";
+import { bytes, plural } from "../../pages/common/format";
+import { LIST_ACTION, readEntries } from "./pathWalk";
 import { rangeSaid } from "./quickAdd";
 import { excerpt, fewBlocks, readable, typedWords, wordsOf, type PeekBlock } from "./peekText";
 
@@ -34,6 +35,7 @@ const about = (text: string): PeekBlock => ({ is: "about", text });
 
 const BLOCKS = 80;
 const FILE_LINES = 40;
+const FOLDER_ROWS = 14;
 /** Files looks for words in files up to 100 KB, so a file found by its words is always under this. */
 export const FILE_BYTES = 256_000;
 const TURNS = 6;
@@ -80,6 +82,20 @@ function fileBlocks(out: unknown, h: CrossHit, w: PeekWith): PeekBlock[] {
       return text.trim() ? excerpt(text, { line: h.line, query: w.query, most: FILE_LINES }) : [about("This file is empty.")];
     }
   }
+}
+
+/** The first of what is in a folder, folders first, and how much there is. Files leaves out what it hides. */
+function folderBlocks(out: unknown): PeekBlock[] {
+  const o = row(out);
+  if (!Array.isArray(o.entries)) return [];
+  const all = readEntries(out), dirs = all.filter((e) => e.dir).length, files = all.length - dirs;
+  if (!all.length) return [about("This folder is empty.")];
+  const more = all.length - FOLDER_ROWS;
+  return [
+    about(`${[dirs && plural(dirs, "folder"), files && plural(files, "file")].filter(Boolean).join(" and ")}.`),
+    ...all.slice(0, FOLDER_ROWS).map((e): PeekBlock => ({ is: "item", depth: 0, mark: "•", spans: [{ t: e.dir ? `${e.name}/` : e.name }] })),
+    ...(more > 0 ? [about(`And ${more} more.`)] : []),
+  ];
 }
 
 /** A board's date (2026-12-31) as a person says it. */
@@ -172,6 +188,7 @@ export const PEEKS: Readonly<Partial<Record<CrossKind, PeekSource>>> = {
   note: { action: "notes.get.v1", input: (h) => ({ id: h.ref }), blocks: noteBlocks },
   file: readFile,
   recent: readFile,
+  folder: { action: LIST_ACTION, input: (h) => ({ path: h.ref }), blocks: folderBlocks },
   // A board has no read of one task: its list is asked for the title, and the task is taken by its id.
   task: { action: "teamboard.tasks.list.v1", input: (h) => ({ query: h.title, limit: 20 }), blocks: taskBlocks, carried: taskCarried },
   event: { action: EVENTS_LIST, input: (h) => ({ from: str(h.params?.day), to: str(h.params?.day), limit: 100 }), blocks: eventBlocks },

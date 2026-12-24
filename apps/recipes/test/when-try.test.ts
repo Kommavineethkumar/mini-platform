@@ -142,7 +142,7 @@ describe("one start seen through", () => {
   });
   it("an app's event too: the prompt is the one a run sends, with its answers said to be data", async () => {
     const asks: Recipe = { ...recipe, prompt: "Look at {{about}}.", steps: [], inputs: [{ name: "about", label: "About", type: "text", required: true }] };
-    const r = { inputs: {}, triggerOnEvent: "teamboard.task.done", eventInputs: { about: "title" } }, event = happenedOf("teamboard.task.done", { title: "Pay" }, "app:dev.mini.teamboard", NOW), answers = eventAnswers(asks, r, event);
+    const r = { inputs: {}, triggerOnEvent: "teamboard.task.done", eventInputs: { about: "title" } }, event = happenedOf({ event: "teamboard.task.done", payload: { title: "Pay" }, from: "app:dev.mini.teamboard", at: NOW }), answers = eventAnswers(asks, r, event);
     const out = await practise(asks, answers.values, { now: NOW, tz: 0, signal: new AbortController().signal, explain: String, list: async () => [{ id: "notes.create.v1", appId: "dev.mini.notes", sideEffect: "local" }], call: async () => ({}), routine: { allow: [], event, answers } });
     const text = (out.agent?.parts ?? []).map((p) => ("text" in p ? p.text : "")).join("");
     expect(text).toMatch(/^Look at Pay\.\n\n<event_context from="app:dev\.mini\.teamboard">/);

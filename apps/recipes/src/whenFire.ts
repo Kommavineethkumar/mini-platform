@@ -6,6 +6,8 @@
 // the event itself only inside the quoted block (core.ts `eventContextBlock`).
 import type { Creator, EventContext, Recipe, Routine, RunRecord } from "./core";
 import { appInfo, describeSchedule, resolveInputs } from "./core";
+import type { ChainSoFar } from "./chainStart";
+import type { SentEvent } from "./eventStart";
 import { DOWNLOAD_EVENT, FILE_EVENT, MEETING_EVENT, answersFromEvent, eventParts, fillFor } from "./events";
 import { type EventFacts, type EventFile, FLOOD_MS, FLOOD_STARTS, type When, eventOf, fits } from "./when";
 
@@ -60,9 +62,9 @@ export const oneFile = (facts: EventFacts, file: EventFile): EventFacts => ({ ..
 // ---------------------------------------------------------------- the run's answers
 
 /** What happened: as a step can use it, and the same quoted for the agent. */
-export interface Happened { facts: EventFacts; context: EventContext }
+export interface Happened { facts: EventFacts; context: EventContext; /** What ran before, for a run that follows another recipe (chainStart.ts). */ chain?: ChainSoFar }
 /** The same of an event one of Mini's apps sent: the agent is told of it exactly as it came. */
-export const happenedOf = (event: string, payload: unknown, from: string, at: number): Happened => ({ facts: appFacts(event, payload, at), context: { event, payload: payload ?? {}, from } });
+export const happenedOf = ({ event, payload, from, at, chain }: Pick<SentEvent, "event" | "payload" | "from" | "at" | "chain">): Happened => ({ facts: appFacts(event, payload, at), context: { event, payload: payload ?? {}, from }, ...(chain ? { chain } : {}) });
 /** What of a routine its answers come from. */
 export type Answering = Pick<Routine, "when" | "triggerOnEvent" | "eventInputs" | "inputs">;
 export interface EventAnswers {
@@ -160,7 +162,7 @@ export function meetingsIn(answer: unknown): Meeting[] | null {
     const endText = word(e.end, 20), link = word(e.link, 2000);
     return [{
       key: `${word(e.id, 200) ?? `busy ${endText ?? ""}`}|${start}`, title: word(e.title, 200) ?? "An event", start, startText: String(e.start),
-      ...(id ? { id: `${e.private === true ? "me:" : ""}${id}${e.repeats && day ? `@${day}` : ""}` } : {}), ...(endText ? { endText } : {}), ...(people.length ? { people: people.join(", ") } : {}), ...(link && /^https?:\/\//i.test(link) ? { link } : {}),
+      ...(id ? { id: `${e.private === true ? "me:" : ""}${id}${e.repeats && day ? `@${day}` : ""}` } : {}), ...(endText ? { endText } : {}), ...(people.length ? { people: people.join(", ").slice(0, 2000) } : {}), ...(link && /^https?:\/\//i.test(link) ? { link } : {}),
     }];
   }).sort((a, b) => a.start - b.start);
 }

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import manifest from "../manifest.json";
 import { addBring, giveBring, tickBring, updateBring } from "../src/bring";
 import type { TripRow } from "../src/core";
+import { bestOf, suggestDates, type DatesOut } from "../src/dates";
 import { addDays } from "../src/days";
 import { type Made, TeamTrips } from "../src/teamRooms";
 import worker, { type Actions, type TripOut, type Undo } from "../src/worker";
@@ -123,6 +124,70 @@ describe("wanting an idea", () => {
     await until(async () => (await vic.rows()).some((t) => t.id === lisbon && !t.shared?.unread));
     expect(await said(vic.trips.want(lisbon, tram, true))).toBe("You can look at “Lisbon”, not change it.");
     expect((await vic.full(lisbon)).ideas[0]).toMatchObject({ text: "Tram 28", wants: ["Ben"] });
+  });
+});
+
+describe("finding dates that suit", () => {
+  const suited = async (who: Mini) => ((await who.full(lisbon)).dates ?? []).map((d) => [d.text, d.iCan, d.can, d.addedBy]);
+  const fresh = async (): Promise<void> => { for (const who of [asha, ben]) await who.trips.writer().fresh(lisbon); };
+  const suggest = (who: Mini, from: string, to: string) => suggestDates(who.trips.ctx(), lisbon, from, to);
+  beforeEach(async () => { await asha.run("trips.update.v1", { trip: lisbon, from: "", to: "", when: "Some time in May" }); await bothHave(); ben.trips.show(lisbon); });
+
+  it("goes from two suggestions to the trip's own dates, and Undo opens the question again", async () => {
+    const [late, early] = [await suggest(asha, "2030-05-21", "2030-05-28"), await suggest(ben, "2030-05-14", "2030-05-21")];
+    await fresh();
+    await Promise.all([asha.trips.can(lisbon, late.id, true), ben.trips.can(lisbon, late.id, true), ben.trips.can(lisbon, early.id, true)]);
+    await fresh();
+    expect(await suited(asha)).toEqual([["14 to 21 May 2030", false, ["Ben"], "Ben"], ["21 to 28 May 2030", true, ["Ben"], undefined]]);
+    expect(bestOf((await ben.full(lisbon)).dates ?? [])?.id).toBe(late.id);
+    const set = await ben.here("trips.update.v1", { trip: lisbon, from: "2030-05-21", to: "2030-05-28" });
+    await fresh();
+    expect((await asha.full(lisbon)).trip.dates).toBe("21 to 28 May 2030");
+    expect((await asha.full(lisbon)).dates).toBeUndefined();
+    expect(await said(suggest(asha, "2030-06-01", "2030-06-02"))).toBe("“Lisbon” has its dates by now.");
+    await ben.undo(set.undo);
+    await fresh();
+    expect((await asha.full(lisbon)).trip.when).toBe("Some time in May");
+    expect((await suited(asha)).length).toBe(2);
+    expect(ben.did.map((d) => d.replace(`${lisbon} `, ""))).toEqual(["suggested dates", "said which dates suit them", "said which dates suit them", "set the dates", "took a change back"]);
+  });
+  it("reaches whoever does not have the trip on screen", async () => {
+    const vic = mini("u3", "Vic", "viewer");
+    await until(async () => (await vic.rows()).some((t) => t.id === lisbon && !t.shared?.unread));
+    await ben.here("trips.update.v1", { trip: lisbon, from: "2030-05-21", to: "2030-05-28" });
+    await until(async () => (await vic.rows()).find((t) => t.id === lisbon)?.dates === "21 to 28 May 2030");
+  });
+  it("takes a suggestion away and brings it back with whom it suits, and nobody can say so meanwhile", async () => {
+    const { id } = await suggest(asha, "2030-05-14", "2030-05-21");
+    await fresh();
+    await ben.trips.can(lisbon, id, true);
+    const gone = await asha.here("trips.remove.v1", { trip: lisbon, items: [id] });
+    expect(gone.removed).toEqual(["14 to 21 May 2030"]);
+    await fresh();
+    expect(await suited(ben)).toEqual([]);
+    expect(await said(ben.trips.can(lisbon, id, true))).toBe("A teammate deleted these dates.");
+    await asha.undo(gone.undo);
+    await fresh();
+    expect(await suited(asha)).toEqual([["14 to 21 May 2030", false, ["Ben"], undefined]]);
+  });
+  it("refuses what makes no sense, and is only for a trip that is shared", async () => {
+    await suggest(asha, "2030-05-14", "2030-05-21");
+    await fresh();
+    expect(await said(suggest(ben, "2030-05-14", "2030-05-21"))).toBe("14 to 21 May 2030 is suggested already.");
+    expect(await said(suggest(ben, "", ""))).toBe("Give the first day.");
+    expect(await said(suggest(ben, "2030-05-14", "2030-05-13"))).toBe("The last day is before the first one. Change one of them.");
+    expect(await said(suggest(ben, "2020-05-14", "2020-05-21"))).toBe("These days are over already. Pick later ones.");
+    const own = (await asha.run("trips.add.v1", { name: "Porto" })).trip.id;
+    expect(await said(suggestDates(asha.trips.ctx(), own, "2030-05-14", "2030-05-21"))).toBe("“Porto” is not shared any more.");
+    for (let i = 1; i < 12; i++) await suggest(asha, addDays("2030-06-01", i), addDays("2030-06-05", i));
+    expect(await said(suggest(asha, "2030-07-20", "2030-07-21"))).toBe("There can be at most 12 suggested dates. Delete some first.");
+  });
+  it("names the best only when more people can than on any other", () => {
+    const d = (id: string, iCan: boolean, ...can: string[]): DatesOut => ({ id, from: "2030-05-14", to: "2030-05-21", text: id, days: 8, iCan, can });
+    expect(bestOf([])).toBeNull();
+    expect(bestOf([d("a", true)])).toBeNull();
+    expect(bestOf([d("a", true, "Ben"), d("b", false, "Ben", "Vic")])).toBeNull();
+    expect(bestOf([d("a", true), d("b", false, "Ben", "Vic")])?.id).toBe("b");
   });
 });
 

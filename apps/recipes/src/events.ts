@@ -9,7 +9,7 @@ export interface EventThing {
   types: readonly RecipeInput["type"][];
   /** After "Use": "the page that was bookmarked". */
   use: string;
-  /** The most of it a line of text takes. */
+  /** The most characters of it, when that is not a name's (`TEXT_MAX`). Longer is left out: half an address opens nothing. */
   max?: number;
   /** Not every one has it, so an answer that is not required stays empty without it. */
   maybe?: true;
@@ -35,6 +35,8 @@ export interface KnownEvent {
    * recipe that may use one is refused for this event: it would start itself again.
    */
   causes?: readonly string[];
+  /** Who made it happen, when that is not the person: a routine's quote says so, and the run is not taken as the person's own press. */
+  from?: string;
 }
 
 const TITLE = (use: string): EventThing => ({ key: "title", types: ["text"], use });
@@ -55,6 +57,12 @@ export const EVENTS: Readonly<Record<string, KnownEvent>> = {
     things: [{ key: "eventId", types: ["event"], use: "the event that is about to start" }, TITLE("what the event is called")],
     causes: ["schedule.event.create.v1"],
   },
+  "platform.item.handed": {
+    appId: "dev.mini.platform", app: "Mini", label: "A teammate hands you something", when: "a teammate hands you something", past: "a teammate handed you something", cooldown: 0, from: "teammate",
+    needs: "Runs in a workspace you share with others, while Mini is open. What you were handed while it was closed counts when you open it.",
+    things: [TITLE("what was handed to you"), { key: "from", types: ["text"], use: "who handed it over" }, { key: "link", types: ["text"], use: "the link to it", max: 2048 }],
+    causes: ["platform.team.item.handover.v1"],
+  },
   "teamboard.task.assigned": {
     appId: "dev.mini.teamboard", app: "Board", label: "A task is given to a bot", when: "a task is given to a bot", past: "a task was given to a bot", cooldown: 30,
     things: [{ key: "taskId", types: ["task"], use: "the task it is about" }, TITLE("what the task is called")],
@@ -67,6 +75,17 @@ export const EVENTS: Readonly<Record<string, KnownEvent>> = {
     appId: "dev.mini.teamboard", app: "Board", label: "A task moves to another column", when: "a task moves to another column", past: "a task moved to another column", cooldown: 60,
     things: [{ key: "taskId", types: ["task"], use: "the task it is about" }, TITLE("what the task is called"), { key: "column", types: ["text"], use: "the column it moved to" }],
   },
+};
+
+/** Recipes' own event: another recipe or routine finished (chain.ts). Only a run here makes it, so nobody can send it, and `EVENTS`, which other apps send, leaves it out. */
+export const FINISHED = "recipes.recipe.finished";
+const FINISHED_EVENT: KnownEvent = {
+  appId: "dev.mini.recipes", app: "Recipes", label: "Another recipe has finished", when: "another recipe has finished", past: "another recipe finished", cooldown: 10,
+  things: [
+    { key: "folder", types: ["folder"], use: "the folder the first one worked on" }, { key: "file", types: ["path"], use: "the file the first one worked on" },
+    { key: "note", types: ["note"], use: "the note the first one worked on" }, { key: "page", types: ["url"], use: "the page the first one worked on" },
+    { key: "text", types: ["text"], use: "the result of the first one, as text" },
+  ],
 };
 
 /** What `Routine.when` waits for (when.ts). */
@@ -102,7 +121,7 @@ const RETIRED: Readonly<Record<string, { label: string; when: string }>> = {
   "portal.bot.published": { label: "A Bot is published", when: "a Bot is published" },
 };
 
-export const knownEvent = (event: string | undefined): KnownEvent | undefined => (!event ? undefined : Object.hasOwn(EVENTS, event) ? EVENTS[event] : Object.hasOwn(WHEN_EVENTS, event) ? WHEN_EVENTS[event] : undefined);
+export const knownEvent = (event: string | undefined): KnownEvent | undefined => (!event ? undefined : event === FINISHED ? FINISHED_EVENT : Object.hasOwn(EVENTS, event) ? EVENTS[event] : Object.hasOwn(WHEN_EVENTS, event) ? WHEN_EVENTS[event] : undefined);
 /** An app's own event, which a recipe can be offered on by its name alone. The lab's three need more: which folder, how long before. */
 export const isAppEvent = (event: string): boolean => Object.hasOwn(EVENTS, event);
 export const isRetired = (event: string): boolean => Object.hasOwn(RETIRED, event);
@@ -123,43 +142,50 @@ export function burstWords(cooldownSec: number): string {
 
 // ---------------------------------------------------------------- an answer from what happened
 
-type Asks = Pick<RecipeInput, "name" | "label" | "type" | "required">;
+type Asks = Pick<RecipeInput, "name" | "label" | "type" | "required" | "multiline">;
 
-/** What of this event could answer this input, the best fit first. */
-export function thingsFor(event: string | undefined, input: Pick<RecipeInput, "type">): EventThing[] {
-  return (knownEvent(event)?.things ?? []).filter((t) => t.types.includes(input.type)).sort((a, b) => Number(b.types[0] === input.type) - Number(a.types[0] === input.type));
+/** What of this event could answer this input, the best fit first. `gives`: only these, when what happened carries less (chain.ts `givesOf`). */
+export function thingsFor(event: string | undefined, input: Pick<RecipeInput, "type">, gives?: readonly string[]): EventThing[] {
+  return (knownEvent(event)?.things ?? []).filter((t) => t.types.includes(input.type) && (!gives || gives.includes(t.key))).sort((a, b) => Number(b.types[0] === input.type) - Number(a.types[0] === input.type));
 }
 
 /**
  * What to use when an event is first picked: a page for an address, a note for a note, since the recipe asks for just that.
- * Words the person would rather write themselves stay theirs, unless the recipe needs them and has none.
+ * Words the person would rather write themselves stay theirs, unless the recipe needs them and has none, or asks for the very
+ * thing by its name.
  */
-export function suggestedFill(event: string, inputs: readonly Asks[], values: Readonly<Record<string, string>>): Record<string, string> {
+export function suggestedFill(event: string, inputs: readonly Asks[], values: Readonly<Record<string, string>>, gives?: readonly string[]): Record<string, string> {
   const out: Record<string, string> = {};
   for (const i of inputs) {
-    const fit = thingsFor(event, i)[0];
-    if (fit && (i.type !== "text" || (i.required && !values[i.name]?.trim()))) out[i.name] = fit.key;
+    const things = thingsFor(event, i, gives), named = things.find((t) => t.key === i.name), fit = named ?? things[0];
+    if (fit && (i.type !== "text" || ((i.required || named) && !values[i.name]?.trim()))) out[i.name] = fit.key;
   }
   return out;
 }
 
 /** The saved choices that still make sense: the input is there and the event carries it. */
-export function fillFor(event: string | undefined, inputs: readonly Asks[], saved: unknown): Record<string, string> {
+export function fillFor(event: string | undefined, inputs: readonly Asks[], saved: unknown, gives?: readonly string[]): Record<string, string> {
   if (typeof saved !== "object" || saved === null || Array.isArray(saved)) return {};
   const o = saved as Record<string, unknown>;
-  return Object.fromEntries(inputs.flatMap((i) => { const key = Object.hasOwn(o, i.name) ? o[i.name] : undefined; return typeof key === "string" && thingsFor(event, i).some((t) => t.key === key) ? [[i.name, key]] : []; }));
+  return Object.fromEntries(inputs.flatMap((i) => { const key = Object.hasOwn(o, i.name) ? o[i.name] : undefined; return typeof key === "string" && thingsFor(event, i, gives).some((t) => t.key === key) ? [[i.name, key]] : []; }));
 }
 
 const TEXT_MAX = 200;
-/** A name as another app sent it: one line, no control or direction characters, at most `max`. */
-const oneLine = (s: string, max = TEXT_MAX): string => s.replace(/[\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, max).replace(/[\ud800-\udbff]$/, "");
+/** A name as another app sent it: one line, no control or direction characters, at most `TEXT_MAX`. */
+const oneLine = (s: string, whole?: number): string => {
+  const line = s.replace(/[\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069]+/gu, " ").replace(/\s+/g, " ").trim();
+  return whole ? (line.length > whole ? "" : line) : line.slice(0, TEXT_MAX).replace(/[\ud800-\udbff]$/, "");
+};
+
+/** A result for an input that takes several lines keeps its lines. */
+const lines = (s: string): string => s.replace(/\r\n?/g, "\n").replace(/[\u202a-\u202e\u2066-\u2069]|(?![\n\t])\p{Cc}/gu, "").trim();
 
 const KEY_RE = /^[a-zA-Z][a-zA-Z0-9_]{0,39}$/;
 /** What a step can use of an app's event, as `{{event.title}}`: its names, numbers and addresses, each on one line. */
 export function eventParts(payload: unknown): Record<string, string | number> {
   const p = typeof payload === "object" && payload !== null && !Array.isArray(payload) ? (payload as Record<string, unknown>) : {};
   return Object.fromEntries(Object.entries(p).slice(0, 40).flatMap(([key, v]): [string, string | number][] =>
-    !KEY_RE.test(key) ? [] : typeof v === "number" && Number.isFinite(v) ? [[key, v]] : typeof v === "string" ? [[key, oneLine(v, /^https?:/i.test(v) ? 2000 : TEXT_MAX)]] : []));
+    !KEY_RE.test(key) ? [] : typeof v === "number" && Number.isFinite(v) ? [[key, v]] : typeof v === "string" ? [[key, oneLine(v, /^https?:/i.test(v) ? 2000 : undefined)]] : []));
 }
 
 /** A run's answers with the ones taken from the event filled in. Throws, in words, when the event did not carry one. */
@@ -171,10 +197,10 @@ export function answersFromEvent(event: string, payload: unknown, inputs: readon
     if (key === undefined) continue;
     const thing = knownEvent(event)?.things.find((t) => t.key === key);
     const raw = Object.hasOwn(p, key) ? p[key] : undefined;
-    const v = typeof raw === "number" && Number.isFinite(raw) ? String(raw) : typeof raw === "string" ? (i.type === "text" ? oneLine(raw, thing?.max) : raw.trim()) : "";
+    const v = typeof raw === "number" && Number.isFinite(raw) ? String(raw) : typeof raw === "string" ? (i.type !== "text" ? raw.trim() : event === FINISHED && i.multiline ? lines(raw) : oneLine(raw, thing?.max)) : "";
     if (!v) {
       if (!i.required && (i.type === "text" || thing?.maybe)) { out[i.name] = ""; continue; } // a block or a page without a name is common
-      throw new Error(`“${i.label}” uses ${useOf(event, key)}, and ${knownEvent(event)?.app ?? "the app"} did not say. Nothing was run.`);
+      throw new Error(`“${i.label}” uses ${useOf(event, key)}, and ${event === FINISHED ? (typeof p.recipe === "string" ? `“${oneLine(p.recipe)}”` : "it") : knownEvent(event)?.app ?? "the app"} did not say. Nothing was run.`);
     }
     out[i.name] = v;
   }
