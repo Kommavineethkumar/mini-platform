@@ -123,7 +123,7 @@ export function SheetStep({ file, book, first, words, onMake, onAsk, onClose }: 
         {words && onAsk && <Button disabled={busy || used === 0} title="The model gets your words and the names and kinds of these columns, never the rows." onClick={() => onAsk(askWith(words, plan))}>Make it from my words</Button>}
         <span class="muted small">{words && onAsk
           ? "From your words, the model gets the names of the columns, never the rows."
-          : views.length > 1 ? `You get ${views.slice(0, -1).join(", ")} and ${views.at(-1)}. Your rows stay on this device; the app itself holds the names of the columns and the words of a choice.` : "Your rows stay on this device."}</span>
+          : views.length > 1 ? `You get ${views.slice(0, -1).join(", ")} and ${views.at(-1)}. Your rows stay on this device. The app itself has only the names of the columns and the words of each choice.` : "Your rows stay on this device."}</span>
       </div>
     </section>
   );

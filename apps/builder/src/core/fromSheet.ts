@@ -39,6 +39,8 @@ export interface SheetPlan {
 const lang = () => (typeof navigator === "undefined" ? "en-GB" : navigator.language);
 const line = (s: string) => s.replace(/\s+/g, " ").trim();
 const ASCII = /^[a-z][a-z' -]*$/i;
+/** Endings and small letters are changed only for English: "Artikel" is one and many. */
+const english = () => /^en\b/i.test(lang());
 
 /** Rows copied from a spreadsheet: two or more lines with the same number of cells between tabs, or null when it is just words. */
 export function pastedSheet(text: string): Sheet | null {
@@ -70,14 +72,14 @@ export function nameFrom(file: string, sheet = ""): string {
 export function rowWords(name: string, title: string): { one: string; many?: string } {
   const last = name.split(" ").filter((w) => !LISTY.test(w)).at(-1) ?? "";
   if (/^people$/i.test(last)) return { one: "person", many: "people" };
-  if (ASCII.test(last) && /[^s]s$/i.test(last) && last.length > 3) {
+  if (english() && ASCII.test(last) && /[^s]s$/i.test(last) && last.length > 3) {
     const many = last.toLowerCase();
     return { one: many.replace(/ies$/, "y").replace(/(x|ch|sh|ss)es$/, "$1").replace(/s$/, ""), many };
   }
   const said = line(title.replace(/[^\p{L}\p{N} ]+/gu, " "));
   if (said && said.length <= 24 && !/^(?:column \d+|(?:full |first |last )?name|title|what|description|id|no|nr)$/i.test(said)) {
     const one = line(said.replace(/\bname$/i, ""));
-    if (one) return ASCII.test(one) ? { one: one.toLowerCase() } : { one, many: one };
+    if (one) return english() && ASCII.test(one) ? { one: one.toLowerCase() } : { one, many: one };
   }
   return { one: "entry" };
 }
@@ -133,7 +135,7 @@ export function appOf(plan: SheetPlan): OwnApp {
     const status = isStatus(c.label, words);
     return { label: c.label, type, options: [...(c.found.required ? [] : [NOT_SET]), ...(status ? inOrder(words) : [...words].sort((a, b) => a.localeCompare(b)))] };
   });
-  return { name: plan.name, one: plan.one, many: plan.many ?? plural(plan.one), fields };
+  return { name: plan.name, one: plan.one, many: plan.many ?? (english() ? plural(plan.one) : plan.one), fields };
 }
 const kept = (plan: SheetPlan) => plan.columns.flatMap((c, at) => (c.kind ? [{ c, at }] : [])).slice(0, RECORD_LIMITS.fields);
 

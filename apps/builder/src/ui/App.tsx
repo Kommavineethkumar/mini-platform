@@ -1920,6 +1920,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       const fresh = await host.store.create(duplicateName(from.name, taken), from.blueprint);
       const { projectId: _p, id: _i, copyOf: _c, ...rest } = from;
       await host.store.save({ ...rest, projectId: fresh.projectId, id: fresh.id, name: fresh.name });
+      if (fresh.projectId) await keptRows.copy(id, fresh.projectId);
       if (fresh.projectId) setDuplicated({ id: fresh.projectId, name: fresh.name });
     } catch (e) { setAppsNotice(e instanceof Error ? e.message : "The app could not be duplicated."); }
     refreshApps();
@@ -1932,8 +1933,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     if (open?.projectId === id) { stop(); cancelPendingSave(); kept = open; }
     else try { kept = await host.store.project(id); } catch { /* deleted all the same; there is just nothing to put back */ }
     try {
-      const rows = await keptRows.drop(id);
       await host.store.remove(id);
+      const rows = await keptRows.drop(id);
       if (open?.projectId === id) { update(await host.store.load(DEFAULT_BLUEPRINT)); edited.current = false; setUnsent(null); setWorking(false); }
       setDeleted(kept && { drafts: [kept], ...(rows ? { rows: { id, held: rows } } : {}), text: `Deleted ${appName({ name: kept.name, ask: askTitle(kept.wanted ?? "") })}` });
     } catch (e) { setAppsNotice(e instanceof Error ? e.message : "The app could not be deleted."); }
@@ -2128,7 +2129,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // Pictures are of the app with sample data in it, so a screen looks like itself before anything has been kept.
   // Publish and About this app show them too, also of an app with one screen.
   const wantPictures = noCode && working && !atStart && Boolean(draft.app) && (appFirst || mapOn || aboutOpen || publishOpen);
-  const pictures0 = useScreenPictures(wantPictures ? appHtml : undefined, theme, sample, sample !== undefined || sampleFailed === appHtml);
+  const pictures0 = useScreenPictures(wantPictures ? appHtml : undefined, theme, keptRows.few ?? sample, keptRows.few !== undefined || sample !== undefined || sampleFailed === appHtml);
   const planned = useMemo(() => (mapOn && draft.app ? screensOf(draft.app) : []), [mapOn, appHtml]);
   const links = useMemo(() => (mapOn && appHtml ? screenLinks(views.names, appHtml) : []), [mapOn, appHtml, views.names.join("\n")]);
   const keeps = useMemo(() => (mapOn && draft.app ? keptThings(draft.app) : []), [mapOn, appHtml]);
