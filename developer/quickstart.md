@@ -65,7 +65,7 @@ The dev host is a small stand-in for Mini, so you can see your app and click thr
 node tools/dev-host/server.mjs --app apps/hello --build "pnpm watch"
 ```
 
-Open `http://127.0.0.1:7411`. Save a file and the page shows it a moment later. The page also has your widgets, your launcher commands, a switch for every permission and what is stored: see [Testing](testing.md#3-the-dev-host). The dev host implements storage, files, terminals, action calls and events; it does **not** do approvals, the vault, models, `net.fetch`, accounts or portals. It is for the inner loop, and the real host is the product.
+Open `http://127.0.0.1:7411`. Save a file and the page shows it a moment later. The page also has your widgets, your launcher commands, a switch for every permission and what is stored: see [Testing](testing.md#3-the-dev-host). The dev host implements storage, files, terminals, `net.fetch`, action calls and events; it does **not** do approvals, models, accounts or portals, and its vault is made up. It is for the inner loop, and the real host is the product.
 
 ## 4. Install it into Mini
 

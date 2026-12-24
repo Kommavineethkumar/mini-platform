@@ -191,7 +191,7 @@ function JsonBox({ label, value, hint, onSave }: { label: string; value: unknown
 function Data({ app, scene, change }: { app: Manifest; scene: Scene; change: (method: "PUT" | "POST", path: string, body?: unknown) => Promise<void> }) {
   const asks = app.capabilities.filter((c) => !scene.always.includes(c.id));
   const others = app.capabilities.find((c) => c.id === "actions.invoke");
-  const services = asks.some((c) => !["actions.invoke", "host.fs", "host.pty"].includes(c.id)); // the dev host has files and terminals of its own
+  const services = asks.some((c) => !["actions.invoke", "host.fs", "host.pty"].includes(c.id)); // files and terminals here are real
   const known = [...new Set([...Object.keys(scene.answers), ...(others?.actions ?? []).filter((a) => !a.startsWith("*"))])];
   const [added, setAdded] = useState("");
   return (

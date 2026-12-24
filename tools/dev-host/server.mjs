@@ -173,6 +173,47 @@ export async function startDevHost({ folder = arg("app"), noWorkspace = false, p
     return { swapped: true };
   }
 
+  const vault = [
+    { id: "v_demo_key", kind: "api_key", name: "Test server key", provider: "localhost", secret: "dev-host-key-000" },
+    { id: "v_demo_login", kind: "login", name: "Test server login", site: "localhost", username: "ada", secret: "ada:dev-host-pass" },
+  ];
+  /** `net.fetch/request` as crates/mini-caps/src/net.rs answers it: listed hosts only, each redirect checked again, 10 MB. */
+  async function netFetch(decl, a) {
+    if (a.timeoutMs !== undefined && !(Number.isInteger(a.timeoutMs) && a.timeoutMs >= 1000 && a.timeoutMs <= 120_000)) throw new CapError(400, "invalid_input", "`timeoutMs` must be between 1000 and 120000");
+    const hosts = decl.hosts ?? [], started = Date.now(), redirects = [];
+    let url = String(a.url ?? ""), method = String(a.method ?? "GET").toUpperCase(), body = a.bodyBase64 ? Buffer.from(a.bodyBase64, "base64") : a.body;
+    const headers = { ...(a.headers ?? {}) };
+    if (a.attach) {
+      const item = vault.find((v) => v.id === a.attach.itemId);
+      if (!item) throw new CapError(404, "not_found", "That key is not in your Vault any more.");
+      const secret = item.kind === "login" && a.attach.as !== "basic" ? item.secret.slice(item.secret.indexOf(":") + 1) : item.secret;
+      if (a.attach.as === "bearer") headers.Authorization = `Bearer ${secret}`;
+      else if (a.attach.as === "basic") headers.Authorization = `Basic ${Buffer.from(secret).toString("base64")}`;
+      else if (a.attach.as === "header") headers[a.attach.name] = secret;
+      else { const u = new URL(url); u.searchParams.set(a.attach.name, secret); url = u.href; }
+    }
+    for (;;) {
+      let u;
+      try { u = new URL(url); } catch { throw invalid("`url` is not a valid URL"); }
+      const host = u.hostname.replace(/^\[|\]$/g, ""), local = /^(localhost|127\.|10\.|192\.168\.|::1$)/.test(host);
+      if (!hosts.some((h) => h === host || h === u.host || (!local && (h === "*" || (h.startsWith("*.") && host.endsWith(h.slice(1))))))) throw new CapError(403, "forbidden", `\`${host}\` is not one of the hosts this app may contact`);
+      let r;
+      try { r = await fetch(u, { method, headers, body: method === "GET" || method === "HEAD" ? undefined : body, redirect: "manual", signal: AbortSignal.timeout(a.timeoutMs ?? 30_000) }); } catch (e) {
+        if (e?.name === "TimeoutError") throw new CapError(408, "timeout", `\`${host}\` did not answer within ${Math.round((a.timeoutMs ?? 30_000) / 1000)} seconds`);
+        throw new CapError(502, "upstream_error", `could not reach \`${host}\`: ${e?.cause?.code === "ECONNREFUSED" ? "Connection refused" : e?.cause?.code ?? e?.message}`);
+      }
+      const next = [301, 302, 303, 307, 308].includes(r.status) && a.followRedirects !== false ? r.headers.get("location") : null;
+      if (next && redirects.length < 5) {
+        redirects.push({ status: r.status, url: new URL(next, u).href });
+        if (r.status === 303 || ((r.status === 301 || r.status === 302) && method === "POST")) { method = "GET"; body = undefined; }
+        url = new URL(next, u).href;
+        continue;
+      }
+      const bytes = Buffer.from(await r.arrayBuffer());
+      if (bytes.length > MAX_READ) throw new CapError(502, "upstream_error", "the response is larger than 10 MB");
+      return { status: r.status, url, headers: Object.fromEntries(r.headers), ...(isUtf8(bytes) ? { body: bytes.toString("utf8") } : { bodyBase64: bytes.toString("base64") }), elapsedMs: Date.now() - started, size: bytes.length, redirects };
+    }
+  }
   /** The keys a storage.kv write changed, for `storage.changed` (the real host sends one for each successful write). */
   const changedKeys = (op, a, r) => (r?.swapped === false ? [] : op === "compareExchangeMany" ? [...Object.keys(a.entries ?? {}), ...(a.deleteKeys ?? [])] : op === "setMany" ? Object.keys(a.entries) : op === "deleteMany" ? a.keys : ["set", "delete", "compareExchange"].includes(op) ? [a.key] : []);
 
@@ -338,8 +379,20 @@ export async function startDevHost({ folder = arg("app"), noWorkspace = false, p
         return { entries: [...rows.values()] };
       }
       case "shell.views/open": broadcast({ type: "view.open", appId: app.manifest.id, ...a }); return {};
+      case "net.fetch/request": return netFetch(decl, a);
+      // A vault with two made-up items, so that a view can be tried against it. A secret is only ever added to a request, here
+      // as in the real host; there is no per-use request in the dev host, which has no one to ask.
+      case "vault/status": return { locked: false, count: vault.length };
+      case "vault/list": return { locked: false, items: vault.filter((v) => (!a.kind || v.kind === a.kind) && (!a.site || v.site === a.site)).map(({ secret: _s, ...meta }) => meta) };
+      case "vault/create": {
+        const secret = a.kind === "login" ? `${a.username ?? ""}:${a.password}` : a.key;
+        const item = { id: `v_${randomBytes(4).toString("hex")}`, kind: a.kind, name: a.name ?? "", ...(a.kind === "login" ? { site: a.site, username: a.username ?? "" } : { provider: a.provider }), secret };
+        vault.push(item);
+        const { secret: _s, ...meta } = item;
+        return meta;
+      }
     }
-    throw new CapError(404, "not_found", `Unknown capability op ${capability}/${op} (the dev host implements storage.kv, host.fs, host.pty only). Write its answer under Data and access, or in dev.json under "answers" as "${capability}/${op}".`);
+    throw new CapError(404, "not_found", `Unknown capability op ${capability}/${op} (the dev host implements storage.kv, host.fs, host.pty, net.fetch and a made-up vault). Write its answer under Data and access, or in dev.json under "answers" as "${capability}/${op}".`);
   }
 
   const workerCache = new Map();
@@ -394,7 +447,7 @@ export async function startDevHost({ folder = arg("app"), noWorkspace = false, p
       }, widgets: { update: async () => { broadcast({ type: "dev.widgets", appId }); return { accepted: true }; } }, log: (...a) => { console.log(`[${appId}]`, ...a); note(appId, a.map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(" ")); } };
       return [200, { status: "ok", output: await mod.default[body.action](body.input ?? {}, ctx), invocation }];
     } catch (e) {
-      const c = e instanceof CapError ? e : new CapError(500, "worker_error", e?.message ?? String(e));
+      const c = e instanceof CapError ? e : typeof e?.code === "string" ? new CapError(e.code === "forbidden" ? 403 : 409, e.code, e.message) : new CapError(500, "worker_error", e?.message ?? String(e));
       return [c.status, { error: { code: c.code, message: c.message } }];
     }
   }
@@ -440,7 +493,7 @@ export async function startDevHost({ folder = arg("app"), noWorkspace = false, p
         const file = app && resolve(app.dir, decodeURIComponent(m[3]));
         if (!app || app.manifest.version !== m[2] || !file.startsWith(app.dir + sep) || !existsSync(file) || !statSync(file).isFile()) { res.writeHead(404, cors); return res.end("not found"); }
         const ext = file.slice(file.lastIndexOf("."));
-        const hosts = (app.manifest.capabilities.find((c) => c.id === "net.fetch")?.hosts ?? []).map((h) => `https://${h}`).join(" ");
+        const hosts = (app.manifest.capabilities.find((c) => c.id === "net.fetch")?.hosts ?? []).filter((h) => !h.includes("::")).map((h) => `https://${h}`).join(" ");
         const pnum = server.address().port;
         res.writeHead(200, { "content-type": MIME[ext] ?? "application/octet-stream", "content-security-policy": `default-src 'self' 'unsafe-inline' data: blob: http://127.0.0.1:${pnum}/apps/ http://127.0.0.1:${pnum}/shared/v1/ http://localhost:${pnum}/apps/ http://localhost:${pnum}/shared/v1/; font-src 'self' data: blob: http://127.0.0.1:${pnum}/shared/v1/fonts/ http://localhost:${pnum}/shared/v1/fonts/; connect-src http://127.0.0.1:${pnum} ws://127.0.0.1:${pnum} ${hosts}`, ...cors });
         return res.end(readFileSync(file));

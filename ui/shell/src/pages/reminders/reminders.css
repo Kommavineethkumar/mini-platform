@@ -21,6 +21,7 @@
 .rem-edit-when { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .rem-edit-when > .inp { flex: 0 1 164px; width: 164px; }
 .rem-edit-when > .inp[type="time"] { flex-basis: 124px; width: 124px; }
+.rem-edit-when > .inp.rem-many { flex-basis: 76px; width: 76px; }
 .rem-edit-acts { display: flex; gap: var(--sp-2); margin-inline-start: auto; }
 .rem-wrong { font-size: var(--fs-sm); color: var(--danger-ink); }
 .rem-count { margin: 0; font-size: var(--fs-sm); }

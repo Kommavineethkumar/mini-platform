@@ -64,12 +64,12 @@ test("another app's action: a written answer, a written refusal, one the manifes
 });
 
 test("a capability the dev host does not have says so, and takes a written answer", async (t) => {
-  const { api, call, scene } = await setup(t, null, { ...MANIFEST, capabilities: [{ id: "net.fetch", reason: "x" }] });
-  const ask = () => call("standup.save.v1", { cap: "net.fetch", op: "request" });
-  assert.match((await ask()).json.error.message, /as "net\.fetch\/request"/);
-  await api("PUT", scene, { answers: { "net.fetch/request": { status: 200, body: "hi" } } });
-  assert.deepEqual((await ask()).json.output, { status: 200, body: "hi" });
-  await api("PUT", scene, { refused: ["net.fetch"] });
+  const { api, call, scene } = await setup(t, null, { ...MANIFEST, capabilities: [{ id: "model", reason: "x" }] });
+  const ask = () => call("standup.save.v1", { cap: "model", op: "complete" });
+  assert.match((await ask()).json.error.message, /as "model\/complete"/);
+  await api("PUT", scene, { answers: { "model/complete": { text: "hi" } } });
+  assert.deepEqual((await ask()).json.output, { text: "hi" });
+  await api("PUT", scene, { refused: ["model"] });
   assert.equal(code(await ask()), "capability_not_granted");
 });
 

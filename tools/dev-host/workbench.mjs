@@ -15,7 +15,7 @@ const isMap = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /**
  * `dev.json` beside manifest.json: what an app starts with here, so a team shares one scene.
- * `data`: storage keys and values. `answers`: what other apps' actions, and capabilities the dev host has not ("net.fetch/request"), answer. `refused`: capabilities the person said no to.
+ * `data`: storage keys and values. `answers`: what other apps' actions, and capability calls ("net.fetch/request"), answer. `refused`: capabilities the person said no to.
  */
 export function readScene(folder) {
   const file = join(folder, "dev.json");

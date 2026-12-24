@@ -68,7 +68,7 @@ What it mocks, from `docs/HOST_API.md`:
 * `storage.kv` (in memory), `host.fs` (real files, confined to the workspace folder; the `${workspace}` placeholder is expanded), `host.pty` (real shells through `python3` and `pty-helper.py`, with the PTY WebSocket, resize and scrollback replay), `actions/invoke` (worker actions run `worker.js` in Node with a `ctx`; UI actions are sent to the open view through the fake shell), the events WebSocket.
 * The fake shell page does the bridge handshake (`hello` / `init`) and records what the app sends in `window.__shell` (`messages`, `toasts`, `opened`, `send`, `setTheme`).
 
-What it does not do: approvals (a declared capability works until you turn it off on the page), vault, model, net.fetch, webview, accounts, the portal, or any persistence. It is for developing and testing; the product is the Rust host.
+What it does not do: approvals (a declared capability works until you turn it off on the page), a real vault, model, webview, accounts, the portal, or any persistence. It is for developing and testing; the product is the Rust host.
 
 ## End-to-end checks
 

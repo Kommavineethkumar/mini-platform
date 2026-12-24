@@ -14,7 +14,7 @@ import { snoozeLabel } from "../core/snooze";
 import { findTab, isUntouchedBlank, sameSnooze, tabSummary } from "../core/tabs";
 import { liveTabs } from "../liveTabs";
 import { KV, type Bookmark, type Tab } from "../core/types";
-import { PAGE_NOT_OPEN, usePageNotOpen } from "../pageNotOpen";
+import { PAGE_NOT_OPEN, PAGE_OPENING, usePageNotOpen, usePageOpening } from "../pageNotOpen";
 import { displayUrl, hostOf, isInternal, isWebUrl, internalPage, securityOf } from "../core/url";
 import { agentSiteOf } from "../core/agentStorageRows";
 import { openAction } from "../agent";
@@ -32,9 +32,9 @@ import { sayBookmarkRemoved, watchBookmarkPutBack } from "../bookmarkActions";
 import { canCloseDuplicateTabs, canCloseUnpinned, closeDuplicatesWithUndo, closeTabWithUndo, closeUnpinnedWithUndo } from "../closeUndo";
 import { PALETTE_ACTION_IDS, runPaletteAction } from "../paletteActions";
 import { startReadPages } from "../agentReadPages";
-import { learnMinutes, markTabRead, saveTabForLater, startReadLater, waitingRow } from "../readLater";
+import { laterReading, learnArticle, markTabRead, saveTabForLater, startReadLater, waitingRow } from "../readLater";
 import { closeRewrite, openRewrite, rewriteFor } from "../rewrite";
-import { downloads, downloadsUnseen, dismissToast, forgetAnswer, forgetSiteAnswers, prompts, queuePrompt, permissionSiteKey, sitePerms, toasts } from "../live";
+import { cancelDownload, downloads, downloadsUnseen, dismissToast, forgetAnswer, forgetSiteAnswers, prompts, queuePrompt, permissionSiteKey, sitePerms, toasts } from "../live";
 import { activeTab, bm, bookmarks, dispatch, history, homeUrl, instanceId, mutateBookmarks, ready, readSavedPublicTab, refreshTabs, searchChoice, settings, tabs, uid, wakeSnoozed } from "../state";
 import { dropWakeScheduleIfIdle, handleSidebarCommand, registerSidebarCommands, startSidebarPublisher } from "../sidebar";
 import { activate, closedCount, closedList, closeTab, copyAndToast, loadClosed, newTab, openFolderAsGroup, openTab, openToolTab, reopenClosedGroup, reopenClosedTab, reopenClosedWindow, switchableTabs } from "../tabActions";
@@ -105,6 +105,9 @@ const LazyClearProfileDialog = lazyModule(() => import("./Identity").then((m) =>
 const LazyIdentityPanel = lazyModule(() => import("./Identity").then((m) => m.IdentityPanel));
 const LazyLinkAskDialog = lazyModule(() => import("./Identity").then((m) => m.LinkAskDialog));
 const LazyPracticeDialog = lazyModule(() => import("./PracticeDialog").then((m) => m.PracticeDialog));
+// Page checks (Labs): the recording bar and the panel under the page, and its rows in More. Loaded only while the switch is on.
+const LazyPageChecks = lazyModule(() => import("../pagecheck/ui/PageCheck").then((m) => m.PageCheckSurface));
+const LazyPageCheckItems = lazyModule(() => import("../pagecheck/ui/PageCheck").then((m) => m.PageCheckItems));
 const LazySiteCardDialog = lazyModule(() => import("./SiteCardDialog").then((m) => m.SiteCardDialog));
 const LazyDesignPickDialog = lazyModule(() => import("./DesignPickDialog").then((m) => m.DesignPickDialog));
 const LazySiteSearches = lazyModule(() => import("./SiteSearches").then((m) => m.SiteSearchesDialog));
@@ -113,7 +116,7 @@ const LazyDownloadsPopover = lazyModule(() => import("./Downloads").then((m) => 
 import { AskedFromNote, AuthDialog, FileBar, PageDialog, PermissionBar, TaskPermissions } from "./Prompts";
 import { askWhereOn } from "../askWhere";
 import { AccessBar, ControlBar, PersonalTabBar } from "./ControlBar";
-import { BlockedNote, EngineAskNote, FailedNote, LinkWarnNote, PageNote, StartingNote } from "./PageNotes";
+import { BlockedNote, EngineAskNote, FailedNote, LinkWarnNote, PageNote, SlowNote, StartingNote } from "./PageNotes";
 import { allowWarned, warnedTabs } from "../linkWarn";
 import { FrameRefusedNote } from "./FrameRefusedNote";
 import { frameRefusedOn, openRefusedOutside, refusedFor } from "../frameRefused";
@@ -169,6 +172,7 @@ import { allowTabDrop, dropTab } from "../tabDrag";
 import { OffscreenPages } from "./Offscreen";
 import { HandsLayer } from "./HandsLayer";
 import { downloadStatus, inProgress } from "../core/downloads";
+import { followDownloads } from "../downloadActivity";
 import { DownloadLanding } from "./Landing";
 import { mayTranslate, translateOn, translateTab } from "../translateLab";
 import { AGENT_PAGE_TEXT_MAX, askParams, pageAskParams, shareData } from "../core/share";
@@ -209,6 +213,8 @@ function findViewOf(reader: ReaderState | undefined, rewriteFront: boolean, type
   if (reader.state === "loading") return "opening";
   return rewriteFront ? "rewrite" : typeset ? "typeset" : "reader";
 }
+/** The tab shows a saved copy on the Read later page: an article of Reader's, with Reader's own finder. */
+const savedCopyOpen = (t: Tab | null | undefined): boolean => !!t && internalPage(t.url) === "readlater" && !!laterReading.value[t.id];
 const runningDownloads = computed(() => inProgress(downloads.value));
 const activeReader = computed(() => { const t = activeTab.value; return t ? readerFor(t.id) : undefined; });
 const activeBlocked = computed(() => { const t = activeTab.value; return t ? blockedTabs.value[t.id] : undefined; });
@@ -479,6 +485,7 @@ export function Main() {
   // Translate a page (Labs): the page itself, so not while Reader is over it; never a private tab or an agent's.
   const canTranslate = translateOn.value && mayTranslate(tab) && !rd;
   const blockedInfo = activeBlocked.value;
+  const notOpen = usePageNotOpen(activeTab.value?.id), opening = usePageOpening(activeTab.value?.id);
   const warnedInfo = activeWarned.value;
   const stopped = !!blockedInfo || !!warnedInfo;
   const covered = !!internal || !!rd || !!waits;
@@ -662,10 +669,16 @@ export function Main() {
     const offIntent = standalone ? () => {} : mini.on("intent", (i) => {
       void handleOpenUrlIntent(i as { intent: string; data: unknown }, { appId: APP_ID, planFor, openIn, peekFromIntent, ask: setProfileDialog });
     });
-    // Downloads in progress show as a status item in Mini's top band; clicking it opens the downloads list.
+    // Downloads in progress show as a status item in Mini's top band; clicking it opens the downloads list. One that takes a while
+    // is a live entry with its progress and Cancel instead (downloadActivity.ts), so the count steps back while that is up.
     let statusShown: string | undefined;
+    const entryUp = signal(false);
+    if (!standalone) {
+      const follow = followDownloads({ activities: mini.activities, cancel: (id) => { void cancelDownload(id); }, shown: (on) => { entryUp.value = on; } }, `downloads.${Math.random().toString(36).slice(2, 8)}`);
+      stops.push(effect(() => follow.see(downloads.value)), () => follow.stop());
+    }
     if (!standalone) stops.push(effect(() => {
-      const item = downloadStatus(downloads.value);
+      const item = entryUp.value ? null : downloadStatus(downloads.value);
       if (item?.tooltip === statusShown) return;
       statusShown = item?.tooltip;
       if (item) void mini.status.set(item).catch(() => { if (statusShown === item.tooltip) statusShown = undefined; });
@@ -1063,7 +1076,7 @@ export function Main() {
         return;
       }
       setReader(t.id, { state: "ready", article, source: request.source, position: { top: 0 } });
-      learnMinutes(t, article.minutes);
+      learnArticle(t, article);
     } catch (e) {
       if (readerFor(t.id) !== request) return;
       setReader(t.id, null);
@@ -1073,7 +1086,8 @@ export function Main() {
 
   function openFind() {
     // History, Bookmarks, Extensions and the new tab page have a search of their own: Find goes to it.
-    if (!web) { focusPageSearch(); return; }
+    // A saved copy open on the Read later page is an article, and brings Reader's own finder.
+    if (!web && !savedCopyOpen(tab)) { focusPageSearch(); return; }
     if (!findIsCurrent()) return;
     if (findView === "opening" || (findInReader && !readerFinder.peek())) {
       quietToast("Reader is still opening. Try Find again when it’s ready.");
@@ -1106,7 +1120,7 @@ export function Main() {
   const findComposing = useRef(false);
   const findTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const findPage = findDocument(tab, info);
-  const findView = findViewOf(rd, rewriteFront, settings.value.labsTypeset);
+  const findView = savedCopyOpen(tab) ? "reader" : findViewOf(rd, rewriteFront, settings.value.labsTypeset);
   const findInReader = findView === "reader" || findView === "typeset"; // both views bring their own finder
   const findTarget = useRef({ id: tab?.id, page: findPage, view: findView });
   const showFind = find.open && findTarget.current.page === findPage && findTarget.current.view === findView;
@@ -1114,6 +1128,7 @@ export function Main() {
     const current = activeTab.peek();
     if (!current || current.id !== tab?.id || findDocument(current, pages.peek()[current.id]) !== findPage) return false;
     const currentReader = readerFor(current.id);
+    if (savedCopyOpen(current)) return findView === "reader";
     return findViewOf(currentReader, !!readerRewrite(current, currentReader)?.front, settings.peek().labsTypeset) === findView;
   }
   function typeFind(text: string, composing = findComposing.current) {
@@ -1345,6 +1360,7 @@ export function Main() {
     }).catch(toastErr);
   };
   const toolbarInput: ToolbarInput = {
+    noConnection: notOpen || opening,
     tabId: tab?.id ?? null,
     url: tab?.url ?? "", title: tab?.title ?? "", isPrivate: !!tab?.private, agentHeld: !!tab?.agent, agentDriving, web, agentStorage: agentStorageSite,
     color: waits ? undefined : info?.color,
@@ -1355,6 +1371,7 @@ export function Main() {
     walkthroughOn: walkthroughOn(),
     designPick: canPointOut,
     practice: canPractice,
+    pageChecks: !settings.value.labsPageChecks ? undefined : web && !!tab && !tab.private && !tab.agent ? "record" : "list",
     translate: canTranslate,
     comparePages: canComparePages,
     liveCard: siteCardsOn.value && !!tab && mayHaveCard(tab),
@@ -1490,6 +1507,7 @@ export function Main() {
         case "menu:walkthrough": if (!walkthroughOn()) setWalkthroughOpen(true); break;
         case "menu:openSystem": if (tab && web) window.open(tab.url, "_blank", "noopener"); break;
         case "menu:popElement": if (tab) void popElement(tab.id); break;
+        case "menu:pageChecks": case "menu:recordCheck": void import("../pagecheck/ui/PageCheck").then((m) => (id === "menu:pageChecks" ? m.showChecks() : m.beginRecording())).catch(toastErr); break;
         case "menu:compare": await openCompare().catch(toastErr); break;
         case "menu:practice": if (tab && canPractice) void practise(tab.id); break;
         case "menu:liveCard": if (tab) void editCard(tab.id); break;
@@ -1717,6 +1735,8 @@ export function Main() {
       {translateOn.value && tab && web && !covered && !stopped && <LazyTranslateBar tab={tab} hush={!!(askAccess[0] || perm || fileAsk || visibleNote || showFind)}
         onOpen={(u) => void openTab(u, { after: tab.id, profile: tab.profile ?? null }).catch(toastErr)} />}
 
+      {tab && web && !covered && !stopped && <SlowNote tabId={tab.id} url={tab.url} onRetry={() => void navigate(tab.id, tab.url, { record: false }).catch(toastErr)} onStop={() => void control(tab.id, "stop").catch(toastErr)} />}
+
       {askAccess[0] && <AccessBar key={askAccess[0].id} request={askAccess[0]} extra={askAccess.length - 1} />}
       {perm && perm.kind === "permission" && <PermissionBar key={perm.requestId} prompt={perm} extra={waiting.length - 1} privateTab={!!tab?.private} profile={tab?.profile} canRemember={!tab?.private && !tab?.agent} tab={tab ?? undefined} evalPage={tab ? (script) => evalIn(tab.id, script) : undefined} anchorPage={tab ? (a) => anchorIn(tab.id, a) : undefined} />}
       {fileAsk && fileAsk.kind === "file" && <FileBar key={fileAsk.requestId} prompt={fileAsk} host={tabHost} anchored={!perm} tab={tab ?? undefined} evalPage={tab ? (script) => evalIn(tab.id, script) : undefined} anchorPage={tab ? (a) => anchorIn(tab.id, a) : undefined} />}
@@ -1726,6 +1746,7 @@ export function Main() {
       {guideOn.value && guideBegun.value && <LazyGuideBar />}
       <div class={`br-card ${tab?.peek ? "br-peek" : ""} ${mode.value === "native" ? "native" : ""} ${agentDriving ? "agent" : tab?.agent ? "agent-held" : ""}`} data-mini-region="off">
         {tab?.peek && <PeekBar tab={tab} />}
+        {settings.value.labsPageChecks && <LazyPageChecks />}
         <main class="br-page" ref={setContainer} data-fill-width={tab?.peek || agentDriving || tab?.agent ? undefined : ""}>
           {mode.value === "iframe" && Object.keys(iframeSrc.value).map((id) => {
             const src = iframeSrc.value[id];
@@ -1753,9 +1774,10 @@ export function Main() {
             onOpenBackground={(u, after) => openTab(u, { after: after ?? tab?.id, activate: false })} onOpenBeside={beside} onEdit={editBookmarkAsked}
             onOpenGroup={tab?.private ? undefined : (name, urls) => openFolderAsGroup({ name, urls, viewerId: tab?.id })}
             onOpenAtChange={(u) => void openNewTabAtChange(u, tab?.profile, () => openTab(u, { after: tab?.id })).catch(toastErr)} />}
-          {internal === "readlater" && <LazyReadLaterPage viewerId={tab?.id} onOpen={(x) => void openTab(x.url, { after: tab?.id, profile: x.profile ?? null }).catch(toastErr)}
+          {internal === "readlater" && <LazyReadLaterPage viewerId={tab?.id} viewerPrivate={!!tab?.private} onOpen={(x) => void openTab(x.url, { after: tab?.id, profile: x.profile ?? null }).catch(toastErr)}
             onOpenBackground={(x) => void openTab(x.url, { after: tab?.id, activate: false, profile: x.profile ?? null }).catch(toastErr)} onOpenBeside={beside}
-            onOpenTeam={(u, behind) => void openTab(u, { after: tab?.id, activate: !behind }).catch(toastErr)} />}
+            onOpenTeam={(u, behind) => void openTab(u, { after: tab?.id, activate: !behind }).catch(toastErr)}
+            reader={{ prefs, onPrefs: setPrefs, gather: settings.value.labsGathered && !tab?.private }} />}
           {internal === "extensions" && <LazyExtensionsPage />}
           {internal === "compare" && tab && <LazyComparePages key={tab.id} tab={tab} />}
           {/* Gathered highlights (Labs): marking passages in Reader, never on a private tab. Nothing changes with the switch off. */}
@@ -1804,7 +1826,7 @@ export function Main() {
           {info?.starting && !info.failed && !info.wvId && web && !covered && <StartingNote engineName={info.starting} />}
           {info?.failed && !stopped && web && !covered && tab && (
             <FailedNote failed={info.failed} engineName={info.failedEngine ? shortName(engineById(info.failedEngine)) : undefined} url={tab.url} crashedAgain={crashedAgain(tab.id)}
-              offerBuiltIn={!!info.failedEngine && info.failedEngine !== "system"} onRetry={() => recoverFailedPage(retryPage)} onBuiltIn={() => recoverFailedPage(useBuiltIn)} />
+              offerBuiltIn={!!info.failedEngine && info.failedEngine !== "system"} onEditAddress={focusAddress} onRetry={() => recoverFailedPage(retryPage)} onBuiltIn={() => recoverFailedPage(useBuiltIn)} />
           )}
           {info?.askEngine && web && !covered && tab && (
             <EngineAskNote host={info.askEngine.host} engineName={shortName(engineById(info.askEngine.engine))} privateTab={!!tab.private}
@@ -1935,6 +1957,7 @@ export function Main() {
             {tab && !standalone && canPointOut && <MenuItem icon="hand" onClick={() => { setMenu(null); void pointOut(tab.id); }}>Point out part of the page to the agent…</MenuItem>}
             {tab && web && !standalone && siteCardsOn.value && mayHaveCard(tab) && <MenuItem icon="eye" onClick={() => { setMenu(null); void editCard(tab.id); }}>Live card for this site…</MenuItem>}
             {tab && !standalone && canPractice && <MenuItem icon="wand" onClick={() => { setMenu(null); void practise(tab.id); }}>Practice copy of this page…</MenuItem>}
+            {settings.value.labsPageChecks && <LazyPageCheckItems tab={tab} onDone={() => setMenu(null)} />}
             {canComparePages && <MenuItem icon="columns" onClick={() => { setMenu(null); void openCompare().catch(toastErr); }}>Compare pages…</MenuItem>}
             {tab && canLassoRegion(tab) && <MenuItem icon="window" onClick={() => { setMenu(null); void startRegionLasso(tab.id); }}>Select part of the page…</MenuItem>}
             {tab && mode.value !== "iframe" && markupOn.value && canLassoRegion(tab) && <MenuItem icon="image" onClick={() => { setMenu(null); markUp(tab.id); }}>Take a picture of this page…</MenuItem>}
@@ -2168,7 +2191,8 @@ function SitePanel({ tab, x, y, onClose, onEngine }: { tab: { id: string; url: s
     }
   };
   const notOpen = usePageNotOpen(tab.id);
-  const status = notOpen ? `${PAGE_NOT_OPEN}, so there is no connection to check` : sec === "secure" ? "Connection is secure" : sec === "insecure" ? "Connection is not secure" : sec === "local" ? "Local address on this device" : "Built-in page";
+  const opening = usePageOpening(tab.id) && !notOpen, unknown = notOpen || opening;
+  const status = notOpen ? `${PAGE_NOT_OPEN}, so there is no connection to check` : opening ? `${PAGE_OPENING}. Its connection can be checked once the site answers` : sec === "secure" ? "Connection is secure" : sec === "insecure" ? "Connection is not secure" : sec === "local" ? "Local address on this device" : "Built-in page";
   const answered = useRef<HTMLDivElement>(null);
   useListMotion(answered, [...remembered.map(([p]) => p), "note"]);
   if (storageOpen) return <AgentStorageView tab={tab} onClose={() => setStorageOpen(false)} />;
@@ -2177,7 +2201,7 @@ function SitePanel({ tab, x, y, onClose, onEngine }: { tab: { id: string; url: s
       <div style={{ display: "flex", gap: "var(--sp-25)", alignItems: "center", padding: "var(--sp-2) var(--sp-2) var(--sp-25)" }}>
         <SiteTile url={tab.url} title={tab.title} size={24} />
         <div style={{ minWidth: 0 }}><div class="site-host">{host}</div>
-          <div class="site-state" style={{ color: notOpen ? "var(--muted)" : sec === "secure" ? "var(--ok-ink)" : sec === "insecure" ? "var(--warn-ink)" : "var(--muted)" }}><Icon name={notOpen ? "info" : sec === "secure" ? "lock" : sec === "insecure" ? "warn" : sec === "local" ? "laptop" : "info"} size={12} />{status}</div></div>
+          <div class="site-state" style={{ color: unknown ? "var(--muted)" : sec === "secure" ? "var(--ok-ink)" : sec === "insecure" ? "var(--warn-ink)" : "var(--muted)" }}><Icon name={unknown ? "info" : sec === "secure" ? "lock" : sec === "insecure" ? "warn" : sec === "local" ? "laptop" : "info"} size={12} />{status}</div></div>
       </div>
       <div style={{ borderTop: "1px solid var(--hair)", padding: "var(--sp-25) var(--sp-2)", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
         <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Cookies from other sites are {settings.value.blockThirdPartyCookies ? "blocked" : "allowed"}. Change this in the Browser's settings.{tab.private ? " This private tab keeps no cookies after it closes." : ""}</div>

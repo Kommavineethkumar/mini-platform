@@ -50,7 +50,7 @@ import { PageLoads } from "./pageLoads";
 import { canBack, canForward, step, trailAt, visit, type Trail } from "./core/trail";
 import { wv, type AnchorArgs, type InspectOptions, type NavigationResult, type WebviewEvent } from "./webview";
 import { activeTab, dispatch, history, noteTitle, noteVisit, settings, tabs, uid } from "./state";
-import { loadErrorFailed, noteCrash } from "./core/pageFailure";
+import { loadErrorFailed, noteCrash, STOPPED_BY_YOU } from "./core/pageFailure";
 import { engineFailureText, needsAsk, returnsEvalValues, ruleHostOf, shortName, siteOf, type AskFor, type EngineKind, type Target } from "./engines/model";
 import { acceptedSite, acceptSite, alwaysOpen, alwaysSite, currentEngine, decline, declinedFor, engineById, enginesSettled, forgetTab, siteRules, targetFor } from "./engines/registry";
 import { blockedTabs, downloadVerdict, enforceTab, forgetBlocked, orgPolicy } from "./orgPolicy";
@@ -72,6 +72,10 @@ export interface PageInfo {
   /** From `navigated` events when the host sends them (CR B3c); undefined = unknown, the buttons stay enabled. */
   canBack?: boolean;
   canForward?: boolean;
+  /** A load of a new address that the site has not answered yet: no address, title or document has come back. */
+  unanswered?: boolean;
+  /** The person stopped an address before its site answered, so nothing of it is open. */
+  stopped?: boolean;
   /** When the current load began (ms) and the host's own progress 0..1 when it reports one. */
   loadStart?: number;
   /** Local sequence for observed document load completions, separate from timing and address changes. */
@@ -219,6 +223,9 @@ export function samePageInfo(a: PageInfo, b: PageInfo): boolean {
 const writePage = (tabId: string, patch: Partial<PageInfo>) => {
   // A load starting drops the old page's colour with it, so it never shows on the next site (brief D3).
   if (patch.loading === true && !pages.value[tabId]?.loading) { loads.begin(tabId); patch = { ...patch, color: undefined }; }
+  // The end of a load settles whether its address answered, unless Stop ended it (control says so itself); a new load drops a stop.
+  if (patch.loading === false && !("unanswered" in patch) && pages.value[tabId]?.unanswered) patch = { ...patch, unanswered: undefined };
+  if (patch.loading === true && pages.value[tabId]?.stopped) patch = { ...patch, stopped: undefined };
   const prev = pages.value[tabId];
   const next: PageInfo = { ...prev, loading: prev?.loading ?? false, ...patch };
   if (next.loading || patch.loadCompletion !== undefined) next.color = undefined;
@@ -228,6 +235,12 @@ const writePage = (tabId: string, patch: Partial<PageInfo>) => {
     loads.finish(tabId, false);
   }
 };
+
+/** The site sent something for the address it was asked for. */
+function answered(tabId: string) {
+  const p = pages.value[tabId];
+  if (p?.unanswered || p?.stopped) setPage(tabId, { unanswered: undefined, stopped: undefined });
+}
 
 /** Host progress ticks are quantised and written at most once per frame per tab; see progressGate.ts. */
 const progressGate = createProgressGate((tabId, progress) => { if (pages.value[tabId]) writePage(tabId, { progress }); });
@@ -241,7 +254,7 @@ const setPage = (tabId: string, patch: Partial<PageInfo>) => {
 function completeDocumentLoad(tabId: string) {
   // Some adapters can report completion alone. Even the same URL and unchanged loadStart
   // do not make an earlier extraction current. A fragment navigation is not a completion.
-  setPage(tabId, { loading: false, progress: undefined, loadCompletion: (pages.value[tabId]?.loadCompletion ?? 0) + 1 });
+  setPage(tabId, { loading: false, stopped: undefined, progress: undefined, loadCompletion: (pages.value[tabId]?.loadCompletion ?? 0) + 1 });
 }
 
 export const frameRef = (tabId: string) => (el: HTMLIFrameElement | null) => { if (el) frames.set(tabId, el); else frames.delete(tabId); };
@@ -1288,7 +1301,7 @@ export function ensurePage(tab: Tab): Promise<void> {
       const failure = iframeIsolationError(tab) ?? (pendingTransferOwners.get(tab.id)?.wvId ? iframeReplacementError : undefined);
       if (failure) { setPage(tab.id, { failed: failure, loading: false }); return; }
       iframeSrc.value = { ...iframeSrc.value, [tab.id]: tab.url };
-      setPage(tab.id, { loading: true, loadStart: Date.now(), failed: undefined, ...trailState(trailOf(tab)) });
+      setPage(tab.id, { loading: true, unanswered: true, loadStart: Date.now(), failed: undefined, ...trailState(trailOf(tab)) });
       return;
     }
     await createNative(tab, target);
@@ -1381,7 +1394,7 @@ async function createNative(tab: Tab, target: Target = targetFor(tab), replacing
     if (!offscreen && !externalBrowser() && mode.value !== "iframe") mode.value = "native";
     wvToTab.set(id, tab.id);
     sentBounds.set(id, toSent({ x: b.x, y: b.y, w: b.w, h: b.h }, offscreen ? dpr() : undefined)); // `create` carries no radius: the first place sends it
-    setPage(tab.id, { wvId: id, loading: made.loading ?? true, canBack: made.canGoBack, canForward: made.canGoForward, elsewhere: false, askEngine: undefined, loadStart: Date.now(), failed: undefined, failedEngine: undefined, starting: undefined, adapter: offscreen ? "offscreen" : "native", engine: made.engine ?? target.id });
+    setPage(tab.id, { wvId: id, loading: made.loading ?? true, unanswered: made.loading !== false || undefined, canBack: made.canGoBack, canForward: made.canGoForward, elsewhere: false, askEngine: undefined, loadStart: Date.now(), failed: undefined, failedEngine: undefined, starting: undefined, adapter: offscreen ? "offscreen" : "native", engine: made.engine ?? target.id });
     if (offscreen) { openSurface(id, tab.id); startFrames(); }
     loads.accepts(tab.id, made.loadVersion);
     for (const event of earlyEvents.get(id) ?? []) onEvent(event);
@@ -1420,7 +1433,7 @@ async function createNative(tab: Tab, target: Target = targetFor(tab), replacing
       if (failure) setPage(tab.id, { failed: failure, loading: false, starting: undefined });
       else {
         iframeSrc.value = { ...iframeSrc.value, [tab.id]: tab.url };
-        setPage(tab.id, { loading: true, loadStart: Date.now(), failed: undefined, starting: undefined, ...trailState(trailOf(tab)) });
+        setPage(tab.id, { loading: true, unanswered: true, loadStart: Date.now(), failed: undefined, starting: undefined, ...trailState(trailOf(tab)) });
       }
       // Lazy restore: only tabs that already asked for a page (the active one, a page an agent or a link opened) move to
       // frames now. Restored background tabs stay records (title, favicon, thumbnail) until they are first activated.
@@ -2201,7 +2214,7 @@ export async function navigate(tabId: string, url: string, opts: { record?: bool
       if (!iframeSrc.value[tabId]) return;
     }
     iframeSrc.value = { ...iframeSrc.value, [tabId]: url };
-    setPage(tabId, { loading: true, loadStart: Date.now(), ...trailState(trail) });
+    setPage(tabId, { loading: true, unanswered: true, loadStart: Date.now(), ...trailState(trail) });
     // A cross-origin frame never reports its title, so the previous page's title would stay on the tab; drop it and let onFrameLoad name the new page.
     if (t.title) await dispatch({ type: "update", id: tabId, patch: { title: "" } });
     if (opts.record !== false) noteVisit(t, url, hostOf(url));
@@ -2212,7 +2225,8 @@ export async function navigate(tabId: string, url: string, opts: { record?: bool
   if (info?.wvId) {
     bumpLoad(info.wvId);
     const version = loadVersion.get(info.wvId);
-    setPage(tabId, { loading: true, loadStart: Date.now(), progress: undefined });
+    // The address already open stays open while it is asked for again, so only another one waits for an answer.
+    setPage(tabId, { loading: true, unanswered: info.unanswered || info.stopped || !!info.failed || url !== tab.url || undefined, loadStart: Date.now(), progress: undefined });
     const loadVer = loads.begin(tabId);
     const pending = beginLoad(info.wvId);
     try {
@@ -2520,6 +2534,10 @@ export async function control(tabId: string, op: "back" | "forward" | "reload" |
   // Look again (Labs): Back, Forward and Reload leave the page for good, so it is read once more before the engine is sent on.
   if (op !== "stop") { void readOnGoing(tabId).catch(() => false); pageLeftBy(tabId, "browser"); }
   const info = pages.value[tabId];
+  if (op === "stop" && info?.loading && info.unanswered) {
+    // A tab that never showed a page has nothing to go back to, so a card with Try again takes the empty page's place.
+    setPage(tabId, { stopped: true, ...(info.loadCompletion && info.wvId ? {} : { failed: STOPPED_BY_YOU }) });
+  }
   if (info?.wvId) {
     bumpLoad(info.wvId);
     const version = loadVersion.get(info.wvId);
@@ -2575,7 +2593,11 @@ export async function control(tabId: string, op: "back" | "forward" | "reload" |
   if (op === "reload") {
     if (w) { w.location.reload(); } else { const src = iframeSrc.value[tabId]; if (src) { iframeSrc.value = { ...iframeSrc.value, [tabId]: "about:blank" }; setTimeout(() => { iframeSrc.value = { ...iframeSrc.value, [tabId]: src }; }, 30); } }
     setPage(tabId, { loading: true, loadStart: Date.now() });
-  } else if (op === "stop") { try { w?.stop(); } catch { /* ignore */ } setPage(tabId, { loading: false }); }
+  } else if (op === "stop") {
+    try { w?.stop(); } catch { /* ignore */ }
+    if (pages.value[tabId]?.stopped) { const { [tabId]: _stopped, ...rest } = iframeSrc.value; iframeSrc.value = rest; }
+    setPage(tabId, { loading: false });
+  }
   else if (w) { if (op === "back") w.history.back(); else w.history.forward(); }
   else throw new MiniApiError("unsupported_role", "Back and forward need the Mini desktop app. This preview can't control other sites.");
 }
@@ -2833,6 +2855,7 @@ function onEvent(e: WebviewEvent) {
   if (askWhereOn.peek()) followPopupEvent(tabId, e);
   switch (e.event) {
     case "navigated":
+      answered(tabId);
       if (e.loading === false) { bumpLoad(e.id); pendingLoads.delete(e.id); fire(tabId); setPage(tabId, { loading: false }); }
       if (typeof e.canGoBack === "boolean" || typeof e.canGoForward === "boolean") setPage(tabId, { canBack: e.canGoBack, canForward: e.canGoForward });
       if (e.url && e.url !== tab.url) {
@@ -2844,6 +2867,7 @@ function onEvent(e: WebviewEvent) {
       } else if (e.url && isWebUrl(e.url)) { firstVisit.set(tabId, e.id); noteVisit(tab, e.url); }
       break;
     case "title":
+      answered(tabId);
       if (e.title != null) { void dispatch({ type: "update", id: tabId, patch: { title: e.title } }); noteTitle(tab, e.url ?? tab.url, e.title); }
       break;
     case "loading": {

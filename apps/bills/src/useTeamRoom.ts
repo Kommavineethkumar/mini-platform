@@ -24,7 +24,8 @@ export function useTeamRoom<T>(name: string, place: string | undefined, validate
     setUnopened(false);
     if (!place) return;
     let live = true, opened: CollabRoom<T, never> | undefined;
-    mini.collab.room<T, never>(name, { validate, presenceMs: 0 }).then(
+    // Told of the Portal's answer too: the next change of an entry names its number, and without that a second press in a row is refused.
+    mini.collab.room<T, never>(name, { validate, presenceMs: 0, notifySetConfirmation: true }).then(
       (r) => {
         if (!live || r.scope.key !== place) { r.close(); return; }
         opened = r;
