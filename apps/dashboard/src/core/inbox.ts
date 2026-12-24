@@ -62,7 +62,10 @@ export function queueLayout(input: unknown): { entry?: Record<string, unknown>; 
   return { entry: { id: uid("l"), layout: { name, items: part.items }, at: Date.now() } };
 }
 
-/** Turn queued specs into custom widgets and instances (view side). Returns the same doc when the inbox is empty or unusable. */
+/**
+ * Turn queued specs into custom widgets and instances (view side). Returns the same doc when the inbox is empty or unusable.
+ * `added`: the titles, for the message; "" for a widget no app here has said the title of yet.
+ */
 export function applyInbox(doc: Doc, inbox: unknown, available: WidgetDecl[] = []): { doc: Doc; added: string[]; consumed: number[] } {
   if (!Array.isArray(inbox) || !inbox.length) return { doc, added: [], consumed: [] };
   // A layout the person chose to apply replaces the widgets first; tiles queued with it are added on top.
@@ -100,7 +103,7 @@ export function applyInbox(doc: Doc, inbox: unknown, available: WidgetDecl[] = [
       consumed.push(index);
       items.push({ id: QUEUED_TILE.test(e.id) && !items.some((i) => i.id === e.id) ? e.id : uid(), ref, size: ref.t === "action" ? (sz === "s" || sz === "m" ? sz : "s") : sz });
       addedIds.push(items[items.length - 1]?.id);
-      added.push(ref.t === "action" ? ref.label : `${(ref as { widget: string }).widget}`);
+      added.push(ref.t === "action" ? ref.label : ref.t === "app" ? available.find((w) => w.appId === ref.app && w.id === ref.widget)?.title ?? "" : "");
       continue;
     }
     if (!e || typeof e !== "object" || !e.custom || typeof e.id !== "string" || !/^[\w-]{1,100}$/.test(e.id)) continue;
