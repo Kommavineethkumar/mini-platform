@@ -60,12 +60,13 @@ jobs:
             OUT="$PWD/results/$probe.json" node "tools/performance/browser-frame-$probe.mjs" || status=1
           done
           exit "$status"
-      - name: What a background page costs
+      - name: What background pages and watches cost
         if: ${{ !cancelled() }}
         run: |
           export PACKAGES="$PWD/packages/.local" MINI_E2E_BINARY="$PWD/target/release/mini"
           mkdir -p results
           OUT="$PWD/results/background.json" node tools/performance/browser-background.mjs
+          OUT="$PWD/results/watches.json" node tools/performance/browser-watches.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

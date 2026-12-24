@@ -54,7 +54,7 @@ try {
   const take = () => sample(host.host.pid, host.tmp);
   const cpu = (a) => a.hostCpuS + a.engineCpuS;
   const memory = (a) => a.treePssMiB ?? a.hostRssMB + a.engineRssMB;
-  const plain = async (url) => { const r = await fetch(inward(url)), body = await r.text(); return { status: r.status, url, headers: { "content-type": r.headers.get("content-type") }, body, size: body.length }; };
+  const plain = async (url) => { const r = await fetch(`http://127.0.0.1:${port}${new URL(url).pathname}`), body = await r.text(); return { status: r.status, url, headers: { "content-type": r.headers.get("content-type") }, body, size: body.length }; };
   const cap = async (capability, op, args = {}) => {
     if (capability === "schedule") { if (op === "set") every = Number.parseInt(args.every, 10); return op === "list" ? { schedules: [] } : {}; }
     if (capability === "notify") { notices++; return { ok: true }; }

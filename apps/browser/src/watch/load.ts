@@ -16,7 +16,7 @@ const HTML_MAX = 1_500_000, FETCH_MS = 20_000, POLL_MS = 500;
 /** The view instance of pages opened out of sight: no Browser view has this name, so none ever shows or closes them. */
 export const HIDDEN_VIEW = "mini-page-watch";
 const ACCEPT = "text/html, application/xhtml+xml;q=0.9, text/plain;q=0.6, application/json;q=0.4";
-/** When the last page opened out of sight was closed: the engine needs a moment to give its memory back. */
+/** When the last page opened in a Chromium was closed: it gives a page's memory back only after a while. The built-in engine does so at once. */
 let closedAt: number | undefined;
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
@@ -78,7 +78,7 @@ async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: number; load
     }
   } finally {
     await wv("close", { id }).catch(() => {});
-    closedAt = Date.now();
+    if (id.startsWith("cr_")) closedAt = Date.now(); // CONTRACT § 3.6: the ids of an off-screen Chromium's pages
   }
   if (!last) return { ok: false, problem: "offline", bytes };
   const { ready: _r, size: _s, bytes: _b, ...reading } = last;

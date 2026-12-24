@@ -14,7 +14,7 @@
 //!   from. The manifest's `sha256` and `size` are still checked.
 //! * `MINI_ENGINE_LOCAL_<ID>=/usr/bin/google-chrome`: use an engine already on this machine instead
 //!   of a download (the pack then counts as downloaded).
-//! * `MINI_ENGINE_IDLE_MS`: idle time before a browser with no pages stops (default 5 min).
+//! * `MINI_ENGINE_IDLE_MS`: idle time before a browser with no pages stops (default 5 min; a private one after 30 s at most).
 
 pub mod autokeys;
 pub mod autolog;

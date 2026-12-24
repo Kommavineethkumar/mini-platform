@@ -14,7 +14,7 @@ type Site = { status?: number; body?: string; headers?: Record<string, string>; 
 /** The host as the watcher sees it: storage with compare-and-swap, a site, a model, a window that may be there, the schedule. */
 function host(o: { site?: Site; model?: (body: any) => unknown; models?: boolean; page?: unknown; kv?: Record<string, unknown>; computer?: Record<string, unknown> } = {}) {
   const kv = new Map<string, unknown>(Object.entries(o.kv ?? {})), calls: { cap: string; op: string; args: any }[] = [], schedules = new Map<string, any>();
-  const state = { site: o.site ?? { body: html("<p>Sold out</p>") }, page: o.page, model: o.model, models: o.models ?? !!o.model, computer: o.computer, beforeSave: undefined as undefined | (() => void), actions: [] as { id: string; appId: string }[] };
+  const state = { site: o.site ?? { body: html("<p>Sold out</p>") }, page: o.page, model: o.model, models: o.models ?? !!o.model, computer: o.computer, pageId: "wv_1", beforeSave: undefined as undefined | (() => void), actions: [] as { id: string; appId: string }[] };
   const same = (k: string, c: any) => JSON.stringify(kv.get(k)) === JSON.stringify(c.present ? c.value : undefined);
   const cap = async (capability: string, op: string, args: any = {}): Promise<any> => {
     calls.push({ cap: capability, op, args });
@@ -29,7 +29,7 @@ function host(o: { site?: Site; model?: (body: any) => unknown; models?: boolean
         return { swapped: true };
       }
       case "net.fetch/request": if (state.site instanceof Error) throw state.site; return { status: 200, url: args.url, headers: { "content-type": "text/html; charset=utf-8" }, size: 1000, ...state.site };
-      case "host.webview/create": if (state.page === undefined) throw Object.assign(new Error("no window"), { code: "unsupported_role" }); return { id: "wv_1" };
+      case "host.webview/create": if (state.page === undefined) throw Object.assign(new Error("no window"), { code: "unsupported_role" }); return { id: state.pageId };
       case "host.webview/eval": expect(args.script).toBe(READ_SCRIPT); return { result: state.page };
       case "host.webview/conditions": if (!state.computer) throw Object.assign(new Error("host.webview has no operation conditions."), { code: "not_found" }); return state.computer;
       case "host.webview/closeAll": case "host.webview/setMuted": case "host.webview/close": return {};
@@ -201,6 +201,16 @@ describe("a page that cannot be read", () => {
     expect(made).toMatchObject({ check: { result: "first", via: "page" }, watch: { via: "page" } });
     expect(h.did("host.webview", "create")[0]?.args).toMatchObject({ visible: false, private: true, holdDownloads: true, url: URL_ });
     expect(h.did("host.webview", "close")).toHaveLength(1);
+  });
+  it.each([["Chromium, which holds on to a closed page's memory", "cr_1", 1], ["the built-in engine, which does not", "wv_1", 0]])("rests between two pages opened in %s", async (_engine, pageId, rests) => {
+    const page = { ready: "complete", bytes: 5000, url: URL_, title: "Tickets", text: `${"The hall is open every evening this week.\n".repeat(20)}Sold out`, extra: [], data: [], password: false };
+    const h = host({ site: { body: "<html><body><div id=root></div><noscript>You need to enable JavaScript</noscript></body></html>" }, page });
+    h.state.pageId = pageId;
+    const waits: number[] = [], real = globalThis.setTimeout;
+    vi.spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void, ms = 0) => { waits.push(ms); clock += ms < 5000 || ms === 15_000 ? ms : 0; return real(run, 0); }) as typeof setTimeout);
+    for (const q of ["a", "b"]) await create(h, { url: `${URL_}?${q}`, check: false });
+    expect(await tick(h)).toMatchObject({ checked: 2 });
+    expect(waits.filter((ms) => ms > 5000 && ms <= 15_000)).toHaveLength(rests);
   });
   it("says that it came back empty where there is no window to open it in", async () => {
     const h = host({ site: { body: "<html><body><div id=root></div></body></html>" } });
