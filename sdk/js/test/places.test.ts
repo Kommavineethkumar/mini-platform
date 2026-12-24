@@ -3,7 +3,7 @@
 // It never throws: no shell, an older one or a slow one reads as no other places, or as failed.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createMini } from "../src/index";
-import { makePlaces, readPlacesAnswer } from "../src/places";
+import { makePlaces, readPlacesAnswer, readTakeAnswer, type TakeAsk } from "../src/places";
 import { fakeRoot, makeFetch, makeShell, tick } from "./harness";
 
 const HOME = { context: { workspace: "local:home" }, kind: "personal", label: { workspace: "Home" }, state: "ready", entries: [{ id: "a", value: { title: "A" } }] };
@@ -38,6 +38,15 @@ describe("mini.places", () => {
     shell.send({ type: "places.read.result", re: msg.id, answer: { ok: true, places: [HOME, TEAM], more: 2 } });
     await expect(p).resolves.toEqual({ ok: true, places: [HOME, TEAM], more: 2 });
   });
+  it("asks to take something with what it is given and nothing else, and gives the answer", async () => {
+    const { shell, mini, asked } = await start();
+    const ask: TakeAsk = { view: "main", params: { carry: 1 }, carries: "shape", what: { title: "Names" } };
+    const p = mini.places.take({ ...ask, extra: 1 } as TakeAsk);
+    const msg = await asked("places.take");
+    expect(msg).toEqual({ mini: 1, type: "places.take", id: expect.any(String), ...ask });
+    shell.send({ type: "places.take.result", re: msg.id, answer: { ok: true, place: "x" } });
+    await expect(p).resolves.toEqual({ ok: true });
+  });
   it("does not throw before the shell is there", async () => {
     const mini = createMini({ bridge: makeShell({}).bridge, fetch: makeFetch(() => ({ json: {} })).fetch, root: fakeRoot(), document });
     await expect(mini.places.count()).resolves.toBe(0);
@@ -55,6 +64,19 @@ describe("makePlaces", () => {
     expect(await places.count()).toBe(0);
     expect(await places.read("sessions")).toEqual({ ok: false, reason: "failed" });
     expect(ask.mock.calls).toEqual([["places.count", {}, 3000], ["places.read", { room: "sessions" }, 25_000]]);
+  });
+});
+
+describe("taking something to another place", () => {
+  it("waits fifteen minutes, and takes a shell that never answers as a refusal", async () => {
+    const ask = vi.fn(async () => { throw new Error("timeout"); });
+    const it = { view: "main", params: {}, carries: "words", what: { title: "N" } } as const;
+    expect(await makePlaces(ask).take(it)).toEqual({ ok: false, reason: "refused" });
+    expect(ask).toHaveBeenCalledWith("places.take", it, 900_000);
+  });
+  it("keeps the reasons it knows, and reads anything else as failed", () => {
+    for (const reason of ["cancelled", "hidden", "refused", "nowhere", "failed"]) expect(readTakeAnswer({ ok: false, reason })).toEqual({ ok: false, reason });
+    for (const x of [undefined, null, "x", [], {}, { ok: "yes" }, { ok: false, reason: "x" }]) expect(readTakeAnswer(x)).toEqual({ ok: false, reason: "failed" });
   });
 });
 

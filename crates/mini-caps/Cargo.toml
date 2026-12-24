@@ -29,6 +29,7 @@ zeroize = "1"
 mini-seal = { path = "../mini-seal", default-features = false }
 tar = { version = "0.4", default-features = false }
 bzip2 = "0.6"
+flate2 = "1"
 
 [dev-dependencies]
 tempfile = { workspace = true }

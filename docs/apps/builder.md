@@ -28,6 +28,7 @@ comment on it or on a part of it (each such part has a numbered mark, as its com
 there, where its maker can ask for all open comments at once and say which of them a new version answers,
 and in a copy `Suggest to <maker>…` gives them your version to try and use. `I'll do this` under a comment opens your copy with that
 comment in the box, and tells everyone that you do it.
+`Suggest other words`, for a part that you select, shows them in the app while you type; the maker presses `Use these words` and they are in.
 When they show a newer version, your copy says so and can take it in together with what you changed.
 `Asked for in <its name>` has what people there need an app for: ask for one, say that you want it too, or press `Make this` to
 start from those words. While you describe an app, a line under the box says when someone there already shows one like it or asked for one.
@@ -109,7 +110,9 @@ can go on. The reasons for this layout are in [Builder's no-code view](../design
 
 An app that keeps lists starts with a line that says `Only you can see these records`, with `Share`. In a team workspace that
 lets everyone in it work on the same records; guests and viewers can only look. Teammates are asked first, and their own records
-stay theirs. `Manage` goes back to your own records or stops sharing for everyone. Design and limits:
+stay theirs. `Manage` goes back to your own records or stops sharing for everyone. The line
+also says who else has the app open, and `3 new changes` lists what teammates added or changed since you were last there; press one
+to open the record. Design and limits:
 [Builder: records a workspace shares](../design/builder-team-data.md).
 
 ## Several apps at once

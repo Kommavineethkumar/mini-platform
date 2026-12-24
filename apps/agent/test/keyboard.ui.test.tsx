@@ -350,12 +350,25 @@ it("the file tree is one Tab stop that follows the arrow keys", async () => {
   expect(stops()).toHaveLength(1);
 });
 
+it("pressing Undo in Memory leaves the keyboard on the open tab, not on the page", async () => {
+  const Host = () => {
+    const [undo, set] = useState(true);
+    const c = { mini: { settings: {}, updateSettings: async () => {} }, closeMemory() {}, undoMemory: async () => set(false) };
+    return <MemorySheet c={c as unknown as Controller} s={{ memory: { open: true, loading: false, items: [], files: [], commits: [], personWide: true, ctx: {}, notice: undo ? "Forgotten." : "Put back.", undo: undo || undefined }, convs: [] } as unknown as UiState} />;
+  };
+  await act(() => render(<Host />, root));
+  await settle();
+  await press(button("Undo"));
+  expect(at().getAttribute("role")).toBe("tab");
+});
+
 it("forgetting a note goes to the next one, and leaving an edit goes back to Edit", async () => {
   const now = Date.now() - 1000;
   const item = (id: string) => ({ id, type: "fact", text: `Note ${id}`, scope: "workspace", author: "person", source: { kind: "sheet", at: now }, chats: [], origin: {}, createdAt: now, updatedAt: now, validFrom: now, uses: 0, importance: 3, status: "active", pinned: false }) as unknown as MemoryItem;
+  const closeMemory = vi.fn();
   const Host = () => {
     const [items, set] = useState(["a", "b", "c"].map(item));
-    const c = { mini: { settings: {}, updateSettings: async () => {} }, closeMemory() {}, exportMemory: async () => "", openMemoryInNotes() {}, forgetMemory: async (id: string) => set((x) => x.filter((i) => i.id !== id)) };
+    const c = { mini: { settings: {}, updateSettings: async () => {} }, closeMemory, exportMemory: async () => "", openMemoryInNotes() {}, forgetMemory: async (id: string) => set((x) => x.filter((i) => i.id !== id)) };
     return <MemorySheet c={c as unknown as Controller} s={{ memory: { open: true, loading: false, items, files: [], commits: [], personWide: true, ctx: {} }, convs: [] } as unknown as UiState} />;
   };
   await act(() => render(<Host />, root));
@@ -364,6 +377,13 @@ it("forgetting a note goes to the next one, and leaving an edit goes back to Edi
   expect(at().tagName).toBe("INPUT");
   await press(button("Cancel"));
   expect(at()).toBe(byLabel("Edit: Note b"));
+  // Escape leaves the change first, and the sheet stays; only the next one closes it.
+  await press(byLabel("Edit: Note b"));
+  await key("Escape");
+  expect([at() === byLabel("Edit: Note b"), closeMemory.mock.calls.length]).toEqual([true, 0]);
+  expect(document.body.textContent).toContain("Note b");
+  await key("Escape");
+  expect(closeMemory).toHaveBeenCalledTimes(1);
   await press(byLabel("Forget: Note b"));
   expect(at().closest(".mem-item")?.textContent).toContain("Note c");
   await press(byLabel("Forget: Note c"));

@@ -15,6 +15,7 @@ import { clean } from "./reminders";
 import { TypedLine, eventFromLine } from "./typedAsk";
 import type { Asker } from "./about";
 import { CollabConflictError, type CollabRoom } from "@mini/sdk";
+import { undoIs, undoOffered } from "./whoseUndo";
 
 export const CREATE_ACTION = "schedule.event.create.v1";
 export const UNDO_ACTION = "schedule.event.undo.v1";
@@ -157,8 +158,11 @@ export async function createAsked(input: unknown, d: AskDeps): Promise<CreateAns
 
 const writing = new Set<string>();
 
-/** The last event written here, for the notice that says so and its Undo. An undo removes only the version this wrote. */
-let last: { id: string; value: ScheduleEvent; version?: number; takeBack: () => Promise<void> } | null = null;
+/** The last event written here, for the notice that says so. An undo removes only the version this wrote. */
+interface Added { id: string; value: ScheduleEvent; version?: number; takeBack: () => Promise<void> }
+let last: Added | null = null;
+/** The one the typed line's notice is about. Events other apps add are never taken back by that Undo. */
+let typed: Added | null = null;
 
 async function write(room: AskRoom, value: ScheduleEvent, d: AskDeps): Promise<CreateAnswer> {
   const id = d.newId();
@@ -254,14 +258,15 @@ export type Say = (text: string, undo?: boolean) => void;
 export async function addTyped(line: TypedLine, words: (e: ScheduleEvent) => string, say: Say, waitMs?: number, pollMs?: number): Promise<CreateAnswer> {
   const answer = await runCreate(line, waitMs, pollMs);
   if (!answer.created) throw Object.assign(new Error(answer.message ?? "Could not add that event. Try again."), { code: "invalid_input" });
-  if (last && last.id === answer.id) say(words(last.value), true);
+  if (last && last.id === answer.id) { typed = last; undoOffered("typed"); say(words(last.value), true); }
   return answer;
 }
 
 /** The Undo of the last typed event. Once: a second press finds nothing to take back. */
 export async function takeBackTyped(say: Say): Promise<void> {
-  const it = last;
-  last = null;
+  if (!undoIs("typed")) return;
+  const it = typed;
+  typed = null;
   if (!it) return;
   try { await it.takeBack(); say("Taken off your schedule"); }
   catch { say("That event was changed since, so it was left on your schedule."); }
