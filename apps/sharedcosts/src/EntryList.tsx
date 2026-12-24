@@ -2,7 +2,7 @@
 // one, Delete deletes it (with an undo).
 import { Button, EmptyPanel, Field, Icon, ListRow, listStep, MenuItem, Popover, useKeepFocus, useListMotion } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { dayTitle } from "./days";
+import { dayName, dayTitle } from "./days";
 import { useChanged } from "./motion";
 import { costs, type Desk, type EntryOut, type GroupFull, minorOf, paidAs, personCalled } from "./shared";
 import { paymentWords, questionWords } from "./words";
@@ -36,9 +36,9 @@ export function EntryList({ desk, group: g, newest, fixed, onOpen, onRemove, onS
     const title = e.kind === "payment" ? paymentWords(personCalled(g, e.from), personCalled(g, e.to)) : e.what;
     // Who wrote it down is worth a word only when it is not the one who paid.
     const added = e.addedBy && !(e.paid?.length === 1 && e.paid[0]?.person === e.addedBy);
-    const about = [[e.about, paidAs(e, g.currency, say)].filter(Boolean).join(", "), added ? `Added by ${e.addedBy}` : ""].filter(Boolean).join(". "), amount = say(minorOf(e.value, g.currency), g.currency);
+    const about = [[e.about, paidAs(e, g.currency, say)].filter(Boolean).join(", "), e.next ? `Every month, next on ${dayName(e.next, today)}` : "", added ? `Added by ${e.addedBy}` : ""].filter(Boolean).join(". "), amount = say(minorOf(e.value, g.currency), g.currency);
     return { e, title, about, amount, asks: e.question ? questionWords(e.question) : "", words: plain([title, about, amount, e.value, e.note, ...(e.paid ?? []).map((p) => p.person), ...(e.shares ?? []).map((s) => s.person)].join(" ")) };
-  }), [g, say]);
+  }), [g, say, today]);
   const wanted = plain(query).split(/\s+/).filter(Boolean);
   const found = wanted.length ? rows.filter((r) => wanted.every((w) => r.words.includes(w))) : rows;
   const shown = all ? found : found.slice(0, FIRST);
