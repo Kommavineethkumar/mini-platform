@@ -94,6 +94,7 @@ another app sees and changes **only the watches it made**. The owner is the host
 | `browser.watch.updates.v1` | `{}` | `{updates}`: watched pages with news the person has not looked at, one row a page |
 | `browser.watch.seen.v1` | `{ids?, seen?}` | `{changed}`. The person looked, at these or at all; `seen: false` puts it back |
 | `browser.watch.updates.tell.v1` | `{}` | Sends what is due. The scheduler's own |
+| `browser.prices.read.v1` | `{url}` | `{title, prices}`: every price on the page that is paid again and again ([shop-prices.md](shop-prices.md)). Looks once, within the same limits, and keeps nothing |
 | `browser.watch.tick.v1` | `{}` | The scheduler's own. Refused for agents and other apps |
 
 * `every`: `hour` (default), `day`, `week`, `month`, `30m`, `6h`, `2d` or minutes; 15 minutes to 31 days. `at: "08:00"` with a day or more.
