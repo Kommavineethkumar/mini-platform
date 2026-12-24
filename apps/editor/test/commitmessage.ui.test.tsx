@@ -37,7 +37,6 @@ const commit = async (o: { message: string; paths?: string[] }) => {
 const press = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).click(); }); };
 const key = async (el: EventTarget, init: KeyboardEventInit) => { await act(async () => { el.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init })); }); };
 const view = () => root.querySelector<HTMLElement>(".ed-commit");
-const btn = (words: string) => [...root.querySelectorAll<HTMLButtonElement>(".ed-commit .btn")].find((b) => b.textContent?.startsWith(words));
 const box = () => root.querySelector<HTMLTextAreaElement>(".gc-msg");
 const write = async (text: string) => { await act(async () => { const b = box(); if (b) { b.value = text; b.dispatchEvent(new Event("input", { bubbles: true })); } }); };
 const chord = () => key(window, { key: "C", code: "KeyC", altKey: true, shiftKey: true });
@@ -80,7 +79,7 @@ it("hands the ticked files' changes and the last subjects to a chat of its own, 
   expect(mocks.send).not.toHaveBeenCalled();
   await press(link("Write it with the Agent"));
   await soon(() => expect(mocks.send).toHaveBeenCalledTimes(1));
-  const { intent, data } = mocks.send.mock.calls[0]?.[0] as { intent: string; data: { prompt: string; chat: string; reply: unknown; attachments: { text: string }[] } }, all = JSON.stringify(data);
+  const { intent, data } = (mocks.send.mock.calls[0]?.[0] ?? {}) as { intent: string; data: { prompt: string; chat: string; reply: unknown; attachments: { text: string }[] } }, all = JSON.stringify(data);
   expect([intent, data.chat, data.reply]).toEqual(["ask.agent", "new", { intent: "commit.message", ref: "ws-msg" }]);
   expect(data.attachments[0]?.text).toContain("+export const more = 2;");
   expect(data.attachments[0]?.text).toContain("+export const fresh = 1;");
@@ -169,7 +168,7 @@ it("with nothing left to commit, a branch's own commits can be described for a p
   await soon(() => expect(link("Describe this branch for a pull request")).toBeDefined());
   await press(link("Describe this branch for a pull request"));
   await soon(() => expect(mocks.send).toHaveBeenCalledTimes(1));
-  const { data } = mocks.send.mock.calls[0]?.[0] as { data: { prompt: string; attachments: { text: string }[] } };
+  const { data } = (mocks.send.mock.calls[0]?.[0] ?? {}) as { data: { prompt: string; attachments: { text: string }[] } };
   expect(data.prompt).toContain("from this commit on the branch fix-total");
   expect(data.attachments[0]?.text).toBe("- Count the money twice");
   expect(data.attachments[1]?.text).toContain("+export const m = 2;");

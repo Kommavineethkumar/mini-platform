@@ -70,6 +70,6 @@ export function messageGiven(data: unknown): { text: string; ref?: string } | nu
   const d = data as { text?: unknown; ref?: unknown } | null | undefined;
   if (typeof d?.text !== "string" || d.text.length > 20_000) return null;
   // Line ends as the box has them, and nothing a person could not see.
-  const text = d.text.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f\u200b\u2060\u202a-\u202e\u2066-\u2069\ufeff]/gu, "").replace(/^(?:[ \t]*\n)+/, "").trimEnd();
+  const text = d.text.replace(/\r\n?/g, "\n").replace(/(?![\n\t])[\p{Cc}\u200b\u2060\u202a-\u202e\u2066-\u2069\ufeff]/gu, "").replace(/^(?:[ \t]*\n)+/, "").trimEnd();
   return text.trim() ? { text, ...(typeof d.ref === "string" ? { ref: d.ref } : {}) } : null;
 }
