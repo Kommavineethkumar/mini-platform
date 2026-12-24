@@ -9,14 +9,18 @@ The week of your workspace or project, shared with your team: meetings, brainsto
 | [Read my schedule](#read-my-schedule) | Reads the events on the person's Schedule for a few days: title, start and end (local time), who is invited and what they answered, who leads it when people take turns, notes, join link and whether it repeats. | Reads |
 | [Read one event](#read-one-event) | One event on the schedule in full: when it is, who is on it and what its notes say, as separate values and as text. | Reads |
 | [Find open times on my schedule](#find-open-times-on-my-schedule) | The next open times of a length in the person's working hours (weekdays, 8 AM to 6 PM, local time), soonest first, at most one before noon and one after it each day. | Reads |
-| [My working hours, for Mini's own apps](#my-working-hours-for-minis-own-apps) | The hours the person works on some days, without lunch, for Focus, Capital, Board and the Dashboard to offer them their own time on this device. | Reads |
-| [Pages your events link to](#pages-your-events-link-to) | For the Browser's count of what links to the page in front: the events, coming or of the last 30 days, that name a web page, and which pages. | Reads |
-| [Private events with someone](#private-events-with-someone) | The events only the person can see that name someone in their title, host or people, for that someone's page in People to show while it is open. | Reads |
-| [My day, for Mini's own screens](#my-day-for-minis-own-screens) | The person's events for a few days with their titles, for Focus, Capital, Check-ins and the Dashboard to show on this device. | Reads |
-| [Join meeting](#join-meeting) | Joins the meeting that is on now or about to start, or the one event you name: asks Mini to open its live session, or opens its https link in Browser. | Changes |
+| [Read your working hours](#read-your-working-hours) | The hours the person works on some days, without lunch, for Focus, Capital, Board and the Dashboard to offer them their own time on this device. | Reads |
+| [List the pages your events link to](#list-the-pages-your-events-link-to) | For the Browser's count of what links to the page in front: the events, coming or of the last 30 days, that name a web page, and which pages. | Reads |
+| [List private events with someone](#list-private-events-with-someone) | The events only the person can see that name someone in their title, host or people, for that someone's page in People to show while it is open. | Reads |
+| [Read your day](#read-your-day) | The person's events for a few days with their titles, for Focus, Capital, Check-ins and the Dashboard to show on this device. | Reads |
+| [Join a meeting](#join-a-meeting) | Joins the meeting that is on now or about to start, or the one event you name: asks Mini to open its live session, or opens its https link in Browser. | Changes |
 | [Add an event to my schedule](#add-an-event-to-my-schedule) | Adds one event to the person's Schedule as an Only me event: nobody else sees it, nobody is invited, and a team schedule is never touched (if the person shares when they are busy, others see only that they are busy then). | Changes |
 | [Add an event from one line](#add-an-event-from-one-line) | Adds one event to the person's Schedule from one line they typed, such as "Lunch with Sam tomorrow 1pm" or "Standup every weekday 9:30 15 min". | Changes |
 | [Take back an event that was just added](#take-back-an-event-that-was-just-added) | Takes back the Only me event an app added for one of its own tasks (that app asks), or the one a person just had added (they ask), only while it is exactly as it was added. | Changes |
+| [Free the time of a task that is done](#free-the-time-of-a-task-that-is-done) | Takes the named Only me events off the schedule, for Board when one of its tasks is done and the person presses Free it. | Changes |
+| [Put back time that was just freed](#put-back-time-that-was-just-freed) | Puts back exactly the events one schedule.about.free.v1 took off, once and within five minutes. | Changes |
+| [Add a point to a meeting's shared list](#add-a-point-to-a-meetings-shared-list) | Puts one line, in the person's own name, on What to talk about of one time of a team event that is not over. | Sends |
+| [Take a point off a meeting's shared list](#take-a-point-off-a-meetings-shared-list) | Takes back the line that schedule.meeting.point.add.v1 added, only while it is as it was added and nobody has ticked it off. | Sends |
 
 **You can hand things to it** without naming the app, with `mini.intents.send` ([how](../integrating.md#intents-send-to)): `show.event` (Open the event), `create.event` (Add to Schedule), `share.text` (Add to Schedule), `share.url` (Add to Schedule) and `pick.dates` (Add to Schedule).
 
@@ -151,7 +155,7 @@ const out = await ctx.invoke("schedule.time.open.v1", { minutes: 1 });
 | `incomplete` | boolean |  |
 | `problem` | string |  |
 
-## My working hours, for Mini's own apps
+## Read your working hours
 
 `schedule.hours.read.v1`
 
@@ -182,7 +186,7 @@ const out = await ctx.invoke("schedule.hours.read.v1", {});
 | `days[].hours[].start` | string | local time, YYYY-MM-DDTHH:mm. |
 | `days[].hours[].end` | string | local time, YYYY-MM-DDTHH:mm. |
 
-## Pages your events link to
+## List the pages your events link to
 
 `schedule.page.links.v1`
 
@@ -203,7 +207,7 @@ It takes nothing.
 | `items` | list of objects |  |
 | `more` | boolean |  |
 
-## Private events with someone
+## List private events with someone
 
 `schedule.with.person.v1`
 
@@ -232,7 +236,7 @@ const out = await ctx.invoke("schedule.with.person.v1", { who: [], from: "2026-1
 | `incomplete` | boolean |  |
 | `problem` | string |  |
 
-## My day, for Mini's own screens
+## Read your day
 
 `schedule.day.v1`
 
@@ -272,7 +276,7 @@ const out = await ctx.invoke("schedule.day.v1", {});
 | `incomplete` | boolean |  |
 | `problem` | string |  |
 
-## Join meeting
+## Join a meeting
 
 `schedule.event.join.v1`
 
@@ -397,3 +401,114 @@ const out = await ctx.invoke("schedule.event.undo.v1", { id: "<its id>", version
 | --- | --- | --- |
 | `removed` | boolean |  |
 | `message` | string |  |
+
+## Free the time of a task that is done
+
+`schedule.about.free.v1`
+
+Takes the named Only me events off the schedule, for Board when one of its tasks is done and the person presses Free it. Each has to be set aside for a named Board task, still to come and one time only; any other is left alone and reads as not there. Refused to other apps and to agents.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
+
+```js
+const out = await ctx.invoke("schedule.about.free.v1", { tasks: [], events: [] });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `tasks` (needed) | list of strings | The ids of the Board tasks, at most 50. |
+| `events` (needed) | list of strings | The ids of the events, as schedule.about.list.v1 gives them, at most 50. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `freed` | number | How many were taken off. |
+| `key` | string | For schedule.about.restore.v1, for five minutes. |
+| `message` | string |  |
+
+## Put back time that was just freed
+
+`schedule.about.restore.v1`
+
+Puts back exactly the events one schedule.about.free.v1 took off, once and within five minutes. Refused to other apps than Board and to agents.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
+
+```js
+const out = await ctx.invoke("schedule.about.restore.v1", { key: "…" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `key` (needed) | string | The key from that answer. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `restored` | number |  |
+| `message` | string |  |
+
+## Add a point to a meeting's shared list
+
+`schedule.meeting.point.add.v1`
+
+Puts one line, in the person's own name, on What to talk about of one time of a team event that is not over. Everyone on the event sees it. For the press on Everyone in the meeting under Bring up in a meeting, in Board and Check-ins, and for the person: refused to every other app and to an assistant. The meeting is named as schedule.meetings.next.v1 names it. The same words are added once. Needs Schedule to be open; Mini opens it.
+
+**Something leaves the computer, or a service or other people are reached. The person is not asked when your app calls it, unless they made a rule; an agent asks first.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
+
+```js
+const out = await ctx.invoke("schedule.meeting.point.add.v1", { key: "2026-12-28", start: 1, text: "Call the plumber" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `key` (needed) | string | The event, with @YYYY-MM-DD after it for one time of a repeating event. |
+| `series` | string | The repeating event. Leave it out for an event that happens once. |
+| `start` (needed) | number | ms time. When that time of it starts: refused when the event was moved since. |
+| `text` (needed) | string | What to talk about, on one line, cut to 200 characters. |
+| `expectedWorkspace` | string | Reject the write if the active workspace has changed. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `added` | boolean |  |
+| `id` | string | The point. With added false: it was on the list already. |
+| `version` | number | For schedule.meeting.point.undo.v1. |
+| `waits` | boolean | true while this computer is offline: it goes out later. |
+| `message` | string | Why nothing was added, or that it waits. |
+
+## Take a point off a meeting's shared list
+
+`schedule.meeting.point.undo.v1`
+
+Takes back the line that schedule.meeting.point.add.v1 added, only while it is as it was added and nobody has ticked it off. Only the person's own line, and only for Board, Check-ins and the person.
+
+**Something leaves the computer, or a service or other people are reached. The person is not asked when your app calls it, unless they made a rule; an agent asks first.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
+
+```js
+const out = await ctx.invoke("schedule.meeting.point.undo.v1", { id: "<its id>" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string | The point's id, from the answer that added it. |
+| `version` | number | The version from the same answer. |
+| `expectedWorkspace` | string | Reject the write if the active workspace has changed. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `removed` | boolean |  |
+| `message` | string | Why it stays, when it does. |

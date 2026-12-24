@@ -9,8 +9,8 @@ Your organisation's shared task board. Tasks belong to a workspace or project an
 | [List team board tasks](#list-team-board-tasks) | Lists the tasks on the board of the current workspace (or project), grouped by column order. | Reads |
 | [Read one task](#read-one-task) | One task of the board that is open here, in full: its notes, its steps as a checklist, its date and who it is given to, as separate values and as text. | Reads |
 | [Write a board update](#write-a-board-update) | The state of the board as lists, counts and a short update to paste into a message: tasks finished in the last days, tasks past their date, tasks due soon and started tasks nobody has changed for seven days. | Reads |
-| [Tasks an item is linked to](#tasks-an-item-is-linked-to) | The tasks on the current board that one item was added to with Add to a task, or that were made from it, on a personal board also with Send to…: open tasks first, at most 20 (or as many as you name in tasks), and how many there are and are finished in all. | Reads |
-| [Pages your tasks link to](#pages-your-tasks-link-to) | For the Browser's count of what links to the page in front: the tasks on the current board that name a web page, and which pages. | Reads |
+| [List the tasks an item is linked to](#list-the-tasks-an-item-is-linked-to) | The tasks on the current board that one item was added to with Add to a task, or that were made from it, on a personal board also with Send to…: open tasks first, at most 20 (or as many as you name in tasks), and how many there are and are finished in all. | Reads |
+| [List the pages your tasks link to](#list-the-pages-your-tasks-link-to) | For the Browser's count of what links to the page in front: the tasks on the current board that name a web page, and which pages. | Reads |
 | [List team board fields](#list-team-board-fields) | Lists the board's columns and custom fields (id, name, type, options, required) for the current workspace (or project), as set by the organisation. | Reads |
 | [List projects](#list-projects) | Lists the projects of the current workspace (id, name), so a task can be added to a named one. | Reads |
 | [List the people on a project](#list-the-people-on-a-project) | Lists the people who can be assigned tasks on a project, or on the current board when no project is named (id, name, email). | Reads |
@@ -54,7 +54,7 @@ const out = await ctx.invoke("teamboard.tasks.list.v1", {});
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `board` | object | {workspace, project, columns:[{id,name}], doneColumn?, readOnly?, finishOnBoard?}; doneColumn only on a board with a review, readOnly when you may not change it, finishOnBoard when only the person can move a task to the last column, on the board itself. |
+| `board` | object | {workspace, project, projectId?, columns:[{id,name}], doneColumn?, readOnly?, finishOnBoard?}; projectId is empty on the workspace's own board and left out on a personal one, doneColumn only on a board with a review, readOnly when you may not change it, finishOnBoard when only the person can move a task to the last column, on the board itself. |
 | `board.columns` | list of objects |  |
 | `board.columns[].id` | string |  |
 | `board.columns[].name` | string |  |
@@ -160,7 +160,7 @@ const out = await ctx.invoke("teamboard.report.v1", {});
 | `counts.open` | number |  |
 | `text` | string | the update in words, up to 20 tasks a section. |
 
-## Tasks an item is linked to
+## List the tasks an item is linked to
 
 `teamboard.work.tasks.v1`
 
@@ -188,7 +188,7 @@ const out = await ctx.invoke("teamboard.work.tasks.v1", { back: {} });
 | `total` | number | How many tasks there are, also when fewer are listed. |
 | `done` | number | How many of all of them are finished. |
 
-## Pages your tasks link to
+## List the pages your tasks link to
 
 `teamboard.page.links.v1`
 

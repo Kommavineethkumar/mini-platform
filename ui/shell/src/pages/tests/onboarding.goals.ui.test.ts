@@ -56,7 +56,9 @@ it("asks while the starter apps are still going in: six goals in sight, the rest
   expect(document.activeElement).toBe(goalButton("week"));
   expect(root.querySelector("[data-onb-primary]")).toBe(goalButton("week"));
   await press(must(root.querySelector<HTMLButtonElement>("[data-goals-more]")));
+  // Without the small everyday apps in the catalogue: the four that are left, all from one group, so no heading.
   expect(root.querySelectorAll("[data-goal]")).toHaveLength(9);
+  expect(root.querySelector("h3")).toBeNull();
   expect(document.activeElement).toBe(goalButton("idea"));
 });
 
@@ -70,7 +72,7 @@ it("puts a goal's apps first and opens them side by side before the rest are in"
   await finishInstall("reader");
   expect(onboarded.value).toBe(false);
   await finishInstall("notes");
-  expect(open()).toEqual([["dev.mini.reader", { startWith: "sample" }], ["dev.mini.notes", null]]);
+  expect(open()).toEqual([["dev.mini.reader", { startWith: "sample" }], ["dev.mini.notes", { startWith: "note", title: "Notes from my reading" }]]);
   expect(onboarded.value).toBe(true);
   expect(firstRunFocusAgent.value).toBe(true);
   expect(localStorage.getItem(PROGRESS_KEY)).toBeNull();
