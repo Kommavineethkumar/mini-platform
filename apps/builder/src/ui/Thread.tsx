@@ -1,7 +1,7 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { useKeepFocus } from "./keepFocus";
-import { Button, Chip, ChipGroup, Icon, IconButton, Pill, TextArea, ago } from "@mini/kit";
+import { Button, Chip, ChipGroup, Icon, IconButton, Pill, TextArea, ago, useListMotion } from "@mini/kit";
 import { pinLabel, splitPointed, tweaksFor, type Pointed } from "../core/point";
 import { capabilityInfo } from "@mini/types";
 import { askWords, isReachAsk } from "../core/app/reach";
@@ -13,6 +13,7 @@ import { holdLine, type LineHold, type LinedUp, MAX_LINED_UP } from "../core/lin
 import type { CapDraft, Turn } from "../core/types";
 import { type BuildStep, plainFailure } from "./BuildProgress";
 import { pressLine, pressRows, type StepsRead } from "../core/planSteps";
+import { useActedSettle, useFolds } from "./motion";
 import { useEnterSend } from "./useEnterSend";
 
 /** The running turn's line: the step in progress while a planned reply is written (Labs), else the engine's own line. */
@@ -238,7 +239,7 @@ function LineView({ line, running }: { line: ThreadLineUp; running: boolean }) {
         {waiting.map((l, i) => {
           const about = l.pins.length > 0 ? l.pins.map((p) => pinLabel(p)) : [];
           return (
-            <li key={l.id} class="bd-line-item">
+            <li key={l.id} data-flip-key={l.id} class="bd-line-row"><div class="bd-line-item">
               <span class="bd-line-n" aria-hidden="true">{i + 1}</span>
               <span class="bd-line-words">
                 <span class="bd-line-said">{l.said}</span>
@@ -246,7 +247,7 @@ function LineView({ line, running }: { line: ThreadLineUp; running: boolean }) {
               </span>
               {i > 0 && <Button kind="ghost" size="sm" onClick={() => line.onFront(l.id)} title="Make this the next change">Do next</Button>}
               <IconButton icon="x" size={12} label={`Remove “${l.said}” from the line`} onClick={() => line.onRemove(l.id)} />
-            </li>
+            </div></li>
           );
         })}
       </ol>
@@ -277,8 +278,11 @@ function TurnView({ turn, version, last, current, undone, problem, running, onUn
   const failed = last && current && turn.status === "failed";
   const asked = splitPointed(turn.ask);
   const changed = turn.parent !== turn.sha;
+  // Undo, Redo and Go back: the words that say which version is on screen settle in where they now stand.
+  const state = useRef<HTMLSpanElement>(null);
+  useActedSettle(state, current);
   return (
-    <article class={`bd-turn${undone ? " bd-turn-undone" : ""}`} aria-label={asked.said.trim() ? `You asked: ${asked.said.trim()}` : undefined} aria-current={current ? "step" : undefined}>
+    <article data-flip-key={turn.id} class={`bd-turn${undone ? " bd-turn-undone" : ""}`} aria-label={asked.said.trim() ? `You asked: ${asked.said.trim()}` : undefined} aria-current={current ? "step" : undefined}>
       <div class="bd-turn-askrow">
         {onReuse && asked.said.trim() && <span class="bd-turn-reuse"><IconButton icon="rotate-left" size={12} label="Put this ask back in the box" onClick={onReuse} /></span>}
         <p class="bd-turn-ask">{asked.said}</p>
@@ -304,7 +308,7 @@ function TurnView({ turn, version, last, current, undone, problem, running, onUn
       {/* One quiet line per change: which version it made, when, and what only the chat can do with it. Undo is the header's. */}
       <div class="bd-turn-meta">
         <span class="bd-turn-version num">Version {version}</span>
-        {(current || undone) && <span class="bd-turn-state">{current ? "On screen" : "Undone"}</span>}
+        {(current || undone) && <span ref={state} class="bd-turn-state">{current ? "On screen" : "Undone"}</span>}
         {turn.at > 0 && (
           <time class="bd-turn-when" dateTime={new Date(turn.at).toISOString()} title={new Date(turn.at).toLocaleString()}>{ago(turn.at)}</time>
         )}
@@ -335,18 +339,19 @@ export function foldedTurns(count: number, head: number): number {
 function EarlierTurns({ turns, view }: { turns: readonly Turn[]; view: (i: number) => ComponentChildren }) {
   const [open, setOpen] = useState(false);
   const [shown, setShown] = useState<ReadonlySet<string>>(new Set());
+  const fold = useFolds();
   const toggle = (id: string) => setShown((was) => { const next = new Set(was); if (!next.delete(id)) next.add(id); return next; });
   return (
     // Inside the chat's live log: opening an old change is the person's own press, so it is not read out like news.
     <section class="bd-earlier" aria-label="Earlier changes" aria-live="off">
-      <button type="button" class="bd-earlier-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button type="button" class="bd-earlier-head" aria-expanded={open} onClick={(e) => { fold((e.currentTarget as HTMLElement).parentElement, open); setOpen(!open); }}>
         <Icon name={open ? "down" : "right"} size={12} />{turns.length} earlier changes
       </button>
       {open && (
         <ol class="bd-earlier-list">
           {turns.map((t, i) => (
             <li key={t.id}>
-              <button type="button" class="bd-earlier-row" aria-expanded={shown.has(t.id)} onClick={() => toggle(t.id)}>
+              <button type="button" class="bd-earlier-row" aria-expanded={shown.has(t.id)} onClick={(e) => { fold((e.currentTarget as HTMLElement).parentElement, shown.has(t.id)); toggle(t.id); }}>
                 <span class="bd-earlier-n num">{i + 1}</span><span class="ell">{splitPointed(t.ask).said || t.say}</span>
               </button>
               {shown.has(t.id) && view(i)}
@@ -459,10 +464,23 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
 
   // Keep the newest line in view as turns and progress arrive.
   const logRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const log = logRef.current;
     if (log) log.scrollTop = log.scrollHeight;
   }, [turns.length, running?.progress, running?.approval, running?.uses, problem, lineUp?.waiting.length, lineUp?.hold, planQuestion?.question, unsent?.message]);
+  // The changes in line come, go and change places as the person asks. The chat ends with them, so what stands above them in it
+  // is followed too: taking one out brings the whole chat down, not only the rows.
+  useListMotion(logRef, (lineUp?.waiting ?? []).map((l) => l.id));
+
+  // What was just sent settles into its place in the chat, also when it answers Builder's question. One that waited in line
+  // starts by itself, and one the screen opened with came with the screen.
+  const sentRef = useRef<HTMLElement>(null);
+  useActedSettle(sentRef, running?.ask);
+  // The first part pointed at settles in with its quick changes; after that each part comes and goes in the row.
+  const pinBox = useRef<HTMLDivElement>(null);
+  const pinRow = useRef<HTMLUListElement>(null);
+  useActedSettle(pinBox, pinCount > 0);
+  useListMotion(pinRow, pinned.map((p) => p.path));
 
   const lastIndex = turns.length - 1;
   const last = turns[lastIndex];
@@ -538,7 +556,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
           </ChipGroup>
         )}
         {running && (
-          <article key={running.ask} class={`bd-turn${lineUp?.lifted ? " bd-turn-lifted" : ""}`} aria-busy="true">
+          <article ref={sentRef} key={running.ask} data-flip-key="running" class={`bd-turn${lineUp?.lifted ? " bd-turn-lifted" : ""}`} aria-busy="true">
             <p class="bd-turn-ask">{splitPointed(running.ask).said}</p>
             <PointedLine names={splitPointed(running.ask).pointed} />
             {/* The kit's shimmer says "still working" without a spinner; under reduced motion it is plain muted text. The clock
@@ -620,10 +638,10 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
       <div class="bd-thread-composer" ref={boxRef} aria-busy={running ? "true" : undefined} onKeyDown={recallLast}>
         {/* What was pointed at and its quick changes sit in the box's own frame: the next words are about them. */}
         {pinned.length > 0 && (
-          <div class="bd-pins">
-            <ul class="bd-pin-list" aria-label="What you pointed at">
+          <div ref={pinBox} class="bd-pins">
+            <ul ref={pinRow} class="bd-pin-list" aria-label="What you pointed at">
               {pinned.map((p, i) => (
-                <li key={p.path} class="bd-pin">
+                <li key={p.path} data-flip-key={p.path} class="bd-pin">
                   <span class="bd-pin-n" aria-hidden="true">{i + 1}</span>
                   <span class="ell">{pinLabel(p)}</span>
                   {onUnpin && <IconButton icon="x" size={12} label={`Stop pointing at ${pinLabel(p)}`} onClick={() => onUnpin(p.path)} />}

@@ -6,6 +6,7 @@ import type { AppFace } from "../core/appIcon";
 import { inMini, keptThings, reachOf, screensOf, whatItDoes } from "../core/appDetails";
 import type { AppDraft } from "../core/types";
 import { FaceTile } from "./AppFace";
+import { useFolds } from "./motion";
 
 // More › About this app (docs/design/builder-no-code.md, part 2): one sheet that answers what the app does, what it keeps, what
 // it does in Mini and what it can use, with the few things a person may want to do about it. It takes the place of four studio
@@ -56,6 +57,7 @@ function Part({ name, about, act, title, onPress }: { name: string; about: strin
 export function AppDetails({ name, face, version, description, app, check, onAsk, onDownload, onName, onClose }: AppDetailsProps) {
   const [state, setState] = useState<Check>({ kind: "idle" });
   const [all, setAll] = useState(false);
+  const fold = useFolds();
   const [saveNote, setSaveNote] = useState<string | null>(null);
   const run = useRef<AbortController | null>(null);
   useEffect(() => () => run.current?.abort(), []);
@@ -96,7 +98,7 @@ export function AppDetails({ name, face, version, description, app, check, onAsk
         {does.length > 0 && (
           <Section title="What you can do">
             <ul class="bd-about-list">{(all ? does : does.slice(0, SHOWN_LINES)).map((l) => <li key={l}>{l}</li>)}</ul>
-            {does.length > SHOWN_LINES && <Button kind="ghost" size="sm" expanded={all} onClick={() => setAll(!all)}>{all ? "Show less" : `Show all ${does.length}`}</Button>}
+            {does.length > SHOWN_LINES && <Button kind="ghost" size="sm" expanded={all} onClick={(e) => { fold((e.currentTarget as HTMLElement).previousElementSibling as HTMLElement | null, all, `:scope > li:nth-child(n+${SHOWN_LINES + 1})`); setAll(!all); }}>{all ? "Show less" : `Show all ${does.length}`}</Button>}
           </Section>
         )}
         <Section title="In Mini">
