@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
 // Quitting and reopening the Editor: the open files, the one in front and its cursor come back per workspace (session.ts).
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { EditorView } from "@codemirror/view";
 import { App } from "../src/App";
+import { loadEditorCore } from "../src/editorCoreLazy";
 import { sessionKey } from "../src/session";
 
 const mocks = vi.hoisted(() => ({ write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn(), cap: vi.fn() }));
@@ -49,6 +50,8 @@ const view = () => EditorView.findFromDOM(root.querySelector(".cm-editor")!)!;
 const mount = async () => { root = document.createElement("div"); document.body.appendChild(root); await act(async () => { render(<App />, root); }); await flush(); };
 const unmount = () => { act(() => render(null, root)); root.remove(); listeners.clear(); };
 
+// The first load of the editor chunk takes longer than `flush` waits on a busy machine.
+beforeAll(async () => { await loadEditorCore(); });
 beforeEach(async () => {
   delete viewNow.instance; delete viewNow.params;
   delete settings["general.reopenWindowsAndTabs"];

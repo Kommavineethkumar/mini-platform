@@ -177,7 +177,8 @@ export class LastPlaces {
         if (this.ws !== workspace) return false;
         this.before = Math.max(0, ...stored.files.map((f) => f.at), stored.edit?.at ?? 0);
         this.kept = together(stored, this.kept);
-        return this.loaded = true;
+        this.loaded = true;
+        return true;
       } catch (e) { this.log("could not read where you were in your files", e); return false; }
     })();
     return this.ready;

@@ -37,7 +37,7 @@ const mount = async (settings: Record<string, unknown> = { labsCodeLeftOff: true
 const card = () => root.querySelector<HTMLElement>(".leftoff");
 const press = async (name: string) => { const b = [...root.querySelectorAll<HTMLElement>(".leftoff button")].find((x) => x.textContent === name || x.getAttribute("aria-label") === name); if (!b) throw new Error(`no ${name}`); await act(async () => { b.click(); }); };
 const settled = async () => { for (let i = 0; i < 12; i++) await act(async () => { await new Promise((r) => setTimeout(r, 25)); }); };
-const editor = () => { const v = EditorView.findFromDOM(root.querySelector<HTMLElement>(".cm-editor")!); if (!v) throw new Error("no editor"); return v; };
+const editor = () => { const el = root.querySelector<HTMLElement>(".cm-editor"), v = el && EditorView.findFromDOM(el); if (!v) throw new Error("no editor"); return v; };
 const caretLine = () => { const s = editor().state; return s.doc.lineAt(s.selection.main.head).number; };
 const used = (ago: number, line = 12) => mocks.kv.set(placesKey("w"), { files: [{ path: "a.txt", line, column: 1, at: Date.now() - ago }], edit: { path: "a.txt", line, column: 3, at: Date.now() - ago, hash: lineHash(`line ${line} of it`) } });
 const kept = () => mocks.kv.get(placesKey("w")) as { told?: number };
