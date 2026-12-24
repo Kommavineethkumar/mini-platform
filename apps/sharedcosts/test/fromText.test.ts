@@ -97,7 +97,7 @@ describe("any text at all", () => {
   });
   it("is read fast, however it is made", () => {
     const start = performance.now();
-    for (const part of ["-", " ", "1 ", "1,", "1.", "€", "total ", "at ", "12 May ", "1 234 ", "a. B", "00 ", "x ", "\n", "@.", "('"]) read(part.repeat(20_000));
+    for (const part of ["-", " ", "1 ", "1,", "1.", "€", "total ", "at ", "12 May ", "1 234 ", "a. B", "00 ", "x ", "\n", "@.", "@", "a@", "5 to ", "was ", "('"]) read(part.repeat(20_000));
     expect(performance.now() - start).toBeLessThan(2000);
   });
   it("comes from an intent that shares words, and no other", () => {
