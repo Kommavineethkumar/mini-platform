@@ -5,7 +5,7 @@
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ContextsTree } from "@mini/types";
-import { Banner, Button, KV, Pill, Sheet, textPx } from "@mini/kit";
+import { Banner, Button, KV, Pill, Sheet } from "@mini/kit";
 import { api } from "../../api/client";
 import { capabilityInfo, capabilitySummary } from "../common/capabilities";
 import { hereWords } from "../common/hereWords";
@@ -184,8 +184,8 @@ export function AppDetail(props: {
       {updateNotes && (
         <div class="lib-sec" data-testid="whats-new">
           <Cap>What is new in {e.version}</Cap>
-          {e.whatsNew && <div style={{ fontSize: textPx(12.5), whiteSpace: "pre-wrap" }}>{e.whatsNew}</div>}
-          {asksMore && <div class="muted" style={{ fontSize: textPx(12.5) }}>Asks for more: {(e.permissionsAdded ?? []).map((p) => `${addedLabel(e, p)}${p.change === "wider" ? " (wider)" : ""}`).join(", ")}. You review it before it installs.</div>}
+          {e.whatsNew && <div style={{ fontSize: "var(--fs-sm)", whiteSpace: "pre-wrap" }}>{e.whatsNew}</div>}
+          {asksMore && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Asks for more: {(e.permissionsAdded ?? []).map((p) => `${addedLabel(e, p)}${p.change === "wider" ? " (wider)" : ""}`).join(", ")}. You review it before it installs.</div>}
         </div>
       )}
       {/* LIB-16: a theme pack's preview, light and dark, in the pack's own colours. */}
@@ -195,7 +195,7 @@ export function AppDetail(props: {
       {(rel.needs.length > 0 || rel.addOns.length > 0) && (
         <div class="lib-sec" data-testid="works-with">
           <Cap>Works with</Cap>
-          <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: "var(--sp-1)", fontSize: textPx(12.5) }}>
+          <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: "var(--sp-1)", fontSize: "var(--fs-sm)" }}>
             {rel.needs.map((n) => <li>Needs <b style={{ fontWeight: "var(--fw-semibold)" }}>{nameHost(n.id)?.name ?? n.name}</b><span class="muted"> · {n.point}</span></li>)}
             {rel.addOns.map((a) => <li>Add-on: <b style={{ fontWeight: "var(--fw-semibold)" }}>{a.name}</b><span class="muted"> · {kindLabel(a)}{a.installed ? " · installed" : ""}</span></li>)}
           </ul>
@@ -203,10 +203,10 @@ export function AppDetail(props: {
       )}
       {lab ? (
         <div data-testid="listing-touch" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
-          {diff.length > 0 && <p class="muted" data-testid="listing-diff" style={{ margin: 0, fontSize: textPx(12.5) }}>{diff.join(" ")}</p>}
+          {diff.length > 0 && <p class="muted" data-testid="listing-diff" style={{ margin: 0, fontSize: "var(--fs-sm)" }}>{diff.join(" ")}</p>}
           <CapabilityMap lines={mapLines} appName={e.name} compact brief title={update ? `What ${e.version} can touch` : "What it can touch"} />
           {!blockedHere && (
-            <div class="muted" data-testid="listing-touch-note" style={{ fontSize: textPx(12.5) }}>
+            <div class="muted" data-testid="listing-touch-note" style={{ fontSize: "var(--fs-sm)" }}>
               {e.installed
                 ? `This is what version ${e.version} asks for. Settings shows what it can reach on this computer now, with Revoke.`
                 : "Nothing is allowed until you install it. The install review lets you switch off anything not marked Automatic."}
@@ -217,11 +217,11 @@ export function AppDetail(props: {
         <div class="lib-sec">
           <Cap>What it can do</Cap>
           {caps.length === 0
-            ? <div class="muted" style={{ fontSize: textPx(12.5) }}>{asked ? "It asks for no permissions." : "Its permissions are listed before it installs. You choose what to allow."}</div>
+            ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{asked ? "It asks for no permissions." : "Its permissions are listed before it installs. You choose what to allow."}</div>
             : <>
-              <p data-testid="capability-summary" style={{ margin: 0, fontSize: textPx(12.5) }}>{capabilitySummary(caps)}</p>
+              <p data-testid="capability-summary" style={{ margin: 0, fontSize: "var(--fs-sm)" }}>{capabilitySummary(caps)}</p>
               <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
-                {caps.map((c) => { const i = capabilityInfo(c.id, c); return <li style={{ fontSize: textPx(12.5) }}><span style={{ fontWeight: "var(--fw-semibold)" }}>{i.title}</span><span class="muted"> · {hereWords(i.sentence)}</span></li>; })}
+                {caps.map((c) => { const i = capabilityInfo(c.id, c); return <li style={{ fontSize: "var(--fs-sm)" }}><span style={{ fontWeight: "var(--fw-semibold)" }}>{i.title}</span><span class="muted"> · {hereWords(i.sentence)}</span></li>; })}
               </ul>
             </>}
         </div>
@@ -250,20 +250,20 @@ export function AppDetail(props: {
         {versions.loading && !versions.data ? <Loading rows={2} />
           : <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
               {versions.unavailable && <>
-                <p class="muted" style={{ margin: 0, fontSize: textPx(12.5) }}>Version history couldn’t be loaded. Showing the listed version only.</p>
+                <p class="muted" style={{ margin: 0, fontSize: "var(--fs-sm)" }}>Version history couldn’t be loaded. Showing the listed version only.</p>
                 {versions.retrying ? <p role="status">Checking version history…</p> : versions.retry &&
                   <Button size="sm" onClick={() => void versions.retry?.()}>Retry version history</Button>}
               </>}
               {(versions.data ?? []).map((v) => (
                 <div>
-                  <div style={{ display: "flex", gap: "var(--sp-2)", fontSize: textPx(12.5) }}>
+                  <div style={{ display: "flex", gap: "var(--sp-2)", fontSize: "var(--fs-sm)" }}>
                     <span class="num" style={{ fontWeight: "var(--fw-semibold)" }}>{v.version}</span>
                     {v.version === e.version && <span class="muted">{e.source === "local" || versions.headVersion === v.version ? "latest" : "listed"}</span>}
                     {v.blockedAt !== undefined && <Pill kind="danger">Blocked</Pill>}
                     {v.createdAt && <span class="muted num" style={{ marginLeft: "auto" }}>{new Date(v.createdAt).toLocaleDateString()}</span>}
                   </div>
                   {/* Only the catalogue's current version carries notes (the portal keeps none per version), and the block above already shows them for an update. */}
-                  {v.version === e.version && e.whatsNew && !updateNotes && <div class="muted" data-testid="version-notes" style={{ fontSize: textPx(12.5), whiteSpace: "pre-wrap" }}>{e.whatsNew}</div>}
+                  {v.version === e.version && e.whatsNew && !updateNotes && <div class="muted" data-testid="version-notes" style={{ fontSize: "var(--fs-sm)", whiteSpace: "pre-wrap" }}>{e.whatsNew}</div>}
                 </div>
               ))}
             </div>}
@@ -273,7 +273,7 @@ export function AppDetail(props: {
         {inside.length > 0 && (
           <div class="lib-sec" data-testid="inside-app">
             <Cap>Inside this app</Cap>
-            <ul style={{ margin: 0, paddingLeft: "var(--sp-4)", fontSize: textPx(12.5) }}>{inside.map((t) => <li>{t}</li>)}</ul>
+            <ul style={{ margin: 0, paddingLeft: "var(--sp-4)", fontSize: "var(--fs-sm)" }}>{inside.map((t) => <li>{t}</li>)}</ul>
           </div>
         )}
         <KV keyWidth={110} rows={[["App ID", <CopyId id={e.packageId} toast={props.toast} />]]} />

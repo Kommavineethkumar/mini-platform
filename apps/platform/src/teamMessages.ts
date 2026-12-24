@@ -30,7 +30,7 @@ const titleOf = (c: MailItem, me: Address): string => conversationTitle(c, c.nam
 /** One conversation with what to call its people, as the person may read it. */
 async function conversationAt(ctx: WorkerCtx, at: Place, me: Address, id: string): Promise<MailItem> {
   const c = parseConversation((await portal<{ conversation?: unknown }>(ctx, "GET", orgPath(at, `conversations/${enc(id)}`)))?.conversation);
-  if (!c || !c.mine.some((m) => m.address === me)) throw coded("not_found", "There is no such conversation for the person.");
+  if (!c?.mine.some((m) => m.address === me)) throw coded("not_found", "There is no such conversation for the person.");
   return c;
 }
 const conversationsOf = async (ctx: WorkerCtx, at: Place, me: Address): Promise<MailItem[]> => {

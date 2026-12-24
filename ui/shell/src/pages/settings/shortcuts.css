@@ -5,8 +5,8 @@
 .sc-look { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-height: var(--row); font-size: var(--fs-body); }
 .sc-pad { padding: var(--sp-2) 0; font-size: var(--fs-body); }
 .sc-group { display: flex; flex-direction: column; }
-.sc-gt { margin: 0; padding: var(--sp-25) 0 var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
-.sc-head { display: flex; gap: var(--sp-15); padding: var(--sp-1) 0; font-size: var(--fs-micro); color: var(--muted); }
+.sc-gt { margin: 0; padding: var(--sp-25) 0 var(--sp-1); font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
+.sc-head { display: flex; gap: var(--sp-15); padding: var(--sp-1) 0; font-size: var(--fs-meta); color: var(--muted); }
 .sc-head > span:first-child { flex: 1; }
 /* An unseen Record button and More's place end the head as they end each row, so Chord and Hyper stand over their own keys. */
 .sc-head .btn.sc-head-rec { visibility: hidden; flex: none; height: 0; min-height: 0; }

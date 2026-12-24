@@ -4,6 +4,7 @@ import { useEffect, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Button } from "@mini/kit";
 import type { EventAbout, Span } from "./model";
+import { taskPlace } from "./about";
 import { focusHere, focusMinutes, focusOpen } from "./focusTime";
 
 export function OpenFocus({ about, planned, now, onError }: {
@@ -23,7 +24,7 @@ export function OpenFocus({ about, planned, now, onError }: {
   if (!due || !here) return null;
   return <Button type="button" size="sm" kind="ghost" icon="play" title="Open Focus with this task, set to end when this time ends"
     onClick={() => {
-      const at = Date.now(), minutes = focusMinutes(about, planned, at), place = mini.context;
+      const at = Date.now(), minutes = focusMinutes(about, planned, at), place = taskPlace(about, mini.context) ?? mini.context;
       if (minutes === null || !place) return;
       try { mini.ui.openView(focusOpen(about, minutes, place, at)); } catch (e) { onError(e); }
     }}>Start focus</Button>;
