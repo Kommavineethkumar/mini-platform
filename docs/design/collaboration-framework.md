@@ -436,6 +436,16 @@ While no Mini window is in front, what arrives is only counted on the bell. When
 - **Closing the box keeps the words** while the window is open. Escape closes the box and then the inbox. When something newer about the same work arrives, the row stays on what is being answered, and the newer one is still unread afterwards.
 - **Reviews are not answered here.** Approving needs the work in view, so the row opens it.
 
+### Asked of everyone
+
+Added 2026-12-25. A poll and a look back name nobody, so the Portal sends no notification for them, and Home shows only those of the place in front. The inbox lists them itself, under "Waiting on you" (`frame/InboxEveryone.tsx`, `state/inboxEveryone.ts`).
+
+- **What is listed:** open polls the person has not answered and open look backs they have not written in, by a teammate, in every workspace and project of the inbox's team where they can make changes. Each is one row and counts on the bell.
+- **Answered in the row.** A press answers a poll of one answer, with Undo. For one with several the answers are chosen first and then sent. A look back is three questions, so "Write…" opens it, in its own place.
+- **It clears by itself** when the person answers or writes, on any screen, and when the poll or look back closes or is taken out.
+- **Skip** takes a row out of the inbox on this device. The poll stays on Home.
+- **What it costs.** The place in front is followed anyway. The others are read when the inbox opens and when the Portal says that something changed there, four at a time. Nothing is listed while Mini is locked or the person is presenting.
+
 ### Muting in the inbox
 
 `frame/InboxMuted.tsx` draws it, `state/inboxMutes.ts` keeps the list, `state/inboxMuteLogic.ts` holds the rules.
@@ -615,6 +625,7 @@ Added 2026-12-24. "Ask with answers…", under "Ask…" in the discussion's comp
 A question in an item's discussion belongs to that item. A poll is for everybody in the workspace or project in front, about nothing that is open: "Polls…" in the command bar and "Ask everyone a question" in "What your team can do". It has the same question, answers (two to five), "One answer" or "Several" and count (`sdk/types/itemQuestion.ts`), and the same rows (`frame/QuestionAnswers.tsx`).
 
 * **On Home** the first poll that waits for the person stands with its answers, and one press answers it. Others are rows, and what came of a closed one is a row until "Got it", for three days at most (`frame/HomePolls.tsx`). While Mini is open elsewhere a new poll is one quiet line with "Answer". Nothing of it shows while Mini is locked or the person is presenting.
+* **In the inbox** it stands under "Asked of everyone", see that part.
 * **Names show, and the screen says so.** The Portal tells everybody in a place who wrote each entry, so a poll without names would be a promise Mini cannot keep. The form and each open poll say "Everyone in Design sees who picked what."
 * **What came out becomes work.** "Make a task…" on a closed poll that somebody answered puts it on the board of the place, for whoever is picked, with one line on where it came from (`frame/PlaceTask.tsx`, which look backs share). The poll then shows the task and how it stands, read from the board, in place of the button. "How the week went" lists what a poll came to under Decided.
 * **Where it lives.** The core room `asked`: `poll:<id>:<who asks>` holds the question, `pick:<id>:<who picked>` one person's answers, `made:<id>:<who made it>:<task>` a task made of it. Each counts only when the Portal's stamp of who wrote it is the person the id names (`sdk/types/teamPolls.ts`).
@@ -634,6 +645,7 @@ Added 2026-12-24. When a piece of work is done, a look back asks everybody in th
 * **What to change becomes work.** "Make a task…" on any note puts it on the board of the place, for whoever is picked, with one line on where it came from. The look back shows how each next step stands, read from the board. The next look back in the same place starts with what came of the last one.
 * **Copy** puts all of it on the clipboard as text, for whoever can read it, since only the last eight stay (`frame/lookBackText.ts`).
 * **On Home** a row says who asks and how many wrote, and what came of a closed one until "Got it" (`frame/HomeLookBacks.tsx`). While Mini is open elsewhere a teammate's new one is one quiet line with "Write". Nothing of it shows while Mini is locked or the person is presenting.
+* **In the inbox** it stands under "Asked of everyone", see that part.
 * **Names show, and the screen says so,** for the same reason as in a poll: "Everyone in Design sees who wrote what."
 * **Where it lives.** The core room `asked`: `look:<id>:<who asks>`, `note:<look>:<who wrote>:<id>`, `too:<look>:<who agrees>` and `next:<look>:<who made it>:<id>` (`sdk/types/lookBacks.ts`). Each counts only when the Portal's stamp of who wrote it is the person the id names.
 * **Limits.** Three open at one time, 15 notes for one person, 300 characters for a note, 30 days open at most, and the last eight are kept. A line that is too long is said before it can be shared, and nothing is cut. When one closes while a person is still writing, their words stay with them to copy.
