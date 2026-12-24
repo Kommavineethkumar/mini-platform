@@ -8,7 +8,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Session } from "./session";
 
 const w = vi.hoisted(() => ({
-  convs: [] as any[], hist: {} as Record<string, any[]>, sent: [] as any[], kv: new Map<string, unknown>(), on: new Map<string, Set<(e: any) => void>>(), refuse: false,
+  convs: [] as any[], hist: {} as Record<string, any[]>, sent: [] as any[], kv: new Map<string, unknown>(), on: new Map<string, Set<(e: any) => void>>(), refuse: false, asked: [] as any[], answer: { ok: true, status: "ok" } as any,
   settings: {} as Record<string, unknown>,
 }));
 vi.mock("./portal", async (orig) => ({ ...(await orig<typeof import("./portal")>()), people: async () => null, orgFederation: async () => null }));
@@ -32,6 +32,8 @@ vi.mock("@mini/sdk", async (orig) => {
     messages, context: { account: "acct", org: "org1", workspace: "acct/ws1" },
     get settings() { return w.settings; },
     on(type: string, cb: (e: any) => void) { const s = w.on.get(type) ?? new Set(); s.add(cb); w.on.set(type, s); return () => s.delete(cb); },
+    intents: { send: async (r: any) => { w.asked.push(r); return w.answer; } },
+    invoke: async (action: string, input: any) => { w.asked.push({ action, input }); return w.answer; },
     kv: { get: async (k: string) => w.kv.get(k), set: async (k: string, v: unknown) => { w.kv.set(k, v); }, delete: async (k: string) => { w.kv.delete(k); }, list: async (p = "") => [...w.kv.keys()].filter((k) => k.startsWith(p)) },
   };
   return { ...(await orig<object>()), mini };
@@ -61,7 +63,7 @@ async function mount(params: Record<string, string> = {}) {
 
 beforeEach(() => {
   const now = Date.now(), day = 864e5;
-  w.sent = []; w.kv.clear(); w.on.clear(); w.refuse = false; w.settings = { labsMessagesBrief: true };
+  w.sent = []; w.kv.clear(); w.on.clear(); w.refuse = false; w.asked = []; w.answer = { ok: true, status: "ok" }; w.settings = { labsMessagesBrief: true };
   const m = (c: string, seq: number, from: string, body: string, at: number, o = {}) => ({ id: `${c}-m${seq}`, conversation: c, seq, from, body, mentions: [], hops: 0, at, ...o });
   w.hist = {
     c1: [m("c1", 1, ME, "Hi both, here is the plan.", now - 3 * day), m("c1", 2, "system:federation", "", now - 2 * day, { replyTo: "c1-m1", notice: { code: "not_delivered", message: "c1-m1", to: [CAL], reasons: [] } }),
@@ -160,4 +162,54 @@ it("opens a link to one message at that message", async () => {
   await settle(60);
   expect(root.querySelector('[data-id="c1-m1"]')).not.toBeNull();
   expect(document.activeElement?.getAttribute("data-id")).toBe("c1-m1");
+});
+
+const formOf = () => document.querySelector<HTMLFormElement>(".brief-keep")!;
+const addTo = async (id: string) => click([...root.querySelectorAll(`[data-id="${id}"] button`)].find((b) => b.textContent === "Add to…"));
+const press = (name: RegExp) => click([...formOf().querySelectorAll("button")].find((b) => name.test(b.textContent ?? "")));
+
+it("makes a task from a line only when Add is pressed, says who sees it, and marks the line", async () => {
+  await mount();
+  await open("c1");
+  await addTo("c1-m3");
+  const words = formOf().querySelector("textarea")!;
+  expect(words.value).toBe("Can we move it to 28 December?");
+  expect(formOf().textContent).toContain("Everyone there can see it");
+  expect(w.asked).toEqual([]);
+  await type(words, "Move the tasting");
+  w.answer = { ok: false, status: "cancelled" };
+  await press(/^Add task$/);
+  expect(formOf()).not.toBeNull();
+  expect(root.querySelector(".brief-kept")).toBeNull();
+  w.answer = { ok: false, status: "none" };
+  await press(/^Add task$/);
+  expect(formOf().querySelector('[role="alert"]')?.textContent).toContain("Board can");
+  w.answer = { ok: true, status: "pending" };
+  await press(/^Add task$/);
+  expect(formOf()).toBeNull();
+  expect(root.querySelector(".brief-kept")).toBeNull(); // waiting for a yes is not added yet
+  await addTo("c1-m3");
+  await type(formOf().querySelector("textarea")!, "Move the tasting");
+  w.answer = { ok: true, status: "ok" };
+  await press(/^Add task$/);
+  expect(formOf()).toBeNull();
+  expect(w.asked.at(-1)).toEqual({ intent: "create.task", data: { title: "Move the tasting", due: expect.stringMatching(/^\d{4}-12-28$/) } });
+  expect(root.querySelector('[data-line="c1-m3:0"] + .brief-kept')?.textContent).toBe("Made a task");
+  expect(w.sent).toEqual([]);
+  expect([...w.kv.values()]).toEqual([{ v: 1, lines: { "c1-m3:0": "task" } }]);
+});
+
+it("puts a line in the person's own Schedule, and shows Schedule's own answer when it says no", async () => {
+  await mount();
+  await open("c1");
+  await addTo("c1-m3");
+  await press(/^Schedule$/);
+  expect(formOf().textContent).toContain("Only you see it");
+  w.answer = { status: "ok", output: { created: false, message: "Your Only me events are not available right now, so nothing was added." } };
+  await press(/^Add event$/);
+  expect(formOf().querySelector('[role="alert"]')?.textContent).toContain("nothing was added");
+  w.answer = { status: "ok", output: { created: true, id: "e1" } };
+  await press(/^Add event$/);
+  expect(w.asked.at(-1)).toEqual({ action: "schedule.event.create.v1", input: { title: "Can we move it to 28 December?", date: expect.stringMatching(/-12-28$/), time: "09:00" } });
+  expect(root.querySelector(".brief-kept")?.textContent).toBe("In your Schedule");
 });
