@@ -940,6 +940,22 @@ button.bot-working-open:hover { background: var(--wash); }
 .surface-body { min-width: 0; margin: 0; padding: 0; border: 0; }
 /* A Card the agent put in its surface is a quiet group in this card, not a second card. */
 .surface-body .card { --cover: var(--wash); border-radius: var(--c-card-r, var(--r-md)); background: var(--wash); box-shadow: none; }
+/* A receipt to check before it is saved (ReceiptCard.tsx): a row for each entry, the values to look at open under it. */
+.receipt-card[data-closed] { background: transparent; box-shadow: inset 0 0 0 1px var(--hair); }
+.receipt-card h3 { margin: 0; }
+.receipt-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-3); container-type: inline-size; }
+.receipt-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.receipt-row { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25) 0; border-top: 1px solid var(--hair); }
+.receipt-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-3); }
+.receipt-head > .mini-check { min-width: 0; overflow-wrap: anywhere; }
+.receipt-saved { display: flex; gap: var(--sp-2); align-items: flex-start; overflow-wrap: anywhere; }
+.receipt-saved > svg { flex: none; margin-top: var(--sp-05); color: var(--ok-ink); }
+.receipt-saved .sub { display: block; }
+.receipt-fields { min-width: 0; margin: 0; padding: 0; border: 0; padding-inline-start: var(--sp-6); display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 170px), 1fr)); gap: var(--sp-25); align-items: start; }
+.receipt-day { padding-inline-start: 0; }
+.receipt-doubt { margin: 0; display: flex; gap: var(--sp-1); align-items: flex-start; color: var(--warn-ink); font-size: var(--fs-sm); }
+.receipt-doubt > svg { flex: none; margin-top: var(--sp-05); }
+.receipt-row > .receipt-doubt, .receipt-row > .ask-error { padding-inline-start: var(--sp-6); }
 .ask-choices { display: flex; gap: var(--sp-15); flex-wrap: wrap; }
 .ask-choice { display: inline-flex; align-items: center; gap: var(--sp-15); min-height: 28px; padding: var(--sp-1) var(--sp-3); border: 0; border-radius: var(--c-chip-r, var(--r-pill)); background: var(--raised); color: var(--ink); font-size: calc(12.5px * var(--text-scale)); box-shadow: inset 0 0 0 1px var(--agent-line), var(--canvas-shadow); text-align: left; }
 .ask-choice:hover:not(:disabled) { background: var(--agent-wash); color: var(--agent-ink); }

@@ -11,6 +11,8 @@ import { useLook } from "./look";
 import { runFoldsWork } from "../core/chat-mode";
 import type { FanoutChild, Mode, Run, Step } from "../core/types";
 import { AskCard, RequestCard, RiskPill } from "./AskCard";
+import { ReceiptCard } from "./ReceiptCard";
+import { reviewOf } from "../core/receipt";
 import { SurfaceCard } from "./SurfaceCard";
 import { TogetherCard } from "./TogetherCard";
 import { pieceState, starterLive, type StartedState } from "./bots/startedWork";
@@ -1384,6 +1386,7 @@ export function RunBody({ run, c, compact, by, plan: planActions, onApplyFix, me
           <>
             <HeldStepsBlock key={i} steps={g.steps} groups={g.groups} run={run} c={c} compact={compact} asking={!!waiting && g.steps.includes(waiting)} below={heldIn(g.steps)} now={now} />
             {g.steps.map((st) => (st.surface ? <SurfaceCard key={st.id} step={st} run={run} c={c} /> : st.together ? <TogetherCard key={st.id} step={st} run={run} c={c} /> : null))}
+            {g.steps.map((st) => { const receipt = reviewOf(st); return receipt ? <ReceiptCard key={st.id} review={receipt} c={c} /> : null; })}
             {waiting && g.steps.includes(waiting) && <OwnAskCard key={waiting.id} step={waiting} run={run} c={c} by={by} />}
             {heldIn(g.steps).map((r) => <ChildAskCard key={`${r.run.id}:${r.step.id}`} req={r} c={c} />)}
             <AnsweredLines lines={g.steps.flatMap((st) => answeredLine(st) ?? [])} />

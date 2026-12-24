@@ -54,7 +54,7 @@ import { FIRST_TRIES_KEY } from "./firstTries";
 import { useFirstTries } from "./useFirstTries";
 import { useSessionNote, type SessionNote } from "./sessionNoteLab";
 import { useSetups, type PaneStart, type Setups } from "./setupsLab";
-import { useTeamShare } from "./teamShare";
+import { useTeamShare, type TeamShareApp } from "./teamShare";
 import { useRunTime, type RunTime } from "./runtime/useRunTime";
 import { useNoteSteps, type NoteSteps } from "./steps/useNoteSteps";
 import { terminalAsks, type TerminalAsks } from "./openTerminal";
@@ -524,6 +524,7 @@ export function App() {
 
   /** Labs: Commands in this session, Errors you can open, Open what just started and the others that read a command (commandLabs.tsx). */
   const commandLabs = useRef<CommandLabs | null>(null);
+  const teamShare = useRef<TeamShareApp | null>(null);
   /** See what changed, after a coding agent's turn (agentChangesBar.tsx). */
   const agentChanges = useRef<AgentChanges | null>(null);
   /** Labs: Project set-ups (setupsLab.tsx). */
@@ -1523,6 +1524,7 @@ export function App() {
       if (historyFeed.finished(id, e.command)) saveHistory();
     });
     const offParams = mini.on("params", (params) => {
+      teamShare.current?.openFrom(params);
       runTime.current?.take(params);
       noteSteps.current?.asked(params);
       requestedSession = sessionParam(params);
@@ -1793,6 +1795,7 @@ export function App() {
   const team = useTeamShare({
     session: activeLive, activeId, over: compact, shellIntegration: () => settingsRef.current.shellIntegration, broadcasting, showTerminal, opening: () => { commandLabs.current?.hide(); noteSteps.current?.hide(); },
   });
+  teamShare.current = team;
   const serving = useServers({
     activeId, live: (id) => live.current.get(id), agent: (id) => !!sessionsRef.current.find((s) => s.id === id)?.agent, short: compact, open: (url) => openLink(url, true), select,
   });

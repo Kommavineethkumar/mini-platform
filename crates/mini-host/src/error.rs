@@ -33,6 +33,19 @@ pub fn unauthenticated() -> ApiError {
     err(ErrorCode::Unauthenticated, "Sign-in token missing or no longer valid.")
 }
 
+/// `detail.reason` of a request refused for its own token before anything else was looked at (auth.rs, the `Caller` extractor).
+pub const TOKEN_REFUSED: &str = "token_refused";
+
+/// Marks a refusal of the request's own token as made before any of its work began. Only that extractor calls it: a caller that
+/// gets a new token may then send the same request again, a write included. Any other `unauthenticated` (a portal's, a token that
+/// ended half way) stays without the mark. It does not say whether the token was missing, wrong, revoked or too old.
+pub fn token_refused(e: ApiError) -> ApiError {
+    match e.0.code {
+        ErrorCode::Unauthenticated => ApiError(e.0.with_detail(serde_json::json!({ "reason": TOKEN_REFUSED }))),
+        _ => e,
+    }
+}
+
 pub fn forbidden(msg: impl Into<String>) -> ApiError {
     err(ErrorCode::Forbidden, msg)
 }

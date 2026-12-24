@@ -1,7 +1,8 @@
 // A teammate's app that is still being made (docs/design/builder-team-apps.md): try it on one side, say what you think on the other.
 // It runs in the same sealed frame as every preview, with no network, no model and nothing of this person's: what is typed in it
 // stays in the frame and is gone with it.
-import { Banner, Button, EmptyPanel, Icon, Segmented } from "@mini/kit";
+import { mini } from "@mini/sdk";
+import { Banner, Button, EmptyPanel, Icon, Segmented, LinkButton } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { faceFrom } from "../core/appIcon";
 import type { TeamApp, TeamApps, TeamComment, TeamPage, TeamPart } from "../core/teamApps";
@@ -264,7 +265,7 @@ export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onCarry
             {team.canWrite() ? (
               <Composer text={text} onText={setText} part={part} onUnpart={() => setPart(null)} off={!canSay} busy={busy === "say"} pointing={pointing} onPointing={setPointing} onSend={send} focus={focus} {...(says !== undefined ? { own: says } : {})} other={wording} onOther={setWording} onSendOther={sendWords}
                 placeholder={part ? "What about this part?" : app.mine ? "Add a comment" : `Tell ${app.by} what you think`} />
-            ) : <p class="bd-team-look muted small">You can try the app and read what people say. Ask someone who manages this team to let you comment.</p>}
+            ) : <p class="bd-team-look muted small">You can try the app and read what people say. <LinkButton onClick={() => mini.collab.who?.({ ask: true })}>Ask for access…</LinkButton></p>}
           </aside>
         )}
       </div>
