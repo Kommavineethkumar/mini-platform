@@ -96,7 +96,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   const rows = [canKind, find, onArrange, onConnections, true, true, true, true, true, slides, files.pick, onGather, onSources, onFollowUp, onTemplate, onRunRecipe, onStickies, canAlso, canShare, onPublish && current, onAddToTask, onBoard || (board && !onAddToTask), setAgentAccess && current, canDelete].filter(Boolean).length;
   const long = rows > MENU_MOST;
   // The note as a file, and as stickies, go first; the other places for it follow only when that is not enough ("More…" is a row too).
-  const longer = rows - [true, slides, files.pick, onStickies].filter(Boolean).length + 1 > MENU_MOST;
+  const longer = rows - [true, true, slides, files.pick, onStickies].filter(Boolean).length + 1 > MENU_MOST;
   // The keyboard goes to the first row "More…" brought in.
   useLayoutEffect(() => { if (all) revealed.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true }); }, [all]);
 
@@ -111,6 +111,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   const closeKind = () => { setFollow(null); focusMore(); };
   // The rows a long menu keeps behind "More…"; a short one has them in their usual places.
   const fileRows = <>
+    <MenuItem icon="download" disabled={!draft.trim()} onClick={() => { close(); files.exportAs("markdown"); }}>Export as Markdown</MenuItem>
     <MenuItem icon="globe" disabled={!draft.trim()} onClick={() => { close(); files.exportAs("html"); }}>Export as web page</MenuItem>
     {/* A note in sections, or with a table, makes slides; any other is one paragraph on one slide. */}
     {slides && <MenuItem icon="present" onClick={() => { close(); files.exportSlides(); }}>Export as slides</MenuItem>}
@@ -139,7 +140,6 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
           {onSources && <MenuItem icon="book" onClick={() => { close(); onSources(); }}>Sources in this note</MenuItem>}
           {onConnections && <MenuItem icon="link" onClick={() => { close(); setTimeout(onConnections, 0); }}>Show connections</MenuItem>}
           <MenuItem icon="copy" disabled={!draft} onClick={() => { close(); void copy().then((ok) => { if (ok) void mini.ui.toast("Copied"); }); }}>Copy as Markdown</MenuItem>
-          <MenuItem icon="download" disabled={!draft.trim()} onClick={() => { close(); files.exportAs("markdown"); }}>Export as Markdown</MenuItem>
           {!long && fileRows}
           <MenuItem icon="send" disabled={!draft.trim() || deleting !== null} sub={selection.trim() ? "The selected text" : undefined} onClick={() => { close(); sendTo(selection); }}>Send to…</MenuItem>
           {onFollowUp && <MenuItem icon="mail" disabled={!draft.trim()} onClick={() => { close(); onFollowUp(); }}>Write a follow-up…</MenuItem>}

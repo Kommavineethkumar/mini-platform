@@ -60,8 +60,10 @@ type CaptureHandoff = {
   choose(offer: CaptureOffer, replace: boolean, keyboardFrom?: HTMLButtonElement): boolean;
 };
 
+const readBack = (value: unknown) => (value === undefined ? null : parseIntentBack(value));
+
 export function CaptureView() {
-  const [held, setHeld] = useState<HeldCapture>(() => ({ capture: parseCapture(mini.view?.params, parseIntentBack), n: 0 }));
+  const [held, setHeld] = useState<HeldCapture>(() => ({ capture: parseCapture(mini.view?.params, readBack), n: 0 }));
   const latest = useRef(held);
   const mounted = useRef(false);
   const busy = useRef(false);
@@ -100,7 +102,7 @@ export function CaptureView() {
     mounted.current = true;
     const off = mini.on("command", ({ name, args }) => {
       if (name !== "view.params" || !mounted.current || busy.current) return;
-      const next = parseCapture(args, parseIntentBack);
+      const next = parseCapture(args, readBack);
       if (!next) return;
       if (typed.current || latest.current.offer) show({ ...latest.current, offer: { capture: next, key: ++nextOffer.current } });
       else replace(next);
