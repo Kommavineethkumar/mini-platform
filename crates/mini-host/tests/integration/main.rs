@@ -50,6 +50,7 @@ mod schedule;
 mod schedule_catchup;
 mod schedule_durable;
 mod schedule_routines;
+mod schedule_when;
 mod security;
 mod service;
 mod services_policy;

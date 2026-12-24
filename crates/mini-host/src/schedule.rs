@@ -36,6 +36,9 @@
 //! Durable calendars also keep one maintenance wake to renew the slot list. It waits behind real occurrences and has its own
 //! persisted timestamp, independent of their admission and missed-run policy.
 //!
+//! Folders (`when` on `set`, docs/design/recipes-when.md): an entry that runs when a file arrives instead of at a time. It has no
+//! `nextAt`, so the minute loop never sees it; `schedule/watching.rs` follows its folder and fires it through the same path.
+//!
 //! Times: `daily` and `cron` are evaluated in local time given as `tzOffsetMinutes` (minutes east of
 //! UTC, e.g. 330 for India); the UI sends its current offset on every `set`. Daylight-saving changes
 //! move a run by an hour until the app sets the schedule again.
@@ -43,7 +46,7 @@
 use crate::state::{HostState, S};
 use crate::{apps, dispatch};
 use mini_contract::{
-    now_ms, Actor, BoxFuture, CapCall, CapOutput, Capability, Context, Event, Handler, InvokeRequest, InvokeResponse,
+    now_ms, Actor, BoxFuture, CapCall, CapOutput, Capability, Context, ErrorCode, Event, Handler, InstalledApp, InvokeRequest, InvokeResponse,
     MiniError, MiniResult, SideEffect,
 };
 use serde::{Deserialize, Serialize};
@@ -53,6 +56,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use tokio::task::JoinHandle;
 use std::time::Duration;
+
+mod arrivals;
+mod watching;
+
+pub use watching::Watching;
 
 pub const CAPABILITY: &str = "schedule";
 pub const OPS: &[&str] = &["set", "list", "remove", "run"];
@@ -94,6 +102,12 @@ pub enum Spec {
         // Kept in the persisted cron spec. Calendar-only records predate that fallback.
         #[serde(skip)]
         fallback_cron: Option<String>,
+    },
+    /// Not a time: when a file arrives in a folder (`set` with `when`). An older host does not know the kind and skips the row.
+    Arrives {
+        folder: String,
+        #[serde(default, rename = "match", skip_serializing_if = "Option::is_none")]
+        pattern: Option<String>,
     },
 }
 
@@ -225,6 +239,7 @@ impl Entry {
         self.catch_up.unwrap_or(match &self.spec {
             Spec::Daily { .. } | Spec::Cron { .. } | Spec::Calendar { .. } => true,
             Spec::Every { minutes } => *minutes >= 60,
+            Spec::Arrives { .. } => false,
         })
     }
     fn key(&self) -> String {
@@ -234,6 +249,14 @@ impl Entry {
         self.queued.first().copied().map(Wake::Occurrence).or_else(|| {
             self.calendar_queue.as_ref()?.refresh_at.map(Wake::CalendarRefresh)
         })
+    }
+    /// The host switches the entry off, keeping why.
+    fn switch_off(&mut self, why: String) {
+        self.enabled = false;
+        self.next_at = None;
+        self.queued.clear();
+        self.calendar_queue = None;
+        self.paused_reason = Some(why);
     }
     /// The JSON apps see: the entry plus a plain-words `describe`.
     pub fn view(&self) -> Value {
@@ -295,6 +318,7 @@ pub fn describe(spec: &Spec) -> String {
         }
         Spec::Cron { expr } => monthly(expr).or_else(|| hourly(expr)).unwrap_or_else(|| format!("Cron {expr}")),
         Spec::Calendar { .. } => "Calendar schedule".into(),
+        Spec::Arrives { folder, pattern } => watching::describe(folder, pattern.as_deref()),
     }
 }
 
@@ -422,7 +446,16 @@ fn parse_hhmm(s: &str) -> MiniResult<(u32, u32)> {
     Ok((h, m))
 }
 
-/// The schedule spec from `set` args: exactly one of `every`, `daily` (+ `days`/`weekdays`), `cron`.
+/// What `set` waits for: a time ([`parse_spec`]), or a file (`when`).
+fn parse_set_spec(args: &Value) -> MiniResult<Spec> {
+    let Some(when) = args.get("when").filter(|v| !v.is_null()) else { return parse_spec(args) };
+    if ["every", "daily", "cron"].iter().any(|k| args.get(k).is_some_and(|v| !v.is_null())) {
+        return Err(MiniError::invalid("Give exactly one of every, daily, cron or when."));
+    }
+    watching::parse_when(when)
+}
+
+/// The time of a schedule: exactly one of `every`, `daily` (+ `days`/`weekdays`), `cron`.
 pub fn parse_spec(args: &Value) -> MiniResult<Spec> {
     let every = args.get("every").filter(|v| !v.is_null());
     let daily = args.get("daily").filter(|v| !v.is_null());
@@ -598,6 +631,7 @@ pub fn next_after(spec: &Spec, tz_offset_minutes: i32, from: i64) -> Option<i64>
                 Some(last + (from.saturating_sub(last) / HOUR + 1) * HOUR)
             })
         }
+        Spec::Arrives { .. } => None,
     }
 }
 
@@ -755,6 +789,12 @@ pub fn enabled_count(state: &HostState) -> usize {
     load_all(state, "e").map(|all| all.iter().filter(|(_, e)| e.enabled).count()).unwrap_or(0)
 }
 
+/// Entries were set, removed or switched on or off: the counts, and the folders to watch, may differ.
+fn announce(state: &HostState) {
+    state.watching.changed();
+    crate::background::announce_changed(state, "schedule");
+}
+
 /// Remove every schedule of `app_id`, in every workspace, when its data is deleted (uninstall with "delete data"), so a
 /// removed app no longer counts as a routine and a reinstall does not revive its old schedules. Returns how many went.
 pub fn forget_app(state: &HostState, app_id: &str) -> MiniResult<usize> {
@@ -768,7 +808,7 @@ pub fn forget_app(state: &HostState, app_id: &str) -> MiniResult<usize> {
     }
     let removed = state.store.kv_delete_many(NAMESPACE, &keys)?;
     reindex(state)?;
-    crate::background::announce_changed(state, "schedule");
+    announce(state);
     Ok(removed)
 }
 
@@ -807,7 +847,7 @@ fn handle_inner(state: &HostState, me: Option<&S>, actor: &Actor, app_id: &str, 
             let removed = state.store.kv_delete(NAMESPACE, &entry_key(app_id, &ctx.workspace, id))?;
             reindex(state)?;
             if removed {
-                crate::background::announce_changed(state, "schedule");
+                announce(state);
                 state.log(actor, Some(app_id), "schedule.removed", None, format!("{} removed a schedule ({id})", app.manifest.name), "ok", json!({ "schedule": id }), None, Some(ctx));
             }
             Ok((json!({ "removed": removed }), None))
@@ -826,8 +866,11 @@ fn handle_inner(state: &HostState, me: Option<&S>, actor: &Actor, app_id: &str, 
             let view = e.view();
             let st = me.clone();
             let handle = tokio::spawn(async move {
-                let _busy = busy;
-                fire(&st, e, Wake::Occurrence(now_ms()), true).await;
+                let (key, waits_for_files) = (e.key(), matches!(e.spec, Spec::Arrives { .. }));
+                let answer = fire(&st, e, Wake::Occurrence(now_ms()), true, None).await;
+                if waits_for_files {
+                    watching::ended(&st, key, answer, busy).await;
+                }
             });
             Ok((json!({ "started": true, "schedule": view }), Some(handle)))
         }
@@ -851,7 +894,11 @@ fn handle_inner(state: &HostState, me: Option<&S>, actor: &Actor, app_id: &str, 
             if serde_json::to_vec(&input).map(|b| b.len()).unwrap_or(usize::MAX) > MAX_INPUT_BYTES {
                 return Err(MiniError::invalid("input is larger than 64 KB"));
             }
-            let spec = parse_spec(args)?;
+            let spec = parse_set_spec(args)?;
+            let arrives = matches!(spec, Spec::Arrives { .. });
+            if arrives && def.input["properties"]["event"]["type"] != "object" {
+                return Err(MiniError::invalid(format!("{action} cannot run when a file arrives: it must declare the event object input.")));
+            }
             if matches!(spec, Spec::Calendar { .. }) && def.input["properties"]["calendarRefresh"]["type"] != "boolean" {
                 return Err(MiniError::invalid("A calendar action must declare the calendarRefresh boolean input."));
             }
@@ -866,11 +913,17 @@ fn handle_inner(state: &HostState, me: Option<&S>, actor: &Actor, app_id: &str, 
             .filter(|s| !s.is_empty());
             let enabled = args.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true);
             let key = entry_key(app_id, &ctx.workspace, id);
+            let mut was_arrives = false;
+            if let Spec::Arrives { folder, .. } = &spec {
+                let me = me.ok_or_else(|| MiniError::invalid("when is available through the schedule capability only."))?;
+                watching::check_set(me, &app, ctx, id, folder, enabled, load(state, &key)?.as_ref())?;
+            }
             // Re-registering a calendar can race a tick admitting its last occurrence.
             let mut saved = None;
             for _ in 0..16 {
                 let raw = state.store.kv_get(NAMESPACE, &key)?;
                 let existing = raw.clone().and_then(decode_entry);
+                was_arrives = existing.as_ref().is_some_and(|x| matches!(x.spec, Spec::Arrives { .. }));
                 // `catchUp`: absent keeps what the entry had (none = the default for its kind of schedule).
                 let catch_up = match args.get("catchUp") {
                     None => existing.as_ref().and_then(|x| x.catch_up),
@@ -893,7 +946,9 @@ fn handle_inner(state: &HostState, me: Option<&S>, actor: &Actor, app_id: &str, 
                     None => existing.as_ref().and_then(|x| x.missed),
                     Some(Value::Null) => None,
                     Some(v) => Some(v.as_str().and_then(Missed::parse).ok_or_else(|| MiniError::invalid("missed is skip, once or each"))?),
-                };
+                }
+                // Nothing that waits for a file has a time to miss.
+                .filter(|_| !arrives);
                 let missed_cap = match args.get("missedCap") {
                     None => existing.as_ref().and_then(|x| x.missed_cap),
                     Some(Value::Null) => None,
@@ -904,7 +959,7 @@ fn handle_inner(state: &HostState, me: Option<&S>, actor: &Actor, app_id: &str, 
                 }
                 let now = now_ms();
                 let next_at = if enabled { kept_next(existing.as_ref(), &spec, tz, missed.is_some(), now).or_else(|| next_after(&spec, tz, now)) } else { None };
-                if enabled && next_at.is_none() {
+                if enabled && next_at.is_none() && !arrives {
                     return Err(MiniError::invalid("That schedule never runs."));
                 }
                 let queued = match (existing.as_ref(), missed.is_some() && enabled) {
@@ -942,9 +997,9 @@ fn handle_inner(state: &HostState, me: Option<&S>, actor: &Actor, app_id: &str, 
                     queued,
                     calendar_queue,
                 };
-                // A durable entry set again unchanged: nothing is written, so an app that registers its schedules again and again
-                // leaves no trail.
-                if e.missed.is_some() && existing.as_ref().is_some_and(|x| same_entry(x, &e)) {
+                // A durable entry, or one that waits for files, set again unchanged: nothing is written, so an app that registers
+                // its schedules again and again leaves no trail.
+                if (e.missed.is_some() || arrives) && existing.as_ref().is_some_and(|x| same_entry(x, &e)) {
                     return Ok((json!({ "schedule": existing.map(|x| x.view()).unwrap_or(Value::Null), "unchanged": true }), None));
                 }
                 let value = encode_entry(&e)?;
@@ -955,7 +1010,11 @@ fn handle_inner(state: &HostState, me: Option<&S>, actor: &Actor, app_id: &str, 
             }
             let e = saved.ok_or_else(|| MiniError::internal("The schedule kept changing while it was being set."))?;
             reindex(state)?;
-            crate::background::announce_changed(state, "schedule");
+            // The folder is looked at before `set` answers, so a file that comes right after it is new.
+            if let Some(me) = me.filter(|_| arrives || was_arrives) {
+                watching::sync(me);
+            }
+            announce(state);
             state.log(
                 actor,
                 Some(app_id),
@@ -1054,7 +1113,16 @@ impl Capability for ScheduleCap {
         Box::pin(async move {
             let state = state.ok_or_else(|| MiniError::internal("the scheduler is not running"))?;
             let app_id = owner(&call.actor, call.app_id.as_deref())?;
-            let (mut out, handle) = handle_inner(&state, Some(&state), &call.actor, &app_id, &call.context, &call.op, &call.args)?;
+            let waits_for_files = call.op == "set" && call.args.get("when").is_some_and(|w| !w.is_null());
+            let (mut out, handle) = if waits_for_files {
+                // It reads the folder, which may be on a slow drive.
+                let (state, actor, app_id, context, args) = (state.clone(), call.actor.clone(), app_id.clone(), call.context.clone(), call.args.clone());
+                tokio::task::spawn_blocking(move || handle_inner(&state, Some(&state), &actor, &app_id, &context, "set", &args))
+                    .await
+                    .map_err(|e| MiniError::internal(format!("background task failed: {e}")))??
+            } else {
+                handle_inner(&state, Some(&state), &call.actor, &app_id, &call.context, &call.op, &call.args)?
+            };
             // `wait: true` returns once the run has finished, with the entry as the run left it.
             if let (Some(h), true) = (handle, call.args.get("wait").and_then(|w| w.as_bool()) == Some(true)) {
                 let _ = h.await;
@@ -1089,6 +1157,7 @@ impl Scheduler {
 
     /// One task, woken at each minute boundary until `stop` turns true.
     pub fn spawn(&self, stop: tokio::sync::watch::Receiver<bool>) {
+        watching::spawn(self.state.clone(), self.running.clone(), stop.clone());
         let me = self.clone();
         tokio::spawn(async move {
             if let Err(e) = reindex(&me.state) {
@@ -1222,7 +1291,7 @@ impl Scheduler {
             let state = self.state.clone();
             handles.push(tokio::spawn(async move {
                 let _busy = busy;
-                fire(&state, e, wake, false).await;
+                fire(&state, e, wake, false, None).await;
             }));
         }
         let (min, queued) = reindex(&self.state)?;
@@ -1299,7 +1368,7 @@ impl Scheduler {
                 if !e.enabled || app_off(&state, &e) {
                     break;
                 }
-                fire(&state, e, wake, false).await;
+                fire(&state, e, wake, false, None).await;
                 if update(&state, &key, |cur| match wake {
                     Wake::Occurrence(at) => cur.queued.retain(|x| *x != at),
                     Wake::CalendarRefresh(at) => {
@@ -1516,8 +1585,39 @@ fn title_of(e: &Entry) -> String {
     e.label.clone().unwrap_or_else(|| e.action.clone())
 }
 
-/// Run an entry once. `manual` is a `run` (not the minute tick): it does not move `nextAt`, and failures do not switch off an entry that is already off.
-async fn fire(state: &S, e: Entry, wake: Wake, manual: bool) {
+/// The entry's context as it is now and its app there, or why the entry has nothing left to run.
+fn visible(state: &HostState, e: &Entry) -> Result<(Context, InstalledApp), &'static str> {
+    match dispatch::known_context(state, &e.context) {
+        Ok(Some(ctx)) => match apps::visible_app(state, &ctx, &e.app_id) {
+            Ok(Some(app)) => Ok((ctx, app)),
+            _ => Err("the app is no longer installed in this workspace"),
+        },
+        _ => Err("the workspace no longer exists"),
+    }
+}
+
+fn remove_gone(state: &HostState, e: &Entry, why: &str) {
+    let _ = state.store.kv_delete(NAMESPACE, &e.key());
+    let _ = reindex(state);
+    announce(state);
+    state.log(&Actor::App { app_id: e.app_id.clone() }, Some(&e.app_id), "schedule.removed", Some(&e.action), format!("Removed the schedule for {}: {why}", title_of(e)), "error", json!({ "schedule": e.id }), None, Some(&e.context));
+}
+
+/// The host switched `e` off: tell the person (activity) and its app. `more` goes into the activity detail.
+fn announce_paused(state: &HostState, e: &Entry, why: &str, summary: String, more: Value) {
+    let _ = reindex(state);
+    announce(state);
+    let mut detail = json!({ "schedule": e.id, "label": e.label, "reason": why });
+    if let (Some(d), Value::Object(more)) = (detail.as_object_mut(), more) {
+        d.extend(more);
+    }
+    state.log(&Actor::App { app_id: e.app_id.clone() }, Some(&e.app_id), "schedule.paused", Some(&e.action), summary, "error", detail, None, Some(&e.context));
+    state.emit(Event::new("schedule.paused", json!({ "id": e.id, "reason": why, "failures": e.consecutive_failures })).for_app(&e.app_id));
+}
+
+/// Run an entry once and give back what its action answered, if it did. `event` is what started it, when that was not a time.
+/// `manual` is a `run` (not the minute tick): it does not move `nextAt`, and failures do not switch off an entry that is already off.
+async fn fire(state: &S, e: Entry, wake: Wake, manual: bool, event: Option<Value>) -> Option<Value> {
     let (due, refresh) = match wake {
         Wake::Occurrence(at) => (at, false),
         Wake::CalendarRefresh(at) => (at, true),
@@ -1525,26 +1625,16 @@ async fn fire(state: &S, e: Entry, wake: Wake, manual: bool) {
     let actor = Actor::App { app_id: e.app_id.clone() };
     let key = e.key();
     // The app or the workspace may be gone: drop the schedule instead of running it elsewhere.
-    let gone = match dispatch::known_context(state, &e.context) {
-        Ok(Some(ctx)) => match apps::visible_app(state, &ctx, &e.app_id) {
-            Ok(Some(_)) => None,
-            _ => Some("the app is no longer installed in this workspace"),
-        },
-        _ => Some("the workspace no longer exists"),
-    };
-    if let Some(why) = gone {
-        let _ = state.store.kv_delete(NAMESPACE, &key);
-        let _ = reindex(state);
-        crate::background::announce_changed(state, "schedule");
-        state.log(&actor, Some(&e.app_id), "schedule.removed", Some(&e.action), format!("Removed the schedule for {}: {why}", title_of(&e)), "error", json!({ "schedule": e.id }), None, Some(&e.context));
-        return;
+    if let Err(why) = visible(state, &e) {
+        remove_gone(state, &e, why);
+        return None;
     }
     let started = now_ms();
     let mut input = e.input.clone();
     if refresh && !apps::visible_app(state, &e.context, &e.app_id).ok().flatten()
         .is_some_and(|app| app.manifest.action(&e.action).is_some_and(|def| def.input["properties"]["calendarRefresh"]["type"] == "boolean"))
     {
-        return; // A downgraded app must not treat a maintenance wake as a routine run.
+        return None; // A downgraded app must not treat a maintenance wake as a routine run.
     }
     let calendar = matches!(e.spec, Spec::Calendar { .. });
     if !manual && (e.missed.is_some() || calendar || refresh) {
@@ -1557,6 +1647,14 @@ async fn fire(state: &S, e: Entry, wake: Wake, manual: bool) {
             }
         }
     }
+    let files = event.as_ref().and_then(|ev| ev["count"].as_u64());
+    if matches!(e.spec, Spec::Arrives { .. }) {
+        if let Some(args) = input.as_object_mut() {
+            // Only the host says what happened: Run now has no event, whatever the entry's own input holds.
+            args.remove("event");
+            args.extend(event.map(|ev| ("event".to_string(), ev)));
+        }
+    }
     let req = InvokeRequest { action: e.action.clone(), input, context: Some(e.context.clone()), task: None, wait_ms: FIRE_WAIT_MS, stain: None, claim: None, idempotency_key: None };
     let res = dispatch::invoke(state, actor.clone(), req).await;
     let (status, invocation, error, request) = match &res {
@@ -1566,7 +1664,7 @@ async fn fire(state: &S, e: Entry, wake: Wake, manual: bool) {
         Err(err) => ("error", None, Some(err.message.clone()), None),
     };
     let ms = now_ms() - started;
-    let what = if manual { "Run now of" } else { "Scheduled run of" };
+    let what = if manual { "Run now of" } else if files.is_some() { "Run of" } else { "Scheduled run of" };
     let summary = match status {
         "ok" => format!("{what} {} ({}) finished", title_of(&e), describe(&e.spec)),
         "pending" => format!("{what} {} is waiting for your answer", title_of(&e)),
@@ -1580,13 +1678,23 @@ async fn fire(state: &S, e: Entry, wake: Wake, manual: bool) {
         Some(&e.action),
         summary,
         status,
-        json!({ "schedule": e.id, "label": e.label, "scheduledFor": due, "durationMs": ms, "invocation": invocation, "error": error, "request": request, "manual": manual }),
+        {
+            let mut detail = json!({ "schedule": e.id, "label": e.label, "scheduledFor": due, "durationMs": ms, "invocation": invocation, "error": error, "request": request, "manual": manual });
+            if let Some(n) = files {
+                detail["files"] = json!(n); // how many, never which
+            }
+            detail
+        },
         None,
         Some(&e.context),
     );
     state.emit(Event::new("schedule.fired", json!({ "id": e.id, "status": status, "at": due })).for_app(&e.app_id));
+    let answer = match res {
+        Ok(InvokeResponse::Ok { output, .. }) => Some(output),
+        _ => None,
+    };
     if refresh {
-        return; // Maintenance cannot reset the routine's health or pause a waiting occurrence.
+        return answer; // Maintenance cannot reset the routine's health or pause a waiting occurrence.
     }
     // Re-read: the app may have changed or removed it while it ran. Only the run's own fields change, atomically, so a newer
     // `nextAt` or edit written while the run was going is kept.
@@ -1607,22 +1715,16 @@ async fn fire(state: &S, e: Entry, wake: Wake, manual: bool) {
         if failed && cur.enabled {
             if let Some(n) = cur.pause_after_failures.filter(|n| cur.consecutive_failures >= *n) {
                 let why = format!("Paused after {n} failed run{} in a row{}", if n == 1 { "" } else { "s" }, error.as_deref().map(|m| format!(": {m}")).unwrap_or_default());
-                cur.enabled = false;
-                cur.next_at = None;
-                cur.queued.clear();
-                cur.calendar_queue = None;
-                cur.paused_reason = Some(why.clone());
-                paused = Some((why, n));
+                cur.switch_off(why.clone());
+                paused = Some((cur.clone(), why, n));
             }
         }
         paused
     });
-    if let Ok(Some(Some((why, n)))) = recorded {
-        let _ = reindex(state);
-        crate::background::announce_changed(state, "schedule");
-        state.log(&actor, Some(&e.app_id), "schedule.paused", Some(&e.action), format!("Paused {}: {n} failed runs in a row", title_of(&e)), "error", json!({ "schedule": e.id, "label": e.label, "failures": n, "reason": why }), None, Some(&e.context));
-        state.emit(Event::new("schedule.paused", json!({ "id": e.id, "reason": why, "failures": n })).for_app(&e.app_id));
+    if let Ok(Some(Some((cur, why, n)))) = recorded {
+        announce_paused(state, &cur, &why, format!("Paused {}: {n} failed runs in a row", title_of(&cur)), json!({ "failures": n }));
     }
+    answer
 }
 
 #[cfg(test)]
@@ -1669,6 +1771,24 @@ mod tests {
         assert!(!entry(Spec::Every { minutes: 59 }, None).effective_catch_up(), "shorter intervals do not");
         assert!(entry(Spec::Every { minutes: 5 }, Some(true)).effective_catch_up());
         assert!(!entry(daily, Some(false)).effective_catch_up());
+    }
+
+    #[test]
+    fn an_entry_that_waits_for_files_has_no_time_and_survives_the_store() {
+        let spec = parse_set_spec(&json!({ "when": { "folder": " ${workspace}/In box ", "match": " *.pdf, *.csv " } })).unwrap();
+        assert_eq!(serde_json::to_value(&spec).unwrap(), json!({ "kind": "arrives", "folder": "${workspace}/In box", "match": "*.pdf, *.csv" }));
+        assert_eq!(describe(&spec), "When a file arrives in In box (*.pdf, *.csv)");
+        for (folder, words) in [("${workspace}", "the workspace folder"), ("${workspace}/", "the workspace folder"), ("~", "your home folder"), ("~/Desktop/", "Desktop"), ("Invoices", "Invoices"), ("/", "/")] {
+            let spec = parse_set_spec(&json!({ "when": { "folder": folder, "match": "" }, "every": null })).unwrap();
+            assert_eq!(describe(&spec), format!("When a file arrives in {words}"));
+        }
+        assert_eq!((next_after(&spec, 0, MON), kept_next(None, &spec, 0, false, MON)), (None, None));
+        let mut e = Entry { spec, missed: None, next_at: None, ..durable(Missed::Once, None, MON) };
+        assert!(!e.effective_catch_up() && !realign(&mut e, MON));
+        let back = decode_entry(encode_entry(&e).unwrap()).unwrap();
+        assert!(same_entry(&back, &e));
+        // the times a background trigger or a bot schedule may have do not include it
+        assert!(parse_spec(&json!({ "when": { "folder": "In" } })).is_err());
     }
 
     fn durable(missed: Missed, cap: Option<u32>, next_at: i64) -> Entry {
