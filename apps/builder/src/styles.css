@@ -96,6 +96,14 @@
    app's icon and name with the word "From", never colour alone; the way back and Dismiss beside it. It does not move (this sheet keeps to no keyframes). */
 .bd-start-origin { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); border-radius: var(--r-panel); background: var(--wash); color: var(--muted); font-size: var(--fs-sm); }
 .bd-start-origin-text { flex: 1; min-width: 0; color: var(--ink); }
+/* The project the app is for (Labs: Projects): the same line, with a dot in the project's colour beside its name, and under it what the
+   project is for, folded. */
+.bd-start-for { display: flex; flex-direction: column; gap: var(--sp-05); }
+.bd-start-for-dot { flex: none; width: var(--sp-25); height: var(--sp-25); border-radius: var(--r-pill); background: var(--muted); }
+.bd-start-for-about { display: flex; align-items: flex-start; gap: var(--sp-2); padding: 0 var(--sp-1) 0 var(--sp-3); }
+.bd-start-for-about details { flex: 1; min-width: 0; }
+.bd-start-for-about summary { min-height: var(--hit, 28px); line-height: var(--hit, 28px); cursor: pointer; }
+.bd-start-for-about p { margin: 0 0 var(--sp-2); max-height: 30vh; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
 /* Starters: pictures of what you get (the cards and the fan are in ui/StarterPictures.css). They fill the box; nothing is sent. */
 .bd-start-ideas { display: flex; flex-direction: column; gap: var(--sp-2); container: bd-start-ideas / inline-size; }
 .bd-start-col > .bd-start-ideas { max-width: none; }
