@@ -5,6 +5,7 @@
     "add an event": { "passed": true, "modelCalls": 3, "toolCalls": 2, "usd": 0.033 },
     "find a free time": { "passed": true, "modelCalls": 4, "toolCalls": 3, "usd": 0.0367 },
     "write it down, then correct it": { "passed": true, "modelCalls": 6, "toolCalls": 4, "usd": 0.0459 },
+    "sort a receipt": { "passed": true, "modelCalls": 3, "toolCalls": 2, "usd": 0.0345 },
     "add up spending": { "passed": true, "modelCalls": 3, "toolCalls": 2, "usd": 0.0334 },
     "what is left this month": { "passed": true, "modelCalls": 3, "toolCalls": 2, "usd": 0.0295 },
     "bills and a reminder": { "passed": true, "modelCalls": 6, "toolCalls": 4, "usd": 0.0438 },
