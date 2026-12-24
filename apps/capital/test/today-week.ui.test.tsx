@@ -117,7 +117,7 @@ it("moves an hour to another day from its menu, at its own time, with Undo", asy
   seed("a", TODAY, "14:00", "Draft");
   await week();
   await press("More for Draft");
-  expect(items()).toEqual(["Close out", "Edit", "Move to tomorrow", "Move to Sat, Dec 26", "Move to Sun, Dec 27", "Remove from plan"]);
+  expect(items()).toEqual(["Close out", "Edit", "Move to tomorrow", "Move to Sat, Dec 26", "Move to Sun, Dec 27", "Move to Thu, Dec 31", "Remove from plan"]);
   await press("Move to Sat");
   expect(names(SAT)).toEqual(["Draft"]);
   expect(toast()).toContain("Moved “Draft” to Sat, Dec 26 at 2:00 PM");
@@ -156,4 +156,71 @@ it("plans an hour on an empty day, says where it went, and Undo takes it off", a
   expect(toast()).toContain("Planned “Call the bank” for Sat, Dec 26 at 9:00 AM");
   await press("Undo");
   expect(hours()).toEqual([]);
+});
+
+const title = () => plain(root.querySelector(".week-nav h2")?.textContent);
+const key = async (name: string, on: Element = document.body) => { const e = new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }); await act(async () => { on.dispatchEvent(e); }); await settle(); return e.defaultPrevented; };
+
+it("goes to later and earlier weeks, names each in words, and comes back", async () => {
+  seed("n", "2026-12-29", "10:00", "Budget"); seed("o", "2026-12-15", "10:00", "Sort", { status: "completed" }); seed("p", "2026-12-16", "10:00", "Call");
+  await week();
+  expect(title()).toMatch(/^This weekDec 21\s?–\s?27$/);
+  expect(find("This week")).toBeUndefined();
+  await press("Later week");
+  expect(title()).toMatch(/^Next weekDec 28, 2026\s?–\s?Jan 3, 2027$/);
+  expect(names("2026-12-29")).toEqual(["Budget"]);
+  await press("Later week");
+  expect(title()).toContain("In 2 weeks");
+  expect(root.textContent).toContain("Nothing on this week yet. Pick a day to plan its first hour.");
+  await press("This week");
+  expect(title()).toContain("This week");
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("Earlier week");
+  await press("Earlier week");
+  expect(title()).toContain("Last week");
+  expect(root.textContent).toContain("1 closed, 1 still open.");
+  // A week that is over has nothing to plan on; what is still open in it can go to today.
+  expect(find("Plan an hour")).toBeUndefined();
+  await press("More for Call");
+  expect(items()).toContain("Move to today");
+  await press("Move to today");
+  expect(toast()).toContain("Moved “Call” to today at 11:00");
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("Earlier week");
+  await press("Earlier week");
+  expect(root.textContent).toContain("Nothing was planned in this week. Press This week to go back to now.");
+  // Day and back is this week again.
+  await press("Day"); await press("Week");
+  expect(title()).toContain("This week");
+});
+
+it("turns the week with the arrow keys, but not while typing", async () => {
+  await week();
+  expect(await key("ArrowRight")).toBe(true);
+  expect(title()).toContain("Next week");
+  // Two quick presses are two weeks, even before the first is drawn.
+  await act(async () => { for (let i = 0; i < 2; i++) document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true })); }); await settle();
+  expect(title()).toContain("Last week");
+  expect(await key("ArrowRight", field("What will you do?"))).toBe(false);
+  expect(title()).toContain("Last week");
+  await press("Day");
+  expect(await key("ArrowRight")).toBe(false);
+});
+
+it("plans into a later week, stays there, and Undo takes it off", async () => {
+  await week(); await press("Later week");
+  await press("Plan an hour for Wed, Dec 30");
+  expect(field("Date").value).toBe("2026-12-30");
+  await type(field("What will you do?"), "Budget"); await submit(field("What will you do?"));
+  expect(title()).toContain("Next week");
+  expect(names("2026-12-30")).toEqual(["Budget"]);
+  expect(toast()).toContain("Planned “Budget” for Wed, Dec 30 at 9:00 AM");
+  await press("Undo");
+  expect(names("2026-12-30")).toEqual([]);
+});
+
+it("moves an hour to the same day a week on, from its menu", async () => {
+  seed("a", TODAY, "14:00", "Draft");
+  await week(); await press("More for Draft"); await press("Move to Thu, Dec 31");
+  expect(hours()).toEqual(["2026-12-31 14:00 Draft"]);
+  await press("Undo");
+  expect(hours()).toEqual(["14:00 Draft"]);
 });
