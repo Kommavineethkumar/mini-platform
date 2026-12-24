@@ -3,7 +3,7 @@
 // What is done to one task is handSeveral.ts's; here is the state around it and how it is drawn.
 import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useRef, useState, type MutableRef } from "preact/hooks";
-import { Button, Icon, Spinner } from "@mini/kit";
+import { AskLeave, Button, Icon, Spinner } from "@mini/kit";
 import { countOf, inTurn, tasksWord, type Count, type Step, type Steps } from "./handSeveral";
 import "./handMany.css";
 
@@ -108,9 +108,10 @@ export function useStepRun<J extends { id: string }>(p: {
 /** The footer from the press on, and the questions before closing. Undefined while the person still chooses. */
 export function stepFooter<J>(run: StepRun<J>, o: { /** "2 tasks not handed over yet." */ left: (n: number) => string; onClose: () => void; /** Beside "Done". */ more?: ComponentChildren }): ComponentChildren {
   const { asking, count, ask } = run;
-  if (asking === "discard") return <><span class="hm-told" role="alert">Discard what you chose?</span><Button onClick={() => ask("")}>Keep choosing</Button><Button kind="danger" onClick={o.onClose}>Discard</Button></>;
-  if (asking === "stop") return <><span class="hm-told" role="alert">{count.left ? `${o.left(count.left)} Stop here?` : "Stop here?"}</span><Button onClick={() => ask("")}>Keep going</Button><Button kind="danger" onClick={run.stop}>Stop</Button></>;
-  if (asking === "unsent") return <><span class="hm-told" role="alert">{count.unsent === 1 ? "One note was not sent." : `${count.unsent} notes were not sent.`} Close all the same?</span><Button onClick={() => ask("")}>Go back</Button><Button kind="danger" onClick={o.onClose}>Close without sending</Button></>;
+  if (asking === "discard") return <AskLeave key="discard" class="hm-told" question="Discard what you chose?" stay="Keep choosing" leave="Discard" onStay={() => ask("")} onLeave={o.onClose} />;
+  if (asking === "stop") return <AskLeave key="stop" class="hm-told" question={count.left ? `${o.left(count.left)} Stop here?` : "Stop here?"} stay="Keep going" leave="Stop" onStay={() => ask("")} onLeave={run.stop} />;
+  if (asking === "unsent") return <AskLeave key="unsent" class="hm-told" question={`${count.unsent === 1 ? "One note was not sent." : `${count.unsent} notes were not sent.`} Close all the same?`}
+    stay="Go back" leave="Close without sending" onStay={() => ask("")} onLeave={o.onClose} />;
   if (run.running) return <Button onClick={() => run.leave(false)}>Stop</Button>;
   if (!run.jobs) return undefined;
   return <>{count.retry > 0 ? <Button onClick={run.rest}>Try {tasksWord(count.retry)} again</Button> : o.more}<Button kind="primary" onClick={() => run.leave(false)}>Done</Button></>;

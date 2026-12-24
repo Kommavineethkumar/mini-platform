@@ -57,7 +57,7 @@ export function checkPack(root = ROOT, on = today()) {
   const m = JSON.parse(read(root, MANIFEST)), e = m.engine, problems = [];
   const a = age(e.minUpstream, on);
   const line = `Chromium pack ${appVersion(join(root, APP), m)}: Chrome ${e.version} is ${a.days} days old. Mini starts it until ${a.until}.`;
-  if (a.level === "fail") problems.push(`${line} Run "pnpm chromium:update" (docs/dev/chromium-update.md).`);
+  if (a.level === "fail") problems.push(`${line}\nIt is not something you broke: the version is due for an update. This one command does it, on any computer with the project set up:\n\n    pnpm chromium:update\n\nThen commit what it changed. More in docs/dev/chromium-update.md.`);
   for (const p of PLATFORMS) if (!e.artifacts[p]?.url.includes(`/${e.version}/`)) problems.push(`${MANIFEST}: the ${p} download is not version ${e.version}.`);
   if (!e.minUpstreamSource?.includes(e.version)) problems.push(`${MANIFEST}: minUpstreamSource does not say where the date of ${e.version} comes from.`);
   return { line, level: a.level, problems };
