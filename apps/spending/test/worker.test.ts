@@ -294,6 +294,9 @@ describe("files", () => {
     expect(r).toMatchObject({ added: 3, alreadyHere: 1, message: "Added 3 entries from 2 files. 1 row is already here, so it is not added again." });
     expect((await run("spending.import.undo.v1", { id: r.id })).message).toBe("Took back 3 entries from 2 files.");
     expect(await refusal("spending.import.v1", { files: [files[0], { name: "odd.csv", text: "hello" }] })).toMatch(/^odd\.csv: No columns/);
+    const us = [{ name: "a.csv", text: "Date,Description,Amount\n03/04/2026,A,-1\n" }, { name: "b.csv", text: "Date,Description,Amount\n03/25/2026,B,-1\n" }];
+    expect((await run("spending.import.preview.v1", { files: us })).files[0]).toMatchObject({ dayFirst: false, dayExample: { date: "2026-03-04" } });
+    expect((await run("spending.import.preview.v1", { files: us.map((f) => ({ ...f, dayFirst: true })) })).files[0]).toMatchObject({ dayFirst: true, dayExample: { date: "2026-04-03" } });
     for (const bad of [[], "x", Array.from({ length: 25 }, () => files[0]), [null], [{ text: 5 }]]) expect(await refusal("spending.import.v1", { files: bad })).not.toBe("it went through");
   });
   it("brings another app's categories only when asked, and takes back the ones nothing uses", async () => {

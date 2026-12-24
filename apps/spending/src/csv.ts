@@ -182,6 +182,8 @@ export interface FileRead {
   rows: FileRow[];
   left: LeftRow[];
   dayFirst: boolean;
+  /** A number above 12 in a date settles which one is the day. */
+  daySettled: boolean;
   /** Every date in the file reads as a real day either way, so the person should look. An example of how one was read. */
   dayFirstUnclear: { text: string; date: string } | null;
   spentHasMinus: boolean;
@@ -288,7 +290,7 @@ function decide(file: RawFile, own: boolean, cash: Cash, choices: FileChoices): 
   const sample = !settled && slashed.length ? slashed.find((p) => p.a !== p.b) : undefined;
   const sampleDay = sample ? dayFrom(sample) : null;
   return {
-    own, ...(file.from ? { from: file.from } : {}), makes: file.theirs === true && (own || choices.theirCategories !== false), rows, left, dayFirst,
+    own, ...(file.from ? { from: file.from } : {}), makes: file.theirs === true && (own || choices.theirCategories !== false), rows, left, dayFirst, daySettled: settled,
     dayFirstUnclear: sample && sampleDay ? { text: sample.text, date: sampleDay } : null, spentHasMinus, signsMixed,
   };
 }

@@ -8,7 +8,7 @@ import {
 import {
   type Book, type Category, CATEGORIES_MAX, categoryName, type Entry, findCategory, MONTH_MAX, NAME_MAX, newCategory, NOTE_MAX, OTHER, sameName, sum, visible, withCurrency, withNew,
 } from "./book";
-import { FILE_MAX, type FileRead, readFile, ROWS_MAX, toCsv } from "./csv";
+import { FILE_MAX, type FileChoices, type FileRead, readFile, ROWS_MAX, toCsv } from "./csv";
 import { currencyOf, isCurrency } from "./currencies";
 import { dayOf, isDay, isMonth, monthOf, monthTitle } from "./days";
 import { oneLine, readEntry, WHAT_MAX } from "./entryText";
@@ -202,18 +202,24 @@ function filesOf(input: FilesInput | undefined, cash: Cash): Given[] {
   if (list.length > FILES_MAX) throw refuse(`Up to ${FILES_MAX} files can be imported at once.`);
   const some = list as (Partial<FileInput> | null | undefined)[];
   let size = 0, rows = 0;
-  return some.map((f, i) => {
+  const given = some.map((f, i): Given & { again: (dayFirst: boolean) => FileRead } => {
     if (typeof f?.text !== "string") throw refuse("text must be the content of the file.");
     size += f.text.length;
     if (some.length > 1 && size > FILE_MAX + 1_000_000) throw refuse("These files are too large to read together. Import them a few at a time.");
     const name = oneLine(typeof f.name === "string" ? f.name.slice(0, 1000) : "", 120) || (some.length > 1 ? `File ${i + 1}` : "a file");
     const choice = (key: "dayFirst" | "spentHasMinus" | "theirCategories"): Partial<Record<typeof key, boolean>> => (f[key] === undefined ? {} : { [key]: f[key] === true });
-    const read = readFile(f.text, cash, { ...choice("dayFirst"), ...choice("spentHasMinus"), ...choice("theirCategories") });
-    if ("help" in read) throw refuse(some.length > 1 ? `${name}: ${read.help}` : read.help);
+    const text = f.text, open = (more: FileChoices): FileRead => {
+      const read = readFile(text, cash, { ...more, ...choice("dayFirst"), ...choice("spentHasMinus"), ...choice("theirCategories") });
+      if ("help" in read) throw refuse(some.length > 1 ? `${name}: ${read.help}` : read.help);
+      return read;
+    }, read = open({});
     rows += read.rows.length;
     if (rows > 2 * ROWS_MAX) throw refuse(`These files have more than ${2 * ROWS_MAX} rows together. Import them a few at a time.`);
-    return { name, read };
+    return { name, read, again: (dayFirst) => open({ dayFirst }) };
   });
+  // Months of one account often come as a file each, and only some of them have a day above 12 to go by: those speak for the rest.
+  const told = new Set(given.filter((g) => g.read.daySettled).map((g) => g.read.dayFirst)), [dayFirst] = told;
+  return given.map(({ name, read, again }) => ({ name, read: told.size === 1 && dayFirst !== undefined && read.dayFirstUnclear ? again(dayFirst) : read }));
 }
 const allRows = (files: readonly Given[]): FileRead["rows"] => files.flatMap((f) => f.read.rows);
 const inMonths = (files: readonly Given[], months: readonly string[]): FileRead[] => files.map(({ read: f }) => ({ ...f, rows: f.rows.filter((r) => months.includes(monthOf(r.date))) }));
