@@ -87,5 +87,5 @@ export function CheckAgain({ conv, change }: { conv: Conversation; change: Lates
 export function AfterChanges({ c, s, runIds }: { c: Controller; s: UiState; runIds: readonly string[] }) {
   const conv = s.conv, change = latestChange(conv);
   if (!conv || !change || !runIds.includes(change.runId) || s.sessions[conv.id]?.running || s.session.running) return null;
-  return <><CheckAgain conv={conv} change={change} /><SeeChanges c={c} s={s} conv={conv} change={change} /></>;
+  return <><SeeChanges c={c} s={s} conv={conv} change={change} /><CheckAgain conv={conv} change={change} /></>;
 }
