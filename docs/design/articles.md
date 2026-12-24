@@ -40,6 +40,25 @@ their pictures, without a connection.
 A site can be set to keep its new posts ready. The copies are made quietly while Articles is on screen, stay out of Saved (the
 person did not save them) and go after 14 days. Pressing Save on such a post moves its copy to Saved.
 
+## The short version
+
+Behind Labs (`labsShort`, off). With three or more new posts, New offers **The short version** beside the line that counts them. Nothing
+runs until it is pressed. It is one page of single lines, by site in the order of New, and it ends: "That's the short version."
+
+* **A line comes from one post.** Each post goes to the host's `condense` in a call of its own (`articles.line.write.v1`, level `line`),
+  so what a post says can only ever reach its own line. At most 20 a press, three at a time; the rest stand in their own words, with
+  **Shorten the rest**.
+* **A line is words.** `core/lines.ts` strips marks and addresses, and throws the whole line away when it has a number, a web address
+  or an e-mail address that the post does not have, or hardly shares a word with it. Digits are checked in every script; numbers
+  written as words ("eleven") are not. Pressing a line opens its post, and nothing on the page opens or runs by itself.
+* **It works without a model.** A post with no line shows its own first sentence, marked "In its own words", with its title under it. When
+  no line can be had at all (no model, not allowed, limit reached, no connection), one sentence at the top says so and what to do.
+* **A story is told once.** Posts of different sites about the same thing share a line, with "Also: …" for the others. `core/stories.ts`
+  decides it on this device from the words of titles and first lines, and leaves posts apart when in doubt. Titles in a script
+  without spaces between words (Japanese, Chinese, Thai) are never joined. The host gives a text in such a script back as it is (it
+  counts words by spaces), so those posts stand in their own words too.
+* Lines are kept as `line:<site>:<post>` with a hash of the post, made again when the post is edited, and go when its text goes.
+
 ## Words
 
 Follow, unfollow, site, post, saved page. Not feed, RSS, Atom, OPML, subscription, unread count or offline cache; those stay in
