@@ -436,7 +436,7 @@ function QuestionPart({ q, n, total, picks, texts, busy, readOnly, onPick, onTex
                   {on && (multi ? <Icon name="check" size={9} stroke={2} /> : <span style={{ width: 5, height: 5, borderRadius: "var(--r-round)", background: "currentColor" }} />)}
                 </span>
                 <span style={{ display: "flex", flexDirection: "column", gap: 1, minWidth: 0 }}>
-                  <span>{numbersMasked(ch.label)}{ch.recommended && <span class="ask-rec" style={{ marginLeft: "var(--sp-15)", fontSize: "var(--fs-micro)", fontWeight: "var(--fw-semibold)", color: "var(--ok-ink)" }}>(Recommended)</span>}</span>
+                  <span>{numbersMasked(ch.label)}{ch.recommended && <span class="ask-rec" style={{ marginLeft: "var(--sp-15)", fontSize: "var(--fs-micro)", fontWeight: "var(--fw-semibold)", color: "var(--ok-ink)" }}>Recommended</span>}</span>
                   {ch.description && <span class="muted" style={{ fontSize: "var(--fs-meta)", whiteSpace: "normal" }}>{numbersMasked(ch.description)}</span>}
                 </span>
               </button>

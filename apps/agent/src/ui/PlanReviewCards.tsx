@@ -5,6 +5,7 @@ import { Fragment, type JSX } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { stableStringify } from "../core/stall";
 import type { Mode, PlanArtifact, PlanStep, ReviewFinding, ReviewReport } from "../core/types";
+import { Markdown } from "./markdown";
 
 type PillKind = "ok" | "agent" | "warn" | "danger" | "progress" | "neutral";
 
@@ -30,7 +31,7 @@ function StepMark({ status }: { status: PlanStep["status"] }) {
   const done = status === "done";
   const going = status === "in_progress";
   return (
-    <span aria-hidden="true" style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 14, height: 14, marginTop: "var(--sp-05)", borderRadius: "var(--r-xs)", flex: "none", border: `1.5px solid ${done ? "var(--ok-ink)" : going ? "var(--agent)" : "var(--muted)"}`, background: done ? "var(--ok-wash)" : "transparent", color: "var(--ok-ink)" }}>
+    <span aria-hidden="true" style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 14, height: 14, borderRadius: "var(--r-xs)", flex: "none", border: `1.5px solid ${done ? "var(--ok-ink)" : going ? "var(--agent)" : "var(--muted)"}`, background: done ? "var(--ok-wash)" : "transparent", color: "var(--ok-ink)" }}>
       {done ? <Icon name="check" size={9} stroke={2} /> : going ? <span style={{ width: 6, height: 6, borderRadius: "var(--r-round)", background: "var(--agent)" }} /> : null}
     </span>
   );
@@ -171,7 +172,7 @@ function PlanDecisionCard({ plan, onApprovePlan, onRevisePlan, busy }: PlanCardP
       )}
       {canAct && (
         <div class="plan-acts" style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-15)", alignItems: "center" }}>
-          {onApprovePlan && <Button size="sm" kind="primary" icon="play" disabled={busy || checking} onClick={() => approve()}>Approve & Execute</Button>}
+          {onApprovePlan && <Button size="sm" kind="primary" icon="play" disabled={busy || checking} onClick={() => approve()}>Approve & execute</Button>}
           {onApprovePlan && <Button size="sm" disabled={busy || checking} onClick={() => approve("full")}>Approve (Full auto)</Button>}
           {onRevisePlan && <Button size="sm" kind="ghost" icon="edit" disabled={busy || checking} expanded={revising} onClick={(e) => {
             const open = !revisionOpen.current;
@@ -348,7 +349,7 @@ export function ReviewCard({ review, onApplyFix, busy }: ReviewCardProps) {
         <div style={titleStyle}>Review{review.target && <span style={{ color: "var(--muted)", fontWeight: "var(--fw-medium)" }}> · {review.target}</span>}</div>
         <Pill kind={v.kind}>{v.label}</Pill>
       </div>
-      {review.summary && <div style={{ fontSize: "var(--fs-sm)", lineHeight: 1.5, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{review.summary}</div>}
+      {review.summary && <div style={{ fontSize: "var(--fs-sm)", lineHeight: 1.5, overflowWrap: "anywhere" }}><Markdown inert text={review.summary} /></div>}
       {counts.length > 0 ? (
         <div class="review-counts" ref={countsRow}>
           <ChipGroup label="Show findings by severity">
@@ -382,7 +383,7 @@ export function ReviewCard({ review, onApplyFix, busy }: ReviewCardProps) {
                   {f.file && <span class="review-loc" title={f.file} style={filePill}>{f.file}{typeof f.line === "number" ? `:${f.line}` : ""}</span>}
                 </div>
                 <div style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-sm)", overflowWrap: "anywhere" }}>{f.title}</div>
-                {f.body && <div style={{ fontSize: "var(--fs-sm)", lineHeight: 1.5, color: "var(--muted)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{f.body}</div>}
+                {f.body && <div style={{ fontSize: "var(--fs-sm)", lineHeight: 1.5, color: "var(--muted)", overflowWrap: "anywhere" }}><Markdown inert text={f.body} /></div>}
                 {f.fixPrompt && onApplyFix && (
                   <div>
                     <Button size="sm" icon="wand" disabled={busy || locked} label={locked ? undefined : `Ask for the fix: ${f.title}`} onClick={() => void requestFix(requestKey, f.fixPrompt)}>
