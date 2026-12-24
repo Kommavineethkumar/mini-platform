@@ -1452,6 +1452,7 @@ export type BridgeMessage =
   | { mini: 1; type: "collab.scope.get"; id: string }
   | { mini: 1; type: "collab.local"; room: string; scopeKey: string; payload: WireLocal }
   | { mini: 1; type: "collab.status"; room: string; status: "loading" | "live" | "offline" | "closed"; readOnly: boolean; /** Changes kept on this device until the Portal takes them; left out when there are none. */ waiting?: number; peers: { id: string; name: string; role: CollabRole; hue: number; editing?: string }[] }
+  | { mini: 1; type: "collab.keeps"; /** What the app calls it, up to 64 characters. */ room: string; /** Team changes the app keeps by itself, outside a room, until the Portal takes them; 0 when there are none. */ waiting: number }
   | { mini: 1; type: "collab.mode"; mode: "personal" | "team" }
   | { mini: 1; type: "collab.who"; item?: string; ask?: boolean }
   // app → shell: speak through the shell's screen-reader live region (at most 200 characters, one per 500 ms per frame).

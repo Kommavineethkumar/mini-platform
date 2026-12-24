@@ -1,6 +1,9 @@
 // The three places of the app and the screens inside them. App holds what is on screen and what was read; every change goes
 // through the worker's actions, and what the worker answers is what is shown.
+import { useBrought, windowOpen } from "@mini/bring/brought";
+import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
+import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { asksFirstStep, Button, Dialog, EmptyPanel, ErrorNote, openedFrom, Segmented, Select, Skeleton, type StackToast, Tabs, ToastStack, UNDO_WINDOW_MS, useFirstField, useKeepFocus, useSettle, SETTLE_SM, Waiting } from "@mini/kit";
 import type { RefObject } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -10,6 +13,7 @@ import { ASIDE_TEXT, newlyAside } from "./aside";
 import { dayOf } from "./days";
 import { EntryLine } from "./EntryLine";
 import { ExercisePage, ExercisesTab } from "./ExercisesTab";
+import { ImportWorkouts } from "./ImportWorkouts";
 import { Now } from "./Now";
 import { focusSoon, More, Rows, under } from "./parts";
 import { type PlanDraft, PlanForm, PlansTab } from "./Plans";
@@ -73,6 +77,7 @@ export function App() {
   const [data, setData] = useState<Data | null>(null), [error, setError] = useState(""), [stamp, setStamp] = useState(0), [limit, setLimit] = useState(PAGE);
   const [text, setText] = useState(""), [newest, setNewest] = useState<string | null>(null), [toasts, setToasts] = useState<StackToast[]>([]), [said, setSaid] = useState("");
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null), [settings, setSettings] = useState(false), [first, setFirst] = useState(0), [wish, setWish] = useState<StartFrom | "now" | null>(null);
+  const [importing, setImporting] = useState<{ files?: BroughtFile[] } | null>(null);
   const page = useRef<HTMLElement>(null), column = useRef<HTMLDivElement>(null), panel = useRef<HTMLDivElement>(null), line = useRef<HTMLInputElement>(null), asked = useRef(0), wanted = useRef(limit);
   wanted.current = limit;
   // The column is there from the first drawing on, also while it only waits: both of these are set up once.
@@ -83,7 +88,9 @@ export function App() {
     const mine = ++asked.current;
     try {
       let setup = await call("workouts.setup.get.v1", {});
-      if (!setup.decided) { const u = guessUnits(navigator.languages ?? [navigator.language], timeZone()); setup = await call("workouts.setup.set.v1", { weightUnit: u.weight, distanceUnit: u.distance }); }
+      // The worker guesses from the time zone; where that says nothing, the language does. It stays a guess, so the first unit
+      // the person types is the one that shows.
+      if (!setup.decided) { const u = guessUnits(navigator.languages ?? [navigator.language], timeZone()); if (u.weight !== setup.weightUnit || u.distance !== setup.distanceUnit) setup = await call("workouts.setup.set.v1", { weightUnit: u.weight, distanceUnit: u.distance, guess: true }); }
       const [r, plans, exercises, current] = await Promise.all([readWorkouts(wanted.current), call("workouts.plan.list.v1", {}), call("workouts.exercise.list.v1", {}), call("workouts.current.get.v1", {})]);
       if (mine !== asked.current) return;
       setData({ setup, ...r, plans: plans.plans, exercises: exercises.exercises, current });
@@ -165,8 +172,9 @@ export function App() {
       tell(r.message, async () => { if (r.undo) await mini.call(r.undo.action, r.undo.input); setTrail([{ at: "now" }]); });
     } catch (e) { fail(e); }
   }
-  async function discard(): Promise<void> {
-    try { const r = await call("workouts.discard.v1", {}); home(); await refresh(); tell(r.message, async () => { if (r.undo) await mini.call(r.undo.action, r.undo.input); setTrail([{ at: "now" }]); }); } catch (e) { fail(e); }
+  /** `quiet`: nothing was in it, so there is nothing to say or to bring back. */
+  async function discard(quiet = false): Promise<void> {
+    try { const r = await call("workouts.discard.v1", {}); home(); await refresh(); if (!quiet) tell(r.message, async () => { if (r.undo) await mini.call(r.undo.action, r.undo.input); setTrail([{ at: "now" }]); }); } catch (e) { fail(e); }
   }
   const remove = async (w: WorkoutOut): Promise<void> => {
     try { const r = await call("workouts.delete.v1", { id: w.id }); if (screen.at === "workout") back(); await refresh(); tell(r.message, r.undo); } catch (e) { fail(e); }
@@ -178,6 +186,13 @@ export function App() {
       show(way === "save" ? `Saved ${what} as ${f.name}.` : `Copied ${what} as a table.`, undefined);
     } catch (e) { fail(e); }
   }
+
+  useBrought((take) => onBroughtFiles(mini, take), (files) => {
+    if (!data) return false;
+    if (importing === null && (windowOpen() || screen.at === "edit" || screen.at === "plan")) return "Finish what is open in Workouts first.";
+    setImporting({ files });
+    return undefined;
+  });
 
   const units = useMemo(() => ({ weight: data?.setup.weightUnit ?? "kg", distance: data?.setup.distanceUnit ?? "km" }) as const, [data?.setup.weightUnit, data?.setup.distanceUnit]);
   if (!data) {
@@ -207,6 +222,7 @@ export function App() {
               {work ? <Button kind="primary" onClick={() => go({ at: "now" })}>Continue workout</Button> : !(none && tab === "workouts") && <Button kind={tab === "plans" && !data.plans.length ? undefined : "primary"} haspopup={data.plans.length ? "menu" : undefined} expanded={menu !== null} onClick={startMenu}>Start a workout</Button>}
               <More label="More" items={[
                 { label: "Units and rest timer", icon: "sliders", sub: `${units.weight}, ${units.distance}`, onSelect: () => setSettings(true) },
+                { label: "Import workouts", icon: "upload", onSelect: () => setImporting({}) },
                 ...(none ? [] : [{ label: "Copy everything as a table", icon: "copy" as const, onSelect: () => void takeOut("copy") }, { label: "Save everything as a file", icon: "download" as const, onSelect: () => void takeOut("save") }]),
               ]} />
             </span>
@@ -215,7 +231,7 @@ export function App() {
         <ErrorNote error={error} />
         <p class="sr-only" role="status">{said}</p>
         <div ref={panel} class="panel">
-          {screen.at === "now" && work ? <Now key={work.id} desk={desk} given={{ ...data.current, current: work }} onBack={() => { if (trail.length > 1) back(); else home(); }} onFinish={finish} onDiscard={discard} onSettings={() => setSettings(true)} onGone={() => void refresh()} />
+          {screen.at === "now" && work ? <Now key={work.id} desk={desk} given={{ ...data.current, current: work }} onBack={(empty) => { if (empty) void discard(true); else if (trail.length > 1) back(); else home(); }} onFinish={finish} onDiscard={() => discard()} onSettings={() => setSettings(true)} onGone={() => void refresh()} />
             : screen.at === "workout" ? <WorkoutPage key={screen.id} desk={desk} id={screen.id} known={data.workouts.find((w) => w.id === screen.id)} stamp={stamp} onBack={back} />
             : screen.at === "edit" ? <EditWorkout key={screen.workout.id} desk={desk} workout={screen.workout} onSaved={back} onBack={back} />
             : screen.at === "exercise" ? <ExercisePage key={screen.id} desk={desk} id={screen.id} stamp={stamp} onBack={back} />
@@ -226,7 +242,7 @@ export function App() {
               <>
                 {none && first > 0 && <First page={page} asked={first} />}
                 <EntryLine desk={desk} text={text} setText={setText} inputRef={line} onAdded={setNewest} />
-                <WorkoutsTab desk={desk} workouts={data.workouts} more={data.more} newest={newest} onMore={() => setLimit((n) => n * 2)} onStart={() => start({})} />
+                <WorkoutsTab desk={desk} workouts={data.workouts} more={data.more} newest={newest} onMore={() => setLimit((n) => n * 2)} onStart={() => start({})} onImport={() => setImporting({})} />
               </>
             )}
         </div>
@@ -236,6 +252,7 @@ export function App() {
         ...(plansInMenu.length < data.plans.length ? [{ label: "All plans", icon: "right" as const, onSelect: () => setTab("plans") }] : []),
         { label: "Empty workout", icon: "plus", onSelect: () => start({}) },
       ]} />}
+      {importing && <ImportWorkouts desk={desk} brought={importing.files} onClose={() => setImporting(null)} />}
       {settings && <Settings desk={desk} onClose={() => setSettings(false)} />}
       <ToastStack label="Messages" center pauseOnHover pauseWhenHidden items={toasts} onDismiss={(id) => setToasts((l) => l.filter((t) => t.id !== id))} />
     </main>

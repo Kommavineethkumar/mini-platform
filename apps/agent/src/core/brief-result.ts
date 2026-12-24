@@ -49,7 +49,7 @@ const WHEN = ["date", "due", "start", "when", "day", "next"], STATE = ["column",
 /** The short values that are the same in every row: said once, ahead of the list. */
 function sameInAll(rows: readonly Obj[]): Obj {
   if (rows.length < SAME_FROM) return {};
-  return Object.fromEntries(Object.entries(rows[0]!).filter(([k, v]) => {
+  return Object.fromEntries(Object.entries(rows[0]).filter(([k, v]) => {
     const s = JSON.stringify(v);
     return !NAMING.includes(k) && s.length <= 200 && rows.every((r) => k in r && JSON.stringify(r[k]) === s);
   }));
@@ -105,7 +105,7 @@ export function briefResult(action: string, input: unknown, output: unknown): Br
     const json = JSON.stringify(output);
     chars = json?.length ?? 0;
     if (chars < BRIEF_FROM) return undefined;
-    plain = JSON.parse(json!);
+    plain = JSON.parse(json);
   } catch {
     return undefined;
   }
@@ -152,7 +152,7 @@ export function briefResult(action: string, input: unknown, output: unknown): Br
       }
       // A few rows more than the room there is are not worth a cut.
       for (used = 0; i < list.length; i++) {
-        const row = nameOf(list[i]!);
+        const row = nameOf(list[i]);
         used += size(row) + 2;
         if (used > names) break;
         byName.push(row);

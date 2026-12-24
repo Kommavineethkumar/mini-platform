@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // Flow UPD-06 in the shell: the restored-session strip counts the tabs that came back and, after an update, offers "What's new
-// in 1.4.2", which opens a note with "Got it". When the strip does not show, a toast offers the note instead.
+// in 1.4.2", which opens a note with "Got it". When the strip does not show, a toast offers the note instead. Somebody in a team who comes
+// from a Mini without them also reads what is new for a team.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -8,7 +9,11 @@ import { ResumeStrip, resumeDismissed } from "./ResumeStrip";
 import { TOAST_AFTER_MS, WhatsNewMount } from "./WhatsNew";
 import { apps, resumeInfo, resumeStripEnabled, toasts } from "../state/store";
 import { sidebarEntries } from "../state/sidebar";
-import { resetWhatsNewForTests, whatsNew } from "../state/whatsNew";
+import { canDoSheet, closeCanDo } from "../state/canDoStore";
+import { peopleOpen } from "../state/peopleHere";
+import { contexts } from "../state/store";
+import { resetAloneForTests } from "../state/teamSize";
+import { resetWhatsNewForTests, whatsNew, whatsNewOpen } from "../state/whatsNew";
 /** The value, or a failed test naming what was missing. */
 function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
 
@@ -83,5 +88,41 @@ describe("with no strip", () => {
     const said = document.querySelector(".mini-dialog")?.textContent ?? "";
     expect(said).toContain("Updated from 1.4.1.");
     expect(said).not.toContain("Your panes came back");
+  });
+});
+
+describe("what is new for a team", () => {
+  const beta = { ...note, from: "0.1.1-beta.2", to: "0.1.1" };
+  const be = (role: string) => {
+    contexts.value = { active: { account: "acc", org: "org", workspace: "acc/ws" }, local: [], accounts: [{ id: "acc", status: "online", user: { id: "u_me", name: "Ben" }, orgs: [{ id: "org", name: "Acme", role: "member", workspaces: [{ id: "acc/ws", name: "Design", role, projects: [] }] }] }] } as never;
+  };
+  const open = (n: typeof note) => { whatsNew.value = n; whatsNewOpen.value = true; act(() => render(h(WhatsNewMount, {}), root)); return must(document.querySelector<HTMLElement>(".mini-dialog")); };
+  const rows = (dlg: HTMLElement) => [...dlg.querySelectorAll(".team-list button")].map((b) => b.textContent ?? "");
+  beforeEach(() => { resetAloneForTests(); be("member"); });
+  afterEach(() => { act(() => { peopleOpen.value = false; closeCanDo(); }); contexts.value = null; });
+
+  it("names four things a team can do now, before the apps", () => {
+    const dlg = open(beta), said = dlg.textContent ?? "";
+    expect(rows(dlg).map((t) => t.replace(/(now|changed|question|itself).*/, "$1"))).toEqual(["See who is here now", "See what changed", "Ask everyone a question", "Let the next step happen by itself"]);
+    expect(said.indexOf("New for your team")).toBeLessThan(said.indexOf("Notes 2.6.0 → 2.7.0"));
+  });
+  it("opens the thing, and keeps the offer for the others", () => {
+    const dlg = open(beta);
+    act(() => must(dlg.querySelector<HTMLButtonElement>(".team-list button")).click());
+    expect([document.querySelector(".mini-dialog"), peopleOpen.value, whatsNew.value]).toEqual([null, true, beta]);
+  });
+  it("leads to the whole list", () => {
+    act(() => must(btn(open(beta), "What your team can do…")).click());
+    expect([whatsNewOpen.value, canDoSheet.value !== null]).toEqual([false, true]);
+  });
+  it("tells somebody who may only look what they can read", () => {
+    be("viewer");
+    expect(rows(open(beta)).join(" ")).toContain("See what everyone was asked");
+  });
+  it("says nothing of it to somebody who had them already, or who is not in a team", () => {
+    expect(rows(open({ ...beta, from: "0.1.1-beta.3" }))).toEqual([]);
+    act(() => { whatsNewOpen.value = false; contexts.value = null; });
+    const dlg = open(beta);
+    expect([rows(dlg), btn(dlg, "What your team can do…"), dlg.textContent?.includes("Notes 2.6.0 → 2.7.0")]).toEqual([[], undefined, true]);
   });
 });

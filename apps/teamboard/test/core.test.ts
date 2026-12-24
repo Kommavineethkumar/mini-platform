@@ -42,8 +42,8 @@ describe("columns, filters and moves", () => {
 
   it("groups by column in order and ignores unknown columns", () => {
     const g = groupByColumn(columns, [...all, task({ title: "ghost", column: "gone" })]);
-    expect(g.todo!.map((t) => t.title)).toEqual(["a", "b"]);
-    expect(g.doing!.map((t) => t.title)).toEqual(["c"]);
+    expect(g.todo.map((t) => t.title)).toEqual(["a", "b"]);
+    expect(g.doing.map((t) => t.title)).toEqual(["c"]);
     expect(g.done).toEqual([]);
     expect(Object.keys(g)).toEqual(["todo", "doing", "done"]);
   });
@@ -56,13 +56,13 @@ describe("columns, filters and moves", () => {
   it("moves like the portal: insert at the index, renumber both columns", () => {
     const m = moveLocal(all, a.id, "doing", 0);
     const g = groupByColumn(columns, m);
-    expect(g.doing!.map((t) => [t.title, t.order])).toEqual([["a", 0], ["c", 1]]);
-    expect(g.todo!.map((t) => [t.title, t.order])).toEqual([["b", 0]]);
+    expect(g.doing.map((t) => [t.title, t.order])).toEqual([["a", 0], ["c", 1]]);
+    expect(g.todo.map((t) => [t.title, t.order])).toEqual([["b", 0]]);
     expect(moveLocal(all, a.id, "done").find((t) => t.id === a.id)).toMatchObject({ column: "done", order: 0 });
-    expect(groupByColumn(columns, moveLocal(all, a.id, "doing", 99)).doing!.map((t) => t.title)).toEqual(["c", "a"]);
+    expect(groupByColumn(columns, moveLocal(all, a.id, "doing", 99)).doing.map((t) => t.title)).toEqual(["c", "a"]);
     // within a column
-    expect(groupByColumn(columns, moveLocal(all, a.id, "todo", 1)).todo!.map((t) => t.title)).toEqual(["b", "a"]);
-    expect(groupByColumn(columns, moveLocal(all, b.id, "todo", 0)).todo!.map((t) => t.title)).toEqual(["b", "a"]);
+    expect(groupByColumn(columns, moveLocal(all, a.id, "todo", 1)).todo.map((t) => t.title)).toEqual(["b", "a"]);
+    expect(groupByColumn(columns, moveLocal(all, b.id, "todo", 0)).todo.map((t) => t.title)).toEqual(["b", "a"]);
     expect(moveLocal(all, "nope", "doing", 0)).toBe(all);
     expect(all.find((t) => t.id === a.id)!.column).toBe("todo"); // input is not mutated
   });
@@ -159,6 +159,9 @@ describe("due dates", () => {
     expect(dueInfo("2026-11-16", today)).toEqual({ label: "Overdue 2 days", tone: "overdue" });
     expect(dueInfo("2026-11-20", today)).toEqual({ label: "Due Fri", tone: "soon" });
     expect(dueInfo("2026-12-03", today)).toEqual({ label: "Due Dec 3", tone: "later" });
+    // Far enough away that the day alone would be taken for this year's, it has its year.
+    expect(dueInfo("2027-11-18", today)).toEqual({ label: "Due Nov 18, 2027", tone: "later" });
+    expect(dueInfo("2027-01-05", today)).toEqual({ label: "Due Jan 5", tone: "later" });
     expect(dueInfo(null, today)).toBeNull();
     expect(dueInfo("soon", today)).toBeNull();
   });

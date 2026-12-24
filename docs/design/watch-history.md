@@ -1,7 +1,8 @@
 # How a watched page changed over time
 
 A watched page tells the person when something happens. This is the other half: going back to see what happened. It opens from the page's
-row in **Watched pages**, as **Changes over time**. The watching itself is [page-watch.md](page-watch.md).
+row in **Watched pages**, as **Changes over time**, and from **Page updates** for a page that changed more than once since
+the person looked. The watching itself is [page-watch.md](page-watch.md).
 
 ## What a person sees
 

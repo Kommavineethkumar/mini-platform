@@ -182,7 +182,7 @@ it.each(["success", "refusal"])("locks Task Sheet Save and Cancel until storage 
     set: async (key, value) => { store.set(key, structuredClone(value)); },
   }, { workspace: "local:fixture" });
   const data = await api.board();
-  const task = data.tasks[0]!;
+  const task = data.tasks[0];
   const closed = vi.fn();
   const saved = vi.fn();
   let finish!: () => void;

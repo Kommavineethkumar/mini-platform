@@ -53,7 +53,7 @@ describe("PDFs in the workspace folder", () => {
     expect(asked).toEqual(["", "empty", "papers"]);
   });
   it("passes over a folder it cannot list, and stops once it is not wanted", async () => {
-    expect(await folderPdfs(async (p) => { if (p) throw new Error("no"); return disk[""]!; })).toEqual(["old.pdf"]);
+    expect(await folderPdfs(async (p) => { if (p) throw new Error("no"); return disk[""]; })).toEqual(["old.pdf"]);
     const asked: string[] = [];
     await folderPdfs(async (p) => { asked.push(p); return disk[p] ?? []; }, () => false);
     expect(asked).toEqual([""]);

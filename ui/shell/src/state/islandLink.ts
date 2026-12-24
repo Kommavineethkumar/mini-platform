@@ -260,7 +260,7 @@ export class LinkBroker {
     // try again later (a provider that was still starting, a hiccup); the delay grows and stops at the last step
     const n = c.attempts ?? 0;
     c.attempts = n + 1;
-    const delay = this.o.retryMs[Math.min(n, this.o.retryMs.length - 1)]!;
+    const delay = this.o.retryMs[Math.min(n, this.o.retryMs.length - 1)];
     c.cancelRetry = this.env.after(delay, () => { c.cancelRetry = undefined; if (this.regs.get(key(c.frameId, c.link, "consumer")) === c && c.state === "down") this.reconcile(); });
   }
 

@@ -128,7 +128,7 @@ describe("parseBookmarkHtml", () => {
       ["Bread", "https://cooking.example/bread", "Recipes"],
     ]);
     expect(r.folders).toEqual(["Work", "Recipes"]);
-    expect(r.items[0]!.addedAt).toBe(1700000001 * 1000);
+    expect(r.items[0].addedAt).toBe(1700000001 * 1000);
     expect(r.skipped).toEqual({ unsafe: 1, duplicate: 1, overCap: 0 });
   });
 

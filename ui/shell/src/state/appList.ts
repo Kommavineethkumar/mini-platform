@@ -64,8 +64,8 @@ export function dedupeApps(list: readonly ShellApp[], tree?: ContextsTree): AppE
     const selected = (scope: Scope) => !!blocked && sameScope(scope, blocked.scope);
     installs.sort((a, b) => Number(selected(b.scope)) - Number(selected(a.scope))
       || Number(b.enabled) - Number(a.enabled) || scopeRank(b.scope) - scopeRank(a.scope));
-    const top = installs[0]!;
-    const app = rows.find((r) => sameScope(r.scope, top.scope)) ?? rows[0]!;
+    const top = installs[0];
+    const app = rows.find((r) => sameScope(r.scope, top.scope)) ?? rows[0];
     return {
       id, app,
       installs: installs.map((i, n) => ({ scope: i.scope, label: badgeLabel(i.scope, tree), version: i.version, enabled: i.enabled, required: i.required, active: n === 0 })),

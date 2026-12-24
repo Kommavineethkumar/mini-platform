@@ -22,7 +22,7 @@ export const SOURCES: readonly Source[] = [
   { id: "safari", name: "Safari", kind: "browser" },
   { id: "firefox", name: "Firefox", kind: "browser" },
 ];
-export const sourceOf = (id: SourceId): Source => SOURCES.find((s) => s.id === id) ?? SOURCES[0]!;
+export const sourceOf = (id: SourceId): Source => SOURCES.find((s) => s.id === id) ?? SOURCES[0];
 
 export interface Box {
   kind: BoxKind;

@@ -75,6 +75,6 @@ describe("Recipes: Next routines widget", () => {
     store.set(KEY.routine + "r1", routine("r1", { label: "" }));
     const w = await worker["recipes.widget.next.v1"]({ limit: 3 }, ctx);
     expect(checkWidgetData(w)).toBeNull();
-    expect(w.items![0]!.title).not.toBe(""); // falls back to the recipe's title or id
+    expect(w.items![0].title).not.toBe(""); // falls back to the recipe's title or id
   });
 });

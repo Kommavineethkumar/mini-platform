@@ -1,5 +1,8 @@
 // Bringing in a list: choose the file, see what would be added and what is left out and why, then one button.
 import { BusyButton, Button, Dialog, Disclosure, ErrorNote, FilePicker, LinkButton, Segmented, Select } from "@mini/kit";
+import { useGiven } from "@mini/bring/brought";
+import type { BroughtFile } from "@mini/bring/drop";
+import { readTableText, TABLE_ACCEPT } from "@mini/bring/sheet";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { bringIn, explain, watchread } from "./api";
 import { dateText } from "./days";
@@ -11,15 +14,13 @@ import type { LastImport, Undo } from "./worker";
 const SHOWN = 5, LEFT_SHOWN = 100, FILE_MAX = 10 * 1024 * 1024;
 const titles = (n: number): string => `${n} ${n === 1 ? "title" : "titles"}`;
 
-/** Files are UTF-8, and now and then what an older spreadsheet writes. */
 async function textOf(file: File): Promise<string> {
   if (file.size > FILE_MAX) throw new Error("This file is larger than 10 MB, so it is hardly a list of titles. Choose another one.");
-  if (/\.(?:zip|xlsx?|numbers|ods)$/i.test(file.name)) throw new Error(/zip$/i.test(file.name) ? "This is a ZIP file. Open it first, then choose the CSV file inside." : "This is a spreadsheet. Save it as CSV first, then choose that file.");
-  const bytes = await file.arrayBuffer();
-  try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { return new TextDecoder("windows-1252").decode(bytes); }
+  if (/\.(?:zip|numbers|ods)$/i.test(file.name)) throw new Error(/zip$/i.test(file.name) ? "This is a ZIP file. Open it first, then choose the CSV file inside." : "This is a spreadsheet of a kind Mini can’t read. Save it as CSV first, then choose that file.");
+  return readTableText(file, FILE_MAX);
 }
 
-export function ImportDialog({ rows, today, onSay, reload, onClose }: { rows: readonly Row[]; today: string; onSay: (words: string, undo?: Undo | null) => void; reload: () => Promise<void>; onClose: () => void }) {
+export function ImportDialog({ rows, today, brought, onSay, reload, onClose }: { rows: readonly Row[]; /** A file chosen already, in Mini's "Bring something in". */ brought?: BroughtFile[] | undefined; today: string; onSay: (words: string, undo?: Undo | null) => void; reload: () => Promise<void>; onClose: () => void }) {
   const [file, setFile] = useState<{ name: string; text: string } | null>(null), [said, setSaid] = useState<Said>({});
   const [last, setLast] = useState<LastImport | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState("");
   const readLast = () => { watchread.call("watchread.import.last.v1", {}).then((r) => setLast(r.last), () => { /* the line is only an offer */ }); };
@@ -35,6 +36,7 @@ export function ImportDialog({ rows, today, onSay, reload, onClose }: { rows: re
     setError(""); setFile(null); setSaid({});
     try { setFile({ name: picked.name, text: await textOf(picked) }); } catch (e) { setError(explain(e)); }
   }
+  useGiven(brought, (files) => choose(files.map((f) => f.file)));
   async function run() {
     if (!file || busy) return;
     setBusy(true); setError("");
@@ -55,10 +57,10 @@ export function ImportDialog({ rows, today, onSay, reload, onClose }: { rows: re
 
   const adds = help ? 0 : fresh.length;
   return (
-    <Dialog title="Bring in a list" sub="A CSV file from Goodreads, Letterboxd, a spreadsheet, or this app. You see what it adds before anything changes." width={540} onClose={onClose}
+    <Dialog title="Bring in a list" sub="A file from Goodreads, Letterboxd, a spreadsheet (CSV or .xlsx), or this app. You see what it adds before anything changes." width={540} onClose={onClose}
       footer={<><Button onClick={onClose}>{list && !adds ? "Close" : "Cancel"}</Button>{adds > 0 && <BusyButton kind="primary" busy={busy} busyLabel="Adding…" onClick={() => void run()}>{`Add ${titles(adds)}`}</BusyButton>}</>}>
       <div class="wr-form">
-        <FilePicker label="File" accept=".csv,.tsv,.txt,text/csv" disabled={busy} buttonLabel={file ? "Choose another file" : "Choose file"} fileNames={file ? [file.name] : []} onFiles={(f) => void choose(f)}
+        <FilePicker label="File" accept={TABLE_ACCEPT} disabled={busy} buttonLabel={file ? "Choose another file" : "Choose file"} fileNames={file ? [file.name] : []} onFiles={(f) => void choose(f)}
           hint={file ? undefined : "One title in each row, with column names on top. To add a list you can copy, paste it into “Add title” instead."} />
         <ErrorNote error={error || help} />
         {list && !help && <>

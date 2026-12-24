@@ -207,7 +207,7 @@ export async function exportBots(c: Controller, ids: readonly string[], o: { inc
 
 /** A pack's file name: the bot's own for one bot, the workspace's for several. */
 export function packFileName(pack: BotPackV2): string {
-  return `${pack.bots.length === 1 ? pack.bots[0]!.slug : "bots"}.bot.json`;
+  return `${pack.bots.length === 1 ? pack.bots[0].slug : "bots"}.bot.json`;
 }
 
 /** Hand a pack to the browser as a file. False where the frame cannot download. */

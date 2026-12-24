@@ -1484,7 +1484,7 @@ export function Done(c: Ctx & { /** They came with an invite: the team's workspa
       <div class="sr-only" role="status" aria-live="polite">{busy ? "Adding your starter apps" : ready === total ? `${total} apps set up` : `${ready} of ${total} apps set up`}</div>
       <div class="onb-rows">
         {sortFirstParty((cat.data ?? []).filter((e) => rows[e.packageId])).map((e) => {
-          const st = rows[e.packageId]!;
+          const st = rows[e.packageId];
           return (
             <div class="onb-row" data-state={st} data-app={e.packageId}>
               <AppIcon icon={e.icon} packId={e.packageId} name={e.name} category={e.category} size={44} />
@@ -1513,7 +1513,7 @@ export function Done(c: Ctx & { /** They came with an invite: the team's workspa
       {[
         { icon: "grid", text: inventory !== "ready" ? (inventory === "checking" ? "Refreshing the app list…" : "App list not current.") : apps.length ? `${apps.length} ${apps.length === 1 ? "app" : "apps"} ready${busy ? " so far" : ""}: ${apps.slice(0, 5).map((a) => a.manifest.name).join(", ")}${apps.length > 5 ? "…" : ""}` : "No apps yet. Add some from the Library." },
         { icon: "cpu", text: c.modelNote ?? (hasModel(prov.data ?? [], det.data) ? `Models: ${[...usableAgents(det.data).map((a) => a.name), ...usableEnvKeys(det.data).map((k) => k.name), ...(prov.data ?? []).map((p) => kindLabel(p.kind))].join(", ")}` : `No model connected yet. ${NO_MODEL_APPS.slice(0, 3).join(", ")} and more work without one; add a model in Settings › Agent › Models.`) },
-        ...(tree?.accounts.length ? [{ icon: "org", text: `Connected to ${tree.accounts[0]!.portalUrl.replace(/^https?:\/\//, "")}` }] : []),
+        ...(tree?.accounts.length ? [{ icon: "org", text: `Connected to ${tree.accounts[0].portalUrl.replace(/^https?:\/\//, "")}` }] : []),
         ...(fifteenPlan.data ?? []).map((x) => ({ icon: x.id === "room" ? "columns" : x.id === "quiet" ? "bell" : x.id === "leash" ? "shield" : "window", text: `From your sentence: ${x.sentence}` })),
       ].map((r) => <div><span class="muted" style={{ display: "flex", paddingTop: "var(--sp-05)" }}><Icon name={r.icon} size={14} /></span><span class="onb-desc">{r.text}</span></div>)}
     </div>

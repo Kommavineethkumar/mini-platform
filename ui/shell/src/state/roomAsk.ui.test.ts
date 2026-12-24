@@ -157,7 +157,7 @@ describe("the shell's card", () => {
     expect(m.store.openView).toHaveBeenCalledTimes(1);
     // Round fifty-nine: a one-time crossing id, and the shell's own name for the Room it left.
     expect(m.store.openView).toHaveBeenCalledWith({ appId: "dev.mini.agent", viewId: "main", params: { prefill: Q, source: "customs", crossing: expect.stringMatching(/^cx_[a-z0-9]{16}$/), from: "Client Atlas" } });
-    const params = vi.mocked(m.store.openView).mock.calls[0]![0].params as Record<string, unknown>;
+    const params = vi.mocked(m.store.openView).mock.calls[0][0].params as Record<string, unknown>;
     expect(params).not.toHaveProperty("send");
     expect(params).not.toHaveProperty("fresh");
     expect(agent.results()).toEqual([{ mini: 1, type: "room.ask.result", re: "a1", ok: true }]);

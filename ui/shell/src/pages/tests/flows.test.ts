@@ -9,7 +9,7 @@ import {
 } from "../onboarding/logic";
 import { framesOf, layoutSummary, pictureOf, slotWord, tilesOf } from "../map/logic";
 
-const e = (id: string, o: Partial<CatalogEntry> = {}): CatalogEntry => ({ packageId: `dev.mini.${id}`, version: "1.0.0", name: id[0]!.toUpperCase() + id.slice(1), publisher: "Mini", description: "", category: "other", scopeKind: "public", availability: "available", installed: false, updateAvailable: false, source: "local", ...o });
+const e = (id: string, o: Partial<CatalogEntry> = {}): CatalogEntry => ({ packageId: `dev.mini.${id}`, version: "1.0.0", name: id[0].toUpperCase() + id.slice(1), publisher: "Mini", description: "", category: "other", scopeKind: "public", availability: "available", installed: false, updateAvailable: false, source: "local", ...o });
 
 describe("onboarding", () => {
   it("walks one flow; the card picked on Welcome says what sits in the middle and the recovery key is no longer a wall", () => {
@@ -203,10 +203,10 @@ describe("map", () => {
     const f = framesOf(tree);
     expect(f.map((x) => x.name)).toEqual(["Planning", "Home", "Engineering"]);
     expect(f.map((x) => x.active)).toEqual([true, false, false]);
-    expect(f[2]!.group).toBe("Acme");
-    expect(f[2]!.context).toEqual({ account: "acct_1", org: "org_1", workspace: "ws_eng" });
-    expect(f[2]!.projects[0]!.context.project).toBe("p1");
-    expect(f[0]!.context).toEqual({ workspace: "local:ws_1" });
+    expect(f[2].group).toBe("Acme");
+    expect(f[2].context).toEqual({ account: "acct_1", org: "org_1", workspace: "ws_eng" });
+    expect(f[2].projects[0].context.project).toBe("p1");
+    expect(f[0].context).toEqual({ workspace: "local:ws_1" });
   });
   it("turns layouts into view tiles with names and counts", () => {
     const layout: Layout = { mode: "2", panes: [{ id: "a", appId: "dev.mini.browser", viewId: "main", slot: "pane" }, { id: "b", appId: "dev.mini.agent", viewId: "chat", slot: "pane" }], dock: { appId: "dev.mini.terminal", viewId: "main" }, sidebarPanel: null };
@@ -229,8 +229,8 @@ describe("map", () => {
   });
   it("names this computer and Mini's own pages in plain words, never by an id", () => {
     const tree = { local: [{ id: "w1", name: "Personal" }], accounts: [], active: { workspace: "w1" } } as unknown as Parameters<typeof framesOf>[0];
-    expect(framesOf(tree)[0]!.group).toBe("On this computer");
-    expect(framesOf(tree, "this computer")[0]!.group).toBe("On this computer");
+    expect(framesOf(tree)[0].group).toBe("On this computer");
+    expect(framesOf(tree, "this computer")[0].group).toBe("On this computer");
     const layout: Layout = { mode: "1", panes: [{ id: "a", appId: "core", viewId: "relay", slot: "pane" }], dock: null, sidebarPanel: null };
     expect(tilesOf(layout, {}, (id) => (id === "relay" ? "Use Mini remotely" : id)).map((t) => [t.app, t.title])).toEqual([["Mini", "Use Mini remotely"]]);
     expect(layoutSummary(layout, tilesOf(layout, {}, () => "Map"))).toBe("One pane: Map. Saved with the workspace.");
