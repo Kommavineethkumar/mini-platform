@@ -253,6 +253,99 @@ fn a_persons_own_switch_among_the_teams_rules_is_theirs_to_change() {
     assert_eq!(p.ok(ops(&p, &room(&c, "rules"), &c.w.op, json!([{"op": "del", "id": mine}])))["rejected"], json!([]));
 }
 
+fn creative(c: &Crew) -> String {
+    room(c, "session-1").replace(APP, "dev.mini.creative")
+}
+
+#[test]
+fn a_creative_card_without_a_name_says_nothing_about_who_wrote_it() {
+    let p = start();
+    let c = crew(&p);
+    let r = creative(&c);
+    let events = format!("/orgs/{}/events", c.w.org);
+    let base = p.ok(p.get(&events, &c.priya))["cursor"].as_u64().unwrap();
+    assert_eq!(p.ok(p.get(&r, &c.priya))["features"], json!(["unsigned"]));
+    let me = |id: &str, name: &str| json!({"id": id, "name": name});
+    let bare = json!({"t": "card", "text": "We ship too late", "lane": "a", "anon": true, "at": 1});
+    p.ok(ops(&p, &r, &c.rahul, json!([
+        {"op": "set", "id": "one", "value": bare},
+        {"op": "set", "id": "two", "value": bare},
+        {"op": "arr", "key": "place:one", "value": 5},
+        {"op": "set", "id": "named", "value": {"t": "card", "text": "Mine", "lane": "a", "by": me(&c.rahul_id, "rahul"), "at": 1}},
+    ])));
+    p.ok(ops(&p, &r, &c.rahul, json!([{"op": "del", "id": "two"}])));
+
+    let poll = p.ok(p.get(&format!("{events}?since={base}"), &c.priya));
+    let heard: Vec<&Value> = poll["events"].as_array().unwrap().iter().filter(|e| e["type"] == "collab.ops").collect();
+    assert_eq!(heard.len(), 2);
+    for e in heard {
+        assert!(e["actorId"].is_null() && e["data"].get("ops").is_none(), "{e}");
+        assert_eq!(e["data"]["session"], "");
+    }
+    for path in [r.clone(), format!("{r}?since=1"), format!("{r}?since=2")] {
+        let read = p.ok(p.get(&path, &c.priya));
+        if path == r {
+            assert_eq!((read["entries"]["one"]["by"].as_str(), read["entries"]["two"]["by"].as_str()), (Some(""), Some("")));
+            assert_eq!(read["arrangement"]["place:one"]["by"], "");
+            assert_eq!(read["entries"]["named"]["by"], c.rahul_id);
+        } else {
+            for op in read["ops"].as_array().unwrap() {
+                assert_eq!(op["by"], if op["id"] == "named" { c.rahul_id.as_str() } else { "" }, "{op}");
+            }
+        }
+    }
+
+    // only you put your own name on a card, and from then on it is an ordinary one
+    let sign = |id: &str, name: &str| json!([{"op": "set", "id": "one", "value": {"t": "card", "text": "We ship too late", "lane": "a", "anon": true, "at": 1, "by": me(id, name), "named": 2}}]);
+    let refused = p.ok(ops(&p, &r, &c.priya, sign(&c.rahul_id, "rahul")));
+    assert_eq!((refused["applied"].clone(), refused["rejected"].clone()), (json!([]), json!([{"i": 0, "code": "not_yours"}])));
+    assert_eq!(p.ok(ops(&p, &r, &c.rahul, sign(&c.rahul_id, "rahul")))["rejected"], json!([]));
+    assert_eq!(p.ok(p.get(&r, &c.priya))["entries"]["one"]["by"], c.rahul_id);
+}
+
+#[test]
+fn hidden_creative_votes_are_read_by_the_person_who_gave_them_until_shown() {
+    let p = start();
+    let c = crew(&p);
+    let r = creative(&c);
+    let events = format!("/orgs/{}/events", c.w.org);
+    let rules = |hidden: bool| json!([{"op": "set", "id": "rules", "value": {"t": "rules", "votes": 3, "hidden": hidden, "at": 1}}]);
+    let vote = |id: &str| json!([
+        {"op": "set", "id": format!("v:one:{id}"), "value": {"t": "vote", "card": "one", "by": {"id": id, "name": "x"}, "at": 1}},
+        {"op": "set", "id": format!("r:one:{id}:love"), "value": {"t": "react", "card": "one", "kind": "love", "by": {"id": id, "name": "x"}, "at": 1}},
+    ]);
+    p.ok(ops(&p, &r, &c.priya, json!([{"op": "set", "id": "one", "value": {"t": "card", "text": "A", "lane": "a", "by": {"id": c.priya_id, "name": "priya"}, "at": 1}}])));
+    p.ok(ops(&p, &r, &c.priya, rules(true)));
+    let base = p.ok(p.get(&events, &c.priya))["cursor"].as_u64().unwrap();
+    p.ok(ops(&p, &r, &c.rahul, vote(&c.rahul_id)));
+    p.ok(ops(&p, &r, &c.priya, vote(&c.priya_id)));
+    let mine = |id: &str| json!([format!("r:one:{id}:love"), format!("v:one:{id}")]);
+    let ballots = |doc: &Value| -> Value {
+        let mut ids: Vec<String> = doc["entries"].as_object().unwrap().keys().filter(|k| k.starts_with("v:") || k.starts_with("r:")).cloned().collect();
+        ids.sort();
+        json!(ids)
+    };
+    assert_eq!(ballots(&p.ok(p.get(&r, &c.priya))), mine(&c.priya_id));
+    assert_eq!(ballots(&p.ok(p.get(&r, &c.rahul))), mine(&c.rahul_id));
+    let delta = p.ok(p.get(&format!("{r}?since=2"), &c.priya));
+    assert!(delta["ops"].as_array().unwrap().iter().all(|o| o["by"] == c.priya_id), "{delta}");
+    for e in p.ok(p.get(&format!("{events}?since={base}"), &c.priya))["events"].as_array().unwrap() {
+        assert!(e["actorId"].is_null() && e["data"].get("ops").is_none(), "{e}");
+    }
+    // a clash over someone else's vote does not show it either
+    let clash = p.ok(ops(&p, &r, &c.priya, json!([{"op": "set", "id": format!("v:one:{}", c.rahul_id), "value": {"t": "vote"}, "ifSeq": 0}])));
+    assert_eq!(clash["rejected"], json!([{"i": 0, "code": "conflict"}]));
+
+    // showing the votes numbers them again: whoever read past them, the person who showed them included, reads them now
+    let shown = p.ok(ops(&p, &r, &c.priya, rules(false)));
+    let (at, head) = (shown["applied"][0]["seq"].as_i64().unwrap(), shown["head"].as_i64().unwrap());
+    assert_eq!(head, at + 4);
+    let delta = p.ok(p.get(&format!("{r}?since={at}"), &c.priya));
+    assert_eq!(delta["ops"].as_array().unwrap().len(), 4);
+    assert_eq!(ballots(&p.ok(p.get(&r, &c.priya))).as_array().unwrap().len(), 4);
+    assert_eq!(p.ok(p.get(&r, &c.rahul))["entries"][format!("v:one:{}", c.rahul_id)]["by"], c.rahul_id);
+}
+
 #[test]
 fn a_project_viewer_reads_the_project_room_only() {
     let p = start();
