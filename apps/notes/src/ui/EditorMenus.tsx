@@ -1,6 +1,6 @@
 // The editor's quieter menus. `EditorMore`: the one "More" button at the end of the note toolbar, holding what used to be a
 // row of buttons (change kind, copy with its formatting or as Markdown, Also on…, share as a brief, a task on Board, its to-dos on Board, a session about it, delete), the note as a file: export as
-// Markdown, as a web page or as slides, all notes as a ZIP, import notes (NoteFiles.tsx), run a recipe on it (runs/recipeThis.ts), work through its commands in Terminal (runs/stepsThis.ts), its words as stickies in Canvas (sources/board.ts), make an app from it (makeAppThis.ts), and what agents may do with it. `StartFromMenu`: the empty editor's
+// Markdown, as a web page, as a Word document or as slides, all notes as a ZIP, import notes (NoteFiles.tsx), run a recipe on it (runs/recipeThis.ts), work through its commands in Terminal (runs/stepsThis.ts), its words as stickies in Canvas (sources/board.ts), make an app from it (makeAppThis.ts), and what agents may do with it. `StartFromMenu`: the empty editor's
 // "Start from a template…", holding the starters that used to be a row of buttons. Both are kit menus (Popover + MenuItem).
 import { deckWorthy } from "@mini/deck/markdown";
 import { MAKE_APP_LABEL, mini } from "@mini/sdk";
@@ -40,7 +40,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   /** Offer "Open Team board": someone is signed in, or the note has open items to take there. */
   board: boolean;
   /** The note as a file, and files as notes. `files.pick` is absent where importing does not apply. */
-  files: Pick<NoteFiles, "exportAs" | "exportSlides" | "exportAll" | "print" | "pick">;
+  files: Pick<NoteFiles, "exportAs" | "exportWord" | "copyOut" | "exportSlides" | "exportAll" | "print" | "pick">;
   /** Find in this note (labs): opens its bar. Absent: not offered. */
   find?: () => void;
   /** Comments on the text (labs): opens their panel. Absent: not a shared note, or the switch is off. */
@@ -121,7 +121,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   // least first, and only as many as it takes.
   const count = (...on: unknown[]) => on.filter(Boolean).length;
   const groups = [
-    count(true, true, true, slides, files.pick, layOut ?? onStickies, onSession, onMakeApp, link, onChecklist),
+    count(true, true, true, true, slides, files.pick, layOut ?? onStickies, onSession, onMakeApp, link, onChecklist),
     count(canAlso, canShare, onAddToTask, onBoard || (board && !onAddToTask)),
     count(onFollowUp, onTemplate, onRunRecipe, onSteps, onSources, onPublish && current),
     count(onArrange, onMoveWords, onBringBack, onConnections, files.print),
@@ -150,6 +150,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   const fileRows = <>
     <MenuItem icon="download" disabled={!draft.trim()} onClick={() => { close(); files.exportAs("markdown"); }}>Export as Markdown</MenuItem>
     <MenuItem icon="globe" disabled={!draft.trim()} onClick={() => { close(); files.exportAs("html"); }}>Export as web page</MenuItem>
+    <MenuItem icon="doc" disabled={!draft.trim()} onClick={() => { close(); files.exportWord(); }}>Export as Word document</MenuItem>
     {/* A note in sections, or with a table, makes slides; any other is one paragraph on one slide. */}
     {slides && <MenuItem icon="present" onClick={() => { close(); files.exportSlides(); }}>Export as slides</MenuItem>}
     <MenuItem icon="download" onClick={() => { close(); files.exportAll(); }}>Export all notes</MenuItem>
@@ -202,10 +203,10 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
           {wait < 4 && bringBackRow}
           {comments && <MenuItem icon="chat" onClick={() => { close(); setTimeout(comments, 0); }}>Comments on the text</MenuItem>}
           {onAskRead && <MenuItem icon="eye" disabled={deleting !== null} onClick={() => { close(); setTimeout(onAskRead, 0); }}>Ask people to read this…</MenuItem>}
-          <MenuItem icon="copy" disabled={!draft.trim()} onClick={() => { close(); void copyFormatted(draft).then((ok) => { if (ok) void mini.ui.toast("Copied with its formatting"); else void mini.ui.toastError("Could not copy"); }); }}>Copy with formatting</MenuItem>
+          <MenuItem icon="copy" disabled={!draft.trim()} onClick={() => { close(); if (files.copyOut("copyFormatted")) return; void copyFormatted(draft).then((ok) => { if (ok) void mini.ui.toast("Copied with its formatting"); else void mini.ui.toastError("Could not copy"); }); }}>Copy with formatting</MenuItem>
           {wait < 3 && sourcesRow}
           {wait < 4 && connectionsRow}
-          <MenuItem icon="copy" disabled={!draft} onClick={() => { close(); void copy().then((ok) => { if (ok) void mini.ui.toast("Copied"); }); }}>Copy as Markdown</MenuItem>
+          <MenuItem icon="copy" disabled={!draft} onClick={() => { close(); if (files.copyOut("copyMarkdown")) return; void copy().then((ok) => { if (ok) void mini.ui.toast("Copied"); }); }}>Copy as Markdown</MenuItem>
           {copyUp && copyRow}
           {!long && noteRows}
           {wait < 4 && printRow}

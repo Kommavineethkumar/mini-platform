@@ -38,7 +38,7 @@ const WEB = /^https?:\/\/\S+$/i;
 const PDF = /^(.*?\S\.pdf)(?:, page (\d{1,6}))?$/i;
 const PAGE_HEAD = /^\s{0,3}##\s+(.+?)\s*#*\s*$/;
 /** The colours the Browser marks a highlight with, at the start of its quote (apps/browser/src/core/highlights.ts NOTE_MARKS). */
-const MARK = /^(?:\u{1F7E1}|\u{1F535}|\u{1FA77}|\u{1F7E2})\uFE0F?(?:\s+|$)/u;
+export const MARK = /^(?:\u{1F7E1}|\u{1F535}|\u{1FA77}|\u{1F7E2})\uFE0F?(?:\s+|$)/u;
 
 /** An address as `provenanceLine` wrote it, with the brackets it had to write as escapes. */
 const address = (raw: string): string => raw.replace(/%28/g, "(").replace(/%29/g, ")");
@@ -83,8 +83,11 @@ const quoteOf = (from: number, lines: readonly string[]): Quote | null => {
   return text ? { from: from + a, to: from + b - 1, text } : null;
 };
 
-/** Every source a note names, in the order they stand. */
-export function citesOf(text: string): Cite[] {
+/** A source line that names no place that opens ("Source: My grandmother's diary, page 4"): what it says, and the quotes above it. */
+export interface Unread { line: number; what: string; quotes: Quote[] }
+
+/** Every source a note names, in the order they stand. `unread` hears of the source lines that name no place. */
+export function citesOf(text: string, unread?: (line: Unread) => void): Cite[] {
   // Most notes name none: nothing more is looked at.
   if (!/^\s{0,3}>/m.test(text)) return [];
   const lines = text.split("\n").map((l) => (l.endsWith("\r") ? l.slice(0, -1) : l));
@@ -126,6 +129,7 @@ export function citesOf(text: string): Cite[] {
       const near = above ? [above] : run;
       const all = read?.via === "Browser" && marked.length ? [...marked, ...near.filter((q) => !marked.includes(q))] : near;
       if (read) out.push({ line: from + k, form: "source", ...read, quotes: all });
+      else unread?.({ line: from + k, what, quotes: all });
       run = []; marked = []; page = null; since = k + 1; named = true;
     });
     if (named) continue;

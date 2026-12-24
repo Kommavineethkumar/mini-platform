@@ -141,6 +141,26 @@ pure, and `parseCiteDetails` is its boundary.
   lines Notes wrote (known by a mark kept on this device, or because Notes would write the same line now). A line the person
   corrected stays and stands for its source, and so does anything else in the section. BibTeX is copied, not written in a note.
 
+## When a note leaves Notes
+
+A source line is for reading in Notes. When a note with sources is printed or saved as PDF, exported (Markdown, web page, Word) or
+copied (with formatting, as Markdown), one small window first asks how its **Sources** are written and shows the page as it will be
+(`apps/notes/src/leave/`). "Publish to your organisation…" asks the same in its own dialog. A note without sources leaves at once.
+
+* **As footnotes**, the first choice: a raised number after each quote, and one numbered note for each work, with its pages. **In the
+  text**: "(Lee, 2020, p. 3)" after the quote, or the title when no author is known, and a reference list. **As they are**: the source
+  lines stay. The choice is kept on this device (`sourcesOut`); the citation style is the one of References, and the Reader is asked
+  for a PDF's details in the same way.
+* **Nothing says where a PDF is on this computer**, whichever choice: its title, its page and its web address are all that leaves.
+* **`turn.ts` does the turning**, pure: the note's Markdown and the details in, a neutral structure out (the text with a place for each
+  mark, the notes, the list). `render.ts` writes it as Markdown (`[^1]`), HTML, plain words (`[1]`) and a Portal page (raised figures);
+  `word.ts` as a Word document with Word's own footnotes, packed by the slides' ZIP writer.
+* **What the person wrote counts.** The note's own `[^1]` notes are numbered with the sources. A "Sources" or "References" list that
+  Notes wrote is not repeated, a reference the person corrected is used as they wrote it, and one for another work stays. A source line
+  written by hand ("> — Source: My grandmother's diary, page 4") is a note in those words. A line that names only an app stays.
+* The note itself never changes. "Export all notes" and the action `notes.export.v1` give the text exactly as it is, so it can come
+  back: a PDF's path is in those. Several picked notes are exported with their source lines as they are, without paths, and so are slides.
+
 ## Where each app keeps one
 
 * **Articles** (`apps/articles/src/core/keptHighlights.ts`): the address of the article a highlight is in, kept as long as the
