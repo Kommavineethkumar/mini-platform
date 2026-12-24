@@ -13,7 +13,7 @@ export interface Snoozed { tabId: string; /** The time it had before, for a page
  * left out, a page that has one keeps it.
  */
 export function snoozeLink(s: TabsState, a: { id: string; url: string; until: number; now: number; repeat?: SnoozeRepeat; profile?: string }): { state: TabsState; result: Snoozed } {
-  const there = s.tabs.find((t) => !t.private && !t.agent && t.profile === a.profile && !!t.snoozedUntil && t.snoozedUntil > a.now && t.url === a.url);
+  const there = s.tabs.find((t) => !t.private && !t.agent && t.profile === a.profile && !!t.snoozedUntil && t.snoozedUntil > a.now && t.url === a.url && !t.snoozeChange); // one that waits for a change goes on waiting
   const opened = there ? s : tabsReducer(s, { type: "open", id: a.id, url: a.url, activate: false, group: null, now: a.now, ...(a.profile ? { profile: a.profile } : {}) });
   const tabId = there?.id ?? a.id;
   return { state: tabsReducer(opened, { type: "snooze", id: tabId, until: a.until, now: a.now, ...(a.repeat ? { repeat: a.repeat } : {}) }), result: { tabId, was: there?.snoozedUntil ?? null, wasRepeat: there?.snoozeRepeat ?? null } };
