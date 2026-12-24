@@ -415,7 +415,7 @@ h1, h2, h3, p { margin: 0; }
 .field input[type="password"] { font-family: var(--mono); letter-spacing: 0.04em; }
 .field textarea { resize: vertical; line-height: 1.45; }
 .field small { display: block; margin-top: var(--sp-1); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-regular); }
-.field select.inp { display: block; width: 100%; margin-top: var(--sp-1); font-size: var(--fs-sm); font-weight: inherit; }
+.field select.inp { display: block; width: 100%; margin-top: var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-regular); }
 .note-start .mini-chips { margin-top: var(--sp-15); }
 .input-action { display: flex; align-items: center; gap: var(--sp-15); }
 .input-action input { flex: 1; min-width: 0; }
@@ -690,6 +690,20 @@ h1, h2, h3, p { margin: 0; }
 @media (max-width: 640px) {
   .shell.changing :is(.find, .item-list) { display: none; }
 }
+/* Tidy up (Tidy.tsx) takes the page while it is open: the list it is about would only repeat it. */
+.shell.tidying :is(.find, .browse), .shell.tidying .layout > :not(.library) { display: none; }
+.tidy-group { margin-top: var(--sp-4); }
+.tidy-group h3 { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink2); }
+.tidy-group ul, .tidy-pair { list-style: none; margin: var(--sp-15) 0 0; padding: 0; }
+.tidy-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-3); padding: var(--sp-25) 0; border-top: 1px solid var(--hair); }
+.tidy-text { flex: 1 1 24ch; min-width: 0; overflow-wrap: anywhere; font-size: var(--fs-sm); line-height: 1.45; }
+.tidy-text strong { display: block; font-size: var(--fs-body); font-weight: var(--fw-medium); color: var(--ink); }
+.tidy-text span { color: var(--muted); text-wrap: pretty; }
+.tidy-actions { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.tidy-left { margin-top: var(--sp-4); color: var(--muted); font-size: var(--fs-sm); line-height: 1.45; }
+.tidy-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: var(--sp-4); }
+.tidy-one { min-width: 0; font-size: var(--fs-sm); line-height: 1.45; }
+.tidy-one h3 { margin-bottom: var(--sp-15); font-size: var(--fs-body); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
 .change-foot { margin-top: var(--sp-3); padding-top: var(--sp-2); border-top: 1px solid var(--hair); }
 
 /* Kept by Mini for itself: rows to read, not to press. */

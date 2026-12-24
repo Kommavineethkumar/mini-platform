@@ -29,22 +29,25 @@ afterEach(() => { render(null, host); vi.clearAllMocks(); });
 describe("Capital Backlog, decluttered", () => {
   it("shows the filters only when there is something to filter, and says so when the list is empty", async () => {
     await act(() => render(view(), host));
-    expect(labelled("Duration filter")).toBeUndefined();
+    expect(labelled("Length")).toBeUndefined();
     expect(group("Energy filter")).toBeUndefined();
     expect(host.textContent).toContain("Nothing in your backlog yet.");
+    // One thing needs no filter; from two on they are there.
     await act(() => render(view({ backlog: [ship] }), host));
-    expect(labelled("Duration filter")?.closest(".filters")).not.toBeNull();
-    expect(group("Energy filter")?.closest(".filters")).not.toBeNull();
+    expect(labelled("Length")).toBeUndefined();
+    await act(() => render(view({ backlog: [ship, { ...ship, id: "two" }] }), host));
+    expect(labelled("Length")?.closest(".filters")).toBeTruthy();
+    expect(group("Energy filter")?.closest(".filters")).toBeTruthy();
     expect(host.textContent).not.toContain("Nothing in your backlog yet.");
   });
 
   it("keeps the filters while one hides every row, and says nothing matches", async () => {
-    await act(() => render(view({ backlog: [ship] }), host));
-    const duration = labelled("Duration filter")?.querySelector("select");
+    await act(() => render(view({ backlog: [ship, { ...ship, id: "two" }] }), host));
+    const duration = labelled("Length")?.querySelector("select");
     if (!duration) throw new Error("Expected the duration filter");
     await act(() => { duration.value = "15"; duration.dispatchEvent(new Event("change", { bubbles: true })); });
     expect(host.querySelector("article")).toBeNull();
-    expect(labelled("Duration filter")).toBeDefined();
+    expect(labelled("Length")).toBeDefined();
     expect(host.textContent).toContain("Nothing matches these filters.");
   });
 
@@ -85,10 +88,10 @@ describe("Capital Backlog, decluttered", () => {
     expect(host.querySelector<HTMLDetailsElement>("form details.set-disc")?.open).toBe(true);
   });
 
-  it("names the screen Backlog and makes Add opportunity its primary", async () => {
+  it("names the screen Backlog and makes Add to backlog its primary", async () => {
     await act(() => render(view(), host));
     expect(host.querySelector("h2")?.textContent).toBe("Backlog");
-    const add = [...host.querySelectorAll("button")].find(b => b.textContent === "Add opportunity");
+    const add = [...host.querySelectorAll("button")].find(b => b.textContent === "Add to backlog");
     expect(add?.classList.contains("primary")).toBe(true);
   });
 });

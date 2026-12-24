@@ -7,6 +7,7 @@ import { effect, signal, untracked } from "@preact/signals";
 import { latestSeq, mergeOlder, oldestSeq, olderPage, upsert, type Names, type Person } from "@mini/sdk/conversations";
 import { MESSAGE_LIMITS, parseConversation, parseMessage, userAddress, utf8Bytes, type Address, type CollabScope, type MailItem, type Message, type MiniEvent } from "@mini/types";
 import { discussionTitle } from "@mini/types/itemDiscussion";
+import { DID_ITS_DISCUSSION, didHandOver } from "@mini/types/teamActivity";
 import { HostError, api, explain } from "../api/client";
 import { bareId, changeEntry, entryOf, eventIn, indexOf, loadIndex, markRead, orgPath } from "./itemDiscussions";
 import type { Actor, Decision, DiscussedItem, DiscussionChange } from "./itemDiscussionsLogic";
@@ -293,7 +294,7 @@ export async function mark(t: Thread, kind: "resolve" | "reopen" | "done"): Prom
   if (!t.conversation) return null;
   try { await changeEntry(t.item, t.conversation, kind === "resolve" ? { kind, at: Date.now(), by: meIn(t.item.scope) } : { kind }); }
   catch (e) { return explain(e); }
-  if (kind === "resolve") itemDid(t.item, "resolved its discussion");
+  if (kind === "resolve") itemDid(t.item, DID_ITS_DISCUSSION);
   return null;
 }
 
@@ -320,7 +321,7 @@ export async function handOver(t: Thread, to: Actor, note: string, clientId: str
   if (!userAddress(to.id)) return { ok: false, message: "That person cannot be reached from here." };
   try {
     const { noted } = await say(t, handoverBody(to.id, note), clientId, (m, by) => ({ kind: "hand", seq: m.seq, at: m.at, by, to }), HANDOVER_SUBJECT);
-    itemDid(t.item, `handed it to ${to.name}`);
+    itemDid(t.item, didHandOver(to.name));
     if (noted) return { ok: true, warning: `${to.name} was told, but Mini could not show the item as with them. ${noted}` };
     if (!(await notReached(t.ref, [`user:${to.id}`], [])).length) return { ok: true };
     // Nobody is told an item is with someone who cannot open it.

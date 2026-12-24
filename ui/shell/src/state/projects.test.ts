@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  addItems, addProject, briefOf, hasItem, addRows, appsOf, canHold, deleteProject, emptyProjects, followLive, freeName, heldBy, holds, insideWords, itemKey, keysFor, listProjects, MAX_ITEMS, MAX_PROJECTS,
-  nextColor, outside, paired, pageUrl, pairProjects, parseProjects, removeItems, restoreItems, serializeProjects, shelvesOf, stripesOf, toggleApp, updateProject, type Project, type ProjectsState,
+  addItems, addProject, briefOf, hasItem, addRows, appsOf, canHold, deleteProject, emptyProjects, followLive, freeName, heldBy, holds, insideWords, itemKey, keysFor, listProjects, MAX_ITEMS, MAX_PROJECTS, nextColor, outside, paired, pageUrl, pairProjects, parseProjects, removeItems, restoreItems, serializeProjects, shelvesOf, stripesOf, toggleApp, updateProject, type Project, type ProjectsState, followMoves, looseOf,
 } from "./projects";
-import { itemOfHit } from "./projectSearch";
+import { fileWords, itemOfHit, itemsOfHits } from "./projectSearch";
 import { keyOf, type SbEntry } from "./sidebarModel";
 
 const B = "dev.mini.browser", N = "dev.mini.notes";
@@ -219,5 +218,79 @@ describe("one project asking another", () => {
     expect(paired(at(half, "trip"), at(half, "budget"))).toBe(false);
     const odd = parseProjects(JSON.stringify({ ...two(), projects: [{ ...project("trip"), asks: ["pj_trip0000", 4, "x", "pj_budget00", "pj_budget00"] }] }));
     expect(odd.state.projects[0]?.asks).toEqual(["pj_budget00"]);
+  });
+});
+
+const F = "dev.mini.files", R = "dev.mini.reader", E = "dev.mini.editor";
+const file = (appId: string, id: string, title = id.replace(/\/$/, "").split(/[/:]/).pop() ?? id): SbEntry => ({ appId, id, kind: "item", title });
+const idsOf = (s: ProjectsState, n = 0) => s.projects[n]?.items.map((i) => i.id);
+
+describe("a file that is renamed or moved", () => {
+  it("is followed in Files, Reader and the Editor, in every project, and named as it is now", () => {
+    const rows = [file(F, "open:docs/plan.md"), file(E, "docs/plan.md"), file(R, "open:docs/plan.md", "The plan of 1998"), note("docs/plan.md"), file(F, "open:docs/plan.md.bak")];
+    const { s } = withRows(rows);
+    const two = addRows(addProject(s, project("work")), "pj_work0000", [file(R, "docs/plan.md")], 2).state;
+    const after = followMoves(two, "docs/plan.md", "trips/route.md");
+    expect(idsOf(after)).toEqual(["open:trips/route.md", "trips/route.md", "open:trips/route.md", "docs/plan.md", "open:docs/plan.md.bak"]);
+    expect(after.projects[0]?.items.map((i) => i.title)).toEqual(["route.md", "route.md", "The plan of 1998", "plan.md", "plan.md.bak"].map((t, i) => (i === 3 ? "docs/plan.md" : t)));
+    expect(idsOf(after, 1)).toEqual(["trips/route.md"]);
+    expect(followMoves(after, "trips/route.md", "docs/plan.md")).toEqual(two);
+  });
+
+  it("goes along with its folder, whose own pointer moves too, and nothing beside it does", () => {
+    const { s } = withRows([file(F, "open:docs/"), file(F, "open:docs/deep/"), file(E, "docs/deep/a.md"), file(R, "docs/b.pdf"), file(F, "open:docs2/"), file(E, "docs.md")]);
+    const after = followMoves(s, "docs", "old/papers");
+    expect(idsOf(after)).toEqual(["open:old/papers/", "open:old/papers/deep/", "old/papers/deep/a.md", "old/papers/b.pdf", "open:docs2/", "docs.md"]);
+    expect(after.projects[0]?.items[0]?.title).toBe("papers");
+  });
+
+  it("keeps the folder the Editor put in a shared name right", () => {
+    const { s } = withRows([file(E, "docs/a.md", "a.md · docs")]);
+    expect(followMoves(s, "docs", "notes").projects[0]?.items[0]?.title).toBe("a.md · notes");
+  });
+
+  it("is one thing when it lands on one the project has, and changes nothing that is not it", () => {
+    const { s } = withRows([file(F, "open:a.md"), file(F, "open:b.md")]);
+    expect(idsOf(followMoves(s, "a.md", "b.md"))).toEqual(["open:b.md"]);
+    expect(followMoves(s, "c.md", "d.md")).toBe(s);
+    expect(followMoves(s, "a.md", "a.md")).toBe(s);
+  });
+});
+
+describe("a PDF that is pinned", () => {
+  const open = file(R, "open:a/b.pdf"), pin = file(R, "a/b.pdf");
+  it("is the one that was open, for Reader only", () => {
+    const { s, p } = withRows([open, pin]);
+    expect(p.items).toHaveLength(1);
+    expect(holds(p, pin)).toBe(true);
+    expect(hasItem(p, { ...pin, addedAt: 0 } as never)).toBe(true);
+    expect(heldBy(p, [pin])[0]?.live).toBe(pin);
+    expect([...keysFor(p, pin)]).toEqual([keyOf(open)]);
+    expect(looseOf([p], [pin])).toEqual([]);
+    expect(idsOf(followLive(s, [pin], true))).toEqual(["a/b.pdf"]);
+    expect(withRows([file(F, "open:x"), file(F, "x")]).p.items).toHaveLength(2);
+  });
+  it("saved twice before, has its row once and is taken out whole", () => {
+    const p = { items: [open, pin].map((e) => ({ appId: R, id: e.id, kind: "item" as const, title: "b", addedAt: 0 })) };
+    expect(heldBy(p, [pin]).map((h) => h.live)).toEqual([null, pin]);
+    expect(keysFor(p, pin).size).toBe(2);
+  });
+});
+
+describe("files that are not open", () => {
+  const hit = (kind: string, appId: string, ref: string) => ({ id: `${kind}:${ref}`, kind, title: ref.split("/").pop(), appId, ref }) as never;
+  const name = (id: string) => ({ [F]: "Files", [R]: "Reader", [E]: "Editor" })[id] ?? id;
+  it("are found by the id their app's row has, but for a path too long for one", () => {
+    expect(itemOfHit(hit("file", F, "a/b.md"), 5)).toEqual({ appId: F, id: "open:a/b.md", kind: "item", title: "b.md", addedAt: 5 });
+    expect(itemOfHit(hit("document", R, "a/b.pdf"), 5)).toMatchObject({ appId: R, id: "open:a/b.pdf" });
+    expect(itemOfHit(hit("file", F, "é".repeat(120)), 5)).toBeNull();
+  });
+  it("are listed once whoever found them, and say where they are and what opens them", () => {
+    const hits = [hit("recent", E, "a/b.md"), hit("file", F, "a/b.md"), hit("file", F, "c.pdf"), hit("document", R, "c.pdf"), hit("recent", E, "only.ts")];
+    const found = itemsOfHits(hits, { items: [] }, 1);
+    expect(found.map((i) => [i.appId, i.id])).toEqual([[F, "open:a/b.md"], [R, "open:c.pdf"], [E, "only.ts"]]);
+    expect(found.map((i) => fileWords(i, name))).toEqual(["a · Files", "Reader", "Editor"]);
+    // One that is in the project already is that one, so it shows as in it.
+    expect(itemsOfHits(hits, { items: [{ appId: E, id: "a/b.md", kind: "item", title: "b.md", addedAt: 0 }] }, 1)[0]?.appId).toBe(E);
   });
 });

@@ -142,6 +142,15 @@ describe("a part as its own note", () => {
     expect(write({ ...d, parts: takeOut(d.parts, 1) }).notes[0]?.text).toBe("# See Contract\n\nSee [Contract](https://a.b/c)\n\nwords");
     expect(write({ ...readParts("# A\n# Budget"), parts: takeOut(readParts("# A\n# Budget").parts, 1) }, ["BUDGET"]).text).toBe("# A\n\n[[Budget (2)]]");
   });
+  it("a heading too long for a title, or with signs a link cannot hold, is still in the note whole", () => {
+    const long = `What we agreed with the harbour office about the ramp, the lights and who pays 🎉 ${"and more ".repeat(6)}at the end`;
+    for (const head of [long, "Costs | 2026 [draft]", `${"x".repeat(71)}🎉 party`]) {
+      const d = readParts(`# A\n## ${head}\nwords\n`), made = write({ ...d, parts: takeOut(d.parts, 0) }).notes[0];
+      expect(made?.text).toContain(head);
+      expect(made?.text).toContain("words");
+      expect(made?.name).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
+    }
+  });
   it("a part taken out of one that is then taken out itself leaves its link there", () => {
     const d = readParts(NOTE), w = write({ ...d, parts: takeOut(takeOut(d.parts, 1), 0) });
     expect(w.notes.map((n) => n.name)).toEqual(["Plan", "Rooms"]);
