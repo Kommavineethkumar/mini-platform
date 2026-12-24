@@ -72,7 +72,7 @@ import { BarDryRunView, useBarDryRun, type BarLike } from "./BarDryRun";
 import { useBarFill, type FillBarLike } from "./barFill";
 import { activeLoad, activeShellPage, type ShellPage } from "../pageSelectors";
 import { incomingPacketRevision } from "../packetRevisionLink";
-import { walkthroughOn } from "./walkthroughState";
+import { walkKept, walkKeptOpen, walkNotesOn, walkthroughOn } from "./walkthroughState";
 import { teamFound } from "../teamFound";
 import { startTeamGroups, teamGroupAsk } from "../teamGroups";
 import { startTeamPassages, teamLineFor, teamPassageAsk } from "../teamPassages";
@@ -91,6 +91,8 @@ const LazyGuideBar = lazyModule(() => import("../guide/GuideBar").then((m) => m.
 const LazyGuideEditor = lazyModule(() => import("../guide/GuideEditor").then((m) => m.GuideEditor));
 const LazyPacketDialog = lazyModule(() => import("./PacketDialog").then((m) => m.PacketDialog));
 const LazyWalkthroughBar = lazyModule(() => import("./Walkthrough").then((m) => m.WalkthroughBar));
+const LazyWalkKeptLine = lazyModule(() => import("./WalkKept").then((m) => m.WalkKeptLine));
+const LazyWalkKeptDialog = lazyModule(() => import("./WalkKept").then((m) => m.WalkKeptDialog));
 const LazyWalkthroughDialog = lazyModule(() => import("./Walkthrough").then((m) => m.WalkthroughDialog));
 // BRW-19: mini://extensions, the v1 answer to "add an extension".
 const LazyTranslateBar = lazyModule(() => import("./TranslateBar").then((m) => m.TranslateBar));
@@ -1892,6 +1894,7 @@ export function Main() {
       {tab?.agent && <ControlBar tab={tab} />}
       {tab && !tab.agent && <PersonalTabBar tab={tab} />}
       {walkthroughOn() && <LazyWalkthroughBar />}
+      {walkNotesOn.value && walkKept.value?.over && !walkthroughOn() && <LazyWalkKeptLine />}
 
       {profileDialog?.kind === "add" && <LazyAddProfileDialog onClose={() => setProfileDialog(null)} />}
       {profileDialog?.kind === "clear" && <LazyClearProfileDialog profileKey={profileDialog.key} onClose={() => setProfileDialog(null)} />}
@@ -1902,6 +1905,7 @@ export function Main() {
       {teamAsk.value && <LazyTeamPageDialog />}
       {teamPassageAsk.value && <LazyTeamPassageDialog />}
       {teamGroupAsk.value && <LazyTeamGroupDialog />}
+      {walkNotesOn.value && walkKept.value && walkKeptOpen.value && <LazyWalkKeptDialog />}
       {(packetOpen || packetRevision) && <LazyPacketDialog key={packetRevision?.snapshotId ?? "new-packet"} revisionLink={packetRevision ?? undefined}
         excerptOf={(id) => readerExcerpt(id, 1200)} onClose={() => { setPacketOpen(false); incomingPacketRevision.value = null; }} />}
       {walkthroughOpen && !walkthroughOn() && <LazyWalkthroughDialog onClose={() => setWalkthroughOpen(false)} />}

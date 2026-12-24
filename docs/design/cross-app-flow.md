@@ -126,6 +126,7 @@ The attachment told again holds this run only: its errors, "(new)" beside one th
 | Opening a finished PDF in Reader (`core/downloads.ts` `downloadOpenData`, intent `open.file`) | `{ path, mime, kinFrom?, source? }`, `source` exactly `{ kind: "page", url }`: the file's own address, else the page it was found on, through `sourceUrl` (no user name, session or campaign field, fragment) | the app the person opens PDFs with | neither `kinFrom` nor `source` for a private download | `core/downloads.test.ts` |
 | "Add a task…" under a failed page check and "Say so on the task" when it passes again (`pagecheck/task.ts`, words in `pagecheck/core/task.ts`; Labs) | intent `create.task`: `{ title, notes }`, `notes` the person's words, the report of the run (its steps, the page's address without its query, up to 10 console errors) and where the picture is; the picture of the failing step (private fields covered) to `files.picture.keep.v1`; then one comment, `teamboard.task.comment.v1`: the check's name and when it passed | the app the person picks for tasks, Files, Board. In a team workspace everyone who sees the board reads it, and the dialog says so | a page check can't be recorded or run in a private tab, so there is none to send; the dialog shows what goes before "Add task" | `pagecheck/core/task.test.ts`, `pagecheck/ui/TaskViews.ui.test.tsx` |
 | "Add as a task…" in a how-to guide (Labs, `labsGuide`: `guide/TaskDialog.tsx`, `guide/live.ts` `addAsTask`, `guide/out.ts` `taskNotes`) | `create.task` `{ title, notes }`: the title as the person left it (at most 200 characters), and `notes` as the page's title and address (`guideAddress`: no user name, query or fragment, and only the site when the path looks like it names somebody), then one `- [ ] …` line for each step, and, when they left "Add the pictures" on, where Files keeps each picture. The pictures themselves go to Files on this computer (`files.picture.keep.v1`) | the app the person picks for a task, Board among them; in a team workspace everyone who sees that board | a guide cannot be begun in a private or an agent tab, and one being made ends when its tab becomes either (`canLassoRegion`, `tick`), before anything is asked of the page | `guide/live.test.ts`, `guide/out.test.ts`, `guide/guide.ui.test.tsx` |
+| "Pages from this walkthrough" (Labs, `labsWalkNotes`: `ui/WalkKept.tsx`, `walkKept.ts`, `core/walkKept.ts`) | the pages the person left ticked, each as its title and its address (through `shareableUrl`: no user name, password or sign-in part). To Notes: `{ capture: { title, text, app, prefer: "page" } }`, `text` one Markdown link for each page, `title` the day, the time and who presented. As a task: `create.task` `{ title, notes }`, `notes` one `- [ ] [title](address)` line for each page. To the team's reading list: one entry for each page, by that list's own rules (`teamOffer`, `putTeamPage`) | `dev.mini.notes`, view `capture`, where nothing is saved before Save is pressed; the app the person picks for a task; the team of the workspace or project, which the dialog names first | a private tab cannot be shared in a walkthrough (`stepFrom`), and only a step the room holds from the presenter gets on the list (`keepShown` in `ui/Walkthrough.tsx`) | `core/walkKept.test.ts`, `walkKept.test.ts`, `ui/Walkthrough.test.tsx` |
 
 "Copy with source", "Copy link to this passage", "Copy table" and the Highlights rail's copies put the page's title and cleaned address on the
 clipboard. That is the person's own copy, not a hand-off, so a private tab offers it too.
@@ -146,6 +147,23 @@ page" uses (`create.task`), and says the same when it is waiting, refused or not
 - **Meanwhile.** Another press does nothing while one is on its way. When the workspace or project changed since the dialog said who sees
   the board, nothing is sent: it says it anew. An answer that comes after the guide was dropped changes nothing in the next one.
 - **After.** "Open the task" shows when Board made it and named it, and opens it only in the workspace and project it was made in.
+
+### The pages a walkthrough showed
+
+With the switch on, the bar of a live walkthrough has "3 pages shown". When it ends or the person leaves, a line offers "Keep the pages"
+once. Both open one dialog, "Pages from this walkthrough", for the presenter and for a teammate who was let in.
+
+- **Which pages.** Steps that were shared in the room: for the presenter once Portal confirmed them, for a teammate those they could see. Each
+  address once, in the order first shown, under its latest title, at most 100. Highlights are not kept.
+- **Where the list is.** In memory only. It goes when Mini closes, when the person puts it away, when the next walkthrough begins or when the
+  switch is turned off. It is shown only in the workspace and project the walkthrough was in. When the presenter takes a teammate off, their
+  list is dropped, also while the dialog is open. What they had already saved stays theirs.
+- **The team's reading list.** The button shows only where that list is open to the person and they may write to it. The dialog says who will
+  see the pages before anything goes. An address with a long code, or one that opens only on this network, waits to be ticked, as when a tab
+  group is shared. Pages on the list already are counted and not added again, and pages it cannot hold are left out and counted.
+- **A failure.** The reason stands at the top and the dialog stays. A second press sends only the pages that did not go, each as the same
+  entry as before. The same pages do not become a second task.
+- **Room.** Notes takes 100,000 characters and Board 10,000. A longer list is not cut: the dialog asks to untick some.
 
 ### Coming in: a page at a passage
 

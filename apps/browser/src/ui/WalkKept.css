@@ -1,0 +1,12 @@
+/* Keep what a walkthrough showed (Labs, labsWalkNotes): the pages as rows, a tick beside the page's title over its address. Tokens only. */
+.wk { display: flex; flex-direction: column; gap: var(--sp-3); overflow-wrap: anywhere; }
+.wk-say { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-3); color: var(--ink2); font-size: var(--fs-sm); }
+.wk-say:empty { display: none; }
+.wk-at { display: block; font-size: var(--fs-sm); }
+.wk-list { list-style-type: ""; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.wk-list li { display: flex; align-items: center; gap: var(--sp-1); }
+.wk-list .mini-check { flex: none; padding: var(--sp-15) var(--sp-1) var(--sp-15) 0; }
+.wk-lnk { flex: 1; min-width: 0; min-height: var(--hit); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--c-row-r, 7px); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: start; cursor: pointer; }
+.wk-lnk:hover { background: var(--hover); }
+.wk-lnk:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.wk-lnk .tg-url { font-size: var(--fs-sm); }

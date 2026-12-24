@@ -347,6 +347,7 @@ export type LabId =
   | "comparepages"
   | "newsshort"
   | "pageguide"
+  | "walknotes"
   | "jsonview"
   | "logview"
   | "siteswait"
@@ -2872,6 +2873,14 @@ export const LABS: readonly Lab[] = [
     sentence: "Do something on a website once, and Mini writes the guide: a sentence and a picture for each step, with a ring around what to press. What you type is never kept, and personal details are covered. Save it to Notes, or as a page to send. Turn on Pictures in notes too, to see the pictures in the note.",
     where: "Browser: the page menu, \"Make a how-to guide…\"",
     switch: { kind: "app", app: BROWSER_APP, key: "labsGuide" },
+  },
+  // Lives entirely in the Browser (apps/browser src/walkKept.ts). Off, the walkthrough's bar has no such button and no list is made.
+  {
+    id: "walknotes",
+    name: "Keep what a walkthrough showed",
+    sentence: "After a live walkthrough, keep the pages that were shown: as a note, as a task with a page to tick on each line, or on the team's reading list. You see what goes before it goes, and can leave pages out. The list is only in memory until you keep it.",
+    where: "Browser: the bar of a live walkthrough, \"3 pages shown\", and the line that stays when it ends",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsWalkNotes" },
   },
   // Command hub, "One island (for an unfocused window)" (command.html#island): the island is a controller, not only a status
   // light. A click still opens the card; a press and hold (or a held Enter, with a visible hint) turns the island into a small

@@ -166,6 +166,8 @@ export interface Settings {
   labsMarkup: boolean;
   /** Labs, Make a how-to guide (guide/): record the steps of doing something on a site as a guide. Off by default. */
   labsGuide: boolean;
+  /** Labs, Keep what a walkthrough showed (walkKept.ts): the pages of a live walkthrough as a note, a task or on the team's reading list. Off by default. */
+  labsWalkNotes: boolean;
   /** Labs, This site does not allow embedding (frameRefused.ts, flow SET-39): when pages open in a frame, a site that refuses to be embedded gets a note with Open in a new tab instead of a blank frame. Off by default. */
   labsFrameRefused: boolean;
   /** Labs, Page checks (pagecheck/): record what you do on a page and run it again later as a check that passes or fails. Off by default. */
@@ -211,6 +213,7 @@ export const DEFAULT_SETTINGS: Settings = {
   labsPractice: false,
   labsMarkup: false,
   labsGuide: false,
+  labsWalkNotes: false,
   labsFrameRefused: false,
   labsPageChecks: false,
   labsPlayer: false,

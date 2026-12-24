@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { picturesOf } from "../../../notes/src/pictures/model";
 import { changeSteps, keyOf, NOTES_MAX, stepsOf } from "../../../teamboard/src/steps";
-import { fileName, noteInput, noteText, pageHtml, pictureNameFor, plainInNote, stepsText, TASK_NOTES_MAX, taskNotes, taskTitle, type GuidePicture } from "./out";
+import { fileName, noteInput, noteText, pageHtml, pictureNameFor, stepsText, TASK_NOTES_MAX, taskNotes, taskTitle, type GuidePicture } from "./out";
+import { plainInNote } from "../core/plainWords";
 import type { Guide, Step } from "./steps";
 
 const step = (text: string, by: Partial<Step> = {}): Step => ({ id: text, text, part: null, doc: { marks: [], cut: null, shown: [] }, ...by });

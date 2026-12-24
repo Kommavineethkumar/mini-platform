@@ -34,7 +34,7 @@ const activate = vi.fn(async (): Promise<void> => undefined);
 const copyText = vi.fn<typeof import("../clipboard").copyText>(async () => true);
 const toast = vi.fn<(text: string) => void>();
 const toastError = vi.fn<(text: string) => void>();
-const room = { name: "walkthrough-abc", status: "live", get scope(): CollabScope { return mini.collab.scope(); }, close: vi.fn(), get: vi.fn() };
+const room = { name: "walkthrough-abc", status: "live", get scope(): CollabScope { return mini.collab.scope(); }, close: vi.fn(), get: vi.fn(), presence: (): { id: string; name: string }[] => [{ id: "u-asha", name: "Asha" }] };
 const savedWalkthroughs = new Map<string, unknown>();
 const localWalkthrough = {
   list: vi.fn(async (prefix = "", _workspace?: string) => [...savedWalkthroughs.keys()].filter((key) => key.startsWith(prefix))),
@@ -91,7 +91,9 @@ const changeContext = (next: typeof originalContext) => act(async () => {
 vi.mock("../mini", () => ({ mini }));
 vi.mock("../pages", () => ({ pages, evalIn, navigate, waitLoaded, findIn, webviewIdOf }));
 vi.mock("../webview", () => ({ wv: { network } }));
-vi.mock("../state", () => ({ activeTab, tabs }));
+const settings = signal({ labsWalkNotes: false });
+let uids = 0;
+vi.mock("../state", () => ({ activeTab, tabs, settings, uid: (p: string) => `${p}_${++uids}` }));
 vi.mock("../tabActions", () => ({ activate, copyText, openTab, copyAndToast: async (text: string, done: string, failed: string) => { const ok = await copyText(text); if (ok) toast(done); else toastError(failed); return ok; } }));
 vi.mock("../walkthroughRoom", async (actual) => ({
   ...(await actual<typeof import("../walkthroughRoom")>()),
@@ -101,6 +103,7 @@ vi.mock("../walkthroughRoom", async (actual) => ({
   follow,
 }));
 const { WalkthroughBar, WalkthroughDialog, walkthroughOn } = await import("./Walkthrough");
+const { walkKept, walkKeptOpen } = await import("./walkthroughState");
 
 function fakePresenter(): typeof presenter {
   const subs = new Set<() => void>();
@@ -169,6 +172,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   setFrameActive(true);
+  settings.value = { labsWalkNotes: false };
   const leave = button("Leave") ?? button("Close") ?? button("End");
   if (leave) await act(async () => { leave.click(); });
   await flush();
@@ -2613,4 +2617,60 @@ it.each(["Start", "Join"] as const)("does not let rapid %s and another action op
   expect(firstAction === "Start" ? follow : presentRoom).not.toHaveBeenCalled();
   await rerender();
   expect(connecting()).toBeUndefined();
+});
+
+describe("the pages that were shown (Labs, labsWalkNotes)", () => {
+  const letIn = () => { follower.apply({ type: "access", guests: [{ id: "u-me", name: "Me" }], self: "u-me" }); };
+  const showStep = async (n: number, url: string) => { follower.apply({ type: "step", step: step(n, url) }); await flush(); await rerender(); };
+  async function join() {
+    await open(); await type("Join with an invite code", "walkthrough:walkthrough-abc/u-asha");
+    await act(async () => { press("Join"); }); await flush(); await rerender();
+  }
+  async function start() {
+    await open(); await type("Start a walkthrough", "Onboarding");
+    await act(async () => { press("Start"); }); await flush(); await rerender();
+  }
+  const shared = (seq: number, url: string, over: object = {}) => { room.get.mockImplementation((id: string) => (id === "step" ? { id, value: step(seq, url), seq, by: "u-asha", at: 1, ...over } : undefined)); };
+
+  it("leaves no trace while the switch is off", async () => {
+    await join(); letIn(); await showStep(1, "https://docs.example/a");
+    expect(root.textContent).not.toContain("shown"); await act(async () => { press("Leave"); }); expect(walkKept.value).toBeNull();
+  });
+  it("gives a teammate the pages they were let in to see, and offers them once when they leave", async () => {
+    settings.value = { labsWalkNotes: true };
+    await join(); await showStep(1, "https://docs.example/before"); expect(walkKept.value).toBeNull();
+    letIn(); await showStep(2, "https://docs.example/a"); expect(button("1 page shown")).toBeDefined();
+    await act(async () => { press("Explore on my own"); }); await showStep(3, "https://docs.example/b"); await showStep(4, "https://docs.example/a");
+    await act(async () => { press("2 pages shown"); }); expect(walkKeptOpen.value).toBe(true);
+    await act(async () => { press("Leave"); });
+    expect(walkKept.value).toMatchObject({ over: true, by: "Asha", at: JSON.stringify(["acct-a", "org-a", "ws-a", "project-a"]) }); expect(walkKept.value?.pages.map((p) => p.url)).toEqual(["https://docs.example/a", "https://docs.example/b"]);
+  });
+  it("offers the pages in the bar that says it has ended, and closing that bar is the answer", async () => {
+    settings.value = { labsWalkNotes: true };
+    await join(); letIn(); await showStep(1, "https://docs.example/a"); follower.apply({ type: "ended" }); await flush(); await rerender();
+    expect(button("Keep the pages")).toBeDefined(); await act(async () => { press("Close"); }); expect(walkKept.value).toBeNull();
+  });
+  it("drops the list, also while it is open, when the presenter takes the teammate off", async () => {
+    settings.value = { labsWalkNotes: true };
+    await join(); letIn(); await showStep(1, "https://docs.example/a"); await act(async () => { press("1 page shown"); });
+    follower.apply({ type: "access", guests: [], self: "u-me" }); await flush(); await rerender();
+    expect(walkKept.value).toBeNull(); expect(walkKeptOpen.value).toBe(false); expect(button("Keep the pages")).toBeUndefined();
+    await act(async () => { press("Close"); }); expect(walkKept.value).toBeNull();
+  });
+  it("counts a presenter's page once Portal has confirmed it, and only their own", async () => {
+    settings.value = { labsWalkNotes: true };
+    await start(); shared(1, "https://docs.example/guide", { pending: true }); await act(async () => { press("Share this page"); }); await flush();
+    expect(walkKept.value).toBeNull();
+    shared(1, "https://evil.example/", { by: "u-other" }); await act(async () => { press("Share this page"); }); await flush(); expect(walkKept.value).toBeNull();
+    // Confirmed without a word to the room's listeners: it is read when the walkthrough ends.
+    shared(1, "https://docs.example/guide"); await act(async () => { press("End"); }); await flush();
+    expect(walkKept.value).toMatchObject({ over: true, by: "Asha", pages: [{ url: "https://docs.example/guide", title: "Page 1" }] });
+  });
+  it("starts anew with the next walkthrough, and forgets when switched off", async () => {
+    settings.value = { labsWalkNotes: true };
+    await join(); letIn(); await showStep(1, "https://docs.example/a"); await act(async () => { press("Leave"); }); expect(walkKept.value?.over).toBe(true);
+    follower = fakeFollower(); await join(); expect(walkKept.value).toBeNull();
+    letIn(); await showStep(1, "https://docs.example/b"); expect(walkKept.value?.pages).toHaveLength(1);
+    await act(async () => { settings.value = { labsWalkNotes: false }; }); expect(walkKept.value).toBeNull(); expect(root.textContent).not.toContain("shown");
+  });
 });
