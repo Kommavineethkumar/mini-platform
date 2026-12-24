@@ -134,7 +134,7 @@ export function PanelSwitcher({ c, s }: { c: Controller; s: UiState }) {
                   }}><span class="l"><Icon name="refresh" size={13} />Retry chat list</span></button>
                 </> : !bots.length && !chats.length && <EmptyPanel size="inline" icon={null} title="No chats yet." />}
             </div>
-            <button type="button" role="menuitem" class="mrow" onClick={() => { setOpen(false); openView(c, { view: "main", slot: "full-page", params: cur ? { conversationId: cur.id } : undefined }); }}><span class="l"><Icon name="popout" size={13} />Open in full view</span><span class="s">All chats, branches, the inspector and Bot Studio</span></button>
+            <button type="button" role="menuitem" class="mrow" onClick={() => { setOpen(false); openView(c, { view: "main", slot: "full-page", params: cur ? { conversationId: cur.id } : undefined }); }}><span class="l"><Icon name="popout" size={13} />Open in full view</span><span class="s">Every chat, the details of this one, and your bots</span></button>
           </div>
         </>
       )}
