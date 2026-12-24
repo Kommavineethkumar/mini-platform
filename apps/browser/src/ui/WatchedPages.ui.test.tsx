@@ -10,7 +10,7 @@ const toasts = vi.hoisted(() => [] as { text: string; action?: { label: string; 
 vi.mock("../live", async (real) => ({ ...(await real<object>()), quietToast: (text: string, action?: { label: string; run(): void }) => { toasts.push({ text, ...(action ? { action } : {}) }); } }));
 
 import { pageHtml, watchHost } from "../test-support/watchHost";
-import { startWatch, startWatched, watchAsk, watchLabel, watchTab, watched } from "../watchPages";
+import { loadWatched, startWatch, startWatched, watchAsk, watchLabel, watchTab, watched } from "../watchPages";
 import { watchOffer } from "../watchOfferNow";
 import { LOG_KV } from "../watch/log/log";
 import { WatchedPages } from "./WatchedPages";
@@ -35,7 +35,7 @@ afterEach(() => { stop(); render(null, root); root.remove(); document.body.inner
 
 describe("starting one", () => {
   it("takes away the line that offers to watch that page, and no other", async () => {
-    const offer = (url: string) => ({ tabId: "t", url, title: "Lamp", why: "sold-out" as const, mark: "m", workspace: undefined });
+    const offer = (url: string) => ({ tabId: "t", url, title: "Lamp", why: "soldout" as const, mark: "m", workspace: undefined });
     const choice = { ask: "when it’s back in stock", every: 60, at: null, once: true, rightAway: true, allowModel: false };
     watchOffer.value = offer("https://other.example/page");
     await startWatch({ url: "https://lamp.example/page" }, choice);
@@ -73,6 +73,18 @@ describe("the list", () => {
     await press("Watch again: Hall");
     expect(watched.value).toMatchObject([{ status: "on" }]);
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Pause: Hall");
+  });
+  it("goes on with the keyboard from where all of the finished ones begin", async () => {
+    await show();
+    await act(async () => { for (const n of ["A", "B", "C", "D", "E", "F", "G"]) await add(n, { days: 1 }); });
+    const later = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 3 * 86_400_000);
+    await act(async () => { await host.now.mini.call("browser.watch.tick.v1", {}).catch(() => {}); await loadWatched(); }); await settle();
+    expect(rows()).toHaveLength(5);
+    await press("Show all 7");
+    await act(async () => { await new Promise((r) => setTimeout(r, 40)); });
+    expect(rows()).toHaveLength(7);
+    expect(document.activeElement).toBe(rows()[5]?.querySelector(".lnk"));
+    later.mockRestore();
   });
   it("says that notifications are off only while something is watched", async () => {
     host.now.state.outside = false;
