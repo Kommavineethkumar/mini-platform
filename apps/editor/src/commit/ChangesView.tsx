@@ -22,10 +22,12 @@ import type { GitChanges } from "../gitchanges/useGitChanges";
 import { type PlacesLook, usePlacesIn } from "../pasted/usePlacesIn";
 import { UNDO_TTL_MS } from "../undo";
 import type { CommitHost, CommitState, PutBack, Said } from "./job";
+import { LeftoverAsk, LeftoverLine } from "./LeftoverLine";
 import { branchWord, buttonWord, type Change, commitsWord, type FileDiff, filesWord, firstChange, forgetTicks, heldBy, KIND_WORD, lineAt, locked, MOST_FILES, noteOf, setTicks, tickable, ticked } from "./model";
 import { StoppedBox } from "./StoppedBox";
 import { suggestMessage } from "./suggest";
 import { plainTrouble, type Trouble } from "./trouble";
+import { useLeftovers } from "./useLeftovers";
 import { useCommitState, type ViewMemory } from "./useCommit";
 import "./commit.css";
 
@@ -92,10 +94,10 @@ const Row = memo(function Row({ c, id, here, on, fixed, note, unsaved, looked, o
 });
 
 /** The message and the button. It holds what is typed itself, so the list is not drawn again with every key. */
-function Maker({ host, s, chosen, unsaved, box, go: press, broke, onDone }: { /** Where the box says what is wrong with the message, when a check said so. */ broke?: string; host: CommitHost; s: CommitState; chosen: readonly Change[]; unsaved: readonly string[]; box: RefObject<HTMLTextAreaElement>; go: { current: () => void }; onDone(): void }) {
+function Maker({ host, s, chosen, unsaved, box, go: press, broke, memory, onOpen, onOut, onDone }: { memory: ViewMemory; onOpen(path: string, line: number): void; /** Leave these out of the commit. */ onOut(changes: readonly Change[]): void; /** Where the box says what is wrong with the message, when a check said so. */ broke?: string; host: CommitHost; s: CommitState; chosen: readonly Change[]; unsaved: readonly string[]; box: RefObject<HTMLTextAreaElement>; go: { current: () => void }; onDone(): void }) {
   const [text, setText] = useState(host.message());
   const [ask, setAsk] = useState(false);
-  const id = useId();
+  const id = useId(), left = useLeftovers(host, s, chosen, memory);
   // A message git suggests, or one kept from before, arrives after the first look.
   useEffect(() => host.subscribe(() => setText(host.message())), [host]);
   const late = chosen.filter((c) => unsaved.includes(c.path)).map((c) => c.path);
@@ -104,7 +106,10 @@ function Maker({ host, s, chosen, unsaved, box, go: press, broke, onDone }: { /*
   const go = () => {
     if ((s.busy && s.busy !== "putting") || held || nothing) return;
     if (!text.trim()) { setAsk(true); box.current?.focus(); return; }
-    void host.commit(chosen.map((c) => c.path), text).then((made) => { if (made) onDone(); });
+    if (left.asking) left.again(); else make();
+  };
+  const make = () => {
+    void host.commit(chosen.map((c) => c.path), text, left.check).then((made) => { if (made) { left.done(); onDone(); } });
   };
   press.current = go; // the shortcut works from the whole view
   const hint = ask && !text.trim() ? "Write what changed and why, in a line or two." : held && s.changes.length ? held
@@ -115,11 +120,12 @@ function Maker({ host, s, chosen, unsaved, box, go: press, broke, onDone }: { /*
         onInput={(e) => { const v = e.currentTarget.value; setText(v); setAsk(false); host.setMessage(v); }}
         onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing && !e.repeat) { e.preventDefault(); e.stopPropagation(); go(); } }} />
       {hint && <p id={id} class={`gc-hint${ask && !text.trim() ? " need" : ""}`} role="status">{hint}</p>}
+      {left.asking ? <LeftoverAsk left={left} onOpen={onOpen} onAnyway={() => { left.anyway(); make(); }} /> : <><LeftoverLine left={left} onOpen={onOpen} onOut={(paths) => onOut(chosen.filter((c) => paths.includes(c.path)))} />
       <div class="gc-go">
         <Button kind="primary" disabled={!!s.busy || !!held || nothing} onClick={go}>
           {s.busy === "saving" || s.busy === "committing" ? <><Spinner label="" color="currentColor" /> {s.busy === "saving" ? "Saving…" : "Committing…"}</> : <>{buttonWord(chosen.length, late.length, s.doing)}<Kbd silent>{formatShortcut("Mod+Enter")}</Kbd></>}
         </Button>
-      </div>
+      </div></>}
     </div>
   );
 }
@@ -339,7 +345,7 @@ export function ChangesView({ git, host, memory, unsaved, taken, places, onOpen,
                 <div role="status" class="gc-said">{kept && <div class="gc-send"><span>{undoLine(kept)}</span><Button size="sm" disabled={!!s.busy} onClick={() => void host.undo(kept.id)}>Undo</Button></div>}
                   {answer && <div class={`gc-answer${answer.tone === "note" ? " warn" : ""}`}><p>{answer.tone === "done" && <Icon name="check" size={12} />}<span>{answer.text}</span></p>{output || answer.stopped ? <StoppedBox id={`${id}-stop`} output={output ?? ""} stopped={answer.stopped} here={named} changes={s.changes} ticks={ticks} doing={doing} onGo={(k) => { if (named) places.take(named, "the check", k); }} onAdd={(c) => tick(c, true)} /> : answer.trouble && <Told trouble={answer.trouble} />}</div>}</div>
                 <Send host={host} s={s} />
-                {(changes.length > 0 || doing === "merge") && <Maker host={host} s={s} chosen={chosen} unsaved={unsaved} box={box} go={go} broke={wrong} onDone={() => { paintTicks((t) => { const next = forgetTicks(t, chosen); memory.ticks = next; return next; }); list.current?.focus({ preventScroll: true }); }} />}
+                {(changes.length > 0 || doing === "merge") && <Maker host={host} s={s} chosen={chosen} unsaved={unsaved} box={box} go={go} broke={wrong} memory={memory} onOpen={onOpen} onOut={(c) => tick(c, false)} onDone={() => { paintTicks((t) => { const next = forgetTicks(t, chosen); memory.ticks = next; return next; }); list.current?.focus({ preventScroll: true }); }} />}
               </div>
             </div>
           )}
