@@ -199,7 +199,7 @@ function Form({ scope, draft, place, busy, me, onChange }: { scope: CollabScope;
               </>}
               {s.do === "say" && <>
                 <Field ariaLabel={`The comment${n}`} placeholder="This is ready for you to look at" value={s.text} disabled={busy} onInput={(v) => step(s.key, { text: typedText(v) })} />
-                <Select ariaLabel={`Whom to tell${n}`} value={s.to} options={[{ value: "", label: "Tell nobody in particular" }, ...people.map((p) => ({ ...p, label: `Tell ${p.label}` }))]} disabled={busy} onChange={(to) => step(s.key, { to })} />
+                <Select ariaLabel={`Whom to tell${n}`} value={s.to} options={need(s.to, [{ value: "", label: "Tell nobody in particular" }, ...people.map((p) => ({ ...p, label: `Tell ${p.label}` }))], "Choose who to tell")} disabled={busy} onChange={(to) => step(s.key, { to })} />
               </>}
               {s.do === "label" && <Field ariaLabel={`The label${n}`} placeholder="Needs a look" value={s.label} disabled={busy} onInput={(v) => step(s.key, { label: typedLabel(v) })} />}
               {s.do === "note" && <Field ariaLabel={`Name of the note${n}`} placeholder="Notes on" value={s.title} disabled={busy} onInput={(v) => step(s.key, { title: typedTitle(v) })} />}

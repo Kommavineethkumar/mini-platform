@@ -15,8 +15,11 @@ export function placeOf(raw: unknown): Place {
 
 export type { Do, On } from "@mini/types/teamRules";
 /** `key` is for the list on the screen: two steps may say the same. The fields of another kind of step stay as they were, so changing the kind back loses nothing. */
-export interface StepDraft { key: number; do: Do; title: string; text: string; /** "none", "who" or a person's id. */ for: string; /** A person's id, or "" for nobody. */ to: string; days: string; /** Minutes from midnight. */ at: string; column: string; label: string }
+export interface StepDraft { key: number; do: Do; title: string; text: string; /** "none", "who" or a person's id. */ for: string; /** A person's id, "" for nobody, or `CHOOSE` until somebody is picked. */ to: string; days: string; /** Minutes from midnight. */ at: string; column: string; label: string }
 export interface Draft { on: On; /** The column a task is moved to. */ column: string; /** Whom it is given or handed to: "" is anybody. */ who: string; /** Only a task that has this label: "" is any task. */ label: string; steps: StepDraft[] }
+
+/** Whom a ready-made rule tells is still to say, and the rule cannot be kept before. */
+export const CHOOSE = "?";
 
 let next = 0;
 export const newStep = (kind: Do = "task"): StepDraft => ({ key: ++next, do: kind, title: "", text: "", for: "none", to: "", days: "", at: String(10 * 60), column: "", label: "" });
@@ -109,10 +112,10 @@ export function ideas(place: Place): { title: string; sub: string; draft: Draft 
   return [
     { title: "Keep what is finished at hand", sub: "When a task is finished, put it on the team shelf", draft: first({ do: "shelf" }, { on: "done" }) },
     check
-      ? { title: `Tell somebody when a task needs a look`, sub: `When a task is moved to ${check.name}, tell a teammate`, draft: first({ do: "say", text: "This is ready for you to look at" }, { on: "moved", column: check.id }) }
+      ? { title: `Tell somebody when a task needs a look`, sub: `When a task is moved to ${check.name}, tell a teammate`, draft: first({ do: "say", text: "This is ready for you to look at", to: CHOOSE }, { on: "moved", column: check.id }) }
       : { title: "Have finished work checked", sub: "When a task is finished, add a task for whoever checks it", draft: first({ do: "task", title: "Check it", days: "1" }, { on: "done" }) },
     { title: "Carry out what is decided", sub: "When something is decided in a discussion, add a task for it", draft: first({ do: "task", title: "Carry out", for: "who" }, { on: "decided" }) },
-    { title: "Never miss a new task", sub: "When a task is added, tell whoever sorts them", draft: first({ do: "say", text: "Who takes this one?" }, { on: "added" }) },
-    { title: "Notice what is late", sub: "When a task is late, tell whoever looks after the plan", draft: first({ do: "say", text: "This is late. What does it need?" }, { on: "late" }) },
+    { title: "Never miss a new task", sub: "When a task is added, tell whoever sorts them", draft: first({ do: "say", text: "Who takes this one?", to: CHOOSE }, { on: "added" }) },
+    { title: "Notice what is late", sub: "When a task is late, tell whoever looks after the plan", draft: first({ do: "say", text: "This is late. What does it need?", to: CHOOSE }, { on: "late" }) },
   ];
 }

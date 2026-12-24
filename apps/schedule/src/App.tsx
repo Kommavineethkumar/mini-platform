@@ -3031,9 +3031,9 @@ export function App() {
                 <div class="card-foot">
                   {status === "live" ? <Pill kind="ok" dot>Live now · {timeLeft(v.end - now)}</Pill>
                     : <Pill kind="warn">Starts in {Math.max(1, Math.ceil((v.start - now) / MINUTE))} min</Pill>}
+                  {status !== "upcoming" && lateOf(o)}
                   {stripActs(o)}
                 </div>
-                {status !== "upcoming" && lateOf(o)}
                 {on}
                 {prep && <GetReady key={String(labs.bring)} title={v.title} ready={prep.ready} all={prep.all} last={prep.before} onOpenEvent={() => openOccurrence(o)} current={() => roomFor(o.private) !== null}
                   load={(again) => { if (labs.bring) bring.load(bringTo(o.eventId, o.private, o.repeating, o.day).event, again); }}

@@ -372,7 +372,7 @@ export function NoteEditor({
           ) : (
             <EmptyPanel fill icon="note" level={2}
               title={readOnly ? (notes?.length ? "Pick a note to read" : room?.status === "offline" ? "No cached notes to show" : "No notes here yet") : "Capture a thought"}
-              body={readOnly ? "Notes in this space are view only." : "Open a note from the list, or start from a template."}
+              body={readOnly ? (notes?.length ? "Or find one with Search." : "What your team writes shows up here.") : "Open a note from the list, or start from a template."}
               actions={!readOnly && (<>
                 <Button kind="primary" icon="plus" onClick={() => void startNew()}>New note<Kbd>{formatShortcut("Mod+N")}</Kbd></Button>
                 <StartFromMenu startFrom={startFrom} startKind={startKind} onImport={notes?.length ? files.pick : undefined} templates={templates.menu} />
