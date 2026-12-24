@@ -2,7 +2,7 @@
 // for project managers, workspace admins and org admins (PORTAL_API § Project management, migration 9).
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, DateField, Dialog, Field, IconButton, KV, Pill, Section, SegBar, Select, Sheet, Tabs, TextArea, Who, ago } from "@mini/kit";
+import { Button, DateField, Dialog, Field, IconButton, KV, Pill, RadioGroup, Section, SegBar, Select, Sheet, Tabs, TextArea, Who, ago } from "@mini/kit";
 import * as api from "../portal";
 import { looksLikeSecret } from "../approvalCard";
 import { addHappened, foundAny, happenedWords, healthHint, wordingAsk, whatHappened } from "../checkinDraft";
@@ -472,13 +472,13 @@ function CheckInDialog({ row, tasks, today, lastPosted, onClose, onPosted }: Che
       </div>}
       <fieldset class="portal-fieldset" disabled={busy}>
         <legend class="lbl">Health</legend>
-        <div class="portal-toolbar" role="radiogroup" aria-label="Health">
+        <RadioGroup class="portal-toolbar" label="Health">
           {HEALTH.map((h) => (
             <button key={h} type="button" role="radio" aria-checked={health === h} class="portal-choice" onClick={() => edit({ health: h })}>
               <Pill kind={HEALTH_KIND[h]} dot>{HEALTH_LABEL[h]}</Pill>
             </button>
           ))}
-        </div>
+        </RadioGroup>
         {hint && <div class="hint">{hint}</div>}
       </fieldset>
       <Field label="Title" disabled={busy} value={title} onInput={title => edit({ title })} onCompositionStart={() => startText("title")} onCompositionEnd={text => finishText("title", text)} placeholder="Optional, for example Beta shipped" error={show ? errors.title : undefined} />
