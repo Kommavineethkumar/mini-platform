@@ -3,15 +3,15 @@
 import { Button, Empty, Field, Icon, Sheet, Skeleton } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
 import type { Recipe } from "../core";
+import { searchRecipes } from "../gallery";
 import { AppTiles, type CatalogueStatus } from "./parts";
 
 /** From this many on there is a search. */
 const SEARCH_FROM = 7;
 
-/** The recipes to choose from: the person's own first, each group as the gallery has it, and only those that mention `q`. */
+/** The recipes to choose from: the person's own first, and only those the gallery's search finds for `q`. */
 export function choices(recipes: readonly Recipe[], q = ""): Recipe[] {
-  const words = q.trim().toLowerCase();
-  const fits = words ? recipes.filter((r) => `${r.title} ${r.description}`.toLowerCase().includes(words)) : recipes;
+  const fits = q.trim() ? searchRecipes(recipes, q) : recipes;
   return [...fits.filter((r) => !r.builtin), ...fits.filter((r) => r.builtin)];
 }
 
