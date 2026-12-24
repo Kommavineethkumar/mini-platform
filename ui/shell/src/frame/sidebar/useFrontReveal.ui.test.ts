@@ -58,6 +58,20 @@ it("shows the row in use of an app with more rows than fit", async () => {
   expect(nav().scrollTop).toBe(41 * ROW - VIEW);
 });
 
+it("shows the row in use of an app whose rows scroll in a box of their own", async () => {
+  await front("n");
+  // The Browser's rows take 5 rows of room now: rows 2 to 6 of the list, scrolling inside.
+  act(() => { focusedId.value = "b"; }); lay();
+  nav().scrollTop = 0;
+  const box5 = root.querySelector(".sb-appitems") as HTMLElement, last = box5.lastElementChild as HTMLElement;
+  Object.defineProperties(box5, { scrollHeight: { value: 40 * ROW }, clientHeight: { value: 5 * ROW } });
+  box5.getBoundingClientRect = () => box(ROW, 6 * ROW);
+  last.getBoundingClientRect = () => box(40 * ROW - box5.scrollTop, 41 * ROW - box5.scrollTop);
+  await frames();
+  expect(box5.scrollTop).toBe(35 * ROW);
+  expect(nav().scrollTop).toBe(0);
+});
+
 it("leaves the list alone while a search is typed", async () => {
   const f = document.createElement("div"); f.className = "sb-filter"; f.innerHTML = "<input>"; root.append(f);
   (f.firstChild as HTMLElement).focus();
