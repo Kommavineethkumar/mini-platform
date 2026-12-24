@@ -1,9 +1,11 @@
 // A sheet written as a whole file: what a new table is saved as, and the copy of a workbook that rows can be taken out of. Files
 // that exist are saved by csv.ts and xlsxSave.ts, which change only what was typed.
 
-import type { FileSheet } from "../types";
+import type { FileSheet, Raw } from "../types";
+import { formulasOf, whyValues } from "../work/formula";
 import { makeFormat, toSerial } from "./formats";
 import { cannotSave, EXCEL_CHARS } from "./limits";
+import { TypedSheet } from "./sheet";
 import { readNumber } from "./values";
 import { Work } from "./work";
 import { escapeAttr, escapeCell, lettersOf } from "./xml";
@@ -14,7 +16,8 @@ function kept(sheet: FileSheet): { cols: number[]; rows: number[] } {
   const seen = new Set<number>(), rows: number[] = [];
   for (let r = 0; r < sheet.rows; r++) {
     let any = false;
-    for (let c = 0; c < sheet.columns.length; c++) if (sheet.text(r, c).trim()) { any = true; seen.add(c); }
+    // A result alone ("Missing" where nothing is filled in) makes no row.
+    for (let c = 0; c < sheet.columns.length; c++) if (sheet.text(r, c).trim()) { any ||= !sheet.columns[c]?.work; seen.add(c); }
     if (any) rows.push(r);
   }
   return { cols: sheet.columns.map((_, c) => c).filter((c) => seen.has(c) || !sheet.columns[c]?.unnamed), rows };
@@ -73,12 +76,27 @@ export async function xlsxBytes(sheet: FileSheet, name: string): Promise<Uint8Ar
     if (text.length > EXCEL_CHARS) throw cannotSave("A cell of an Excel file holds up to 32,767 characters. Shorten this text, or save the table as CSV.");
     return `<c r="${at}"${style ? ` s="${style}"` : ""} t="inlineStr"><is><t xml:space="preserve">${escapeCell(text)}</t></is></c>`;
   };
+  /** What will stand in a cell, as a formula sees it. */
+  const raw = (r: number, c: number): Raw => {
+    const text = sheet.text(r, c), key = sheet.key(r, c), kind = sheet.columns[c]?.kind;
+    if (sheet.columns[c]?.work && sheet instanceof TypedSheet) return sheet.value(r, c);
+    return !text.trim() ? null : key !== null && kind === "number" ? numberCell(text, key).value : key !== null && kind === "date" ? dateCell(text, key)?.value ?? text : kind === "yesno" && /^(?:true|false)$/i.test(text.trim()) ? /^t/i.test(text.trim()) : text;
+  };
+  const cells = { column: (c: number) => sheet.columns[c], key: (r: number, c: number) => sheet.key(r, c), text: (r: number, c: number) => sheet.text(r, c) };
+  const works = new Map(cols.flatMap((c) => { const w = sheet.columns[c]?.work; return w && whyValues(w, cells, raw, rows) === null ? [[c, formulasOf(w, cells, { letters: (x) => lettersOf(cols.indexOf(x)), first: 2, last: rows.length + 1 })] as const] : []; }));
+  /** The cell of a column that works itself out. */
+  const result = (at: string, r: number, c: number, line: number, now: TypedSheet): string => {
+    const says = works.get(c), v = now.value(r, c), style = typeof v === "number" ? styleOf(now.code(c)) : 0, f = says ? `<f>${escapeCell(says(line))}</f>` : "";
+    if (!f && typeof v !== "number") return v === null ? "" : words(at, v);
+    return `<c r="${at}"${style ? ` s="${style}"` : ""}${typeof v === "number" ? "" : ' t="str"'}>${f}<v>${typeof v === "string" ? escapeCell(v) : v ?? ""}</v></c>`;
+  };
   const out = [`<row r="1">${cols.map((c, i) => words(`${lettersOf(i)}1`, sheet.columns[c]?.name ?? "", 1)).join("")}</row>`];
   for (const [i, r] of rows.entries()) {
     const line = i + 2;
     if ((i & 511) === 511 && work.due()) await work.rest(0);
     out.push(`<row r="${line}">${cols.map((c, k) => {
       const text = sheet.text(r, c), key = sheet.key(r, c), kind = sheet.columns[c]?.kind, at = `${lettersOf(k)}${line}`;
+      if (sheet.columns[c]?.work && sheet instanceof TypedSheet) { widths[k] = Math.max(widths[k] ?? 0, Math.min(60, text.length)); return result(at, r, c, line, sheet); }
       if (!text.trim()) return "";
       widths[k] = Math.max(widths[k] ?? 0, Math.min(60, text.length));
       const cell = key === null ? null : kind === "number" ? numberCell(text, key) : kind === "date" ? dateCell(text, key) : null;

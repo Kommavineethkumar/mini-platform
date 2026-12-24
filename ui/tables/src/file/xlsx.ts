@@ -10,8 +10,8 @@ import { readWhen } from "./values";
 import type { Work } from "./work";
 import { type Attrs, cellText, inside, type Range, rangeOf, tags } from "./xml";
 import { Cells, ERROR, NONE, NUMBER, OWN, peekCell, SHARED, type Styles, UNKNOWN, XlsxCells, YESNO } from "./xlsxCells";
-import { saveBook } from "./xlsxSave";
 import { reshape } from "./xlsxShape";
+import { saveWorked, tooLong, worksIn } from "./xlsxWorks";
 import { Zip } from "./zip";
 
 /** Unpacked. A sheet is read as it is unpacked and not kept, the shared words are. */
@@ -229,11 +229,12 @@ export class Book {
     const notes = [...leftOut(over, wider), ...passedOver(head < 0 ? from : head)];
     if (hidden.length) notes.push(hidden.length === 1 ? "One row that is hidden in the file is shown here." : `${hidden.length.toLocaleString("en-US")} rows that are hidden in the file are shown here.`);
     if (cells.unknown) notes.push("Some cells are worked out by formulas that have no result yet. Open the file in Excel and save it to see them.");
-    else if (this.stale && cells.formulaCols.size) notes.push("Some cells are worked out by formulas and may be out of date. Open the file in Excel and save it to bring them up to date.");
+    const before = notes.length;
     if (source.rows > 1 && !over && totalsRow(source, tables)) notes.push("The last row adds up the ones above it, so a total of all rows counts them twice.");
     if (isProtected) notes.push("This sheet is protected in Excel, so most of it can't be changed here.");
     work.part(0.85, 1);
-    const sheet = await openSheet(source, at.name, work, this.dayFirst, notes, !over && !wider);
+    const open = await openSheet(source, at.name, work, this.dayFirst, notes, !over && !wider), sheet = open.whole ? await worksIn(open, source, work) : open;
+    if (!cells.unknown && this.stale && sheet.foreign) notes.splice(before, 0, "Some cells are worked out by formulas and may be out of date. Open the file in Excel and save it to bring them up to date.");
     work.say(1);
     return { sheet, cells: source, tables, more: over, wider, protected: isProtected };
   }
@@ -299,11 +300,13 @@ export async function openXlsx(bytes: Uint8Array, work: Work, dayFirst: boolean)
     sheet: async (index): Promise<FileSheet> => (await book.sheet(index)).sheet,
     refuses: async (change) => {
       if (!book.sheets[change.sheet]) return "This file has no such sheet.";
+      const no = tooLong(await book.sheet(change.sheet), change);
+      if (no) return no;
       try { await reshape(book, change, work.quiet(), true); return null; } catch (e) { if (e instanceof TableError && e.code === "cannot-save") return e.message; throw e; }
     },
     save: (changes) => {
       if (changes.some((c) => !book.sheets[c.sheet])) return Promise.reject(cannotSave("This file has no such sheet."));
-      return saveBook(book, changes, work.quiet());
+      return saveWorked(book, changes, work.quiet());
     },
   };
 }
