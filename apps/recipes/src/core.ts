@@ -192,6 +192,8 @@ export interface Routine {
   ranOnce?: number;
   /** "when-needed": only when a run did not finish or found what it was to tell (tellWhen.ts). */
   notify: "toast" | "island" | "when-needed" | "none";
+  /** While the daily summary is on (dailySummary.ts): "now" for one that still tells the person at each run. */
+  tell?: "now";
   /** Actions it may run without asking (a subset of the recipe's). Empty: all of the recipe's. */
   allow: string[];
   enabled: boolean;
@@ -251,6 +253,8 @@ export interface RunRecord {
   note?: string;
   /** When a deferred run will be tried again (unix ms). */
   retryAt?: number;
+  /** It went well and still waits for the person (an answer the bot's rules keep for them). */
+  waits?: true;
   /** The person stopped it (a recipe note's Stop): the steps after the one running did not run. */
   stopped?: boolean;
   /** What "Undo this run" took back, and what it left and why (runUndo.ts). */
@@ -1376,7 +1380,7 @@ export type RecipesActions = {
   "recipes.events.wanted.v1": { input: Record<string, never>; output: { events: string[] } };
   /** Register a stored routine with the host again. Without an id: read Schedule again for the routines that wait for an event on it. */
   "recipes.routine.arm.v1": { input: { id?: string }; output: { armed: boolean } };
-  "recipes.routine.fire.v1": { input: { routineId: string; manual?: boolean; deferred?: boolean; scheduledFor?: number; calendarRefresh?: boolean; alone?: boolean; /** Set by the host: the files that arrived in the folder it watches (whenFire.ts `fileFacts`). */ event?: Record<string, unknown> }; output: RunRecord };
+  "recipes.routine.fire.v1": { input: { routineId: string; manual?: boolean; deferred?: boolean; scheduledFor?: number; calendarRefresh?: boolean; summary?: boolean; alone?: boolean; /** Set by the host: the files that arrived in the folder it watches (whenFire.ts `fileFacts`). */ event?: Record<string, unknown> }; output: RunRecord };
   "recipes.routines.list.v1": { input: Record<string, never>; output: { routines: (Routine & { history: RunRecord[] })[] } };
   "recipes.routine.list.v1": { input: Record<string, never>; output: { routines: (Routine & { history: RunRecord[] })[] } };
   "recipes.routine.create.v1": { input: RoutineCreateInput; output: { routine: Routine; schedule?: unknown; timeZone: { offsetMinutes: number; source: TzSource; zone?: string }; note?: string; undo?: RecipesUndo } };

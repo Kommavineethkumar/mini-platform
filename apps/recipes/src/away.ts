@@ -58,9 +58,9 @@ export function awaySince<R extends AwayRoutine>(routines: readonly R[], since: 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
 /** "Since you last looked: 5 runs, 1 needs a look". */
-export function awayTitle(a: Away, first: boolean): string {
+export function awayTitle(a: Away, first: boolean, /** The daily summary asked for this time by name. */ from?: string): string {
   const look = a.look ? `, ${a.look} ${a.look === 1 ? "needs" : "need"} a look` : "";
-  return `${first ? "In the last day" : "Since you last looked"}: ${a.more ? "at least " : ""}${plural(a.runs, "run")}${look}`;
+  return `${from ? `Since ${from}` : first ? "In the last day" : "Since you last looked"}: ${a.more ? "at least " : ""}${plural(a.runs, "run")}${look}`;
 }
 
 /** "Ran 5 min ago", "Ran 3 times, last 5 min ago". */

@@ -2311,6 +2311,8 @@ export function handleEvent(ev: MiniEvent) {
         ...(ev.tone === "error" ? { icon: "warn" as const } : {}),
         // The host says which app raised it (no pane); its action is that app's own Undo only when it names one.
         ...(from ? { source: { app: from } } : {}),
+        // One of several lines (a day's summary) takes longer to read.
+        ...(text.includes("\n") ? { ttl: 15_000 } : {}),
         ...(undo?.action ? { undo: true } : {}),
         onAction: label ? () => {
           if (undo?.action) api.invoke({ action: undo.action, input: undo.input }).catch((e) => failToast(e));

@@ -110,6 +110,8 @@ import { NOT_HERE, RETRY_WAITS, RUN_LIMIT_MS, failNote, failRule, goesOn, missin
 import { SKIP_MAX_DAYS, nextRunOf, skipping } from "./skip";
 import { todayWords } from "./away";
 import { CHAT_BUSY, RAN_ALREADY, WHEN_NEEDED, tellAsked, tellAtFirst, tells } from "./tellWhen";
+import { finishedWell } from "./dailySummary";
+import { gather, tellSummary } from "./dailySummaryRun";
 import { isOnce, onceDone, onceMissedWords, onceOver, overProblem } from "./once";
 import { EACH_ASKS, NOTHING_TO_DO, eachAsks, needOf, needsRun } from "./stepEach";
 import { gateStep } from "./stepGate";
@@ -314,7 +316,7 @@ async function fireHeartbeat(ctx: WorkerCtx, routine: Routine, id: string, start
     // the host delivered this window again (Mini stopped before it wrote down that it ran): the bot ran it, or it waits, once
     if (r?.duplicate || r?.status === "duplicate") return { rec: done("skipped", RAN_ALREADY) };
     const text = (r?.text ?? "").slice(0, 20_000);
-    if (r?.resultsHeld) return { rec: done("ok", "Ran. The bot's rules keep its answer for you in Agent.") };
+    if (r?.resultsHeld) return { rec: done("ok", "Ran. The bot's rules keep its answer for you in Agent.", { waits: true }) };
     const line = text.replace(/\s+/g, " ").trim().slice(0, 160);
     if (r?.status === "stopped") return { rec: done("partial", line ? `The run stopped early: ${line}` : "The run stopped early.", { text }) };
     return { rec: done("ok", line || "Continued the chat.", { text }) };
@@ -626,7 +628,7 @@ async function fireForFiles(ctx: WorkerCtx, routine: Routine, facts: EventFacts,
   const total = Math.max(facts.count ?? 0, files.length);
   const all = filesRan(runs, total);
   const rec: RunRecord = { ...(runs.at(-1) as RunRecord), ...all, at: started, durationMs: Date.now() - started };
-  await notify(ctx, routine.notify, rec, routine.label);
+  await say(ctx, routine, rec, again);
   if (all.status === "error" && !again) throw Object.assign(new Error(all.summary), { code: "upstream_error", detail: { routine: routine.id } });
   return { ...rec, runs };
 }
@@ -777,7 +779,11 @@ async function fireRoutine(ctx: WorkerCtx, id: string, f: Firing = {}): Promise<
   // A note routine's runs show in the note's Recent runs too, beside the ones the person ran from the note.
   if (routine.note) await remember(ctx, KEY.noteRuns + routine.note.noteId, out).catch((e: unknown) => ctx.log("note run not kept", errText(e)));
   if (!isHeartbeat(routine)) await publishSidebar(ctx);
-  if (!held && !f.quiet && (!watch || (watch.changed && !watch.told))) await notify(ctx, routine.notify, !manual && isOnce(routine) ? { ...out, summary: `${out.summary.replace(/\.$/, "")}. It was to run once, so it is off now.` } : out, routine.label, !!watch);
+  if (!held && !f.quiet && (!watch || (watch.changed && !watch.told))) {
+    const said = !manual && isOnce(routine) ? { ...out, summary: `${out.summary.replace(/\.$/, "")}. It was to run once, so it is off now.` } : out;
+    // A page that changed is what the person asked to hear about, so it does not wait; nor does a run they pressed for.
+    await say(ctx, routine, said, (manual && !event) || !!f.again || !!watch, !!watch);
+  }
   // The host counts the runs it starts for files. A press of "Run again" does not count toward pausing it.
   if (event && !selfPaused && !f.again && routine.when?.on !== "file") selfPaused = await countEventRun(ctx, id, out);
   if (!manual) selfPaused = (await afterScheduledFire(ctx, id, out, { reregister: !deferredRetry, held, slot })) || selfPaused;
@@ -1378,10 +1384,15 @@ async function remember(ctx: WorkerCtx, key: string, rec: RunRecord) {
   await kv.set(ctx, key, lettingGo(key === KEY.recent ? keepRuns(runs) : runs.slice(0, MAX_HISTORY), Date.now()));
 }
 
+/** Tell of a run: now, or in the day's one message if the person chose that and nothing in this run needs them (dailySummary.ts). */
+async function say(ctx: WorkerCtx, routine: Routine, rec: RunRecord, atOnce: boolean, news = false): Promise<void> {
+  if (atOnce || !(await gather(ctx, routine, rec))) await notify(ctx, routine.notify, rec, routine.label, news);
+}
+
 async function notify(ctx: WorkerCtx, how: Routine["notify"], rec: RunRecord, label: string, news = false) {
   const ok = rec.status === "ok" || rec.status === "handoff";
   // A run that went on without a step, as it was told to, did finish.
-  const finished = ok || (rec.status === "partial" && !runFailed(rec) && rec.steps.some((s) => s.passedOver || s.times));
+  const finished = finishedWell(rec);
   if (!tells(how, rec, finished, news)) return;
   const text = finished ? `${label}: ${rec.summary}` : `${label} did not finish: ${rec.summary.replace(/^Failed: /, "")}`;
   try {
@@ -1750,6 +1761,11 @@ export default defineWorker<RecipesActions>({
     const host = ctx.actor.kind === "app" && ctx.actor.appId === RECIPES_ID;
     const window = host && typeof input?.scheduledFor === "number" && Number.isFinite(input.scheduledFor) ? Math.floor(input.scheduledFor) : undefined;
     const id = String(input?.routineId ?? "");
+    if (input?.summary === true) {
+      if (!host) throw Object.assign(new Error("Only Recipes tells the daily summary."), { code: "forbidden" });
+      await tellSummary(ctx, input.calendarRefresh === true);
+      return { id: newId("run"), recipeId: "", at: Date.now(), durationMs: 0, via: "schedule", status: "skipped", summary: "The daily summary.", steps: [] };
+    }
     if (host && window !== undefined && input.calendarRefresh === true) {
       const routine = await kv.get<Routine>(ctx, KEY.routine + id);
       if (routine?.enabled && isZoned(routine.schedule)) await calendarRefresh(ctx, routine);

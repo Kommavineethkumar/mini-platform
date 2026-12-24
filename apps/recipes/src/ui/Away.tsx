@@ -5,7 +5,7 @@ import { Button, Icon, IconButton, ago } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { type Away as AwayNews, type AwayRow, FIRST_LOOK_MS, awayOpen, awaySince, awayTimes, awayTitle, awayWords } from "../away";
-import { type RunRecord, deviceTzOffset, formatWhen } from "../core";
+import { type RunRecord, deviceTzOffset, formatWhen, midLine } from "../core";
 import { type Listing, canUndo, didOf } from "../runDid";
 import type { RoutineRow } from "./api";
 import { RunDid, RunDidFold } from "./RunDid";
@@ -17,16 +17,16 @@ const SEEN_AFTER_MS = 1_500;
 /** What shows before "Show N more". Everything that needs a look always shows. */
 const SHOWN = 4;
 
-export interface AwayApi { news: AwayNews<RoutineRow> | null; first: boolean; dismiss: () => void }
+export interface AwayApi { news: AwayNews<RoutineRow> | null; first: boolean; dismiss: () => void; /** Shown from a time of its own (the daily summary's), and the way to ask for one. */ from?: number; showSince: (at: number) => void }
 
 /** `showing`: the Routines tab is on screen. What was seen stays until the person leaves the tab or Mini. */
-export function useAway(rows: RoutineRow[] | null, showing: boolean): AwayApi {
-  const [since, setSince] = useState<{ at: number; first: boolean } | null>(null);
+export function useAway(rows: RoutineRow[] | null, showing: boolean, /** From when, if a link asks (../dailySummary.ts). */ asked?: number): AwayApi {
+  const [since, setSince] = useState<{ at: number; first: boolean; from?: true } | null>(asked === undefined ? null : { at: asked, first: false, from: true });
   const seen = useRef(0);
   const [onScreen, setOnScreen] = useState(() => mini.visible !== false);
   useEffect(() => {
     let live = true;
-    const start = (at: unknown) => { if (live) setSince(typeof at === "number" && Number.isFinite(at) ? { at, first: false } : { at: Date.now() - FIRST_LOOK_MS, first: true }); };
+    const start = (at: unknown) => { if (live) setSince((now) => now ?? (typeof at === "number" && Number.isFinite(at) ? { at, first: false } : { at: Date.now() - FIRST_LOOK_MS, first: true })); };
     let kept: Promise<unknown>;
     try { kept = Promise.resolve(mini.kv.get<unknown>(LOOKED_KEY)); } catch { return; }
     // Not readable: better nothing than telling old runs as new.
@@ -45,7 +45,7 @@ export function useAway(rows: RoutineRow[] | null, showing: boolean): AwayApi {
   const leave = () => { const at = seen.current; if (at) setSince((s) => (s && at > s.at ? { at, first: false } : s)); };
   useEffect(() => { if (!showing || !onScreen) leave(); }, [showing, onScreen]);
   useEffect(() => mini.onActive(setOnScreen), []);
-  return { news, first: !!since?.first, dismiss: () => { if (upTo !== undefined) { keep(upTo); leave(); } } };
+  return { news, first: !!since?.first, ...(since?.from ? { from: since.at } : {}), showSince: (at) => setSince({ at, first: false, from: true }), dismiss: () => { if (upTo !== undefined) { keep(upTo); leave(); } } };
 }
 
 interface Props {
@@ -66,7 +66,7 @@ export function Away({ away, actions, refresh, button }: Props) {
   return (
     <section class="rc-away mini-settle-sm" aria-labelledby={title} data-testid="away">
       <div class="aw-head">
-        <h2 class="aw-title" id={title}>{awayTitle(news, away.first)}</h2>
+        <h2 class="aw-title" id={title}>{awayTitle(news, away.first, away.from === undefined ? undefined : midLine(formatWhen(away.from, deviceTzOffset(), Date.now())))}</h2>
         <IconButton icon="x" size={14} label="Dismiss" onClick={() => { away.dismiss(); }} />
       </div>
       <ul class="aw-rows">{shown.map((row) => <Line key={row.routine.id} row={row} actions={actions} refresh={refresh} button={button} />)}</ul>

@@ -52,6 +52,8 @@ import { canUndo } from "../runDid";
 import { RoutineOffers, StartsFold } from "./RoutineOffers";
 import { Away, useAway } from "./Away";
 import { SkipRuns } from "./SkipRuns";
+import { readSince } from "../dailySummary";
+import { DailySummaryDialog, SummaryLine, useDailySummary } from "./DailySummary";
 import { type RoutineStart, readInputs, readRoutineStart } from "../offer";
 import { withIntentThing } from "./intentThing";
 import { useOnlyOne } from "./onlyOne";
@@ -79,7 +81,7 @@ type Panel =
   | { kind: "heartbeat"; routineId?: string; chat?: string; bot?: boolean; label?: string; prompt?: string; schedule?: string; mode?: Mode };
 
 /** What another app (Bot Studio, the Portal, the Agent's run view) hands over when it opens Recipes. */
-type Params = { inputs?: Record<string, string>; recipeId?: string; /** With `recipeId`: its new-routine sheet, filled in (../offer.ts). Nothing is saved until the person presses Save. */ routine?: unknown; tab?: Tab; routineId?: string; /** The run to show in that routine's history (a finished routine's message). */ runId?: string; conversationId?: string; bot?: boolean; label?: string; prompt?: string; schedule?: string; mode?: unknown; /** From this app's own views: a kept draft to go on with, or a new recipe. */ draft?: string; edit?: "new"; /** "Run a recipe on this" (../forThing.ts): the thing on screen in another app. */ forThing?: unknown };
+type Params = { inputs?: Record<string, string>; recipeId?: string; /** With `recipeId`: its new-routine sheet, filled in (../offer.ts). Nothing is saved until the person presses Save. */ routine?: unknown; tab?: Tab; routineId?: string; /** The run to show in that routine's history (a finished routine's message). */ runId?: string; conversationId?: string; bot?: boolean; label?: string; prompt?: string; schedule?: string; mode?: unknown; /** From this app's own views: a kept draft to go on with, or a new recipe. */ draft?: string; edit?: "new"; /** "Run a recipe on this" (../forThing.ts): the thing on screen in another app. */ forThing?: unknown; /** From the daily summary's message: from when its runs count. */ since?: unknown };
 type BotPreset = { chat: string; bot?: boolean; label?: string; prompt?: string; schedule?: string; mode?: Mode };
 const botPreset = (p: Params & { conversationId: string }): BotPreset => ({
   chat: p.conversationId, bot: p.bot, label: p.label, prompt: p.prompt, schedule: p.schedule,
@@ -148,7 +150,11 @@ export function App() {
   const week = useRoutineWeek(open, setOpen, tabPanel);
   const runDetail = useLab("labsRunDetail");
   const canWait = useLab("labsWhen");
-  const away = useAway(d.routines, tab === "routines");
+  const away = useAway(d.routines, tab === "routines", readSince(params.since, Date.now()));
+  const showSince = useRef(away.showSince);
+  showSince.current = away.showSince;
+  const summary = useDailySummary();
+  const [showSummary, setShowSummary] = useState(false);
   // Labs, "Share a recipe as a file": opening one, from More or by a drop on the gallery.
   const files = useRecipeFiles({
     ready: tab === "recipes" && panel.kind === "none", recipes: d.recipes ?? [],
@@ -242,6 +248,8 @@ export function App() {
         setPanel((current) => current.kind === "detail" ? { ...current, inputs: a.inputs } : current);
       }
       if (c?.name === "view.params" && a.tab) setTab(a.tab);
+      const since = c?.name === "view.params" ? readSince(a.since, Date.now()) : undefined;
+      if (since !== undefined) { showSince.current(since); void refresh.current(); }
       if (c?.name === "view.params" && a.routineId) { setOpen(a.routineId); if (a.runId) { setShownRun(a.runId); void refresh.current(); } }
       if (c?.name === "toast.action" && (c.args as { action?: unknown } | undefined)?.action === UNDO) void undoRef.current();
     });
@@ -391,6 +399,7 @@ export function App() {
           {headMenu && (
             <Popover x={headMenu.x} y={headMenu.y} width={HEAD_MENU_WIDTH} label="More" onClose={() => setHeadMenu(null)}>
               <MenuItem icon="agent" onClick={() => { setHeadMenu(null); setPanel({ kind: "heartbeat" }); }}>Continue a chat on a schedule…</MenuItem>
+              {!!d.routines?.length && <MenuItem icon="bell" onClick={() => { setHeadMenu(null); setShowSummary(true); }}>Daily summary…</MenuItem>}
               {anyDeleted && <MenuItem icon="clock" onClick={() => { setHeadMenu(null); setShowDeleted(true); }}>Recently deleted…</MenuItem>}
               {files.on && <MenuItem icon="upload" onClick={() => { setHeadMenu(null); files.choose(); }}>Open a recipe file…</MenuItem>}
             </Popover>
@@ -417,6 +426,7 @@ export function App() {
             </>
           ) : (<>
             {team?.phase === "open" && d.recipes && d.routines && !d.routineError && <RunsToTell team={team} recipes={d.recipes} routines={d.routines} />}
+            {!!d.routines?.length && <SummaryLine s={summary} onChange={() => setShowSummary(true)} />}
             {week.on && !!d.routines?.length && <RoutineViewSwitch week={week} />}
             {week.view === "week" && d.routines?.length ? (<>
               <Away away={away} actions={d.actions} refresh={d.refresh} button={(r) => ({ label: "Show in list", icon: "right", press: () => week.openInList(r.id) })} />
@@ -486,6 +496,7 @@ export function App() {
           actions={d.actions} installed={d.installed} catalogue={d.catalogue} onHeld={onHeld} onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} />
       )}
       {team && sharingNow && <ShareResultDialog key={sharingNow.run.id} team={team} recipe={sharingNow.recipe} run={sharingNow.run} onDone={() => setSharing(null)} />}
+      {showSummary && <DailySummaryDialog s={summary} rows={d.routines ?? []} onClose={() => setShowSummary(false)} onChanged={() => void d.refresh()} />}
       {showDeleted && <RecentlyDeleted onClose={() => setShowDeleted(false)} onPutBack={() => void d.refresh()} />}
     </div>
   );

@@ -473,6 +473,10 @@
             "type": "integer",
             "description": "Set by the host for a durable heartbeat or calendar schedule: the window it was due for (unix ms)."
           },
+          "summary": {
+            "type": "boolean",
+            "description": "Tell the daily summary instead of running a routine. Only the host's schedule for Recipes."
+          },
           "calendarRefresh": {
             "type": "boolean",
             "description": "Set by the host when it needs more future dates. Refreshes the schedule without running the routine."

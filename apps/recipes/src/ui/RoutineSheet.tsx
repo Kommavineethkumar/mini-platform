@@ -22,7 +22,8 @@ import { AppTiles, type CatalogueStatus, EventTrigger, RunResult } from "./parts
 import type { RoutineStart } from "../offer";
 import { RunBeside } from "./Runners";
 import type { Team } from "./useTeam";
-import { WHEN_NEEDED, tellAtFirst, tellChoices } from "../tellWhen";
+import { WHEN_NEEDED, tellAtFirst } from "../tellWhen";
+import { type Telling, WhenDone } from "./WhenDone";
 import { ScheduleFields, ScheduleMoreControls, tzName, useActiveSheet, useScheduleFields } from "./scheduleFields";
 import { StartNote } from "./RoutineOffers";
 import { scheduleWords, startWords } from "../routineWords";
@@ -58,9 +59,10 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, ready, onKe
   const [cooldown, setCooldown] = useState(String(routine?.cooldownSec ?? (start?.event ? eventCooldown(start.event) : 30)));
   const [when, setWhen] = useState<WhenKind>(routine?.schedule.kind === "event" || ready || (!routine && start?.event) ? "event" : "schedule");
   // Until one is chosen it follows what starts the routine: one for an event speaks only when it needs the person.
-  const [chosen, setNotify] = useState<Routine["notify"] | undefined>(routine?.notify);
+  const [chosen, setTelling] = useState<Telling | undefined>(routine && { notify: routine.notify, ...(routine.tell ? { tell: routine.tell } : {}) });
   const setting = mini.isReady ? mini.settings.notify : undefined;
-  const notify = chosen ?? tellAtFirst(setting, when === "event");
+  const telling: Telling = chosen ?? { notify: tellAtFirst(setting, when === "event") };
+  const { notify } = telling;
   const [fill, setFill] = useState<Record<string, string>>(() => (from || !start?.event ? fillFor(from && eventOf(from), recipe.inputs, from?.eventInputs) : start.after ? suggestedFill(start.event, recipe.inputs, initialValues(recipe, presetInputs), handsOn(firstRecipe(start.after, recipes, routines))) : fillFor(start.event, recipe.inputs, start.eventInputs)));
   const [respectFocus, setRespectFocus] = useState(routine?.respectFocus === true);
   const [bot, setBot] = useState<{ id: string; title: string }>({ id: routine?.botTrigger?.botId ?? "", title: routine?.botTrigger?.botTitle ?? "" });
@@ -114,7 +116,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, ready, onKe
   const pickKind = (on: On) => { setFill(suggestedFill(eventFor(on, trigger), recipe.inputs, currentValues.current)); setError(null); };
   const [ran, setRan] = useState<RoutineRow["history"][number] | null>(null);
   // Changed: differs from what opened or was saved last. Inputs typed in the recipe and brought here count as typed; what a link filled in does not.
-  const wordsWith = (inputs: Record<string, string>) => JSON.stringify([label, kind, every, unit, at, days, cron, sched.cal.words, catchUp, trigger, cooldown, notify, respectFocus, bot, botEvent, botSend, allow, inputs, when, fill, trigger === FINISHED ? after : null, ...(canWait ? wait.all : [])]);
+  const wordsWith = (inputs: Record<string, string>) => JSON.stringify([label, kind, every, unit, at, days, cron, sched.cal.words, catchUp, trigger, cooldown, telling, respectFocus, bot, botEvent, botSend, allow, inputs, when, fill, trigger === FINISHED ? after : null, ...(canWait ? wait.all : [])]);
   const words = wordsWith(values);
   const [asSaved, setAsSaved] = useState(() => wordsWith(initialValues(recipe, routine?.inputs ?? (start ? presetInputs : undefined))));
   useHeld(busy !== null || words !== asSaved, onHeld);
@@ -195,7 +197,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, ready, onKe
       tzOffsetMinutes: tz,
       ...(botTrigger ? { botTrigger } : {}),
       ...(Object.keys(taken).length ? { eventInputs: taken } : {}),
-      notify,
+      ...telling,
       allow: keptAllow(),
       enabled: routine?.enabled ?? true,
       createdAt: saved?.createdAt ?? now,
@@ -302,7 +304,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, ready, onKe
             {bot.id && <Field label="Event" value={botEvent} onInput={setBotEvent} placeholder={ROUTINE_EVENT} mono />}
             {bot.id && recipe.inputs.map((i) => <Checkbox key={i.name} checked={botSend.includes(i.name)} label={`Send ${i.label || i.name}`} sub={`{{${i.name}}}`} onChange={(v) => setBotSend((c) => (v ? [...new Set([...c, i.name])] : c.filter((x) => x !== i.name)))} />)}
           </div>
-          <Select<Routine["notify"]> label="When done" value={notify} onChange={setNotify} options={tellChoices(notify, setting)} />
+          <WhenDone value={telling} setting={setting} onChange={setTelling} />
 
           {choices.length > 0 && (
             <div class="rc-group">

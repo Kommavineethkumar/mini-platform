@@ -26,6 +26,7 @@ import { TideLine } from "./TideLine";
 import { EXPIRY_SOON_MS, EXPIRY_WATCH_MS, clearSnoozes, expiryOf, expiryText, snoozeLabel, snoozeRequest, snoozeState, snoozedRequests, waitText } from "../state/requestSnooze";
 import { homeRequests } from "../state/homeShown";
 import { useToastLift } from "./toastLift";
+import { toastLines } from "./toastLines";
 import { TideCells, clearShown, guardArmed, guardEnds, noteShown, toastLine } from "./tideCells";
 import { noticeSourceMark, sourceSub } from "./tideSource";
 import { besideFor, besidePress, goToFor, goToPress } from "./tideGoTo";
@@ -229,7 +230,7 @@ export function Toasts() {
     const goTo = go && !taken(go.label) ? [{ label: go.label, kind: "ghost" as const, run: () => { goToPress(t); } }]
       : side && !taken(side.label) ? [{ label: side.label, kind: "ghost" as const, run: () => { besidePress(t); } }] : [];
     return {
-      id: t.id, text: seen.text, icon: t.icon, kind: t.icon === "warn" ? "warn" : t.icon === "agent" ? "agent" : "neutral",
+      id: t.id, ...toastLines(seen.text), icon: t.icon, kind: t.icon === "warn" ? "warn" : t.icon === "agent" ? "agent" : "neutral",
       ...(sub ? { sub } : {}),
       actions: own.length || goTo.length ? [...goTo, ...own] : undefined,
       // Shown but not said: the page that raised it says the same result in its own status line.

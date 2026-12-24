@@ -25,6 +25,7 @@ import {
 } from "../core";
 
 import { isCalendarKind } from "../calendar";
+import { type DailySummary, SUMMARY, readSummary, summaryEntry } from "../dailySummary";
 import { onceMissedWords, onceOver } from "../once";
 import { chainProblem, mayOf } from "../chain";
 import { FINISHED } from "../events";
@@ -209,6 +210,32 @@ export const api = {
       if (!stored.enabled) throw new Error("This routine is paused, so it has no runs to skip.");
       const { skipUntil: _was, ...r } = stored;
       await mini.kv.set(KEY.routine + id, { ...r, ...(until !== undefined ? { skipUntil: until } : {}), updatedAt: Date.now() });
+    } finally { savingRoutines.delete(id); }
+  },
+
+  /** The daily summary (../dailySummary.ts) as it is kept. */
+  summary: async (): Promise<{ on: DailySummary | null }> => ({ on: readSummary(await mini.kv.get<unknown>(SUMMARY.key)) }),
+  /** Turn it on at a time, or off. The host's schedule first, so it is never on with nothing to tell it. */
+  saveSummary: async (s: DailySummary | null): Promise<void> => {
+    if (!s) {
+      await mini.kv.delete(SUMMARY.key);
+      await mini.cap("schedule", "remove", { id: SUMMARY.entry }).catch(() => undefined); // left there, it finds the summary off and goes
+      return;
+    }
+    const was = readSummary(await mini.kv.get<unknown>(SUMMARY.key));
+    await mini.cap("schedule", "set", summaryEntry(s, Date.now()));
+    if (!was) await mini.kv.set(SUMMARY.sent, Date.now()); // it counts from now, not from before it was wanted
+    await mini.kv.set(SUMMARY.key, s);
+  },
+  /** While the daily summary is on: this routine still tells at once, or not. Its schedule is not touched (see `skipRuns`). */
+  tellAtOnce: async (id: string, on: boolean): Promise<void> => {
+    if (savingRoutines.has(id)) throw new Error("This routine is already being saved. Wait for it to finish, then try again.");
+    savingRoutines.add(id);
+    try {
+      const stored = await mini.kv.get<Routine>(KEY.routine + id);
+      if (!stored) return;
+      const { tell: _was, ...r } = stored;
+      await mini.kv.set(KEY.routine + id, { ...r, ...(on ? { tell: "now" as const } : {}), updatedAt: Date.now() });
     } finally { savingRoutines.delete(id); }
   },
 
