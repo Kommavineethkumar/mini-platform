@@ -1083,7 +1083,7 @@ export function Panes() {
           <div class={`tear-rim${xh("tear")}`} aria-hidden="true">
             {rims.map((r) => <i key={r} data-rim={r} data-drop="tear" />)}
           </div>
-          <div class="sb-drag-ghost" role="presentation" style={{ left: `${ext.x}px`, top: `${ext.y}px` }}>
+          <div class="sb-drag-ghost" role="presentation" style={{ "--gx": `${ext.x}px`, left: `${ext.x}px`, top: `${ext.y}px` }}>
             <AppIcon src={api.iconUrl(ext.appId)} size={14} fallback="box" />
             <b>{ext.title}</b>
             <span class="hint">{paneDropHint(externalPaneHover.value, Array.from({ length: vis }, (_, i) => nameOf(i)))}</span>
