@@ -536,3 +536,11 @@ it("lists an ask and its reminder once, and one answer reads both", async () => 
   expect(comments.at(-1)).toMatchObject({ body: "@{ana} The second one is wrong", thread: { parentId: ask.id } });
   expect(notices.map(n => !!n.readAt)).toEqual([true, true]);
 });
+
+it("shows a message from another app without its link, and offers to open what it is about", async () => {
+  notices = [notice({ kind: "message", taskId: undefined, title: "the session “Launch names”", conversationId: "c1", messageId: "m1", body: "@{user:ben} Please look at a card: Is the blue right?\nmini://open?app=dev.mini.creative&item=boxes&ws=w&prj=p" })];
+  await mount();
+  expect(text()).toContain("Please look at a card: Is the blue right?");
+  expect(text()).not.toContain("mini://");
+  expect(names().some(n => n.startsWith("Open in Creative"))).toBe(true);
+});
