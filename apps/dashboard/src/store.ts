@@ -21,7 +21,7 @@ import { Pins } from "./pinState";
 import { LOG_ROWS, readRecent } from "./recentState";
 import { isDone } from "./core/recent";
 import { pinTitle } from "./core/pins";
-import { LIVE_SEC } from "./core/livePins";
+import { LIVE_SEC, TASKS_MAX } from "./core/livePins";
 import { addCommandCenter, presetDoc, presetOf, type PresetId } from "./core/presets";
 import { NO_POLICY, chooseDoc, parsePolicy, parseTeamLayout, resolveInline, type DashPolicy, type TeamLayout } from "./core/orgPolicy";
 import { labOn } from "./core/labs";
@@ -882,10 +882,10 @@ export class Store {
         const org = this.inOrg();
         const [summary, activity, tasks] = await Promise.all([
           this.host.summary(), this.cachedActivity(LOG_ROWS).catch(() => null),
-          org ? this.readOther("teamboard.tasks.list.v1", { assignee: "me" }).catch(() => null) : null,
+          org ? this.readOther("teamboard.tasks.list.v1", { assignee: "me", limit: TASKS_MAX }).catch(() => null) : null,
         ]);
         const midnight = new Date(this.now()); midnight.setHours(0, 0, 0, 0);
-        return { summary, widgets: this.decls.value.length, today: activity ? activity.filter((a) => isDone(a) && a.at >= midnight.getTime()).length : null, capped: activity ? activity.length >= LOG_ROWS : false, org, tasks: taskPulse(tasks, this.now()) };
+        return { summary, widgets: this.decls.value.length, today: activity ? activity.filter((a) => isDone(a) && a.at >= midnight.getTime()).length : null, /* Older rows in it say that all of today is there. */ capped: !!activity && activity.length >= LOG_ROWS && activity.every((a) => a.at >= midnight.getTime()), org, tasks: taskPulse(tasks, this.now()) };
       }
       default: return null;
     }
@@ -1290,7 +1290,7 @@ export const ANSWER_POLL_MS = 2_000;
 export const ANSWER_WATCH_MS = 3 * 60_000;
 
 /** Use the board’s configured completed column, or its last column for legacy responses. */
-function taskPulse(value: unknown, now: number): { open: number; due: number } | null {
+function taskPulse(value: unknown, now: number): { open: number; due: number; /** There may be more than were read. */ more: boolean } | null {
   if (!value || typeof value !== "object" || !("tasks" in value) || !Array.isArray(value.tasks) || !("board" in value) || !value.board || typeof value.board !== "object" || !("columns" in value.board) || !Array.isArray(value.board.columns)) return null;
   const columns: unknown[] = value.board.columns;
   const last = columns[columns.length - 1];
@@ -1302,5 +1302,5 @@ function taskPulse(value: unknown, now: number): { open: number; due: number } |
     column && typeof column === "object" && "id" in column && column.id === configured,
   ) ? configured : last.id;
   const open = value.tasks.filter((task: unknown) => task && typeof task === "object" && "columnId" in task && typeof task.columnId === "string" && task.columnId !== complete);
-  return { open: open.length, due: open.filter((task: { due?: unknown }) => typeof task.due === "string" && /^\d{4}-\d{2}-\d{2}$/.test(task.due) && task.due <= date).length };
+  return { open: open.length, due: open.filter((task: { due?: unknown }) => typeof task.due === "string" && /^\d{4}-\d{2}-\d{2}$/.test(task.due) && task.due <= date).length, more: value.tasks.length >= TASKS_MAX };
 }
