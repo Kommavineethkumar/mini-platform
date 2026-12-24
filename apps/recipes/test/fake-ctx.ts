@@ -38,6 +38,11 @@ export function fakeCtx(o: FakeOpts = {}) {
           case "delete": store.delete(args.key); return {} as any;
           case "list": return { keys: [...store.keys()].filter((k) => k.startsWith(args.prefix ?? "")).sort() } as any;
         }
+        if (!o.noBulkKv && op === "compareExchange") {
+          const now = store.has(args.key), same = now === args.expected.present && (!now || JSON.stringify(store.get(args.key)) === JSON.stringify(args.expected.value));
+          if (same) { if (args.replacement.present) store.set(args.key, clone(args.replacement.value)); else store.delete(args.key); }
+          return { swapped: same } as never;
+        }
         // As the host (crates/mini-caps/src/kv.rs): key order, `limit` defaults to 500 and is clamped to 1–2000; `getMany`
         // takes at most 500 keys and omits missing ones.
         if (!o.noBulkKv && op === "getPrefix") {

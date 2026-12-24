@@ -71,10 +71,10 @@ export function checkAnswerCaller(actor: unknown, task: unknown): void {
 
 // ---------------------------------------------------------------- the lines
 
-export async function waitingLines(d: WaitDeps): Promise<WaitingLine[]> {
-  const raw = await d.get<unknown>(KEY.waitingRuns);
-  return (Array.isArray(raw) ? raw : []).filter((x): x is WaitingLine => typeof x?.runId === "string" && typeof x.recipeId === "string" && typeof x.at === "number");
-}
+const linesOf = (raw: unknown): WaitingLine[] => (Array.isArray(raw) ? raw : []).filter((x): x is WaitingLine => typeof x?.runId === "string" && typeof x.recipeId === "string" && typeof x.at === "number");
+const waitingLines = async (d: WaitDeps): Promise<WaitingLine[]> => linesOf(await d.get<unknown>(KEY.waitingRuns));
+/** Is there anything for `sweepWaiting` to do, going by what is kept under `waiting-runs`? */
+export const dueToEnd = (raw: unknown, now: number): boolean => { const all = linesOf(raw); return all.length > MAX_WAITING || all.some((l) => now - l.at >= WAIT_MS); };
 const keyOf = (l: Pick<WaitingLine, "recipeId" | "routineId">) => (l.routineId ? KEY.history + l.routineId : KEY.recent);
 
 /** How a run that nobody answered ended. */

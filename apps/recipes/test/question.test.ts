@@ -293,7 +293,9 @@ describe("everywhere else", () => {
     expect(() => recipeFromNote(note, "n1")).toThrow("Line 3: this step asks you a question, and a recipe note can’t stop to ask yet. Keep it as a recipe in Recipes instead.");
   });
   it("is shown in a preview and never asked", async () => {
-    const deps = { now: Date.now(), tz: 0, list: async () => ACTIONS as never, call: async () => books, explain: String, signal: new AbortController().signal };
+    const listed = [...ACTIONS, { id: "notes.list.v1", appId: "dev.mini.notes", sideEffect: "none", title: "List notes" }];
+    const r = recipe([{ action: "notes.list.v1", label: "Find notes" }, WHICH, SAVE]);
+    const deps = { now: Date.now(), tz: 0, list: async () => listed as never, call: async () => books, explain: String, signal: new AbortController().signal };
     const p = await practise(r, { title: "Plan" }, deps);
     expect(p.steps[1]).toMatchObject({ fate: "question", input: { question: "Save “Plan” to which notebook?", choices: ["Work", "Home", "Work"] } });
     expect(p.steps[2]?.fate).toBe("held");

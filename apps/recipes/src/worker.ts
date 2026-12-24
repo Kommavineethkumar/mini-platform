@@ -101,7 +101,7 @@ import { gateStep } from "./stepGate";
 import { type EachOutput, runEach } from "./runEach";
 import { type Asked, askNow, keptAnswer } from "./asking";
 import { QUESTION } from "./question";
-import { type RunState, ONLY_YOU_ANSWER, RUN_ANSWER, WAITING_NOTE, answerRun, keepWaiting, replaceRun, resultsOf, routineWaits, runDigest, skippedWaiting, sweepWaiting, tellWaiting, waitingOutput } from "./waitingRuns";
+import { type RunState, ONLY_YOU_ANSWER, RUN_ANSWER, WAITING_NOTE, answerRun, dueToEnd, keepWaiting, replaceRun, resultsOf, routineWaits, runDigest, skippedWaiting, sweepWaiting, tellWaiting, waitingOutput } from "./waitingRuns";
 import { textList } from "./textList";
 import { RUN_UNDO, lettingGo, withHints, withoutHint } from "./runHints";
 import { ONLY_YOU, checkUndoCaller, claim, undoRun, undoTarget } from "./runUndo";
@@ -174,9 +174,11 @@ async function listRoutinesOnly(ctx: WorkerCtx): Promise<Routine[]> {
   return routines;
 }
 
-async function listRoutines(ctx: WorkerCtx): Promise<(Routine & { history: RunRecord[] })[]> {
+async function listRoutines(ctx: WorkerCtx, swept = false): Promise<(Routine & { history: RunRecord[] })[]> {
   const routines = await listRoutinesOnly(ctx);
-  const history = await kv.many<RunRecord[]>(ctx, routines.map((r) => KEY.history + r.id));
+  const history = await kv.many<RunRecord[]>(ctx, [...routines.map((r) => KEY.history + r.id), KEY.waitingRuns]);
+  // The runs nobody answered in a day end here (waitingRuns.ts), and are read once more as they ended.
+  if (!swept && dueToEnd(history.get(KEY.waitingRuns), Date.now())) { await sweepWaiting(store(ctx), Date.now()); return listRoutines(ctx, true); }
   return routines.map((r) => ({ ...r, history: (history.get(KEY.history + r.id) ?? []).slice(0, 10) }));
 }
 
@@ -626,7 +628,6 @@ async function afterScheduledFire(ctx: WorkerCtx, id: string, rec: RunRecord, o:
 
 /** The routines with the host's view merged in: a routine the host switched off (repeated failures) shows as paused with why. */
 async function reconciledRoutines(ctx: WorkerCtx): Promise<(Routine & { history: RunRecord[]; host?: HostEntry })[]> {
-  await sweepWaiting(store(ctx), Date.now()); // the runs nobody answered in a day end
   const [routines, host] = await Promise.all([listRoutines(ctx), hostEntries(ctx)]);
   const out: (Routine & { history: RunRecord[]; host?: HostEntry })[] = [];
   for (const r of routines) {
