@@ -1,0 +1,25 @@
+/* Settle merge conflicts (conflictField.ts): the two sides tinted, each under its name. The words say which is which, and an edge
+   down the side parts them where colours are not told apart. */
+.ed .cm-line.cm-conflict { --side: var(--progress); --side-wash: var(--progress-wash); background-color: var(--side-wash); box-shadow: inset 3px 0 0 var(--side); /* style-ok: the edge down a side, drawn without moving its text */ }
+.ed .cm-line.cm-conflict.theirs { --side: var(--ok); --side-wash: var(--ok-wash); }
+.ed .cm-line.cm-conflict:is(.base, .unsure) { --side: var(--faint); --side-wash: var(--fill2); }
+.ed .cm-line.cm-conflict.end { background-color: transparent; box-shadow: inset 0 1px 0 var(--hair2); }
+.ed .cm-conflict-bar { position: sticky; left: var(--conflict-left, 0); display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-15); max-width: calc(var(--conflict-room, 100%) - var(--sp-6)); box-sizing: border-box; padding: var(--sp-05) 0; vertical-align: middle; white-space: normal; font-family: var(--sans); font-size: var(--fs-sm); line-height: 1.4; }
+.ed .cm-conflict-name { min-width: 0; max-width: 44ch; margin-right: var(--sp-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); color: var(--ink); }
+.ed .cm-conflict-bar:is(.base, .end) .cm-conflict-name { font-weight: var(--fw-regular); color: var(--muted); }
+.ed .cm-conflict-bar.end { font-size: var(--fs-meta); }
+.ed .cm-conflict-bar .btn.icon { padding: 0; }
+.ed .cm-conflict-why { color: var(--muted); }
+.ed .cm-conflict-raw { margin-left: var(--sp-2); color: var(--faint); }
+.ed .cm-conflict-raw * { color: inherit; }
+.ed .status .ed-conflicts { min-width: 0; }
+.ed .status .ed-conflicts button { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; border: 0; padding: 0; background: none; color: inherit; font: inherit; white-space: nowrap; cursor: pointer; }
+.ed .status .ed-conflicts.left { color: var(--warn-ink); }
+.ed .status .ed-conflicts .go { color: var(--link); }
+.ed .status .ed-conflicts .go > span { max-width: 24ch; overflow: hidden; text-overflow: ellipsis; }
+.ed .status .ed-conflicts button:hover { text-decoration: underline; }
+.ed .status .ed-conflicts button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-xs); }
+/* A narrow status bar: what the markers are about comes before what else there is to say of a file that is not whole yet. */
+.ed.compact .status:has(.sb.ed-conflicts) .sb.ed-conflicts { display: inline-flex; }
+.ed.compact .status:has(.sb.ed-conflicts) .sb:is(.lang, .lines, .pick, .ed-problems-count, .ed-lastrun, .ed-changes-count) { display: none; }
+@media (forced-colors: active) { .ed .cm-line.cm-conflict { border-left: 3px solid CanvasText; } .ed .cm-line.cm-conflict.theirs { border-left-style: double; } }
