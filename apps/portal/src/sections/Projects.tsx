@@ -15,6 +15,7 @@ import { NoticeItems, ProjectUnavailable, useAccessNotices } from "./AccessNotic
 import { ProjectSheet } from "./ProjectSheet";
 import { Roadmap } from "./Roadmap";
 import type { AccessNotice, Project, ProjectSummary } from "../types";
+import { Panel, Rows } from "../moves";
 
 export const TEAMBOARD_APP = "dev.mini.teamboard";
 
@@ -130,6 +131,7 @@ function ScopedProjects({ session: s }: { session: Session }) {
       </Fold>
       {typed.trim() !== "" && all.length > 0 && <p class="muted" role="status" style={{ margin: "0 0 var(--sp-2)", fontSize: "var(--fs-sm)" }}><span class="num">{rows.filter((r) => r.kind === "project").length}</span> of {plural(all.filter((r) => r.kind === "project").length, "project")}</p>}
 
+      <Panel shows={view}>
       {!inCards && lost.length > 0 && (
         <ul class="portal-list" aria-label="Projects you lost access to"><NoticeItems list={lost} onChanged={notices.reload} /></ul>
       )}
@@ -142,15 +144,16 @@ function ScopedProjects({ session: s }: { session: Session }) {
         <Roadmap rows={rows} today={today} onOpen={(key, tab, milestone) => setOpenKey({ key, tab, milestone })} />
       ) : (
         <>
-          {(live.length > 0 || lost.length > 0 || archived.length === 0) && <ul class="portal-cards portal-list" aria-label="Projects">
+          {(live.length > 0 || lost.length > 0 || archived.length === 0) && <Rows keys={[...lost.map((n) => n.id), ...live.map((r) => r.key)]} view={JSON.stringify([scope, ws])} class="portal-cards portal-list" aria-label="Projects">
             <NoticeItems list={lost} onChanged={notices.reload} />
             {live.map(card)}
-          </ul>}
+          </Rows>}
           {archived.length > 0 && <Fold id="projects-archived" title="Archived projects" sub={String(archived.length)} autoOpen={typed.trim() !== "" && live.length === 0}>
             <ul class="portal-cards portal-list" aria-label="Archived projects">{archived.map(card)}</ul>
           </Fold>}
         </>
       )}
+      </Panel>
 
       {importing && <ImportProjectDialog org={org} workspaces={s.org.workspaces.map((w) => ({ id: bare(w.id), name: w.name }))} onClose={() => setImporting(false)} onImported={reloadAll} />}
       {open && <ProjectSheet row={open} tasks={tasks.data === undefined ? undefined : tasksOf(open, tasks.data)} today={today} initialTab={openKey?.tab} initialMilestone={openKey?.milestone} onClose={() => setOpenKey(null)} onChanged={reloadAll} />}

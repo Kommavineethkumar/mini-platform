@@ -442,7 +442,7 @@ async fn desktop_check(state: &S, actor: &Actor, app: &InstalledApp, op: &str, a
         return Err(MiniError::new(ErrorCode::Conflict, "That snapshot is about to run out. Take a new one, then ask again.")
             .with_detail(json!({ "reason": "snapshot_expiring", "expiresInMs": left })));
     }
-    let who = if actor.is_agentic() { actor.label() } else { app.manifest.name.clone() };
+    let who = if actor.is_agentic() { actor.name() } else { app.manifest.name.clone() };
     let mut req = dispatch::new_request(
         RequestKind::Capability,
         actor,
@@ -515,7 +515,7 @@ async fn ask_for_capability(
     kind: RequestKind,
 ) -> MiniResult<()> {
     let side = side_effect_of(state, cap, op);
-    let who = if actor.is_agentic() { actor.label() } else { app.manifest.name.clone() };
+    let who = if actor.is_agentic() { actor.name() } else { app.manifest.name.clone() };
     let summary = match (cap, op) {
         ("vault", "create") => {
             let kind = args.get("kind").and_then(Value::as_str).unwrap_or("vault");

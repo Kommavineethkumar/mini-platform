@@ -14,7 +14,7 @@ import { CORE, columns, dockOf, type Mode, type ShellLayout } from "./layout";
 import { surfaceAppFor } from "./layoutModeModel";
 import { recallAppName } from "./layoutRecallStore";
 import { MAX_ROOMS, newRoomId, type Room } from "./rooms";
-import { currentRoom, currentRoomId, deleteRoomWithUndo, enterRoom, leaveRoom, openNewRoom, roomsState, updateRoom } from "./roomsStore";
+import { currentRoom, currentRoomId, deleteRoomWithUndo, enterRoom, flushRooms, leaveRoom, openNewRoom, roomsState, updateRoom } from "./roomsStore";
 import { bundleEnv, bundleLayout, captureLayout } from "./savedLayouts";
 import { setSidebarLayout, sidebarLayout } from "./sidebar";
 import { launchable, layout, maxPanes, replaceLayout, sidebarSheet, sidebarShown, toast } from "./store";
@@ -45,7 +45,7 @@ export function forkFromMoment(id: string, now = Date.now()): Room | null {
   const page = pageAppId();
   const roomId = newRoomId();
   const maxCols = maxPanes.peek() as Mode;
-  const plan = forkPlan(m, { available: env.available, opensAddress: (a) => a !== CORE && a === page, appName: recallAppName, now, maxCols }, { id: roomId });
+  const plan = forkPlan(m, { available: env.available, opensAddress: (a) => a !== CORE && a === page, appName: recallAppName, now, maxCols, taken: roomsState.peek().rooms.map((r) => r.name) }, { id: roomId });
   if (!plan) {
     toast(m.panes.every((p) => p.blank) && (!m.dock || m.dock.blank)
       ? "Every pane in that moment was private, so there is nothing to fork."
@@ -68,6 +68,8 @@ export function forkFromMoment(id: string, now = Date.now()): Room | null {
     origin: "save", pinned: false, visitedAt: now, visits: [now], createdAt: now, updatedAt: now, fork,
   };
   if (!openNewRoom(room, out)) { toast("Mini is still switching rooms. Try again in a moment.", { icon: "warn" }); return null; }
+  // Saved now, not with the next autosave: a window that closes right after the press keeps the fork.
+  flushRooms();
   // Rooms shows the branch: the fork on top, the desk you left beside it.
   if (sidebarLayout.peek() !== "rooms") setSidebarLayout("rooms", "window");
   if (!sidebarShown.peek()) sidebarSheet.value = true;
@@ -76,6 +78,11 @@ export function forkFromMoment(id: string, now = Date.now()): Room | null {
     icon: "check", action: "Close fork", onAction: () => { closeFork(room.id); },
   });
   return room;
+}
+
+/** The room forked last from the tape moment that began at `at` (kept or not), or null: what "Open that fork" opens. */
+export function forkOfMoment(at: number): Room | null {
+  return roomsState.value.rooms.reduce<Room | null>((best, r) => (r.fork?.at === at && (r.fork.madeAt > (best?.fork?.madeAt ?? -1)) ? r : best), null);
 }
 
 /** The room a fork came from, if it is still in Rooms. */
@@ -116,13 +123,16 @@ export function closeFork(id: string): boolean {
     return false;
   }
   if (currentRoomId.peek() === id) backFromFork(id);
-  return deleteRoomWithUndo(id);
+  const gone = deleteRoomWithUndo(id);
+  flushRooms();
+  return gone;
 }
 
 /** Keep a fork: it becomes an ordinary room (no branch view, no pane notes), still named for where it came from. */
 export function keepFork(id: string): boolean {
   const ok = updateRoom(id, (r) => (r.fork && !r.fork.kept ? { ...r, fork: { ...r.fork, kept: true }, updatedAt: Math.max(Date.now(), r.updatedAt + 1) } : r));
   const r = roomsState.peek().rooms.find((x) => x.id === id);
+  flushRooms();
   if (ok && r) announce(`Kept ${r.name}`);
   return ok;
 }

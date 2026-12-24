@@ -11,6 +11,7 @@ import { toPortalError } from "../host";
 import "./admin.css";
 import { LEVEL_LABEL, changedEdits, checkInput, columnsInUse, isSetHere, isTeamBoard, settingsAt, templateName, shownValue, sourceWords, summarize } from "../appsettings";
 import type { AppConfig, AppWithSettings, BoardTemplate, ConfigLevel, OrgSetting } from "../types";
+import { Panel } from "../moves";
 
 export function AppSettings() {
   const s = useSession();
@@ -31,7 +32,7 @@ export function AppSettings() {
               <nav aria-label="Apps with settings" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
                 {apps.map((a) => <AppRow key={a.appId} app={a} selected={a.appId === current.appId} onPick={() => setAppId(a.appId)} />)}
               </nav>
-              <AppEditor key={current.appId} app={current} onChanged={() => res.reload()} />
+              <Panel shows={current.appId}><AppEditor key={current.appId} app={current} onChanged={() => res.reload()} /></Panel>
             </div>
           );
         }}

@@ -1852,7 +1852,7 @@ fn check_required(schema: &Value, obj: &serde_json::Map<String, Value>, id: &str
 }
 
 fn summarize(app: &InstalledApp, def: &ActionDef, actor: &Actor) -> String {
-    format!("{} wants to {} ({})", actor.label(), def.title.to_lowercase(), app.manifest.name)
+    format!("{} wants to {} ({})", actor.name(), def.title.to_lowercase(), app.manifest.name)
 }
 
 pub async fn invoke(state: &S, actor: Actor, req: InvokeRequest) -> MiniResult<InvokeResponse> {

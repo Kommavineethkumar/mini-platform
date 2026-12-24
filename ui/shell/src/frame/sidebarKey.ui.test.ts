@@ -3,8 +3,14 @@
 // what they opened meanwhile, and a hidden sidebar comes up over the page for it.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { focusedId, layout, sidebarSheet } from "../state/store";
+import { runPageRunKey } from "./runKeys";
 import { goToSidebar } from "./sidebarKey";
 import { must } from "../testSupport";
+
+// A forwarded key runs its command by name; the whole command list is not needed to run this one.
+const ran = vi.hoisted(() => ({ go: () => {} }));
+vi.mock("./commandsLoader", async (orig) => ({ ...(await orig<Record<string, unknown>>()), runCommandSoon: () => { ran.go(); return true; } }));
+ran.go = goToSidebar;
 
 const settle = () => new Promise((r) => setTimeout(r, 60));
 const byId = (id: string) => must(document.getElementById(id), id);
@@ -88,6 +94,28 @@ it("a hidden sidebar, or a rail of icons, comes up over the page and is put away
   }
 });
 
+it("a sidebar that comes up waits a moment for its selected row, and starts on the first when none comes", async () => {
+  must(shell.querySelector<HTMLElement>(".sidebar")).hidden = true;
+  const sheet = document.createElement("aside");
+  sheet.className = "sidebar sheet";
+  sheet.innerHTML = `<nav class="sb-scroll">${row("early")}</nav>`;
+  byId("field").focus();
+  goToSidebar();
+  shell.appendChild(sheet);
+  await settle();
+  expect(at()).toBe("field");
+  must(sheet.querySelector("nav")).insertAdjacentHTML("beforeend", row("late", true));
+  await settle();
+  expect(at()).toBe("late");
+  goToSidebar();
+  await settle();
+  must(sheet.querySelector("#late")).removeAttribute("aria-current");
+  goToSidebar();
+  sidebarSheet.value = true;
+  await new Promise((r) => setTimeout(r, 300));
+  expect(at()).toBe("early");
+});
+
 it("Escape or a press on the page puts it away too, and focus still goes back", async () => {
   must(shell.querySelector<HTMLElement>(".sidebar")).hidden = true;
   byId("field").focus();
@@ -109,4 +137,25 @@ it("waits for the command bar that ran it to close", async () => {
   bar.remove();
   await settle();
   expect(at()).toBe("two");
+});
+
+it("from a native web page: into the sidebar even when a row was the last thing focused here, and the page gets the keyboard back", async () => {
+  const sent: unknown[] = [];
+  const w = window as unknown as { __MINI__?: unknown; ipc?: unknown };
+  w.__MINI__ = { desktop: true, token: "t" }; w.ipc = { postMessage: (m: string) => { sent.push(JSON.parse(m)); } };
+  try {
+    byId("one").focus();
+    runPageRunKey("Ctrl+Shift+`");
+    expect(at()).toBe("two");
+    goToSidebar();
+    await settle();
+    expect(sent.at(-1)).toEqual({ type: "window", op: "pageKeyboard", instance: "a" });
+    sent.length = 0;
+    // Not after a press that came from the shell itself.
+    byId("field").focus();
+    goToSidebar(); goToSidebar();
+    await settle();
+    expect(at()).toBe("field");
+    expect(sent).toEqual([]);
+  } finally { delete w.__MINI__; delete w.ipc; }
 });
