@@ -31,7 +31,7 @@ const add = async (input: Actions["habits.add.v1"]["input"]) => (await run("habi
 it("leaves a year of ticks it cannot read as it is, and says so", async () => {
   const h = await add({ name: "Read" }), key = `ticks:${h.id}:2026`, year = { v: 2, marks: [["2026-01-05", 1]] };
   host.kv.set(key, structuredClone(year));
-  await expect(worker["habits.tick.v1"]({ id: h.id }, host.ctx)).rejects.toThrow("The ticks of this year could not be read. Nothing was changed, and what was kept is still there. An update of Habits, or a backup, may bring them back.");
+  await expect(worker["habits.tick.v1"]({ id: h.id }, host.ctx)).rejects.toThrow("The ticks of Read this year could not be read. Nothing was changed, and what was kept is still there. An update of Habits, or a backup, may bring them back.");
   expect(host.kv.get(key)).toEqual(year);
 });
 

@@ -173,7 +173,7 @@ async function fillOne(ctx: WorkerCtx, f: FileHabit, habit: Habit, importId: str
     const r = fill(f, habit, await pagesOf(ctx, habit.id)), years = [...r.added.keys()], keys = years.map((y) => ticksKey(habit.id, y)), seen = await getMany(ctx, keys);
     if (!r.days) return 0;
     // Worked out again on exactly what the write is checked against.
-    const now = fill(f, habit, new Map(years.map((y) => [y, pageToChange(seen[ticksKey(habit.id, y)])])));
+    const now = fill(f, habit, new Map(years.map((y) => [y, pageToChange(seen[ticksKey(habit.id, y)], habit.name)])));
     const entries: Values = Object.fromEntries([...now.added.keys()].map((y) => [ticksKey(habit.id, y), now.pages.get(y)]));
     entries[`${CAME}${importId}:${habit.id}`] = { v: 1, years: [...now.added] };
     if (now.days && (await swap(ctx, seen, keys, entries))) return now.days;
