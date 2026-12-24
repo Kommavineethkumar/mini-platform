@@ -320,6 +320,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   twofiles: "Keep one file open to read beside the one you are writing.",
   fileproblems: "Names what is broken in JSON, tables and settings files, and repairs what is certain.",
   replacefiles: "See each change first, then replace a word across the whole folder in one press.",
+  jsonview: "Fold, search and copy from a JSON file, and read its lists as tables.",
   filelines: "Sort, number, join or tidy lines, and see the result before you say yes.",
   // Schedule
   notetodos: "Dated to-dos in your notes show on their day, beside your events.",
