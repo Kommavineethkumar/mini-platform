@@ -17,6 +17,10 @@
 
 /** Marks an element (an inline editor inside a menu) whose own Escape handling comes first: the manager leaves that key to it. */
 export const OWN_ESCAPE = "[data-own-escape]";
+/** A button on a message in the corner. The message is drawn under an open pop-up's backdrop and often answers what was just done
+ *  in the pop-up ("Undo"), so a press there is that button's: the pop-up stays open, and the message does not take a press to reach. */
+const BACKDROP = ".mini-menu-backdrop";
+export const NOTICE_BUTTON = ".mini-toasts .mini-toast button";
 
 export type PopupReason = "escape" | "outside" | "focus" | "blur" | "hidden" | "resize" | "navigation" | "native-click" | "replaced" | "script";
 
@@ -24,9 +28,12 @@ export type PopupReason = "escape" | "outside" | "focus" | "blur" | "hidden" | "
 export interface NodeLike { contains(other: unknown): boolean }
 export interface FocusableLike extends NodeLike { isConnected?: boolean; focus?(o?: { preventScroll?: boolean }): void; closest?(sel: string): FocusableLike | null }
 
+/** A control the manager may press for the person. */
+type Pressable = FocusableLike & { click?(): void };
+
 export interface PopupEnv {
   win: EventTarget;
-  doc: EventTarget & { activeElement: unknown; body: unknown; hasFocus?(): boolean; visibilityState?: string };
+  doc: EventTarget & { activeElement: unknown; body: unknown; hasFocus?(): boolean; visibilityState?: string; elementsFromPoint?(x: number, y: number): ArrayLike<unknown> };
   setInterval(fn: () => void, ms: number): unknown;
   clearInterval(t: unknown): void;
   setTimeout(fn: () => void, ms: number): unknown;
@@ -76,6 +83,7 @@ export function createPopupManager(env: PopupEnv) {
   let lastFocusOut: FocusableLike | null = null;
   let swallowUntil = 0;
   let swallowAt = { x: 0, y: 0 };
+  let pressedNotice: Pressable | null = null;
   let tabAt = -Infinity;
   /** Where the keyboard was while a menu is open (the menu's item, or the opener). */
   let lastFocus: FocusableLike | null = null;
@@ -131,8 +139,17 @@ export function createPopupManager(env: PopupEnv) {
   };
   const xy = (ev: Event) => { const m = ev as MouseEvent; return { x: Number.isFinite(m.clientX) ? m.clientX : 0, y: Number.isFinite(m.clientY) ? m.clientY : 0 }; };
   const swallowNext = (ev: Event) => { swallowUntil = env.now() + SWALLOW_CLICK_MS; swallowAt = xy(ev); };
+  /** The button of a message right under the backdrop that was pressed, if the press landed on one. */
+  const noticeButton = (ev: Event): Pressable | null => {
+    const at = ev.target as FocusableLike | null;
+    if (!at || typeof at.closest !== "function" || !at.closest(BACKDROP)) return null;
+    const { x, y } = xy(ev), under = env.doc.elementsFromPoint?.(x, y)[1] as Pressable | undefined;
+    return (under && typeof under.closest === "function" ? (under.closest(NOTICE_BUTTON) as Pressable | null) : null) ?? null;
+  };
   const onDown = (ev: Event) => {
     if (!entries.length || !besides(asNode(ev.target))) return;
+    pressedNotice = noticeButton(ev);
+    if (pressedNotice) { swallowNext(ev); return; }
     swallowNext(ev);
     closeTop("outside");
   };
@@ -143,6 +160,9 @@ export function createPopupManager(env: PopupEnv) {
     if (Math.abs(p.x - swallowAt.x) > 4 || Math.abs(p.y - swallowAt.y) > 4) return;
     swallowUntil = 0;
     ev.preventDefault(); ev.stopPropagation();
+    const b = pressedNotice;
+    pressedNotice = null;
+    if (b && noticeButton(ev) === b) b.click?.();
   };
   const onContext = (ev: Event) => {
     if (!entries.length || !besides(asNode(ev.target))) return;

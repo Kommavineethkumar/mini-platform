@@ -6,6 +6,7 @@ import { Button, Dialog, ErrorNote, Field, Icon, TextArea } from "@mini/kit";
 import { WHY_MAX, teamPageName, type Offer } from "../core/teamPages";
 import { useOcclusion } from "../tabActions";
 import { addAndSend, addTeamPage, changeTeamPage, discussTeamPage, removeTeamPage, teamAsk, teamPlace } from "../teamPages";
+import { useFocusBack } from "./focusFell";
 import { addedWords } from "./teamWords";
 import "./TeamPages.css";
 
@@ -30,6 +31,7 @@ function Ask({ offer, row, send }: NonNullable<typeof teamAsk.value>) {
   const [title, setTitle] = useState(row?.title ?? offer.title);
   const [why, setWhy] = useState(row?.why ?? "");
   const [busy, setBusy] = useState(false);
+  useFocusBack(busy);
   const [error, setError] = useState("");
   const pressed = useRef(false);
   const body = useRef<HTMLDivElement>(null);

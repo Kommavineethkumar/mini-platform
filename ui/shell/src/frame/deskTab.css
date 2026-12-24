@@ -6,15 +6,15 @@
   padding: var(--sp-25) var(--sp-3); border: 1px dashed var(--hair3); border-radius: var(--r-xl); background: var(--raised); color: var(--ink);
   animation: desktab-in var(--dur-enter) var(--ease) both; }
 .desktab.desktab-float { left: 50%; top: auto; bottom: var(--sp-4); transform: translateX(-50%); width: min(380px, calc(100vw - 2 * var(--sp-4))); }
-.desktab-label { margin: 0; font-size: var(--fs-meta); color: var(--muted); letter-spacing: 0.02em; }
+.desktab-label { margin: 0; font-size: var(--fs-meta); color: var(--muted); }
 .desktab-steps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-1); }
-.desktab-ghost { font-size: var(--fs-body); line-height: 1.4; color: var(--muted); font-style: italic; overflow-wrap: anywhere; }
+.desktab-ghost { font-size: var(--fs-body); line-height: var(--lh); color: var(--muted); font-style: italic; overflow-wrap: anywhere; }
 .desktab[data-busy] .desktab-ghost { color: var(--ink); font-style: normal; }
-.desktab-hint { margin: 0; font-size: var(--fs-meta); color: var(--ink2); line-height: 1.4; }
-.desktab-problem { margin: 0; font-size: var(--fs-meta); color: var(--warn-ink); line-height: 1.4; }
+.desktab-hint { margin: 0; font-size: var(--fs-meta); color: var(--ink2); line-height: var(--lh); }
+.desktab-problem { margin: 0; font-size: var(--fs-meta); color: var(--warn-ink); line-height: var(--lh); }
 .desktab-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
-.desktab-note { margin: 0; font-size: var(--fs-meta); color: var(--muted); line-height: 1.4; }
-.desktab-done { margin: 0; font-size: var(--fs-body); color: var(--ink); line-height: 1.4; overflow-wrap: anywhere; }
+.desktab-note { margin: 0; font-size: var(--fs-meta); color: var(--muted); line-height: var(--lh); }
+.desktab-done { margin: 0; font-size: var(--fs-body); color: var(--ink); line-height: var(--lh); overflow-wrap: anywhere; }
 .desktab[data-done] { border-style: solid; }
 @keyframes desktab-in { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .desktab { animation: none; } }

@@ -192,4 +192,28 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("two people and one reading list",
     expect(here(ben)).toEqual(["ferry.example", "hotel.example", "museum.example"]);
     for (const stop of stops) stop();
   }, 120_000);
+
+  it("opens a walkthrough to the team, and closes it again", async () => {
+    const asha = await store("Asha"), ashaCall = await import("./walkthroughCall");
+    const ben = await store("Ben"), benCall = await import("./walkthroughCall");
+    const vic = await store("Vic"), vicCall = await import("./walkthroughCall");
+    const invite = { room: "walkthrough-1f2e3d4c-5b6a", presenter: asha.mini.collab.scope().self?.id ?? "" };
+    const theirs = await asha.mini.collab.room(invite.room);
+    expect(ashaCall.canCall(theirs.scope.key)).toBe(true);
+    expect(ashaCall.canCall("another project")).toBe(false);
+    expect(await ashaCall.callTeam(invite, " Harbour\n tour ")).toBeNull();
+    expect(ashaCall.calledRoom.value).toBe(invite.room);
+    const row = await until("the walkthrough at Ben's", () => benCall.walksNow.value[0], 20_000);
+    expect(row).toMatchObject({ room: invite.room, title: "Harbour tour", by: { name: "Asha", id: invite.presenter } });
+    await until("the walkthrough at Vic's", () => vicCall.walksNow.value[0], 20_000);
+    expect(ashaCall.walksNow.value).toEqual([]);
+    // Nobody opens one in another person's name, and who may only read opens none.
+    expect(await benCall.callTeam(invite, "Not mine")).not.toBeNull();
+    expect(await vicCall.callTeam({ ...invite, presenter: vic.mini.collab.scope().self?.id ?? "" }, "Mine")).not.toBeNull();
+    expect(vicCall.calledRoom.value).toBeNull();
+    ashaCall.forgetCall();
+    await until("nothing to join at Ben's", () => (benCall.walksNow.value.length ? undefined : true), 20_000);
+    theirs.close();
+    for (const p of [asha, ben, vic]) expect(p.teamWalks.value).toEqual([]);
+  }, 120_000);
 });

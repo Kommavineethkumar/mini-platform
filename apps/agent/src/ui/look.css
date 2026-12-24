@@ -19,10 +19,10 @@
 
 /* ---- density */
 :root[data-ag-density="compact"] .ag-thread { gap: var(--sp-2); padding-top: var(--sp-3); padding-bottom: var(--sp-4); }
-:root[data-ag-density="compact"] .msg-agent { line-height: 1.45; }
-:root[data-ag-density="compact"] .msg-user { padding: var(--sp-15) var(--sp-3); line-height: 1.4; }
+:root[data-ag-density="compact"] .msg-agent { line-height: var(--lh); }
+:root[data-ag-density="compact"] .msg-user { padding: var(--sp-15) var(--sp-3); line-height: var(--lh); }
 :root[data-ag-density="roomy"] .ag-thread { gap: var(--sp-5); padding-top: var(--sp-6); }
-:root[data-ag-density="roomy"] .msg-agent { line-height: 1.65; }
+:root[data-ag-density="roomy"] .msg-agent { line-height: var(--lh-loose); }
 
 /* ---- conversation width */
 :root[data-ag-width="narrow"] .ag-main .ag-thread, :root[data-ag-width="narrow"] .ag-main :is(.composer-inner, .ag-strip, .ag-sched) { max-width: 620px; }
@@ -72,6 +72,7 @@
 .ag-look-pop { position: absolute; top: 44px; right: var(--sp-2); z-index: 35; width: min(340px, calc(100% - var(--sp-4))); max-height: calc(100% - 56px); overflow: auto; display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-3); border-radius: var(--c-pop-r, var(--r-xl)); background: var(--c-pop-c, var(--pop)); color: var(--ink); box-shadow: var(--c-pop-sh, var(--pop-shadow)); outline: none; font-size: var(--fs-sm); } /* style-ok: the Appearance popover floats above the shell chrome */
 .ag-look-row { min-width: 0; margin: 0; padding: 0; border: 0; }
 .ag-look-title { padding: 0 0 var(--sp-1); color: var(--muted); font-size: var(--fs-meta); }
+legend.ag-look-title { font-weight: var(--fw-semibold); letter-spacing: .01em; }
 .ag-look-seg { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .ag-look-seg button, .ag-look-reset { display: inline-flex; align-items: center; gap: var(--sp-15); min-height: 28px; padding: 0 var(--sp-25); border: 1px solid var(--hair); border-radius: var(--c-chip-r, var(--r-pill)); background: transparent; color: var(--ink); font: inherit; cursor: pointer; }
 .ag-look-seg button:hover, .ag-look-reset:hover:not(:disabled) { background: var(--hover); }

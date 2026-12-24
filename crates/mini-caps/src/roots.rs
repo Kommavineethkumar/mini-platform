@@ -242,6 +242,11 @@ impl Roots {
         self.roots.iter().any(|r| p.starts_with(r))
     }
 
+    /// The root `p` lies in: the innermost one when they nest.
+    pub fn holding(&self, p: &Path) -> Option<&Path> {
+        self.roots.iter().filter(|r| p.starts_with(r)).max_by_key(|r| r.components().count()).map(PathBuf::as_path)
+    }
+
     pub fn require_write(&self) -> MiniResult<()> {
         if self.write {
             Ok(())

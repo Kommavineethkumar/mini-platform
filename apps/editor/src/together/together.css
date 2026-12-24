@@ -3,7 +3,7 @@
 .ed .ed-tg-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); padding: var(--sp-1) var(--sp-3); border-bottom: 1px solid var(--hair); background: var(--wash); font-size: var(--fs-sm); }
 .ed .ed-tg-bar[data-tone="warn"] { background: var(--warn-wash); }
 .ed .ed-tg-icon { flex: none; display: inline-flex; color: var(--muted); }
-.ed .ed-tg-words { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; line-height: 1.45; }
+.ed .ed-tg-words { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; line-height: var(--lh); }
 .ed .ed-tg-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
 .ed .ed-tg-people { flex: none; display: inline-flex; align-items: center; gap: var(--sp-05); min-height: var(--hit-sm); padding: 0 var(--sp-05); border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); font: inherit; font-size: var(--fs-meta); cursor: pointer; }
 .ed .ed-tg-people:hover { background: var(--hover); }
@@ -11,7 +11,7 @@
 .ed .ed-tg-welcome { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); }
 
 .ed-tg-ask { display: flex; flex-direction: column; gap: var(--sp-3); }
-.ed-tg-ask p { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
+.ed-tg-ask p { margin: 0; line-height: var(--lh); overflow-wrap: anywhere; }
 .ed-tg-head { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .ed-tg-list { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
 .ed-tg-row { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit); }

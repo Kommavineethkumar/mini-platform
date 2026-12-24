@@ -317,7 +317,7 @@ describe("Library update accuracy", () => {
       const row = must(root.querySelector('[data-update-row="dev.mini.browser"]'));
       expect(row.textContent).toContain("1.0.0 → 1.1.0");
       expect(row.textContent).toContain("Built-in release notes");
-      expect(row.textContent).toContain("+ host.process");
+      expect(row.textContent).toContain("+ Run programs");
       expect(row.textContent).not.toContain("Mirror notes");
       expect(root.textContent).not.toContain("2.0.0");
       // One control on the row: the review, which carries the exact offer the row shows.

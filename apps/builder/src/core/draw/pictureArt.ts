@@ -6,9 +6,7 @@
 // Trust: the block is never believed. `applyArt` reads the shapes back through shapes.ts and writes the block again, on every run of the
 // sanitiser, so what an edit put in it by hand is either plain shapes or gone.
 // Pure: no DOM.
-import { rasterise, type Pixels, blank, place } from "./raster";
-import { everyShape, readShapes, type Shape, writeShapes } from "./shapes";
-import { contrastOf, rgbOf } from "./tones";
+import { blank, contrastOf, everyShape, type Pixels, place, rasterise, readShapes, rgbOf, type Shape, writeShapes } from "@mini/draw";
 
 export const ART_VIEW = [240, 160] as const;
 /** What a picture may be painted with, and how each is made from the app's own colours (kit.ts: --accent, --card, --text…). */

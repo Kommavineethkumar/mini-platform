@@ -6,7 +6,7 @@ import { type DishOut, dishOut } from "./answers";
 import { call, type Done, type WeekPlan } from "./api";
 import { dayInWords } from "./days";
 import {
-  cookKey, dayFull, type Dinner, dinnerKey, DINNERS, DINNERS_MAX, dinnerProblem, type DinnersEntry, dinnersOut, type DinnersOp, eatKey, type DinnersValue, type DinnerValue, type NewDinner, lostOps, mine, neededOf, type PlannedWeek, planOps,
+  BRING_MAX, bringKey, cookKey, dayFull, type Dinner, dinnerKey, DINNERS, DINNERS_MAX, dinnerProblem, type DinnersEntry, dinnersOut, type DinnersOp, eatKey, type DinnersValue, type DinnerValue, type NewDinner, lostOps, mine, neededOf, type PlannedWeek, planOps,
   readDinners, removeOps, roomFor, shoppedKey, stateOf,
 } from "./dinners";
 import { oneLine } from "./dish";
@@ -37,6 +37,8 @@ export interface SharedDinners {
   take: (meals: readonly { date: string; name: string; dish: string | null; servings: number | null }[]) => Promise<() => Promise<void>>;
   /** Plans one of the team's dishes on each of these days. */
   fill: (list: readonly { date: string; dish: string; servings: number }[]) => Promise<Done>;
+  /** Plans these dinners again, each with its dish, on another day. */
+  again: (list: readonly { id: string; date: string }[]) => Promise<Done>;
   /** Keeps the dish of a dinner among the person's own. */
   keep: (dinner: string) => Promise<Done>;
 }
@@ -60,6 +62,8 @@ export function useDinners(team: CollabScope | undefined, shopping: SharedShoppi
   const send = async (ops: DinnersOp[]): Promise<void> => { if (!room || !ops.length) return; try { await room.batch(ops); } catch (e) { throw plain(e); } };
   const now = (id: string): Dinner => { const d = readDinners(all()).find((x) => x.id === id); if (!d) throw problem(GONE, "not_found"); return d; };
   const valueAt = (id: string): DinnersValue | undefined => room?.get(id)?.value;
+  /** The way back to what these entries say now. */
+  const backTo = (keys: string[]): DinnersOp[] => keys.map((id): DinnersOp => { const value = valueAt(id); return value ? { op: "set", id, value } : { op: "del", id }; });
   /** Several new dinners in one go. Dinners from long ago make room for them. */
   const add = async (fresh: NewDinner[]): Promise<{ ids: string[]; back: () => Promise<void> }> => {
     const have = readDinners(all()), old = roomFor(have, fresh.length, today);
@@ -68,6 +72,12 @@ export function useDinners(team: CollabScope | undefined, shopping: SharedShoppi
     const made = fresh.map((d) => ({ id: newId(), d }));
     await send([...lostOps(all(), today), ...removeOps(all(), old), ...made.flatMap(({ id, d }) => planOps(id, d))]);
     return { ids: made.map((m) => m.id), back: () => send(removeOps(all(), new Set(made.map((m) => m.id)))) };
+  };
+
+  const planned = async (fresh: NewDinner[]): Promise<Done> => {
+    const { back } = await add(fresh), [one] = fresh;
+    told({ dinners: fresh.length === 1 ? "planned a dinner" : `planned ${fresh.length} dinners` });
+    return { message: one && fresh.length === 1 ? `Planned ${one.name}${one.serves ? ` for ${one.serves}` : ""}, ${dayInWords(one.date, today)}.` : `Planned ${counted(fresh.length, "dinner")}.`, undo: back };
   };
 
   return {
@@ -90,10 +100,9 @@ export function useDinners(team: CollabScope | undefined, shopping: SharedShoppi
         if (!dish) throw problem("One of these is not among the shared dishes any more. Look at them again.", "not_found");
         return { date, at: Date.now() + i, name: dish.name, serves: servings, dish, from: id };
       });
-      const { back } = await add(fresh), [one] = fresh;
-      told({ dinners: fresh.length === 1 ? "planned a dinner" : `planned ${fresh.length} dinners` });
-      return { message: one && fresh.length === 1 ? `Planned ${one.name} for ${one.serves}, ${dayInWords(one.date, today)}.` : `Planned ${counted(fresh.length, "dinner")}.`, undo: back };
+      return planned(fresh);
     },
+    again: async (list) => planned(list.map(({ id, date }, i): NewDinner => { const { name, serves, dish, from } = now(id); return { date, at: Date.now() + i, name, ...(serves ? { serves } : {}), ...(dish ? { dish } : {}), ...(from ? { from } : {}) }; })),
     async keep(id) {
       const { dish } = now(id);
       if (!dish) throw problem(GONE, "not_found");
@@ -138,10 +147,22 @@ export function useDinners(team: CollabScope | undefined, shopping: SharedShoppi
         return { message: on ? `You cook ${d.name}, ${dayInWords(d.date, today)}.` : `You do not cook ${d.name} any more.`, undo: () => say(!on) };
       },
       async eat(m, yes) {
-        const d = now(m.id), key = eatKey(m.id, meId), before = valueAt(key);
-        await send([yes === null ? { op: "del", id: key } : { op: "set", id: key, value: { name: me.name, date: d.date, in: yes } }]);
+        const d = now(m.id), key = eatKey(m.id, meId), brings = bringKey(m.id, meId), back = backTo([key, brings]);
+        // Who is not there brings nothing either.
+        await send([yes === null ? { op: "del", id: key } : { op: "set", id: key, value: { name: me.name, date: d.date, in: yes } }, ...(!yes && valueAt(brings) ? [{ op: "del" as const, id: brings }] : [])]);
         const what = `for ${d.name}, ${dayInWords(d.date, today)}`;
-        return { message: yes ? `You are in ${what}.` : yes === false ? `You are not in ${what}.` : `Took back your word ${what}.`, undo: () => send([before ? { op: "set", id: key, value: before } : { op: "del", id: key }]) };
+        return { message: yes ? `You are in ${what}.` : yes === false ? `You are not in ${what}.` : `Took back your word ${what}.`, undo: () => send(back) };
+      },
+      async bring(m, text) {
+        const what = oneLine(text), d = now(m.id), key = bringKey(m.id, meId), had = d.brings.some((b) => b.id === meId);
+        if (!what && !had) throw problem("Say what you bring, like “salad”.");
+        if (what.length > BRING_MAX) throw problem(`Keep it to ${BRING_MAX} characters.`);
+        // Who brings something is there. Whoever cooks is already.
+        const joins = !!what && !mine(d, meId) && !d.eats.yes.some((p) => p.id === meId), back = backTo([key, ...(joins ? [eatKey(m.id, meId)] : [])]);
+        await send([what ? { op: "set", id: key, value: { name: me.name, date: d.date, what } } : { op: "del", id: key }, ...(joins ? [{ op: "set" as const, id: eatKey(m.id, meId), value: { name: me.name, date: d.date, in: true } }] : [])]);
+        told({ dinners: what ? "brings something to a dinner" : "brings nothing to a dinner after all" });
+        const where = `to ${d.name}, ${dayInWords(d.date, today)}`;
+        return { message: what ? `You bring ${what} ${where}.` : `You bring nothing ${where}.`, undo: () => send(back) };
       },
       async needs() {
         const { items } = await call("cookbook.basics.get.v1", {}), days = dinners.filter((d) => d.date >= week.from && d.date <= week.to && d.dish).sort((a, b) => (a.date === b.date ? a.at - b.at : a.date < b.date ? -1 : 1));
