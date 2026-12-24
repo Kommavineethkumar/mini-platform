@@ -59,6 +59,13 @@ say when to talk again: Keep in touch does ("How it lives beside Keep in touch")
   opens that person. "Connect someone" is under More until there is one, and then "Add" at the end of the row: find someone here or
   write a name, choose a word, type one, or leave it out. Someone who is only a name has a small menu with "Add Mira as a person".
   See "People who belong together".
+- **Their time.** A card can hold where someone is, as a time zone the person chose under Edit, More details, by typing a city or a
+  country. Their page then has one line under the name, "10:45 PM there, 3 h 30 min behind you", which says in words when it is
+  another day or night there (22:00 to 7:00). With several people selected whose clocks differ, their times stand together with
+  an hour that suits everyone: 9:00 to 18:00 at each place and at the person's own, today, or tomorrow when today's is over.
+  Never read off a phone number. A city in the card's own address is offered as "Stockholm time?" while editing, and nothing
+  is kept before that press. All of it comes from this device's clock and the zones the engine has. It goes into a contacts file, and
+  never into a code or to Keep in touch.
 - **Together.** On a person's page: the next meeting, past meetings, the notes that name them and the open tasks, read from
   Schedule, Notes and Board when the page is open. Each row says why it is there. Nothing of it is stored.
 - **Keep in touch.** One quiet strip above Together, only while that app is installed and on, and not on the person's own card.
@@ -134,6 +141,8 @@ time come in as arguments).
 | `core/find.ts` | `findPeople(people, query, named?): Contact[]` (names, nicknames, companies, tags, numbers and addresses; every word must match) |
 | `core/together.ts` | `gather(contact, sources, now): Together` from what the three apps answered |
 | `core/keepintouch.ts` | `whoIs(contact, answer): Meant`; `sentFor(contact, today): Sent` and `sentWords(sent)`: all that goes there, and the line that says it; `cardsFrom(people): FileRead` |
+| `core/zones.ts` | `zoneOf(value): string \| null` (a real zone, under the one name it is kept by), `zoneName(zone)`, `findPlaces(text)`, `placeInAddress(address)`; `timeThere(zone, here, now)` and `thereWords(...)`; `timesNow(...)`, `sharedHours(...)` for several people |
+| `core/places.ts` | the small table of countries, their zones and big cities, and the zone ids that were renamed |
 | `core/named.ts` | `nameOf(contact)`: what to call a card in a change, a message or a launcher row |
 | `ask.ts` | asking another app once a minute, only while the view is on screen; `together-client.ts` and `keepintouch-client.ts` ask through it |
 | `ui/usePicks.ts`, `ui/several.ts` | who is selected, and the words and copied values of a selection |

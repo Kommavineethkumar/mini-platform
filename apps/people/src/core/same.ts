@@ -5,6 +5,7 @@ import { joinLabels, oneLine } from "./clean";
 import { dayWords } from "./days";
 import { addRelated, newNames } from "./links";
 import { emailKey, fold, isFullName, nameKey, nameWords, pairKey, phoneCountry, phoneKey, samePhone } from "./keys";
+import { zoneName } from "./zones";
 
 export { pairKey };
 
@@ -69,15 +70,16 @@ export function samePairs(people: readonly Contact[], notSame: readonly string[]
 // ---------------------------------------------------------------- joining two cards
 
 /** The parts of a card that hold one value, so two cards can disagree on them. */
-export type SingleField = "name" | "nickname" | "company" | "role" | "birthday";
-const SINGLE: SingleField[] = ["name", "nickname", "company", "role", "birthday"];
-const FIELD_WORD: Record<SingleField, string> = { name: "name", nickname: "nickname", company: "company", role: "role", birthday: "birthday" };
+export type SingleField = "name" | "nickname" | "company" | "role" | "birthday" | "zone";
+const SINGLE: SingleField[] = ["name", "nickname", "company", "role", "birthday", "zone"];
+const FIELD_WORD: Record<SingleField, string> = { name: "name", nickname: "nickname", company: "company", role: "role", birthday: "birthday", zone: "time zone" };
 /** A value two cards disagree on, in words. */
 export interface Differing { field: SingleField; keep: string; drop: string }
 export type MergeChoice = Partial<Record<SingleField, "keep" | "drop">>;
 
 function inWords(d: Draft, field: SingleField): string {
   if (field === "birthday") return d.birthday ? dayWords(d.birthday) : "";
+  if (field === "zone") return d.zone ? zoneName(d.zone) : "";
   return oneLine(d[field] ?? "");
 }
 
@@ -156,7 +158,7 @@ function addText(text: string | undefined, more: string | undefined, between: st
 type Gains = Map<string, number>;
 const GAIN_WORDS: Record<string, [string, string]> = {
   name: ["a name", ""], nickname: ["a nickname", ""], emails: ["an email", "emails"], phones: ["a phone number", "phone numbers"], codes: ["a country code", "country codes"],
-  links: ["a link", "links"], addresses: ["an address", "addresses"], company: ["a company", ""], role: ["a role", ""], birthday: ["a birthday", ""], year: ["a birth year", ""],
+  links: ["a link", "links"], addresses: ["an address", "addresses"], company: ["a company", ""], role: ["a role", ""], birthday: ["a birthday", ""], year: ["a birth year", ""], zone: ["a time zone", ""],
   dates: ["a day to remember", "days to remember"], tags: ["a tag", "tags"], about: ["a note", ""], starred: ["a star", ""], related: ["a connection", "connections"],
 };
 const gainWords = (gains: Gains): string[] => [...Object.keys(GAIN_WORDS), ...SINGLE.map((f) => `other ${f}`)].flatMap((key) => {
