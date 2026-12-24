@@ -183,6 +183,11 @@ async function projectChoices(): Promise<ProjectChoice[]> {
   return (me?.orgs ?? []).flatMap((o) => (o.workspaces ?? []).flatMap((w) => (w.projects ?? []).map((p) => ({ projectId: p.id, label: `${p.name} · ${w.name} · ${o.name}` }))));
 }
 
+/** How many matches Find steps through in the reading view: in a long book a common word has to reach the page being read. */
+const REFLOW_HITS = 2000;
+/** The strip at the top of the pane that the toolbar and Find cover. */
+const UNDER_BARS = 104;
+
 export function App() {
   const s = useSession().state;
   const [prefs, setPrefs] = useState<Prefs>(DEFAULT_PREFS);
@@ -1370,17 +1375,28 @@ export function App() {
       setFindText("");
     }
   }, [findOpen, presenting]);
-  const found = useMemo(() => (model && query ? searchModel(model, query, 200) : { hits: [] as SearchHit[], total: 0, truncated: false }), [model, query]);
+  const found = useMemo(() => (model && query ? searchModel(model, query, REFLOW_HITS) : { hits: [] as SearchHit[], total: 0, truncated: false }), [model, query]);
   const reflowMatchCount = found.truncated ? `${found.hits.length} shown` : String(found.total);
   const [cursor, setCursor] = useState(0);
   const liveCursor = useRef(0);
   // Before the new count shows: an Enter pressed as soon as it does must not be set back to the first match.
-  useLayoutEffect(() => { liveCursor.current = 0; setCursor(0); }, [model, query]);
+  // The search starts where the person is reading, as it does on the pages: at the first match from this page on, else at the first.
+  const newSearch = useRef(false);
+  useLayoutEffect(() => {
+    const next = found.hits.findIndex((h) => h.page >= session.state.page), at = next >= 0 ? next : found.truncated ? found.hits.length - 1 : 0;
+    newSearch.current = found.hits.length > 0;
+    liveCursor.current = at; setCursor(at);
+  }, [model, query]);
   const jumpHit = useCallback((h: SearchHit) => { jump.leave(h.page, "find"); blockTarget.current = h.blockId; session.goto(h.page); }, []);
   // The match Find is at stands out from the others in the reading view, as it does on the pages.
   useLayoutEffect(() => {
     const pane = scroller.current, hit = reflowOn ? found.hits[cursor] : undefined;
     if (pane && reflowOn) markCurrent(pane, hit ? { blockId: hit.blockId, nth: found.hits.slice(0, cursor).filter((h) => h.blockId === hit.blockId).length } : null);
+    // A new search shows its match: the pane moves only when that is not in sight already.
+    if (!hit || !reflowOn || !newSearch.current || cursor !== liveCursor.current) return;
+    newSearch.current = false;
+    const view = pane?.getBoundingClientRect(), mark = pane?.querySelector("mark.hit.current")?.getBoundingClientRect();
+    if (view && mark && (mark.top < view.top + UNDER_BARS || mark.bottom > view.bottom)) jumpHit(hit);
   }, [found, cursor, reflowOn]);
   const chooseReflowHit = (index: number) => {
     const hit = found.hits[index];
