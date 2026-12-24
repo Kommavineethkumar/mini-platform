@@ -1,0 +1,27 @@
+/* "How your notes connect" (labs): the card beside a link, with the note it leads to. */
+.link-peek.notes { position: fixed; z-index: 7; /* style-ok: over the note's text and the bars beside it, under the kit's menus and dialogs */ box-sizing: border-box; width: min(380px, calc(100vw - 16px)); height: auto; max-height: 380px; overflow: hidden; border-radius: var(--c-pop-r, var(--r-lg)); background-color: var(--ground-solid); background-image: linear-gradient(var(--raised), var(--raised)); box-shadow: 0 0 0 var(--bw) var(--hair), var(--pop-shadow); font-size: var(--fs-body); line-height: 1.5; user-select: none; }
+.link-peek:focus { outline: none; }
+.link-peek:not([data-ready]) { visibility: hidden; }
+.link-peek .peek-head { flex: none; display: flex; align-items: flex-start; gap: var(--sp-1); padding: var(--sp-25) var(--sp-25) var(--sp-2) var(--sp-35); }
+.link-peek .peek-head > .ib:first-child { margin-left: calc(-1 * var(--sp-2)); }
+.link-peek .peek-head > .btn { flex: none; margin-left: var(--sp-2); }
+.link-peek .peek-name { flex: 1; min-width: 0; }
+.link-peek h3#link-peek-title { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: 1.35; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.link-peek .peek-name p { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-15); margin: var(--sp-05) 0 0; font-size: var(--fs-sm); color: var(--muted); }
+.link-peek .peek-name .md-tag { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-meta); }
+.link-peek .peek-text { flex: 0 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: var(--sp-25) var(--sp-35) var(--sp-3); border-top: 1px solid var(--hair); overflow-wrap: anywhere; }
+.link-peek .peek-text:focus { outline: none; }
+.link-peek .peek-text:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: var(--r-md); }
+.link-peek .md :is(h1, h2, h3) { margin: var(--sp-3) 0 var(--sp-1); font-size: var(--fs-lead); }
+.link-peek .md > :first-child { margin-top: 0; }
+.link-peek .md :is(p, .md-list, blockquote, .md-code, .md-table) { margin-bottom: var(--sp-2); }
+.link-peek .md > :last-child { margin-bottom: 0; }
+.link-peek .md-pic > img { display: block; width: 100%; height: auto; border-radius: var(--r-md); }
+.link-peek .peek-none { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
+.link-peek .md + .peek-none { margin-top: var(--sp-3); }
+.link-peek .peek-make { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); padding: 0 var(--sp-25) var(--sp-3) var(--sp-35); }
+.link-peek .peek-make p { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
+@media (forced-colors: active) { .link-peek.notes { border: 1px solid CanvasText; } }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .link-peek[data-ready] { animation: mini-fade var(--dur-base) var(--ease); }
+}

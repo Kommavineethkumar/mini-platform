@@ -6,7 +6,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { ExportMenu, exportSaid, frameInFocus } from "../src/ExportMenu";
+import { forgetChoices, keepChoice, readChoice } from "../src/deviceChoices";
+import { EXPORT_CLEAR_KEY, ExportMenu, exportSaid, frameInFocus } from "../src/ExportMenu";
 import { canvasTextMeasure, exportPng } from "../src/exportImage";
 import type { BoxShape, Doc, Shape, ShapeId } from "../src/model";
 import type { Palette } from "../src/render";
@@ -100,6 +101,8 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   document.body.innerHTML = "";
+  forgetChoices();
+  localStorage.clear();
 });
 
 describe("the Export button and its menu", () => {
@@ -377,6 +380,22 @@ describe("downloading", () => {
     const svg = await w.file();
     expect(svg).toContain('viewBox="184 68 432 348"');
     expect(svg).not.toContain('fill="#ffffff"/>');
+  });
+
+  it("keeps the see-through background on this device, and takes it up when it was read only after the button was drawn", async () => {
+    world();
+    mount(board(), []);
+    await click(button());
+    await click(item("Transparent background"));
+    mount(board(), []);
+    await click(button());
+    expect(item("Transparent background").getAttribute("aria-current")).toBe("true");
+    await click(item("Transparent background"));
+    expect(readChoice(EXPORT_CLEAR_KEY)).toBeNull();
+    mount(board(), []);
+    keepChoice(EXPORT_CLEAR_KEY, "on");
+    await click(button());
+    expect(item("Transparent background").getAttribute("aria-current")).toBe("true");
   });
 
   it("uses the latest Canvas background choice before the menu repaints", async () => {
@@ -669,5 +688,88 @@ describe("copying Canvas text feedback", () => {
     expect(clipboard.writeText).toHaveBeenCalledTimes(1);
     expect(before.say).not.toHaveBeenCalled();
     expect(after.say).not.toHaveBeenCalled();
+  });
+});
+
+// Labs, "Boards as notes, tables and files" (docs/dev/SIMPLE_FIRST.md: at most about ten rows, the rest behind "More…" in place).
+describe("the menu with the ways to keep a board", () => {
+  const keep = vi.fn(), files = vi.fn(), mermaid = vi.fn(), notes = vi.fn();
+  const calm = (selection: ShapeId[], doc = board()) => {
+    const say = vi.fn(), into = document.createElement("div");
+    unmount();
+    host = into;
+    document.body.append(into);
+    const rows = (frame: ShapeId | null) => ["note", "table"].map((kind) => ({ icon: "note", label: `Keep as a ${kind}`, run: () => keep(kind, frame) }));
+    act(() => { render(<ExportMenu doc={() => doc} selection={selection} palette={() => palette} say={say} keepAs={rows} onSaveFiles={files} onCopyMermaid={mermaid} onSaveNotes={notes} />, into); });
+    return { say };
+  };
+  const labels = () => items().map((b) => (b.textContent ?? "").replace(/, .*/, "").replace(/New$/, ""));
+  const REST = ["Transparent background", "Download SVG", "Copy as PNG", "Copy as text", "Copy as Mermaid"];
+  afterEach(() => { for (const f of [keep, files, mermaid, notes]) f.mockReset(); });
+
+  it("has the scopes, what to keep it as, the usual downloads and More…, and never more than ten rows", async () => {
+    world();
+    calm([id(2)]);
+    await click(button());
+    expect(labels()).toEqual(["Selection", "Frame", "Whole board", "Keep as a note", "Keep as a table", "Save to Files…", "Download PNG", "Download PowerPoint", "More…"]);
+    expect(items().length).toBeLessThanOrEqual(10);
+    expect(document.querySelectorAll('[role="separator"]')).toHaveLength(2);
+    await click(item("Keep as a table"));
+    expect(keep.mock.calls).toEqual([["table", id(2)]]);
+    calm([id(1)]);
+    await click(button());
+    // Loose shapes are no frame, so their words go to Notes as before; and a rect is no slide.
+    expect(labels()).toEqual(["Selection", "Whole board", "Save to Notes", "Save to Files…", "Download PNG", "More…"]);
+  });
+
+  it("shows the rest in place of More…, with the keyboard on the first of them, and every one still works", async () => {
+    const w = world(), writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { write: w.write, writeText } });
+    calm([]);
+    await click(button());
+    await click(item("More…"));
+    expect(labels()).toEqual(["Keep as a note", "Keep as a table", "Save to Files…", "Download PNG", "Download PowerPoint", ...REST]);
+    expect(document.activeElement).toBe(item("Transparent background"));
+    await click(item("Download SVG")); await settle();
+    expect(w.downloads.map((d) => d.name)).toEqual(["canvas-board.svg"]);
+    for (const label of ["Copy as PNG", "Copy as text", "Copy as Mermaid"]) {
+      await click(button());
+      // It is short again each time it opens.
+      expect(items().some((b) => REST.includes((b.textContent ?? "").replace(/New$/, "")))).toBe(false);
+      await click(item("More…")); await click(item(label)); await settle();
+    }
+    expect(w.write).toHaveBeenCalledTimes(1);
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(mermaid).toHaveBeenCalledExactlyOnceWith([]);
+  });
+
+  it("keeps Transparent background in sight for as long as it is on, and does not move it under the pointer", async () => {
+    const w = world();
+    calm([]);
+    await click(button()); await click(item("More…"));
+    const at = labels();
+    await click(item("Transparent background"));
+    expect(labels()).toEqual(at);
+    await click(item("Download SVG")); await settle();
+    expect(await w.file()).not.toContain('fill="#ffffff"/>');
+    await click(button());
+    expect(labels()).toEqual(["Keep as a note", "Keep as a table", "Save to Files…", "Transparent background", "Download PNG", "Download PowerPoint", "More…"]);
+    expect(item("Transparent background").getAttribute("aria-current")).toBe("true");
+    await click(item("More…"));
+    expect(labels().filter((l) => l === "Transparent background")).toHaveLength(1);
+    expect(document.activeElement).toBe(item("Download SVG"));
+    await click(button());
+    await click(button()); await click(item("Save to Files…"));
+    expect(files).toHaveBeenCalledExactlyOnceWith({ kind: "board" }, true);
+    await click(button()); await click(item("Transparent background"));
+    expect(item("Transparent background").getAttribute("aria-current")).toBeNull();
+  });
+
+  it("puts the keyboard on a row that can be pressed when there is nothing to export", async () => {
+    world();
+    calm([], new Map());
+    await click(button()); await click(item("More…"));
+    expect((document.activeElement as HTMLButtonElement).disabled).toBe(false);
+    expect(document.activeElement).toBe(item("Transparent background"));
   });
 });

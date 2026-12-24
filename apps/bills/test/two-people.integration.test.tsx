@@ -126,8 +126,12 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a subscription, say who uses it a
     await ben.says("2 would use it");
     await asha.press("Figma, ");
     await asha.press("We pay for it now");
-    await asha.fill("Renews next", day(30));
+    // It is tried for free first, so whoever looks after it is asked about it before the first payment.
+    await asha.fill("Renews next", day(6));
+    [...document.querySelectorAll<HTMLElement>("label")].find((l) => words(l).includes("free trial"))?.click();
     await asha.anywhere("Add it");
+    for (const p of [asha, ben, vic]) await p.says("Keep or cancel Figma");
+    await vic.says("Free until");
     for (const p of [ben, vic]) await p.says("Asha looks after it · 2 use it");
     await until("the notice for Ben", () => ben.told().length > 0);
     expect([asha.told(), ben.told(), vic.told()]).toEqual([["Ben asks the team to pay for Figma"], ["The team pays for Figma now, which you asked for"], []]);

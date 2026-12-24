@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.reader",
   "name": "Reader",
-  "version": "1.19.0",
+  "version": "1.20.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -286,6 +286,7 @@
       "sideEffect": "none",
       "handler": "worker"
     },
+    {"id": "reader.page.links.v1", "title": "Pages your PDFs came from", "description": "For the Browser's count of what links to the page in front: the PDFs you saved from the web, and the address each came from. Answers only the Browser acting for you. Everyone else, agents too, hears nothing. Changes nothing, and reads no PDF.", "input": {"type": "object", "properties": {}, "additionalProperties": false}, "output": {"type": "object", "properties": {"items": {"type": "array", "items": {"type": "object"}}, "more": {"type": "boolean"}}, "required": ["items"]}, "sideEffect": "none", "handler": "worker"},
     {"id": "reader.kept.list.v1", "title": "List recent PDFs for Notes", "description": "Lists the PDFs you have been reading in this workspace, with the page you reached, as kept.items rows for Notes, newest first. With Labs: Study on, also the excerpts you kept, each opening at its passage. Answers only the Notes app acting for you; any other caller gets nothing. Never pinned PDFs, their spots or any other document text.", "input": {"type": "object", "properties": {"source": {"type": "string"}, "query": {"type": "string"}, "limit": {"type": "integer", "minimum": 1, "maximum": 100}, "cursor": {"type": "string"}}}, "output": {"type": "object", "properties": {"sources": {"type": "array"}, "items": {"type": "array"}, "total": {"type": "number"}, "nextCursor": {"type": "string"}}, "required": ["sources", "items"]}, "sideEffect": "none", "handler": "worker"},
     {"id": "reader.kept.about.v1", "title": "Where you stopped reading a PDF", "description": "For Notes' Kept about this: the page you reached in a PDF of this workspace, when it is among your recent PDFs, and with Labs: Study on, the excerpts you kept from it. Answers only the Notes app acting for you. Other subjects answer no sections.", "input": {"type": "object", "properties": {"subject": {"type": "object", "properties": {"kind": {"type": "string"}, "url": {"type": "string"}, "chatId": {"type": "string"}, "path": {"type": "string"}, "title": {"type": "string"}}, "required": ["kind"]}, "limit": {"type": "integer", "minimum": 1, "maximum": 50}}, "required": ["subject"]}, "output": {"type": "object", "properties": {"sections": {"type": "array"}}, "required": ["sections"]}, "sideEffect": "none", "handler": "worker"},
     {"id": "reader.cite.details.v1", "title": "Citation details of PDFs for Notes", "description": "The title, authors, year, publisher, DOI, arXiv id and web address of the PDFs named by path, as the Reader found them in the files or as you corrected them, for a note's reference list. Answers only the Notes app acting for you; any other caller gets nothing. Never a document's text.", "input": {"type": "object", "properties": {"paths": {"type": "array", "items": {"type": "string"}, "maxItems": 100}}, "required": ["paths"]}, "output": {"type": "object", "properties": {"documents": {"type": "array"}}, "required": ["documents"]}, "sideEffect": "none", "handler": "worker"},
@@ -867,6 +868,13 @@
       "type": "boolean",
       "title": "Labs: Fill in and sign",
       "description": "Fill in a form or a contract on its own pages: type in its boxes, or on the lines and in the squares a page only draws, tick, put today's date, and add your signature, drawn, typed or taken from a picture. A filled copy is saved beside the original, which is never changed. What you have filled in so far is kept on this device, your signature only when you ask, and your name, email, phone and address when you choose to be offered them again; no app and no agent can read them. The signature is a picture, not a certified digital signature. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsCoverPdf",
+      "type": "boolean",
+      "title": "Labs: Cover details in a PDF",
+      "description": "More › Cover details covers names, account numbers, addresses, amounts or any part of a page, and saves a covered copy beside the original, which is never changed. Reader offers what people usually cover and counts it; nothing is covered until you press. In the copy what you covered is gone, not painted over: a page with something covered becomes a picture of itself with only the words you left behind it, and file details, comments, links, attached files and earlier versions stay out. Reader opens the copy again and looks for everything you covered before it can be saved. It all happens on this device, what you cover is never kept, and no app and no agent can use this. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

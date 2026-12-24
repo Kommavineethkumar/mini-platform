@@ -6,7 +6,7 @@ import { sameFiles, type SameFound, type SameIo } from "./same";
 import { nameOf, type CopyFile } from "./which";
 
 /** A folder like these is one thing made of many files: a file it holds twice is there twice for a reason. */
-const WHOLE = /^(node_modules|bower_components|venv|__pycache__)$|\.(app|bundle|framework|photoslibrary|musiclibrary|tvlibrary|imovielibrary|fcpbundle|logicx|band|xcodeproj|xcassets|lproj|pages|numbers|key|rtfd|sparsebundle|epub)$/i;
+export const WHOLE = /^(node_modules|bower_components|venv|__pycache__)$|\.(app|bundle|framework|photoslibrary|musiclibrary|tvlibrary|imovielibrary|fcpbundle|logicx|band|xcodeproj|xcassets|lproj|pages|numbers|key|rtfd|sparsebundle|epub)$/i;
 const PROJECT = /^(package\.json|cargo\.toml|pyproject\.toml|requirements\.txt|go\.mod|pom\.xml|build\.gradle|makefile|cmakelists\.txt|gemfile|composer\.json|dockerfile|tsconfig\.json)$/i;
 
 export interface ScanIo extends Pick<SameIo, "piece"> {

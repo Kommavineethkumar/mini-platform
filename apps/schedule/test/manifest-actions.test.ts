@@ -47,6 +47,7 @@ describe("the manifest's actions for Chat", () => {
     expect(find("schedule.from.list.v1")).toMatchObject({ handler: "worker", sideEffect: "none", input: { properties: {} }, output: { required: ["events"] } });
     expect(find("schedule.origin.events.v1")).toMatchObject({ handler: "worker", sideEffect: "none", input: { required: ["app", "params"] }, output: { required: ["events"] } });
     expect(find("schedule.about.today.v1")).toMatchObject({ handler: "worker", sideEffect: "none", input: { properties: {} }, output: { required: ["tasks"] } });
+    expect(find("schedule.task.events.v1")).toMatchObject({ handler: "worker", sideEffect: "none", input: { required: ["ids"] }, output: { required: ["events", "asOf"] } });
     expect(find("schedule.event.undo.v1")).toMatchObject({ handler: "ui", sideEffect: "local", input: { required: ["id", "version"] } });
   });
 

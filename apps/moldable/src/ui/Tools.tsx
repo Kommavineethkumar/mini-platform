@@ -4,6 +4,7 @@ import { freeTitle } from "../core/notebook";
 import { slug, type Tool } from "../core/session";
 import { TOGETHER_TEMPLATES, TOOL_TEMPLATES } from "../core/samples";
 import { entryOf, isViewKey, newShareId, sourceMark, type Shareable, type TeamView } from "../core/teamViews";
+import { canTogether } from "../core/together";
 import type { SurfaceProps } from "../services";
 import { tellTeam } from "../teamDid";
 import type { TeamViews } from "../teamViews";
@@ -76,6 +77,9 @@ export function Tools(p: SurfaceProps) {
   // --- what the team shares
   /** The person's own view that it was shared from, or their copy of it (also of one they shared from another device). */
   const ownOf = (v: TeamView): Tool | undefined => tools.find((t) => book?.ofMine(t.shareId)?.key === v.key) ?? tools.find((t) => t.from?.key === v.key);
+  // Only what the person opened is open: not again by itself when it is shared anew, or in another team that has one of the same name.
+  useEffect(() => { if (joined && book && book.status !== "loading" && !book.find(joined)) setJoined(undefined); });
+  useEffect(() => setJoined(undefined), [team?.book]);
   const join = (key: string) => { setJoined(key); setSelectedId(key); };
   const isNewer = (v: TeamView, t: Tool): boolean => t.from?.key === v.key && t.from.took !== sourceMark(v.source);
   const copyState = (v: TeamView): OwnCopy | undefined => {
@@ -107,7 +111,8 @@ export function Tools(p: SurfaceProps) {
     setSharing(undefined);
   };
   const clearValue = async (v: TeamView) => {
-    if (!v.together) return;
+    // One that an older Moldable shared again has lost its mark, but not what people put in it.
+    if (!v.together && !canTogether(v.source)) return;
     const value = await p.services.team?.openValue(v.key).catch(() => { throw new Error("What people put in this view could not be opened, so it is still shared. Check your connection, then try again."); });
     try { if (value?.size || value?.status !== "live") await value?.clear(); } finally { value?.close(); }
   };
@@ -128,7 +133,7 @@ export function Tools(p: SurfaceProps) {
     const both = [mine, theirs].find((v) => v?.together && !v.waiting);
     const open = both && session.togetherOf(t.id) && <Button size="sm" onClick={() => join(both.key)}>Open together</Button>;
     const ask = () => setSharing({ tool: t, was: mine, book });
-    const line = theirs && isNewer(theirs, t) ? <>{theirs.by} shared a newer version of this view. <Button size="sm" onClick={() => setSelectedId(theirs.key)}>See it</Button></>
+    const line = theirs && isNewer(theirs, t) ? <>{theirs.by} shared a newer version of this view. <Button size="sm" onClick={() => { setJoined(undefined); setSelectedId(theirs.key); }}>See it</Button></>
       : mine && (mine.waiting ? "Waiting for a connection to share this." : changed ? <>Your changes are not shared with {team.name}. {can && <Button size="sm" onClick={ask}>Share the new version…</Button>}</> : <>Shared with {team.name}. Teammates can add a copy. {open}</>)
       || (both && <>{team.name} uses this view together. {open || (t.enabled ? "" : "Turn it on to use it with them.")}</>);
     return { name: team.name, line: line && <div class="sf-tool-team" role="status">{line}</div>, onShare: can && !mine ? ask : undefined, onStop: can && mine ? () => setStopping({ view: mine, book }) : undefined };
