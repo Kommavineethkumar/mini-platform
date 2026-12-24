@@ -1,0 +1,171 @@
+// To-dos in one place (labs): every open checkbox of the notes shown, grouped by when. Pure logic, no imports but the note
+// rules in core.ts: what a line says about a date, which group it falls in, and where a line is in a note that changed since.
+import { TASK_LINE, extractActionItemLines, scanLines, titleOf, toggleTaskLine, type Note } from "../core";
+
+export interface Todo {
+  /** Stable while the note's lines stay where they are: note, line and words. */
+  key: string;
+  noteId: string;
+  /** The note's title, without a checkbox when the first line is itself a to-do. */
+  note: string;
+  /** 0-based line in the note, as `toggleTaskLine` takes it. */
+  line: number;
+  /** The words after the box, as written. */
+  text: string;
+  /** The same words as people read them: no markdown marks. */
+  shown: string;
+  /** The date the line names, as YYYY-MM-DD. */
+  due: string | null;
+}
+
+export type WhenId = "overdue" | "today" | "week" | "later" | "none";
+export const WHEN_LABEL: Record<WhenId, string> = { overdue: "Overdue", today: "Today", week: "This week", later: "Later", none: "No date" };
+export interface TodoGroup { id: WhenId; count: number; parts: { note: string | null; key: string; items: Todo[] }[] }
+
+/** The filter field is offered once there are more to-dos than this. */
+export const FILTER_FROM = 8;
+
+const pad = (n: number) => String(n).padStart(2, "0");
+/** A local day as YYYY-MM-DD. */
+export const dayOf = (d: Date): string => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+/** Noon of a day, so a clock change never moves it to the day before. */
+export const dateOf = (day: string): Date => { const [y, m, d] = day.split("-").map(Number); return new Date(y ?? 0, (m ?? 1) - 1, d ?? 1, 12); };
+export const addDays = (day: string, n: number): string => { const d = dateOf(day); d.setDate(d.getDate() + n); return dayOf(d); };
+/** Whole days from `a` to `b`. */
+export const daysBetween = (a: string, b: string): number => Math.round((dateOf(b).getTime() - dateOf(a).getTime()) / 86_400_000);
+
+/** That day, when the calendar has it (not 31 Feb). */
+function realDay(y: number, m: number, d: number): string | null {
+  if (m < 1 || m > 12 || d < 1 || d > 31) return null;
+  const at = new Date(y, m - 1, d, 12);
+  return at.getMonth() === m - 1 && at.getDate() === d ? dayOf(at) : null;
+}
+
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const MONTH = "(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sept?(?:ember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\\.?";
+const ISO = /(?<![\w/.-])(\d{4})-(\d{2})-(\d{2})(?![\w/-])/g;
+const DAY_MONTH = new RegExp(`(?<![\\w:.,/-])(\\d{1,2})(?:st|nd|rd|th)?(?: of)? ${MONTH}(?![a-z])(?:,? (\\d{4})(?!\\d))?`, "gi");
+const MONTH_DAY = new RegExp(`(?<![\\w-])${MONTH} (\\d{1,2})(?:st|nd|rd|th)?(?![\\w%/]|[:.,]\\d)(?:,? (\\d{4})(?!\\d))?`, "gi");
+
+/** Links, web addresses and code hold dates that say nothing about when the thing is due. */
+const wordsOnly = (text: string): string => text.replace(/(`+)[\s\S]*?\1/g, " ").replace(/\]\([^)]*\)/g, "] ").replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, " ");
+
+/**
+ * The first explicit date in a line: 2026-01-12, 12 Jan, 12th January 2027, Jan 12, January 12, 2027. A date without a year is
+ * the nearest one to today, so in late December "12 Jan" is next month and "20 Dec" was days ago. 12/01 means different days
+ * in different places, so it is not read as a date.
+ */
+export function dueOf(text: string, today: string): string | null {
+  const s = wordsOnly(text);
+  let best: { at: number; day: string } | null = null;
+  const take = (at: number, day: string | null) => { if (day && (!best || at < best.at)) best = { at, day }; };
+  const named = (at: number, month: string, d: string, y: string | undefined, whole: string) => {
+    // "we may 5" is not a date: May counts only with its capital.
+    if (/^may$/i.test(month) && !/May|MAY/.test(whole)) return;
+    const m = MONTHS.indexOf(month.slice(0, 3).toLowerCase()) + 1;
+    if (y) { take(at, realDay(Number(y), m, Number(d))); return; }
+    const year = Number(today.slice(0, 4));
+    let near: string | null = null;
+    for (const day of [year - 1, year, year + 1].map((n) => realDay(n, m, Number(d)))) {
+      if (day && (!near || Math.abs(daysBetween(today, day)) < Math.abs(daysBetween(today, near)))) near = day;
+    }
+    take(at, near);
+  };
+  for (const m of s.matchAll(ISO)) take(m.index ?? 0, realDay(Number(m[1]), Number(m[2]), Number(m[3])));
+  for (const m of s.matchAll(DAY_MONTH)) named(m.index ?? 0, m[2] ?? "", m[1] ?? "", m[3], m[0]);
+  for (const m of s.matchAll(MONTH_DAY)) named(m.index ?? 0, m[1] ?? "", m[2] ?? "", m[3], m[0]);
+  return (best as { at: number; day: string } | null)?.day ?? null;
+}
+
+/** The last day of this week. `firstDay`: 1 for Monday to 7 for Sunday, as `Intl.Locale` says it. */
+export function weekEnd(today: string, firstDay = 1): string {
+  const dow = dateOf(today).getDay() || 7;
+  return addDays(today, (firstDay - dow + 6 + 7) % 7);
+}
+
+export const whenOf = (due: string | null, today: string, end: string): WhenId =>
+  due === null ? "none" : due < today ? "overdue" : due === today ? "today" : due <= end ? "week" : "later";
+
+/** A to-do's words without markdown marks. */
+export function plainWords(text: string): string {
+  const s = text
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[\[([^[\]|]+)\|([^[\]]+)\]\]/g, "$2").replace(/\[\[([^[\]]+)\]\]/g, "$1")
+    .replace(/(\*\*|__|~~)(\S(?:.*?\S)?)\1/g, "$2").replace(/(?<![\w*])\*(\S(?:[^*]*\S)?)\*(?![\w*])/g, "$1")
+    .replace(/`+([^`]+)`+/g, "$1").replace(/\s+/g, " ").trim();
+  return s || text;
+}
+
+/** A note's title for a caption: a first line that is itself a to-do loses its box. */
+export const noteName = (text: string): string => titleOf(text).replace(/^\[[ xX]\]\s*/, "") || "Untitled";
+
+/** Every open to-do of `notes`, note by note, in the order written. */
+export function todosIn(notes: readonly Pick<Note, "id" | "text">[], today: string): Todo[] {
+  const out: Todo[] = [];
+  for (const n of notes) {
+    if (!n.text.includes("[ ]")) continue;
+    const lines = extractActionItemLines(n.text);
+    if (!lines.length) continue;
+    const note = noteName(n.text);
+    for (const { line, text } of lines) out.push({ key: `${n.id}:${line - 1}:${text}`, noteId: n.id, note, line: line - 1, text, shown: plainWords(text), due: dueOf(text, today) });
+  }
+  return out;
+}
+
+/** How many open to-dos there are, for the count on the way in. */
+export const countTodos = (notes: readonly Pick<Note, "text">[]): number =>
+  notes.reduce((sum, n) => sum + (n.text.includes("[ ]") ? extractActionItemLines(n.text).length : 0), 0);
+
+/** The to-dos whose words or note title hold every word of `query`. */
+export function filterTodos(items: readonly Todo[], query: string): Todo[] {
+  const ws = query.toLowerCase().split(/\s+/).filter(Boolean);
+  return ws.length ? items.filter((t) => { const s = `${t.shown} ${t.note}`.toLowerCase(); return ws.every((w) => s.includes(w)); }) : [...items];
+}
+
+/**
+ * The groups to draw, empty ones left out: dated to-dos by day, then those with no date under each note's title. `rank` is the
+ * place of a note (lower first), kept by the caller so that ticking a box, which makes its note the newest, moves nothing.
+ */
+export function groupTodos(items: readonly Todo[], today: string, end: string, rank: (noteId: string) => number): TodoGroup[] {
+  const order = (a: Todo, b: Todo) => rank(a.noteId) - rank(b.noteId) || a.line - b.line;
+  const by = new Map<WhenId, Todo[]>();
+  for (const t of items) { const id = whenOf(t.due, today, end); by.set(id, [...(by.get(id) ?? []), t]); }
+  const out: TodoGroup[] = [];
+  for (const id of ["overdue", "today", "week", "later"] as const) {
+    const list = by.get(id);
+    if (list) out.push({ id, count: list.length, parts: [{ note: null, key: id, items: list.sort((a, b) => (a.due ?? "").localeCompare(b.due ?? "") || order(a, b)) }] });
+  }
+  const none = by.get("none")?.sort(order);
+  if (none) {
+    const parts: TodoGroup["parts"] = [];
+    for (const t of none) {
+      const last = parts[parts.length - 1];
+      if (last?.key === t.noteId) last.items.push(t);
+      else parts.push({ note: t.note, key: t.noteId, items: [t] });
+    }
+    out.push({ id: "none", count: none.length, parts });
+  }
+  return out;
+}
+
+/**
+ * Where a to-do is in the note as it reads now, open or `done`: its own line when that still holds its words, else the nearest
+ * line that does; -1 when no line does. Two lines with the same words are told apart by their distance from the old place.
+ */
+export function findTodo(markdown: string, todo: Pick<Todo, "line" | "text">, done: boolean): number {
+  let at = -1;
+  scanLines(markdown).forEach(({ text, code }, i) => {
+    const m = code ? null : text.match(TASK_LINE);
+    if (!m || (m[2] !== " ") !== done || (m[3] ?? "").slice(1).trim() !== todo.text) return;
+    if (at < 0 || Math.abs(i - todo.line) < Math.abs(at - todo.line)) at = i;
+  });
+  return at;
+}
+
+/** The note with the to-do ticked (or unticked again), or null when it is not there to change. Only that line changes. */
+export function setTodo(markdown: string, todo: Pick<Todo, "line" | "text">, done: boolean): { text: string; line: number } | null {
+  const line = findTodo(markdown, todo, !done);
+  if (line < 0) return null;
+  const text = toggleTaskLine(markdown, line, done);
+  return text === markdown ? null : { text, line };
+}

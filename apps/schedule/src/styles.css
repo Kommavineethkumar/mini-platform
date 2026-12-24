@@ -54,7 +54,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .gutter { flex: none; position: relative; width: var(--gutter); }
 .schedule-app .day-head { flex: 1; min-width: 0; display: flex; align-items: baseline; justify-content: center; gap: var(--sp-15); padding: var(--sp-15) var(--sp-1); border-left: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-sm); text-transform: uppercase; letter-spacing: 0.04em; }
 .schedule-app .day-head .dom { color: var(--ink); font-size: var(--fs-body); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
-.schedule-app .day-head.today .dom { min-width: 22px; padding: 1px var(--sp-15); border-radius: var(--r-pill); background: var(--accent); color: var(--on-accent); text-align: center; }
+.schedule-app .day-head.today .dom { min-width: 22px; padding: 1px var(--sp-15); border-radius: var(--r-pill); background: var(--accent-fill); color: var(--on-accent); text-align: center; }
 .schedule-app .day-head.today { color: var(--ink); }
 .schedule-app .day-head .day-count { align-self: center; min-width: 18px; padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--hair); color: var(--muted); font-size: var(--fs-micro); font-variant-numeric: tabular-nums; text-align: center; letter-spacing: 0; }
 .schedule-app .grid-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
@@ -101,7 +101,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .month-day ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-05); }
 .schedule-app .month-open, .schedule-app .month-ev, .schedule-app .month-more { border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: var(--r-sm); }
 .schedule-app .month-open { align-self: stretch; padding: var(--sp-05) var(--sp-1); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
-.schedule-app .month-day.today .dom { display: inline-block; min-width: 22px; padding: 1px var(--sp-15); border-radius: var(--r-pill); background: var(--accent); color: var(--on-accent); text-align: center; }
+.schedule-app .month-day.today .dom { display: inline-block; min-width: 22px; padding: 1px var(--sp-15); border-radius: var(--r-pill); background: var(--accent-fill); color: var(--on-accent); text-align: center; }
 .schedule-app .month-ev { display: flex; align-items: center; gap: var(--sp-1); width: 100%; min-width: 0; padding: 1px var(--sp-1); font-size: var(--fs-sm); border-left: 3px solid var(--k); background: var(--k-wash); color: var(--k-ink); }
 .schedule-app .month-ev.ov { border-left: 3px dashed var(--muted); background: none; color: var(--ink2); }
 .schedule-app .month-ev.past { background: color-mix(in srgb, var(--k-wash) 45%, transparent); border-left-color: color-mix(in srgb, var(--k) 40%, transparent); color: var(--ink2); }
@@ -257,11 +257,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .river-stone.past { border-style: dashed; color: var(--ink2); }
 .schedule-app .river-stone.live { border-width: 2px; }
 .schedule-app .river-stone-title { display: flex; align-items: center; gap: var(--sp-05); min-width: 0; font-weight: var(--fw-semibold); }
-.schedule-app .river-stone-when { font-size: var(--fs-micro); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0.85; }
+.schedule-app .river-stone-when { font-size: var(--fs-micro); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .schedule-app .river-stone:focus-visible, .schedule-app .river-task-pick:focus-visible, .schedule-app .river-task-open:focus-visible, .schedule-app .river-plan-here:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 
 .schedule-app .river-now { position: absolute; left: 0; right: 0; height: 0; border-top: 2px solid var(--danger); pointer-events: none; }
-.schedule-app .river-now span { position: absolute; right: var(--sp-1); transform: translateY(-50%); padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--danger); color: var(--on-accent); font-size: var(--fs-micro); font-variant-numeric: tabular-nums; }
+.schedule-app .river-now span { position: absolute; right: var(--sp-1); transform: translateY(-50%); padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--badge-red); color: var(--on-badge); font-size: var(--fs-micro); font-variant-numeric: tabular-nums; }
 /* "Now" drifts down the day rather than jumping, unless motion is reduced. */
 @media (prefers-reduced-motion: no-preference) { :root:not([data-motion="reduced"]) .schedule-app .river-now { transition: top var(--dur-slow) var(--ease), left var(--dur-slow) var(--ease); } }
 
@@ -284,7 +284,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .river-flag .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .schedule-app .river-flag.eod { transform: translateY(-100%); }
 .schedule-app .river-flag[aria-pressed="true"] { border-color: var(--accent); background: var(--sel); color: var(--ink); }
-.schedule-app .river-flag[aria-disabled="true"] { cursor: default; opacity: 0.7; }
+/* Still a date to read when it cannot be planned here: a dashed edge says so, not paler words (3.41:1). */
+.schedule-app .river-flag[aria-disabled="true"] { cursor: default; border-style: dashed; box-shadow: none; }
 .schedule-app .river-flag:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 
 /* The river across the pane: time runs left to right, the hours sit above it, and lanes of overlapping stones stack. */
@@ -402,3 +403,17 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .clock-zones { display: flex; flex-direction: column; gap: var(--sp-2); }
 .clock-more { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 .clock-more:empty { margin-bottom: calc(-1 * var(--sp-3)); }
+
+/* Windows contrast themes take fills and shadows away: today, what is on now, the picked task and the drop target were only those. */
+@media (forced-colors: active) {
+  .schedule-app :is(.day-head.today, .month-day.today) .dom { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .schedule-app .month-day.today { outline: 2px solid Highlight; outline-offset: -2px; }
+  .schedule-app .ev-body, .schedule-app .month-ev { border-top: 1px solid CanvasText; border-right: 1px solid CanvasText; border-bottom: 1px solid CanvasText; }
+  .schedule-app .ev.live .ev-body { outline: 2px solid Highlight; outline-offset: -2px; }
+  .schedule-app .ev.past .ev-body, .schedule-app .month-ev.past { border-style: dashed; }
+  .schedule-app .now, .schedule-app .river-now { border-top-color: Highlight; }
+  .schedule-app .now::before { forced-color-adjust: none; background: Highlight; }
+  .schedule-app .river-task-pick[aria-pressed="true"], .schedule-app .river-flag[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .schedule-app .river-pool.over { outline-color: Highlight; }
+  .schedule-app .more-dot { forced-color-adjust: none; background: CanvasText; }
+}

@@ -166,7 +166,7 @@ describe("the day's list", () => {
     renderDesk();
     const card = root.querySelector<HTMLButtonElement>("[data-kind=event]");
     expect(card?.textContent).toContain("Retro");
-    expect(card?.getAttribute("aria-label")).toMatch(/^Retro, at .+\. Opens Schedule\.$/);
+    expect(card?.getAttribute("aria-label")).toMatch(/^\d.+ Retro\. Opens Schedule\.$/);
     expect(layout.value).toBe(oneEditor);
     await act(async () => { card?.click(); await flush(); });
     expect(layout.value.items.some((i) => i.appId === SCHEDULE_APP)).toBe(true);
