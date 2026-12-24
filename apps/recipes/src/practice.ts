@@ -15,7 +15,7 @@
 // change something (Focus ends a block that ran out, Team Board makes the first board, Check-in moves its schedules).
 //
 // Pure: the host's list and the calls are handed in.
-import { type OnFail, type Recipe, type RecipeStep, type SideEffect, BOT_TRIGGER, allowed, composePrompt, fillInput, fillText, gateReason, mayRun, needsFailed, noResult, render, slimOutput, stepName, takesGaps, templateVars } from "./core";
+import { type OnFail, type Recipe, type RecipeStep, type SideEffect, BOT_TRIGGER, stepAllowed, composePrompt, fillInput, fillText, gateReason, mayRun, needsFailed, noResult, render, slimOutput, stepName, takesGaps, templateVars } from "./core";
 import { askNow, shownQuestion } from "./asking";
 import { type EachOutput, nameOfItem, namesOfItems } from "./runEach";
 import { EACH_ASKS, MAX_EACH, eachAsks, eachThing, needOf, needsRun, whenWords } from "./stepEach";
@@ -295,7 +295,7 @@ export async function practise(recipe: Recipe, values: Record<string, string>, d
       }
       put(i, { fate, why, input: without(input, secrets) });
     };
-    if (!allowed(recipe.actions, step.action)) { skip("it is not on this recipe's list of allowed actions"); continue; }
+    if (!stepAllowed(recipe.actions, step.action)) { skip("it is not on this recipe's list of allowed actions"); continue; }
     const known: Listed | undefined = isQuestion(step) ? { side: "none", app: "" } : actions.get(step.action);
     if (!known && step.onFail === "carry") {
       results.push({ error: "skipped" });

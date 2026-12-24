@@ -3,7 +3,7 @@
 import { Button, Checkbox, Dialog, Field, Icon, IconButton, Segmented, Select, Sheet, TextArea, rovingNext, useKeepFocus, useListMotion } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type Category, type InputType, type Mode, type OnFail, type Recipe, type RecipeInput, type RecipeStep, type SideEffect, AGENT_APP, BOT_TRIGGER, MODE_INFO, OWN_ACTIONS, STEP_EVENT, allowed, appInfo, setAllowedAction, validateRecipe } from "../core";
+import { type Category, type InputType, type Mode, type OnFail, type Recipe, type RecipeInput, type RecipeStep, type SideEffect, AGENT_APP, BOT_TRIGGER, MODE_INFO, OWN_ACTIONS, STEP_EVENT, allowed, stepAllowed, appInfo, setAllowedAction, validateRecipe } from "../core";
 import { followersOf, goneWords, renamedWords } from "../chain";
 import { EarlierVersions } from "./EarlierVersions";
 import { QUESTION, QuestionError, cleanQuestion } from "../question";
@@ -220,7 +220,7 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
         try { cleanQuestion(input, i); } catch (e) { throw e instanceof QuestionError ? new StepError(i, e.key, e.message, { key: e.key, text: e.message }) : e; }
         return { action: QUESTION, input, ...(s.when ? { when: s.when } : {}) };
       }
-      if (!allowed(picked, s.action)) throw new StepError(i, undefined, `${stepAt(i, stepWords.steps[i])}: tick this action under “Actions it may use” first.`);
+      if (!stepAllowed(picked, s.action)) throw new StepError(i, undefined, `${stepAt(i, stepWords.steps[i])}: tick this action under “Actions it may use” first.`);
       return { action: s.action, input, ...(s.label.trim() ? { label: s.label.trim() } : {}), ...(s.ask ? { ask: true } : {}), ...(s.onFail ? { onFail: s.onFail } : {}), ...(s.each?.trim() ? { each: s.each } : {}), ...(s.when ? { when: s.when } : {}) };
     });
     const made = validateRecipe({

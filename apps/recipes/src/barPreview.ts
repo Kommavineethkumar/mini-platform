@@ -14,7 +14,7 @@
 // Nothing is read, written, stored or sent. Return in the bar runs the action as before, through the usual path.
 import {
   type Mode, type Recipe, type Routine, type SideEffect,
-  BOT_TRIGGER, MODE_INFO, OWN_ACTIONS, allowed, describeSchedule, describeWhen, formatWhen, gateReason, isHeartbeat, mayRun, nextRuns, stepName,
+  BOT_TRIGGER, MODE_INFO, OWN_ACTIONS, stepAllowed, describeSchedule, describeWhen, formatWhen, gateReason, isHeartbeat, mayRun, nextRuns, stepName,
 } from "./core";
 import { isQuestion } from "./question";
 import { nextRunOf } from "./skip";
@@ -123,7 +123,7 @@ export function planSteps(recipe: Recipe, allow: readonly string[], actions: Rec
     const name = step.action === BOT_TRIGGER && typeof step.input?.botTitle === "string" && !step.label
       ? `Trigger ${short(step.input.botTitle)}` : short(stepName(step));
     if (stopped) { out.push({ name, fate: "after", why: "not reached, because the run stops before it" }); continue; }
-    if (!allowed(recipe.actions, step.action) || (allow.length && !allowed([...allow], step.action))) {
+    if (!stepAllowed(recipe.actions, step.action) || (allow.length && !stepAllowed([...allow], step.action))) {
       out.push({ name, fate: "notAllowed", why: "skipped: it is not on the list of allowed actions" });
       continue;
     }

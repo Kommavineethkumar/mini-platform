@@ -480,10 +480,12 @@ export function slugify(s: string): string {
   return s.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "recipe";
 }
 
-/** Does `action` match one of the recipe's allowed ids or `prefix.*` patterns? A question to the person calls no app, so it needs no place there. */
+/** Does `action` match one of the recipe's allowed ids or `prefix.*` patterns? */
 export function allowed(patterns: string[], action: string): boolean {
-  return action === QUESTION || patterns.some((p) => (p.endsWith(".*") ? action.startsWith(p.slice(0, -1)) : p === action));
+  return patterns.some((p) => (p.endsWith(".*") ? action.startsWith(p.slice(0, -1)) : p === action));
 }
+/** The same for a step: a question to the person calls no app, so it needs no place in the list. */
+export const stepAllowed = (patterns: string[], action: string): boolean => action === QUESTION || allowed(patterns, action);
 
 /** Remove one action from a grant, expanding any matching wildcard to the other visible actions. */
 export function revokeAction(patterns: string[], action: string, choices: string[]): string[] {
@@ -571,7 +573,7 @@ export function validateRecipe(raw: unknown, side?: (action: string) => SideEffe
   for (const s of Array.isArray(raw.steps) ? raw.steps : []) {
     if (!isRecord(s) || typeof s.action !== "string") throw new Error("Each step needs an action.");
     if (!/^[a-z0-9-]+(\.[a-z0-9-]+)*\.v\d+$/.test(s.action)) throw new Error(`"${s.action}" is not an action id.`);
-    if (!allowed(actions, s.action)) throw new Error(`Step ${s.action} is not in the recipe's list of actions.`);
+    if (!stepAllowed(actions, s.action)) throw new Error(`Step ${s.action} is not in the recipe's list of actions.`);
     if (isQuestion({ action: s.action })) { steps.push(questionStep(s, steps.length)); continue; }
     if (s.input !== undefined && !isRecord(s.input)) throw new Error(`The input of ${s.action} must be an object.`);
     if (s.action === BOT_TRIGGER) {

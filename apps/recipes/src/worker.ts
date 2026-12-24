@@ -63,7 +63,7 @@ import {
   type SideEffect,
   type StepResult,
   stepName,
-  allowed,
+  allowed, stepAllowed,
   composePrompt,
   dayRange,
   SKIPPED_NOTE,
@@ -1066,7 +1066,7 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
       done.push({ error: "skipped" });
       continue;
     }
-    if (!allowed(recipe.actions, step.action) || (o.allow.length && !allowed(o.allow, step.action))) {
+    if (!stepAllowed(recipe.actions, step.action) || (o.allow.length && !stepAllowed(o.allow, step.action))) {
       steps.push({ ...base, status: "skipped", error: "it is not on this routine's list of allowed actions", ms: 0 });
       done.push({ error: "skipped" });
       continue;
