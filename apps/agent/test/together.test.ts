@@ -106,6 +106,14 @@ describe("all of it", () => {
     // The list itself is not a step of the work: only its changes count.
     expect(r.run.steps.filter((s) => s.kind === "tool" && s.countsTowardLimit !== false)).toHaveLength(4);
   });
+  it("calls a thing of the list by its name, never by an id nobody can read", async () => {
+    const { p, invoke } = setup([TRIP, ["trips__remove__v1", { id: "{{1.trip.id}}" }], ["bills__delete__v1", { id: "b_9f8e7d6c5b" }]]);
+    p.invokeImpl = invoke;
+    const r = await runTurn(p, { text: "plan", options: opts() });
+    const titles = listOf(r.run).together!.changes.map((c) => c.title);
+    expect(titles[1]).toContain("Lisbon");
+    expect(titles.join()).not.toMatch(/trips_1|b_9f8/);
+  });
   it("changes nothing when the person says no", async () => {
     const { p } = setup([TRIP, BILL]);
     p.waitImpl = () => ({ status: "denied", note: "Not this month" });

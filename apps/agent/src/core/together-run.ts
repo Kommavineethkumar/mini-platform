@@ -48,11 +48,36 @@ export interface GroupRun {
 }
 
 /** The change in words. One that only has a text ("Create a note") is named by its first line. */
-function named(action: ActionInfo, input: Record<string, unknown>): string {
-  const title = stepTitle(action, action.id, input), first = typeof input.text === "string" ? input.text.split("\n", 1)[0]?.replace(/^#+\s*/, "").trim() ?? "" : "";
-  const name = first || ["deck", "list", "board", "category", "label"].map((k) => input[k]).find((v): v is string => typeof v === "string" && !!v.trim()) || "";
-  return title === action.title && name && !name.startsWith("{{") ? stepTitle(action, action.id, { title: name }) : title;
+function named(action: ActionInfo, input: Record<string, unknown>, answers: ReadonlyMap<number, unknown> = new Map()): string {
+  const title = stepTitle(action, action.id, input);
+  if (title !== action.title) return title;
+  const first = typeof input.text === "string" ? input.text.split("\n", 1)[0]?.replace(/^#+\s*/, "").trim() ?? "" : "";
+  const held = ["deck", "list", "board", "category", "label", "id"].map((k) => input[k]).find((v): v is string => typeof v === "string" && !!v.trim() && !v.startsWith("{{")) ?? "";
+  const name = first && !first.startsWith("{{") ? first : calledIn(answers, held) || (held === input.id || ID.test(held) ? "" : held);
+  return name ? stepTitle(action, action.id, { title: name }) : title;
 }
+/** Take what a change had made, and is there no more, off the run's record of what it wrote. */
+export function leaveOff(run: Pick<Run, "files">, back: MadeChange): void {
+  const made: { path?: string; id?: string }[] = back.files.filter((f) => !f.existed);
+  // One that an app keeps, such as an event, has no copy: its answer names it.
+  const item = fileRecord({ id: back.action, appId: "", title: "" }, undefined, back.output, [], 0);
+  if (item && !item.existed) made.push(item);
+  if (made.length) run.files = run.files?.filter((r) => !made.some((f) => (f.path ? f.path === r.path : !!f.id && f.id === r.id)));
+}
+/** What an answer calls the thing one of its values names: "Portugal" for the id of that deck. */
+function calledIn(answers: ReadonlyMap<number, unknown>, id: string): string {
+  const find = (v: unknown, deep: number): string => {
+    if (!v || typeof v !== "object" || deep > 4) return "";
+    const o = v as Record<string, unknown>;
+    if (o.id === id) for (const k of ["name", "title"]) if (typeof o[k] === "string" && (o[k] as string).trim()) return o[k] as string;
+    for (const x of Object.values(o)) { const name = find(x, deep + 1); if (name) return name; }
+    return "";
+  };
+  for (const v of answers.values()) { const name = find(v, 0); if (name) return name; }
+  return "";
+}
+/** Letters and digits nobody can read: `d_my20k2cg4uptb`, or a uuid. */
+const ID = /^(?:[a-z]+[_:-])?(?=[^ ]*\d)[a-z0-9-]{8,}$/i;
 /** Why one was not made, as its row tells the person themselves. */
 const toPerson = (why: string) => why.replace(/^The person denied it(?=[.:])/, "You said no").replace(/^The request expired before anyone answered\.$/, "Nobody answered in time.");
 /** What a host's answer to `cancelRequest` must say to prove a pending request's action never ran and never will. */
@@ -85,11 +110,7 @@ async function takeBack(g: GroupRun, step: Step, load: (i: number) => Promise<Ma
       const child = g.run.steps.find((s) => s.id === together.changes[i]?.stepId);
       if (child) child.takenBack = true;
       const back = loaded.get(i), files = back?.files ?? [];
-      const made: { path?: string; id?: string }[] = files.filter((f) => !f.existed);
-      // One that an app keeps, such as an event, has no copy: its answer names it.
-      const item = back && fileRecord({ id: back.action, appId: "", title: "" }, undefined, back.output, [], 0);
-      if (item && !item.existed) made.push(item);
-      if (made.length) g.run.files = g.run.files?.filter((r) => !made.some((f) => (f.path ? f.path === r.path : !!f.id && f.id === r.id)));
+      if (back) leaveOff(g.run, back);
       await g.recorder.forget(files);
       await g.save();
     },
@@ -190,7 +211,7 @@ export async function changeTogether(tu: ToolUse, g: GroupRun): Promise<Result> 
     const callId = changeCallId(step.id, i + 1);
     const result = await g.make({ id: callId, name: c.tool, input: filled.input });
     const child = g.run.steps.find((s) => s.toolUseId === callId);
-    if (child) { shown.stepId = child.id; shown.title = named(c.action, filled.input); }
+    if (child) { shown.stepId = child.id; shown.title = named(c.action, filled.input, answers); }
     const text = textOf(result), output = g.answer(callId), not = saysNotDone(c.action.id, filled.input, output);
     if (!child || child.status !== "ok" || child.blocked || child.customs || child.unsettled || not) {
       // Sent, and then no word back: it may have been done all the same.
