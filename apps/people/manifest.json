@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.people",
   "name": "People",
-  "version": "0.6.0",
+  "version": "0.7.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -807,6 +807,131 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "people.launcher.names.v1",
+      "title": "Names for the launcher",
+      "description": "Contacts by their name, for the people Mini's launcher lists: the name, and whether a phone number or an email is kept. For People itself and the person: an agent or another app is refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "emails": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Addresses the launcher has already; the answer says which of them is on whose card."
+          }
+        },
+        "required": [
+          "query"
+        ]
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "people.launcher.reach.v1",
+      "title": "One detail for the launcher",
+      "description": "The first phone number or email of one contact, when you press Copy or Email in Mini's launcher. For People itself and the person: an agent or another app is refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "what": {
+            "type": "string",
+            "enum": [
+              "phone",
+              "email"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "what"
+        ]
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "people.add.v1",
+      "title": "Add a person by name",
+      "description": "Adds a person with the name exactly as it was typed. Undo takes them off again. For People itself and the person: an agent or another app is refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Adds {name} to People on this device; Undo takes them off again"
+      },
+      "handler": "worker"
+    },
+    {
+      "id": "people.star.v1",
+      "title": "Star a person",
+      "description": "Puts a star on a person, or takes it off. For People itself and the person: an agent or another app is refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "starred": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "starred"
+        ]
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Changes the star of one person on this device"
+      },
+      "handler": "worker"
+    },
+    {
+      "id": "people.widget.yours.v1",
+      "title": "Your people widget",
+      "description": "What the Your people widget shows. For People itself and the person: an agent or another app is refused.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     }
   ],
   "intents": [
@@ -879,6 +1004,184 @@
       }
     ]
   },
+  "widgets": [
+    {
+      "id": "yours",
+      "title": "Your people",
+      "description": "What time it is for the people you starred, and who it is a good time to call. Add someone by name.",
+      "action": "people.widget.yours.v1",
+      "sizes": [
+        "s",
+        "m",
+        "l"
+      ],
+      "defaultSize": "m",
+      "refreshSec": 60,
+      "privacy": "private",
+      "needs": [
+        "storage.person"
+      ],
+      "placements": [
+        "sidebar",
+        "dashboard",
+        "menubar"
+      ],
+      "detail": {
+        "view": "main"
+      },
+      "preview": {
+        "kind": "list",
+        "title": "Your people",
+        "value": 2,
+        "unit": "good to call",
+        "private": true,
+        "glance": {
+          "text": "2 good to call now",
+          "icon": "user"
+        },
+        "items": [
+          {
+            "id": "c_aaaaaaaaaaaaaaaa",
+            "title": "Asha Rao",
+            "subtitle": "14:20 there, good to call",
+            "icon": "star",
+            "tint": "ok",
+            "private": true,
+            "open": {
+              "app": "dev.mini.people",
+              "view": "main",
+              "params": {
+                "person": "c_aaaaaaaaaaaaaaaa"
+              }
+            },
+            "more": [
+              {
+                "id": "people.star.v1",
+                "label": "Take the star off",
+                "icon": "star",
+                "input": {
+                  "id": "c_aaaaaaaaaaaaaaaa",
+                  "starred": false
+                },
+                "done": "Star taken off",
+                "undo": {
+                  "id": "people.star.v1",
+                  "input": {
+                    "id": "c_aaaaaaaaaaaaaaaa",
+                    "starred": true
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "id": "c_bbbbbbbbbbbbbbbb",
+            "title": "Tomas Lind",
+            "subtitle": "09:50 there, good to call",
+            "icon": "star",
+            "tint": "ok",
+            "private": true,
+            "open": {
+              "app": "dev.mini.people",
+              "view": "main",
+              "params": {
+                "person": "c_bbbbbbbbbbbbbbbb"
+              }
+            },
+            "more": [
+              {
+                "id": "people.star.v1",
+                "label": "Take the star off",
+                "icon": "star",
+                "input": {
+                  "id": "c_bbbbbbbbbbbbbbbb",
+                  "starred": false
+                },
+                "done": "Star taken off",
+                "undo": {
+                  "id": "people.star.v1",
+                  "input": {
+                    "id": "c_bbbbbbbbbbbbbbbb",
+                    "starred": true
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "id": "c_cccccccccccccccc",
+            "title": "Mira Okafor",
+            "subtitle": "03:50 there, it is night",
+            "icon": "star",
+            "private": true,
+            "open": {
+              "app": "dev.mini.people",
+              "view": "main",
+              "params": {
+                "person": "c_cccccccccccccccc"
+              }
+            },
+            "more": [
+              {
+                "id": "people.star.v1",
+                "label": "Take the star off",
+                "icon": "star",
+                "input": {
+                  "id": "c_cccccccccccccccc",
+                  "starred": false
+                },
+                "done": "Star taken off",
+                "undo": {
+                  "id": "people.star.v1",
+                  "input": {
+                    "id": "c_cccccccccccccccc",
+                    "starred": true
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "id": "c_dddddddddddddddd",
+            "title": "Dr Elena Marsh",
+            "subtitle": "Added today",
+            "icon": "user",
+            "private": true,
+            "open": {
+              "app": "dev.mini.people",
+              "view": "main",
+              "params": {
+                "person": "c_dddddddddddddddd"
+              }
+            },
+            "action": {
+              "id": "people.star.v1",
+              "label": "Star",
+              "icon": "star",
+              "input": {
+                "id": "c_dddddddddddddddd",
+                "starred": true
+              },
+              "done": "Starred",
+              "undo": {
+                "id": "people.star.v1",
+                "input": {
+                  "id": "c_dddddddddddddddd",
+                  "starred": false
+                }
+              }
+            }
+          }
+        ],
+        "add": {
+          "id": "people.add.v1",
+          "label": "Add a person",
+          "field": "name",
+          "done": "Added to People"
+        }
+      }
+    }
+  ],
   "capabilities": [
     {
       "id": "storage.person",

@@ -14,7 +14,7 @@ const ICON: Record<TimelineKind, string> = {
 
 /** Why a step ran, when that is worth saying. A step your own message asked for says nothing: that is every other step. */
 const CAUSE: Partial<Record<StepCause["kind"], string>> = {
-  plan_step: "From the plan", goal_criterion: "For the goal", todo: "From the checklist", hook: "From a hook", continuation: "Kept going", child: "From a sub-agent", schedule: "On schedule", resume: "Resumed",
+  plan_step: "From the plan", goal_criterion: "For the goal", todo: "From the checklist", hook: "An automatic check", continuation: "Kept going", child: "From a sub-agent", schedule: "On schedule", resume: "Resumed",
 };
 
 export { REVEAL_ITEM, scrollToItem } from "./scrollItem";

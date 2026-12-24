@@ -10,5 +10,5 @@ export const RECEIPT_COMMANDS: Record<string, () => void> = {
 };
 
 export const RECEIPT_PALETTE_COMMANDS: { name: string; title: string; sub: string; keywords: string[]; icon: string; available: () => boolean; shortcut?: string }[] = [
-  { name: RECEIPT_SHOW, title: "See what Mini keeps on this device", sub: "Today's list, line by line, with a Forget for each", keywords: ["receipt", "data receipt", "show today's data receipt", "privacy", "what mini keeps", "forget", "my data", "history", "kept", "storage", "labs"], icon: "shield", available: () => labReceipt.value },
+  { name: RECEIPT_SHOW, title: "See what Mini keeps on this device", sub: "Today's list, line by line, with a Delete for each", keywords: ["receipt", "data receipt", "show today's data receipt", "privacy", "what mini keeps", "forget", "my data", "history", "kept", "storage", "labs"], icon: "shield", available: () => labReceipt.value },
 ];
