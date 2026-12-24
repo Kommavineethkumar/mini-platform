@@ -26,6 +26,9 @@ export const gridRef: { current: import("./gridctl").GridCtl | null } = { curren
 /** The wrap-up card (Labs, `labsWrapup`) is open: the suggestion shelves wait behind one button meanwhile. */
 export const wrapOpen = signal(false);
 
+/** Only what changed (Labs, `labsCalmboard`): tiles that say the same as the last look today, and those that do not. Empty while it is off. */
+export const calmMarks = signal<ReadonlyMap<string, "same" | "changed">>(new Map());
+
 /** Re-render only when a prop changed (props are immutable here, so identity is enough). */
 export function pure<P extends object>(C: FunctionComponent<P>, name = "Pure"): FunctionComponent<P> {
   class P2 extends Component<P> {

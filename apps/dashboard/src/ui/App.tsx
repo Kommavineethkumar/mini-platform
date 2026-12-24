@@ -20,6 +20,7 @@ const loadCatalog = () => import("./Catalog");
 const loadGallery = () => import("./Gallery");
 const loadBuilder = () => import("./Builder");
 const loadDialogs = () => import("./Dialogs");
+const loadCalm = () => import("./CalmToggle");
 const loadLook = () => import("./LookDialog");
 const loadWrapUp = () => import("./WrapUpCard");
 
@@ -37,6 +38,9 @@ function Toolbar({ store, embedded }: { store: Store; embedded: boolean }) {
   const editing = store.editing.value;
   const fixed = store.fixed.value;
   const startsHere = store.policy.value.startPage === "dashboard";
+  // Only what changed (Labs): mounted while editing too (it shows nothing then), so the look it compares with is kept.
+  const calmOn = labOn(store.mine.value, "labsCalmboard");
+  const calmMod = useLazy(loadCalm, calmOn);
   return (
     <header class="bar" data-mini-region="toolbar" data-mini-region-label="Toolbar">
       {!embedded && <h1>Dashboard</h1>}
@@ -44,6 +48,7 @@ function Toolbar({ store, embedded }: { store: Store; embedded: boolean }) {
       {!fixed && startsHere && <span class="muted org-note" role="note"><Icon name="info" size={13} /> Your organization opens Mini here</span>}
       {editing && !fixed && <span class="muted org-note" role="note">Drag to move · E to finish</span>}
       <span class="grow" />
+      {calmOn && calmMod && <calmMod.CalmToggle store={store} />}
       {editing && !fixed ? (
         <KitToolbar roving={false} role="toolbar" label="Edit dashboard" class="bar-btns">
           <ToolbarButton kind="primary" icon="plus" pressed={catalogOpen.value} onClick={() => (catalogOpen.value = !catalogOpen.value)}>Add widget</ToolbarButton>

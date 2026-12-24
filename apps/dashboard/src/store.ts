@@ -816,11 +816,14 @@ export class Store {
 
   // ---------------------------------------------------------------- visibility
   private hiddenBy = new Set<string>();
+  /** When the Dashboard went off screen, or null while it is on it. */
+  readonly hiddenSince = signal<number | null>(null);
   setHidden(reason: string, hidden: boolean): void {
     const was = this.hiddenBy.size > 0;
     if (hidden) this.hiddenBy.add(reason); else this.hiddenBy.delete(reason);
     const is = this.hiddenBy.size > 0;
     if (is === was) return;
+    this.hiddenSince.value = is ? this.now() : null;
     this.watchHost();
     if (is) { this.scheduler.pause(); void this.flush(); }
     else {

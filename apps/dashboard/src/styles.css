@@ -506,3 +506,12 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .lc-col, .lc-x, .lc-n { padding: var(--sp-1) var(--sp-2) var(--sp-1) 0; border-bottom: 1px solid var(--hair); text-align: right; font-weight: var(--fw-medium); }
 .lc-col { color: var(--muted); }
 .lc-x { text-align: left; }
+
+/* Only what changed (Labs, ui/CalmToggle.tsx): a tile that says the same as the last look turns softer, and comes back in full
+   when pointed at or used. With more contrast asked for nothing is softened: the word Changed says it alone. */
+@media not ((prefers-contrast: more) or (forced-colors: active)) {
+  .w[data-calm] > .wg { transition: opacity var(--dur-slow) var(--ease); }
+  :root:not([data-contrast="more"]) .w[data-calm="same"]:not(:hover, :focus-within) > .wg { opacity: var(--op-dim); }
+}
+.calm-word { flex: none; margin-inline-start: var(--sp-05); padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--fill2); color: var(--wg-ink); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
+.bar .calm-line { height: auto; min-height: var(--sp-6); }

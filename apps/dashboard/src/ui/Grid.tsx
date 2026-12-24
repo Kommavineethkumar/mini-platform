@@ -11,7 +11,7 @@ import { SIZES } from "../core/types";
 import type { Store, WState } from "../store";
 import { ActionTileView } from "./ActionTile";
 import { BuiltinView, waitingCount } from "./builtins";
-import { editing as editSignal, gridRef, modal, pure, useStore } from "./ctx";
+import { calmMarks, editing as editSignal, gridRef, modal, pure, useStore } from "./ctx";
 import { useLazy } from "./lazy";
 import { GridCtl } from "./gridctl";
 import { AudienceView, audience, redact } from "./Redacted";
@@ -78,7 +78,8 @@ const Card = pure(function Card({ inst, ctl, index, total }: { inst: Instance; c
   const title = inst.title ?? (inst.ref.t === "builtin" ? spec?.title : undefined) ?? (data && inst.ref.t !== "builtin" ? data.title : undefined) ?? store.titleOf(inst);
   const sizes = store.sizesOf(inst);
   const look = labOn(store.mine.value, "labsLookcloser") && !editing && canLook(inst.ref, st.data, redact(st.data, store.decl(inst)?.privacy).level);
-  const label = `${title}, ${SIZE_WORD[inst.size]}, ${index + 1} of ${total}${editing ? ". Arrow keys move it, Shift and arrow keys resize it, Delete removes it, the context menu key edits it." : ""}`;
+  const calm = editing ? undefined : calmMarks.value.get(inst.id); // Only what changed (Labs)
+  const label = `${title}${calm === "changed" ? ", changed" : ""}, ${SIZE_WORD[inst.size]}, ${index + 1} of ${total}${editing ? ". Arrow keys move it, Shift and arrow keys resize it, Delete removes it, the context menu key edits it." : ""}`;
   const act = useMemo<Actions>(() => ({ open: (t) => store.open(t), run: (a) => store.runAction(inst.id, a) }), [store, inst.id]);
   const waiting = inst.ref.t === "builtin" ? waitingCount(inst.ref.id, st.data) : undefined;
   const view = tileView(store, inst, st, act);
@@ -87,7 +88,7 @@ const Card = pure(function Card({ inst, ctl, index, total }: { inst: Instance; c
   const menu = (e: MouseEvent) => { if (!canEdit || (e.target as HTMLElement).closest("input,textarea,select,a,[contenteditable]")) return; e.preventDefault(); openEdit(inst.id, { x: e.clientX, y: e.clientY }); };
   return (
     <section
-      class={`w${bare ? " bare" : ""}`} role="listitem" ref={(el) => ctl.register(inst.id, el)} data-id={inst.id} data-look={look ? "" : undefined} data-kind={inst.ref.t === "builtin" ? inst.ref.id : inst.ref.t}
+      class={`w${bare ? " bare" : ""}`} role="listitem" ref={(el) => ctl.register(inst.id, el)} data-id={inst.id} data-look={look ? "" : undefined} data-calm={calm} data-kind={inst.ref.t === "builtin" ? inst.ref.id : inst.ref.t}
       {...(inst.ref.t === "builtin" && inst.ref.id === "needs-you" ? NEEDS_YOU_REGION : {})}
       aria-roledescription={editing ? "movable widget" : undefined} aria-label={label} tabIndex={editing ? 0 : undefined}
       onPointerDown={(e) => {
@@ -107,7 +108,7 @@ const Card = pure(function Card({ inst, ctl, index, total }: { inst: Instance; c
         size={inst.size} title={title} icon={tileIcon(store, inst)} bare={bare}
         style={inst.style} preset={widgetPreset(inst.style?.preset)}
         data={view.data} body={view.body} act={view.act} slots={DASH_SLOTS} footer={view.footer}
-        chipExtra={waiting ? <span class="wg-count">{waiting}<span class="sr"> waiting</span></span> : undefined}
+        chipExtra={waiting || calm === "changed" ? <>{waiting ? <span class="wg-count">{waiting}<span class="sr"> waiting</span></span> : null}{calm === "changed" && <span class="calm-word">Changed</span>}</> : undefined}
         tools={!editing && !bare ? (
           <span class="wh-r">
             {st.busy && st.data !== undefined && <span class="wh-spin" aria-label="Refreshing"><Spinner size={10} /></span>}
