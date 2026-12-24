@@ -18,7 +18,8 @@
 .palette .lp-row:is(:hover, :focus-within) { background: none; }
 .lp-crumb { display: inline-flex; align-items: center; gap: var(--sp-15); flex: none; max-width: 45%; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-md); background: var(--pill); font-size: var(--fs-body); font-weight: var(--fw-medium); }
 .lp-crumb > :last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lp-arg { display: inline-flex; flex: 1 1 0; min-width: 0; }
+/* Wide enough to read what goes in it; the ones that do not fit beside the name go on the next line of the head. */
+.lp-arg { display: inline-flex; flex: 1 1 130px; min-width: 0; }
 .lp-arg :is(input, select) { width: 100%; min-width: 0; height: 30px; padding: 0 var(--sp-2); border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--field, transparent); color: var(--ink); font: inherit; font-size: max(var(--field-fs), var(--fs-body)); }
 .lp-arg :is(input, select):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
 .lp-arg[data-bad] :is(input, select) { border-color: var(--danger-ink); }
