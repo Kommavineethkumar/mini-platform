@@ -18395,14 +18395,14 @@
   },
   {
     "packageId": "dev.mini.builder",
-    "version": "1.10.0",
-    "sha256": "68fda00501b8a711a540dcb86d4c6b5ab26f8422c078d26e1c78c22e0af0566a",
-    "size": 1095776,
+    "version": "1.11.0",
+    "sha256": "a83ff85b7878ea8a29e2d3c3858a196119e171e5fdefd79d4ff63483d6004d7b",
+    "size": 1134161,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
       "name": "Builder",
-      "version": "1.10.0",
+      "version": "1.11.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
