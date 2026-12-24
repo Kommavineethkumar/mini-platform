@@ -5,18 +5,18 @@
 .first-steps-list { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
 .first-steps-list > li { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-3); }
 /* The whole line answers a press, and is as tall as the button beside it. */
-.first-steps-list .mini-check { flex: 1; min-width: 0; padding: var(--sp-1) 0; line-height: 1.4; overflow-wrap: anywhere; }
+.first-steps-list .mini-check { flex: 1; min-width: 0; padding: var(--sp-1) 0; line-height: var(--lh); overflow-wrap: anywhere; }
 .first-steps-list .btn { flex: none; }
 .first-steps-list > li[data-done] .mini-check { color: var(--muted); }
 .first-steps-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); }
-.first-steps-foot p { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.4; overflow-wrap: anywhere; }
+.first-steps-foot p { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); overflow-wrap: anywhere; }
 
 .steps-write { display: flex; flex-direction: column; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
 .steps-write > li { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) auto; gap: var(--sp-2); align-items: center; }
 .steps-write-acts { display: flex; }
-.steps-read { display: flex; flex-direction: column; gap: var(--sp-2); margin: 0; padding: 0 0 0 var(--sp-5); font-size: var(--fs-body); line-height: 1.4; overflow-wrap: anywhere; }
+.steps-read { display: flex; flex-direction: column; gap: var(--sp-2); margin: 0; padding: 0 0 0 var(--sp-5); font-size: var(--fs-body); line-height: var(--lh); overflow-wrap: anywhere; }
 .steps-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); }
-.steps-line p { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.4; }
+.steps-line p { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); }
 .steps-who { display: flex; flex-direction: column; gap: var(--sp-2); margin: 0; padding: var(--sp-4) 0 0; border-top: var(--bw) solid var(--hair); }
 .steps-who h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 .steps-who ul { display: flex; flex-direction: column; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }

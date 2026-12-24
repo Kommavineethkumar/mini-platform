@@ -849,10 +849,10 @@ body { overscroll-behavior: none; }
 .resume-off:hover { color: var(--ink); background: var(--sel); }
 .resume-off:focus-visible, .first-run-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .first-run { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-25); text-align: center; padding: var(--sp-6); }
-.first-run h2 { margin: 0; font-size: var(--fs-title, 18px); color: var(--ink); }
+.first-run h2 { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); color: var(--ink); }
 .first-run-hint { margin: var(--sp-2) 0 0; color: var(--muted); }
 .first-run-choices { list-style: none; margin: var(--sp-2) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); align-items: stretch; min-width: 220px; }
-.first-run-btn { display: flex; align-items: baseline; gap: var(--sp-3); width: 100%; min-height: var(--hit, 36px); padding: var(--sp-1) var(--sp-3); border-radius: var(--r-lg); border: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-title, 18px); text-align: left; cursor: default; }
+.first-run-btn { display: flex; align-items: baseline; gap: var(--sp-3); width: 100%; min-height: var(--hit, 36px); padding: var(--sp-1) var(--sp-3); border-radius: var(--r-lg); border: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-title); text-align: left; cursor: default; }
 .first-run-btn:hover { background: var(--sel); }
 .first-run-name { flex: 1; }
 /* Offered as things to do: one list with hairlines, an icon and two lines a row, the number to press at its end. */
