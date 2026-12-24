@@ -811,12 +811,22 @@ button.cd-main:hover .cd-line { color: var(--ink); text-decoration: underline; t
 .dp-line { max-width: 1400px; margin: var(--sp-3) auto 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-15); font-size: var(--fs-sm); color: var(--muted); }
 .dp-line[data-empty] { flex-direction: column; justify-content: center; margin-top: var(--sp-8); text-align: center; }
 .dp-none { display: block; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); }
-.dp-word { position: absolute; left: 10px; bottom: 10px; padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--pop); box-shadow: var(--pill-shadow); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-semibold); pointer-events: none; }
+.dp-word { position: absolute; left: 10px; bottom: 10px; max-width: calc(100% - var(--sp-10)); box-sizing: border-box; overflow-wrap: anywhere; padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--pop); box-shadow: var(--pill-shadow); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-semibold); pointer-events: none; }
 .dp-word[data-part="always"] { color: var(--muted); font-weight: var(--fw-medium); }
 .dp-pick { overflow-x: auto; }
 .dp-pick .mini-seg { display: flex; }
 .dp-pick .mini-seg > [role="tab"] { flex: 1 1 auto; justify-content: center; padding-inline: var(--sp-15); }
 .dp-hours { font-size: var(--fs-meta); color: var(--muted); }
+
+/* A project's own widgets (ui/ProjectTiles.tsx): one line over them, and a thin one under them, before the rest. */
+.pj-head { max-width: 1400px; margin: 0 auto var(--sp-2); display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
+.pj-head h2 { min-width: 0; margin: 0; overflow-wrap: anywhere; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); }
+.pj-tile { flex: none; width: 14px; height: 14px; border-radius: var(--r-xs); background: var(--muted); }
+.grid[data-band]::before { content: ""; position: absolute; left: 0; right: 0; top: var(--band-y); height: 1px; background: var(--hair); }
+.pj-none { margin: var(--sp-8) auto 0; text-align: center; font-size: var(--fs-body); color: var(--muted); }
+.toast-keep { display: flex; justify-content: center; margin-top: var(--sp-15); }
+.toast-keep .btn { max-width: 100%; height: auto; white-space: normal; overflow-wrap: anywhere; box-shadow: var(--pill-shadow); }
+@media (forced-colors: active) { .pj-tile { border: 1px solid CanvasText; } .grid[data-band]::before { background: CanvasText; } }
 
 /* Notices (ui/Notices.tsx): what somebody put up for everyone, above everything else on the page. No notice, no room taken. */
 .nt { box-sizing: border-box; max-width: 1400px; margin: 0 auto var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-1); }

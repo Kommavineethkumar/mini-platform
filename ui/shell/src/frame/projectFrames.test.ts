@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { pagesWord, PROJECT_PAGES_COMMAND, projectFolder, projectKey, projectWord } from "./projectFrames";
 import { PROJECT_COMMAND } from "./projectFrames";
-import { parseProjectPages, PROJECT_COMMAND as HEARD, PROJECT_PAGES_COMMAND as HEARD_PAGES } from "@mini/kit";
+import { parseProjectHere, parseProjectPages, PROJECT_COMMAND as HEARD, PROJECT_PAGES_COMMAND as HEARD_PAGES } from "@mini/kit";
 import type { Project } from "../state/projects";
 
 const B = "dev.mini.browser", N = "dev.mini.notes";
@@ -30,6 +30,17 @@ describe("what an app is told of the project", () => {
     expect(projectWord(p, "dev.mini.agent")).toEqual({});
     expect(projectWord({ ...p, items: p.items.map((i) => ({ ...i, appId: "com.someone.app" })) }, "com.someone.app")).toEqual({});
     expect(projectWord(null, N)).toEqual({});
+  });
+});
+
+describe("what the Dashboard is told", () => {
+  const D = "dev.mini.dashboard";
+  it("is which project it is, its name and colour, and nothing of what is in it, its own items included", () => {
+    const word = projectWord({ ...p, about: "A week off", items: [...p.items, { appId: D, id: "d1", kind: "app" as const, title: "Dashboard", addedAt: 0 }] } as Project, D, "/work");
+    expect(word).toEqual({ name: "Trip", color: expect.any(String), key: "pj_1", ids: [] });
+    expect(parseProjectHere(word)).toMatchObject({ name: "Trip", key: "pj_1", pages: [] });
+    expect(projectWord({ ...p, items: [] }, D)).toMatchObject({ key: "pj_1" });
+    expect(projectWord(null, D)).toEqual({});
   });
 });
 
