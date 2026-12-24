@@ -39848,14 +39848,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.27.0",
+    "version": "1.28.0",
     "sha256": "90c5598e45e0dde6f09f3d42230f7ae85d8ae1949bcd5859bfa0aec63b423355",
     "size": 703354,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.27.0",
+      "version": "1.28.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -48263,14 +48263,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.18.0",
+    "version": "0.19.0",
     "sha256": "300e7a96bb19f73e5e55786478c9c5d32e551e69355c783f0dbf02c245e655cd",
     "size": 342439,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.18.0",
+      "version": "0.19.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
