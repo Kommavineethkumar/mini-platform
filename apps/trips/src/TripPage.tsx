@@ -16,7 +16,7 @@ import type { Made } from "./teamRooms";
 import { SharedLines, ShareTrip, StopSharing } from "./Together";
 import type { TripOut } from "./worker";
 
-const MENU = 240;
+const MENU = 280;
 type Open = "edit" | "copy" | "duplicate" | "save" | "share" | "stop" | "export";
 
 export function TripPage({ data, tab: asked, desk, sharing, onTab, onBack, onOpen, onImport }: { data: TripOut; tab: Tab; desk: Desk; /** Null outside a team. */ sharing: Sharing | null; onTab: (t: Tab) => void; onBack: () => void; onOpen: (id: string) => void; onImport: () => void }) {
