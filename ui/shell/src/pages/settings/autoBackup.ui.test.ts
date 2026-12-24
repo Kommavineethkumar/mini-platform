@@ -21,6 +21,8 @@ const working = (o: Partial<AutoBackupStatus> = {}) => status({
 });
 const gone = { reason: "folder_missing", message: "The folder Backups is not there. Connect the disk it is on, or choose another folder." };
 
+const event = (type: string) => ({ type, at: 0 }) as Parameters<Parameters<typeof store.eventTaps.add>[0]>[0];
+
 let root: HTMLDivElement;
 let now: AutoBackupStatus;
 beforeEach(() => {
@@ -139,7 +141,7 @@ describe("once it is on", () => {
   it("shows a backup that was made while the page is open", async () => {
     now = working({ last: null }); await show();
     now = working();
-    await act(() => { for (const tap of store.eventTaps) tap({ type: "backup.auto.changed" }); }); await settle();
+    await act(() => { for (const tap of store.eventTaps) tap(event("backup.auto.changed")); }); await settle();
     expect(row()?.textContent).toContain("Last automatic backup:");
   });
 });
@@ -147,7 +149,7 @@ describe("once it is on", () => {
 it("failing backups are one notice that leads to the row", () => {
   store.toasts.value = [];
   wireBackupNotice(); wireBackupNotice();
-  for (const tap of store.eventTaps) tap({ type: "backup.auto.failed", reason: "folder_missing" });
+  for (const tap of store.eventTaps) tap(event("backup.auto.failed"));
   expect(store.toasts.value.map((t) => [t.text, t.action])).toEqual([["Automatic backups are not working.", "See why"]]);
 });
 

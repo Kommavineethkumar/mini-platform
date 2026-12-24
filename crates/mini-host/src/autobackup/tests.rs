@@ -129,9 +129,8 @@ fn it_waits_while_mini_is_locked_and_runs_once_it_is_unlocked() {
 #[test]
 fn it_waits_while_an_apps_data_is_being_moved_and_while_another_run_is_on() {
     let f = Fx::new().on(json!({}));
-    let app = f.state().store.app_list().unwrap().first().map(|a| a.id.clone()).expect("an app that comes with Mini");
     {
-        let _hold = Hold::new(f.state(), &app);
+        let _hold = Hold::new(f.state(), "a.notes");
         assert_eq!(f.auto.look(), Look::NotNow);
         assert_eq!(f.auto.wait(Look::NotNow), SOON);
     }
@@ -222,7 +221,7 @@ fn a_new_recovery_key_stops_it_until_the_new_one_is_entered() {
 fn the_vault_is_in_only_when_ticked_and_open_and_the_status_says_which() {
     let f = Fx::new();
     let vault = f.state().vault().unwrap().clone();
-    vault.create(json!({ "kind": "login", "name": "Bank", "username": "sam", "password": "pw", "sites": [], "url": "https://bank.example" })).unwrap();
+    vault.create(json!({ "kind": "login", "name": "Bank", "username": "sam", "password": "pw", "site": "https://bank.example" })).unwrap();
     let f = f.on(json!({}));
     let last = |f: &Fx| (f.plan().last.unwrap().vault, f.open(&f.plan().last.unwrap().name, &BackupSecret::Passphrase("correct horse battery"))["vault"].as_array().map(Vec::len));
     assert!(made(f.auto.look()));
@@ -299,7 +298,8 @@ fn a_backup_of_the_same_size_that_someone_put_there_is_not_taken_for_its_own() {
     let own = f.plan().files[0].clone();
     let path = f.folder().join(&own.name);
     let mut bytes = std::fs::read(&path).unwrap();
-    let at = String::from_utf8_lossy(&bytes[..400]).find(&own.made_at.to_string()).unwrap();
+    let time = own.made_at.to_string();
+    let at = bytes.windows(time.len()).position(|w| w == time.as_bytes()).unwrap();
     bytes[at] = b'9';
     std::fs::write(&path, bytes).unwrap();
     assert!(made(f.after(DAY_MS)));

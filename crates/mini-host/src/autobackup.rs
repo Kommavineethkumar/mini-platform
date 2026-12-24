@@ -314,18 +314,12 @@ impl AutoBackup {
             true => Vault::IfOpen,
         };
         // No app's data starts moving to a new version while it is read; one that is moving already is waited for.
-        let doc = crate::apps::migrate::steady(s, |moving| {
-            if s.store.app_list()?.iter().any(|a| moving(&a.id)) {
-                return Ok(None);
-            }
-            backup::document(s, vault).map(Some)
-        });
-        let doc = match doc {
-            Ok(Some(doc)) => doc,
-            Ok(None) => return Ok(None),
+        let doc = match crate::apps::migrate::while_still(s, || backup::document(s, vault)) {
+            Some(Ok(doc)) => doc,
+            None => return Ok(None),
             // Locked in the middle: like locked before it.
-            Err(_) if self.locked() => return Ok(None),
-            Err(e) => {
+            Some(Err(_)) if self.locked() => return Ok(None),
+            Some(Err(e)) => {
                 tracing::warn!(code = ?e.code, "the data for an automatic backup could not be read");
                 return Err(Trouble::NotMade);
             }

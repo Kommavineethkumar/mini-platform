@@ -314,6 +314,12 @@ pub fn steady<T>(state: &HostState, f: impl FnOnce(&dyn Fn(&str) -> bool) -> T) 
     f(&|app_id| moving.contains_key(app_id))
 }
 
+/// As [`steady`], for reading the data of all apps at once: `None`, and `f` is not run, while any app's data is moving.
+pub fn while_still<T>(state: &HostState, f: impl FnOnce() -> T) -> Option<T> {
+    let moving = state.moving.held.read().unwrap_or_else(|e| e.into_inner());
+    moving.is_empty().then(f)
+}
+
 /// The refusal of a write to an app whose data is being moved.
 pub fn updating(state: &HostState, app_id: &str) -> MiniError {
     let name = state.store.apps_by_id(app_id).ok().and_then(|a| a.into_iter().next()).map(|a| a.manifest.name).unwrap_or_else(|| app_id.to_string());
