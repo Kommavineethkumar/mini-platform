@@ -17,7 +17,7 @@ import { createPortal } from "preact/compat";
 import { HISTORY_RANGES, countSince, groupByDay, historyDays, historySite, rangeConfirm, rangeDone, rangeStart, searchHistory, type HistoryRange } from "../core/history";
 import type { Bookmark, BookmarkFolder, HistoryEntry, SearchChoice } from "../core/types";
 import { hostHistoryReadScope } from "../core/hostHistory";
-import { OPEN_ALL_CAP, bookmarkUrlKey, findBookmark, folderUrls, readBookmarkOrder, sortBookmarks, type BookmarkOrder, type FolderReceipt } from "../core/bookmarks";
+import { OPEN_ALL_CAP, bookmarkUrlKey, fileBookmarks, fileBookmarksBack, findBookmark, folderUrls, putBookmarksBack, takeBookmarks, type FiledBookmark, type TakenBookmark, readBookmarkOrder, sortBookmarks, type BookmarkOrder, type FolderReceipt } from "../core/bookmarks";
 import { hostOf, parseInput } from "../core/url";
 import { bookmarkPage } from "../bookmarkActions";
 import { mini } from "../mini";
@@ -1283,13 +1283,17 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
   // The last bookmark filed from its row: in a folder's own list the row goes, so this says where, and Undo files it back.
   type Moved = { item: Bookmark; from: string | null; /** Absent: Unfiled. */ toName?: string; workspace: string | undefined };
   const [moved, setMoved] = useState<Moved | null>(null);
+  // Several bookmarks changed together: what they were, so one Undo takes all of it back.
+  type Several = { text: string; workspace: string | undefined } & ({ taken: TakenBookmark[] } | { filed: FiledBookmark[]; to: string | null });
+  const [several, setSeveral] = useState<Several | null>(null);
   useEffect(() => mini.on("context", () => {
     setRemoved((r) => (r && r.workspace !== mini.context?.workspace ? null : r));
     setFolderGone((r) => (r && r.workspace !== mini.context?.workspace ? null : r));
     setMoved((r) => (r && r.workspace !== mini.context?.workspace ? null : r));
+    setSeveral((r) => (r && r.workspace !== mini.context?.workspace ? null : r));
   }), []);
   /** One Undo at a time: each change takes the place of the one before it. */
-  const clearReceipts = () => { setRenamed(null); setRemoved(null); setFolderGone(null); setMoved(null); };
+  const clearReceipts = () => { setRenamed(null); setRemoved(null); setFolderGone(null); setMoved(null); setSeveral(null); };
   // A bookmark's own menu (right-click or its More button): Open in new tab, Open beside this tab, Copy address, Edit.
   const rowMenu = useRowMenu();
   const openBackground = onOpenBackground && ((url: string) => { void onOpenBackground(url).catch(() => setOpenProblem("Could not open that bookmark in the background.")); });
@@ -1318,7 +1322,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
   useEffect(() => { setOpenAllAsk(null); setOpenProblem(""); setGroupOpened(""); }, [folder, search]);
   // Open all: each page opens in the background right after the one before it, so the folder keeps its order. Mini's live-tab
   // limit keeps the extra background pages asleep until they are visited, so nothing here loads them all at once.
-  const openAll = async (urls: string[]) => {
+  const openAll = async (urls: string[], from = "this folder") => {
     const open = onOpenBackground, visit = bulkOpenVisit.current, scope = bulkOpenScope();
     const current = () => visit !== undefined && bulkOpenVisit.current === visit && bulkOpenScope() === scope;
     if (!open || openingAll.current || !current()) return;
@@ -1328,14 +1332,16 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
     setOpenProblem("");
     setGroupOpened("");
     try {
-      let after: string | undefined;
+      let after: string | undefined, opened = 0;
       for (const url of urls.slice(0, OPEN_ALL_CAP)) {
         // An already-issued open may finish, but this visit owns only the remaining opens.
         if (!current()) break;
         after = await open(url, after);
+        opened++;
       }
+      return current() ? opened : 0;
     } catch {
-      if (current()) setOpenProblem("Couldn’t open every bookmark in this folder. Check which tabs opened, then try again.");
+      if (current()) setOpenProblem(`Couldn’t open every bookmark in ${from}. Check which tabs opened, then try again.`);
     } finally {
       openingAll.current = false;
       if (bulkOpenVisit.current !== undefined) setOpening(false);
@@ -1401,7 +1407,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
   // The rows, with the line above them that says what was just done (its Undo). All matches are named, not only those drawn so
   // far: "Show more" adds rows under the last one and moves nothing.
   const rowsBox = useRef<HTMLDivElement>(null);
-  useListMotion(rowsBox, [...(renamed ? ["said:renamed"] : []), ...(removed ? ["said:removed"] : []), ...(moved ? ["said:moved"] : []), ...(folderGone ? ["said:folder"] : []), ...(items.length ? [] : ["none"]), ...items.map((x) => x.id)],
+  useListMotion(rowsBox, [...(renamed ? ["said:renamed"] : []), ...(removed ? ["said:removed"] : []), ...(moved ? ["said:moved"] : []), ...(several ? ["said:several"] : []), ...(folderGone ? ["said:folder"] : []), ...(items.length ? [] : ["none"]), ...items.map((x) => x.id)],
     { ready: readStatus !== "loading", view: [folder, search, order].join("\u0001"), layout: [openProblem, groupOpened, renaming?.id ?? ""].join("\u0001") });
   const foldersBox = useRef<HTMLElement>(null);
   useListMotion(foldersBox, [...b.folders.map((f) => f.id), "new"], { ready: readStatus !== "loading", layout: `${creating}${deletingFolder}` });
@@ -1457,12 +1463,12 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
   const broughtBack = useRef<string>();
   useLayoutEffect(() => {
     const id = broughtBack.current;
-    if (removed || moved || id === undefined) return;
+    if (removed || moved || several || id === undefined) return;
     broughtBack.current = undefined;
     if (!focusFell()) return;
     const row = [...(bookmarkList.current?.querySelectorAll<HTMLElement>("button[data-bookmark-id]") ?? [])].find((el) => el.dataset.bookmarkId === id);
     (row ?? bookmarksHeading.current)?.focus({ preventScroll: true });
-  }, [removed, moved]);
+  }, [removed, moved, several]);
   const folderCounts = useMemo(() => {
     const counts = new Map<string, number>();
     let unfiled = 0;
@@ -1649,6 +1655,83 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
       setFolderProblem("Couldn’t move the bookmark. Check where it is before retrying.");
     }
   };
+  // Select: rows become boxes to tick, and what can be done with the ticked ones shows once there is one. Only ticked bookmarks
+  // that the folder and the search still show count, so nothing out of sight is ever moved or removed.
+  const [selecting, setSelecting] = useState(false);
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
+  const tickedItems = selecting ? items.filter((x) => ticked.has(x.id)) : [];
+  const tickFrom = useRef<string>();
+  const selectButton = useRef<HTMLSpanElement>(null);
+  const severalBusy = useRef(false);
+  const tick = (id: string, range: boolean) => {
+    const at = shownItems.findIndex((x) => x.id === id), from = range ? shownItems.findIndex((x) => x.id === tickFrom.current) : -1;
+    const on = !ticked.has(id);
+    const ids = from < 0 ? [id] : shownItems.slice(Math.min(at, from), Math.max(at, from) + 1).map((x) => x.id);
+    tickFrom.current = id;
+    setTicked((was) => { const next = new Set(was); for (const x of ids) { if (on) next.add(x); else next.delete(x); } return next; });
+  };
+  const startSelecting = () => { setRenaming(null); setTicked(new Set()); tickFrom.current = undefined; setSelecting(true); };
+  // The keyboard goes back to Select, which stands where Done was.
+  const toSelect = useRef(false);
+  const stopSelecting = () => { toSelect.current = true; setSelecting(false); };
+  useLayoutEffect(() => {
+    if (selecting || !toSelect.current) return;
+    toSelect.current = false;
+    (selectButton.current?.querySelector("button") ?? bookmarksHeading.current)?.focus({ preventScroll: true });
+  }, [selecting]);
+  useEffect(() => { if (selecting && b.items.length === 0) stopSelecting(); }, [selecting, b.items.length]);
+  // Escape anywhere in the list is Done, except in a field or list that has its own use for it.
+  useEffect(() => {
+    const box = bookmarkList.current;
+    if (!selecting || !box) return;
+    const leave = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || (e.target instanceof HTMLElement && e.target.matches("input, select"))) return;
+      e.preventDefault();
+      stopSelecting();
+    };
+    box.addEventListener("keydown", leave);
+    return () => box.removeEventListener("keydown", leave);
+  }, [selecting]);
+  const countText = (n: number) => `${n.toLocaleString()} ${n === 1 ? "bookmark" : "bookmarks"}`;
+  const changeSeveral = async (change: (state: typeof b, ids: ReadonlySet<string>) => { state: typeof b; done: Several | null }) => {
+    if (severalBusy.current) return;
+    severalBusy.current = true;
+    setOpenProblem("");
+    const ids = new Set(tickedItems.map((x) => x.id));
+    try {
+      const out: { done: Several | null } = { done: null };
+      await save((state) => { const r = change(state, ids); out.done = r.done; return r.state; });
+      clearReceipts();
+      setSeveral(out.done);
+      stopSelecting();
+    } catch { setOpenProblem("Couldn’t change those bookmarks. Check the list, then try again."); }
+    finally { severalBusy.current = false; }
+  };
+  const removeTicked = () => changeSeveral((state, ids) => {
+    const { state: next, taken } = takeBookmarks(state, ids);
+    return { state: next, done: taken.length ? { text: `Removed ${countText(taken.length)}.`, workspace: mini.context?.workspace, taken } : null };
+  });
+  const fileTicked = (to: string | null) => changeSeveral((state, ids) => {
+    const { state: next, filed } = fileBookmarks(state, ids, to);
+    const name = state.folders.find((f) => f.id === to)?.name;
+    return { state: next, done: filed.length ? { text: `Moved ${countText(filed.length)} to ${name ? `“${name}”` : "Unfiled"}.`, workspace: mini.context?.workspace, filed, to } : null };
+  });
+  const undoSeveral = async (r: Several) => {
+    if (severalBusy.current) return;
+    if (r.workspace !== mini.context?.workspace) { setSeveral(null); return; }
+    severalBusy.current = true;
+    setOpenProblem("");
+    try {
+      await save((state) => "taken" in r ? putBookmarksBack(state, r.taken) : fileBookmarksBack(state, r.filed, r.to));
+      broughtBack.current = "taken" in r ? r.taken[0]?.item.id : r.filed[0]?.id;
+      setSeveral(null);
+    } catch { setOpenProblem("Could not put those bookmarks back. Check the list, then try Undo again."); }
+    finally { severalBusy.current = false; }
+  };
+  const openTicked = async () => {
+    const opened = await openAll(tickedItems.map((x) => x.url), "your selection");
+    if (opened) { setGroupOpened(`Opened ${countText(opened)} in the background.`); stopSelecting(); }
+  };
   /** What the last change did, with its Undo. */
   const receipt = (key: string, text: string, undo: () => void) => (
     <p role="status" class="said" data-flip-key={`said:${key}`}>
@@ -1709,7 +1792,21 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
                 else void openGroup(folderRecord.name, groupUrls);
               }}>Open as a group</Button>
             )}
+            {!selecting && items.length > 1 && <span ref={selectButton} class="bm-select"><Button size="sm" title="Choose several bookmarks to move, open or remove together" onClick={startSelecting}>Select</Button></span>}
           </div>
+          {selecting && <fieldset class="bm-picked" aria-label="Selected bookmarks">
+            <span class="bm-picked-n num" role="status">{tickedItems.length ? `${tickedItems.length.toLocaleString()} selected` : "Choose bookmarks"}</span>
+            {tickedItems.length > 0 && <>
+              {b.folders.length > 0 && <div class="bm-picked-move"><Select ariaLabel="Move the selected bookmarks to a folder" value="" onChange={(v) => { if (v) void fileTicked(v === "none" ? null : v); }}
+                options={[{ value: "", label: "Move to…" }, { value: "none", label: "Unfiled" }, ...b.folders.map((f) => ({ value: f.id, label: f.name }))]} /></div>}
+              {onOpenBackground && <Button size="sm" disabled={opening} onClick={() => void openTicked()}>{tickedItems.length > OPEN_ALL_CAP ? `Open the first ${OPEN_ALL_CAP}` : "Open"}</Button>}
+              <Button size="sm" icon="trash" onClick={() => void removeTicked()}>Remove</Button>
+            </>}
+            <span class="bm-picked-end">
+              {tickedItems.length < items.length && <Button size="sm" kind="ghost" onClick={() => setTicked(new Set(items.map((x) => x.id)))}>Select all</Button>}
+              <Button size="sm" kind="ghost" onClick={stopSelecting}>Done</Button>
+            </span>
+          </fieldset>}
           {openProblem && <p role="alert">{openProblem}</p>}
           {groupOpened && <p role="status" class="said">{groupOpened}</p>}
           {menuRow && <PageRowMenu menu={rowMenu} label="Bookmark actions" url={menuRow.url} ways={ways}>
@@ -1720,6 +1817,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
           {renamed && receipt("renamed", `Renamed “${renamed.from}” to “${renamed.to}”.`, () => void rename({ ...renamed, from: renamed.to, to: renamed.from }, true))}
           {removed && receipt("removed", `Removed “${removed.item.title || hostOf(removed.item.url) || removed.item.url}”.`, () => void undoRemove(removed))}
           {moved && receipt("moved", `Moved “${moved.item.title || hostOf(moved.item.url) || moved.item.url}” to ${moved.toName ? `“${moved.toName}”` : "Unfiled"}.`, () => void moveToFolder(moved.item, moved.from, true))}
+          {several && receipt("several", several.text, () => void undoSeveral(several))}
           {folderGone && receipt("folder", folderGoneText(folderGone.folder.name, folderGone.ids.length), () => void undoRemoveFolder(folderGone))}
           {!items.length && !readStatus && <div data-flip-key="none">{(words.length
             ? <Empty icon="search" title="No matching bookmarks" sub={folder === "all" ? "Try fewer words." : "Only this folder was searched."}
@@ -1729,23 +1827,25 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
                 : <Empty icon="folder" title="This folder is empty" sub="Pick this folder on a bookmark's row to move it here." />)}</div>}
           {visibleRows.map((x) => (
             <div class={`hist-row${renaming?.kind === "bookmark" && renaming.id === x.id ? " renaming" : ""}`} key={x.id} data-flip-key={x.id}>
+              {selecting && <span class="mini-check bm-tick" aria-hidden="true"><span class="box" data-checked={ticked.has(x.id) ? "" : undefined}>{ticked.has(x.id) && <Icon name="check" size={11} />}</span></span>}
               <SiteTile url={x.url} title={x.title} />
               {renaming?.kind === "bookmark" && renaming.id === x.id
                 ? <>{renameInput(renaming)}{x === retainedDraft && <small class="muted">Rename draft outside these results</small>}</>
                 : (() => { const ch = lookOn ? tileChangeFor(x.url, viewer) : undefined; return (
-                  <button type="button" class="lnk" data-bookmark-id={x.id} onKeyDown={bookmarkKey} onClick={(e) => openPage(x.url, ch, e, onOpen, onOpenAtChange, ways)}
-                    {...middleOpens(openBackground, x.url)}
+                  <button type="button" class="lnk" data-bookmark-id={x.id} onKeyDown={bookmarkKey} aria-pressed={selecting ? ticked.has(x.id) : undefined}
+                    onClick={(e) => { if (selecting) tick(x.id, e.shiftKey); else openPage(x.url, ch, e, onOpen, onOpenAtChange, ways); }}
+                    {...(selecting ? {} : middleOpens(openBackground, x.url))}
                     onContextMenu={(e) => rowMenu.atPointer(x.id, e)}
-                    title={pageRowTitle(x.url, ch, now, ways, onOpenAtChange)}><span class="ti" dir="auto"><Found text={x.title || hostOf(x.url) || x.url} words={words} /></span><span class="ho"><Found text={placeOf(x.url, x.title)} words={words} /></span>{ch && <Chip class="hist-changes" size="sm" icon="eye">{historyChipText(ch, now)}</Chip>}</button>
+                    title={selecting ? x.url : pageRowTitle(x.url, ch, now, ways, onOpenAtChange)}><span class="ti" dir="auto"><Found text={x.title || hostOf(x.url) || x.url} words={words} /></span><span class="ho"><Found text={placeOf(x.url, x.title)} words={words} /></span>{ch && <Chip class="hist-changes" size="sm" icon="eye">{historyChipText(ch, now)}</Chip>}</button>
                 ); })()}
-              <span class="row-acts">
+              {!selecting && <span class="row-acts">
               <IconButton icon="edit" label={`Rename bookmark ${x.title || hostOf(x.url) || x.url}`} size={13} onClick={(e) => startRename(e, "bookmark", x.id, x.title)} />
               {x !== retainedDraft && <IconButton icon="more" label={`More for ${x.title || hostOf(x.url) || x.url}`} size={13} haspopup="menu" expanded={rowMenu.at?.id === x.id} onClick={(e) => rowMenu.below(x.id, e)} />}
               {x !== retainedDraft && b.folders.length > 0 && (
                 <div style={{ width: 130 }}><Select ariaLabel={`Folder for ${x.title || hostOf(x.url) || x.url}`} value={x.folder ?? ""} onChange={(v) => void moveToFolder(x, v || null)} options={folderOptions} /></div>
               )}
               {x !== retainedDraft && <IconButton icon="trash" label={`Remove bookmark ${x.title || hostOf(x.url) || x.url}`} size={13} disabled={removing.has(x.id)} onClick={() => { removedRow.current = shownItems.indexOf(x); void removeBookmark(x.id); }} />}
-              </span>
+              </span>}
             </div>
           ))}
           </div>

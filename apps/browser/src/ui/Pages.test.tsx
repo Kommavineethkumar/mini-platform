@@ -3800,3 +3800,95 @@ describe("Export bookmarks", () => {
     } finally { made.mockRestore(); click.mockRestore(); toasts.value = []; }
   });
 });
+
+describe("Bookmarks: several at once", () => {
+  const five = () => ({
+    folders: [{ id: "f1", name: "Reading" }, { id: "f2", name: "Work" }],
+    items: ["Zero", "One", "Two", "Three", "Four"].map((title, i) => ({ id: `b${i}`, url: `https://${title.toLowerCase()}.test/`, title, folder: i % 2 ? "f1" : null, addedAt: i + 1 })),
+  });
+  const openTab = vi.fn(async (_url: string, _after?: string) => "tab");
+  const show = async () => {
+    const saved = five();
+    S.bookmarks.value = saved; await mini.kv.set("browser.bookmarks", saved); openTab.mockClear();
+    await act(() => { render(<P.BookmarksPage onOpen={onOpen} onOpenBackground={openTab} />, root); });
+    await act(() => must(btn("Select"), "Select").click());
+    return saved;
+  };
+  const row = (id: string) => must(q<HTMLButtonElement>(`button[data-bookmark-id="${id}"]`), id);
+  const press = (id: string, init: MouseEventInit = {}) => act(() => { row(id).dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ...init })); });
+  const bar = () => q("fieldset.bm-picked");
+  const said = () => [...root.querySelectorAll(".said")].map((x) => x.textContent).join(" ");
+
+  it("ticks rows instead of opening them, and offers actions only once one is ticked", async () => {
+    await show();
+    expect(bar()?.textContent).toBe("Choose bookmarksSelect allDone");
+    await press("b1");
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(row("b1").getAttribute("aria-pressed")).toBe("true");
+    expect(bar()?.textContent).toContain("1 selected");
+    expect(btn("Remove")).toBeDefined();
+    await press("b3", { shiftKey: true });
+    expect(bar()?.textContent).toContain("3 selected");
+    await press("b2");
+    expect(bar()?.textContent).toContain("2 selected");
+    await act(() => { row("b2").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(bar()).toBeNull();
+    expect(document.activeElement).toBe(btn("Select"));
+    await press("b1");
+    expect(onOpen).toHaveBeenCalledWith("https://one.test/");
+  });
+
+  it("removes them together, and one Undo puts each back in its place and folder", async () => {
+    const saved = await show();
+    await press("b0"); await press("b3");
+    await act(() => must(btn("Remove")).click());
+    await vi.waitFor(() => expect(S.bookmarks.value.items.map((x) => x.id)).toEqual(["b1", "b2", "b4"]));
+    await vi.waitFor(() => expect(said()).toContain("Removed 2 bookmarks."));
+    expect(bar()).toBeNull();
+    await act(() => must(btn("Undo")).click());
+    await vi.waitFor(() => expect(S.bookmarks.value).toEqual(saved));
+    expect(said()).toBe("");
+    expect(await mini.kv.get("browser.bookmarks")).toEqual(saved);
+  });
+
+  it("moves them together, and Undo files each back where it was", async () => {
+    const saved = await show();
+    await press("b0"); await press("b1");
+    const move = must(q<HTMLSelectElement>('select[aria-label="Move the selected bookmarks to a folder"]'));
+    await act(() => { move.value = "f2"; move.dispatchEvent(new Event("change", { bubbles: true })); });
+    await vi.waitFor(() => expect(said()).toContain("Moved 2 bookmarks to “Work”."));
+    expect(S.bookmarks.value.items.map((x) => x.folder)).toEqual(["f2", "f2", null, "f1", null]);
+    await act(() => must(btn("Undo")).click());
+    await vi.waitFor(() => expect(S.bookmarks.value).toEqual(saved));
+  });
+
+  it("opens them in the background in list order", async () => {
+    await show();
+    await press("b4"); await press("b1");
+    await act(async () => { must(btn("Open")).click(); });
+    await vi.waitFor(() => expect(said()).toContain("Opened 2 bookmarks in the background."));
+    expect(openTab.mock.calls.map(([url]) => url)).toEqual(["https://one.test/", "https://four.test/"]);
+  });
+
+  it("never acts on a ticked bookmark the search hides", async () => {
+    await show();
+    await act(() => must(btn("Select all")).click());
+    expect(btn("Select all")).toBeUndefined();
+    const search = must(q<HTMLInputElement>('input[placeholder="Search bookmarks"]'));
+    await act(() => { search.value = "two"; search.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(bar()?.textContent).toContain("1 selected");
+    await act(() => must(btn("Remove")).click());
+    await vi.waitFor(() => expect(S.bookmarks.value.items.map((x) => x.id)).toEqual(["b0", "b1", "b3", "b4"]));
+  });
+
+  it("keeps the ticks and says so when the change is refused", async () => {
+    await show();
+    await press("b0");
+    const write = vi.spyOn(mini.kv, "set").mockRejectedValueOnce(new Error("Fixture refused the write"));
+    try {
+      await act(() => must(btn("Remove")).click());
+      await vi.waitFor(() => expect(q('[role="alert"]')?.textContent).toContain("Couldn’t change those bookmarks."));
+      expect(bar()?.textContent).toContain("1 selected");
+    } finally { write.mockRestore(); }
+  });
+});
