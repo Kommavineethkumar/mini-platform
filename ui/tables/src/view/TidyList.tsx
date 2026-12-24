@@ -35,7 +35,7 @@ export function TidyList({ sheet, findings, open, onOpen, onFix, onLeave, onRow,
   return (
     <div class="tb-tidy">
       {shown.map((f) => (
-        <Disclosure key={f.id} class="tb-tidy-one" title={say.title(sheet, f)} sub={say.where(sheet, f)} open={f.id === open} onToggle={(on) => onOpen(on ? f.id : null)}>
+        <Disclosure key={f.id} class="tb-tidy-one" title={say.title(f)} sub={say.where(sheet, f)} open={f.id === open} onToggle={(on) => onOpen(on ? f.id : null)}>
           {f.id === open && <Opened sheet={sheet} f={f} onFix={onFix} onLeave={onLeave} onRow={onRow} busy={busy} />}
         </Disclosure>
       ))}

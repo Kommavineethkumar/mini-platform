@@ -13,7 +13,7 @@ const list = (names: readonly string[]): string => (names.length < 2 ? names.joi
 const columnsOf = (sheet: Sheet, f: Finding): string => list([...new Set(f.parts.map((p) => p.column))].map((c) => cut(nameOf(sheet, c))));
 
 /** What is untidy, as a short sentence. */
-export function title(sheet: Sheet, f: Finding): string {
+export function title(f: Finding): string {
   const n = rowsOf(f), one = n === 1;
   switch (f.what) {
     case "numbers":

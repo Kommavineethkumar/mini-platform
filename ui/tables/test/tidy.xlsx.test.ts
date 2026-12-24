@@ -13,7 +13,7 @@ const cell = (bytes: Uint8Array, ref: string): string => new RegExp(`<c r="${ref
 describe("figures that a workbook keeps as text", () => {
   it("are found beside real numbers that read the same, and become numbers in the look of their cells", async () => {
     const { file, sheet } = await open(fixture("messy.xlsx")), [f] = (await look(sheet)).filter((x) => x.what === "numbers");
-    expect([say.title(sheet, f), say.why(sheet, f)]).toEqual(["4 numbers are kept as text", "Excel leaves them out when it adds up this column. The currency sign goes, as in the other rows."]);
+    expect([say.title(f), say.why(sheet, f)]).toEqual(["4 numbers are kept as text", "Excel leaves them out when it adds up this column. The currency sign goes, as in the other rows."]);
     expect(changes([f])).toEqual(["1,200 > 1200", "300 > 300", "₹450 > 450", "12.50  > 12.50"].filter((x) => x !== "300 > 300"));
     const fix = fixOf(f, atFirst(f));
     expect(fix.is === "cells" && fix.cells.map((c) => c.row)).toEqual([2, 3, 4, 5]);

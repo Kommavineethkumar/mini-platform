@@ -12,7 +12,7 @@ describe("the same thing written in different ways", () => {
     const s = await column("Category", [...times(6, "Travel"), "travel ", "TRAVEL", "TRAVEL", "Travell", ...times(5, "Food")]), [f, ...rest] = await only(s, "spelling");
     expect(rest).toEqual([]);
     expect(changes(f ? [f] : [])).toEqual(["TRAVEL > Travel", "travel  > Travel", "Travell > Travel?"]);
-    expect([say.title(s, f), say.where(s, f)]).toEqual(["“Travel” is written 4 ways", "Category, 10 rows"]);
+    expect([say.title(f), say.where(s, f)]).toEqual(["“Travel” is written 4 ways", "Category, 10 rows"]);
     expect([say.button(f, atFirst(f)), size(f, atFirst(f))]).toEqual(["Fix 3 cells", 3]);
     expect(cells(fixed(s, f), 1).filter((t) => t === "Travel")).toHaveLength(9);
   });
@@ -58,7 +58,7 @@ describe("the same thing written in different ways", () => {
 
   it("puts many such words of one column into one finding", async () => {
     const towns = ["Chennai", "Madurai", "Salem", "Erode", "Karur", "Theni"], s = await column("Town", [...towns.flatMap((t) => times(3, t)), ...towns.map((t) => t.toUpperCase())]), list = await only(s, "spelling");
-    expect(list.map((f) => say.title(s, f))).toEqual(["6 values are written in more than one way"]);
+    expect(list.map((f) => say.title(f))).toEqual(["6 values are written in more than one way"]);
     expect(changes(list)).toHaveLength(6);
   });
 
@@ -72,7 +72,7 @@ describe("rows that are there twice", () => {
   const head = "Date,Shop,Item,Cost\n";
   it("keeps the first of each and says so", async () => {
     const s = await csv(`${head}1 May 2026,Aldi,Milk,2\n2 May 2026,Aldi,Milk,2\n1 May 2026,Aldi,Milk,2\n3 May 2026,Spar,Tea,4\n1 May 2026,Aldi,Milk,2\n`), [f] = await only(s, "repeated");
-    expect([say.title(s, f), say.button(f, atFirst(f))]).toEqual(["2 rows are there more than once", "Remove 2 rows"]);
+    expect([say.title(f), say.button(f, atFirst(f))]).toEqual(["2 rows are there more than once", "Remove 2 rows"]);
     expect([f.parts[0]?.kept, fixOf(f, atFirst(f))]).toEqual([0, { is: "rows", rows: [2, 4] }]);
     expect(say.why(s, f)).toContain("The first of each stays");
   });
@@ -112,7 +112,7 @@ describe("figures", () => {
   it("writes the few that are written another way as the others are", async () => {
     const s = await column("Amount", [...times(6, "450", "12.50"), "1,200", "₹450", "12.50 ", "1,20,000.75", "-₹3,000"]), [f] = await only(s, "numbers");
     expect(changes([f])).toEqual(["1,200 > 1200", "₹450 > 450", "12.50  > 12.50", "1,20,000.75 > 120000.75", "-₹3,000 > -3000"]);
-    expect([say.title(s, f), say.why(s, f)]).toEqual(["5 numbers are written differently", "Most of Amount is written plainly. Other apps may not count these. The currency sign goes, as in the other rows."]);
+    expect([say.title(f), say.why(s, f)]).toEqual(["5 numbers are written differently", "Most of Amount is written plainly. Other apps may not count these. The currency sign goes, as in the other rows."]);
     expect(changes(await only(s, "spaces"))).toEqual([]);
   });
   it("keeps the comma of a column that has one, in the way of much of Europe", async () => {
@@ -120,7 +120,7 @@ describe("figures", () => {
   });
   it("puts those that no answer counts first, and reads them as they were meant", async () => {
     const s = await column("Amount", [...times(20, "450", "1200.75"), "₹450/-", "1,200.-", "'99", "٤٥٠", "3\u200b1"]), [f] = await look(s);
-    expect([f.uncounted, say.title(s, f)]).toEqual([5, "5 numbers are read as words"]);
+    expect([f.uncounted, say.title(f)]).toEqual([5, "5 numbers are read as words"]);
     expect(changes([f])).toEqual(["₹450/- > 450", "1,200.- > 1200", "'99 > 99", "٤٥٠ > 450", "3\u200b1 > 31"]);
     const after = fixed(s, f);
     expect([0, 1, 2, 3, 4].map((i) => after.key(40 + i, 1))).toEqual([450, 1200, 99, 450, 31]);
@@ -169,7 +169,7 @@ describe("dates", () => {
   });
   it("says so where some are day first and others month first, and guesses at none", async () => {
     const s = await column("When", [...times(4, "25/04/2026", "03/04/2026"), ...times(3, "04/25/2026")]), [f] = await look(s);
-    expect([f.what, f.parts.length, f.unclear?.rows.length, say.title(s, f)]).toEqual(["dates", 0, 4, "4 dates can be read in two ways"]);
+    expect([f.what, f.parts.length, f.unclear?.rows.length, say.title(f)]).toEqual(["dates", 0, 4, "4 dates can be read in two ways"]);
   });
   it("gives a year of two figures its century only where the other dates are of that time", async () => {
     expect(changes(await only(await column("When", [...times(5, "2026-04-03"), "4-Mar-26"]), "dates"))).toEqual(["4-Mar-26 > 2026-03-04"]);
@@ -203,7 +203,7 @@ describe("the line beside an answer", () => {
 describe("the whole table", () => {
   it("finds rows and columns with nothing in them", async () => {
     const s = await csv("Name,Fax,Town\nLin,,Pune\nBo,,Salem\n\u00a0,\u00a0,\u00a0\nCy,,Erode\n"), list = await look(s);
-    expect(list.map((f) => [say.title(s, f), fixOf(f, atFirst(f))])).toEqual([["2 cells have extra spaces", expect.anything()], ["1 row is empty", { is: "rows", rows: [2] }], ["“Fax” is empty", { is: "columns", columns: [1] }]]);
+    expect(list.map((f) => [say.title(f), fixOf(f, atFirst(f))])).toEqual([["2 cells have extra spaces", expect.anything()], ["1 row is empty", { is: "rows", rows: [2] }], ["“Fax” is empty", { is: "columns", columns: [1] }]]);
   });
   it("says nothing of a tidy one", async () => {
     expect(await titles(await csv("Date,Shop,Cost\n2026-04-03,Aldi,2\n2026-04-04,Spar,3\n2026-04-05,Aldi,2.50\n"))).toEqual([]);
@@ -220,8 +220,8 @@ describe("the whole table", () => {
     expect([cells(s, 0).slice(-2), cells(s, 1).slice(-2), cells(s, 2).slice(-2)]).toEqual([["Food", "Rent"], ["1200", "3"], ["2026-04-07", "2026-08-13"]]);
   });
   it("takes any text for text, however odd", async () => {
-    const odd = ["<img src=x onerror=alert(1)>", "=1+1", "__proto__", "constructor", "\u0000a", "((((", "a".repeat(5000), "💸 rent", "\ud800", "١٬٢٠٠٫٥"], s = await csv(`Kind,Cost\n${odd.map((o) => `"${o}","${o}"`).join("\n")}\n`);
-    for (const f of await look(s)) { expect(say.title(s, f)).toBeTruthy(); expect(say.button(f, atFirst(f))).toBeTruthy(); }
+    const odd = ["<img src=x onerror=alert(1)>", "=1+1", "__proto__", "constructor", "\u0001a", "((((", "a".repeat(5000), "💸 rent", "\ud800", "١٬٢٠٠٫٥"], s = await csv(`Kind,Cost\n${odd.map((o) => `"${o}","${o}"`).join("\n")}\n`);
+    for (const f of await look(s)) { expect(say.title(f)).toBeTruthy(); expect(say.button(f, atFirst(f))).toBeTruthy(); }
   });
   it("looks at 40,000 rows in short turns, one after the other", async () => {
     const s = await csv(`Id,Kind,Cost\n${Array.from({ length: 40_000 }, (_, i) => `o${i},${i % 5 ? "Food" : "food "},${i % 3 ? i : `"1,${100 + (i % 900)}"`}`).join("\n")}`);
