@@ -479,10 +479,10 @@ export function appendUser(history: ModelMessage[], content: string | ContentBlo
 
 const isPlain = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
-/** Does this action take `tzOffsetMinutes`? (Declared in its input schema.) */
-function takesTz(action: Pick<ActionInfo, "input">): boolean {
+/** Does this action's input schema name this field? */
+function takes(action: Pick<ActionInfo, "input">, field: string): boolean {
   const input = action.input as { properties?: Record<string, unknown> } | undefined;
-  return isPlain(input?.properties) && "tzOffsetMinutes" in (input!.properties as object);
+  return isPlain(input?.properties) && field in (input!.properties as object);
 }
 
 /**
@@ -3309,8 +3309,14 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     let scoped = guard.scope(action, input ?? {}, runId, run.title, chatKinOfRun(run));
     // A routine or a digest the agent makes is in the person's time zone, not UTC: the device's offset goes with every call
     // whose schema takes one and that the model left blank.
-    if (opts.tzOffsetMinutes !== undefined && takesTz(action) && isPlain(scoped) && (scoped as Record<string, unknown>).tzOffsetMinutes === undefined) {
+    if (opts.tzOffsetMinutes !== undefined && takes(action, "tzOffsetMinutes") && isPlain(scoped) && (scoped as Record<string, unknown>).tzOffsetMinutes === undefined) {
       scoped = { ...(scoped as Record<string, unknown>), tzOffsetMinutes: opts.tzOffsetMinutes };
+    }
+    // An app may tell a run that nobody is in less than it tells a chat (Schedule: a yes to Chat about Only me events is not
+    // one to routines). Which of the two this is, is never the model's to say.
+    if (takes(action, "unattended") && isPlain(scoped)) {
+      const { unattended: _said, ...rest } = scoped as Record<string, unknown>;
+      scoped = run.origin === "worker" ? { ...rest, unattended: true } : rest;
     }
     // Customs (labs), round forty-five: the Browser call again, now with the run's own tab filled in. A call whose run tab
     // the person moved into another Room is stopped; one that names no tab opens the run's own or is not sent, so the
