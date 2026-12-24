@@ -444,8 +444,8 @@ export type RestoreSection = { restored: number; skipped: number };
 export interface RestoreLeftOut { id: string; name: string; entries: number; reason: "updating" | "backup_newer" | "backup_older"; why: string }
 /** What a restore did. In `kv`: `added` and `replaced` make up `restored`; `kept` are the values here that differ and stayed. `undo` is the id of its way back. */
 export interface RestoreReport {
-  /** `names`: the workspaces that were added. */
-  workspaces?: RestoreSection & { names?: string[] };
+  /** `names` and `ids`: the workspaces that were added, in the same order. */
+  workspaces?: RestoreSection & { names?: string[]; ids?: string[] };
   kv?: RestoreSection & { added?: number; replaced?: number; same?: number; kept?: number; appsLeftOut?: { appId: string; name?: string; reason?: string; why: string }[] };
   activity?: RestoreSection; requests?: RestoreSection; history?: RestoreSection; vault?: RestoreSection;
   undo?: string | null;
@@ -469,6 +469,18 @@ export type RestoreSectionName = "workspaces" | "kv" | "activity" | "requests" |
 export interface RestoreChoice { apps?: string[]; sections?: RestoreSectionName[]; whenDifferent?: "keep" | "newer"; withoutWayBack?: boolean }
 export interface RestoreUndoInfo { id: string; at: number; until: number; added: number; replaced: number; madeAt?: number | null }
 export interface BackupStatus { lastAt: number | null; undo: RestoreUndoInfo | null }
+export type BackupEvery = "day" | "week";
+/** Automatic backups. `locked`: Mini is locked and nothing else is said. `problem` is why there is no new one, in words. */
+export interface AutoBackupStatus {
+  locked?: boolean; canChange: boolean;
+  on: boolean; every: BackupEvery; /** The full path; left out where Mini runs on another computer. */ folder?: string; folderName: string; keep: number; includeVault: boolean;
+  opensWith: "passphrase" | "recovery" | null; running: boolean;
+  last: { at: number; name: string; folderName: string; /** `locked`: wanted, but the vault was locked. */ vault: "in" | "locked" | "off" } | null;
+  nextAt: number | null;
+  problem: { reason: string; message: string } | null;
+}
+/** Without a secret the one there is stays. The host makes a key from it and keeps only that. */
+export type AutoBackupChange = { on: false } | ({ on: true; every: BackupEvery; folder: string; keep: number; includeVault: boolean } & BackupSecret);
 export interface RestoreUndone { removed: number; putBack: number; changed: number; workspacesKept: number }
 export type RetentionClass = "transcripts" | "audit" | "history";
 export interface RetentionInfo { days: number; personDays: number; default: number; source: "default" | "setting" | "org_max" | "org_hold"; orgMax: number | null; orgMin: number | null; locked: boolean }
@@ -1062,6 +1074,10 @@ export const api = {
   dpBackupInspect: (file: string) => req<BackupInfo>("POST", "/api/v1/data/backup/inspect", { file }),
   /** When a backup was last made and which restore can be undone. */
   dpBackupStatus: () => req<BackupStatus>("GET", "/api/v1/data/backup"),
+  dpAutoBackup: () => req<AutoBackupStatus>("GET", "/api/v1/data/backup/auto"),
+  dpAutoBackupSet: (b: AutoBackupChange) => req<AutoBackupStatus>("PUT", "/api/v1/data/backup/auto", b),
+  /** Makes one now and answers with the state after it: a failure is in `problem`. */
+  dpAutoBackupRun: () => req<AutoBackupStatus>("POST", "/api/v1/data/backup/auto/run", {}),
   dpRestorePreview: (file: string, secret: BackupSecret) => req<RestorePreview>("POST", "/api/v1/data/restore/preview", { file, ...secret }),
   dpRestore: (file: string, secret: BackupSecret, choice: RestoreChoice = {}) => req<{ restored: RestoreReport }>("POST", "/api/v1/data/restore", { file, ...secret, ...choice }),
   /** Takes the last restore back; with its id, so a second press never undoes an earlier one. */
