@@ -3,10 +3,10 @@
 // the plan to the others, and the person is told which one did not answer.
 import { MiniApiError } from "@mini/sdk";
 import { addDays, dayKey, startOfDay } from "./model";
-import { nextPlanDay, NOTES_BACK } from "./planDay";
+import { BOARD, nextPlanDay, NOTES_BACK } from "./planDay";
 import type { OverlayClient } from "./overlays";
 
-const BOARD = "dev.mini.teamboard", NOTES = "dev.mini.notes", FOCUS = "dev.mini.focus";
+const NOTES = "dev.mini.notes", FOCUS = "dev.mini.focus";
 /** How long one app gets. A plan without it is of more use than a wait. */
 const PATIENCE_MS = 6000;
 

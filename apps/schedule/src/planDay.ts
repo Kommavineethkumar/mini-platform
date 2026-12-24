@@ -8,10 +8,13 @@
 // What the person changes is kept as a list in the order of the day (`Layout`), and `layOut` says where each lands. Everything
 // is worked out again from that list on every draw, so a meeting that arrives while the plan is open moves the plan, not itself.
 import { STEP, openHours, quarterFrom, takesTimeOf } from "./freeTime";
-import { MINUTE, addDays, clock, dayFromKey, dayKey, isWeekend, minuteOfDay, startOfDay, type Occurrence, type Person, type ScheduleEvent, type Span } from "./model";
+import { LIMITS, MINUTE, addDays, clock, dayFromKey, dayKey, isAbout, isWeekend, minuteOfDay, startOfDay, type Occurrence, type Person, type ScheduleEvent, type Span } from "./model";
 import { doneColumnOf, dueMinuteOf, notesOverlays, type OpenTarget } from "./overlays";
 
 export type ThingSource = "board" | "notes";
+
+/** The app a task is from, which is also what its block says it is for (`about`, model.ts). */
+export const BOARD = "dev.mini.teamboard";
 
 /** Something of the person's that is still to be done. */
 export interface Thing {
@@ -94,7 +97,7 @@ export function boardThings(answer: unknown, day: string, personal: boolean, als
     if (why === "going" && at < begun && !also.has(key)) return [];
     seen.add(id);
     return [{ key, source: "board", id, title: title.slice(0, 120), why, ...(due ? { due } : {}), ...(minute !== undefined ? { at: minute } : {}),
-      minutes: why === "going" ? GOING_MINUTES : TASK_MINUTES, open: { app: "dev.mini.teamboard", view: "main", params: { task: id } } }];
+      minutes: why === "going" ? GOING_MINUTES : TASK_MINUTES, open: { app: BOARD, view: "main", params: { task: id } } }];
   });
 }
 
@@ -121,11 +124,11 @@ export interface Before { key: string; day: string; minutes: number; block?: Spa
 
 /**
  * What to plan on a day, in the order it is offered: due at a time, past its date, due that day, then under way. A thing whose
- * planned block is still ahead is on the calendar already and is left out. One whose block has passed is still open, so it
- * comes back with the length it had.
+ * planned block is still ahead is on the calendar already and is left out, and so is a task with time set aside for it from
+ * Board or the River (`booked`, task ids). One whose block has passed is still open, so it comes back with the length it had.
  */
-export function thingsFor(o: { board: unknown; notes: unknown; day: string; personal: boolean; before: readonly Before[]; now: number }): Thing[] {
-  const ahead = new Set<string>(), over = new Map<string, Before>();
+export function thingsFor(o: { board: unknown; notes: unknown; day: string; personal: boolean; before: readonly Before[]; booked?: ReadonlySet<string>; now: number }): Thing[] {
+  const ahead = new Set([...(o.booked ?? [])].map((id) => `board:${id}`)), over = new Map<string, Before>();
   for (const b of o.before) {
     if (!b.block) continue;
     if (b.block.end > o.now) ahead.add(b.key);
@@ -151,9 +154,9 @@ export interface Room { first: number; end: number; /** What counts as free of i
 /** An entry from midnight to midnight is a note about the day (a birthday, a holiday), not a meeting that fills it. */
 export const isWholeDay = (s: Span): boolean => minuteOfDay(s.start) === 0 && minuteOfDay(s.end) === 0;
 
-/** What takes this person's time. `me` is null where every event is theirs (a local schedule). */
-export const takenBy = (occurrences: Occurrence[], me: Person | null): Occurrence[] =>
-  occurrences.filter((o) => !isWholeDay(o.value) && (me === null || takesTimeOf(o, me, me)));
+/** What takes this person's time. `me` is null where every event is theirs (a local schedule). `out`: they said they are not coming. */
+export const takenBy = (occurrences: Occurrence[], me: Person | null, out: (o: Occurrence) => boolean = () => false): Occurrence[] =>
+  occurrences.filter((o) => !isWholeDay(o.value) && (me === null || takesTimeOf(o, me, me)) && !out(o));
 
 /** The open parts of a day's working hours from now on, each long enough for something. */
 export function roomsOf(taken: Span[], dayStart: number, now: number): Room[] {
@@ -309,7 +312,26 @@ const withFrom = (l: Layout, key: string, from: number | undefined): Layout["fro
 };
 
 export const without = (l: Layout, key: string): Layout => ({ ...l, order: l.order.filter((k) => k !== key), from: withFrom(l, key, undefined) });
-export const withLength = (l: Layout, key: string, minutes: number): Layout => ({ ...l, minutes: { ...l.minutes, [key]: minutes } });
+/**
+ * The layout with another length for one thing. It keeps its place in the order, unless that would push others off the day that
+ * can stay when it goes elsewhere: then it goes where most of them stay, and stay at their time, nearest to where it was.
+ */
+export function withLength(things: readonly Thing[], l: Layout, rooms: readonly Room[], key: string, minutes: number): Layout {
+  const was = layOut(things, l, rooms);
+  const kept = (x: Layout): number => {
+    const laid = layOut(things, x, rooms);
+    return startOf(laid, key) === undefined ? 0 : laid.placed.length + was.placed.filter((p) => startOf(laid, p.thing.key) === p.start).length / 1000;
+  };
+  let best: Layout = { ...l, minutes: { ...l.minutes, [key]: minutes } }, most = kept(best);
+  if (most >= was.placed.length) return best;
+  const at = l.order.indexOf(key), rest = l.order.filter((k) => k !== key);
+  for (const i of rest.map((_, n) => n + 1).concat(0).sort((a, b) => Math.abs(a - at) - Math.abs(b - at))) {
+    const next: Layout = { ...best, order: [...rest.slice(0, i), key, ...rest.slice(i)], from: withFrom(l, key, undefined) };
+    const n = kept(next);
+    if (n > most) { best = next; most = n; }
+  }
+  return best;
+}
 
 /**
  * The layout with one more thing in it, as late in the day as leaves every other one its place, and shorter when that is the
@@ -383,13 +405,15 @@ export function blocksOf(placed: readonly Placed[]): PlanBlock[] {
   return out;
 }
 
-const FROM: Record<ThingSource, string> = { board: "a Board task", notes: "a to-do in Notes" };
-
-/** The ordinary event a block becomes: build time, like the River's planned tasks, with nobody else on it. */
+/**
+ * The ordinary event a block becomes: build time, like the River's planned tasks, with nobody else on it. One for a single task
+ * says which (`about`), as an event planned from Board does, so that Board shows the time too. Any other says it in its notes.
+ */
 export function planEvent(b: PlanBlock, me: Person): ScheduleEvent {
   const only = b.parts.length === 1 ? b.parts[0].thing : null;
+  const about = only?.source === "board" ? { app: BOARD, task: only.id, title: only.title.slice(0, LIMITS.title) } : undefined;
   return { title: b.title, kind: "build", start: b.start, end: b.end, host: me, attendees: [],
-    notes: only ? `Planned from ${FROM[only.source]}.` : b.parts.map((p) => `- ${p.thing.title}`).join("\n") };
+    ...(isAbout(about) ? { about } : { notes: only ? `Planned from ${only.source === "board" ? "a Board task" : "a to-do in Notes"}.` : b.parts.map((p) => `- ${p.thing.title}`).join("\n") }) };
 }
 
 /** An id that is the same for the same thing on the same day, so two windows that add one plan at once write one block. */

@@ -69,7 +69,7 @@ export function PlanDayDialog(p: PlanDayDialogProps) {
     if (!b) return;
     back.current = null;
     const row = [...(list.current?.querySelectorAll<HTMLElement>("[data-key]") ?? [])].find((r) => r.dataset.key === b.key);
-    const at = row?.querySelector<HTMLElement>(`[data-act="${b.act}"] :is(button, input):not(:disabled)`) ?? row?.querySelector<HTMLElement>(":is(.plan-move button, input):not(:disabled)");
+    const at = row?.querySelector<HTMLElement>(`[data-act="${b.act}"] :is(button, input, select):not(:disabled)`) ?? row?.querySelector<HTMLElement>(":is(.plan-move button, input):not(:disabled)");
     if (at && document.activeElement !== at) at.focus({ preventScroll: true });
     row?.scrollIntoView?.({ block: "nearest" });
   });
@@ -119,10 +119,11 @@ export function PlanDayDialog(p: PlanDayDialogProps) {
                 <li key={t.key} data-key={t.key} data-flip-key={t.key} class="plan-row" onMouseEnter={() => setHot(t.key)} onMouseLeave={() => setHot(null)} onFocusIn={() => setHot(t.key)} onFocusOut={() => setHot(null)}>
                   <span class="plan-tick" data-act="tick">
                     <Checkbox checked onChange={() => tick(t, false)} label={<span class="plan-t" title={t.title}>{t.title}</span>}
-                      sub={<><span class="plan-when">{rangeLabel(x.start, x.end, hour12)}</span> · {isLate(x) ? <span class="plan-late">{whySaid(t, now, hour12)}, before this</span> : whySaid(t, now, hour12)}</>} />
+                      sub={<span class="plan-sub"><span><span class="plan-when">{rangeLabel(x.start, x.end, hour12)}</span><span class="plan-dot"> · </span>
+                        <span class={isLate(x) ? "plan-late" : undefined}>{whySaid(t, now, hour12)}{isLate(x) ? ", before this" : ""}</span></span></span>} />
                   </span>
-                  <span class="plan-long" data-act="length"><Select ariaLabel={`How long “${t.title}” takes`} value={String(x.minutes)} onChange={(v) => change(withLength(layout, t.key, Number(v)), t.key, "length")}
-                    options={LENGTHS.map((m) => ({ value: String(m), label: shortLength(m * MINUTE) }))} /></span>
+                  <span class="plan-long" data-act="length"><Select ariaLabel={`How long “${t.title}” takes`} value={String(x.minutes)} onChange={(v) => change(withLength(have, layout, rooms, t.key, Number(v)), t.key, "length")}
+                    options={LENGTHS.map((m) => ({ value: String(m), label: m === 90 ? "90 min" : shortLength(m * MINUTE) }))} /></span>
                   <span class="plan-move">
                     <span data-act="earlier"><IconButton icon="up" size={14} label={`Earlier: ${t.title}`} title="Earlier" disabled={!up} onClick={() => up && change(up, t.key, "earlier")} /></span>
                     <span data-act="later"><IconButton icon="down" size={14} label={`Later: ${t.title}`} title="Later" disabled={!down} onClick={() => down && change(down, t.key, "later")} /></span>

@@ -5,7 +5,7 @@
 // names nothing that app did not hand over itself: its own task ids, the event's id and its times.
 import { localStamp } from "./agentEvents";
 import { newDraft, type Draft, type Visibility } from "./form";
-import { DAY_MINUTES, LIMITS, MINUTE, addDays, atMinute, dayFromKey, expandEvents, isAbout, startOfDay, type EventAbout, type Stored } from "./model";
+import { DAY_MINUTES, LIMITS, MINUTE, addDays, atMinute, dayFromKey, expandEvents, isAbout, startOfDay, type EventAbout, type Occurrence, type Stored } from "./model";
 import { clean } from "./reminders";
 
 export const ABOUT_LIST_ACTION = "schedule.about.list.v1";
@@ -26,6 +26,12 @@ export const mayAskAbout = (actor: Asker | undefined, app: unknown, task?: strin
 
 const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 
+const coming = (events: Stored[], now: number): Occurrence[] => expandEvents(events, { start: now, end: addDays(startOfDay(now), AHEAD_DAYS) });
+
+/** The tasks of an app that have time set aside for them, on now or still to come. The events are this person's own, as the screen holds them. */
+export const plannedTasks = (events: Stored[], app: string, now: number): Set<string> =>
+  new Set(coming(events.filter((e) => e.value.about?.app === app), now).flatMap((o) => o.value.about?.task ?? []));
+
 /** The events set aside for these tasks that are on now or still to come, soonest first. */
 export function plannedFor(events: Stored[], input: unknown, now: number, incomplete = false): PlannedEvents {
   const o = isRecord(input) ? input : {};
@@ -34,7 +40,7 @@ export function plannedFor(events: Stored[], input: unknown, now: number, incomp
   const mine = events.filter((e) => e.private && e.value.about?.app === o.app && wanted.has(e.value.about?.task ?? ""));
   const count = new Map<string, number>();
   return {
-    events: expandEvents(mine, { start: now, end: addDays(startOfDay(now), AHEAD_DAYS) })
+    events: coming(mine, now)
       .sort((a, b) => a.value.start - b.value.start || (a.id < b.id ? -1 : 1))
       .flatMap((x) => {
         const task = x.value.about?.task ?? "";

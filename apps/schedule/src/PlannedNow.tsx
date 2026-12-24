@@ -27,7 +27,7 @@ export function openThing(item: PlanItem): void {
 
 type Said = { text: string; waiting?: boolean; running?: boolean } | null;
 
-export function PlannedNow({ items, value, now, focusHere, list, onError }: {
+export function PlannedNow({ items, value, now, focusHere, list, told, onError }: {
   /** The things of this block, one or a few quick ones. */
   items: PlanItem[];
   value: ScheduleEvent;
@@ -36,6 +36,8 @@ export function PlannedNow({ items, value, now, focusHere, list, onError }: {
   focusHere: () => Promise<boolean>;
   /** Name each thing with its own way in (the event dialog). Otherwise only the button for one thing. */
   list?: boolean;
+  /** The dialog says what the block is for by itself, with the way to it (`about`), so this does not repeat it. */
+  told?: boolean;
   onError(message: string): void;
 }) {
   const status = statusOf(value, now);
@@ -79,6 +81,8 @@ export function PlannedNow({ items, value, now, focusHere, list, onError }: {
   const openFocus = () => { try { mini.ui.openView({ app: "dev.mini.focus", view: "main" }); } catch { onError("Could not open Focus."); } };
   const word = (i: PlanItem) => (i.source === "board" ? "Open task" : "Open note");
 
+  const way = only && !told ? only : undefined;
+  if (told && only && !said && !(near && here)) return null;
   return (
     <div class={`planned-now${list ? " full" : ""}`}>
       {list && !only && <ul class="planned-things">
@@ -89,7 +93,7 @@ export function PlannedNow({ items, value, now, focusHere, list, onError }: {
         <span class="planned-said" role="status">{said?.text}</span>
         {near && here && !said?.running && <Button size="sm" icon="play" disabled={said?.waiting} title={`Starts a Focus block of ${shortLength(focusMinutes(value, now) * MINUTE)}`} onClick={() => void start()}>Start focus</Button>}
         {said?.running && <Button size="sm" kind="ghost" onClick={openFocus}>Open Focus</Button>}
-        {only && <Button size="sm" kind="ghost" onClick={() => open(only)}>{word(only)}</Button>}
+        {way && <Button size="sm" kind="ghost" onClick={() => open(way)}>{word(way)}</Button>}
       </div>
     </div>
   );

@@ -11,6 +11,8 @@ vi.mock("@mini/kit", async (load) => (await import("./labsHarness")).kitMock(awa
 import { App } from "../src/App";
 import { PLAN_KEY, type PlanBook } from "../src/planRecord";
 import type { ScheduleEvent } from "../src/model";
+import { replyId } from "../src/replies";
+import { PLANNED_NOTE } from "../src/river";
 
 // Wednesday 7 February 2024, 9 in the morning.
 const on = (h: number, m = 0, d = 7) => new Date(2024, 1, d, h, m).getTime();
@@ -129,6 +131,7 @@ it("lays the day out again for a tick, a length and a step, and keeps focus with
   const select = need(rowOf("Choose photos").querySelector("select"), "the length");
   await act(async () => { select.value = "120"; select.dispatchEvent(new Event("change", { bubbles: true })); });
   expect(when("Choose photos")).toBe("11:15 AM – 1:15 PM");
+  expect(document.activeElement, "the arrow keys go on changing the length").toBe(select);
   await click(button("Later: Choose photos"), "Later");
   expect(rows().indexOf("Choose photos")).toBeGreaterThan(rows().indexOf("Write the page"));
   expect(document.activeElement).toBe(button("Later: Choose photos"));
@@ -186,7 +189,7 @@ it("becomes the plan of the new day when midnight passes while it is open", asyn
   const { PlanDay } = await import("../src/PlanDayLine");
   const plan = { book: { plans: [] }, fresh: async () => ({ plans: [] }), change: async () => true };
   const client = { invoke: (action: string, input: unknown) => lab.call(action, input) as Promise<never>, installed: async () => new Set(lab.apps.map((a) => a.id)) };
-  const draw = (now: number, asked: number) => act(async () => render(<PlanDay stored={[]} me={me} allMine now={now} hour12 ready roomNow={() => lab.mine as never} roomKind="own" lineHere
+  const draw = (now: number, asked: number) => act(async () => render(<PlanDay stored={[]} me={me} allMine turnout={() => undefined} now={now} hour12 ready roomNow={() => lab.mine as never} roomKind="own" lineHere
     personal project={undefined} client={client} plan={plan} asked={asked} onLine={() => {}} />, root));
   await draw(on(17), 0);
   await draw(on(17), 1);
@@ -232,7 +235,65 @@ it("does not add what another window has just planned", async () => {
   await add();
   await settle();
   expect(lab.mine.batch).not.toHaveBeenCalled();
-  expect(dialog()?.textContent).toContain("planned in another window a moment ago");
+  expect(dialog()?.textContent).toContain("planned somewhere else a moment ago");
+});
+
+it("says on the block which Board task it is for, so Board shows the time too, and not on one for quick things or a note", async () => {
+  await start();
+  await plan();
+  await add();
+  expect(mine().map((e) => [e.title, e.about, e.notes])).toEqual([
+    ["Send the quote", { app: "dev.mini.teamboard", task: "t1", title: "Send the quote" }, undefined],
+    ["Choose photos", { app: "dev.mini.teamboard", task: "t2", title: "Choose photos" }, undefined],
+    ["2 quick things", undefined, "- Book the van\n- Call the florist"],
+    ["Write the page", { app: "dev.mini.teamboard", task: "t3", title: "Write the page" }, undefined],
+  ]);
+});
+
+const dialogOf = async (title: string) => {
+  await click(root.querySelector<HTMLElement>(`.ev-body[aria-label^="${title}"]`), title);
+  return need(document.querySelector<HTMLElement>(".event-form"), "the event's dialog");
+};
+it("has one way to the task in a block's dialog, to its own project's board, and the rows of quick things", async () => {
+  await start();
+  await plan();
+  await add();
+  const form = await dialogOf("Choose photos");
+  expect(form.querySelector(".about-line")?.textContent).toBe("For a task on Board: Choose photos");
+  expect(buttons(form).filter((b) => /Open task/.test(b.textContent ?? ""))).toEqual([]);
+  await click(form.querySelector<HTMLElement>(".about-line button"), "the task");
+  expect(lab.openView).toHaveBeenLastCalledWith({ app: "dev.mini.teamboard", view: "main", params: { task: "t2" } });
+  await press("Close");
+  const quick = await dialogOf("2 quick things");
+  expect(quick.querySelector(".about-line")).toBeNull();
+  expect([...quick.querySelectorAll(".planned-title")].map((x) => x.textContent)).toEqual(["Book the van", "Call the florist"]);
+  await press("Open note: Book the van");
+  expect(lab.openView).toHaveBeenLastCalledWith(expect.objectContaining({ app: "dev.mini.notes" }));
+});
+
+it("does not offer a task that has time on the calendar from Board, also when that comes while the plan is open", async () => {
+  const set = (id: string, t: string, start: number) => ({ id, seq: 7, value: event({ title: "Named otherwise", kind: "build", start, end: start + 3_600_000, about: { app: "dev.mini.teamboard", task: t, title: "x" } }) });
+  lab.mine.rows = [set("b1", "t1", on(14, 0, 9)), set("past", "t3", on(8, 0, 6))];
+  await start();
+  expect(line()?.textContent).toContain("4 things for today");
+  await plan();
+  expect(rows()).toEqual(["Choose photos", "Book the van", "Call the florist", "Write the page"]);
+  await act(async () => { lab.mine.rows = [...lab.mine.rows, set("b2", "t2", on(16))]; lab.mine.tell(); });
+  expect(rows()).toEqual(["Write the page", "Book the van", "Call the florist"]);
+  // What the River planned before events said what they are for goes by its name.
+  await act(async () => { lab.mine.rows = [...lab.mine.rows, { id: "r", seq: 8, value: event({ title: "Write the page", kind: "build", start: on(17), end: on(18), notes: PLANNED_NOTE }) }]; lab.mine.tell(); });
+  expect(rows()).toEqual(["Book the van", "Call the florist"]);
+});
+
+it("plans over a meeting the person said they are not coming to, until its time changes", async () => {
+  lab.shared.rows = [row("review", { title: "Design review", host: asha, attendees: [me], start: on(9), end: on(17) })];
+  const says = (of: number) => [{ id: replyId("review", KEY, me.id), seq: 3, by: me.id, value: { answer: "no", start: of, of, name: "Rico" } }];
+  await start();
+  expect(line()?.textContent).toContain("1 hr free");
+  await act(async () => { lab.replies.rows = says(on(9)); lab.replies.tell(); });
+  expect(line()?.textContent).toContain("9 hr free");
+  await act(async () => { lab.replies.rows = says(on(8)); lab.replies.tell(); });
+  expect(line()?.textContent).toContain("1 hr free");
 });
 
 it("does nothing where a block could not stay with the person, and says why when asked", async () => {

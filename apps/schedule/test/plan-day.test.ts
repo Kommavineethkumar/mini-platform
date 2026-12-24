@@ -72,6 +72,11 @@ describe("what there is to plan", () => {
   it("offers a thing again when its block was deleted", () => {
     expect(thingsFor({ ...answers, before: [{ key: "board:a", day: KEY, minutes: 45 }] }).map((t) => [t.id, t.carried])).toEqual([["a", undefined]]);
   });
+  it("leaves out a task with time set aside for it from Board or the River", () => {
+    expect(thingsFor({ ...answers, before: [], booked: new Set(["a"]) })).toEqual([]);
+    const both = { key: "board:a", day: KEY, minutes: 45, block: span(on(9), on(9, 45)) };
+    expect(thingsFor({ ...answers, before: [both], booked: new Set(["a"]) }), "planned again after a first block passed").toEqual([]);
+  });
   it("puts what is due at a time first, then past its date, due today, and under way", () => {
     const all = board([task("g", { columnId: "doing" }), task("d", { due: KEY }), task("o2", { due: "2024-02-05" }), task("t", { due: `${KEY}T16:00` }), task("o1", { due: "2024-02-01" })]);
     expect(thingsFor({ ...answers, board: all, before: [] }).map((t) => t.id)).toEqual(["t", "o1", "o2", "d", "g"]);
@@ -103,6 +108,10 @@ describe("the time there is", () => {
     const all = expandEvents(events, { start: DAY, end: addDays(DAY, 1) });
     expect(takenBy(all, me).map((o) => o.eventId).sort()).toEqual(["conference", "daily", "with me"]);
     expect(takenBy(all, null)).toHaveLength(4);
+  });
+  it("does not count a meeting this person is not coming to", () => {
+    const all = expandEvents([stored("no", { host: asha, attendees: [me] }), stored("yes", { host: asha, attendees: [me] })], { start: DAY, end: addDays(DAY, 1) });
+    expect(takenBy(all, me, (o) => o.eventId === "no").map((o) => o.eventId)).toEqual(["yes"]);
   });
   it("skips the weekend for the next day to plan", () => {
     expect(dayKey(nextPlanDay(on(0, 0, 7)))).toBe("2024-02-08");
@@ -179,7 +188,7 @@ describe("the plan it starts from", () => {
       let l = suggest(list, rooms);
       for (let step = 0; step < 4 && l.order.length > 0; step++) {
         const key = must(l.order[rand(l.order.length)]);
-        l = [shifted(list, l, rooms, key, "earlier"), shifted(list, l, rooms, key, "later"), withLength(l, key, 30), without(l, key)][rand(4)] ?? l;
+        l = [shifted(list, l, rooms, key, "earlier"), shifted(list, l, rooms, key, "later"), withLength(list, l, rooms, key, must([30, 90][rand(2)])), without(l, key)][rand(4)] ?? l;
       }
       const placed = layOut(list, l, rooms).placed;
       expect(freeIn(rooms)).toBeLessThanOrEqual(freeLeft(taken, day, now));
@@ -218,9 +227,18 @@ describe("what the person changes", () => {
   });
   it("keeps a thing that no longer fits, for when there is room again", () => {
     const small = roomsOf([span(on(10), on(18))], DAY, on(8));
-    const long = withLength({ ...l, order: ["a", "b"] }, "a", 90);
+    const long = withLength(list, { ...l, order: ["a", "b"] }, small, "a", 90);
     expect(layOut(list, long, small).over.map((t) => t.key)).toEqual(["b"]);
-    expect(layOut(list, withLength(long, "a", 45), small).over).toEqual([]);
+    expect(layOut(list, withLength(list, long, small, "a", 45), small).over).toEqual([]);
+  });
+  it("lets a thing that got longer go further on rather than push others off the day or to another time", () => {
+    const day = roomsOf([span(on(9, 30), on(10)), span(on(11), on(15))], DAY, on(8, 20));
+    const some = [thing("quote"), thing("one", { minutes: 15 }), thing("two", { minutes: 15 }), thing("three", { minutes: 15 }), thing("page", { minutes: 60 })];
+    const was = suggest(some, day);
+    expect(lands(some, was, day)).toEqual(["quote 8:30-9:15", "one 10:15-10:30", "two 10:30-10:45", "three 10:45-11:00", "page 15:15-16:15"]);
+    expect(lands(some, withLength(some, was, day, "quote", 60), day)[0], "it stays where it is when that costs nothing").toBe("quote 8:30-9:30");
+    const long = withLength(some, was, day, "quote", 90);
+    expect(lands(some, long, day)).toEqual(["one 10:15-10:30", "two 10:30-10:45", "three 10:45-11:00", "page 15:15-16:15", "quote 16:30-18:00"]);
   });
   it("moves a thing by half an hour through open time, then past its neighbour", () => {
     const late = must(shifted(list, l, rooms, "c", "later"));

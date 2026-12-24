@@ -4,13 +4,16 @@
 import { mini, type CollabRoom } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Icon, IconButton } from "@mini/kit";
+import { plannedTasks } from "./about";
 import { shortLength, workDay } from "./lengths";
 import { MINUTE, addDays, dayKey, eventProblem, expandEvents, isWeekend, startOfDay, type Person, type ScheduleEvent, type Stored } from "./model";
 import type { OverlayClient } from "./overlays";
 import { PlanDayDialog } from "./PlanDayDialog";
-import { blockId, blocks, dayName, freeIn, keyOf, nextPlanDay, planEvent, roomsOf, takenBy, isWholeDay, things as thingsWord, thingsFor, type Before, type PlanBlock } from "./planDay";
+import { BOARD, blockId, blocks, dayName, freeIn, keyOf, nextPlanDay, planEvent, roomsOf, takenBy, isWholeDay, things as thingsWord, thingsFor, type Before, type PlanBlock } from "./planDay";
 import { withItems, withoutEvents, type PlanBook, type PlanItem } from "./planRecord";
 import { readSources, type PlanRead } from "./planSources";
+import { askedOf, type Replies } from "./RepliesView";
+import { isOut } from "./replies";
 import { PLANNED_NOTE } from "./river";
 import type { PlanBookState } from "./usePlanBook";
 
@@ -26,6 +29,8 @@ export interface PlanDayProps {
   me: Person;
   /** A local schedule: every event on it is this person's, whatever name its host has. */
   allMine: boolean;
+  /** Who said what about an event (replies.ts): one this person is not coming to does not take their time. */
+  turnout: Replies["turnout"];
   now: number;
   hour12: boolean;
   /** Both rooms have been read, so an open time is one. */
@@ -56,7 +61,7 @@ function beforeOf(book: PlanBook, stored: Stored[]): Before[] {
   }));
 }
 
-export function PlanDay({ stored, me, allMine, now, hour12, ready, roomNow, roomKind, lineHere, personal, project, client, plan, asked, onLine }: PlanDayProps) {
+export function PlanDay({ stored, me, allMine, turnout, now, hour12, ready, roomNow, roomKind, lineHere, personal, project, client, plan, asked, onLine }: PlanDayProps) {
   const [read, setRead] = useState<PlanRead | null>(null);
   const [open, setOpen] = useState<{ day: number; read: boolean } | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -83,20 +88,24 @@ export function PlanDay({ stored, me, allMine, now, hour12, ready, roomNow, room
   const book = plan.book;
   const today = startOfDay(now);
   const before = useMemo(() => (book ? beforeOf(book, stored) : []), [book, stored]);
-  /** The River plans a task too, and names its block after it. */
-  const inRiver = useMemo(() => new Set(stored.filter((s) => s.value.notes === PLANNED_NOTE && s.value.end > now).map((s) => s.value.title)), [stored, now]);
+  /** Tasks with time set aside for them already, from Board or from the River. */
+  const booked = useMemo(() => plannedTasks(stored, BOARD, now), [stored, now]);
+  const bookedNow = useRef(booked);
+  bookedNow.current = booked;
+  /** A block the River made before events said what they are for is only named after its task. */
+  const inRiver = useMemo(() => new Set(stored.filter((s) => s.value.notes === PLANNED_NOTE && !s.value.about && s.value.end > now).map((s) => s.value.title)), [stored, now]);
   const onDay = (day: number) => {
     const all = expandEvents(stored, { start: day, end: addDays(day, 1) });
-    const taken = takenBy(all, allMine ? null : me);
+    const taken = takenBy(all, allMine ? null : me, (o) => isOut(turnout(askedOf(o))));
     return { taken, events: [...taken, ...all.filter((o) => isWholeDay(o.value))], rooms: roomsOf(taken.map((o) => o.value), day, now) };
   };
   const thingsOn = (day: number, from: PlanRead) =>
-    thingsFor({ board: from.board, notes: from.notes, day: dayKey(day), personal, before, now }).filter((t) => t.source !== "board" || !inRiver.has(t.title.slice(0, 120)));
+    thingsFor({ board: from.board, notes: from.notes, day: dayKey(day), personal, before, booked, now }).filter((t) => t.source !== "board" || !inRiver.has(t.title.slice(0, 120)));
   const plannedOn = (day: number): boolean => !!book?.plans.find((p) => p.day === dayKey(day))?.items.some((i) => eventOf(stored, i));
 
   // Today, while there is time left on it; else the next working day.
   const next = nextPlanDay(today);
-  const roomToday = useMemo(() => onDay(today).rooms, [stored, me.id, me.name, allMine, today, now]);
+  const roomToday = useMemo(() => onDay(today).rooms, [stored, me.id, me.name, allMine, turnout, today, now]);
   const target = roomToday.length > 0 ? today : next;
   const settled = ready && read !== null && book !== null;
   const offer = (() => {
@@ -153,16 +162,17 @@ export function PlanDay({ stored, me, allMine, now, hour12, ready, roomNow, room
     setNote(null);
     const room = roomNow();
     if (!room) { setNote("Your Only me events are not available right now, so nothing was added."); return; }
-    // Another window may have planned the same things since this one opened. What is on the calendar is not added again.
+    // Another window, or Board, may have planned the same things since this one opened. What is on the calendar is not added again.
     const fresh = await plan.fresh();
     const key = dayKey(day);
     const has = (id: string) => room.get(id) !== undefined;
     const twice = wanted.some((b) => b.parts.some((x) => {
+      if (x.thing.source === "board" && bookedNow.current.has(x.thing.id)) return true;
       const first = room.get(blockId(key, x.thing.key, () => false));
       return (first && first.value.end > Date.now()) || fresh.plans.some((p) => p.items.some((i) => keyOf(i) === x.thing.key && (room.get(i.event)?.value.end ?? 0) > Date.now()));
     }));
     if (!alive.current || roomNow() !== room) return;
-    if (twice) { setNote("Some of this was planned in another window a moment ago. This is what is left."); return; }
+    if (twice) { setNote("Some of this was planned somewhere else a moment ago. This is what is left."); return; }
     const ops = wanted.map((b) => ({ b, id: blockId(key, b.parts[0].thing.key, has), value: planEvent(b, me) }));
     const problem = ops.map((o) => eventProblem(o.value)).find((x) => x !== null);
     if (problem) { setNote(problem); return; }
@@ -198,7 +208,7 @@ export function PlanDay({ stored, me, allMine, now, hour12, ready, roomNow, room
     await plan.change((b) => withoutEvents(b, new Set(mine.map((e) => e.id))));
     if (!alive.current) return;
     setAdded(null);
-const rest = changed === 1 ? "1 block changed since and was left as it is." : `${changed} blocks changed since and were left as they are.`;
+    const rest = changed === 1 ? "1 block changed since and was left as it is." : `${changed} blocks changed since and were left as they are.`;
     setSaid([mine.length > 0 ? `Took ${blocks(mine.length)} back.` : changed === 0 ? "Those blocks are already gone." : "", changed > 0 ? rest : ""].filter(Boolean).join(" "));
   });
 

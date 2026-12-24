@@ -16,7 +16,7 @@ import { River } from "./RiverView";
 import { FindTime } from "./FindTimeView";
 import { HoldFocusLine } from "./HoldFocusLine";
 import { PlanDay } from "./PlanDayLine";
-import { PlannedNow } from "./PlannedNow";
+import { PlannedNow, openThing } from "./PlannedNow";
 import type { PlanItem } from "./planRecord";
 import { focusIsHere } from "./planSources";
 import { usePlanBook } from "./usePlanBook";
@@ -1173,7 +1173,7 @@ export function App() {
   const plannedIn = (eventId: string, isPrivate: boolean): PlanItem[] => plan.book?.plans.flatMap((p) => p.items.filter((i) => i.event === eventId && (i.room === "private") === isPrivate)) ?? [];
   const plannedNow = (o: { eventId: string; private: boolean; value: ScheduleEvent }, list = false) => {
     const items = plannedIn(o.eventId, o.private);
-    return items.length === 0 ? undefined : <PlannedNow items={items} value={o.value} now={now} focusHere={() => focusIsHere(overlayClient)} list={list} onError={setNotice} />;
+    return items.length === 0 ? undefined : <PlannedNow items={items} value={o.value} now={now} focusHere={() => focusIsHere(overlayClient)} list={list} told={list && !!aboutSaid(o.value.about)} onError={setNotice} />;
   };
   const riverDay = days[0]!;
   const currentRiverDay = useRef(riverDay);
@@ -1248,10 +1248,15 @@ export function App() {
   };
 
   /** What an event the person sees alone was set aside for, for its dialog: a press opens it in its own app. */
-  const forTask = (about: EventAbout | undefined): EventDialogProps["about"] => {
+  const forTask = (about: EventAbout | undefined, items: PlanItem[] = []): EventDialogProps["about"] => {
     const said = aboutSaid(about);
     return about && said ? { said, title: about.title, open: () => {
-      try { mini.ui.openView({ app: about.app, view: "main", params: { task: about.task } }); }
+      try {
+        // "Plan today" (Labs) also knows which project's board the task is on, which may not be the one in front now.
+        const from = items.find((i) => i.source === "board" && i.id === about.task);
+        if (from) openThing(from);
+        else mini.ui.openView({ app: about.app, view: "main", params: { task: about.task } });
+      }
       catch (e) { setNotice(`Could not open that task: ${explain(e)}`); }
     } } : undefined;
   };
@@ -1532,7 +1537,7 @@ export function App() {
       )}
 
       {planShown && (
-        <PlanDay key={roomContext.current ?? ""} stored={stored} me={me} allMine={scope.kind === "personal"} now={now} hour12={hour12} ready={eventsRead}
+        <PlanDay key={roomContext.current ?? ""} stored={stored} me={me} allMine={scope.kind === "personal"} turnout={replies.turnout} now={now} hour12={hour12} ready={eventsRead}
           roomNow={() => (ownsOverlayRoom() ? roomFor(planWhere === "private") : null)} roomKind={planWhere === "private" ? "private" : "own"}
           lineHere={(view === "week" || view === "day" || view === "agenda") && showsToday} personal={!isTeamWorkspace(mini.context)} project={mini.context?.project}
           client={overlayClient} plan={plan} asked={planPresses} onLine={setPlanLine} />
@@ -1719,7 +1724,7 @@ export function App() {
           replies={whoIsComing} asksFirst={!!askingWho?.asks && !replies.readOnly && !!asking && asking.end > now}
           finder={finderFor(editing.id)}
           notesFor={notesFor(editing, open.day)}
-          about={forTask(shared && !editing.private ? undefined : editing.value.about)}
+          about={forTask(shared && !editing.private ? undefined : editing.value.about, plannedIn(editing.id, editing.private))}
           elsewhere={elsewhere}
           onClose={() => setOpen(null)}
         />
