@@ -15016,14 +15016,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.45.0",
+    "version": "1.46.0",
     "sha256": "469817f26fe13b3cd0373e63d882c9fc1a6f32a89fb0942f90a70b2825be669e",
     "size": 1258512,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.45.0",
+      "version": "1.46.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -30314,14 +30314,14 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.30.0",
-    "sha256": "ea229bcbf4991629c8351f73b0d89209d8ef0f6f305345186e9d23fb9d754143",
-    "size": 832773,
+    "version": "0.31.0",
+    "sha256": "be1fc2f018aac4fc5b2e3ef84b1ce3713785277546cddd3aca1a4a8632b8c393",
+    "size": 838933,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.30.0",
+      "version": "0.31.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -30559,14 +30559,18 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Show the live sessions planned in Schedule at the top of your sessions before they start, when Live sessions from the Schedule is on in Labs. Ask Board which of its tasks the session you have open is on, to show them beside its title and in its recap, and where the tasks made from its cards stand. Ask Schedule which events you made from the session or its cards, to show when they are. Make a task on Board from a card when you press Create task, and read who is there to give it to.",
+          "reason": "Show the live sessions planned in Schedule at the top of your sessions before they start, when Live sessions from the Schedule is on in Labs. Ask Board which of its tasks the session you have open is on, to show them beside its title and in its recap, and where the tasks made from its cards stand. Ask Schedule which events you made from the session or its cards, to show when they are. Make a task on Board from a card when you press Create task, and read who is there to give it to. While Bring in is open in a session, list Board's tasks, your notes in Notes, and the open pages and bookmarks in Browser, to put the ones you pick on cards.",
           "actions": [
             "schedule.live.upcoming.v1",
             "schedule.origin.events.v1",
             "teamboard.work.tasks.v1",
             "teamboard.tasks.list.v1",
             "teamboard.project.people.v1",
-            "teamboard.task.create.v1"
+            "teamboard.task.create.v1",
+            "notes.list.v1",
+            "notes.search.v1",
+            "browser.tabs.list.v1",
+            "browser.bookmarks.list.v1"
           ]
         },
         {
@@ -47204,14 +47208,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.49.0",
+    "version": "1.50.0",
     "sha256": "dcef7029a3dfd1875ac17a02f2e2886058ff694156bebf088fd013a3977189ba",
     "size": 878638,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.49.0",
+      "version": "1.50.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -47266,13 +47270,16 @@
             "properties": {
               "text": {
                 "type": "string",
-                "description": "Note text (markdown-ish plain text)"
+                "description": "What the note says. Its first line becomes the title. Plain text or Markdown"
               },
               "pinned": {
-                "type": "boolean"
+                "type": "boolean",
+                "title": "Pin it",
+                "description": "Keeps the note at the top of the list"
               },
               "kind": {
                 "type": "string",
+                "title": "Kind of note",
                 "enum": [
                   "note",
                   "clip",
@@ -47281,7 +47288,7 @@
                   "recipe",
                   "notebook"
                 ],
-                "description": "What this is: note, clip, bookmark, transcript, recipe or notebook. Left out, a capture with a web url or from a Browser tab is a clip, and anything else a plain note"
+                "description": "note, clip, bookmark, transcript, recipe or notebook. Left out, a text with a web url or from a Browser tab is a clip, and anything else a plain note"
               },
               "expectedWorkspace": {
                 "type": "string",
@@ -47289,15 +47296,18 @@
               },
               "url": {
                 "type": "string",
-                "description": "Where the captured text came from (http or https)"
+                "title": "Where it came from",
+                "description": "The web address (http or https) of the page the text is from, shown under the note"
               },
               "sourceTitle": {
                 "type": "string",
-                "description": "Title of the page or document it came from"
+                "title": "Name of the page it came from",
+                "description": "The title of the page or document the text is from"
               },
               "app": {
                 "type": "string",
-                "description": "App the capture was sent from"
+                "title": "App it came from",
+                "description": "The app the text was sent from"
               },
               "kinFrom": {
                 "type": "string",
@@ -47357,10 +47367,12 @@
             "properties": {
               "pinned": {
                 "type": "boolean",
+                "title": "Only pinned notes",
                 "description": "Only pinned notes"
               },
               "kind": {
                 "type": "string",
+                "title": "Only this kind of note",
                 "enum": [
                   "note",
                   "clip",
@@ -47373,11 +47385,14 @@
               },
               "limit": {
                 "type": "integer",
+                "title": "At most this many",
+                "description": "The most notes to list, the newest ones",
                 "minimum": 1,
                 "maximum": 2000
               },
               "total": {
                 "type": "boolean",
+                "title": "Say how many there are",
                 "description": "Also say how many notes there are in all"
               }
             }
@@ -47436,10 +47451,13 @@
             "type": "object",
             "properties": {
               "query": {
-                "type": "string"
+                "type": "string",
+                "title": "Words to look for",
+                "description": "The words to look for in the title and the text"
               },
               "kind": {
                 "type": "string",
+                "title": "Only this kind of note",
                 "enum": [
                   "note",
                   "clip",
@@ -47452,6 +47470,8 @@
               },
               "limit": {
                 "type": "integer",
+                "title": "At most this many",
+                "description": "The most notes to find",
                 "minimum": 1,
                 "maximum": 200
               }
@@ -47577,15 +47597,18 @@
             "properties": {
               "from": {
                 "type": "string",
-                "description": "First day, YYYY-MM-DD"
+                "title": "From this day",
+                "description": "The first day, like 2026-12-24 (YYYY-MM-DD)"
               },
               "to": {
                 "type": "string",
-                "description": "Last day, YYYY-MM-DD, included"
+                "title": "Until this day",
+                "description": "The last day, like 2026-12-31 (YYYY-MM-DD). It counts too"
               },
               "today": {
                 "type": "string",
-                "description": "Optional. The person's day today, YYYY-MM-DD: a date written without a year is the nearest one to it"
+                "title": "Today’s date",
+                "description": "The day today, YYYY-MM-DD: a date written without a year is the nearest one to it. Without it, the date where Mini runs. Leave it out"
               }
             },
             "required": [
@@ -47637,6 +47660,56 @@
           },
           "sideEffect": "none",
           "handler": "worker"
+        },
+        {
+          "id": "notes.todo.remove.v1",
+          "title": "Take a to-do out of a note",
+          "description": "Takes one open checkbox line out of a note, as the way back for one just added. The line is found by its words, nearest to the line number given; if the note no longer has it, nothing is changed. The rest of the note stays.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The note's id"
+              },
+              "line": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The line the to-do was on, 0 for the first"
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The words after the box, exactly as written"
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "Reject the write if the active workspace has changed"
+              }
+            },
+            "required": [
+              "id",
+              "line",
+              "text"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "removed": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "removed"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Takes the to-do “{text}” out of note {id}"
+          }
         },
         {
           "id": "notes.todo.reword.v1",
@@ -47843,7 +47916,8 @@
             "properties": {
               "since": {
                 "type": "number",
-                "description": "The moment to look from, in milliseconds since 1 January 1970"
+                "title": "Finished since",
+                "description": "The to-dos ticked from this moment until now, in milliseconds since 1 January 1970"
               }
             },
             "required": [
@@ -48228,22 +48302,26 @@
             "properties": {
               "olderThanDays": {
                 "type": "integer",
+                "title": "Not changed for this many days",
                 "minimum": 0,
                 "description": "Only to-dos in notes nobody has changed for this many days"
               },
               "query": {
                 "type": "string",
-                "description": "Only to-dos whose words or note title hold every word of this"
+                "title": "Only with these words",
+                "description": "Only to-dos that have every one of these words, in the to-do or in the title of its note"
               },
               "noteId": {
                 "type": "string",
-                "description": "Only to-dos in this note"
+                "title": "Only in this note",
+                "description": "Only to-dos in this note, by its id"
               },
               "limit": {
                 "type": "integer",
+                "title": "At most this many",
                 "minimum": 1,
                 "maximum": 500,
-                "description": "How many to-dos to answer, 200 unless you say"
+                "description": "The most to-dos to find. 200 when left out"
               }
             }
           },
@@ -48305,7 +48383,7 @@
         {
           "id": "notes.todos.about.v1",
           "title": "List to-dos for the people you meet",
-          "description": "Lists the open checkboxes in your notes that start with the name of one of these people, like Asha: send the slides or @Asha. A first name counts only while one of them has it. Answered only to Schedule and to you. Notes in Trash are left out.",
+          "description": "Lists the open checkboxes in your notes that start with the name of one of these people, like Asha: send the slides, or name them with an @ anywhere, like Send the slides to @Asha. A first name counts only while one of them has it. Answered only to Schedule and to you. Notes in Trash are left out.",
           "input": {
             "type": "object",
             "properties": {
@@ -48380,33 +48458,39 @@
             "properties": {
               "text": {
                 "type": "string",
-                "description": "What to add, as Markdown"
+                "title": "What to add",
+                "description": "What to add, as plain text or Markdown"
               },
               "id": {
                 "type": "string",
-                "description": "The note's id. Give this or title"
+                "title": "The note, by its id",
+                "description": "The note to add to, by its id. Give this or the title"
               },
               "title": {
                 "type": "string",
+                "title": "Title of the note",
                 "maxLength": 200,
-                "description": "The note's title, on one line. Capitals and extra spaces do not matter"
+                "description": "The title of the note to add to. Capitals and extra spaces do not matter"
               },
               "heading": {
                 "type": "string",
+                "title": "Under which heading",
                 "maxLength": 200,
-                "description": "The heading to put the text under, without its # marks"
+                "description": "The heading in the note to put the text under, without its # marks."
               },
               "at": {
                 "type": "string",
+                "title": "Where in the note",
                 "enum": [
                   "end",
                   "top"
                 ],
-                "description": "end (the default) adds after what is there. top adds under the title, or first under the heading; a heading it makes goes before the others"
+                "description": "end adds after what is there, and is the usual. top adds under the title, or first under the heading; a heading it makes goes before the others"
               },
               "replace": {
                 "type": "boolean",
-                "description": "Only with heading. true puts the text in place of all that is under that heading, for a list that is written again each time. The rest of the note stays, and the note as it was is kept in its history"
+                "title": "Replace what is under the heading",
+                "description": "Only with a heading. Yes (true) puts the text in place of all that is under it, for a list that is written again each time. The rest of the note stays, and the note as it was is kept in its history"
               },
               "expectedWorkspace": {
                 "type": "string",
@@ -48433,7 +48517,7 @@
               },
               "undo": {
                 "type": "object",
-                "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press. Left out when no earlier version was kept, as after another change to the note in the same minute.",
+                "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press. After an add it takes out only the lines that were added; a new note goes to Trash. Left out after a replace when no earlier version was kept.",
                 "properties": {
                   "action": {
                     "type": "string"
@@ -48457,6 +48541,124 @@
           "preview": {
             "kind": "text",
             "template": "Adds to a note: “{text}”"
+          }
+        },
+        {
+          "id": "notes.append.undo.v1",
+          "title": "Take back what was added to a note",
+          "description": "Takes out the lines that one Add to a note put in, with the undo that it answered with, and leaves the rest of the note as it is now. When those lines were edited, taken out or are there twice, or the note is in Trash, nothing changes and it says why.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The note's id"
+              },
+              "lines": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "How many lines were added"
+              },
+              "chars": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Their characters in all"
+              },
+              "mark": {
+                "type": "string",
+                "maxLength": 40,
+                "description": "A mark made from the lines, to know them by. It does not hold their words"
+              },
+              "line": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Where the first one was put, counted from 0"
+              },
+              "above": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Blank lines above them then"
+              },
+              "below": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Blank lines below them then"
+              },
+              "gap": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Blank lines there before them"
+              },
+              "last": {
+                "type": "boolean",
+                "description": "true when nothing came after them"
+              },
+              "head": {
+                "type": "boolean",
+                "description": "true when the first one is a heading made for the others"
+              },
+              "twice": {
+                "type": "boolean",
+                "description": "true when the same lines were in the note already"
+              },
+              "updatedAt": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "When the note was saved with them"
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "Reject the write if the active workspace has changed"
+              }
+            },
+            "required": [
+              "id",
+              "lines",
+              "chars",
+              "mark",
+              "line",
+              "above",
+              "below",
+              "gap",
+              "updatedAt"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "note": {
+                "type": "object"
+              },
+              "removed": {
+                "type": "boolean",
+                "description": "true when the lines were taken out"
+              },
+              "undo": {
+                "type": "object",
+                "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press. Left out when no earlier version was kept, as after another change to the note in the same minute.",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "required": [
+              "note",
+              "removed"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Takes back out of note {id} the lines that were added to it, if they are still as they were added"
           }
         },
         {
@@ -48535,14 +48737,16 @@
             "properties": {
               "olderThanDays": {
                 "type": "integer",
+                "title": "Not changed for this many days",
                 "minimum": 1,
-                "description": "Not changed for this many days, 90 unless you say"
+                "description": "Notes nobody has changed for this many days. 90 when left out"
               },
               "limit": {
                 "type": "integer",
+                "title": "At most this many",
                 "minimum": 1,
                 "maximum": 200,
-                "description": "How many notes to list, 50 unless you say"
+                "description": "The most notes to list. 50 when left out"
               }
             }
           },
@@ -48764,6 +48968,11 @@
                 "type": "integer",
                 "minimum": 0,
                 "description": "Leave the note alone if it changed after this time (an undo's guard)"
+              },
+              "expectedMark": {
+                "type": "string",
+                "maxLength": 40,
+                "description": "With expectedUpdatedAt, for a note that adding to a note made: also move it when it was changed since but reads exactly as it was made and is not pinned"
               }
             },
             "required": [
@@ -49200,11 +49409,40 @@
                 "items": {
                   "type": "object"
                 },
-                "description": "Only the sections that hold something: an id, a title, how many notes belong (total) and the most recently edited of them (notes: id, title, kind, a short snippet)"
+                "description": "Only the sections that hold something: an id, a title, how many notes belong (total) and the most recently edited of them (notes: id, title, kind, a short snippet). Only when the Reader app itself asks about a document, each note also has quotes: the words it quotes from that document, their page, and up to 300 characters written beside them"
               }
             },
             "required": [
               "sections"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "notes.page.links.v1",
+          "title": "Pages your notes link to",
+          "description": "For the Browser's count of what links to the page in front: the notes that name web pages, and which pages. Answers only the Browser acting for you. Everyone else, agents too, hears nothing. Changes nothing; notes in Trash are left out.",
+          "input": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "more": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "items"
             ]
           },
           "sideEffect": "none",
@@ -49622,6 +49860,119 @@
           },
           "sideEffect": "none",
           "handler": "worker"
+        },
+        {
+          "id": "notes.widget.one.v1",
+          "title": "One note widget",
+          "description": "The first lines and the open to-dos of the one note a person chose, as a widget. To read a note, use notes.get.v1.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "notes.widget.notes.v1",
+          "title": "Notes to keep in view",
+          "description": "The notes edited last, to choose one from for the One note widget. To find notes, use notes.search.v1.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "choices": {
+                "type": "array"
+              }
+            },
+            "required": [
+              "choices"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "notes.line.add.v1",
+          "title": "Add a line to a note",
+          "description": "Adds one line at the end of a note, written as the line before it: a to-do after a to-do, a list item after a list item. To add longer text, or to name the note by its title, use notes.append.v1.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The note's id"
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000,
+                "description": "The line, without a bullet or box"
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "Reject the write if the active workspace has changed"
+              }
+            },
+            "required": [
+              "id",
+              "text"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The note's id"
+              },
+              "created": {
+                "type": "boolean",
+                "description": "true when there was no such note and one was made"
+              },
+              "note": {
+                "type": "object"
+              },
+              "undo": {
+                "type": "object",
+                "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press. Left out when no earlier version was kept, as after another change to the note in the same minute.",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "required": [
+              "id",
+              "created"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Adds the line “{text}” to a note"
+          }
         }
       ],
       "widgets": [
@@ -49996,8 +50347,171 @@
               "id": "notes.todo.add.v1",
               "label": "Add a to-do",
               "field": "text",
+              "day": "day",
               "placeholder": "Add a to-do",
               "done": "Added to your To-dos note"
+            }
+          }
+        },
+        {
+          "id": "one",
+          "title": "One note",
+          "description": "A note you choose, always in view: its first lines, its to-dos to tick, and a line to add to it",
+          "action": "notes.widget.one.v1",
+          "sizes": [
+            "s",
+            "m",
+            "l"
+          ],
+          "defaultSize": "m",
+          "refreshSec": 120,
+          "placements": [
+            "sidebar",
+            "topbar"
+          ],
+          "privacy": "private",
+          "options": [
+            {
+              "id": "note",
+              "label": "Note",
+              "kind": "choice",
+              "choices": [
+                {
+                  "value": "",
+                  "label": "None yet"
+                }
+              ],
+              "from": "notes.widget.notes.v1"
+            }
+          ],
+          "preview": {
+            "kind": "list",
+            "title": "One note",
+            "value": "",
+            "subtitle": "3 open to-dos",
+            "chosen": {
+              "text": "Moving house"
+            },
+            "glance": {
+              "text": "3 open to-dos",
+              "icon": "check"
+            },
+            "items": [
+              {
+                "id": "line-0",
+                "title": "Keys on Monday, van from nine",
+                "private": true,
+                "open": {
+                  "app": "dev.mini.notes",
+                  "view": "main",
+                  "params": {
+                    "noteId": "n_a"
+                  }
+                }
+              },
+              {
+                "id": "n_a:3",
+                "title": "Label the boxes",
+                "subtitle": "Due today",
+                "icon": "note",
+                "private": true,
+                "tint": "warn",
+                "action": {
+                  "id": "notes.todo.set.v1",
+                  "label": "Mark done",
+                  "icon": "check",
+                  "input": {
+                    "id": "n_a",
+                    "line": 3,
+                    "text": "Label the boxes",
+                    "done": true
+                  },
+                  "done": "Marked done",
+                  "undo": {
+                    "id": "notes.todo.set.v1",
+                    "input": {
+                      "id": "n_a",
+                      "line": 3,
+                      "text": "Label the boxes",
+                      "done": false
+                    }
+                  }
+                }
+              },
+              {
+                "id": "n_a:4",
+                "title": "Return the old keys",
+                "icon": "note",
+                "private": true,
+                "action": {
+                  "id": "notes.todo.set.v1",
+                  "label": "Mark done",
+                  "icon": "check",
+                  "input": {
+                    "id": "n_a",
+                    "line": 4,
+                    "text": "Return the old keys",
+                    "done": true
+                  },
+                  "done": "Marked done",
+                  "undo": {
+                    "id": "notes.todo.set.v1",
+                    "input": {
+                      "id": "n_a",
+                      "line": 4,
+                      "text": "Return the old keys",
+                      "done": false
+                    }
+                  }
+                }
+              },
+              {
+                "id": "n_a:5",
+                "title": "Tell the bank the new address",
+                "icon": "note",
+                "private": true,
+                "action": {
+                  "id": "notes.todo.set.v1",
+                  "label": "Mark done",
+                  "icon": "check",
+                  "input": {
+                    "id": "n_a",
+                    "line": 5,
+                    "text": "Tell the bank the new address",
+                    "done": true
+                  },
+                  "done": "Marked done",
+                  "undo": {
+                    "id": "notes.todo.set.v1",
+                    "input": {
+                      "id": "n_a",
+                      "line": 5,
+                      "text": "Tell the bank the new address",
+                      "done": false
+                    }
+                  }
+                }
+              }
+            ],
+            "add": {
+              "id": "notes.line.add.v1",
+              "label": "Add a line",
+              "field": "text",
+              "placeholder": "Add a line",
+              "input": {
+                "id": "n_a"
+              },
+              "done": "Added to the note"
+            },
+            "footer": {
+              "text": "Open the note",
+              "open": {
+                "app": "dev.mini.notes",
+                "view": "main",
+                "params": {
+                  "noteId": "n_a"
+                }
+              }
             }
           }
         }
@@ -50377,6 +50891,13 @@
         "server"
       ],
       "minHost": "0.1.1-beta.2",
+      "provides": [
+        {
+          "id": "page.links",
+          "version": "1.0.0",
+          "features": []
+        }
+      ],
       "consumes": [
         {
           "id": "kept.items",
@@ -50408,14 +50929,14 @@
   },
   {
     "packageId": "dev.mini.people",
-    "version": "0.8.0",
-    "sha256": "fbb27dc3d43dea40a21699ba40046c98169f5fa0a0fd50819c46de5e25a8dc7e",
-    "size": 314300,
+    "version": "0.9.0",
+    "sha256": "b62aa27e5a0764028342555dcce3853b1ab483256498dd6a6fbc45ae1d969be5",
+    "size": 318640,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.people",
       "name": "People",
-      "version": "0.8.0",
+      "version": "0.9.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -51627,6 +52148,7 @@
           "reason": "Show your meetings, notes, tasks and last talk with a person on their page, and when you press for it: add them to Keep in touch, note a talk there or take that back, or bring people in from it",
           "actions": [
             "schedule.events.list.v1",
+            "schedule.with.person.v1",
             "notes.search.v1",
             "notes.get.v1",
             "teamboard.tasks.list.v1",
@@ -58868,14 +59390,14 @@
   },
   {
     "packageId": "dev.mini.reader",
-    "version": "1.17.0",
+    "version": "1.19.0",
     "sha256": "21f1dc0a529686cb0c9025ee74823b9a92724f1e6e000c7b2eff2dff2d5f6589",
     "size": 1134136,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
       "name": "Reader",
-      "version": "1.17.0",
+      "version": "1.19.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -59291,6 +59813,110 @@
             ]
           },
           "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "reader.dates.list.v1",
+          "title": "Give Schedule the dates you keep from PDFs",
+          "description": "For the person's Schedule: with Labs: Keep a PDF's dates on, the dates they circled in PDFs, by their own words and the PDF's title. Never where a file is kept or what else it says. Schedule asks only when the person picked Reader there; other apps and assistants are refused.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "description": "First day, YYYY-MM-DD, local."
+              },
+              "to": {
+                "type": "string",
+                "description": "Last day, YYYY-MM-DD, local, included. At most 400 days in all."
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "icon": {
+                "type": "string"
+              },
+              "dates": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "day": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "open": {
+                      "type": "object"
+                    },
+                    "done": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title",
+                    "day",
+                    "open"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "dates"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "reader.dates.done.v1",
+          "title": "Tick off a date you keep from a PDF",
+          "description": "For the person's Schedule: marks one date they circled in a PDF as done, or not done again. The date stays circled in its PDF. Other apps and assistants are refused.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 32
+              },
+              "done": {
+                "type": "boolean",
+                "description": "False takes the mark back. Left out: done."
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "done": {
+                "type": "boolean"
+              },
+              "undo": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "done"
+            ]
+          },
+          "sideEffect": "local",
           "handler": "worker"
         },
         {
@@ -59791,6 +60417,10 @@
             "about",
             "item"
           ]
+        },
+        {
+          "id": "dates.items",
+          "version": "1.0.0"
         }
       ],
       "settings": [
@@ -59848,6 +60478,13 @@
           "type": "boolean",
           "title": "Labs: Copy a table as cells",
           "description": "Point at a table in a PDF, or use More › Tables in this PDF, to look over its cells, then copy them for a spreadsheet or save them as a CSV file. Works for tables with or without lines, and says when the columns are a guess. A table that is a picture is not found. Read on this device. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsTableMath",
+          "type": "boolean",
+          "title": "Labs: Work with a table on the page",
+          "description": "Rest on a column of figures in a PDF's table and its total is pencilled under the last one. Drag down over part of the column to add up only those cells, and press the figure for the average, the highest, the lowest or how many. When the table has a total of its own, a small tick says that it adds up, or a line says by how much it does not. Open in Tables saves the cells as a CSV file in the folder Tables from PDFs, only when you press it. Read on this device; percentages and mixed currencies are never added up. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -59921,10 +60558,45 @@
           "default": false
         },
         {
+          "key": "labsCutOut",
+          "type": "boolean",
+          "title": "Labs: Cut out a figure",
+          "description": "Scissors for the pages of a PDF. Press X, then press a chart, a table or a picture the Reader found by its caption, or drag around anything you like. The piece lands as a paper slip at the bottom, with its caption and page. From there save it to Notes with a way back to its page, copy it, or save it as a picture. Nothing leaves Reader until you press one of these, and the PDF itself is never sent. Notes shows the picture itself when its own Labs: Pictures in notes is on. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsPaperTag",
           "type": "boolean",
           "title": "Labs: Put a PDF where it belongs",
           "description": "When you open a bill, a receipt, a booking or a recipe, a small paper tag hangs at the top of the first page. Press it to look over what it read, then add it to Bills, Spending, Belongings, Trips or Cookbook. The tag is then stamped with where it went. It shows only when Reader is sure what the paper is, and only for apps you have. Read on this device by rules, without an assistant, in English only. Card numbers, bank details, addresses and the file itself are never sent. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsLearnWords",
+          "type": "boolean",
+          "title": "Labs: Learn a PDF's words",
+          "description": "Learn the words a PDF defines with Flashcards, and see the page get lighter as you do. More › Terms in this PDF makes a deck of them, each with the PDF's own meaning, and you choose which go. Each word then has a dotted line on the page that gets shorter as you learn it and is gone once you know it. Rest on a word at any time to see its meaning. Brings Terms explained with it. Nothing is sent until you press Add or Learn it, and the file never is. Needs Flashcards, and a PDF saved in your workspace. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsEchoes",
+          "type": "boolean",
+          "title": "Labs: Where your notes quote this PDF",
+          "description": "Open a PDF you saved words from, and each passage your notes quote has a faint pencil bracket beside it. Rest on one, or press it, to read what you wrote there and to open the note. More steps through them all. Reads your own notes on this device; nothing in the PDF or in Notes is changed, and nothing is shown while you present. PDFs in your workspace only. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsReviewWork",
+          "type": "boolean",
+          "title": "Labs: See a review through",
+          "description": "In a project, a comment of a review can become a task on the project's board. The comment then says how that task stands, who has it and when it is due, and with Review notes on the page on, its marker gets a tick when the task is done. The top of the review says how many comments are settled, with one small segment for each. For two or more open comments, More opens a new event in Schedule with those comments in its notes, to go over them together. You add people and create it there. Reader asks Board how the tasks stand when the review opens, when you come back to it and when a comment gets a task. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsKeepDates",
+          "type": "boolean",
+          "title": "Labs: Keep a PDF's dates",
+          "description": "In the list of dates of a PDF of your workspace, circle a day that is still ahead. The page shows the same ring, the date waits under your own words for it, and in its last week Reader's start screen says so. Schedule can show it too, when you pick Reader under Dates from your apps. Ask for a day a week before as well, or tick it off. A duty can become a task on your board, after you look it over. Kept on this device; the file and where it is are never shown or sent. Only a date written with its day, month and year can be kept. Brings the list of dates, amounts and duties along. Off by default; also in Settings › Labs.",
           "default": false
         }
       ],
@@ -59939,13 +60611,16 @@
         },
         {
           "id": "storage.kv",
-          "reason": "Remember your recent PDFs, where on the web each came from, how each is cited, reading position, the PDFs you pin and where you were in them, reading preferences, forms you are filling in, the details and signature you ask it to keep, and what you made from a PDF in another app, on this device"
+          "reason": "Remember your recent PDFs, where on the web each came from, how each is cited, reading position, the PDFs you pin and where you were in them, reading preferences, forms you are filling in, the details and signature you ask it to keep, the words of a PDF you are learning, the dates you keep from a PDF, which tables you saved for Tables, and what you made from a PDF in another app, on this device"
         },
         {
           "id": "actions.invoke",
-          "reason": "For four Labs switches of Reader, each off until you turn it on. Nothing from a PDF goes to another app before you press a button to add or save it there. Fill in and sign: Files saves the filled copy beside the original. Turn words into a task, event or card: the words you selected go to Board, Schedule or Flashcards, to Board and Schedule with the PDF's title and page. Read to here: the PDF's title, the page you will stop at and a length or a time go to Focus or Schedule. Put a PDF where it belongs: the lines you see on the tag go to Bills, Spending, Belongings, Trips or Cookbook. Undo takes some of these back. While a switch is on, Reader also asks these apps for open times, how the things you added stand now, which currency an app keeps and which trips are ahead. Apart from the filled copy, the file and where you keep it are never sent",
+          "reason": "For ten Labs switches of Reader, each off until you turn it on. Nothing a PDF says goes to another app before you press a button to add or save it there. Fill in and sign: Files saves the filled copy beside the original. Turn words into a task, event or card: the words you selected go to Board, Schedule or Flashcards, to Board and Schedule with the PDF's title and page. Keep a PDF's dates: a duty you make a task goes to Board the same way. Read to here: the PDF's title, the page you will stop at and a length or a time go to Focus or Schedule. Put a PDF where it belongs: the lines you see on the tag go to Bills, Spending, Belongings, Trips or Cookbook. Learn a PDF's words: the words you choose go to Flashcards with the PDF's own meanings, in a deck named after the PDF. Work with a table on the page: when you press Open in Tables, after you see the name, Files saves the cells of that table as a new CSV file in the folder Tables from PDFs, and never over a file that is there. Cut out a figure: the picture you cut goes to Files, which keeps it in your Pictures folder. See a review through: Schedule gets a length to find an open time, and the title and open comments of the review in the new event you ask for; Board gets nothing about the review. Undo takes some of these back. Where your notes quote this PDF: when a PDF opens and when you come back to Reader, Notes gets the PDF's path in your workspace, to say which of your notes quote it. That stays on this device. While a switch is on, Reader also asks these apps for open times, how the things you added stand now, how well you know the words, the names of your decks, which currency an app keeps and which trips are ahead. Apart from the filled copy and a piece you cut out, the file is never sent, and where you keep it is told only to Notes",
           "actions": [
             "files.pdf.keep.v1",
+            "files.picture.keep.v1",
+            "files.create.v1",
+            "files.folder.create.v1",
             "teamboard.task.create.v1",
             "teamboard.tasks.list.v1",
             "schedule.event.create.v1",
@@ -59953,7 +60628,10 @@
             "schedule.time.open.v1",
             "schedule.about.list.v1",
             "flashcards.cards.add.v1",
+            "flashcards.deck.get.v1",
+            "flashcards.decks.list.v1",
             "focus.session.start.v1",
+            "notes.about.v1",
             "bills.upcoming.v1",
             "bills.add.v1",
             "bills.restore.v1",
@@ -59974,7 +60652,7 @@
         },
         {
           "id": "shell.views",
-          "reason": "Open Notes when you choose Save PDF to Notes, Where you used this PDF or Send to Notes, Canvas when you map a study or put excerpts on a board, Creative when you take excerpts into a session, the Browser when you choose Open the web page, and, with a Labs switch of Reader on, the app you added something to when you go to it there"
+          "reason": "Open Notes when you choose Save PDF to Notes, Where you used this PDF, Send to Notes or a note that quotes the PDF, or send it a piece you cut out, Canvas when you map a study or put excerpts on a board, Creative when you take excerpts into a session, the Browser when you choose Open the web page, and, with a Labs switch of Reader on, the app you added something to when you go to it there, or Schedule when you choose Open Schedule after you keep a date"
         },
         {
           "id": "shell.sidebar",
@@ -62712,14 +63390,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.55.0",
-    "sha256": "f0e454c81da9f32be103a85a7c6745447026d1294e0db496bd8c9c8ed9bb7bdf",
-    "size": 480436,
+    "version": "0.57.0",
+    "sha256": "a77669c8121861f8a068d01f2d3c56f5f6e262c9a840d35d922449732051f693",
+    "size": 487996,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.55.0",
+      "version": "0.57.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -62741,6 +63419,16 @@
             "pane"
           ],
           "default": "full-page"
+        },
+        {
+          "id": "meeting",
+          "title": "Meeting",
+          "slots": [
+            "sidebar-panel",
+            "pane"
+          ],
+          "default": "sidebar-panel",
+          "unlisted": true
         }
       ],
       "capabilities": [
@@ -63337,7 +64025,7 @@
               },
               "about": {
                 "type": "object",
-                "description": "Optional, and only for an app setting time aside for one of its own tasks: its app id, the task's id there and the task's title. Refused from anyone else.",
+                "description": "Optional, and only for an app setting time aside for one of its own tasks: its app id, the task's id there, the task's title and, for Board, the id of the project it is in (empty for the workspace's own board). Refused from anyone else.",
                 "properties": {
                   "app": {
                     "type": "string"
@@ -63346,6 +64034,9 @@
                     "type": "string"
                   },
                   "title": {
+                    "type": "string"
+                  },
+                  "project": {
                     "type": "string"
                   }
                 },
@@ -63694,7 +64385,7 @@
         {
           "id": "schedule.about.list.v1",
           "title": "When an app's tasks are planned",
-          "description": "The coming Only me events set aside for an app's own tasks: the task's id, the event's id, and its start and end. Answered only to that app and to the person.",
+          "description": "The coming Only me events set aside for an app's own tasks: the task's id, the event's id, and its start and end. Board may also name to-dos in Notes it holds. Answered only to that app and to the person.",
           "input": {
             "type": "object",
             "properties": {
@@ -63708,6 +64399,29 @@
                   "type": "string"
                 },
                 "description": "The tasks' ids in that app, at most 100."
+              },
+              "todos": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "noteId": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "noteId",
+                    "text"
+                  ]
+                },
+                "description": "Only for Board: to-dos in Notes it holds, each with the id to answer it by, its note and its words, at most 100."
               }
             },
             "required": [
@@ -63791,6 +64505,35 @@
             },
             "required": [
               "tasks"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "schedule.page.links.v1",
+          "title": "Pages your events link to",
+          "description": "For the Browser's count of what links to the page in front: the events, coming or of the last 30 days, that name a web page, and which pages. Only me events are left out unless Chat may read them. Answers only the Browser acting for you; everyone else hears nothing.",
+          "input": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "more": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "items"
             ]
           },
           "sideEffect": "none",
@@ -64019,6 +64762,62 @@
             },
             "required": [
               "screen"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "schedule.with.person.v1",
+          "title": "Private events with someone",
+          "description": "The events only the person can see that name someone in their title, host or people, for that someone's page in People to show while it is open. Refused to every other app, to assistants and to guests, which read schedule.events.list.v1 instead. No notes or links, and nothing of an event that does not name them.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "who": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Full names and email addresses of one person, at most 6."
+              },
+              "from": {
+                "type": "string",
+                "description": "First day, YYYY-MM-DD, local."
+              },
+              "to": {
+                "type": "string",
+                "description": "Last day, YYYY-MM-DD, local, included. At most 200 days."
+              }
+            },
+            "required": [
+              "who",
+              "from",
+              "to"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "events": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "off": {
+                "type": "boolean",
+                "description": "true when the person keeps these titles in Schedule"
+              },
+              "incomplete": {
+                "type": "boolean"
+              },
+              "problem": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "events"
             ]
           },
           "sideEffect": "none",
@@ -64457,14 +65256,14 @@
           "key": "labsDateTime",
           "type": "boolean",
           "title": "Labs: Time for your dates",
-          "description": "Works with “Dates from your apps”. Press a trip, a bill or a chore in Schedule and pick one of a few open hours before it, or another time: it becomes an Only me event that says what it is for, with Undo. When the date moves in its app, Schedule says so and offers to move your time by as many days; it never moves it by itself, and it changes nothing in the other app. Trips, Bills and Chores then offer “Set aside time” too, and say when it is. Only you see these events. Off by default; also in Settings › Labs.",
+          "description": "Works with “Dates from your apps”. Press a trip, a bill or a chore in Schedule and pick one of a few open hours before it, or another time: it becomes an Only me event that says what it is for, with Undo. When the date moves in its app, Schedule says so and offers to move your time by as many days; it never moves it by itself, and it changes nothing in the other app. Pressing a trip also lists your events on its days and, in a schedule others see, offers to fill in an event called Away for those days: it says nothing of the trip, and nobody sees it until you create it. Trips, Bills and Chores then offer “Set aside time” too, and say when it is. Only you see the hours you set aside. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsAppDates",
           "type": "boolean",
           "title": "Labs: Dates from your apps",
-          "description": "Your other apps can show their dates beside your events: trips, the days bills are paid, chores, birthdays, planned dinners. Pick the apps under “Dates from your apps…” in the More menu; an app you did not pick is never asked. A press opens a date in its own app. The launcher names them too when you ask it about a day or a week, like “friday” or “next week”. Only you see them: nothing is added to this schedule, kept or sent to anyone, and assistants cannot read them through Schedule. Off by default; also in Settings › Labs.",
+          "description": "Your other apps can show their dates beside your events: trips, the days bills are paid, chores, birthdays, planned dinners. Pick the apps under “Dates from your apps…” in the More menu; an app you did not pick is never asked. A press opens a date in its own app. The launcher names them too when you ask it about a day or a week, like “friday” or “next week”, and an event you are on says when it falls on a trip. Only you see them: nothing is added to this schedule, kept or sent to anyone, and assistants cannot read them through Schedule. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -64498,14 +65297,14 @@
           "key": "labsAfterwards",
           "type": "boolean",
           "title": "Labs: After a meeting",
-          "description": "Adds “After it” to an event that is over. Plan a follow-up opens the New event form for the same weekday of a week still to come, or the next workday after a repeating one, with the same people and times, the next steps and what was not reached in its notes, and, with “Have things ready for a meeting” on, the same things ready. Nothing is made before you press Create event. With two or more next steps, one press makes tasks of all of them on the Board. Send what came of it hands the decisions and next steps to an app you pick. Off by default; also in Settings › Labs.",
+          "description": "Adds two buttons to an event that is over. Plan a follow-up opens the New event form for the same weekday of a week still to come, or the next workday after a repeating one, with the same people and times, the next steps and what was not reached in its notes, and, with “Have things ready for a meeting” on, the same things ready. Nothing is made before you press Create event. With two or more next steps, one press makes tasks of all of them on the Board. Send what came of it hands the decisions and next steps to an app you pick. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsDuring",
           "type": "boolean",
           "title": "Labs: While a meeting is on",
-          "description": "While one of your meetings is on, its card in Up next also says which point it is at, about how many minutes each open point has, and what comes after it. Tick the point off, write down what came of it, or add a next step, without opening the event. In the last five minutes it says how many points are still open. Everyone on the schedule sees what is written, as they do in the event. Never for an Only me event or one longer than four hours. Off by default; also in Settings › Labs.",
+          "description": "While one of your meetings is on, its card in Up next also says which point it is at, about how many minutes each open point has, and what comes after it. Tick the point off, write down what came of it, or add a next step, without opening the event. In the last five minutes it says how many points are still open. Keep it beside opens the same card in the side panel, with what was written down and what you have ready, next to the call or the board. Everyone on the schedule sees what is written, as they do in the event. Never for an Only me event or one longer than four hours. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -64553,7 +65352,7 @@
         {
           "key": "titlesInApps",
           "type": "boolean",
-          "title": "Show my event titles in Focus, Capital, Check-ins and the Dashboard",
+          "title": "Show my event titles in Focus, Capital, Check-ins, People and the Dashboard",
           "description": "They stay on this device. When this is off, only the Up next widget and the Dashboard's Today card still name your Only me events.",
           "default": true
         },
@@ -64610,8 +65409,8 @@
   {
     "packageId": "dev.mini.sharedcosts",
     "version": "0.14.0",
-    "sha256": "1cc27f10d27122b031cde8c6dec0ce8c7782de3db582c5f9a5eefe0181ebe8ca",
-    "size": 327172,
+    "sha256": "2ef5ea28827d3e530f86f35ebd183ea6da77fd232df2b18ecc357ce248d25008",
+    "size": 327170,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sharedcosts",

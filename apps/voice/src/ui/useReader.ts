@@ -185,7 +185,7 @@ export function useReader(v: Pick<VoiceView, "state" | "call">, host: Host, cfg:
     for (const row of [...now.current.next]) if (await readNow(row.id, true)) break;
     const t = now.current.text;
     if (off) return;
-    if (!t || t.reading.state.phase !== "ready") { stay(); return; }
+    if (t?.reading.state.phase !== "ready") { stay(); return; }
     const cancel = host.platform.after(NEXT_AFTER_MS, () => { wait.current = null; setComing(false); if (now.current.text === t) t.reading.play(); });
     wait.current = () => { off = true; cancel(); };
   };

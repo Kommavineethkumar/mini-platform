@@ -11,8 +11,8 @@ import type { Back, Shared } from "./useShared";
 
 const SHOWN = 12;
 
-export function SharedPage({ c, shared, today, onDone, onDoneOn, onAskHand, onMenu, onEntry, onTell, onTick }: {
-  c: SharedChore; shared: Shared; today: string; onDone: () => void; onDoneOn: () => void; onAskHand: () => void; onMenu: (at: MenuAt) => void; onEntry: (e: SharedDone) => void;
+export function SharedPage({ c, shared, today, onDone, onDoneOn, onAskHand, onNote, onMenu, onEntry, onTell, onTick }: {
+  c: SharedChore; shared: Shared; today: string; onDone: () => void; onDoneOn: () => void; onAskHand: () => void; onNote: () => void; onMenu: (at: MenuAt) => void; onEntry: (e: SharedDone) => void;
   /** Makes a change and says it with a way back. */
   onTell: (text: string, work: () => Promise<Back>) => void;
   onTick: (part: string, yes: boolean) => void;
@@ -43,9 +43,9 @@ export function SharedPage({ c, shared, today, onDone, onDoneOn, onAskHand, onMe
       <p ref={state} class="ch-state">{capital(row.when)}{whose && <span class="muted"> · {whose}</span>}</p>
       {mayWrite && <div class="ch-acts">
         <Button icon={doneByMe ? "check" : undefined} disabled={doneByMe} onClick={onDone}>{doneByMe ? "Done today" : row.doneToday ? "I did it too" : "Done"}</Button>
-        <Button haspopup="dialog" onClick={onDoneOn}>Done on another day</Button>
+        {/* Whoever just did it is the one who knows what the next person should. */}
+        {doneByMe ? <Button haspopup="dialog" onClick={onNote}>{c.notes.some((n) => n.by.id === me.id) ? "Edit note" : "Leave a note"}</Button> : <Button haspopup="dialog" onClick={onDoneOn}>Done on another day</Button>}
         <Button haspopup="menu" onClick={(e) => onMenu(menuAt(e, row, "not-now"))}>Not now</Button>
-        <span class="ch-grow" />
         <IconButton icon="more" label={`More for ${name}`} haspopup="menu" onClick={(e) => onMenu(menuAt(e, row))} />
       </div>}
       {(word || (mayWrite && (asks || iHelp))) && <div class="ch-hand">
@@ -54,6 +54,14 @@ export function SharedPage({ c, shared, today, onDone, onDoneOn, onAskHand, onMe
           : asks ? <Button size="sm" label={`I’ll do it, for ${asks.by.name}`} onClick={() => onTell(helping(c), () => shared.help(c, true))}>I’ll do it</Button>
           : iHelp && <Button size="sm" onClick={() => onTell(`You do not do it after all: ${name}`, () => shared.help(c, false))}>I can’t after all</Button>)}
       </div>}
+      {c.notes.length > 0 && <section>
+        <h3 class="ch-group">For next time</h3>
+        {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+        <ul class="ch-line" role="list">{c.notes.map((n) => (
+          <li key={n.by.id} class="ch-taker"><Avatar name={n.by.name} size={24} /><span class="ch-who">{n.note}<span class="muted">{`${n.by.id === me.id ? "You" : n.by.name}, ${doneWhen(n.day, today)}`}</span></span>
+            {mayWrite && !doneByMe && n.by.id === me.id && <Button size="sm" kind="ghost" label="Change your note for next time" haspopup="dialog" onClick={onNote}>Change</Button>}</li>
+        ))}</ul>
+      </section>}
       {c.parts.length > 0 && <section>
         <h3 class="ch-group">Parts</h3>
         {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}

@@ -1,6 +1,7 @@
 // Opens Builder with a widget prefill, or with a sentence for an app to build, and receives requests for the normal install review.
 import { signal } from "@preact/signals";
 import type { Context } from "@mini/types";
+import { type CarryParcel, readParcel } from "./carryApp";
 import { resolveContext, sameContext } from "./contextSwitch";
 import { activeContext, appById, contexts, focusedId, layout, openView, switchContext, toast } from "./store";
 import { addUserPack, setThemePack, themePackPref } from "./themePack";
@@ -110,18 +111,26 @@ export function changeAppInBuilder(appId: string): boolean {
 }
 /** Opens the Builder on one of its apps, in the workspace the app was made in. */
 function openMade(appId: string, params: Record<string, string>): boolean {
-  if (!builderInstalled()) return false;
-  const home = homeOf(appId);
+  return builderInstalled() && openIn(homeOf(appId), params);
+}
+/** Opens a copy that the person made in another workspace (frame/CarryApp.tsx), there. */
+export function openAppIn(context: Context, project: string): boolean {
+  const there = resolveContext(contexts.peek(), context);
+  return there !== null && openIn(there, { project });
+}
+function openIn(home: Context | undefined, params: Record<string, string>): boolean {
   if (!home || sameContext(home, activeContext.peek())) return openInBuilder(params);
   // Another workspace opens in its own time. A later switch wins, and then nothing opens here.
   void switchContext(home).then(() => { if (sameContext(home, activeContext.peek())) openInBuilder(params); });
   return true;
 }
+/** A new app for a project (docs/design/projects.md): Start, with the project named by the box. A Builder that is building opens another view of itself. */
+export const startInBuilder = (forProject: { id: string; name: string; color: string; about?: string }): boolean => builderInstalled() && openInBuilder({ start: true, forProject });
 /**
  * The Builder that is on screen takes it, so there are not two of them on one app. Without this, a view that fills the window is
  * opened anew each time. One that is out of sight is brought back by `openView` itself.
  */
-function openInBuilder(params: Record<string, string>): boolean {
+function openInBuilder(params: Record<string, unknown>): boolean {
   const open = layout.peek().items.filter((i) => i.appId === BUILDER_APP);
   const at = open.find((i) => i.id === focusedId.peek()) ?? open[0];
   return openView({ appId: BUILDER_APP, params, ...(at ? { instance: at.id, viewId: at.viewId } : {}) }) !== null;
@@ -146,7 +155,7 @@ export function openAgentToBuild(): boolean {
 }
 
 /** The Builder can request the shell's normal install review, never grant itself permissions. */
-export const builderInstallRequest = signal<{name:string;base64:string;naming?:true}|null>(null);
+export const builderInstallRequest = signal<{name:string;base64:string;naming?:true;/** The app's row in Builder (`app:<id>`), for the projects that hold it. */row?:string}|null>(null);
 const APP_ID = /^[a-z0-9.-]{3,100}$/;
 /** Tells the open Builder where a version of its app went, so it can say which one people have. Never to whom. */
 export function tellBuilderSent(appId: string, version: string, to: "shared" | "file"): void {
@@ -162,6 +171,9 @@ const fromBuilderFrame = (source: MessageEventSource | null): boolean => {
   const frame=[...document.querySelectorAll<HTMLIFrameElement>("iframe[data-item]")].find(frame=>frame.contentWindow===source);
   return !!frame && layout.peek().items.some(item=>item.id===frame.dataset.item&&item.appId===BUILDER_APP) && builderInstalled();
 };
+/** An app the Builder asks to copy to another workspace, and the workspace it is in: the shell's own window asks where (frame/CarryApp.tsx). */
+export interface CarryRequest { parcel: CarryParcel; from: string }
+export const builderCarryRequest = signal<CarryRequest | null>(null);
 const THEME_MAX = 64*1024;
 const themeSentence = (errors: readonly string[]): string => errors.some(e=>/contrast|read/i.test(e)) ? "Mini could not use this theme: some text would be hard to read." : "Mini could not use this theme.";
 /** The Builder hands over a theme it made. It is added to the person's own themes and chosen, and a notice with Undo says so. */
@@ -181,6 +193,13 @@ if (typeof window !== "undefined") window.addEventListener("message", (event:Mes
   const value:unknown=event.data;
   if (!value || typeof value!=="object" || !("type" in value)) return;
   if (value.type==="mini.builder.theme") { if (fromBuilderFrame(event.source)) applyBuilderTheme("pack" in value ? value.pack : undefined, event.source); return; }
+  if (value.type==="mini.builder.carry") {
+    const from = activeContext.peek()?.workspace;
+    if (!fromBuilderFrame(event.source) || !from) return;
+    const parcel = readParcel(value as Record<string, unknown>);
+    if (parcel) builderCarryRequest.value = { parcel, from }; else toast("This app could not be read, so it can't be copied from here.", { icon: "warn" });
+    return;
+  }
   if (value.type==="mini.builder.share") {
     const v=value as Record<string,unknown>;
     if (!fromBuilderFrame(event.source)) return;
@@ -193,5 +212,6 @@ if (typeof window !== "undefined") window.addEventListener("message", (event:Mes
   if (value.type!=="mini.builder.install" || !("base64" in value) || typeof value.base64!=="string" || value.base64.length>8*1024*1024) return;
   if (!fromBuilderFrame(event.source)) return;
   if ("appId" in value) noteHome(value.appId);
-  builderInstallRequest.value={name:"name" in value&&typeof value.name==="string"?value.name.slice(0,80):"Your project",base64:value.base64,...("naming" in value&&value.naming===true?{naming:true as const}:{})};
+  // An update names no row: an app the person took out of a project stays out.
+  builderInstallRequest.value={name:"name" in value&&typeof value.name==="string"?value.name.slice(0,80):"Your project",base64:value.base64,...("naming" in value&&value.naming===true?{naming:true as const}:{}),...("row" in value&&typeof value.row==="string"&&!("appId" in value&&typeof value.appId==="string"&&appById.peek().has(value.appId))&&/^app:[\w.:-]{1,120}$/.test(value.row)?{row:value.row}:{})};
 });
