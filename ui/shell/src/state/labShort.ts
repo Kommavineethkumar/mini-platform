@@ -44,6 +44,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   player: "Pause, move and mute what plays in another tab, from the top bar of any app.",
   comparepages: "See what several open pages say side by side, like price or weight.",
   pagelinks: "See which of your notes, tasks and events link to the page you are on.",
+  sametab: "A link in another app shows the tab you already have on that page, not one more.",
   cookienotices: "Presses a site's own \"Reject all\" for you, and never says yes.",
   darkpages: "While Mini is dark, websites with no dark look are shown dark too.",
   filldetails: "Fill in a form with your name, address, phone and email in one press.",
@@ -358,6 +359,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   keepdates: "Circle a day in a PDF, and hear of it before it passes.",
   cutout: "Cut a chart or a picture out of a PDF page and keep it with its source.",
   fillsign: "Fill in a PDF form, sign it, and save a copy.",
+  coverpdf: "Cover names and numbers in a PDF, gone from the copy.",
   pagebeside: "Keep one page of a PDF in view while you read on.",
   copytable: "Copy a table from a PDF into a spreadsheet as real cells.",
   pdfchanges: "Compare two versions of a PDF and go to each change.",
@@ -415,6 +417,9 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   cleanpapers: "Makes one clean PDF from photos of papers, on this device.",
   lookphotos: "Look at a folder of photos in rows, and pick the good ones with one key each.",
   pdfpages: "Join PDFs, or take out, turn and move their pages, on this device.",
+  filestory: "See where a file came from and what still uses it, before you move or delete it.",
+  filestable: "Turns a folder of invoices, letters or orders into a table, and shows where each cell came from.",
+  smallpdf: "Make a small copy of a heavy PDF, under the size a form allows.",
   // Editor
   twofiles: "Keep one file open to read beside the one you are writing.",
   fileproblems: "Names what is broken in JSON, tables and settings files, and repairs what is certain.",
@@ -456,6 +461,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   testrows: "Run a set of tests once for each row of a table, and see what the failing rows share.",
   testcompare: "Send the same requests to two servers and read what differs in their answers.",
   testwatch: "Runs a set of tests every so often, and tells you only when it starts failing or works again.",
+  testagent: "Mini's Agent can run a set of your tests when you ask, and Mini checks with you before every run.",
   bring: "Keeps notes, files and pages on an event, for you alone, and opens them all with one press.",
   // Articles
   newsshort: "Reads your new posts as one line each, and tells a story once when several sites have it.",

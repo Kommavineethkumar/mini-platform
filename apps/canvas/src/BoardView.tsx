@@ -73,6 +73,7 @@ import { revealLayerRow } from "./deleteNotice";
 import { useSettleBoard } from "./settlePicked";
 import { NOTICE_EXIT_MS, PANE_EXIT_MS, leavingProps, useLeaving, useLeavingValue } from "./useLeaving";
 import { BoardOverview, type OverviewApi } from "./Overview";
+import { STANDS_LIST } from "./FrameState";
 import { anyTimeline } from "./timelineAim";
 import { BoardContextMenu, boardRows, lockedRows, selectionRows, type ContextActs } from "./BoardContextMenu";
 import { alike } from "./alike";
@@ -131,6 +132,8 @@ export interface BoardViewProps {
   /** Cards of other apps' things (useThings.tsx): their names as they are now, opening one, and adding more. */
   things?: Pick<import("./useThings").Things, "name" | "row" | "add" | "picker">;
   thingsNow?: { current: import("./thingDraw").ThingsNow | null };
+  /** Where frames stand (FrameState.tsx): the row of a frame's menu, the menu of its mark, and the list in Comments. */
+  stands?: Omit<import("./FrameState").FrameStates, "marks">;
   /** Asking a teammate to look (useAsks.ts), and what the board has to say since you last looked (SinceLine.tsx). */
   asks?: import("./useAsks").Asks | null;
   boardSince?: { key: string; node: JSX.Element; going: boolean } | null;
@@ -322,6 +325,8 @@ export interface BoardViewProps {
   /** What the board's right-click menu (BoardContextMenu.tsx) needs beside the rest: what is under the pointer, the clipboard, and adding a shape there. */
   pressMenu?: { under(e: MouseEvent): { at: { x: number; y: number }; shape: ShapeId | null; locked?: ShapeId | null }; clipboard: BoardClipboard; duplicate(): void; add(kind: "sticky" | "text", at: { x: number; y: number }): void; frame(): void; unframe(): void; reshape(kind: ReshapeKind): void };
   setToast: Dispatch<StateUpdater<string | null>>;
+  /** The words of `toast` when it tells of something done. */
+  goodToast?: string | null;
   setTool: (t: Tool) => void;
   setWorkshopOpen: (on: boolean) => void;
   shapeExists: (id: ShapeId) => boolean;
@@ -705,7 +710,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
             if (focused) canvas.focus({ preventScroll: true });
           }} />}
         </div>}
-        {toast && <Toast icon="warn" text={toast} onDismiss={() => setToast(null)} />}
+        {toast && <Toast icon={toast === p.goodToast ? "check" : "warn"} text={toast} onDismiss={() => setToast(null)} />}
       </> }
     : p.landed ? { key: "landed", cls: "toast-wrap", node: <ArrivalNotice {...p.landed} onUndo={p.undoLanded} onBack={p.openLandedBack} onDismiss={p.dismissLanded} /> }
     : p.pasteOffer ? { key: "pasted", cls: "toast-wrap", node: <Toast icon="note" text={p.pasteOffer.words} action={p.pasteOffer.make} onAction={p.takePasteOffer} onDismiss={p.dropPasteOffer} /> }
@@ -810,8 +815,10 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     const end = moreDaily.at(-1);
     if (end) end.last = true;
   }
-  if (p.newBoard) moreDaily.push({ label: "New board", icon: "plus", run: p.newBoard });
+  // Beside "New team board" the other one says whose it is.
+  if (p.newBoard) moreDaily.push({ label: p.newTeamBoard ? "New private board" : "New board", icon: "plus", run: p.newBoard });
   if (p.newTeamBoard) moreDaily.push({ label: "New team board", icon: "users", run: p.newTeamBoard });
+  if (p.shareBoard) moreDaily.push({ label: "Share with the team", icon: "send", run: p.shareBoard });
   if (nav.canPresent) moreDaily.push({ label: "Present frames as slides", icon: "present", run: nav.startPresent });
   // With something selected those rows come first, and the ones that start something new wait behind "More…" to keep the menu short.
   const starting: MoreRow[] = readOnly ? [] : [
@@ -835,6 +842,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   if (p.layOut?.row) moreRest.push(p.layOut.row);
   // One row for both: what is selected, or the whole board when nothing is. The words beside it say which.
   if (p.addToTask && room && !nav.presenting) { const add = p.addToTask, what = selection.length > 0 ? "selection" : "board"; moreRest.push({ label: ADD_WORK_LABEL, icon: ADD_WORK_ICON, sub: what === "board" ? "This board" : "Selection", run: () => add(what) }); }
+  if (p.stands?.open && !nav.presenting && !past.open) moreRest.push({ label: STANDS_LIST, icon: "flag", run: p.stands.open });
   if (p.overview) { const ov = p.overview; moreRest.push({ label: "Overview", icon: "map", check: ov.on, run: () => ov.set(!ov.on) }); }
   moreRest.push(
     { label: "Board history", icon: "history", disabled: !past.available, run: past.show },
@@ -901,7 +909,6 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   } : null;
   const toggleCommenting = () => { setCommenting(!commenting); setComposeFor(null); };
   if (canAnnotate) moreRest.push({ label: "Comment for the Agent", icon: "agent", check: commenting, run: toggleCommenting });
-  if (p.shareBoard) moreRest.push({ label: "Share with the team", icon: "send", run: p.shareBoard });
   if (placeBoard(room) && kv) moreRest.push({ label: "Pin this board", icon: "bookmark", check: pinnedNow, run: () => void togglePin() });
   moreRest.push({ label: "Keyboard shortcuts", icon: "keyboard", shortcut: "?", run: keysHelp.show });
 
@@ -1213,7 +1220,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
             framesReady={rs.status === "live"} frameExists={(id) => store.current.doc.get(id)?.kind === "frame"}
             {...(team && rs.status === "live" ? { reviewQueue: { board: room, current: reviewQueueCurrent,
               frameName: (id: ShapeId) => frameNo.has(id) ? commentFrameName(id) : undefined } } : {})}
-            composeRequest={composeRequest} readRequest={readRequest} focusFromRead={focusFromRead} focusFromComment={focusFromComment} onShow={(id) => { if (id) showComment(id); else setSelection([]); }} onClose={closeFeedback} closeRequest={feedbackCloseRequest}
+            composeRequest={composeRequest} readRequest={readRequest} stands={p.stands?.list} focusFromRead={focusFromRead} focusFromComment={focusFromComment} onShow={(id) => { if (id) showComment(id); else setSelection([]); }} onClose={closeFeedback} closeRequest={feedbackCloseRequest}
             {...(tagBots.on ? { tagBots } : {})} asks={p.asks ?? null}
             {...(reviewOn ? { pinnedName: (id: ShapeId) => (store.current.doc.has(id) ? shapeName(store.current.doc.get(id)) : null) } : {})} />
         )}
@@ -1248,12 +1255,13 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       {bottomNotice.value && <div key={bottomNotice.value.key} class={bottomNotice.value.cls} {...leavingProps(bottomNotice.leaving)}>{bottomNotice.value.node}</div>}
       <div class="sr-only" role="status" aria-live="polite">{own ? `${own.text}${own.n % 2 ? "" : "\u00a0"}` : said}</div>
       {menuUp && menuActs && <BoardContextMenu x={menuUp.x} y={menuUp.y} label={menuUp.locked ? "Locked shape" : menuUp.on === "selection" ? "Selected shapes" : "Board"} onClose={() => setPressed(null)}
-        menu={menuUp.on === "selection" ? selectionRows({ doc: store.current.doc, order: selectable(store.current), selection, readOnly, inList: menuUp.inList, task: p.tasks?.row, time: p.plan?.row, dates: p.timelines?.rows, open: p.things?.row, loose: p.lineUp ? tidyScope(store.current, selection).ids.length : 0 }, menuActs) : (menuUp.locked ? lockedRows : boardRows)({ count, readOnly, apps: !!p.things?.add }, menuActs)} />}
+        menu={menuUp.on === "selection" ? selectionRows({ doc: store.current.doc, order: selectable(store.current), selection, readOnly, inList: menuUp.inList, task: p.tasks?.row, time: p.plan?.row, stand: p.stands?.row, dates: p.timelines?.rows, open: p.things?.row, loose: p.lineUp ? tidyScope(store.current, selection).ids.length : 0 }, menuActs) : (menuUp.locked ? lockedRows : boardRows)({ count, readOnly, apps: !!p.things?.add }, menuActs)} />}
       {nav.overlay}
       {p.tasks?.dialog}
       {p.copies?.dialog}
       {p.layOut?.dialog}
       {p.saveFiles?.dialog}
+      {p.stands?.menu}
       {p.plan?.panel}
       {p.things?.picker}
       {p.timelines?.panel}
@@ -1276,7 +1284,7 @@ function ArrivalNotice({ text, sub, icon, ask, back, trail, onUndo, onBack, onDi
     <div role="status" class="mini-toast handoff-notice">
       <span class="ti"><Icon name={icon} size={15} /></span>
       {/* Trail (Labs): the whole path the work took, in place of "From X: title"; its chips are the ways back. */}
-      {trail ? <span class="tt handoff-trail"><span class="sr-only">{text}</span>{trail}<span class="ts">{sub}</span></span> : <span class="tt"><span id={sourceId}>{text}</span><span class="ts">{sub}</span></span>}
+      {trail ? <span class="tt handoff-trail"><span class="sr-only">{text}</span>{trail}<span class="ts">{sub}</span></span> : <span class="tt"><span id={sourceId}>{text}</span>{sub && <span class="ts">{sub}</span>}</span>}
       <span class="ta">
         <Button size="sm" kind={ask ? "primary" : undefined} describedBy={ask ? sourceId : undefined} onClick={onUndo}>{ask ?? "Undo"}</Button>
         {back && onBack && <Button size="sm" kind="ghost" describedBy={trail ? undefined : sourceId} onClick={onBack}>{back}</Button>}

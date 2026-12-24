@@ -13,7 +13,6 @@ import { appById, appInventoryRefresh, boot, eventTaps, isAuxiliaryWindow, readS
 
 // One id to a line, so that two labs added at the same time merge without a clash.
 export type LabId =
-  | "tidyfolder"
   | "hourtargets"
   | "stain"
   | "hands"
@@ -81,8 +80,6 @@ export type LabId =
   | "listnotes"
   | "outandback"
   | "speakernotes"
-  | "boardtime"
-  | "boardthings"
   | "porthole"
   | "leash"
   | "desktop"
@@ -123,58 +120,6 @@ export type LabId =
   | "together"
   | "lanelife"
   | "thumbreach"
-  | "sessionlooks"
-  | "faces"
-  | "teamspace"
-  | "draw"
-  | "undotogether"
-  | "activity"
-  | "hostnotes"
-  | "livenotify"
-  | "pointers"
-  | "creativeprofile"
-  | "creativesound"
-  | "stickers"
-  | "steady"
-  | "actionitems"
-  | "welcome"
-  | "rewind"
-  | "park"
-  | "agree"
-  | "coins"
-  | "hostplan"
-  | "followhost"
-  | "givefloor"
-  | "templates"
-  | "namesoff"
-  | "decide"
-  | "calmroom"
-  | "launchcard"
-  | "sorttogether"
-  | "kudos"
-  | "buildalong"
-  | "boardmap"
-  | "mediacards"
-  | "remix"
-  | "huddle"
-  | "breakout"
-  | "cardlinks"
-  | "tipscreative"
-  | "games"
-  | "creativecommands"
-  | "wrapupcreative"
-  | "tactile"
-  | "asks"
-  | "livedoor"
-  | "present"
-  | "warmups"
-  | "lobby"
-  | "reveal"
-  | "heard"
-  | "overdays"
-  | "crmotion"
-  | "livewindow"
-  | "livewindownotes"
   | "pour"
   | "pourcreative"
   | "pourbuilder"
@@ -231,14 +176,9 @@ export type LabId =
   | "exthole"
   | "designpick"
   | "practice"
-  | "pagechecks"
-  | "pagecalls"
-  | "testrows"
-  | "testcompare"
-  | "testwatch"
   | "pagemarkup"
   | "islandcc"
-  | "runcard" | "phonetoday"
+  | "runcard"
   | "street"
   | "phoneshell"
   | "termdrop"
@@ -262,7 +202,6 @@ export type LabId =
   | "look"
   | "ideas"
   | "another"
-  | "carryapp"
   | "apppics"
   | "appnotes"
   | "otherways"
@@ -282,30 +221,22 @@ export type LabId =
   | "outsideboards"
   | "boardkits"
   | "projects"
-  | "otherschedules"
   | "closedtabs"
   | "sitecards"
   | "stepnarrate"
   | "librollback"
   | "typedfields"
-  | "wentto"
-  | "sendplace"
   | "framerefused"
   | "droplet"
   | "fanout"
   | "fanoutcreative"
   | "togetherbuilder"
-  | "appsends"
-  | "appopens"
-  | "appsources"
-  | "apprealpreview"
   | "molt"
   | "trailcanvas"
   | "trailcreative"
   | "trailbuilder"
   | "unfold"
   | "tabcards"
-  | "winpicture"
   | "tilt"
   | "fledge"
   | "study"
@@ -315,15 +246,16 @@ export type LabId =
   | "termsexplained"
   | "pagebeside"
   | "copytable"
+  | "pdfreferences"
   | "pdfreviewmarks"
   | "teammarks"
   | "jsonview"
   | "logview"
   | "database"
-  | "pdfreferences" | "readaloud" | "formblanks" | "chaptertime"
+  | "readaloud"
+  | "formblanks"
+  | "chaptertime"
   | "liveahead"
-  | "elsewhere"
-  | "take"
   | "findtime"
   | "holdfocus"
   | "secondclock"
@@ -367,15 +299,11 @@ export type LabId =
   | "severaltasks"
   | "dueahead"
   | "inboxbrief"
-  | "walkcheckin"
-  | "herealready"
-  | "comesround"
   | "messagesbrief"
   | "findnote"
   | "relatednotes"
   | "followup"
   | "notetables"
-  | "tableask"
   | "notepictures"
   | "comparefiles"
   | "foldernote"
@@ -389,7 +317,6 @@ export type LabId =
   | "replacefiles"
   | "filelines"
   | "linecomments"
-  | "edittogether"
   | "codeguides"
   | "commitfiles"
   | "runandfix"
@@ -399,16 +326,13 @@ export type LabId =
   | "whatholds"
   | "dayparts"
   | "notetodos"
-  | "bring"
   | "plannednext"
   | "saidanddone"
   | "nexttotasks"
   | "fittasks"
   | "plantoday"
-  | "taskseverywhere"
   | "plandayhours"
   | "fillhours"
-  | "hourtargets"
   | "phonepresent"
   | "passon"
   | "readto"
@@ -419,7 +343,6 @@ export type LabId =
   | "scripts"
   | "runerrors"
   | "codeleftoff"
-  | "branchwork"
   | "noteconnections"
   | "asknotes"
   | "notetemplates"
@@ -427,37 +350,132 @@ export type LabId =
   | "player"
   | "translate"
   | "comparepages"
-  | "pagelinks"
   | "newsshort"
+  | "pagechecks"
   | "pageguide"
   | "siteswait"
   | "picturesready"
   | "zipfiles"
   | "cleanpapers"
   | "widgetglance"
-  | "keepwidget"
   | "repeatweek"
-  | "appdates" | "datetime" | "datedone" | "weekwent"
-  | "workhours"
+  | "weekwent"
   | "picknotes"
   | "tidytags"
   | "noteparts"
-  | "noteformat" | "livemarks" | "bringback" | "movewords" | "notecards" | "gothrough" | "keptlists" | "reword"
+  | "noteformat"
+  | "livemarks"
+  | "bringback"
+  | "movewords"
+  | "notecards"
+  | "gothrough"
+  | "keptlists"
+  | "reword"
   | "editpicture"
   | "morekinds"
-  | "filefinder" | "fileflags" | "foldersetup" | "newhere"
+  | "filefinder"
   | "focusgoal"
   | "pagewatch"
-  | "recipewhen"
   | "sessionnote"
   | "comparesources"
   | "recipeshere"
   | "repeatrun"
   | "printnote"
   | "teamnote"
+  | "foldercheckpoint"
+  | "boardtime"
+  | "boardthings"
+  | "sessionlooks"
+  | "faces"
+  | "teamspace"
+  | "draw"
+  | "undotogether"
+  | "activity"
+  | "hostnotes"
+  | "livenotify"
+  | "pointers"
+  | "creativeprofile"
+  | "creativesound"
+  | "stickers"
+  | "steady"
+  | "actionitems"
+  | "welcome"
+  | "rewind"
+  | "park"
+  | "agree"
+  | "coins"
+  | "hostplan"
+  | "followhost"
+  | "givefloor"
+  | "templates"
+  | "namesoff"
+  | "decide"
+  | "calmroom"
+  | "launchcard"
+  | "sorttogether"
+  | "kudos"
+  | "buildalong"
+  | "boardmap"
+  | "mediacards"
+  | "remix"
+  | "huddle"
+  | "breakout"
+  | "cardlinks"
+  | "tipscreative"
+  | "games"
+  | "creativecommands"
+  | "wrapupcreative"
+  | "tactile"
+  | "asks"
+  | "livedoor"
+  | "present"
+  | "warmups"
+  | "lobby"
+  | "reveal"
+  | "heard"
+  | "overdays"
+  | "crmotion"
+  | "livewindow"
+  | "livewindownotes"
+  | "pagecalls"
+  | "testrows"
+  | "testcompare"
+  | "testwatch"
+  | "testagent"
+  | "phonetoday"
+  | "carryapp"
+  | "otherschedules"
+  | "wentto"
+  | "sendplace"
+  | "appsends"
+  | "appopens"
+  | "appsources"
+  | "apprealpreview"
+  | "winpicture"
+  | "elsewhere"
+  | "take"
+  | "walkcheckin"
+  | "herealready"
+  | "comesround"
+  | "tableask"
+  | "edittogether"
+  | "bring"
+  | "taskseverywhere"
+  | "branchwork"
+  | "pagelinks"
+  | "sametab"
+  | "keepwidget"
+  | "appdates"
+  | "datetime"
+  | "datedone"
+  | "workhours"
+  | "fileflags"
+  | "foldersetup"
+  | "newhere"
+  | "recipewhen"
   | "notecomments"
   | "notereads"
-  | "foldercheckpoint" | "getready"
+  | "getready"
   | "cookienotices"
   | "makeapp"
   | "darkpages"
@@ -468,8 +486,18 @@ export type LabId =
   | "tablemath"
   | "pdfechoes"
   | "learnwords"
-  | "collectpage" | "earliertimes" | "afterwards" | "during" | "nextSteps" | "findSaid" | "catchUp" | "eventtasks"
-  | "hourtargets";
+  | "collectpage"
+  | "earliertimes"
+  | "afterwards"
+  | "during"
+  | "nextSteps"
+  | "findSaid"
+  | "catchUp"
+  | "eventtasks"
+  | "filestory"
+  | "filestable"
+  | "smallpdf"
+  | "coverpdf";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -1194,7 +1222,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "downloads",
     name: "A card for finished downloads",
-    sentence: "A finished download lands as a card at the bottom of the Browser pane that started it: drag it into another pane or app, open a PDF in Reader, or copy its location. A shelf keeps recent ones.",
+    sentence: "A finished download lands as a card at the bottom of the Browser pane that started it: one press keeps a copy in your workspace, in the project's folder, and opens it in Tables, Reader or Editor, or shows it in Files. You can also drag it or copy its location. A shelf keeps recent ones.",
     where: "Browser, under the page when a download finishes",
     switch: { kind: "app", app: BROWSER_APP, key: "labsDownloads" },
   },
@@ -1446,6 +1474,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Fill in a form or a contract on its own pages: type in its boxes or on its lines, tick, put today's date and your signature, then save a filled copy beside the original.",
     where: "Reader, with a PDF open: More, \"Fill in and sign\", or the line it shows on a form",
     switch: { kind: "app", app: READER_APP, key: "labsFillSign" },
+  },
+  {
+    id: "coverpdf",
+    name: "Cover details in a PDF",
+    sentence: "Cover names, account numbers, addresses or a part of a page, and save a copy they are really gone from. Mini finds what people usually cover, and looks through the copy before it is saved.",
+    where: "Reader, with a PDF open: More, \"Cover details…\"",
+    switch: { kind: "app", app: READER_APP, key: "labsCoverPdf" },
   },
   // Frontier (frontier.html#quiet-hour): a timed Do Not Disturb with an honest account at the end.
   {
@@ -3053,6 +3088,27 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: FILES_APP, key: "labsPdfPages" },
   },
   {
+    id: "filestory",
+    name: "About this file",
+    sentence: "Says where a file came from and what uses it: the page it was saved from, the notes, tasks and files that point to it, its copies. When you rename or move a linked file, one press updates the link.",
+    where: "Files: a file's More, \"About this file\"",
+    switch: { kind: "app", app: FILES_APP, key: "labsFileStory" },
+  },
+  {
+    id: "filestable",
+    name: "Make a table from these files",
+    sentence: "Reads a folder of invoices, receipts, letters or orders on this device and makes a table with a row for each file. Press a cell to see the place it came from. What Mini is not certain of, it asks.",
+    where: "Files: a folder's More, \"Make a table from these files…\", or with files picked, their More",
+    switch: { kind: "app", app: FILES_APP, key: "labsFilesTable" },
+  },
+  {
+    id: "smallpdf",
+    name: "Make a PDF smaller",
+    sentence: "Makes a small copy of a heavy PDF on this device: for a screen, or under the size a form allows. It says what makes the file heavy, and you can compare each page with its copy.",
+    where: "Files: a PDF's More, \"Make it smaller…\", or with PDFs picked, their More: \"Make PDFs smaller…\"",
+    switch: { kind: "app", app: FILES_APP, key: "labsSmallPdf" },
+  },
+  {
     id: "grid",
     name: "Tables as a grid",
     sentence: "Opens .csv and .tsv files as a table: edit cells, add rows and columns, copy to and from a spreadsheet, and sort or filter without changing the file's order. Edit still shows the text.",
@@ -3718,6 +3774,15 @@ export const LABS: readonly Lab[] = [
     where: "Tests: a collection's More, \"Runs and ways to run\", then \"Run by itself\"",
     switch: { kind: "app", app: TESTING_APP, key: "labsWatchTests" },
   },
+  // Let the Agent run your tests: Tests' own setting (apps/testing src/core/agentRun.ts). The host asks before every run and refuses
+  // everyone but Mini's Agent in an attended chat (crates/mini-host/src/ask_every.rs). Off, the Agent is refused as before.
+  {
+    id: "testagent",
+    name: "Let the Agent run your tests",
+    sentence: "Ask Mini's Agent in a chat to run a collection from Tests. Mini asks you before every single run and shows what is sent and to which servers. The Agent hears what passed and what did not, never the answers. Assistants outside Mini, other apps and runs with nobody there cannot ask.",
+    where: "A chat with the Agent: \"Run my Orders tests\"",
+    switch: { kind: "app", app: TESTING_APP, key: "labsAgentRuns" },
+  },
   // Compare pages (docs/design/compare-pages.md): the Browser's own setting (apps/browser compareOpen.ts, comparePages.ts, core/compare*.ts,
   // ui/ComparePages.tsx). Off, no menu row is offered, no page is read and nothing is kept.
   {
@@ -3732,9 +3797,18 @@ export const LABS: readonly Lab[] = [
   {
     id: "pagelinks",
     name: "What links to this page",
-    sentence: "On a web page, the Browser's bar shows how many of your notes, tasks, events, boards and other things in Mini link to it, and opens each one. Mini compares on this computer, so neither the page nor any app is told what you are looking at.",
+    sentence: "On a web page, the Browser's bar shows how many of your notes, tasks, events, boards and other things in Mini link to it, and opens each one. Words from their titles also find the page in the address field, History and Bookmarks. Mini compares on this computer, so neither the page nor any app is told what you are looking at.",
     where: "Browser, beside the address",
     switch: { kind: "app", app: BROWSER_APP, key: "labsPageLinks" },
+  },
+  // A link goes to the page you already have open (docs/design/page-links.md): the Browser's own setting (apps/browser core/sameTab.ts,
+  // sameTab.ts). Off, a link matches only a tab at the very same address, or opens one more.
+  {
+    id: "sametab",
+    name: "A link goes to the page you already have open",
+    sentence: "Press a web link in a note, a task, an event, a chat or a terminal, and if that page is already open the Browser shows that tab instead of opening one more. If the link points to another part of the page, or you want a second copy, one press opens it. What you typed on the page stays.",
+    where: "Browser, when you press a link in another Mini app",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsSameTab" },
   },
   // Say no to cookie notices (docs/design/cookie-notices.md): the Browser's own setting (apps/browser noticesLab.ts, notices.ts,
   // core/notices*, ui/NoticeSection.tsx). Off by default: it presses a button in the person's pages.
