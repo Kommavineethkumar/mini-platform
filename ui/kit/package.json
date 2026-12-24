@@ -8,6 +8,7 @@
     "src/index.ts",
     "src/cutTip.ts",
     "src/shiftTab.ts",
+    "src/unfold.ts",
     "**/*.css"
   ],
   "main": "src/index.ts",
