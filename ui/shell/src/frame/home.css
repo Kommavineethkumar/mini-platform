@@ -19,7 +19,7 @@
 /* Greeting */
 .home-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--sp-4); }
 .home-hello { min-width: 0; }
-.home-hi { margin: 0; font-size: calc(var(--fs-head) * 1.3); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); line-height: var(--lh-tight); overflow-wrap: anywhere; }
+.home-hi { margin: 0; font-size: calc(var(--fs-head) * 1.5); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); line-height: var(--lh-tight); overflow-wrap: anywhere; }
 .home-date { margin: var(--sp-1) 0 0; font-size: var(--fs-title); color: var(--muted); }
 
 /* The question */

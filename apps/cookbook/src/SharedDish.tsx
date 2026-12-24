@@ -5,7 +5,7 @@ import { useState } from "preact/hooks";
 import type { DishOut } from "./answers";
 import type { Desk } from "./api";
 import { dayInWords } from "./days";
-import { About, copying, Ingredients, Steps, textOfDish } from "./DishPage";
+import { About, copying, Ingredients, NewAmounts, Steps, textOfDish } from "./DishPage";
 import { LIMITS } from "./dish";
 import { More, Top, useEscape, Words } from "./parts";
 import { useOnShow } from "./told";
@@ -24,6 +24,7 @@ export function DishBody({ dish, saved, asked, onAsked, short }: { dish: DishOut
           <NumberField label="Serves" value={asked ?? saved} min={1} max={LIMITS.serves} steppers onInput={onAsked} />
           {dish.servings !== saved && <LinkButton onClick={() => onAsked(null)}>{`Back to ${saved}`}</LinkButton>}
         </div>
+        <NewAmounts servings={dish.servings} />
         {dish.ingredients.length > 0 ? <Ingredients dish={dish} /> : <p class="muted">None written down.</p>}
         {dish.unscaled && <p class="muted small">Lines with a number that could not be read stay as they were written.</p>}
       </section>

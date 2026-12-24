@@ -3,7 +3,7 @@ import { Button, Disclosure, Icon, IconButton, ListRow, useKeepFocus, useListMot
 import { Fragment } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { compareRows, type ChoreRow, type Status } from "./core";
-import { capital } from "./days";
+import { capital, spokenDates } from "./days";
 import { menuAt, type MenuAt } from "./ChoreMenu";
 import { useFolding } from "./motion";
 import { useRowStops } from "./rowStops";
@@ -19,6 +19,7 @@ export interface RowActions { /** For someone who may only look. */ look?: boole
 /** `folded`: the row is not on screen, so nothing travels to it. */
 function Row({ row, held, open, showPlace, folded, look, onOpen, onDone, onResume, onMenu }: RowActions & { row: ListedChore; held: boolean; open: boolean; showPlace: boolean; folded: boolean }) {
   const facts = [<span key="when" class="ch-when" data-status={row.status}>{capital(row.when)}</span>, row.turn && <span key="turn" class="ch-turn" data-yours={row.yours ? "" : undefined}>{row.turn}</span>, row.rhythm, row.last, showPlace && row.place, row.thanked].filter(Boolean);
+  const said = [row.name, capital(row.when), row.turn, row.rhythm, row.last, showPlace && row.place, row.thanked].filter(Boolean).join(", ");
   const action = row.status === "paused" ? <Button size="sm" label={`Turn on ${row.name} again`} onClick={() => onResume(row)}>Turn on</Button>
     // Just pressed: it stays a button, so the keyboard stays on it and a second press of a double click does nothing.
     : held ? <Button size="sm" class="ch-did" icon="check" label={`${row.name}, marked done`} pressed>Done</Button>
@@ -26,7 +27,7 @@ function Row({ row, held, open, showPlace, folded, look, onOpen, onDone, onResum
       : <Button size="sm" label={`Mark ${row.name} done`} onClick={() => onDone(row)}>Done</Button>;
   return (
     <li data-id={row.id} data-flip-key={folded ? undefined : row.id}>
-      <ListRow size="lg" wrap selected={open} title={row.name} data-col="open" onClick={() => onOpen(row)}
+      <ListRow size="lg" wrap selected={open} title={row.name} data-col="open" aria-label={spokenDates(said)} onClick={() => onOpen(row)}
         sub={facts.map((f, i) => <Fragment key={i}><span class="ch-fact">{f}{i < facts.length - 1 && " ·"}</span> </Fragment>)}
         actions={look ? undefined : <><span data-col="act">{action}</span><span data-col="menu"><IconButton icon="more" label={`More for ${row.name}`} haspopup="menu" onClick={(e) => onMenu(menuAt(e, row))} /></span></>} />
     </li>
@@ -69,11 +70,15 @@ export function ChoreList({ rows, view, above, held, openId, showPlace, ...on }:
         return items.length > 0 && (
           <section key={status} aria-labelledby={`ch-${status}`}>
             <h2 id={`ch-${status}`} class="ch-group" data-group={status}>{title}</h2>
-            <ul class="ch-card">{items}</ul>
+            {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+            <ul class="ch-card" role="list">{items}</ul>
           </section>
         );
       })}
-      {paused.length > 0 && <Disclosure title={`Paused (${paused.length})`} class="ch-paused" open={pausedOpen} onToggle={setPausedOpen}><ul class="ch-card">{paused}</ul></Disclosure>}
+      {paused.length > 0 && <Disclosure title={`Paused (${paused.length})`} class="ch-paused" open={pausedOpen} onToggle={setPausedOpen}>
+        {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+        <ul class="ch-card" role="list">{paused}</ul>
+      </Disclosure>}
     </div>
   );
 }
