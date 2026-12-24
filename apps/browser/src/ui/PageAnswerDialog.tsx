@@ -6,6 +6,7 @@ import { answerPanel, askPage, type Asked } from "../pageAnswer/ask";
 import { WANT_MAX, type Speak } from "../pageAnswer/core/types";
 import { useOcclusion } from "../tabActions";
 import { watchUrl } from "../watch/core/page";
+import { PageRow } from "./PageRow";
 import "./PageAnswerDialog.css";
 
 type When = "now" | "hour" | "day" | "week";
@@ -22,12 +23,13 @@ export function PageAnswerDialog() {
 
 function Form({ from }: { from: Partial<Asked> }) {
   useOcclusion(true, "page-answer");
+  // The page they are on, or the one an answer came from, is given. From the Answers page it is asked for, first.
+  const given = watchUrl(from.url ?? "") ? from.url : undefined;
   const [url, setUrl] = useState(from.url ?? ""), [ask, setAsk] = useState(from.ask ?? "");
   const [when, setWhen] = useState<When>(from.every ?? "now"), [at, setAt] = useState(from.at ?? "08:00"), [speak, setSpeak] = useState<Speak>(from.speak ?? "different");
   const [tried, setTried] = useState(false), [problem, setProblem] = useState(""), busy = useRef(false);
   const box = useRef<HTMLDivElement>(null);
-  // The page is known, so the first thing to type is what they want; without one it is the page.
-  useLayoutEffect(() => { box.current?.querySelector<HTMLInputElement>(from.url ? 'input[name="ask"]' : 'input[name="url"]')?.focus(); }, []);
+  useLayoutEffect(() => { box.current?.querySelector("input")?.focus(); }, []);
   const page = watchUrl(url), again = when !== "now", timed = when === "day" || when === "week";
   const errors = tried ? { url: page ? undefined : "Type the address of a page on the web.", ask: !ask.trim() ? "Say what you want from the page." : ask.trim().length > WANT_MAX ? "Use fewer words." : undefined } : {};
   const start = async () => {
@@ -38,17 +40,17 @@ function Form({ from }: { from: Partial<Asked> }) {
       return;
     }
     busy.current = true;
-    const same = !!from.url && page === watchUrl(from.url);
-    const why = await askPage({ url: page, title: same ? from.title ?? page : page, ask, ...(same && from.tabId && !again ? { tabId: from.tabId } : {}), ...(when !== "now" ? { every: when, speak } : {}), ...(timed ? { at } : {}) });
+    const why = await askPage({ url: page, title: given ? from.title ?? page : page, ask, ...(given && from.tabId && !again ? { tabId: from.tabId } : {}), ...(when !== "now" ? { every: when, speak } : {}), ...(timed ? { at } : {}) });
     busy.current = false;
     if (why) setProblem(why); else close();
   };
   return (
-    <Dialog title="Get one thing from a page" sub="Mini reads the page for you and brings back only that." width={480} onClose={close} class="pa-dialog"
+    <Dialog title="Get one thing from a page" sub="Mini reads the page for you and brings back only that." width={440} onClose={close} class="pa-dialog"
       footer={<><Button onClick={close}>Cancel</Button><Button kind="primary" onClick={() => void start()}>Get it</Button></>}>
       <div ref={box} class="pa-form">
+        {given ? <PageRow url={given} title={from.title} />
+          : <Field label="From which page?" name="url" value={url} onInput={setUrl} onEnter={() => void start()} placeholder="example.com/page" error={errors.url} />}
         <Field label="What do you want?" name="ask" value={ask} onInput={setAsk} onEnter={() => void start()} placeholder="Opening hours on Saturday" error={errors.ask} />
-        <Field label="From which page?" name="url" value={url} onInput={setUrl} onEnter={() => void start()} placeholder="example.com/page" error={errors.url} />
         <div class="pa-when">
           <Select label="When?" value={when} options={WHEN} onChange={setWhen} />
           {timed && <Field label="At" type="time" value={at} onInput={setAt} width={132} invalid={tried && !at} />}
