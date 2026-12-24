@@ -20,6 +20,7 @@ test("tests and test helpers are not shipped; the kit's stylesheets, fonts and f
     const { sources } = shippedFiles(pkg);
     assert.ok(sources.length > 10, pkg.name);
     // What an app shows of a test run (testResults.ts) is a part of the kit, not a test of it.
+    // The three named here ship on purpose; `testResults.ts` reads what a test runner printed, for Terminal and the Editor.
     assert.deepEqual(sources.filter((f) => /\.test\.|(^|\/)test/.test(f) && !/^(testing|testStorage|testResults)\.ts$/.test(f)), [], pkg.name);
   }
   const { assets } = shippedFiles(PACKAGES.find((p) => p.name === "@mini/kit"));

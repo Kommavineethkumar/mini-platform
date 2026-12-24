@@ -1373,6 +1373,8 @@ it("sends the passage selected on the pages with Send to…, which is there only
     // The page the words are on, not the one being read.
     await act(() => select(page));
     await vi.waitFor(() => expect(row()).toBeDefined());
+    // "Send to…" on the shell's card beside the selection gets the same words.
+    expect(await h.handled["selection.words"]?.({})).toEqual({ text: "> Exact quotation\n\n[Long, p. 2]", title: "Long, p. 2", back: { view: "main", params: { path: "docs/long.pdf", page: 2 } } });
     await act(() => row()?.click());
     expect(h.send).toHaveBeenCalledExactlyOnceWith({ intent: "share.text", choose: true, data: {
       text: "> Exact quotation\n\n[Long, p. 2]", title: "Long, p. 2", back: { view: "main", params: { path: "docs/long.pdf", page: 2 } } } });
