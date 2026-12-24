@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.101.0",
-    "sha256": "d6c787af417cf0732ccc0996f181af9fb078b3f3c2a7c56d67800f38c76b3172",
-    "size": 3062936,
+    "sha256": "f0d19f0bc33ac0ecb7342f724432c816bfd81883723becdfa7f85dc735e7d461",
+    "size": 3062894,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -61744,8 +61744,8 @@
   {
     "packageId": "dev.mini.keepintouch",
     "version": "0.12.0",
-    "sha256": "77f16607b2b8fa327d37ec0e7852f5231dfc03272255e193400af8abf82937a9",
-    "size": 276910,
+    "sha256": "10aa374b350f4c5db97761b75f9e4594e16d7b0cc81bdab751ccfcc3b2ac08e0",
+    "size": 277238,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.keepintouch",
@@ -72148,8 +72148,8 @@
   {
     "packageId": "dev.mini.platform",
     "version": "1.46.0",
-    "sha256": "af017e3fbdf9a5596db60e192b7f28f395e40a49018e666935858b0ee6c28879",
-    "size": 138412,
+    "sha256": "b33b575ab0cebe4afdabfa77fe5b3c503c3aa1a6b27e4fe98aa15c5ab9345e39",
+    "size": 138456,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.platform",
@@ -89709,8 +89709,8 @@
   {
     "packageId": "dev.mini.schedule",
     "version": "0.83.0",
-    "sha256": "16194fe42c3b0c63a0ffbf49dff9a4707949e8560c013757551f0ad31b05390d",
-    "size": 647040,
+    "sha256": "5cb37443aa1307bfa9b7723aec3da153f45f2773fe5b9e24300b8aecb29fd871",
+    "size": 647697,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
@@ -104822,8 +104822,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.52.0",
-    "sha256": "b45f301ea8df72c7a6ead6d76845e410ef5111c0a1edc5dccebec6cde0b3dfdc",
-    "size": 836890,
+    "sha256": "42fb393b570ca35fb174904036eb29163155297e8c3fd22da18eb567fe45ac9f",
+    "size": 837131,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
@@ -110625,8 +110625,8 @@
   {
     "packageId": "dev.mini.trips",
     "version": "0.29.0",
-    "sha256": "6b5bda364bda3f4e49ddc7618d6818f3161f5b8daa7a010fcfbb23125ba373a9",
-    "size": 400815,
+    "sha256": "209c1c0ad7149c4967b066bd51add580f17310401c63605b78a7b2f2446fec59",
+    "size": 401151,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.trips",
