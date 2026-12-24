@@ -820,6 +820,13 @@
       "title": "Labs: Room in a column",
       "description": "Press the count in a column's header to say how many cards that column should hold at once. The header then reads 4 of 3, with 1 over in words, an icon and a soft tint when it holds more. Nothing is blocked: a card can still go into a full column, and the line that says it moved adds how many it is over. The number is yours alone, kept on this device for each board, and nobody else sees it. It counts every card in the column, also while the board is filtered. The Done column is left out. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsSeveralTasks",
+      "type": "boolean",
+      "title": "Labs: Change several tasks",
+      "description": "Select more than one card or table row, then move them, hand them to someone or change their due date in one go. A small box shows on a card or row when you point at it or reach it with the keyboard; Shift with a click selects everything in between, X selects the card you are on, and Select tasks in the More menu is there for touch. The tasks are changed one after another with the board's own saves. A task that needs its own review, or that waits for unfinished work and would move further along, is left as it is and named, and so is one that someone changed meanwhile. Undo puts back only the tasks it changed that nobody has changed since. It never deletes anything, and nothing about the selection is kept. It is for people who can change the board. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "orgSettings": [

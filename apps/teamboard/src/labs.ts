@@ -12,6 +12,8 @@ export const SINCE_LAB = "labsSinceYou";
 export const LIST_LAB = "labsTasksFromList";
 /** Room in a column: how many cards a person wants a column to hold (columnRoom.ts, ColumnLimit.tsx). */
 export const COLUMN_LAB = "labsColumnRoom";
+/** Change several tasks: one change for the selected tasks (severalTasks.ts, SelectBar.tsx). */
+export const SEVERAL_LAB = "labsSeveralTasks";
 
 /** Whether one Labs switch is on in Board's settings. Anything but a plain `true` reads as off. */
 export function boardLab(settings: unknown, key: string): boolean {

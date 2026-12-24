@@ -34,7 +34,7 @@ import { useBoardMotion } from "./boardMotion";
 import { UNDO_MS, moveAnnouncement, planUndo, undoAnnouncement, undoLive, undoMessage } from "./undo";
 import type { UndoMove } from "./undo";
 import type { ListItem } from "./TasksFromList";
-import { keyIntent, stepIndex } from "./keys";
+import { isTyping, keyIntent, stepIndex } from "./keys";
 import { BlockedMoveDialog } from "./Blocked";
 import { applyKind, isDecision, reviewOverdue } from "./decisions";
 import type { KindFilter } from "./decisions";
@@ -47,6 +47,10 @@ import { SinceChip, SinceLine, SinceNotice, useSinceYou } from "./SinceYou";
 import { seenKey } from "./since";
 import { RoomCount, RoomPanel, useColumnRoom } from "./ColumnLimit";
 import { columnRoomKey, overBy, overNote } from "./columnRoom";
+import { PickBox, SelectBar, useSeveral } from "./SelectBar";
+import type { Several } from "./SelectBar";
+import { confirms, patchOf } from "./severalTasks";
+import type { Change } from "./severalTasks";
 
 type LazyComponent<P extends object> = ComponentType<P> & { preload(): void };
 function lazyPanel<P extends object>(load: () => Promise<ComponentType<P>>): LazyComponent<P> {
@@ -143,6 +147,7 @@ const FOCUS_COOLDOWN_MS = 250;
 const SEARCH_DEBOUNCE_THRESHOLD = 100;
 const SEARCH_DEBOUNCE_MS = 120;
 
+const NO_TASKS: Task[] = [];
 type ReadQuickAddDraft = () => { version: symbol; input: HTMLInputElement | null } | "composing" | undefined;
 
 /** The one row useListMotion follows when the filters open above the view, and the board's cards while another view shows. */
@@ -961,7 +966,36 @@ export function Board({ ctx }: { ctx: Ctx }) {
     void sync(true);
     return saved;
   };
+  /** Change several tasks (Labs): one of them, through the same saves as its own card. Throws when it was not saved or not confirmed. */
+  const changeOne = async (t: Task, change: Change, index?: number, label?: string | null): Promise<Task> => {
+    const now = latestBoard.current;
+    if (!now?.can.write || liveBoardApi.current !== api) throw new Error("The board is not ready. Try again in a moment.");
+    if (completing.current.has(t.id) || movingSharedCards.has(t.id) || reschedulingSharedCards.has(t.id)) throw Object.assign(new Error("Another change to it is still being saved."), { code: "conflict" });
+    const guard = change.kind === "move" ? movingSharedCards : change.kind === "due" ? reschedulingSharedCards : undefined;
+    guard?.add(t.id);
+    busy.current++;
+    try {
+      const saved = change.kind === "move"
+        ? await api.moveTask(t.id, { column: change.to, index, workflowRevision: now.board.reviewWorkflow?.revision })
+        : await api.updateTask(t.id, { ...patchOf(change, label), ...(now.board.personal ? {} : { base: t }) });
+      if (!confirms(saved, t, change)) throw new Error("Board could not confirm this change. Check the task before trying again.");
+      if (liveBoardApi.current !== api) return saved;
+      since.own(t, change.kind === "move" ? { ...t, column: change.to } : change.kind === "due" ? { ...t, due: saved.due } : { ...t, assignee: saved.assignee, assigneeLabel: saved.assigneeLabel });
+      if (change.kind === "move") {
+        setData((d) => (d ? { ...d, tasks: moveLocal(d.tasks, t.id, change.to, index) } : d));
+        setMilestones((ms) => adjustProgress(ms, t, change.to, boardDoneColumn(now.board)));
+      }
+      replaceTask(saved, { keepNewer: true });
+      return saved;
+    } finally { guard?.delete(t.id); busy.current--; }
+  };
   const say = (msg: string) => setAnnounce((p) => (p === msg ? `${msg}\u00a0` : msg));
+  const inOrder = useMemo(() => columns.flatMap((c) => groups[c.id] ?? []), [columns, groups]);
+  const several = useSeveral({ // Labs
+    on: labs.several && can.write, tasks: view === "timeline" ? NO_TASKS : inOrder, behind: () => stale.current, save: changeOne, say,
+    read: async () => { const was = latestBoard.current; await load(true); return latestBoard.current === was ? null : latestBoard.current; },
+    onEnd: (changed, failed) => { if (changed) void sync(true); if (failed) void load(true); else flush(); },
+  });
   // One surface (labs; BoardSurface.tsx): a card on the personal board can be the same object as a note and a sticky
   const surface = useBoardSurface({ scope: personal ? personalKey(ctx.workspace) : `org:${bare(ctx.workspace)}`, personal, data, setData, linkApi, openId, say });
   const currentChecks = (store: typeof checkStore) => !!store && liveBoardApi.current === api && checkScope.current === store;
@@ -1356,15 +1390,21 @@ export function Board({ ctx }: { ctx: Ctx }) {
   };
 
   // ---- keyboard: single keys while you are not typing (`keyIntent`), j and k through the tasks on screen
-  const kb = useRef({ canWrite: false, canUndo: false, blocked: false, view: "board" as ViewMode });
-  kb.current = { canWrite: can.write, canUndo: !!undo, blocked: !!openId || settingsOpen || helpOpen || shareOpen || !!moreMenu || !!msManager || !!held || !!labs.view || !!roomColumn || completion?.request.api === api, view };
+  const kb = useRef({ canWrite: false, canUndo: false, canSelect: false, selecting: false, blocked: false, view: "board" as ViewMode });
+  kb.current = { canWrite: can.write, canUndo: !!undo || !!several.result?.undo, canSelect: several.on && view !== "timeline", selecting: several.picking || !!several.run || several.selected.length > 0, blocked: !!several.menu || !!openId || settingsOpen || helpOpen || shareOpen || !!moreMenu || !!msManager || !!held || !!labs.view || !!roomColumn || completion?.request.api === api, view };
   const act = useRef<(i: string) => void>(() => {});
   act.current = (intent) => {
     if (intent === "search") { searchRef.current?.focus(); searchRef.current?.select(); }
     else if (intent === "create") startAdding(firstAddColumn);
     else if (intent === "view") chooseView(nextView(view));
     else if (intent === "filters") setFiltersOpen((o) => !o);
-    else if (intent === "undo") undoMove();
+    else if (intent === "undo") { if (undo) undoMove(); else void several.undo(); }
+    else if (intent === "clear") several.clear();
+    else if (intent === "select" || intent === "select-to") {
+      const id = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("[data-task]")?.dataset.task;
+      const task = shown.find((t) => t.id === id);
+      if (task) several.pick(task, intent === "select-to");
+    }
     else if (intent === "help") setHelpOpen(true);
     else if (intent === "edit") {
       // e opens the focused card's sheet, where its fields are edited; with nothing focused it does nothing
@@ -1382,7 +1422,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     const onKey = (e: KeyboardEvent) => {
       const k = kb.current;
       if (k.blocked || e.defaultPrevented) return;
-      const intent = keyIntent(e, e.target as HTMLElement | null, k);
+      const intent = k.selecting && e.key === "Escape" && !isTyping(e.target as HTMLElement | null) ? "clear" : keyIntent(e, e.target as HTMLElement | null, k);
       if (!intent) return;
       e.preventDefault();
       act.current(intent);
@@ -1588,6 +1628,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           {labs.walk && data && tasks.length > 0 && <MenuItem icon="play" onClick={() => { closeMore(); labs.show("walk"); }}>Walk the board</MenuItem>}
           {labs.room && data && !personal && <MenuItem icon="users" onClick={() => { closeMore(); labs.show("room"); }}>Who has room</MenuItem>}
           {labs.list && data && can.write && <MenuItem icon="list" onClick={() => { closeMore(); if (!keepPendingAdd()) labs.show("list"); }}>Add from a list</MenuItem>}
+          {several.on && tasks.length > 0 && view !== "timeline" && <MenuItem icon="check" onClick={() => { closeMore(); several.begin(); }}>Select tasks</MenuItem>}
           {canConfigure && <MenuItem icon="gear" onClick={() => { closeMore(); setSettingsOpen(true); }}>Board settings</MenuItem>}
           {!personal && <MenuItem icon="mail" onClick={() => { closeMore(); setMentionsOpen(true); }}>Mentions</MenuItem>}
           <MenuItem icon="keyboard" shortcut="?" onClick={() => { closeMore(); setHelpOpen(true); }}>Keyboard shortcuts</MenuItem>
@@ -1620,7 +1661,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       {data && !empty && <div ref={viewArea} class="tb-view">
       {view === "table" && (
         <TableView doneColumn={doneColumn} tasks={shown} columns={columns} defs={shownDefs} people={people} today={today} sort={sort} canWrite={can.write} selected={openId}
-          view={shownBy} filtered={filtering} total={tasks.length} milestones={milestones} personal={personal} alsoOn={surface.alsoOn} since={sinceOnly} onSort={chooseSort} onOpen={(t) => setOpenId(t.id)} onStatus={(t, c) => void doMove(t.id, c)}
+          view={shownBy} filtered={filtering} total={tasks.length} milestones={milestones} personal={personal} alsoOn={surface.alsoOn} since={sinceOnly} several={several} onSort={chooseSort} onOpen={(t) => setOpenId(t.id)} onStatus={(t, c) => void doMove(t.id, c)}
           addSlot={adding !== null ? <div class="tv-add"><QuickAdd draftProbe={quickAddDraft} column={columns.find((c) => c.id === adding)?.name ?? "the first column"} defs={requiredDefs} people={people} agents={allAgents} meId={meId} onSubmit={(t, v) => quickAdd(adding, t, v)} onClose={() => setAdding(null)} /></div> : undefined} />
       )}
 
@@ -1642,7 +1683,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       {view === "board" && (
         <div ref={colsRef} class="tb-cols" role="list" aria-label="Board columns" data-mini-region="columns" data-mini-region-label="Board columns" onScroll={colsCue}>
           {columns.map((c) => (
-            <ColumnView key={c.id} draftProbe={quickAddDraft} column={c} completed={c.id === doneColumn} tasks={groups[c.id] ?? []} total={(totalByColumn[c.id] ?? []).length} alsoOn={surface.alsoOn} quietDays={quiet.days} since={sinceOnly}
+            <ColumnView key={c.id} draftProbe={quickAddDraft} column={c} completed={c.id === doneColumn} tasks={groups[c.id] ?? []} total={(totalByColumn[c.id] ?? []).length} alsoOn={surface.alsoOn} quietDays={quiet.days} since={sinceOnly} several={several}
               roomOffered={room.offered(c.id)} room={room.of(c.id)} roomOpen={roomColumn?.id === c.id} onRoom={(opener) => setRoomAt((r) => (r ? null : { column: c.id, opener }))}
               heads={heads} cardDefs={cardDefs} people={people} msTitles={msTitles} personal={personal} requiredDefs={requiredDefs} agents={allAgents} meId={meId}
               filtered={filtering} nothingMatches={nothingMatches} today={today} selected={openId} drag={drag} dropIndex={dropAt?.column === c.id ? dropAt.index : null}
@@ -1852,7 +1893,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
             void applyMove(held.id, held.column, held.at, true, true);
           } : undefined} />
       )}
-      {helpOpen && <ShortcutsDialog canWrite={can.write} onClose={() => setHelpOpen(false)} />}
+      {helpOpen && <ShortcutsDialog canWrite={can.write} select={several.on} onClose={() => setHelpOpen(false)} />}
       {data && shareOpen && !personal && (
         <ShareDialog api={api} board={data.board} shown={snapshotTasks} total={tasks.length} view={view === "table" ? "table" : "board"} onClose={() => setShareOpen(false)}
           scope={{ workspaceId: data.board.workspaceId || bare(ctx.workspace), projectId: data.board.projectId || bare(ctx.project) || undefined }}
@@ -1865,6 +1906,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
             ...(effMs === "none" ? { milestone: "none" as const } : msSel ? { milestone: { id: msSel.id, title: msSel.title } } : {}),
           }} />
       )}
+      {data && <SelectBar several={several} board={data.board} people={people} meId={meId} personal={personal} />}
       {undo && (
         <div class="tb-undo" role="group" aria-label="Undo move" key={undo.expires}>
           <span class="tb-undo-msg">{undoMessage(undo)}{undoOver > 0 && ` · ${undoOver} over`}<span class="muted"> · {undo.title}</span></span>
@@ -1887,6 +1929,8 @@ function ColumnView(p: {
   quietDays: ReadonlyMap<string, number>;
   /** Since you last looked (Labs): a few words by task id while only those cards are shown. */
   since: ReadonlyMap<string, string> | null;
+  /** Change several tasks (Labs): the selection. */
+  several: Several;
   /** Room in a column (Labs): whether this one can have a number, and the number. */
   roomOffered: boolean; room: number | null; roomOpen: boolean; onRoom: (opener: HTMLElement) => void;
   canWrite: boolean; allowAdd: boolean; adding: boolean; onAdd: () => void; onCloseAdd: () => void; onQuickAdd: (title: string, values: FieldValues) => Promise<boolean>;
@@ -1900,7 +1944,7 @@ function ColumnView(p: {
     const head = p.heads.get(t.id);
     if (head) items.push(<div key={`g-${head.key}`} class="grp-h" data-flip-key={`group:${p.column.id}:${head.key}`}><span>{head.label}</span><span class="num">{head.tasks.length}</span></div>);
     if (!dragged) { if (p.dropIndex === k) items.push(line); k++; }
-    items.push(<Card key={t.id} task={t} completed={p.completed} alsoOn={p.alsoOn(t.id)} quietDays={p.quietDays.get(t.id)} since={p.since?.get(t.id)} cardDefs={p.cardDefs} people={p.people} today={p.today} milestone={t.milestoneId ? p.msTitles.get(t.milestoneId) ?? null : null} personal={p.personal} selected={p.selected === t.id} dragging={dragged} canWrite={p.canWrite} onOpen={p.onOpen} onRun={p.onRun} onDragStart={p.onDragStart} onDragEnd={p.onDragEnd} onKey={p.onKey} />);
+    items.push(<Card key={t.id} task={t} completed={p.completed} alsoOn={p.alsoOn(t.id)} quietDays={p.quietDays.get(t.id)} since={p.since?.get(t.id)} several={p.several} cardDefs={p.cardDefs} people={p.people} today={p.today} milestone={t.milestoneId ? p.msTitles.get(t.milestoneId) ?? null : null} personal={p.personal} selected={p.selected === t.id} dragging={dragged} canWrite={p.canWrite} onOpen={p.onOpen} onRun={p.onRun} onDragStart={p.onDragStart} onDragEnd={p.onDragEnd} onKey={p.onKey} />);
   }
   if (p.dropIndex !== null && p.dropIndex >= k) items.push(line);
   // Cards hidden past the top or bottom of a full column fade at that edge (CSS), instead of being sliced through a line of text.
@@ -2029,8 +2073,8 @@ function QuickAdd({ column, defs, people, agents, meId, onSubmit, onClose, draft
   );
 }
 
-function Card({ task, completed, alsoOn = "", quietDays, since, cardDefs, people, today, milestone, personal, selected, dragging, canWrite, onOpen, onRun, onDragStart, onDragEnd, onKey }: {
-  task: Task; completed: boolean; alsoOn?: string; quietDays: number | undefined; since: string | undefined; cardDefs: FieldDef[]; people: Person[]; today: string; milestone: string | null; personal: boolean; selected: boolean; dragging: boolean; canWrite: boolean;
+function Card({ task, completed, alsoOn = "", quietDays, since, several, cardDefs, people, today, milestone, personal, selected, dragging, canWrite, onOpen, onRun, onDragStart, onDragEnd, onKey }: {
+  task: Task; completed: boolean; alsoOn?: string; quietDays: number | undefined; since: string | undefined; several: Several; cardDefs: FieldDef[]; people: Person[]; today: string; milestone: string | null; personal: boolean; selected: boolean; dragging: boolean; canWrite: boolean;
   onOpen: (t: Task) => void; onRun: (t: Task) => void; onDragStart: (e: DragEvent, t: Task) => void; onDragEnd: () => void; onKey: (e: KeyboardEvent, t: Task) => void;
 }) {
   const due = completed ? null : dueInfo(task.due, today);
@@ -2044,10 +2088,11 @@ function Card({ task, completed, alsoOn = "", quietDays, since, cardDefs, people
   const hasLabels = labels.length > 0 || blockedByServer(task) || highRisk || isDecision(task);
   const hasFields = cardDefs.some((d) => !isEmptyValue(task.fields?.[d.id]));
   return (
-    <div class={`task-wrap${dragging ? " dragging" : ""}`} data-flip-key={task.id}>
+    <div class={`task-wrap${dragging ? " dragging" : ""}${several.on ? " can-pick" : ""}`} data-picked={several.has(task.id) ? "" : undefined} data-picking={several.picking || several.selected.length > 0 ? "" : undefined} data-flip-key={task.id}>
     <button type="button" class={`task${selected ? " sel" : ""}${since ? " lit" : ""}${dragging ? " dragging" : ""}`} data-task={task.id} draggable={canWrite}
       aria-keyshortcuts={canWrite ? "Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown" : undefined}
-      onClick={() => onOpen(task)} onDragStart={(e) => onDragStart(e, task)} onDragEnd={onDragEnd} onKeyDown={(e) => onKey(e, task)}>
+      aria-pressed={several.picking ? several.has(task.id) : undefined}
+      onClick={(e) => { if (!several.took(task, e)) onOpen(task); }} onDragStart={(e) => onDragStart(e, task)} onDragEnd={onDragEnd} onKeyDown={(e) => onKey(e, task)}>
       <span class="t-title" id={titleId}>{task.title}</span>
       {/* Labels and card fields share one wrapping row, so a short card does not spend a line on each chip. */}
       {(hasLabels || hasFields) && <span class="t-chips">
@@ -2071,6 +2116,7 @@ function Card({ task, completed, alsoOn = "", quietDays, since, cardDefs, people
         </span>}
       </span>}
     </button>
+    <PickBox several={several} task={task} />
     {isBotTask(task) && <BotRun taskId={task.id} />}
     <button type="button" class="t-run" aria-label={gate === "open" ? (!personal && assignedUserId(task) ? "Plan with Agent" : "Run with Agent") : "Approval needed before running with Agent"} aria-describedby={titleId}
       title={gate === "open" ? (!personal && assignedUserId(task) ? "Plan with Agent" : "Run with Agent") : gate === "pending" ? "Approval pending" : "Needs approval before an agent runs it"} onClick={() => onRun(task)}>
