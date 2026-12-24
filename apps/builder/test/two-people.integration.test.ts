@@ -44,6 +44,17 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Asha shows an app, Ben says what he thi
     expect(asha.answers(first.key)).toMatchObject([{ number: 2, version: second.version }]);
     expect(asha.comments(first.key)).toHaveLength(1);
 
+    // Ben suggests a version of it from his own copy. Asha can open it and use it; Vic can open it and not say that it is used.
+    await ben.show({ projectId: "b-1", name: "Habits", about: "", number: 2, question: "Bigger title", page: { header, html: html(3) }, of: { app: second.key, number: second.number, version: second.version } });
+    const idea = await until("Ben's version at Asha's", () => asha.suggested(second.key)[0]);
+    expect(idea).toMatchObject({ by: "Ben", question: "Bigger title", of: { app: second.key, number: 2 } });
+    expect((await asha.page(idea)).html).toContain(body(3));
+    await vic.setUsed(idea, 3);
+    await asha.setUsed(idea, 3);
+    expect((await until("the word at Ben's", () => ben.list().find((a) => a.key === idea.key)?.used)).number).toBe(3);
+    await ben.takeBack(idea.key);
+    await until("Ben's version to be gone", () => asha.suggested(second.key).length === 0);
+
     await asha.takeBack(first.key);
     await until("it to be gone at Ben's", () => ben.list().length === 0);
     await expect(ben.page(second)).rejects.toThrow();

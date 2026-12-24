@@ -83,6 +83,8 @@ function findDocument(tab: Tab | null | undefined, page?: ShellPage): string {
 const DEFAULT_READER: ReaderPrefs = { font: "serif", size: 19, theme: "light" };
 const LazyPacketSendChecks = lazyModule(() => import("./PacketSendChecks").then((m) => m.PacketSendChecks));
 const LazyMarkupLayer = lazyModule(() => import("../markup/MarkupLayer").then((m) => m.MarkupLayer));
+const LazyGuideBar = lazyModule(() => import("../guide/GuideBar").then((m) => m.GuideBar));
+const LazyGuideEditor = lazyModule(() => import("../guide/GuideEditor").then((m) => m.GuideEditor));
 const LazyPacketDialog = lazyModule(() => import("./PacketDialog").then((m) => m.PacketDialog));
 const LazyWalkthroughBar = lazyModule(() => import("./Walkthrough").then((m) => m.WalkthroughBar));
 const LazyWalkthroughDialog = lazyModule(() => import("./Walkthrough").then((m) => m.WalkthroughDialog));
@@ -114,6 +116,9 @@ import { FrameRefusedNote } from "./FrameRefusedNote";
 import { frameRefusedOn, openRefusedOutside, refusedFor } from "../frameRefused";
 import { crashedAgain } from "../core/pageFailure";
 import { blockedTabs, blockFor } from "../orgPolicy";
+import { waitingHere } from "../sitesWait";
+import { startSitesWait } from "../sitesWaitLive";
+import { SiteWaitCard } from "./SiteWaitCard";
 import { Popup, SiteTile, anchorBelow, titleOf } from "./common";
 import { focusPageSearch } from "./pageSearch";
 import { useRecentTabs } from "./useRecentTabs";
@@ -127,6 +132,7 @@ import { RegionLasso } from "./RegionLasso";
 import { startRegionLasso } from "../regionLasso";
 import { canLassoRegion } from "../core/regionLasso";
 import { markUp, markupOn } from "../markup/door";
+import { guideBegun, guideOn, makeGuide } from "../guide/door";
 import { TabStrip } from "./TabStrip";
 import { EngineItems, EngineProgress } from "./EngineControl";
 import { HolePanel, HolePiece, holeLabel } from "./ExtHole";
@@ -449,7 +455,9 @@ export function Main() {
     else startDrafts.current.delete(current.id);
   };
   const info = activeShellPage.value;
-  const rd = activeReader.value;
+  // Sites that wait while you focus (Labs): the card stands in place of the page, its Reader included.
+  const waits = waitingHere.value;
+  const rd = waits ? undefined : activeReader.value;
   const readerLoadingStatus = rd?.state === "loading" ? "Simplifying the page" : "";
   const internal = tab ? internalPage(tab.url) : null;
   // The web, rewritten for you (Labs): the tab's rewrite of this very article, in memory only; never on a private tab.
@@ -469,7 +477,7 @@ export function Main() {
   const blockedInfo = activeBlocked.value;
   const warnedInfo = activeWarned.value;
   const stopped = !!blockedInfo || !!warnedInfo;
-  const covered = !!internal || !!rd;
+  const covered = !!internal || !!rd || !!waits;
   const engInfo = activeEngine.value;
   const canTables = !stopped && canTakeTables(tab, info, engInfo);
   const siteSearchLabel = !stopped && canAddSite(tab) ? siteMenuLabel(tab.url) : undefined;
@@ -510,12 +518,13 @@ export function Main() {
     stops.push(startSiteZoom());
     stops.push(startSiteCards());
     stops.push(startPendingSwitches());
+    stops.push(startSitesWait());
     stops.push(startExtHole());
     stops.push(onSidebar((visible) => { shellSidebar.value = visible; }));
     markMounted(); // hand-offs (subscribed in main.tsx, before the handshake) apply from here on
     stops.push(startSidebarPublisher());
     registerSidebarCommands();
-    stops.push(effect(() => { cover.value = !!(activeTab.value && (isInternal(activeTab.value.url) || activeReader.value)); }));
+    stops.push(effect(() => { cover.value = !!(activeTab.value && (isInternal(activeTab.value.url) || activeReader.value || waitingHere.value)); }));
     let lastTitle = "";
     let lastSub = "";
     stops.push(effect(() => {
@@ -1333,7 +1342,7 @@ export function Main() {
   const toolbarInput: ToolbarInput = {
     tabId: tab?.id ?? null,
     url: tab?.url ?? "", title: tab?.title ?? "", isPrivate: !!tab?.private, agentHeld: !!tab?.agent, agentDriving, web, agentStorage: agentStorageSite,
-    color: info?.color,
+    color: waits ? undefined : info?.color,
     canBack: info?.canBack, canForward: info?.canForward, loading: !!info?.loading,
     engineBadge: badge?.label, engineName: shortName(engInfo), tabCount: summary.visibleNonPrivateCount + (tab && !tab.peek && !tab.snoozedUntil && tab.private ? 1 : 0),
     bookmarked: !!bookmarked, waitsToBeRead: toRead, reader: rd ? (rd.state === "ready" ? "ready" : "loading") : "off", zoom: zoomed,
@@ -1347,6 +1356,7 @@ export function Main() {
     lassoRegion: !!tab && canLassoRegion(tab),
     followSite: canFollow(tab),
     markPage: markupOn.value && mode.value !== "iframe" && !!tab && canLassoRegion(tab),
+    makeGuide: guideOn.value && mode.value !== "iframe" && !!tab && canLassoRegion(tab),
     tables: canTables,
     siteSearch: siteSearchLabel,
     canSnooze: !!tab && !tab.agent && !tab.private,
@@ -1480,6 +1490,7 @@ export function Main() {
         case "menu:designPick": if (tab && canPointOut) void pointOut(tab.id); break;
         case "menu:lassoRegion": if (tab && canLassoRegion(tab)) void startRegionLasso(tab.id); break;
         case "menu:markPage": if (tab) markUp(tab.id); break;
+        case "menu:makeGuide": if (tab) makeGuide(tab.id); break;
         case TABLES_ITEM: if (tab && canTables) tablesTab.value = tab.id; break;
         case SITE_SEARCH_ITEM: if (tab && siteSearchLabel) siteSearchPanel.value = { view: "page", tabId: tab.id }; break;
         case KEPT_ABOUT_ITEM: if (tab) openKeptAbout(tab.id); break;
@@ -1704,6 +1715,7 @@ export function Main() {
       {perm && perm.kind === "permission" && <PermissionBar key={perm.requestId} prompt={perm} extra={waiting.length - 1} privateTab={!!tab?.private} profile={tab?.profile} canRemember={!tab?.private && !tab?.agent} tab={tab ?? undefined} evalPage={tab ? (script) => evalIn(tab.id, script) : undefined} anchorPage={tab ? (a) => anchorIn(tab.id, a) : undefined} />}
       {fileAsk && fileAsk.kind === "file" && <FileBar key={fileAsk.requestId} prompt={fileAsk} host={tabHost} anchored={!perm} tab={tab ?? undefined} evalPage={tab ? (script) => evalIn(tab.id, script) : undefined} anchorPage={tab ? (a) => anchorIn(tab.id, a) : undefined} />}
 
+      {guideOn.value && guideBegun.value && <LazyGuideBar />}
       <div class={`br-card ${tab?.peek ? "br-peek" : ""} ${mode.value === "native" ? "native" : ""} ${agentDriving ? "agent" : tab?.agent ? "agent-held" : ""}`} data-mini-region="off">
         {tab?.peek && <PeekBar tab={tab} />}
         <main class="br-page" ref={setContainer} data-fill-width={tab?.peek || agentDriving || tab?.agent ? undefined : ""}>
@@ -1769,6 +1781,7 @@ export function Main() {
               {checkingPersonalTab && <span role="status" style={{ display: "block" }}>Checking the new Personal tab…</span>}
             </PageNote>
           )}
+          {waits && tab && <SiteWaitCard key={tab.id} tab={tab} wait={waits} onError={toastErr} />}
           {blockedInfo && web && !covered && tab && (
             <BlockedNote blocked={blockedInfo} agent={!!tab.agent} onOpen={(u) => void navigate(tab.id, u).catch(toastErr)} />
           )}
@@ -1791,6 +1804,7 @@ export function Main() {
           {info?.elsewhere && web && !covered && tab && <PageNote icon="split" title="This tab is open in another Browser view" action={{ label: "Show it here", run: () => void takePage(tab.id) }}>A page can only be shown once. Move it here to use it in this view.</PageNote>}
           {!tab && <StartPage privateTab={false} onOpen={(u) => goFromStart(null, u)} />}
           {markupOn.value && <LazyMarkupLayer />}
+          {guideOn.value && guideBegun.value && <LazyGuideEditor />}
         </main>
         {recent.view}
         <div class="quiet-toasts" aria-live="polite">
@@ -1913,6 +1927,7 @@ export function Main() {
             {canComparePages && <MenuItem icon="columns" onClick={() => { setMenu(null); void openCompare().catch(toastErr); }}>Compare pages…</MenuItem>}
             {tab && canLassoRegion(tab) && <MenuItem icon="window" onClick={() => { setMenu(null); void startRegionLasso(tab.id); }}>Select part of the page…</MenuItem>}
             {tab && mode.value !== "iframe" && markupOn.value && canLassoRegion(tab) && <MenuItem icon="image" onClick={() => { setMenu(null); markUp(tab.id); }}>Take a picture of this page…</MenuItem>}
+            {tab && mode.value !== "iframe" && guideOn.value && canLassoRegion(tab) && <MenuItem icon="list" onClick={() => { setMenu(null); makeGuide(tab.id); }}>Make a how-to guide…</MenuItem>}
             {tab && canTables && <MenuItem icon="grid" onClick={() => { setMenu(null); tablesTab.value = tab.id; }}>{TABLES_LABEL}</MenuItem>}
             {tab && siteSearchLabel && <MenuItem icon="search" onClick={() => { setMenu(null); siteSearchPanel.value = { view: "page", tabId: tab.id }; }}>{siteSearchLabel}</MenuItem>}
             {web && tab && <PageActions tabId={tab.id} onDone={() => setMenu(null)} />}

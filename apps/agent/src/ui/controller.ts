@@ -82,6 +82,7 @@ import { AgentStore, K, QUEUED_FRESH_MS, convSummary, runSummary, sha256Hex, tit
 import { editTranscript } from "../core/reviewed-edit";
 import { BRING_WORDS, bringChat } from "../core/chatBring";
 import { readChatWithRuns } from "../core/recall";
+import { dropAnswer, dropChatAnswers, keepAnswer, keptWords, readKeptAnswers, type KeptAnswer } from "../core/kept-answers";
 import { BUILTIN_TEMPLATES, UI_SLASH_COMMANDS, parseGoalCommand, savedPrompt, savedPromptOf } from "../core/templates";
 import { stableStringify } from "../core/stall";
 import { CHAT_PRESETS, type ChatMode } from "../core/chat-mode";
@@ -220,6 +221,8 @@ const ADMITTED_SEND = "A run had already started on this message, so it may have
 
 /** The person's own prompt templates (this app's storage for the person). */
 const TEMPLATES_KEY = "ui:promptTemplates";
+/** The answers the person kept (core/kept-answers.ts). */
+const KEPT_ANSWERS_KEY = "ui:keptAnswers";
 const MAX_TEMPLATES = 50;
 const MAX_PINS = 20;
 const MAX_RULES = 100;
@@ -1225,6 +1228,7 @@ export class Controller {
     // here, as soon as the chats are listed; its watcher is fetched now, apart from the view's own code.
     const bgBoot = Promise.allSettled([
       this.loadTemplates(),
+      this.loadKeptAnswers(),
       this.setups.load(),
       this.startSchedules(),
       this.startMail().catch((e: unknown) => console.warn("[agent] bots' mail did not start", e)),
@@ -3335,6 +3339,8 @@ export class Controller {
     // Stain (labs): the chat's kept washes and vouches go with it, from storage too (lab on or off).
     this.stainKeptStore.update((l) => forgetStainKeptChat(l, id));
     this.set({ stainKept: this.stainKeptStore.list });
+    // Its kept answers go too: their first words must not outlast it.
+    void this.changeKeptAnswers((l) => dropChatAnswers(l, id)).catch((e: unknown) => console.warn("[agent] a deleted chat's kept answers could not be removed", e));
   }
 
   // ---------------------------------------------------------------- the chat list (H1c)
@@ -8698,6 +8704,69 @@ export class Controller {
     const prompt = savedPrompt(text, taken);
     await this.saveTemplate(prompt);
     return prompt.name;
+  }
+
+  /** Remove a saved prompt, with Undo: it comes back as it was, in its place in the "/" list. */
+  async removePrompt(id: string): Promise<void> {
+    const at = this.state.templates.findIndex((t) => t.id === id);
+    const was = this.state.templates[at];
+    if (!was) return;
+    await this.deleteTemplate(id);
+    this.offerUndo("Removed from saved prompts", async () => {
+      if (this.state.templates.some((t) => t.name === was.name)) throw new Error("Another prompt has that name now, so this one was not put back.");
+      const templates = [...this.state.templates.slice(0, at), was, ...this.state.templates.slice(at)];
+      await this.mini.kv.set(TEMPLATES_KEY, templates.filter((t) => !t.id.startsWith("file:")));
+      this.set({ templates });
+    });
+  }
+
+  // ---------------------------------------------------------------- kept answers (core/kept-answers.ts)
+
+  private undoCount = 0;
+  private offerUndo(text: string, undo: () => Promise<void>) {
+    this.set({ undoNote: { id: ++this.undoCount, text, undo } });
+  }
+
+  private async loadKeptAnswers(): Promise<void> {
+    try {
+      this.set({ keptAnswers: readKeptAnswers(await this.mini.kv.get<unknown>(KEPT_ANSWERS_KEY)) });
+    } catch { /* The list is read again before it is changed. */ }
+  }
+
+  private keptWork: Promise<unknown> = Promise.resolve();
+  /** One change at a time, each on the list as stored now: another window of the Agent may have changed it. */
+  private changeKeptAnswers(change: (list: KeptAnswer[]) => KeptAnswer[]): Promise<void> {
+    const work = this.keptWork.catch(() => {}).then(async () => {
+      const was = readKeptAnswers(await this.mini.kv.get<unknown>(KEPT_ANSWERS_KEY));
+      const next = change(was);
+      if (next.length !== was.length) await this.mini.kv.set(KEPT_ANSWERS_KEY, next);
+      this.set({ keptAnswers: next });
+    });
+    this.keptWork = work;
+    return work;
+  }
+
+  /** Mark an answer of the open chat to find it again under Kept in the chat list. */
+  async keepAnswer(item: string, plain: string): Promise<void> {
+    const chat = this.state.conv?.id;
+    if (!chat) throw new Error("Open the chat first.");
+    await this.changeKeptAnswers((l) => keepAnswer(l, { chat, item, text: keptWords(plain), at: Date.now() }));
+  }
+
+  /** Take the mark off, with Undo. The answer stays in its chat. */
+  async unkeepAnswer(k: Pick<KeptAnswer, "chat" | "item">): Promise<void> {
+    const was = this.state.keptAnswers?.find((x) => x.chat === k.chat && x.item === k.item);
+    if (!was) return;
+    await this.changeKeptAnswers((l) => dropAnswer(l, was));
+    const { chat, item, text, at } = was;
+    this.offerUndo("Removed from kept answers", () => this.changeKeptAnswers((l) => keepAnswer(l, { chat, item, text, at })));
+  }
+
+  /** Open the chat a kept answer is in; the thread then scrolls to it (Chat.tsx). */
+  async openKeptAnswer(k: Pick<KeptAnswer, "chat" | "item">): Promise<void> {
+    if (!this.state.convs.some((x) => x.id === k.chat)) throw new Error("That chat is no longer here.");
+    if (this.state.conv?.id !== k.chat && !(await this.open(k.chat))) return;
+    this.set({ keptOpen: { chat: k.chat, item: k.item } });
   }
 
   async deleteTemplate(id: string): Promise<void> {
