@@ -172,13 +172,14 @@ export function makeCommitHost(ed: () => EditorSide): CommitHost {
   const pathsNow = () => state.all.filter((c) => c.kind !== "repo").map((c) => c.path);
   /** When git last wrote a message down (0: never); null in a linked worktree, which has no folder of git's here. */
   const wroteAt = async (): Promise<number | null> => { const l = await fsx.list(".git").catch(() => null); return l?.length ? l.find((e) => e.name === "COMMIT_EDITMSG")?.mtime ?? 0 : null; };
-  /** How the changed files read when the check had said no. */
-  let sealed: Marks = new Map();
+  /** Which files were changed when the check had said no, and how they read. */
+  let sealed: { marks: Marks; paths: string } = { marks: new Map(), paths: "" };
+  const seal = async (): Promise<Marks> => { const marks = await marksOf(pathsNow()); sealed = { marks, paths: pathsNow().join("\n") }; return marks; };
   const sinceStopped = async (at: number) => {
     const said = state.said, stopped = said?.stopped;
     if (!stopped || stopped.since || state.busy) return;
-    const now = await marksOf(pathsNow());
-    if (live(at) && state.said === said && (movedBetween(sealed, now).length || movedBetween(now, sealed).length)) tell({ said: { ...said, stopped: { ...stopped, since: true } } });
+    const now = await marksOf(pathsNow()), moved = pathsNow().join("\n") !== sealed.paths || movedBetween(sealed.marks, now).some((p) => sealed.marks.has(p));
+    if (moved && live(at) && state.said === said) tell({ said: { ...said, stopped: { ...stopped, since: true } } });
   };
 
   const look = (now = false): Promise<void> => {
@@ -304,7 +305,7 @@ export function makeCommitHost(ed: () => EditorSide): CommitHost {
         tell({ busy: "committing" });
         const before = await marksOf(pathsNow()), told = await wroteAt(), known = new Set(pathsNow());
         /** What reads otherwise than before the check ran. */
-        const byCheck = async () => { const now = await marksOf(pathsNow()); sealed = now; return movedBetween(before, now).filter((p) => before.has(p) || !known.has(p)); };
+        const byCheck = async () => movedBetween(before, await seal()).filter((p) => before.has(p) || !known.has(p));
         const fresh = new Set(s.changes.filter((c) => c.staged === "no").flatMap((c) => c.paths)), added = plan.add.filter((p) => fresh.has(p));
         const takeOut = () => (added.length ? quiet(mini.git.unstage({ repo: s.repo, paths: added })) : undefined);
         let short: string;
