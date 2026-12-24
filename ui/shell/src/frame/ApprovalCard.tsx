@@ -316,6 +316,27 @@ function StainValues({ card, swap, kept, copies, places }: { card: ApprovalCard;
 }
 
 /**
+ * What a call that is asked every time will do (`card.facts`, CONTRACT § 4.2): the lists side by side, each line whole, and the
+ * sentences under them. Shared with the Requests page, so the person reads the same thing wherever they answer.
+ */
+export function CardFacts({ card }: { card: Pick<ApprovalCard, "facts" | "factNotes"> }) {
+  if (!card.facts?.length) return null;
+  return (
+    <div class="ac-facts">
+      <div class="ac-lists">
+        {card.facts.map((f) => (
+          <section key={f.title} aria-label={f.title}>
+            <h4>{f.title}</h4>
+            <ul>{f.lines.map((l, i) => <li key={i}>{l}</li>)}{f.more ? <li class="ac-more">and {f.more} more</li> : null}</ul>
+          </section>
+        ))}
+      </div>
+      {card.factNotes?.map((n) => <p key={n}>{n}</p>)}
+    </div>
+  );
+}
+
+/**
  * The card's body: who and risk, the because line, the four cells, the preview, and what the flags mean. `refusal` is the plain
  * words for a decision the host just refused (`decideRefusal`), said on the card above the buttons it left. `swap`: "Send to my
  * address instead" under the marked values (`StainValues`). `kept`: "See what Stain kept" under them (Labs Stain on).
@@ -346,6 +367,7 @@ export function ApprovalCardBody({ card, extra, refusal, swap, kept, copies, pla
         {saysCost(card) && <Cell term="Cost" c={card.cost} />}
         <Cell term="Undo" c={card.undo} undo={card.undo} />
       </dl>
+      <CardFacts card={card} />
       {card.blocked && <div class="ac-note danger" role="note">{card.blocked}</div>}
       {card.flags.map((f) => [f, flagNote(card, f)] as const).filter(([, note]) => note).map(([f, note]) => f === "stained"
         ? (
