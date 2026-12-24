@@ -48,7 +48,7 @@
 .vn-dim { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 .vn-foot { flex: none; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2) var(--sp-3) var(--sp-3); border-top: 1px solid var(--hair); }
 .vn-foot > .btn { align-self: stretch; justify-content: center; }
-.vn-quiet { margin-inline-start: calc(-1 * var(--sp-15)); flex-wrap: nowrap; white-space: nowrap; }
+.vn-quiet { margin-inline-start: calc(-1 * var(--sp-15)); white-space: nowrap; }
 .vn-quiet .btn { padding-inline: var(--sp-15); }
 .vn-quiet select.inp { box-shadow: none; background-color: transparent; font-size: var(--fs-sm); }
 .vn-quiet select.inp:hover { background-color: var(--hover); }
@@ -57,13 +57,13 @@
 .vn-other > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* The page's own view would cover a notice in the middle: while the panel is open, notices stand in it. */
-.br-card:has(> .vn) > .quiet-toasts { left: auto; inset-inline-end: var(--sp-2); width: calc(var(--vn-size) - var(--sp-4)); transform: none; bottom: var(--sp-12); }
+.br-card:has(> .vn) > .quiet-toasts { left: auto; inset-inline-end: var(--sp-2); width: calc(var(--vn-size) - var(--sp-4)); transform: none; bottom: 104px; }
 
 @media (max-width: 640px) {
   .br-card:has(> .vn) { --vn-size: 0px; padding-block-end: var(--vn-high); }
   .vn { inset-block: auto 0; inset-inline: 0; width: auto; height: var(--vn-high); border-inline-start: 0; border-top: 1px solid var(--hair); overflow: auto; }
   .vn-list, .vn-none { flex: none; overflow: visible; }
-  .br-card:has(> .vn) > .quiet-toasts { width: calc(100% - var(--sp-4)); bottom: var(--sp-2); }
+  .br-card:has(> .vn) > .quiet-toasts { width: calc(100% - var(--sp-4)); }
   .vn-foot { position: sticky; bottom: 0; background: var(--side); margin-top: auto; }
 }
 @media (prefers-reduced-motion: reduce) { .vn-gone { transition: none; } .vn-stamp { animation: none; } }
