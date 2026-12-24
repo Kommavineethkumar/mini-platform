@@ -1028,12 +1028,24 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .md-lang { font-size: var(--fs-micro); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
 .diff-card, .plan-card, .review-card, .subagent-card { margin: var(--sp-2) 0; border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); overflow: hidden; }
 .diff-head { display: flex; align-items: center; gap: var(--sp-2); min-height: 32px; padding: 0 var(--sp-25); background: var(--wash); border-bottom: 1px solid var(--hair); font-size: var(--fs-meta); color: var(--ink2); }
+/* The counts are coloured words here: the rows' wash made a tight tinted box round each. */
+.diff-head > :is(.diff-add, .diff-del) { background: none; }
 .diff-path { flex: 1; min-width: 0; font-family: ui-monospace, "SF Mono", Menlo, monospace; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .diff-scroll { max-height: 360px; overflow: auto; }
 .diff-table { width: 100%; border-collapse: collapse; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: calc(11.5px * var(--text-scale)); line-height: 1.5; }
 .diff-table td { padding: 0 var(--sp-2); white-space: pre; vertical-align: top; }
-.diff-table td:first-child, .diff-table .ln { width: 1%; color: var(--faint); text-align: right; user-select: none; }
+/* Not a hunk's header, one cell over the three columns: right-aligned, it stood past the edge of a wide diff. */
+.diff-table td:first-child:not([colspan]), .diff-table .ln { width: 1%; color: var(--faint); text-align: right; user-select: none; }
 .diff-add { background: var(--ok-wash); color: var(--ok-ink); }
+/* Changes you can comment on and stage: the line numbers and "Stage hunk" are buttons drawn as the text they are. */
+.diff-no, .diff-hunk-act { margin: 0; padding: 0; border: 0; border-radius: var(--r-2xs); background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.diff-no { width: 100%; text-align: right; }
+.diff-hunk-act { margin-inline-start: var(--sp-2); font-family: var(--sans); color: var(--link); }
+:is(.diff-no, .diff-hunk-act):hover { color: var(--ink); text-decoration: underline; }
+:is(.diff-no, .diff-hunk-act):focus-visible { outline-offset: 0; }
+.diff-comment { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-15); padding: var(--sp-2) var(--sp-25); border-top: 1px solid var(--hair); background: var(--wash); font-size: var(--fs-sm); }
+.diff-comment > .inp { flex: 1 1 100%; height: auto; min-height: var(--sp-12); padding-block: var(--sp-15); line-height: var(--lh); resize: vertical; }
+.diff-comment > .muted { flex: 1 1 100%; }
 .diff-del { background: var(--danger-wash); color: var(--danger-ink); }
 .diff-hunk { background: var(--agent-wash); color: var(--agent-ink); }
 .diff-more { display: block; width: 100%; padding: var(--sp-15) var(--sp-25); border: 0; border-top: 1px solid var(--hair); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-meta); text-align: left; }
