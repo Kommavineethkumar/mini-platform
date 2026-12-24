@@ -143,7 +143,7 @@ it("adds nothing and reads nothing while the switch is off, and the sheet goes w
   expect(sheet()).not.toBeNull();
   await flip(false);
   expect(sheet()).toBeNull();
-});
+}, 30_000); // the first one here loads the app too
 
 it("says what they weigh and give away, makes the copies in a folder of their own, and one Undo takes all of it back", async () => {
   await mount({ ...FILES, "Ready to send/Bike.jpg": SMALL });
