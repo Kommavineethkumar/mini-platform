@@ -40,3 +40,20 @@ export async function saveModels(p: ModelProvider, models: readonly string[]): P
   const { apiKeyItem: _kept, default: d, ...rest } = p;
   await api.addProvider({ ...rest, models: [...models], default: d === undefined ? false : d } as unknown as Parameters<typeof api.addProvider>[0]);
 }
+
+/** What Voice was told to use provider `id` for; empty when it picks by itself. `raw`: the Voice app's saved settings. */
+export function voiceUse(id: string, raw: Readonly<Record<string, unknown>> | undefined): string | undefined {
+  const hears = raw?.provider === id, speaks = raw?.speakProvider === id;
+  return hears && speaks ? "understand what you say and to speak" : hears ? "understand what you say" : speaks ? "speak" : undefined;
+}
+
+/** A provider with no key in the vault can come back whole, so its removal has an Undo. */
+export const canRestore = (p: ModelProvider): boolean => !p.apiKeyItem;
+
+/** Puts a removed provider back under its own id, and the kinds of task that went to it, unless one was sent elsewhere since. */
+export async function restoreProvider(p: ModelProvider, before: readonly ModelProvider[], routes: Routing): Promise<void> {
+  // Named as the default when it was the one used, even if only by being first: it comes back last.
+  await api.addProvider({ ...p, default: defaultProvider(before)?.id === p.id } as unknown as Parameters<typeof api.addProvider>[0]);
+  if (!Object.keys(routes).length) return;
+  await api.saveRouting({ ...routes, ...(await api.routing()) });
+}

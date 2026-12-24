@@ -105,7 +105,7 @@ const sheet = () => document.body.querySelector<HTMLElement>(".mini-sheet");
 const button = (text: string, within: ParentNode | null = document.body) => [...(within?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => (b.getAttribute("aria-label") ?? b.textContent ?? "").trim() === text) ?? null;
 const tap = async (el: HTMLElement | null | undefined) => { expect(el, "nothing to press").toBeTruthy(); await act(() => { el?.click(); }); await settle(); };
 const cell = (path: string, id = "") => [...(sheet()?.querySelectorAll<HTMLElement>("[data-cell]") ?? [])].find((e) => e.dataset.cell === `${path}\n${id}`);
-const says = (path: string, id: string) => cell(path, id)?.querySelector("span:not(.sr-only)")?.textContent ?? "";
+const says = (path: string, id: string) => cell(path, id)?.querySelector(".ft-say")?.textContent ?? "";
 const field = () => sheet()?.querySelector<HTMLInputElement>(".ft-card input");
 const type = async (input: HTMLInputElement | null | undefined, text: string) => { await act(() => { if (input) { input.value = text; input.dispatchEvent(new Event("input", { bubbles: true })); } }); };
 const key = async (el: HTMLElement | null | undefined, name: string) => { await act(() => { el?.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true })); }); await settle(); };
@@ -183,7 +183,7 @@ it("keeps corrections, and reads only what is new or has changed", async () => {
   await act(() => render(null, root));
   await act(() => render(<App />, root)); await settle();
   await open();
-  expect([...new Set(sdk.reads)]).toEqual(["${workspace}/d.txt"]);
+  expect([...new Set(sdk.reads.map((path) => path.replace(/^.*\//, "")))]).toEqual(["d.txt"]);
   expect(sheet()?.querySelector(".ft-bar")?.textContent).toContain("1 new file read. Your corrections are kept.");
   expect([says("d.txt", "total"), says("c.txt", "total")]).toEqual(["360.00", "325.00"]);
 });

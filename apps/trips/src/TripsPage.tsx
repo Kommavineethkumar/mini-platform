@@ -22,7 +22,7 @@ function MainTrip({ row, list, onOpen }: { row: TripRow; list: TripList; onOpen:
         <span class="muted">{dots(row.dates, row.places, row.shared && `Shared with ${row.shared.with}`)}</span>
       </button>
       {next && next.plan.length > 0 && (
-        <dl class="tr-next">{next.plan.slice(0, 3).map((e) => <div key={`${e.id} ${e.day}`}><dt class="num">{whenOf(e, list.today)}</dt><dd>{e.text}{e.what && <span class="muted">{`\u00a0· ${e.what}`}</span>}</dd></div>)}</dl>
+        <dl class="tr-next">{next.plan.slice(0, 3).map((e) => <div key={`${e.id} ${e.day}`}><dt class="num">{whenOf(e, list.today)}</dt><dd>{e.text}{e.what && <span class="muted"><span aria-hidden="true">{"\u00a0· "}</span><span class="sr-only">, </span>{e.what}</span>}</dd></div>)}</dl>
       )}
       {next && next.packing.total > 0 && (
         <button type="button" class="tr-main-pack" onClick={() => onOpen(row.id, "packing")}>
@@ -41,11 +41,12 @@ export function TripsPage({ list, column, onOpen, onAdd, onMore }: { list: TripL
   useListMotion(column, [...(main ? [`first ${main.id}`] : []), ...[...others, ...theirs, ...past].map((t) => t.id)]);
   useRowStops(column);
   const rows = (some: readonly TripRow[]) => (
-    <ul class="tr-card" onKeyDown={moveRows}>{some.map((t) => <li key={t.id} data-id={t.id} data-flip-key={t.id}><ListRow size="lg" wrap data-col="open" title={t.name} onClick={() => onOpen(t.id)} sub={dots(t.status !== "past" && t.when, t.dates, t.places, t.shared && (isTheirs(t) ? !t.shared.unread && goingText(t.shared) : `Shared with ${t.shared.with}`))} /></li>)}</ul>
+    // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
+    <ul role="list" class="tr-card" onKeyDown={moveRows}>{some.map((t) => <li key={t.id} data-id={t.id} data-flip-key={t.id}><ListRow size="lg" wrap data-col="open" title={t.name} onClick={() => onOpen(t.id)} sub={dots(t.status !== "past" && t.when, t.dates, t.places, t.shared && (isTheirs(t) ? !t.shared.unread && goingText(t.shared) : `Shared with ${t.shared.with}`))} /></li>)}</ul>
   );
   const more = (trips.length > 0 || list.deleted.length > 0) && <IconButton icon="more" label="More" haspopup="menu" onClick={onMore} />;
   if (!trips.length) return (
-    <EmptyPanel fill level={2} icon="map" title="Where to next?" body="Keep the plan, the bookings and the packing list of a trip together in one place."
+    <EmptyPanel fill level={1} icon="map" title="Where to next?" body="Keep the plan, the bookings and the packing list of a trip together in one place."
       action={{ label: "Add trip", onClick: () => onAdd(), haspopup: "dialog" }} actions={more}>
       <ChipGroup label="Start with one of these" class="tr-starters">{STARTERS.map((s) => <Chip key={s} icon="plus" haspopup="dialog" onClick={() => onAdd(s)}>{s}</Chip>)}</ChipGroup>
     </EmptyPanel>

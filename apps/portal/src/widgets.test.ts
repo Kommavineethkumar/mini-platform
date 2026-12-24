@@ -206,7 +206,7 @@ describe("manifest", () => {
     expect(manifest.actions.find((a) => a.id === "portal.open.v1")).toMatchObject({ handler: "ui", sideEffect: "none" });
   });
   it("each widget is private, refreshes at least every 30 s, needs only what the app has and points at real sections", () => {
-    expect(widgets.map((w) => w.id)).toEqual(["approvals", "organisation"]);
+    expect(widgets.map((w) => w.id)).toEqual(["approvals", "organisation", "projects"]);
     for (const w of widgets) {
       expect(w.privacy).toBe("private");
       expect(w.refreshSec).toBeGreaterThanOrEqual(30);

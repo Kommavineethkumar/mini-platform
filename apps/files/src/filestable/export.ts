@@ -13,6 +13,7 @@ interface Out { text: string; key: number | null }
 /** "1234.50" in Excel's look of thousands; plain in a CSV, where a comma would be in the way. */
 const grouped = (v: string) => v.replace(/^(-?\d+)/, (n) => n.replace(/\B(?=(\d{3})+(?!\d))/g, ","));
 export function cellOut(v: string, kind: Kind, plain: boolean): Out {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: marks a spreadsheet can't hold
   const s = v.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, " ").trim();
   if (!s) return { text: "", key: null };
   if (kind === "amount") {

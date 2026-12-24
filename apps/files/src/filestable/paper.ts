@@ -14,7 +14,7 @@ const round = (n: number) => Math.round(n * 1e4) / 1e4;
 const joined = (cells: readonly Cell[]) => cells.map((c) => c.text).join("  ");
 
 /** Marks nobody sees, and direction marks, are taken out; every kind of space is one. Same length as far as the rules care. */
-// biome-ignore lint/suspicious/noMisleadingCharacterClass: these are the marks themselves
+// biome-ignore lint/suspicious/noControlCharactersInRegex: these are the marks themselves
 const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\u{e0000}-\u{e007f}]/gu;
 export const seen = (text: string): string => text.replace(HIDDEN, "");
 

@@ -35,7 +35,7 @@ export interface Session {
   ask: (asked: Asked, signal: AbortSignal, onPending: (waits: boolean) => void) => Promise<{ found: number } | { problem: Problem }>;
 }
 
-export const valueOf = (row: Row, id: ColumnId): Value => row.values[id] ?? EMPTY;
+export const cellOf = (row: Row, id: ColumnId): Value => row.values[id] ?? EMPTY;
 
 export function useSession(sorted: Sorted, store: Store, monthFirst: boolean): Session {
   const items = useMemo(() => [...sorted.read, ...sorted.pictures], []);
@@ -75,7 +75,7 @@ export function useSession(sorted: Sorted, store: Store, monthFirst: boolean): S
         const item = todo[next++];
         if (!item) break;
         const before = had.current.get(item.path), same = before?.mark === markOf(item) && before.state === "read" ? before : undefined;
-        if (same) { const paper = await paperFor(item, go); if (!go()) break; if (paper) lookFor(same, paper, columns); else for (const c of columns) (same.named ??= {})[c.id] ??= null; }
+        if (same) { const paper = await paperFor(item, go); if (!go()) break; if (paper) lookFor(same, paper, columns); else for (const c of columns) same.named = { [c.id]: null, ...same.named }; }
         else {
           const got = await readItem(item, go);
           if (!go()) break;
@@ -150,7 +150,7 @@ export function useSession(sorted: Sorted, store: Store, monthFirst: boolean): S
       if (more && phase.at !== "reading") void read();
     },
     prepare: async (column) => {
-      const blank = rows.filter((r) => !r.out && r.state === "read" && !valueOf(r, column.id).v), parts: Part[] = [];
+      const blank = rows.filter((r) => !r.out && r.state === "read" && !cellOf(r, column.id).v), parts: Part[] = [];
       for (const row of blank.slice(0, MOST_ASKED)) { const paper = await paperFor(row.item, () => live.current); if (paper) parts.push(partFor(row.name, row.path, paper, column.name)); }
       return { column, parts: parts.filter((p) => p.lines.length), more: Math.max(0, blank.length - MOST_ASKED) };
     },

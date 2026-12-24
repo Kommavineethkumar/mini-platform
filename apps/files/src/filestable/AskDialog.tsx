@@ -15,7 +15,8 @@ export function AskDialog({ column, session, onClose, onDone }: { column: Column
   const act = problem?.act && ACTS[problem.act], lines = asked?.parts.reduce((n, p) => n + p.lines.length, 0) ?? 0;
   const go = async () => {
     if (!asked) return;
-    const mine = stop.current = new AbortController();
+    const mine = new AbortController();
+    stop.current = mine;
     setProblem(undefined); setBusy("asking");
     const got = await session.ask(asked, mine.signal, (waits) => { if (!mine.signal.aborted) setBusy(waits ? "waits" : "asking"); });
     if (mine.signal.aborted) return;
@@ -30,7 +31,7 @@ export function AskDialog({ column, session, onClose, onDone }: { column: Column
       <p role="status">{busy === "waits" ? <><Spinner size={14} label="" /> Waiting for your OK in Requests. Nothing is sent before that. <Button size="sm" onClick={() => mini.ui.openView({ app: "core", view: "requests" })}>Open Requests</Button></> : busy ? <><Spinner size={14} label="" /> The Agent is reading {plural(lines, "line")}…</>
         : `${plural(lines, "line")} from ${plural(asked.parts.length, "file")} ${lines === 1 ? "goes" : "go"} to the Agent.${asked.more ? ` ${plural(asked.more, "more file")} can be asked about after these.` : ""}`}</p>
       {problem && <p class="ft-problem" role="alert"><Icon name="warn" size={14} /><span>{problem.words.replace(/ The passages above.*$/, "")}{act && <> <LinkButton onClick={act.open}>{act.label}</LinkButton></>}</span></p>}
-      <div class="ft-asklist">{asked.parts.map((p) => <details key={p.path}><summary><span>{p.name}</span><small class="num">{plural(p.lines.length, "line")}</small></summary><pre>{p.lines.map((l) => l.text).join("\n")}</pre></details>)}</div>
+      <div class="ft-asklist">{asked.parts.map((p) => <details key={p.path}><summary><span>{p.name}</span><small class="ft-sub num">{plural(p.lines.length, "line")}</small></summary><pre>{p.lines.map((l) => l.text).join("\n")}</pre></details>)}</div>
     </div>}
   </Dialog>;
 }

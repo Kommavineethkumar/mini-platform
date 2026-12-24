@@ -35,8 +35,11 @@ import { HomeSection } from "./HomeSection";
 import { HomeShelf } from "./HomeShelf";
 import { WithTeam, useTeamNews } from "./HomeTeam";
 import { MiseCard } from "./MiseCard";
+import { ComingCard } from "./ComingCard";
+import { CoverCard } from "./CoverCard";
 import { FirstDayCard } from "./FirstDayCard";
 import { FirstStepsCard } from "./FirstStepsCard";
+import { FinishedCard, ReadyCard } from "./FinishedCard";
 import { HandedWorkCard } from "./HandedWorkCard";
 import { WorkLeftCard } from "./WorkLeftCard";
 import { NewHereCard } from "./NewHereCard";
@@ -326,10 +329,14 @@ export function Home({ column, note }: { column: number; /** A line about this p
         {note}
         <AskLine column={column} />
         <NewHereCard quiet={quiet === true} />
+        <CoverCard quiet={quiet === true} />
         <HandedWorkCard quiet={quiet === true} />
+        <FinishedCard quiet={quiet === true} />
         <FirstStepsCard quiet={quiet === true} />
         <FirstDayCard quiet={quiet === true} />
         <WorkLeftCard quiet={quiet === true} />
+        <ReadyCard quiet={quiet === true} />
+        <ComingCard quiet={quiet === true} />
         <SeasonCard />
         <MiseCard />
         <NextThingCard />

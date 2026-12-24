@@ -125,7 +125,7 @@ describe("the facts of one paper", () => {
     expect(nameKey("ACME Ltd.")).toBe(nameKey("Acme"));
   });
   it("comes through text made to break it", () => {
-    for (const text of ["", " ".repeat(5000), "Total".repeat(3000), "1".repeat(5000), "1,".repeat(3000), "(".repeat(3000), "a@".repeat(3000), "Invoice number: ".repeat(400), "|".repeat(3000), "\u202e\u0000\ufeff", "Total: £" + "9".repeat(400), "from: ".repeat(900), "14/".repeat(2000)]) {
+    for (const text of ["", " ".repeat(5000), "Total".repeat(3000), "1".repeat(5000), "1,".repeat(3000), "(".repeat(3000), "a@".repeat(3000), "Invoice number: ".repeat(400), "|".repeat(3000), "\u202e\u0000\ufeff", `Total: £${"9".repeat(400)}`, "from: ".repeat(900), "14/".repeat(2000)]) {
       const t = performance.now();
       expect(() => read(text)).not.toThrow();
       expect(performance.now() - t).toBeLessThan(1500);

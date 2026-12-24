@@ -18,7 +18,7 @@ export function CellCard({ value, column, kind, picked, monthFirst, checking, si
   useEffect(() => { if (!picked) return; from.current = picked; const got = typed(picked.text, column, kind, monthFirst); setText("v" in got ? editable(got.v, column, kind, monthFirst) : picked.text); setWrong("wrong" in got ? got.wrong : ""); box.current?.querySelector("input")?.focus({ preventScroll: true }); }, [picked]);
   useLayoutEffect(() => { if (!focus) return; const el = box.current?.querySelector("input"); el?.focus({ preventScroll: true }); el?.select(); }, [focus]);
 
-  const same = text.trim() === start.trim(), asks = !value || !value.sure, why = asks || checking ? whyWords(value, column, kind, silent) : value.by === "typed" ? "You typed this." : value.by === "checked" ? "You said this is right." : "";
+  const same = text.trim() === start.trim(), asks = !value?.sure, why = asks || checking ? whyWords(value, column, kind, silent) : value.by === "typed" ? "You typed this." : value.by === "checked" ? "You said this is right." : "";
   const save = (given = text) => {
     const got = typed(given, column, kind, monthFirst);
     if ("wrong" in got) { setWrong(got.wrong); return; }

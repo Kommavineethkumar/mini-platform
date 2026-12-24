@@ -15,7 +15,7 @@ import { storeFor } from "./read";
 import { SourcePanel, type Picked } from "./SourcePanel";
 import type { Sorted } from "./sources";
 import type { ColumnId } from "./table";
-import { toCheck, useSession, valueOf, type Row } from "./useSession";
+import { toCheck, useSession, cellOf, type Row } from "./useSession";
 import { amountWords, dayWords, monthFirstHere, plural, shown } from "./words";
 import "./filestable.css";
 
@@ -41,13 +41,13 @@ export function TableSheet({ host }: { host: SheetHost }) {
   const table = useRef<HTMLTableElement>(null), opener = useRef<HTMLElement | null>(null);
 
   const inTable = useMemo(() => rows.filter((r) => !r.out), [rows]);
-  const kinds = useMemo(() => columns.map((c): Kind => kindOf(c, inTable.map((r) => valueOf(r, c.id).v))), [columns, inTable]);
+  const kinds = useMemo(() => columns.map((c): Kind => kindOf(c, inTable.map((r) => cellOf(r, c.id).v))), [columns, inTable]);
   const kindFor = (id: ColumnId): Kind => kinds[columns.findIndex((c) => c.id === id)] ?? "text";
   const ordered = useMemo(() => {
     if (sort.id === "file") return sort.down ? [...rows].reverse() : rows;
     const id = sort.id, kind = kindFor(id), way = sort.down ? -1 : 1;
     // What is empty stands last, whichever way.
-    return [...rows].sort((a, b) => { const x = valueOf(a, id).v, y = valueOf(b, id).v; if (!x || !y) return x ? -1 : y ? 1 : 0; return way * (kind === "amount" && Number.isFinite(Number(x)) && Number.isFinite(Number(y)) ? Number(x) - Number(y) : x.localeCompare(y, undefined, { numeric: true, sensitivity: "base" })); });
+    return [...rows].sort((a, b) => { const x = cellOf(a, id).v, y = cellOf(b, id).v; if (!x || !y) return x ? -1 : y ? 1 : 0; return way * (kind === "amount" && Number.isFinite(Number(x)) && Number.isFinite(Number(y)) ? Number(x) - Number(y) : x.localeCompare(y, undefined, { numeric: true, sensitivity: "base" })); });
   }, [rows, sort, kinds]);
   const queue = useMemo(() => toCheck(ordered, columns, s.set), [ordered, columns, s.set]);
   const ready = phase.at === "ready", busy = !ready, read = rows.filter((r) => r.state === "read").length, silent = rows.filter((r) => r.state === "no-text").length;
@@ -56,7 +56,7 @@ export function TableSheet({ host }: { host: SheetHost }) {
     if (!ready) return [];
     const list = inTable.map((r): CheckRow => ({ path: r.path, name: r.name, values: r.values, ...(r.reading?.adds ? { adds: true } : {}), ...(r.reading ? { print: r.reading.print } : {}) }));
     const blanks = columns.filter((c) => c.id.startsWith("own:")).flatMap((column): Blank[] => {
-      const all = inTable.filter((r) => r.state === "read"), has = all.filter((r) => valueOf(r, column.id).v || valueOf(r, column.id).by).length;
+      const all = inTable.filter((r) => r.state === "read"), has = all.filter((r) => cellOf(r, column.id).v || cellOf(r, column.id).by).length;
       return all.length && has < all.length ? [{ id: `blank:${column.id}:${all.length - has}`, column, text: has ? `“${column.name}” was found in ${has} of ${plural(all.length, "file")}.` : `“${column.name}” was not found in these files.` }] : [];
     });
     return [...(s.set === "invoices" ? checkAll(list, today(), WORDS) : checkAll(list, today(), WORDS).filter((n) => n.kind === "twice" || n.kind === "far")), ...blanks].filter((n) => !s.mine.fine.includes(n.id));
@@ -121,7 +121,7 @@ export function TableSheet({ host }: { host: SheetHost }) {
 
   const sums = columns.map((c, i) => (kinds[i] === "amount" ? totals(inTable.map((r) => ({ path: r.path, name: r.name, values: r.values })), c.id) : [])), hasSums = sums.some((x) => x.length), bareSums = !columns.some((c) => c.id === "currency");
   const unsureSums = inTable.some((r) => columns.some((c, i) => kinds[i] === "amount" && r.values[c.id] && !r.values[c.id]?.sure));
-  const without = columns.some((c) => c.id === "total") ? inTable.filter((r) => !valueOf(r, "total").v).length : 0;
+  const without = columns.some((c) => c.id === "total") ? inTable.filter((r) => !cellOf(r, "total").v).length : 0;
   const status = said || (ready && s.fresh > 0 ? `${plural(s.fresh, "new file")} read. Your corrections are kept.` : "");
   const outs = host.sorted.out, leftWords = [silent ? `${silent === 1 ? "1 is a picture" : `${silent} are pictures`} without text: press a cell to type what you see.` : "", host.sorted.more ? `Only the first 300 files are in the table. ${plural(host.sorted.more, "more is", "more are")} here.` : ""].filter(Boolean).join(" ");
   const place = queue.findIndex((q) => q.path === at?.path && q.id === at?.id);
@@ -153,7 +153,7 @@ export function TableSheet({ host }: { host: SheetHost }) {
           <table ref={table} class="ft-table" aria-label="Table from these files" aria-busy={busy} onKeyDown={keys}>
             <thead><tr><Head name="File" id="file" sort={sort} onSort={setSort} />{columns.map((c, i) => <Head key={c.id} name={c.name} id={c.id} right={kinds[i] === "amount"} sort={sort} onSort={setSort} />)}</tr></thead>
             <tbody>{ordered.map((row) => <TableRow key={row.path} row={row} columns={columns} kinds={kinds} at={at?.path === row.path ? at.id ?? "" : undefined} tabbable={tabbable} flagged={flagged} onOpen={(id) => { setRoving(`${row.path}\n${id ?? ""}`); go({ path: row.path, ...(id ? { id } : {}) }, { field: !!id && row.state === "no-text" }); }} onInclude={(on) => s.include([row.path], on)} />)}</tbody>
-            {hasSums && <tfoot><tr><th scope="row"><span>{plural(inTable.length, "file")}</span>{without > 0 && <small>{without} without a total</small>}{unsureSums && <small>Some amounts are to check</small>}</th>{columns.map((c, i) => <td key={c.id} class={kinds[i] === "amount" ? "right" : undefined}>{sums[i]?.map((x) => <span key={x.currency} title={plural(x.n, "file")}>{amountWords(x.sum.toFixed(2), x.currency || undefined)}{!x.currency && !bareSums && <small> no currency</small>}</span>)}</td>)}</tr></tfoot>}
+            {hasSums && <tfoot><tr><th scope="row" class="ft-total"><span>{plural(inTable.length, "file")}</span>{without > 0 && <span class="ft-sub">{without} without a total</span>}{unsureSums && <span class="ft-sub">Some amounts are to check</span>}</th>{columns.map((c, i) => <td key={c.id} class={kinds[i] === "amount" ? "right" : undefined}>{sums[i]?.map((x) => <span key={x.currency} title={plural(x.n, "file")}>{amountWords(x.sum.toFixed(2), x.currency || undefined)}{!x.currency && !bareSums && <small class="ft-sub"> no currency</small>}</span>)}</td>)}</tr></tfoot>}
           </table>
         </div>
       </div>
@@ -180,22 +180,22 @@ export function TableSheet({ host }: { host: SheetHost }) {
 
 function Head({ name, id, right, sort, onSort }: { name: string; id: ColumnId | "file"; right?: boolean; sort: { id: string; down: boolean }; onSort: (sort: { id: ColumnId | "file"; down: boolean }) => void }) {
   const on = sort.id === id;
-  return <th scope="col" class={right ? "right" : undefined} aria-sort={on ? (sort.down ? "descending" : "ascending") : undefined}><button type="button" title={`Sort by ${name}`} onClick={() => onSort({ id, down: on && !sort.down })}><span>{name}</span>{on && (id !== "file" || sort.down) && <Icon name={sort.down ? "down" : "up"} size={11} />}</button></th>;
+  return <th scope="col" class={id === "file" ? "ft-name" : right ? "right" : undefined} aria-sort={on ? (sort.down ? "descending" : "ascending") : undefined}><button type="button" class={`ft-h${id === "file" ? " file" : ""}`} title={`Sort by ${name}`} onClick={() => onSort({ id, down: on && !sort.down })}><span>{name}</span>{on && (id !== "file" || sort.down) && <Icon name={sort.down ? "down" : "up"} size={11} />}</button></th>;
 }
 
 function TableRow({ row, columns, kinds, at, tabbable, flagged, onOpen, onInclude }: { row: Row; columns: Column[]; kinds: Kind[]; at?: string; tabbable: string; flagged: ReadonlyMap<string, string>; onOpen: (id?: ColumnId) => void; onInclude: (on: boolean) => void }) {
-  const sub = row.state === "failed" ? row.why : row.state === "no-text" ? "No text in it" : row.out ? "Left out" : "", currency = columns.some((c) => c.id === "currency") ? "" : valueOf(row, "currency").v;
-  return <tr class={[row.out ? "out" : "", at !== undefined ? "here" : ""].filter(Boolean).join(" ") || undefined}>
-    <th scope="row"><div>
+  const sub = row.state === "failed" ? row.why : row.state === "no-text" ? "No text in it" : row.out ? "Left out" : "", currency = columns.some((c) => c.id === "currency") ? "" : cellOf(row, "currency").v;
+  return <tr class={at !== undefined ? "here" : undefined}>
+    <th scope="row" class="ft-name"><div>
       <Checkbox checked={!row.out} label={<span class="sr-only">{`${row.name} in the table`}</span>} onChange={onInclude} />
-      <button type="button" class="ft-file" data-cell={`${row.path}\n`} tabIndex={tabbable === `${row.path}\n` ? 0 : -1} title={row.name} onClick={() => onOpen()}><span>{row.name}</span>{sub && <small>{sub}</small>}</button>
+      <button type="button" class={`ft-cell file${row.out ? " out" : ""}`} data-cell={`${row.path}\n`} tabIndex={tabbable === `${row.path}\n` ? 0 : -1} title={row.name} onClick={() => onOpen()}><span>{row.name}</span>{sub && <small class="ft-sub">{sub}</small>}</button>
     </div></th>
     {columns.map((c, i) => {
       const value = row.values[c.id], text = shown(value?.v ?? "", kinds[i] ?? "text", c.id === "total" || c.id === "tax" || c.id === "net" ? currency : ""), key = `${row.path}\n${c.id}`, note = flagged.get(key), state = value?.by === "agent" ? "agent" : value && !value.sure ? "ask" : undefined;
       return <td key={c.id} class={[kinds[i] === "amount" ? "right" : "", at === c.id ? "at" : ""].filter(Boolean).join(" ") || undefined} data-state={row.out ? undefined : state}>
-        <button type="button" data-cell={key} tabIndex={tabbable === key ? 0 : -1} title={note ?? (text.length > 24 ? text : undefined)} onClick={() => onOpen(c.id)}>
+        <button type="button" class={["ft-cell", row.out ? "out" : state].filter(Boolean).join(" ")} data-cell={key} tabIndex={tabbable === key ? 0 : -1} title={note ?? (text.length > 24 ? text : undefined)} onClick={() => onOpen(c.id)}>
           {note && !row.out && <Icon name="warn" size={12} />}{state === "agent" && !row.out && <Icon name="agent" size={12} />}
-          {row.state === "waiting" ? <i class="mini-skel" /> : <span>{text || (value?.why && !value.sure ? "?" : "")}</span>}
+          {row.state === "waiting" ? <i class="mini-skel" /> : <span class="ft-say">{text || (value?.why && !value.sure ? "?" : "")}</span>}
           <span class="sr-only">{`${text ? "" : "Empty"}${state && !row.out ? `${text ? ", " : ", "}${state === "agent" ? "from the Agent, " : ""}to check` : ""}`}</span>
         </button></td>;
     })}

@@ -121,9 +121,9 @@ Notes is the one place where a person sees what every app keeps (notes, clips, A
 **It is not a frame link, and that is on purpose.** A frame link (`voice.session`, `island.activities`) needs both apps' frames alive, and the shell relays between them. The questions Notes asks ("what do you keep about this page?") must be answered when the provider has no window open, from its **worker**, and under the **provider's** own rules. So the provider declares the interface the usual way and answers two read-only worker actions; the consumer calls them through the dispatcher (`actions.invoke`). The host checks the call (grant, the target's rules, input), runs it in the provider's worker with the consumer as the actor, and logs it. There is no `link.*` handshake and no broker.
 
 ```jsonc
-// provider (Agent, Browser)
-"provides": [ { "id": "kept.items", "version": "1.0.0", "features": ["list", "about"] } ]
-// actions `<ns>.kept.list.v1` and `<ns>.kept.about.v1`: "sideEffect": "none", "handler": "worker"
+// provider (Agent, Browser, Reader, Articles)
+"provides": [ { "id": "kept.items", "version": "1.2.0", "features": ["list", "about", "item"] } ]
+// actions `<ns>.kept.list.v1`, `<ns>.kept.about.v1` and, optional, `<ns>.kept.item.v1`: "sideEffect": "none", "handler": "worker"
 
 // consumer (Notes)
 "consumes": [ { "id": "kept.items", "range": "^1.0.0", "optional": true } ],
@@ -161,7 +161,7 @@ Status: v1, 2026-12, part of Labs (Schedule, "Dates from your apps"). The full p
 A trip, a bill, a chore or a birthday has a day, and Schedule is where a person looks at days. Each app keeps its things and
 answers one read-only worker action, `<ns>.dates.list.v1` with `{ from, to }`, consumed by action for the same reasons as
 `kept.items`: no window needs to be open, the provider's own rules apply, and the host logs the call. Trips, Bills, Chores,
-Keep in touch and Cookbook provide it; Schedule consumes it, `optional`.
+Keep in touch, Cookbook and the Portal (project target dates and milestones) provide it; Schedule consumes it, `optional`.
 
 What is different from `kept.items`:
 
@@ -217,8 +217,8 @@ being cut or joined). Creative puts it in the newest review session started from
 (`fromApp: { app: "builder", at, ask: true }`) and answers `{ ok: true, id }`, `id` an opaque hash of that card, or `{ ok: false }`
 for no such session, a view-only or ended one, or three questions there still without an answer. A note that answers it (a card
 right under it in its lane, or stacked on it) comes back from `notes` with `answers: <that id>`; the question itself never does.
-Canvas serves the same call on `work.feedback.canvas` (its manifest and the catalog say `1.11.0` with `answered`, `update`, `ask`,
-`screen`, `made`, `boards`, `talk-key`, `talk-board`; 1.9's `talk-board` with exactly `{ key }` answers which board holds the frame
+Canvas serves the same call on `work.feedback.canvas` (its manifest and the catalog say `1.12.0` with `answered`, `update`, `ask`,
+`screen`, `made`, `boards`, `talk-key`, `talk-board`, `board`; 1.9's `talk-board` with exactly `{ key }` answers which board holds the frame
 that talk is about, `{ ok: true, board: { name, back } }`, `{ ok: true }` or `{ ok: false }`, asked by Creative's "Where this session is"):
 it opens one comment thread with no author (`fromApp: { app: "builder", at, ask: true }`) on that project's newest arrival on the
 shared board, pinned to the arrival's heading, and answers `{ ok: true, id }`, `id` an opaque hash of the board and the thread,
@@ -302,7 +302,7 @@ separate read-only call rather than a flag on `talk`, because `talk` reads the s
 a mark is on screen (every 30 s, on focus, never while hidden). With no count, the asker shows nothing more and never says nobody
 is there ("Live across apps" in [design/trail.md](design/trail.md)). Only the talk key travels out and only the count comes back:
 no names, ids, colours or presence entries.
-1.11 (Creative feature `review-live`; both manifests and the catalog say `1.11.0`, Creative's list ending in `talk-live`,
+1.11 (Creative feature `review-live`; both manifests and the catalog said `1.11.0` then and say `1.12.0` now, Creative's list ending in `talk-live`,
 `review-live`) says the same of the review a sketch was sent to before it was built. Canvas (the frame's made mark and Where this
 frame went's review row) calls `review-live` on Creative with exactly `{ sketch }`, the sketch's 16-letter key it sent the review
 with; Builder (the review session's row in "Where this app is") with exactly `{ sketch, session }`, the key kept with the app's
@@ -387,6 +387,20 @@ Each `id` is an opaque hash (`workCardId`), never a room entry id or a person's 
 anything a veil hides, or cards Builder wrote. Creative reads its own stored room with presence off; a slow read answers with the
 last answer. No provider, `down`, an error or a timeout all read as nothing new. `ui/shell/src/state/workCardsMixed.test.ts` runs
 the real broker with the real provider helper and parser.
+
+## `work.glance`: a frame link for a live window on a session
+
+Status: v1.0, 2026-12, part of Live windows (Labs, off by default). The full rules are in
+[design/live-windows.md](design/live-windows.md); the shapes and parsers are `@mini/sdk` `workGlance.ts`. Creative provides
+`work.glance.creative` (feature `watch`) only while its `labsLiveWindow` switch is on; Notes consumes it, `optional`. `glance`
+takes exactly `{ session }` (`parseGlanceAsk`) and answers a `WorkGlance`: `{ session, title, kind, lanes: [{ title, count }],
+latest: [{ id, text, lane }], last?, here?: { count, hues }, at }`, at most 8 lanes, the newest 5 cards, words 140 and titles
+120 characters, at most 3 hues (`fitWorkGlance`, `parseWorkGlance`, which never throw). `watch` takes exactly `{ sessions }`,
+at most 4 (`parseWatchAsk`), answers `{ ok }`, and keeps those rooms open for 45 seconds; renew it every 20 seconds. The state
+Creative publishes is `{ v: 1, glances }` (`glanceState`, `parseGlanceState`, which drops a bad glance and keeps the rest),
+within 8 KB. Each card `id` is an opaque hash (`cardIdOf`); never names, votes, reactions, drafts, stacks or cards an app
+wrote. Rooms opened to read have presence off; `here` comes only from a session screen open on that device. Only a session
+listed in the workspace answers. No provider or `down` reads as "Open Creative to watch it live", over the last window kept.
 
 ## `work.together`: a frame link for building an app together
 

@@ -77,7 +77,7 @@ function PageSource({ source, page, at, onPick, onDrawn }: { source: Source & { 
   return <div class="ft-page" style={{ aspectRatio: String(drawn.ratio) }}>
     <img src={drawn.url} alt={`Page ${page + 1}`} onLoad={onDrawn} />
     {/* Pressing words is a shortcut for the pointer; the field beside it takes the same by typing. */}
-    {onPick && words.map(({ line, cell, place }, i) => <span key={i} class="ft-word" style={boxOf(place.box, 0.003)} title="Use these words" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); onPick(pickFrom(source.paper, line, cell, (e.clientX - r.left) / Math.max(1, r.width))); }} />)}
+    {onPick && words.map(({ line, cell, place }, i) => /* biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: a shortcut for the pointer, the field beside takes the same */ <span key={i} class="ft-word" style={boxOf(place.box, 0.003)} title="Use these words" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); onPick(pickFrom(source.paper, line, cell, (e.clientX - r.left) / Math.max(1, r.width))); }} />)}
     {mark && <mark class="ft-mark" data-here="" style={boxOf(mark, 0.006)}><span class="sr-only">Read from here</span></mark>}
   </div>;
 }
@@ -104,6 +104,7 @@ function TextSource({ source, at, onPick }: { source: Source & { kind: "text" };
         const col = letterAt(e), cell = line.cells.find((c) => { const x = c.runs[0]?.x ?? 0; return col >= x - 1 && col <= x + c.text.length + 1; }) ?? line.cells[0];
         if (cell) onPick(pickFrom(source.paper, line, cell, (col - (cell.runs[0]?.x ?? 0)) / Math.max(1, cell.text.length)));
       } : undefined;
+      // biome-ignore lint/a11y/useKeyWithClickEvents: a shortcut for the pointer, the field beside takes the same
       return <p key={n} class={press ? "press" : undefined} title={press ? "Use these words" : undefined} onClick={press}>{here && mark ? <>{text.slice(0, mark.from)}<mark data-here="">{text.slice(mark.from, mark.to)}</mark>{text.slice(mark.to)}</> : text || " "}</p>;
     })}
   </div>;
