@@ -181,7 +181,7 @@
 /* A list of checkboxes under its own title: the whole width, in as many columns as fit. */
 .set-wide { border-top: 1px solid var(--hair); }
 .set-wide .set-row > .tx { flex-basis: 100%; }
-.set-checks { flex: 1 1 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--sp-25) var(--sp-4); justify-items: start; padding-top: var(--sp-1); }
+.set-checks { flex: 1 1 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: var(--sp-25) var(--sp-4); justify-items: start; padding-top: var(--sp-1); }
 /* The accent's list is the kit's own (it can draw a colour per row), its field is a field among the selects beside it: the
    same chevron, in the same place. */
 .set-layout .mini-listbox { position: relative; }

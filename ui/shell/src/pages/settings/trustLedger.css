@@ -31,7 +31,7 @@
 .tl-add { display: flex; flex-direction: column; gap: var(--sp-25); min-width: 0; margin: 0 0 var(--sp-3); padding: var(--sp-3); border: 0; border-radius: var(--c-card-r, var(--r-md)); box-shadow: inset 0 0 0 var(--bw) var(--hair); background: var(--fill); }
 .tl-add-head { float: left; width: 100%; padding: 0; font-weight: var(--fw-semibold); }
 .tl-add-sub { font-size: var(--fs-sm); }
-.tl-add-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--sp-25); align-items: start; }
+.tl-add-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: var(--sp-25); align-items: start; }
 .tl-add-pay { display: flex; gap: var(--sp-2); align-items: flex-start; }
 .tl-add-pay > :first-child { flex: 1; }
 .tl-add-chips { display: flex; flex-wrap: wrap; gap: var(--sp-1); }

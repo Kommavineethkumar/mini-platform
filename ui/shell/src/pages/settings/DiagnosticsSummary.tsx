@@ -61,7 +61,7 @@ export function HostShellSummary({ toast }: { toast: PageProps["toast"] }) {
   };
   return (
     <SettingGroup id="diagnostics-summary" title="Host and shell" sub="Live while this page is open. Copy diagnostics for a bug report: versions, counts and settings only.">
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "var(--sp-35)", padding: "var(--sp-2) 0 var(--sp-2)" }} data-testid="diagnostics-summary">
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))", gap: "var(--sp-35)", padding: "var(--sp-2) 0 var(--sp-2)" }} data-testid="diagnostics-summary">
         <section aria-label="Host">
           <div class="cap" style={{ marginBottom: "var(--sp-15)" }}>Host</div>
           <KV keyWidth={110} rows={hostRows.map((l) => [l.label, l.value])} />
