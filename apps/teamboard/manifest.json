@@ -515,6 +515,7 @@
       "output": {
         "type": "object",
         "properties": {
+          "already": {"type": "boolean", "description": "It was there already, so nothing was added. undo is null then."},
           "task": {
             "type": "object",
             "description": "The task as it is now",
@@ -731,7 +732,9 @@
           "project": {
             "type": "string",
             "description": "Project id (from teamboard.projects.list.v1) of the board the task is on, when it is not the current one. Organisation boards only."
-          }
+          },
+          "base": {"type": "object", "description": "Only change it while these are still as you read them", "properties": {"title": {"type": "string"}, "notes": {"type": "string"}, "column": {"type": "string", "description": "The column's id"}, "due": {"type": ["string", "null"]}, "updatedAt": {"type": "number"}, "was": {"type": "number"}}},
+          "index": {"type": "integer", "minimum": 0, "description": "With column: its place there, 0 at the top"}
         },
         "required": [
           "id"
@@ -811,7 +814,8 @@
               "createdBy",
               "updatedAt"
             ]
-          }
+          },
+          "undo": {"type": ["object", "null"], "properties": {"action": {"type": "string"}, "input": {"type": "object"}, "title": {"type": "string"}}, "required": ["action", "input", "title"], "description": "On a personal board: how to put the task back. Null when nothing changed."}
         },
         "required": [
           "task"

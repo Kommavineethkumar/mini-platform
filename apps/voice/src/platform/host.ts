@@ -74,7 +74,7 @@ export function createHost(mini: Mini, getSettings: () => VoiceSettings): Host {
     if (agentInflight) return agentInflight;
     agentInflight = (async () => {
       try {
-        const list = await mini.actions.list();
+        const list = await mini.actions.list({ ids: ["agent.runs.list.v1", "agent.ask.v1"] });
         agent = list.some((a: { id?: string }) => a.id === "agent.runs.list.v1" || a.id === "agent.ask.v1");
       } catch { /* keep the last answer */ }
       return agent !== false;
