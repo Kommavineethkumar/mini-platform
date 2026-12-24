@@ -37,6 +37,7 @@ import { RunningNow, SetTimer } from "./RunningNow";
 import { toPhoneCommand, type ToPhoneWire } from "../tophone";
 import { FromComputer, useFromComputer } from "./FromComputer";
 import { Today } from "./Today";
+import { WentOff, useWentOff } from "./WentOff";
 
 type Tab = "controls" | "needs" | "apps" | "capture" | "hand";
 
@@ -89,8 +90,10 @@ export function Mobile({ ctl, onPair, top }: { ctl: RemoteCtl; onPair?: () => vo
     ctl.patchSnapshot((x) => ({ ...x, shell: { ...x.shell, dnd: { enabled } } }));
     void ctl.send({ op: "set_dnd", enabled }, "set_dnd");
   };
+  // Kept here, not on the first tab, so a timer that ends while another tab is open is still said and kept.
+  const went = useWentOff(ctl, phone);
   const tabs: { id: Tab; label: string; icon: string; badge?: number }[] = [
-    { id: "controls", label: "Controls", icon: "keyboard", badge: tab === "controls" ? 0 : from.fresh },
+    { id: "controls", label: "Controls", icon: "keyboard", badge: tab === "controls" ? 0 : from.fresh + went.list.length },
     // Needs you only while something does (or while it is the open tab, so answering the last one does not jump away).
     ...(needs > 0 || tab === "needs" ? [{ id: "needs" as const, label: "Needs you", icon: "bell", badge: needs }] : []),
     { id: "apps", label: "Apps", icon: "grid" },
@@ -125,6 +128,7 @@ export function Mobile({ ctl, onPair, top }: { ctl: RemoteCtl; onPair?: () => vo
             {phone && <FromComputer from={from} apps={s.apps} say={ctl.say} haptic={ctl.haptic} />}
             {phone && <RunCards digest={s.runcard ?? null} online={ctl.conn === "live" && s.hostOnline !== false} send={sendRunCard} haptic={ctl.haptic} />}
             {timing && <SetTimer ctl={ctl} onClose={() => setTiming(false)} />}
+            {phone && <WentOff ctl={ctl} went={went} />}
             {phone && <RunningNow ctl={ctl} runCards={!!s.runcard?.runs.length} />}
             <FocusedApp ctl={ctl} />
             <LiveOutput ctl={ctl} /><PhoneTerminal ctl={ctl} />

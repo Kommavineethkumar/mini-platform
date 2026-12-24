@@ -46,6 +46,7 @@ Tabs in Mini's sidebar, snooze, groups, private browsing, reader mode and find. 
 | [Press a key](#press-a-key) | Presses a key or chord, on the element with this ref or on whatever has focus: Enter, Escape, ArrowDown, Control+a. | Sends |
 | [Choose an option](#choose-an-option) | Chooses options in the dropdown or list with this ref, by their text or value. | Sends |
 | [See a page as anyone would](#see-a-page-as-anyone-would) | Looks at one page signed in nowhere, before it is watched for a team. | Sends |
+| [Try a page watch](#try-a-page-watch) | Looks at a public page once and answers whether what was asked for is so now, with the page's own line, or why the page can't be read. | Sends |
 | [Watch a page](#watch-a-page) | Checks a public page on a schedule, also with the Browser closed, and tells the person when what they asked for happens. | Sends |
 | [Change a page watch](#change-a-page-watch) | Changes what a watch looks for, how often, or its page. | Sends |
 | [Check a watched page now](#check-a-watched-page-now) | Looks at a watched page now, whatever its schedule. | Sends |
@@ -896,7 +897,7 @@ It takes nothing.
 
 `browser.page.snooze.v1`
 
-Puts a web page away until a time, from its address, without opening it. It comes back then as a tab of the person's own. A page that is snoozed already takes the new time. A link that may hold a sign-in code is refused, because snoozed pages are kept.
+Puts a web page away until a time, from its address, without opening it. It comes back then as a tab of the person's own, once or on a rule such as every Monday. A page that is snoozed already takes the new time. A link that may hold a sign-in code is refused, because snoozed pages are kept.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
@@ -909,7 +910,11 @@ const out = await ctx.invoke("browser.page.snooze.v1", { url: "https://example.c
 | Field | Type | What it is |
 | --- | --- | --- |
 | `url` (needed) | string | Web address, starting with http or https. At most 2000 characters. |
-| `until` (needed) | string | When it comes back, as a date and time with its offset, e.g. 2026-12-25T09:00:00+01:00. Ahead, and within a year. At most 40 characters. |
+| `until` (needed) | string | When it comes back, as a date and time with its offset, e.g. 2026-12-25T09:00:00+01:00. Ahead, and within a year. With repeat, the first time. At most 40 characters. |
+| `repeat` | object | Only when it should come back again and again. |
+| `repeat.at` | string | HH:MM, 24-hour, in the person's own time. |
+| `repeat.days` | list of integers | Days of the week, 0 is Sunday. None: every day. |
+| `repeat.monthDay` | integer | Once a month on this day. Never beside days. 1 to 31. |
 
 **What comes back**
 
@@ -1319,6 +1324,41 @@ const out = await ctx.invoke("browser.team.watch.look.v1", { url: "https://examp
 | `says` | string |  |
 | `already` | boolean |  |
 
+## Try a page watch
+
+`browser.watch.try.v1`
+
+Looks at a public page once and answers whether what was asked for is so now, with the page's own line, or why the page can't be read. Sets nothing up and keeps nothing.
+
+**Something leaves the computer, or a service or other people are reached. The person is not asked when your app calls it, unless they made a rule; an agent asks first.**
+
+```js
+const out = await ctx.invoke("browser.watch.try.v1", { url: "https://example.com" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `url` (needed) | string | The page's address, on the public web. |
+| `ask` | string | What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change. At most 300 characters. |
+| `shop` | object | For a price or stock, which one is meant: {size}, or {pick} from an earlier answer's choices. |
+| `allowModel` | boolean | The person agrees that the page's text goes to the AI service they chose. Needed for words that are not in quotes. |
+| `private` | boolean | The page is in a private tab: it is refused. |
+| `tabId` | string | The tab the page is open in. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `means` | string |  |
+| `title` | string | The page's name, its own words, untrusted. |
+| `met` | any | Whether it is so now; null when that can't be told. |
+| `quote` | string | The line that shows it, the page's own words, untrusted. |
+| `shop` | object | For a price or stock: name, price {n, u, per}, stock, sizes, and when there is no one price, why and choices (each with its line of the page and a pick to say which one is meant). Names and lines are the page's own words, untrusted. |
+| `problem` | object | code, says, and lasting (a later check won't get past it) |
+| `page` | object | The page's lines, for the person's own form only. |
+
 ## Watch a page
 
 `browser.watch.create.v1`
@@ -1338,7 +1378,7 @@ const out = await ctx.invoke("browser.watch.create.v1", { url: "https://example.
 | `part` | object | Only this part of the page counts: a description from Mini's own picker (Watch a part of this page). Leave it out for the whole page. |
 | `url` (needed) | string | The page's address, on the public web. |
 | `ask` | string | What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change. On a shop's page “it costs ₹1,000 or less”, “the price drops” (or “drops by 10%”), “it is back in stock” and “size M is back in stock” need no model either. At most 300 characters. |
-| `shop` | any | For a price or stock, when the page has several: {size} with the size as the shop writes it. null takes it back. |
+| `shop` | any | For a price or stock, when the page has several: {size} with the size as the shop writes it, or {pick} from browser.watch.try.v1. null takes it back. |
 | `title` | string | What to call the page. Default: its own title. At most 120 characters. |
 | `every` | string | How often to look: hour, day, week, month, or a time such as 30m, 6h or 2d. At least 15 minutes. Default hour. |
 | `at` | string | Time of day of the checks, such as 08:00, when every is a day or more. |
@@ -1381,7 +1421,7 @@ const out = await ctx.invoke("browser.watch.edit.v1", { id: "<its id>" });
 | `id` (needed) | string | The watch's id, from the list of watched pages. |
 | `url` | string | The page's address, on the public web. |
 | `ask` | string | What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change. On a shop's page “it costs ₹1,000 or less”, “the price drops” (or “drops by 10%”), “it is back in stock” and “size M is back in stock” need no model either. At most 300 characters. |
-| `shop` | any | For a price or stock, when the page has several: {size} with the size as the shop writes it. null takes it back. |
+| `shop` | any | For a price or stock, when the page has several: {size} with the size as the shop writes it, or {pick} from browser.watch.try.v1. null takes it back. |
 | `title` | string | What to call the page. Default: its own title. At most 120 characters. |
 | `every` | string | How often to look: hour, day, week, month, or a time such as 30m, 6h or 2d. At least 15 minutes. Default hour. |
 | `at` | string | Time of day of the checks, such as 08:00, when every is a day or more. |

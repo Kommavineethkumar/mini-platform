@@ -32,6 +32,9 @@ body { background: transparent; }
 .vi[data-soft] .vi-text { color: rgba(242, 243, 247, .88); font-weight: var(--fw-regular); }
 .vi[data-face="error"] .vi-text { color: #ffb4b0; }
 .vi[data-face="error"] .vi-text, .vi[data-face="error"] .vi-st-words { white-space: normal; }
+/* An error takes two lines in the bar, three smaller ones in a narrow window: more were centred over its edges, so the first one was cut. */
+.vi[data-face="error"] .vi-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; line-height: var(--lh-tight); }
+@media (max-width: 900px) { .vi[data-face="error"] .vi-text { -webkit-line-clamp: 3; line-clamp: 3; font-size: var(--fs-sm); } }
 .vi-bar-btns { position: absolute; right: calc(50px + var(--safe-r)); top: 0; height: 48px; display: flex; align-items: center; gap: 6px; }
 .w { display: inline-block; white-space: pre; animation: vi-word 220ms cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--i, 0) * 14ms); }
 @keyframes vi-word { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
@@ -132,6 +135,10 @@ button.pill:hover { background: var(--c-row-hov-c, var(--hover)); }
 /* An urgent pill has its own ring, which already ends it: no second line beside the curve. */
 .pill[data-urgent] + .vbtn::before { display: none; }
 .vbtn:hover { background: var(--c-row-hov-c, var(--hover)); color: var(--ink); }
+/* Under a finger the pill is as tall as the band's own controls there (44 px; the shell keeps that slot and centres it). */
+:root[data-pointer="coarse"] .pill-wrap { height: var(--hit); border-radius: var(--c-card-r, var(--r-pill)); }
+:root[data-pointer="coarse"] .pill { height: calc(var(--hit) - 2px); border-radius: var(--c-row-r, var(--r-pill)); }
+:root[data-pointer="coarse"] .vbtn { height: calc(var(--hit) - 2px); border-radius: 0 var(--r-pill) var(--r-pill) 0; }
 /* Under Liquid Glass the pill is one of the band's glass capsules (data-glass, Dock.tsx): as tall as they are, with
    their hairline edge in the theme's ink (solid under Increase Contrast), no surface or shadow of its own (the glass
    draws both), and its resting words in the full ink at the title's weight, as the shell writes its own pill. */

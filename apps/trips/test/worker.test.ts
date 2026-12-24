@@ -425,3 +425,18 @@ describe("the next trip as text", () => {
     expect("daysLeft" in r).toBe(false);
   });
 });
+
+describe("trips.linked.items.v1", () => {
+  const ask = (input: Actions["trips.linked.items.v1"]["input"], actor: { kind: string; appId?: string }) => worker["trips.linked.items.v1"](input, { ...host.ctx, actor, task: undefined } as never);
+  const PERSON = { kind: "app", appId: "dev.mini.platform" };
+  it("names trips by their key or by words, with their dates and nothing of what is in them", async () => {
+    const { id } = await add("Tuscany", { places: "Pisa", note: "Bring boots" }), open = await add("Grandma", { from: undefined, to: undefined, when: "Some time in May" });
+    const row = { key: `mine:${id}`, title: "Tuscany", kind: "Trip", detail: "14 to 21 May" };
+    expect(await ask({ keys: [`mine:${id}`, id, "mine:gone"] }, PERSON)).toEqual({ items: [row] });
+    expect(await ask({ query: "tuscany" }, { kind: "agent" })).toEqual({ items: [row] });
+    expect(await ask({ query: "grandma" }, PERSON)).toEqual({ items: [{ key: `mine:${open.id}`, title: "Grandma", kind: "Trip", detail: "Some time in May" }] });
+    await run("trips.delete.v1", { trip: id });
+    expect(await ask({ keys: [`mine:${id}`] }, PERSON)).toEqual({ items: [] });
+  });
+  it("refuses another app", async () => { await expect(ask({ query: "tuscany" }, { kind: "app", appId: "dev.acme.spy" })).rejects.toMatchObject({ code: "forbidden" }); });
+});
