@@ -9,6 +9,7 @@ import { toPortalError } from "../host";
 import { EmptyState, Note, confirmDialog, run, toast, useBusy } from "../kitx";
 import { useSession } from "../session";
 import { bare } from "../util";
+import { waitingWords } from "../sla";
 import { osName } from "../adminWords";
 import { KIND_LABEL, QUEUE_KINDS, jointTitle, listingSub, listingTitle, reasonError, type QueueCounts, type QueueKind } from "../approvalsQueue";
 import { sponsorLine, type JointRun } from "../jointRun";
@@ -39,14 +40,14 @@ export function QueueEmpty({ kind }: { kind: Exclude<QueueKind, "agent"> }) {
   return <EmptyState icon="check" title="Nothing waiting" sub={EMPTY[kind]} />;
 }
 
-export function ListingRows({ list, selected, onSelect }: { list: Listing[]; selected: string; onSelect: (id: string) => void }) {
+export function ListingRows({ list, selected, onSelect, now }: { /** Now, so a row's wait stays true while the page is open. */ now?: number; list: Listing[]; selected: string; onSelect: (id: string) => void }) {
   const s = useSession();
   if (!list.length) return <QueueEmpty kind="listings" />;
   return (
     <Rows keys={list.map((l) => l.id)} class="pt-queue-list" role="list" aria-label="Listings">
       {list.map((l) => (
         <li key={l.id}>
-          <ListRow lead={<Tile icon="box" size={26} svg={l.icon ?? undefined} />} title={listingTitle(l)} sub={listingSub(l, s.nameOf)} selected={selected === l.id} onClick={() => onSelect(l.id)} />
+          <ListRow lead={<Tile icon="box" size={26} svg={l.icon ?? undefined} />} title={listingTitle(l)} sub={[listingSub(l, s.nameOf), waitingWords(l.requestedAt, now)].filter(Boolean).join(" · ")} selected={selected === l.id} onClick={() => onSelect(l.id)} />
         </li>
       ))}
     </Rows>
@@ -116,7 +117,7 @@ function ApproveDevice({ d, place, busy, onApprove }: { d: Device; place: number
   return <Button size="sm" disabled={busy || !ready} onClick={onApprove}>Approve</Button>;
 }
 
-export function DeviceRows({ list, onDecided }: { list: Device[]; onDecided: () => unknown }) {
+export function DeviceRows({ list, onDecided, now }: { now?: number; list: Device[]; onDecided: () => unknown }) {
   const s = useSession();
   const org = bare(s.org.id);
   const [busy, wrap] = useBusy();
@@ -126,7 +127,7 @@ export function DeviceRows({ list, onDecided }: { list: Device[]; onDecided: () 
     <Rows keys={list.map((d) => d.id)} class="pt-queue-list" role="list" aria-label="Devices">
       {list.map((d, i) => (
         <li key={d.id}>
-          <ListRow icon="laptop" title={d.name} sub={[d.ownerName ?? s.nameOf(d.userId), osName(d.os)].filter(Boolean).join(" · ")}
+          <ListRow icon="laptop" title={d.name} sub={[d.ownerName ?? s.nameOf(d.userId), osName(d.os), waitingWords(d.createdAt, now)].filter(Boolean).join(" · ")}
             actions={<ApproveDevice d={d} place={i} busy={busy} onApprove={() => void approve(d)} />} />
         </li>
       ))}
@@ -148,7 +149,7 @@ export function JointRows({ list }: { list: JointRun[] }) {
   );
 }
 
-export function ProjectAccessRows({ list, onDecided }: { list: api.ProjectAccessToDecide[]; onDecided: () => unknown }) {
+export function ProjectAccessRows({ list, onDecided, now }: { now?: number; list: api.ProjectAccessToDecide[]; onDecided: () => unknown }) {
   const [busy, wrap] = useBusy();
   const pending = useRef<{ controller: AbortController; row: api.ProjectAccessToDecide; submitted: boolean }>();
   const latest = useRef(list);
@@ -193,7 +194,7 @@ export function ProjectAccessRows({ list, onDecided }: { list: api.ProjectAccess
     <Rows keys={list.map((r) => r.id)} class="pt-queue-list" role="list" aria-label="Project access">
       {list.map((r) => (
         <li key={r.id}>
-          <ListRow icon="folder" title={`${r.requester} wants back into ${r.projectName}`} sub={r.createdAt ? `Asked ${ago(r.createdAt)}` : undefined}
+          <ListRow icon="folder" title={`${r.requester} wants back into ${r.projectName}`} sub={waitingWords(r.createdAt, now) || undefined}
             actions={<>
               <Button size="sm" disabled={busy} onClick={() => void decide(r, "deny")}>Deny</Button>
               <Button size="sm" disabled={busy} onClick={() => void decide(r, "approve")}>Approve</Button>

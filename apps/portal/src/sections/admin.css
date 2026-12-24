@@ -30,6 +30,9 @@ button.adm-stat:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 /* Approvals: the queue and the request share the pane; in a narrow one the queue sits on top. */
 .adm-queue { display: flex; height: 100%; min-height: 480px; }
 .adm-queue-list { width: 280px; flex: none; border-right: 1px solid var(--hair); overflow: auto; display: flex; flex-direction: column; }
+.adm-queue-find { display: flex; flex-direction: column; gap: var(--sp-15); padding: 0 var(--sp-4) var(--sp-3); }
+.adm-queue-find > p { margin: 0; font-size: var(--fs-sm); }
+.adm-queue-soon { display: block; font-size: var(--fs-meta); color: var(--warn-ink); }
 .adm-queue-main { flex: 1; min-width: 0; overflow: auto; container-type: inline-size; }
 @container (min-width: 1000px) { .adm-queue-list { width: 340px; } }
 @container (max-width: 640px) {

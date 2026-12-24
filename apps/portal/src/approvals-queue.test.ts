@@ -390,6 +390,49 @@ describe("Approvals queue", () => {
     } finally { finish({}); }
   });
 
+  it("puts the longest waiting first and says how long each has waited, and which one runs out soon", async () => {
+    state.listings = []; state.devices = [];
+    const row = (id: string, minutes: number, left: number) => ({ id, userId: "u_p", user: { id: "u_p", name: "Ada" }, summary: `Ask ${id}`, risk: "low", status: "pending", createdAt: Date.now() - minutes * 60_000 - 5_000, expiresAt: Date.now() + left * 60_000 });
+    state.agent = [row("new", 3, 2), row("old", 3 * 24 * 60, 9000), row("mid", 300, 600)];
+    mount();
+    await findText("Ask old");
+    const rows = [...root.querySelectorAll('[aria-label="Requests"] [role="listitem"]')].map((r) => r.textContent ?? "");
+    expect(rows.map((r) => /Ask (\w+?)Ada/.exec(r)?.[1])).toEqual(["old", "mid", "new"]);
+    expect(rows[0]).toContain("Waiting 3 days");
+    expect(rows[1]).toContain("Waiting 5 hours");
+    expect(rows[2]).toContain("Waiting 3 minutes");
+    expect(rows[2]).toContain("1 min left");
+    expect(rows[0]).not.toContain("left");
+  });
+
+  it("finds a decision by what was asked, who asked or what was decided", async () => {
+    state.listings = []; state.devices = [];
+    const done = (id: string, name: string, summary: string, over: object) => ({ id, userId: id, user: { id, name }, summary, risk: "low", createdAt: Date.now() - 60_000, decidedAt: Date.now(), expiresAt: Date.now() + 3_600_000, ...over });
+    state.agent = [done("a", "Ada", "Edit the plan", { status: "allowed", allowedFor: "task" }), done("b", "Ben", "Send the bill", { status: "denied", note: "Use the newsletter" })];
+    mount();
+    await vi.waitFor(() => expect([...root.querySelectorAll("button")].some((b) => b.textContent?.startsWith("Agent requests"))).toBe(true));
+    act(() => [...root.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Agent requests"))?.click());
+    press("Decided");
+    await findText("Edit the plan");
+    const rows = () => [...root.querySelectorAll('[aria-label="Requests"] [role="listitem"]')].map((r) => r.textContent ?? "");
+    const type = async (value: string) => {
+      const box = must(root.querySelector<HTMLInputElement>('input[aria-label="Find a decision"]'), "find box");
+      await act(async () => { box.value = value; box.dispatchEvent(new Event("input", { bubbles: true })); });
+    };
+    expect(rows()).toHaveLength(2);
+    await type("ben newsletter");
+    expect(rows()).toHaveLength(1);
+    expect(root.textContent).toContain("1 of 2 decisions");
+    // The panel beside the list is about the one that was found.
+    expect(root.querySelector(".adm-queue-main h2")?.textContent).toContain("Send the bill");
+    await type("allowed for this task");
+    expect(rows()[0]).toContain("Edit the plan");
+    await type("nothing like it");
+    expect(root.textContent).toContain("No decisions match");
+    press("Show all decisions");
+    expect(rows()).toHaveLength(2);
+  });
+
   it("says a decided request was allowed for the task", async () => {
     state.listings = []; state.devices = [];
     state.agent = [
