@@ -262,3 +262,23 @@ describe("making things", () => {
     expect(why(qrWords("é".repeat(QR_MAX / 2 + 1)))).toMatch(/too long for a QR code/);
   });
 });
+
+describe("the longest text a tool takes", () => {
+  const long = (piece: string, n: number) => piece.repeat(Math.ceil(n / piece.length)).slice(0, n);
+  it("gets its capitals without holding the window up", () => {
+    const at = performance.now();
+    for (const change of [titleCase, sentenceCase]) {
+      for (const text of [long("漢字", 40_000), long("a", 60_000), long("the quick brown fox. jumps over ", 120_000)]) expect(change(text).ok).toBe(true);
+    }
+    // Looking back over the whole line at every word took 20 seconds and more.
+    expect(performance.now() - at).toBeLessThan(3_000);
+  });
+  it("is refused in words when its JSON is nested too deep to spread over lines", () => {
+    const deep = "[".repeat(50_000) + "]".repeat(50_000);
+    expect(formatJson(deep)).toMatchObject({ ok: false, why: expect.stringContaining("nested too deep") });
+    expect(shrinkJson(deep)).toEqual({ ok: true, text: deep });
+  });
+  it("still starts a title's words after a full stop, a colon and an opening quote", () => {
+    expect(titleCase('go to the end. "the start" of: (a day) with iPhone')).toEqual({ ok: true, text: 'Go to the End. "The Start" of: (A Day) with iPhone' });
+  });
+});

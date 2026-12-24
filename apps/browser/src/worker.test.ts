@@ -406,6 +406,15 @@ describe("browser.page.snooze.v1", () => {
     expect(c.calls.at(-1)).toEqual({ cap: "shell.sidebar", op: "remove", args: { ids: [a.tabId] } });
     expect(await worker["browser.page.snooze.undo.v1"](a.undo.input, c)).toMatchObject({ undone: false });
   });
+  it("comes back on a rule, and the undo puts the earlier rule back", async () => {
+    const c = sctx(), first = later(1), second = later(5), daily = { at: "09:00" }, monthly = { at: "10:30", monthDay: 1 };
+    const a = await worker["browser.page.snooze.v1"]({ url, until: first, repeat: daily }, c), b = await worker["browser.page.snooze.v1"]({ url, until: second, repeat: monthly }, c);
+    expect(saved(c)).toEqual([expect.objectContaining({ id: a.tabId, snoozedUntil: Date.parse(second), snoozeRepeat: monthly })]);
+    expect(must(c.calls.filter((x) => x.op === "upsert").at(-1)).args.entries).toEqual([expect.objectContaining({ snoozeRepeat: monthly })]);
+    expect(await worker["browser.page.snooze.undo.v1"](b.undo.input, c)).toMatchObject({ undone: true });
+    expect(saved(c)).toEqual([expect.objectContaining({ id: a.tabId, snoozedUntil: Date.parse(first), snoozeRepeat: daily })]);
+    for (const repeat of ["daily", {}, { at: "9am" }, { at: "09:00", days: [9] }, { at: "09:00", days: [1], monthDay: 2 }]) await expect(worker["browser.page.snooze.v1"]({ url, until: first, repeat }, c)).rejects.toMatchObject({ code: "invalid_input" });
+  });
   it("uses the profile new tabs open in, and the personal one when that profile is gone", async () => {
     const profiles = [{ key: "acme", projectId: "p1", name: "Acme", createdAt: 1 }];
     const inAcme = sctx({ [KV.newTabProfile]: "project-acme", [KV.profiles]: profiles }), gone = sctx({ [KV.newTabProfile]: "project-acme", [KV.profiles]: [] });

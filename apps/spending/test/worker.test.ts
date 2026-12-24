@@ -192,7 +192,9 @@ describe("the currency, limits and categories", () => {
     const m = await run("spending.month.v1", {});
     expect(m.limitNote).toBe("₹700 left of ₹1,000, about ₹58 a day");
     expect(m.byCategory[0]).toMatchObject({ name: "Food", limit: 200 });
-    await run("spending.limit.set.v1", { limit: null });
+    // Each says how to go back to the limit there was.
+    expect((await run("spending.limit.set.v1", { limit: 50, category: "Food" })).undo).toEqual({ action: "spending.limit.set.v1", input: { limit: 200, category: "Food" }, title: "Put back the limit for Food" });
+    expect((await run("spending.limit.set.v1", { limit: null })).undo).toMatchObject({ input: { limit: 1000 } });
     await run("spending.limit.set.v1", { limit: null, category: "Food" });
     expect(await run("spending.month.v1", {})).toMatchObject({ limit: null, byCategory: [{ limit: null }] });
     expect(await refusal("spending.limit.set.v1", {})).toContain("null to have no limit");

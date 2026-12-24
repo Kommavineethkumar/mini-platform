@@ -65,6 +65,35 @@ describe("a link in the launcher", () => {
   });
 });
 
+describe("a link that comes back again and again", () => {
+  const RULES = { ...SNOOZE, input: { type: "object", properties: { url: {}, until: {}, repeat: {} } } } as unknown as ActionInfo;
+  const of = (words: string) => linkOf(rows(`snooze ${URL_} ${words}`, [RULES])[0]);
+  it("reads the days and the time as a reminder does, and says when it is there first", () => {
+    const [first] = rows(`snooze ${URL_} every monday 9am`, [RULES]);
+    expect(first).toMatchObject({ title: "Bring it back every Monday at 9:00 AM", sub: "As a tab, first Monday at 9:00 AM" });
+    expect(linkOf(first)).toMatchObject({ do: "snooze", input: { url: URL_, until: new Date(at(2026, 12, 28, 9)).toISOString(), repeat: { at: "09:00", days: [1] } }, made: { made: "Comes back every Monday at 9:00 AM: example.com/plans" } });
+    const reads: [string, object, number][] = [
+      ["every day 8am", { at: "08:00" }, at(2026, 12, 25, 8)], ["every weekday at 5pm", { at: "17:00", days: [1, 2, 3, 4, 5] }, at(2026, 12, 24, 17)],
+      ["every mon and thu 9am", { at: "09:00", days: [1, 4] }, at(2026, 12, 28, 9)], ["every month on the 1st at 9am", { at: "09:00", monthDay: 1 }, at(2027, 1, 1, 9)],
+    ];
+    for (const [words, repeat, until] of reads) expect(of(words), words).toMatchObject({ do: "snooze", repeat, until });
+  });
+  it("asks instead when a snooze cannot keep the rule, or the Browser here has none", () => {
+    for (const w of ["every hour", "every 2 weeks", "every year", "every friday until june"]) expect(of(w)?.do, w).toBe("pick");
+    expect(linkOf(rows(`snooze ${URL_} every monday 9am`)[0])?.do).toBe("pick");
+  });
+  it("can be chosen in the form, which starts at the rule's first time", () => {
+    const { fields, values } = pickForm(NOW, RULES), r = { url: URL_, action: RULES };
+    expect([fields.map((f) => f.key), values.repeat]).toEqual([["day", "time", "repeat"], "once"]);
+    expect(pickForm(NOW, SNOOZE).fields.map((f) => f.key)).toEqual(["day", "time"]);
+    const pick = (repeat: string) => { const x = rowFromPick(r, { day: "2026-12-26", time: "09:00", repeat }, NOW); return typeof x === "string" ? x : linkOf(x); };
+    expect(pick("weekday")).toMatchObject({ until: at(2026, 12, 28, 9), repeat: { at: "09:00", days: [1, 2, 3, 4, 5] } });
+    expect(pick("week")).toMatchObject({ until: at(2026, 12, 26, 9), repeat: { at: "09:00", days: [6] } });
+    expect(pick("month")).toMatchObject({ repeat: { at: "09:00", monthDay: 26 } });
+    expect(pick("once")).not.toHaveProperty("repeat");
+  });
+});
+
 describe("watching a link", () => {
   const both = [SNOOZE, WATCH], of = (typed: string) => linkOf(rows(typed, both)[0]) as WatchRow;
   it("stands under opening it once the watcher is here; what this person uses more takes its place", () => {
@@ -104,7 +133,7 @@ describe("watching a link", () => {
 });
 
 describe("the time in plain words", () => {
-  const on = (w: string) => readUntil(w, NOW);
+  const on = (w: string) => readUntil(w, NOW)?.until ?? null;
   it("reads the sidebar's own words as the sidebar does", () => {
     expect(on("tonight")).toBe(at(2026, 12, 24, 20));
     expect(on("until tomorrow")).toBe(at(2026, 12, 25, 9));
@@ -117,14 +146,14 @@ describe("the time in plain words", () => {
     expect(on("for 2 hours")).toBe(NOW + 2 * 3_600_000);
     expect(on("in 3 days")).toBeGreaterThan(at(2026, 12, 27));
   });
-  it("reads nothing out of other words, or out of a time that repeats", () => {
-    for (const w of ["", "when it changes", "friday if it rains", "every day at 9", "every monday"]) expect(on(w), w).toBeNull();
+  it("reads nothing out of other words", () => {
+    for (const w of ["", "when it changes", "friday if it rains"]) expect(on(w), w).toBeNull();
   });
 });
 
 describe("choosing a time", () => {
   it("begins with tomorrow morning and makes the same row", () => {
-    const { values } = pickForm(NOW);
+    const { values } = pickForm(NOW, SNOOZE);
     expect(values).toEqual({ day: "2026-12-25", time: "09:00" });
     const r = rowFromPick({ url: URL_, action: SNOOZE }, { day: "2027-01-04", time: "08:15" }, NOW);
     expect(typeof r === "string" ? r : r.title).toMatch(/^Snooze until .*8:15 AM$/);
