@@ -348,7 +348,7 @@ describe("a shared chore", () => {
     await mount(); expect(row("bins1")).toContain("Asha's turn");
     await press("More for Take out the bins"); await press("I’m on it");
     expect(row("bins1")).toContain("You are on it"); expect(row("bins1")).not.toContain("Asha's turn");
-    expect(shell.did.mock.calls.at(-1)?.[0]).toBe("is on it");
+    expect(shell.did.mock.calls.at(-1)?.[0]).toBe("is on a chore");
     expect(document.body.textContent).toContain("You are on it: Take out the bins");
     await press("Undo"); expect(row("bins1")).toContain("Asha's turn"); expect(ids()).not.toContain(onItId("bins1", "me1"));
     // From the chore's own page, and back.
