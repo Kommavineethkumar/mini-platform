@@ -2,7 +2,7 @@
 .canvas-app .run-note { position: absolute; z-index: 5; width: 150px; padding: 8px 11px 7px; border-radius: 4px; background: #ffe37a; color: #17181c; box-shadow: 0 3px 0 rgb(0 0 0 / .18); transform-origin: 0 0; pointer-events: none; animation: run-in var(--dur-slow) var(--ease) backwards; } /* style-ok: a slip of the kit's paper, in board units */
 .canvas-app .run-note[data-file] { background: #d6eaff; } /* style-ok: the kit's blue paper */
 .canvas-app .run-note p { margin: 0; font-size: 14px; line-height: 18px; font-weight: 600; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; } /* style-ok: board units */
-.canvas-app .run-note small { display: flex; align-items: center; gap: 6px; margin-top: 5px; font-size: 11.5px; line-height: 14px; color: #3d3a2c; } /* style-ok: board units, ink on paper */
+.canvas-app .run-note small { display: flex; align-items: center; gap: 6px; margin-top: 5px; font-size: 11.5px; line-height: 14px; } /* style-ok: board units */
 .canvas-app .run-note i { flex: none; width: 9px; height: 9px; border-radius: var(--r-round); background: #ff8a3d; } /* style-ok: the kit's own orange, on paper */
 .canvas-app .run-note[data-state="taken"] i { background: #12a566; } /* style-ok: the kit's own green, on paper */
 .canvas-app .run-note[data-state="lost"] i { background: #8a8672; } /* style-ok: on paper */
@@ -12,7 +12,7 @@
 .canvas-app .run-ask > img { flex: none; }
 .canvas-app .run-ask > div { flex: 1; min-width: 0; }
 .canvas-app .run-ask p { margin: var(--sp-1) 0 0; font-size: var(--fs-lead); line-height: 1.35; font-weight: 700; text-wrap: pretty; overflow-wrap: anywhere; }
-.canvas-app .run-ask > button { flex: none; margin: -6px -6px 0 0; color: #14202e; } /* style-ok: ink on paper */
+.canvas-app .run-ask > button { flex: none; margin: -6px -6px 0 0; color: inherit; }
 .canvas-app .run-keys { display: flex; flex-wrap: wrap; gap: var(--sp-3); margin-top: var(--sp-3); }
 .canvas-app .run-keys:empty { display: none; }
 .canvas-app .run-key { flex: 1 1 140px; min-height: 52px; padding: var(--sp-2) var(--sp-4); border: 0; border-radius: 14px; background: #fbf7e6; color: #17181c; font: inherit; font-size: var(--fs-lg); font-weight: 700; line-height: 1.2; text-wrap: balance; box-shadow: 0 5px 0 rgb(0 0 0 / .3), inset 0 4px 0 -1px rgb(255 255 255 / .55); transition: translate var(--dur-fast), box-shadow var(--dur-fast); } /* style-ok: the kit's key, in both themes */
@@ -23,7 +23,7 @@
 .canvas-app .run-ask form { display: flex; align-items: center; gap: var(--sp-1); min-height: 42px; margin-top: var(--sp-3); padding: 0 var(--sp-1) 0 var(--sp-3); border-radius: var(--r-2xl); background: rgb(255 255 255 / .7); } /* style-ok: on paper */
 .canvas-app .run-ask form:focus-within { outline: 2px solid #14202e; } /* style-ok: on paper */
 .canvas-app .run-ask input { flex: 1; min-width: 60px; border: 0; outline: 0; background: none; color: inherit; font: inherit; font-size: var(--fs-lg); }
-.canvas-app .run-ask input::placeholder { color: #4b5866; opacity: 1; } /* style-ok: on paper */
+.canvas-app .run-ask input::placeholder { color: inherit; opacity: .75; }
 .canvas-app .run-ask .dock-send { background: #14202e; color: #fff; } /* style-ok: on paper */
 .canvas-app .run-ask .run-trouble { font-size: var(--fs-body); font-weight: 500; margin-top: var(--sp-3); }
 .canvas-app .run-trouble button { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 700; text-decoration: underline; }
