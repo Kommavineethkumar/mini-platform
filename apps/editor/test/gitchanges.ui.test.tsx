@@ -246,7 +246,7 @@ it.each([
   await mount(); await open("a.txt"); await put("line 1\n", "line one\n");
   expect(root.querySelector(".cm-changes")).toBeNull();
   expect((await key({ key: "F5", altKey: true })).defaultPrevented).toBe(false);
-  expect((await more()).some((r) => r.startsWith("Changed since"))).toBe(row);
+  expect((await more()).some((r) => r.startsWith("Changed files"))).toBe(row);
   await press(root.querySelector('[aria-label="More"]'));
   await press(named("Diff"));
   expect(named("Last commit")).toBeUndefined();
