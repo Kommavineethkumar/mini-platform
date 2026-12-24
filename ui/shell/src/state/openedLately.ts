@@ -4,7 +4,7 @@
 // never a thing that does not come back by its id alone. A person turns it off in Settings › General › Your launcher, which
 // also empties it; deleting browsing data takes the web pages of that range out (state/historyCleared.ts).
 import { signal } from "@preact/signals";
-import { hitTarget, type CrossHit, type CrossKind } from "./crossSearch";
+import { hitTarget, wholeHit, type CrossHit, type CrossKind } from "./crossSearch";
 import { frecencyBoost, titleMatch } from "./rank";
 
 export const OPENED_KEY = "mini.palette.opened";
@@ -34,7 +34,8 @@ export const hitOf = (o: Opened): CrossHit => ({ id: o.id, kind: o.kind, title: 
 
 /** What is kept of a hit, or null for one that is not: nothing of the Vault's, and nothing that needs more than its id to open.
  *  `run`: things a person runs are kept too (state/foundWords.ts). */
-export function openedOf(h: CrossHit, ws: string, at: number, run = false): Opened | null {
+export function openedOf(hit: CrossHit, ws: string, at: number, run = false): Opened | null {
+  const h = wholeHit(hit);
   if (!ws || h.facts?.private || (!run && NOT_KEPT.has(h.kind)) || /(^|\.)vault(\.|$)/i.test(h.appId)) return null;
   const title = h.title.replace(/\s+/g, " ").trim().slice(0, TITLE_MAX);
   const o: Opened = { ws, id: h.id, kind: h.kind, title, appId: h.appId, ...(h.ref ? { ref: h.ref } : {}), ...(WEB.has(h.kind) && h.url ? { url: h.url } : {}), at, n: 1 };
