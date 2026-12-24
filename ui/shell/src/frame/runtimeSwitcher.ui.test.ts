@@ -8,6 +8,7 @@ import { RuntimeSwitcher, closeRuntimeSwitcher, openRuntimeSwitcher, runtimeSwit
 import { runCommand } from "./commands";
 import { resetRuntimeBus, type RuntimeBus, type RuntimePeer } from "../state/runtimeBus";
 import type { ViewItem } from "../state/layout";
+import { getPages } from "../state/pages";
 import { apps, focusedId, layout, peerWindows, winW } from "../state/store";
 
 const app = (id: string, name: string) => ({ id, enabled: true, manifest: { name, views: [{ id: "main", title: name, slots: ["pane", "dock"] }] } }) as never;
@@ -115,6 +116,8 @@ it("keeps the layout practice page out of the dialog; its command still opens it
   expect(dialog()!.textContent).not.toContain("Lab");
   act(() => { runCommand("layoutLab"); });
   expect(layout.value.items.some((i) => i.appId === "core" && i.viewId === "layout-lab")).toBe(true);
+  // The launcher has the command alone, not the page beside it under another name.
+  expect(getPages().find((p) => p.id === "layout-lab")?.palette).toBe(false);
 });
 
 it("works from the keyboard: arrows move, Enter focuses, A attaches", async () => {
