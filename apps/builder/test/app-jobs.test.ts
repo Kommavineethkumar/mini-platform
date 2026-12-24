@@ -17,6 +17,8 @@ import type { AppDraft, Draft } from "../src/core/types";
 import { manifestProblems } from "../src/core/validate";
 import { unzipStored } from "../src/core/zip";
 
+// biome-ignore lint/suspicious/noExplicitAny: manifests and stored values are read field by field below
+type Json = any;
 const ICON = "list";
 const SUMMARY = `
 const notes = JSON.parse(localStorage.getItem("app:notes") || "[]");
@@ -45,8 +47,8 @@ const messages = (html: string) => readJobs(html).problems.map((p) => p.message)
 /** Mini's storage, as the worker's `ctx.cap` and the page's capability route see it. */
 function mini(seed: Record<string, unknown> = {}) {
   const kv = new Map<string, unknown>(Object.entries(seed));
-  const calls: Array<[string, string, any]> = [];
-  const cap = vi.fn(async (capability: string, op: string, args: any = {}) => {
+  const calls: Array<[string, string, Json]> = [];
+  const cap = vi.fn(async (capability: string, op: string, args: Json = {}) => {
     calls.push([capability, op, args]);
     if (capability === "storage.kv") {
       if (op === "get") return { value: kv.has(args.key) ? structuredClone(kv.get(args.key)) : null };
@@ -65,10 +67,16 @@ function mini(seed: Record<string, unknown> = {}) {
   return { kv, calls, cap, invoke: vi.fn(async () => ({ notes: [{ id: "a" }] })) };
 }
 /** The action table of the package's worker, as the host reads its default export. */
-function worker(d: Draft): Record<string, (input: unknown, ctx: unknown) => Promise<any>> {
+function worker(d: Draft): Record<string, (input: unknown, ctx: unknown) => Promise<Json>> {
   const source = unzipStored(installPackage(d))["worker.js"] ?? "";
   return new Function(`${source.replace(/^export default /m, "return ")}`)();
 }
+/** The app's one job, as Mini runs it. */
+const jobOf = (d: Draft) => {
+  const run = worker(d)[RUN];
+  if (!run) throw new Error("The worker has no such action.");
+  return run;
+};
 const RUN = "com.acme.daynotes.job-daily-summary.v1";
 const at = (h: number, m = 0, day = 24) => new Date(2026, 11, day, h, m).getTime();
 
@@ -137,7 +145,7 @@ describe("reading the jobs of a page", () => {
 
 describe("the manifest", () => {
   it("gains one action and two triggers for each job, inside the app's own permissions", () => {
-    const m = draftToManifest(draft(page(block()))) as any;
+    const m = draftToManifest(draft(page(block()))) as Json;
     expect(manifestProblems(m)).toEqual([]);
     expect(m.entry).toEqual({ ui: "ui/index.html", worker: "worker.js" });
     expect(m.actions).toHaveLength(1);
@@ -153,7 +161,7 @@ describe("the manifest", () => {
   });
 
   it("lists what the jobs use, gives slow work longer, and calls a job that sends external", () => {
-    const m = draftToManifest(draft(page(block('await mini.fetch("https://api.example.org/x", { method: "POST" }); await mini.ask("q"); return "ok";')))) as any;
+    const m = draftToManifest(draft(page(block('await mini.fetch("https://api.example.org/x", { method: "POST" }); await mini.ask("q"); return "ok";')))) as Json;
     expect(m.background.capabilities).toEqual(["storage.kv", "net.fetch", "model"]);
     expect(m.background.budget.timeMs).toBe(JOB_LIMITS.slowMs);
     expect(m.actions[0].sideEffect).toBe("external");
@@ -161,7 +169,7 @@ describe("the manifest", () => {
 
   it("gives a job that reads from another app no trigger, and says so", () => {
     const html = page(block('const r = await mini.use("notes.list.v1", {}); return "ok";'));
-    const m = draftToManifest(draft(html)) as any;
+    const m = draftToManifest(draft(html)) as Json;
     expect(m.actions).toHaveLength(1);
     expect(m.background).toBeUndefined();
     expect(manifestProblems(m)).toEqual([]);
@@ -170,15 +178,15 @@ describe("the manifest", () => {
 
   it("shares the background block with reminders", () => {
     const d = draft(page(block(), 'localStorage.setItem("app:reminders", "[]");'));
-    const m = surfaceManifest(d, d.app!, ["storage.kv", "notify"]);
-    expect((m?.background as any).triggers.map((t: any) => t.id)).toEqual(["start", "reminders", "job-daily-summary", "job-daily-summary-start"]);
-    expect((m?.background as any).capabilities).toEqual(["storage.kv", "notify"]);
+    const m = surfaceManifest(d, (d.app as AppDraft), ["storage.kv", "notify"]);
+    expect((m as Json).background.triggers.map((t: Json) => t.id)).toEqual(["start", "reminders", "job-daily-summary", "job-daily-summary-start"]);
+    expect((m as Json).background.capabilities).toEqual(["storage.kv", "notify"]);
   });
 
   it("leaves an app without jobs exactly as it was", () => {
     const d = draft(page(""));
-    expect(surfaceManifest(d, d.app!, ["storage.kv"])).toBeNull();
-    expect(appWorkerSource(d, d.app!)).toBeNull();
+    expect(surfaceManifest(d, (d.app as AppDraft), ["storage.kv"])).toBeNull();
+    expect(appWorkerSource(d, (d.app as AppDraft))).toBeNull();
     expect(unzipStored(installPackage(d))["ui/index.html"]).not.toContain("__mbJob");
   });
 });
@@ -191,7 +199,7 @@ describe("a run while the app is closed", () => {
 
   it("reads and saves the app's data, and notes how it went", async () => {
     const m = mini({ "ls:app:notes": '["a","b"]', "mb:other": 1 });
-    expect(await worker(draft(page(block())))[RUN]?.({ why: "time" }, m)).toEqual({ ok: true, text: "Summed up 2 notes" });
+    expect(await jobOf(draft(page(block())))({ why: "time" }, m)).toEqual({ ok: true, text: "Summed up 2 notes" });
     expect(JSON.parse(m.kv.get("ls:app:summaries") as string)[0].text).toBe("2 notes");
     expect(m.kv.get(`${JOB_PREFIX}daily-summary`)).toEqual({ since: at(8, 30), woken: at(8, 30), runs: [{ at: at(8, 30), ok: true, text: "Summed up 2 notes", keys: ["app:summaries"] }] });
   });
@@ -200,23 +208,23 @@ describe("a run while the app is closed", () => {
     const m = mini();
     await expect(worker(draft(page(block('localStorage.setItem("app:x", "1"); throw new Error("The site did not answer.");'))))[RUN]?.({ why: "time" }, m)).rejects.toThrow("The site did not answer.");
     expect(m.kv.has("ls:app:x")).toBe(false);
-    expect((m.kv.get(`${JOB_PREFIX}daily-summary`) as any).runs).toEqual([{ at: at(8, 30), ok: false, text: "The site did not answer." }]);
+    expect((m.kv.get(`${JOB_PREFIX}daily-summary`) as Json).runs).toEqual([{ at: at(8, 30), ok: false, text: "The site did not answer." }]);
   });
 
   it("does nothing on the clock when the person switched it off, and still runs when asked", async () => {
     const m = mini({ [`${JOB_OFF_PREFIX}daily-summary`]: true });
-    const run = worker(draft(page(block())))[RUN]!;
+    const run = jobOf(draft(page(block())));
     await run({ why: "time" }, m);
     expect(m.kv.has("ls:app:summaries")).toBe(false);
     await run({}, m);
     expect(m.kv.has("ls:app:summaries")).toBe(true);
-    expect((m.kv.get(`${JOB_PREFIX}daily-summary`) as any).runs[0].asked).toBe(true);
+    expect((m.kv.get(`${JOB_PREFIX}daily-summary`) as Json).runs[0].asked).toBe(true);
   });
 
   it("catches up once when Mini starts after a time it was closed for", async () => {
     const m = mini();
-    const run = worker(draft(page(block())))[RUN]!;
-    const runs = () => ((m.kv.get(`${JOB_PREFIX}daily-summary`) as any)?.runs ?? []).length;
+    const run = jobOf(draft(page(block())));
+    const runs = () => ((m.kv.get(`${JOB_PREFIX}daily-summary`) as Json)?.runs ?? []).length;
     // Turned on in the afternoon: this morning's time is not made up.
     vi.setSystemTime(at(15));
     await run({ why: "start" }, m);
@@ -234,7 +242,7 @@ describe("a run while the app is closed", () => {
 
   it("an every-so-often job catches up only when its gap has passed", async () => {
     const m = mini();
-    const run = worker(draft(page(block("return 1;", 'id="daily-summary" data-title="T" data-every="2h"'))))[RUN]!;
+    const run = jobOf(draft(page(block("return 1;", 'id="daily-summary" data-title="T" data-every="2h"'))));
     vi.setSystemTime(at(8));
     await run({ why: "start" }, m);
     vi.setSystemTime(at(9));
@@ -248,7 +256,7 @@ describe("a run while the app is closed", () => {
     const code = `const r = await mini.fetch("https://api.example.org/x?a=1"); const j = await r.json();
       const a = await mini.ask("Sum up", { system: "Short" }); const u = await mini.use("notes.list.v1", { limit: 5 });
       await mini.notify("Done"); return [r.ok, j.rate, a, u.notes.length].join(" ");`;
-    expect((await worker(draft(page(block(code))))[RUN]?.({ why: "time" }, m)).text).toBe("true 2 An answer. 1");
+    expect((await jobOf(draft(page(block(code))))({ why: "time" }, m)).text).toBe("true 2 An answer. 1");
     expect(m.calls.find((c) => c[0] === "net.fetch")?.[2]).toMatchObject({ method: "GET", url: "https://api.example.org/x?a=1" });
     expect(m.calls.find((c) => c[0] === "notify")?.[2]).toEqual({ text: "Day notes: Done", deliver: true });
     expect(m.invoke).toHaveBeenCalledWith("notes.list.v1", { limit: 5 });
@@ -258,8 +266,8 @@ describe("a run while the app is closed", () => {
     const m = mini();
     const code = 'const f = "https://evil.example.net/x"; try { await mini.fetch("https://api.example.org/x"); } catch {} return "x";';
     const d = draft(page(block(code)));
-    expect((draftToManifest(d) as any).capabilities.find((c: any) => c.id === "net.fetch").hosts).toEqual(["api.example.org"]);
-    const table = worker({ ...d, app: { ...d.app!, html: d.app!.html.replace('mini.fetch("https://api.example.org/x")', 'mini.fetch(f)').replace("return", '} await mini.fetch("https://api.example.org/x"); return').replace("catch {} }", "catch (e) { throw e; }") } });
+    expect((draftToManifest(d) as Json).capabilities.find((c: Json) => c.id === "net.fetch").hosts).toEqual(["api.example.org"]);
+    const table = worker({ ...d, app: { ...(d.app as AppDraft), html: (d.app as AppDraft).html.replace('mini.fetch("https://api.example.org/x")', 'mini.fetch(f)').replace("return", '} await mini.fetch("https://api.example.org/x"); return').replace("catch {} }", "catch (e) { throw e; }") } });
     await expect(table[RUN]?.({ why: "time" }, m)).rejects.toThrow("may not reach evil.example.net");
   });
 });
@@ -276,17 +284,17 @@ describe("a job over the app's own tables", () => {
   it("reads, adds and changes records while the app is closed, under the keys the page uses", async () => {
     const m = mini({ "tb:leads:a": lead("a", "Acme", 40), "tb:leads:b": lead("b", "Birch", 2) });
     const d = draft(page(TABLES + block(REPORT), 'mini.table("leads").all();'));
-    expect((await worker(d)[RUN]?.({ why: "time" }, m)).text).toBe("Reported on 2 leads");
-    const reports = [...m.kv].filter(([k]) => k.startsWith("tb:reports:")).map(([, v]: any) => v.text);
+    expect((await jobOf(d)({ why: "time" }, m)).text).toBe("Reported on 2 leads");
+    const reports = [...m.kv].filter(([k]) => k.startsWith("tb:reports:")).map(([, v]: Json) => v.text);
     expect(reports).toEqual(["2 open, 42"]);
-    expect((m.kv.get("tb:leads:a") as any).stage).toBe("Won");
-    expect((m.kv.get("tb:leads:b") as any).updatedAt).toBe(1);
+    expect((m.kv.get("tb:leads:a") as Json).stage).toBe("Won");
+    expect((m.kv.get("tb:leads:b") as Json).updatedAt).toBe(1);
   });
 
   it("saves none of it when the job fails, and keeps the table's own rules", async () => {
     const m = mini({ "tb:leads:a": lead("a", "Acme", 40) });
     const d = draft(page(TABLES + block('mini.table("reports").add({ text: "x" }); mini.table("leads").add({});'), 'mini.table("leads").all();'));
-    await expect(worker(d)[RUN]?.({ why: "time" }, m)).rejects.toThrow("Give the company of the lead.");
+    await expect(jobOf(d)({ why: "time" }, m)).rejects.toThrow("Give the company of the lead.");
     expect([...m.kv.keys()].filter((k) => k.startsWith("tb:reports:"))).toEqual([]);
   });
 
@@ -327,7 +335,7 @@ describe("the page", () => {
   const settle = (ms = 30) => new Promise((r) => setTimeout(r, ms));
   /** The preview's document, run in a fresh window. */
   async function open(html: string, kv: Record<string, unknown> = {}) {
-    const win = new Window({ settings: { enableJavaScriptEvaluation: true, suppressInsecureJavaScriptEnvironmentWarning: true } as never }) as any;
+    const win = new Window({ settings: { enableJavaScriptEvaluation: true, suppressInsecureJavaScriptEnvironmentWarning: true } as never }) as Json;
     win.document.write(buildAppDoc(sanitize(html).html, { theme: "light", kv }));
     await settle();
     return win;
@@ -369,7 +377,7 @@ describe("the page", () => {
     win.addLead();
     expect((await win.go()).text).toBe("Reported on 1 leads");
     await settle();
-    expect(win.leads().map((l: any) => [l.company, l.stage])).toEqual([["Acme", "Won"]]);
+    expect(win.leads().map((l: Json) => [l.company, l.stage])).toEqual([["Acme", "Won"]]);
     expect(win.document.getElementById("n").textContent).toBe("0 open, 0,1 open, 5");
     expect(win.__mb.errors).toEqual([]);
     win.close();
