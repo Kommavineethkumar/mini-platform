@@ -70,7 +70,7 @@ describe("the one list", () => {
     await vi.waitFor(() => expect(store.get(P.START_PICK_KEY)).toBe("closed"));
     await again(); P.startPick.value = null;
     await draw();
-    expect(chosenTab()).toBe("Recently closed");
+    await vi.waitFor(() => expect(chosenTab()).toBe("Recently closed"));
     await act(() => { closedList.value = []; });
     expect(names(".start-tile")).toEqual(["One"]);
   });
@@ -148,7 +148,7 @@ describe("what is new", () => {
     settle();
     await act(() => putStartUpdates("watch", [news(1, { at: 1 }), news(2)]));
     expect(fresh()).toEqual([]); // the first row was replaced by newer news of its own
-    await act(async () => { button("Show 2 updates").click(); await new Promise((done) => requestAnimationFrame(done)); });
+    await act(async () => { button("Show 2 updates").click(); });
     expect(fresh()).toEqual(["Page 2", "Page 1"]);
     expect(root.querySelector(".start-late button")).toBeNull();
     expect(document.activeElement).toBe(root.querySelector(".start-new-row"));

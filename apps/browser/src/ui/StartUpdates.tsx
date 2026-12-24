@@ -26,6 +26,8 @@ export function useStartNews(hidden: boolean) {
   const latest = useRef(keys);
   latest.current = keys;
   const take = () => setTaken(new Set(latest.current));
+  /** The button that showed them goes with the press: the keyboard goes on to the first row. */
+  const toFirst = useRef(false);
   useLayoutEffect(() => { if (late.length && Date.now() - opened < START_UPDATES_SETTLE_MS) take(); }, [late.join("\n")]);
   // Back on this page after another: everything is in its place again.
   useEffect(() => {
@@ -33,7 +35,7 @@ export function useStartNews(hidden: boolean) {
     document.addEventListener("visibilitychange", shown);
     return () => document.removeEventListener("visibilitychange", shown);
   }, []);
-  return { rows: all.filter((u) => taken.has(u.key)), team: team && taken.has(TEAM) ? team : null, late: late.length, take };
+  return { rows: all.filter((u) => taken.has(u.key)), team: team && taken.has(TEAM) ? team : null, late: late.length, take, toFirst };
 }
 
 export type StartNewsShown = ReturnType<typeof useStartNews>;
@@ -42,11 +44,7 @@ export type StartNewsShown = ReturnType<typeof useStartNews>;
 export function StartLate({ news }: { news: StartNewsShown }) {
   return (
     <div class="start-late" role="status">
-      {news.late > 0 && <button type="button" class="start-late-btn" onClick={(e) => {
-        const top = e.currentTarget.closest(".start");
-        news.take();
-        requestAnimationFrame(() => top?.querySelector<HTMLElement>(".start-new-row")?.focus({ preventScroll: true }));
-      }}>{news.late === 1 ? "Show 1 update" : `Show ${news.late} updates`}</button>}
+      {news.late > 0 && <button type="button" class="start-late-btn" onClick={() => { news.toFirst.current = true; news.take(); }}>{news.late === 1 ? "Show 1 update" : `Show ${news.late} updates`}</button>}
     </div>
   );
 }
@@ -59,9 +57,9 @@ function NewsRow({ u, now }: { u: StartNews; now: number }) {
       <button type="button" class="start-new-row" title={`${u.title}\n${u.url}`} onClick={() => run(u.open)}>
         <SiteBadge url={u.url} title={u.title} />
         <span class="tx"><span class="n" dir="auto">{u.title}</span><span class="w"><Icon name={u.kind === "back" ? "clock" : "eye"} size={12} /><span dir="auto">{what}</span></span></span>
-        <span class="t">{when}</span>
+        <span class="start-new-when">{when}</span>
       </button>
-      <IconButton icon="x" size={13} label={`Clear ${u.title} from this list`} onClick={() => run(u.dismiss)} />
+      <span class="start-new-clear"><IconButton icon="x" size={13} label={`Clear ${u.title} from this list`} onClick={() => run(u.dismiss)} /></span>
     </li>
   );
 }
@@ -69,7 +67,12 @@ function NewsRow({ u, now }: { u: StartNews; now: number }) {
 export function StartUpdates({ news, onTeam }: { news: StartNewsShown; onTeam(): void }) {
   const [whole, setWhole] = useState(false);
   const box = useRef<HTMLUListElement>(null);
-  const { rows, team } = news;
+  const { rows, team, toFirst } = news;
+  useLayoutEffect(() => {
+    if (!toFirst.current) return;
+    toFirst.current = false;
+    box.current?.querySelector<HTMLElement>(".start-new-row")?.focus({ preventScroll: true });
+  });
   const now = Date.now();
   if (!rows.length && !team) return null;
   const room = START_UPDATES_MAX - (team ? 1 : 0);

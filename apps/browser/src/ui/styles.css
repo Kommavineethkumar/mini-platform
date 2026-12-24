@@ -690,17 +690,20 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .start-row .d > .m { flex: none; }
 /* What is new: one flat group, so it reads as one thing to look at and never as another row of tiles. */
 .start-new-list { list-style-type: ""; margin: 0; padding: var(--sp-1); border-radius: var(--c-card-r, var(--r-xl)); background: var(--fill); display: flex; flex-direction: column; gap: var(--sp-05); }
-.start-new-item { display: flex; align-items: center; gap: var(--sp-05); }
+.start-new-item { position: relative; display: flex; align-items: center; gap: var(--sp-05); }
 .start-new-row { flex: 1; min-width: 0; min-height: 44px; display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: start; cursor: pointer; }
 .start-new-row:hover { background: var(--fill2); }
 .start-new-row .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .start-new-row .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-medium); }
 .start-new-row .w { display: flex; align-items: center; gap: var(--sp-1); color: var(--muted); font-size: var(--fs-sm); }
 .start-new-row .w > :last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.start-new-row .t { flex: none; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
-.start-new-item > .ib { opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
-.start-new-item:hover > .ib, .start-new-item > .ib:focus-visible { opacity: 1; }
-@media (hover: none) { .start-new-item > .ib { opacity: 1; } }
+.start-new-when { flex: none; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+/* The time gives its place to the button that clears the row while the pointer or the keyboard is there; with a finger both show. */
+@media (hover: hover) {
+  .start-new-clear { position: absolute; right: var(--sp-1); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+  .start-new-item:hover > .start-new-clear, .start-new-clear:focus-within { opacity: 1; }
+  .start-new-item:is(:hover, :has(> .start-new-clear:focus-within)) .start-new-when { opacity: 0; }
+}
 /* News that came while the page was open waits in the space under the search, over it, so nothing below moves. */
 .start-top { position: relative; }
 .start-late { position: absolute; top: calc(100% + var(--sp-2)); left: 0; right: 0; display: flex; justify-content: center; pointer-events: none; }
@@ -1224,6 +1227,7 @@ p.err { color: var(--danger-ink); }
 /* "/" to search (StartSlash.tsx): one quiet line at the foot of the start page; no keyboard, no line. */
 /* "/" stands at the end of the empty field until the caret is there; the invisible Go button leaves it its place. */
 .start-hint { flex: none; display: inline-flex; }
+@container page (max-width: 540px) { .start-hint { display: none; } } /* the field's own words need the room */
 .start-search:focus-within .start-hint, .start-search input:not(:placeholder-shown) ~ .start-hint { display: none; }
 .start-search:not(:focus-within) .start-go:disabled { display: none; }
 @media (pointer: coarse) { .start-hint { display: none; } }

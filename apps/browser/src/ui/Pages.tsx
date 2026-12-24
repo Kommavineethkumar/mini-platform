@@ -864,7 +864,7 @@ export function StartPage({ onOpen, onOpenAtChange, onOpenBackground, onOpenBesi
               : pick === "later" ? <StartLaterAll profile={viewer?.profile} onAll={() => { if (viewer?.id) setLaterReading(viewer.id, null); onOpen("mini://readlater"); }} />
               : <button type="button" class="start-link" aria-label={pick === "recent" ? "See all history" : "See all bookmarks"} onClick={() => onOpen(pick === "recent" ? "mini://history" : "mini://bookmarks")}>See all<Icon name="right" size={12} /></button>}
           </div>
-          <div ref={tilesBox} class={tiles.length ? "start-tiles" : undefined} role={picks.length > 1 ? "tabpanel" : undefined} aria-label={picks.length > 1 ? nameOfPick : undefined}>
+          <div ref={tilesBox} class={tiles.length ? "start-tiles" : undefined} role={picks.length > 1 ? "tabpanel" : undefined}>
             {pick === "project" && project ? <StartProject project={project} />
               : pick === "closed" ? <StartClosed />
               : pick === "later" ? <StartLater profile={viewer?.profile} middle={(url) => middleOpens(onOpenBackground, url)}

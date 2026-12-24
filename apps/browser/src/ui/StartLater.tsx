@@ -19,7 +19,7 @@ export function StartLaterAll({ profile, onAll }: { profile?: string; onAll(): v
   return <button type="button" class="start-link" aria-label={`See all of Read later, ${waiting} waiting`} onClick={onAll}>See all{waiting > laterRows(profile).length ? ` ${waiting}` : ""}<Icon name="right" size={12} /></button>;
 }
 
-export function StartLater({ profile, onOpen, middle }: { profile?: string; onOpen(url: string, e: MouseEvent, copy?: string): void; middle(url: string): JSX.HTMLAttributes<HTMLButtonElement> }) {
+export function StartLater({ profile, onOpen, middle }: { profile?: string; onOpen(url: string, e: MouseEvent, copy?: string): void; middle(url: string): Pick<JSX.HTMLAttributes<HTMLButtonElement>, "onMouseDown" | "onAuxClick"> }) {
   return (
     <ul class="start-rows start-later">
       {laterRows(profile).map((x) => {
