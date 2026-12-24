@@ -206,6 +206,7 @@ export function prices(b: Bill): { from: string; amount: number }[] {
 /** What the actions take. All of it is optional for a change; a new bill needs a name, an amount and how often. */
 export interface BillInput {
   name?: string; amount?: number | string; changesEachTime?: boolean; howOften?: string; next?: string; lastDayOfMonth?: boolean;
+  /** For a new bill whose first payment is on the last day of a shorter month: the day it is paid on in the others, like the 30th in February. */ dayOfMonth?: number;
   kind?: string; paidWith?: string; payMyself?: boolean; freeTrial?: boolean; cancelDaysBefore?: number | null; ends?: string | null; note?: string; /** Write each payment into Spending by itself. */ intoSpending?: boolean;
   /** The address of its public price page. */ pricePage?: string | null;
 }
@@ -374,7 +375,9 @@ export function newBill(id: string, i: BillInput, cash: Cash, today: string): Bi
   const { every, unit, once } = parseRhythm(i.howOften);
   if (once && !i.next) throw problem("Say on which day it is due.");
   const start = i.next ? givenDay(i.next, "The next date") : nth({ from: today, start: today, every, unit, amount }, 1);
-  const meant = i.lastDayOfMonth === true && start === lastDayOf(monthOf(start)) ? 31 : i.next ? 0 : dayOfMonth(today);
+  const ends = start === lastDayOf(monthOf(start));
+  if (i.dayOfMonth !== undefined && !(Number.isInteger(i.dayOfMonth) && i.dayOfMonth >= 1 && i.dayOfMonth <= 31)) throw problem("The day of the month is from 1 to 31.");
+  const meant = i.lastDayOfMonth === true && ends ? 31 : i.next ? (ends ? i.dayOfMonth ?? 0 : 0) : dayOfMonth(today);
   const day = (unit === "month" || unit === "year") && meant > dayOfMonth(start) ? { day: meant } : {};
   const term: Term = { from: start < today ? start : today, start, ...day, every, unit, ...(once ? { once } : {}), amount };
   const plain: Bill = { v: 1, id, name: "", kind: "Other", scale: cash.scale, terms: [term], log: {}, rev: 1 };

@@ -46,7 +46,7 @@ function forward(date: string, today: string, r: Rhythm, on: number): string {
   return monthsOn(date, k, on);
 }
 
-interface Day { date: string; last?: true; /** "every Friday" says how often too. */ weekly?: true }
+interface Day { date: string; last?: true; /** The day of the month that was said: February has no 30th, the months after it do. */ on?: number; /** "every Friday" says how often too. */ weekly?: true }
 /** Each finds a day in the text and says which one it is; null when there is no such day. */
 function days(today: string): [RegExp, (m: RegExpExecArray, r: Rhythm) => Day | null][] {
   const year = Number(today.slice(0, 4));
@@ -54,7 +54,7 @@ function days(today: string): [RegExp, (m: RegExpExecArray, r: Rhythm) => Day | 
     const m = MONTHS.findIndex((x) => x.startsWith((month ?? "").slice(0, 3))) + 1, at = (of: number) => `${of}-${pad(m)}-${pad(Number(day))}`;
     if (y) return isDay(at(Number(y))) ? { date: at(Number(y)) } : null;
     const date = [year, year + 1, year + 2, year + 3].map(at).find((d) => isDay(d));
-    return date ? { date: forward(date, today, r, Number(day)), ...(Number(day) === 31 ? { last: true as const } : {}) } : null;
+    return date ? { date: forward(date, today, r, Number(day)), on: Number(day), ...(Number(day) === 31 ? { last: true as const } : {}) } : null;
   };
   return [
     [new RegExp(`${LEAD}\\b(\\d{4}-\\d\\d-\\d\\d)\\b`), (m) => (isDay(m[1]) ? { date: m[1] } : null)],
@@ -64,6 +64,10 @@ function days(today: string): [RegExp, (m: RegExpExecArray, r: Rhythm) => Day | 
     [new RegExp(`${LEAD}\\b(\\d{1,2})(?:st|nd|rd|th)\\b(?: of (?:the|every|each) month)?`), (m) => ofMonth(Number(m[1]))],
     [/(?:\bon the|\bon|\bdue) (\d{1,2})(?=\s*(?:,|$))/, (m) => ofMonth(Number(m[1]))],
     [new RegExp(`${LEAD}\\b(today|tomorrow)\\b`), (m) => ({ date: m[1] === "today" ? today : addDays(today, 1) })],
+    [new RegExp(`\\b(?:next )?in\\s+${N}\\s+${UNIT}\\b`), (m) => {
+      const n = NUMBERS[m[1] ?? ""] ?? Number(m[1]), unit = m[2] as Unit;
+      return { date: unit === "day" || unit === "week" ? addDays(today, n * (unit === "week" ? 7 : 1)) : monthsOn(today, n * (unit === "year" ? 12 : 1)) };
+    }],
     [new RegExp(`(\\bevery )?${LEAD}\\b(${WEEKDAYS.join("|")})s?\\b`), (m) => {
       const now = new Date(`${today}T00:00:00Z`).getUTCDay();
       return { date: addDays(today, (WEEKDAYS.indexOf(m[2] ?? "") - now + 7) % 7), ...(/every/.test(m[0]) ? { weekly: true as const } : {}) };
@@ -73,7 +77,7 @@ function days(today: string): [RegExp, (m: RegExpExecArray, r: Rhythm) => Day | 
     if (on < 1 || on > 31) return null;
     // The next one there is, whatever the round.
     const date = [0, 1].map((n) => monthsOn(`${monthOf(today)}-01`, n, on)).find((d) => d >= today) ?? today;
-    return { date, ...(on === 31 ? { last: true as const } : {}) };
+    return { date, on, ...(on === 31 ? { last: true as const } : {}) };
   }
 }
 
@@ -81,10 +85,17 @@ const cut = (text: string, at: number, length: number): string => `${text.slice(
 /** What an example amount looks like in the currency, for the line to show. */
 export const lineExample = (cash: Cash): string => `Music ${currencyOf(cash.code).digits === 0 ? "1200" : cash.code === "INR" || cash.code === "PKR" ? "119" : "11"} monthly on the 5th`;
 
+/** "2 lakh" is not 2, and "1 234,50" is not 1 or 234,50. "Office 365 120.50" may be both, so only what is certain is asked about. */
+const IN_WORDS = /\d\s?(?:lakhs?|lacs?|crores?|cr|thousand|million|k)(?![\p{L}\d-])/iu;
+const SPACED = /(?<![\d.,])(?:\d{1,3}(?: \d{3})+,\d{1,2}|\d{1,2}(?: \d{3})+\.\d{1,2}|(?<=\p{Sc} ?)\d{1,3}(?: \d{3})+(?:\.\d{1,2})?)(?![\d.,])/u;
+/** Days that are none, or none for certain: "31 feb", "jan 2027", "25.12.2026". Their numbers are no amount while there is another one. */
+const IN_FIGURES = [/\b\d{1,2}([.-])\d{1,2}\1(?:20)?\d\d\b/, /\b\d{4}-\d\d-\d\d\b/];
+const NO_DAY = [new RegExp(`\\b\\d{1,2}(?:st|nd|rd|th)?(?: of)? ${MONTH}(?![a-z])(?: 20\\d\\d\\b)?`), new RegExp(`\\b${MONTH} (?:20\\d\\d|\\d{1,2}(?:st|nd|rd|th)?)\\b(?![.,]\\d)`)];
+
 /** The amount: a number with the currency beside it, else one with decimals, else the last one ("Office 365 99"). */
 function takeAmount(text: string, cash: Cash): { minor: number; rest: string } | { help: string } {
   const words = text.split(" "), found: { minor: number; from: number; to: number; rank: number }[] = [];
-  let help = "";
+  let help = "", other = "";
   words.forEach((w, i) => {
     if (!/\d/.test(w)) return;
     const near = [[i, i], [i - 1, i], [i, i + 1]] as const;
@@ -92,10 +103,13 @@ function takeAmount(text: string, cash: Cash): { minor: number; rest: string } |
       const piece = words.slice(from, to + 1);
       if (from < 0 || to >= words.length || (from !== to && piece.filter((x) => /\d/.test(x)).length > 1)) continue;
       const said = piece.join(" ").replace(/[,;:]+$/, ""), r = readMoney(said, cash);
-      if ("minor" in r) found.push({ minor: r.minor, from, to, rank: (from !== to || /[^\d.,']/.test(said) ? 4 : /[.,]\d\d?$/.test(said) ? 2 : 0) + i / words.length });
+      if ("minor" in r) found.push({ minor: r.minor, from, to, rank: (from !== to ? 5 : /[^\d.,']/.test(said) ? 4 : /[.,]\d\d?$/.test(said) ? 2 : 0) + i / words.length });
       else if (/without|decimals|smaller part|above 0|too large/.test(r.help)) help ||= r.help;
+      // "€ 500" where amounts are in dollars is not $500.
+      if ("help" in r && from !== to && /^Amounts here/.test(r.help)) other = r.help;
     }
   });
+  if (other && !found.some((f) => f.rank >= 4)) return { help: other };
   const best = found.sort((a, b) => b.rank - a.rank)[0];
   if (!best) return { help };
   return { minor: best.minor, rest: [...words.slice(0, best.from), ...words.slice(best.to + 1)].join(" ") };
@@ -113,11 +127,19 @@ export function readBillLine(line: string, cash: Cash, today: string): LineReadi
   for (const [re, read] of days(today)) {
     const m = re.exec(low), d = m && read(m, rhythm ?? { every: 1, unit: "month" });
     // "3 may" is never the only number of the line: then it is the amount.
-    if (m && d && /\d/.test(cut(low, m.index, m[0].length))) { day = d; take(m.index, m[0].length); break; }
+    if (m && d && /\d/.test(cut(low, m.index, m[0].length))) {
+      // "Rent 900 5 jan 28": the 28 is no amount.
+      if (/^,? ['’]?\d\d(?![\d.,%])/.test(low.slice(m.index + m[0].length)) && !/20\d\d$/.test(m[0]) && new RegExp(MONTH).test(m[0]) && /\d/.test(low.slice(0, m.index))) return { ok: false, help: "Write the year in full, like 5 March 2027." };
+      day = d; take(m.index, m[0].length); break;
+    }
   }
-  if (/\b\d{1,2}[/]\d{1,2}\b/.test(low)) return { ok: false, help: "Write the day with its month in words, like 5 March." };
+  const other = (re: RegExp): boolean => { const m = re.exec(low); return !!m && /\d/.test(cut(low, m.index, m[0].length)); };
+  if (/\b\d{1,2}[/]\d{1,2}\b/.test(low) || (!day && IN_FIGURES.some(other))) return { ok: false, help: "Write the day with its month in words, like 5 March." };
+  if (!day && NO_DAY.some(other)) return { ok: false, help: "Write a day that is in the calendar, like 5 March." };
   const about = /(?:\b(?:about|around|roughly|usually|varies|it varies)\b|~\s?)/.exec(low);
   if (about) take(about.index, about[0].length);
+  if (IN_WORDS.test(text)) return { ok: false, help: "Write the whole amount in figures, like 150000." };
+  if (SPACED.test(text)) return { ok: false, help: "Write the amount without spaces, like 1234.50." };
   const read = takeAmount(text, cash);
   if ("help" in read) return { ok: false, help: read.help || `Add the amount, like ${lineExample(cash)}.` };
   const name = read.rest.replace(/^[\s,;:.()-]+|[\s,;:(-]+$/g, "").replace(/^(?:for|pay) (?=\S)/i, "").replace(/\s+(?:for|is|costs|at|of|every|on|the|and)$/i, "").replace(/\s+([,;])/g, "$1").trim();
@@ -126,11 +148,12 @@ export function readBillLine(line: string, cash: Cash, today: string): LineReadi
   const next = day?.date ?? (r.unit === "day" || r.unit === "week" ? addDays(today, r.every * (r.unit === "week" ? 7 : 1)) : monthsOn(today, r.once ? 0 : r.every * (r.unit === "year" ? 12 : 1)));
   if (r.once && !day) return { ok: false, help: "Say on which day it is due, like 5 March." };
   // Typed on the 31st with no day in it, it means the 31st too.
-  const last = (day ? !!day.last : dayOfMonth(today) === 31) && (r.unit === "month" || r.unit === "year") && next === lastDayOf(monthOf(next)) && dayOfMonth(next) < 31;
+  const said = day ? day.on ?? 0 : dayOfMonth(today), short = (r.unit === "month" || r.unit === "year") && !r.once && next === lastDayOf(monthOf(next));
+  const last = (day ? !!day.last : said === 31) && short && dayOfMonth(next) < 31, on = !last && short && said > dayOfMonth(next) ? said : undefined;
   const howOften = r.once ? "once" : `${r.every} ${r.unit}`;
   return {
     ok: true, dated: !!day, varies: !!about && !r.once, often: r.once ? "once" : rhythmText(r.every, r.unit),
-    bill: { name: /^\p{Ll}\p{Lu}/u.test(name) ? name : name.charAt(0).toUpperCase() + name.slice(1), amount: toDecimal(read.minor, cash), howOften, next, ...(last ? { lastDayOfMonth: true } : {}), ...(about && !r.once ? { changesEachTime: true } : {}) },
+    bill: { name: /^\p{Ll}\p{Lu}/u.test(name) ? name : name.charAt(0).toUpperCase() + name.slice(1), amount: toDecimal(read.minor, cash), howOften, next, ...(last ? { lastDayOfMonth: true } : {}), ...(on ? { dayOfMonth: on } : {}), ...(about && !r.once ? { changesEachTime: true } : {}) },
   };
 }
 
