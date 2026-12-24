@@ -90,7 +90,8 @@ Mini then draws, over any app: who else has the item open, its discussion with @
 - `mini.shared.onInfo` gives `{ available, comments, unread, resolved }` for an app that wants a count beside its own button; `mini.shared.discuss()` opens the discussion. Both are optional.
 - `mini.shared.openItem({ app, key, context? })` opens an item in the app it belongs to, for an app that lists other apps' items. That app gets the key in `onOpen` and nothing else; the caller needs `shell.views`.
 - `mini.shared.did("added 3 tasks")` puts a change in the team's "What changed" list (below). One line, where the app has just saved something the person did by hand to the item on show. The words go on from their name; without any it reads "changed it".
-- An app that has comments of its own on parts of an item (Canvas) keeps them. The discussion is about the item as a whole.
+- An app that has comments of its own on parts of an item (Canvas) keeps them. The discussion is about the item as a whole. An app that also has its own place to talk about the whole item shows it with `discussion: false`: one item never has two places to talk.
+- Notes tells a person named in a comment on a note's text through an open channel with a plain title, `comments on the note “Launch plan”`, never through the note's discussion ([note-text-comments](note-text-comments.md)). Its link's key is `<note id>#t.<comment id>`: a key may lead to a place inside the item, and the app that made it is the one that reads it.
 
 The messages and their limits are in CONTRACT § 5, "Shared items".
 
@@ -288,7 +289,7 @@ mini.shared.did(tasks.length === 1 ? "added a task" : `added ${tasks.length} tas
 - **Quiet.** Nothing that fails is said, because the change itself went through. Out of reach, a change is tried again once a minute, ten times.
 - **Privacy.** With "Show teammates what I have open" off nothing is written, by apps or by Mini. Viewers and guests read the list and never write it. A personal workspace, and an app in its personal copy, have none.
 - **Where.** One line at the end of "With your team" on the home page ([home.md](home.md)), and "What changed" in the command bar. Portal shows a project's own on the project's Home, together with what the portal knows of its tasks; it reads the room with `@mini/types/teamActivity`, as the shell does.
-- **Known limits.** A change is lost when the window closes in the seconds, or the minute, before it is written. What an agent does through Platform tools is not told. Turning the setting off stops new entries and does not take out old ones. Portal's shared projects, Trips, Shared costs, Chores, Cookbook and Builder call `did`; for other apps only Mini's own three show.
+- **Known limits.** A change is lost when the window closes in the seconds, or the minute, before it is written. What an agent does through Platform tools is not told. Turning the setting off stops new entries and does not take out old ones. Portal's shared projects, Trips, Shared costs, Chores, Cookbook, Builder, Notes and Creative call `did`; for other apps only Mini's own three show.
 
 ### Names follow the item
 

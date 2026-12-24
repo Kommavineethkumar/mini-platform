@@ -53,6 +53,7 @@ import { onDevice } from "./kept";
 import { keepOrder, keptOrder, type Order } from "./cardOrder";
 export { orderKey } from "./cardOrder";
 import { appCardTimes, onSessionTold, refreshedAppCards } from "./sessionInStep";
+import { sessionDid } from "./sharedSession";
 import { focusLost, useKeepFocus } from "./keepFocus";
 import { useFlipSettled } from "./flipSettled";
 import { ADD_TO_TASK, TASK_ICON, toTask } from "./addToTask";
@@ -2558,6 +2559,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     heldEdits.current.delete(c.id);
     return track(r.patch(c.id, change, c.card)).then(() => {
       if (change.text !== undefined && ctxRef.current.room === r && r.get(c.id)?.pending) heldEdits.current.set(c.id, change.text);
+      if (ctxRef.current.room === r) sessionDid(change.lane !== undefined ? "moved cards" : "edited cards");
       retried(c.id, failure); return true;
     }, (e: unknown) => { failed(failure, c.id)(e); return false; }).finally(() => {
       // An unchanged merge receipt clears pending without emitting a card change.
@@ -3089,7 +3091,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     lastAdd.current = at;
     const card: Card = { t: "card", text, lane, by: self, at, ...(keep ? { about } : {}) };
     // The field empties and keeps the focus, so nothing else tells a screen reader that the card is on the board.
-    const done = track(r.update(id, card)).then(() => { if (!quiet && addEpoch.current === epoch && ctxRef.current.room === r) setSaid(`Added ${oneLine(text, 40)}`); return true; }, (e: unknown) => {
+    const done = track(r.update(id, card)).then(() => { if (ctxRef.current.room === r) sessionDid("added cards"); if (!quiet && addEpoch.current === epoch && ctxRef.current.room === r) setSaid(`Added ${oneLine(text, 40)}`); return true; }, (e: unknown) => {
       if (addEpoch.current !== epoch || ctxRef.current.room !== r || ctxRef.current.session !== session ||
         ctxRef.current.me.id !== self.id || r.readOnly || !r.capabilities.canRead ||
         (r.status !== "live" && r.status !== "offline") || mini.collab.scope().key !== scope) return false;
