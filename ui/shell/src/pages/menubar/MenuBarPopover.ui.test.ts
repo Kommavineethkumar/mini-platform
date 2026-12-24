@@ -965,3 +965,78 @@ describe("the window comes out of Mini's icon (labs.unfold)", () => {
     expect(phase()).toBeNull();
   });
 });
+
+describe("talking in the window", () => {
+  const talk = (over: Record<string, unknown>) => model({ ...ASK, chat: turns(), talk: { phase: "listening", ...over } as never });
+  const can = (on: boolean) => { vi.stubGlobal("MediaRecorder", on ? class {} : undefined); Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: on ? { getUserMedia: () => Promise.reject(new Error("no")) } : undefined }); };
+  afterEach(() => { can(false); vi.unstubAllGlobals(); });
+
+  it("begins here, and opens Mini's own voice where this window cannot listen", async () => {
+    can(false);
+    const op = vi.spyOn(bridge, "sendMenubarAction").mockImplementation(() => {});
+    await show(model(ASK));
+    await tap(named("Talk"));
+    expect(op).toHaveBeenCalledWith("voice");
+    expect(send).not.toHaveBeenCalledWith(expect.objectContaining({ kind: "talk" }));
+    can(true);
+    await show(model({ ...ASK, status: [] }));
+    await tap(named("Talk"));
+    expect(send).toHaveBeenCalledWith({ kind: "talk", op: "start" });
+    await act(async () => { answer({ ok: false, message: "Voice is not ready yet." }); });
+    await frame();
+    expect(text()).toContain("Voice is not ready yet.");
+    await tap(named("Talk"));
+    await act(async () => { answer({ ok: true }); });
+    await show(model({ ...ASK, talk: { phase: "starting" } as never }));
+    expect(view()).toBe("chat");
+    expect(root.querySelector(".mb-talk")).not.toBeNull();
+    expect(root.querySelector("textarea")).toBeNull();
+  });
+  it("has one button that does what comes next, and one that ends it", async () => {
+    await show(talk({}));
+    for (const [phase, label] of [["listening", "Send now"], ["thinking", "Stop"], ["speaking", "Talk over it"], ["ready", "Talk"]] as const) {
+      await show(talk({ phase }));
+      send.mockClear();
+      await tap(root.querySelector<HTMLElement>(".mb-talk-main"));
+      expect(root.querySelector(".mb-talk-main")?.getAttribute("aria-label")).toBe(label);
+      expect(send).toHaveBeenCalledWith({ kind: "talk", op: "tap" });
+    }
+    await show(talk({ phase: "starting" }));
+    send.mockClear();
+    await tap(root.querySelector<HTMLElement>(".mb-talk-main"));
+    expect(send).not.toHaveBeenCalled();
+    await tap(named("End and type instead"));
+    expect(send).toHaveBeenCalledWith({ kind: "talk", op: "end" });
+  });
+  it("Escape and typing end it, and the letter is kept", async () => {
+    await show(talk({}));
+    await frame();
+    const close = vi.spyOn(bridge, "closeMenubarPopover").mockImplementation(() => {});
+    await key("Escape");
+    expect(send).toHaveBeenLastCalledWith({ kind: "talk", op: "end" });
+    expect(close).not.toHaveBeenCalled();
+    await key("h");
+    await show(model({ ...ASK, chat: turns() }));
+    await frame();
+    expect(box().value).toBe("h");
+    expect(document.activeElement).toBe(box());
+  });
+  it("shows what to do about a problem", async () => {
+    await show(talk({ phase: "error", error: { title: "Set up your voice first", text: "Pick one in Voice.", fix: "voice" } }));
+    expect(root.querySelector("[role=alert]")?.textContent).toContain("Set up your voice first");
+    await press("Open Voice");
+    expect(send).toHaveBeenCalledWith({ kind: "open", target: "fix" });
+    await tap(named("Try again"));
+    expect(send).toHaveBeenLastCalledWith({ kind: "talk", op: "retry" });
+    await show(talk({ phase: "error", error: { title: "Mini can't use the microphone", text: "Allow it.", steps: ["Look in your system's sound settings"], fix: "microphone" } }));
+    // Linux keeps no such list, so there it is the steps.
+    expect(text()).toContain("Look in your system's sound settings");
+  });
+  it("puts what was being said when it closed in the box, once", async () => {
+    await show(model({ ...ASK, said: { id: "s1", text: "Remind me to call" } }));
+    expect(box().value).toBe("Remind me to call");
+    expect(send).toHaveBeenCalledWith({ kind: "talk", op: "took", id: "s1" });
+    await show(model({ ...ASK, said: { id: "s1", text: "Remind me to call" } }));
+    expect(box().value).toBe("Remind me to call");
+  });
+});
