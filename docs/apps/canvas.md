@@ -905,7 +905,7 @@ If the model cannot be reached, or the host refuses the request, the dialog show
 Other messages:
 
 - `The model gave no answer. Try again.` when the reply is empty (the reason the model stopped is added when it gave one).
-- `The reply holds no Mermaid diagram.` when the reply has no diagram in it.
+- `The model answered, but not with a diagram. Try again, or go back and describe it another way.` when the reply has no diagram in it.
 - `Line N:` followed by the reader's message when a reply was not valid Mermaid after the second try. The dialog also shows `What came back`, the raw reply, in a read-only box.
 - `The answer could not be read. Asking once more…` while the second request runs.
 - If the reply was valid only on the second request, the preview ends with `Read on the second try.`

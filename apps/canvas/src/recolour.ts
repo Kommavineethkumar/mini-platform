@@ -112,6 +112,9 @@ export const BAR_SIZE = { w: BAR_FILLS.length * 28 + (BAR_FILLS.length - 1) * 2 
 /** The same under a finger (pointer: coarse in styles.css): each swatch is a 44px target (--hit there). */
 export const BAR_TOUCH_SIZE = { w: BAR_FILLS.length * 44 + (BAR_FILLS.length - 1) * 2 + 8, h: 52 } as const;
 
+/** Whether a bar placed here covers the Add pill (Labs, pour), which rests at the top middle of the board: about 80 by 40 pixels there. */
+export const overAdd = (x: number, y: number, w: number, stageW: number): boolean => y < 40 && x < stageW / 2 + 40 && x + w > stageW / 2 - 40;
+
 /** Whether styles.css gives the bar its finger-sized swatches: a coarse pointer, unless the host marked it fine. */
 export function fingerSized(win: { matchMedia?: (q: string) => { matches: boolean }; document?: Document } | undefined = globalThis as never): boolean {
   try {
