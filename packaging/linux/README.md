@@ -23,6 +23,8 @@ The tarball and the AppImage use your system's WebKitGTK 4.1 and GTK 3. If they 
 
 Open Mini from your applications menu, or type `mini`. If it is not in the menu right after a tarball install, log out and in once. `man mini` lists the commands.
 
+The `.deb` also installs `dev.mini.Mini.policy`, so Mini can ask for your computer password before it opens again after Lock now, or shows or uses a saved secret (Settings, Privacy and data). The AppImage and the tarball cannot install it, so that setting is not shown there.
+
 ## Update
 
 Install the newer package the same way. If Mini is open, quit it and open it again.

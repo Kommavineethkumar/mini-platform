@@ -7,6 +7,7 @@ import { api, type DataProtectionStatus, type RecoveryDoc } from "../../api/clie
 import { humanError } from "../common/errors";
 import { useAction } from "../common/hooks";
 import { canContinue, keyKeeper, keyLines, lockText, passphraseProblem, recoveryKeyHint, recoveryKeyShape, recoveryView } from "./recoveryModel";
+import { ownerCheckName } from "../settings/privacyModel";
 import "./recovery.css";
 
 /** Save text as a file through a temporary link (works in the desktop webview and the browser). */
@@ -123,7 +124,7 @@ export function LockedPanel({ st, onUnlocked, allowErase = true }: { st: DataPro
         {mode === "pass" && st.canUsePassphrase
           ? <Button kind="primary" onClick={() => void unlock({ passphrase: pass })} disabled={act.busy || !pass}>{act.busy ? "Unlocking…" : "Unlock"}</Button>
           : st.canUseRecovery && <Button kind="primary" onClick={() => void unlock({ recoveryKey: rk })} disabled={act.busy || !rk.trim()}>{act.busy ? "Unlocking…" : "Unlock with recovery key"}</Button>}
-        {st.touchId?.canUnlock && <Button icon="lock" onClick={() => void unlock({ touchId: true })} disabled={act.busy}>Unlock with Touch ID</Button>}
+        {st.touchId?.canUnlock && <Button icon="lock" onClick={() => void unlock({ touchId: true })} disabled={act.busy}>Unlock with {ownerCheckName(st)}</Button>}
         {st.canRetryOs && <Button onClick={() => void unlock({ retryOs: true })} disabled={act.busy}>{platformKind() === "windows" ? "Try Windows again" : "Try the keychain again"}</Button>}
         {allowErase && <Button kind="ghost" expanded={erase} onClick={() => setErase(!erase)}>Erase sealed data…</Button>}
       </div>

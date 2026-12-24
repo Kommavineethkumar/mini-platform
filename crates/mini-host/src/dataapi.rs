@@ -91,7 +91,7 @@ async fn unlock(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> ApiResul
         // on purpose; the prompt is shown here, so a page cannot skip it.
         dp_blocking(move || {
             if !st.protection.locked_by_user_with_os_slot() {
-                return Err(MiniError::new(ErrorCode::Conflict, "Touch ID can open Mini only after you locked it and while its key is in the keychain.").with_detail(json!({ "reason": "touch_id_unavailable" })));
+                return Err(MiniError::new(ErrorCode::Conflict, format!("{} can open Mini only after you locked it and while this computer keeps its key.", crate::biometric::name_first())).with_detail(json!({ "reason": "touch_id_unavailable" })));
             }
             let gate = crate::biometric::installed();
             crate::biometric::require_with(gate.as_deref(), crate::biometric::enabled(&st.store), "unlock your data")?;
@@ -214,7 +214,7 @@ async fn touch_id_put(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> Ap
         if on != was {
             let gate = crate::biometric::installed();
             // `require_with(.., true, ..)`: the setting is not on yet when turning it on, and turning it off must ask too.
-            match crate::biometric::require_with(gate.as_deref(), true, if on { "turn Touch ID on" } else { "turn Touch ID off" }) {
+            match crate::biometric::require_with(gate.as_deref(), true, &format!("{} asking for {}", if on { "start" } else { "stop" }, crate::biometric::NAME)) {
                 Ok(()) => {}
                 // Turning it off when this computer cannot ask any more (restored settings, no fingerprints left):
                 // there is nothing left to protect, and the person must not be stuck with a setting they cannot clear.
@@ -226,7 +226,7 @@ async fn touch_id_put(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> Ap
         Ok(json!({}))
     })
     .await?;
-    s.log(&Actor::User, None, "dataProtection.touchId", None, if on { "Touch ID turned on" } else { "Touch ID turned off" }.to_string(), "ok", json!({ "enabled": on }), None, None);
+    s.log(&Actor::User, None, "dataProtection.touchId", None, format!("Asking for {} turned {}", crate::biometric::NAME, if on { "on" } else { "off" }), "ok", json!({ "enabled": on }), None, None);
     s.emit(Event::new("dataProtection.changed", json!({ "touchId": on })));
     Ok(Json(s.protection.status(&s.store)))
 }
