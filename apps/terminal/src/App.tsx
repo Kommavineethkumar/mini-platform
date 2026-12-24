@@ -2,7 +2,7 @@ import type { ComponentChildren, ComponentType } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type PtySession, mini } from "@mini/sdk";
 import { FoldedRows, Rare } from "@mini/kit/src/foldedRows";
-import { Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, RollingTally, Spinner, listStep, textPx, useListMotion } from "@mini/kit";
+import { Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, RollingTally, Spinner, listStep, useListMotion } from "@mini/kit";
 import { cmdPill, commandAlert, commandSaid, type CmdRun } from "./cmdStatus";
 import { PTY_CAP, cameBack, libraryTarget, nextTaken, ptyTakenBanner, wentAway, type AccessWord, type Held } from "./accessTaken";
 import type { FindState } from "./FindBar";
@@ -2057,8 +2057,9 @@ export function App() {
       {lists.panel}
       {team.panel}
       {steps.panel}
-      {/* One column at a time: an open list stands where the sessions are, which the tabs still reach. */}
-      {!compact && !lists.open && !team.open && !steps.open && (
+      {/* One column at a time: an open list stands where the sessions are, which the tabs still reach. With one session, in its
+          tab, there is nothing to list: the terminal has the room. */}
+      {!compact && !lists.open && !team.open && !steps.open && ((sessions?.length ?? 0) > 1 || !!sessions?.some((s) => !placeOf.has(s.id))) && (
         <aside class="side" aria-label="Sessions" data-mini-region="sessions" data-mini-region-label="Sessions">
           <div class="head" data-mini-region="sessions/header" data-mini-region-label="Sessions header"><span>Sessions</span>{!!sessions?.length && <span class="count"><RollingTally value={sessions.length} /></span>}</div>
           {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys go between the rows inside it */}
@@ -2073,7 +2074,7 @@ export function App() {
                 </button>
               );
             })}
-            {empty && <div style={{ padding: "var(--sp-3) var(--sp-2)", fontSize: textPx(12.5) }} class="muted">Sessions you start appear here.</div>}
+            {empty && <div style={{ padding: "var(--sp-3) var(--sp-2)", fontSize: "var(--fs-sm)" }} class="muted">Sessions you start appear here.</div>}
           </div>
         </aside>
       )}

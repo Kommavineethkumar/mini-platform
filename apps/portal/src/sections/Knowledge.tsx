@@ -263,7 +263,7 @@ function EntryView({ org, path, tick, now, onBack, onFolder }: { org: string; pa
             <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
               {note && <Note icon="clock">{note}</Note>}
               <div>
-                <h2 style={{ margin: 0, fontSize: "var(--fs-title)", fontWeight: 650 }}>{entry.title}</h2>
+                <h2 style={{ margin: 0, fontSize: "var(--pt-fs-title)", lineHeight: "var(--lh-tight)", fontWeight: "var(--fw-semibold)" }}>{entry.title}</h2>
                 <div class="muted" style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", alignItems: "center", fontSize: "var(--fs-meta)", marginTop: "var(--sp-1)" }}>
                   <Pill kind="neutral">{entry.kind}</Pill>
                   {entry.author && <span>{entry.author}</span>}

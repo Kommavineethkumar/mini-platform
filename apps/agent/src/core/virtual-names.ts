@@ -78,7 +78,7 @@ export const TASK_ASSIGN_TOOL = "task_assign";
 const OWN_TOOL_TITLES: Readonly<Record<string, string>> = {
   [TODO_TOOL]: "Update the checklist", [TODO_UPDATE_TOOL]: "Update the checklist", [PLAN_STEP_UPDATE]: "Update the plan", [CHECK_PLAN]: "Check the result against the plan", [START_PLAN]: "Start the plan",
   [GOAL_GET]: "Check the goal", [GOAL_UPDATE]: "Update the goal", [GOAL_COMPLETE]: "Finish the goal",
-  [ASK_TOOL]: "Ask you a question", [SHOW_UI_TOOL]: "Show a card", [PROJECTS_LOOK]: "Look at the names in your projects", [PROJECT_ASK]: "Ask another project", [TEAM_CHATS]: "Look in shared chats", [DELEGATE_TOOL]: "Start a sub-agent", [DELEGATE_PARALLEL_TOOL]: "Start sub-agents",
+  [ASK_TOOL]: "Ask you a question", [SHOW_UI_TOOL]: "Show a card", [PROJECTS_LOOK]: "Look at the names in your projects", [PROJECT_ASK]: "Ask another project", [TEAM_CHATS]: "Look in shared chats", [DELEGATE_TOOL]: "Start a helper", [DELEGATE_PARALLEL_TOOL]: "Start helpers",
   [READ_OUTPUT_TOOL]: "Read the full result", [ACTIVATE_TOOLS]: "Look up more tools", [FIND_TOOLS]: "Look up more tools", [ESCALATE_MODEL]: "Switch to the main model",
   [BOT_STATE_SET]: "Save a note for next time", [BOT_STATE_GET]: "Read its notes", [BOT_STATE_LIST]: "Read its notes", [BOT_STATE_DELETE]: "Remove a note", [BOT_SEEN]: "Mark as seen",
   [REPORT_ISSUE]: "Report an issue", [BOARD_DRAW_TOOL]: "Draw on the board", [BOARD_RESPOND_TOOL]: "Answer on the board", [BOARD_OPEN_TOOL]: "Move to the canvas", [BOARD_GATE_TOOL]: "Wait at a stop point", [FINISH_QUIET_CHECK]: "Finish the check", [BRING_UPDATE]: "Tell you about it", [KEEP_JOB]: "Keep the steps of a job",
@@ -86,7 +86,7 @@ const OWN_TOOL_TITLES: Readonly<Record<string, string>> = {
   [SUBMIT_PLAN]: "Propose a plan", [SUBMIT_REVIEW]: "Give the review", [SUBMIT_TASK_GRAPH]: "Propose tasks",
   [HANDOFF_TOOL]: "Hand over to a bot", [MAIL_SEND_TOOL]: "Send mail", [TASK_ASSIGN_TOOL]: "Assign a subtask",
   bash_background: "Run a command in the background", task_output: "Read a background command", task_wait: "Wait for a background command", task_kill: "Stop a background command",
-  agent_status: "Check on a sub-agent", agent_cancel: "Stop a sub-agent", agent_send: "Message a sub-agent", agent_wait: "Wait for a sub-agent",
+  agent_status: "Check on a helper", agent_cancel: "Stop a helper", agent_send: "Message a helper", agent_wait: "Wait for a helper",
 };
 
 /** The words for a tool named `name`: its own title when it is one of the loop's, else the name with its marks as spaces ("made_up_tool" reads "Made up tool"). */

@@ -14,6 +14,7 @@ export const OTHER_WORDS: Readonly<Record<string, readonly string[]>> = {
   "app:dev.mini.notes": ["memo", "jot"],
   "app:dev.mini.agent": ["ai", "assistant", "chat", "claude", "chatgpt"],
   "app:dev.mini.canvas": ["whiteboard", "drawing", "sketch", "diagram"],
+  "app:dev.mini.creative": ["brainstorm", "retro", "retrospective", "workshop", "vote", "sticky notes"],
   "app:dev.mini.recipes": ["automation", "workflow"],
   "app:dev.mini.sysmon": ["task manager", "activity monitor", "cpu"],
   "app:dev.mini.voice": ["dictation", "microphone"],

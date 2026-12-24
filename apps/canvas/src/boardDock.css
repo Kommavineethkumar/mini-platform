@@ -16,7 +16,7 @@
 .canvas-app .board-dock:not([data-state="still"]) .dock-ring { opacity: 0; }
 .canvas-app .dock-say { flex: 1; min-width: 0; opacity: 0; visibility: hidden; transition: height calc(var(--dur-slow) * 1.7) var(--ease), opacity var(--dur-base), visibility 0s var(--dur-base); }
 .canvas-app .board-dock:not([data-state="still"]) .dock-say { opacity: 1; visibility: visible; transition: height calc(var(--dur-slow) * 1.7) var(--ease), opacity var(--dur-slow) var(--dur-fast); }
-.canvas-app .dock-bubble { width: max-content; max-width: 100%; padding: var(--sp-25) var(--sp-4) var(--sp-25) 0; max-height: 32vh; overflow: auto; font-size: var(--fs-lg); line-height: 1.48; text-wrap: pretty; }
+.canvas-app .dock-bubble { width: max-content; max-width: 100%; padding: var(--sp-25) var(--sp-4) var(--sp-25) 0; max-height: 32vh; overflow: auto; font-size: var(--fs-lg); line-height: var(--lh); text-wrap: pretty; }
 .canvas-app .dock-bubble a, .canvas-app .dock-source { font-size: var(--fs-body); white-space: nowrap; }
 .canvas-app .dock-source { color: var(--muted); }
 .canvas-app .dock-word { animation: dock-word var(--dur-slow) calc(var(--i) * 42ms) backwards; } /* style-ok: 42ms is the pace words are said at */
@@ -41,7 +41,7 @@
 .canvas-app .dock-about svg { flex: none; }
 .canvas-app :is(.dock-offer, .dock-mode):hover:not(:disabled) { background: var(--hover); color: var(--ink); }
 .canvas-app .dock-mode:disabled { opacity: var(--op-disabled); }
-.canvas-app .dock-about { background: var(--fill2); color: var(--ink); font-weight: 600; }
+.canvas-app .dock-about { background: var(--fill2); color: var(--ink); font-weight: var(--fw-semibold); }
 .canvas-app .dock-about:hover { background: var(--sel-strong); }
 .canvas-app .dock-about:not(:hover) svg { color: var(--muted); }
 .canvas-app .dock-send { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: var(--r-lg); background: var(--fill-sheen), var(--ink); box-shadow: var(--fill-shadow); color: var(--ground-solid); }
@@ -65,14 +65,14 @@
 .canvas-app .film-drawing[data-plain] { border-radius: calc(var(--r-3xl) + 4px); background: var(--pop); box-shadow: var(--pop-shadow); overflow: hidden; } /* style-ok: rounder than a panel, as a speech bubble */
 .canvas-app .film-drawing[data-plain] img { filter: none; }
 .canvas-app .film-article { position: absolute; inset: 0; z-index: 7; overflow: auto; background: var(--ground-solid); outline: none; user-select: text; animation: canvas-fade var(--dur-enter) var(--ease); } /* style-ok: over the board and its marks (5), under the toasts (10) */
-.canvas-app .film-article article { max-width: 720px; margin: 0 auto; padding: var(--sp-8) var(--sp-6) 0; font-size: calc(var(--fs-lg) * 1.1); line-height: 1.58; color: var(--ink); }
-.canvas-app .film-article h1 { margin: 0 0 var(--sp-6); font-size: calc(var(--fs-head) * 1.65); line-height: 1.12; letter-spacing: -.02em; text-wrap: balance; }
-.canvas-app .film-article h2 { margin: var(--sp-10) 0 var(--sp-3); font-size: calc(var(--fs-head) * 1.15); letter-spacing: -.01em; }
+.canvas-app .film-article article { max-width: 720px; margin: 0 auto; padding: var(--sp-8) var(--sp-6) 0; font-size: calc(var(--fs-lg) * 1.1); line-height: var(--lh-loose); color: var(--ink); }
+.canvas-app .film-article h1 { margin: 0 0 var(--sp-6); font-size: calc(var(--fs-head) * 1.65); line-height: 1.12; font-weight: var(--fw-semibold); letter-spacing: var(--track-head); text-wrap: balance; }
+.canvas-app .film-article h2 { margin: var(--sp-10) 0 var(--sp-3); font-size: calc(var(--fs-head) * 1.15); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-title); }
 .canvas-app .film-article p { margin: var(--sp-35) 0; text-wrap: pretty; }
 .canvas-app .film-figure { display: block; width: 100%; height: auto; max-height: 520px; margin: var(--sp-4) 0; object-fit: contain; object-position: 0 50%; }
 .canvas-app .film-article details { margin: var(--sp-3) 0; padding: 0 var(--sp-4); border-radius: var(--r-2xl); background: var(--fill); font-size: var(--fs-lg); }
 /* The folds take the chevron the other folds of Canvas have, and the whole strip is pressed, not its words alone. */
-.canvas-app .film-article summary { display: flex; align-items: center; margin: 0 calc(-1 * var(--sp-4)); padding: var(--sp-25) var(--sp-4); border-radius: inherit; cursor: pointer; font-weight: 600; }
+.canvas-app .film-article summary { display: flex; align-items: center; margin: 0 calc(-1 * var(--sp-4)); padding: var(--sp-25) var(--sp-4); border-radius: inherit; cursor: pointer; font-weight: var(--fw-semibold); }
 .canvas-app .film-article summary::-webkit-details-marker { display: none; }
 .canvas-app .film-article summary::before { content: ""; flex: none; box-sizing: border-box; width: var(--sp-2); height: var(--sp-2); margin: 0 var(--sp-25) 0 var(--sp-05); border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); }
 .canvas-app .film-article details[open] > summary::before { transform: rotate(45deg); }

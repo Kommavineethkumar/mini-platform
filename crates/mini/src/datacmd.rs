@@ -124,22 +124,25 @@ fn prompt(label: &str) -> Result<String> {
     r
 }
 
-fn write_private(path: &Path, bytes: &[u8], force: bool) -> Result<()> {
-    let mut o = std::fs::OpenOptions::new();
-    o.write(true);
-    if force {
-        o.create(true).truncate(true);
-    } else {
-        o.create_new(true);
+/// Save `bytes` at `path`, for its owner alone when it is new. A file that is there is replaced with `force`, and keeps
+/// what it has when that fails: an earlier backup must outlive a disk that fills up under the next one.
+pub fn write_private(path: &Path, bytes: &[u8], force: bool) -> Result<()> {
+    let cannot = || format!("cannot write {}", path.display());
+    match std::fs::metadata(path) {
+        Ok(there) if force && there.is_file() => return mini_caps::fs::save(path, bytes).with_context(cannot),
+        // Not a file, like /dev/stdout: there is nothing to keep.
+        Ok(_) if force => return std::fs::write(path, bytes).with_context(cannot),
+        _ => {}
     }
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create_new(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
         o.mode(0o600);
     }
-    let mut f = o.open(path).with_context(|| if force { format!("cannot write {}", path.display()) } else { format!("cannot create {} (it exists? use --force to replace it)", path.display()) })?;
-    f.write_all(bytes).with_context(|| format!("cannot write {}", path.display()))?;
-    Ok(())
+    let mut f = o.open(path).with_context(|| if force { cannot() } else { format!("cannot create {} (it exists? use --force to replace it)", path.display()) })?;
+    f.write_all(bytes).and_then(|()| f.sync_all()).inspect_err(|_| drop(std::fs::remove_file(path))).with_context(cannot)
 }
 
 /// `mini backup --out FILE.minibackup [--no-vault] [secret flags] [--force] [--profile DIR]`
@@ -433,9 +436,11 @@ mod tests {
         assert_eq!(std::fs::read(&f).unwrap(), b"one");
         write_private(&f, b"two", true).unwrap();
         assert_eq!(std::fs::read(&f).unwrap(), b"two");
+        assert_eq!(std::fs::read_dir(d.path()).unwrap().count(), 1);
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
+            write_private(Path::new("/dev/null"), b"nowhere", true).unwrap();
             assert_eq!(std::fs::metadata(&f).unwrap().permissions().mode() & 0o777, 0o600);
         }
     }

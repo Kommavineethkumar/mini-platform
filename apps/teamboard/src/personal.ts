@@ -609,6 +609,8 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
     recordDecisionReview: async (): Promise<unknown> => { throw notDecisions(); },
     taskDecisions: async (): Promise<WorkDecision[]> => [],
     comments: async (id: string) => { const s = await queue.then(read); find(s, id); return s.comments.filter((c) => c.taskId === id); },
+    /** Nothing about one's own board is in an inbox. */
+    readComments: async () => ({}),
     addComment: (id: string, body: string, via?: string) => change((s, now) => {
       const t = find(s, id);
       const text = typeof body === "string" ? body.trim() : "";

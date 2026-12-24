@@ -4,7 +4,7 @@ import { CollabPermissionError } from "@mini/sdk";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { asha, ben, button, buttons, click, lab, me, need, press, root, row, setUp, tearDown } from "./labsHarness";
+import { asha, ben, button, buttons, click, lab, me, need, openFolds, press, root, row, setUp, tearDown } from "./labsHarness";
 
 vi.mock("@mini/sdk", async (load) => (await import("./labsHarness")).sdkMock(await load<object>()));
 vi.mock("@mini/kit", async (load) => (await import("./labsHarness")).kitMock(await load<object>()));
@@ -24,7 +24,7 @@ const planning = (o: Partial<ScheduleEvent> = {}) => row("a", { title: "Planning
 const block = (title = "Planning") => need([...root.querySelectorAll<HTMLElement>(".ev")].find((e) => e.querySelector(".t")?.textContent === title), title);
 const label = (title?: string) => block(title).querySelector(".ev-body")?.getAttribute("aria-label");
 const start = async () => { await act(async () => render(<App />, root)); await vi.waitFor(() => expect(button("Week")).toBeTruthy()); await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
-const openEvent = async (title?: string) => click(block(title).querySelector<HTMLElement>(".ev-body"), "the event");
+const openEvent = async (title?: string) => { await click(block(title).querySelector<HTMLElement>(".ev-body"), "the event"); await openFolds(); };
 const who = () => document.querySelector<HTMLElement>(".who");
 const bar = () => need(who()?.querySelector<HTMLElement>('[role="toolbar"]'), "the answers");
 const pressed = () => buttons(bar()).filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent);

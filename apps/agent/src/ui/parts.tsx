@@ -3,7 +3,7 @@ import { costNote, costTip } from "../core/pricing";
 // Shared pieces of the Agent UI: run bodies (steps, requests, streaming text, sources, retry and continue). The composer
 // lives in Composer.tsx, the question and request cards in AskCard.tsx, the small helpers in common.tsx; all are
 // re-exported here so older imports keep working.
-import { Banner, Button, Condensed, Icon, IconButton, IconSwapButton, LinkButton, Pill, Spinner, textPx, useZoomLevel } from "@mini/kit";
+import { Banner, Button, Condensed, Icon, IconButton, IconSwapButton, LinkButton, Pill, Spinner, useZoomLevel } from "@mini/kit";
 import { replyForZoom } from "./zoomModel";
 import { createContext, type ComponentChildren, type JSX, type RefObject } from "preact";
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
@@ -13,9 +13,10 @@ import type { FanoutChild, Mode, Run, Step } from "../core/types";
 import { AskCard, RequestCard, RiskPill } from "./AskCard";
 import { SurfaceCard } from "./SurfaceCard";
 import { pieceState, starterLive, type StartedState } from "./bots/startedWork";
-import { dur, kTokens, openRun, openView } from "./common";
+import { dur, kTokens, openModelSettings, openRun, openView } from "./common";
 import { withoutBlock } from "../core/compare";
 import { plainFailure } from "../core/failureWords";
+import { runFailureWords } from "./runFailure";
 import { stepTitleWords } from "../core/virtual-names";
 import { mcpFailureWords } from "../core/mcpStepWords";
 import type { Controller } from "./controller";
@@ -28,11 +29,12 @@ import { crewOn } from "../core/crew";
 import { ATTACHMENT_RETRY_REVIEW, attachmentRetryNeedsReview, isAttachmentRejection } from "../core/resilience";
 import { Sources } from "./AnswerSources";
 import { RecipeOffers } from "./RecipeOffer";
+import { TestRuns } from "./TestRuns";
 import { CrewCard, leadRunOf } from "./CrewCard";
 import { AgentFace } from "./agents/AgentFace";
 import { AGENT_STATE_WORD, agentName, agentStateWord, failReason, fanoutChildId, fanoutLine, plainLine, roleName, withoutEngineIds } from "./agents/family";
 import { AgentTime, AgentViewContext, familyRootId } from "./agents/view";
-import { answeredLine, childAskLine, childRequests, heldStep, isApprovedLine, shownRunStatus, stepHeldOnPerson, withoutHeldStep, type ChildRequest } from "./childRequests";
+import { answeredLine, childAskLine, childRequests, heldStep, isApprovedLine, NO_ANSWER, ranOut, shownRunStatus, stepHeldOnPerson, withoutHeldStep, type ChildRequest } from "./childRequests";
 import { DiffView } from "./DiffView";
 import { FailedPlaces, commandFailed } from "./FailedPlaces";
 import { openFileAt } from "./openPlace";
@@ -175,7 +177,7 @@ function Clip({ text, lines, more = "Show more", term }: { text: string; lines: 
   const rows = body.split("\n");
   const cut = rows.length > lines;
   const pre: JSX.CSSProperties = term
-    ? { margin: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontFamily: "var(--mono)", fontSize: "var(--fs-meta)", lineHeight: 1.5, maxHeight: all ? 420 : undefined, overflow: "auto" }
+    ? { margin: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontFamily: "var(--mono)", fontSize: "var(--fs-meta)", lineHeight: "var(--lh)", maxHeight: all ? 420 : undefined, overflow: "auto" }
     : { margin: 0, maxHeight: all ? 420 : undefined, overflow: "auto" };
   return (
     <>
@@ -461,7 +463,7 @@ export function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?:
   // What it reported, once it is done, as one muted line under its head (the row above it reads as the task only).
   const said = state === "done" ? subReport(step, masked) : "";
   return (
-    <div class="sub-card" role="group" data-state={visibleState} data-going={going ? "" : undefined} aria-label={`${step.virtual === "handoff" ? "Handed to" : "Sub-task"}: ${step.subBotTitle ?? name}`}>
+    <div class="sub-card" role="group" data-state={visibleState} data-going={going ? "" : undefined} aria-label={`${step.virtual === "handoff" ? "Handed to" : "Helper"}: ${step.subBotTitle ?? name}`}>
       <div class="sub-head">
         {c?.state
           ? <AgentFace s={c.state} role={step.subRole} botId={step.subBotId} id={step.id} kind={step.virtual === "handoff" ? "hand-off" : "sub-task"} state={visibleState} bare={unconfirmed} size="xs" />
@@ -480,7 +482,7 @@ export function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?:
           {unconfirmed && unavailable && canRead && <LinkButton tone="muted" onClick={() => retryStarter.current?.()}>Retry status</LinkButton>}
           {subRunId && c && (
             <span class="sub-more">
-              {going && <LinkButton tone="muted" label={`Cancel sub-agent: ${who}`} onClick={() => void c.requestStop(subRunId)}>Cancel sub-agent</LinkButton>}
+              {going && <LinkButton tone="muted" label={`Stop ${who}`} onClick={() => void c.requestStop(subRunId)}>Stop</LinkButton>}
               <LinkButton tone="muted" label={`See steps of ${name}`} onClick={() => openRun(c, subRunId)}>See steps</LinkButton>
             </span>
           )}
@@ -491,7 +493,7 @@ export function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?:
       {state === "lost" && <div class="muted sub-lost">{SUB_LOST}</div>}
       {earlier > 0 && <div class="muted sub-earlier">{earlier} earlier step{earlier === 1 ? "" : "s"}</div>}
       {shown.length > 0 && (
-        <div class="sub-steps" role="group" aria-label={`Steps of the sub-task: ${name}`}>
+        <div class="sub-steps" role="group" aria-label={`Steps of the helper: ${name}`}>
           <QuietLiveSteps.Provider value={true}>{shown.map((x) => <StepRow key={x.id} step={x} compact c={c} runId={sub?.id} />)}</QuietLiveSteps.Provider>
         </div>
       )}
@@ -550,15 +552,15 @@ function FanoutChildCard({ child: given, stepId, c, rootId }: { child: FanoutChi
   const cardBelow = useContext(CardBelow);
   const quietWait = state === "waiting" && !queued && cardBelow.has(stepId);
   return (
-    <li class={`fan-child ${child.status}`} data-status={child.status} aria-label={`${who}: ${child.task}`}>
+    <li class={`fan-child ${child.status}`} data-status={child.status} aria-label={`${child.title ?? who}: ${child.task}`}>
       <div class="fan-head">
         {c?.state
           ? <AgentFace s={c.state} role={child.role} id={pieceId} state={state} queued={queued} size="xs" />
           : <Icon name="agent" size={12} color="var(--agent)" />}
-        <span class="fan-name">{who}</span>
+        <span class="fan-name" title={child.title ? child.task : undefined}>{child.title ?? who}</span>
         <span class={quietWait ? "fan-status visually-hidden" : "fan-status"} data-state={state} data-queued={queued ? "" : undefined}>{agentStateWord({ state, queued })}</span>
       </div>
-      <div class="fan-task" title={child.task}>{child.task}</div>
+      {!child.title && <div class="fan-task" title={child.task}>{child.task}</div>}
       <div class="fan-meta muted num">
         <AgentTime class="run-clock" node={{ state, queued, startedAt: child.startedAt, endedAt: child.endedAt }} />
         {/* Counted as a single sub-agent's card counts: "2 steps", none at zero. */}
@@ -567,17 +569,17 @@ function FanoutChildCard({ child: given, stepId, c, rootId }: { child: FanoutChi
       </div>
       {child.status === "error"
         // The state word beside the name says it failed: the reason line says why, without a "Failed:" of its own.
-        ? <div class="fan-report error">{failReason(childLine(child.summary ?? subError)) || "The sub-agent failed."}</div>
+        ? <div class="fan-report error">{failReason(childLine(child.summary ?? subError)) || "The helper failed."}</div>
         : report ? <div class="fan-report">{report}</div>
-        : live && child.lastAction ? <div class="fan-report muted">{child.lastAction}</div> : null}
+        : live && child.lastAction ? <div class="fan-report muted">{withoutEngineIds(child.lastAction)}</div> : null}
       {/* The model and the links are the card's last row in every card, so the header is one line and the task starts at one height across a row of cards. */}
       {(child.model || acts) && (
         <div class="fan-foot">
           <span class="fan-model muted num" title={child.model}>{child.model}</span>
           {acts && (
             <span class="fan-acts">
-              {child.subRunId && c && <LinkButton tone="muted" class="fan-trace" label={`See steps of sub-agent ${child.id}`} onClick={() => openRun(c, child.subRunId)}>See steps</LinkButton>}
-              {view && rootId && <LinkButton tone="muted" label={`View ${who} in the agents list`} onClick={() => view(rootId, pieceId)}>View</LinkButton>}
+              {child.subRunId && c && <LinkButton tone="muted" class="fan-trace" label={`See steps of ${child.title ?? `helper ${child.id}`}`} onClick={() => openRun(c, child.subRunId)}>See steps</LinkButton>}
+              {view && rootId && <LinkButton tone="muted" label={`View ${child.title ?? who} in the agents list`} onClick={() => view(rootId, pieceId)}>View</LinkButton>}
             </span>
           )}
         </div>
@@ -609,10 +611,10 @@ function FanoutCard({ step, runId, c }: { step: Step; runId?: string; c?: Contro
   const view = useContext(AgentViewContext);
   const rootId = view && c ? familyRootId(c.state.runs, leadRunOf(c, step)?.id) : undefined;
   return (
-    <div class="fan-card" role="group" aria-label={line ? `Parallel sub-agents: ${line}` : "Parallel sub-agents"}>
+    <div class="fan-card" role="group" aria-label={line ? `Helpers: ${line}` : "Helpers"}>
       <div class="fan-top">
         <Icon name="users" size={14} color="var(--agent)" />
-        <b>{kids.length === 1 ? "1 sub-agent in parallel" : `${kids.length} sub-agents in parallel`}</b>
+        <b>{kids.length === 1 ? "1 helper" : `${kids.length} helpers`}</b>
         {line && <span class="muted num">{line}</span>}
       </div>
       <ul class="fan-grid">{kids.map((k) => <FanoutChildCard key={k.id} child={k} stepId={step.id} c={c} rootId={rootId} />)}</ul>
@@ -730,7 +732,7 @@ export function subTaskOnly(step: Pick<Step, "title" | "input" | "subRunId" | "v
   return at > 0 ? title.slice(at) : title;
 }
 
-const VIRTUAL_LABEL: Record<NonNullable<Step["virtual"]>, string> = { delegate: "sub-task", ask: "question", plan: "plan", review: "review", handoff: "hand-off", surface: "surface" };
+const VIRTUAL_LABEL: Record<NonNullable<Step["virtual"]>, string> = { delegate: "helper", ask: "question", plan: "plan", review: "review", handoff: "hand-off", surface: "surface" };
 
 /**
  * One step, the same wherever it is shown (the thread, the run view, a sub-agent's card): edits with their diff,
@@ -829,7 +831,7 @@ export function StepRow({ step, compact, c, trace, mark, runId, startOpen }: { s
         {/* Held on the person, it says so. The row keeps no clock of its own: the run's foot and a sub-agent's head hold the time. */}
         {held && !cardBelow && <span class="step-held">{AGENT_STATE_WORD.waiting}</span>}
         {/* Failure and denial are said in a word, not only in colour. */}
-        {!compact && (step.status === "error" || step.status === "denied") && <span class="step-state">{step.status === "error" ? "Failed" : "Denied"}</span>}
+        {!compact && (step.status === "error" || step.status === "denied") && <span class="step-state">{step.status === "error" ? "Failed" : ranOut(step) ? NO_ANSWER : "Not allowed"}</span>}
         {/* A tool's id is not a label: the title says what it did, and the opened step holds the id to copy. */}
         {(compact || fanout || step.virtual) && <span class="a">{compact ? shortAction(step.action).split(".").pop() : fanout ? "parallel" : step.virtual ? VIRTUAL_LABEL[step.virtual] : ""}</span>}
         {hasDetail && <span class="step-chev" aria-hidden="true"><Icon name={open ? "down" : "right"} size={12} /></span>}
@@ -904,9 +906,9 @@ const isFanout = (st: Pick<Step, "virtualKind" | "children">): boolean => st.vir
  */
 export const HeadCounts = createContext(false);
 
-/** A fan-out's title without its count: "Parallel sub-agents · 4 tasks" reads "Parallel sub-agents". */
+/** A fan-out's title without its count: "Side by side · 4 helpers" reads "Side by side". */
 export function fanRowTitle(title: string): string {
-  return title.replace(/\s*·\s*\d+ tasks?$/, "") || title;
+  return title.replace(/\s*·\s*\d+ (?:helper|task)s?$/, "") || title;
 }
 
 /**
@@ -930,6 +932,9 @@ export function fanHeadTally(kids: readonly Pick<FanoutChild, "status">[]): stri
  * steps", and when that is all there is, just "steps" ("2 steps").
  */
 export function headFamilies(steps: readonly Step[]): string {
+  // A step that was not allowed did nothing: it is counted as that, never as an edit or a command.
+  const refused = steps.filter((s) => s.status === "denied" && !s.virtual).length;
+  if (refused) return [refused < steps.length ? headFamilies(steps.filter((s) => s.status !== "denied" || s.virtual)) : "", `${refused} not done`].filter(Boolean).join(" · ");
   const parts = familySummary(steps).split(", ").filter(Boolean);
   if (parts.length === 1 && /^\d+ other$/.test(parts[0] ?? "")) return `${steps.length} step${steps.length === 1 ? "" : "s"}`;
   const reads = exploreCounts(steps.filter((x) => stepFamily(x) === "read"));
@@ -1221,8 +1226,10 @@ export function LiveRunBody({ runId, c, ...rest }: { runId: string; c: Controlle
 
 /** Why a run failed, as the kit's `ErrorNote` draws it but silent: `RunAnnouncer` says it once when it happens, and an old failure
  *  must not raise an alert each time its chat is opened. */
-const RunError = ({ text }: { text: string }) => (
-  <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", padding: "9px var(--sp-3)" /* style-ok: as the kit's ErrorNote */, borderRadius: "var(--r-lg)", background: "var(--danger-wash)", color: "var(--danger-ink)", fontSize: textPx(12.5), overflowWrap: "anywhere" }}><Icon name="warn" size={14} style={{ marginTop: "var(--icon-top-14)" }} />{text}</div>
+const RunError = ({ text, exact }: { text: string; /** The service's own message, one press away, when `text` says it in other words. */ exact?: string }) => (
+  <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", padding: "9px var(--sp-3)" /* style-ok: as the kit's ErrorNote */, borderRadius: "var(--r-lg)", background: "var(--danger-wash)", color: "var(--danger-ink)", fontSize: "var(--fs-sm)", overflowWrap: "anywhere" }}><Icon name="warn" size={14} style={{ marginTop: "var(--icon-top-14)" }} />
+    {exact ? <div class="run-error-words">{text}<details class="run-error-exact"><summary>What the service said</summary><div>{exact}</div></details></div> : text}
+  </div>
 );
 
 /** The reply a run is writing right now: its text flows in frame by frame (`useFlowedText`) with the caret at the end. */
@@ -1306,7 +1313,7 @@ function AnsweredLines({ lines }: { lines: readonly string[] }) {
   const line = (t: string, i: number, own = false) => <div key={i} {...(own ? { ref: hold } : {})} class={own ? "ask-answered" : "ask-answered ask-fold-line"} title={t}>{t}</div>;
   if (lines.length === 1) return line(lines[0] ?? "", 0, true);
   // "Approved" only when every line is one; a refusal or an answer in the row makes it requests answered.
-  const head = lines.every(isApprovedLine) ? `Approved ${lines.length} actions` : `${lines.length} requests answered`;
+  const head = lines.every(isApprovedLine) ? `Approved ${lines.length} actions` : lines.some((l) => l.startsWith(NO_ANSWER)) ? `${lines.length} requests, not all answered` : `${lines.length} requests answered`;
   return (
     <details ref={hold} class="ag-fold ask-fold">
       <summary class="ask-answered ask-fold-head">{head}</summary>
@@ -1351,7 +1358,8 @@ export function RunBody({ run, c, compact, by, plan: planActions, onApplyFix, me
   const retryNeedsReview = !live && attachmentRetryNeedsReview(run);
   const offerPlain = !retryNeedsReview && run.status === "error" && acts.latest && isAttachmentRejection(run.error) && carriedAttachments(run, c);
   // A run that stopped at its spending or token limit has its work in the chat: carrying on costs less than asking all of it again.
-  const canContinue = run.reason === "max_steps" || run.reason === "stopped" || run.reason === "cost_budget" || run.reason === "budget";
+  const canContinue = run.reason === "max_steps" || run.reason === "stopped" || run.reason === "cost_budget" || run.reason === "budget" || run.reason === "output_limit";
+  const failure = run.status === "error" ? runFailureWords(run.error) : undefined;
   // A step at work has the one spinner on screen; the foot then keeps only the run's clock.
   const stepLive = run.steps.some((s) => s.kind === "tool" && s.status === "running");
   // A request or question card is on screen (the run's own, or a sub-agent's): the card is the run's status, so the foot
@@ -1380,6 +1388,7 @@ export function RunBody({ run, c, compact, by, plan: planActions, onApplyFix, me
         ),
       )}
       <RecipeOffers run={run} c={c} />
+      <TestRuns run={run} c={c} />
       {!compact && run.plan && <RunPlan run={run} c={c} live={live} actions={planActions} />}
       {!compact && run.review && <ReviewCard review={run.review} busy={live} onApplyFix={onApplyFix && ((prompt) => onApplyFix(run, prompt))} />}
       {heldElse.map((r) => <ChildAskCard key={`${r.run.id}:${r.step.id}`} req={r} c={c} />)}
@@ -1404,7 +1413,8 @@ export function RunBody({ run, c, compact, by, plan: planActions, onApplyFix, me
       )}
       {run.status === "error" && (
         <div class="run-failed">
-          <RunError text={`${by ? `${by.name}'s run` : "The run"} failed: ${run.error ?? "unknown error"}`} />
+          <RunError text={failure ? `${by ? `${by.name} could not answer. ` : ""}${failure.text}` : `${by ? `${by.name}'s run` : "The run"} failed: ${run.error ?? "unknown error"}`} exact={failure && run.error} />
+          {failure?.help === "settings" && acts.latest && <Button size="sm" kind="primary" icon="gear" onClick={() => openModelSettings(c)}>Open AI settings</Button>}
           {offerPlain && <Button size="sm" kind="primary" icon="refresh" onClick={retryPlain}>Retry without attachments</Button>}
           {acts.can && (retryNeedsReview ? <>
             <p class="muted" role="status">{ATTACHMENT_RETRY_REVIEW}</p>

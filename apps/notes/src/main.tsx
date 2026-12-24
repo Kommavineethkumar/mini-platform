@@ -1,4 +1,4 @@
-import { watchProjectHere } from "@mini/kit";
+import { watchMakeApp, watchProjectHere } from "@mini/kit";
 import { render } from "preact";
 import { mini } from "@mini/sdk";
 import { App } from "./App";
@@ -39,6 +39,8 @@ watchGravity();
 watchProjectHere(mini);
 // Pre-mended (labs): the shell's word on the switch, for a failed save's three-part card (premended.ts).
 watchPremended(mini);
+// Make an app from this (labs): the shell's word on the switch, for the row in a note's More menu (makeAppThis.ts).
+watchMakeApp(mini);
 mini.ready().then(
   () => {
     // "Save to Notes": the capture sheet is its own small view (manifest view `capture`), with none of the Notes workspace around it.

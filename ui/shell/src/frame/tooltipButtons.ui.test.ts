@@ -37,7 +37,6 @@ const rest = (el: Element) => {
 
 const BUTTONS: { name: string; sel: string; label: string; shortcut: string | null; name_: string }[] = [
   { name: "top band, two panes", sel: '.tb-layouts .ib[aria-label="2 panes"]', label: "2 panes", shortcut: "Mod+2", name_: "2 panes" },
-  { name: "top band, Edit layout", sel: ".tb-edit", label: "Edit layout", shortcut: "Mod+Shift+E", name_: "Edit layout" },
   { name: "sidebar, menu button", sel: '.sb-ib[aria-haspopup="menu"]', label: "Sidebar layout", shortcut: null, name_: "Sidebar menu: layout" },
 ];
 

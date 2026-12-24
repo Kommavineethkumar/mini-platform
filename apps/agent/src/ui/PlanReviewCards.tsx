@@ -11,9 +11,9 @@ export { PlanCard } from "./PlanCard";
 
 type PillKind = "ok" | "agent" | "warn" | "danger" | "progress" | "neutral";
 
-const card: JSX.CSSProperties = { border: "1px solid var(--agent-line)", borderRadius: "var(--r-xl)", background: "var(--raised)", padding: "var(--sp-3) var(--sp-35)", display: "flex", flexDirection: "column", gap: "var(--sp-25)", minWidth: 0 };
+const card: JSX.CSSProperties = { borderRadius: "var(--r-xl)", background: "var(--raised)", padding: "var(--sp-3) var(--sp-35)", display: "flex", flexDirection: "column", gap: "var(--sp-25)", minWidth: 0 };
 const headRow: JSX.CSSProperties = { display: "flex", alignItems: "flex-start", gap: "var(--sp-2)", minWidth: 0 };
-const titleStyle: JSX.CSSProperties = { flex: 1, minWidth: 0, fontWeight: 650, fontSize: "var(--fs-body)", overflowWrap: "anywhere" };
+const titleStyle: JSX.CSSProperties = { flex: 1, minWidth: 0, fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)", overflowWrap: "anywhere" };
 const meta: JSX.CSSProperties = { fontSize: "var(--fs-meta)", color: "var(--muted)" };
 const filePill: JSX.CSSProperties = { fontFamily: "var(--mono)", fontSize: "var(--fs-micro)", padding: "1px var(--sp-15)", borderRadius: "var(--r-pill)", background: "var(--wash)", color: "var(--muted)", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
 
@@ -143,7 +143,7 @@ export function ReviewCard({ review, onApplyFix, busy }: ReviewCardProps) {
         <div style={titleStyle}>Review{review.target && <span style={{ color: "var(--muted)", fontWeight: "var(--fw-medium)" }}> · {review.target}</span>}</div>
         <Pill kind={v.kind}>{v.label}</Pill>
       </div>
-      {review.summary && <div style={{ fontSize: "var(--fs-sm)", lineHeight: 1.5, overflowWrap: "anywhere" }}><Markdown inert text={review.summary} /></div>}
+      {review.summary && <div style={{ fontSize: "var(--fs-sm)", lineHeight: "var(--lh)", overflowWrap: "anywhere" }}><Markdown inert text={review.summary} /></div>}
       {counts.length > 0 ? (
         <div class="review-counts" ref={countsRow}>
           <ChipGroup label="Show findings by severity">
@@ -171,13 +171,13 @@ export function ReviewCard({ review, onApplyFix, busy }: ReviewCardProps) {
             const status = fixes.get(requestKey);
             const locked = !!status && status !== "not-sent";
             return (
-              <li key={key} class={`review-finding ${f.severity}`} style={{ border: "1px solid var(--hair)", borderRadius: "var(--r-md)", padding: "var(--sp-2) var(--sp-25)", display: "flex", flexDirection: "column", gap: 5, minWidth: 0 }}>
+              <li key={key} class={`review-finding ${f.severity}`} style={{ borderRadius: "var(--r-md)", padding: "var(--sp-2) var(--sp-25)", display: "flex", flexDirection: "column", gap: 5, minWidth: 0 }}>
                 <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-15)", minWidth: 0 }}>
                   <Pill kind={sev.kind} icon={sev.icon}>{sev.label}</Pill>
                   {f.file && <span class="review-loc" title={f.file} style={filePill}><PathName path={`${f.file}${typeof f.line === "number" ? `:${f.line}` : ""}`} /></span>}
                 </div>
                 <div style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-sm)", overflowWrap: "anywhere" }}>{f.title}</div>
-                {f.body && <div style={{ fontSize: "var(--fs-sm)", lineHeight: 1.5, color: "var(--muted)", overflowWrap: "anywhere" }}><Markdown inert text={f.body} /></div>}
+                {f.body && <div style={{ fontSize: "var(--fs-sm)", lineHeight: "var(--lh)", color: "var(--muted)", overflowWrap: "anywhere" }}><Markdown inert text={f.body} /></div>}
                 {f.fixPrompt && onApplyFix && (
                   <div>
                     <Button size="sm" icon="wand" disabled={busy || locked} label={locked ? undefined : `Ask for the fix: ${f.title}`} onClick={() => void requestFix(requestKey, f.fixPrompt)}>

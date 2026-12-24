@@ -507,7 +507,7 @@ export function paneDropHint(key: string | null, cols: readonly string[] = []): 
   if (kind === "stage") return "Open in Stage";
   if (kind === "slot") return `Place in slot ${i + 1}`;
   if (kind === "insert") return i === 0 ? "Drop into left split" : i >= cols.length ? "Drop into right split" : "Drop between";
-  if (kind === "swap") return `Replace ${cols[i] ?? `Column ${i + 1}`}`;
+  if (kind === "swap") return `Replace ${cols[i] ?? `column ${i + 1}`}`;
   if (kind === "dock") return "Bottom dock";
   return "Open in new window";
 }

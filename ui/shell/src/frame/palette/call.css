@@ -7,7 +7,7 @@
   margin-top: var(--sp-05);
   font-family: var(--mono);
   font-size: var(--fs-meta);
-  line-height: 1.35;
+  line-height: var(--lh);
   color: var(--ink);
   white-space: nowrap;
   overflow: hidden;
@@ -51,5 +51,5 @@
   border: 1px solid var(--hair);
   border-radius: var(--r-sm);
   font-size: var(--fs-sm);
-  line-height: 1.4;
+  line-height: var(--lh);
 }
