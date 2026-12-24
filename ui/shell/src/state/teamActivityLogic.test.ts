@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CoreEntry } from "./coreRooms";
 import {
-  ACTIVITY_KEEP, ACTIVITY_MAX, MARKS_MAX, MERGE_MS, activityId, activityValue, addDid, changedItems, markIn, newsLine, nextEntry, parseActivity,
+  ACTIVITY_KEEP, ACTIVITY_MAX, MARKS_MAX, MERGE_MS, activityId, activityValue, addDid, agoWords, changedItems, markIn, newsLine, nextEntry, parseActivity,
   parseMarks, parseSlot, putMark, thinned, type ActivityEntry,
 } from "./teamActivityLogic";
 
@@ -63,6 +63,9 @@ it("a full room loses what changed longest ago, usable or not, each only as it w
 });
 
 describe("the list and the home page's line", () => {
+  it("says a time inside a sentence without a capital, and leaves a date alone", () => {
+    expect(["Just now", "Yesterday", "5 min ago", "Dec 3"].map(agoWords)).toEqual(["just now", "yesterday", "5 min ago", "Dec 3"]);
+  });
   const all = [entry("old", "leo", 2), entry("plan", "priya", 5, ["added 3 tasks", "renamed it"]), entry("plan", "leo", 4), entry("mine", "me", 9, ["drew a box"]), entry("budget", "me", 8), entry("budget", "leo", 3)];
   it("groups by item, what is new first, and never by one's own change", () => {
     const items = changedItems(all, "me", 3);

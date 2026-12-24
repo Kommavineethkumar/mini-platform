@@ -5,27 +5,34 @@ import { activeTeamScope, openDiscussion, openDiscussionList } from "../state/it
 import { copyItemLink, linkOf } from "../state/itemLinks";
 import { sharedInfoOf, sharedViews, type SharedView } from "../state/sharedItems";
 import { focused, paletteOpen } from "../state/store";
+import { alone, hasDiscussions } from "../state/teamSize";
 
 export const DISCUSS = "discuss.item";
 export const HAND_OVER = "discuss.handOver";
 export const COPY_LINK = "discuss.copyLink";
 export const DISCUSSION_NAMES: readonly string[] = [DISCUSS, HAND_OVER, COPY_LINK];
 
-/** What the pane in front shows, when its team can discuss it. */
-export function discussable(itemId: string | undefined): SharedView | null {
+const nobodyFor = (v: SharedView): boolean => alone.value && v.scope.key === activeTeamScope.value?.key;
+/** What a pane shows, when its team can open it too and there is somebody in the team. */
+export function shareable(itemId: string | undefined): SharedView | null {
   const v = itemId ? sharedViews.value.get(itemId) : undefined;
-  return v && sharedInfoOf(v).available ? v : null;
+  return v && !nobodyFor(v) ? v : null;
+}
+/** The same, when its team can discuss it. Comments that are there already can be read by somebody alone too. */
+export function discussable(itemId: string | undefined): SharedView | null {
+  const v = itemId ? sharedViews.value.get(itemId) : undefined, info = v && sharedInfoOf(v);
+  return v && info?.available && (info.comments || !nobodyFor(v)) ? v : null;
 }
 const front = () => discussable(focused.value?.id);
 /** The same, for a link: someone who may only look can pass an item on too. */
-const linkable = (): SharedView | null => { const v = sharedViews.value.get(focused.value?.id ?? ""); return v && linkOf(v) ? v : null; };
+const linkable = (): SharedView | null => { const v = shareable(focused.value?.id); return v && linkOf(v) ? v : null; };
 
 type Row = { name: string; title: string; sub: string; keywords: string[]; icon: string; available: () => boolean };
 /** Always a command, so a person can give it a key of their own in Settings. */
 export const DISCUSSION_COMMANDS: Record<string, () => void> = { openDiscussions: openDiscussionList };
 export const DISCUSSION_PALETTE_COMMANDS: Row[] = [{
   name: "openDiscussions", title: "Discussions", sub: "What your team is talking about here, and what was decided",
-  keywords: ["discussions", "comments", "threads", "talk", "team", "unread", "handed", "with me", "decisions", "decided", "agreed"], icon: "chat", available: () => !!activeTeamScope.value,
+  keywords: ["discussions", "comments", "threads", "talk", "team", "unread", "handed", "with me", "decisions", "decided", "agreed"], icon: "chat", available: () => hasDiscussions.value,
 }];
 
 export function discussionPaletteCommands(): Row[] {
