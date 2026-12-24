@@ -173,6 +173,8 @@ describe("nothing declared before the scales has changed", () => {
     more["--focus-ring"] = (more["--focus-ring"] ?? 0) - 4;
     // Below a 2x screen the raised surfaces are drawn once more with a whole-pixel ring: a half pixel one loses its top and left.
     for (const k of ["--pill-shadow", "--hover-shadow", "--ns-pill-shadow", "--card-shadow", "--pop-shadow", "--win-shadow", "--canvas-shadow", "--ns-card-rim"]) more[k] = (more[k] ?? 0) + 1;
+    // Linux gets the three materials as solid colours (Settings says "a tinted solid"): the web view there may draw no blur.
+    for (const k of ["--mat-thin", "--mat-regular", "--mat-chrome"]) more[k] = (more[k] ?? 0) + 1;
     const grown = [...old].filter(([k, c]) => (now.get(k) ?? 0) !== c + (more[k] ?? 0)).map(([k]) => k);
     expect(grown).toEqual([]);
   });

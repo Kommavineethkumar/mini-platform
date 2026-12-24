@@ -896,6 +896,10 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-motion="full"]) .mini-dialog, :root:not([data-motion="full"]) .mini-sheet, :root:not([data-motion="full"]) .mini-menu, :root:not([data-motion="full"]) .mini-toast { animation-name: mini-fade; }
 }
+/* Linux gets a tinted solid (Settings says so): the web view there may draw no blur, and then the words behind a menu, the palette or a
+   toast read through the last few percent of the tint. Before the reduced forms below. */
+:root[data-platform="linux"], :root[data-platform="linux"] :is(.mini, .dark) { --mat-thin: rgb(var(--mat-rgb)); --mat-regular: rgb(var(--mat-rgb)); --mat-chrome: rgb(var(--mat-rgb)); }
+
 /* ---------------------------------------------------------------- materials turn opaque (NU9)
    When transparency is reduced (Mini's html[data-transparency="reduced"] or the system setting), contrast is raised or
    colours are forced, and where the engine cannot blur, every material becomes its solid surface with no blur and no rim.
