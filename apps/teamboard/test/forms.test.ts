@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  MAX_ASKS, NOTES_MAX, answerProblems, answersText, blankForm, choicesOf, draftOf, draftProblems, formOf, formProblem, formWords, newAsk, newFormId, readForms, requestKey, requestOf, requestProblem,
-  requestTask, requestsByTask, seenBy, tooLong, type FormAsk, type FormDraft, type FormEntry, type RequestForm,
+  MAX_ASKS, NOTES_MAX, STARTS, answerProblems, answersText, blankForm, choicesOf, draftOf, draftProblems, formOf, formProblem, formWords, newAsk, newFormId, readForms, requestKey, requestOf, requestProblem,
+  requestTask, requestsByTask, seenBy, tooLong, untouched, type FormAsk, type FormDraft, type FormEntry, type RequestForm,
 } from "../src/forms";
 
 const BY = { id: "ana", name: "Ana" }, COLUMNS = [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }], PEOPLE = [{ id: "ana", name: "Ana" }, { id: "priya", name: "Priya" }];
@@ -95,5 +95,14 @@ describe("filling one in", () => {
   it("says where it goes and who reads it", () => {
     expect(formWords(form({ give: PEOPLE[1] }), at)).toBe("6 questions · Goes to To do · Given to Priya");
     expect(seenBy("Launch")).toBe("Everyone who can open the Launch board will see your answers, guests and view-only people included. Nobody else will.");
+  });
+});
+
+describe("ready-made forms", () => {
+  it("can each be saved as they are", () => {
+    for (const { draft: d } of STARTS) {
+      expect([draftProblems(d, []), formProblem(ID, formOf(d, { ...at, by: BY, at: 5 }))]).toEqual([{}, null]);
+      expect([untouched(d), untouched({ ...d, name: `${d.name} two` })]).toEqual([true, false]);
+    }
   });
 });

@@ -18,7 +18,7 @@ import { shopPage, shopScript } from "../shop/core/shopScript";
 export interface LoadCtx { cap(capability: string, op: string, args?: Record<string, unknown>): Promise<any> }
 export type Loaded = { ok: true; reading: Reading; bytes: number; /** The page as text, for finding a part of it. */ html?: string } | { ok: false; problem: ProblemCode; retryAfter?: number; bytes: number };
 
-const HTML_MAX = 1_500_000, FETCH_MS = 20_000, POLL_MS = 500, HOPS_MAX = 5;
+const HTML_MAX = 1_500_000, FETCH_MS = 20_000, POLL_MS = 500, HOPS_MAX = 5, SITES_MAX = 2000;
 /** The view instance of pages opened out of sight: no Browser view has this name, so none ever shows or closes them. */
 export const HIDDEN_VIEW = "mini-page-watch";
 const ACCEPT = "text/html, application/xhtml+xml;q=0.9, text/plain;q=0.6, application/json;q=0.4";
@@ -33,8 +33,10 @@ const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
 interface Answer { status: number; headers?: Record<string, string>; url?: string; body?: string; bodyBase64?: string; size?: number }
 
+/** Whether the organisation keeps Mini from an address. `sites`: the list it is judged by, for the engine to hold a page to. */
+export type Blocked = ((url: string) => boolean) & { sites?: readonly string[] };
 /** What Mini asks of every address a page leads to: may it be asked for at all, and may anything of it be read. */
-interface Rules { blocked: (url: string) => boolean; /** On the list of sites whose pages Mini never keeps. */ never: (url: string) => ProblemCode | undefined }
+interface Rules { blocked: Blocked; /** On the list of sites whose pages Mini never keeps. */ never: (url: string) => ProblemCode | undefined }
 
 /** Where an answer sends the request on to, or undefined when it is the page. */
 function onward(a: Answer, from: string): string | undefined {
@@ -83,12 +85,17 @@ async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: number; load
   await wv("closeAll", {}).catch(() => {});
   let id: string;
   try {
-    id = String((await wv("create", { url, bounds: { x: 0, y: 0, w: 1280, h: 1600 }, visible: false, private: true, holdDownloads: true }))?.id ?? "");
+    id = String((await wv("create", { url, bounds: { x: 0, y: 0, w: 1280, h: 1600 }, visible: false, private: true, holdDownloads: true, stayOut: { ownNetwork: true, sites: (want.rules.blocked.sites ?? []).slice(0, SITES_MAX) } }))?.id ?? "");
   } catch { return null; }
   if (!id) return null;
   let last: ReturnType<typeof readAnswer> = null, bytes = 0, cut: ReturnType<typeof overLimit>, sold: ReturnType<typeof shopPage> = null, only: Reading | null = null, no: ProblemCode | undefined;
   const { part } = want;
-  /** A page's own script can lead anywhere, also to the person's own network. Such a page is closed at once and nothing of it is read. */
+  /** Its own script may have led the page away, to where the engine did not let it go (`stayOut`): then it stands where it was, mostly empty. */
+  const keptFrom = async (): Promise<ProblemCode | undefined> => {
+    const why = (await wv("list", {}).catch(() => null))?.webviews?.find?.((p: { id?: unknown }) => p?.id === id)?.stayedOut;
+    return why === "site" ? "blocked" : why === "ownNetwork" ? "not_public" : undefined;
+  };
+  /** The same for an engine that does not hold a page back: it is closed at once and nothing of it is read. */
   const astray = (at: string): ProblemCode | undefined => (want.rules.blocked(at) ? "blocked" : watchUrl(at) ? undefined : "not_public");
   const ask = async (script: string): Promise<unknown> => Promise.race([wv("eval", { id, script }).then((x) => x?.result, () => null), wait(5000).then(() => null)]);
   try {
@@ -114,6 +121,7 @@ async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: number; load
       if (over) { if (!still(over === "data" ? 2 : 20)) cut = over; break; }
     }
     no ??= last ? want.rules.never(last.url) : undefined;
+    if (!no && (!last || readingProblem(last, url) === "empty")) no = await keptFrom();
     // The part may come only when a person gets to it: down the page, a screen at a time, until it is there or the page ends.
     if (part && last && !cut && !no) for (let step = 0; step <= SCREENS_MAX; step++) {
       const tree = treeOfAnswer(await ask(OUTLINE_SCRIPT));
@@ -151,7 +159,7 @@ async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: number; load
  * With `part`, the reading is that part alone. Of a page's text it is taken only when it can be trusted: a page whose script fills in
  * the value holds a dash there, so at the first look (no `via` yet) the part has to say what the person saw, or the page is opened too.
  */
-export async function loadPage(ctx: LoadCtx, url: string, o: { via?: Via; allowed?: { loadMs: number; loadBytes: number }; enough?: (r: Reading) => boolean; part?: PartRef; drawn?: (r: Reading) => boolean; waiting?: boolean; blocked?: (url: string) => boolean } = {}): Promise<Loaded> {
+export async function loadPage(ctx: LoadCtx, url: string, o: { via?: Via; allowed?: { loadMs: number; loadBytes: number }; enough?: (r: Reading) => boolean; part?: PartRef; drawn?: (r: Reading) => boolean; waiting?: boolean; blocked?: Blocked } = {}): Promise<Loaded> {
   const own = readNeverList(await get(ctx, NEVER_KV_KEY).catch(() => undefined));
   if (onNeverList(url, own)) return { ok: false, problem: "never_kept", bytes: 0 };
   const never = (at: string): ProblemCode | undefined => (!onNeverList(at, own) ? undefined : looksSignedIn(at) && !looksSignedIn(url) ? "sign_in" : "never_kept");

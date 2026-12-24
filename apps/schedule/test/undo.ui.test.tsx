@@ -165,10 +165,14 @@ it("says where a new event went when its day is not on screen, and goes there", 
 });
 
 it("adds an event on a day that is on screen without a message", async () => {
+  const seen = vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(() => {});
   await start();
   await press("New event");
   await typeIn(input('input[name="schedule-title"]'), "Vet");
   await press("Create event");
   await vi.waitFor(() => expect(root.textContent).toContain("Vet"));
   expect(said()).toEqual([]);
+  // Nothing is said, so it is brought into sight, whatever its hour.
+  await vi.waitFor(() => expect(seen).toHaveBeenCalledWith({ block: "nearest" }));
+  expect((seen.mock.contexts[0] as HTMLElement).textContent).toContain("Vet");
 });

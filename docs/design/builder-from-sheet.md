@@ -39,6 +39,21 @@ them (the form, the Records window, search, messages, the Agent). A row that say
   halfway adds nothing twice. Builder looks for waiting rows whenever it opens or shows again. What did not fit is said by its row.
 - A change to the app since then is respected: a field that is gone is left out; with the whole list gone, the rows stay and that is said.
 
+## From another app
+
+"Make an app from this" ([cross-app-flow.md](cross-app-flow.md)) can hand over a whole table: one in a note, a board or a list of tasks, a
+table in Tables, a table file, the one table of a page or of an Agent's answer. Start then opens on the same card, in the place of the box
+(`ui/SeedSheet.tsx`), and `core/seedSheet.ts` makes the plan:
+
+- Kinds are guessed as for a spreadsheet, unless the app that sent it keeps them itself (`known`, as Board does). A choice with set words
+  keeps them, in their order, also the ones no row has. A column that names people stays text here too.
+- Ticks as a note draws them (`[x]`, ✅, an "x" beside empty cells) are yes or no, a lone dash says nothing, `<br>` is a new line.
+- A column without a name but with something in it is "Column 3". Rows are counted from 1, without the line of names.
+- When only the first rows came, the card says how many there are and how many the app gets.
+
+The app keeps what it came from: "Made from your note “Suppliers” in Notes", with the way back. With a model there is also "Describe it in
+words instead", which is Start as it was before: the box with words, and the first five rows on the card for the model.
+
 ## With a model
 
 With words in the box as well, "Make it from my words" sends them with the names and kinds of the columns, never a word of the rows.
