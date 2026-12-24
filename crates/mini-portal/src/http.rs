@@ -743,6 +743,7 @@ pub fn router(state: PortalState) -> Router {
         )
         .route("/orgs/{org}/conversations", get(list_conversations).post(create_conversation))
         .route("/orgs/{org}/conversations/search", get(search_messages))
+        .route("/orgs/{org}/conversations/questions", get(asked_questions))
         .route("/orgs/{org}/conversations/{id}", get(get_conversation))
         .route("/orgs/{org}/conversations/{id}/messages", get(conversation_messages).post(send_message))
         .route("/orgs/{org}/conversations/{id}/messages/receipts/{client_id}", get(conversation_message_receipt))
@@ -3218,10 +3219,11 @@ async fn collab_delete(
 
 // ---------------------------------------------------------------- conversations and messages
 
-use crate::service::{message_changes, message_marks, message_pins, message_search, messages};
+use crate::service::{message_changes, message_marks, message_pins, message_questions, message_search, messages};
 
 tx_handlers! {
     read list_conversations(Path(org): Path<String>, Q(q): Q<messages::ListQ>) |tx, u| messages::list(tx, u, &org, q);
+    read asked_questions(Path(org): Path<String>) |tx, u| message_questions::asked(tx, u, &org);
     read search_messages(Path(org): Path<String>, Q(q): Q<message_search::MessageSearchQ>) |tx, u| message_search::search(tx, u, &org, q);
 }
 async fn create_conversation(

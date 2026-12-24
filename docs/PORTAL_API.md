@@ -1004,6 +1004,10 @@ Creating and deleting an inbox are audited (`webhook_inbox.create`, `webhook_inb
 * A match is `{conversation, title, id, seq, from, at, text, via?, subject?, cutBefore?, cutAfter?}`. `title` is the conversation's. `text` is the message, or about 600 characters of it around the first word found, cut between words; `cutBefore` and `cutAfter` say where something was left out. An id inside a mention (`@{user:…}`) is never matched, since nobody wrote it. `names` gives what to call the local people in `from` and in the mentions, by address.
 * `more`: more messages matched than `limit`. `partial`: not everything was looked at. A search reads at most 20 000 messages, of the 500 conversations with the newest messages first, and of each its newest messages first.
 
+## Questions you asked
+
+`GET /orgs/{org}/conversations/questions` → `{questions, names}`: the caller's own messages of the last 30 days with the subject `question` (a question with answers to pick, `sdk/types/itemQuestion.ts`) in conversations of a workspace or a project they can read, newest first and at most 50. Each is `{message, title, workspaceId, projectId, entries}`: `message` as in a conversation's history, `title` the conversation's, and `entries` those entries of the place's room `core/picks` that are about it, as the room gives them. A closed question is among them; its `ask:` entry says so. `names` has the people who were mentioned or picked, by user id.
+
 ## Recover a committed message receipt
 
 `GET /orgs/{org}/conversations/{id}/messages/receipts/{clientId}` returns `{receipt: {messageId, conversationId, clientId, from, seq, at}}` for the signed-in person's own matching committed message, only while it remains visible in that conversation. The host forwards the same read as `GET /api/v1/messages/conversations/{id}/messages/receipts/{clientId}?account=&org=` under the usual messaging grant. Use an opaque ASCII ID (letters, digits, hyphen and underscore, up to 128 bytes). The receipt has no message content, does not move the read marker and cannot send a message. A missing receipt is not proof that an earlier request will never arrive.
