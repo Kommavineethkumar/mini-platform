@@ -52,7 +52,7 @@ describe("the sheet's groups come from the command registry", () => {
     expect(names(gs, "Notes")).toEqual(["Open Notes"]);
   });
 
-  it("adds the Hyper chord beside the key while the Hyper layer is on", () => {
+  it("adds the Hyper shortcut beside the key while the Hyper layer is on", () => {
     expect(row(sheet("mac"), "Command palette")?.chords).toEqual(["Mod+K"]);
     expect(row(sheet("mac", {}, { hyper: true }), "Command palette")?.chords).toEqual(["Mod+K", "Hyper+Space"]);
     // A Hyper-only command is listed once its name is known.
