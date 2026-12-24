@@ -30,6 +30,8 @@ select.inp {
     linear-gradient(45deg, transparent calc(50% - 1.1px), var(--select-chev) calc(50% - .4px) calc(50% + .4px), transparent calc(50% + 1.1px)),
     linear-gradient(135deg, transparent calc(50% - 1.1px), var(--select-chev) calc(50% - .4px) calc(50% + .4px), transparent calc(50% + 1.1px));
 }
+/* A chosen option longer than its box ends in an ellipsis, and does not make the sheet around it scroll sideways (WebKit). */
+select.inp { overflow: hidden; }
 select.inp:hover:not(:disabled) { --select-chev: var(--ink); }
 select.inp[multiple], select.inp[size]:not([size="1"]) { height: auto; padding-right: var(--sp-25); background-image: none; }
 
@@ -49,6 +51,8 @@ select.inp[multiple], select.inp[size]:not([size="1"]) { height: auto; padding-r
 /* TextArea: no browser grip (resizing is opt-in and uses the themed grip below) and a themed scrollbar. */
 textarea.inp { resize: none; line-height: var(--lh-body, 1.45); }
 :root:not([data-platform="mac"]) textarea.inp { scrollbar-width: thin; scrollbar-color: var(--faint) transparent; }
+/* A text area sits on the text baseline by default, which left a line's descent under it: the hint stood 6 px further off than a field's. */
+textarea.inp { vertical-align: top; }
 textarea.inp[data-resizable] { resize: vertical; }
 :root:not([data-platform="mac"]) textarea.inp::-webkit-scrollbar { width: 10px; height: 10px; }
 :root:not([data-platform="mac"]) textarea.inp::-webkit-scrollbar-thumb { background: var(--faint); border-radius: var(--r-round); border: 3px solid var(--field); }
@@ -100,6 +104,8 @@ textarea.inp::-webkit-resizer {
 .mini-num[data-steppers] > .inp { padding-right: calc(var(--hit-sm) * 2 + var(--sp-1)); }
 .mini-num[data-steppers][data-unit] > .inp { padding-right: calc(var(--hit-sm) * 2 + var(--sp-1) + 3ch); } /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
 .mini-num[data-steppers] .mini-num-unit { right: calc(var(--hit-sm) * 2 + var(--sp-1)); }
+/* Two steps are 80 px wide under a finger: a field asked to be narrow still shows its number. */
+.mini-num[data-steppers] { min-width: calc(var(--hit-sm) * 2 + var(--sp-10)); }
 .mini-num-steps { position: absolute; right: 3px; top: 0; bottom: 0; display: flex; align-items: center; gap: 1px; }
 .mini-num-steps button { width: var(--hit-sm); height: var(--hit-sm); padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); display: inline-flex; align-items: center; justify-content: center; cursor: default; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .mini-num-steps button:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
@@ -148,6 +154,14 @@ textarea.inp::-webkit-resizer {
 .inp[type="date"]::-webkit-calendar-picker-indicator:hover, .inp[type="datetime-local"]::-webkit-calendar-picker-indicator:hover, .inp[type="time"]::-webkit-calendar-picker-indicator:hover { background: var(--ink); }
 .inp[type="date"]:disabled::-webkit-calendar-picker-indicator, .inp[type="time"]:disabled::-webkit-calendar-picker-indicator, .inp[type="datetime-local"]:disabled::-webkit-calendar-picker-indicator { background: var(--faint); }
 
+.inp:is([type="month"], [type="week"])::-webkit-calendar-picker-indicator:hover { background: var(--ink); }
+.inp:is([type="month"], [type="week"]):disabled::-webkit-calendar-picker-indicator { background: var(--faint); }
+/* The browser greys the parts of a disabled date on top of the field's own dimming, so its figures were half as strong as the words of any
+   other disabled field. They keep the field's ink; the dimming stays. */
+.inp:disabled::-webkit-datetime-edit-year-field, .inp:disabled::-webkit-datetime-edit-month-field, .inp:disabled::-webkit-datetime-edit-day-field, .inp:disabled::-webkit-datetime-edit-week-field,
+.inp:disabled::-webkit-datetime-edit-hour-field, .inp:disabled::-webkit-datetime-edit-minute-field, .inp:disabled::-webkit-datetime-edit-second-field,
+.inp:disabled::-webkit-datetime-edit-ampm-field, .inp:disabled::-webkit-datetime-edit-meridiem-field { color: inherit; }
+
 /* ---------------------------------------------------------------- ColorField */
 .mini-color-row { display: flex; align-items: center; gap: var(--sp-2); }
 .mini-color-v { font-family: var(--mono); font-size: var(--fs-sm); color: var(--muted); letter-spacing: .02em; }
@@ -186,6 +200,14 @@ textarea.inp::-webkit-resizer {
   .mini-range::-webkit-slider-runnable-track, .mini-range::-moz-range-track { background: ButtonText; }
   .mini-range::-webkit-slider-thumb, .mini-range::-moz-range-thumb { background: Highlight; forced-color-adjust: none; }
   .mini-color { forced-color-adjust: none; box-shadow: 0 0 0 1px ButtonText; }
+}
+/* One rule per engine: a list that names the other engine's part is dropped whole, so the slider above had no visible thumb in Windows'
+   contrast themes (its accent fill and shadow ring both go there). */
+@media (forced-colors: active) {
+  .mini-range::-webkit-slider-runnable-track { background: linear-gradient(to right, Highlight var(--p), ButtonText var(--p)); forced-color-adjust: none; }
+  .mini-range::-webkit-slider-thumb { background: Highlight; box-shadow: 0 0 0 2px Canvas, 0 0 0 3px ButtonText; forced-color-adjust: none; } /* style-ok: rings in the system's own colours, not an elevation shadow */
+  .mini-range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px Canvas, 0 0 0 4px Highlight; } /* style-ok: rings in the system's own colours, not an elevation shadow */
+  .mini-range:disabled::-webkit-slider-thumb { background: GrayText; }
 }
 
 /* The look's placeholder rule (spec 2.1 row 34): gated by the ph-accent mark, never under forced colours or more contrast. */

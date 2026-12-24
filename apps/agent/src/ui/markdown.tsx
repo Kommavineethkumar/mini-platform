@@ -471,7 +471,7 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
       const body: string[] = [];
       while (i < lines.length && QUOTE.test(lines[i])) body.push(lines[i++].replace(QUOTE, ""));
       blocks.push(
-        <blockquote key={k++} class="md-quote" style={{ margin: "0 0 var(--sp-2)", padding: "var(--sp-05) 0 var(--sp-05) var(--sp-3)", borderLeft: "3px solid var(--hair)", color: "var(--muted)" }}>
+        <blockquote key={k++} class="md-quote">
           {blocksOf(body, depth + 1)}
         </blockquote>,
       );

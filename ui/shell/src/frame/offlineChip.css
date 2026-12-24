@@ -3,7 +3,7 @@
 /* No box of its own, so an empty region adds no gap to the band's right-hand group. */
 .off-wrap { display: contents; }
 .off-chip { border: 0; font-family: inherit; cursor: default; }
-.off-chip:hover { background: color-mix(in srgb, var(--warn-ink) 16%, var(--warn-wash)); }
+.off-chip:is(:hover, [aria-expanded="true"]) { background: color-mix(in srgb, var(--warn-ink) 16%, var(--warn-wash)); }
 .off-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .off-panel { padding: var(--sp-1); outline: none; }
 .off-synced { margin: var(--sp-2) var(--sp-15) var(--sp-1); font-size: var(--fs-sm); color: var(--ink2); }

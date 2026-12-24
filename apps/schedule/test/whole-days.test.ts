@@ -1,6 +1,8 @@
 // Whole days: read from words, told apart, and placed in the week's All day row.
 import { describe, expect, it } from "vitest";
-import { readStretch } from "../src/stretch";
+import { newDraft } from "../src/form";
+import { readStretch, readTyped } from "../src/stretch";
+import { opensAs, typedDraft } from "../src/typeEvent";
 import { barsOf, isWholeDays, movedDays, wholeSaid, wholeSpan } from "../src/wholeDays";
 import { atMinute, dayKey, eventProblem, type Occurrence, type ScheduleEvent } from "../src/model";
 
@@ -38,6 +40,13 @@ describe("a stretch of days in words", () => {
 
 const event = (start: number, end: number): ScheduleEvent => ({ title: "x", kind: "meeting", start, end, host: { id: "me", name: "Me" }, attendees: [] });
 const occ = (id: string, start: number, end: number): Occurrence => ({ id, eventId: id, value: event(start, end), day: dayKey(start), repeating: false, private: false, readOnly: false });
+
+it("a typed line with several days opens the form as those days", () => {
+  const t = readTyped("Trip to Porto Jan 5 to 9", { now: NOW, weekStart: 1, names: [] }), d = typedDraft(newDraft(NOW), t);
+  expect(d).toMatchObject({ title: "Trip to Porto", date: "2027-01-05", lastDay: "2027-01-09" });
+  expect(opensAs(d, NOW, true)).toBe("Opens as Tue, Jan 5, 2027 to Sat, Jan 9, 2027, all day.");
+  expect(readTyped("Lunch Jan 5 1pm", { now: NOW, weekStart: 1, names: [] }).last).toBeUndefined();
+});
 
 describe("whole days", () => {
   it("are midnight to midnight, at most as long as an event may be, and move by days across a clock change", () => {
