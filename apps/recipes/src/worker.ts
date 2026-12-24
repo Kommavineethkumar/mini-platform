@@ -2073,7 +2073,7 @@ export default withWholeText(defineWorker<RecipesActions>({
     await hostSet(ctx, next).catch((e) => { if (errCode(e) !== "not_found") throw e; });
     // One undo from the bar (undo.ts): the shell keeps it only for a change the person ran from the bar, and runs it only on a press.
     const undo = undoPause(next, r.enabled);
-    return { routine: next, ...(undo ? { undo } : {}) };
+    return { routine: next, undo: undo ?? null };
   },
 
   /**
@@ -2096,7 +2096,7 @@ export default withWholeText(defineWorker<RecipesActions>({
     await saveRoutine(ctx, next);
     await hostSet(ctx, next);
     const undo = undoResume(next, !r.enabled);
-    return { routine: next, ...(undo ? { undo } : {}) };
+    return { routine: next, undo: undo ?? null };
   },
 
   /**
