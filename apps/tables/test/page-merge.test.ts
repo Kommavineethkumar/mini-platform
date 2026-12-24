@@ -13,7 +13,7 @@ const SHOP = page(`Item | Price | Left
   Table | $1,204.50 | 1
   Rug | $45.00 | 9
   Vase | $9.50 | 3`);
-const but = (p: PageRows, f: (rows: string[][]) => string[][] | void, more: Partial<PageRows> = {}): PageRows => { const rows = p.rows.map((r) => [...r]); return { ...p, rows: f(rows) ?? rows, ...more }; };
+const but = (p: PageRows, f: ((rows: string[][]) => string[][]) | ((rows: string[][]) => void), more: Partial<PageRows> = {}): PageRows => { const rows = p.rows.map((r) => [...r]); return { ...p, rows: f(rows) ?? rows, ...more }; };
 
 /** A file that follows `first`. `now` is one update; the file is saved as Tables saves it. */
 async function link(first: PageRows, text = csv(first)) {

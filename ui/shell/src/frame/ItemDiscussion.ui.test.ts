@@ -9,6 +9,7 @@ import { OFF_ID } from "@mini/types/discussionTidy";
 import { api } from "../api/client";
 import { politeText } from "../state/announce";
 import { parseWaiting, resetWaitingForTests, sendWaiting, waitingComments, wireWaitingComments } from "../state/waitingComments";
+import { resetThreadForTests } from "../state/itemThread";
 import { sharedAsked, sharedForgot, sharedInfoOf, sharedInfos, sharedSaid, sharedViews } from "../state/sharedItems";
 import { discussionSheet, openDiscussion, openDiscussionList, resetDiscussionsForTests, wireDiscussions } from "../state/itemDiscussions";
 import { inboxItems, openInboxItem } from "../state/inbox";
@@ -175,7 +176,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => { render(null, root); });
   root.remove(); sharedForgot("p"); sharedInfos.value = new Map(); sharedAsked.value = null; inboxItems.value = []; mutes.value = [];
-  await act(async () => { resetDiscussionsForTests(); resetStatusForTests(); resetWordsForTests(); resetQuestionsForTests(); resetWaitingForTests(); waitingComments.value = []; contexts.value = null; });
+  await act(async () => { resetDiscussionsForTests(); resetThreadForTests(); resetStatusForTests(); resetWordsForTests(); resetQuestionsForTests(); resetWaitingForTests(); waitingComments.value = []; contexts.value = null; });
   // A test's index belongs to its Portal.
   await flush();
 });
@@ -1192,7 +1193,7 @@ describe("a comment without a connection", () => {
   const bodies = () => portal.convs[0]?.messages.map((m) => m.body) ?? [];
   /** Mini closes, with all this window knew, and opens again. What is on the disk stays. */
   const restart = async () => {
-    await act(async () => { render(null, root); sharedForgot("p"); resetDiscussionsForTests(); resetWaitingForTests(); contexts.value = null; });
+    await act(async () => { render(null, root); sharedForgot("p"); resetDiscussionsForTests(); resetThreadForTests(); resetWaitingForTests(); contexts.value = null; });
     await show();
     await act(async () => { wireWaitingComments(); });
   };
@@ -1216,6 +1217,53 @@ describe("a comment without a connection", () => {
     expect(toasts.value.map((x) => x.text)).toEqual(["Your comment on Launch plan is sent."]);
     await status("offline"); await status("online");
     expect(bodies()).toHaveLength(2);
+  });
+
+  it("shows a discussion looked at before as it was, says that it is offline, and reads it again when the connection is back", async () => {
+    const c = talk("launch", ["Ready?", "Nearly"]);
+    await show(); wireWaitingComments(); await open();
+    await click(button("Close", sheet()));
+    await status("offline"); portal.log = [];
+    await open();
+    expect(said()).toEqual(["Ready?", "Nearly"]);
+    expect(sheet().textContent).toContain("You are offline. New comments show when you are online again.");
+    expect(portal.log).toEqual([]);
+    await type(box(), "Me too"); await press(box(), "Enter");
+    expect(waits()).toHaveLength(1);
+    say(c, "user:u_priya", "Done now");
+    await status("online"); await flush(); await flush();
+    expect(said()).toEqual(["Ready?", "Nearly", "Done now", "Me too"]);
+    expect(bodies()).toHaveLength(4);
+    expect(sheet().textContent).not.toContain("You are offline");
+  });
+
+  it("offers only the place to write in a discussion that was not looked at here, and shows it when the connection is back", async () => {
+    talk("launch", ["Ready?"]);
+    await show(); wireWaitingComments(); await status("offline"); await open();
+    expect(sheet().textContent).toContain("The comments show when you are online again. What you write here goes out then.");
+    expect(button("Hand to a teammate…", sheet())).toBeUndefined();
+    await type(box(), "Yes"); await press(box(), "Enter");
+    expect(waits()).toEqual([expect.stringContaining("Not sent yet")]);
+    await status("online"); await flush(); await flush();
+    expect([said(), bodies()]).toEqual([["Ready?", "Yes"], ["Ready?", "Yes"]]);
+    expect(waits()).toEqual([]);
+    expect(button("Hand to a teammate…", sheet())).toBeDefined();
+  });
+
+  it("does not show what was held to somebody else, nor once the Portal has said no to it", async () => {
+    talk("launch", ["Ready?"]);
+    await show(); await open(); await click(button("Close", sheet()));
+    await status("offline");
+    const mine = contexts.value;
+    await act(async () => { contexts.value = { ...must(mine), accounts: must(mine).accounts.map((a) => ({ ...a, user: { id: "u_other", name: "Kim" } })) } as never; });
+    await open();
+    expect(said()).toEqual([]);
+    await click(button("Close", sheet()));
+    await act(async () => { contexts.value = mine; });
+    portal.convs = []; portal.room = new Map(); portal.viewer = true;
+    await status("online"); await open(); await click(button("Close", sheet()));
+    await status("offline"); await open();
+    expect(said()).toEqual([]);
   });
 
   it("sends one whose answer was lost only once, and does not call while the account is known to be offline", async () => {

@@ -69,16 +69,16 @@ export type Actions = FileActions & {
   "trips.list.v1": { input: { filter?: "ahead" | "past" | "all" }; output: TripList };
   "trips.get.v1": { input: Which & { bookings?: boolean }; output: TripOut };
   "trips.next.v1": { input: Record<string, never>; output: NextOut };
-  "trips.add.v1": { input: TripFields & StartWith; output: { trip: TripRow; with?: Record<"plan" | "bookings" | "todo" | "packing", number>; undo: Undo } & Beside };
+  "trips.add.v1": { input: TripFields & StartWith; output: { trip: TripRow; with?: Record<"plan" | "bookings" | "todo" | "packing", number>; undo: Undo | null } & Already & Beside };
   "trips.update.v1": { input: TripFields & { trip: string; movePlan?: boolean; moveOnly?: string[]; /** Its days go back on the person's Schedule: the change that this undoes took them off. */ onSchedule?: boolean }; output: { trip: TripRow; moved?: number; undo: Undo } & Beside };
   "trips.duplicate.v1": { input: { trip: string; name?: string; from?: string }; output: { trip: TripRow; undo: Undo } };
   "trips.delete.v1": { input: { trip: string }; output: { deleted: { id: string; name: string }; undo: Undo } & Beside };
   "trips.restore.v1": { input: { id: string }; output: { trip: TripRow } & Beside };
-  "trips.plan.add.v1": { input: Which & PlanFields; output: { item: PlanItem; where: string; undo: Undo } };
+  "trips.plan.add.v1": { input: Which & PlanFields; output: { item: PlanItem; where: string; undo: Undo | null } & Already };
   "trips.plan.update.v1": { input: Which & PlanFields & { item: string }; output: { item: PlanItem; where: string; undo: Undo } };
-  "trips.booking.add.v1": { input: Which & BookingFields & OnShared; output: { booking: Covered; undo: Undo } };
+  "trips.booking.add.v1": { input: Which & BookingFields & OnShared; output: { booking: Covered; undo: Undo | null } & Already };
   "trips.booking.update.v1": { input: Which & BookingFields & OnShared & { item: string; forMe?: boolean; instead?: boolean }; output: { booking: Covered; undo: Undo } };
-  "trips.todo.add.v1": { input: Which & { text?: string; day?: string; who?: string }; output: { item: TodoOut; undo: Undo } };
+  "trips.todo.add.v1": { input: Which & { text?: string; day?: string; who?: string }; output: { item: TodoOut; undo: Undo | null } & Already };
   "trips.todo.update.v1": { input: Which & { item: string; text?: string; day?: string; who?: string; done?: boolean; instead?: boolean }; output: { item: TodoOut; undo?: Undo } };
   "trips.packing.add.v1": { input: Which & { item?: string; items?: string[]; group?: string }; output: { added: Added[]; there: string[]; progress: Progress; undo?: Undo } };
   "trips.packing.update.v1": { input: Which & PackFields & { item: string }; output: { item: PackItem; undo: Undo } };
@@ -122,6 +122,10 @@ function named(ctx: WorkerCtx, ref: unknown): Promise<TripRow> {
 }
 
 /** An assistant at work for the person: a run of the Agent, or one connected from outside. */
+/** The same asked for twice by an assistant: the answer is what is there, and nothing was added. */
+interface Already { already?: true }
+/** What is there with all of the same in it, for an assistant that asks again. A person who types it twice gets two. */
+const thereAs = <T extends { id: string }>(ctx: WorkerCtx, all: readonly T[], made: T): T | undefined => (assists(ctx) ? all.find((x) => same({ ...x, id: "" }, { ...made, id: "" })) : undefined);
 const assists = (ctx: WorkerCtx): boolean => !!ctx.task || ctx.actor?.kind === "agent" || ctx.actor?.kind === "external";
 /** The way to other apps. Left out where the action runs for a team's trip in the view, which follows it by itself (schedule.ts `andFollow`). */
 const otherApps = (ctx: WorkerCtx): Invoke | undefined => (typeof ctx.invoke === "function" ? (action, input) => ctx.invoke(action, input) : undefined);
@@ -297,7 +301,9 @@ export default defineWorker<Actions>({
   async "trips.add.v1"(input, ctx) {
     const { plan, bookings, todo, packing, ...fields } = input ?? {}, trip = withTrip({ v: 1, id: newId(), name: "" }, { ...fields, name: fields.name ?? "" });
     const start = startWith(trip, { plan, bookings, todo, packing } as StartWith);
-    if ((await readTrips(ctx)).length >= TRIPS_MAX) throw problem(`Trips holds at most ${TRIPS_MAX}. Delete some old ones first.`, "conflict");
+    const trips = await readTrips(ctx), there = assists(ctx) ? trips.find((t) => t.name === trip.name && t.from === trip.from && t.to === trip.to && t.when === trip.when) : undefined;
+    if (there) return { trip: rowOf(there, today()), already: true, undo: null };
+    if (trips.length >= TRIPS_MAX) throw problem(`Trips holds at most ${TRIPS_MAX}. Delete some old ones first.`, "conflict");
     await addTrip(ctx, trip, start);
     const count = { plan: start.plan.length, bookings: start.bookings.length, todo: start.todo.length, packing: start.packing.length };
     return { trip: rowOf(trip, today()), ...(Object.values(count).some(Boolean) ? { with: count } : {}), ...(assists(ctx) ? also(await besideNew(otherApps(ctx), trip, today())) : {}), undo: { action: "trips.delete.v1", input: { trip: trip.id }, title: `Remove “${trip.name}” again` } };
@@ -350,7 +356,11 @@ export default defineWorker<Actions>({
     const { trip: ref, ...f } = input ?? {}, { id } = await which(ctx, ref);
     const typed = parsePlanLine(typeof f.text === "string" ? f.text : "");
     const item = withPlan({ id: newId(), text: "" }, f.time ? { ...f, text: f.text ?? "" } : { ...f, ...typed });
-    const where = await change(ctx, id, (trip, c) => ({ contents: full({ ...c, plan: [...c.plan, trip.team ? { ...item, by: trip.team.self } : item] }), out: whereOf(trip, item) }));
+    const { where, there } = await change(ctx, id, (trip, c) => {
+      const made = trip.team ? { ...item, by: trip.team.self } : item, there = thereAs(ctx, c.plan, made);
+      return { ...(there ? {} : { contents: full({ ...c, plan: [...c.plan, made] }) }), out: { where: whereOf(trip, item), there } };
+    });
+    if (there) return { item: itemOut(there), where, already: true, undo: null };
     return { item, where, undo: undoAdded(id, [item.id], `Take “${item.text}” off the plan again`) };
   },
 
@@ -365,7 +375,11 @@ export default defineWorker<Actions>({
   async "trips.booking.add.v1"(input, ctx) {
     const { trip: ref, onlyMe, willBook, bookedBy = willBook ? "" : undefined, for: its, freeSeats: free, ...f } = input ?? {}, { id } = await which(ctx, ref);
     const typed = withBooking({ id: newId(), type: "other", title: "" }, { ...f, title: f.title ?? "" });
-    const booking = await change(ctx, id, (trip, c) => { const b = withSeats(withFor(withWill(withWho(held(typed, trip, onlyMe), trip, c, bookedBy), trip, c, willBook || undefined), trip, c, its), trip, free); return { contents: full({ ...c, bookings: [...c.bookings, b] }), out: outOf(b, today(), trip.team?.self.id) }; });
+    const { booking, there } = await change(ctx, id, (trip, c) => {
+      const b = withSeats(withFor(withWill(withWho(held(typed, trip, onlyMe), trip, c, bookedBy), trip, c, willBook || undefined), trip, c, its), trip, free), there = thereAs(ctx, c.bookings, b);
+      return { ...(there ? {} : { contents: full({ ...c, bookings: [...c.bookings, b] }) }), out: { booking: outOf(there ?? b, today(), trip.team?.self.id), there: !!there } };
+    });
+    if (there) return { booking: covered(booking), already: true, undo: null };
     return { booking: covered(booking), undo: undoAdded(id, [booking.id], `Remove “${booking.title}” again`) };
   },
 
@@ -379,10 +393,11 @@ export default defineWorker<Actions>({
 
   async "trips.todo.add.v1"(input, ctx) {
     const { trip: ref, who, ...f } = input ?? {}, { id } = await which(ctx, ref), typed = withTodo({ id: newId(), text: "" }, { ...f, text: f.text ?? "" });
-    const item = await change(ctx, id, (trip, c) => {
-      const { team } = trip, made = { ...typed, text: written(typed.text) }, t = team ? withDoer({ ...made, by: team.self }, doer(trip, c, who ?? ""), team.self.id) : made;
-      return { contents: full({ ...c, todo: [...c.todo, t] }), out: todoOut(t, team) };
+    const { item, there } = await change(ctx, id, (trip, c) => {
+      const { team } = trip, made = { ...typed, text: written(typed.text) }, t = team ? withDoer({ ...made, by: team.self }, doer(trip, c, who ?? ""), team.self.id) : made, there = thereAs(ctx, c.todo, t);
+      return { ...(there ? {} : { contents: full({ ...c, todo: [...c.todo, t] }) }), out: { item: todoOut(there ?? t, team), there: !!there } };
     });
+    if (there) return { item, already: true, undo: null };
     return { item, undo: undoAdded(id, [item.id], `Take “${item.text}” off the list again`) };
   },
 

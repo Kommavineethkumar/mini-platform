@@ -37,7 +37,7 @@ import { WaitingComments } from "./WaitingComments";
 import { nobodyIn } from "../state/teamSize";
 import { coverFor } from "../state/teamStatus";
 import { openWord, wordsIn } from "../state/teamWordsStore";
-import { waitingAt } from "../state/waitingComments";
+import { isAway, waitingAt } from "../state/waitingComments";
 import "./itemDiscussion.css";
 
 /** What takes the keyboard first: the message box, the search for a person, the list's first row. */
@@ -123,7 +123,9 @@ function Item({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "item
   const entry = entryOf(item), me = item.scope.self?.id;
   const app = appName(item.appId);
   const onShow = viewsOnShow.value.some((v) => refOf(v) === ref);
-  const canWrite = t?.status === "ready" && t.canWrite, nobody = nobodyIn(item.scope);
+  // Without a connection and never looked at here: there is a place to write, and nothing else can be done with it.
+  const unread = !!t?.away && !t.messages.length;
+  const canWrite = t?.status === "ready" && t.canWrite, canAct = canWrite && !unread, nobody = nobodyIn(item.scope);
   const act = async (kind: "resolve" | "reopen" | "done") => {
     if (!t) return;
     setBusy(true); setFailed(null);
@@ -162,10 +164,10 @@ function Item({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "item
         {entry?.resolved && <div class="idisc-with"><Icon name="check" size={13} /><span>{resolvedWords(entry.resolved, me)}</span></div>}
         </div>
         <div class="idisc-acts" ref={handButton}>
-          {canWrite && !hand && !nobody && <Button size="sm" icon="users" onClick={() => { setTask(null); setAsking(null); setHand(true); }}>Hand to a teammate…</Button>}
-          {canWrite && entry?.with && (entry.with.to.id === me || entry.with.by.id === me) && <Button size="sm" disabled={busy} onClick={() => void act("done")} label={entry.with.to.id === me ? "Done, it is no longer with you" : `Take back from ${entry.with.to.name}`}>{entry.with.to.id === me ? "Done" : "Take back"}</Button>}
+          {canAct && !hand && !nobody && <Button size="sm" icon="users" onClick={() => { setTask(null); setAsking(null); setHand(true); }}>Hand to a teammate…</Button>}
+          {canAct && entry?.with && (entry.with.to.id === me || entry.with.by.id === me) && <Button size="sm" disabled={busy} onClick={() => void act("done")} label={entry.with.to.id === me ? "Done, it is no longer with you" : `Take back from ${entry.with.to.name}`}>{entry.with.to.id === me ? "Done" : "Take back"}</Button>}
           {canWrite && t.conversation && entry && <Button size="sm" disabled={busy} onClick={() => void act(entry.resolved ? "reopen" : "resolve")}>{entry.resolved ? "Reopen" : "Resolve"}</Button>}
-          {t?.status === "ready" && !nobody && <TellMe item={item} />}
+          {t?.status === "ready" && !unread && !nobody && <TellMe item={item} />}
           {!onShow && appById.value.get(item.appId)?.enabled && <Button size="sm" onClick={() => { openItemOf(item, item.scope); }}>{`Open in ${app}`}</Button>}
         </div>
       </Head>
@@ -179,8 +181,8 @@ function Item({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "item
         ? task ? <TaskForm key={task.id} t={t} item={item} title={title} m={task} nameOf={(a) => nameOf(t, a)} onDone={closeTask} /> : hand ? <Hand key={s.to?.id} t={t} item={item} to={s.to} onDone={closeHand} onCancel={onlyHand ? closeDiscussions : closeHand} />
           : asking === "question" ? <AskForm key={ref} t={t} title={titleOf(item) || item.title} onDone={asked} />
             : asking ? <LookForm key={`${ref} ${asking.instead?.m.id ?? ""}`} t={t} item={item} title={titleOf(item) || item.title} ask={asking} onDone={asked} />
-              : <Composer key={ref} t={t} item={item} still={toComment.current} put={put} onAsk={() => setAsking("question")} onLook={() => setAsking({ people: [] })} />
-        : <LookOnly scope={item.scope} item={title} class="idisc-foot">You can read this discussion but not write in it.</LookOnly>)}</div>
+              : <Composer key={ref} t={t} item={item} still={toComment.current} put={put} asks={!unread} onAsk={() => setAsking("question")} onLook={() => setAsking({ people: [] })} />
+        : !unread && <LookOnly scope={item.scope} item={title} class="idisc-foot">You can read this discussion but not write in it.</LookOnly>)}</div>
     </>
   );
 }
@@ -192,11 +194,9 @@ function Body({ t, item, hand, ...out }: { t: Thread | null; item: DiscussedItem
   const again = () => void openThread(item);
   if (!t || t.status === "loading") return <div class="db"><StatePanel kind="loading" title="Loading the discussion" rows={4} /></div>;
   if (t.status === "outside") return <div class="db"><Empty icon="chat" title="You are not in this discussion yet" sub="You can read it once a teammate mentions you here." /></div>;
-  if (t.status === "failed") {
-    return <div class="db">{connection.value === "online"
-      ? <StatePanel kind="error" title="Mini cannot load this discussion" message={t.error} action={{ label: "Try again", onClick: again }} />
-      : <StatePanel kind="offline" title="You are offline" message="The discussion shows again when Mini is connected." action={{ label: "Try again", onClick: again }} />}</div>;
-  }
+  const off = isAway(item.scope);
+  if (t.status === "failed" || t.away && !t.messages.length && !off) return <div class="db"><StatePanel kind="error" title="Mini cannot load this discussion" message={t.error} action={{ label: "Try again", onClick: again }} /></div>;
+  if (t.away && !t.messages.length) return <div class="db"><StatePanel kind="offline" title="You are offline" message={`The comments show when you are online again.${t.canWrite ? " What you write here goes out then." : ""}`} /></div>;
   if (!t.messages.length) return <div class="db"><Empty icon="chat" title="No comments yet" sub={hand ? "The note you hand this over with starts the discussion." : "Say something about this, or mention a teammate with @."} /></div>;
   return <Log t={t} again={again} {...out} />;
 }
@@ -283,7 +283,7 @@ function Log({ t, again, decided, tasks, lit, onLeft, onTask, onWrite }: { t: Th
         atFoot.current = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR;
         if (atFoot.current && below) setBelow(false);
       }}>
-        {t.error && <div class="sheet-old" role="status"><span>{`This may not be up to date. ${t.error}`}</span><Button size="sm" onClick={again}>Try again</Button></div>}
+        {isAway(t.item.scope) ? <div class="sheet-old" role="status"><span>You are offline. New comments show when you are online again.</span></div> : t.error && <div class="sheet-old" role="status"><span>{`This may not be up to date. ${t.error}`}</span><Button size="sm" onClick={again}>Try again</Button></div>}
         {t.more && <div class="idisc-old">
           {older === "failed" && <span class="idisc-quiet" role="alert">Older comments did not load.</span>}
           <Button size="sm" kind="ghost" busy={older === "busy"} disabled={older === "busy"} onClick={() => void more()}>{older === "failed" ? "Try again" : "Show older comments"}</Button>
@@ -339,7 +339,7 @@ function Words({ body, t }: { body: string; t: Thread }) {
 
 // ---------------------------------------------------------------- writing
 
-function Composer({ t, item, still, put, onAsk, onLook }: { t: Thread; item: DiscussedItem; still: boolean; /** Counts up when the draft was changed from outside. */ put: number; onAsk: () => void; onLook: () => void }) {
+function Composer({ t, item, still, put, asks, onAsk, onLook }: { t: Thread; item: DiscussedItem; still: boolean; /** Counts up when the draft was changed from outside. */ put: number; /** Something can be asked from here. */ asks: boolean; onAsk: () => void; onLook: () => void }) {
   const [draft, setDraft] = useState<Draft>(() => draftOf(t.ref));
   const [sending, setSending] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
@@ -398,7 +398,7 @@ function Composer({ t, item, still, put, onAsk, onLook }: { t: Thread; item: Dis
       </div>
       <StatusHint scope={item.scope} item={item} people={draft.picked.filter((p) => draft.text.includes(`@${p.name}`)).map((p) => ({ id: p.address.slice(5), name: p.name }))} />
       <div class="idisc-send">
-        {!nobodyIn(item.scope) && <AskMenu disabled={sending} onLook={onLook} onQuestion={toQuestion} />}
+        {asks && !nobodyIn(item.scope) && <AskMenu disabled={sending} onLook={onLook} onQuestion={toQuestion} />}
         <Button type="submit" kind="primary" size="sm" busy={sending} disabled={sending || !draft.text.trim()}>Send</Button>
       </div>
     </form>

@@ -95,7 +95,7 @@ export function fakePortal(init: { milestones?: unknown[]; /** Was added to the 
       if (what === "reactions" || what === "pins" || (message && init.oldPortal)) return no({ status: 404, code: "not_found", message: "Not found." });
       if (message) {
         const m = c.messages.find((x) => x.id === message);
-        if (!m || m.from !== "user:u_asha") return no({ status: 403, code: "forbidden", message: "Only the person who wrote a message can change it." });
+        if (m?.from !== "user:u_asha") return no({ status: 403, code: "forbidden", message: "Only the person who wrote a message can change it." });
         Object.assign(m, method === "DELETE" ? { body: "This message was taken back.", removed: 2, edited: undefined } : { body: body.body, edited: 2 });
         return ok({ message: m });
       }
