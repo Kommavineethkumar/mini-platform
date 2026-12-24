@@ -361,7 +361,7 @@ export type LabId =
   | "cleanpapers"
   | "widgetglance"
   | "repeatweek"
-  | "appdates" | "weekwent"
+  | "appdates" | "datetime" | "weekwent"
   | "picknotes"
   | "tidytags"
   | "noteparts"
@@ -383,7 +383,7 @@ export type LabId =
   | "lookphotos"
   | "pdfpages"
   | "fillsign"
-  | "collectpage" | "earliertimes";
+  | "collectpage" | "earliertimes" | "afterwards";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -1944,6 +1944,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsAppDates" },
   },
   {
+    id: "datetime",
+    name: "Time for your dates",
+    sentence: "Press a trip, a bill or a chore in Schedule to set aside an hour before it. When the date moves in its app, Schedule offers to move your time too. Needs Dates from your apps. Only you see these times.",
+    where: "Schedule: press a date from another app",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsDateTime" },
+  },
+  {
     id: "weekwent",
     name: "Where the week went",
     sentence: "Where the week went says how many hours of the week shown were in events you host or are on, how that compares with the week before, the longest open stretch, and what took the most time.",
@@ -1970,6 +1977,13 @@ export const LABS: readonly Lab[] = [
     sentence: "A repeating meeting keeps its thread: what was decided on earlier dates, what was to happen next and what nobody got to. One press talks about something again this time.",
     where: "Schedule, in a repeating event: \"Earlier\"",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsEarlier" },
+  },
+  {
+    id: "afterwards",
+    name: "After a meeting",
+    sentence: "Once a meeting is over, plan a follow-up with the same people in one press. Its notes start with the next steps and what was not reached. You can also send what came of it to Notes or another app you pick.",
+    where: "Schedule, in an event that is over: \"After it\"",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsAfterwards" },
   },
   {
     id: "todos",

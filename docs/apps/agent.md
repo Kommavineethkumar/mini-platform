@@ -79,6 +79,10 @@ The percentage in the message box is how full the chat's memory is. Press it to 
 
 When a task you type again and again also happens at about the same time on three different days, the card that offers a skill offers a bot too. `Meet the bot` shows its name, what it would be asked, when, which actions it would use and what each time has cost. `Add this bot` makes it; until then nothing exists. It may use only the actions those runs used, asking first, and it runs on its own only after `Turn on schedule` in its chat. If one of your bots already does this work, the card names that bot instead. No model call is made. The code is `apps/agent/src/core/bot-offer.ts`; the tests are `test/bot-offer.test.ts` and `test/bot-offer-card.test.tsx`.
 
+### A bot that looks around by itself
+
+A bot does nothing by itself until its person starts it. Then it compares what is in the apps they chose every 15 minutes inside their hours, which costs no AI. When something changed it asks one small model whether that is worth a closer look, and only then runs, reading only. What it finds comes as an update: one matter, why, and what it got ready. It is kept with the bot and shown once, never outside the hours or on Do Not Disturb. Every AI call fits the daily limit for background AI first, which all bots share. Nothing it does this way can send, change or delete anything. How it works: [the design](../superpowers/specs/2026-12-24-bots-come-to-you-design.md).
+
 ### A bot your team already has
 
 When that card offers a new bot and you are signed in to an organisation, Mini looks at the bots published there (Portal › Team bots). If one does this work, the card names it, and `Meet the bot` says who published it, what it is for, what it may use and when it is meant to run; its instructions can be read first. `Add this bot` makes your own copy in this workspace through the same action as the Portal's `Add to my agent`. It gets no more than its published actions, and its schedule stays off until you turn it on. `Make my own instead` and `Not now` are beside it. If you have a copy already, the card offers yours.
@@ -88,6 +92,15 @@ The card never waits for this: a portal that is slow (5 seconds), refuses or is 
 ## Tests and outside agents
 
 A test changes nothing real: the Test Bench, `mini agent --dry-run` and a trigger's dry run only simulate what Mini's own tools would do. An outside agent (Claude Code, Codex) works with its own tools, which Mini cannot hold back, so no test starts one, neither as the bot's model nor as its fallback or the model its check-in hands over to. The Test Bench says so before you press anything; give the bot another model to test it. If Mini cannot read the list of models, the test does not start. Real runs are unchanged. The code is `apps/agent/src/core/rehearsal.ts`; the tests are `apps/agent/test/rehearsal.test.ts`.
+
+## Memory
+
+The Memory sheet (⌘⇧M, or Memory in the chat's menu) shows what the agent remembers. Its tabs are **Notes**, **To check** (only when something needs the person), **Past tasks** and **Not in use** (replaced, turned off, or not used for a long time); Files and History are under More memory views.
+
+- **Where a note came from** is one line under it: You added this, You said this in a chat, The agent saved this after reading a site or looking at your files, with the date. The chat's name opens the chat. The rest (what kind of note it is, where it applies, how often it was used) is under More › Show details.
+- **Changing a note:** Edit and Forget on the row; Pin, Stop using and where it applies under More. Each has Undo until the sheet closes.
+- **Forgetting** takes the words out of the notes, their change log, their history, the written summary and any suggestion that quoted them. A one-way mark stays so the agent does not save the same thing again on its own for a year. The chat it came from keeps its words; deleting the chat is separate.
+- **To check** gathers suggestions, notes that disagree, notes that are not the person's words (from a page, a file or an app) and notes that may be out of date. The rules are in D162 and `core/memory/upkeep.ts`.
 
 ## What the Agent lists in Notes
 
