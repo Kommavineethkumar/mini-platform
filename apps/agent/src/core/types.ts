@@ -1329,18 +1329,23 @@ export interface AgentPlatform {
   listSkills?(context?: RunContext): Promise<SkillInfo[]>;
   /** The current Portal-backed catalog, never an offline fallback. */
   listSkillsForResume?(context: RunContext): Promise<SkillInfo[]>;
+  /** The text of a skill in use. Rejects (`skill_not_in_use`) for one that is off or that the person has not read. */
   readSkill?(id: string, context?: RunContext): Promise<SkillBody | undefined>;
+  /** Any skill's text, for the person to read. Never for a run. */
+  peekSkill?(id: string, context?: RunContext): Promise<SkillBody | undefined>;
   /** Whether the host would take a skill saved from here (the `skills.write` grant, a personal workspace). False on any error. */
   canSaveSkills?(): Promise<boolean>;
   /** Save a skill the person has read to the profile. Rejects with the host's refusal (see `saveRefusal` in skillDraft). */
-  saveSkill?(s: import("./skillDraft").SkillDraft): Promise<{ id: string; name: string }>;
+  saveSkill?(s: import("./skillDraft").SkillDraft): Promise<{ id: string; name: string; hash?: string }>;
   /**
    * Change the description and steps of a skill the person has saved; for a starter skill, save their own copy that wins its
    * name. `copied` says which. Rejects with the host's refusal (see `saveRefusal`).
    */
-  updateSkill?(s: import("./skillDraft").SkillDraft): Promise<{ id: string; name: string; copied: boolean }>;
+  updateSkill?(s: import("./skillDraft").SkillDraft): Promise<{ id: string; name: string; copied: boolean; hash?: string }>;
   /** Remove the person's copy of a starter skill so the original shows again. `reset` is false when there was no copy. */
   resetSkill?(name: string): Promise<{ name: string; reset: boolean }>;
+  /** Remove a skill the person saved. Answers with its words, so it can be put back. */
+  removeSkill?(name: string): Promise<import("./skillDraft").SkillDraft>;
   /** Ask the person whether a run that reached its token or cost budget may go on. Headless platforms omit it: the run stops. */
   askBudget?(q: BudgetQuestion, signal?: AbortSignal): Promise<"continue" | "stop">;
   /** Display labels for an exact match with the foreground scope. Never persisted on the run. */
@@ -1412,7 +1417,16 @@ export interface SkillInfo {
   /** A team skill's portal scope and that scope's portal id. */
   scope?: SkillScope;
   scopeId?: string;
+  /** The host's fingerprint of its name, description and text. */
+  hash?: string;
+  /** It came with Mini. */
+  bundled?: boolean;
+  /** What the person decided about it (core/skillChoices.ts). A skill that is not `on` is also `shadowed`: it answers to no name. */
+  state?: SkillState;
 }
+
+/** `new`: someone else's, not read yet. `changed`: its words are not the ones the person read. Neither is used until they say so. */
+export type SkillState = "on" | "off" | "new" | "changed";
 
 /** How a skill governed a run: offered in its prompt, read in full (by the model, a bot or a delegation), or invoked as `/name`. */
 export type SkillUseKind = "listed" | "read" | "invoked";

@@ -88,11 +88,12 @@ export interface PresentedActivity extends Activity {
 /**
  * `hold`: a press and hold on the pill opens the shell's island control centre (the shell's lab `labs.islandcc`); while it is
  * false a press on the pill is only a click, as it always was. `timers`: the shell starts a timer when it is told
- * `act("action", ISLAND_TIMER.key, "<minutes>")`, one of `ISLAND_TIMER.minutes`; `act("open", ISLAND_TIMER.key)` shows the reminders.
+ * `act("action", ISLAND_TIMER.key, "<minutes>")`, one of `ISLAND_TIMER.minutes`, and a stopwatch when it is told
+ * `ISLAND_TIMER.stopwatch` instead; `act("open", ISLAND_TIMER.key)` shows the reminders.
  */
 export interface IslandStateEvent { v: 1; now: number; items: PresentedActivity[]; reduceMotion: boolean; hold: boolean; timers: boolean }
 /** The entry that is not there yet: a timer the person starts from the island while nothing runs. */
-export const ISLAND_TIMER = { key: "core.timer/@new", minutes: [5, 10, 25] } as const;
+export const ISLAND_TIMER = { key: "core.timer/@new", minutes: [5, 10, 25], stopwatch: "stopwatch" } as const;
 export const DOCK_LIMITS = { maxW: 560, maxH: 440, pillH: 36 } as const;
 
 /**

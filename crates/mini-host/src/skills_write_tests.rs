@@ -852,10 +852,10 @@ async fn reset_of_a_folder_with_other_files_is_refused() {
 }
 
 #[tokio::test]
-async fn update_and_reset_refuse_the_callers_save_refuses() {
+async fn update_reset_and_remove_refuse_the_callers_save_refuses() {
     let fx = agent_with_builtin();
     install(&fx, "dev.mini.other", "local", true, None);
-    for op in ["update", "reset"] {
+    for op in ["update", "reset", "remove"] {
         let args = json!({ "name": "weekly", "description": "d", "body": "b" });
         let e = call_as(&fx, window("dev.mini.other"), "dev.mini.other", here(), op, args.clone()).await.unwrap_err();
         assert_eq!(e.code, ErrorCode::Forbidden, "{op}: other app");
@@ -882,4 +882,81 @@ async fn update_and_reset_are_logged_without_the_description_or_the_body() {
     for marker in ["Description-marker", "Body-marker"] {
         assert!(!logged.contains(marker), "{marker} stays out of the log");
     }
+}
+
+// ---- `remove`, and what the list says of a skill's text and origin ----
+
+async fn remove(fx: &Fx, name: &str) -> MiniResult<Value> {
+    call_as(fx, window(AGENT), AGENT, here(), "remove", json!({ "name": name })).await
+}
+
+fn row(fx: &Fx, id: &str) -> Value {
+    list_json(&fx.host.state, &here()).unwrap()["skills"].as_array().unwrap().iter().find(|s| s["id"] == id).cloned().unwrap_or(Value::Null)
+}
+
+#[tokio::test]
+async fn remove_takes_away_my_skill_and_answers_with_its_text_so_it_can_come_back() {
+    let fx = agent_fx();
+    let saved = save(&fx, "triage", "Sorts the inbox", "1. Sort.\n2. Flag.").await.unwrap();
+    let out = remove(&fx, "triage").await.unwrap();
+    assert_eq!(out, json!({ "name": "triage", "removed": true, "description": "Sorts the inbox", "body": "1. Sort.\n2. Flag." }));
+    assert!(folders(&fx).is_empty());
+    assert_eq!(remove(&fx, "triage").await.unwrap_err().code, ErrorCode::NotFound);
+    let again = save(&fx, "triage", out["description"].as_str().unwrap(), out["body"].as_str().unwrap()).await.unwrap();
+    assert_eq!(again["hash"], saved["hash"], "undo brings back the same words");
+}
+
+#[tokio::test]
+async fn remove_leaves_what_mini_did_not_write() {
+    let fx = agent_with_builtin();
+    for (name, text) in [("settings", "---\nname: settings\nallowed-tools: all\n---\nx"), ("elsewhere", "---\nname: other-name\n---\nx")] {
+        std::fs::create_dir_all(skills_dir(&fx).join(name)).unwrap();
+        std::fs::write(skills_dir(&fx).join(name).join("SKILL.md"), text).unwrap();
+    }
+    save(&fx, "triage", "Sorts", "Steps.").await.unwrap();
+    std::fs::write(skills_dir(&fx).join("triage/notes.txt"), "keep").unwrap();
+    for (name, why) in [("settings", "other_settings"), ("other-name", "elsewhere"), ("triage", "has_other_files")] {
+        let e = remove(&fx, name).await.unwrap_err();
+        assert_eq!(reason(&e), Some(why), "{name}");
+        assert!(e.message.contains("turn it off"), "{name}: {}", e.message);
+    }
+    assert_eq!(folders(&fx).len(), 3);
+    // One that is not the person's: a bundled skill, and no path is ever taken from a name.
+    assert_eq!(remove(&fx, "weekly").await.unwrap_err().code, ErrorCode::NotFound);
+    assert_eq!(remove(&fx, "../weekly").await.unwrap_err().code, ErrorCode::InvalidInput);
+    assert!(fx.dir.path().join(AGENT).join("skills/weekly/SKILL.md").exists());
+}
+
+#[tokio::test]
+async fn remove_is_logged_by_name_only() {
+    let fx = agent_fx();
+    save(&fx, "triage", "Description-marker", "Body-marker").await.unwrap();
+    remove(&fx, "triage").await.unwrap();
+    let logged = serde_json::to_string(&activity(&fx)).unwrap();
+    assert!(logged.contains("Removed the skill triage") && logged.contains("cap:skills.write.remove"));
+    assert!(!logged.contains("Body-marker") && !logged.contains("Description-marker"));
+}
+
+#[tokio::test]
+async fn the_list_marks_what_came_with_mini_and_fingerprints_the_words() {
+    let fx = agent_with_builtin();
+    // An app that calls itself Mini's but did not come from Mini.
+    install(&fx, "dev.mini.pretend", "file", false, Some("skills"));
+    let dir = fx.dir.path().join("dev.mini.pretend/skills/helper");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("SKILL.md"), "---\nname: helper\n---\nDo it.").unwrap();
+    save(&fx, "triage", "Sorts", "1. One.").await.unwrap();
+
+    assert_eq!(row(&fx, "app:dev.mini.agent:weekly")["bundled"], true);
+    assert_eq!(row(&fx, "app:dev.mini.pretend:helper")["bundled"], Value::Null);
+    assert_eq!(row(&fx, "profile:triage")["bundled"], Value::Null);
+
+    let before = row(&fx, "profile:triage")["hash"].clone();
+    assert_eq!(before.as_str().map(str::len), Some(32));
+    assert_eq!(read_json(&fx.host.state, &here(), "profile:triage").unwrap()["hash"], before, "the read says which text it is");
+    update(&fx, "triage", "Sorts", "1. Two.").await.unwrap();
+    let body = row(&fx, "profile:triage")["hash"].clone();
+    assert_ne!(body, before);
+    update(&fx, "triage", "Sorts more", "1. Two.").await.unwrap();
+    assert_ne!(row(&fx, "profile:triage")["hash"], body, "the description is what the agent sees first, so it counts");
 }

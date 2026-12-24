@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.65.0",
-    "sha256": "d7f153535dca7bb49bdc649d191ebc61ebf454a9302944188765a2864c80bf0c",
-    "size": 2265745,
+    "version": "1.66.0",
+    "sha256": "e634968dea781ba882acedde161f0ae72bc5e26027368c9131fd5854c01d5626",
+    "size": 2409543,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.65.0",
+      "version": "1.66.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -11233,14 +11233,14 @@
   },
   {
     "packageId": "dev.mini.bills",
-    "version": "0.20.0",
-    "sha256": "9ed1ba9e5ecaf60e9621722982e0626c2df245975ee22dfe3e163174698c7c96",
-    "size": 340946,
+    "version": "0.21.0",
+    "sha256": "b0bd5cc3abadb62bd14eae22dafb24ae51eab3a6ab40028b3b9de19456223cca",
+    "size": 354703,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.bills",
       "name": "Bills",
-      "version": "0.20.0",
+      "version": "0.21.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -12662,6 +12662,110 @@
             "required": [
               "currency",
               "months"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "bills.payments.v1",
+          "title": "See payments between two days",
+          "description": "Lists the payments of all bills between two days, past ones too, with a sum of what is paid, what waits to be paid and what is still coming. A payment made by hand counts on the day it was paid. Use this when they ask which bills they paid in a month. For what is left of the month's money, use spending.overview.v1.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "description": "First day, like 2026-12-01"
+              },
+              "to": {
+                "type": "string",
+                "description": "Last day, included. At most 400 days in all"
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "currency": {
+                "type": "string",
+                "description": "ISO 4217 code"
+              },
+              "today": {
+                "type": "string"
+              },
+              "payments": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "The bill's id"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "date": {
+                      "type": "string",
+                      "description": "The payment's own day"
+                    },
+                    "day": {
+                      "type": "string",
+                      "description": "The day it counts on: the one it was paid on, else its own"
+                    },
+                    "amount": {
+                      "type": "number"
+                    },
+                    "estimated": {
+                      "type": "boolean",
+                      "description": "The amount is an estimate, because the bill changes each time"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "paid",
+                        "waiting",
+                        "coming"
+                      ],
+                      "description": "waiting: its day has come, and it is not marked as paid"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "date",
+                    "day",
+                    "amount",
+                    "estimated",
+                    "state"
+                  ]
+                }
+              },
+              "paid": {
+                "type": "number",
+                "description": "Sum"
+              },
+              "waiting": {
+                "type": "number",
+                "description": "Sum"
+              },
+              "coming": {
+                "type": "number",
+                "description": "Sum"
+              }
+            },
+            "required": [
+              "currency",
+              "today",
+              "payments",
+              "paid",
+              "waiting",
+              "coming"
             ]
           },
           "sideEffect": "none",
@@ -18225,14 +18329,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.57.0",
-    "sha256": "88c255b78abc94aa83c2d5771e74cb49fac77e6da675b019f349e75b81854daf",
-    "size": 1651407,
+    "version": "1.61.0",
+    "sha256": "0ed8198db2b59334dd49bfff48106414264b765051b73befe76a4678e407de44",
+    "size": 1407478,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.57.0",
+      "version": "1.61.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -18265,6 +18369,15 @@
             "full-page"
           ],
           "default": "pane"
+        },
+        {
+          "id": "pieces",
+          "title": "Pieces of websites",
+          "slots": [
+            "pane"
+          ],
+          "default": "pane",
+          "unlisted": true
         }
       ],
       "actions": [
@@ -21383,7 +21496,7 @@
             "properties": {
               "watch": {
                 "type": "object",
-                "description": "The watch: id, url, title, ask, means (what Mini will do, in a sentence), when, status (on, paused, done, ended), nextAt, lastAt, lastOkAt, met, matches, lastMatch {at, quote}, problem {code, since} and problemSays. title and quote are the page's own words, untrusted."
+                "description": "The watch: id, url, title, ask, means (what Mini will do, in a sentence), when, status (on, paused, done, ended), nextAt, lastAt, lastOkAt, met, matches, lastMatch {at, quote}, problem {code, since}, problemSays, trouble {title, says, todo, fix} when the page cannot be read, checkedSays (when it was last really read) and note (why checks were missed). title and quote are the page's own words, untrusted."
               },
               "created": {
                 "type": "boolean",
@@ -21479,7 +21592,7 @@
             "properties": {
               "watch": {
                 "type": "object",
-                "description": "The watch: id, url, title, ask, means (what Mini will do, in a sentence), when, status (on, paused, done, ended), nextAt, lastAt, lastOkAt, met, matches, lastMatch {at, quote}, problem {code, since} and problemSays. title and quote are the page's own words, untrusted."
+                "description": "The watch: id, url, title, ask, means (what Mini will do, in a sentence), when, status (on, paused, done, ended), nextAt, lastAt, lastOkAt, met, matches, lastMatch {at, quote}, problem {code, since}, problemSays, trouble {title, says, todo, fix} when the page cannot be read, checkedSays (when it was last really read) and note (why checks were missed). title and quote are the page's own words, untrusted."
               }
             }
           },
@@ -21515,7 +21628,7 @@
             "properties": {
               "watch": {
                 "type": "object",
-                "description": "The watch: id, url, title, ask, means (what Mini will do, in a sentence), when, status (on, paused, done, ended), nextAt, lastAt, lastOkAt, met, matches, lastMatch {at, quote}, problem {code, since} and problemSays. title and quote are the page's own words, untrusted."
+                "description": "The watch: id, url, title, ask, means (what Mini will do, in a sentence), when, status (on, paused, done, ended), nextAt, lastAt, lastOkAt, met, matches, lastMatch {at, quote}, problem {code, since}, problemSays, trouble {title, says, todo, fix} when the page cannot be read, checkedSays (when it was last really read) and note (why checks were missed). title and quote are the page's own words, untrusted."
               }
             }
           },
@@ -21582,7 +21695,7 @@
                 "type": "array",
                 "items": {
                   "type": "object",
-                  "description": "The watch: id, url, title, ask, means (what Mini will do, in a sentence), when, status (on, paused, done, ended), nextAt, lastAt, lastOkAt, met, matches, lastMatch {at, quote}, problem {code, since} and problemSays. title and quote are the page's own words, untrusted."
+                  "description": "The watch: id, url, title, ask, means (what Mini will do, in a sentence), when, status (on, paused, done, ended), nextAt, lastAt, lastOkAt, met, matches, lastMatch {at, quote}, problem {code, since}, problemSays, trouble {title, says, todo, fix} when the page cannot be read, checkedSays (when it was last really read) and note (why checks were missed). title and quote are the page's own words, untrusted."
                 }
               }
             }
@@ -21612,7 +21725,7 @@
             "properties": {
               "watch": {
                 "type": "object",
-                "description": "The watch: id, url, title, ask, means (what Mini will do, in a sentence), when, status (on, paused, done, ended), nextAt, lastAt, lastOkAt, met, matches, lastMatch {at, quote}, problem {code, since} and problemSays. title and quote are the page's own words, untrusted."
+                "description": "The watch: id, url, title, ask, means (what Mini will do, in a sentence), when, status (on, paused, done, ended), nextAt, lastAt, lastOkAt, met, matches, lastMatch {at, quote}, problem {code, since}, problemSays, trouble {title, says, todo, fix} when the page cannot be read, checkedSays (when it was last really read) and note (why checks were missed). title and quote are the page's own words, untrusted."
               },
               "check": {
                 "type": "object",
@@ -21654,7 +21767,7 @@
             "properties": {
               "watch": {
                 "type": "object",
-                "description": "The watch: id, url, title, ask, means (what Mini will do, in a sentence), when, status (on, paused, done, ended), nextAt, lastAt, lastOkAt, met, matches, lastMatch {at, quote}, problem {code, since} and problemSays. title and quote are the page's own words, untrusted."
+                "description": "The watch: id, url, title, ask, means (what Mini will do, in a sentence), when, status (on, paused, done, ended), nextAt, lastAt, lastOkAt, met, matches, lastMatch {at, quote}, problem {code, since}, problemSays, trouble {title, says, todo, fix} when the page cannot be read, checkedSays (when it was last really read) and note (why checks were missed). title and quote are the page's own words, untrusted."
               },
               "checks": {
                 "type": "array",
@@ -22149,29 +22262,6 @@
           "preview": {
             "kind": "text",
             "template": "Saves this page to Read later"
-          },
-          "sideEffect": "local",
-          "handler": "ui"
-        },
-        {
-          "id": "browser.page.takeNotes.v1",
-          "title": "Take notes beside this page",
-          "description": "Opens Notes beside the page in the front tab, on the note its words are added to. Private tabs and pages that are not on the web are refused. Only a person can run this, from the command bar.",
-          "input": {
-            "type": "object",
-            "properties": {}
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "ok": {
-                "type": "boolean"
-              }
-            }
-          },
-          "preview": {
-            "kind": "text",
-            "template": "Opens Notes beside this page"
           },
           "sideEffect": "local",
           "handler": "ui"
@@ -23379,7 +23469,7 @@
       "capabilities": [
         {
           "id": "actions.invoke",
-          "reason": "Read selected page text aloud with Voice when you ask, save a page to read later in Articles when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, fill in a request in Tests when you press Open in Tests, keep a picture of a page, or the files on it that you pick, in Files when you ask, save a how-to guide you made to Notes when you press Save to Notes, add words you select to the note you take beside a page when you press Add, say on a task in Board that a page check passes again when you press Say so on the task, add what a page you watch says to a table in Tables or a note in Notes when you start a log for it, ask the Agent which parts of a page to put on a live card when you say what it should show or let it pick for suggested cards (Labs), and, only if you turn it on, ask Focus which sites wait during your focus block and hand it the pages to keep for you (Labs)."
+          "reason": "Read selected page text aloud with Voice when you ask, save a page to read later in Articles when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, fill in a request in Tests when you press Open in Tests, keep a picture of a page, or the files on it that you pick, in Files when you ask, save a how-to guide you made to Notes when you press Save to Notes, say on a task in Board that a page check passes again when you press Say so on the task, add what a page you watch says to a table in Tables or a note in Notes when you start a log for it, ask the Agent which parts of a page to put on a live card when you say what it should show or let it pick for suggested cards (Labs), and, only if you turn it on, ask Focus which sites wait during your focus block and hand it the pages to keep for you (Labs)."
         },
         {
           "id": "host.webview",
@@ -23729,6 +23819,13 @@
           "type": "boolean",
           "title": "Labs: Dark websites",
           "description": "While Mini is dark, websites that have no dark look of their own are shown dark, with their brand colours kept and photos untouched. The Browser's menu has Dark page to see a site as it was made, and remembers it for that site. A site that is dark already, private tabs, the Agent's tabs and printed pages stay as they are. Everything happens on this device. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsWorkspaceHistory",
+          "type": "boolean",
+          "title": "Labs: History by workspace",
+          "description": "History opens on the pages of the workspace you are in. Choose All workspaces to see the rest, each with the workspace it was opened in. While this is on, Mini notes the workspace of each page you visit, on this computer; pages from before stay under All workspaces. No Agent or other app can read which workspace a page was opened in. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -24914,14 +25011,14 @@
   },
   {
     "packageId": "dev.mini.canvas",
-    "version": "0.25.0",
+    "version": "0.24.0",
     "sha256": "424faf4b6ee56f30708aa2fe4bbf0cc63fa24e26a7fa623a0f64cc39eb9b0bf7",
     "size": 828022,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
       "name": "Canvas",
-      "version": "0.25.0",
+      "version": "0.24.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -24988,7 +25085,7 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Make a note of the canvas in Notes when you press Make the note. Make a task on your team's Board from a sticky, a shape or a frame when you ask for it, list the people you can give it to, and show everyone on the canvas where those tasks and a workshop's follow-ups stand. Labs, off unless you turn them on: Cards from your other apps (list your tasks, notes, events and files so you can put them on a board, and read the ones that are on it again to show how they are now; only a card's title is kept on the board, and how a thing is now never goes to the Agent), Boards as notes, tables and files (keep a frame or a board as a note in Notes, or through Files as a table, a picture or slides in your workspace, when you ask for it; read that note or file again to say what changed, a table's text through the Editor where Files is older; and change it when you bring both up to date; list or search your notes and table files when you choose Lay out a note or table, and read the one you pick), Tag a bot on the board (list your bots and ask the one you tag in a comment to answer in its thread), Review round (ask Mini's agent, in read and plan mode, to draw a frame's next version from its comments), and Comments to the Agent (read how the Agent's run for a comment you sent is going, and its answer). Also the live board: when someone edits a task the Agent has drawn on the team board, tell the Agent of the edit, and pass on what you type, drop or choose for it on a chat's own board, pause and stop included. And Time on the board (ask Schedule for open times, add an Only me event for a shape when you choose a time, take it back on Undo, read when the shapes you planned are planned, read when the team's events made from shapes are, and read when the meetings that have a frame on the canvas are)"
+          "reason": "Make a task on your team's Board from a sticky, a shape or a frame when you ask for it, list the people you can give it to, and show everyone on the canvas where those tasks and a workshop's follow-ups stand. Labs, off unless you turn them on: Cards from your other apps (list your tasks, notes, events and files so you can put them on a board, and read the ones that are on it again to show how they are now; only a card's title is kept on the board, and how a thing is now never goes to the Agent), Boards as notes, tables and files (keep a frame or a board as a note in Notes, or through Files as a table, a picture or slides in your workspace, when you ask for it; read that note or file again to say what changed, a table's text through the Editor where Files is older; and change it when you bring both up to date; list or search your notes and table files when you choose Lay out a note or table, and read the one you pick), Tag a bot on the board (list your bots and ask the one you tag in a comment to answer in its thread), Review round (ask Mini's agent, in read and plan mode, to draw a frame's next version from its comments), and Comments to the Agent (read how the Agent's run for a comment you sent is going, and its answer). Also the live board: when someone edits a task the Agent has drawn on the team board, tell the Agent of the edit, and pass on what you type, drop or choose for it on a chat's own board, pause and stop included. And Time on the board (ask Schedule for open times, add an Only me event for a shape when you choose a time, take it back on Undo, read when the shapes you planned are planned, read when the team's events made from shapes are, and read when the meetings that have a frame on the canvas are)"
         },
         {
           "id": "model",
@@ -24996,7 +25093,7 @@
         },
         {
           "id": "shell.views",
-          "reason": "Open Builder or Creative when you choose Make an app from this or Start a session about this, with the words of the shapes you selected, and open the session or app a board came from, or a task made from the canvas on the Board, or a meeting that has a frame there in Schedule. Open the task, note, event or file a card on your board stands for, in its own app. Open the page, PDF, note or chat a shape came from, and open Notes or the Agent with the words you chose when you press Write up as a note or Ask the Agent about this. Open Board when you choose Add to a task, with a title and a link back to the board. Open Schedule on the day of a time you set aside for a shape, or its form to pick one or to make an event for everyone from a shape. Also hand your canvas comments to the Agent (Labs: Comments to the Agent)"
+          "reason": "Open Builder or Creative when you choose Make an app from this or Start a session about this, with the words of the shapes you selected, and open the session or app a board came from, or a task made from the canvas on the Board, or a meeting that has a frame there in Schedule. Open the task, note, event or file a card on your board stands for, in its own app. Open the page, PDF, note or chat a shape came from, and open Notes or the Agent with the words you chose when you press Save to Notes or Ask the Agent about this. Open Board when you choose Add to a task, with a title and a link back to the board. Open Schedule on the day of a time you set aside for a shape, or its form to pick one or to make an event for everyone from a shape. Also hand your canvas comments to the Agent (Labs: Comments to the Agent)"
         },
         {
           "id": "shell.sidebar",
@@ -48726,14 +48823,14 @@
   },
   {
     "packageId": "dev.mini.island",
-    "version": "1.3.1",
+    "version": "1.4.0",
     "sha256": "7b3015abbcccbb7de9f66852323dd0bc503037de947e699917068f1390120bde",
     "size": 198088,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
       "name": "Island",
-      "version": "1.3.1",
+      "version": "1.4.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -52657,16 +52754,6 @@
           "unlisted": true
         },
         {
-          "id": "beside",
-          "title": "Notes beside a page or PDF",
-          "slots": [
-            "pane",
-            "sidebar-panel"
-          ],
-          "default": "pane",
-          "unlisted": true
-        },
-        {
           "id": "about",
           "title": "Kept about this",
           "slots": [
@@ -52733,10 +52820,6 @@
               "kinPage": {
                 "type": "string",
                 "description": "Kin: the page the Browser tab showed when it was saved (origin and path), kept on the cites link only with kinFrom from Mini's Browser. Leave it out"
-              },
-              "back": {
-                "type": "object",
-                "description": "For an app that made the note of something it can open again: its own view and params, as { view, params }. Kept beside the note on this device and shown as the way back, never in its text. Agents leave it out"
               }
             },
             "required": [
@@ -54871,143 +54954,6 @@
             ]
           },
           "sideEffect": "none",
-          "handler": "worker"
-        },
-        {
-          "id": "notes.beside.find.v1",
-          "title": "Find the note beside a page or PDF",
-          "description": "For the Browser and the Reader, when a person takes notes beside what they read: which pages or PDFs have a note chosen for them and, with key, that one's note. Any other app and an agent hear that none is chosen.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "key": {
-                "type": "string",
-                "description": "The page or PDF to answer the note of"
-              }
-            }
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "keys": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "note": {
-                "type": "object",
-                "description": "The note: its id, its title and, when other people read it, the name of the team or project",
-                "properties": {
-                  "id": {
-                    "type": "string"
-                  },
-                  "title": {
-                    "type": "string"
-                  },
-                  "team": {
-                    "type": "string"
-                  }
-                }
-              }
-            },
-            "required": [
-              "keys"
-            ]
-          },
-          "sideEffect": "none",
-          "handler": "worker"
-        },
-        {
-          "id": "notes.beside.add.v1",
-          "title": "Add words to the note beside a page or PDF",
-          "description": "For the Browser and the Reader only, when the person presses Add: puts the words they selected into the note they chose for this page or PDF, as a quote with its source. Quotes from one place share one source line, and the same words are added once. To write in a note, an agent uses notes.append.v1.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "reading": {
-                "type": "object",
-                "description": "The page (url, title) or the PDF (path, page, title and, when it came from the web, web) the words are from"
-              },
-              "text": {
-                "type": "string",
-                "description": "The words"
-              }
-            },
-            "required": [
-              "reading",
-              "text"
-            ]
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "status": {
-                "type": "string",
-                "enum": [
-                  "added",
-                  "there",
-                  "view",
-                  "none",
-                  "closed"
-                ],
-                "description": "added; there: the note has these words from this place; view: a team's note, which the Notes view writes; none: no note is chosen; closed: the note is marked so that other apps only read it"
-              },
-              "note": {
-                "type": "object",
-                "description": "The note: its id, its title and, when other people read it, the name of the team or project",
-                "properties": {
-                  "id": {
-                    "type": "string"
-                  },
-                  "title": {
-                    "type": "string"
-                  },
-                  "team": {
-                    "type": "string"
-                  }
-                }
-              },
-              "undo": {
-                "type": "string",
-                "description": "For notes.beside.undo.v1"
-              }
-            },
-            "required": [
-              "status"
-            ]
-          },
-          "sideEffect": "local",
-          "handler": "worker"
-        },
-        {
-          "id": "notes.beside.undo.v1",
-          "title": "Take back the last words added beside a page or PDF",
-          "description": "Takes the last words added with notes.beside.add.v1 back out of the note, while they still read as they were added.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string",
-                "description": "The undo the words were added with"
-              }
-            },
-            "required": [
-              "id"
-            ]
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "removed": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "removed"
-            ]
-          },
-          "sideEffect": "local",
           "handler": "worker"
         },
         {
@@ -65593,14 +65539,14 @@
   },
   {
     "packageId": "dev.mini.reader",
-    "version": "1.21.0",
+    "version": "1.20.0",
     "sha256": "98d2c33239009ca2cd5d3df670d7b016cf1abd8cf6f4bcc4d400aa103bca1ac1",
     "size": 1226585,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
       "name": "Reader",
-      "version": "1.21.0",
+      "version": "1.20.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -65880,35 +65826,6 @@
           },
           "output": {
             "type": "object"
-          },
-          "sideEffect": "none",
-          "handler": "worker"
-        },
-        {
-          "id": "reader.page.links.v1",
-          "title": "Pages your PDFs came from",
-          "description": "For the Browser's count of what links to the page in front: the PDFs you saved from the web, and the address each came from. Answers only the Browser acting for you. Everyone else, agents too, hears nothing. Changes nothing, and reads no PDF.",
-          "input": {
-            "type": "object",
-            "properties": {},
-            "additionalProperties": false
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "items": {
-                "type": "array",
-                "items": {
-                  "type": "object"
-                }
-              },
-              "more": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "items"
-            ]
           },
           "sideEffect": "none",
           "handler": "worker"
@@ -66448,25 +66365,6 @@
           "handler": "ui"
         },
         {
-          "id": "reader.notes.beside.v1",
-          "title": "Take notes beside this PDF",
-          "description": "Opens Notes beside the open PDF, on the note the words selected in it are added to. Needs the Reader view with a PDF from the workspace open.",
-          "input": {
-            "type": "object",
-            "properties": {}
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "opened": {
-                "type": "boolean"
-              }
-            }
-          },
-          "sideEffect": "none",
-          "handler": "ui"
-        },
-        {
           "id": "reader.reflow.toggle.v1",
           "title": "Toggle the reading view",
           "input": {
@@ -66749,7 +66647,7 @@
           "key": "labsReferences",
           "type": "boolean",
           "title": "Labs: See what a reference points to",
-          "description": "Rest on a reference such as Table 3, Section 4.2, Appendix B, footnote 7 or [12] to see what it points to: the caption, the heading and its first lines, the note or the source, with its page and a way there and back. For [12] the card can also open, get or look for that paper when you press. The reading view marks the first use on each page. A card comes only when the PDF has exactly one match, and references are read in English only. Found on this device. Off by default; also in Settings › Labs.",
+          "description": "Rest on a reference such as Table 3, Section 4.2, Appendix B, footnote 7 or [12] to see what it points to: the caption, the heading and its first lines, the note or the source, with its page and a way there and back. The reading view marks the first use on each page. A card comes only when the PDF has exactly one match, and references are read in English only. Found on this device. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -66778,13 +66676,6 @@
           "type": "boolean",
           "title": "Labs: Fill in and sign",
           "description": "Fill in a form or a contract on its own pages: type in its boxes, or on the lines and in the squares a page only draws, tick, put today's date, and add your signature, drawn, typed or taken from a picture. A filled copy is saved beside the original, which is never changed. What you have filled in so far is kept on this device, your signature only when you ask, and your name, email, phone and address when you choose to be offered them again; no app and no agent can read them. The signature is a picture, not a certified digital signature. Off by default; also in Settings › Labs.",
-          "default": false
-        },
-        {
-          "key": "labsCoverPdf",
-          "type": "boolean",
-          "title": "Labs: Cover details in a PDF",
-          "description": "More › Cover details covers names, account numbers, addresses, amounts or any part of a page, and saves a covered copy beside the original, which is never changed. Reader offers what people usually cover and counts it; nothing is covered until you press. In the copy what you covered is gone, not painted over: a page with something covered becomes a picture of itself with only the words you left behind it, and file details, comments, links, attached files and earlier versions stay out. Reader opens the copy again and looks for everything you covered before it can be saved. It all happens on this device, what you cover is never kept, and no app and no agent can use this. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -66873,15 +66764,12 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "For ten Labs switches of Reader, each off until you turn it on. Nothing a PDF says goes to another app before you press a button to add or save it there. Fill in and sign: Files saves the filled copy beside the original. Turn words into a task, event or card: the words you selected go to Board, Schedule or Flashcards, to Board and Schedule with the PDF's title and page. Keep a PDF's dates: a duty you make a task goes to Board the same way. Read to here: the PDF's title, the page you will stop at and a length or a time go to Focus or Schedule. Put a PDF where it belongs: the lines you see on the tag go to Bills, Spending, Belongings, Trips or Cookbook. Learn a PDF's words: the words you choose go to Flashcards with the PDF's own meanings, in a deck named after the PDF. Work with a table on the page: when you press Open in Tables, after you see the name, Files saves the cells of that table as a new CSV file in the folder Tables from PDFs, and never over a file that is there. Cut out a figure: the picture you cut goes to Files, which keeps it in your Pictures folder. See a review through: Schedule gets a length to find an open time, and the title and open comments of the review in the new event you ask for; Board gets nothing about the review. Undo takes some of these back. Where your notes quote this PDF: when a PDF opens and when you come back to Reader, Notes gets the PDF's path in your workspace, to say which of your notes quote it. That stays on this device. While a switch is on, Reader also asks these apps for open times, how the things you added stand now, how well you know the words, the names of your decks, which currency an app keeps and which trips are ahead. Apart from the filled copy and a piece you cut out, the file is never sent, and where you keep it is told only to Notes. Not a Lab: when you press Add, the words you select go into the note you take beside the PDF, in Notes, with its title, page and where it is in your workspace, and Undo add takes them back",
+          "reason": "For ten Labs switches of Reader, each off until you turn it on. Nothing a PDF says goes to another app before you press a button to add or save it there. Fill in and sign: Files saves the filled copy beside the original. Turn words into a task, event or card: the words you selected go to Board, Schedule or Flashcards, to Board and Schedule with the PDF's title and page. Keep a PDF's dates: a duty you make a task goes to Board the same way. Read to here: the PDF's title, the page you will stop at and a length or a time go to Focus or Schedule. Put a PDF where it belongs: the lines you see on the tag go to Bills, Spending, Belongings, Trips or Cookbook. Learn a PDF's words: the words you choose go to Flashcards with the PDF's own meanings, in a deck named after the PDF. Work with a table on the page: when you press Open in Tables, after you see the name, Files saves the cells of that table as a new CSV file in the folder Tables from PDFs, and never over a file that is there. Cut out a figure: the picture you cut goes to Files, which keeps it in your Pictures folder. See a review through: Schedule gets a length to find an open time, and the title and open comments of the review in the new event you ask for; Board gets nothing about the review. Undo takes some of these back. Where your notes quote this PDF: when a PDF opens and when you come back to Reader, Notes gets the PDF's path in your workspace, to say which of your notes quote it. That stays on this device. While a switch is on, Reader also asks these apps for open times, how the things you added stand now, how well you know the words, the names of your decks, which currency an app keeps and which trips are ahead. Apart from the filled copy and a piece you cut out, the file is never sent, and where you keep it is told only to Notes",
           "actions": [
             "files.pdf.keep.v1",
             "files.picture.keep.v1",
             "files.create.v1",
             "files.folder.create.v1",
-            "notes.beside.find.v1",
-            "notes.beside.add.v1",
-            "notes.beside.undo.v1",
             "teamboard.task.create.v1",
             "teamboard.tasks.list.v1",
             "schedule.event.create.v1",
@@ -66913,7 +66801,7 @@
         },
         {
           "id": "shell.views",
-          "reason": "Open Notes when you choose Save PDF to Notes, Where you used this PDF, Take notes beside this, Send to Notes or a note that quotes the PDF, or send it a piece you cut out, or save references there, Canvas when you map a study or put excerpts on a board, Creative when you take excerpts into a session, the Browser when you choose to open a web page or to search the web for a paper a PDF refers to, and, with a Labs switch of Reader on, the app you added something to when you go to it there, or Schedule when you choose Open Schedule after you keep a date"
+          "reason": "Open Notes when you choose Save PDF to Notes, Where you used this PDF, Send to Notes or a note that quotes the PDF, or send it a piece you cut out, Canvas when you map a study or put excerpts on a board, Creative when you take excerpts into a session, the Browser when you choose Open the web page, and, with a Labs switch of Reader on, the app you added something to when you go to it there, or Schedule when you choose Open Schedule after you keep a date"
         },
         {
           "id": "shell.sidebar",
@@ -69554,14 +69442,14 @@
   },
   {
     "packageId": "dev.mini.remote",
-    "version": "1.18.0",
+    "version": "1.19.0",
     "sha256": "2f5dab2f5becbc70216acf57dabde75fc7cb69e747030683ba4af432aa54f166",
     "size": 386102,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
       "name": "Remote",
-      "version": "1.18.0",
+      "version": "1.19.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -72088,14 +71976,14 @@
   },
   {
     "packageId": "dev.mini.sharedcosts",
-    "version": "0.16.1",
-    "sha256": "9f77ce11c5de2dd9b2b9177718ff09c8795b2eca07389e1485a913252f559bfc",
-    "size": 370025,
+    "version": "0.17.0",
+    "sha256": "9a87a6ca8cf662fbd1a70f814171f6cf69768d578e4b6e582bd832ab7aac06ee",
+    "size": 372958,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sharedcosts",
       "name": "Shared costs",
-      "version": "0.16.1",
+      "version": "0.17.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -72665,6 +72553,132 @@
               "groups",
               "count",
               "text"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "sharedcosts.mine.v1",
+          "title": "See my own part between two days",
+          "description": "What the person themselves paid for all their groups between two days, what their own part of it came to, and what they gave or got to settle up, with a sum for each currency. Nothing is converted. Use this when they ask what shared costs cost them. For what is left of the month's money, use spending.overview.v1.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "description": "First day, like 2026-12-01"
+              },
+              "to": {
+                "type": "string",
+                "description": "Last day, included. At most 400 days in all"
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "lines": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "group": {
+                      "type": "string"
+                    },
+                    "currency": {
+                      "type": "string",
+                      "description": "ISO 4217 code"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "description": "cost or payment"
+                    },
+                    "date": {
+                      "type": "string"
+                    },
+                    "what": {
+                      "type": "string"
+                    },
+                    "paid": {
+                      "type": "number",
+                      "description": "What the person paid"
+                    },
+                    "part": {
+                      "type": "number",
+                      "description": "Their own part of a cost. For a payment: what they got"
+                    },
+                    "person": {
+                      "type": "string",
+                      "description": "For a payment: the other one"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "group",
+                    "currency",
+                    "kind",
+                    "date",
+                    "what",
+                    "paid",
+                    "part"
+                  ]
+                }
+              },
+              "sums": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "currency": {
+                      "type": "string"
+                    },
+                    "paid": {
+                      "type": "number"
+                    },
+                    "part": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "currency",
+                    "paid",
+                    "part"
+                  ]
+                },
+                "description": "The costs together. Payments between people only settle them, so they are not in here"
+              },
+              "leftOut": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "group": {
+                      "type": "string"
+                    },
+                    "why": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "group",
+                    "why"
+                  ]
+                },
+                "description": "Groups nothing can be said about"
+              }
+            },
+            "required": [
+              "lines",
+              "sums",
+              "leftOut"
             ]
           },
           "sideEffect": "none",
@@ -79174,14 +79188,14 @@
   },
   {
     "packageId": "dev.mini.spending",
-    "version": "0.3.0",
-    "sha256": "db0b47cafb6c94fdfa73a8297c6e983dc8a91e5f813b4ec8ce3126976de32f48",
-    "size": 290457,
+    "version": "0.4.0",
+    "sha256": "31d0bddb59bddd61acb2fee95191773e01009e1c2b3bc7489dab840a0d82d5af",
+    "size": 296797,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.spending",
       "name": "Spending",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -79213,6 +79227,16 @@
         {
           "id": "storage.kv",
           "reason": "Keep what you write down, on this computer"
+        },
+        {
+          "id": "actions.invoke",
+          "reason": "Read your bills and your part of shared costs, to say what is left of the month. It changes nothing there",
+          "actions": [
+            "bills.payments.v1",
+            "sharedcosts.mine.v1",
+            "sharedcosts.owed.v1",
+            "sharedcosts.groups.list.v1"
+          ]
         }
       ],
       "actions": [
@@ -79360,7 +79384,7 @@
         {
           "id": "spending.month.v1",
           "title": "See a month's spending",
-          "description": "Returns a month's total, the total of each category, how it compares with the month before, what is left of the limit, and its entries, newest first. Use this when the person asks how much they spent.",
+          "description": "Returns a month's total, the total of each category, how it compares with the month before, what is left of the limit, and its entries, newest first. Use this when the person asks how much they spent. With bills and shared costs counted too, use spending.overview.v1.",
           "input": {
             "type": "object",
             "properties": {
@@ -79542,6 +79566,515 @@
               "byCategory",
               "entries",
               "more",
+              "text"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "spending.overview.v1",
+          "title": "See what is left, with bills and shared costs",
+          "description": "Answers money questions that need more than one app: what is left this month or of a budget, whether something still fits in it, what was spent in all, what is still to pay, and who owes what. Joins Spending, Bills and Shared costs, counts a payment that stands in two of them once, takes only the person's own part of a shared cost, and keeps each currency apart. The sums are worked out here: give them as they are with their parts from “text”, never add or convert yourself, and say what is in “notIncluded” and “maybeSame”. It only reads. It gives no advice about saving or investing.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "month": {
+                "type": "string",
+                "description": "Like 2026-12. Without it, this month."
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "month": {
+                "type": "string"
+              },
+              "limit": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "The monthly limit set in Spending"
+              },
+              "left": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "limit - spent - billsToCome. Null without a limit"
+              },
+              "currency": {
+                "type": "string",
+                "description": "ISO 4217 code of every amount beside it"
+              },
+              "inSpending": {
+                "type": "number",
+                "description": "The month's entries in Spending"
+              },
+              "entries": {
+                "type": "integer"
+              },
+              "paidBills": {
+                "type": "object",
+                "properties": {
+                  "total": {
+                    "type": "number"
+                  },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "what": {
+                          "type": "string"
+                        },
+                        "amount": {
+                          "type": "number"
+                        },
+                        "estimated": {
+                          "type": "boolean",
+                          "description": "An estimate, because the bill changes each time"
+                        }
+                      },
+                      "required": [
+                        "what",
+                        "amount"
+                      ]
+                    },
+                    "description": "The largest"
+                  },
+                  "more": {
+                    "type": "integer",
+                    "description": "Left out of items"
+                  }
+                },
+                "required": [
+                  "total",
+                  "items",
+                  "more"
+                ],
+                "description": "Paid, and not in Spending"
+              },
+              "sharedParts": {
+                "type": "object",
+                "properties": {
+                  "total": {
+                    "type": "number"
+                  },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "what": {
+                          "type": "string"
+                        },
+                        "amount": {
+                          "type": "number"
+                        },
+                        "estimated": {
+                          "type": "boolean",
+                          "description": "An estimate, because the bill changes each time"
+                        }
+                      },
+                      "required": [
+                        "what",
+                        "amount"
+                      ]
+                    },
+                    "description": "The largest"
+                  },
+                  "more": {
+                    "type": "integer",
+                    "description": "Left out of items"
+                  }
+                },
+                "required": [
+                  "total",
+                  "items",
+                  "more"
+                ],
+                "description": "The person's own part of shared costs, where it is not in Spending"
+              },
+              "countedOnce": {
+                "type": "object",
+                "properties": {
+                  "total": {
+                    "type": "number",
+                    "description": "Taken off the sum"
+                  },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "text": {
+                          "type": "string"
+                        },
+                        "amount": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "text",
+                        "amount"
+                      ]
+                    },
+                    "description": "What stood in two places. amount was taken off; 0 when it had not been added twice"
+                  },
+                  "more": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "total",
+                  "items",
+                  "more"
+                ]
+              },
+              "spent": {
+                "type": "number",
+                "description": "inSpending + paidBills + sharedParts - countedOnce"
+              },
+              "billsToCome": {
+                "type": "object",
+                "properties": {
+                  "total": {
+                    "type": "number"
+                  },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "what": {
+                          "type": "string"
+                        },
+                        "amount": {
+                          "type": "number"
+                        },
+                        "estimated": {
+                          "type": "boolean",
+                          "description": "An estimate, because the bill changes each time"
+                        }
+                      },
+                      "required": [
+                        "what",
+                        "amount"
+                      ]
+                    },
+                    "description": "The largest"
+                  },
+                  "more": {
+                    "type": "integer",
+                    "description": "Left out of items"
+                  }
+                },
+                "required": [
+                  "total",
+                  "items",
+                  "more"
+                ]
+              },
+              "maybeSame": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string"
+                    },
+                    "amount": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "text",
+                    "amount"
+                  ]
+                },
+                "description": "Two that may be the same payment. Counted as two: ask the person"
+              },
+              "otherCurrencies": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "currency": {
+                      "type": "string",
+                      "description": "ISO 4217 code of every amount beside it"
+                    },
+                    "inSpending": {
+                      "type": "number",
+                      "description": "The month's entries in Spending"
+                    },
+                    "entries": {
+                      "type": "integer"
+                    },
+                    "paidBills": {
+                      "type": "object",
+                      "properties": {
+                        "total": {
+                          "type": "number"
+                        },
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "what": {
+                                "type": "string"
+                              },
+                              "amount": {
+                                "type": "number"
+                              },
+                              "estimated": {
+                                "type": "boolean",
+                                "description": "An estimate, because the bill changes each time"
+                              }
+                            },
+                            "required": [
+                              "what",
+                              "amount"
+                            ]
+                          },
+                          "description": "The largest"
+                        },
+                        "more": {
+                          "type": "integer",
+                          "description": "Left out of items"
+                        }
+                      },
+                      "required": [
+                        "total",
+                        "items",
+                        "more"
+                      ],
+                      "description": "Paid, and not in Spending"
+                    },
+                    "sharedParts": {
+                      "type": "object",
+                      "properties": {
+                        "total": {
+                          "type": "number"
+                        },
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "what": {
+                                "type": "string"
+                              },
+                              "amount": {
+                                "type": "number"
+                              },
+                              "estimated": {
+                                "type": "boolean",
+                                "description": "An estimate, because the bill changes each time"
+                              }
+                            },
+                            "required": [
+                              "what",
+                              "amount"
+                            ]
+                          },
+                          "description": "The largest"
+                        },
+                        "more": {
+                          "type": "integer",
+                          "description": "Left out of items"
+                        }
+                      },
+                      "required": [
+                        "total",
+                        "items",
+                        "more"
+                      ],
+                      "description": "The person's own part of shared costs, where it is not in Spending"
+                    },
+                    "countedOnce": {
+                      "type": "object",
+                      "properties": {
+                        "total": {
+                          "type": "number",
+                          "description": "Taken off the sum"
+                        },
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "text": {
+                                "type": "string"
+                              },
+                              "amount": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "text",
+                              "amount"
+                            ]
+                          },
+                          "description": "What stood in two places. amount was taken off; 0 when it had not been added twice"
+                        },
+                        "more": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "total",
+                        "items",
+                        "more"
+                      ]
+                    },
+                    "spent": {
+                      "type": "number",
+                      "description": "inSpending + paidBills + sharedParts - countedOnce"
+                    },
+                    "billsToCome": {
+                      "type": "object",
+                      "properties": {
+                        "total": {
+                          "type": "number"
+                        },
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "what": {
+                                "type": "string"
+                              },
+                              "amount": {
+                                "type": "number"
+                              },
+                              "estimated": {
+                                "type": "boolean",
+                                "description": "An estimate, because the bill changes each time"
+                              }
+                            },
+                            "required": [
+                              "what",
+                              "amount"
+                            ]
+                          },
+                          "description": "The largest"
+                        },
+                        "more": {
+                          "type": "integer",
+                          "description": "Left out of items"
+                        }
+                      },
+                      "required": [
+                        "total",
+                        "items",
+                        "more"
+                      ]
+                    },
+                    "maybeSame": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "text": {
+                            "type": "string"
+                          },
+                          "amount": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "text",
+                          "amount"
+                        ]
+                      },
+                      "description": "Two that may be the same payment. Counted as two: ask the person"
+                    }
+                  },
+                  "required": [
+                    "currency",
+                    "inSpending",
+                    "entries",
+                    "paidBills",
+                    "sharedParts",
+                    "countedOnce",
+                    "spent",
+                    "billsToCome",
+                    "maybeSame"
+                  ]
+                },
+                "description": "The same for amounts in other currencies. They are in none of the sums above"
+              },
+              "owed": {
+                "type": "object",
+                "properties": {
+                  "lines": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Who pays whom, as it stands today"
+                  },
+                  "balances": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "currency": {
+                          "type": "string"
+                        },
+                        "youOwe": {
+                          "type": "number"
+                        },
+                        "owedToYou": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "currency",
+                        "youOwe",
+                        "owedToYou"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "lines",
+                  "balances"
+                ]
+              },
+              "notIncluded": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Apps and groups that could not be read, and why"
+              },
+              "text": {
+                "type": "string",
+                "description": "The whole answer in words: the sum, its parts, what was counted once and who owes what"
+              }
+            },
+            "required": [
+              "month",
+              "limit",
+              "left",
+              "currency",
+              "inSpending",
+              "entries",
+              "paidBills",
+              "sharedParts",
+              "countedOnce",
+              "spent",
+              "billsToCome",
+              "maybeSame",
+              "otherCurrencies",
+              "owed",
+              "notIncluded",
               "text"
             ]
           },

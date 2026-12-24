@@ -5,7 +5,7 @@ import { useMemo } from "preact/hooks";
 import type { ShopList } from "./api";
 import { oneLine } from "./dish";
 import { typedText, counted } from "./sentences";
-import { backTo, entryProblem, gotKey, keyOf, lineKey, myName, opsBetween, type Person, readShared, PARTS_MAX, ROOM, SHARED_MAX, type SharedEntry, sharedOut, type SharedOp, type SharedValue, signed } from "./shared";
+import { backTo, entryProblem, getsKey, gotKey, keyOf, lineKey, myName, opsBetween, type Person, readShared, PARTS_MAX, ROOM, SHARED_MAX, type SharedEntry, sharedOut, type SharedOp, type SharedValue, signed } from "./shared";
 import { capital, changeLine, isLeft, type Line, lineText, linesOf, type Need, type Put, put, takeOut, type Shopping, THING_MAX, typedNeeds } from "./shopping";
 import { foodKey, groupName } from "./food";
 import { told } from "./told";
@@ -45,8 +45,10 @@ export function useSharedList(team: CollabScope | undefined, today: string): Sha
   };
   const send = async (ops: SharedOp[]): Promise<void> => {
     if (!room || !ops.length) return;
-    // A tick can arrive for a thing that someone took off in the same moment. It goes with the next change.
-    const have = room.entries().map((e) => e.id), lost = have.filter((id) => { const k = keyOf(id); return k?.kind === "g" && !have.includes(lineKey(k.line)); });
+    // A tick, or word of who gets a thing, can arrive for one that someone took off in the same moment. It goes with the next change, and
+    // who would get a thing goes with the thing.
+    const have = room.entries().map((e) => e.id), done = new Set(ops.map((o) => o.id)), off = new Set(ops.flatMap((o) => (o.op === "del" ? [o.id] : [])));
+    const lost = have.filter((id) => { const k = keyOf(id); return k && k.kind !== "l" && !done.has(id) && (off.has(lineKey(k.line)) || !have.includes(lineKey(k.line))); });
     await room.batch([
       // The base is the entry as it stands, so the Portal keeps what someone else changes beside this.
       ...ops.map((o) => (o.op === "set" && o.base ? { ...o, base: room.get(o.id)?.value ?? o.base } : o)),
@@ -103,6 +105,17 @@ export function useSharedList(team: CollabScope | undefined, today: string): Sha
         if (ticked) told({ shopping: "got something" });
         const left = linesOf(s).filter((x) => x.id !== id && isLeft(x)).length;
         return ticked ? `Ticked ${l.name}. ${left ? `${counted(left, "thing")} left.` : "That was the last one."}` : `${l.name} is back on the list.`;
+      },
+      async get(ids, on) {
+        if (!room) throw problem("The shared list is still opening. Try again in a moment.");
+        const { shopping, gets } = readShared(room.entries() as readonly SharedEntry[]), lines = ids.map((id) => lineIn(shopping, id)), say = (to: boolean): Promise<void> =>
+          send(lines.map((l): SharedOp => (to ? { op: "set", id: getsKey(l.id), value: { name: me.name } } : { op: "del", id: getsKey(l.id) })));
+        if (on && lines.some((l) => !isLeft(l))) throw problem("Someone got that already.", "conflict");
+        // What someone else had said is theirs, so there is no way back to it.
+        const theirs = lines.some((l) => gets[l.id] && gets[l.id]?.id !== me.id), what = lines.length === 1 ? (lines[0]?.name ?? "") : counted(lines.length, "thing");
+        try { await say(on); } catch (e) { throw plain(e); }
+        told({ shopping: on ? "said what they get" : "left something to others" });
+        return { message: on ? `Everyone in ${placeName(team)} sees that you get ${what}.` : `${what} ${lines.length === 1 ? "is" : "are"} left to others.`, ...(theirs ? {} : { undo: async () => { try { await say(!on); } catch (e) { throw plain(e); } } }) };
       },
       async change(id, to) {
         const name = to.name === undefined ? undefined : capital(oneLine(to.name)).slice(0, THING_MAX), amount = to.amount === undefined ? undefined : oneLine(to.amount);

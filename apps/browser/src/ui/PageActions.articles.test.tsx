@@ -64,14 +64,16 @@ it("a private tab has none", async () => {
   expect(evalIn).not.toHaveBeenCalled();
 });
 
-it("the band's menu lists what it is told, after Save page to Notes, with the same words", () => {
+it("the band's menu lists what it is told, with the page's other rows and the same words", () => {
   const input: ToolbarInput = {
     url: "https://a.example/", title: "A", isPrivate: false, agentHeld: false, agentDriving: false, web: true, loading: false, engineName: "Built-in", tabCount: 1,
     bookmarked: false, reader: "off", zoom: 1, downloadsBusy: 0, downloadsUnseen: 0, closedCount: 0, inspectable: false, standalone: false, canShare: true, walkthroughOn: false,
     canSnooze: true, snoozed: [], hasPrivateTabs: false, hosted: true, hostedTabs: false,
   };
-  const after = (i: ToolbarInput) => { const l = toolbarMenu(i).map((m) => m.label); const at = l.indexOf("Save page to Notes"); return l.slice(at + 1, at + 3); };
-  expect(after({ ...input, followSite: true })).toEqual([FOLLOW, "Take notes beside this"]);
-  expect(after(input)).toEqual(["Take notes beside this", "Read this page aloud"]);
+  const labelsOf = (i: ToolbarInput) => toolbarMenu(i).map((m) => m.label);
+  const shown = labelsOf({ ...input, followSite: true });
+  expect(shown.indexOf(FOLLOW)).toBeGreaterThan(shown.indexOf("More for this page"));
+  expect(shown.indexOf(FOLLOW)).toBeLessThan(shown.indexOf("Where you used this page"));
+  expect(labelsOf(input)).not.toContain(FOLLOW);
   expect(toolbarMenu({ ...input, web: false, followSite: true }).some((m) => m.label === FOLLOW)).toBe(false);
 });

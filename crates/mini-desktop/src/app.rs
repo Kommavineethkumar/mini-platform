@@ -1250,6 +1250,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                         ShellIpc::Window(WindowOp::Title(t)) => native.set_window_title(&win, &t),
                         ShellIpc::Window(WindowOp::Unsaved(on)) => unsaved.set(&win, on),
                         ShellIpc::Window(WindowOp::Float(on)) => native.set_pop_float(&win, on),
+                        ShellIpc::Window(WindowOp::Fit(h)) => native.fit_piece(target, &win, h),
                         ShellIpc::Window(WindowOp::FullScreen(on)) => native.set_full_screen(&win, on),
                         ShellIpc::Window(WindowOp::PageKeyboard(instance)) => native.focus_page_of(&win, &instance),
                         ShellIpc::Windows => {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { handoverBody, movedBody, stuckBody, takeBackBody, trackBody } from "@mini/briefs/handover";
 import type { AppNotification, ContextsTree, OrgNotification } from "@mini/types";
 import { applyPresence, arrivalSentence, arrivals, badgeText, flatten, group, inboxLabel, isCanvasChat, isDiscussion, itemKey, markRead, mergeOrg, sameWork, workKey, onlineIn, presenceLabel, hush, pruneBook, targetOf, toItems, unreadCount, view, whenText, PRESENCE_TTL_MS, type PresenceBook } from "./inboxLogic";
 
@@ -73,10 +74,25 @@ describe("inbox rows", () => {
     expect(one(said("a", 5, "Finished. @{zed}\ncc @{u}")).what).toBe("mentioned you in");
     // They took it again after giving it back: nothing waits any more.
     expect(one(said("a", 5, "Giving this back. @{u}"), said("b", 9, "I have this. @{u}"))).toMatchObject({ in: "new", what: "has", count: 2 });
+    // Whoever gave it took it back: the hand-over under it asks for nothing any more.
+    expect(one(said("a", 5, handoverBody("u", {})), said("b", 9, takeBackBody("u")))).toMatchObject({ in: "new", what: "took back", said: undefined });
     const item = (body: string, title: string | null) => ({ ...msg, body, title }) as OrgNotification;
     expect(one(item("@{user:u} I have this.", "comments:dev.mini.canvas:c1"))).toMatchObject({ what: "has", title: "Launch plan" });
     expect(one(item("@{user:u} I have this.", "general")).what).toBe("mentioned you in");
     expect([said("a", 5, "I have this. @{u}"), said("a", 5, "Finished. @{u}"), msg].map((n) => hush(toItems("a", "o", "O", [n]), "u")[0].note.readAt !== null)).toEqual([true, false, false]);
+  });
+  it("words how a teammate says a task goes, and puts one who is stuck with what waits on the reader", () => {
+    const said = (id: string, at: number, body: string) => ({ ...task(id, at), taskId: "t_g", title: "Fix it", sender: "Ben", body }) as OrgNotification;
+    const one = (...n: OrgNotification[]) => { const g = group(tree, items(...n), 60_000, { app: () => undefined, item: () => undefined, me: () => "u" }); return { in: g[0].id, ...g[0].items[0] }; };
+    const stuck = said("a", 5, stuckBody("u", "waiting for the printer", "Doing"));
+    expect(one(said("a", 5, trackBody("u", "Doing")))).toMatchObject({ in: "new", who: "Ben", what: "is on track with", title: "Fix it", said: undefined });
+    expect(one(stuck)).toMatchObject({ in: "yours", what: "is stuck on", said: "Waiting for the printer" });
+    expect(one(said("a", 5, movedBody("u", "2027-01-04", "2027-01-08", "Doing")))).toMatchObject({ in: "new", what: "has a new date for", said: "Moved to Friday 8 January, was Monday 4" });
+    // It moves again, so nobody waits for the reader; a question they asked before still does.
+    expect(one(stuck, said("b", 9, trackBody("u")))).toMatchObject({ in: "new", what: "is on track with", count: 2 });
+    expect(one(said("q", 5, "@{u} is Friday fine?"), said("b", 9, trackBody("u")))).toMatchObject({ in: "yours", what: "asked you in" });
+    // Told to somebody else: a mention like any other.
+    expect(one(said("a", 5, stuckBody("zed", "see @{u}"))).what).toBe("mentioned you in");
   });
   it("words what a teammate asks for on a task, and puts it with what waits on the reader", () => {
     const said = (id: string, at: number, body: string) => ({ ...task(id, at), taskId: "t_g", title: "Fix it", sender: "Ben", body }) as OrgNotification;

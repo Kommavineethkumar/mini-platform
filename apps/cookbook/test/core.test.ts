@@ -259,7 +259,7 @@ describe("the plan", () => {
 });
 
 it("has sample dishes that every rule accepts and every line of which is understood", () => {
-  expect(SAMPLES).toHaveLength(3);
+  expect(SAMPLES).toHaveLength(8);
   for (const s of SAMPLES) {
     expect(dishProblem(tidyFields(s)), s.name).toBeNull();
     const list = ingredientsFor({ ingredients: s.ingredients ?? [], serves: s.serves ?? 4 }, 7);
