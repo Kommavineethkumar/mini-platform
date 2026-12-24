@@ -43,7 +43,7 @@ export function unresolvedSteps(steps: readonly Step[], readOnly: (action: strin
     const partial = s.input === undefined || (s.input as { _truncated?: unknown } | null)?._truncated === true;
     last.set(partial ? s : `${s.action}\0${stableStringify(s.input)}`, s);
   }
-  return [...last.values()].filter(s => s.status !== "ok" || s.unsettled || s.check);
+  return [...last.values()].filter(s => s.status !== "ok" || (!s.takenBack && (s.unsettled || s.check)));
 }
 
 const UNKNOWN = "(outcome unknown)";
@@ -96,7 +96,7 @@ export function unresolvedSentences(labels: readonly string[], lead: string, sho
 export function changesMade(steps: readonly Step[]): string[] {
   const counts = new Map<string, number>();
   for (const s of steps) {
-    if (s.kind !== "tool" || s.status !== "ok" || s.virtual || s.simulated || s.blocked || s.unsettled || s.check?.state === "nothing") continue;
+    if (s.kind !== "tool" || s.status !== "ok" || s.virtual || s.simulated || s.blocked || s.unsettled || s.takenBack || s.check?.state === "nothing") continue;
     if (!s.risk || s.risk === "read") continue;
     counts.set(s.title, (counts.get(s.title) ?? 0) + 1);
   }
@@ -179,6 +179,20 @@ export function lastWordsNote(maxSteps: number): string {
   return `You have used all ${maxSteps} tool calls of this run, so no tool will run any more. Write your final answer now: what is done, what you found, and what is still open. Do not say that you will do anything next.`;
 }
 
+/** What a model is told once Mini has stopped a run that was going in circles: one reply, no more tools. */
+export function stuckWordsNote(reason: string): string {
+  return `${reason} Mini has stopped the work here, so no tool will run any more. Write your final answer now: what is done, what did not work and why, and what the person could do or decide. Do not say that you will do anything next.`;
+}
+
+/**
+ * What the person reads at the end of such a run. `title` puts an action's name in place of its id. `answered`: the model
+ * still gave its own account, so they are only told why it ended.
+ */
+export function stuckNote(reason: string, title: (action: string) => string | undefined, answered = false): string {
+  const why = reason.replace(/The same call to (\S+) failed .*$/, (_all, id: string) => `The same step (${title(id) ?? id}) kept failing.`);
+  return `Stopped: ${why}${answered ? "" : " Tell me how you want to proceed."}`;
+}
+
 const INTENT = /^(?:ok(?:ay)?[,.]?\s+|sure[,.]?\s+|now\s+|first[,.]?\s+|next[,.]?\s+)*(?:let me|i['’]ll|i will|i am going to|i['’]m going to|i['’]m now going to|i need to|i['’]ll now)\b/i;
 const TO_THE_PERSON = /^(?:let me know|i['’]ll (?:be|wait|need)|i will (?:be|wait|need))\b/i;
 
@@ -231,8 +245,10 @@ const ENGLISH = /\b(?:the|is|was|and|your|to|it|done|have|you)\b/i;
 export const ownsUp = (text: string): boolean => NOT.test(text) || !ENGLISH.test(text) || /[?？؟]\s*$/u.test(text);
 
 /** What a model is told when its reply passes over a change that came out other than asked. */
-export function overclaimNote(labels: readonly string[]): string {
-  return `Your reply does not match what the apps answered. ${unresolvedSentences(labels, "Not done")} Put it right now with a tool call, or give your final answer again with what really happened.`;
+export function overclaimNote(steps: readonly Step[]): string {
+  // This is said to the model in Mini's name. What an app answered stands under its own call, marked as the app's, and is left out here.
+  const bare = steps.map((s): Step => ({ ...s, ...(s.status === "error" ? { error: undefined } : {}), ...(s.check ? { check: { state: s.check.state } } : {}) }));
+  return `Your reply does not match what the apps answered. ${unresolvedSentences(unresolvedLabels(bare), "Not done")} Put it right now with a tool call, or give your final answer again with what really happened.`;
 }
 
 /**

@@ -1,5 +1,6 @@
 import { checkWidgetData } from "@mini/sdk";
 import { createTestHost } from "@mini/sdk/testing";
+import type { WorkerCtx } from "@mini/sdk/worker";
 import { checkActionPreview } from "@mini/types/actionPreview";
 import { checkLauncherScreen, launcherActionAllowed, launcherCommandsOf, launcherSearchOf, type LauncherAction, type LauncherItem } from "@mini/types/launcher";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -287,4 +288,19 @@ describe("looking", () => {
     expect((await run("chores.widget.due.v1", {})).kind).toBe("list");
     expect(performance.now() - at).toBeLessThan(500);
   });
+});
+
+describe("chores.linked.items.v1", () => {
+  const ask = (input: Actions["chores.linked.items.v1"]["input"], actor: WorkerCtx["actor"]) => host.run(worker, "chores.linked.items.v1", input, { actor });
+  const PERSON = { kind: "app", appId: "dev.mini.platform" } as const;
+  it("names chores by their key or by words, with when they are due, and leaves out one that is gone", async () => {
+    const { id } = await add("Change the water filter", "every 3 months", { lastDone: "2026-11-02", notes: "Under the sink" });
+    await add("Wash the car");
+    const row = { key: `mine:${id}`, title: "Change the water filter", kind: "Chore", detail: "Due 2 Feb" };
+    expect(await ask({ keys: [`mine:${id}`, id, "mine:gone"] }, PERSON)).toEqual({ items: [row] });
+    expect(await ask({ query: "filter" }, { kind: "agent", runId: "r1", appId: "dev.mini.agent" })).toEqual({ items: [row] });
+    await run("chores.delete.v1", { id });
+    expect(await ask({ keys: [`mine:${id}`] }, PERSON)).toEqual({ items: [] });
+  });
+  it("refuses another app", async () => { await expect(ask({ query: "filter" }, { kind: "app", appId: "dev.acme.spy" })).rejects.toMatchObject({ code: "forbidden" }); });
 });

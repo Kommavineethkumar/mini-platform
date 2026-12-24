@@ -8,12 +8,13 @@ The plan, the bookings and the packing list of each trip, together in one place.
 | --- | --- | --- |
 | [List trips](#list-trips) | Lists the person's trips with their dates: the one that is on or comes next first, with what is next on its plan and how far the packing is. | Reads |
 | [Open a trip](#open-a-trip) | Gives one trip: its plan day by day, ideas without a day, its bookings, among them what is still to book (“open”), its packing list, and what to do before it (“todo”); for a trip the person's team shares also who booked or will book what and for whom, who brings what for everyone, who does what before it, who wants which ideas, who sits out what, how each of them gets there or home and, until it has dates, which ones were suggested and whom they suit. | Reads |
-| [Read the next trip](#read-the-next-trip) | Gives the trip that is on or comes next as text: its plan from today on, and what is still to pack. | Reads |
+| [Read the next trip](#read-the-next-trip) | Gives the trip that is on or comes next as text: what is still to do before it, its plan from today on, and what is still to pack. | Reads |
 | [List saved packing lists](#list-saved-packing-lists) | Lists the packing lists the person saved as their own, and earlier trips whose packing list can be used again. | Reads |
+| [Name trips for a link](#name-trips-for-a-link) | For links between items of different apps: what the person's own trips with these keys are called and when they are, or which trips a few words find. | Reads |
 | [Export a trip](#export-a-trip) | Returns one trip as a file: ics for a calendar, with everything that has a day, which trips.import.v1 reads back; or md, a text with the plan, ideas, bookings and packing list. | Reads |
 | [Check a calendar file before importing](#check-a-calendar-file-before-importing) | Says what importing a calendar file (.ics) from an airline, a hotel, a travel planner or a calendar would add to a trip, what is already there and what is left out and why. | Reads |
 | [See the last import](#see-the-last-import) | The last file that was imported and can still be taken back, or null. | Reads |
-| [Add a trip](#add-a-trip) | Adds a trip with a name and, when known, its first and last day. | Changes |
+| [Add a trip](#add-a-trip) | Adds a trip with a name and, when known, its first and last day, and in the same call everything the person already said about it: the plan, what is booked or still to book, what to do before it and what to pack. | Changes |
 | [Change a trip](#change-a-trip) | Changes a trip's name, dates, places or note. | Changes |
 | [Duplicate a trip](#duplicate-a-trip) | Makes another trip with the same plan, packing list and things to do before it, nothing ticked. | Changes |
 | [Bring back a deleted trip](#bring-back-a-deleted-trip) | Brings back a trip that was deleted in the last 30 days. | Changes |
@@ -281,7 +282,7 @@ const out = await ctx.invoke("trips.get.v1", {});
 
 `trips.next.v1`
 
-Gives the trip that is on or comes next as text: its plan from today on, and what is still to pack. Booking codes, phone numbers, addresses and the notes of bookings are never in it, nor what is only for others or what the person sits out on a shared trip. With no trip ahead, count is 0. Use this for a note or a summary of the next trip; for all of it use trips.get.v1.
+Gives the trip that is on or comes next as text: what is still to do before it, its plan from today on, and what is still to pack. Booking codes, phone numbers, addresses and the notes of bookings are never in it, nor what is only for others or what the person sits out on a shared trip. With no trip ahead, count is 0. Use this for a note or a summary of the next trip; for all of it use trips.get.v1.
 
 **Changes nothing. Nobody is asked.**
 
@@ -316,6 +317,7 @@ It takes nothing.
 | `trip.shared.unread` | boolean | Only its name and dates are known here yet. |
 | `daysLeft` | integer | Days from today to its last day. Left out when it has no dates. |
 | `text` | string | Like “Tuscany, in 9 days, 14 to 21 May. 3 of 12 packed. 1 thing to do before you go.”. |
+| `todo` | string | What is still to do before it, one box to tick on each line. |
 | `plan` | string | The plan day by day, then the ideas, as lists. |
 | `packing` | string | What is not packed yet, as a list with boxes. |
 | `toPack` | integer | How many things are not packed yet. |
@@ -347,6 +349,37 @@ It takes nothing.
 | `trips[].name` | string |  |
 | `trips[].dates` | string |  |
 | `trips[].count` | integer |  |
+
+## Name trips for a link
+
+`trips.linked.items.v1`
+
+For links between items of different apps: what the person's own trips with these keys are called and when they are, or which trips a few words find. Never a booking, a place or a note, and never a trip that a team shares. Only Mini's own linking asks this. To find out more, use trips.get.v1.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("trips.linked.items.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `keys` | list of strings | The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer. At most 100. |
+| `query` | string | In place of keys: words of the item's name. At most 200 characters. |
+| `limit` | integer | With query: the most to answer. 8 when left out. 1 to 20. |
+| `unattended` | boolean | Filled in by the Agent for a run that nobody is in. Leave it out. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `items` | list of objects |  |
+| `items[].key` | string |  |
+| `items[].title` | string |  |
+| `items[].kind` | string |  |
+| `items[].detail` | string |  |
 
 ## Export a trip
 
@@ -444,7 +477,7 @@ It takes nothing.
 
 `trips.add.v1`
 
-Adds a trip with a name and, when known, its first and last day. It books nothing. Use this when the person is going somewhere and wants to plan it.
+Adds a trip with a name and, when known, its first and last day, and in the same call everything the person already said about it: the plan, what is booked or still to book, what to do before it and what to pack. All of it is added, or nothing. It books nothing. Use this when the person is going somewhere and wants to plan it. Give only what they said or asked you to work out.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
@@ -462,6 +495,33 @@ const out = await ctx.invoke("trips.add.v1", { name: "Trip" });
 | `when` | string | For a trip without dates, roughly when, like “Some time in May”. At most 80 characters. |
 | `places` | string | The places it goes to, like “Florence, Pisa, Lucca”. At most 200 characters. |
 | `note` | string | At most 2000 characters. |
+| `plan` | list of objects | What is on the plan. |
+| `plan[].text` | string | What it is, like “09:30 train to Pisa”. At most 200 characters. |
+| `plan[].day` | string | The day, YYYY-MM-DD. Left out: it goes under Ideas. |
+| `plan[].time` | string | HH:MM, local to the place, when it is not in the text. |
+| `plan[].note` | string | At most 2000 characters. |
+| `bookings` | list of objects | Bookings they have, and what is still to book. |
+| `bookings[].type` | "flight", "train", "bus", "car", "stay", "ticket", "other" |  |
+| `bookings[].title` | string | Like “Hotel Giotto” or “Flight to Pisa”. At most 200 characters. |
+| `bookings[].from` | string | The day it starts, YYYY-MM-DD. |
+| `bookings[].fromTime` | string | HH:MM as printed, local to that place. Never convert it. |
+| `bookings[].to` | string | The day it ends, YYYY-MM-DD. Left out when it is the same day. |
+| `bookings[].toTime` | string | HH:MM as printed, local to that place. Never convert it. |
+| `bookings[].code` | string | The booking code. At most 80 characters. |
+| `bookings[].place` | string | The address or place. At most 200 characters. |
+| `bookings[].phone` | string | At most 80 characters. |
+| `bookings[].note` | string | At most 2000 characters. |
+| `bookings[].bookedBy` | string | Empty when it is still to book. Left out: they have booked it. |
+| `todo` | list of objects | Small jobs to do before it, like “Get a visa”. |
+| `todo[].text` | string | What to do, in a few words. At most 200 characters. |
+| `todo[].day` | string | Do it by this day, YYYY-MM-DD. |
+| `packing` | object | What to pack. |
+| `packing.items` | list of strings | Things they named, each like “3 socks”. |
+| `packing.usual` | boolean | True to add the usual things for its nights. On when nights, weather, plane or extras is given. |
+| `packing.nights` | integer | How many nights. Left out: as many as the trip has. 0 to 365. |
+| `packing.weather` | "warm", "mixed", "cold" |  |
+| `packing.plane` | boolean | Whether they fly. Left out: yes when a flight is among the bookings. |
+| `packing.extras` | list of "beach", "hiking", "work", "baby" |  |
 
 **What comes back**
 
@@ -485,13 +545,22 @@ const out = await ctx.invoke("trips.add.v1", { name: "Trip" });
 | `trip.shared.iGo` | boolean | Whether the person is going. |
 | `trip.shared.going` | list of strings | The others who are going. |
 | `trip.shared.unread` | boolean | Only its name and dates are known here yet. |
+| `with` | object | How much of each it starts with. |
+| `with.plan` | integer |  |
+| `with.bookings` | integer |  |
+| `with.todo` | integer |  |
+| `with.packing` | integer |  |
+| `also` | list of objects | Only for an assistant: what stands in other apps because of this trip, each as a call ready to make once “why” fits what the person asked. |
+| `also[].why` | string | What it is, and when to make the call. |
+| `also[].action` | string |  |
+| `also[].input` | object |  |
 | `undo` | object | How to take this back: run this action with this input. |
 
 ## Change a trip
 
 `trips.update.v1`
 
-Changes a trip's name, dates, places or note. What you leave out stays as it is; an empty text takes it away. New dates move nothing on the plan, and what no longer fits is kept under “outside”, unless movePlan is true.
+Changes a trip's name, dates, places or note. What you leave out stays as it is; an empty text takes it away. New dates move nothing on the plan, and what no longer fits is kept under “outside”, unless movePlan is true. When its days are on their Schedule or its costs in Shared costs, the answer says under “also” what to change there.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
@@ -510,8 +579,9 @@ const out = await ctx.invoke("trips.update.v1", { trip: "…" });
 | `when` | string | For a trip without dates, roughly when, like “Some time in May”. At most 80 characters. |
 | `places` | string | The places it goes to, like “Florence, Pisa, Lucca”. At most 200 characters. |
 | `note` | string | At most 2000 characters. |
-| `movePlan` | boolean | True to move everything on the plan, and the days of what is still to do before the trip, by as many days as the first day moves. Bookings keep their dates. |
-| `moveOnly` | list of strings | With movePlan, the ids of the only things on the plan or to do before to move. Left out: everything. |
+| `movePlan` | boolean | True to move everything along by as many days as the first day moves: the plan, what is still to book and what to do before it. What is booked keeps its dates. |
+| `moveOnly` | list of strings | With movePlan, the ids of the only things to move. Left out: everything that can move. |
+| `onSchedule` | boolean | For an undo: its days go back on their Schedule, which the change took them off. |
 
 **What comes back**
 
@@ -535,6 +605,12 @@ const out = await ctx.invoke("trips.update.v1", { trip: "…" });
 | `trip.shared.iGo` | boolean | Whether the person is going. |
 | `trip.shared.going` | list of strings | The others who are going. |
 | `trip.shared.unread` | boolean | Only its name and dates are known here yet. |
+| `moved` | integer | How many things went along with the first day. |
+| `also` | list of objects | Only for an assistant: what stands in other apps because of this trip, each as a call ready to make once “why” fits what the person asked. |
+| `also[].why` | string | What it is, and when to make the call. |
+| `also[].action` | string |  |
+| `also[].input` | object |  |
+| `schedule` | string | What became of the trip's days on the person's Schedule, when they stood there. |
 | `undo` | object | How to take this back: run this action with this input. |
 
 ## Duplicate a trip
@@ -621,6 +697,11 @@ const out = await ctx.invoke("trips.restore.v1", { id: "<its id>" });
 | `trip.shared.iGo` | boolean | Whether the person is going. |
 | `trip.shared.going` | list of strings | The others who are going. |
 | `trip.shared.unread` | boolean | Only its name and dates are known here yet. |
+| `also` | list of objects | Only for an assistant: what stands in other apps because of this trip, each as a call ready to make once “why” fits what the person asked. |
+| `also[].why` | string | What it is, and when to make the call. |
+| `also[].action` | string |  |
+| `also[].input` | object |  |
+| `schedule` | string | What became of the trip's days on the person's Schedule, when they stood there. |
 
 ## Add to a trip's plan
 
@@ -1147,7 +1228,7 @@ const out = await ctx.invoke("trips.import.undo.v1", { id: "<its id>" });
 
 `trips.delete.v1`
 
-Deletes a trip with its plan, bookings and packing list. It can be brought back for 30 days. A shared trip is not deleted: its owner stops sharing it in Trips first.
+Deletes a trip with its plan, bookings and packing list. It can be brought back for 30 days. A shared trip is not deleted: its owner stops sharing it in Trips first. The answer says under “also” what is left of it on their Schedule and in Shared costs.
 
 **Deletes or overwrites something. The person is not asked when your app calls it, unless they made a rule; an agent asks first. Ask on your own screen before you call it.**
 
@@ -1168,6 +1249,11 @@ const out = await ctx.invoke("trips.delete.v1", { trip: "…" });
 | `deleted` | object |  |
 | `deleted.id` | string |  |
 | `deleted.name` | string |  |
+| `also` | list of objects | Only for an assistant: what stands in other apps because of this trip, each as a call ready to make once “why” fits what the person asked. |
+| `also[].why` | string | What it is, and when to make the call. |
+| `also[].action` | string |  |
+| `also[].input` | object |  |
+| `schedule` | string | What became of the trip's days on the person's Schedule, when they stood there. |
 | `undo` | object | How to take this back: run this action with this input. |
 
 ## Delete a saved packing list

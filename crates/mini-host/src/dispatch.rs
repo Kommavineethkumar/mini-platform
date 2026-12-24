@@ -1602,6 +1602,7 @@ pub fn end_task(state: &HostState, caller: &Actor, task: &str) -> MiniResult<()>
         ended.insert(task.to_string());
         ended.len()
     };
+    crate::together::end(state, task);
     let closed = state.store.requests_expire_for_task(task)?;
     if !closed.is_empty() {
         state.emit(Event::new("trust.changed", json!({ "task": task })));
@@ -1756,7 +1757,7 @@ pub(crate) fn effective_actor(state: &HostState, actor: Actor, task: Option<&str
 /// How strictly undeclared input keys are treated for this caller: agents and external agents may
 /// not pass keys the schema does not declare (unless it says `additionalProperties`); apps may not
 /// pass undeclared "where" keys (url, href, path, cwd, domain, host). People are not limited.
-fn check_undeclared(def: &ActionDef, input: &Value, actor: &Actor) -> MiniResult<()> {
+pub(crate) fn check_undeclared(def: &ActionDef, input: &Value, actor: &Actor) -> MiniResult<()> {
     let strict = actor.is_agentic();
     let where_only = matches!(actor, Actor::App { .. });
     if !strict && !where_only {
@@ -1783,7 +1784,7 @@ fn check_undeclared(def: &ActionDef, input: &Value, actor: &Actor) -> MiniResult
     Ok(())
 }
 
-fn validate_input(def: &ActionDef, input: &Value) -> MiniResult<()> {
+pub(crate) fn validate_input(def: &ActionDef, input: &Value) -> MiniResult<()> {
     let schema = &def.input;
     if schema.get("type").and_then(|t| t.as_str()) == Some("object") {
         let obj = match input {
@@ -1830,7 +1831,7 @@ pub async fn invoke(state: &S, actor: Actor, req: InvokeRequest) -> MiniResult<I
 }
 
 /// The mode value for a call the caller wants asked about whatever a lasting rule says ([`call_mode`]).
-const CONFIRM: &str = "confirm";
+pub(crate) const CONFIRM: &str = "confirm";
 
 /// The mode of an `actions.invoke` body. `mustAsk: true` (a check the person turned on wants their yes for this very call)
 /// becomes `confirm`: Ask, and a lasting allow rule does not cover it. It only ever tightens, so Read stays Read.
@@ -1914,6 +1915,9 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
     let invocation = new_id("inv");
     // MCP tools (CONTRACT § 3.10): the server must be allowed and started before its tools are known.
     if req.action.starts_with("mcp.") {
+        if let Some(error) = crate::app_limits::refuse_server(state, &actor, &req.action)? {
+            return Ok(InvokeResponse::Denied { error, invocation });
+        }
         if let crate::mcp_client::Prepared::Pending(r) = state.mcp.prepare(state, &actor, &req.action, req.wait_ms).await? {
             return Ok(InvokeResponse::Pending { request: r.id, expires_at: r.expires_at, invocation });
         }
@@ -1922,6 +1926,25 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
     let task = req.task.as_deref();
     if let Some(t) = task {
         claim_task(state, &actor, t);
+    }
+    // What the person lets agents do with this app (app_limits.rs): before rules, modes and cards, which cannot widen it.
+    let over_limit = || -> MiniResult<Option<InvokeResponse>> {
+        let Some(error) = crate::app_limits::refuse(state, &actor, &app, &def, &req.input, &ctx)? else { return Ok(None) };
+        state.log(
+            &actor,
+            Some(&app.id),
+            "action.denied",
+            Some(&def.id),
+            format!("Blocked: {}", app_words::wants(state, &app, &def, &actor)),
+            "denied",
+            json!({ "invocation": invocation, "error": error, "sideEffect": side_effect_str(def.side_effect) }),
+            task,
+            Some(&ctx),
+        );
+        Ok(Some(InvokeResponse::Denied { error, invocation: invocation.clone() }))
+    };
+    if let Some(denied) = over_limit()? {
+        return Ok(denied);
     }
 
     // An app calling another app's action needs actions.invoke, and, when it lists `actions`, one that names this action.
@@ -2002,6 +2025,8 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
     let mode_cap = if must_ask { Some("ask") } else { mode.as_deref() };
     let (mut verdict, allowed_by_rule) = evaluate_call(state, &actor, &def.id, def.side_effect, target.as_deref(), &ctx, mode_cap, &facts)?;
     let rule_verdict_allowed = matches!(verdict, Verdict::Allow);
+    // Only the mode asks: a yes to a list that holds this very call covers it (together.rs). Whatever asks below takes that back.
+    let mut mode_asks = matches!(verdict, Verdict::Ask) && !must_ask && stain.is_none() && crate::together::covered_by_mode(state, &actor, &def, target.as_deref(), &ctx, mode_cap, &facts)?;
     // Org policy `agent.highRisk` & `agent.domains`: fetch effective policy once per invoke.
     let mut routed: Option<(Value, String)> = None;
     let org_eff = if ctx.org.is_some() && actor.is_agentic() {
@@ -2011,6 +2036,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
     };
     if let Some(eff) = &org_eff {
         if let Some(hit) = crate::policy::high_risk(eff, &actor, &def.id, &req.input) {
+            mode_asks = false;
             use crate::policy::RiskDecision;
             match hit.decision {
                 RiskDecision::Blocked => {
@@ -2164,6 +2190,8 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                     task_line = trust_use.clone();
                 }
                 leash_use = used.detail["leash"]["line"].as_str().map(String::from);
+            } else if let Some(list) = if mode_asks && routed.is_none() && asked.is_none() { crate::together::take(state, &actor, task, &app.id, &def.id, &hash, &ctx)? } else { None } {
+                approved_by = Some(list);
             } else {
                 // A password in the input (Vault's "save login") is never kept, announced or sent to an org's admins. The
                 // request is bound to the whole input (`hash`), so the yes still covers exactly what was sent.
@@ -2295,6 +2323,10 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
         }
     }
 
+    // The card may have waited a while: a limit the person set meanwhile holds for this call too.
+    if let Some(denied) = over_limit()? {
+        return Ok(denied);
+    }
     // The receipt is written here and nowhere earlier, so only a call that runs holds its key. Of two calls racing
     // with one key, one runs and the other is answered from the winner's receipt.
     let running = match &receipt {
@@ -2345,6 +2377,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
             // The names beside the ids it gave the agent, so a later card says which note or bill is meant (item_names.rs).
             crate::item_names::note(state, &actor, &ctx, &def.id, &output);
             if def.side_effect != SideEffect::None {
+                crate::together::answered(state, &actor, req.task.as_deref(), &def.id, &req.input, &output);
                 state.widgets.touched(&app.id);
             }
             // A read (`sideEffect: none`) an app's own view makes of its own action is not worth a row: any view that

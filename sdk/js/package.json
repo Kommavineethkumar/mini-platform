@@ -120,6 +120,10 @@
       "types": "./src/dates.ts",
       "default": "./src/dates.ts"
     },
+    "./linked": {
+      "types": "./src/linked.ts",
+      "default": "./src/linked.ts"
+    },
     "./page-links": {
       "types": "./src/pageLinks.ts",
       "default": "./src/pageLinks.ts"
@@ -183,6 +187,14 @@
     "./coding-checks": {
       "types": "./src/codingChecks.ts",
       "default": "./src/codingChecks.ts"
+    },
+    "./page-look": {
+      "types": "./src/pageLook.ts",
+      "default": "./src/pageLook.ts"
+    },
+    "./site": {
+      "types": "./src/site.ts",
+      "default": "./src/site.ts"
     },
     "./relay-rpc": {
       "types": "./src/relayRpc.ts",

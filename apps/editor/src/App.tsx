@@ -108,11 +108,14 @@ import { useProblems } from "./problems/useProblems";
 import { useScripts } from "./scripts/useScripts";
 import { LastRunStatus } from "./runerrors/LastRunStatus";
 import { useRunErrors } from "./runerrors/useRunErrors";
+import { SiteStatus } from "./site/SiteStatus";
+import { useSite } from "./site/useSite";
 import { PlacesStatus } from "./pasted/PlacesStatus";
 import { useCheckDone } from "./pasted/useCheckDone";
 import { placesToOpen, usePlaces } from "./pasted/usePlaces";
 import { useReplaceFiles } from "./replace/useReplaceFiles";
 import { backKey, forwardKey, useTrail } from "./trail/useTrail";
+import { useFromPage } from "./frompage/useFromPage";
 import { useLeftOff } from "./leftoff/useLeftOff";
 import { BranchLine } from "./branchfiles/BranchLine";
 import { BranchMenu } from "./branchfiles/BranchMenu";
@@ -170,6 +173,9 @@ const LazyChangesView = lazyModule(() => import("./commit/ChangesView").then((m)
 /** Run and fix (Labs, ./run): the list to pick from and the results load with the first press. */
 const LazyRunPicker = lazyModule(() => import("./run/RunPicker").then((m) => m.RunPicker));
 const LazyRunResults = lazyModule(() => import("./run/RunViews").then((m) => m.RunResults));
+/** From a part of a page to its code (./frompage): loads when a part arrives from the Browser. */
+const LazySaved = lazyModule(() => import("./site/SavedCard").then((m) => m.SavedCard));
+const LazyFromPage = lazyModule(() => import("./frompage/FromPageCard").then((m) => m.FromPageCard));
 /** Where you left off in the code (Labs, ./leftoff): loads when there is something to say. */
 const LazyLeftOff = lazyModule(() => import("./leftoff/LeftOffCard").then((m) => m.LeftOffCard));
 /** The Markdown renderer serves only Preview and agent answers, so it loads with the first Markdown tab or question, not with the editor. */
@@ -681,7 +687,7 @@ export function App() {
     if (!mounted.current) return;
     keepPlace();
     if (!late) { picks.current++; leaveChanges.current(); trail.leaving(path, at); }
-    if (view.current) loadedEditorCore()?.putCardsAway(view.current);
+    if (view.current) { loadedEditorCore()?.putCardsAway(view.current); loadedEditorCore()?.siteMarks.close(view.current); }
     stash();
     activeRef.current = path; setActive(path); setSel(null); setParts(null);
     const st = path ? states.current.get(path) : undefined, core = loadedEditorCore();
@@ -1057,7 +1063,7 @@ export function App() {
   };
 
   /** Run and fix (Labs, ./run): a save may run the command again. */
-  const runSaved = useRef<() => void>(() => {});
+  const runSaved = useRef<() => void>(() => {}), pageSaved = useRef<(path: string) => boolean>(() => false);
   /**
    * Save the file in front, or with `autoPath` autosave that file (in front or not). An autosave asks nothing and says
    * nothing when it works: it is held back wherever Save would need the person (autosave.ts `autosaveHold`), and a file
@@ -1129,8 +1135,10 @@ export function App() {
         patchTab(p, { dirty: !clean, mtime: st?.mtime ?? t.mtime, external: false, restored: undefined });
         setRev((r) => r + 1);
         autoFailed.current.delete(p);
+        // Where the bar goes on to say what the page being built makes of it, a note over that would say it twice.
+        const told = pageSaved.current(p);
         // For the file in front the status bar goes from Unsaved to Saved; a notice as well lay over the buttons above it (Commit, a run's errors).
-        if (!auto) { if (clean && activeRef.current === p) setSavedSaid((s) => ({ name: t.name, n: s.n + 1 })); else mini.ui.toast(`Saved ${t.name}`); }
+        if (!auto) { if (clean && activeRef.current === p) setSavedSaid((s) => ({ name: t.name, n: s.n + 1 })); else if (!told) mini.ui.toast(`Saved ${t.name}`); }
         if (!asked) runSaved.current();
         if (pinsRef.current.has(p)) void act.current.refreshPlaces(); // a saved edit may have taken the kept spot with it
         return clean;
@@ -1617,6 +1625,7 @@ export function App() {
     const p = params as { path?: unknown; line?: unknown; column?: unknown; draft?: unknown; review?: unknown } | null | undefined;
     if (p?.draft) { openDraft(p.draft); return; }
     if ((p as { changes?: unknown } | null | undefined)?.changes === true) { commits.show(); return; }
+    if ((p as { part?: unknown } | null | undefined)?.part) { void fromPage.show((p as { part?: unknown }).part); return; }
     if (p?.review !== undefined) {
       const seq = contextSeq.current;
       void showReview(p.review).catch((e) => {
@@ -1741,6 +1750,14 @@ export function App() {
     setFind(picked && picked.length <= 100 && !picked.includes("\n") ? picked : lastQuery.current);
   };
 
+  /** Every file of the workspace, walked once in a while. */
+  const walkOnce = async (stale: () => boolean) => {
+    const w = walked.current, ws = wsRef.current;
+    if (w && w.ws === ws && Date.now() - w.at < WALK_TTL_MS) return w.data;
+    const data = await walkFiles(undefined, undefined, () => !stale());
+    if (!stale()) walked.current = { at: Date.now(), ws, data };
+    return data;
+  };
   const runSearch = async (query: string, opts: SearchOptions, cancelled: () => boolean) => {
     // A folder taken back on the map is not searched (the results say so); a search begun before the word is dropped.
     const turn = folderTurns.current;
@@ -1756,17 +1773,18 @@ export function App() {
         if (!Array.isArray(out?.results)) return null;
         return { paths: out.results.filter((x) => x.kind === "file" && typeof x.path === "string").map((x) => x.path as string), truncated: !!out.truncated };
       },
-      walk: async () => {
-        const w = walked.current, ws = wsRef.current;
-        if (w && w.ws === ws && Date.now() - w.at < WALK_TTL_MS) return w.data;
-        const data = await walkFiles(undefined, undefined, () => !stale());
-        if (!stale()) walked.current = { at: Date.now(), ws, data };
-        return data;
-      },
+      walk: () => walkOnce(stale),
       read: (path) => (stale() ? Promise.reject(new Error("not read")) : fsx.read(path)),
       buffers: new Map(tabsRef.current.filter((t) => t.kind === "text").flatMap((t) => { const st = stateOf(t.path); return st ? [[t.path, st.doc.toString()] as [string, string]] : []; })),
     }, stale);
   };
+
+  const allFiles = async () => { const ws = wsRef.current; return folderTaken() ? [] : (await walkOnce(() => ws !== wsRef.current || folderTaken())).files.map((f) => f.path); };
+  const fromPage = useFromPage({
+    view, front: activeRef, workspace: () => wsRef.current, open: openFile, find: (words) => { openFind(); setFind(words); },
+    files: allFiles,
+    search: (q, cancelled) => runSearch(q, { caseSensitive: true }, cancelled),
+  });
 
   /** Replace in every file (Labs, ./replace): the open files' half of it, given to Find in files while the switch is on. */
   const namesRef = useRef<Names | null>(null);
@@ -2205,12 +2223,15 @@ export function App() {
   /** Errors from your last run, in the code (Labs, ./runerrors): what the last command in Terminal named, marked in the files. With Run and fix on too, the run that finished last is the one shown. */
   const runErrors = useRunErrors({ view, active: activeRef, front: active, files: tabs, desk: run.desk, saved: (p) => saved.current.get(p), docOf: (p) => stateOf(p)?.doc, shows: textShows, open: (p, at) => openFile(p, at) });
   runSaved.current = run.saved;
+  /** Your page, checked as you save (Labs, ./site): the errors of the page being built, which the Browser tells, marked in the files. */
+  const page = useSite({ view, active: activeRef, front: active, files: tabs, saved: (p) => saved.current.get(p), docOf: (p) => stateOf(p)?.doc, open: (p, at) => openFile(p, at), all: allFiles });
+  pageSaved.current = page.saved;
   runCommand.current = run;
   /** The places a pasted error or a selection in Terminal names (./pasted). */
-  const places = usePlaces({ index, loadIndex, held: folderGone, other: quick || find !== null || parts !== null || versions !== null || git.shown, taken: runErrors.errors.length > 0 || (problems.on && problems.told.now().count > 0), open: openFile, lines: (p) => stateOf(p)?.doc.lines, clearWay: () => { setQuick(false); setFind(null); setParts(null); setAskMenu(null); setMoreMenu(null); git.close(); } });
+  const places = usePlaces({ index, loadIndex, held: folderGone, other: quick || find !== null || parts !== null || versions !== null || git.shown, taken: runErrors.errors.length > 0 || !!page.now?.placed.length || (problems.on && problems.told.now().count > 0), open: openFile, lines: (p) => stateOf(p)?.doc.lines, clearWay: () => { setQuick(false); setFind(null); setParts(null); setAskMenu(null); setMoreMenu(null); git.close(); } });
   useCheckDone(commits.on, commits.host, places);
   // What is open at a line (an error's words and its button) is drawn over everything: it goes when Changes comes over the text.
-  useEffect(() => { if (commits.open && view.current) loadedEditorCore()?.putCardsAway(view.current); }, [commits.open]);
+  useEffect(() => { if (commits.open && view.current) { loadedEditorCore()?.putCardsAway(view.current); loadedEditorCore()?.siteMarks.close(view.current); } }, [commits.open]);
 
   /** What the window-level handlers call: always the functions of the latest render. */
   const act = useRef({ readPlaces: places.read, openFind, openParts, ask, openParams, openFileUrl, openDraft, showChanges, commitMessage, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows, reopenClosed, openRename, undoRename, untrash, editsBack, selectedRequest });
@@ -2865,16 +2886,20 @@ export function App() {
   // A change teammates should look at (Labs, ./looks): what Diff shows is what is shared, so it is on screen first.
   const [askLook, setAskLook] = useState<string | null>(null);
   const mayAskLook = mayShare && !!looks?.mayAsk(frontFile);
-  const askToLook = (path: string, base?: Base) => {
-    const dirty = isEdited(path);
-    setDiffBase((base === "commit" && !git.ready) || !base ? (dirty ? "saved" : git.ready ? "commit" : "checkpoint") : base);
+  /** `since`: what the last version compared with the saved file was saved meanwhile, so that file no longer has the old lines. */
+  const askToLook = (path: string, base?: Base, since = false) => {
+    const own = isEdited(path) && !(since && git.ready), again = base === "commit" ? git.ready : base === "saved" ? own : !!base;
+    const next: Base = base && again ? base : own ? "saved" : git.ready ? "commit" : "checkpoint";
+    // Read again first: with one from an earlier look on screen, the dialog would take what is new in it for a change made meanwhile.
+    if (next === "checkpoint") { setCheckpoint(null); setCheckpointAttempt((n) => n + 1); }
+    setDiffBase(next);
     setMode("diff"); setAskLook(path);
   };
   const nextLook = async (c: Change) => {
-    const seq = contextSeq.current, { fileHere, notHere } = await import("./comments/sharedFile"), path = await fileHere(c.path);
+    const seq = contextSeq.current, [{ fileHere, notHere }, { standsOn }] = await Promise.all([import("./comments/sharedFile"), import("./looks/model")]), path = await fileHere(c.path);
     if (!live(seq)) return;
     if (path === null) { mini.ui.toast(notHere(c.path)); return; }
-    await openFile(path).then((p) => askToLook(p, c.from ?? undefined), () => { /* the Editor has said why */ });
+    await openFile(path).then((p) => askToLook(p, c.from ?? undefined, c.from === "saved" && !standsOn(c.parts, saved.current.get(p)?.toString() ?? "")), () => { /* the Editor has said why */ });
   };
   useEffect(() => { if (askLook !== null && (askLook !== frontFile || shown !== "diff" || !looks)) setAskLook(null); }, [askLook, frontFile, shown, looks]);
   const modes: { value: Shown | "both"; label: string }[] = [{ value: "edit", label: "Edit" }, ...(grid.offers(gridTab) ? [{ value: "table" as Shown, label: "Table" }] : []), ...(outline.offers(tab) ? [{ value: "outline" as Shown, label: "Outline" }] : []), ...(isText && logs.offers(tab) ? [{ value: "log" as Shown, label: "Log" }] : []), ...(isMd && beside.offered ? [{ value: "both" as const, label: "Both" }] : []), ...(isMd ? [{ value: "preview" as Mode, label: "Preview" }] : [])];
@@ -3089,6 +3114,7 @@ export function App() {
             </div></div>
           )}
 
+          {fromPage.now ? <LazyFromPage from={fromPage} /> : page.shown && <LazySaved page={page} />}
           {tab && leftOff.about && !branchFiles.offer && <LazyLeftOff corner left={leftOff} allChanges={git.offered ? git.show : undefined} />}
           {tab && shown === "preview" && (
             <div class="ed-pane">
@@ -3173,6 +3199,7 @@ export function App() {
           {showEditor ? <><CursorPos tracker={cursor} />{KindItems && <KindItems key={tab.path} tab={tab} now={indents.now()?.now(tab.path) ?? null} view={() => view.current} crlf={crlf.current.has(tab.path)} onIndent={(to) => indents.now()?.choose(tab.path, to)} onLang={(lang) => { speak(tab.path, lang); }} />}<ConflictStatus conflicts={conflicts} onFile={(p) => void openFile(p).then(() => conflicts.arrive(p), () => {})} onMark={commits.on && clash.files.includes(tab.path) ? () => { commits.memory.at = tab.path; commits.memory.read = true; commits.show(); } : undefined} /><ProblemCount problems={problems} onGo={() => problems.step(1)} /><ChangeCount changes={changes} /><NamesBack names={names} /><span role="status" style={{ display: "contents" }}>{lines.said && <span class="sb lines-said">{lines.said}</span>}</span></> : shown === "table" ? <><GridStatus link={gridLink} /><ProblemCount problems={problems} onGo={() => { pickMode("edit"); requestAnimationFrame(() => problems.step(1)); }} /></> : shown === "log" || shown === "database" ? <span class="sb">{shown === "log" ? "Log" : "Database"} · read-only</span> : isText ? <span class="sb">{shown === "diff" ? "Diff · read-only" : shown === "outline" ? "Outline · read-only" : "Preview"}</span> : <span class="sb">{tabs.length === 0 ? "No files open" : `${tabs.length} ${tabs.length === 1 ? "file" : "files"} open`}</span>}
           <LastRunStatus runs={runErrors} onPick={run.on ? run.openPicker : undefined} />
           <PlacesStatus places={places} />
+          <SiteStatus page={page} />
           {comments && <LazyCommentCount desk={comments} />}
           <span class="grow" />
           {git.look.paused !== null && !git.look.on && !git.shown && !commits.open && <button type="button" class="sb ed-changes-count" onClick={git.look.resume}>Back to review</button>}
@@ -3188,7 +3215,7 @@ export function App() {
         {git.look.on && <LazyReviewPane git={git} unsaved={dirtyPaths} onCommit={goCommit} onEdit={(f, line) => { git.look.pause(); void openChanged(f, line); }} />}
       </main>
       {comments && commentsOpen && <LazyCommentsPanel desk={comments} compact={compact} looks={looks} />}
-      {looks && comments && askLook !== null && askLook === tab?.path && shown === "diff" && <LazyAskToLook key={`${askLook}:${diffBase}`} looks={looks} people={comments} path={askLook} from={diffBase} unsaved={!!dirtyTab && diffBase !== "saved"}
+      {looks && comments && askLook !== null && askLook === tab?.path && shown === "diff" && <LazyAskToLook key={askLook} looks={looks} people={comments} path={askLook} from={diffBase} unsaved={!!dirtyTab && diffBase !== "saved"} saved={() => saved.current.get(askLook)?.toString() ?? ""}
         rows={diffBase === "checkpoint" ? cpShown : diffRows} ready={diffBase === "saved" || (diffBase === "commit" ? commitHere : !!cp && ("rows" in cp || "none" in cp))} none={diffBase === "checkpoint" && !!cp && "none" in cp} onClose={() => setAskLook(null)} onShared={() => setAskLook(null)} />}
 
       {showEditor && <ChangesCard changes={changes} next={nextChanged && { name: basename(nextChanged.path), path: nextChanged.path, go: () => void openChanged(nextChanged) }} />}

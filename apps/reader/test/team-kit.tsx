@@ -17,7 +17,7 @@ type Status = "live" | "offline" | "closed";
 
 export function makeSpace() {
   const docs = new Map<string, Map<string, Raw>>(), windows = new Set<() => void>();
-  let seq = 0, last = 0, refuse: string | null = null, dropped = false;
+  let seq = 0, last = 0, refuse: string | null = null, dropped = false, held: Promise<void> | null = null;
   const waiting: (() => void)[] = [];
   const doc = (key: string) => { const d = docs.get(key) ?? new Map<string, Raw>(); docs.set(key, d); return d; };
   const tell = () => { for (const w of [...windows]) w(); };
@@ -53,7 +53,7 @@ export function makeSpace() {
         windows.add(heard);
         // `ifSeq` as the Portal has it: the entry must be that one still, and 0 is "there is none". Looked at and written in one go.
         const batch = async (ops: Op[], ifSeq?: number, o?: { onApplied?(index: number, seq: number): void }) => {
-          await Promise.resolve();
+          await (held ?? Promise.resolve());
           if (!at.capabilities.canWrite) throw Object.assign(new Error("read only"), { code: "x", collabCode: "collab_forbidden" });
           if (refuse) throw Object.assign(new Error("refused"), { code: "x", collabCode: refuse });
           const send = () => {
@@ -82,7 +82,7 @@ export function makeSpace() {
       },
     };
   }
-  return { collab, opened, batches, write, entries: (key = KEY) => [...doc(key).values()], refuse: (code: string | null) => { refuse = code; }, drop: (on: boolean) => { dropped = on; if (!on) for (const send of waiting.splice(0)) send(); } };
+  return { collab, opened, batches, write, entries: (key = KEY) => [...doc(key).values()], refuse: (code: string | null) => { refuse = code; }, /** Writes wait for this before they go out. */ hold: (until: Promise<void> | null) => { held = until; }, drop: (on: boolean) => { dropped = on; if (!on) for (const send of waiting.splice(0)) send(); } };
 }
 const turned = (v: unknown): unknown => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).reverse().map(([k, x]) => [k, turned(x)])) : v);
 

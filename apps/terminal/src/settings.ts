@@ -58,6 +58,8 @@ export interface TermSettings {
   labsNoteSteps: boolean;
   /** Labs: Say what you want done, and what went wrong (sayit/). A command from plain words, and plain words for a failure; put at the prompt, never run. */
   labsSayIt: boolean;
+  /** Labs, Sessions by what they are doing (atwork/). */
+  labsAtWork: boolean;
   /** Labs: Time left, and a time to run it later (runtime/). */
   labsRunTime: boolean;
   /** Labs: A card for the last command (runcard/). The status pill opens what the run left behind and what to do with it. */
@@ -115,6 +117,7 @@ export const DEFAULTS: TermSettings = {
   labsScripts: false,
   labsNoteSteps: false,
   labsSayIt: false,
+  labsAtWork: false,
   labsRunTime: false,
   labsRunCard: false,
   labsRepeat: false,
@@ -225,6 +228,7 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): T
     labsScripts: typeof r.labsScripts === "boolean" ? r.labsScripts : DEFAULTS.labsScripts,
     labsNoteSteps: typeof r.labsNoteSteps === "boolean" ? r.labsNoteSteps : DEFAULTS.labsNoteSteps,
     labsSayIt: typeof r.labsSayIt === "boolean" ? r.labsSayIt : DEFAULTS.labsSayIt,
+    labsAtWork: typeof r.labsAtWork === "boolean" ? r.labsAtWork : DEFAULTS.labsAtWork,
     labsRunTime: typeof r.labsRunTime === "boolean" ? r.labsRunTime : DEFAULTS.labsRunTime,
     labsRunCard: typeof r.labsRunCard === "boolean" ? r.labsRunCard : DEFAULTS.labsRunCard,
     labsRepeat: typeof r.labsRepeat === "boolean" ? r.labsRepeat : DEFAULTS.labsRepeat,

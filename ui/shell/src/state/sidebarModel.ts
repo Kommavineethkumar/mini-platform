@@ -610,7 +610,7 @@ export function buildArc(entries: readonly SbEntry[], now: number, appName: (app
     const combined = chatKids.length ? [...chatsAndRuns, ...chatKids] : chatsAndRuns;
     push("chat", SECTION_TITLE_BY_KIND.chat, tree(combined, combined));
   }
-  for (const [appId, appItems] of itemsByApp) push(`item:${appId}`, appName(appId), tree(appItems), false);
+  for (const [appId, appItems] of itemsByApp) push(`item:${appId}`, itemsTitle(appId, appItems, appName), tree(appItems), false);
   return { pins, tabs: folderRows(fresh), earlier, earlierLabel: foldLabel(earliest, now), sections };
 }
 
@@ -725,6 +725,12 @@ export function colorOf(seed: string, named?: string): string {
   return PILE_COLORS[h % PILE_COLORS.length] ?? "#5e6ad2";
 }
 
+/** What an app's items are listed under: the app's name, or the `group` title its rows all share ("Page updates"). */
+function itemsTitle(appId: string, items: readonly SbEntry[], appName: (a: string) => string): string {
+  const title = items[0]?.group?.title;
+  return title && items.every((e) => e.group?.title === title) ? title : appName(appId);
+}
+
 function pile(id: string, title: string, list: SbEntry[], noun: string, appName: (a: string) => string, color?: string): Pile {
   // Collect up to 2 unique site/app labels and top-3 newest entries in a single O(N) pass (no full sort).
   const sites: string[] = [];
@@ -821,7 +827,7 @@ export function pilesOf(live: readonly SbEntry[], appName: (appId: string) => st
   if (sessions.length) piles.push(pile("k:session", "Sessions", sessions, "session", appName));
   for (const [appId, appItems] of itemsByApp) {
     const all = wayToRest(appItems);
-    piles.push({ ...pile(`i:${appId}`, appName(appId), all ? appItems.slice(0, -1) : appItems, "item", appName), ...(all ? { all } : {}) });
+    piles.push({ ...pile(`i:${appId}`, itemsTitle(appId, appItems, appName), all ? appItems.slice(0, -1) : appItems, "item", appName), ...(all ? { all } : {}) });
   }
   return { piles, loose };
 }

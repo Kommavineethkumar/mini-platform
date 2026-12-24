@@ -3,7 +3,7 @@
 // Launches shelf of this workspace (a room of the workspace, so only people who can open it see it) and the card lifts
 // off the sheet, then settles back with the words saying where it went. Nothing here leaves Mini.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, Dialog, Field, motionLevel, TextArea, useCollabRoom } from "@mini/kit";
+import { Banner, Button, Dialog, Field, LinkButton, motionLevel, TextArea, useCollabRoom } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { draftOf, launchCardLab, launchId, launchOf, launchText, LAUNCHES_ROOM, PITCH_MAX, TONE_NAME, TONES, validLaunch, type Draft, type Launch, type Tone } from "./launchCard";
 import { LaunchView } from "./LaunchView";
@@ -143,7 +143,7 @@ export function LaunchSheet({ session, title, kind, entries, me, host, hidden = 
           <div class={`launch-stage ${phase}`} onAnimationEnd={(e) => { if (phase === "lifting" && e.animationName === "creative-launch-lift") setPhase("posted"); }}>
             <LaunchView l={preview} me={me.id} mark={done ? (updated ? "Updated" : "Posted") : undefined} />
           </div>
-          <p class="muted launch-where">{readOnly ? "Your role cannot post to this workspace's Launches." : place}</p>
+          <p class="muted launch-where">{readOnly ? <>You can look at this workspace's Launches, but not post to them. <LinkButton onClick={() => mini.collab.who?.({ ask: true })}>Ask for access…</LinkButton></> : place}</p>
           {hidden && <p class="muted launch-where">The votes are hidden, so the card names no picks yet.</p>}
         </div>
       </div>
