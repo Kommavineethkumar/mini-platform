@@ -355,7 +355,6 @@ body {
   color: var(--muted);
 }
 .stat b {
-  font-family: var(--mono);
   font-weight: var(--fw-medium);
   color: var(--ink2);
   font-variant-numeric: tabular-nums;

@@ -1,4 +1,4 @@
-import { Chip, Icon, RollingNumber, SETTLE_SM, inShell, personActed, settle, useListMotion } from "@mini/kit";
+import { Chip, Icon, RollingNumber, SETTLE_SM, inShell, personActed, reducedMotion, settle, useListMotion } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -44,7 +44,7 @@ const WORKSPACE_CHANGED = "Workspace changed; reopen Focus.";
 /** What the person reads for a failed call: the message alone, never the error's class name (`String(e)` gives "MiniApiError: ..."). */
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 type Preset = { title: string; minutes: number };
-type Digest = { id: string; title: string; category?: string; completedAt: string; focusedMin: number; summary: string };
+type Digest = { id: string; title: string; category?: string; completedAt: string; focusedMin: number; /** The length it was set to: less was focused when it was finished early. */ plannedMin?: number; summary: string };
 type Status = { status: string; remainingSeconds: number; progress: number; todayCount: number; session?: { title: string; linkedHourId?: string; linkedTaskId?: string; linkedPlace?: unknown; status: string; durationMin?: number; startedAt?: string; endsAt?: string; remainingMs?: number; completedAt?: string }; lastDigest?: Digest };
 
 /** What the shell's title band shows for the current timer state. While a block runs, pass the seconds left and the
@@ -673,12 +673,16 @@ export function App() {
   const toggle = () => controlTimer(paused ? "resume" : "pause");
   // Offered only while the block may still grow, so the button never answers with a refusal.
   const canExtend = active && typeof state?.session?.durationMin === "number" && extendProblem(MORE_MIN, state.session.durationMin, (state.remainingSeconds ?? 0) * 1000) === null;
-  /** "Again" on a recent block: its title becomes the intention, and a preset of the same length is chosen when there is one. */
+  /** "Again" on a recent block: its title becomes the intention, with the length it was set to when that is a preset. The list is
+   *  below the timer, often out of sight of it, so the keyboard and the page go to the button that starts it. */
   const setUpAgain = (d: Digest) => {
-    const match = presets.find(p => p.minutes === d.focusedMin);
+    const match = presets.find(p => p.minutes === (d.plannedMin ?? d.focusedMin));
     if (match) presetChoiceRevision.current++;
     intend({ title: d.title, ...(match ? { chosen: match } : {}) });
     setAnnouncement(`Ready to start ${d.title}.`);
+    const next = card.current?.querySelector<HTMLElement>(".cta") ?? intentionInput.current;
+    next?.focus({ preventScroll: true });
+    next?.scrollIntoView?.({ block: "center", behavior: reducedMotion() ? "auto" : "smooth" });
   };
   const savingPreset = savingPresetAt === generation.current;
   const completed = !active && state?.session?.status === "completed";
