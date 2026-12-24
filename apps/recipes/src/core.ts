@@ -173,7 +173,8 @@ export interface Routine {
   skipUntil?: number;
   /** Failed scheduled runs in a row, kept here only for routines whose host entry is re-registered each time (time zones). */
   failures?: number;
-  notify: "toast" | "island" | "none";
+  /** "when-needed": only when a run did not finish or found what it was to tell (tellWhen.ts). */
+  notify: "toast" | "island" | "when-needed" | "none";
   /** Actions it may run without asking (a subset of the recipe's). Empty: all of the recipe's. */
   allow: string[];
   enabled: boolean;

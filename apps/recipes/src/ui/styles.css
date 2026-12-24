@@ -651,3 +651,24 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 .rc-result-h > .rc-sub { flex: none; }
 /* In a narrow window the words have a line to themselves, under the state and the time. */
 @media (max-width: 480px) { .rc-result-h { flex-wrap: wrap; } .rc-result-h > .rc-sub { margin-left: auto; } .rc-result-h > .sum { order: 1; flex-basis: 100%; } }
+/* What ran by itself since the person last looked, on top of Routines (ui/Away.tsx). */
+.rc-away { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-2) var(--sp-1) var(--sp-35); border-radius: var(--c-card-r, var(--r-lg)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); background: var(--c-card-c, var(--raised)); }
+.wk-switch + .rc-away { margin-bottom: var(--sp-3); }
+.rc-away > .btn { align-self: flex-start; }
+.aw-head { display: flex; align-items: center; gap: var(--sp-2); }
+.aw-title { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.aw-rows { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
+.aw-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-1) var(--sp-2); padding: var(--sp-2) var(--sp-15) var(--sp-2) 0; font-size: var(--fs-sm); }
+.aw-row + .aw-row { border-top: 1px solid var(--hair); }
+.aw-icon { flex: none; display: inline-flex; margin-top: var(--sp-05); color: var(--ok-ink); }
+.aw-row.look .aw-icon { color: var(--danger-ink); }
+.aw-what { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.aw-what b { font-weight: var(--fw-semibold); }
+.aw-words { color: var(--ink2); }
+.aw-row.look .aw-words { color: var(--danger-ink); }
+.aw-acts { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+/* On their own line they start where the words do. */
+.rc.compact .aw-acts:not(:empty) { flex-basis: 100%; margin-inline-start: calc(var(--sp-35) + var(--sp-2)); }
+.rc.compact .aw-acts > .btn.ghost:first-child { margin-inline-start: calc(-1 * var(--sp-25)); }
+.aw-did { flex-basis: 100%; margin: 0 0 0 calc(var(--sp-35) + var(--sp-2)); }
+@media (forced-colors: active) { .rc-away { border: 1px solid CanvasText; } }
