@@ -121,8 +121,11 @@ describe("parseReply: full app", () => {
     expect(r.header.description).toHaveLength(120);
   });
 
-  it("caps @@SAY at 160 characters", () => {
-    expect(full(`@@SAY ${"s".repeat(300)}\n${header(HABIT)}${DOC}`).say).toHaveLength(160);
+  it("ends a long @@SAY at a word, with an ellipsis, so the person never reads half of one", () => {
+    const said = full(`@@SAY ${"Added a report. ".repeat(40)}\n${header(HABIT)}${DOC}`).say ?? "";
+    expect(said.length).toBeLessThanOrEqual(281);
+    expect(said).toMatch(/(?:Added|a|report)…$/);
+    expect(full(`@@SAY Added a report.\n${header(HABIT)}${DOC}`).say).toBe("Added a report.");
   });
 
   it("reports a missing </html> as truncated", () => {

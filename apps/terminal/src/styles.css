@@ -239,6 +239,7 @@ body { overflow: hidden; }
 @media (forced-colors: active) {
   .term :is(.srow[aria-current="true"], .tab[aria-selected="true"], .findbar) { border: 1px solid CanvasText; }
   .term .dot { background: Highlight; }
+  .term :is(.findbar .fbtn[aria-pressed="true"], .histpick .hrow[aria-selected="true"], .viewswitch button[aria-pressed="true"]) { outline: 2px solid Highlight; outline-offset: -2px; }
 }
 
 /* ---- tabs (always shown), split panes, broadcast, shell-integration marks */
@@ -251,10 +252,12 @@ body { overflow: hidden; }
 .term .tabs .tab .tclose:hover { background: var(--hover); color: var(--ink); }
 .term .tabs .tab .tabname { font: var(--fs-sm) var(--mono); width: 170px; height: var(--hit-sm); padding: 0 var(--sp-1); border: 1px solid var(--focus-ring); border-radius: var(--c-field-r, var(--r-xs)); background: var(--term-bg); color: var(--ink); }
 .term .tabs .tab.bc { box-shadow: inset 0 -2px 0 var(--warn); }
-.term :is(.tab, .srow).failed .dot { background: var(--danger); }
-.term :is(.tab, .srow).busy .dot { background: var(--accent); animation: term-pulse var(--dur-loop-fast) var(--ease-in-out) infinite; }
-.term :is(.tab.bell, .srow.waiting) .dot { background: var(--warn); }
-.term :is(.tab, .srow).ended .dot { background: var(--faint); animation: none; }
+/* Each state has its own shape as well as its colour: round is ready, a halo is running, a square failed, a diamond wants you,
+   and a hollow ring has ended. */
+.term :is(.tab, .srow).failed .dot { background: var(--danger); border-radius: 0; }
+.term :is(.tab, .srow).busy .dot { background: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent); /* style-ok: the running halo, as on the waiting mark */ animation: term-pulse var(--dur-loop-fast) var(--ease-in-out) infinite; }
+.term :is(.tab.bell, .srow.waiting) .dot { background: var(--warn); border-radius: 0; transform: rotate(45deg); }
+.term :is(.tab, .srow).ended .dot { background: transparent; border-radius: var(--r-round); transform: none; box-shadow: inset 0 0 0 1.5px var(--faint); animation: none; /* style-ok: a hollow dot is a ring, not a shadow */ }
 @keyframes term-pulse { 50% { opacity: .35; } }
 /* A coding agent in the tab: its two-letter mark, and a status mark that never relies on colour alone (each has its own
    shape and an accessible name). Waiting is the strongest; a finished turn is a quiet check. */
@@ -263,7 +266,7 @@ body { overflow: hidden; }
 .term .tab .tstat { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 12px; height: 12px; color: var(--muted); }
 .term .tab .tstat.working::before { content: ""; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--accent); animation: term-pulse var(--dur-loop-fast) var(--ease-in-out) infinite; }
 .term .tab .tstat.waiting::before { content: ""; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--warn); box-shadow: 0 0 0 2px color-mix(in srgb, var(--warn) 30%, transparent); /* style-ok: a soft halo on the waiting dot, sized to the 8px dot */ }
-.term .tab .tstat.done { color: var(--ok); }
+.term .tab .tstat.done { color: var(--ok-ink); }
 .term .tab .tstat.failed { color: var(--danger); }
 .term .tab .tstat.cancelled { color: var(--faint); }
 .term .tab.agent-waiting .tlabel { font-weight: var(--fw-semibold); }
@@ -339,7 +342,7 @@ body { overflow: hidden; }
   font-size: var(--copilot-size);
   white-space: pre;
 }
-.term .copilot-ghost { color: var(--faint); opacity: .85; }
+.term .copilot-ghost { color: var(--faint); }
 .term .copilot-ghost .rk { color: var(--danger-ink); text-decoration: underline wavy var(--danger); text-underline-offset: 3px; }
 .term .copilot-mark { border-bottom: 2px solid var(--danger); box-sizing: border-box; }
 .term .copilot-why {
@@ -498,3 +501,8 @@ body { overflow: hidden; }
 .term .chatview { position: absolute; }
 .term .chatview .chat-latest { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); z-index: 1; border-radius: var(--r-pill); box-shadow: var(--pop-shadow); background: var(--pop); }
 .term .chatview .chat-latest .btn { border-radius: var(--r-pill); }
+/* Forced colours drop author fills, so the marks that are only a fill take a system colour (after the rules they replace). */
+@media (forced-colors: active) {
+  .term :is(.tab, .srow):is(.failed, .busy, .bell, .waiting) .dot, .term .tab .tstat:is(.working, .waiting)::before, .term .chatview .chat-dots i, .term .xterm .cmd-fail { background: Highlight; }
+  .term :is(.session, .tab, .srow).ended .dot { background: Canvas; border: 1px solid CanvasText; }
+}
