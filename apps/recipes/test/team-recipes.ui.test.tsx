@@ -343,3 +343,16 @@ it("a recipe that changes while the dialog is open is shown again before it can 
   expect(words(dialog())).toContain("Deletes or replaces something");
   expect(button("Share recipe", dialog())?.disabled).toBe(false);
 });
+
+it("while a recipe runs for a list, nothing on sharing leads away from it", async () => {
+  data.recipes = [make()];
+  await open();
+  await card("Digest");
+  await press("More for this recipe");
+  await press("Share with Garden…");
+  await press("Share recipe", dialog());
+  expect(button("See what is shared", sheet())).toBeDefined();
+  await press("Run for a list…", sheet());
+  expect(button("See what is shared", sheet())).toBeUndefined();
+  expect(button("More for this recipe", sheet())).toBeUndefined();
+});

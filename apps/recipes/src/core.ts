@@ -215,7 +215,7 @@ export const SKIPPED_NOTE = "Skipped, as you asked";
 export const MAX_HISTORY = 20;
 /** A routine that fails this many times in a row is switched off (the host counts, see schedule.rs `pauseAfterFailures`). */
 export const PAUSE_AFTER_FAILURES = 5;
-export const KEY = { recipe: "recipe:", routine: "routine:", history: "history:", hidden: "hidden", recent: "recent", device: "device", deferral: "deferral:", manual: "manual:", running: "running:", kept: "kept-routine:", noteRuns: "note-runs:", noteRunning: "note-running:", noteStop: "note-stop:", noteDef: "note-def:", draft: "draft:", team: "team:" } as const;
+export const KEY = { recipe: "recipe:", routine: "routine:", history: "history:", hidden: "hidden", recent: "recent", device: "device", deferral: "deferral:", manual: "manual:", running: "running:", kept: "kept-routine:", noteRuns: "note-runs:", noteRunning: "note-running:", noteStop: "note-stop:", noteDef: "note-def:", draft: "draft:", last: "last-answers:", team: "team:" } as const;
 
 export const CATEGORIES: { value: Category | "all" | "mine"; label: string }[] = [
   { value: "all", label: "All" },
@@ -1375,6 +1375,19 @@ export function eventGroups(events: readonly string[], q = ""): { app: string; a
     groups.set(c.appId, g);
   }
   return [...groups.values()].sort((a, b) => a.app.localeCompare(b.app));
+}
+
+/**
+ * The runs to keep, newest first, at most `max`. The newest run of each recipe stays while there is another to drop, so one
+ * recipe run many times in a row (for a list) does not push every other recipe out of the ones run lately.
+ */
+export function keepRuns<T extends Pick<RunRecord, "recipeId">>(list: readonly T[], max = MAX_HISTORY): T[] {
+  const out = [...list];
+  while (out.length > max) {
+    const older = out.map((r, i) => out.findIndex((x) => x.recipeId === r.recipeId) !== i).lastIndexOf(true);
+    out.splice(older >= 0 ? older : out.length - 1, 1);
+  }
+  return out;
 }
 
 /**

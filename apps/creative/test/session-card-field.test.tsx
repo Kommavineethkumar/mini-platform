@@ -184,6 +184,22 @@ it("offers to add a pasted list as one card each", async () => {
   expect(document.activeElement).toBe(field);
 });
 
+it("adds pasted list lines as words, without their marks", async () => {
+  const room = await open();
+  const field = addField();
+  await paste(field, "- Team lunch\n* Hack day\n\u2022 Offsite\n  - [ ] Book rooms\n- [x] Ask Amy\n-\n[ ]\n");
+  await act(() => { button(lane("Ideas"), "Add 5 cards")?.click(); });
+  expect(added(room).map((c) => c.text)).toEqual(["Team lunch", "Hack day", "Offsite", "Book rooms", "Ask Amy"]);
+});
+
+it("takes off the numbers of a list, not a number that is part of the words", () => {
+  expect(pastedCards("1. Plan\n2) Build\n3.\n10. Ship")).toEqual(["Plan", "Build", "Ship"]);
+  expect(pastedCards("1.\tPlan\n[x] Tell the team\n\u2610 Rest")).toEqual(["Plan", "Tell the team", "Rest"]);
+  const words = ["3 rooms", "3.5 hours", "-5 degrees", "*now*", "2026", "[draft] Agenda", "3. October is a holiday"];
+  expect(pastedCards(words.join("\n"))).toEqual(words);
+  expect(pastedCards("- 3 rooms\n- 2 days")).toEqual(["3 rooms", "2 days"]);
+});
+
 it("splits pasted cards without saving half an emoji at the text limit", async () => {
   const room = await open();
   const field = addField();

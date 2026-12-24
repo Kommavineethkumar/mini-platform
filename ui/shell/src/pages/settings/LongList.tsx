@@ -15,13 +15,17 @@ export interface LongListProps<T> {
   noun: readonly [one: string, many: string];
   /** A row that is never folded away (the open workspace). */
   stays?: (row: T) => boolean;
+  /** A row being worked on: a search or a chip does not take it away, then or after, until the next search or press. */
+  busy?: (row: T) => boolean;
   /** Ways to keep only some rows, each a chip with its count. "All" is always the first. */
   filters?: readonly ListFilter<T>[];
+  /** What can be done to all the rows a search or a chip keeps (those behind "Show all" too), while there is more than one. */
+  bulk?: (kept: readonly T[]) => ComponentChildren;
   /** One row: exactly one element, so the rows sit in the card as they would without the list. */
   children: (row: T) => ComponentChildren;
 }
 
-export function LongList<T>({ rows, idOf, words, noun, stays, filters = [], children }: LongListProps<T>) {
+export function LongList<T>({ rows, idOf, words, noun, stays, busy, filters = [], bulk, children }: LongListProps<T>) {
   const [query, setQuery] = useState("");
   const [all, setAll] = useState(false);
   const [only, setOnly] = useState<string | undefined>();
@@ -36,8 +40,12 @@ export function LongList<T>({ rows, idOf, words, noun, stays, filters = [], chil
   const many = rows.length >= FIND_FROM;
   const find = many ? query : "";
   const pick = many ? filters.find((f) => f.id === only) : undefined;
-  const kept = narrow(rows, (r) => !pick || pick.keep(r) || held.has(idOf(r)), (r) => matchWords(words(r), find));
-  const shown = all ? kept : foldRows(kept, (r) => stays?.(r) === true || first.current?.has(idOf(r)) === false);
+  const worked = useRef<Set<string>>();
+  worked.current ??= new Set();
+  if (busy) for (const r of rows) if (busy(r)) worked.current.add(idOf(r));
+  const isWorked = (r: T) => worked.current?.has(idOf(r)) === true;
+  const kept = narrow(rows, (r) => !pick || pick.keep(r) || held.has(idOf(r)) || isWorked(r), (r) => matchWords(words(r), find) || isWorked(r));
+  const shown = all ? kept : foldRows(kept, (r) => stays?.(r) === true || isWorked(r) || first.current?.has(idOf(r)) === false);
   const narrowed = find.trim() !== "" || pick !== undefined;
 
   // "Show all" puts the keyboard on the first row it brought, since the button itself moves to the end of the list.
@@ -52,8 +60,8 @@ export function LongList<T>({ rows, idOf, words, noun, stays, filters = [], chil
     goTo.current = kept.findIndex((r) => !seen.has(idOf(r)));
     setAll(true);
   };
-  const search = (v: string) => { setQuery(v); setAll(false); };
-  const choose = (f: ListFilter<T> | undefined) => { setOnly(f?.id); setHeld(new Set(f ? rows.filter(f.keep).map(idOf) : [])); setAll(false); };
+  const search = (v: string) => { worked.current?.clear(); setQuery(v); setAll(false); };
+  const choose = (f: ListFilter<T> | undefined) => { worked.current?.clear(); setOnly(f?.id); setHeld(new Set(f ? rows.filter(f.keep).map(idOf) : [])); setAll(false); };
   const reset = () => { search(""); choose(undefined); box.current?.querySelector("input")?.focus(); };
 
   return (
@@ -73,13 +81,14 @@ export function LongList<T>({ rows, idOf, words, noun, stays, filters = [], chil
             </ChipGroup>
           )}
           <span class="muted set-long-n" role="status">{find.trim() ? countLine(kept.length, rows.length, noun) : ""}</span>
+          {bulk && narrowed && kept.length > 1 && <div class="set-long-bulk">{bulk(kept)}</div>}
         </div>
       )}
       <div ref={list} class="set-long-rows">
         {shown.map((r) => <Fragment key={idOf(r)}>{children(r)}</Fragment>)}
       </div>
       {kept.length > shown.length ? <div class="set-long-more"><Button size="sm" kind="ghost" onClick={showAll}>{`Show all ${kept.length}`}</Button></div>
-        : all && foldRows(kept).length < kept.length ? <div class="set-long-more"><Button size="sm" kind="ghost" onClick={() => setAll(false)}>Show fewer</Button></div> : null}
+        : all && foldRows(kept).length < kept.length ? <div class="set-long-more"><Button size="sm" kind="ghost" onClick={() => { worked.current?.clear(); setAll(false); }}>Show fewer</Button></div> : null}
       {narrowed && kept.length === 0 && (
         <Empty icon="search" title={find.trim() ? `No ${noun[0]} matches “${find.trim()}”` : `No ${noun[1]} here`} sub={pick ? `Only ${noun[1]} that are ${pick.label.toLowerCase()} are shown.` : "Try a shorter word."}
           action={<Button kind="ghost" onClick={reset}>{`Show all ${noun[1]}`}</Button>} />

@@ -2,7 +2,7 @@
 import { Button, Checkbox, Field, Icon, Select, Sheet } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type Recipe, type RunOutput, AGENT_APP, MODE_INFO, appInfo, askSteps, composePrompt, dateVars, deviceTzOffset, render, resolveInputs } from "../core";
+import { type Recipe, type RunOutput, AGENT_APP, MODE_INFO, appInfo, askSteps, composePrompt, dateVars, deviceTzOffset, render, resolveInputs, runFailed } from "../core";
 import { isTeamWorkspace } from "@mini/types/workspace";
 import { planSteps } from "../barPreview";
 import { type ActionInfo, NOTES_APP, type RoutineRow, api, explain, handOff, openLibrary } from "./api";
@@ -10,6 +10,8 @@ import { AppTiles, type CatalogueStatus, RunResult, StepsPreview, copyText, step
 import { BoardUpdateDraft } from "./BoardUpdateDraft";
 import { EarlierRuns } from "./EarlierRuns";
 import { useHeld } from "./drafts";
+import { useLastAnswers, workspaceNow } from "./LastAnswers";
+import { RunListEntry, RunListFooter, RunListPanel, useRunList } from "./RunList";
 import { focusFell } from "./focus";
 import { useRecipeFileMore } from "./RecipeFile";
 import { PracticeButton, PracticePanel, usePractice } from "./Practice";
@@ -80,11 +82,12 @@ export function Detail({ recipe, presetInputs, routines = NO_ROUTINES, actions =
   }, [presetInputs]);
   const [busy, setBusy] = useState<"checking" | "running" | null>(null);
   const running = useRef(false);
+  const practiceNow = useRef(false);
   const composing = useRef(new Set<string>());
   const [inputComposing, setInputComposing] = useState(false);
   const visible = useRef(false);
   const contextVersion = useRef(0);
-  /** The same count, drawn: another workspace's earlier runs are read afresh. */
+  /** The same count, drawn: another workspace's earlier runs and last answers are read afresh. */
   const [place, setPlace] = useState(0);
   const currentRecipe = useRef(recipe);
   currentRecipe.current = recipe;
@@ -101,8 +104,11 @@ export function Detail({ recipe, presetInputs, routines = NO_ROUTINES, actions =
   }, []);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<RunOutput | null>(null);
+  const last = useLastAnswers(recipe, values, editValues, busy !== null || inputComposing, place);
+  // "Run for a list": the same recipe once for each pasted value, in place of the single run while it is open.
+  const list = useRunList(recipe, () => draft.current, () => !visible.current || composing.current.size > 0 || running.current || activeReview.current !== null || practiceNow.current);
   // A run going on is lost with this panel as typed inputs are, and an answer being read should not be swapped for something else.
-  useHeld(busy !== null || !!result?.text || recipe.inputs.some((i) => (values[i.name] ?? "") !== (given.current[i.name] ?? "")), onHeld);
+  useHeld(busy !== null || list.held || !!result?.text || recipe.inputs.some((i) => (values[i.name] ?? "") !== (given.current[i.name] ?? "")), onHeld);
   const [background, setBackground] = useState(false);
   const backgroundChoice = useRef(false);
   const missing = recipe.apps.filter((a) => installed.size > 0 && !installed.has(a));
@@ -125,6 +131,7 @@ export function Detail({ recipe, presetInputs, routines = NO_ROUTINES, actions =
   const closeReview = () => { activeReview.current = null; setReview(null); };
   // Labs, "Practice run": go through the steps without changing anything. A run and a practice never overlap.
   const practice = usePractice(recipe, values, () => draft.current, () => !visible.current || composing.current.size > 0 || running.current || activeReview.current !== null);
+  practiceNow.current = practice.running;
   const sharing = useSharing(recipe, team, (key) => onShared?.(key));
   const file = useRecipeFileMore(recipe, sharing.rows); // a More menu beside Edit: sharing with a team, and in Labs, "Share a recipe as a file"
   const makeRoutine = () => {
@@ -140,6 +147,7 @@ export function Detail({ recipe, presetInputs, routines = NO_ROUTINES, actions =
     const reviewed = draft.current;
     const background = backgroundChoice.current;
     const context = contextVersion.current;
+    const workspace = workspaceNow();
     const scope = !background && mini.visible ? projectKey() : null;
     if (pending && (pending.recipe !== recipe || pending.inputs !== reviewed || pending.background !== background || pending.context !== context)) {
       closeReview();
@@ -172,6 +180,7 @@ export function Detail({ recipe, presetInputs, routines = NO_ROUTINES, actions =
         setBusy("running");
       }
       const out = confirmed?.length ? await api.run(recipe.id, reviewed, background, confirmed) : await api.run(recipe.id, reviewed, background);
+      if (!runFailed(out)) last.ran(recipe, reviewed, workspace);
       if (!visible.current) return;
       setResult(out);
       // The same project view that started this foreground call must still own the exact result.
@@ -216,12 +225,18 @@ export function Detail({ recipe, presetInputs, routines = NO_ROUTINES, actions =
     <Button icon="clock" onClick={makeRoutine} disabled={inputComposing || busy !== null || review !== null}>Make it a routine</Button>
     <Button kind="primary" icon="play" onClick={() => void run()} disabled={busy !== null || review !== null || missing.length > 0 || practice.running}>{busy === "checking" ? "Checking steps…" : busy === "running" ? "Running…" : "Run"}</Button>
   </>;
+  const close = () => { if (visible.current) { visible.current = false; closeReview(); onClose(); } };
+  const compose = (name: string, active: boolean) => {
+    if (active) composing.current.add(name);
+    else composing.current.delete(name);
+    setInputComposing(composing.current.size > 0);
+  };
   return (<>
-    <Sheet title={recipe.title} sub={recipe.description} width={460} onClose={() => { if (visible.current) { visible.current = false; closeReview(); onClose(); } }} label={`Recipe ${recipe.title}`}
-      footer={practice.on || file.on
+    <Sheet title={recipe.title} sub={recipe.description} width={460} onClose={() => { if (!list.keepOpen()) close(); }} label={`Recipe ${recipe.title}`}
+      footer={list.on ? <RunListFooter list={list} disabled={inputComposing || missing.length > 0} /> : practice.on || file.on
         ? <div class="rc-foot"><div>{aside}</div><div>{practice.on && <PracticeButton p={practice} disabled={inputComposing || busy !== null || review !== null} />}{main}</div></div>
         : <>{aside}<span style={{ flex: 1 }} />{main}</>}>
-      {sharing.line}
+      {!list.on && sharing.line}
       {getApps.length > 0 && (
         <div class="rc-apps" aria-label="Apps this recipe uses">
           {getApps.map((a) => {
@@ -238,7 +253,8 @@ export function Detail({ recipe, presetInputs, routines = NO_ROUTINES, actions =
         </div>
       )}
 
-      <div ref={body}>
+      {/* A list that runs needs the room. */}
+      {!list.rows && <div ref={body}>
         <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
           <div class="lbl" style={{ flex: 1 }}>What it does</div>
           {stepsText(recipe) && <Button size="sm" kind="ghost" icon="copy" title="Copy the steps as a numbered list" onClick={() => copyText(stepsText(recipe), "Steps copied")}>Copy steps</Button>}
@@ -247,13 +263,13 @@ export function Detail({ recipe, presetInputs, routines = NO_ROUTINES, actions =
         <StepsPreview recipe={recipe} />
         <div class="rc-sub rc-mode">{recipe.mode === "full" && <Icon name="shield" size={11} />}{MODE_INFO[recipe.mode].label} mode: {MODE_INFO[recipe.mode].sub}{catalogue === "pending" ? " Checking the action list…" : catalogue === "unavailable" ? " Couldn’t check the action list." :
           installed.size === 0 ? " No actions are listed here." : agentMissing ? " No Agent actions are listed here." : ""}</div>
-      </div>
+      </div>}
 
-      <InputsForm recipe={recipe} values={values} onChange={editValues} onComposition={(name, active) => {
-        if (active) composing.current.add(name);
-        else composing.current.delete(name);
-        setInputComposing(composing.current.size > 0);
-      }} />
+      {list.on ? <RunListPanel list={list} recipe={recipe} values={values} onChange={editValues} onComposition={compose} onClose={close} /> : <>
+        {last.row}
+        <InputsForm recipe={recipe} values={values} onChange={editValues} onComposition={compose} />
+      </>}
+      <RunListEntry list={list} disabled={busy !== null || review !== null || practice.running || inputComposing} />
 
       {preview && (
         <details class="rc-more" open={moreOpen} onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}>
@@ -284,10 +300,10 @@ export function Detail({ recipe, presetInputs, routines = NO_ROUTINES, actions =
           </div>
         </fieldset>
       )}
-      <PracticePanel p={practice} />
-      {error && <div class="rc-err" role="alert">{error}</div>}
-      {result && <RunResult run={result} actions={actions} onUndone={onRunsChanged} />}
-      {boardUpdate && currentUpdate(boardUpdate) &&
+      {!list.on && <PracticePanel p={practice} />}
+      {!list.on && error && <div class="rc-err" role="alert">{error}</div>}
+      {!list.on && result && <RunResult run={result} actions={actions} onUndone={onRunsChanged} />}
+      {!list.on && boardUpdate && currentUpdate(boardUpdate) &&
         <BoardUpdateDraft key={boardUpdate.attempt} text={boardUpdate.text} current={() => currentUpdate(boardUpdate)} />}
     </Sheet>
     {file.dialog}
