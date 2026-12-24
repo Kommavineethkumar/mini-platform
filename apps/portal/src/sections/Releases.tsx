@@ -24,12 +24,12 @@ function ScopedReleases({ account, org, initialRecord }: { account: string; org:
       <PageHead title="Release readiness" sub="Decision records for releases your teams own. Recording a decision ships and deploys nothing." />
       <Async res={list} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="flag" title="No release records" sub="Records you or your team lead are part of appear here." />}>
         {(rows) => <div role="list">{rows.map((r) => (
-          <button type="button" key={r.id} role="listitem" class="row" onClick={() => setOpen(r.id)} style={{ display: "flex", gap: "var(--sp-3)", alignItems: "center", width: "100%", textAlign: "left", padding: "var(--sp-25)" }}>
+          <div key={r.id} role="listitem"><button type="button" class="row" onClick={() => setOpen(r.id)} style={{ display: "flex", gap: "var(--sp-3)", alignItems: "center", width: "100%", textAlign: "left", padding: "var(--sp-25)" }}>
             <strong>{r.title}</strong>
             <span>{r.teams.map((t) => t.name).join(" and ")}</span>
             <Pill kind={r.state === "frozen" ? (r.outcome === "proceed" ? "ok" : "warn") : "neutral"}>{r.state === "frozen" ? `Frozen: ${r.outcome}` : `Open · v${r.latestVersion}`}</Pill>
             <span>{ago(r.createdAt)}</span>
-          </button>
+          </button></div>
         ))}</div>}
       </Async>
     </Page>

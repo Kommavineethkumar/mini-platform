@@ -71,12 +71,13 @@ export function useDecline(): { declining: boolean; reason: RefObject<HTMLDivEle
   const start = useCallback(() => {
     const field = reason.current?.querySelector("input");
     if (!field || field.disabled) return;
-    field.focus();
     setDeclining(true);
   }, []);
   useLayoutEffect(() => {
     const el = reason.current;
     if (!declining || !el) return;
+    // Focused now that its hint says what Enter does, since the hint is read out as the field takes the focus.
+    el.querySelector("input")?.focus();
     const leave = () => setDeclining(false);
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.isComposing) return;

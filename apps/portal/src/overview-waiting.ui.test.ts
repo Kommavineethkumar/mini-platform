@@ -13,6 +13,9 @@ vi.mock("./portal", async original => ({
   pendingListings: catalog,
 }));
 
+/** A count at the top, as its button is named: by its own words, the number among them. */
+const stat = (about: string) => [...document.querySelectorAll("button.adm-stat")].find((b) => !b.hasAttribute("aria-label") && b.textContent?.includes(about))?.textContent;
+
 it("reports unknown approvals when the catalog approval list fails, then recovers", async () => {
   const root = document.body.appendChild(document.createElement("div"));
   agent.mockClear();
@@ -21,7 +24,7 @@ it("reports unknown approvals when the catalog approval list fails, then recover
     await act(() => render(h(Overview, {}), root));
     await vi.waitFor(() => expect(root.textContent).toContain("Could not check catalog approvals"));
     expect(root.textContent).not.toContain("Nothing waiting");
-    expect(root.querySelector('[aria-label="Approvals waiting"]')?.textContent).toContain("Unknown");
+    expect(stat("approvals waiting")).toContain("Unknown");
     const retry = [...root.querySelectorAll("button")].find(button => button.textContent?.trim() === "Retry catalog approvals");
     if (!retry) throw new Error("Missing Retry catalog approvals button");
     await act(() => retry.click());
@@ -43,7 +46,7 @@ it("keeps known catalog reviews reachable when Agent approvals cannot be read", 
   try {
     await act(() => render(h(Overview, {}), root));
     await vi.waitFor(() => expect(root.textContent).toContain("Fixture Agent approvals unavailable"));
-    expect(root.querySelector('[aria-label="Approvals waiting"]')?.textContent).toContain("Unknown");
+    expect(stat("approvals waiting")).toContain("Unknown");
     expect([...root.querySelectorAll("button")].some(button => button.textContent?.includes("1 catalog request"))).toBe(true);
     expect(root.textContent).not.toContain("Nothing waiting");
     expect(agent).toHaveBeenCalledTimes(1);
@@ -67,9 +70,9 @@ it("shows only counts with something in them, one waiting list of five with Show
     await act(() => render(h(Overview, {}), root));
     await vi.waitFor(() => expect(root.textContent).toContain("Request 6"));
     // Zero counts are left out; counts with something in them stay.
-    expect(root.querySelector('[aria-label="Members"]')).not.toBeNull();
-    expect(root.querySelector('[aria-label="Devices"]')).toBeNull();
-    expect(root.querySelector('[aria-label="Catalog"]')).toBeNull();
+    expect(stat("member")).toBe("1member");
+    expect(stat("device")).toBeUndefined();
+    expect(stat("catalog")).toBeUndefined();
     // One list: seven agent requests and the catalog row, five in view and the rest one click away.
     const list = root.querySelector('[data-testid="overview-waiting"]');
     if (!list) throw new Error("Missing the waiting list");

@@ -219,7 +219,7 @@ describe("Policies editor with the lab on", () => {
       await flush();
       // Refused twice running: one note to fix the fields, not a stack of the same one.
       expect(root.textContent?.split("Fix the highlighted fields first.").length).toBe(2);
-      expect(root.querySelector('[role="alert"]')?.textContent).toContain("from 10 minutes to 24 hours");
+      expect(root.querySelector(`[id="${sla()?.getAttribute("aria-describedby")}"]`)?.textContent).toContain("from 10 minutes to 24 hours");
       expect(sla()?.getAttribute("aria-invalid")).toBe("true");
       expect(state.writes).toEqual([]);
       // Member decides and back: the route and the SLA come back as they were left.

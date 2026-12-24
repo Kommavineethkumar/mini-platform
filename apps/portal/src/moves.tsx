@@ -57,7 +57,13 @@ export function Rows({ as = "ul", keys, view, layout, rows = ":scope > *", ...re
   const ref = useRef<HTMLElement>(null);
   useListMotion(ref, keys, { selector: rows, view, layout });
   const Tag = as as "div";
-  return <Tag {...(rest as JSX.HTMLAttributes<HTMLDivElement>)} ref={ref as RefObject<HTMLDivElement>} />;
+  return <Tag role={as === "ul" ? "list" : undefined} {...(rest as JSX.HTMLAttributes<HTMLDivElement>)} ref={ref as RefObject<HTMLDivElement>} />;
+}
+
+/** A plain list drawn without its bullets: WebKit no longer calls that a list, so it says so itself. `Rows` does too. */
+export function List(props: JSX.HTMLAttributes<HTMLUListElement>) {
+  // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
+  return <ul role="list" {...props} />;
 }
 
 /** `Rows` around a kit Table. */

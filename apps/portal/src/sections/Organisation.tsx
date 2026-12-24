@@ -13,7 +13,7 @@ import { SsoSection, WebhooksSection } from "./Governance";
 import { IdentityGroupsSection } from "./IdentityGroups";
 import { Rows, answered } from "../moves";
 
-const SWATCHES = ["#1f4fd1", "#2c9f6b", "#d9822b", "#c2477d", "#8a5cd6", "#2b8fbd", "#141416", "#6d7a86"];
+const SWATCHES: Record<string, string> = { "#1f4fd1": "blue", "#2c9f6b": "green", "#d9822b": "orange", "#c2477d": "pink", "#8a5cd6": "purple", "#2b8fbd": "light blue", "#141416": "black", "#6d7a86": "grey" };
 const HEX = /^#[0-9a-fA-F]{6}$/;
 export function Organisation() {
   const s = useSession();
@@ -108,28 +108,28 @@ function ScopedOrganisation({ s }: { s: ReturnType<typeof useSession> }) {
           <div>
             <div class="lbl">Colour</div>
             <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}>
-              {SWATCHES.map((c) => <button key={c} type="button" disabled={!editable || busy} aria-label={`Use ${c}`} aria-pressed={color.toLowerCase() === c} onClick={() => edit({ color: c })} style={{ width: 24, height: 24, borderRadius: "var(--r-round)", border: 0, background: c, boxShadow: color.toLowerCase() === c ? "0 0 0 2px var(--ground), 0 0 0 4px var(--ink)" : "inset 0 0 0 1px var(--hair2)" }} />)}
+              {Object.entries(SWATCHES).map(([c, colour]) => <button key={c} type="button" disabled={!editable || busy} aria-label={`Use ${colour}`} aria-pressed={color.toLowerCase() === c} onClick={() => edit({ color: c })} style={{ width: 24, height: 24, borderRadius: "var(--r-round)", border: 0, background: c, boxShadow: color.toLowerCase() === c ? "0 0 0 2px var(--ground), 0 0 0 4px var(--ink)" : "inset 0 0 0 1px var(--hair2)" }} />)}
               {/* The clear button sits in the field, so that choosing a colour never pushes anything to another line. */}
               <span style={{ position: "relative", display: "inline-flex", alignItems: "center" }}>
-                <input class="inp mono" aria-label="Colour as hex" placeholder="No colour" disabled={!editable || busy} value={color} onInput={(e) => edit({ color: e.currentTarget.value.trim() })} style={{ width: 118, paddingRight: "var(--sp-8)", fontSize: "var(--fs-sm)", boxShadow: colorBad ? "0 0 0 var(--bw-md) var(--danger)" : undefined }} />
+                <input class="inp mono" aria-label="Colour as hex" aria-invalid={colorBad || undefined} aria-describedby={colorBad ? "org-colour-e" : undefined} placeholder="No colour" disabled={!editable || busy} value={color} onInput={(e) => edit({ color: e.currentTarget.value.trim() })} style={{ width: 118, paddingRight: "var(--sp-8)", fontSize: "var(--fs-sm)", boxShadow: colorBad ? "0 0 0 var(--bw-md) var(--danger)" : undefined }} />
                 {color && editable && <span style={{ position: "absolute", right: 2, display: "inline-flex" }}><IconButton icon="x" size={12} label="Clear the colour" disabled={busy} onClick={() => edit({ color: "" })} /></span>}
               </span>
             </div>
-            {colorBad && <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>Use a hex colour such as #1f4fd1.</div>}
+            {colorBad && <div id="org-colour-e" class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>Use a hex colour such as #1f4fd1.</div>}
           </div>
           <div>
             <div class="lbl">Logo</div>
             <Rows as="div" rows=":scope > :not(input)" keys={[...(shownLogo ? [shownLogo] : []), ...(editable ? ["choose", ...(logo.trim() ? ["remove"] : [])] : [])]} style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", flexWrap: "wrap" }}>
               {shownLogo && <img key={shownLogo} alt="Logo preview" width={40} height={40} src={`data:image/svg+xml;utf8,${encodeURIComponent(shownLogo)}`} style={{ borderRadius: 9, background: "var(--raised)", boxShadow: "var(--pill-shadow)", objectFit: "contain" }} />}
-              {editable && <Button size="sm" disabled={busy} onClick={() => picker.current?.click()}>{logo.trim() ? "Choose another picture" : "Choose a picture"}</Button>}
+              {editable && <Button size="sm" disabled={busy} describedBy={pickProblem ? "org-logo-e" : undefined} onClick={() => picker.current?.click()}>{logo.trim() ? "Choose another picture" : "Choose a picture"}</Button>}
               {logo.trim() && editable && <Button size="sm" kind="ghost" disabled={busy} onClick={() => { setPickProblem(""); edit({ logo: "" }); }}>Remove logo</Button>}
               <input ref={picker} hidden type="file" accept={LOGO_TYPES} aria-label="Logo picture" tabIndex={-1} onChange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ""; void pick(f); }} />
             </Rows>
-            {logoBad || pickProblem ? <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{logoBad || pickProblem}</div> : <div class="hint">Optional. A square picture works best.</div>}
+            {logoBad || pickProblem ? <div id="org-logo-e" class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{logoBad || pickProblem}</div> : <div class="hint">Optional. A square picture works best.</div>}
             {/* Text that is not a usable logo opens the box, so what is wrong can be put right; it then stays as the person leaves it. */}
             {editable && <details open={pasting || !!logoBad} onToggle={(e) => setPasting(e.currentTarget.open)} style={{ marginTop: "var(--sp-2)" }}>
               <summary>Paste SVG code instead</summary>
-              <TextArea ariaLabel="Logo as SVG code" rows={5} mono value={logo} disabled={busy} onInput={logo => { setPickProblem(""); edit({ logo }); }} placeholder='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">…</svg>' />
+              <TextArea ariaLabel="Logo as SVG code" rows={5} mono value={logo} disabled={busy} invalid={!!logoBad} describedBy="org-logo-e" onInput={logo => { setPickProblem(""); edit({ logo }); }} placeholder='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">…</svg>' />
             </details>}
           </div>
         </div>
