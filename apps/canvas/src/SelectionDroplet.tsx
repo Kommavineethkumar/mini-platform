@@ -20,7 +20,7 @@ import { kindName } from "./kinds";
 import { isLocked } from "./layerFlags";
 import { rememberStickyColour } from "./stickyColour";
 import { useBoardMoving } from "./ColourBar";
-import { BAR_FILLS, BAR_MARGIN, colourOps, colourable, currentColour, fingerSized, placeBar, screenBounds, type BarFill, type ScreenRect } from "./recolour";
+import { BAR_FILLS, BAR_MARGIN, colourOps, colourable, currentColour, fingerSized, inSight, placeBar, screenBounds, type BarFill, type ScreenRect } from "./recolour";
 import { FRAME_LABEL, LINE } from "./textLayout";
 
 /** The Canvas's own `labsDroplet` setting. */
@@ -129,7 +129,7 @@ export function SelectionDroplet(p: SelectionDropletProps) {
   const stage = p.stageRef.current;
   if (p.off || !ids.length || !stage) return null;
   const sel = screenBounds(ids.map((id) => p.bounds(id)).filter((r): r is Rect => !!r), p.vp);
-  if (!sel) return null;
+  if (!sel || !inSight(sel, { w: stage.clientWidth, h: stage.clientHeight })) return null;
 
   const items: DropItem[] = [];
   // A locked shape keeps its colour, as in the colour bar.
