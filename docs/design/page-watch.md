@@ -91,6 +91,15 @@ background](../performance/background-pages.md).
 The checks of all watches are one entry of the host's scheduler (`watch.tick`), every 15 minutes, or every 5 when something is
 checked more than once an hour or the last go did not get to everything, and there only while something is watched. "Pause background work" holds it as it does every routine.
 
+**When a watch is due** (`core/cadence.ts`). The next check stands on a shared mark, and the host's rounds fall between the marks, so a round
+takes what would be due before the next one (`isDue`): "every hour" is an hour, not 75 minutes. Two looks are 13 minutes apart at least. A
+time of day the person named, and a wait a site asked for, are never cut short. A daily check comes the next time the clock says so,
+however late the last one was.
+
+**A clock that was wrong** (`mended`, `mendTimes`). When the last check is ahead of the clock, the clock was put back since. The times of
+that stretch become now, in the watches, their events and what the person looked at, and every watch is looked at at once. A check at a
+time of day follows the clock where the person is.
+
 ## The page is a stranger's text
 
 * **It never steers anything.** Rules without a model compare text. For `meaning`, the model gets no tools and no memory; the page goes in
@@ -150,7 +159,7 @@ A **check** has a `result`: `match`, `true` (it holds, as before), `no`, `unsure
 decides) or `failed` with a `problem`.
 
 An **event** is `match`, `trouble`, `recovered` or `ended`, with a `seq` that only rises. Keep the `next` of the last answer and ask with it
-as `after`: nothing is missed or handled twice. The newest 300 are kept.
+as `after`: nothing is missed or handled twice. The newest 300 are kept, fewer when they hold very much text.
 
 Errors: `invalid_input` with `detail.reason` `needs_model` (with `means`; ask the person, then call again with `allowModel: true`) or
 `not_public`; `forbidden` with `private` or `never_kept`; `conflict` with `too_many` (100 watches), `held` (`retryAt`) or `changed`; `not_found`.
@@ -256,6 +265,10 @@ visitor half an article. Those are compared like any page.
 3. `settle` makes the new state, the check and the events. They are saved in **one** write, only if the watch is as it was when the check
    began. A watch the person paused, changed or removed meanwhile keeps their word, and two checks at once are told of once.
 4. Every sink in `tell.ts`, then, once for all that matched in the same go, what the person is told (`updates.ts`).
+
+The host takes at most a megabyte for one value, and 300 events in Tamil or Japanese can be more. `core/eventRoom.ts` keeps them within
+600,000 bytes and 300 events: the oldest give up all but one line first, and only then go. The newest event of each watch stays with all its
+words, so a page that changes at every look never pushes out what another one said before the summary has told of it.
 
 Stored in `storage.kv`: `browser.watch.list`, `.events`, `.ledger`, `.seen`, `.trouble` (the last notice about pages that cannot be read), `.page.<id>` (the lines of the last good check, 120,000 characters) and
 `.checks.<id>`.
