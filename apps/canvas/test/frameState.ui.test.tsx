@@ -254,7 +254,7 @@ it("works on a person's own board too, and not on a board that is only on this d
   mocks.params = { board: "canvas.copy.mine" };
   const copy = await open(ASHA, device.collab);
   const rows = await copy.menu(250, 190);
-  expect(rows).toContain("Name this frame");
+  expect(rows).toContain("Bring forward");
   expect(rows).not.toContain("Where this frame stands…");
   expect(copy.marks()).toEqual([]);
 });
