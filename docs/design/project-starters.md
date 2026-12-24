@@ -130,6 +130,19 @@ both are on their Home.
 * **Nothing is sent**, to them or to the team. What waits is listed in the dialog, where whoever wrote it can change it or take it out.
 * **On Home**, whoever invited somebody here is offered to get ready for them, until something is ready, they are here, or "Not now".
   The Portal tells only an owner or admin of the organisation who was invited, so nobody else is offered it there.
+
+## Nobody else is here yet
+
+Somebody who makes a workspace is alone in it until they invite people, and that is done in the Portal app. Home says so in one card,
+"You are the only one in Design", with "Invite people…" (`frame/InviteCard.tsx`, `state/inviteStore.ts`).
+
+* **It opens the Portal's own dialog** on Members, with this workspace ticked. Mini sends nothing itself.
+* **Only for somebody who can do it**: an owner or admin of the organisation, online, in a workspace of a team, with the Portal app on.
+  Never in a personal workspace or a project. It goes away once somebody is here or an invite waits, and "Not now" is for good for that place.
+* **"Invite people…" in the command bar** is there for the same people, also once there is a team.
+* **It comes last on Home.** One suggestion shows at a time, and a waiting card is hidden by a `~` rule in the stylesheet of the card
+  before it. A rule in `home.css` that says `display` for these cards has to be in `:where(.home)`, or it shows them all at once
+  (`frame/oneSuggestion.test.ts`).
 * **When they come**, "Priya joined Design" says to whoever got ready what is on Priya's Home, and offers a time to say hello.
 * **What is kept.** One entry in the place's `starters` room, `coming-<hash>~<who keeps it>`, for 60 days.
 
@@ -150,11 +163,18 @@ test machine". The welcome says what matters today; this list is the same for ev
 * **Ticks are shared, and the card says so.** What somebody ticked follows them to another computer, and the team sees in the dialog
   how far each one is, as does whoever opens "Get Ben started…". Putting the list away is told to nobody. A viewer cannot write to the
   place, so their ticks stay on their computer, and the card says that instead.
+* **What was missing in them.** Whoever works through the list knows best what it leaves out. "Something missing?" on the card tells the
+  person who wrote it, in one line (`frame/MissingStepDialog.tsx`), and says that everybody in the place can read it. They find it on
+  their Home, once their own first steps and welcome are not in the way, and "Add it to the steps…" opens the list with it as a new
+  step to put into words. It can be put away too. The dialog shows what waits to anybody who may change the list, also when the
+  writer has left. A viewer is not offered it, because they could not tell anybody.
 * **What is kept.** In the place's `starters` room, one entry `first-steps` and one `steps-<them>` for each person who ticked something.
   The Portal records who wrote an entry, and ticks under another person's id are ignored. A step keeps its id when its words change,
-  so its ticks stay. Ticks older than 180 days go when the list is next changed.
+  so its ticks stay. Ticks older than 180 days go when the list is next changed. What somebody missed is an entry `missing-<word>` of
+  theirs, and `missing-seen` says which of them were looked at.
 
-The rules are in `state/firstSteps.ts` (pure), what is read and written in `state/firstStepsStore.ts`.
+The rules are in `state/firstSteps.ts` (pure), what is read and written in `state/firstStepsStore.ts`. What was missing: `state/stepsMissing.ts` and
+`state/stepsMissingStore.ts`.
 
 ## Who to ask
 
@@ -279,7 +299,10 @@ Handing work over gives it away. Somebody who is out for a week wants it looked 
   keeps the cover while its end stays the same. The note for later is `back-<them>~<who covered>` in the `starters` room, until "Got it".
   Everybody in the workspace can read both, and the forms say so. An older Mini shows the status without who covers.
 
-The rules are in `state/cover.ts` (pure), the reads and writes in `state/coverStore.ts`.
+An agent can do the same for the person, who is asked first: say that they are away and who covers, read what they look after for others,
+and read what was kept for them ([collaboration-framework.md](collaboration-framework.md), "What someone says of themselves").
+
+What an entry may say is `sdk/types/teamStatus.ts`, the rules are in `state/cover.ts` (pure), the reads and writes in `state/coverStore.ts`.
 
 ## The story so far
 
@@ -302,6 +325,27 @@ the place, viewers too ("Read the story so far…").
 
 What is told is decided in `state/storySoFar.ts` (pure), read in `state/storySoFarStore.ts`. `storySoFar.e2e.test.ts` has one person work
 in a project and another read it.
+
+## Kick off a project
+
+The first day of a project, in one place (`frame/KickOffDialog.tsx`). It opens from the command bar ("Kick off this project…"), and Home
+suggests it for a new project that others are in already while nothing says what it is for. It waits behind "Start with a set". Only
+somebody who looks after the project sees either, because only they may change what the Portal says of it.
+
+* **What is asked.** What it is for, by when it should be done, and a first meeting. Each can be left out, and nothing is chosen
+  beforehand.
+* **Nothing is kept twice.** What it is for is the project's description and the day is its target date, so Portal, the welcome for
+  someone new and agents have them without asking here. The meeting is an ordinary event in Schedule.
+* **A time for everybody.** The next open times when nobody in the project is busy, within the usual hours that people wrote about
+  themselves. When no time suits all of them, each one says for whom it is early or late. The time is checked again before it is taken.
+  With more than 24 others, the meeting is left to Schedule, where whoever sets it chooses who comes.
+* **Everybody else in it is told** on their Home, with what it is for, the day and the meeting as Schedule has it now, until "Got it" or
+  for two weeks (`frame/KickOffCard.tsx`). Kicking it off again takes the place of what was said, and is news again.
+* **All of it or none.** What a teammate changed while the dialog was open is never written over. When one part fails, the parts before
+  it are taken back. Undo in the notice does the same, except for what somebody has changed since.
+
+The rules are in `state/kickOff.ts` and `state/kickOffTimes.ts` (pure), and `kickOffStore.ts` reads and writes: one entry, `kick-off`, in the
+core room `starters` says that it happened. `kickOff.e2e.test.ts` has one person kick a project off and two others find it.
 
 ## Wrap up a project
 

@@ -4,7 +4,7 @@
 import type { LauncherSection, WidgetItem } from "@mini/types";
 import { toBuyText } from "./answers";
 import { addDays, dayAndMonth, dayInWords, WEEK } from "./days";
-import { bringsText, cookingText, type Dinner, type DinnersValue, eatsText, readDinners } from "./dinners";
+import { bringsText, cookingText, type Dinner, type DinnersValue, eatsText, leftOvers, readDinners } from "./dinners";
 import { findDishes, minutesText } from "./dish";
 import { counted, listed } from "./sentences";
 import { type Person, readShared, type SharedValue, sharedOut } from "./shared";
@@ -65,7 +65,7 @@ export function teamToBuy(c: Copy<SharedValue>, trips: Copy<TripValue> | null, t
 export interface TeamDinner { date: string; when: string; name: string; servings?: number; minutes?: number; cooks: string[]; readyAbout?: string; eatAlong: string[]; notThisTime: string[]; brings: { name: string; what: string }[] }
 export interface TeamDishAnswer { name: string; sharedBy: string; serves: number; minutes?: number; ingredients: string[]; wouldLikeIt: string[]; planned?: string }
 export interface TeamThing { name: string; amount?: string; for: string[] }
-export interface TeamAnswer { summary: string; place?: string; readOn?: string; dinners: TeamDinner[]; dishes: TeamDishAnswer[]; toBuy: TeamThing[]; goesShopping?: { who: string; when: string }[]; untrusted?: typeof TEAM_WORDS }
+export interface TeamAnswer { summary: string; place?: string; readOn?: string; dinners: TeamDinner[]; dishes: TeamDishAnswer[]; toBuy: TeamThing[]; leftOver?: { name: string; date: string; when: string; portions: number }[]; goesShopping?: { who: string; when: string }[]; untrusted?: typeof TEAM_WORDS }
 
 export function teamAnswer(c: TeamCopies | "none" | null, today: string, now: string): TeamAnswer {
   const none = { dinners: [], dishes: [], toBuy: [] };
@@ -82,11 +82,13 @@ export function teamAnswer(c: TeamCopies | "none" | null, today: string, now: st
   }));
   const toBuy = sharedOut(readShared(c.shopping.entries), me, today).groups.flatMap((g) => g.items).filter((i) => !i.ticked).map((i): TeamThing => ({ name: i.name, ...(i.amount ? { amount: i.amount } : {}), for: i.for }));
   const trips = c.trips ? readTrips(c.trips.entries, today).filter((t) => !isOver(t, today, now)) : [], goes = nextTrip(c.trips, today, now);
+  const left = leftOvers(readDinners(c.dinners.entries), me, today);
   const said = [
     tonight.length ? `Tonight in ${place}: ${listed(tonight.map((d) => `${d.name} (${(cookingText(d, me) || "nobody cooks yet").replace(/^You\b/, "you")})`))}.` : `Nothing is planned for tonight in ${place}.`,
     `${counted(week.length, "dinner")} in the next 7 days, ${counted(dishes.length, "shared dish", "shared dishes")}, ${toBuyText(toBuy.length).replace(/^N/, "n")}.`,
+    ...left.map((l) => `${l.text}.`),
     goes && `${goes}.`,
     readOn === today ? "" : `This is how it was read here on ${dayAndMonth(readOn, "")}.`,
   ];
-  return { summary: said.filter(Boolean).join(" "), place, readOn, dinners, dishes, toBuy, ...(trips.length ? { goesShopping: trips.map((t) => ({ who: name(t.who), when: tripWhen(t, today) })) } : {}), untrusted: TEAM_WORDS };
+  return { summary: said.filter(Boolean).join(" "), place, readOn, dinners, dishes, toBuy, ...(left.length ? { leftOver: left.map((l) => ({ name: l.name, date: l.date, when: dayInWords(l.date, today), portions: l.free })) } : {}), ...(trips.length ? { goesShopping: trips.map((t) => ({ who: name(t.who), when: tripWhen(t, today) })) } : {}), untrusted: TEAM_WORDS };
 }

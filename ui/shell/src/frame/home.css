@@ -35,6 +35,7 @@
 .home-sec { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 .home-sec-head { display: flex; align-items: center; justify-content: space-between; min-height: var(--hit-sm); padding-inline: var(--sp-1); }
 .home-sec-title { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); letter-spacing: 0; color: var(--muted); }
+.home-sec-more { display: flex; flex-wrap: wrap; justify-content: flex-end; }
 .home-list { list-style: none; margin: 0; padding: 0; border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--home-edge); overflow: hidden; }
 .home-list > li { min-width: 0; }
 .home-list:not(.home-pairs) > li + li { border-top: var(--bw) solid var(--hair-0); }
@@ -85,7 +86,8 @@
 /* The proposals of other labs keep their own look and take the page's width. */
 .home :is(.season-card, .mise, .next-thing) { box-sizing: border-box; width: 100%; }
 /* The one suggestion lies along the page like its lists do: the words from the left edge, the answers at the end of the row. */
-.home :is(.season-card, .mise, .next-thing) { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--sp-4); row-gap: var(--sp-05); align-items: center; padding: var(--sp-3) var(--sp-4); text-align: start; }
+:where(.home) :is(.season-card, .mise, .next-thing) { display: grid; } /* weaker than the rules that keep a card waiting for its turn */
+.home :is(.season-card, .mise, .next-thing) { grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--sp-4); row-gap: var(--sp-05); align-items: center; padding: var(--sp-3) var(--sp-4); text-align: start; }
 .home .mise { grid-template-columns: auto minmax(0, 1fr) auto; }
 .home .mise-mini { grid-row: 1 / span 3; }
 .home .mise > :is(.mise-title, .mise-because, .mise-apps) { grid-column: 2; }
