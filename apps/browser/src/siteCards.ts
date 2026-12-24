@@ -38,6 +38,8 @@ export const siteCards = signal<SiteCards>(NO_CARDS);
 
 /** The card dialog has been asked for once, so its code is wanted (ui/Main.tsx). */
 export const cardShown = signal(false);
+/** Parts of a page are being picked for a card, or were once: the bar's code is wanted (ui/CardPartsBar.tsx). */
+export const cardPartsAsked = signal(false);
 
 /** "Live card…" was picked for a tab, in the sidebar's menu (sidebar.ts): the view that shows the tab opens the dialog (ui/Main.tsx). */
 export const cardEditAsked = signal<{ tabId: string; /** What the person said they want on it (core/cardWish.ts). */ want?: string; /** A card Mini suggested, to change before it is kept (cardOffer.ts). */ offer?: SiteCard } | null>(null);

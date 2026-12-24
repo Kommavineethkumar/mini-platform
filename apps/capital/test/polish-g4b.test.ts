@@ -15,7 +15,7 @@ describe("capital field styling", () => {
   });
   it("uses the kit label voice and the accent primary button", () => {
     expect(css).toMatch(/\nlabel \{[^}]*font-weight: (600|var\(--fw-semibold\)); color: var\(--ink\)/);
-    expect(css).toMatch(/button\.primary \{ background: var\(--accent-fill\)/);
+    expect(css).toMatch(/button\.primary \{ background: var\(--fill-sheen\), var\(--accent-fill\)/);
   });
   it("keeps typed text regular weight inside a bold label", () => {
     expect(css).toMatch(/font-weight: var\(--fw-regular, 400\)/);

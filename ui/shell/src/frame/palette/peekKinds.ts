@@ -4,7 +4,8 @@
 import type { ActionInfo } from "@mini/types";
 import { FILES_APP, type CrossHit, type CrossKind } from "../../state/crossSearch";
 import { EVENTS_LIST } from "../../state/crossSources";
-import { bytes } from "../../pages/common/format";
+import { bytes, plural } from "../../pages/common/format";
+import { LIST_ACTION, readEntries } from "./pathWalk";
 import { rangeSaid } from "./quickAdd";
 import { excerpt, fewBlocks, readable, typedWords, wordsOf, type PeekBlock } from "./peekText";
 
@@ -14,8 +15,9 @@ export type { PeekBlock } from "./peekText";
 export interface PeekWith { query: string; actions: readonly Pick<ActionInfo, "id" | "title">[] }
 
 export interface PeekSource {
-  /** The app's own read action. It is asked only while the catalog says it has no side effect. */
-  action: string;
+  /** The app's own read action. It is asked only while the catalog says it has no side effect. Absent: no app is asked, and what the
+   *  found row carries is all that is shown. */
+  action?: string;
   /** Which app answers, when it is not the one the thing was found by. */
   appId?: string;
   /** What to ask it for this thing. */
@@ -34,6 +36,7 @@ const about = (text: string): PeekBlock => ({ is: "about", text });
 
 const BLOCKS = 80;
 const FILE_LINES = 40;
+const FOLDER_ROWS = 14;
 /** Files looks for words in files up to 100 KB, so a file found by its words is always under this. */
 export const FILE_BYTES = 256_000;
 const TURNS = 6;
@@ -80,6 +83,20 @@ function fileBlocks(out: unknown, h: CrossHit, w: PeekWith): PeekBlock[] {
       return text.trim() ? excerpt(text, { line: h.line, query: w.query, most: FILE_LINES }) : [about("This file is empty.")];
     }
   }
+}
+
+/** The first of what is in a folder, folders first, and how much there is. Files leaves out what it hides. */
+function folderBlocks(out: unknown): PeekBlock[] {
+  const o = row(out);
+  if (!Array.isArray(o.entries)) return [];
+  const all = readEntries(out), dirs = all.filter((e) => e.dir).length, files = all.length - dirs;
+  if (!all.length) return [about("This folder is empty.")];
+  const more = all.length - FOLDER_ROWS;
+  return [
+    about(`${[dirs && plural(dirs, "folder"), files && plural(files, "file")].filter(Boolean).join(" and ")}.`),
+    ...all.slice(0, FOLDER_ROWS).map((e): PeekBlock => ({ is: "item", depth: 0, mark: "•", spans: [{ t: e.dir ? `${e.name}/` : e.name }] })),
+    ...(more > 0 ? [about(`And ${more} more.`)] : []),
+  ];
 }
 
 /** A board's date (2026-12-31) as a person says it. */
@@ -159,6 +176,12 @@ function recipeBlocks(out: unknown, h: CrossHit, w: PeekWith): PeekBlock[] {
   return [...steps, about(lead), ...readable(said).slice(0, BLOCKS)];
 }
 
+/** What a session came to, as its row in the sidebar says it. */
+const liveCarried = (h: CrossHit): PeekBlock[] => [
+  ...(h.about?.line ? [about(h.about.line)] : []),
+  ...(h.about?.points ?? []).map((t): PeekBlock => ({ is: "item", depth: 0, mark: "•", spans: [{ t }] })),
+];
+
 const readFile: PeekSource = {
   action: "files.read.v1",
   appId: FILES_APP,
@@ -172,20 +195,27 @@ export const PEEKS: Readonly<Partial<Record<CrossKind, PeekSource>>> = {
   note: { action: "notes.get.v1", input: (h) => ({ id: h.ref }), blocks: noteBlocks },
   file: readFile,
   recent: readFile,
+  folder: { action: LIST_ACTION, input: (h) => ({ path: h.ref }), blocks: folderBlocks },
   // A board has no read of one task: its list is asked for the title, and the task is taken by its id.
   task: { action: "teamboard.tasks.list.v1", input: (h) => ({ query: h.title, limit: 20 }), blocks: taskBlocks, carried: taskCarried },
   event: { action: EVENTS_LIST, input: (h) => ({ from: str(h.params?.day), to: str(h.params?.day), limit: 100 }), blocks: eventBlocks },
   chat: { action: "agent.conversations.read.v1", input: (h) => ({ id: h.ref, turns: true }), blocks: chatBlocks },
   recipe: { action: "recipes.list.v1", input: (h) => ({ q: h.title }), blocks: recipeBlocks },
+  // Creative offers no action that reads a session, so that no agent can use one: the row has it already.
+  live: { input: () => ({}), blocks: (_out, h) => liveCarried(h), carried: liveCarried },
 };
 
 /** What to ask for `h`, or null: no preview for its kind, nothing to name it by, private, or no installed app reads it without side effects. */
 export function peekAsk(h: CrossHit, actions: readonly ActionInfo[]): { action: string; input: Record<string, unknown> } | null {
   const s = PEEKS[h.kind];
   if (!s || !h.ref || (h as { private?: unknown }).private === true) return null;
+  if (!s.action) return null;
   const app = s.appId ?? h.appId;
   return actions.some((a) => a.id === s.action && a.appId === app && a.sideEffect === "none") ? { action: s.action, input: s.input(h) } : null;
 }
+
+/** Is `h` shown from what its row carries, with no app asked? */
+export const peekCarried = (h: CrossHit): boolean => !!PEEKS[h.kind] && !PEEKS[h.kind]?.action;
 
 /** The blocks for `h` from its app's answer, or from the row itself when there was none. Never throws: an answer in a shape that is not known shows nothing. */
 export function peekBlocks(h: CrossHit, out: unknown, w: PeekWith): PeekBlock[] {

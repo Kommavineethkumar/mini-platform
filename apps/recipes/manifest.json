@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.recipes",
   "name": "Recipes",
-  "version": "1.17.0",
+  "version": "1.21.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Reusable tasks for Notes, Browser, Terminal, Editor and the Board. Run one with a few inputs, or make it a routine that runs on a schedule while Mini is open. In a team workspace, share the ones that work well, add copies of your teammates’ suggest changes to theirs and share what a run made.",
+  "description": "Reusable tasks for Notes, Browser, Terminal, Editor and the Board. Run one with a few inputs, or make it a routine that runs on a schedule while Mini is open. In a team workspace, share the ones that work well, add copies of your teammates’, suggest changes to theirs, share what a run made and say who runs what.",
   "icon": "icon.svg",
   "category": "agent",
   "entry": {
@@ -202,6 +202,28 @@
           },
           "weekdays": {
             "type": "boolean"
+          },
+          "monthly": {
+            "type": "string",
+            "description": "Once a month at at: a date like 15 (the last day in shorter months), or last day, first monday, last friday, first working day, last working day."
+          },
+          "weeks": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 52,
+            "description": "Every N weeks at at, counted from the day from, on that weekday."
+          },
+          "from": {
+            "type": "string",
+            "description": "The day weeks counts from, like 2027-01-04."
+          },
+          "once": {
+            "type": "string",
+            "description": "One day like 2027-01-04, at at. The routine turns itself off after it ran."
+          },
+          "at": {
+            "type": "string",
+            "description": "Time of day like 09:00 for monthly, weeks and once. 09:00 if left out."
           },
           "cron": {
             "type": "string",
@@ -454,6 +476,10 @@
           "calendarRefresh": {
             "type": "boolean",
             "description": "Set by the host when it needs more future dates. Refreshes the schedule without running the routine."
+          },
+          "event": {
+            "type": "object",
+            "description": "Set by the host when files arrived in the folder the routine watches: which ones, by name, path and size. Taken only from the host."
           }
         },
         "required": [
@@ -951,7 +977,7 @@
     {
       "id": "recipes.routine.create.v1",
       "title": "Create a routine",
-      "description": "Schedules a routine. Give a recipeId to run a recipe, or a conversationId and prompt to send a heartbeat into a chat. Give exactly one of every, daily or cron, or triggerOnEvent alone for one that runs only when something happens. A routine made by the agent starts in Ask mode at most.",
+      "description": "Schedules a routine. Give a recipeId to run a recipe, or a conversationId and prompt to send a heartbeat into a chat. Give exactly one of every, daily, monthly, weeks, once or cron, or triggerOnEvent alone for one that runs only when something happens. A routine made by the agent starts in Ask mode at most.",
       "input": {
         "type": "object",
         "properties": {
@@ -998,6 +1024,28 @@
           "catchUp": {
             "type": "boolean",
             "description": "Run once after waking if a scheduled run was missed."
+          },
+          "monthly": {
+            "type": "string",
+            "description": "Once a month at at: a date like 15 (the last day in shorter months), or last day, first monday, last friday, first working day, last working day."
+          },
+          "weeks": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 52,
+            "description": "Every N weeks at at, counted from the day from, on that weekday."
+          },
+          "from": {
+            "type": "string",
+            "description": "The day weeks counts from, like 2027-01-04."
+          },
+          "once": {
+            "type": "string",
+            "description": "One day like 2027-01-04, at at. The routine turns itself off after it ran."
+          },
+          "at": {
+            "type": "string",
+            "description": "Time of day like 09:00 for monthly, weeks and once. 09:00 if left out."
           },
           "cron": {
             "type": "string"
@@ -1353,6 +1401,43 @@
       "timeoutMs": 600000
     },
     {
+      "id": "recipes.routine.again.v1",
+      "title": "Run a routine again on the same thing",
+      "description": "Runs a routine that starts when something happens once more on the file, event or download a kept run was for. Only for the person, from Mini or Recipes; never for an agent, a recipe's step or another app. Offered for a run that failed or was partly done, while its record still holds what it was for. It runs as one the event started: what the event said is quoted for the agent, which asks first.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The routine's id"
+          },
+          "runId": {
+            "type": "string",
+            "description": "The run in its history to do again"
+          }
+        },
+        "required": [
+          "id",
+          "runId"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "record": {
+            "type": "object",
+            "description": "The new run"
+          }
+        },
+        "required": [
+          "record"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "timeoutMs": 600000
+    },
+    {
       "id": "recipes.routine.delete.v1",
       "title": "Delete a routine",
       "description": "Removes a routine, its schedule and its run history. The routine is kept for 30 days so it can be put back.",
@@ -1487,6 +1572,57 @@
       "sideEffect": "local",
       "handler": "worker",
       "timeoutMs": 600000
+    },
+    {
+      "id": "recipes.events.wanted.v1",
+      "title": "List the events routines wait for",
+      "description": "The names of the events that routines which are on wait for, like browser.download.finished. An app asks this first, so it tells Recipes only what somebody asked for.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "events"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "recipes.routine.arm.v1",
+      "title": "Register a routine again",
+      "description": "Registers a saved routine with Mini's scheduler as it is, which changes nothing about the routine itself. Without an id it reads Schedule again for the routines that start before an event. Recipes and Mini call it themselves.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "armed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "armed"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
     },
     {
       "id": "recipes.note.run.v1",
@@ -2063,6 +2199,14 @@
       "reason": "Run your routines on time."
     },
     {
+      "id": "host.fs",
+      "roots": [
+        "${workspace}"
+      ],
+      "mode": "r",
+      "reason": "Notice when a file arrives in a folder you chose, in this workspace. Only names, sizes and times are read."
+    },
+    {
       "id": "shell.sidebar",
       "create": "New recipe",
       "reason": "Show your running and recently run recipes, and the ones you have not saved yet, in Mini's sidebar",
@@ -2130,6 +2274,13 @@
       "type": "boolean",
       "title": "Labs: Check a web page by itself",
       "description": "“Watch a web page” can be made a routine, so it opens the page at the times you choose and tells you what changed. It opens the page in a tab of its own in Browser, which has to be open. With this off, the recipe still checks a page when you press Run, and a routine you already made keeps running. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsWhen",
+      "type": "boolean",
+      "title": "Labs: Start a recipe from a file, an event or a download",
+      "description": "Besides what happens in an app, a routine can start when a file arrives in a folder, before an event on your Schedule or when a download finishes. Try it first to see what would have started it, and every run says why it started. It works while Mini is open. Turned off, the routines you made keep working. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

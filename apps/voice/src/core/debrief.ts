@@ -47,6 +47,12 @@ const SENSITIVE: RegExp[] = [
   /\b[A-Za-z0-9_-]{28,}\b/,
 ];
 export const looksSensitive = (text: string) => SENSITIVE.some((r) => r.test(text));
+/** Why these words may not go to the team, for the person, or null. Nothing is cut or taken out on the way: what goes is what was on screen. */
+export function wordsProblem(texts: readonly string[], most: number): string | null {
+  const over = Math.max(...texts.map((t) => t.length)) - most;
+  if (over > 0) return `This is ${over} ${over === 1 ? "character" : "characters"} too long. Make it shorter first.`;
+  return texts.some(looksSensitive) ? "Something in this looks like a secret, a number or a contact detail. Take it out first." : null;
+}
 
 // ------------------------------------------------------------------ transcript → draft
 

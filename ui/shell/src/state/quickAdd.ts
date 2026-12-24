@@ -34,7 +34,8 @@ export type QuickRepeat = { every: string } | { daily: string };
 /** `minutes`: a timer, which is that long from the moment it is started, to the second. */
 export interface QuickReminder { kind: "reminder"; title: string; at: number; needsTime: boolean; repeat: QuickRepeat | null; notes: string[]; minutes?: number }
 /** `due`: the start of that day. */
-export interface QuickTask { kind: "task"; title: string; due: number | null; notes: string[] }
+/** `who`: the teammate it is for (frame/palette/people.ts). */
+export interface QuickTask { kind: "task"; title: string; due: number | null; notes: string[]; who?: { id: string; name: string } }
 export interface QuickFocus { kind: "focus"; title: string; minutes: number; notes: string[] }
 export type QuickAdd = QuickEvent | QuickReminder | QuickTask | QuickFocus;
 

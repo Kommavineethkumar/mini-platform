@@ -25,3 +25,5 @@
 .ed .ed-places .ed-lastrun-next span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ed .ed-places svg { flex: none; }
 @media (max-width: 760px) { .ed .status:has(.ed-places) .sb:is(.lines, .pick, .lang) { display: none; } }
+/* Beside the branch there is less room still. */
+@media (max-width: 900px) { .ed .status:has(.ed-places):has(.ed-branch) .sb:is(.lines, .pick, .lang) { display: none; } }

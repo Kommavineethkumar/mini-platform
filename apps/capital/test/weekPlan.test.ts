@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { Row } from "../src/core";
-import { firstWeekday, slotOn, weekOf, weekWords } from "../src/weekPlan";
+import { firstWeekday, slotOn, weekName, weekOf, weekRange, weekWords } from "../src/weekPlan";
 
 const row = (id: string, date: string, startTime: string, status = "planned"): Row => ({ id, date, startTime, status, intention: id });
 const THU = "2026-12-24", at = (h: number, m = 0) => new Date(2026, 11, 24, h, m);
@@ -28,4 +28,10 @@ it("keeps an hour's own time on another day where that is free, else takes the f
 
 it("starts the week on Monday where the device does not say", () => {
   expect(firstWeekday("not a language!")).toBe(1);
+});
+
+it("names a week by how far it is from this one", () => {
+  expect([-3, -1, 0, 1, 2].map(weekName)).toEqual(["3 weeks ago", "Last week", "This week", "Next week", "In 2 weeks"]);
+  expect(weekRange(weekOf([], THU, 1), THU)).toMatch(/^Dec 21\s?–\s?27$/);
+  expect(weekRange(weekOf([], "2025-06-12", 1), THU)).toContain("2025");
 });

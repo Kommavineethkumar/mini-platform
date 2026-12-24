@@ -614,3 +614,32 @@ it("rechecks a reviewed Files save after the safety checkpoint", async () => {
   expect(files.get(path)?.content).toBe("version C");
   expect(calls.some(c => c.op === "write")).toBe(false);
 });
+
+describe("searching by when a file was changed", () => {
+  const tree = async () => {
+    const f = fakeCtx({ "old.txt": "budget", "docs/plan.md": "the budget", "docs/deck.pdf": "x", ".hidden": "x" });
+    const base = f.ctx.cap.bind(f.ctx), times: Record<string, number> = { "old.txt": 100, "plan.md": 2_000, "deck.pdf": 3_000, ".hidden": 2_500 };
+    f.ctx.cap = async <T>(capability: string, op: string, args?: unknown) => {
+      const out = await base<T>(capability, op, args);
+      if (op !== "list") return out;
+      const stamp = (e: { name: string }) => ({ ...e, mtime: times[e.name] ?? 100 });
+      return (Array.isArray(out) ? out.map(stamp) : { ...out, entries: (out as { entries: { name: string }[] }).entries.map(stamp) }) as T;
+    };
+    return f.ctx;
+  };
+  it("lists what was changed in that time, newest first, with no words needed", async () => {
+    const found = await worker["files.search.v1"]({ query: "", since: 1_000, until: 3_000 }, await tree());
+    expect(found.results.map(r => [r.path, r.mtime])).toEqual([["docs/deck.pdf", 3_000], ["docs/plan.md", 2_000]]);
+  });
+  it("keeps to the words as well, and to the edges of the time", async () => {
+    const ctx = await tree();
+    expect((await worker["files.search.v1"]({ query: "budget", since: 1_000 }, ctx)).results.map(r => [r.path, r.match, r.mtime])).toEqual([["docs/plan.md", "text", 2_000]]);
+    expect((await worker["files.search.v1"]({ query: "", until: 1_999 }, ctx)).results.map(r => r.path)).toEqual(["old.txt"]);
+  });
+  it("still needs words without a time, says no time then, and refuses a time that is none", async () => {
+    const ctx = await tree();
+    await expect(worker["files.search.v1"]({ query: " " }, ctx)).rejects.toThrow(/Enter a file name/);
+    expect((await worker["files.search.v1"]({ query: "plan" }, ctx)).results[0]).not.toHaveProperty("mtime");
+    await expect(worker["files.search.v1"]({ query: "", since: "monday" as never }, ctx)).rejects.toThrow(/"since" must be a time/);
+  });
+});

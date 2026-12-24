@@ -1,0 +1,98 @@
+/* Draw together (Labs, ink.ts): sketches on cards, live strokes from others, the pad and the sketch-a-card ghosts.
+   Every ink is a theme colour, so a sketch reads the same in light and dark. A marker is broad and see-through and sits
+   under the pen lines. Under reduced motion the wet-ink beat and the ghosts' breathing are still. */
+
+/* ---------------------------------------------------------------- inks */
+.ink-graphite { --ink-c: var(--ink); }
+.ink-blue { --ink-c: var(--progress); }
+.ink-coral { --ink-c: var(--agent); }
+.ink-green { --ink-c: var(--ok); }
+.ink-pink { --ink-c: var(--mark); }
+.ink-pen { fill: var(--ink-c); stroke: none; }
+.ink-marker { fill: none; stroke: var(--ink-c); stroke-width: 30; stroke-linecap: round; stroke-linejoin: round; opacity: .28; }
+.ink-pen.ink-live { opacity: .9; }
+.ink-marker.ink-live { opacity: .24; }
+/* A stroke that just came in settles for a beat, like ink drying: a soft glow, then itself. */
+.ink-wet { animation: ink-dry 900ms var(--ease, ease-out) both; } /* style-ok: ink takes a slow beat to dry, longer than any interface move */
+@keyframes ink-dry { from { filter: drop-shadow(0 0 3px var(--ink-c)); } to { filter: none; } } /* style-ok: a glow on fresh ink, not an elevation shadow */
+.ink-glyph { flex: none; }
+
+/* ---------------------------------------------------------------- the pad */
+.ink-dialog .db { padding-top: var(--sp-2); }
+.ink-pad { display: grid; gap: var(--sp-3); }
+.ink-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
+.ink-group { display: inline-flex; margin: 0; min-width: 0; border: 0; align-items: center; gap: var(--sp-05); padding: var(--sp-05); border-radius: var(--r-pill); background: var(--sunk, var(--hover)); transition: opacity var(--dur-fast) var(--ease); }
+.ink-group[data-off] { opacity: .55; }
+.ink-tool, .ink-swatch, .ink-width {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-1); min-width: 32px; min-height: 30px; padding: 0 var(--sp-2);
+  border: 0; border-radius: var(--r-pill); background: transparent; color: var(--ink2); font: inherit; font-size: var(--fs-sm); cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+}
+.ink-tool[aria-pressed="true"], .ink-width[aria-pressed="true"] { background: var(--raised); color: var(--ink); box-shadow: var(--shadow-1, 0 1px 2px rgba(0,0,0,.12)); }
+.ink-tool:focus-visible, .ink-swatch:focus-visible, .ink-width:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.ink-tool:active, .ink-swatch:active, .ink-width:active { transform: scale(.94); }
+.ink-swatch { min-width: 30px; padding: 0; }
+.ink-swatch > i { width: 16px; height: 16px; border-radius: var(--r-pill); background: var(--ink-c); transition: transform var(--dur-fast) var(--ease); }
+.ink-width > i { width: var(--d); height: var(--d); border-radius: var(--r-pill); background: currentColor; }
+/* The chosen ink is ringed and a little larger: shape, not only colour, says which. */
+.ink-swatch[aria-pressed="true"] > i { transform: scale(1.18); box-shadow: 0 0 0 2px var(--raised), 0 0 0 3.5px var(--ink-c); } /* style-ok: a ring marking the chosen ink, not an elevation shadow */
+.ink-paper {
+  position: relative; aspect-ratio: 5 / 3; border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden;
+  background-color: var(--raised);
+  background-image: radial-gradient(circle, var(--line) 1px, transparent 1.2px);
+  background-size: 24px 24px; background-position: 12px 12px;
+}
+.ink-paper[data-tool="pen"], .ink-paper[data-tool="marker"] { cursor: crosshair; }
+.ink-paper[data-tool="eraser"] { cursor: cell; }
+.ink-surface { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; user-select: none; -webkit-user-select: none; }
+.ink-hint { position: absolute; inset: 0; margin: 0; display: flex; align-items: center; justify-content: center; gap: var(--sp-1); color: var(--muted); font-size: var(--fs-sm); pointer-events: none; animation: ink-hint-in var(--dur-slow) var(--ease) var(--dur-slow) both; }
+@keyframes ink-hint-in { from { opacity: 0; transform: translateY(4px); } }
+.ink-caption { width: 100%; }
+
+
+/* ---------------------------------------------------------------- on a card */
+.creative-app .card-ink {
+  position: relative; display: block; width: 100%; margin: 0 0 var(--sp-1); padding: var(--sp-1);
+  border: 0; border-radius: var(--r-sm); background: transparent; color: inherit; cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease);
+}
+.creative-app button.card-ink:hover { background: var(--hover); }
+.creative-app button.card-ink:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.creative-app .card-ink .ink-svg { display: block; width: 100%; height: auto; max-height: 168px; overflow: visible; }
+/* Someone is drawing here now: a soft ring in the card's own colour says so without moving anything. */
+.creative-app .card-ink[data-drawing] { background: var(--hover); }
+
+/* The nib: a dot in the person's colour where their pen is, and their first name beside it. */
+.creative-app .ink-nib { position: absolute; pointer-events: none; transform: translate(-50%, -50%); display: flex; align-items: center; gap: var(--sp-1); transition: left var(--dur-base) linear, top var(--dur-base) linear; }
+.creative-app .ink-nib > i { width: 8px; height: 8px; border-radius: var(--r-pill); background: var(--peer, var(--agent)); box-shadow: 0 0 0 2px var(--ground); } /* style-ok: a ring around a person's dot, not an elevation shadow */
+.creative-app .ink-nib > b { padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--peer, var(--agent)); color: var(--on-peer, #fff); font-size: var(--fs-meta); font-weight: var(--fw-medium); white-space: nowrap; transform: translate(4px, -8px); }
+
+/* ---------------------------------------------------------------- Sketch, beside a lane's add field */
+.creative-app .ink-sketch-btn {
+  display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; min-height: 28px; padding: 0 var(--sp-2);
+  border: 1px solid var(--line); border-radius: var(--r-pill); background: var(--raised); color: var(--ink2); font: inherit; font-size: var(--fs-sm); cursor: pointer;
+  transition: color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+.creative-app .ink-sketch-btn:hover { color: var(--ink); border-color: var(--ink2); }
+.creative-app .ink-sketch-btn:hover .ink-glyph { animation: ink-wiggle var(--dur-loop-fast) var(--ease) 1; }
+.creative-app .ink-sketch-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+@keyframes ink-wiggle { 30% { transform: rotate(-12deg); } 60% { transform: rotate(8deg); } }
+
+/* ---------------------------------------------------------------- a card being sketched by someone else */
+.creative-app .ink-ghosts { display: grid; gap: var(--sp-2); margin-top: var(--sp-2); }
+.creative-app .ink-ghost {
+  position: relative; padding: var(--sp-2); border: 1.5px dashed var(--peer, var(--line)); border-radius: var(--r-md);
+  background: var(--raised); opacity: .82; animation: ink-ghost-in var(--dur-slow) var(--ease) both, ink-breathe var(--dur-loop-slow) var(--ease) var(--dur-slow) infinite alternate;
+}
+.creative-app .ink-ghost[data-gone] { animation: ink-ghost-out 700ms var(--ease) both; } /* style-ok: matches GHOST_FADE_MS in ink.ts, how long a stopped sketch lingers */
+.creative-app .ink-ghost .ink-svg { display: block; width: 100%; height: auto; max-height: 120px; }
+.creative-app .ink-ghost-who { display: flex; align-items: center; gap: var(--sp-1); margin-top: var(--sp-1); color: var(--muted); font-size: var(--fs-sm); }
+.creative-app .ink-ghost-who > i { width: 6px; height: 6px; border-radius: var(--r-pill); background: var(--peer, var(--agent)); }
+@keyframes ink-ghost-in { from { opacity: 0; transform: translateY(6px) scale(.98); } }
+@keyframes ink-ghost-out { to { opacity: 0; transform: scale(.97); } }
+@keyframes ink-breathe { to { opacity: .62; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .ink-wet, .creative-app .ink-ghost, .creative-app .ink-ghost[data-gone], .creative-app .ink-sketch-btn:hover .ink-glyph, .ink-hint { animation: none; }
+  .creative-app .ink-nib { transition: none; }
+}

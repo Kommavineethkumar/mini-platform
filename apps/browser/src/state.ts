@@ -11,7 +11,9 @@ import { DEFAULT_SETTINGS, KV, type BookmarksState, type HistoryEntry, type Sear
 import { isInternal, isWebUrl, parseCustomSearch, parseInput, parseUrl, searchName } from "./core/url";
 import { loadIcons } from "./icons";
 import { loadAskedFrom, loadDownloads, loadSitePerms, quietToast } from "./live";
+import { forgetProjectTabs } from "./projectTabs";
 import { mini, ready as miniReady, standalone, viewInstance, viewParams } from "./mini";
+import { forgetTrailSince, forgetTrailVisits, forgetTrails, noteTrailVisit, restoreTrail, type TrailTaken } from "./projectTrail";
 import { loadThumbs } from "./thumbs";
 
 export const instanceId = viewInstance;
@@ -64,6 +66,7 @@ export function readSettings(raw: Record<string, unknown> | undefined): Settings
   if (typeof raw.labsDesignPick === "boolean") s.labsDesignPick = raw.labsDesignPick;
   if (typeof raw.labsPractice === "boolean") s.labsPractice = raw.labsPractice;
   if (typeof raw.labsMarkup === "boolean") s.labsMarkup = raw.labsMarkup;
+  if (typeof raw.labsCollect === "boolean") s.labsCollect = raw.labsCollect;
   if (typeof raw.labsGuide === "boolean") s.labsGuide = raw.labsGuide;
   if (typeof raw.labsFrameRefused === "boolean") s.labsFrameRefused = raw.labsFrameRefused;
   if (typeof raw.labsPageChecks === "boolean") s.labsPageChecks = raw.labsPageChecks;
@@ -72,6 +75,9 @@ export function readSettings(raw: Record<string, unknown> | undefined): Settings
   if (typeof raw.labsTranslate === "boolean") s.labsTranslate = raw.labsTranslate;
   if (typeof raw.translateTo === "string") s.translateTo = raw.translateTo.trim().slice(0, 20);
   if (typeof raw.labsComparePages === "boolean") s.labsComparePages = raw.labsComparePages;
+  if (typeof raw.labsNotices === "boolean") s.labsNotices = raw.labsNotices;
+  if (typeof raw.labsDarkPages === "boolean") s.labsDarkPages = raw.labsDarkPages;
+  if (typeof raw.labsDetails === "boolean") s.labsDetails = raw.labsDetails;
   return s;
 }
 
@@ -406,6 +412,7 @@ export function noteVisit(tab: Tab, url: string, title?: string) {
   historyWorkspace();
   const v: PendingVisit = { url, title: title && historyTitle(title), at: Date.now(), ...visitOwner(tab) };
   unsavedVisits.push(v); pendingVisits.push(v);
+  noteTrailVisit(tab, tabs.peek().tabs, url, v.at);
   // One immediate save per burst. Otherwise a failed batch retries once per visit before backoff starts.
   if (!visitSaveQueued) {
     visitSaveQueued = true;
@@ -620,7 +627,8 @@ function requireHistoryWorkspace(workspace: string | undefined) {
 
 /**
  * Delete browsing data from the Browser: with no `pred`, everything here and on the host (the same as Settings, Privacy and
- * data, Delete Browsing Data); with one, the matching entries of the Browser's own list and the host's rows with those ids.
+ * data, Delete Browsing Data); with one, the matching entries of the Browser's own list and the host's rows with those ids. The
+ * notes of which pages belong to a project (projectTrail.ts) lose the same pages.
  */
 export function clearHistory(pred?: (h: HistoryEntry) => boolean) {
   const workspace = historyWorkspace();
@@ -638,13 +646,16 @@ export function clearHistory(pred?: (h: HistoryEntry) => boolean) {
     await mini.kv.set(KV.history, next, workspace);
     requireHistoryWorkspace(workspace);
     history.value = next;
+    // What is kept of a project's closed pages is history too (projectTabs.ts).
+    await forgetProjectTabs((r) => !pred || pred({ url: r.url, title: r.title, visitedAt: r.closedAt, ...(r.profile ? { profile: r.profile } : {}) } as HistoryEntry));
     if (!pred) {
+      const forgotten = await forgetTrails().then(() => true, () => false);
       try {
         await mini.request("POST", "/api/v1/data/clear-browsing", {});
         requireHistoryWorkspace(workspace);
         hostHistoryRead++;
         hostHistory.value = [];
-        return true;
+        return forgotten;
       } catch { return false; }
     }
     const gone = hostHistory.value.filter((h) => !!h.id && pred(h));
@@ -673,7 +684,9 @@ export function clearHistory(pred?: (h: HistoryEntry) => boolean) {
       hostHistoryRead++;
       hostHistory.value = hostHistory.value.filter((h) => !h.id || !deletedIds.has(h.id));
     }
-    return ok;
+    const left = hostHistory.peek();
+    const forgotten = await forgetTrailVisits([...cur.filter(pred), ...gone], next, left).then(() => true, () => false);
+    return ok && forgotten;
   });
 }
 
@@ -684,6 +697,8 @@ export interface RangeClear {
   removed: HistoryEntry[];
   /** Rows the host deleted from its sealed history (null: it did not say). Those cannot come back. */
   host: number | null;
+  /** What went from the projects' notes with it (projectTrail.ts), for the same Undo. */
+  trail?: TrailTaken;
 }
 
 /**
@@ -705,18 +720,21 @@ export function clearHistorySince(since: number): Promise<RangeClear> {
     if (removed.length) await mini.kv.set(KV.history, next, workspace);
     requireHistoryWorkspace(workspace);
     history.value = next;
+    let trail: TrailTaken | undefined;
+    try { trail = await forgetTrailSince(since); } catch { /* said with the answer below */ }
+    await forgetProjectTabs((r) => r.closedAt >= since);
     try {
       const r = await mini.request<{ host?: unknown }>("POST", "/api/v1/data/clear-browsing", { since });
       requireHistoryWorkspace(workspace);
       hostHistoryRead++;
       hostHistory.value = hostHistory.value.filter((h) => h.visitedAt < since);
-      return { ok: true, removed, host: typeof r?.host === "number" ? r.host : null };
+      return { ok: !!trail, removed, host: typeof r?.host === "number" ? r.host : null, ...(trail?.size ? { trail } : {}) };
     } catch { return { ok: false, removed, host: null }; }
   });
 }
 
 /** Undo of a range deletion that touched only the Browser's own list: those entries go back where they were. */
-export function restoreHistory(back: HistoryEntry[], workspace = mini.context?.workspace): Promise<void> {
+export function restoreHistory(back: HistoryEntry[], workspace = mini.context?.workspace, trail?: TrailTaken): Promise<void> {
   return enqueueHistory(async () => {
     requireHistoryWorkspace(workspace);
     const cur = readHistory(await mini.kv.get<unknown>(KV.history, workspace));
@@ -724,6 +742,7 @@ export function restoreHistory(back: HistoryEntry[], workspace = mini.context?.w
     const next = historyWindow(restoreEntries(cur, back));
     await mini.kv.set(KV.history, next, workspace);
     if (mini.context?.workspace === workspace) history.value = next;
+    if (trail) await restoreTrail(trail).catch(() => { /* the visits are back; which project they were in is not worth an error */ });
   });
 }
 

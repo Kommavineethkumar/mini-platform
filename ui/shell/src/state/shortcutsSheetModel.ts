@@ -46,7 +46,7 @@ export interface SheetInput {
 /** The hand-written groups that are the registry's groups under another name. */
 const HAND_GROUP: Readonly<Record<string, string>> = { General: "The bar and Mini", Workspace: "Workspaces" };
 /** The sheet's order: the registry's groups, with the palette's keys and the pane keys beside their neighbours. App names follow. */
-export const SHEET_ORDER: readonly string[] = ["The bar and Mini", "Palette", "Layout", "Panes", "Arrange", "Workspaces", "Windows", "Voice and Lasso", "More"];
+export const SHEET_ORDER: readonly string[] = ["The bar and Mini", "Palette", "Layout", "Panes", "Arrange", "Workspaces", "Windows", "Voice and page selection", "More"];
 
 /** The sheet's groups: every command with a key (or a default key taken away), then the hand-written rows no command covers. */
 export function buildSheet(input: SheetInput): SheetGroup[] {

@@ -49,6 +49,10 @@ export function dateText(day: string, today: string): string {
   const [y, m, d] = parts(day);
   return Math.abs(daysBetween(day, today)) > 300 ? `${d} ${SHORT[m - 1]} ${y}` : `${d} ${SHORT[m - 1]}`;
 }
+/** "Mon 28 Dec". */
+export function weekdayDate(day: string): string { const [y, m, d] = parts(day); return `${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][new Date(Date.UTC(y, m - 1, d)).getUTCDay()]} ${d} ${SHORT[m - 1]}`; }
+/** A sentence with its short dates written out, for a screen reader: "last done 2 November". */
+export const spokenDates = (text: string): string => text.replace(/\b(\d{1,2} )([A-Z][a-z]{2})\b/g, (all, day: string, short: string) => { const m = MONTHS[SHORT.indexOf(short)]; return m ? day + m : all; });
 /** "2 November 2026". */
 export function fullDate(day: string): string { const [y, m, d] = parts(day); return `${d} ${MONTHS[m - 1]} ${y}`; }
 

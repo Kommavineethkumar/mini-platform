@@ -102,6 +102,7 @@ it("the first goal, by keyboard: words, a number to reach that is read back, a d
   expect(document.activeElement).toBe(field("target"));
   await type("target", "20"); await type("unit", "customers");
   expect(sheet()?.textContent).toContain("Reads “0 of 20 customers”.");
+  await type("at", "32"); expect(sheet()?.textContent).toContain("Reads “32 customers, goal 20”.");
   await type("at", "20"); await press("Add");
   expect(alert()).toBe("It is there already. Choose another number to reach.");
   await type("at", "11"); await type("day", "2026-01-13"); await press("Add");
@@ -285,9 +286,9 @@ it("reached, and past it: marked, in sight for its day, then folded away; kept i
 it("fewer is better when it starts above: One less, and no number runs below what was typed", async () => {
   goal("a", { title: "Open bugs", target: 0, at: 2_000 });
   await mount();
-  await one("Open bugs", "One less"); expect(where("Open bugs")).toBe("1 of 0");
+  await one("Open bugs", "One less"); expect(where("Open bugs")).toBe("1 now, goal 0");
   await one("Open bugs", "One less"); await one("Open bugs", "One less");
-  expect(where("Open bugs")).toBe("-1 of 0 Reached, and 1 past it");
+  expect(where("Open bugs")).toBe("-1 now, goal 0 Reached, and 1 past it");
 });
 
 it("changing the words says who had them last; what somebody made of it meanwhile is not written over unseen", async () => {
@@ -300,8 +301,10 @@ it("changing the words says who had them last; what somebody made of it meanwhil
   await now(() => room.put("goal.a", { ...newGoal({ title: "People interviewed", target: 20_000, at: 11_000 }, "Asha", 1), did: "changed" }));
   await press("Save");
   expect(alert()).toBe("Asha just changed this goal: “People interviewed”, 12 of 20. Save again to use yours.");
+  // Only the number was typed here: her words stay, and saving again does not put the old ones back.
+  expect([field("title").value, field("target").value, field("unit").value, field("day").value]).toEqual(["People interviewed", "25", "", ""]);
   await press("Save");
-  expect(where("Customers interviewed")).toBe("12 of 25 customers"); // where it is stays
+  expect(where("People interviewed")).toBe("12 of 25"); // where it is stays
   await press("Undo");
   expect([where("People interviewed"), toast()]).toEqual(["12 of 20", "People interviewed is as it was."]);
   const n = room.writes.length;
@@ -395,8 +398,23 @@ it("what never reached the team is said once, and a new goal's words wait for th
   await press("Cancel");
   await now(() => { interviews(); room.kept = [{ op: "set", id: "step.a.x", value: { d: 1000, name: "Ben" } }]; room.say("unsent"); });
   expect(toast()).toBe("Some of what you did on the team's goals did not reach your team. Look at the numbers again.");
-  await now(() => room.say("conflict", { id: nowId("a"), theirs: {} }));
+});
+
+it("what was done offline and refused later is said by why: hers was kept, it is gone, or it never went and its words are back", async () => {
+  interviews();
+  await mount();
+  const refused = (id: string, code: string, value: unknown = {}) => now(() => room.say("refused", { writes: [{ id, op: "set", value, code, at: 1 }], message: "" }));
+  await refused(nowId("a"), "conflict");
   expect(toast()).toBe("Someone else set “Customers interviewed” while you were offline, so theirs was kept. Look whether it is still right.");
+  await refused("goal.a", "conflict");
+  expect(toast()).toBe("Someone else changed the same goal while you were offline, so theirs was kept.");
+  await now(() => room.put("goal.a", { ...newGoal({ title: "Customers interviewed" }, "Asha", 1), gone: true }));
+  await refused("goal.a", "conflict");
+  expect(toast()).toBe("Someone else removed a goal you changed while you were offline.");
+  await refused("goal.x", "collab_forbidden", newGoal({ title: "Talks", target: 2_500 }, "Ben", 1));
+  expect(toast()).toBe("“Talks” did not reach your team. Its words are kept for when you add a goal again.");
+  await press("More for Team today"); await item("Add a goal for the team…");
+  expect(field("title").value).toBe("Talks");
 });
 
 it("another workspace: the sheet closes, nothing is written there, and Undo is not made there", async () => {

@@ -10,6 +10,8 @@ import { asking, offers, putAway, runAll, runCheck, stopRun, takeRepair, type As
 import { Dock } from "./Dock";
 import { beginRecording } from "./PageCheck";
 import { PlainSteps, RanSteps } from "./StepList";
+import { canAddAnother, TaskDialog, TaskLine } from "./TaskViews";
+import { askTask, taskAsk, whenSaid } from "../task";
 import { canOfferLogin } from "../../core/loginOffer";
 import { hostOf } from "../../core/url";
 import { quietToast } from "../../live";
@@ -103,9 +105,10 @@ export function ListPanel() {
 /** Which check opens ready to edit: "Edit steps" from the list. */
 let editing: string | null = null;
 
-function CheckItems({ check: c, put, onName, onEdit }: { check: PageCheck; put(fn: () => void): () => void; onName(): void; onEdit(): void }) {
+function CheckItems({ check: c, put, onName, onEdit, onTask }: { check: PageCheck; put(fn: () => void): () => void; onName(): void; onEdit(): void; onTask?: () => void }) {
   return <>
     <MenuItem icon="window" disabled={!!whyNot(activeTab.value)} onClick={put(() => run(c.id, { here: true }))}>Run in this tab</MenuItem>
+    {onTask && <MenuItem icon="kanban" onClick={put(onTask)}>Add another task…</MenuItem>}
     <MenuSep />
     <MenuItem icon="edit" onClick={put(onName)}>Rename…</MenuItem>
     <MenuItem icon="list" onClick={put(onEdit)}>Edit steps</MenuItem>
@@ -147,7 +150,7 @@ export function CheckPanel({ id }: { id: string }) {
   return (
     <Dock label={c.name} title={c.name} sub={`${startHost(c)}${startHost(c) ? " · " : ""}${stepsSaid(c)}`} onBack={toList} onClose={close}
       actions={edit ? <Button size="sm" kind="primary" onClick={() => setEdit(false)}>Done</Button> : <>
-        {last && <Button size="sm" kind="ghost" icon="copy" onClick={() => void copyAndToast(reportText(c.name, last, new Date(last.at).toLocaleString([], { dateStyle: "long", timeStyle: "short" }), callsOf(id, last)?.failed), "Report copied", "Couldn't copy the report")}>Copy report</Button>}
+        {last && <Button size="sm" kind="ghost" icon="copy" onClick={() => void copyAndToast(reportText(c.name, last, whenSaid(last.at), { calls: callsOf(id, last)?.failed }), "Report copied", "Couldn't copy the report")}>Copy report</Button>}
         <Button size="sm" kind="primary" icon="play" onClick={() => start()}>Run</Button>
         <IconButton icon="more" label="More" haspopup="menu" active={!!menu} onClick={(e) => setMenu(anchorBelow(e.currentTarget as Element, 220))} />
       </>}>
@@ -168,8 +171,9 @@ export function CheckPanel({ id }: { id: string }) {
         {r && last && !edit && <Result id={id} runs={r} last={last} />}
         {edit && c.blanks.length > 0 && <BlankDefaults check={c} />}
       </div>
-      {menu && <Popup label={`More for ${c.name}`} x={menu.x} y={menu.y} width={220} onClose={() => setMenu(null)}><CheckItems check={c} put={put} onName={() => setNaming(true)} onEdit={() => setEdit(true)} /></Popup>}
+      {menu && <Popup label={`More for ${c.name}`} x={menu.x} y={menu.y} width={220} onClose={() => setMenu(null)}><CheckItems check={c} put={put} onName={() => setNaming(true)} onEdit={() => setEdit(true)} onTask={!edit && canAddAnother(id) ? () => void askTask(id) : undefined} /></Popup>}
       {naming && <NameDialog check={c} onClose={() => setNaming(false)} />}
+      {taskAsk.value?.checkId === id && <TaskDialog key={taskAsk.value.last.at} a={taskAsk.value} />}
     </Dock>
   );
 }
@@ -237,6 +241,7 @@ function Result({ id, runs: r, last }: { id: string; runs: CheckRuns; last: Last
         <p class="pc-note">{wgAgo(last.at)}</p>
       </div>
       <RunCallsNote id={id} last={last} />
+      <TaskLine id={id} last={last} />
       {!last.ok && narrower > 0 && <p class="pc-note">The page was {narrower} px wide when this was recorded and {last.width} px in this run. Some pages show other controls at another width.</p>}
       {src && <button type="button" class="pc-shot" aria-label="Show the picture larger" onClick={() => setBig(true)}><img src={src} alt={`The page at step ${failed}, where the check failed`} /></button>}
       {last.errors.length > 0 && <div><h3 class="pc-h">Errors the page reported</h3><ul class="pc-errors">{last.errors.map((e, i) => <li key={i}>{e}</li>)}</ul></div>}

@@ -1,7 +1,8 @@
 import { DEFAULT_SHORTCUT, readShortcut } from "@mini/sdk/shortcut";
+import { KEEP_COUNTS } from "./recent";
 import type { VoiceSettings } from "./types";
 
-export const DEFAULTS: VoiceSettings = { shortcut: DEFAULT_SHORTCUT, wake: "listen", afterReply: "close", autoSend: true, inputDevice: "", provider: "", language: "", speakReplies: true, speakProvider: "", voice: "", rate: 1, narrate: true, narration: "line", labsNarrateSteps: false, noiseGate: true, keepRecent: true };
+export const DEFAULTS: VoiceSettings = { shortcut: DEFAULT_SHORTCUT, wake: "listen", afterReply: "close", autoSend: true, inputDevice: "", provider: "", language: "", speakReplies: true, speakProvider: "", voice: "", rate: 1, narrate: true, narration: "line", labsNarrateSteps: false, noiseGate: true, keepRecent: true, keepCount: 5 };
 
 const str = (v: unknown, d: string, max = 200) => (typeof v === "string" ? v.slice(0, max) : d);
 
@@ -27,6 +28,7 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): V
     labsNarrateSteps: typeof r.labsNarrateSteps === "boolean" ? r.labsNarrateSteps : DEFAULTS.labsNarrateSteps,
     noiseGate: typeof r.noiseGate === "boolean" ? r.noiseGate : DEFAULTS.noiseGate,
     keepRecent: typeof r.keepRecent === "boolean" ? r.keepRecent : DEFAULTS.keepRecent,
+    keepCount: KEEP_COUNTS.find((n) => String(n) === String(r.keepCount)) ?? DEFAULTS.keepCount,
   };
 }
 

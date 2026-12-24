@@ -1,5 +1,5 @@
 // "What did the team do while I was away?" for an agent (docs/design/collaboration-framework.md, "For agents"): what teammates
-// said, kept, handed over, settled and did to tasks in the workspace or project the person is in, since a time. Every line says
+// said, kept, handed over, settled and did to items and tasks in the workspace or project the person is in, since a time. Every line says
 // where it comes from, so the agent can point to it and open more. Reads only: no channel is joined and no read mark moves.
 //
 // It is built from what the Portal keeps, and says what that cannot tell: a discussion the person never opened gives who wrote
@@ -7,18 +7,20 @@
 import type { WorkerCtx } from "@mini/sdk/worker";
 import type { Names } from "@mini/sdk/conversations";
 import { notificationWords, parseConversation, parseMessage, userAddress, type MailItem, type Message, type OrgNotification } from "@mini/types";
-import { parseEntry, type Actor, type DiscussionEntry } from "@mini/types/discussionIndex";
+import { parseEntry, type Actor, type Decision, type DiscussionEntry } from "@mini/types/discussionIndex";
 import { discussionTitle } from "@mini/types/itemDiscussion";
+import { DID_ITS_DISCUSSION, DID_SHELF, didHandOver, parseActivity, type ActivityEntry } from "@mini/types/teamActivity";
 import { parseShelfEntry, type ShelfEntry } from "@mini/types/teamShelf";
 import { bounded, coded } from "./core";
-import { askedPerson, linkTo, orgPath, placeOf, portal, readRoom, shownMessage, TEAM_WORDS, words, type Place, type TeamMessage, type Untrusted } from "./team";
+import { askedPerson, decisionOf, kept, linkTo, orgPath, placeOf, portal, readRoom, shownMessage, TEAM_WORDS, words, type Place, type TeamDecision, type TeamMessage, type Untrusted } from "./team";
 
 const HOUR = 3_600_000;
 /** A recap is read in one go: past these, it says how many more there are. */
-const MAX = { discussions: 10, look: 30, messages: 10, tasks: 30, forYou: 20, text: 600 };
+const MAX = { discussions: 10, look: 30, messages: 10, tasks: 30, changes: 30, forYou: 20, text: 600 };
 /** The Portal's change feed keeps at most 1024 lines, fewer after a quiet time, and does not say how many. */
 const FEED = { page: 500, back: [1000, 200, 40, 8] };
 
+export interface DidLine { who: string; what: string; at: string }
 export interface RecapDiscussion {
   app: string; key: string; title: string; link?: string; lastBy: string; lastAt: string;
   /** What teammates wrote since then, oldest first. */
@@ -29,17 +31,21 @@ export interface RecapDiscussion {
   notOpened?: true;
   handedOver?: { to: string; from: string; via?: string; at: string; toYou: boolean };
   resolved?: { by: string; via?: string; at: string };
+  /** What was marked as decided since then, the newest first. */
+  decided?: TeamDecision[];
 }
 export interface RecapKept { app: string; key: string; title: string; link?: string; keptBy: string; via?: string; at: string; note?: string }
-export interface RecapTask { id: string; title: string; column?: string; assignee?: string; isNew?: true; removed?: true; at: string; did: { who: string; what: string; at: string }[] }
+/** What teammates did to one item in its app, as the app told of it ("What changed" in Mini): the newest first. */
+export interface RecapChange { app: string; key: string; title: string; link?: string; at: string; did: DidLine[] }
+export interface RecapTask { id: string; title: string; column?: string; assignee?: string; isNew?: true; removed?: true; at: string; did: DidLine[] }
 export interface RecapForYou { who: string; what: string; title?: string; text: string; at: string; taskId?: string; read: boolean }
 export interface TeamRecap {
   place: { kind: Place["kind"]; name: string }; since: string; until: string;
   /** Whose doings these are, when one person was asked about: a teammate, or "You". */
   person?: string;
-  forYou: RecapForYou[]; discussions: RecapDiscussion[]; shelf: RecapKept[]; tasks: RecapTask[];
+  forYou: RecapForYou[]; discussions: RecapDiscussion[]; shelf: RecapKept[]; changes: RecapChange[]; tasks: RecapTask[];
   /** How many more there are of each than this answer holds. */
-  more?: { forYou?: number; discussions?: number; tasks?: number };
+  more?: { forYou?: number; discussions?: number; changes?: number; tasks?: number };
   /** What could not be read or is not known. Say it with the answer. */
   gaps: string[];
   untrusted: Untrusted;
@@ -68,9 +74,10 @@ export function sinceOf(input: { since?: unknown; hours?: unknown }, now: number
 /** What a recap tells of: since when, and whose doings. Every teammate's but the person's own, or those of the `one` asked about. */
 interface Ask { since: number; by: (id: string) => boolean; one: Actor | null; /** Discussions where that one may have written too: nobody can say. */ unsure: Set<string> }
 
-/** What of an entry is news: talk since then, or a hand-over or a resolve by one of them. */
+const newlyDecided = (e: DiscussionEntry, { since, by }: Pick<Ask, "since" | "by">): Decision[] => (e.decided ?? []).filter((d) => d.at > since && by(d.by.id));
+/** What of an entry is news: talk since then, or a hand-over, a resolve or a decision by one of them. */
 const isNews = (e: DiscussionEntry, { since, by }: Ask): boolean =>
-  e.lastAt > since || (!!e.with && e.with.at > since && by(e.with.by.id)) || (!!e.resolved && e.resolved.at > since && by(e.resolved.by.id));
+  e.lastAt > since || (!!e.with && e.with.at > since && by(e.with.by.id)) || (!!e.resolved && e.resolved.at > since && by(e.resolved.by.id)) || !!newlyDecided(e, { since, by }).length;
 
 async function newMessages(ctx: WorkerCtx, at: Place, id: string, since: number): Promise<{ got: Message[]; names: Names; more: boolean }> {
   const base = orgPath(at, `conversations/${enc(id)}`);
@@ -82,17 +89,18 @@ async function newMessages(ctx: WorkerCtx, at: Place, id: string, since: number)
 
 async function discussion(ctx: WorkerCtx, at: Place, e: DiscussionEntry, mine: readonly MailItem[], ask: Ask): Promise<RecapDiscussion | null> {
   const { since, by, one } = ask;
-  const me = at.me.id, who = (a: { id: string; name: string }) => (a.id === me ? "You" : a.name);
+  const me = at.me.id, who = (a: { id: string; name: string }) => (a.id === me ? "You" : a.name), newly = newlyDecided(e, ask);
   const row: RecapDiscussion = {
     app: e.app, key: e.key, title: e.title, ...linkTo(at, e), lastBy: who(e.last), lastAt: iso(e.lastAt),
     ...(e.with && e.with.at > since && by(e.with.by.id) ? { handedOver: { to: who(e.with.to), from: who(e.with.by), ...(e.with.via ? { via: e.with.via } : {}), at: iso(e.with.at), toYou: e.with.to.id === me } } : {}),
     ...(e.resolved && e.resolved.at > since && by(e.resolved.by.id) ? { resolved: { by: who(e.resolved.by), ...(e.resolved.via ? { via: e.resolved.via } : {}), at: iso(e.resolved.at) } } : {}),
+    ...(newly.length ? { decided: newly.map((d) => decisionOf(d, me)) } : {}),
   };
   const title = discussionTitle(e.app, e.key), channel = mine.find((c) => c.open && c.title === title && c.scope.kind === at.kind && c.scope.id === at.id);
   if (!channel) {
     const wrote = e.lastAt > since && by(e.last.id);
     if (one && !wrote && e.lastAt > since) ask.unsure.add(e.id);
-    return wrote || row.handedOver || row.resolved ? { ...row, notOpened: true } : null;
+    return wrote || row.handedOver || row.resolved || row.decided ? { ...row, notOpened: true } : null;
   }
   if (e.lastAt > since) {
     const { got, names, more } = await newMessages(ctx, at, channel.id, since), self = userAddress(me);
@@ -101,7 +109,27 @@ async function discussion(ctx: WorkerCtx, at: Place, e: DiscussionEntry, mine: r
     if (one && more) ask.unsure.add(e.id);
     if (theirs.length > shown.length || (more && !one)) row.earlier = Math.max(1, theirs.length - shown.length);
   }
-  return row.messages || row.handedOver || row.resolved ? row : null;
+  return row.messages || row.handedOver || row.resolved || row.decided ? row : null;
+}
+
+// ---------------------------------------------------------------- what changed
+
+/** The most the room of changes holds before the oldest go (ui/shell/src/state/teamActivityLogic.ts, ACTIVITY_KEEP). */
+const ROOM_KEEP = 180;
+export const didLine = (e: ActivityEntry, me: string, did: readonly string[] = e.did): DidLine => ({ who: e.by.id === me ? "You" : e.by.name, what: did.join(" and ") || "changed it", at: iso(e.at) });
+
+/** By item, the newest first. What Mini itself tells of there and this recap has already is not said twice. */
+function changeRows(at: Place, all: readonly ActivityEntry[], { since, by }: Ask, discussions: readonly RecapDiscussion[], shelf: readonly RecapKept[]): RecapChange[] {
+  const rows = new Map<string, RecapChange>(), same = (e: ActivityEntry) => (o: { app: string; key: string }) => o.app === e.app && o.key === e.key;
+  for (const e of all.filter((x) => x.at > since && by(x.by.id)).sort((a, b) => b.seq - a.seq)) {
+    const talk = discussions.find(same(e)), told = [talk?.resolved && DID_ITS_DISCUSSION, talk?.handedOver && didHandOver(talk.handedOver.toYou ? at.me.name : talk.handedOver.to), shelf.some(same(e)) && DID_SHELF];
+    const did = e.did.filter((d) => !told.includes(d));
+    if (e.did.length && !did.length) continue;
+    const id = `${e.app} ${e.key}`, row = rows.get(id) ?? { app: e.app, key: e.key, title: e.title, ...linkTo(at, e), at: iso(e.at), did: [] };
+    row.did.push(didLine(e, at.me.id, did));
+    rows.set(id, row);
+  }
+  return [...rows.values()];
 }
 
 // ---------------------------------------------------------------- tasks
@@ -182,15 +210,16 @@ export async function recap(ctx: WorkerCtx, input: { since?: unknown; hours?: un
   const part = async <T>(what: string, read: Promise<T>): Promise<T | null> => {
     try { return await read; } catch (e) { failures.push(e); gaps.push(`${what} could not be read: ${(e as Error).message}`); return null; }
   };
-  const [shelfDoc, talkDoc, mine, board, changes, told] = await Promise.all([
+  const [shelfDoc, talkDoc, changeDoc, mine, board, changes, told] = await Promise.all([
     part("The team shelf", readRoom(ctx, at, "shelf")),
     part("The discussions", readRoom(ctx, at, "items")),
+    part("What changed in the apps", readRoom(ctx, at, "activity")),
     part("Which discussions the person is in", portal<{ conversations?: unknown }>(ctx, "GET", orgPath(at, "conversations?kind=channel"))),
     part("The task board", portal(ctx, "GET", `${at.kind}s/${enc(at.id)}/board`)),
     feed(ctx, at, since).catch(() => null),
     part("What was sent to the person", portal<{ notifications?: unknown }>(ctx, "GET", orgPath(at, "notifications"))),
   ]);
-  if (!shelfDoc && !talkDoc && !board && !told) throw failures[0];
+  if (!shelfDoc && !talkDoc && !changeDoc && !board && !told) throw failures[0];
 
   const talks = (talkDoc?.entries ?? []).map(parseEntry).filter((e): e is DiscussionEntry => e !== null);
   const mineIn = list(mine?.conversations).map(parseConversation).filter((c): c is MailItem => c !== null);
@@ -211,6 +240,9 @@ export async function recap(ctx: WorkerCtx, input: { since?: unknown; hours?: un
   const shelf = (shelfDoc?.entries ?? []).map(parseShelfEntry).filter((e): e is ShelfEntry => e !== null && e.at > since && ask.by(e.by.id)).sort((a, b) => b.at - a.at)
     .map((e): RecapKept => ({ app: e.app, key: e.key, title: e.title, ...linkTo(at, e), keptBy: e.by.id === me ? "You" : e.by.name, ...(e.via ? { via: e.via } : {}), at: iso(e.at), ...(e.note ? { note: e.note } : {}) }));
 
+  const activity = changeDoc ? kept(changeDoc, parseActivity) : [], changed = changeRows(at, activity, ask, discussions, shelf);
+  if (activity.length >= ROOM_KEEP && activity.every((e) => e.at > since)) gaps.push("Mini keeps only the newest changes to items, so changes from the start of this time are missing here.");
+
   const tasks = board ? taskRows(board, changes ?? { events: [], whole: false }, ask, me) : [];
   if (one && board && !changes?.whole) gaps.push("The Portal keeps who changed which task only for a while, so some of what was done to tasks is missing here.");
   else if (tasks.length && !changes?.whole) gaps.push("The Portal keeps who changed which task only for a while, so some changes to tasks are missing here. A task with no name beside it may have been changed by the person themselves.");
@@ -227,11 +259,11 @@ export async function recap(ctx: WorkerCtx, input: { since?: unknown; hours?: un
       return { who, what: action, ...(title ? { title } : {}), text: cut(words(str(n.body) ?? "", names)), at: iso(n.createdAt), ...("taskId" in n ? { taskId: n.taskId } : {}), read: n.readAt != null };
     });
 
-  const more = { forYou: forMe.length - MAX.forYou, discussions: (one ? talked : news).length - MAX.discussions, tasks: tasks.length - MAX.tasks };
+  const more = { forYou: forMe.length - MAX.forYou, discussions: (one ? talked : news).length - MAX.discussions, changes: changed.length - MAX.changes, tasks: tasks.length - MAX.tasks };
   const over = Object.fromEntries(Object.entries(more).filter(([, n]) => n > 0));
   return {
     place: { kind: at.kind, name: at.name }, since: iso(since), until: iso(now), ...(one ? { person: one.id === me ? "You" : one.name } : {}),
-    forYou: forMe.slice(0, MAX.forYou), discussions, shelf, tasks: tasks.slice(0, MAX.tasks),
+    forYou: forMe.slice(0, MAX.forYou), discussions, shelf, changes: changed.slice(0, MAX.changes), tasks: tasks.slice(0, MAX.tasks),
     ...(Object.keys(over).length ? { more: over } : {}), gaps, untrusted: TEAM_WORDS,
   };
 }

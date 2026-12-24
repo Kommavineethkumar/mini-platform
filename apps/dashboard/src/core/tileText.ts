@@ -61,7 +61,7 @@ export function tileSend(inst: Instance, data: unknown, title: string): TileSend
   const back = tileBack(inst.id);
   const pin = pinOf(inst);
   if (pin?.kind === "page") return { intent: "share.url", data: { url: pin.url, title: inst.title ?? pinTitle(pin), ...(pin.excerpt ? { excerpt: pin.excerpt } : {}), back } };
-  if (pin?.kind === "note") return { intent: "share.text", data: { text: pin.text, title: inst.title ?? pinTitle(pin), back } };
+  if (pin?.kind === "note") return { intent: "share.text", data: { text: pin.text, title, back } };
   if (inst.ref.t === "builtin" && inst.ref.id === "links") {
     const links = (Array.isArray(inst.input?.links) ? (inst.input.links as QuickLink[]) : []).flatMap((l) => { const url = webUrl(l?.url); return url ? [`- [${one(l.title) || url}](${url})`] : []; });
     return links.length ? { intent: "share.text", data: { text: links.join("\n"), title, back } } : null;
