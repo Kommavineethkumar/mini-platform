@@ -19,44 +19,69 @@ export function markOf(e: Pick<Entry, "date" | "amount" | "back" | "what">, cash
   return `${hash(0x811c9dc5)}.${hash(0x2f0b4a17)}`;
 }
 
-export interface Plan { entries: Omit<Entry, "id" | "at" | "from">[]; known: number; newCategories: Category[] }
-
-/**
- * `kept` are the entries of the months the file touches. A row counts as already there when an entry has its mark, now or
- * before the person edited it; two equal rows need two entries, so two coffees on one day both come in, once.
- */
-export function planImport(file: FileRead, kept: readonly Entry[], book: Book, learned: Learned): Plan {
-  const pool = new Map<string, number[]>();
-  kept.forEach((e, i) => {
-    for (const mark of new Set([markOf(e, book.cash), ...(e.src ? [e.src] : [])])) pool.set(mark, [...(pool.get(mark) ?? []), i]);
-  });
-  const used = new Set<number>();
-  const plan: Plan = { entries: [], known: 0, newCategories: [] };
-  for (const row of file.rows) {
-    const mark = markOf({ ...row, ...(row.back ? { back: true as const } : { back: undefined }) }, book.cash);
-    const same = pool.get(mark)?.find((i) => !used.has(i));
-    if (same !== undefined) { used.add(same); plan.known++; continue; }
-    plan.entries.push({
-      date: row.date, amount: row.amount, what: row.what, cat: categoryFor(row, file.own, book, learned, plan.newCategories),
-      ...(row.back ? { back: true as const } : {}), ...(row.note ? { note: row.note } : {}),
-    });
-  }
-  return plan;
+export interface Plan {
+  entries: Omit<Entry, "id" | "at" | "from">[];
+  known: number;
+  newCategories: Category[];
+  /** Categories of theirs there was no room for. */
+  noRoom: string[];
 }
 
-function categoryFor(row: FileRow, own: boolean, book: Book, learned: Learned, fresh: Category[]): string {
-  const name = oneLine(row.category, NAME_MAX);
-  if (name) {
-    const known = findCategory({ ...book, categories: [...book.categories, ...fresh] }, name);
-    if (known) return known.id;
-    // Only this app's own files make categories: a bank's names ("POS 0042") are not the person's.
-    if (own && book.categories.length + fresh.length < CATEGORIES_MAX) {
-      const made = newCategory(name, [...book.categories, ...fresh]);
-      fresh.push(made);
-      return made.id;
+/**
+ * `kept` are the entries of the months the files touch. A row counts as already there when an entry has the same id from the bank
+ * and the same amount, or has its mark, now or before the person edited it. Two equal rows need two entries, so two coffees on
+ * one day both come in, once. Files whose days overlap are matched with each other in the same way. `allow`: the only names that
+ * may become categories, when that was decided for the whole of it before (an import is written in steps).
+ */
+export function planImport(given: FileRead | readonly FileRead[], kept: readonly Entry[], book: Book, learned: Learned, allow?: ReadonlySet<string>): Plan {
+  type Known = Pick<Entry, "date" | "amount" | "back" | "what" | "src" | "ref">;
+  const files = "rows" in given ? [given] : given;
+  let count = 0;
+  const marks = new Map<string, number[]>(), refs = new Map<string, number[]>();
+  const put = (map: Map<string, number[]>, key: string, i: number): void => { const at = map.get(key); if (at) at.push(i); else map.set(key, [i]); };
+  const note = (e: Known): void => {
+    const i = count++;
+    for (const mark of new Set([markOf(e, book.cash), ...(e.src ? [e.src] : [])])) put(marks, mark, i);
+    if (e.ref) put(refs, `${e.ref}|${e.amount}`, i);
+  };
+  kept.forEach(note);
+
+  const plan: Plan = { entries: [], known: 0, newCategories: [], noRoom: [] };
+  const fresh: { row: FileRow; file: FileRead }[] = [];
+  for (const file of files) {
+    const used = new Set<number>(), here = new Set<FileRow>();
+    const take = (at: readonly number[] | undefined): boolean => { const i = at?.find((x) => !used.has(x)); if (i !== undefined) used.add(i); return i !== undefined; };
+    // The bank's ids first, for the whole file: they still fit when the words changed, and then leave the marks to the other rows.
+    for (const row of file.rows) if (row.ref && take(refs.get(`${row.ref}|${row.amount}`))) here.add(row);
+    for (const row of file.rows) if (!here.has(row) && take(marks.get(markOf({ ...row, back: row.back ? true : undefined }, book.cash)))) here.add(row);
+    plan.known += here.size;
+    for (const row of file.rows) {
+      if (here.has(row)) continue;
+      fresh.push({ row, file });
+      note({ date: row.date, amount: row.amount, back: row.back ? true : undefined, what: row.what, ref: row.ref });
     }
   }
-  return own ? OTHER : guessCategory(row.what, learned, book.categories);
+
+  const all = (): Category[] => [...book.categories, ...plan.newCategories];
+  const find = (name: string | undefined): Category | undefined => { const n = oneLine(name ?? "", NAME_MAX); return n ? findCategory({ ...book, categories: all() }, n) : undefined; };
+  const theirs = (row: FileRow): Category | undefined => find(row.category) ?? find(row.wider);
+  // The ones they used most come first, as there is only room for so many.
+  const wanted = new Map<string, { name: string; times: number }>();
+  for (const { row, file } of fresh) {
+    const name = oneLine(row.makes ?? row.category, NAME_MAX), key = name.toLowerCase();
+    if (!file.makes || !name || theirs(row) || (allow && !allow.has(key))) continue;
+    const was = wanted.get(key);
+    if (was) was.times++; else wanted.set(key, { name, times: 1 });
+  }
+  const order = [...wanted.values()], room = Math.max(0, CATEGORIES_MAX - book.categories.length);
+  const chosen = order.length > room ? new Set([...order].sort((a, b) => b.times - a.times).slice(0, room)) : new Set(order);
+  for (const w of order) if (chosen.has(w)) plan.newCategories.push(newCategory(w.name, all())); else plan.noRoom.push(w.name);
+
+  for (const { row, file } of fresh) {
+    const cat = (theirs(row) ?? (file.makes ? find(row.makes) : undefined))?.id ?? (file.own ? OTHER : guessCategory(row.what, learned, book.categories));
+    plan.entries.push({ date: row.date, amount: row.amount, what: row.what, cat, ...(row.back ? { back: true as const } : {}), ...(row.note ? { note: row.note } : {}), ...(row.ref ? { ref: row.ref } : {}) });
+  }
+  return plan;
 }
 
 export const monthsOf = (rows: readonly { date: string }[]): string[] => [...new Set(rows.map((r) => monthOf(r.date)))].sort();
@@ -71,6 +96,10 @@ const REASONS: Record<LeftReason, [one: string, many: string]> = {
   amount: ["has an amount that was not understood", "have an amount that was not understood"],
   zero: ["has an amount of 0", "have an amount of 0"],
   currency: ["is in another currency", "are in another currency"],
+  move: ["is money moved between your own accounts", "are money moved between your own accounts"],
+  start: ["is what an account began with", "are what an account began with"],
+  excluded: ["was marked as not counted", "were marked as not counted"],
+  kind: ["does not say whether it was spent", "do not say whether they were spent"],
 };
 
 /** "43 entries to add, from 1 March to 30 April, ₹32,400 in all." */
