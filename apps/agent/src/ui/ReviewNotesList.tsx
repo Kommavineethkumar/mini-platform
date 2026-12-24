@@ -5,6 +5,8 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { JSX } from "preact";
 import { matchesNoteVersion, noteCounts, noteVersion, unsentNotes, type ReviewNote, type SentSnapshot } from "./reviewNotes";
 
+const comments = (n: number) => (n === 1 ? "1 comment" : `${n} comments`);
+
 export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, onSend, onClearSent, onClearUnsent }: {
   notes: readonly ReviewNote[];
   /** Busy or a run is going: sending is off. Editing stays on. */
@@ -68,7 +70,7 @@ export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, on
   if (!notes.length && !orphan) return null;
   const counts = noteCounts(notes);
   const summary = [
-    counts.unsent ? `${counts.unsent} pending comments` : "",
+    counts.unsent ? `${counts.unsent} pending ${counts.unsent === 1 ? "comment" : "comments"}` : "",
     counts.stale ? `${counts.stale} stale` : "",
     counts.sent ? `${counts.sent} sent` : "",
   ].filter(Boolean).join(" · ");
@@ -123,7 +125,7 @@ export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, on
             <div class="ag-notes-head">
               <bdi class="ag-notes-path">{path}</bdi>
               {pending > 0 && counts.files > 1 && (
-                <Button size="sm" kind="ghost" disabled={sendDisabled || editingPath === path} label={`Send ${pending} comments on ${path} to agent`} onClick={() => send(path)}>Send {pending} for this file</Button>
+                <Button size="sm" kind="ghost" disabled={sendDisabled || editingPath === path} label={`Send ${comments(pending)} on ${path} to agent`} onClick={() => send(path)}>Send {pending} for this file</Button>
               )}
             </div>
             <ul class="ag-notes-list">
@@ -192,7 +194,7 @@ export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, on
         );
       })}
       <div class="ag-notes-acts">
-        {counts.unsent > 0 && <Button size="sm" kind="primary" disabled={sendDisabled || editingPath !== undefined} onClick={() => send()}>Send {counts.unsent} comments to agent</Button>}
+        {counts.unsent > 0 && <Button size="sm" kind="primary" disabled={sendDisabled || editingPath !== undefined} onClick={() => send()}>Send {comments(counts.unsent)} to agent</Button>}
         {counts.unsent > 0 && <Button size="sm" kind="ghost" disabled={protectPending} onClick={() => clear("pending")}>Cancel comments</Button>}
         {counts.sent > 0 && <Button size="sm" kind="ghost" disabled={protectSent} onClick={() => clear("sent")}>Clear sent</Button>}
       </div>

@@ -3,15 +3,17 @@
 // sandboxed frame may be refused the Clipboard API; a copy is also remembered here, so shapes come back whole on this
 // Canvas (another board included) even where the clipboard keeps only their words.
 //
-// Shapes are looked for before Mermaid, outlines and lists get their turn at a paste, and words only after them: what none
-// of those reads becomes a text box.
+// Shapes, and then web addresses (linkCards.ts), are looked for before Mermaid, outlines and lists get their turn at a paste, and
+// words only after them: what none of those reads becomes a text box.
 // A paste into a field, a shape's words being edited or a dialog is left alone, and a view-only board can be copied from.
 import { useEffect, useRef } from "preact/hooks";
+import type { SourceRef } from "@mini/sdk";
 import { hintText } from "./CommandMenu";
 import { copiedWords, countWords, pasteOps, pastePoint, readShapes, sameWords, SHAPES_TYPE, takeShapes, wordsBox, wordsOf, writeShapes, type CopiedShapes } from "./boardClipboard";
 import { commands, needsEditable, needsEditableSelection, needsSelection, type CommandContext } from "./commands";
 import { MAX_TEXT, type DocOp, type ShapeId } from "./model";
 import { copyText, isTyping } from "./navigation";
+import { withHeld } from "./shapeSource";
 import type { Layout } from "./spatial";
 import type { Measure } from "./textFit";
 import type { Pt, Viewport } from "./tools";
@@ -42,6 +44,13 @@ export interface BoardClipboardHost {
   /** Where a clipboard read or write may still land when it settles; null when there is no board. */
   copyTarget: () => (() => boolean) | null;
   pasteTarget: () => (() => boolean) | null;
+  /** Where shapes came from, for what this device keeps off a shared board (shapeSource.ts): a copy takes it along. */
+  held?: () => ReadonlyMap<ShapeId, SourceRef>;
+  /**
+   * Puts down a paste that is only web addresses as cards (linkCards.ts), its middle at `at`; false for any other paste.
+   * `aimed`: a menu was opened at that very point.
+   */
+  addLinks?: (data: DataTransfer, at: Pt, aimed: boolean) => boolean;
   /** Tells screen readers. */
   tell: (text: string) => void;
   say: (text: string, ok: boolean) => void;
@@ -76,7 +85,7 @@ export function useBoardClipboard(host: BoardClipboardHost): BoardClipboard {
   const take = (): { words: string; shapes: CopiedShapes } | null => {
     const h = live.current;
     if (!h.ready || !h.selection().length) return null;
-    const shapes = takeShapes(h.layout().doc, h.selection());
+    const shapes = takeShapes(withHeld(h.layout().doc, h.held?.() ?? new Map()), h.selection());
     if (!shapes) { h.say("Select the shapes a line joins to copy it with them.", false); return null; }
     kept = { words: wordsOf(shapes), shapes };
     return kept;
@@ -162,7 +171,11 @@ export function useBoardClipboard(host: BoardClipboardHost): BoardClipboard {
       if (e.defaultPrevented || !h.ready || h.readOnly || !h.idle() || isTyping(t) || inDialog(t)) return;
       const text = e.clipboardData?.getData("text/plain") ?? "";
       const shapes = readShapes(e.clipboardData?.getData(SHAPES_TYPE) ?? "") ?? (kept && text && sameWords(text, kept.words) ? kept.shapes : null);
-      if (!shapes) return;
+      if (!shapes) {
+        // Before an outline or a list is looked for: several addresses, one to a line, would read as one.
+        if (e.clipboardData && h.addLinks?.(e.clipboardData, aimed.current ?? spot(true), aimed.current !== null)) { e.preventDefault(); seq.current++; }
+        return;
+      }
       e.preventDefault();
       seq.current++;
       place(shapes, spot(true));

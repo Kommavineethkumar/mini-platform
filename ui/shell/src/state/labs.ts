@@ -779,7 +779,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "study",
     name: "Study",
-    sentence: "Select words on a PDF's page and keep them as an excerpt: they stay softly lit on the page and become a card beside it, under their chapter, for your own words. Map it in Canvas turns the cards into a mind map whose nodes open their passage again. Kept on this device.",
+    sentence: "Select words on a PDF's page and keep them as an excerpt: they stay softly lit on the page and become a card beside it, under their chapter, for your own words. Map it in Canvas turns the cards into a mind map whose nodes open their passage again. Send excerpts to Notes or the Agent, search the ones from all your PDFs, and find them in Notes under Excerpts. Kept on this device.",
     where: "Reader, the Excerpt button beside selected words, and More › Study this PDF",
     switch: { kind: "app", app: READER_APP, key: "labsStudy" },
   },
