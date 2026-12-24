@@ -478,6 +478,10 @@ pub enum ShellIpc {
     MenubarKeep,
     /// `{type:"menubar.size", height}`: how tall the menu bar popover's content is, in points; the window is fitted to it.
     MenubarSize { height: f64 },
+    /// `{type:"menubar.picture", what}`: the person pressed for a picture of their screen, for the popover's box (crate::screen_picture).
+    MenubarPicture { want: crate::screen_picture::Want },
+    /// `{type:"menubar.picture.settings"}`: open the list where the system lets Mini record the screen.
+    MenubarPictureSettings,
     /// `{type:"menubar.action", op, params?}`: execute a quick action from the menu bar popover.
     MenubarAction { op: String, params: Option<Value> },
     /// `{type:"glance", model}`: the main shell's summary of what Mini is doing, for the menu bar popover and the notch island.
@@ -572,6 +576,8 @@ pub fn allowed_in_remote(msg: &ShellIpc) -> bool {
         | ShellIpc::MenubarToggle
         | ShellIpc::MenubarDrag
         | ShellIpc::MenubarKeep
+        | ShellIpc::MenubarPicture { .. }
+        | ShellIpc::MenubarPictureSettings
         | ShellIpc::MenubarAction { .. }
         | ShellIpc::IslandReady
         | ShellIpc::IslandExpand { .. }
@@ -631,6 +637,8 @@ pub fn kind_of(msg: &ShellIpc) -> &'static str {
         ShellIpc::MenubarToggle => "menubar.toggle",
         ShellIpc::MenubarDrag => "menubar.drag",
         ShellIpc::MenubarKeep => "menubar.keep",
+        ShellIpc::MenubarPicture { .. } => "menubar.picture",
+        ShellIpc::MenubarPictureSettings => "menubar.picture.settings",
         ShellIpc::MenubarAction { .. } => "menubar.action",
         ShellIpc::Glance { .. } => "glance",
         ShellIpc::GlanceAct { .. } => "glance.act",
@@ -1184,6 +1192,11 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
             let height = v.get("height").and_then(|x| x.as_f64()).filter(|h| h.is_finite() && *h > 0.0).ok_or_else(|| MiniError::invalid("height must be a number above 0."))?;
             Ok(ShellIpc::MenubarSize { height })
         }
+        Some("menubar.picture") => {
+            let want = v.get("what").and_then(|x| x.as_str()).and_then(crate::screen_picture::Want::from_id).ok_or_else(|| MiniError::invalid("what must be window, area or screen."))?;
+            Ok(ShellIpc::MenubarPicture { want })
+        }
+        Some("menubar.picture.settings") => Ok(ShellIpc::MenubarPictureSettings),
         Some("menubar.action") => {
             let op = v.get("op").and_then(|x| x.as_str()).filter(|s| is_id(s, false)).ok_or_else(|| MiniError::invalid("op is required."))?.to_string();
             let params = v.get("params").filter(|p| !p.is_null()).cloned();
@@ -1865,6 +1878,14 @@ mod tests {
             assert!(parse(&format!(r#"{{"type":"menubar.size"{bad}}}"#)).is_err(), "{bad}");
         }
         assert_eq!(
+            parse(r#"{"type":"menubar.picture","what":"area"}"#).unwrap(),
+            ShellIpc::MenubarPicture { want: crate::screen_picture::Want::Area }
+        );
+        for bad in ["", r#","what":"camera""#, r#","what":3"#] {
+            assert!(parse(&format!(r#"{{"type":"menubar.picture"{bad}}}"#)).is_err(), "{bad}");
+        }
+        assert_eq!(parse(r#"{"type":"menubar.picture.settings"}"#).unwrap(), ShellIpc::MenubarPictureSettings);
+        assert_eq!(
             parse(r#"{"type":"menubar.action","op":"openApp","params":{"appId":"dev.mini.voice"}}"#).unwrap(),
             ShellIpc::MenubarAction { op: "openApp".into(), params: Some(serde_json::json!({"appId": "dev.mini.voice"})) }
         );
@@ -2205,6 +2226,8 @@ mod tests {
             (crate::native::PALETTE_WINDOW, ShellIpc::PaletteClose),
             (crate::native::MENUBAR_WINDOW, ShellIpc::MenubarReady),
             (crate::native::MENUBAR_WINDOW, ShellIpc::MenubarSize { height: 300.0 }),
+            (crate::native::MENUBAR_WINDOW, ShellIpc::MenubarPicture { want: crate::screen_picture::Want::Window }),
+            (crate::native::MENUBAR_WINDOW, ShellIpc::MenubarPictureSettings),
             (crate::native::MENUBAR_WINDOW, ShellIpc::MenubarAction { op: "open".into(), params: None }),
             (crate::native::MENUBAR_WINDOW, ShellIpc::MenubarClose),
             (crate::native::ISLAND_WINDOW, ShellIpc::IslandReady),

@@ -31,6 +31,8 @@ pub struct Capabilities {
     facts: SharedFacts,
     delivery: Delivery,
     browser: Browser,
+    /// The menu bar window's box can take a picture of the whole screen (crate::screen_picture).
+    screen_picture: bool,
 }
 
 impl Capabilities {
@@ -41,6 +43,7 @@ impl Capabilities {
             facts,
             delivery,
             browser: current_browser(),
+            screen_picture: services && crate::screen_picture::offered().contains(&crate::screen_picture::Want::Screen),
         }
     }
 
@@ -62,7 +65,7 @@ impl Capabilities {
             global_shortcuts: *self.shortcuts.lock().unwrap_or_else(|e| e.into_inner()),
             notifications,
             tray,
-            screen_capture: false,
+            screen_capture: self.screen_picture,
             browser: self.browser,
         }
     }
@@ -147,6 +150,7 @@ mod tests {
             })),
             delivery: host.delivery(),
             browser: current_browser(),
+            screen_picture: false,
         };
         let reader = registry.clone();
         let initial = reader.snapshot();

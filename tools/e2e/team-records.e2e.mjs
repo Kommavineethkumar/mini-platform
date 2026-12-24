@@ -233,7 +233,8 @@ try {
   await check("Sam stops sharing and keeps a copy; the Portal answers that it is off", async () => {
     await sam.press("Manage"); await sam.picture("7-manage"); await sam.press("Stop sharing for everyone"); await sam.says("Stop sharing for everyone?"); await sam.picture("8-stop");
     await sam.press("Stop and keep a copy for me"); await sam.says("Only you can see these records");
-    await sam.sees(["Acme · New", "Beta · Won · call back", "Written offline · New"]);
+    // Acme was Sam's own and is there twice: the copy is what the team made of it, not what Sam started with.
+    await sam.sees(["Acme · Won", "Beta · Won · call back", "Written offline · New"]);
   });
   await check("no page reported an error", async () => { must(!sam.errors.length && !kim.errors.length && !lee.errors.length, [...sam.errors, ...kim.errors, ...lee.errors].join(" | ")); });
 } catch (e) { failed++; console.log(`FAIL setup: ${e.stack}`); }

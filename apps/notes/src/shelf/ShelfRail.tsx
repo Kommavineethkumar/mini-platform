@@ -3,7 +3,7 @@
 // keeps things, named after the app Notes asked. Text from an answer is drawn as text.
 import { useRef, useState } from "preact/hooks";
 import { Button, Icon, MenuItem, MenuSep, Popover, Skeleton } from "@mini/kit";
-import type { RailEntry, RailGroup } from "./model";
+import { countWords, type RailEntry, type RailGroup } from "./model";
 import "./shelf.css";
 
 export const PRIVATE_WORDS = "Only you can see this";
@@ -32,7 +32,7 @@ export function walkRows(e: KeyboardEvent, root: HTMLElement | null, selector: s
   row.focus();
 }
 
-const countOf = (e: RailEntry) => (e.count !== undefined ? String(e.count) : "");
+const countOf = (e: RailEntry) => (e.count !== undefined ? countWords(e.count) : "");
 
 export function ShelfRail({ groups, current, loading, onPick, onRefresh }: RailProps) {
   const ref = useRef<HTMLElement>(null);
