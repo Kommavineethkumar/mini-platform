@@ -1831,6 +1831,10 @@
               "type": "string"
             },
             "description": "With movePlan, the ids of the only things to move. Left out: everything that can move"
+          },
+          "onSchedule": {
+            "type": "boolean",
+            "description": "For an undo: its days go back on their Schedule, which the change took them off"
           }
         },
         "required": [

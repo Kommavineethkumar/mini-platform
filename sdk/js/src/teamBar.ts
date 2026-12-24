@@ -513,7 +513,8 @@ export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () =
   onAsk?.(() => { void Promise.resolve(team.checked).then(async () => { asked = true; await count(); draw(); }); });
   // What is new is known a moment after the records are here. Later than that the list would come up over what the person is doing.
   app.onTalk?.((table, id) => {
-    if (gone || busy) return;
+    // Only after a press: an app that draws again must not take the keyboard from someone who writes.
+    if (gone || busy || doc.defaultView?.navigator.userActivation?.isActive === false) return;
     const from = doc.activeElement;
     came = from && from !== doc.body && !bar.contains(from) ? from : null;
     at = { on: { table, id }, from: "none" };

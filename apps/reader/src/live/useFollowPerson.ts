@@ -117,7 +117,7 @@ export function useFollowPerson(p: {
     };
   }, [on?.id, on?.visit, stop]);
 
-  const waiting = !on ? "" : p.connection === "offline" ? "Not connected right now."
+  const waiting = !on ? "" : p.connection === "offline" ? "You are offline."
     : person && target === null ? (person.place.revision === p.revision ? "" : `On revision ${person.place.revision}. You are on revision ${p.revision}.`) : "";
   return { on: on && { id: on.id, name: on.name, waiting }, start, stop };
 }

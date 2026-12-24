@@ -582,7 +582,7 @@ describe("Schedule", () => {
     expect([calendar.days, text()]).toEqual([["Tuscany 2027-05-14..2027-05-21"], expect.stringContaining("On your Schedule")]);
     // The dates change somewhere that does not reach Schedule, as a teammate's change would.
     await run("trips.update.v1", { trip: id, to: "2027-05-23" }); await act(async () => send("visibility", true)); await settle(80);
-    await press("More"); await press("Move on Schedule");
+    await press("More"); await press("Update on Schedule");
     expect(calendar.days).toEqual(["Tuscany 2027-05-14..2027-05-23"]);
     await press("More"); await press("Take off Schedule");
     expect(calendar.days).toEqual([]);
