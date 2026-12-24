@@ -98,6 +98,7 @@ const LazyPracticeDialog = lazyModule(() => import("./PracticeDialog").then((m) 
 const LazySiteCardDialog = lazyModule(() => import("./SiteCardDialog").then((m) => m.SiteCardDialog));
 const LazyDesignPickDialog = lazyModule(() => import("./DesignPickDialog").then((m) => m.DesignPickDialog));
 const LazySiteSearches = lazyModule(() => import("./SiteSearches").then((m) => m.SiteSearchesDialog));
+const LazyPageFilesDialog = lazyModule(() => import("./PageFilesDialog").then((m) => m.PageFilesDialog));
 const LazyPageTablesDialog = lazyModule(() => import("./PageTablesDialog").then((m) => m.PageTablesDialog));
 const LazyDownloadsPopover = lazyModule(() => import("./Downloads").then((m) => m.DownloadsPopover));
 import { AskedFromNote, AuthDialog, FileBar, PageDialog, PermissionBar, TaskPermissions } from "./Prompts";
@@ -128,6 +129,7 @@ import { HolePanel, HolePiece, holeLabel } from "./ExtHole";
 import { holeFor, holeLink, startExtHole } from "../extHole";
 import { PageActions } from "./PageActions";
 import { openKeptAbout } from "../keptAbout";
+import { canTakeFiles, filesTab } from "../pageFiles";
 import { canTakeTables, tablesTab } from "../pageTables";
 import { allSitesFor, canAddSite, siteFor, siteMenuLabel, siteSearchPanel, startSiteSearches } from "../siteSearches";
 import { siteSuggestions, siteTarget } from "../core/siteSearch";
@@ -154,9 +156,10 @@ import { OffscreenPages } from "./Offscreen";
 import { HandsLayer } from "./HandsLayer";
 import { downloadStatus, inProgress } from "../core/downloads";
 import { DownloadLanding } from "./Landing";
+import { SavingFiles } from "./SavingFiles";
 import { AGENT_PAGE_TEXT_MAX, askParams, pageAskParams, shareData } from "../core/share";
 import { addressSuggestions, enterPick, isCurrentTabPick, pasteAndGo, resolveCommit } from "../core/omnibox";
-import { EXT_HOLE_ITEM, KEPT_ABOUT_ITEM, TABLES_ITEM, TABLES_LABEL, LOGIN_OFFER_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PLACE_ITEM, SITE_SEARCH_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
+import { EXT_HOLE_ITEM, FILES_ITEM, FILES_LABEL, KEPT_ABOUT_ITEM, TABLES_ITEM, TABLES_LABEL, LOGIN_OFFER_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PLACE_ITEM, SITE_SEARCH_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
 import { postShell } from "../shell";
 import { signedInThrough } from "../signIns";
 import { capturePageActionSource, isCurrentPageActionSource, pageActionChanged, sharePageAction, type PageAction, type PageActionSource } from "../integrations";
@@ -459,6 +462,7 @@ export function Main() {
   const covered = !!internal || !!rd;
   const engInfo = activeEngine.value;
   const canTables = !stopped && canTakeTables(tab, info, engInfo);
+  const canFiles = !stopped && canTakeFiles(tab, info, engInfo);
   const siteSearchLabel = !stopped && canAddSite(tab) ? siteMenuLabel(tab.url) : undefined;
   const badge = web ? badgeFor(engInfo, currentEngine.value) : null;
   // Labs, The extension-shaped hole: the dashed piece on a store listing (browse.html#extensions). Its panel closes
@@ -1331,6 +1335,7 @@ export function Main() {
     lassoRegion: !!tab && canLassoRegion(tab),
     markPage: markupOn.value && mode.value !== "iframe" && !!tab && canLassoRegion(tab),
     tables: canTables,
+    files: canFiles,
     siteSearch: siteSearchLabel,
     canSnooze: !!tab && !tab.agent && !tab.private,
     snoozed: snoozed.map((t) => ({ id: t.id, title: titleOf(t), until: snoozeLabel(t.snoozedUntil!) })),
@@ -1463,6 +1468,7 @@ export function Main() {
         case "menu:lassoRegion": if (tab && canLassoRegion(tab)) void startRegionLasso(tab.id); break;
         case "menu:markPage": if (tab) markUp(tab.id); break;
         case TABLES_ITEM: if (tab && canTables) tablesTab.value = tab.id; break;
+        case FILES_ITEM: if (tab && canFiles) filesTab.value = tab.id; break;
         case SITE_SEARCH_ITEM: if (tab && siteSearchLabel) siteSearchPanel.value = { view: "page", tabId: tab.id }; break;
         case KEPT_ABOUT_ITEM: if (tab) openKeptAbout(tab.id); break;
         case "menu:find": openFind(); break;
@@ -1783,6 +1789,8 @@ export function Main() {
 
       {/* Downloads land (Labs): a finished download lands here, under the page, with the shelf. Nothing with the switch off. */}
       <DownloadLanding />
+      {/* Save files from this page: how it is going, in one line. */}
+      <SavingFiles onDownloads={() => runCommand("browser.downloads")} />
 
       {mode.value === "iframe" && web && !standalone && !offscreenTab && !previewNoteDismissed && !visibleNote && (() => {
         const alt = engineList.value.find((e) => e.available && !e.builtIn);
@@ -1886,6 +1894,7 @@ export function Main() {
             {tab && canLassoRegion(tab) && <MenuItem icon="window" onClick={() => { setMenu(null); void startRegionLasso(tab.id); }}>Select part of the page…</MenuItem>}
             {tab && mode.value !== "iframe" && markupOn.value && canLassoRegion(tab) && <MenuItem icon="image" onClick={() => { setMenu(null); markUp(tab.id); }}>Take a picture of this page…</MenuItem>}
             {tab && canTables && <MenuItem icon="grid" onClick={() => { setMenu(null); tablesTab.value = tab.id; }}>{TABLES_LABEL}</MenuItem>}
+            {tab && canFiles && <MenuItem icon="download" onClick={() => { setMenu(null); filesTab.value = tab.id; }}>{FILES_LABEL}</MenuItem>}
             {tab && siteSearchLabel && <MenuItem icon="search" onClick={() => { setMenu(null); siteSearchPanel.value = { view: "page", tabId: tab.id }; }}>{siteSearchLabel}</MenuItem>}
             {web && tab && <PageActions tabId={tab.id} onDone={() => setMenu(null)} />}
             {inspectable && <>
@@ -1956,6 +1965,7 @@ export function Main() {
       {pointedOut && <LazyDesignPickDialog />}
       {practised && <LazyPracticeDialog />}
       {tablesTab.value && <LazyPageTablesDialog />}
+      {filesTab.value && <LazyPageFilesDialog />}
       {siteSearchPanel.value && <LazySiteSearches />}
       {cardShown.value && <LazySiteCardDialog front={tab?.id} />}
       {menu?.kind === "downloads" && <LazyDownloadsPopover x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}

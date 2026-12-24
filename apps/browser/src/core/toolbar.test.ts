@@ -251,7 +251,7 @@ describe("toolbarMenu", () => {
     expect(ids({ ...base, agentStorage: undefined })).not.toContain("menu:agentStorage");
   });
   it("stays inside what the shell accepts, with every optional entry on", () => {
-    const full = toolbarMenu({ ...base, designPick: true, practice: true, lassoRegion: true, tables: true, canCloseUnpinned: true, hasPrivateTabs: true, snoozed: Array.from({ length: 8 }, (_, n) => ({ id: `t${n}`, title: "x", until: "y" })) });
+    const full = toolbarMenu({ ...base, designPick: true, practice: true, lassoRegion: true, tables: true, files: true, canCloseUnpinned: true, hasPrivateTabs: true, snoozed: Array.from({ length: 8 }, (_, n) => ({ id: `t${n}`, title: "x", until: "y" })) });
     expect(full.length).toBeLessThanOrEqual(TOOLBAR_LIMITS.menu);
     expect(full.some((x) => x.id === "menu:agentStorage")).toBe(true);
   });
@@ -259,6 +259,12 @@ describe("toolbarMenu", () => {
     const m = ids({ ...base, snoozed: [{ id: "t9", title: "x", until: "y" }], hasPrivateTabs: true });
     expect(new Set(m).size).toBe(m.length);
   });
+});
+
+it("offers a page's files only where the page can be saved from", () => {
+  expect(toolbarMenu({ ...base, files: true }).find((m) => m.id === "menu:files")).toEqual({ id: "menu:files", label: "Save files from this page…", icon: "download" });
+  expect(toolbarMenu(base).some((m) => m.id === "menu:files")).toBe(false);
+  expect(toolbarMenu({ ...base, files: true, web: false }).some((m) => m.id === "menu:files")).toBe(false);
 });
 
 describe("suggestionRows", () => {

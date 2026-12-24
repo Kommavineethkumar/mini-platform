@@ -20,7 +20,8 @@ const live: PdfLinkDeps = {
 /** Called with every live change to the downloads list (live.ts `downloadChanges`). */
 export function notePdfLink(before: readonly Download[], after: readonly Download[], d: PdfLinkDeps = live): void {
   const pdf = finishedPdf(before, after);
-  if (!pdf) return;
+  // Several files saved together are for the folder: none of them opens, and one line speaks for them all (pageFiles.ts).
+  if (!pdf || pdf.batch) return;
   const tab = pdf.tabId ? tabs.peek().tabs.find((t) => t.id === pdf.tabId) : undefined;
   const action = pdfLinkAction(pdf, { setting: readPdfLinks(settings.peek().pdfLinks), tab: tab ? { private: !!tab.private, agent: !!tab.agent } : null });
   if (action === "none") return;
