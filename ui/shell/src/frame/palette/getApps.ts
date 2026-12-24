@@ -52,9 +52,9 @@ export const isFoundApp = (it: PaletteItem | undefined): boolean => !!it && (it.
 export const getIcon = (it: PaletteItem): string | undefined => (it.id.startsWith(GET_PREFIX) ? (it.data as { icon?: string }).icon : undefined);
 
 const TOP: ReadonlySet<string> = new Set(["calc", "quicklink"]);
-/** Rows that are there for any words, and signs to type ("¤" for "money"): an app about the words comes before them. */
+/** Rows that are there for any words, signs to type ("¤" for "money") and switches in Labs: an app about the words comes before them. */
 const ALWAYS: ReadonlySet<string> = new Set(["verb", "agent", "web"]);
-const aside = (g: PaletteGroup): boolean => ALWAYS.has(g.kind) || g.items.every((i) => i.id.startsWith("symbol:"));
+const aside = (g: PaletteGroup): boolean => ALWAYS.has(g.kind) || g.items.every((i) => i.id.startsWith("symbol:") || i.id.startsWith("lab:"));
 
 /** `open`: installed apps that are about the words. They join the other apps, and come right after the first thing found, not
  *  under every action that has the word in it. `get`: apps to add, after those; first when nothing here was found. */

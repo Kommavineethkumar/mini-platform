@@ -65,7 +65,8 @@ describe("where they stand", () => {
     expect(shape(placeFound([g("agent", "ask"), g("web", "w")], [], get))).toEqual([`${GET_GROUP_KEY}:get:a`, "agent:ask", "web:w"]);
     expect(shape(placeFound([], [], get))).toEqual([`${GET_GROUP_KEY}:get:a`]);
   });
-  it("before a sign to type that shares a word", () => {
+  it("before a sign to type, or a switch in Labs, that shares a word", () => {
+    expect(shape(placeFound([g("setting", "lab:dates")], [], get))).toEqual([`${GET_GROUP_KEY}:get:a`, "setting:lab:dates"]);
     expect(shape(placeFound([g("view", "symbol:currency"), g("setting", "s")], [], get))).toEqual([`${GET_GROUP_KEY}:get:a`, "view:symbol:currency", "setting:s"]);
   });
   it("after the first thing found here, so Return does what it did", () => {

@@ -85,6 +85,16 @@ impl WorkerExecutor for EchoWorker {
                 }
             });
         }
+        // The same for the files capability: `op` and `args` as given, as the actor the host handed to the worker.
+        if action.ends_with(".look.v1") {
+            return Box::pin(async move {
+                let actor = input.get("actor").map(|a| serde_json::from_value(a.clone()).unwrap()).unwrap_or(actor);
+                match env.cap(actor, app.id, context, "host.fs".into(), input["op"].as_str().unwrap().into(), input["args"].clone()).await? {
+                    CapOutput::Json(v) => Ok(v),
+                    CapOutput::Stream(_) => unreachable!(),
+                }
+            });
+        }
         Box::pin(async move { Ok(json!({ "action": action, "input": input, "actor": actor, "context": context })) })
     }
 }
@@ -1408,6 +1418,7 @@ async fn platform_host() -> (T, String, PathBuf, PathBuf) {
         .capability(Arc::new(mini_caps::process::ProcessCap::default()))
         .capability(Arc::new(mini_caps::net::NetCap))
         .capability(Arc::new(mini_caps::git::GitCap))
+        .capability(Arc::new(mini_caps::fs::FsCap))
         .worker(Arc::new(EchoWorker))
         .ui_dir(None)
         .write_runtime_file(false)
@@ -2379,5 +2390,65 @@ async fn an_organisations_rule_wins_over_allow() {
     // A rule of the person's own is theirs: it does not stop their yes, and still decides each call it covers.
     let (st, r) = t.post(LATER_GRANTS, &t.shell, json!({ "capability": "shell.launcher" })).await;
     assert_eq!(st, 200, "{r}");
+    t.host.stop().await.unwrap();
+}
+
+/// `host.fs` `db*` (CONTRACT § 3.12.1): an app with the files capability looks inside a database in the workspace folder. An
+/// agent does not, whether it calls the app's action or runs the app itself; an app without the capability does not; and no
+/// path, link or SQL leads out of the folder or into the file.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_database_is_read_by_its_app_only_and_never_by_an_agent_or_outside_the_folder() {
+    let (t, without, ws, outside) = platform_host().await;
+    for dir in [&ws, &outside] {
+        let c = rusqlite::Connection::open(dir.join("shop.db")).unwrap();
+        c.execute_batch("CREATE TABLE orders (id INTEGER PRIMARY KEY, note TEXT); INSERT INTO orders VALUES (1, 'private words')").unwrap();
+    }
+    let action = json!([{ "id": "reader.look.v1", "title": "Look", "sideEffect": "none", "handler": "worker", "input": { "type": "object", "properties": { "op": { "type": "string" }, "args": { "type": "object" }, "actor": { "type": "object" } } } }]);
+    t.install(&pkg(&t.pkgs, "reader", manifest("dev.test.reader", "test", action, json!([{ "id": "host.fs", "roots": ["${workspace}"], "mode": "r", "reason": "Read files" }]))), &["host.fs"]).await;
+    let app = t.app_token("dev.test.reader").await;
+    let ops = ["dbTables", "dbRows", "dbCell", "dbQuery", "dbMark", "dbChanges", "dbUnmark"];
+    let args = |path: &str| json!({ "path": path, "table": "orders", "sql": "SELECT * FROM orders", "key": { "row": "1" }, "column": "note", "markId": "dbm_0" });
+
+    for op in ["dbTables", "dbRows", "dbCell", "dbQuery", "dbMark"] {
+        let (st, r) = t.post(&format!("/api/v1/cap/host.fs/{op}"), &app, args("shop.db")).await;
+        assert_eq!(st, 200, "{op}: {r}");
+    }
+    let before = std::fs::read(ws.join("shop.db")).unwrap();
+    for op in ops {
+        // Not declared, so no grant can exist.
+        let (st, e) = t.post(&format!("/api/v1/cap/host.fs/{op}"), &without, args("shop.db")).await;
+        assert_eq!((st, code(&e)), (403, "capability_not_declared"), "{op}: {e}");
+    }
+    for path in ["../outside/shop.db", outside.join("shop.db").to_str().unwrap(), "linked/shop.db"] {
+        for op in ["dbTables", "dbRows", "dbCell", "dbQuery", "dbMark", "dbChanges"] {
+            let (st, e) = t.post(&format!("/api/v1/cap/host.fs/{op}"), &app, args(path)).await;
+            assert_eq!((st, code(&e)), (403, "forbidden"), "{op} {path}: {e}");
+            assert!(!e.to_string().contains("private words"), "{op} {path}: {e}");
+        }
+    }
+    for sql in ["DELETE FROM orders", "ATTACH 'made.db' AS m", "PRAGMA journal_mode = WAL", "VACUUM INTO 'made.db'", "SELECT load_extension('x')"] {
+        let (_, e) = t.post("/api/v1/cap/host.fs/dbQuery", &app, json!({ "path": "shop.db", "sql": sql })).await;
+        assert_eq!(why(&e), ("forbidden", "read_only"), "{sql}: {e}");
+    }
+
+    // An agent, whichever way it comes: a connected one that runs the app's action, and a run of Mini's own.
+    let ext = t.external_token("Agent").await;
+    for op in ops {
+        let input = json!({ "op": op, "args": args("shop.db") });
+        let (_, e) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "reader.look.v1", "input": input })).await;
+        assert_eq!(why(&e), ("forbidden", "agent"), "{op}: {e}");
+        for runs in ["dev.test.reader", "dev.mini.agent"] {
+            let mut input = input.clone();
+            input["actor"] = serde_json::to_value(Actor::Agent { run_id: "r1".into(), app_id: runs.into() }).unwrap();
+            let (_, e) = t.post("/api/v1/actions/invoke", &t.shell, json!({ "action": "reader.look.v1", "input": input })).await;
+            assert_eq!(why(&e), ("forbidden", "agent"), "{op} as {runs}: {e}");
+            assert!(!e.to_string().contains("private words"), "{e}");
+        }
+        // Its own token opens no capability at all.
+        let (st, _) = t.post(&format!("/api/v1/cap/host.fs/{op}"), &ext, args("shop.db")).await;
+        assert!(matches!(st, 401 | 403), "{op}: {st}");
+    }
+    assert_eq!(std::fs::read(ws.join("shop.db")).unwrap(), before);
+    assert!(!ws.join("made.db").exists() && !ws.join("shop.db-wal").exists() && !ws.join("shop.db-journal").exists());
     t.host.stop().await.unwrap();
 }

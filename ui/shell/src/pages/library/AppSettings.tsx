@@ -304,7 +304,7 @@ export function AppSettings(props: {
           <button type="button" class="btn ghost sm" onClick={hideMarks}>Hide marks</button>
         </div>
       )}
-      <div class="card" style={{ padding: "var(--sp-1) var(--sp-4) var(--sp-35)" }}>
+      <div class="card" style={{ padding: "var(--sp-05) var(--sp-4)" }}>
         {shown.filter((d) => !isFoldedKey(appKey, d.key)).map((d, i) => <div data-app-setting={d.key} data-part-mark={marked.has(d.key) ? "" : undefined}><SettingField def={d} first={i === 0} typed={typed} marked={marked.has(d.key)} value={values[d.key] ?? ""} error={errors[d.key]} onChange={(v) => setValues((current) => ({ ...current, [d.key]: v }))} /></div>)}
         {(() => {
           const folded = shown.filter((d) => isFoldedKey(appKey, d.key));
@@ -427,7 +427,7 @@ export function AppSettings(props: {
           <div class="card" style={{ padding: "var(--sp-05) var(--sp-4)" }}>
             <SettingRow first title="How this app updates" sub={policy.locked ? "Your organisation decides this." : undefined}
               control={policy.locked ? <Locked text={POLICY_OPTIONS.find((o) => o.value === policy.value)?.label ?? policy.value} />
-                : <Select width={230} value={policy.value} onChange={async (v) => { const ok = await updatePolicy.run(() => api.setUpdatePolicy(a.id, v as never)); if (ok !== undefined) { void app.reload(); void refreshUpdates(); } }} options={POLICY_OPTIONS} />} />
+                : <div class="app-row-ctl"><Select width={230} value={policy.value} onChange={async (v) => { const ok = await updatePolicy.run(() => api.setUpdatePolicy(a.id, v as never)); if (ok !== undefined) { void app.reload(); void refreshUpdates(); } }} options={POLICY_OPTIONS} /></div>} />
           </div>
           <ErrorNote error={updatePolicy.error} />
           {/* A past failure that stands until the next update: page content (a note), not news read out on every visit. */}
@@ -435,7 +435,7 @@ export function AppSettings(props: {
           <div data-testid="update-history">
             <div class="cap" style={{ margin: "var(--sp-15) 0" }}>Update history</div>
             {history.length === 0 ? <div class="muted" style={{ fontSize: textPx(12.5) }}>No updates yet.</div>
-              : history.map((h, i) => <div style={{ display: "flex", gap: "var(--sp-2)", fontSize: textPx(12.5), padding: "var(--sp-1) 0", borderTop: i ? "1px solid var(--hair)" : undefined }}><span style={{ flex: 1 }}>{historyText(h)}</span>{h.at && <span class="muted">{new Date(h.at).toLocaleDateString()}</span>}</div>)}
+              : history.map((h, i) => <div style={{ display: "flex", gap: "var(--sp-2)", fontSize: textPx(12.5), padding: "var(--sp-1) 0", borderTop: i ? "1px solid var(--hair)" : undefined }}><span style={{ flex: 1 }}>{historyText(h)}</span>{h.at && <span class="muted num">{new Date(h.at).toLocaleDateString()}</span>}</div>)}
           </div>
         </Section></div>
 
@@ -444,7 +444,7 @@ export function AppSettings(props: {
         <HostAddOns hostId={a.id} hostName={m.name} openApp={props.openApp} toast={props.toast} onChanged={() => { void app.reload(); }} />
         {(m.widgets?.length ?? 0) > 0 && <div data-app-section="widgets"><Section title="Widgets" sub="Small live views of this app. Add them to the top bar, the sidebar or the Dashboard."><AppWidgets appId={a.id} tree={props.tree} /></Section></div>}
         {shots.length > 0 && <Section title="Screenshots"><Screenshots shots={shots} /></Section>}
-        {inside.length > 0 && <Section title="Inside this app"><ul data-testid="inside-app" style={{ margin: 0, paddingLeft: 18, fontSize: textPx(12.5) }}>{inside.map((t) => <li>{t}</li>)}</ul></Section>}
+        {inside.length > 0 && <Section title="Inside this app"><ul data-testid="inside-app" style={{ margin: 0, paddingLeft: "var(--sp-4)", fontSize: textPx(12.5) }}>{inside.map((t) => <li>{t}</li>)}</ul></Section>}
 
         {/* Action ids are technical: the list sits behind one press, each action's title first and its id under it. */}
         <MoreOptions summary="Technical details" name="actions"><Section title="Actions it exports" sub="What people, agents and the CLI can call.">
@@ -487,13 +487,13 @@ export function AppSettings(props: {
           <div class="card" style={{ padding: "var(--sp-05) var(--sp-4)" }}>
             <SettingRow first title="Stored on this computer" sub={a.storageBytes === undefined ? "Size not reported" : `${bytes(a.storageBytes)} in its own space`} />
             <SettingRow title="Installed for" sub={scopeLabel(a.scope, props.tree)} />
-            <SettingRow title="Comes from" sub={sourceText(a.source)} />
+            <SettingRow title="Comes from" sub={<span class="lib-cap1">{sourceText(a.source)}</span>} />
             <SettingRow title="Enabled" sub={a.enabled ? "Its views and actions are available." : "Turned off. Its data stays."}
               control={a.required ? <Locked text="Managed" /> : <Toggle label={`Enable ${m.name}`} on={a.enabled} disabled={toggle.busy} onChange={async (on) => { const ok = await toggle.run(() => api.enable(a.id, on)); if (ok !== undefined) void app.reload(); }} />} />
           </div>
           <ErrorNote error={toggle.error} />
         </Section></div>
-        {m.capabilities.length > 0 && <div><div class="cap" style={{ marginBottom: "var(--sp-15)" }}>What it asks to use</div><p data-testid="capability-summary" style={{ margin: "0 0 var(--sp-15)", fontSize: textPx(12.5) }}>{capabilitySummary(m.capabilities)}</p></div>}
+        {m.capabilities.length > 0 && <Section title="What it asks to use"><p data-testid="capability-summary" style={{ margin: 0, fontSize: textPx(12.5) }}>{capabilitySummary(m.capabilities)}</p></Section>}
         </>}
       </Body>
 
@@ -581,7 +581,7 @@ export function SettingField({ def, value, error, first, typed, marked, onChange
     return (
       <div>
         <SettingRow first={first} title={title} sub={about ?? "JSON"} control={
-          <div style={{ width: 260 }}><TextArea ariaLabel={def.title} mono rows={4} value={String(value)} onInput={onChange} invalid={!!shown} /></div>} />
+          <div class="app-row-ctl"><div style={{ width: 260, maxWidth: "100%" }}><TextArea ariaLabel={def.title} mono rows={4} value={String(value)} onInput={onChange} invalid={!!shown} /></div></div>} />
         {shown && <div role="alert" data-testid="json-error" class="hint" style={{ color: "var(--danger-ink)", marginTop: "calc(-1 * var(--sp-2))", paddingBottom: "var(--sp-2)" }}>{shown}</div>}
       </div>
     );
@@ -595,10 +595,10 @@ export function SettingField({ def, value, error, first, typed, marked, onChange
   if (def.type === "boolean") {
     return <SettingRow first={first} title={title} sub={about} control={<Toggle label={def.title} on={Boolean(value)} onChange={onChange} />} />;
   }
-  const control = def.type === "enum"
+  const control = <div class="app-row-ctl">{def.type === "enum"
     ? <Select width={220} value={String(value)} onChange={onChange} options={(def.options ?? []).map((o) => ({ value: o, label: optionLabel(o) }))} />
     : <Field width={def.type === "number" ? 96 : 220} type={def.type === "secret" ? "password" : "text"} value={String(value)} onInput={onChange} error={error}
-        placeholder={def.type === "secret" ? "Stored in the vault" : undefined} />;
+        placeholder={def.type === "secret" ? "Stored in the vault" : undefined} />}</div>;
   return (
     <div>
       <SettingRow first={first} title={title} sub={range ? [about, range].filter(Boolean).join(" · ") : about ?? (def.type === "secret" ? "Stored in the vault. Leave empty to keep the current value." : undefined)} control={control} />
