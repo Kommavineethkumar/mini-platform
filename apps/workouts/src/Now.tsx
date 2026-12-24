@@ -1,0 +1,112 @@
+// The workout under way. Every change is saved at once, one after another, so a reload or a closed window loses nothing. When
+// another window changed it, this one takes over what is there.
+import { Button, Dialog, IconButton } from "@mini/kit";
+import { mini } from "@mini/sdk";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { call, type CurrentOut, type Desk, lastMap } from "./api";
+import { dayInWords } from "./days";
+import { Editor } from "./Editor";
+import type { Exercise } from "./exercises";
+import { More, Top } from "./parts";
+import { clock, counted } from "./sets";
+import { doneItems, type Last, titleOf, type UnderWay } from "./workout";
+
+export function Now({ desk, given, onBack, onFinish, onDiscard, onSettings, onGone }: { desk: Desk; given: CurrentOut & { current: UnderWay }; onBack: () => void; onFinish: () => Promise<void>; onDiscard: () => Promise<void>; onSettings: () => void; onGone: () => void }) {
+  const [work, setWork] = useState(given.current), [begun, setBegun] = useState(0), [busy, setBusy] = useState(false);
+  const [exercises, setExercises] = useState<ReadonlyMap<string, Exercise>>(new Map()), [last, setLast] = useState<ReadonlyMap<string, Last>>(new Map());
+  /** The newest state, what of it is saved, and the save that is running. */
+  const now = useRef(work), saved = useRef(work), running = useRef<Promise<boolean> | null>(null);
+
+  useEffect(() => {
+    setExercises((m) => new Map([...m, ...given.exercises.map((e) => [e.id, e] as const)]));
+    setLast((m) => new Map([...m, ...lastMap(given.last)]));
+    // Something newer came from another window, and nothing of this one is waiting.
+    if (given.current.rev > now.current.rev && !running.current) { now.current = saved.current = given.current; setWork(given.current); }
+  }, [given]);
+
+  async function save(): Promise<void> {
+    while (saved.current !== now.current) {
+      const sending = now.current;
+      const { rev } = await call("workouts.current.save.v1", { current: sending });
+      saved.current = sending;
+      // Typed on meanwhile: that goes next, with the number this save got.
+      const next = { ...now.current, rev };
+      if (now.current === sending) saved.current = next;
+      now.current = next;
+      setWork(next);
+    }
+  }
+  /** Saves what is not saved yet. False when that did not work: the person was told. */
+  function keep(): Promise<boolean> {
+    running.current ??= save().then(() => true, (e) => { desk.fail(e); saved.current = now.current; onGone(); return false; }).finally(() => { running.current = null; if (saved.current !== now.current) void keep(); });
+    return running.current;
+  }
+  const change = (to: (w: UnderWay) => UnderWay): void => { now.current = to(now.current); setWork(now.current); void keep(); };
+
+  const know = async (e: Exercise): Promise<Last | undefined> => {
+    setExercises((m) => new Map(m).set(e.id, e));
+    const l = lastMap((await call("workouts.last.v1", { exercises: [e.id] })).last).get(e.id);
+    if (l) setLast((m) => new Map(m).set(e.id, l));
+    void desk.refresh();
+    return l;
+  };
+  const finish = async (sure = false): Promise<void> => {
+    if (busy) return;
+    const open = doneItems(now.current.items, (ex) => exercises.get(ex)?.kind);
+    if (open.begun && open.items.length && !sure) { setBegun(open.begun); return; }
+    setBegun(0);
+    setBusy(true);
+    if (await keep()) await onFinish();
+    setBusy(false);
+  };
+  const rest = desk.setup.restSeconds, title = titleOf(work.name, work.items.map((i) => exercises.get(i.ex)?.name ?? "").filter(Boolean)), any = doneItems(work.items, (ex) => exercises.get(ex)?.kind).items.length > 0;
+
+  return (
+    <>
+      <Top title={title} sub={work.date === desk.today ? undefined : `Written down for ${dayInWords(work.date, desk.today)}`} back={{ label: "Back to all workouts", go: onBack }}>
+        <Button kind="primary" disabled={!any || busy} onClick={() => void finish()}>Finish</Button>
+        <More label="More for this workout" items={[
+          { label: "Units and rest timer", icon: "clock", onSelect: onSettings },
+          { label: "Discard workout", icon: "trash", danger: true, onSelect: () => void keep().then((ok) => (ok ? onDiscard() : undefined)) },
+        ]} />
+      </Top>
+      <Editor desk={desk} items={work.items} exercises={exercises} last={last} onKnow={know}
+        change={(to) => change((w) => ({ ...w, items: to(w.items) }))} about={work} onAbout={(to) => change((w) => ({ ...w, ...to }))}
+        onSet={rest ? () => change((w) => ({ ...w, rest: { ends: Date.now() + rest * 1000, seconds: rest } })) : undefined} />
+      {rest > 0 && work.rest && <Rest key={work.rest.ends} rest={work.rest} onMore={() => change((w) => (w.rest ? { ...w, rest: { ends: Math.max(w.rest.ends, Date.now()) + 30_000, seconds: w.rest.seconds + 30 } } : w))} onStop={() => change(({ rest: _over, ...w }) => w)} />}
+      {begun > 0 && (
+        <Dialog title={`${counted(begun, "set")} ${begun === 1 ? "is" : "are"} not complete`} sub={`Reps or a time ${begun === 1 ? "is" : "are"} missing, so ${begun === 1 ? "it is" : "they are"} left out if you finish now.`} width={380} onClose={() => setBegun(0)}
+          footer={<><Button onClick={() => setBegun(0)}>Fill in</Button><Button kind="primary" onClick={() => void finish(true)}>Finish without</Button></>} />
+      )}
+    </>
+  );
+}
+
+/** The rest between two sets. It counts from the clock, so it is right again after the pane was hidden or the computer slept. */
+function Rest({ rest, onMore, onStop }: { rest: NonNullable<UnderWay["rest"]>; onMore: () => void; onStop: () => void }) {
+  const [left, setLeft] = useState(() => Math.ceil((rest.ends - Date.now()) / 1000)), [old] = useState(left <= 0);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const look = (): void => {
+      clearTimeout(timer);
+      const ms = rest.ends - Date.now();
+      setLeft(Math.ceil(ms / 1000));
+      if (ms > 0) timer = setTimeout(look, (ms % 1000) + 20);
+    };
+    look();
+    const off = mini.on("visibility", (visible) => { if (visible) look(); else clearTimeout(timer); });
+    return () => { clearTimeout(timer); off(); };
+  }, []);
+  // Over before this screen was opened: nobody waits for it any more.
+  if (old) return null;
+  const over = left <= 0;
+  return (
+    <section class="rest" aria-label="Rest timer" data-over={over || undefined}>
+      <span class="rest-bar" aria-hidden="true"><span style={{ transform: `scaleX(${Math.max(0, Math.min(1, left / rest.seconds))})` }} /></span>
+      <p><span class="muted">{over ? "Rest is over" : "Rest"}</span>{!over && <b class="num" role="timer">{clock(left)}</b>}</p>
+      <span class="sr-only" role="status">{over ? "Rest is over" : ""}</span>
+      <Button size="sm" kind="ghost" onClick={onMore}>{over ? "30 s more" : "Add 30 s"}</Button>
+      <IconButton icon="x" label={over ? "Close rest timer" : "Stop resting"} onClick={onStop} />
+    </section>
+  );
+}
