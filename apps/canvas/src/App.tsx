@@ -779,6 +779,12 @@ export function App() {
     fresh.current = id;
     dispatch({ type: "edit", id });
   };
+  /** A sticky note or text box with its middle at a board point, open for typing (the board's right-click menu). */
+  const addAt = (kind: "sticky" | "text", at: { x: number; y: number }) => {
+    if (readOnly || mode.current.kind !== "idle") return;
+    const { w, h } = DEFAULT_SIZE[kind];
+    create(kind, { x: at.x - w / 2, y: at.y - h / 2, w, h });
+  };
   /** A starter layout (starters.ts) in the middle of the view, or beside what is there already: one commit, so one undo step; then selected and brought into view. */
   const startLayout = (id: StarterId) => {
     if (readOnly || mode.current.kind !== "idle" || !fits(starterSize(id))) return;
@@ -1058,7 +1064,7 @@ export function App() {
     setConflictingTexts(current => [...current.filter(copy => copy.room === original && copy.epoch === epoch),
       { room: original, epoch, id, text, reason }]);
   };
-  const { dispatch, finishText, keepRemovedText, local, sendCursor, present, say: sayAtPointer, shareView, spotlight: sendSpot, cheer: sendCheer, timer: sendTimer, vote: sendVote, ballot: sendBallot, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick } = usePointerInput({
+  const { dispatch, finishText, keepRemovedText, local, under, sendCursor, present, say: sayAtPointer, shareView, spotlight: sendSpot, cheer: sendCheer, timer: sendTimer, vote: sendVote, ballot: sendBallot, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick } = usePointerInput({
     roomRef, store, mode, vpRef, toolRef, selRef, snapper, snapKeys, fresh, spaceDown, annotating, canvasRef, canvasRect, readOnly,
     invalidate, setViewport, setSelection, setEditing, setDraft, setComposeFor, commit, create, moveBy, resizeTo, connect, mind, portsRef,
     sproutRef, sproutHot, sprout: (dir) => quickAdd(dir), turnRef, turnHot, turn: turnShape, borrowRef, borrowHot, borrow: borrowFrom, measureRef, measureHot, sayMeasure: (text) => say(text), voteRef: voteTaking, votePick: (id) => votePickRef.current(id),
@@ -1663,7 +1669,7 @@ export function App() {
     ],
   });
   // Copy, cut and paste (useBoardClipboard.ts): Mod+C, Mod+X and Mod+V on the board, their commands, and the calls the menus make.
-  useBoardClipboard({
+  const clipboard = useBoardClipboard({
     ready: !!room && roomBoard === copyBoard && rs.status !== "loading" && !past.open && !nav.presenting, readOnly, idle: () => mode.current.kind === "idle",
     selection: () => selRef.current, layout: () => store.current, stage: () => stageRef.current,
     owns: (t) => !t || t === document.body || t === canvasRef.current || !!layersRef.current?.contains(t),
@@ -2542,6 +2548,7 @@ export function App() {
         : hint.quiet ? { arrival: `quiet:${hint.quiet}`, text: ALREADY_SHOWN } : null}
       sketchSince={sketchSince.shown && { frame: sketchSince.shown.frame, text: sketchSince.shown.text, onShow: showSince, onDismiss: () => { if (sketchSince.seen()) canvasRef.current?.focus({ preventScroll: true }); } }}
       sendSelection={(to) => void sendSelection(to)}
+      pressMenu={{ under, clipboard, duplicate: duplicateSelection, add: addAt }}
       confirmInspectGeometry={(ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started")} pinnedCommentCurrent={pinnedCommentCurrent} textConflicts={textConflicts}
       {...{
         annotPinsRef, annotateKey, annotateSentKey, annotating, canAnnotate, canComment, canPutHere, canvasRef, cap, chat, chatDraftKey, chatMod, chatOpen, chipAnchors, commentOnFrame, commenting, commit, composeFor, composeRequest, count, describeShape, diagram, dispatch, door, doorwayOn, draft, dropletOn, draftWorkspace, editShape, editing, error, feedback, feedbackMod, feedbackOpen, finishText, fit, focus, frameName, frameNo, fs, hasSel, historyLen, kv, layersOpen, layersRef, liveboard, me, mermaid, mind, moved, nav, nextVersionPanel, onDblClick, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onWheel, onlySelected, openThreads, order, overview, palette, past, pictureOf, pinName, pinnedNow, pins, pinsRef, placePins, putInNotes, readOnly, firstSticky, startLayout, layoutPicker, setLayoutPicker, removeSelection, reorderSelection, request, reviewFrame, reviewMod, reviewOn, reviewOpen, retryOpen, reviewQueueCurrent, room, rs, said, sayDone, selectedLink, selectedSticky, selection, sendCursor, separateSticky, keepVersion, setChatOpen, setCommenting, setComposeFor, setDraft, setFeedbackOpen, setLayersOpen, setReviewOpen, setSelection, setToast, setTool, setWorkshopOpen, shapeExists, showFrame, stageRef, status, store, surf, surfaceApi, tagBots, team, tidy, toast, togglePin, tool, travel, views, vp, workshop, workshopCloseRequest, workshopMod, workshopOpen, ws, zoomBy,

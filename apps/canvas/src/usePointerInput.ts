@@ -155,6 +155,8 @@ export interface PointerApi {
   keepRemovedText(id: ShapeId, text: string): void;
   /** Where a mouse event is on the canvas, in screen pixels from its top-left corner. */
   local(e: MouseEvent): Pt;
+  /** The board point under a mouse event, and the shape a press there would take hold of. */
+  under(e: MouseEvent): { at: Pt; shape: ShapeId | null };
   /** My cursor in board coordinates, for teammates; `null` when it has left the canvas. */
   sendCursor(cursor: { x: number; y: number } | null): void;
   /** The presentation I am running, or `null` once it ends. */
@@ -559,6 +561,12 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const hit = hitTest(hostRef.current.store.current, at.x, at.y, 3 / hostRef.current.vpRef.current.zoom);
     return nameAt(at, hit) ?? hit;
   };
+  const under = (e: MouseEvent): { at: Pt; shape: ShapeId | null } => {
+    // The board may have moved on the page since it was last pressed.
+    hostRef.current.canvasRect.current = null;
+    const at = toWorld(local(e));
+    return { at, shape: shapeAt(at) };
+  };
   /** The resize handle of the one selected shape under a canvas point, and how far that shape is turned on the canvas. Handles sit on the shape's own corners and sides. */
   const handleUnder = (at: Pt, slop = GRAB_SLOP): { handle: Handle; rot: number } | null => {
     const { store, selRef, roomRef, vpRef } = hostRef.current;
@@ -860,5 +868,5 @@ export function usePointerInput(host: PointerHost): PointerApi {
     if (hit && isKnown(s) && s.kind !== "frame") { aimCaret(hit, at); dispatch({ type: "edit", id: hit }); }
   };
 
-  return { dispatch, finishText, keepRemovedText, local, sendCursor, present, say, shareView, spotlight, cheer, timer, vote, ballot, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick };
+  return { dispatch, finishText, keepRemovedText, local, under, sendCursor, present, say, shareView, spotlight, cheer, timer, vote, ballot, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick };
 }

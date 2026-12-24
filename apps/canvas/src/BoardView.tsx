@@ -60,6 +60,8 @@ import { CANVAS_APP, NOTES_APP, openLabel } from "./surface";
 import { revealLayerRow } from "./deleteNotice";
 import { NOTICE_EXIT_MS, PANE_EXIT_MS, leavingProps, useLeaving, useLeavingValue } from "./useLeaving";
 import { BoardOverview, type OverviewApi } from "./Overview";
+import { BoardContextMenu, boardRows, selectionRows, type ContextActs } from "./BoardContextMenu";
+import type { BoardClipboard } from "./useBoardClipboard";
 import { ColourBar } from "./ColourBar";
 import { FRAME_NAME_MAX, frameNameField } from "./frameLabel";
 import { SelectionDroplet } from "./SelectionDroplet";
@@ -256,6 +258,8 @@ export interface BoardViewProps {
   sketchSince?: { frame: string; text: string; onShow: () => void; onDismiss: () => void } | null;
   /** Make an app from this (Builder), Start a session about this (Creative): the selection's words to another app. */
   sendSelection?: (to: "builder" | "creative") => void;
+  /** What the board's right-click menu (BoardContextMenu.tsx) needs beside the rest: what is under the pointer, the clipboard, and adding a shape there. */
+  pressMenu?: { under(e: MouseEvent): { at: { x: number; y: number }; shape: ShapeId | null }; clipboard: BoardClipboard; duplicate(): void; add(kind: "sticky" | "text", at: { x: number; y: number }): void };
   setToast: Dispatch<StateUpdater<string | null>>;
   setTool: (t: Tool) => void;
   setWorkshopOpen: (on: boolean) => void;
@@ -715,6 +719,44 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   moreRest.push(
     { label: "Board history", icon: "history", disabled: !past.available, run: past.show },
   );
+  // The menu a right-click opens, and Shift+F10 or the menu key from the keyboard: on the shapes under the pointer, which
+  // are picked first when they were not, or on the empty board. `at` is the board point it was opened on.
+  const [pressed, setPressed] = useState<{ x: number; y: number; at: { x: number; y: number }; on: "selection" | "board" } | null>(null);
+  const finger = useRef(false);
+  const noMenu = !p.pressMenu || unavailable || !room || rs.status === "loading" || nav.presenting || past.open;
+  const openPressMenu = (e: MouseEvent) => {
+    e.preventDefault();
+    // A finger held on the board starts a selection box (tools.ts); it opens no menu.
+    if (noMenu || finger.current || !p.pressMenu) return;
+    // Ctrl and a click on a Mac began as an ordinary press: let go of what it took hold of.
+    if (!editing) p.dispatch({ type: "cancel" });
+    const { at, shape } = p.pressMenu.under(e);
+    if (shape ? !selection.includes(shape) : selection.length > 0) setSelection(shape ? [shape] : []);
+    setPressed({ x: e.clientX, y: e.clientY, at, on: shape ? "selection" : "board" });
+  };
+  const keyPressMenu = (e: KeyboardEvent) => {
+    if (e.key !== "ContextMenu" && !(e.key === "F10" && e.shiftKey)) return;
+    if (e.defaultPrevented || e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
+    e.preventDefault();
+    const stage = stageRef.current?.getBoundingClientRect();
+    if (noMenu || !stage) return;
+    // Beside the first selected shape while it is in view, else in the middle of the board.
+    const b = selection[0] !== undefined ? store.current.bounds(selection[0]) : undefined;
+    const within = (v: number, size: number) => Math.min(Math.max(v, 0), size);
+    const x = b ? within((b.x + b.w - vp.x) * vp.zoom, stage.width) : stage.width / 2, y = b ? within((b.y - vp.y) * vp.zoom, stage.height) : stage.height / 2;
+    setPressed({ x: stage.left + x, y: stage.top + y, at: { x: vp.x + x / vp.zoom, y: vp.y + y / vp.zoom }, on: selection.length ? "selection" : "board" });
+  };
+  // A teammate can take the last picked shape off the board under the open menu: there is nothing left for it to act on.
+  const menuUp = pressed && !noMenu && (pressed.on === "board" || selection.length > 0) ? pressed : null;
+  useEffect(() => { if (pressed && !menuUp) setPressed(null); });
+  const menuActs: ContextActs | null = menuUp && p.pressMenu ? {
+    edit: (id) => p.dispatch({ type: "edit", id }),
+    cut: p.pressMenu.clipboard.cut, copy: p.pressMenu.clipboard.copy, paste: () => p.pressMenu?.clipboard.paste(menuUp.at),
+    duplicate: p.pressMenu.duplicate, order: reorderSelection, remove: removeSelection,
+    copyLink: () => (focus ? nav.copyLink([focus], "frame") : nav.copyLink(selection, "selection")),
+    zoomToSelection: () => nav.goTo(selection), add: (kind) => p.pressMenu?.add(kind, menuUp.at),
+    selectAll: () => setSelection(order), fit, layouts: () => p.setLayoutPicker(true), commandMenu: nav.openMenu,
+  } : null;
   const toggleCommenting = () => { setCommenting(!commenting); setComposeFor(null); };
   if (canAnnotate) moreRest.push({ label: "Comment for the Agent", icon: "agent", check: commenting, run: toggleCommenting });
   if (placeBoard(room) && kv) moreRest.push({ label: "Pin this board", icon: "bookmark", check: pinnedNow, run: () => void togglePin() });
@@ -842,7 +884,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           <canvas ref={canvasRef} hidden={unavailable} style={unavailable ? { display: "none" } : undefined} tabIndex={unavailable ? -1 : 0} role="img" aria-label={unavailable ? undefined : heldLabel ? heldLabel.label : boardLabel}
             aria-describedby={!unavailable && boardHint ? BOARD_HINT_ID : undefined}
             onBlur={(e) => { delete e.currentTarget.dataset.pressed; }}
-            onPointerDown={(e) => { e.currentTarget.dataset.pressed = ""; setHeldLabel((was) => was ?? { label: boardLabel }); onPointerDown(e); }} onPointerMove={onPointerMove}
+            onContextMenu={openPressMenu} onKeyDown={keyPressMenu}
+            onPointerDown={(e) => { finger.current = e.pointerType === "touch"; e.currentTarget.dataset.pressed = ""; setHeldLabel((was) => was ?? { label: boardLabel }); onPointerDown(e); }} onPointerMove={onPointerMove}
             onPointerUp={(e) => { onPointerUp(e); pressEnd(); }} onPointerCancel={(e) => { onPointerCancel(e); pressEnd(); }} onLostPointerCapture={(e) => { onPointerCancel(e); pressEnd(); }}
             onPointerLeave={() => sendCursor(null)} onDblClick={onDblClick} onWheel={onWheel} />
           {!unavailable && boardHint && <span id={BOARD_HINT_ID} hidden>{boardHint}</span>}
@@ -1038,6 +1081,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       </div>
       {bottomNotice.value && <div key={bottomNotice.value.key} class={bottomNotice.value.cls} {...leavingProps(bottomNotice.leaving)}>{bottomNotice.value.node}</div>}
       <div class="sr-only" role="status" aria-live="polite">{own ? `${own.text}${own.n % 2 ? "" : "\u00a0"}` : said}</div>
+      {menuUp && menuActs && <BoardContextMenu x={menuUp.x} y={menuUp.y} label={menuUp.on === "selection" ? "Selected shapes" : "Board"} onClose={() => setPressed(null)}
+        groups={menuUp.on === "selection" ? selectionRows({ doc: store.current.doc, selection, readOnly }, menuActs) : boardRows({ count, readOnly }, menuActs)} />}
       {nav.overlay}
       {mermaid.overlay}
       {past.overlay}

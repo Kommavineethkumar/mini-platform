@@ -62,6 +62,7 @@ export function shortcutGroups({ tools, readOnly, comment }: { tools: readonly T
   const view: KeyRow[] = [
     { label: "Command menu", keys: [MENU_SHORTCUT, "/"] },
     { label: "Keyboard shortcuts", keys: [HELP_KEY] },
+    { label: "Menu for the selection or the board", keys: ["Shift+F10"] },
     { label: "Move around the board, with nothing selected", keys: [ARROWS] },
     { label: "Drag to move around the board", keys: ["Space"], hold: true },
     { label: "Zoom in", keys: ["Mod+="] },

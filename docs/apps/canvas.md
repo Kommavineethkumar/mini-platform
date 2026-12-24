@@ -81,11 +81,17 @@ A canvas holds at most 1999 shapes and connectors, counted together. From 1799 a
 
 Click a shape to select it, or click empty ground to clear the selection. `Shift`+click adds a shape to the selection or takes it out again. Dragging on empty ground draws a selection rectangle (the marquee) with the `Select` tool: every shape that fits wholly inside it is selected, and holding `Shift` as you start keeps the shapes already selected. `Mod+A` selects everything. `Escape` clears the selection when nothing else is in progress. A click inside a frame selects a shape on top of it if there is one, otherwise the frame itself.
 
+### The right-click menu
+
+A right-click on a shape opens a menu for the selection; a shape that was not selected is picked first. It holds `Edit text` (`Edit label` for a line, `Name this frame` for a frame), `Cut`, `Copy`, `Paste here`, `Duplicate`, `Bring to front`, `Send to back`, `Copy link to selection`, `Zoom to selection` and `Delete`. On a view-only board only `Copy`, `Copy link` and `Zoom to selection` are left.
+
+A right-click on empty ground lets go of the selection and opens a menu for that very point: `Add a sticky note` and `Add text` put one there, open for typing, and `Paste here` pastes there. `Select all`, `Zoom to fit`, `Start from a layout…` and `Command menu` follow. `Shift+F10`, or the menu key, opens the same menus from the keyboard. Every row is also a key, a button or a command.
+
 ### Moving, resizing and rotating
 
 Drag a selected shape, or drag any unselected shape, to move it together with the rest of the selection. A press that moves less than 3 screen pixels counts as a click. The arrow keys nudge the selection by 1 canvas unit, and `Shift`+arrow by 10. Pressing `Escape` during a drag puts the shapes back where they were. Teammates see a drag as it happens, and the whole drag is one undo step. Dragging snaps to neighbouring shapes and to a grid (see Snapping, guides, align and distribute below).
 
-With several shapes selected each has a thin outline, inside one dashed box round them all. With exactly one shape (not a connector) selected, eight handles appear: one at each corner and one in the middle of each edge. Drag a handle to resize, and drag it past the opposite edge to flip the shape over. Dragging a handle on a multiple selection is not possible: there are no handles then. `Shift` does not keep the proportions. A resize is one undo step, and `Escape` during one restores the old size.
+With several shapes selected each has a thin outline, inside one dashed box round them all. With exactly one shape (not a connector) selected, eight handles appear: one at each corner and one in the middle of each edge. Drag a handle to resize, and drag it past the opposite edge to flip the shape over. Dragging a handle on a multiple selection is not possible: there are no handles then. Hold `Shift` to keep the proportions. A resize is one undo step, and `Escape` during one restores the old size.
 
 On a rotated shape the handles are on the shape's own corners and sides, turned with it, and the selection outline is the shape's own box. A side handle moves that side along the shape's own axis and a corner handle moves the two sides that meet there; the opposite side or corner stays where it is on the board. The same holds for a shape inside a rotated frame, rotated itself or not, and at any zoom. Width and height are whole canvas units and never less than 1. Over a handle the pointer is the resize cursor nearest to the way that handle pulls: there are four such cursors (left-right, up-down and the two diagonals), so the cursor can be up to a sixteenth of a turn off the true direction.
 
@@ -93,7 +99,7 @@ There is no rotate handle. A shape is rotated by typing an angle into the `Rotat
 
 ### Duplicating, deleting and ordering
 
-`Mod+D`, or `Duplicate selection` in the command menu, makes a copy of the selection 24 canvas units down and to the right of the original, and selects the copy. The copy of a frame includes everything the frame holds. Connectors between two copied shapes are copied too, and now join the copies, even if you did not select them. A connector that joins a copied shape to a shape that was not copied keeps its other end on the original shape. There is no duplicate button on the toolbar.
+`Mod+D`, or `Duplicate selection` in the command menu, makes a copy of the selection 24 canvas units down and to the right of the original, and selects the copy. The copy of a frame includes everything the frame holds. Connectors between two copied shapes are copied too, and now join the copies, even if you did not select them. A connector that joins a copied shape to a shape that was not copied keeps its other end on the original shape. There is no duplicate button on the toolbar; it is a row of the right-click menu.
 
 `Delete` (the toolbar button, the `Delete` key or `Backspace`) removes the selection. Deleting a frame deletes everything inside it. Connectors attached to a deleted shape are deleted with it. All of that is a single undo step, and undoing brings the shapes and their connectors back together.
 
@@ -1326,6 +1332,7 @@ Board keys act when the focus is on the canvas, on the page background, or in th
 | `Escape` | Cancel the drag, resize or drawing in progress and put things back. With nothing in progress, clear the selection. |
 | `Space` held, then drag | Pan the board. |
 | `Mod+J` or `/` | Open the command menu. See the command menu section. |
+| `Shift+F10`, or the menu key | Open the right-click menu for the selection, or for the board with nothing selected. |
 
 Notes on these keys:
 
@@ -1369,6 +1376,7 @@ Other behaviour of editing: a new `Text` shape opens for typing immediately; any
 | Press or drag a frame's name | Select the frame, or move it. |
 | Double-click a connector | Edit its label. |
 | Double-click empty ground | Nothing. |
+| Right-click a shape, or empty ground | Open the menu for it. See The right-click menu. |
 | Middle-button drag, or `Space` + left-drag | Pan. Works on a view-only canvas. |
 | Mouse wheel or two-finger scroll | Pan. |
 | `Mod` + wheel | Zoom around the pointer. A trackpad pinch arrives as this on a desktop browser. |
@@ -1376,7 +1384,7 @@ Other behaviour of editing: a new `Text` shape opens for typing immediately; any
 | Hold `` ` `` while dragging | No snapping. Wins over `Mod`. |
 | `Escape` while dragging | Cancel and restore the previous position or size. |
 
-Notes: a press that moves less than 3 screen pixels counts as a click. The zoom stays between 10% and 800%. The right mouse button has no action of its own on the canvas. There is no `Alt`-drag to duplicate, and `Shift` does not keep proportions when resizing. Touch screens have no pinch gesture on the canvas.
+Notes: a press that moves less than 3 screen pixels counts as a click. The zoom stays between 10% and 800%. There is no `Alt`-drag to duplicate. A finger held on the board starts a selection rectangle, so it opens no menu.
 
 
 ### Mind map
@@ -1597,6 +1605,7 @@ Canvas 0.3.0 added the line style of a connector, stored only on a connector tha
 |---|---|
 | Shapes, tools, connectors, snapping, align and distribute | `apps/canvas/src/App.tsx`, `tools.ts`, `model.ts`, `connector.ts`, `connectorOps.ts`, `snap.ts`, `align.ts`, `Tidy.tsx` |
 | Copy, cut and paste of shapes | `apps/canvas/src/boardClipboard.ts`, `useBoardClipboard.ts` |
+| The right-click menu | `apps/canvas/src/BoardContextMenu.tsx`, `BoardView.tsx` |
 | Frame names | `apps/canvas/src/frameLabel.ts`, `usePointerInput.ts` (`shapeAt`), `BoardView.tsx` |
 | Clipping frames | `apps/canvas/src/clip.ts`, `spatial.ts` (`Layout.clipOf`, `visible`), `render.ts`, `exportSvg.ts`, `exportScope.ts` |
 | Export | `apps/canvas/src/ExportMenu.tsx`, `exportScope.ts`, `render.ts` |

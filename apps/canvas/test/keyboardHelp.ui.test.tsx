@@ -20,10 +20,10 @@ import { rect } from "./fixtures/boards";
 const A = "a:1" as ShapeId, B = "a:2" as ShapeId, N = "a:3" as ShapeId;
 /**
  * Keys the sheet lists that other listeners own: the command menu (navigation.tsx), the sheet itself, Shift, which the
- * pointer reads during a draw or a resize (tools.ts `step`, checked below), and copy, cut and paste, which arrive as the
- * browser's clipboard events (boardClipboard.ui.test.tsx).
+ * pointer reads during a draw or a resize (tools.ts `step`, checked below), copy, cut and paste, which arrive as the
+ * browser's clipboard events (boardClipboard.ui.test.tsx), and the menu key (BoardView.tsx, contextMenu.ui.test.tsx).
  */
-const ELSEWHERE = new Set([MENU_SHORTCUT, "/", HELP_KEY, SHIFT, "Mod+C", "Mod+X", "Mod+V"]);
+const ELSEWHERE = new Set([MENU_SHORTCUT, "/", HELP_KEY, SHIFT, "Mod+C", "Mod+X", "Mod+V", "Shift+F10"]);
 
 interface Chord { key: string; code: string; mod: boolean; shift: boolean; alt: boolean }
 /** A row's key in the platform's spelling, as the key presses it stands for. */
@@ -129,7 +129,7 @@ describe("the rows", () => {
   it("a view-only board lists no key that changes it", () => {
     const groups = shortcutGroups({ tools: TOOL_ENTRIES, readOnly: true, comment: true });
     expect(groups.map((g) => g.title)).toEqual(["Selection", "View"]);
-    expect(groups.flatMap((g) => g.rows.map((r) => r.label))).toEqual(["Select all", "Clear the selection", "Copy", "Command menu", "Keyboard shortcuts", "Move around the board, with nothing selected", "Drag to move around the board", "Zoom in", "Zoom out", "Zoom to fit", "Zoom to 100%", "Zoom to selection"]);
+    expect(groups.flatMap((g) => g.rows.map((r) => r.label))).toEqual(["Select all", "Clear the selection", "Copy", "Command menu", "Keyboard shortcuts", "Menu for the selection or the board", "Move around the board, with nothing selected", "Drag to move around the board", "Zoom in", "Zoom out", "Zoom to fit", "Zoom to 100%", "Zoom to selection"]);
   });
 });
 
