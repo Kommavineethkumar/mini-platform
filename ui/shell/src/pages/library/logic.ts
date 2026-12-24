@@ -159,8 +159,14 @@ export function askedCapabilities(e: { capabilities?: CapabilityRequest[] | null
   return Array.isArray(declared) ? declared.filter((c): c is CapabilityRequest => Boolean(c) && typeof (c as { id?: unknown }).id === "string") : undefined;
 }
 
+/** A permission's title inside a list: "Its own storage" reads "its own storage"; names keep their capital, and a comma ends it ("Your own data, across workspaces"). */
+const inList = (title: string) => {
+  const t = title.split(",", 1)[0] ?? title;
+  return /^(AI|Mini|Git|Portal)\b/.test(t) ? t : `${t.charAt(0).toLowerCase()}${t.slice(1)}`;
+};
+
 /**
- * The "will be able to" line on a Library card: the titles of the first `max` things the app asks for, those that can reach
+ * The "Access" line at the foot of a Library card: the titles of the first `max` things the app asks for, those that can reach
  * beyond the app (sensitive ones) first, then in the order the app declares them. Undefined when the entry lists none, so a
  * card never claims "nothing" for an app whose permissions are not shown yet.
  */
@@ -169,9 +175,10 @@ export function canSummary(e: { capabilities?: CapabilityRequest[] | null; manif
   if (!asked?.length) return undefined;
   const infos = asked.map((c) => capabilityInfo(c.id, c));
   const titles: string[] = [];
-  for (const i of [...infos.filter((x) => x.sensitive), ...infos.filter((x) => !x.sensitive)]) if (!titles.includes(i.title)) titles.push(i.title);
+  for (const i of [...infos.filter((x) => x.sensitive), ...infos.filter((x) => !x.sensitive)]) if (!titles.includes(inList(i.title))) titles.push(inList(i.title));
   const rest = titles.length - max;
-  return `Will be able to: ${titles.slice(0, max).join(", ")}${rest > 0 ? ` and ${rest} more` : ""}.`;
+  const said = titles.slice(0, max);
+  return `Access: ${rest > 0 ? `${said.join(", ")} and\u00a0${rest}\u00a0more` : said.length > 1 ? `${said.slice(0, -1).join(", ")} and ${said.at(-1)}` : said[0]}`;
 }
 
 export const catalogKey = (e: Pick<CatalogEntry, "packageId" | "source">) => `${e.source}:${e.packageId}`;
@@ -240,14 +247,15 @@ export function entryStatus(e: RichEntry, tree: ContextsTree | undefined): Statu
 
 export function entryByline(e: CatalogEntry, tree: ContextsTree | undefined): string {
   const first = e.source === "local"; // the bundled catalogue is Mini's; the publisher in a manifest proves nothing
-  const where = first ? "first party"
+  const where = first ? "comes with Mini"
     : e.scopeKind === "org" ? "org"
     : e.scopeKind === "workspace" ? "workspace"
     : e.scopeKind === "project" ? "project"
     : e.scopeKind === "user" ? "private"
     : e.source === "local" ? "local" : "portal";
   const pub = e.scopeKind === "org" && orgName(tree, e.scopeId) ? orgName(tree, e.scopeId)! : e.publisher;
-  return `${pub} · ${where}`;
+  // Mini's own apps say it once, in words anyone uses.
+  return first && pub === "Mini" ? "Made by Mini" : `${pub} · ${where}`;
 }
 
 /** The host turned an install off for using a name reserved for apps that come with Mini (it did not come from Mini). Nothing was deleted. */
@@ -288,8 +296,6 @@ export function installedNote(a: ShellApp, entry: RichEntry | undefined): { stat
   }
   return undefined;
 }
-
-export const slotsOf = (a: ShellApp): Slot[] => [...new Set(a.manifest.views.flatMap((v) => v.slots))];
 
 // ---------------------------------------------------------------- install review
 
@@ -430,7 +436,7 @@ export function existingText(a: ExistingApp): string {
 }
 
 /** What replacing removes, for the confirmation. */
-export const REPLACE_LOSSES = ["Everything the app stored on this Mac", "Its settings", "The permissions you gave it"] as const;
+export const REPLACE_LOSSES = ["Everything the app stored on this computer", "Its settings", "The permissions you gave it"] as const;
 
 // ---------------------------------------------------------------- several installs of one app
 
