@@ -560,7 +560,7 @@
     }
   },
   "dev.mini.testing": {
-    "version": "1.0.0",
+    "version": "1.2.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -577,6 +577,8 @@
           "::1"
         ]
       },
+      "notify": {},
+      "schedule": {},
       "shell.views": {},
       "storage.kv": {},
       "vault": {}
