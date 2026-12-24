@@ -83,7 +83,14 @@ export function ChangedSettings({ navigate, onChanged }: Pick<PageProps, "naviga
     let live = true;
     const read = () => { void loadChangedFacts().then((f) => { if (live) setFacts(f); }, () => {}); };
     read();
-    const tap = (ev: { type?: string }) => { if (ev.type === "settings.changed" || ev.type === "app.settings") read(); };
+    const tap = (ev: { type?: string; appId?: unknown }) => {
+      if (ev.type === "settings.changed") { read(); return; }
+      if (ev.type === "app.settings") {
+        const appId = typeof ev.appId === "string" ? ev.appId : "";
+        if (appId && appId !== "dev.mini.browser" && appId !== "dev.mini.voice") return;
+        read();
+      }
+    };
     eventTaps.add(tap);
     return () => { live = false; eventTaps.delete(tap); };
   }, []);

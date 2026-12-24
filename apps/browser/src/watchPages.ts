@@ -8,6 +8,7 @@ import { isWebUrl } from "./core/url";
 import type { Tab } from "./core/types";
 import { quietToast } from "./live";
 import { tabs } from "./state";
+import { signedAsk, signedOf, signedWatches } from "./signedWatch";
 import { activate, openToolTab } from "./tabActions";
 import { mini } from "./mini";
 import type { PageNow, PostsNow } from "./watch/core/ask";
@@ -82,7 +83,7 @@ export function startWatched(): () => void {
 
 // ---------------------------------------------------------------- the page in front
 
-export type WatchTab = Pick<Tab, "id" | "url" | "title"> & Partial<Pick<Tab, "private" | "agent">>;
+export type WatchTab = Pick<Tab, "id" | "url"> & Partial<Pick<Tab, "title" | "private" | "agent">>;
 /** Offered on a web page of the person's own. Private and agent tabs never. */
 export const canWatch = (t: WatchTab | null | undefined): t is WatchTab => !!t && !t.private && !t.agent && isWebUrl(t.url) && !!watchUrl(t.url);
 /** The person's own watches of this page that still go on. */
@@ -98,11 +99,14 @@ export async function openWatched(): Promise<void> {
 
 /** The menu row and the command: a page that is watched already opens what is there; with more than one, the list. */
 export function watchTab(t: WatchTab): void {
-  const have = watchesOf(t.url);
+  const have = watchesOf(t.url), signed = signedOf(t.url);
+  if (signed[0] && !have.length) { if (signed.length > 1) void openWatched().catch(() => sorry("Couldn’t open Watched pages. Try again.")); else signedAsk.value = { tabId: t.id, url: t.url, title: signed[0].title, watch: signed[0] }; return; }
   if (have.length > 1) void openWatched().catch(() => { mini.ui.toastError("Couldn’t open Watched pages. Try again."); });
-  else askWatch({ url: t.url, title: t.title, tabId: t.id, ...(have[0] ? { watch: have[0] } : {}) });
+  else askWatch({ url: t.url, title: t.title ?? "", tabId: t.id, ...(have[0] ? { watch: have[0] } : {}) });
 }
-export const watchLabel = (url: string | undefined): string => (watchesOf(url).length ? "Change how this page is watched…" : WATCH_LABEL);
+/** Something is watched, as a visitor or with the person's sign-in, so there is a list to open. */
+export const watchesAny = (): boolean => watched.value.length > 0 || signedWatches.value.length > 0;
+export const watchLabel = (url: string | undefined): string => (watchesOf(url).length || signedOf(url).length ? "Change how this page is watched…" : WATCH_LABEL);
 
 // ---------------------------------------------------------------- the form's calls
 

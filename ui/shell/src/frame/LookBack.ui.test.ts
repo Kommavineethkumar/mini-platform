@@ -35,7 +35,7 @@ vi.mock("../api/client", async (orig) => {
     });
     return { applied, rejected };
   };
-  const people = [{ id: "u_me", name: "Ben" }, { id: "u_asha", name: "Asha" }], members = { members: people.map((p) => ({ userId: p.id, name: p.name })) };
+  const people = [{ id: "u_me", name: "Ben" }, { id: "u_asha", name: "Asha" }, { id: "u_leo", name: "Leo" }], members = { members: people.map((p) => ({ userId: p.id, name: p.name })) };
   return { ...m, req, api: { ...m.api, portal: async (_a: string, method: string, path: string, body?: Record<string, unknown>) => {
     await Promise.resolve();
     if (method === "POST" && path.endsWith("/tasks")) { const task = { id: `t${portal.tasks.length + 1}`, column: "todo", ...body }; portal.tasks.push(task); return { task }; }
@@ -94,6 +94,15 @@ describe("on Home", () => {
     expect([...(home()?.querySelectorAll(".home-row-sub") ?? [])].map((r) => r.textContent)).toEqual(["Closed. 1 note"]);
     await click(button("Got it: Launch a", home()));
     expect(home()).toBeNull();
+  });
+  it("says who asks and who wrote by the names the team has, not by what they wrote", async () => {
+    await enter();
+    homesUp.n = 0;
+    await heard(looks("a", "u_leo", { byName: "Asha" }), put(noteKey("a", "u_leo", "1"), noteValue({ part: "well", text: "Good plan", byName: "Asha", asked: Date.now() }), "u_leo"));
+    expect(toasts.value.map((t) => t.text)).toEqual(["Leo asks how it went: Launch a"]);
+    expect(home()?.querySelector(".home-row-sub")?.textContent).toBe("Leo asks how it went");
+    await open({ at: "a" }); await click(button("Read them now"));
+    expect(dialog()?.querySelector(".look-who")?.textContent).toBe("Leo");
   });
   it("tells of a teammate's new one only while no Home is on screen, with the way to write", async () => {
     await enter();
@@ -162,6 +171,14 @@ describe("writing", () => {
     expect(notes("well")).toEqual([]);
     await act(async () => { must(toasts.value.at(-1)?.onAction)(); }); await flush();
     expect(notes("well")).toEqual(["One day early"]);
+  });
+  it("says which agent wrote a note, until the person gives it words of their own", async () => {
+    looks("a"); put(noteKey("a", "u_me", "1"), noteValue({ part: "well", text: "On time", byName: "Ben", asked: Date.now(), via: "Claude" }), "u_me");
+    const who = () => dialog()?.querySelector(".look-who")?.textContent;
+    await enter(); await open({ at: "a" });
+    expect(who()).toBe("You via Claude");
+    await menu("On time", "Change…"); await type("textarea", "One day early"); await click(button("Save"));
+    expect([who(), notes("well")]).toEqual(["You", ["One day early"]]);
   });
 });
 

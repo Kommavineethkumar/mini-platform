@@ -1,6 +1,6 @@
 // A rule while it is being written (frame/RulesDialog.tsx): what the fields hold, and the rule they make. Pure.
 import { ID, actor } from "@mini/types/discussionIndex";
-import { DAYS_MAX, SAY_MAX, STEPS_MAX, TITLE_MAX, cleanRule, ruleLine, type Actor, type Column, type For, type RuleWords, type Step, type When } from "@mini/types/teamRules";
+import { DAYS_MAX, SAY_MAX, STEPS_MAX, TITLE_MAX, cleanRule, clock, ruleLine, stepPerson, stepsFor, whenPerson, type Actor, type Column, type Do, type For, type On, type RuleWords } from "@mini/types/teamRules";
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 /** What a rule can name: the board's columns, the one finished tasks are in, and the people a task can be given to. */
@@ -13,27 +13,33 @@ export function placeOf(raw: unknown): Place {
   return { columns, done: typeof flow.doneColumn === "string" ? flow.doneColumn : columns.at(-1)?.id ?? null, people };
 }
 
-export type On = When["on"];
-export type Do = Step["do"];
+export type { Do, On } from "@mini/types/teamRules";
 /** `key` is for the list on the screen: two steps may say the same. The fields of another kind of step stay as they were, so changing the kind back loses nothing. */
-export interface StepDraft { key: number; do: Do; title: string; text: string; /** "none", "who" or a person's id. */ for: string; /** A person's id, or "" for nobody. */ to: string; days: string; column: string }
-export interface Draft { on: On; /** The column a task is moved to. */ column: string; /** Whom it is given to: "" is anybody. */ who: string; steps: StepDraft[] }
+export interface StepDraft { key: number; do: Do; title: string; text: string; /** "none", "who" or a person's id. */ for: string; /** A person's id, or "" for nobody. */ to: string; days: string; /** Minutes from midnight. */ at: string; column: string }
+export interface Draft { on: On; /** The column a task is moved to. */ column: string; /** Whom it is given or handed to: "" is anybody. */ who: string; steps: StepDraft[] }
 
 let next = 0;
-export const newStep = (kind: Do = "task"): StepDraft => ({ key: ++next, do: kind, title: "", text: "", for: "none", to: "", days: "", column: "" });
+export const newStep = (kind: Do = "task"): StepDraft => ({ key: ++next, do: kind, title: "", text: "", for: "none", to: "", days: "", at: String(10 * 60), column: "" });
 export const newDraft = (): Draft => ({ on: "done", column: "", who: "", steps: [newStep()] });
 
 export function draftOf(r: RuleWords): Draft {
   return {
-    on: r.when.on, column: r.when.on === "moved" ? r.when.column.id : "", who: r.when.on === "given" ? r.when.to?.id ?? "" : "",
+    on: r.when.on, column: r.when.on === "moved" ? r.when.column.id : "", who: whenPerson(r.when)?.id ?? "",
     steps: r.does.map((s): StepDraft => {
       const d = newStep(s.do);
       if (s.do === "task") return { ...d, title: s.title, for: typeof s.to === "string" ? s.to : s.to.id, days: s.days === undefined ? "" : String(s.days) };
       if (s.do === "say") return { ...d, text: s.text, to: s.to?.id ?? "" };
-      if (s.do === "give") return { ...d, to: s.to.id };
+      if (s.do === "give" || s.do === "hand") return { ...d, to: s.to.id };
+      if (s.do === "note") return { ...d, title: s.title };
+      if (s.do === "event") return { ...d, title: s.title, days: String(s.days), at: String(s.at) };
       return s.do === "move" ? { ...d, column: s.column.id } : d;
     }),
   };
+}
+/** Something else starts the rule: what it did to a task it now does to any item, and what cannot be done there is a new task. */
+export function withOn(d: Draft, on: On): Draft {
+  const may = stepsFor(on), other: Partial<Record<Do, Do>> = { give: "hand", hand: "give" };
+  return { ...d, on, steps: d.steps.map((s) => { const like = other[s.do]; return may.includes(s.do) ? s : { ...s, do: like && may.includes(like) ? like : "task" }; }) };
 }
 /** Every column and person of the place, and those `was` names that are gone, so a rule can be opened and kept as it was. */
 export function choices(place: Place, was: RuleWords | null): Place {
@@ -41,18 +47,20 @@ export function choices(place: Place, was: RuleWords | null): Place {
   const col = (c?: Column) => { if (c && !columns.some((x) => x.id === c.id)) columns.push({ id: c.id, name: `${c.name} (gone)` }); };
   const who = (a?: Actor) => { if (a && !people.some((x) => x.id === a.id)) people.push({ id: a.id, name: `${a.name} (gone)` }); };
   if (was?.when.on === "moved") col(was.when.column);
-  if (was?.when.on === "given") who(was.when.to);
-  for (const s of was?.does ?? []) { if (s.do === "move") col(s.column); else if (s.do === "give" || s.do === "say") who(s.to); else if (s.do === "task" && typeof s.to === "object") who(s.to); }
+  if (was) who(whenPerson(was.when));
+  for (const s of was?.does ?? []) { if (s.do === "move") col(s.column); else who(stepPerson(s)); }
   return { ...place, columns, people };
 }
 /** What the fields make, or null while something is missing. */
 export function ruleOf(d: Draft, place: Place): RuleWords | null {
   const col = (id: string) => place.columns.find((c) => c.id === id), who = (id: string) => place.people.find((p) => p.id === id);
-  const when = d.on === "moved" ? { on: d.on, column: col(d.column) } : d.on === "given" ? { on: d.on, ...(d.who ? { to: who(d.who) ?? {} } : {}) } : { on: d.on };
+  const when = d.on === "moved" ? { on: d.on, column: col(d.column) } : d.on === "given" || d.on === "handed" ? { on: d.on, ...(d.who ? { to: who(d.who) ?? {} } : {}) } : { on: d.on };
   const does = d.steps.map((s) => {
     if (s.do === "task") return { do: s.do, title: s.title, to: (s.for === "none" || s.for === "who" ? s.for : who(s.for)) as For | undefined, ...(s.days ? { days: Number(s.days) } : {}) };
     if (s.do === "say") return { do: s.do, text: s.text, ...(s.to ? { to: who(s.to) ?? {} } : {}) };
-    if (s.do === "give") return { do: s.do, to: who(s.to) };
+    if (s.do === "give" || s.do === "hand") return { do: s.do, to: who(s.to) };
+    if (s.do === "note") return { do: s.do, title: s.title };
+    if (s.do === "event") return { do: s.do, title: s.title, days: Number(eventDay(s.days)), at: Number(s.at) };
     return s.do === "move" ? { do: s.do, column: col(s.column) } : { do: s.do };
   });
   return cleanRule({ when, does });
@@ -70,6 +78,14 @@ export function dayChoices(now: string): { value: string; label: string }[] {
   return now && !all.some((a) => a.value === now) && n <= DAYS_MAX ? [...all, { value: now, label: `${n} days later` }] : all;
 }
 
+/** An event is on a day to come: by then its hour has not passed. */
+export const eventDay = (days: string): string => (Number(days) > 0 ? days : "1");
+/** The hours of a day at work, by the half. One a teammate's rule has and this list does not is offered too. */
+export function hourChoices(now: string): { value: string; label: string }[] {
+  const all = Array.from({ length: 23 }, (_, i) => 7 * 60 + i * 30), n = Number(now);
+  return [...(all.includes(n) ? all : [...all, n].sort((a, b) => a - b))].map((m) => ({ value: String(m), label: clock(m) }));
+}
+
 /** Rules many teams want, to start from: each opens in the form, with what only the team can say left to fill in. */
 export function ideas(place: Place): { title: string; sub: string; draft: Draft }[] {
   const check = place.columns.find((c, i) => i > 0 && c.id !== place.done && /review|check|test|approv/i.test(c.name));
@@ -79,6 +95,7 @@ export function ideas(place: Place): { title: string; sub: string; draft: Draft 
     check
       ? { title: `Tell somebody when a task needs a look`, sub: `When a task is moved to ${check.name}, tell a teammate`, draft: first({ do: "say", text: "This is ready for you to look at" }, { on: "moved", column: check.id }) }
       : { title: "Have finished work checked", sub: "When a task is finished, add a task for whoever checks it", draft: first({ do: "task", title: "Check it", days: "1" }, { on: "done" }) },
+    { title: "Carry out what is decided", sub: "When something is decided in a discussion, add a task for it", draft: first({ do: "task", title: "Carry out", for: "who" }, { on: "decided" }) },
     { title: "Never miss a new task", sub: "When a task is added, tell whoever sorts them", draft: first({ do: "say", text: "Who takes this one?" }, { on: "added" }) },
   ];
 }

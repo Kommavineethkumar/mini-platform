@@ -998,6 +998,21 @@ impl HostState {
         Ok(val)
     }
 
+    /// Update a single app's cached raw `core:app-settings` entry in place when its write advanced
+    /// `kv_app_settings_revision` by 1, preserving all other apps' cached entries across Lab/setting toggles.
+    pub fn update_cached_app_settings(&self, app_id: &str, val: Arc<Value>, before_rev: u64, after_rev: u64) {
+        if let Ok(mut g) = self.caches.app_settings.write() {
+            if g.0 == before_rev && after_rev == before_rev.wrapping_add(1) && g.1.len() <= 256 {
+                g.0 = after_rev;
+                g.1.insert(app_id.to_string(), val);
+            } else {
+                g.0 = after_rev;
+                g.1.clear();
+                g.1.insert(app_id.to_string(), val);
+            }
+        }
+    }
+
     /// Cached live grants for `app_id × capability`, invalidated on grant mutations or earliest expiry.
     pub fn cached_grants_for(&self, app_id: &str, capability: &str) -> MiniResult<Arc<Vec<Grant>>> {
         let rev = self.store.grants_revision();
