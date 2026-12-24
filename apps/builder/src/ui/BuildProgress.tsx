@@ -1,6 +1,8 @@
 import { Button, Empty, Icon, Skeleton, Spinner } from "@mini/kit";
+import { useRef } from "preact/hooks";
 import { planForPeople } from "../core/app/planread";
 import { BUILD_STEPS, type BuildStep, changeWords, type StepsRead } from "../core/planSteps";
+import { useFirstLook, useTicked } from "./motion";
 import { PressPill, PressStage } from "./Press";
 
 // The working screen's stage before there is an app to show, and the line over it while a change runs. The steps are only
@@ -24,12 +26,13 @@ const rank = (s: BuildStep | undefined): number => (s === undefined ? 0 : s === 
 /** The steps of the turn in flight: done ones ticked, the current one with a spinner, the rest waiting. Words say each state. */
 export function BuildSteps({ step, detail }: { step?: BuildStep; detail?: string }) {
   const at = rank(step);
+  const ticked = useTicked(at);
   return (
     <ol class="bd-steps" aria-label="Progress">
       {BUILD_STEPS.map((s, i) => {
         const state = i < at ? "done" : i === at ? "now" : "todo";
         return (
-          <li key={s.id} class="bd-step" data-state={state} aria-current={state === "now" ? "step" : undefined}>
+          <li key={s.id} class="bd-step" data-state={state} data-ticked={ticked(i) ? "" : undefined} aria-current={state === "now" ? "step" : undefined}>
             <span class="bd-step-mark" aria-hidden="true">
               {state === "done" ? <Icon name="check" size={14} /> : state === "now" ? <Spinner size={12} /> : <span class="bd-step-dot" />}
             </span>
@@ -60,8 +63,10 @@ export function planLines(plan: string | undefined): string[] {
  */
 export function BuildStage({ step, detail, plan, press }: { step?: BuildStep; detail?: string; plan?: string; press?: StepsRead }) {
   const lines = planLines(plan);
+  const stage = useRef<HTMLElement>(null);
+  useFirstLook(stage);
   return (
-    <section class="bd-build" aria-label="Your app" aria-busy="true">
+    <section ref={stage} class="bd-build" aria-label="Your app" aria-busy="true">
       {press
         ? <PressStage read={press} step={step} detail={detail} />
         : (

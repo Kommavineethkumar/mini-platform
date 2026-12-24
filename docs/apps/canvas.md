@@ -687,6 +687,21 @@ On a chat's own board, what the Agent is doing shows on its face: working, waiti
 - Select a card and type, and what you said stands on paper beside the card: first that the Agent takes it at its next step, then that it has taken it.
 - Drop a text file, a link or some words on a card, or press `Give it a file`. The Agent gets it at its next step, as material and not as instructions. A file can hold 40,000 characters. Pictures and other files go through the chat.
 
+**Its memory.** The ring around its face is how much of its memory is in use, and the tick on it is the mark at which it compacts: it sums up what is over and goes on with the summary. Press **Memory** in the row to see more.
+
+- Drag the mark, or move it with the arrow keys, from 30% to 90%. It stays with the chat. With a mark of yours, the Agent also compacts in the middle of a long task, which it does not do by itself. `Use Mini's own, 75%` takes your mark away.
+- A mark below what is in use compacts at the next step, and after that each time the memory has grown by a tenth.
+- **Compact now** does it at the next step.
+- **What it keeps** lists the lines of the last summary. Change a line, take one out or add one, and press **Keep these**. Lines you write are marked as yours, and stay through every later compaction. When it compacts while you write, your words come along to the new list.
+
+**Its helpers.** Press **Helpers** in the row for four small robots. Drag one onto a card, or press one and then a card. With a card selected, one press puts it there. You can say what it should find out; without that it checks the card. A helper only looks things up. It reports to the Agent, and what it found stands beside it on the card for a while, and again when you hover over it, press it or tab to it. There you can also send it away.
+
+- **At once** is how many work at the same time, from 1 to 4, the Agent's own sub-agents included. The rest wait for their turn. It stays with the chat.
+- The Agent's own sub-agents are robots of plain paper. They stand on a card when their task names it, and are in the list under **Helpers** otherwise.
+- A helper that was at work when Mini closed says that it was interrupted. Put it on the card again.
+
+Memory is not there for a model whose size Mini does not know, nor helpers for Claude Code, Codex and other agents that Mini starts, which have their own.
+
 A shared board has none of this: only the person who started a task can run it. On a shared board, change a card instead.
 
 ### Changing a card

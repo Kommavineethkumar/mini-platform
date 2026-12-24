@@ -1,0 +1,8 @@
+/* Work in progress, shown in place (motion.ts). A step that Builder finished while the list is on screen: its tick pops in its own
+   box, and nothing around it moves. */
+.bd-step[data-ticked] .bd-step-mark > svg { animation: mini-tick var(--dur-slow) var(--ease-pop); }
+:root[data-motion="reduced"] .bd-step[data-ticked] .bd-step-mark > svg { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .bd-step[data-ticked] .bd-step-mark > svg { animation-name: mini-fade; } }
+/* A change in line stands at the end of a row as wide as the chat, so one that changes place, and loses or gains Do next, travels
+   straight up or down. */
+.bd-line-row { display: flex; justify-content: flex-end; width: 100%; }

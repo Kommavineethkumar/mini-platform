@@ -998,9 +998,9 @@ select.inp { padding-right: var(--sp-2); }
 .bd-line-note { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-1); margin: 0; }
 .bd-line-hold { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); align-self: stretch; padding: var(--sp-2) var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-in); }
 .bd-line-hold > p { margin: 0; }
-.bd-turn-lifted, .bd-line-item { animation: mini-fade var(--dur-settle) var(--ease-settle) backwards; }
-:root[data-motion="reduced"] .bd-turn-lifted, :root[data-motion="reduced"] .bd-line-item { animation: none; }
-@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .bd-turn-lifted, :root:not([data-motion="full"]) .bd-line-item { animation: none; } }
+.bd-turn-lifted { animation: mini-fade var(--dur-settle) var(--ease-settle) backwards; }
+:root[data-motion="reduced"] .bd-turn-lifted { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .bd-turn-lifted { animation: none; } }
 
 /* Show where it changed (Labs, docs/design/builder-where.md): a quiet line under the current change, with Show me. */
 .bd-turn-where { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1); margin: 0; }

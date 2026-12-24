@@ -34,6 +34,12 @@ export interface DockProps {
   mood?: Mood;
   /** More of the agent's own controls, in the same quiet row. */
   tools?: ComponentChildren;
+  /** Percent of its memory in use, and at which it compacts: the ring round its face. Without it the ring is the film's. */
+  memory?: { full: number; mark: number } | null;
+  /** What one of its controls opened, under the row. */
+  tray?: ComponentChildren;
+  /** It folded: a tray goes with it. */
+  onFold?(): void;
   hide(): void;
   /** How tall it is at rest, so that the view keeps clear of its words. The open box lies over the board: it is there only while the person is. */
   onSize(height: number): void;
@@ -130,6 +136,10 @@ export function BoardDock(p: DockProps) {
   }, [saying?.key, saying?.text, saying?.kind]);
   const state: PillState = !folded && (over || held || called || draft !== "") ? "open" : saying && (busy || fresh || (film?.playing && !film.reading)) ? "say" : "still";
 
+  const foldTold = useRef(p.onFold);
+  foldTold.current = p.onFold;
+  useEffect(() => { if (state !== "open") foldTold.current?.(); }, [state]);
+
   /** A finger has no hover: a tap opens it, and does not raise the keyboard. */
   const touch = useRef(false), opened = useRef(false);
   const typing = useRef(p.onTyping);
@@ -173,8 +183,9 @@ export function BoardDock(p: DockProps) {
     const ro = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
     ro?.observe(stage);
     if (words.current) ro?.observe(words.current);
+    if (inner.current) ro?.observe(inner.current);
     return () => ro?.disconnect();
-  }, [saying?.key, saying?.text]);
+  }, [saying?.key, saying?.text, !!p.tray]);
   // The view keeps clear of the words, not of the open box: that one is there only while the person is.
   const rest = Math.max(PILL_FACE, saying ? size.h : 0);
   useLayoutEffect(() => tell.current(Math.max(PILL_WORDS, rest)), [rest]);
@@ -224,7 +235,8 @@ export function BoardDock(p: DockProps) {
           setFolded(false); setCalled(true);
           if (!touch.current || e.detail === 0) input.current?.focus({ preventScroll: true });
         }}>
-          {film && total > 0 && <svg class="dock-ring" viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="20.5" /><circle data-past="" cx="22" cy="22" r="20.5" pathLength={1} style={{ strokeDasharray: `${(past / total).toFixed(3)} 1` }} /></svg>}
+          {p.memory ? <svg class="dock-ring" data-memory="" viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="20.5" /><circle data-past="" cx="22" cy="22" r="20.5" pathLength={1} style={{ strokeDasharray: `${(p.memory.full / 100).toFixed(3)} 1` }} /><line x1="39.500" y1="22" x2="42.500" y2="22" style={{ rotate: `${p.memory.mark * 3.6}deg` }} /></svg>
+            : film && total > 0 && <svg class="dock-ring" viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="20.5" /><circle data-past="" cx="22" cy="22" r="20.5" pathLength={1} style={{ strokeDasharray: `${(past / total).toFixed(3)} 1` }} /></svg>}
           <img src={face(p.mood && p.mood !== "work" ? p.mood : film?.ended ? "done" : "work")} alt="" width={27} height={27} />
         </button>
         <div class="dock-say" style={{ height: `${state === "still" ? PILL_FACE : rest}px` }}>
@@ -270,6 +282,7 @@ export function BoardDock(p: DockProps) {
           {p.tools}
           <IconButton icon="x" label="Hide this" onClick={p.hide} />
         </div>
+        {p.tray}
       </div></div>
       {busy && <Light lively={1} />}
     </section>

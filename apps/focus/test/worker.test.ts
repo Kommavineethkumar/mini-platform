@@ -25,6 +25,31 @@ describe("focus sessions",()=>{
  it("says on its island line when the timer pauses and resumes, in words Mini can follow",async()=>{vi.useFakeTimers();try{const c=fake();await worker["focus.session.start.v1"]({minutes:25},c);expect(c.notifications.at(-1)).toEqual({state:"working",text:"Focus · 25m left"});vi.advanceTimersByTime(5*60000);await worker["focus.session.pause.v1"]({},c);expect(c.notifications.at(-1)).toEqual({state:"working",text:"Focus · paused"});await worker["focus.session.resume.v1"]({},c);expect(c.notifications.at(-1)).toEqual({state:"working",text:"Focus · 20m left"});}finally{vi.useRealTimers();}});
 });
 
+describe("more time for a block", () => {
+  it("counts the added minutes when the block ends, and asks to be woken at the new end", async () => {
+    vi.useFakeTimers();
+    try {
+      const c = fake();
+      await worker["focus.session.start.v1"]({ minutes: 15 }, c);
+      await worker["focus.session.extend.v1"]({ minutes: 5 }, c);
+      vi.advanceTimersByTime(15 * 60_000);
+      expect(await worker["focus.session.status.v1"]({}, c)).toMatchObject({ status: "active", remainingSeconds: 300 });
+      vi.advanceTimersByTime(5 * 60_000);
+      expect(await worker["focus.session.status.v1"]({}, c)).toMatchObject({ status: "idle", todayCount: 1, lastDigest: { plannedMin: 20, focusedMin: 20 } });
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("refuses with no block on, a number it cannot use, a block that would be too long, and a timer that changed", async () => {
+    const c = fake();
+    await expect(worker["focus.session.extend.v1"]({}, c)).rejects.toThrow("No active focus block");
+    await worker["focus.session.start.v1"]({ minutes: 178 }, c);
+    for (const minutes of [0, 2.5, 61, "5"]) await expect(worker["focus.session.extend.v1"]({ minutes }, c)).rejects.toThrow("Minutes must be between 1 and 60.");
+    await expect(worker["focus.session.extend.v1"]({}, c)).rejects.toMatchObject({ code: "conflict", message: "A focus block can be at most 180 minutes long." });
+    await expect(worker["focus.session.extend.v1"]({ minutes: 1, expectedTimer: { startedAt: "x" } }, c)).rejects.toMatchObject({ code: "conflict" });
+    await expect(worker["focus.session.extend.v1"]({ minutes: 1, expectedWorkspace: "local:two" }, c)).rejects.toThrow("Workspace changed; reopen Focus.");
+  });
+});
+
 it("claims an idle Focus session once across concurrent worker callers", async () => {
   const c = fake();
   const start = worker["focus.session.start.v1"];

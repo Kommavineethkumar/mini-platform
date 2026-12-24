@@ -58,7 +58,7 @@ They are on with the switch, each with its own toggle in the card dialog, and a 
 3. The Browser runs one script of its own in the open page (`core/siteCardScript.ts`). It only reads. The card's parts go in as JSON.
 4. The answer is checked in the Browser (`parseRead`), and again in the shell (`ui/shell/src/state/siteCard.ts`), then drawn as text.
 
-The Browser also reads a tab once as the person leaves it, so a tab that falls asleep later still has something to show. That stays in memory and goes with the tab or its address.
+The Browser also reads a tab once as the person leaves it, so a tab that falls asleep later still has something to show, and to see whether a card is worth suggesting (below). That stays in memory and goes with the tab or its address.
 
 ## When there is nothing new to show
 
@@ -87,6 +87,40 @@ No permission was added for any of this.
 The dialog also takes words, like "order status and delivery day". Ask the agent puts them in the Agent as a draft the person sends. The agent reads the tab the way it reads any tab of the person's (asked once per task), then calls `browser.card.suggest.v1` with a label and the exact words the page shows for each part, or the first and last words of a larger part such as a panel. The Browser looks those words up on the page and opens the dialog filled in, marked as the agent's suggestion.
 
 The action saves nothing: only the person's Save does. It works only while the switch is on, never on a private or an agent's tab, and never replaces a card the person is working on. It answers which of the agent's own labels were found, and no words from the page (`apps/browser/src/agentCardAction.ts`).
+
+## Cards Mini suggests
+
+Nobody has to go and make a card. When a person keeps looking at one page only for a moment, Mini makes a card for it and shows it, filled in, at the end of the sidebar: "Keep this card for shop.example?", what Mini noticed, and Keep card, Change… and Not now. Nothing is kept without Keep card, or Save after Change….
+
+**When.** At the end of a look, when the person has just left the page:
+
+- five short looks at the page inside a day (one and a half to ninety seconds each), or
+- the page opened on four different days of the last two weeks, and two short looks today.
+
+A longer visit is reading, not checking, and doesn't count. Neither does a press on another pane while the page stays in view.
+
+**Which parts.** From the second look on, the Browser compares the page's likely parts from look to look: a large number, a state such as Delivered or Failed, progress, each with the panel around it. The part that changed leads. With no change seen, only a part that clearly stands out will do, and with none there is no suggestion. Two parts at most, for that page only, in the page's own look (`apps/browser/src/core/cardPicksScript.ts`, `core/cardOffer.ts`).
+
+**How seldom.** One suggestion a day at most. It covers nothing, takes no focus and makes no sound.
+
+| The person | Then |
+|---|---|
+| Presses Not now | This page isn't suggested again for three months. After two in a row, Mini waits a week before the next suggestion, and after three a month. One line offers to stop them altogether. |
+| Doesn't answer | The suggestion goes after ten minutes, or with its tab, and the page waits a week |
+| Keeps a card | Back to one a day at most |
+| Turns "Let Mini suggest cards" off in the card dialog | None, until it is on again |
+
+None is shown while Mini is locked, presenting or shared, in Do Not Disturb, in a focus block, or while the sidebar is put away.
+
+**What stays private.** All of it happens on the device, and the agent has no part in it.
+
+- The looks, and which part changed, are in memory only: a number for each place on the page, never its words. They go with the switch, with a restart, with another workspace and with cleared history.
+- What is kept is when Mini last asked, how it went, and a mark for each page that was turned down. The mark doesn't say the address.
+- Never a private or an agent's tab, a page that asks to sign in, one that already has a card (a ready-made one too), or a site on Mini's list of banks, health, mail and sign-in pages or on the person's own list of sites never to keep.
+
+**Why not in Recipes or on the home page.** "Ideas from what you repeat" goes by Mini's log of actions, and looking at a page is not in it, by design. The home page's "The next thing" is seen when nothing is open, and a card is wanted at the moment the person leaves the page for the fifth time. The suggestion takes its form from there: one thing, the reason, one press, Not now.
+
+**What it does not do.** The agent could pick better parts on a crowded page, but then it would read pages nobody asked it to read. "Ask the agent" stays the person's own press, in the same dialog that Change… opens.
 
 ## Follow a card in the top bar
 

@@ -105,7 +105,7 @@ describe("a card the agent suggests", () => {
   const page = (at: unknown) => async (_: string, src: string) => (src.includes("createTreeWalker") ? at : { text: "Paid", rows: [], label: "From page", mark: null });
   it("opens as a draft under the agent's labels, and is not kept", async () => {
     expect(await m.suggestCardDraft("t", "My order", words, { evalIn: page(["#a", null]) })).toEqual({ state: "shown", found: [true, false] });
-    expect(must()).toMatchObject({ name: "My order", suggested: true, changed: true, parts: [{ label: "Status", find: { path: "#a" } }] });
+    expect(must()).toMatchObject({ name: "My order", suggested: "agent", changed: true, parts: [{ label: "Status", find: { path: "#a" } }] });
     expect(saveSiteCard).not.toHaveBeenCalled();
   });
   it("never replaces a card the person is working on", async () => {
@@ -126,5 +126,20 @@ describe("a card the agent suggests", () => {
     expect(ask).toContain("I want it to show: status and day");
     expect(ask).toContain("browser.card.suggest.v1");
     expect(ask).toContain("I check the card before it is saved.");
+  });
+});
+
+describe("a card Mini suggests by itself", () => {
+  const offer = { schema: "mini.siteCard/v1" as const, id: "o", name: "My order", match: { host: "shop.example" }, at: 1, look: "page" as const, parts: [{ id: "p", label: "Status", as: "text" as const, find: { path: "#a" } }] };
+  it("opens to be changed, and is not kept", async () => {
+    m.closeCardDraft();
+    expect(await m.openOfferDraft("t", offer)).toBe(true);
+    expect(must()).toMatchObject({ name: "My order", suggested: "mini", look: "page", changed: true, parts: offer.parts });
+    expect(saveSiteCard).not.toHaveBeenCalled();
+  });
+  it("never replaces a card the person is working on", async () => {
+    await add("#mine", part("a"));
+    expect(await m.openOfferDraft("t", offer)).toBe(false);
+    expect(must().parts[0]?.find.path).toBe("#mine");
   });
 });

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Checkbox, Disclosure, Empty, ErrorNote, Field, formatShortcut, Kbd, IconButton, inShell, MenuItem, Pill, Popover, Segmented, Select, TextArea, useSettle, SETTLE_SM } from "@mini/kit";
+import { Button, Checkbox, Chip, ChipGroup, Disclosure, Empty, ErrorNote, Field, formatShortcut, Kbd, IconButton, inShell, LinkButton, MenuItem, Pill, Popover, Segmented, Select, TextArea, useSettle, SETTLE_SM } from "@mini/kit";
 import { bare, composeDraft, mergeDraft, selectedByDefault, type Bucket, explain, sourceLabel, type Candidate, type SourceId, healthLabel, markdown, personal, readiness, type Context, type Draft, type Health, type Milestone, type Signoff, type Task, type Update } from "./core";
 import { CheckPanel } from "./CheckPanel";
 import { useKeepFocus } from "./keepFocus";
-import { matches, streak, timeAgo } from "./recent";
+import { blank, useKeptDraft } from "./keptDraft";
+import { healthCounts, matches, streak, timeAgo } from "./recent";
 import { useLabs } from "./labs";
 import { signedBy } from "./checkinBody";
 import { LeftOffCard, useLeftOff } from "./LeftOffCard";
@@ -12,7 +13,7 @@ import { BlockersStay, useMarkedEntry } from "./BlockersStay";
 import { HealthWeeks, useWeekFilter } from "./HealthWeeks";
 import { RoundUpPage } from "./RoundUpPage";
 import { WhoLine } from "./WhoLine";
-import { GlanceBody } from "./GlanceBody";
+import { GlanceBody, WrittenBody } from "./GlanceBody";
 import { HoldingList } from "./HoldingList";
 import { checkReceipt, postReceipt, probeReceipt, receiptScope, type ReceiptScope } from "./checkinReceipt";
 import { checkinJournal, type PendingCheckin } from "./checkinJournal";
@@ -60,10 +61,10 @@ export function App() {
     const u = signedBy(confirmed, author);
     feedWrites.current++;
     leftOff.posted(u.id);
-    weeks.pick(null);
+    weeks.pick(null); setOnlyHealth(null);
     setFeed(f => f?.some(x => x.id === u.id) ? f : [u, ...(f ?? [])]);
   };
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(""), [onlyHealth, setOnlyHealth] = useState<Health | null>(null);
   const searchBox = useRef<HTMLDivElement>(null);
   // "/" jumps to the check-in search from anywhere that isn't already a text box.
   useEffect(() => {
@@ -80,7 +81,7 @@ export function App() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
-  useLayoutEffect(() => { setSearch(""); }, [ctx]);
+  useLayoutEffect(() => { setSearch(""); setOnlyHealth(null); }, [ctx]);
   const [feed, setFeed] = useState<Update[] | null>(null), [list, setList] = useState<Milestone[]>([]), [selected, setSelected] = useState("");
   const [tasks, setTasks] = useState<Task[]>([]), [doneColumn, setDoneColumn] = useState("done"), [checklist, setChecklist] = useState<Signoff[]>([]);
   const [loadingSigns, setLoadingSigns] = useState(false);
@@ -256,6 +257,8 @@ export function App() {
   }, [client, mode, selected, ctx.org, ctx.workspace, ctx.project, signReadAttempt]);
   useKeepFocus(view, busy || loadingSigns);
   const run = async (fn: () => Promise<void>) => { setBusy(true); setError(null); setNotice(""); try { await fn(); } catch (e) { setError(explain(e)); } finally { setBusy(false); } };
+  /** Who is signed in to this shared project: their unposted check-in is theirs alone. */
+  const [draftOwner, setDraftOwner] = useState<{ ctx: Context; author: string } | null>(null);
   const sharedProject = !personal(ctx) && !!ctx.project && !!ctx.org;
   const getScope = useCallback(async () => {
     if (!sharedProject || !mini.kv) return undefined;
@@ -270,6 +273,7 @@ export function App() {
     const revision = contextRevision.current;
     void getScope().then(async scope => {
       if (!scope) return;
+      if (live) setDraftOwner({ ctx, author: scope.author });
       const entry = await checkinJournal(mini.kv, scope).read();
       if (live && !posting.current && revision === contextRevision.current) setHeldCheckin(entry ? { scope, entry } : null);
     }, () => {}).catch(() => {});
@@ -317,6 +321,8 @@ export function App() {
         setHeldCheckin({ scope, entry, confirmed: true });
         if (receipt.state === "recorded") {
           showConfirmedCheckin(receipt.update, scope.author);
+          // The words that were posted leave the form (they came back with the kept draft); newer ones stay.
+          if (markdown(currentForm.current) === entry.payload.body) { draftRevision.current++; setForm(empty); }
           setNotice(sent ? "The reviewed check-in is recorded." : "Your original check-in was recorded. Nothing was sent again.");
         } else setNotice("This check-in was recorded but has since been removed. Nothing was posted again.");
         const cleared = await journal.clear(entry).catch(() => false);
@@ -392,9 +398,20 @@ export function App() {
     setForm(change);
     return true;
   } });
+  const kept = useKeptDraft({ ctx, owner: personal(ctx) ? "" : draftOwner?.ctx === ctx ? draftOwner.author : null, kv: mini.kv, form, health, restore: draft => {
+    if (activeContext.current !== ctx || composingDraft.current.size > 0 || !blank(currentForm.current)) return false;
+    draftRevision.current++;
+    setForm({ ...currentForm.current, done: draft.done, next: draft.next, blockers: draft.blockers });
+    healthTouched.current = true;
+    setHealth(draft.health);
+    return true;
+  } });
   const sharedFeed = !personal(ctx) && !!ctx.project;
   const marked = useMarkedEntry(labs.blockersStay, ctx, view);
-  const weeks = useWeekFilter(labs.healthWeeks, ctx, feed, sharedFeed), shown = weeks.within(feed);
+  const weeks = useWeekFilter(labs.healthWeeks, ctx, feed, sharedFeed), inWeek = weeks.within(feed);
+  // The health chips count what the week holds; a kind that is no longer there is not kept as a filter.
+  const healthChips = healthCounts(inWeek ?? []), health1 = healthChips.some(c => c.health === onlyHealth) ? onlyHealth : null;
+  const shown = health1 ? inWeek?.filter(u => u.health === health1) : inWeek;
   const patch = (field: "done" | "next" | "blockers", value: string) => { draftRevision.current++; setForm(f => ({ ...f, [field]: value })); };
   const draftFromTasks = () => {
     const revision = draftRevision.current, scope = contextRevision.current;
@@ -497,6 +514,12 @@ export function App() {
         </div>; })}
         <div class="actions"><Button disabled={picked.size === 0} onClick={() => { const chosen = gathered.items.filter((i: Candidate) => currentPicked.current.has(i.key)).map((i: Candidate) => ({ ...i, bucket: currentMoved.current[i.key] ?? i.bucket })); if (!chosen.length) return; draftRevision.current++; const d = composeDraft(chosen); setForm(f => ({ ...f, ...mergeDraft(f, d) })); if (!healthTouched.current) setHealth(d.suggestedHealth); setNotice("Selected items added to your draft."); }}>Add to draft</Button></div>
       </section> : null}
+      {kept.from !== null && <p class="muted kept-draft" role="status">Your unposted check-in{timeAgo(kept.from) && ` from ${timeAgo(kept.from).toLowerCase()}`} is back. <LinkButton onClick={() => {
+        if (activeContext.current !== ctx || composingDraft.current.size > 0) return;
+        draftRevision.current++; healthTouched.current = false;
+        setForm(empty); setHealth("on_track");
+        (view.current?.querySelector(".composer textarea") as HTMLTextAreaElement | null)?.focus();
+      }}>Start over</LinkButton></p>}
       {/* Each box says what goes in it, so an empty check-in is easy to start. */}
       {([["done", "Completed", "What you finished since your last check-in"], ["next", "Up next", "What you will work on next"], ["blockers", "Blockers", "Anything in your way, or leave it empty"]] as const).map(([field, label, hint]) => (
         <div key={field} onCompositionStart={() => { if (activeContext.current === ctx) composingDraft.current.add(field); }}
@@ -598,7 +621,7 @@ export function App() {
         });
       }}>Post check-in</Button><span class="muted post-hint"><Kbd>{formatShortcut("Mod+Enter")}</Kbd> to post</span></div>
       </div>
-      {labs.blockersStay && feed && <BlockersStay key={milestoneScope} feed={feed} shared={sharedFeed} brief={!!leftOff.view || !!weeks.weeks} onNotice={setNotice} onOpen={id => { setSearch(""); weeks.pick(null); marked.open(id); }} />}
+      {labs.blockersStay && feed && <BlockersStay key={milestoneScope} feed={feed} shared={sharedFeed} brief={!!leftOff.view || !!weeks.weeks} onNotice={setNotice} onOpen={id => { setSearch(""); setOnlyHealth(null); weeks.pick(null); marked.open(id); }} />}
       <div class="feed-head"><h2>Recent check-ins</h2>{feed && !feedError && streak(feed) >= 2 && <span class="muted streak" role="status">{streak(feed)} days in a row</span>}{labs.roundUp && feed && <RoundUpPage key={milestoneScope} feed={feed} shared={sharedFeed} />}</div>
       {labs.whosIn && sharedFeed && !!feed?.length && <WhoLine key={milestoneScope} feed={feed} ctx={ctx} client={client} />}
       {feedError && <div class="actions">
@@ -611,10 +634,14 @@ export function App() {
       {feed === null && !feedError && <p class="muted" role="status">Loading check-ins…</p>}
       {weeks.weeks && <HealthWeeks key={milestoneScope} filter={weeks} />}
       {feed && feed.length > 3 && <div class="feed-search" ref={searchBox}><Field ariaLabel="Search check-ins" placeholder="Search check-ins" icon="search" value={search} onInput={setSearch} trailing={search ? <IconButton icon="x" label="Clear search" onClick={() => setSearch("")} /> : <Kbd>/</Kbd>} /></div>}
-      {shown && search.trim() && !shown.some(u => matches(u, search)) && <Empty icon="search" title="No check-ins match" sub={`Nothing ${weeks.picked ? "in this week " : ""}mentions “${search.trim()}”.`} action={<Button onClick={() => setSearch("")}>Clear search</Button>} />}
+      {feed && feed.length > 3 && healthChips.length > 0 && <ChipGroup label="Show check-ins by health">
+        <Chip pressed={!health1} onClick={() => setOnlyHealth(null)}>All</Chip>
+        {healthChips.map(c => <Chip key={c.health} pressed={health1 === c.health} count={c.count} onClick={() => setOnlyHealth(health1 === c.health ? null : c.health)}>{healthLabel(c.health)}</Chip>)}
+      </ChipGroup>}
+      {shown && search.trim() && !shown.some(u => matches(u, search)) && <Empty icon="search" title="No check-ins match" sub={`Nothing ${health1 ? `${healthLabel(health1).toLowerCase()} ` : ""}${weeks.picked ? "in this week " : ""}mentions “${search.trim()}”.`} action={<Button onClick={() => setSearch("")}>Clear search</Button>} />}
       {shown?.filter(u => matches(u, search)).map(u => <article class="entry" key={u.id} {...marked.props(u.id)}><div class="entry-head"><strong>{u.author?.name ?? u.title ?? "Check-in"}</strong>{u.health === "on_track" ? <span class="sr-only">On track</span> : <Pill kind={u.health === "at_risk" ? "warn" : "danger"} dot>{healthLabel(u.health)}</Pill>}<span class="entry-copy"><IconButton icon="copy" label="Copy as text" onClick={() => {
         void navigator.clipboard?.writeText(u.body).then(() => setNotice("Check-in copied."), () => setNotice("Could not copy this check-in."));
-      }} /></span></div><time class="muted" dateTime={new Date(u.createdAt).toISOString()} title={new Date(u.createdAt).toLocaleString()}>{timeAgo(u.createdAt)}</time>{labs.atAGlance ? <GlanceBody body={u.body} query={search} marked={marked.is(u.id)} /> : <p class="body">{u.body}</p>}</article>)}
+      }} /></span></div><time class="muted" dateTime={new Date(u.createdAt).toISOString()} title={new Date(u.createdAt).toLocaleString()}>{timeAgo(u.createdAt)}</time>{labs.atAGlance ? <GlanceBody body={u.body} query={search} marked={marked.is(u.id)} /> : <WrittenBody body={u.body} />}</article>)}
     </section> : <section class="stack">
       {gatesReadError && <div class="actions">
         <ErrorNote error={`${list.length ? "Showing the last confirmed milestones. " : ""}${gatesReadError}`} />

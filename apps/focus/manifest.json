@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.focus",
   "name": "Focus",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -254,6 +254,37 @@
       "preview": {
         "kind": "text",
         "template": "Brings back the focus block you just cancelled, as it was, if it still has time left"
+      },
+      "handler": "worker"
+    },
+    {
+      "id": "focus.session.extend.v1",
+      "title": "Add time to a focus block",
+      "description": "Gives the running or paused focus block more minutes: 5 when no number is given. A block is at most 180 minutes long.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "minutes": {
+            "type": "integer",
+            "description": "How many minutes to add, 1 to 60. A negative number takes them off again."
+          },
+          "expectedWorkspace": {
+            "type": "string"
+          },
+          "expectedTimer": {
+            "type": "object",
+            "description": "The timer as you last saw it; the action refuses if it has changed since."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Gives the focus block that is on 5 more minutes, or as many as you say"
       },
       "handler": "worker"
     },

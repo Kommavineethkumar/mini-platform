@@ -6,10 +6,12 @@ import { BarDryRunView, timeOfDay, useBarDryRun } from "./BarDryRun";
 import { BestHours } from "./BestHoursView";
 import { BlockPlanAhead, BlockPlanList, BlockPlanStart, useBlockPlan } from "./BlockPlanView";
 import { Durations } from "./Durations";
+import { WeekBars, weekBars, type FocusDay } from "./WeekBars";
 import { FocusTasks, OpenTaskButton, useTaskLink } from "./FocusTasksView";
 import { BEST_HOURS_LAB, BLOCK_PLAN_LAB, FOCUS_TASKS_LAB, NEXT_STEP_LAB, PARK_LAB, QUIET_DIAL_LAB } from "./labs";
 import { NextStepCard, NextStepField, useNextStep } from "./NextStep";
 import { ParkedList, ParkField } from "./ParkThought";
+import { extendProblem, MORE_MIN } from "./moreTime";
 import { quietTitle, stepped } from "./quietDial";
 import { FaceChoice, QuietFaceView, usePeek, useTimerFace, type TimerFace } from "./QuietDialView";
 import { useLabs } from "./useLab";
@@ -104,6 +106,8 @@ function TimerDial(props: {
   onExpire: () => void;
   /** A calmer timer (labs): what the dial and the window title show. Left out, they show the full clock. */
   timer?: TimerFace;
+  /** Stands beside when the block ends: the button that moves that end. */
+  more?: ComponentChildren;
 }) {
   const face = props.timer?.face, quiet = face === "minutes" || face === "ring" ? face : undefined;
   const peek = usePeek(!!quiet);
@@ -135,7 +139,10 @@ function TimerDial(props: {
       {...(quiet ? { last: !props.paused && drawn <= 60, face: <QuietFaceView face={quiet} seconds={drawn} paused={props.paused} exact={peek.peeking ? clock(seconds) : undefined} peek={peek.on} /> } : {})} />
     <progress class="sr-only" aria-label="Focus progress" aria-valuetext={leftInWords(seconds)} value={progress} max={1} />
     <span id="focus-left" hidden>{props.paused ? `Paused, ${leftInWords(seconds).toLowerCase()}` : leftInWords(seconds)}</span>
-    {!props.paused && props.deadline !== undefined && <p class={quiet === "ring" && coarse ? "ends ends-off" : "ends"}>Ends at {timeOfDay(props.deadline)}</p>}
+    <div class="ends-row">
+      {!props.paused && props.deadline !== undefined && <p class={quiet === "ring" && coarse ? "ends ends-off" : "ends"}>Ends at {timeOfDay(props.deadline)}</p>}
+      {props.more}
+    </div>
     {props.timer && <FaceChoice timer={props.timer} />}
   </>;
 }
@@ -158,9 +165,11 @@ export function minutesShort(min: number): string {
 }
 
 export const BREAK_MIN = 5;
+/** The longer break, for after a few blocks. */
+export const LONG_BREAK_MIN = 15;
 
 /** A short break after a block: the dial counts down on this screen only, and the window title shows the time left. */
-function BreakDial(props: { until: number; onEnd: () => void }) {
+function BreakDial(props: { until: number; minutes: number; onEnd: () => void }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const stopTick = mini.activeInterval(() => setNow(Date.now()), 1000);
@@ -170,7 +179,7 @@ function BreakDial(props: { until: number; onEnd: () => void }) {
   const seconds = Math.max(0, Math.ceil((props.until - now) / 1000));
   const title = `${clock(seconds)} · Break`;
   useEffect(() => { setTitle(title); }, [title]);
-  return <Dial state="idle" fraction={seconds / (BREAK_MIN * 60)} time={clock(seconds)} caption="Break" />;
+  return <Dial state="idle" fraction={seconds / (props.minutes * 60)} time={clock(seconds)} caption="Break" />;
 }
 
 const presetLengthOk = (minutes: string) => { const n = Number(minutes); return Number.isInteger(n) && n >= 15 && n <= 180; };
@@ -196,7 +205,9 @@ export function App() {
   const currentDrafts = useRef(drafts);
   const [recent, setRecent] = useState<Digest[]>([]), [celebration, setCelebration] = useState("");
   const [dayStats, setDayStats] = useState({ minutesToday: 0, minutesWeek: 0, streak: 0 });
+  const [week, setWeek] = useState<FocusDay[]>([]);
   const [breakUntil, setBreakUntil] = useState<number>();
+  const [breakLength, setBreakLength] = useState(BREAK_MIN);
   const workspace = useRef(mini.context?.workspace);
   const [draftWorkspace, setDraftWorkspace] = useState(workspace.current);
   const { title, presetTitle, presetMinutes, chosen } = drafts.get(draftWorkspace) ?? emptySetup;
@@ -239,6 +250,7 @@ export function App() {
       if (!current()) return;
       setRecent(Array.isArray(r?.recent) ? r.recent : []);
       setDayStats(dayStatsOf(r));
+      setWeek(Array.isArray(r?.days) ? r.days.slice(-7) : []);
       setDigestError("");
     } catch (e) {
       if (current()) setDigestError(errorText(e) || "Recent focus is unavailable.");
@@ -341,7 +353,7 @@ export function App() {
       if (name === "start") mini.actions?.did?.("focus.session.start.v1", { ...input });
       setError("");
       if (name === "start") { setCelebration(""); setBreakUntil(undefined); }
-      setAnnouncement(name === "start" ? "Focus block started." : `Focus block ${name === "complete" ? "complete" : name === "pause" ? "paused" : name === "resume" ? "resumed" : "cancelled"}.`);
+      setAnnouncement(name === "start" ? "Focus block started." : `Focus block ${name === "complete" ? "complete" : name === "pause" ? "paused" : name === "resume" ? "resumed" : name === "extend" ? `has ${MORE_MIN} more minutes` : "cancelled"}.`);
       invalidate.current();
     } catch (e) {
       if (!alive.current || version !== generation.current) return;
@@ -404,7 +416,7 @@ export function App() {
       if (workspace.current !== mini.context?.workspace) {
         workspace.current = mini.context?.workspace; generation.current++;
         setDraftWorkspace(workspace.current);
-        setState(undefined); setDeadline(undefined); setRecent([]); setDayStats({ minutesToday: 0, minutesWeek: 0, streak: 0 }); setBreakUntil(undefined); setPresets([]); setPresetStatus("loading");
+        setState(undefined); setDeadline(undefined); setRecent([]); setDayStats({ minutesToday: 0, minutesWeek: 0, streak: 0 }); setWeek([]); setBreakUntil(undefined); setPresets([]); setPresetStatus("loading");
         setAnnouncement(""); setCelebration(""); setError(""); setPresetError(""); setStatusError(""); setDigestError(""); setCheckingDigest(false); request();
       }
     });
@@ -460,7 +472,7 @@ export function App() {
   });
   // While a block runs, the timer keeps the window title (with the time left); otherwise the heading does.
   useEffect(() => { if (!active && breakUntil === undefined) setTitle(heading); }, [heading, active, breakUntil]);
-  const startBreak = () => { setBreakUntil(Date.now() + BREAK_MIN * 60_000); setAnnouncement(`Break started: ${BREAK_MIN} minutes.`); };
+  const startBreak = (min: number) => { setBreakLength(min); setBreakUntil(Date.now() + min * 60_000); setAnnouncement(`Break started: ${min} minutes.`); };
   const endBreak = (announce: string) => { setBreakUntil(undefined); setAnnouncement(announce); };
   const preferred = presets.findIndex(p => p.minutes === 25);
   const indexFor = (choice?: Preset) => {
@@ -505,7 +517,7 @@ export function App() {
     intentionInput.current?.focus();
     setAnnouncement(`${name || "Focus block"} added to your plan.`);
   };
-  const controlTimer = (name: "pause" | "resume" | "cancel" | "complete") => {
+  const controlTimer = (name: "pause" | "resume" | "cancel" | "complete" | "extend") => {
     const version = generation.current;
     if (state !== confirmedStatus.current || controlInFlight.current === version || draftWorkspace !== workspace.current || draftWorkspace !== mini.context?.workspace || !state?.session) return;
     const { startedAt, endsAt, status, remainingMs } = state.session;
@@ -515,13 +527,15 @@ export function App() {
     }
     controlInFlight.current = version;
     setControllingAt(version);
-    void act(name, { expectedTimer: { startedAt, endsAt, status, ...(remainingMs === undefined ? {} : { remainingMs }) } }).finally(() => {
+    void act(name, { ...(name === "extend" ? { minutes: MORE_MIN } : {}), expectedTimer: { startedAt, endsAt, status, ...(remainingMs === undefined ? {} : { remainingMs }) } }).finally(() => {
       if (controlInFlight.current !== version) return;
       controlInFlight.current = undefined;
       if (alive.current && generation.current === version) setControllingAt(undefined);
     });
   };
   const toggle = () => controlTimer(paused ? "resume" : "pause");
+  // Offered only while the block may still grow, so the button never answers with a refusal.
+  const canExtend = active && typeof state?.session?.durationMin === "number" && extendProblem(MORE_MIN, state.session.durationMin, (state.remainingSeconds ?? 0) * 1000) === null;
   /** "Again" on a recent block: its title becomes the intention, and a preset of the same length is chosen when there is one. */
   const setUpAgain = (d: Digest) => {
     const match = presets.find(p => p.minutes === d.focusedMin);
@@ -585,8 +599,9 @@ export function App() {
         <button type="button" class="sec-btn quiet" onClick={() => endBreak("Break ended.")}><Icon name="x" size={13} />End break</button>
       </div>
       : completed && <div class="done-row">
-        <p class="done">{celebration || state?.lastDigest?.summary || "Block complete."} Take a breath.</p>
-        <button type="button" class="sec-btn" onClick={startBreak} disabled={starting}><Icon name="clock" size={13} />Take a {BREAK_MIN} min break</button>
+        <p class="done">{(celebration || state?.lastDigest?.summary || "Block complete").replace(/\.$/, "")}. Take a breath.</p>
+        <button type="button" class="sec-btn" onClick={() => startBreak(BREAK_MIN)} disabled={starting}><Icon name="clock" size={13} />Take a {BREAK_MIN} min break</button>
+        <button type="button" class="sec-btn quiet" aria-label={`Take a ${LONG_BREAK_MIN} min break`} title="A longer break, for after a few blocks" onClick={() => startBreak(LONG_BREAK_MIN)} disabled={starting}>{LONG_BREAK_MIN} min</button>
       </div>}
     {nextLab && completed && <NextStepField key={`${draftWorkspace} ${state?.session?.startedAt}`} lab={nextStep} />}
     {linkedHourId && <button type="button" class="sec-btn" onClick={closeOutHour} disabled={timerUnavailable || starting}><Icon name="chart" size={13} />Close out hour in Capital</button>}
@@ -603,6 +618,8 @@ export function App() {
     shownBefore.current = showing;
     if (swapped && stage.current && personActed()) settle(stage.current, SETTLE_SM);
   }, [showing]);
+  // The bars say the week's total themselves, so the line above them leaves it out.
+  const showWeek = !active && !hoursLab && weekBars(week).length > 0;
   const hasStats = today > 0 || dayStats.streak > 1, hasRecent = recent.length > 0 || problem === "history";
   useListMotion(page, [...(hasStats ? ["stats"] : []), ...(hasRecent ? ["recent"] : [])], { selector: ":scope > .stats, :scope > .recent", layout: `${showing}/${planning}/${composing}/${plan.blocks.length}` });
   const blocks = useRef<HTMLUListElement>(null);
@@ -630,6 +647,7 @@ export function App() {
         state={state}
         onExpire={() => invalidate.current()}
         {...(timerFace ? { timer: timerFace } : {})}
+        more={canExtend && <button type="button" class="sec-btn quiet more-time" title={`Give this block ${MORE_MIN} more minutes`} onClick={() => controlTimer("extend")} disabled={controlling || timerUnavailable}><Icon name="plus" size={12} />Add {MORE_MIN} min</button>}
       />
       <div class="actions">
         <button type="button" class="btn primary cta" title={paused ? "Resume the timer" : "Pause the timer"} onClick={toggle} disabled={controlling || timerUnavailable}><Icon name={paused ? "play" : "pause"} size={14} stroke={1.6} />{paused ? "Resume" : "Pause"}</button>
@@ -643,7 +661,7 @@ export function App() {
       <h2 id="focus-setup-h" class="sr-only">Start a block</h2>
       {dryStart
         ? <Dial state="idle" fraction={Math.min(1, dryStart.minutes / 60)} time={clock(dryStart.minutes * 60)} caption="Preview" />
-        : breakUntil !== undefined ? <BreakDial until={breakUntil} onEnd={() => endBreak("Break is over. Ready for the next block.")} />
+        : breakUntil !== undefined ? <BreakDial until={breakUntil} minutes={breakLength} onEnd={() => endBreak("Break is over. Ready for the next block.")} />
         : <Dial state="idle" fraction={Math.min(1, dialMinutes / 60)} time={clock(dialMinutes * 60)} caption={completed ? "Block complete" : composing ? preset?.title || "Ready" : "Next block"} set />}
       {composing && <label class="intention">
         <span class="sr-only">Intention (optional)</span>
@@ -705,8 +723,10 @@ export function App() {
       {today > 0 && <span class="stat"><b><RollingNumber value={today} /></b> {today === 1 ? "block" : "blocks"} completed today</span>}
       {today > 0 && dayStats.minutesToday > 0 && <span class="stat"><b>{minutesShort(dayStats.minutesToday)}</b> focused</span>}
       {dayStats.streak > 1 && <span class="stat streak"><b>{dayStats.streak}</b> days in a row</span>}
-      {dayStats.streak > 1 && dayStats.minutesWeek > dayStats.minutesToday && <span class="stat"><b>{minutesShort(dayStats.minutesWeek)}</b> in the last 7 days</span>}
+      {dayStats.streak > 1 && dayStats.minutesWeek > dayStats.minutesToday && !showWeek && <span class="stat"><b>{minutesShort(dayStats.minutesWeek)}</b> in the last 7 days</span>}
     </p>}
+    {/* When you focus best (labs) draws the days itself, so only one chart shows. */}
+    {showWeek && <WeekBars days={week} say={minutesShort} />}
     {hasRecent && <section class="recent" aria-labelledby="recent-h" data-mini-region="recent" data-mini-region-label="Recent focus">
       <h2 id="recent-h">Recent focus{recent.length > 0 && <span class="recent-count" aria-label={`${recent.length} ${recent.length === 1 ? "block" : "blocks"}`}><RollingNumber value={recent.length} /></span>}</h2>
       {problem === "history" && <div>

@@ -19,6 +19,8 @@ vi.mock("@mini/sdk", () => ({
         if (workspace !== state.context.workspace) throw new Error("Workspace changed");
         return structuredClone(state.store.get(key));
       },
+      async set(key: string, value: unknown) { state.store.set(key, structuredClone(value)); },
+      async delete(key: string) { state.store.delete(key); },
       async compareExchange(key: string, before: unknown, after: unknown, workspace: string) {
         if (workspace !== state.context.workspace) throw new Error("Workspace changed");
         if (JSON.stringify(state.store.get(key)) !== JSON.stringify(before)) return false;
@@ -116,7 +118,8 @@ it("checks a committed post after reopen and preserves newer typing without anot
   await click("Check saved check-in");
   await vi.waitFor(() => expect(root.textContent).toContain("Your original check-in was recorded"));
   expect(writes()).toHaveLength(1);
-  expect(state.store.size).toBe(0);
+  // The private marker is gone; what is left is the newer note, kept as this person's own draft.
+  expect([...state.store.keys()].filter(k => !k.includes(":draft:"))).toEqual([]);
   expect(field().value).toBe("New private note");
 });
 
