@@ -1,6 +1,6 @@
 import { useMemo, useState } from "preact/hooks";
-import { ago, Banner, Button, Dialog, ErrorNote, Spinner } from "@mini/kit";
-import { cutSaid, entryOf, secretIn, type Pin, type PinEntry } from "../core/pins";
+import { Banner, Button, Dialog, ErrorNote, Spinner } from "@mini/kit";
+import { cutSaid, entryOf, secretIn, type PinEntry } from "../core/pins";
 import type { Session } from "../core/session";
 import { PinnedCopy, useDrawn } from "./Pins";
 import type { DoneRun } from "./snippetRuns";
@@ -11,14 +11,14 @@ interface Props {
   /** The team's name. */
   team: string;
   offline: boolean;
-  /** The one this person has there now. */
-  was?: Pin;
+  /** This person has one there now, which this one replaces. */
+  again: boolean;
   onPin(entry: Omit<PinEntry, "by">): Promise<void>;
   onClose(): void;
 }
 
 /** Shows exactly what goes to the team, before anything leaves this device: what is drawn here is what is sent. */
-export function PinResult({ run, session, team, offline, was, onPin, onClose }: Props) {
+export function PinResult({ run, session, team, offline, again, onPin, onClose }: Props) {
   const spec = useDrawn(run, session);
   const goes = useMemo(() => spec && entryOf(spec, run.source), [spec, run]);
   const secret = useMemo(() => spec && secretIn(spec), [spec]);
@@ -32,10 +32,10 @@ export function PinResult({ run, session, team, offline, was, onPin, onClose }: 
   };
   const cut = goes && cutSaid(goes);
   return (
-    <Dialog title={was ? "Replace my pin" : "Pin this result"} width={560} onClose={() => { if (!busy) onClose(); }}
-      footer={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button kind="primary" busy={busy} disabled={busy || !goes || !!secret} onClick={() => void pin()}>{was ? "Replace my pin" : "Pin the result"}</Button></>}>
+    <Dialog title={again ? "Replace my pin" : "Pin this result"} width={560} onClose={() => { if (!busy) onClose(); }}
+      footer={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button kind="primary" busy={busy} disabled={busy || !goes || !!secret} onClick={() => void pin()}>{again ? "Replace my pin" : "Pin the result"}</Button></>}>
       <div class="sf-share">
-        <p class="sf-p">Everyone in {team} sees this copy under the snippet. It stays as it is when you run the script again.{was && ` It takes the place of the one you pinned (${ago(was.at)}).`}</p>
+        <p class="sf-p">Everyone in {team} sees this copy under the snippet. It stays as it is when you run the script again.{again && " It takes the place of the one you pinned before."}</p>
         {goes ? <PinnedCopy copy={goes} label="What everyone sees" /> : <p class="sf-muted" role="status"><Spinner size={12} /> Drawing it…</p>}
         <dl class="sf-goes">
           <dt>Shared</dt><dd>What you see above, as words and numbers{cut && `: ${cut[0]?.toLowerCase()}${cut.slice(1)}`}</dd>

@@ -76,7 +76,7 @@ describe("pinning a result", () => {
     // One for each person and snippet: the next one takes its place.
     await press("Run");
     await press("Replace my pin…");
-    expect(must(dialog()).textContent).toContain("It takes the place of the one you pinned (Just now).");
+    expect(must(dialog()).textContent).toContain("It takes the place of the one you pinned before.");
     await press("Replace my pin");
     expect(Object.keys(net.live())).toHaveLength(1);
   });

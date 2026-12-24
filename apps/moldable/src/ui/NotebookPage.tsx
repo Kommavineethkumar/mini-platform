@@ -137,9 +137,9 @@ export function NotebookPage({ page, pages, services, inspect, edits, onOpenTitl
     say("Pinned the result.");
   };
   const unpin = async (p: Pin) => {
+    focusAfter(() => part(p.part));
     await pinned?.remove(p);
     say("Removed your pin.");
-    focusAfter(() => part(p.part));
   };
   const refused = book?.problem(page.id);
   const title = page.title || "Untitled";
@@ -207,7 +207,7 @@ export function NotebookPage({ page, pages, services, inspect, edits, onOpenTitl
         </nav>
       )}
       {pinning && shared && (
-        <PinResult run={pinning.run} session={session} team={shared.team} offline={pinned?.status === "offline"} was={pinned?.of(page.id, pinning.part).find((p) => p.mine)}
+        <PinResult run={pinning.run} session={session} team={shared.team} offline={pinned?.status === "offline"} again={!!pinned?.of(page.id, pinning.part).some((p) => p.mine)}
           onPin={(entry) => pin(pinning.part, entry)} onClose={() => setPinning(undefined)} />
       )}
       {dialog === "delete" && own && <ConfirmDialog title="Delete this page?" message={`"${title}" and its snippets will be removed.`} confirm="Delete page" onConfirm={own.onDelete} onCancel={() => setDialog(undefined)} />}
