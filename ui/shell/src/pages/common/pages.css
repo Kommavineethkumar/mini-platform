@@ -8,3 +8,6 @@
 
 /* A page's picture stays beside its title: centred on the head, it slid down to the middle of a line that wraps on a phone. */
 .mini-pagehead > .mini-tile:first-child { align-self: flex-start; margin-top: var(--sp-1); }
+
+/* A row of choices as wide as its box counts its own padding: it reached 4px past it, and a dialog or page on a phone then scrolled sideways. */
+.mini-seg { box-sizing: border-box; }
