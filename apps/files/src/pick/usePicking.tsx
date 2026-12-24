@@ -3,6 +3,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
+import { sendTo } from "@mini/sdk/sendTo";
 import { Icon } from "@mini/kit";
 import { FolderPicker } from "../FolderPicker";
 import { useLabSwitch } from "../labSwitch";
@@ -11,6 +12,7 @@ import { countItems, failedWords, resultWords, runJob, undoJob, type JobItem, ty
 import { topMost, type NamePlan, type PickedItem } from "./names";
 import { JobLine, JobProgress, PickBar } from "./PickFoot";
 import { RenameSheet } from "./RenameSheet";
+import { namesRequest } from "./sendNames";
 import { ownerOn, steps, useJobs, type JobHost, type Jobs } from "./useJobs";
 import { leafName, usePicks, type PickRow } from "./usePicks";
 import { startZip, ZIP_KEY } from "../zip/start";
@@ -105,6 +107,8 @@ export function usePicking(host: PickHost): Picking {
       else mini.ui.toastError("Files could not copy the names.");
     });
   };
+  /** The picked names to an app the person picks. They stay picked, and the keyboard goes back to the list when nothing went. */
+  const sendNames = () => { const req = namesRequest(picks.picked, host.folder); if (req) void sendTo(mini, req, host.focusList); };
   const clear = () => { picks.clear(); host.focusList(); };
   const chosen = useMemo(() => chooser?.items.map((row) => row.path) ?? [], [chooser]);
   const active = picks.picked.length > 0;
@@ -125,7 +129,7 @@ export function usePicking(host: PickHost): Picking {
     const state = running ? <JobProgress job={running} onStop={jobs.stop} />
       : active ? <PickBar picks={picks} busy={busy} onMove={() => choose("Move")} onCopy={() => choose("Copy")}
         onRename={() => { if (host.available()) setRenaming({ items: picks.picked.map((row) => ({ path: row.path, name: leafName(row.path), kind: row.kind })), scope }); }}
-        onTrash={() => start("trash", topMost(picks.picked).map(({ path }) => ({ path })))} onCopyNames={copyNames} onClear={clear} onCompare={pair} onReady={host.ready?.some(picks.picked) ? () => { if (host.available()) host.ready?.open(picks.picked, picks.clear); } : undefined}
+        onTrash={() => start("trash", topMost(picks.picked).map(({ path }) => ({ path })))} onCopyNames={copyNames} onSend={sendNames} onClear={clear} onCompare={pair} onReady={host.ready?.some(picks.picked) ? () => { if (host.available()) host.ready?.open(picks.picked, picks.clear); } : undefined}
         onZip={zipping ? () => { if (host.available()) { startZip(jobs, topMost(picks.picked), host.folder); picks.clear(); } } : undefined} share={sharing} project={host.project?.(picks.picked)} pages={picks.picked.length ? host.pages?.(picks.picked) : undefined} onPapers={picks.picked.length ? host.papers?.(picks.picked) : undefined} />
       : summary;
     // Said once per change: how many are picked, that a job began, and how it ended. Its steps are the progress bar's to say.
