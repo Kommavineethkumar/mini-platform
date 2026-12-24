@@ -46,7 +46,7 @@
     }
   },
   "dev.mini.articles": {
-    "version": "0.3.1",
+    "version": "0.4.0",
     "permissions": {
       "condense": {},
       "net.fetch": {
@@ -399,7 +399,7 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.28.0",
+    "version": "1.29.0",
     "permissions": {
       "activity.read": {},
       "condense": {},
