@@ -2111,7 +2111,7 @@ Server → client JSON: `{ "type": "...", "at": ms, ...payload }`.
 | type | payload | notes |
 | --- | --- | --- |
 | `hello` | `{actor}` | first frame, every client |
-| `events.lagged` | `{missed}` | the client fell behind; refetch state |
+| `events.lagged` | `{missed}` | the client fell behind; refetch state. The SDK also tells an app's listeners `{missed: 0, reconnected: true}` when the connection comes back after it was gone |
 | `context.changed` | `{context}` | active context switched or its workspace was deleted |
 | `contexts.changed` | `{workspace, deleted?}` | local workspaces changed |
 | `apps.changed` | `{appId, change: installed\|uninstalled\|enabled\|disabled\|stopped}` | `stopped` after `POST /api/v1/apps/{id}/stop` |
