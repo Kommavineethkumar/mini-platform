@@ -320,6 +320,11 @@ describe("people", () => {
     expect(await refusal("sharedcosts.person.save.v1", { group, person: "Me", name: "Vin" })).toContain("You stay “Me” here");
     expect(await refusal("sharedcosts.person.save.v1", { group, person: "Dan", name: "ben" })).toContain("Ben is in the group already");
   });
+  it("stay while a bill names them, also for something so cheap that no cent of it is theirs", async () => {
+    const group = await goa(["Ana", "Ben", "Carla"]);
+    await run("sharedcosts.cost.add.v1", { what: "Shop", amount: 10.01, items: [{ what: "Food", amount: 10, for: ["Me", "Ana"] }, { what: "Bag", amount: 0.01, for: ["Me", "Ben", "Carla"] }] });
+    for (const person of ["Ben", "Carla"]) expect(await refusal("sharedcosts.person.remove.v1", { group, person })).toContain(`${person} is in 1 entry`);
+  });
   it("are removed with an undo, but never the last other one", async () => {
     const group = await goa(["Ana", "Ben"]);
     const gone = await run("sharedcosts.person.remove.v1", { group, person: "Ben" });
