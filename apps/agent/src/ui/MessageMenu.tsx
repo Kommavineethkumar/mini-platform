@@ -8,12 +8,18 @@ import { createPortal } from "preact/compat";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { deckWorthy } from "@mini/deck/markdown";
 import { forkPreview, type ForkPreview } from "../core/branch";
-import type { Source } from "../core/types";
+import type { Run, Source } from "../core/types";
 import type { Controller } from "./controller";
 import { toast, toastError } from "./common";
 import { copyText } from "./copy";
 import { answerTitle, saveAsSlides } from "./slides";
+import { lazyModule } from "./lazy";
 import { SAVE_TO_NOTES_LABEL, openSaveToNotes, selectionIn, withSources } from "./notesFromChat";
+import type { WhereAsk } from "./WhereFrom";
+import { READABLE, WHERE_EVENT, pickedIn, type Picked } from "./whereFromAsk";
+import { hasReads } from "./whereFromReads";
+
+const LazyWhereFrom = lazyModule(() => import("./WhereFrom").then((m) => m.WhereFrom));
 
 const MODE_WORD: Record<string, string> = { plan: "Plan mode", review: "Review mode" };
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -106,10 +112,14 @@ export interface MessageMenuProps {
    * The answer it replaces is kept as another version of the turn, so nothing is asked first.
    */
   onRegenerate?: () => void;
+  /** The finished run behind an answer: "Where does this come from?" and "Check against its sources" look in what it read. */
+  run?: Run;
 }
 
 /** `at` is where a right-click opened it; from the button it hangs under the button. */
-type MessageOverlay = { anchor: HTMLElement; kind: "menu" | "fork"; picked?: string; at?: { x: number; y: number } };
+type MessageOverlay = { anchor: HTMLElement; kind: "menu" | "fork"; picked?: string; /** The same words with their place, for "Where does this come from?". */ words?: Picked; at?: { x: number; y: number } };
+
+const pickedFor = (row: Element | null): Pick<MessageOverlay, "picked" | "words"> => { const words = pickedIn(row); return words ? { picked: words.text, words } : {}; };
 
 /** What keeps its own right-click menu in a message: a link, a field, or a picture. */
 const OWN_MENU = "a[href], input, textarea, img, [contenteditable='true']";
@@ -135,14 +145,25 @@ export function plainTextOf(md: string): string {
 }
 
 /** The ⋯ button and its menu. Opening it changes nothing; only the card's Fork does, and that only copies. */
-export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources = [], onRegenerate }: MessageMenuProps) {
+export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources = [], onRegenerate, run }: MessageMenuProps) {
   const [open, paintOpen] = useState<MessageOverlay | null>(null);
   const currentOpen = useRef<MessageOverlay | null>(null);
   const setOpen = (next: MessageOverlay | null) => { currentOpen.current = next; paintOpen(next); };
+  const [where, setWhere] = useState<WhereAsk>();
   const ref = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => () => { currentOpen.current = null; }, []);
-  // A right-click on the message opens the same menu where the pointer is; on selected words, a link or a picture it does not.
   const button = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => () => { currentOpen.current = null; }, []);
+  // What the answer read is there to look in: for the words selected in it, or each of its sentences (WhereFrom.tsx).
+  const readable = useMemo(() => what === "answer" && !!notes && !!run && !!text.trim() && hasReads(run), [what, !!notes, run, text]);
+  useEffect(() => {
+    const row = readable ? button.current?.closest<HTMLElement>("[data-item]") : undefined;
+    if (!row) return;
+    // The shell's card beside the selection asks through the row (whereFromAsk.ts).
+    const show = (e: Event) => { const picked = pickedIn(row); if (picked) { e.preventDefault(); setOpen(null); setWhere({ kind: "words", ...picked }); } };
+    row.addEventListener(WHERE_EVENT, show);
+    return () => row.removeEventListener(WHERE_EVENT, show);
+  }, [readable]);
+  // A right-click on the message opens the same menu where the pointer is; on selected words, a link or a picture it does not.
   const pointed = useRef<(e: MouseEvent) => void>();
   pointed.current = (e) => {
     const anchor = button.current?.querySelector("button");
@@ -216,6 +237,8 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
     const problem = openSaveToNotes(c, notes, text, picked, sources);
     if (problem) toastError(c, problem);
   };
+  const lookFor = (ask: WhereAsk) => { close(); setWhere(ask); };
+  const answerRow = () => button.current?.closest<HTMLElement>("[data-item]") ?? null;
   // Only an answer in sections, or with a table, is worth slides; read when the menu opens, not on every redraw.
   const slides = useMemo(() => open?.kind === "menu" && what === "answer" && deckWorthy(text), [open?.kind, what, text]);
   const toSlides = async () => {
@@ -226,7 +249,8 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
   const label = `More actions for this ${what}`;
   return (
     <>
-      <span ref={button} class="ag-msg-more"><IconButton icon="more" size={13} label={label} haspopup="menu" expanded={!!open} onClick={(e) => { const a = e.currentTarget as HTMLElement; setOpen(open ? null : { anchor: a, kind: "menu", ...(notes ? { picked: selectionIn(a.closest("[data-item]")) } : {}) }); }} /></span>
+      <span ref={button} class="ag-msg-more" {...(readable ? { [READABLE]: "" } : {})}><IconButton icon="more" size={13} label={label} haspopup="menu" expanded={!!open} onClick={(e) => { const a = e.currentTarget as HTMLElement; setOpen(open ? null : { anchor: a, kind: "menu", ...(notes ? pickedFor(a.closest("[data-item]")) : {}) }); }} /></span>
+      {where && run && notes && <LazyWhereFrom c={c} run={run} reply={text} chat={notes} ask={where} item={answerRow} onClose={() => { setWhere(undefined); button.current?.querySelector("button")?.focus({ preventScroll: true }); }} />}
       {open && createPortal(
         <div ref={ref} class={`rowmenu ag-msg-menu${open.kind === "fork" ? " wide" : ""}`} data-seam-item={open.kind === "menu" ? itemId : undefined} {...(open.kind === "menu" ? { role: "menu", "aria-label": label } : { role: "dialog", "aria-label": "Fork from here" })}>
           {open.kind === "menu" ? (
@@ -253,6 +277,18 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
                 <button type="button" role="menuitem" class="mrow" onClick={toNotes}>
                   <span class="l"><Icon name="note" size={13} />{SAVE_TO_NOTES_LABEL}</span>
                   {open.picked ? <span class="s">The part you selected, or all of it</span> : null}
+                </button>
+              )}
+              {readable && open.words && (
+                <button type="button" role="menuitem" class="mrow" onClick={() => { if (open.words) lookFor({ kind: "words", ...open.words }); }}>
+                  <span class="l"><Icon name="search" size={13} />Where does this come from?</span>
+                  <span class="s">Looks for the part you selected in what it read</span>
+                </button>
+              )}
+              {readable && (
+                <button type="button" role="menuitem" class="mrow" onClick={() => lookFor({ kind: "answer" })}>
+                  <span class="l"><Icon name="book" size={13} />Check against its sources</span>
+                  <span class="s">Looks for each sentence in what it read</span>
                 </button>
               )}
               {slides && (

@@ -19,6 +19,11 @@ describe("selectionPayload", () => {
     expect(selectionPayload({ text: "a", rect: { x: NaN, y: 2, w: 3, h: 4 } })).toEqual({ text: "a" });
     expect(selectionPayload({ text: "a", rect: { x: 1, y: 2, w: -1, h: 4 } })).toEqual({ text: "a" });
   });
+  it("says the app can answer for the words only with words to answer for", () => {
+    expect(selectionPayload({ text: "a", whereFrom: true })).toEqual({ text: "a", whereFrom: true });
+    expect(selectionPayload({ text: "", whereFrom: true })).toEqual({ text: "" });
+    expect(selectionPayload({ text: "a", whereFrom: true, private: true })).toEqual({ text: "", private: true });
+  });
   it("never sends the text of a private selection", () => {
     expect(selectionPayload({ text: "secret", rect: { x: 1, y: 2, w: 3, h: 4 }, url: "https://a.example", private: true })).toEqual({ text: "", private: true });
   });

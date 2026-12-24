@@ -931,7 +931,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           setLassoSelection({
             app: a.id, appName: a.manifest.name, kind: "text", text: msg.text, url: msg.url, title: msg.title, item: it.id,
             rect: toShellRect(el.getBoundingClientRect(), { w: el.offsetWidth, h: el.offsetHeight }, msg.rect),
-            ...(place ? { place } : {}),
+            ...(place ? { place } : {}), ...(msg.whereFrom ? { whereFrom: true as const } : {}),
           });
           break;
         }

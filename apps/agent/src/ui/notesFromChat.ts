@@ -4,7 +4,8 @@
 //
 // The chat is named by its sidebar row id in `kinFrom` (CONTRACT § 3.4, Kin): Mini's shell stamps who sent it, so Notes
 // knows it is one of the Agent's own chats without taking the Agent's word. Only the id and the chat's title go along.
-import { sourcesMarkdown } from "../core/sources";
+import type { SourceRef } from "@mini/sdk";
+import { sourceMarkdown, sourcesMarkdown } from "../core/sources";
 import type { Source } from "../core/types";
 import type { Controller } from "./controller";
 
@@ -76,6 +77,31 @@ export function openSaveToNotes(c: Pick<Controller, "mini">, chat: { id: string;
     }
   }
   return "Notes could not be opened from here.";
+}
+
+const VIA = { page: "Browser", document: "Reader", note: "Notes", chat: "Agent" } as const;
+
+/**
+ * Words of an answer with the passage they come from: the words, the passage as a quote, then its source line, which Notes reads
+ * as a way back (docs/design/sources.md). `from` is the passage's place, or its name when it has none.
+ */
+export function claimMarkdown(claim: string, passage: string, from: SourceRef | string): string {
+  const place = typeof from === "string" ? from.replace(/\s+/g, " ").trim() : `${sourceMarkdown(from.kind === "page" ? { url: from.url, ...(from.title ? { title: from.title } : {}) } : { ref: from }) ?? ""} · via ${VIA[from.kind]}`;
+  return `${claim.trim()}\n\n${quoted(passage.trim())}\n\n> — Source: ${place}`;
+}
+
+/** Open the sheet with some words of an answer and the passage they come from. Return any immediate problem, not a save receipt. */
+export function openClaimToNotes(c: Pick<Controller, "mini">, chat: { id: string; title: string }, claim: string, passage: string, from: SourceRef | string): string | undefined {
+  // Quotes already, so Notes keeps the words above them outside the quote.
+  const selection = claimMarkdown(claim, passage, from);
+  if (selection.length > SAVE_SELECTION_MAX) return "Select a shorter passage to save to Notes.";
+  const capture = { title: chat.title.replace(/\s+/g, " ").trim().slice(0, 200) || "Agent chat", selection, quoted: true, app: "Agent", prefer: "clip" };
+  try {
+    c.mini.ui.openView({ app: NOTES_APP, view: "capture", slot: "pane", params: { capture, kinFrom: chat.id } } as never);
+    return undefined;
+  } catch {
+    return "Notes could not be opened from here.";
+  }
 }
 
 /** The text selected inside `within` (an answer), or "" when the selection is elsewhere or empty. */
