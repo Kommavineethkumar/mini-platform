@@ -22,6 +22,7 @@ Write notes, to-do lists and ideas. Search, pin and link them, and let the agent
 | [Search notes](#search-notes-1) | Puts the cursor in the Notes search box. | Reads |
 | [Find what is kept about something](#find-what-is-kept-about-something) | Finds what Notes already keeps about a web page, an Agent chat or a document. | Reads |
 | [List the pages your notes link to](#list-the-pages-your-notes-link-to) | For the Browser's count of what links to the page in front: the notes that name web pages, and which pages. | Reads |
+| [Name notes for a link](#name-notes-for-a-link) | For links between items of different apps: what the notes with these keys are called, or which notes a few words of a title find. | Reads |
 | [Find the note beside a page or PDF](#find-the-note-beside-a-page-or-pdf) | For the Browser and the Reader, when a person takes notes beside what they read: which pages or PDFs have a note chosen for them and, with key, that one's note. | Reads |
 | [Export a note as a file](#export-a-note-as-a-file) | Gives a note as a file to save: Markdown (the note's text under a short header with its title and tags) or a web page that stands alone, with every character of the note escaped. | Reads |
 | [Check notes before importing](#check-notes-before-importing) | Says which of the given texts are already notes here, by a short mark of each text that Notes' import window works out, and what the last import was. | Reads |
@@ -526,6 +527,37 @@ It takes nothing.
 | --- | --- | --- |
 | `items` | list of objects |  |
 | `more` | boolean |  |
+
+## Name notes for a link
+
+`notes.linked.items.v1`
+
+For links between items of different apps: what the notes with these keys are called, or which notes a few words of a title find. Only titles, never the text; notes in Trash are left out. Only Mini's own linking asks this. To find out more, use notes.get.v1.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("notes.linked.items.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `keys` | list of strings | The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer. At most 100. |
+| `query` | string | In place of keys: words of the item's name. At most 200 characters. |
+| `limit` | integer | With query: the most to answer. 8 when left out. 1 to 20. |
+| `unattended` | boolean | Filled in by the Agent for a run that nobody is in. Leave it out. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `items` | list of objects |  |
+| `items[].key` | string |  |
+| `items[].title` | string |  |
+| `items[].kind` | string |  |
+| `items[].detail` | string |  |
 
 ## Find the note beside a page or PDF
 

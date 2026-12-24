@@ -22,10 +22,7 @@ const OWNED_ELSEWHERE: Readonly<Record<string, ReadonlySet<string>>> = {
 
 /** Rows an app's page keeps behind "More options": the ones nobody needs on a first visit. */
 const FOLDED: Readonly<Record<string, ReadonlySet<string>>> = {
-  "dev.mini.browser": new Set([
-    "blockThirdPartyCookies", "linkSafety", "askBeforeEngineSwitch", "pdfLinks",
-    "updatesSummary", "updatesSummaryAt", "updatesQuiet", "updatesQuietFrom", "updatesQuietTo",
-  ]),
+  "dev.mini.browser": new Set(["blockThirdPartyCookies", "linkSafety", "askBeforeEngineSwitch", "pdfLinks", "updatesSummary", "updatesSummaryAt", "updatesQuiet", "updatesQuietFrom", "updatesQuietTo"]),
   "dev.mini.agent": new Set([
     "memoryNeverHosts", "memoryMaxSavesPerRun", "memoryEpisodeDays", "memoryKeptDays", "memoryFactDays",
     "memoryFading", "memoryDreamModel", "memoryOnePagerTokens", "memoryDigestWeeklyDays",
