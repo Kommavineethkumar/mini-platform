@@ -21,7 +21,8 @@ press. App id `dev.mini.testing`; not a starter app, added from the Library.
   `test/secrets.test.ts` and `test/storage.test.ts` look for one in everything written.
 - **Answers are never stored.** Runs keep times, statuses and which checks held. A value kept for the next request is in memory.
 - **Nothing is sent that a person did not press.** A request filled in by an action or a link is shown as not saved and waits
-  for Send. Agents and other apps may not run, list or read tests (`forPerson` in `worker.ts`).
+  for Send. Agents and other apps may not run, list or read tests (`forPerson` in `worker.ts`), with one exception below: Mini's
+  own Agent may run one, after a yes to that run.
 - **A saved key is sent or nothing is.** A Mini that does not know `attach` would send the request without the key, so
   `older.ts` finds that out first, without a server, and refuses.
 - **A page check stays in the Browser.** A collection holds its id and what is typed in its blanks, never its steps. It runs only
@@ -49,6 +50,12 @@ run (`src/ui/Ways.tsx`) are not drawn, and a check compares with what is typed i
   notice only when the result changes, or when it stops for good. Page checks are left out: they need the Browser open, and a
   worker cannot see whether it is. Only a change becomes a past run. `src/watch.ts` keeps the schedule in step, `ui/Watch.tsx` is
   the dialog. How "no longer asks" is known: a call that spent under 0.4 s outside the network was not waiting for a person.
+- **Let the Agent run your tests** (`labsAgentRuns`): `testing.run.v1` declares `asks: "every-time"` (`docs/CONTRACT.md` § 4.2), so
+  Mini asks before every run and nothing a person allowed earlier counts. `core/agentRun.ts` says what a run would send, and
+  makes the plan the yes is bound to; the worker runs only that plan and stops where it would leave the servers in it. A
+  request that needs a Vault key, the person's own network or an address known only during the run is refused before anyone is
+  asked, and page checks are left out. The Agent hears which requests passed, never an answer, a check or an address. Listing
+  collections and reading results stay closed to it. Design: `docs/design/agent-runs-tests.md`.
 
 ## Try it
 
@@ -59,5 +66,6 @@ run (`src/ui/Ways.tsx`) are not drawn, and a check compares with what is typed i
     node tools/e2e/testing-pages.e2e.mjs --binary <path/mini>  # with page checks from the Browser
 
     node tools/e2e/testing-more.e2e.mjs --binary <path/mini>   # the Labs additions, with two servers that differ
+    node tools/e2e/testing-agent.e2e.mjs --binary <path/mini>  # the Agent runs a collection, with a scripted model
 
-The two before the last need the built shell and a few variables, listed at the top of each file.
+`testing-keys`, `testing-pages` and `testing-agent` need the built shell and a few variables, listed at the top of each file.

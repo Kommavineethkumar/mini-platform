@@ -188,6 +188,11 @@ everybody in it reads them (`frame/MeetTeamDialog.tsx`).
   stand in the reader's own time, with the person's own under them where the two clocks differ, and with "outside their usual hours"
   when that is so. What the team asks somebody about (above) is shown with them.
 * **Finding somebody.** By name, or by what they do: "About Asha" in the command bar, and a find field in the list from seven people on.
+* **Finding a time.** "Find a time" beside somebody, where the workspace has Schedule (`frame/FindTimeDialog.tsx`). It offers the next times
+  when neither is busy, by Schedule's own rules, in the usual hours of both where they wrote them, with what time that is for the other
+  where the clocks differ. When the two days do not meet it says so, and offers what is early or late for the reader, never the other
+  way round without saying it. "Invite" puts an event in the workspace's Schedule after looking once more that the time is still open;
+  Undo takes it out, unless somebody changed it. The hello on a first day goes by the same hours.
 * **Where it opens.** "Meet your team…" in the command bar and in "Here now" behind More, and the welcome card, which also says what each
   person does. "Introduce yourself" is there too, and on the first steps card, until something is written.
 * **Writing it.** Only the person, for themselves. An entry counts only when its author is the person it is about, so words that somebody
@@ -196,7 +201,8 @@ everybody in it reads them (`frame/MeetTeamDialog.tsx`).
 * **What is kept.** One entry `about-<person>` in the workspace's `about` room. Viewers can read but not write. Somebody who left is
   not shown.
 
-The rules are in `state/aboutPeople.ts` (pure), what is read and written in `state/aboutStore.ts`.
+What is kept is in `sdk/types/aboutPeople.ts`, how it is said in `state/aboutPeople.ts` (both pure), what is read and written in `state/aboutStore.ts`.
+Agents read it with who is on the team, and find somebody by it.
 
 ## The words you use
 
