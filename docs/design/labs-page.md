@@ -39,6 +39,10 @@ have nowhere to go: a short list of groups is what makes the page easy to scan.
 * **Find a switch** looks through names, the older words Settings search knows, the group, where the lab shows, and the sentence.
   Every word has to match. Closer matches come first. Escape clears it.
 * **Turned on** keeps only the switches that are on. One turned off while the filter is pressed stays in sight.
+* While **Turned on** is pressed, one button puts every switch a person moved back to how Mini came, with one Undo for all.
+* **New** keeps only the labs that arrived with a newer Mini, for two weeks from the first visit that shows them. The days are in
+  this device's localStorage (`labsNew.ts`). On the very first visit nothing is new, and the chip is not there.
+* Turning on a lab that lives in an app offers to open that app.
 * A link or a Settings search pick names a row (`lab-kin`) or a group (`labs-in-canvas`). The folds around it open, and the find
   field and the filter clear if they were hiding it.
 * An open group shows all its switches, which can be more than the six rows a card usually has. The person has just asked for
