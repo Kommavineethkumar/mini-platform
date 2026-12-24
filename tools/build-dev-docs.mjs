@@ -15,7 +15,8 @@
 // Two kinds of generated parts live inside the Markdown, so the pages are readable on GitHub and cannot go stale:
 //   1. A fenced block whose info string has file=PATH (relative to developer/) holds that file's text, for example
 //        ```ts file=examples/water/src/worker.ts
-//      `sync` rewrites the block from the file (optionally lines=10-30). The examples are built and run against the real
+//      `sync` rewrites the block from the file (optionally lines=10-30, region=NAME for a part marked in the file, or
+//      entry=actions:ID for one entry of a manifest's list). The examples are built and run against the real
 //      binary by developer/examples/verify.mjs, so what the pages show is what was verified.
 //   2. <!-- sdk:begin NAME --> ... <!-- sdk:end --> holds an API table generated from sdk/js/src and sdk/types
 //      (NAME is mini, mini.kv, type:Manifest, ...; the list is `SDK_TARGETS` below). It uses the repo's `typescript`
@@ -60,6 +61,13 @@ function fileBlock(info, file) {
   let text = readFileSync(path, "utf8").replace(/\s+$/, "");
   const m = /\blines=(\d+)-(\d+)/.exec(info);
   if (m) text = text.split("\n").slice(Number(m[1]) - 1, Number(m[2])).join("\n");
+  const e = /\bentry=([\w-]+)(?::([\w.-]+))?/.exec(info);
+  if (e) {
+    const list = JSON.parse(text)[e[1]];
+    const found = e[2] ? list?.find?.((x) => x.id === e[2]) : list;
+    if (!found) throw new Error(`file=${file}: no entry ${e[2] ? `${e[1]}:${e[2]}` : e[1]}`);
+    text = JSON.stringify(found, null, 2);
+  }
   const r = /\bregion=([\w-]+)/.exec(info);
   if (r) {
     const lines = text.split("\n");

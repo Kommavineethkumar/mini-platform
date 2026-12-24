@@ -29,6 +29,7 @@ const choreOf = (params: unknown): string | null => {
   return typeof id === "string" ? id : null;
 };
 type Side = "yours" | "shared";
+const sideOf = (params: unknown): Side => ((params as { side?: unknown } | null | undefined)?.side === "shared" ? "shared" : "yours");
 
 export function App() {
   const own = useChores();
@@ -36,12 +37,12 @@ export function App() {
   useEffect(() => mini.on("context", () => setWorkspace(mini.context.workspace)), []);
   const team = useTeam(workspace);
   const shared = useShared(team, own.list?.today ?? "");
-  const [side, setSide] = useState<Side>("yours");
+  const [side, setSide] = useState<Side>(() => sideOf(mini.view?.params));
   // Kept here and not on one side, so a change made in Settings reaches Mini's schedule whichever list is in front.
   const reminding = useReminder();
   /** A chore of the person's own that the widget, the launcher or a link asked for. */
   const [asked, setAsked] = useState(() => choreOf(mini.view?.params));
-  useEffect(() => mini.on("params", (p) => { const id = choreOf(p); if (id) { setSide("yours"); setAsked(id); } }), []);
+  useEffect(() => mini.on("params", (p) => { const id = choreOf(p); if (id) { setSide("yours"); setAsked(id); } else if (sideOf(p) === "shared") setSide("shared"); }), []);
   /** A shared chore a teammate's link asked for, until the list is here. */
   const [wanted, setWanted] = useState<string | null>(null);
   useEffect(() => mini.shared?.onOpen((key) => { setSide("shared"); setWanted(key); }), []);
@@ -50,7 +51,7 @@ export function App() {
   const switcher = shared && <Segmented label="Whose chores" value={side} onChange={setSide} items={[
     { value: "yours", label: "Yours" }, { value: "shared", label: <><span class="ch-place">{shared.place}</span>{yourTurn > 0 && <span class="ch-yours"><Badge>{yourTurn}</Badge><span class="sr-only"> waiting for you</span></span>}</> }]} />;
   return shared && side === "shared"
-    ? <SharedChores key={team?.key} shared={shared} today={own.list?.today ?? ""} switcher={switcher} wanted={wanted} onWanted={() => setWanted(null)} />
+    ? <SharedChores key={team?.key} shared={shared} today={own.list?.today ?? ""} switcher={switcher} reminding={reminding} wanted={wanted} onWanted={() => setWanted(null)} />
     : <OwnChores own={own} shared={shared} switcher={switcher} reminding={reminding} asked={asked} onAsked={() => setAsked(null)} />;
 }
 
@@ -173,7 +174,7 @@ function OwnChores({ own: { list, version, error, reload }, shared, switcher, re
     : dialog.kind === "entry" ? <EntryDialog name={dialog.row.name} entry={dialog.entry} today={today} onSave={(to, note) => saveEntry(dialog.row, dialog.entry, { to, note })} onRemove={() => saveEntry(dialog.row, dialog.entry, null)} onClose={() => setDialog(null)} />
     : dialog.kind === "share" ? (shared ? <ShareDialog name={dialog.row.name} shared={shared} onShare={() => share(dialog.row)} onClose={() => setDialog(null)} /> : null)
     : dialog.kind === "ideas" ? <IdeasDialog have={rows.map((r) => r.name)} onAdd={addIdeas} onClose={() => setDialog(null)} />
-    : dialog.kind === "remind" ? <RemindDialog was={reminder} own={!!shared} onClose={() => setDialog(null)} onSave={async (next) => { await setReminder(next); setDialog(null); say(next.on ? `Reminder on, at ${clock(next.at)}` : "Reminder off"); }} />
+    : dialog.kind === "remind" ? <RemindDialog was={reminder} team={!!shared} onClose={() => setDialog(null)} onSave={async (next) => { await setReminder(next); setDialog(null); say(next.on ? `Reminder on, at ${clock(next.at)}` : "Reminder off"); }} />
     : <DeletedDialog onRestore={async (id) => { await chores.call("chores.restore.v1", { id }); await reload(); }} onClose={() => setDialog(null)} />
   );
 
