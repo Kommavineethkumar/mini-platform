@@ -58,7 +58,8 @@ it("keeps the Personal profile off a calm bar, and Mod+Alt+P opens the profile p
     // Personal is the usual profile, so the chip only shows for another one; More and the shortcut still reach the panel.
     expect(root.querySelector(".br-bar .id-chip")).toBeNull();
     await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "π", code: "KeyP", altKey: true, metaKey: true })); await new Promise((r) => setTimeout(r, 50)); });
-    expect(document.querySelector('[role="listbox"][aria-label="Profile for new tabs"]')).not.toBeNull();
+    // The panel's code is loaded at the first press.
+    await vi.waitFor(() => { expect(document.querySelector('[role="listbox"][aria-label="Profile for new tabs"]')).not.toBeNull(); }, 10_000);
   } finally { render(null, root); root.remove(); }
 });
 
