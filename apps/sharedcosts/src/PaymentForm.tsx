@@ -1,6 +1,6 @@
 // A payment between two people, new or to change. What is left after it is said while the person types.
 import { BusyButton, Button, DateField, Dialog, ErrorNote, Field, Select, TextArea } from "@mini/kit";
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { type PaymentFields, paymentFrom, type Place } from "./costs";
 import { currencyOf } from "./currencies";
 import { ME, NOTE_MAX } from "./group";
@@ -16,7 +16,7 @@ export function PaymentForm({ desk, group: g, entry, onSave, onDelete, onClose }
   const [next] = g.payments, write = (n: number): string => n.toFixed(decimalsToShow(minorOf(n, g.currency), g.currency));
   const [from, setFrom] = useState(entry?.from ?? next?.from ?? g.people[0]?.name ?? ""), [to, setTo] = useState(entry?.to ?? next?.to ?? g.people[1]?.name ?? "");
   const [amount, setAmount] = useState(entry ? write(entry.amount) : next ? write(next.amount) : ""), [date, setDate] = useState(entry?.date ?? desk.today), [note, setNote] = useState(entry?.note ?? "");
-  const [problem, setProblem] = useState<{ at: Place | "all"; help: string } | null>(null), { busy, begin, end } = useSaving();
+  const [problem, setProblem] = useState<{ at: Place | "all"; help: string } | null>(null), { busy, begin, end } = useSaving(), form = useRef<HTMLFormElement>(null);
   const fields: PaymentFields = { from: personCalled(g, from)?.id, to: personCalled(g, to)?.id, amount, date, note };
   const read = paymentFrom(fields, within(g), desk.today, { id: "", at: 0 });
 
@@ -26,7 +26,11 @@ export function PaymentForm({ desk, group: g, entry, onSave, onDelete, onClose }
     return `${called(p)} ${stateWords(minorOf((p?.balance ?? 0) - was, g.currency) + ("ok" in read ? way * read.ok.amount : 0), !!p?.me, g.currency, desk.say)}`;
   };
   async function save(): Promise<void> {
-    if ("help" in read) { setProblem(read); return; }
+    if ("help" in read) {
+      setProblem(read);
+      setTimeout(() => form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(), 0);
+      return;
+    }
     if (!begin()) return;
     try { await onSave(fields); } catch (e) { setProblem({ at: "all", help: messageOf(e) }); end(); }
   }
@@ -45,7 +49,7 @@ export function PaymentForm({ desk, group: g, entry, onSave, onDelete, onClose }
         <BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{entry ? "Save" : "Record payment"}</BusyButton>
       </>
     }>
-      <form class="fields" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+      <form ref={form} class="fields" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         {problem?.at === "all" && <ErrorNote error={problem.help} />}
         <div class="pair">
           <Select label="Who paid" value={from} options={people} onChange={(v) => change(() => setFrom(v))} {...marks("paid")} />

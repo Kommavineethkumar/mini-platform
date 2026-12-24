@@ -105,6 +105,11 @@
 /* views */
 .mo-scroll { overflow-x: auto; }
 .mo-scroll > .mo-table { width: calc(100% - 1px); } /* a part of a pixel must not bring a scroll bar */
+/* Under a sorted column of numbers. In a pane it stays in sight while the rows scroll, and a focused row stops above it. */
+.mo-foot { margin: 0; padding: var(--sp-15) var(--sp-05); border-top: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.mo-pane .mo-foot { position: sticky; bottom: 0; background: var(--ground); }
+.mo-pane:focus-within .mo-foot, .mo-pane:focus .mo-foot { background: var(--raised); }
+.mo-pane .mo-scroll:has(~ .mo-foot) .mo-item { scroll-margin-bottom: calc(var(--row) * 2); }
 .mo-find { display: flex; align-items: center; gap: var(--sp-2); }
 .mo-find > :first-child { flex: 0 1 240px; }
 .mo-find-n, .mo-pane-said { color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }

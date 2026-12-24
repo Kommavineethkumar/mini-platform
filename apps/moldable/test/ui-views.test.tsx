@@ -48,6 +48,21 @@ describe("list", () => {
 });
 
 describe("table", () => {
+  it("sums up the column of numbers it is sorted by, for the rows found", () => {
+    show(table(["Oslo", "Rome", "Bonn", "Oslo", "Rome", "Bonn", "Oslo", "Rome"].map((city, i) => ({ city, sold: i + 1 }))));
+    const foot = () => ui().q(".mo-foot")?.textContent;
+    const head = (name: string) => click(ui().qa("th button").find((b) => b.textContent === name));
+    expect(foot()).toBeUndefined();
+    head("city");
+    expect(foot()).toBeUndefined();
+    head("sold");
+    expect(foot()).toBe("sold: sum 36 · average 4.5 · smallest 1 · largest 8");
+    act(() => { const i = ui().q('input[placeholder="Search rows"]') as HTMLInputElement; i.value = "oslo"; i.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(foot()).toBe("sold: sum 12 · average 4 · smallest 1 · largest 7");
+    head("sold"); head("sold"); // largest first, then not sorted
+    expect(foot()).toBeUndefined();
+  });
+
   it("finds rows by words once it is long, in any column, and keeps the sort", () => {
     const people = [["Ana", "Oslo"], ["Bo", "Rome"], ["Cy", "Oslo"], ["Di", "Bonn"], ["Ed", "Rome"], ["Flo", "Oslo"], ["Gus", "Bonn"], ["Hal", "Rome"]].map(([name, city]) => ({ name, city }));
     show(table(people.slice(0, 7)));

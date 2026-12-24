@@ -48,7 +48,7 @@ function CirclePicker({ value, known, fresh, onFresh: setFresh, onChange }: { va
       {fresh !== null && (
         // biome-ignore lint/a11y/noStaticElementInteractions: Enter and Escape here are about the small field, not the whole form
         <div class="kt-add" data-own-escape="" onKeyDown={(e) => { if (e.key === "Enter") e.stopPropagation(); if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); done(); } }}>
-          <Asked><Field ariaLabel="Name of the new group" placeholder="Climbing club" value={fresh} onInput={(v) => setFresh(v.slice(0, CIRCLE_MAX))} onEnter={add} /></Asked><Button onClick={add}>Add circle</Button>
+          <Asked><Field ariaLabel="Name of the new group" placeholder="Climbing club" value={fresh} onInput={(v) => setFresh(v.slice(0, CIRCLE_MAX))} onEnter={add} /></Asked><Button onClick={add}>Add group</Button>
         </div>
       )}
     </div>

@@ -120,6 +120,10 @@
       "types": "./src/dates.ts",
       "default": "./src/dates.ts"
     },
+    "./besideItem": {
+      "types": "./src/besideItem.ts",
+      "default": "./src/besideItem.ts"
+    },
     "./linked": {
       "types": "./src/linked.ts",
       "default": "./src/linked.ts"
@@ -257,6 +261,10 @@
     "./source": {
       "types": "./src/source.ts",
       "default": "./src/source.ts"
+    },
+    "./passages": {
+      "types": "./src/passages.ts",
+      "default": "./src/passages.ts"
     },
     "./onBoards": {
       "types": "./src/onBoards.ts",
