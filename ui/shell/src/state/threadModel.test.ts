@@ -34,9 +34,9 @@ const entries: SbEntry[] = [
 describe("layouts and lenses", () => {
   it("offers Thread first, Rooms next, and keeps the old layouts", () => {
     expect(LAYOUTS.map((l) => l.id)).toEqual(["thread", "rooms", "browser", "day", "stacks", "zero"]);
-    expect(LAYOUTS[0]!.label).toBe("Classic");
+    expect(LAYOUTS[0].label).toBe("Classic");
     // The old names stay as search words.
-    expect(LAYOUTS[0]!.aka).toEqual(["Thread + Lens", "Lens"]);
+    expect(LAYOUTS[0].aka).toEqual(["Thread + Lens", "Lens"]);
     expect(LAYOUTS.find((l) => l.id === "zero")).toMatchObject({ label: "To do", aka: ["Tab Zero"] });
     expect(isLayout("rooms")).toBe(true);
     expect(isLayout("thread")).toBe(true);

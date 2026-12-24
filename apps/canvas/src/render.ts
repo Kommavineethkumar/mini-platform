@@ -1363,7 +1363,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   if (scene.flow) drawFlow(g, scene.flow, lineOf, (id) => (layout.hidden.has(id) ? undefined : boundsOf(id)), pal, zoom);
 
   for (const p of scene.peers) {
-    const color = pal.peers[p.hue % 8]!;
+    const color = pal.peers[p.hue % 8];
     let first = true;
     for (const id of p.selection) {
       // A teammate's stale selection must not outline the parts a frame hides from this view.

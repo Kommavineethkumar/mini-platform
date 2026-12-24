@@ -7,7 +7,7 @@ import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { isPageLinksActor, type PageLinks } from "@mini/sdk/page-links";
 import { tellRoutines } from "@mini/sdk/routineEvents";
-import { ONLY_ME_ROOM, READ_CAP, awayRoom, busyRoom, calendarChoices, chosenEvents, isPersonalContext, islandsWidget, keptRoom, nextWidget, repliesRoom, scheduleRooms, storedEvents, talkRoom, whichRoom, type NextChosen, type ScheduleWidget } from "./widgets";
+import { ONLY_ME_ROOM, READ_CAP, awayRoom, busyRoom, calendarChoices, chosenEvents, isPersonalContext, islandsWidget, keptRoom, neverOpened, nextWidget, repliesRoom, scheduleRooms, storedEvents, talkRoom, whichRoom, type NextChosen, type ScheduleWidget } from "./widgets";
 import { daysChoices, daysUntilWidget } from "./daysUntil";
 import { isOnlyMeKey } from "./projectEvents";
 import { eventWhen, type EventWhen } from "./eventWhen";
@@ -34,7 +34,7 @@ import { ME_KEY, PRIVATE_TITLE, REMINDER_ACTIVITY_ID, clean, dueReminders, joinA
 import { nowEnd, nowUpdate, readOnNow, runningNow, type OnNow } from "./meetingNow";
 import { liveAhead, type LiveAhead } from "./liveAhead";
 import { labsOf } from "./labs";
-import { datesDay, mayAskDates, type DatesDay } from "./datesDay";
+import { datesDay, datesFrom, mayAskDates, type DatesDay } from "./datesDay";
 import { sendMorning } from "./datesMorning";
 import { nextScreen } from "./launcherScreen";
 import { openTimesFor, personKey, readPerson, type OpenTimes } from "./openTime";
@@ -62,7 +62,7 @@ export type ScheduleActions = {
   "schedule.widget.calendars.v1": { input: NextChosen | undefined; output: { choices: WidgetChoice[] } };
   "schedule.reminder.sync.v1": { input: Record<string, never> | undefined; output: { on: boolean; problem?: string } };
   "schedule.reminder.tick.v1": { input: Record<string, never> | undefined; output: { told: number } };
-  "schedule.events.list.v1": { input: { from?: string; to?: string; limit?: number; person?: string; unattended?: boolean } | undefined; output: ReturnType<typeof withText> & Pick<ReturnType<typeof listEvents>, "onlyMe"> };
+  "schedule.events.list.v1": { input: { from?: string; to?: string; limit?: number; person?: string; ids?: boolean; unattended?: boolean } | undefined; output: ReturnType<typeof withText> & Pick<ReturnType<typeof listEvents>, "onlyMe"> };
   "schedule.event.get.v1": { input: EventAsk; output: OneEvent };
   "schedule.blocks.list.v1": { input: { from?: string; to?: string } | undefined; output: BlockList };
   "schedule.with.person.v1": { input: { who: string[]; from: string; to: string }; output: WithPerson };
@@ -74,6 +74,7 @@ export type ScheduleActions = {
   "schedule.about.list.v1": { input: { app: string; tasks: string[]; todos?: { id: string; noteId: string; text: string }[] }; output: PlannedEvents };
   "schedule.from.list.v1": { input: Record<string, never> | undefined; output: FromApp };
   "schedule.dates.day.v1": { input: { from: string; to: string }; output: DatesDay };
+  "schedule.dates.from.v1": { input: { app: string; show?: boolean }; output: { on: boolean } };
   "schedule.dates.morning.v1": { input: Record<string, never> | undefined; output: { sent: boolean } };
   "schedule.event.when.v1": { input: { id: string; day?: string }; output: EventWhen };
   "schedule.origin.events.v1": { input: { app: string; params: Record<string, string>; ids?: string[] }; output: OriginEvents };
@@ -274,7 +275,7 @@ async function readKvMany(ctx: WorkerCtx, keys: readonly string[]): Promise<Map<
   for (let i = 0; i < unique.length; i += 500) {
     const slice = unique.slice(i, i + 500);
     if (slice.length === 1) {
-      out.set(slice[0]!, await readKv(ctx, slice[0]!));
+      out.set(slice[0], await readKv(ctx, slice[0]));
       continue;
     }
     let values: Record<string, unknown> | undefined;
@@ -288,7 +289,7 @@ async function readKvMany(ctx: WorkerCtx, keys: readonly string[]): Promise<Map<
       for (const k of slice) out.set(k, Object.hasOwn(values, k) ? values[k] : null);
     } else {
       const fallback = await Promise.all(slice.map((k) => readKv(ctx, k)));
-      for (let j = 0; j < slice.length; j++) out.set(slice[j]!, fallback[j] ?? null);
+      for (let j = 0; j < slice.length; j++) out.set(slice[j], fallback[j] ?? null);
     }
   }
   return out;
@@ -434,11 +435,14 @@ async function readWhoIsAway(ctx: WorkerCtx, keys: string[], events: Stored[], m
   });
   const names = new Map(events.filter((s) => !s.private).flatMap((s) => [s.value.host, ...s.value.attendees]).map((p) => [p.id, p.name]));
   const all = readAway(entries, { me: null, names }), nonePlanned = !events.some((s) => !s.private);
-  return all.map((a) => ({
-    person: names.get(a.person.id) ?? (nonePlanned ? a.value.name : ""), from: a.from, to: a.to, yours: me.includes(a.person.id),
+  return all.map((a) => {
     // Somebody who is away then too covers for nobody.
-    cover: a.cover && !awayWithin(all, a.cover, a) ? names.get(a.cover.id) ?? "" : "",
-  }));
+    const cover = a.cover && !awayWithin(all, a.cover, a) ? a.cover.id : "";
+    return {
+      person: names.get(a.person.id) ?? (nonePlanned ? a.value.name : ""), id: a.person.id, from: a.from, to: a.to, yours: me.includes(a.person.id),
+      cover: names.get(cover) ?? "", coverId: cover,
+    };
+  });
 }
 /** The times the team keeps free of meetings, from this device's copy of the room beside the shared schedule. */
 async function readKeptTimes(ctx: WorkerCtx, keys: string[]): Promise<KeptTime[]> {
@@ -479,7 +483,7 @@ export default defineWorker<ScheduleActions>({
       const [{ events, capped, keys }, told, self] = await Promise.all([readEvents(ctx), readMe(ctx).catch((): string[] => []), ctx.actor?.kind === "user" && !ctx.task && !byRecipes(ctx, input) ? personHere(ctx).catch(() => null) : null]);
       // Reminders remember who the person is only while they are on. The person themselves is told which events are theirs without them; the Agent hears what it did.
       const me = self && !told.includes(self.id) ? [...told, self.id] : told;
-      const [now, opts] = [Date.now(), { includePrivate, incomplete: capped, me }];
+      const [now, opts] = [Date.now(), { includePrivate, incomplete: capped, unopened: neverOpened(keys, ctx.context), me }];
       const list = listEvents(events, input, now, opts);
       // Only the answers to what is listed are read. An unreadable room beside the schedule never takes the events with it.
       const shared = new Set(events.filter((s) => !s.private).map((s) => s.id));
@@ -586,6 +590,12 @@ export default defineWorker<ScheduleActions>({
   async "schedule.dates.day.v1"(input, ctx) {
     if (!mayAskDates(ctx.actor, ctx.task)) throw Object.assign(new Error("These dates are only for the person."), { code: "forbidden" });
     return datesDay(input, ctx);
+  },
+
+  // Whether an app is among those, and picking it from outside Schedule (frame/nextSteps.ts of the shell): the person alone.
+  async "schedule.dates.from.v1"(input, ctx) {
+    if (!mayAskDates(ctx.actor, ctx.task)) throw Object.assign(new Error("Only you can choose whose dates show here."), { code: "forbidden" });
+    return datesFrom(input, ctx);
   },
 
   // One note a day with what those apps have on it, when the person asked for one (datesMorning.ts).

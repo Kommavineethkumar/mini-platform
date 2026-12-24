@@ -54,7 +54,9 @@ Hindi, Tamil, Telugu, Bengali, Marathi, Gujarati, Kannada, Malayalam, Punjabi an
 ## How sure each language is
 
 Nobody who speaks these languages has read the lists. The samples in `test-support/watchAsks.ts` and `stockLines.ts` were written apart from them, which
-catches gaps, not odd wording.
+catches gaps, not odd wording. The last set was read before the lists saw it: of 272 sentences 193 came out right (between half in German and seven in
+eight in Hindi), 79 were left to a reader, and none was taken for something else. Since then most of the 79 are known.
+`tools/e2e/page-watch-languages.mjs` runs eleven watches in ten languages in the real Mini.
 
 | | Languages |
 | --- | --- |

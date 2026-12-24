@@ -64,16 +64,21 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("days away, busy time and other boards s
     const at = new Date(); at.setDate(at.getDate() + 1); at.setHours(10, 0, 0, 0);
     const [days, shared, own] = await Promise.all([bs.collab.room("schedule-away"), bs.collab.room("schedule"), bs.collab.room("schedule-private", { scope: "personal" })]);
     await days.update(`trip~${ben.id}`, { from: day(2), to: day(4), name: "Ben", words: "Knee operation", cover: { id: cal.id, name: "Cal" } } as never);
-    await shared.update("plan-1", { title: "Pay review for Dov", kind: "meeting", start: +at, end: +at + 2 * HOUR, host: { id: ben.id, name: "Ben" }, attendees: [{ id: cal.id, name: "Cal" }] } as never);
+    await shared.update("plan-1", { title: "Pay review for Dov", kind: "meeting", start: +at, end: +at + 2 * HOUR, host: { id: ben.id, name: "Ben" }, attendees: [] } as never);
     await own.update("mine-1", { title: "Interview elsewhere", kind: "event", start: +at + 4 * HOUR, end: +at + 5 * HOUR } as never);
 
-    // Schedule answers from what it keeps on each person's own computer, so it has been open there once.
+    // Schedule answers from what it keeps on each person's own computer. Until it has been open there, Asha is told that, not that nobody is away.
+    const early = await roomOf(a); pages.push(early);
+    await until("the way to Schedule", () => early.view()?.textContent?.includes("open this team's Schedule once on this computer"));
+    expect(early.row("Ben")?.textContent).not.toContain("Away");
+    await early.end(); pages.pop();
     for (const who of [asha, t.of("Vic"), t.of("Gia")]) {
       const s = await who.mini(SCHEDULE), kept = await Promise.all([s.collab.room("schedule-away"), s.collab.room("schedule")]);
       await until(`${who.name}'s Schedule`, () => kept.every((r) => r.entries().length === 1));
     }
 
     const pa = await roomOf(a); pages.push(pa);
+    // No event names Cal, so Schedule gives an id alone and the board knows the name.
     await pa.says("Ben", "Cal covers");
     await pa.says("Ben", "1 on another board");
     expect(pa.row("Ben")?.querySelector('[aria-label*="busy 2 h"]'), pa.row("Ben")?.innerHTML).toBeTruthy();

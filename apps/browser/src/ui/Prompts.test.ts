@@ -151,8 +151,8 @@ describe("HTTP sign-in", () => {
     expect(document.body.textContent).toContain("Staging");
     expect(vaultList).toHaveBeenCalledWith({ site: "staging.example" });
     const [user, pass] = [...document.body.querySelectorAll("input")] as HTMLInputElement[];
-    expect(pass!.type).toBe("password");
-    await type(user!, "sam"); await type(pass!, "hunter2-not-stored");
+    expect(pass.type).toBe("password");
+    await type(user, "sam"); await type(pass, "hunter2-not-stored");
     await click("Sign in");
     expect(wv.answerAuth).toHaveBeenCalledWith("wv1", "u1", { username: "sam", password: "hunter2-not-stored" });
     expect(Live.prompts.value).toEqual([]);

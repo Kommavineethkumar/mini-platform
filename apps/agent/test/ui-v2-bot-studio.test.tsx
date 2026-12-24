@@ -121,12 +121,12 @@ describe("Bot Studio v2: master-detail shell", () => {
     expect([...root.querySelectorAll(".bs-tpl")].map((b) => b.getAttribute("data-tpl"))).toEqual(ALL_BLUEPRINTS.map((b) => b.id));
     expect([...root.querySelectorAll(".bs-tpl")].map((b) => b.textContent)).toEqual(["Morning briefing", "Board triage", "Workspace health check", "Research digest", "Code reviewer", "Build and test watchdog", "Docs maintainer", "Custom bot"]);
     expect(tabs().map((t) => t.textContent)).toEqual(["Profile", "Behaviour", "Automation", "Test", "Activity", "Memory"]);
-    expect(tabs()[0]!.getAttribute("aria-selected")).toBe("true");
+    expect(tabs()[0].getAttribute("aria-selected")).toBe("true");
     expect(panel("overview").hidden).toBe(false);
     // Profile is who the bot is; its numbers are under Activity.
     expect(panel("overview").querySelector(".bs-health-strip")).toBeNull();
     for (const [i, t] of (["builder", "triggers", "playground", "runs"] as const).entries()) {
-      await act(() => { tabs()[i + 1]!.click(); });
+      await act(() => { tabs()[i + 1].click(); });
       expect(c.state.studioTab).toBe(t);
       expect(panel(t).hidden).toBe(false);
       expect(panel("overview").hidden).toBe(true);
@@ -200,12 +200,12 @@ describe("Bot Studio v2: Builder", () => {
     await type(field("Usage limit per run (tokens)"), "50000");
     await type(field("Max runs per hour"), "4");
     await type(field("Failures in a row before it stops"), "5");
-    const skill = [...b.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((x) => x.closest("label")!.textContent!.includes("/review"))!;
+    const skill = [...b.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((x) => x.closest("label")!.textContent.includes("/review"))!;
     await act(() => { skill.click(); });
-    const full = [...b.querySelectorAll<HTMLInputElement>('input[type="radio"]')].find((r) => r.closest("label")!.textContent!.includes("Full access"))!;
+    const full = [...b.querySelectorAll<HTMLInputElement>('input[type="radio"]')].find((r) => r.closest("label")!.textContent.includes("Full access"))!;
     await act(() => { full.click(); });
     expect(b.querySelector(".bs-badge.warn")!.textContent).toContain("without asking");
-    const ask = [...b.querySelectorAll<HTMLInputElement>('input[type="radio"]')].find((r) => r.closest("label")!.textContent!.includes("Ask before acting"))!;
+    const ask = [...b.querySelectorAll<HTMLInputElement>('input[type="radio"]')].find((r) => r.closest("label")!.textContent.includes("Ask before acting"))!;
     await act(() => { ask.click(); });
     await act(async () => { btn("Save bot settings")!.click(); await new Promise((r) => setTimeout(r, 30)); });
     expect(b.textContent).toContain("Saved.");
@@ -323,7 +323,7 @@ describe("Bot Studio v2: Playground", () => {
     await show(c);
     const p = panel("playground");
     expect(p.querySelector(".bs-playground")).not.toBeNull();
-    const dry = [...p.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((x) => x.closest("label")!.textContent!.includes("Dry run (read-only, no writes)"))!;
+    const dry = [...p.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((x) => x.closest("label")!.textContent.includes("Dry run (read-only, no writes)"))!;
     expect(dry.checked).toBe(true);
     expect(btn("Run test")!.disabled).toBe(true);
     expect(btn("Stop")!.disabled).toBe(true);
@@ -336,7 +336,7 @@ describe("Bot Studio v2: Playground", () => {
     await act(async () => { btn("Run test")!.click(); await new Promise((r) => setTimeout(r, 80)); });
     expect(spy).toHaveBeenCalledWith(id, "Check the build", { payloadJson: '{"status":"failed"}', dryRun: true });
     await settle(40);
-    const run = c.state.runs[c.state.playgroundRunId!]!;
+    const run = c.state.runs[c.state.playgroundRunId!];
     expect(run).toMatchObject({ conversationId: id, dryRun: true });
     expect(c.state.playgroundRunning).toBe(false);
     expect(p.querySelector(".bs-play-out")!.textContent).toContain("On it.");
@@ -348,7 +348,7 @@ describe("Bot Studio v2: Playground", () => {
     await act(() => { c.openBotStudio(id, "playground"); });
     await show(c);
     const p = panel("playground");
-    const dry = [...p.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((x) => x.closest("label")!.textContent!.includes("Dry run"))!;
+    const dry = [...p.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((x) => x.closest("label")!.textContent.includes("Dry run"))!;
     await act(() => { dry.click(); });
     expect(p.querySelector(".bs-badge.warn")!.textContent).toContain("Live test");
     const stop = vi.spyOn(c, "stopBotPlayground");
@@ -439,10 +439,10 @@ describe("Bot Studio v2: health, runs and dead letters", () => {
     await settle();
     const rows = () => [...root.querySelectorAll<HTMLElement>(".bs-dlq-row")];
     expect(rows().map((r) => r.querySelector(".bd-t")!.textContent)).toEqual(["Check alpha", "Check beta"]);
-    expect(rows()[0]!.textContent).toContain("Model alpha timed out");
-    expect(rows()[0]!.textContent).toContain("2 attempts");
+    expect(rows()[0].textContent).toContain("Model alpha timed out");
+    expect(rows()[0].textContent).toContain("2 attempts");
     const discard = vi.spyOn(c, "discardDeadLetter");
-    await act(async () => { btn("Discard", rows()[1]!)!.click(); await new Promise((r) => setTimeout(r, 30)); });
+    await act(async () => { btn("Discard", rows()[1])!.click(); await new Promise((r) => setTimeout(r, 30)); });
     // It asks first: nothing is discarded until the dialog's own button is pressed.
     expect(discard).not.toHaveBeenCalled();
     await act(async () => { btn("Discard run")?.click(); await new Promise((r) => setTimeout(r, 30)); });
@@ -450,7 +450,7 @@ describe("Bot Studio v2: health, runs and dead letters", () => {
     expect(rows().map((r) => r.querySelector(".bd-t")!.textContent)).toEqual(["Check alpha"]);
     expect((data.get("bot-dlq:v2") as DeadLetterEntry[]).find((e) => e.id === "dlq_beta")!.status).toBe("discarded");
     const retry = vi.spyOn(c, "retryDeadLetter");
-    await act(async () => { btn("Retry now", rows()[0]!)!.click(); await new Promise((r) => setTimeout(r, 120)); });
+    await act(async () => { btn("Retry now", rows()[0])!.click(); await new Promise((r) => setTimeout(r, 120)); });
     expect(retry).toHaveBeenCalledWith("dlq_alpha");
     expect((data.get("bot-dlq:v2") as DeadLetterEntry[]).find((e) => e.id === "dlq_alpha")).toMatchObject({ status: "resolved", attempts: 3 });
     expect(rows()).toHaveLength(0);
@@ -528,7 +528,7 @@ describe("agent.css", () => {
   it("uses only custom properties the kit defines", () => {
     // The kit keeps its colours and sizes in one sheet and its durations and curves in another.
     const tokens = ["tokens", "motion"].map((f) => readFileSync(`../../ui/kit/src/${f}.css`, "utf8")).join("\n");
-    const used = [...new Set([...css.matchAll(/var\((--[a-z0-9-]+)/g)].map((m) => m[1]!))];
+    const used = [...new Set([...css.matchAll(/var\((--[a-z0-9-]+)/g)].map((m) => m[1]))];
     // A property the sheet declares for itself (the hero card's glass, the artwork palette) is as defined as the kit's.
     const own = (v: string) => new RegExp(`${v}\\s*:`).test(css);
     // A look variable (--c-*) is emitted by the shell and the SDK, not declared in the kit; each is read with a fallback (tools/check-look-adoption.mjs).

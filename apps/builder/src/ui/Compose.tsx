@@ -30,7 +30,7 @@ export function BlueprintPicker({ current, onPick }: { current: string; onPick: 
     e.preventDefault();
     const i = BLUEPRINTS.findIndex((b) => b.id === current);
     const step = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : BLUEPRINTS.length - 1;
-    const next = BLUEPRINTS[(i + step) % BLUEPRINTS.length]!;
+    const next = BLUEPRINTS[(i + step) % BLUEPRINTS.length];
     onPick(next.id);
     requestAnimationFrame(() => ref.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus());
   };

@@ -200,7 +200,8 @@ async "notes.create.v1"(input, ctx) {
   await publishSidebar(ctx);
   // With a sum of its words: a line added since and taken out again leaves it the note that was made, and it can still go.
   const undo = undoCreate(note);
-  return { id: note.id, note: view(note), undo: { ...undo, input: { ...undo.input, expectedMark: markOf(note.text) } } };
+  // In a team's place Notes shows the team's notes, and this one is not among them: whoever reads the answer is told where it went.
+  return { id: note.id, note: view(note), undo: { ...undo, input: { ...undo.input, expectedMark: markOf(note.text) } }, ...(isTeamWorkspace(ctx.context) ? { message: OWN_NOTE } : {}) };
 },
 ```
 

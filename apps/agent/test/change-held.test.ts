@@ -69,7 +69,7 @@ const run = async (script: Script[], answer: (a: string, input: Record<string, u
   return { p, r: await runTurn(p, { text: "go", options: opts({ mode: "full" }) }) };
 };
 const notices = (r: Awaited<ReturnType<typeof run>>["r"]) => r.run.segments.flatMap((s) => (s.type === "notice" ? [s.text] : []));
-const last = (p: FakePlatform, n: number) => JSON.stringify(p.requests[n]!.messages.at(-1));
+const last = (p: FakePlatform, n: number) => JSON.stringify(p.requests[n].messages.at(-1));
 
 describe("in a run", () => {
   it("costs no call and no word when the app shows the change", async () => {
