@@ -131,6 +131,7 @@ const LazyPageCheckItems = lazyModule(() => import("../pagecheck/ui/PageCheck").
 const LazyPageCalls = lazyModule(() => import("../pagecalls/ui/PageCalls").then((m) => m.PageCallsSurface));
 const LazyPageCallsItem = lazyModule(() => import("../pagecalls/ui/PageCalls").then((m) => m.PageCallsItem));
 const LazyCardPartsBar = lazyModule(() => import("./CardPartsBar").then((m) => m.CardPartsBar));
+const LazyWatchOffer = lazyModule(() => import("./WatchOffer").then((m) => m.WatchOffer));
 const LazySiteCardDialog = lazyModule(() => import("./SiteCardDialog").then((m) => m.SiteCardDialog));
 const LazyDesignPickDialog = lazyModule(() => import("./DesignPickDialog").then((m) => m.DesignPickDialog));
 const LazySiteSearches = lazyModule(() => import("./SiteSearches").then((m) => m.SiteSearchesDialog));
@@ -149,6 +150,7 @@ import { waitingHere } from "../sitesWait";
 import { startSitesWait } from "../sitesWaitLive";
 import { SiteWaitCard } from "./SiteWaitCard";
 import { TabsNoteOffer } from "./TabsNoteOffer";
+import { watchOffer } from "../watchOfferNow";
 import { tabsNoteOffer } from "../tabsNoteOffer";
 import { Popup, SiteTile, anchorBelow, titleOf } from "./common";
 import { focusPageSearch } from "./pageSearch";
@@ -1948,6 +1950,7 @@ export function Main() {
       )}
       {visibleNote && <Banner class="br-note" layout="bleed" role="status" onDismiss={() => setNote(null)}>{visibleNote}</Banner>}
       {!visibleNote && <TabsNoteOffer />}
+      {tab && web && !covered && !(askAccess[0] || perm || fileAsk || visibleNote || showFind || tabsNoteOffer.value) && watchOffer.value && <LazyWatchOffer />}
 
       {tab?.agent && <ControlBar tab={tab} />}
       {tab && !tab.agent && <PersonalTabBar tab={tab} />}
