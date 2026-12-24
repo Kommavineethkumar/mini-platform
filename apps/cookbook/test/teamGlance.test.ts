@@ -69,6 +69,12 @@ it("say who goes shopping next, until then", async () => {
   expect(said.summary).toMatch(/Asha goes shopping today at 6:00\sPM\./);
   expect(said.goesShopping).toEqual([{ who: "Asha", when: expect.stringMatching(/^today at 6:00\sPM$/) }, { who: "You", when: "tomorrow" }]);
 });
+it("say when tonight's dinner is ready, once whoever cooks said so", async () => {
+  kept("dinners", "c:one:u1", { name: "Asha", ready: "19:30" });
+  expect((await widget("tonight")).items?.[0]?.subtitle).toMatch(/^Asha cooks, ready about 7:30\sPM · /);
+  const said = await ask() as { summary: string; dinners: object[] };
+  expect(said.dinners[0]).toMatchObject({ cooks: ["Asha"], readyAbout: "19:30" }); expect(said.summary).toMatch(/Leek soup \(Asha cooks, ready about 7:30\sPM\)/);
+});
 it("are told to an agent as words of teammates, with the day they were read", async () => {
   expect(await ask()).toEqual({
     summary: "Tonight in Studio: Leek soup (Asha cooks). 2 dinners in the next 7 days, 2 shared dishes, nothing to buy. This is how it was read here on 20 December 2026.",
@@ -82,6 +88,10 @@ it("are told to an agent as words of teammates, with the day they were read", as
       { name: "Leek soup", sharedBy: "You", serves: 4, ingredients: ["leeks"], wouldLikeIt: [], planned: "today" },
     ],
   });
+});
+it("tell an agent what is left over of the last dinners", async () => {
+  kept("dinners", "l:past", { portions: 3, date: "2026-12-22", said: "x" }); kept("dinners", "h:past:u2", { name: "Ben", said: "x" }, "u2");
+  expect(await ask()).toMatchObject({ summary: expect.stringContaining("Pie from Tuesday 22 December: 2 portions left over, you have one."), leftOver: [{ name: "Pie", date: "2026-12-22", when: "Tuesday 22 December", portions: 2 }] });
 });
 it("are nowhere else: not in a personal workspace, another one, or one I may no longer see", async () => {
   expect(await screen("", HOME)).toMatchObject({ items: [], empty: { title: "No dishes yet" } });

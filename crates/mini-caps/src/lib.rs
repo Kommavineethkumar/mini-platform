@@ -7,7 +7,7 @@ mod roots;
 mod sandbox;
 mod util;
 
-pub use process::{kill_owned_by as kill_owned_processes, running_owned_by as running_owned_processes};
+pub use process::{holds_commands_in, kill_owned_by as kill_owned_processes, running_owned_by as running_owned_processes};
 pub use roots::file_within;
 
 pub mod agent_cli;
@@ -19,6 +19,7 @@ mod docs;
 pub mod fg_proc;
 pub mod fs;
 pub mod git;
+pub mod keep;
 pub mod kv;
 pub mod model;
 pub mod net;

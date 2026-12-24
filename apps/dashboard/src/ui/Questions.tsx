@@ -10,6 +10,7 @@ import { asker, closedWords, picksOf, questionsNow, topOf, type Person, type Que
 import { questions, type Questions } from "../questionsState";
 import type { Store } from "../store";
 import { modal, toBar } from "./ctx";
+import { useWanted } from "./goto";
 import { MoreMenu } from "./MoreMenu";
 import { audience, showsAll } from "./Redacted";
 import { Waits, atPage, useRows, useWaiting, type Act } from "./topList";
@@ -31,6 +32,7 @@ export function QuestionsTop({ store }: { store: Store }) {
   const open = all.filter((q) => !folded.includes(q) && !late.includes(q));
   useWaiting(team, late.length > 0);
   const { act, goTo } = useRows(store, box, open.map((q) => q.id));
+  useWanted("questions", () => team.letIn());
   if (!all.length) return null;
   const last = late[0];
   return (
@@ -46,6 +48,7 @@ function List({ store, team, box, open, folded, now, act }: { store: Store; team
   const [unfolded, setUnfolded] = useState(false);
   useListMotion(list, open.map((q) => q.id));
   useEffect(() => { if (!folded.length) setUnfolded(false); }, [folded.length]);
+  useWanted("questions", (id) => { if (folded.some((q) => q.id === id)) setUnfolded(true); });
   // The control under the keyboard can go: the question closed, or somebody took it down. The nearest one takes over, and after the last one the bar.
   useKeepFocus(box);
   useLayoutEffect(() => {

@@ -228,6 +228,8 @@ export interface FanoutChild {
   id: string;
   subRunId: string;
   task: string;
+  /** What it does, in a few words the agent gave it for the person. */
+  title?: string;
   role?: string;
   model?: string;
   mode?: Mode;
@@ -2250,11 +2252,17 @@ export type StartFreshResult = { ok: true; past: BotPastChatSummary; conversatio
 export interface InvokeExtra {
   stain?: TrustStain;
   idempotencyKey?: string;
+  /** The person is in this chat and can answer: for an action that asks before every run (`asks: "every-time"`, CONTRACT § 4.2). */
+  attended?: boolean;
   /** A hook or a rule wants the person's yes for this very call: the host asks even where they allowed the action for good. */
   mustAsk?: true;
+  /** Mini's own read of what this call is about to replace, not one the model asked for (core/shared-work.ts). Never sent to the host. */
+  beforeWrite?: true;
 }
 
 export interface RunOptions {
+  /** What keeps helpers that work at once out of each other's way; made for the run a person started, handed down to its helpers. */
+  sharedWork?: import("./shared-work").SharedWork;
   /** Labs (off by default, app setting `labsStain`): text read from web pages keeps its site, and a call that would send it says so. */
   labsStain?: boolean;
   /**
@@ -2344,3 +2352,6 @@ export interface Run {
   /** The finished table, every quote already looked for in its source on this device. */
   comparison?: import("./compare").Comparison;
 }
+
+/** What was said in a chat the person brought in from another assistant (core/brought.ts). It is never part of `items`. */
+export interface Conversation { brought?: import("./brought").BroughtChat }

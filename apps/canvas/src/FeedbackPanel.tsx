@@ -1,6 +1,7 @@
 // The canvas's feedback panel: comment threads on frames (feedback.ts), kept in the `canvas-feedback` room beside
 // the canvas room. With one frame selected it shows that frame's threads and a composer; otherwise every thread,
 // those whose frame was removed marked as such. Read-only members see everything and are told why they cannot add.
+import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, isCollabPermissionError, MiniApiError, mini, type Kv } from "@mini/sdk";
 import { Button, Chip, Dialog, EmptyState, ErrorNote, frameHidden, IconButton, Pill, Spinner, useListMotion, type CollabRoomState } from "@mini/kit";
@@ -69,6 +70,8 @@ export interface FeedbackProps {
   leaving?: boolean;
   /** Tag a bot on the board (Labs): the board's bots, their status per thread, and adding or removing one. */
   tagBots?: BoardBotsView;
+  /** Where the frames of the board stand (FrameState.tsx), above the threads of the whole board. */
+  stands?: ComponentChildren;
   /** Asking a teammate to look (useAsks.ts); null where there is nobody to ask. */
   asks?: Asks | null;
   /** Review round (Labs): names the shape a thread is pinned to, while it is on the canvas. */
@@ -445,6 +448,7 @@ export function FeedbackPanel(p: FeedbackProps) {
           {!shown.length && !onlyMine && state.status !== "offline" && <div class="panel-empty"><EmptyState icon="chat" title={focus ? "No comments on this frame yet" : "No comments yet"}
             sub={focus ? "Comments on this frame appear here."
               : readOnly ? "Comments on this board appear here." : "Select a frame on the board to comment on it."} /></div>}
+          {!focus && !onlyMine && p.stands}
           {reviewQueue && views.length > 0 && !onlyMine &&
             <ReviewQueue source={reviewQueue.source} comments={reviewQueue.room} resolving={id => resolving.current.get(reviewQueue.room)?.has(id) === true}
               replyNeedsAttention={replyNeedsAttention} onShow={showComments} />}

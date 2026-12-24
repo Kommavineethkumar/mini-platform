@@ -18,6 +18,7 @@ import { type AskDesk, askTitle, useTeamAsks } from "./askDesk";
 import { CatchUp } from "./CatchUp";
 import type { Door, DoorState } from "./door";
 import { useInside } from "./inside";
+import { PartLine } from "./Parts";
 import { ShareChat } from "./ShareChat";
 import { Stands } from "./Stands";
 import { SuggestDialog, TipList } from "./Tips";
@@ -240,13 +241,17 @@ function Reader({ c, host, chat, found, now, back, onUpdate, onOpenChat, onTold,
   };
 
   // The words become a chip on a new chat of this person's own. Nothing goes back to the one who shared it.
-  const goOn = () => {
+  const goOn = async (then?: string) => {
     if (opened.kind !== "ready") return;
-    void c.continueShared(chat, opened.copy);
+    const ready = c.continueShared(chat, opened.copy);
     onOpenChat();
     // The page goes, and what they press next is a key.
     requestAnimationFrame(() => messageBox()?.focus({ preventScroll: true }));
+    await ready;
+    if (then) c.usePrompt(then);
   };
+  // One line of its checklist, in a chat of this person's own.
+  const startPart = (text: string) => void goOn(`Do only this part of the checklist: “${text}”.`);
 
   // Their words go in this person's own message box, after what is there. Nothing is sent.
   const use = async (tip: Tip) => {
@@ -298,7 +303,7 @@ function Reader({ c, host, chat, found, now, back, onUpdate, onOpenChat, onTold,
     {before && <p class="tc-note"><span>Continues {before.by.id === host.me?.id ? "a chat you shared" : `a chat from ${before.by.name}`}: <LinkButton size="sm" onClick={() => onPick(before.id)}>{before.title}</LinkButton></span></p>}
     <div class="tc-acts">
       {origin && <Button size="sm" kind="primary" icon="plus" disabled={opened.kind !== "ready"} title={`Puts it in the message box of your chat “${before?.title}”. Nothing is sent until you write.`} onClick={() => void bringBack()}>Add to my chat</Button>}
-      {!mine && <Button size="sm" kind={origin ? undefined : "primary"} icon={origin ? undefined : "plus"} disabled={opened.kind !== "ready"} title="Your agent reads this chat. Nothing is sent until you write." onClick={goOn}>{origin ? "Continue in a new chat" : "Continue in my own chat"}</Button>}
+      {!mine && <Button size="sm" kind={origin ? undefined : "primary"} icon={origin ? undefined : "plus"} disabled={opened.kind !== "ready"} title="Your agent reads this chat. Nothing is sent until you write." onClick={() => void goOn()}>{origin ? "Continue in a new chat" : "Continue in my own chat"}</Button>}
       {!mine && may && <Button size="sm" haspopup="dialog" disabled={!online} onClick={() => setWriting(true)}>Suggest a message…</Button>}
       {talk.available && <Button size="sm" icon="chat" onClick={() => c.mini.shared?.discuss?.()}>{talk.comments ? `Discuss (${talk.comments.toLocaleString("en-US")})` : "Discuss"}</Button>}
       {mine && here && <Button size="sm" onClick={() => onOpenChat(here.chat)}>Open my chat</Button>}
@@ -324,7 +329,7 @@ function Reader({ c, host, chat, found, now, back, onUpdate, onOpenChat, onTold,
     </section>}
     <TipList host={host} chat={chat} now={now} mine={mine} canUse={!!here} onUse={use} onError={setError} />
     {opened.kind === "ready" ? <>
-      {opened.copy.stands && <section class="tc-stood" aria-label="Where it stands"><h3>Where it stood {when(chat.updatedAt, now)}</h3><Stands items={opened.copy.stands} /></section>}
+      {opened.copy.stands && <section class="tc-stood" aria-label="Where it stands"><h3>Where it stood {when(chat.updatedAt, now)}</h3><Stands items={opened.copy.stands} under={(item) => item.state === "done" ? null : <PartLine host={host} chat={chat} item={item} mine={mine} now={now} onStart={startPart} onError={setError} />} /></section>}
       {since !== undefined && <p class="tc-note"><Icon name="chat" size={13} /><span>{fewer(opened.copy.turns.length - since)} since you read it. <LinkButton size="sm" onClick={() => setJump((n) => n + 1)}>Show what's new</LinkButton></span></p>}
       <Turns turns={opened.copy.turns} by={mine ? "You" : chat.by.name} found={found} since={since} jump={jump} />
     </>

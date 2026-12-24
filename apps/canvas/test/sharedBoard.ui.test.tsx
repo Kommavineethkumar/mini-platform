@@ -82,7 +82,7 @@ it("never names a board of the person's own, and a teammate's key goes from it t
   await send("canvas");
   expect(label()).toContain("2 shapes");
   expect(named()).toEqual(BOARD);
-  expect(host.textContent).not.toContain("That link's target was deleted");
+  expect(host.textContent).not.toContain("What you opened was deleted from this board");
 });
 
 it("names nothing once the access is gone or the view leaves the team", async () => {
