@@ -4,7 +4,7 @@ import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { type DatesInput, type DatesList, datesInRange, datesRefused, mayReadDates, parseDatesInput } from "@mini/sdk/dates";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import {
-  type Bill, type BillInput, BILLS_MAX, cancelBill, changeBill, findByName, keepBill, nameTaken, newBill, type PaidInput, payBill, paymentsIn, type PriceInput, problem, readBill, resumeBill, toPay,
+  answerPrice, type Bill, type BillInput, BILLS_MAX, cancelBill, changeBill, choosePrice, findByName, keepBill, nameTaken, newBill, type PaidInput, payBill, paymentsIn, type PriceInput, problem, readBill, resumeBill, toPay,
 } from "./core";
 import { currencyOf, guessCurrency, isCurrency } from "./currencies";
 import { addDays, compareDays, dateText, daysBetween, isDay, localDay, whenText } from "./days";
@@ -39,6 +39,9 @@ export type Actions = FileActions & {
   "bills.paid.v1": { input: Which & PaidInput; output: Changed & { dates: string[] } };
   "bills.keep.v1": { input: Which; output: Changed };
   "bills.cancel.v1": { input: Which; output: Changed };
+  "bills.price.choose.v1": { input: Which & { key?: string; none?: boolean }; output: Changed };
+  "bills.price.use.v1": { input: Which & { amount: number }; output: Changed };
+  "bills.price.stays.v1": { input: Which & { amount: number }; output: Changed };
   "bills.resume.v1": { input: Which; output: Changed };
   "bills.delete.v1": { input: Which; output: { id: string; name: string; message: string; spending?: string; undo: Undo } };
   "bills.restore.v1": { input: { id: string; change?: number }; output: { id: string; name: string; message: string; spending?: string } };
@@ -196,6 +199,24 @@ export default defineWorker<Actions>({
   async "bills.cancel.v1"(input, ctx) {
     const { after, cash, undo } = await change(ctx, await idOf(ctx, input), (b, _cash, day) => cancelBill(b, day)), bill = billOut(after, cash, today());
     return { bill, message: `Marked ${after.name} as cancelled here. The company was not told. That is ${sayIn(cash)(bill.perYear, bill.changesEachTime)} less a year.`, undo: undo(`Take “${after.name}” up again`) };
+  },
+
+  async "bills.price.choose.v1"(input, ctx) {
+    const { key, none } = input ?? {};
+    if (key !== undefined && typeof key !== "string") throw problem("Say which price by its key.");
+    const { after, cash, undo } = await change(ctx, await idOf(ctx, input), (b) => choosePrice(b, { key, none: none === true }));
+    const message = none ? `The prices on the page of ${after.name} are not followed.` : key === undefined ? `Bills asks again which price of ${after.name} is yours.` : `Bills tells you when the price of ${after.name} changes on its page.`;
+    return { bill: billOut(after, cash, today()), message, undo: undo(`Take back what was chosen for “${after.name}”`) };
+  },
+
+  async "bills.price.use.v1"(input, ctx) {
+    const { after, cash, undo } = await change(ctx, await idOf(ctx, input), (b, cash, day) => answerPrice(b, input.amount, true, cash, day)), bill = billOut(after, cash, today()), more = await followed(ctx, after, cash);
+    return { bill, ...more, message: said(`Saved the new price of ${after.name}: ${sentence(bill, cash)}`, more), undo: undo(`Give “${after.name}” its old price back`) };
+  },
+
+  async "bills.price.stays.v1"(input, ctx) {
+    const { after, cash, undo } = await change(ctx, await idOf(ctx, input), (b, cash, day) => answerPrice(b, input.amount, false, cash, day)), bill = billOut(after, cash, today());
+    return { bill, message: `${after.name} stays at ${sayIn(cash)(bill.amount, bill.changesEachTime)}. Bills tells you when its page changes again.`, undo: undo(`Ask about the new price of “${after.name}” again`) };
   },
 
   async "bills.resume.v1"(input, ctx) {

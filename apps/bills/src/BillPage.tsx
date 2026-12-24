@@ -6,20 +6,21 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Amount, sayAmount, useMoney } from "./amounts";
 import { dateText, fullDate, spokenDates } from "./days";
 import { Figures, useChanged } from "./motion";
-import { type BillOut, type BillPage as Page, capital, nextText, type PastPayment, paymentsWord } from "./outlook";
+import { type BillOut, type BillPage as Page, capital, nextText, type PastPayment, paymentsWord, type PriceChange } from "./outlook";
+import { NewPrice, type PriceActs, PricePagePart } from "./PricePagePart";
 import { bills, explain } from "./useBills";
 import { payId } from "./forSchedule";
 import type { Spending } from "./useSpending";
 
 const SHOWN = 6;
 export interface MenuAt { x: number; y: number; bill: BillOut }
-export interface PageActs {
+export interface PageActs extends PriceActs {
   onPaid: (b: BillOut) => void; onEdit: (b: BillOut) => void; onResume: (b: BillOut) => void; onMenu: (at: MenuAt) => void; onPayment: (b: BillOut, p: PastPayment) => void;
 }
 
 const headline = (b: BillOut): string => (b.group === "over" ? capital(b.when) : nextText(b));
 
-export function BillPage({ bill, today, version, spending, onPaid, onEdit, onResume, onMenu, onPayment }: PageActs & { bill: BillOut; today: string; version: number; spending: Spending }) {
+export function BillPage({ bill, today, version, spending, onPaid, onEdit, onResume, onMenu, onPayment, change, ...on }: PageActs & { bill: BillOut; /** A new price that waits for an answer. */ change?: PriceChange; today: string; version: number; spending: Spending }) {
   const m = useMoney();
   const [page, setPage] = useState<Page | null>(null);
   const [all, setAll] = useState(false);
@@ -58,7 +59,7 @@ export function BillPage({ bill, today, version, spending, onPaid, onEdit, onRes
   const payments = page?.payments ?? [], shown = all ? payments : payments.slice(0, SHOWN);
   // A payment, a price or a fact that a press adds here settles in, and what is under it makes room. The rest of the list, asked for, is simply there.
   useListMotion(box, [...facts.map(([k]) => `fact ${k}`), ...[...(page?.prices ?? [])].reverse().map((p) => `price ${p.from}`), ...shown.map((p) => `paid ${p.date}`)],
-    { ready: !!page, still: useChanged(all), layout: [!!bill.was, !!bill.becomes, bill.note, bill.waiting].join(" ") });
+    { ready: !!page, still: useChanged(all), layout: [!!bill.was, !!bill.becomes, bill.note, bill.waiting, change?.amount, bill.pricePage?.state, bill.pricePage?.trouble?.why].join(" ") });
 
   return (
     <div ref={box} class="bi-page">
@@ -68,6 +69,7 @@ export function BillPage({ bill, today, version, spending, onPaid, onEdit, onRes
         {bill.was && <p class="muted">{`It was ${say(bill.was.amount)} until ${bill.was.until}.`}</p>}
         {bill.becomes && <p class="muted">{`It will be ${say(bill.becomes.amount)} from ${bill.becomes.from}.`}</p>}
       </div>
+      {change && <NewPrice bill={bill} change={change} yourPrice={say(bill.amount)} today={today} onEdit={onEdit} {...on} />}
       <div class="bi-acts">
         {bill.cancelled ? <Button onClick={() => onResume(bill)}>Use it again</Button> : <>
           {bill.payMyself && bill.group !== "over" && <Button haspopup={bill.changesEachTime ? "dialog" : undefined} onClick={() => onPaid(bill)}>{bill.waiting ? "Paid" : "Paid already"}</Button>}
@@ -79,6 +81,7 @@ export function BillPage({ bill, today, version, spending, onPaid, onEdit, onRes
       {bill.payMyself && !bill.cancelled && bill.next && <AsideTime host={mini} date={{ id: payId(bill.id, bill.next), title: bill.name, day: bill.next < today ? today : bill.next, open: { view: "main", params: { bill: bill.id } } }} />}
       <dl class="bi-facts">{facts.map(([k, v]) => <div key={k} data-flip-key={`fact ${k}`}><dt>{k}</dt><dd>{k === "In a year" || k === "So far this year" ? <Figures text={String(v)} /> : v}</dd></div>)}</dl>
       {bill.note && <section><h3 class="bi-group">Note</h3><p class="bi-note">{bill.note}</p></section>}
+      {bill.pricePage && <PricePagePart bill={bill} page={bill.pricePage} today={today} {...on} />}
       {error ? <ErrorNote error={error} /> : !page ? <Skeleton height={34} /> : <>
         {page.prices.length > 0 && (
           <section>

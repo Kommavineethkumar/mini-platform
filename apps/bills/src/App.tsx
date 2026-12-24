@@ -16,7 +16,7 @@ import { ImportBills } from "./ImportBills";
 import { MonthsView } from "./MonthsView";
 import { localDay } from "./days";
 import { Figures, useBeside, useShown } from "./motion";
-import { asText, averageText, type BillOut, billsWord, type Decision, nextText, type PastPayment, type Say, toComeText } from "./outlook";
+import { asText, averageText, type BillOut, billsWord, type Decision, nextText, type PastPayment, type PriceChange, type Say, toComeText } from "./outlook";
 import { type PaymentChange, PaymentDialog } from "./PaymentDialog";
 import { clock, RemindDialog, useReminder } from "./RemindDialog";
 import { type Starter, STARTERS } from "./starters";
@@ -165,6 +165,25 @@ export function App() {
     await reload();
     say(`Moved to Cancelled: ${r.bill.name}`, { sub: `The company is not told.${still(id)}`, undo: r.undo, of: id });
   });
+  const takePrice = (c: PriceChange) => attempt(async () => {
+    const r = await bills.call("bills.price.use.v1", { id: c.id, amount: c.amount });
+    await reload();
+    say(`Saved the new price: ${c.name}`, { sub: next(r.bill), undo: r.undo, of: c.id });
+  });
+  const priceStays = (c: PriceChange) => attempt(async () => {
+    const r = await bills.call("bills.price.stays.v1", { id: c.id, amount: c.amount });
+    await reload();
+    say(`Your price stays: ${c.name}`, { sub: "Bills tells you when its page changes again.", undo: r.undo, of: c.id });
+  });
+  const choosePrice = (b: BillOut, key?: string | null) => attempt(async () => {
+    const r = await bills.call("bills.price.choose.v1", { id: b.id, ...(key === null ? { none: true } : key === undefined ? {} : { key }) });
+    await reload();
+    say(r.message, { undo: r.undo, of: b.id });
+  });
+  const openPage = (url: string) => attempt(async () => {
+    const r = await mini.intents.send({ intent: "open.url", data: { url } });
+    if (!r.ok && r.error) throw new Error(r.error.message);
+  });
   const resume = (b: BillOut) => attempt(async () => {
     const r = await bills.call("bills.resume.v1", { id: b.id });
     await reload();
@@ -281,7 +300,8 @@ export function App() {
   useShown(main, !list ? "" : all.length || onTeam ? "bills" : "none");
   useShown(panel, !list ? "" : way);
   useBeside(main, beside, wide ? (open?.id ?? shownSub?.key ?? "") : "");
-  const page = open && list && <BillPage key={open.id} bill={open} today={list.today} version={version} spending={spending} onPaid={paid} onEdit={(bill) => setDialog({ kind: "edit", bill })} onResume={resume} onMenu={setMenu} onPayment={(bill, payment) => setDialog({ kind: "payment", bill, payment })} />;
+  const page = open && list && <BillPage key={open.id} bill={open} today={list.today} version={version} spending={spending} onPaid={paid} onEdit={(bill) => setDialog({ kind: "edit", bill })} onResume={resume} onMenu={setMenu} onPayment={(bill, payment) => setDialog({ kind: "payment", bill, payment })}
+    change={list.priceChanges.find((c) => c.id === open.id)} onUse={(c) => void takePrice(c)} onStays={(c) => void priceStays(c)} onCancel={(id) => void cancel(id)} onChoose={(b, key) => void choosePrice(b, key)} onOpenPage={(url) => void openPage(url)} />;
   const own = openSub && all.find((b) => subKey(b.id) === openSub.key);
   const subPage = openSub && <TeamPage key={openSub.key} row={openSub} today={today} subs={subs} {...onSub} {...onSubPage} {...(own ? { onOwn: () => { setTab("list"); setOpenId(own.id); } } : {})} />;
   const wishPage = openWish && <WishPage key={openWish.key} row={openWish} today={today} subs={subs} {...onWish} onUse={onSub.onUse} />;
@@ -319,7 +339,7 @@ export function App() {
             <div ref={panel}>
             {way === "months" ? <MonthsView today={list.today} version={version} onOpen={setOpenId} />
               : way === "costs" ? <CostsView data={list} onOpen={setOpenId} />
-              : <BillList data={list} held={held} openId={wide ? openId : null} onOpen={setOpenId} onPaid={paid} onKeep={(d) => void keep(d)} onCancel={(id) => void cancel(id)} />}
+              : <BillList data={list} held={held} openId={wide ? openId : null} onOpen={setOpenId} onPaid={paid} onKeep={(d) => void keep(d)} onCancel={(id) => void cancel(id)} onUse={(c) => void takePrice(c)} />}
             </div>
           </>}
         </div>}
