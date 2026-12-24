@@ -3,7 +3,7 @@
 // before it is kept, and it is kept by Canvas, which draws the boards. The draft stays while Builder is open.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Button, Field, IconButton, Segmented, Select } from "@mini/kit";
-import { CATALOG, checkKit, FACES, KINDS, KIT, MADE, MAX, wrongColor, type BoardKit, type Face, type MadeObject, type Part, type Scene } from "@mini/boardkit";
+import { CATALOG, checkKit, FACES, KINDS, KIT, MADE, MAX, wrongColor, type BoardKit, type Face, type MadeObject, type Part, type KitScene as Scene } from "@mini/boardkit";
 import type { HostModel } from "../core/app/model";
 import { addCard, COLOR_SETS, copyOf, describeObject, describeScene, firstScene, hidden, kitFile, linkCards, type Made, nameFor, newKit, openKitFile, plainObject, removeCard, sameColors, setCard, titleCard, unfinished, unlinkCards, usedBy, withColors, withObject, withoutObject, withScene, withWord } from "../core/kitMake";
 import { asImage, kitPicture, objectPicture, objectsBoard, SAMPLE } from "../core/kitPicture";

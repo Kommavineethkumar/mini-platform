@@ -834,19 +834,26 @@ export function parseLayoutEditMessage(d: Record<string, unknown>): LayoutEditFr
 export const requestFromApp = (r: Pick<ApprovalRequest, "actor">, appId: string): boolean =>
   (r.actor?.kind === "agent" || r.actor?.kind === "app") && r.actor.appId === appId;
 
+export const AGENT_APP = "dev.mini.agent", CANVAS_APP = "dev.mini.canvas";
+/** `forAgent`: Live board is on, so Canvas holds the board on which the Agent asks (a chat's own, apps/canvas useRun.tsx). */
+export interface AskPlace { forAgent?: boolean }
+/** The request is `appId`'s own, or the Agent's while Canvas shows it on the chat's board. No other app speaks for another. */
+export const requestFrom = (r: Pick<ApprovalRequest, "actor">, appId: string, place: AskPlace = {}): boolean =>
+  requestFromApp(r, appId) || (place.forAgent === true && appId === CANVAS_APP && requestFromApp(r, AGENT_APP));
+
 export type QuestionDecision = { ok: true; decision: "answer" | "deny"; answer?: QuestionAnswer } | { ok: false; reason: string };
 
 /**
  * May the app `appId` answer request `r` the way `msg` says, and with what? Only a pending `question` that this very app
- * asked, routed to the person; the answer must fit the question (one of its choices, text only when it takes text, Done
+ * asked (or that the Agent asked, from its board in Canvas: `requestFrom`), routed to the person; the answer must fit the question (one of its choices, text only when it takes text, Done
  * only when it waits for a tab). Everything else is refused: an app can never approve permissions, actions, installs or
  * credentials through this, nor answer another app's question.
  */
-export function questionDecision(r: ApprovalRequest | undefined, msg: Pick<QuestionAnswerMsg, "requestId" | "decision" | "choiceId" | "text" | "done">, appId: string): QuestionDecision {
+export function questionDecision(r: ApprovalRequest | undefined, msg: Pick<QuestionAnswerMsg, "requestId" | "decision" | "choiceId" | "text" | "done">, appId: string, place: AskPlace = {}): QuestionDecision {
   const gone = "This question has already been answered or has expired.";
   if (!r || r.id !== msg.requestId) return { ok: false, reason: gone };
   if (r.kind !== "question") return { ok: false, reason: "Only a question can be answered from here. Review this request in Mini." };
-  if (!requestFromApp(r, appId)) return { ok: false, reason: "This question was asked by another app." };
+  if (!requestFrom(r, appId, place)) return { ok: false, reason: "This question was asked by another app." };
   if (r.status !== "pending") return { ok: false, reason: gone };
   if (r.routedTo && r.routedTo !== "user") return { ok: false, reason: "An admin of your organization answers this question." };
   if (msg.decision === "deny") return { ok: true, decision: "deny" };

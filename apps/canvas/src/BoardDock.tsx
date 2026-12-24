@@ -2,7 +2,7 @@
 // speaks, and it opens where it stands when the person reaches for it (hover, keyboard focus, a press, a picked card): the words, a box to
 // type in, and under a film its bar. The same on a board an agent explains (useFilm.tsx) and on any other board (useBoardAsk.tsx). A dotted
 // light runs along its foot while it thinks.
-import { faceSvg } from "@mini/boardkit";
+import { faceSvg, type Mood } from "@mini/boardkit";
 import { Icon, IconButton, reducedMotion } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -30,6 +30,8 @@ export interface DockProps {
   opensOnPick?: boolean;
   /** Not met before: it opens once by itself, to show what it holds, and then says so. */
   met?: () => void;
+  /** How the agent is: it shows on its face. */
+  mood?: Mood;
   /** More of the agent's own controls, in the same quiet row. */
   tools?: ComponentChildren;
   hide(): void;
@@ -80,7 +82,7 @@ function Light({ lively }: { lively: number }) {
   return <div class="dock-light" aria-hidden="true"><canvas ref={ref} /></div>;
 }
 
-const face = (mood: "work" | "done"): string => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(faceSvg(mood))}`;
+const face = (mood: Mood): string => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(faceSvg(mood))}`;
 
 /** The pointer rests this long before the pill opens, so one passing over it opens nothing. */
 export const PILL_OPEN_MS = 120;
@@ -223,7 +225,7 @@ export function BoardDock(p: DockProps) {
           if (!touch.current || e.detail === 0) input.current?.focus({ preventScroll: true });
         }}>
           {film && total > 0 && <svg class="dock-ring" viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="20.5" /><circle data-past="" cx="22" cy="22" r="20.5" pathLength={1} style={{ strokeDasharray: `${(past / total).toFixed(3)} 1` }} /></svg>}
-          <img src={face(film?.ended ? "done" : "work")} alt="" width={27} height={27} />
+          <img src={face(p.mood && p.mood !== "work" ? p.mood : film?.ended ? "done" : "work")} alt="" width={27} height={27} />
         </button>
         <div class="dock-say" style={{ height: `${state === "still" ? PILL_FACE : rest}px` }}>
           {saying && (
@@ -264,6 +266,7 @@ export function BoardDock(p: DockProps) {
             </div>
             <button type="button" class="dock-mode" aria-pressed={film.reading} onClick={() => film.read(!film.reading)}><Icon name={film.reading ? "play" : "book"} size={14} />{film.reading ? "Watch" : "Read"}</button>
           </>}
+          {film && p.tools && <span class="dock-gap" aria-hidden="true" />}
           {p.tools}
           <IconButton icon="x" label="Hide this" onClick={p.hide} />
         </div>
@@ -274,6 +277,6 @@ export function BoardDock(p: DockProps) {
 }
 
 /** What is left of it once hidden: a small face in the corner, to bring it back. */
-export function DockHidden({ label, show }: { label: string; show(): void }) {
-  return <button type="button" class="dock-back" aria-label={label} title={label} onClick={show}><img src={face("work")} alt="" width={22} height={22} /></button>;
+export function DockHidden({ label, show, mood = "work" }: { label: string; show(): void; mood?: Mood }) {
+  return <button type="button" class="dock-back" aria-label={label} title={label} onClick={show}><img src={face(mood)} alt="" width={22} height={22} /></button>;
 }

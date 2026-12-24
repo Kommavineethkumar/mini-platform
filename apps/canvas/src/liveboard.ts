@@ -16,6 +16,7 @@
 
 import { chatBoard } from "./chatBoard";
 import { cardWords, check, FILM_MAX, validFilm, type CardFace, type Cell, type Measure as CardMeasure, type Said, type Scene, type Step } from "@mini/boardkit";
+import { validNow, type RunNow } from "./run";
 import { COLLAB_LIMITS } from "@mini/types";
 import { approxCardMeasure, CARD_FIELDS, cardOf, fieldWords, type CardField } from "./cards";
 import { between } from "./fractional";
@@ -75,6 +76,8 @@ export interface LiveBoardDoc {
   /** The board explained, scene by scene, and the Agent's newest answers to what the person said to the board (film.ts). */
   film?: Scene[];
   said?: Said[];
+  /** How the run stands right now, on a chat's own board only (run.ts). */
+  now?: RunNow;
 }
 export const VERDICTS = ["seen", "follow", "decline", "owner"] as const;
 export type Verdict = (typeof VERDICTS)[number];
@@ -214,15 +217,19 @@ export interface FocusEntry { v: 1; kind: "focus"; step: string; at: number }
 export interface FilmEntry { v: 1; kind: "film"; at: number; scenes: Scene[]; said?: Said[] }
 /** What an agent from outside Mini has described on a board so far (outside.ts): its later calls hold only what changed. A Canvas from before it leaves the entry alone. */
 export interface OutsideEntry { v: 1; kind: "outside"; agent: string; title: string; board: LivePicture & { steps?: Step[] }; done?: 1 }
-export type LiveEntry = TaskEntry | FocusEntry | FilmEntry | OutsideEntry;
+/** How the run stood when the Agent last said so. `at`: when that was. */
+export interface NowEntry { v: 1; kind: "now"; at: number; now: RunNow }
+export type LiveEntry = TaskEntry | FocusEntry | FilmEntry | OutsideEntry | NowEntry;
 
 export const taskKey = (task: string): string => `t:${task}`;
 export const focusKey = (task: string): string => `c:${task}`;
 export const filmKey = (task: string): string => `f:${task}`;
+export const nowKey = (task: string): string => `n:${task}`;
 export const outsideKey = (task: string): string => `d:${task}`;
 export const taskOfKey = (key: string): string | null => (key.startsWith("t:") ? key.slice(2) : null);
 export const isTaskEntry = (v: unknown): v is TaskEntry => isObj(v) && v.kind === "task";
 export const isFilmEntry = (v: unknown): v is FilmEntry => isObj(v) && v.kind === "film";
+export const isNowEntry = (v: unknown): v is NowEntry => isObj(v) && v.kind === "now";
 export const isOutsideEntry = (v: unknown): v is OutsideEntry => isObj(v) && v.kind === "outside";
 /** A teammate's Canvas may have written it: only a description that the kit finds sound is drawn from. */
 export const isDescription = (v: unknown): boolean => {
@@ -249,6 +256,7 @@ export function validEntry(id: string, value: unknown): string | null {
   if (!isObj(value) || value.v !== 1) return "unknown live board entry";
   if (value.kind === "focus") return id.startsWith("c:") && isKey(value.step) && Number.isFinite(value.at) ? null : "not a focus entry";
   if (value.kind === "film") return id.startsWith("f:") && Number.isFinite(value.at) && validFilm(value.scenes) === null && validSaid(value.said) ? null : "not a film entry";
+  if (value.kind === "now") return id.startsWith("n:") && Number.isFinite(value.at) && validNow(value.now) ? null : "not a now entry";
   if (value.kind === "outside") return id.startsWith("d:") && isText(value.agent, MAX_TITLE) && isText(value.title, MAX_TITLE) && isDescription(value.board) ? null : "not a description";
   if (value.kind !== "task" || !id.startsWith("t:")) return "unknown live board entry";
   if (!isWrote(value.frame) || !isText(value.title, MAX_TITLE) || !optText(value.owner, MAX_TITLE) || !optText(value.agent, MAX_TITLE)) return "not a task entry";

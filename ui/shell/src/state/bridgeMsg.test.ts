@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ApprovalRequest } from "@mini/types";
-import { ANNOUNCE_MAX, ANSWER_LIMITS, COLLAB_LOCAL_MAX, parseAppMessage, questionDecision, requestFromApp } from "./bridgeMsg";
+import { ANNOUNCE_MAX, ANSWER_LIMITS, COLLAB_LOCAL_MAX, parseAppMessage, questionDecision, requestFrom, requestFromApp } from "./bridgeMsg";
 
 const win = {};
 const ev = (data: unknown, over: Partial<{ source: unknown; origin: string }> = {}) => ({ data, source: win, origin: "null", ...over });
@@ -275,6 +275,18 @@ describe("an app's own thread: request.review and question.answer", () => {
   });
   const msg = (o: Record<string, unknown> = {}) => ({ requestId: "req_q", decision: "answer" as const, ...o });
 
+  it("Canvas may answer for the Agent, whose board it holds, and for nobody else; and nobody else may", () => {
+    const board = { forAgent: true };
+    expect(questionDecision(question(), msg({ choiceId: "tue" }), "dev.mini.canvas", board)).toEqual({ ok: true, decision: "answer", answer: { choiceId: "tue" } });
+    expect(questionDecision(question(), msg({ choiceId: "tue" }), "dev.mini.canvas")).toMatchObject({ ok: false, reason: expect.stringContaining("another app") });
+    expect(questionDecision(question({ actor: { kind: "agent", runId: "run_2", appId: "dev.mini.browser" } }), msg({ choiceId: "tue" }), "dev.mini.canvas", board).ok).toBe(false);
+    expect(questionDecision(question(), msg({ choiceId: "tue" }), "dev.mini.notes", board).ok).toBe(false);
+    expect(questionDecision(question(), msg({ choiceId: "never" }), "dev.mini.canvas", board).ok).toBe(false);
+    for (const kind of ["action", "capability", "credential", "install", "update", "agent_connect"] as const) for (const decision of ["answer", "deny"] as const)
+      expect(questionDecision(question({ kind }), msg({ choiceId: "tue", decision }), "dev.mini.canvas", board).ok).toBe(false);
+    expect(requestFrom(question(), "dev.mini.canvas", board)).toBe(true);
+    expect(requestFrom(question(), "dev.mini.canvas")).toBe(false);
+  });
   it("questionDecision answers only a pending question the same app asked", () => {
     expect(questionDecision(question(), msg({ choiceId: "tue" }), "dev.mini.agent")).toEqual({ ok: true, decision: "answer", answer: { choiceId: "tue" } });
     expect(questionDecision(question(), msg({ choiceId: "wed", text: "  after lunch " }), "dev.mini.agent")).toEqual({ ok: true, decision: "answer", answer: { choiceId: "wed", text: "after lunch" } });

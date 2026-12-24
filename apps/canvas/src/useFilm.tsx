@@ -17,9 +17,11 @@ import type { Rect, ShapeId } from "./model";
 import { easeInOutCubic } from "./motion";
 import type { Palette } from "./render";
 import type { Viewport } from "./tools";
+import { STEER, type RunView } from "./useRun";
 import type { EaseHow } from "./useViewport";
 
-export const STEER = "agent.run.steer.v1", ASK = "agent.ask.v1";
+export const ASK = "agent.ask.v1";
+export { STEER };
 /** What this device remembers of films: how the person likes them told, and which they have seen. */
 export const FILM_KEY = "film:v1";
 const SEEN_MAX = 40;
@@ -54,6 +56,8 @@ export interface FilmHost {
   call?: (action: string, input: unknown) => Promise<unknown>;
   kv?: { get(key: string): Promise<unknown>; set(key: string, value: unknown): Promise<unknown> } | null;
   newId(): string;
+  /** The run behind it, on a chat's own board (useRun.tsx): its controls, its face, and what it has to say about itself. */
+  run?: RunView;
 }
 export interface FilmView { /** On the stage, over the board. */ node: ComponentChildren; on: boolean }
 
@@ -134,7 +138,7 @@ export function useFilm(host: FilmHost): FilmView {
 
   // ---- the clock: one timer for the scene that shows, holding still while the person types or looks elsewhere
   const on = !!film && !!scene && ready && !host.blocked && !hidden;
-  const running = on && playing && !typing && !away && !reading && aside?.kind !== "busy";
+  const running = on && playing && !typing && !away && !reading && !host.run?.asks && aside?.kind !== "busy";
   const text = scene ? line(scene, telling) : "";
   const turn = aside ? aside.key : `${task}:${scene?.id}:${text}`;
   const left = useRef({ turn: "", ms: 0 });
@@ -248,6 +252,7 @@ export function useFilm(host: FilmHost): FilmView {
   const lastSaid = film?.said.at(-1);
   const send = (typed: string) => {
     if (!film) return;
+    if (!about && host.run?.hear(typed)) return;
     const h = about ? null : heard(typed);
     if (h && act(h)) return;
     const { call, newId, board } = live.current, words = toBoard(typed, about, scene), goesOn = playing || aside?.goesOn === true;
@@ -279,9 +284,9 @@ export function useFilm(host: FilmHost): FilmView {
     void (async () => {
       try {
         if (!film.active) { busy("Thinking about that"); await queue(); return; }
-        busy("I'll answer at my next step");
-        const out = await call(STEER, { task: film.task, text: words, id: newId() });
-        if (!(isObj(out) && out.steered === true)) await queue();
+        busy(host.run?.paused ? "I'll take it when you let me go on" : "I'll answer at my next step");
+        const id = newId(), out = await call(STEER, { task: film.task, text: words, id });
+        if (!(isObj(out) && out.steered === true)) await queue(); else if (about) host.run?.noted(id, about.id, typed);
       } catch { if (here()) failed(); }
     })();
   };
@@ -295,8 +300,12 @@ export function useFilm(host: FilmHost): FilmView {
     } else if (!film.active && !waiting.current) setAside((a) => (a?.kind === "busy" ? { ...a, key: `aside:${++told.current}`, text: "I've finished, and my answer is in the chat.", kind: "say" } : a));
   }, [lastSaid?.id, film?.active]);
 
+  // What the run says about itself (paused, stopped, a file it cannot read) comes before the film's words.
+  const word = host.run?.line;
+  useEffect(() => { if (word) setAside((a) => ({ key: word.key, text: word.text, kind: "say", goesOn: a ? a.goesOn : playing })); }, [word?.key]);
+
   if (!film || !scene || !ready || host.blocked) return { node: null, on: false };
-  if (hidden) return { on: false, node: <DockHidden label="Explain this board" show={() => { if (mine) remember((m) => ({ ...m, hidden: false })); else setSharedOpen(true); setFollow(true); setPlaying(!ended && !reducedMotion()); }} /> };
+  if (hidden) return { on: false, node: <DockHidden label="Explain this board" {...(host.run ? { mood: host.run.mood } : {})} show={() => { if (mine) remember((m) => ({ ...m, hidden: false })); else setSharedOpen(true); setFollow(true); setPlaying(!ended && !reducedMotion()); }} /> };
   const saying: Saying | null = aside ? { key: aside.key, text: aside.text, kind: aside.kind, ...(aside.source ? { source: aside.source } : {}) }
     : reading ? null : { key: turn, text, kind: "say", ...(scene.source ? { source: scene.source } : {}) };
   const offer = about ? null : scene.more && !telling.deep ? { label: "Go deeper", run: () => void act("deeper") }
@@ -312,7 +321,7 @@ export function useFilm(host: FilmHost): FilmView {
           <img src={drawing.src} alt={drawing.words} />
         </div>
       )}
-      <BoardDock saying={saying} opensOnPick {...(mine && !memory?.met ? { met: () => remember((m) => ({ ...m, met: true })) } : {})} about={about && { title: about.title, clear: host.unpick }} offer={offer} onTyping={setTyping} onSize={setDock}
+      <BoardDock saying={saying} {...(host.run ? { mood: host.run.mood, tools: host.run.tools } : {})} opensOnPick {...(mine && !memory?.met ? { met: () => remember((m) => ({ ...m, met: true })) } : {})} about={about && { title: about.title, clear: host.unpick }} offer={offer} onTyping={setTyping} onSize={setDock}
         placeholder={about ? "Ask about it, or say what to change" : "Ask, or say what to change"}
         {...(mine ? { send } : { closed: "This board is shared. Change a card, and the agent takes it from there." })}
         hide={() => { if (mine) remember((m) => ({ ...m, hidden: true })); else setSharedOpen(false); setPlaying(false); setFollow(false); setReading(false); }}

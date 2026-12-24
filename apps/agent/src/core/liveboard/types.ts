@@ -1,5 +1,6 @@
 // Live board (Labs, off by default): the contract with Canvas (spec 10.3) and what a run keeps about its board.
 import type { BoardDoc, Said, Scene } from "@mini/boardkit";
+import type { RunNow } from "./now";
 
 export type StepStatus = "todo" | "doing" | "done" | "holding" | "waiting_owner" | "skipped";
 
@@ -26,6 +27,8 @@ export interface LiveBoardDoc {
   film?: Scene[];
   /** The Agent's newest answers to what the person said to the board. */
   said?: Said[];
+  /** How the run stands right now. Only on a chat's own board: a question and a pause are its person's alone. */
+  now?: RunNow;
 }
 export type LivePicture = Omit<BoardDoc, "title" | "steps">;
 

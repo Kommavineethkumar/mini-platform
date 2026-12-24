@@ -4,6 +4,7 @@
 import type { Said, Scene } from "@mini/boardkit";
 import { fitViewport } from "./fit";
 import type { Rect, ShapeId } from "./model";
+import type { RunNow } from "./run";
 import type { Viewport } from "./tools";
 
 /** A task's film with where its cards are, as the board on screen has it. */
@@ -13,6 +14,8 @@ export interface LiveFilm {
   frame: ShapeId;
   /** A card's or a step's id to its shape. */
   shapes: Record<string, ShapeId>;
+  /** How the run stands, on a chat's own board. */
+  now?: { at: number; now: RunNow };
 }
 
 /** How the person wants it told. `simple`: everyday words where the Agent gave them. `deep`: one level further down, every time. */

@@ -12,12 +12,13 @@ import { ChatBoards } from "./chatBoards";
 import type { CanvasRoom } from "./collab";
 import type { EditConfirmation, EditRevision } from "./edits";
 import {
-  APPLY_ACTION, EDITS_ACTION, LIVEBOARD_ROOM, READ_ACTION, boardIsHere, cutShort, detect, editBatches, filmKey, filmOfDoc, focusKey, frameLabel, isFilmEntry, isFocusEntry, isOutsideEntry, isTaskEntry, markSent,
-  outsideKey, planApply, readFrames, readResolves, stamp, sumOf, taskKey, taskOfKey, unsent, validDoc, validEntry,
+  APPLY_ACTION, EDITS_ACTION, LIVEBOARD_ROOM, READ_ACTION, boardIsHere, cutShort, detect, editBatches, filmKey, filmOfDoc, focusKey, frameLabel, isFilmEntry, isFocusEntry, isNowEntry, isOutsideEntry, isTaskEntry, markSent,
+  nowKey, outsideKey, planApply, readFrames, readResolves, stamp, sumOf, taskKey, taskOfKey, unsent, validDoc, validEntry,
   type ApplyInput, type ApplyOutput, type Detected, type FocusEntry, type LiveBoardDoc, type LiveEntry, type OutsideEntry, type ReadInput, type ReadOutput,
   type Stamp, type TaskEntry,
 } from "./liveboard";
 import type { LiveFilm } from "./film";
+import { validNow } from "./run";
 import { isBox, type Doc, type DocOp, type ShapeId } from "./model";
 import { isAgentApp,
   DRAW_ACTION, READ_BOARD_ACTION, boardName, changesOf, isOutsideTask, noteOn, outsideDoc, outsideTask, planDraw, sessionOf as sessionFor, whoDraws,
@@ -334,6 +335,7 @@ export class LiveboardEngine {
         if (!current()) return { applied: false };
         await this.point(doc);
         await this.keepFilm(doc);
+        await this.keepNow(doc);
       }
       if (!current()) return { applied: false };
       this.docs.set(task, doc);
@@ -363,7 +365,15 @@ export class LiveboardEngine {
     if (!next || (isFilmEntry(was) && was.at === next.at)) return;
     if (!(await this.keep(key, next))) return;
     const old = [...this.room.entries()].flatMap((e) => (isFilmEntry(e.value) && e.id !== key ? [{ id: e.id, at: e.value.at }] : [])).sort((a, b) => b.at - a.at);
-    for (const e of old.slice(FILMS_KEPT - 1)) await this.keep(e.id, null);
+    for (const e of old.slice(FILMS_KEPT - 1)) { const stands = nowKey(e.id.slice(2)); await this.keep(e.id, null); if (this.room.get(stands)) await this.keep(stands, null); }
+  }
+
+  /** How the run stands, beside the shapes: on a chat's own board only. A question and a pause are not for others to see. */
+  private async keepNow(doc: LiveBoardDoc): Promise<void> {
+    if (!isChatBoard(this.canvas.name)) return;
+    const key = nowKey(doc.task), was = this.room.get(key)?.value, now = validNow(doc.now) ? doc.now : undefined;
+    if (!now) { if (was !== undefined) await this.keep(key, null); return; }
+    await this.keep(key, { v: 1, kind: "now", at: this.now(), now });
   }
 
   /** `canvas.liveboard.read.v1`. */
@@ -438,10 +448,11 @@ export function liveFilm(entries: Iterable<{ id: string; value: LiveEntry }>, bo
   for (const { task, film } of films) {
     const t = all.find((e) => e.id === taskKey(task))?.value;
     if (!isTaskEntry(t) || !board.has(t.frame[0])) continue;
+    const now = all.find((e) => e.id === nowKey(task))?.value;
     const shapes: Record<string, ShapeId> = {};
     for (const [id, w] of Object.entries(t.steps)) shapes[id] = w[0];
     for (const [id, w] of Object.entries(t.extra ?? {})) if (id.startsWith("k:")) shapes[id.slice(2)] = w[0];
-    return { task, title: t.title, active: t.status === "active", scenes: film.scenes, said: film.said ?? [], frame: t.frame[0], shapes };
+    return { task, title: t.title, active: t.status === "active", scenes: film.scenes, said: film.said ?? [], frame: t.frame[0], shapes, ...(isNowEntry(now) ? { now: { at: now.at, now: now.now } } : {}) };
   }
   return null;
 }

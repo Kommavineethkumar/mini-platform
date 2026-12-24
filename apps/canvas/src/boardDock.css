@@ -44,6 +44,7 @@
 .canvas-app .dock-send { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: var(--r-lg); background: var(--ink); color: var(--ground); }
 .canvas-app .dock-send:disabled { display: none; }
 .canvas-app .dock-foot { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-1); padding: var(--sp-1) var(--sp-2) var(--sp-15); color: var(--muted); }
+.canvas-app .dock-gap { flex: none; width: 1px; height: 18px; margin: 0 var(--sp-1); background: var(--hair3); }
 .canvas-app .dock-bar { flex: 1; display: flex; gap: var(--sp-05); min-width: 0; }
 .canvas-app .dock-bar button { flex: 1 1 0; min-width: 6px; height: 26px; padding: 0; border: 0; background: none; }
 .canvas-app .dock-bar button[data-first] { margin-left: var(--sp-1); }

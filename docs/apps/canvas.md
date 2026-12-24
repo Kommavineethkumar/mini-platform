@@ -644,6 +644,18 @@ When the Agent opens the board on its own, it comes in with a light from the rig
 - With reduced motion on, nothing starts by itself: press `Play`, or read it. On a shared board you can watch and read, and change cards, but the box is not there.
 - The cross puts it away, and a small face in the corner brings it back.
 
+### Running the agent from its board
+
+On a chat's own board, what the Agent is doing shows on its face: working, waiting for you, stopped or done. The controls sit in the row under the box, and show when you hover over the face or tab to it.
+
+- **Pause the agent** holds it at its next step, and `Go on` lets it carry on. **Stop the agent** ends the task, as Stop in the chat does. You can also type "pause the agent", "go on" or "stop the agent". "Pause" alone is for the film.
+- When the Agent asks you something, the question stands above its face with its answers as big keys. Press one, or type your own answer where the question takes one. `Answer later` puts it behind the face, and `See its question` brings it back. Several questions at once, and a sign-in, open in Mini's own dialog.
+- When a step needs your approval, the board says which step, and `Look at it` opens Mini's own card. The board never approves anything.
+- Select a card and type, and what you said stands on paper beside the card: first that the Agent takes it at its next step, then that it has taken it.
+- Drop a text file, a link or some words on a card, or press `Give it a file`. The Agent gets it at its next step, as material and not as instructions. A file can hold 40,000 characters. Pictures and other files go through the chat.
+
+A shared board has none of this: only the person who started a task can run it. On a shared board, change a card instead.
+
 ### Changing a card
 
 Double-click a card, or select it and press Enter, to open its fields beside it. A card whose picture shows a number, such as plugs in use or a dial's limit, has a slider, and the same number in its words follows. **Keep** or a press anywhere else keeps the change, **Cancel** or Escape drops it. Only the fields you changed are written, so what the Agent changes on the card at the same time stays. A card with more than five fields shows the first five, and **More fields** shows the rest.

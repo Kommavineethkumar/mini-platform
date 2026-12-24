@@ -19,7 +19,9 @@ import { useReviewRoundSwitch } from "./useReview";
 import { byFrame, compareProposal, compareVersion, frameLabel, lineage, roundComments, roundOf, versionBrief, type Version } from "./nextVersion";
 import { placeVersion, useNextVersion, useVersionsRoom } from "./useVersions";
 import { useBoardAsk } from "./useBoardAsk";
+import { askShell } from "./askShell";
 import { useFilm } from "./useFilm";
+import { useRun } from "./useRun";
 import { useLiveboard } from "./useLiveboard";
 import { CANVAS_ROOM, capacity, coordsOf, fullMessage, isAbsolute, readRoom, type CanvasRoom, type Coords } from "./collab";
 import {
@@ -2390,14 +2392,24 @@ export function App() {
   };
   // The film (useFilm.tsx): the board an agent draws on explains itself, and what is typed there goes to that agent.
   const pickedCard = selection.length === 1 ? selection[0] : null;
+  const cardTitle = (id: ShapeId) => { const s = store.current.doc.get(id); return cardOf(s)?.title ?? (textOf(s)?.split("\n")[0] || undefined); };
+  const filmBlocked = !room || nav.presenting || past.open || rs.status === "loading" || !!focused || !!cardOpen, chatBoardOn = isChatBoard(copyBoard) ? copyBoard : null;
+  const boardId = () => `board.${nextId().replace(/[^A-Za-z0-9._:-]/g, "_")}`;
+  // Running that agent from here: pause, stop, its question, and what is given to a card (useRun.tsx).
+  const shellAsk = useMemo(() => askShell(), []);
+  const runView = useRun({
+    film: liveboard.film, board: chatBoardOn, blocked: filmBlocked, stage: stageRef, vp, bounds: (id) => store.current.bounds(id), title: cardTitle, picked: pickedCard,
+    call: (action, input) => mini.call(action, input), shell: shellAsk, newId: boardId,
+  });
   const filmView = useFilm({
-    film: liveboard.film, board: isChatBoard(copyBoard) ? copyBoard : null, blocked: !room || nav.presenting || past.open || rs.status === "loading" || !!focused || !!cardOpen,
+    run: runView,
+    film: liveboard.film, board: chatBoardOn, blocked: filmBlocked,
     stage: stageRef, canvas: canvasRef, bounds: (id) => store.current.bounds(id), has: (id) => store.current.doc.has(id),
     vp, busy: () => mode.current.kind !== "idle" || !!editing || !!following, editing: !!editing || !!following,
     easeTo, zoom: { min: ZOOM_MIN, max: ZOOM_MAX }, look: focusLook, invalidate,
     palette: () => palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null),
-    picked: pickedCard, unpick: () => setSelection([]), title: (id) => { const s = store.current.doc.get(id); return cardOf(s)?.title ?? (textOf(s)?.split("\n")[0] || undefined); },
-    call: (action, input) => mini.call(action, input), kv, newId: () => `board.${nextId().replace(/[^A-Za-z0-9._:-]/g, "_")}`,
+    picked: pickedCard, unpick: () => setSelection([]), title: cardTitle,
+    call: (action, input) => mini.call(action, input), kv, newId: boardId,
   });
   const boardTalk = useBoardAsk({
     on: boardTalkOn && !filmView.node && !!room && roomBoard === copyBoard && rs.status !== "loading" && !readOnly && !nav.presenting && !past.open && !cardOpen,
@@ -2470,7 +2482,7 @@ export function App() {
       boardName={boards.title && roomBoard === copyBoard ? <BoardName key={copyBoard} title={boards.title} naming={boards.naming} onRename={boards.rename} onDone={() => { boards.named(); canvasRef.current?.focus(); }} /> : null}
       {...(boards.can ? { newBoard: () => void boards.create() } : {})}
       undoLanded={undoArrival} dismissLanded={() => setLanded(null)} openLandedBack={() => { if (landed?.open) { landed.open.act(); return; } const b = landed?.back; if (b) void openBack(b); }}
-      boardDock={filmView.node ?? boardTalk}
+      boardDock={<>{runView.layer}{filmView.node ?? boardTalk}</>}
       cardEditor={cardOpen && !past.open ? <CardEditor key={cardOpen.id} card={cardOpen.card} style={cardEditorPlace()} onSave={saveCard}
         onClose={() => { setCardEdit(null); canvasRef.current?.focus(); }} /> : null}
       madeMarks={<>

@@ -47,6 +47,7 @@ import { runBotSandboxTest } from "./core/bot-test";
 import { BOT_LIMITS, checkBotBound, isBotPersona, isBotScope, isBotTriggerKind, markTriggerMaker, parseBotHandoffs, parseBotIdentity, parseBotSkills, parseBotTriggers, portableBotIdentity } from "./core/bot-limits";
 import { boardForgetter } from "./core/liveboard/forget";
 import { deliverEdits, parseEdit } from "./core/liveboard/inbox";
+import { nowOf } from "./core/liveboard/now";
 import { MAX_EDITS, type BoardEdit } from "./core/liveboard/types";
 import { liveBoardOptions } from "./core/liveboard/view";
 import { HeadlessControl, remoteSteers, withRemoteSteer, withoutRemoteSteers, type RemoteCommand } from "./core/control";
@@ -432,6 +433,9 @@ const BOT_TEST_LIMIT_MS = 110_000;
 const MAX_PACK_BYTES = 512 * 1024;
 const RUN_STATUSES: readonly RunStatus[] = ["running", "waiting", "done", "stopped", "error"];
 const MAX_STEER = 20_000;
+/** A text file given with a steer: as much as the model is shown of one (`userContent`). */
+const MAX_STEER_FILE = 40_000;
+const CANVAS_APP_ID = "dev.mini.canvas";
 const MAX_DELEGATE_STEPS = 50;
 const MAX_QUERY = 500;
 
@@ -1029,7 +1033,7 @@ async function runDelegate(ctx: WorkerCtx, input: DelegateInput): Promise<Delega
 }
 
 /** Write a steer into a run's `ctl:` record without dropping a pause or steer still waiting there. */
-async function writeSteer(kv: KvStore, runId: string, steer: { id: string; text: string; at: number }): Promise<void> {
+async function writeSteer(kv: KvStore, runId: string, steer: { id: string; text: string; at: number; file?: { name: string; text: string } }): Promise<void> {
   await updateKv<RemoteCommand>(kv, K.ctl(runId), (cur) => {
     const next = withRemoteSteer(cur, steer);
     return next === cur ? undefined : next;
@@ -2829,13 +2833,15 @@ export default {
    * Steer a running task with a new message (the CLI, another app). A headless run takes it at its next step, as if the
    * person had typed it in the composer; a pause or steer still waiting is kept. `id` makes a retried call deliver once.
    */
-  async "agent.run.steer.v1"(input: { task?: string; text?: string; id?: string }, ctx: WorkerCtx) {
+  async "agent.run.steer.v1"(input: { task?: string; text?: string; id?: string; file?: unknown }, ctx: WorkerCtx) {
     const task = trimmed(input?.task, 200);
     if (!task) throw invalid("task is required (the run to steer)");
     const text = typeof input.text === "string" ? input.text.trim() : "";
     if (!text) throw invalid("text is required");
     if (text.length > MAX_STEER) throw invalid(`text is too long (${MAX_STEER.toLocaleString("en-US")} characters at most)`);
     if (input.id !== undefined && (typeof input.id !== "string" || !/^[A-Za-z0-9._:-]{1,100}$/.test(input.id))) throw invalid("id must be letters, digits and . _ : - (at most 100)");
+    const file = input.file as { name?: unknown; text?: unknown } | undefined;
+    if (file !== undefined && !(file && typeof file === "object" && typeof file.name === "string" && file.name.trim() && file.name.length <= 200 && typeof file.text === "string" && file.text.length <= MAX_STEER_FILE)) throw invalid(`file must be {name, text} (${MAX_STEER_FILE.toLocaleString("en-US")} characters at most)`);
     const found = await findRun(ctx, task);
     if ("result" in found) {
       const { cancelled: _c, ...rest } = found.result;
@@ -2843,7 +2849,7 @@ export default {
     }
     const run = found.run;
     const id = input.id ?? newId("steer");
-    await writeSteer(createWorkerPlatform(ctx).store, run.id, { id, text, at: Date.now() });
+    await writeSteer(createWorkerPlatform(ctx).store, run.id, { id, text, at: Date.now(), ...(file ? { file: { name: String(file.name).trim(), text: String(file.text) } } : {}) });
     return {
       steered: true,
       runId: run.id,
@@ -2876,7 +2882,7 @@ export default {
   },
 
   /** One run: its status and the plain text of its answer (CR V1: Voice speaks it). */
-  async "agent.run.get.v1"(input: { task?: string; card?: boolean; live?: boolean; startingConversation?: string }, ctx: WorkerCtx) {
+  async "agent.run.get.v1"(input: { task?: string; card?: boolean; live?: boolean; now?: boolean; startingConversation?: string }, ctx: WorkerCtx) {
     const kv = createWorkerPlatform(ctx).store;
     const store = new AgentStore(kv);
     const id = typeof input?.task === "string" ? input.task : "";
@@ -2924,6 +2930,8 @@ export default {
       ...(over && !held ? askFiles(run.files) : {}),
       // The run on the phone (labs.runcard): its title, plan step titles and progress only (core/run-card.ts).
       ...(input?.card === true ? { card: runCard(run) } : {}),
+      // A chat's board that was closed when the run paused or asked (liveboard/now.ts). A question is the person's: their own window and Canvas only.
+      ...(input?.now === true && (ctx.actor?.kind === "user" || (ctx.actor?.kind === "app" && ctx.actor.appId === CANVAS_APP_ID)) ? { now: nowOf(run) } : {}),
     };
   },
 

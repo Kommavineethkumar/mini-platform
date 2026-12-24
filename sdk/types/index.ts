@@ -1183,7 +1183,7 @@ export type BridgeMessage =
   // Developer mode (Browser Inspect Element): the app asks, the shell answers with whether it is on now.
   | { mini: 1; type: "developerMode.ask"; id: string }
   // An app's own thread (the Agent's cards): `request.review` opens the shell's review dialog over the pane; `question.answer`
-  // answers or cancels a `question` request that same app asked (never anything else), answered with `question.answer.result`.
+  // answers or cancels a `question` request that same app asked (never anything else; Canvas also one the Agent asked, on its Live board), answered with `question.answer.result`.
   | { mini: 1; type: "request.review"; requestId: string }
   | { mini: 1; type: "question.answer"; id?: string; requestId: string; decision: "answer" | "deny"; choiceId?: string; text?: string; done?: boolean }
   | { mini: 1; type: "question.answer.result"; re: string; ok: boolean; error?: string }
