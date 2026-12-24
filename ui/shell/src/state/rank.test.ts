@@ -25,7 +25,7 @@ describe("palette ranking", () => {
 
   it("prefix beats substring, exact beats prefix", () => {
     const r = rankItems(items, "terminal");
-    expect(r[0]!.id).toBe("p1"); // exact title
+    expect(r[0].id).toBe("p1"); // exact title
     expect(r.slice(0, 4).map((x) => x.id)).toEqual(expect.arrayContaining(["a1", "a2", "s1"]));
   });
   it("requires every token to match", () => {
@@ -33,8 +33,8 @@ describe("palette ranking", () => {
     expect(rankItems(items, "start zzz")).toEqual([]);
   });
   it("matches ids, keywords and fuzzy subsequences", () => {
-    expect(rankItems(items, "notes.create")[0]!.id).toBe("a3");
-    expect(rankItems(items, "theme")[0]!.id).toBe("s2");
+    expect(rankItems(items, "notes.create")[0].id).toBe("a3");
+    expect(rankItems(items, "theme")[0].id).toBe("s2");
     expect(rankItems(items, "tmsn").map((x) => x.id)).toContain("a1");
   });
   it("does not find a word's letters scattered over a sentence, but forgives a slip in a title", () => {
@@ -51,7 +51,7 @@ describe("palette ranking", () => {
     expect(first("ter")).toBe("app:dev.mini.terminal");
   });
   it("is case and accent insensitive", () => {
-    expect(rankItems(items, "TERMINAL")[0]!.id).toBe("p1");
+    expect(rankItems(items, "TERMINAL")[0].id).toBe("p1");
     expect(scoreItem(it_("x", "app", "Café"), "cafe")).toBeGreaterThan(0);
   });
   it("scopes restrict the kinds", () => {

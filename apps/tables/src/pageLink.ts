@@ -29,6 +29,8 @@ export interface PageLink {
   key: string[];
   /** When the page was last looked at with success, when the file last changed, and what changed then. */
   at: string; changedAt?: string; said?: Said;
+  /** What the file calls the column that says so. */
+  mark?: string;
   /** Rows of the page. */
   rows: number;
   /** New columns of the page that are not in the file. */
@@ -73,15 +75,15 @@ export function linkWords(why: LinkWhy, path: string): string {
   }
 }
 
-export interface StartAsk { id: string; url: string; title: string; name: string; when: string; page: PageRows }
+export interface StartAsk { id: string; url: string; title: string; name: string; when: string; page: PageRows; /** Which of the page's columns, by place. All when left out. */ take?: readonly number[] }
 export type Startup = { path: string; key: string[] } | { path: ""; why: LinkWhy; words: string };
 /** Makes the file with the page's table as it is, and begins to follow the page. */
 export async function startLink(disk: Disk, store: Store, ask: StartAsk): Promise<Startup> {
-  const { page } = ask, names = page.columns;
+  const { page } = ask, some = [...new Set(ask.take ?? [])].filter((c) => Number.isInteger(c) && c >= 0 && c < page.columns.length), take = some.length ? some : page.columns.map((_, c) => c), names = take.map((c) => page.columns[c]);
   if (!page.rows.length) return { path: "", why: "rows", words: "This table has no rows yet." };
-  const made = await createTable(disk, ask.name || ask.title, names, page.rows);
+  const made = await createTable(disk, ask.name || ask.title, names, page.rows.map((r) => take.map((c) => r[c])));
   if (!made.path) return "words" in made ? { path: "", why: made.why, words: made.words } : { path: "", why: "other", words: linkWords("other", ask.name) };
-  const { path } = made, state = follow(page, names.map((_, c) => c), names), key = state.key.map((k) => names[k]);
+  const { path } = made, state = follow(page, take, names), key = state.key.map((k) => names[k]);
   await store.set(ROWS_PREFIX + ask.id, state);
   await save(store, { v: 1, id: ask.id, path, url: ask.url, title: short(ask.title, 200), name: short(ask.name, 200), key, at: ask.when, rows: page.rows.length });
   await sweep(store).catch(() => { /* the next one does it */ });
@@ -137,7 +139,7 @@ export async function updateLink(disk: Disk, store: Store, id: string, given: { 
       const { held: _h, fresh: had, ...rest } = link, { fresh, alike: _a, ...said } = r.said, news = fresh.length ? [...new Set([...(had ?? []), ...fresh])].slice(0, 10) : had;
       // Stopped by the person while this was written: it stays stopped.
       if ((await linkOf(store, id))?.stopped) return { path, why: "stopped", words: linkWords("stopped", path), wait: false, since: now.when };
-      await save(store, { ...rest, at: now.when, rows: now.page.rows.length, ...(news?.length ? { fresh: news } : {}), ...(r.changes ? { changedAt: now.when, said: r.said } : {}) });
+      await save(store, { ...rest, at: now.when, rows: now.page.rows.length, mark: r.next.mark || undefined, ...(news?.length ? { fresh: news } : {}), ...(r.changes ? { changedAt: now.when, said: r.said } : {}) });
       await store.delete(WAIT_PREFIX + id).catch(() => {});
       return { path, at: now.when, ...said };
     }

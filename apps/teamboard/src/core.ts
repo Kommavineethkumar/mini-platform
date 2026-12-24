@@ -219,7 +219,7 @@ export function groupByColumn(columns: Column[], tasks: Task[]): Record<string, 
   const out: Record<string, Task[]> = {};
   for (const c of columns) out[c.id] = [];
   for (const t of tasks) out[t.column]?.push(t);
-  for (const c of columns) out[c.id]!.sort((a, b) => a.order - b.order || a.createdAt - b.createdAt);
+  for (const c of columns) out[c.id].sort((a, b) => a.order - b.order || a.createdAt - b.createdAt);
   return out;
 }
 
@@ -230,7 +230,7 @@ export function groupByColumn(columns: Column[], tasks: Task[]): Record<string, 
 export function moveLocal(tasks: Task[], id: string, column: string, index?: number): Task[] {
   let moving: Task | undefined;
   for (let i = 0; i < tasks.length; i++) {
-    if (tasks[i]!.id === id) { moving = tasks[i]; break; }
+    if (tasks[i].id === id) { moving = tasks[i]; break; }
   }
   if (!moving) return tasks;
   const srcCol = moving.column;
@@ -238,7 +238,7 @@ export function moveLocal(tasks: Task[], id: string, column: string, index?: num
   const dest: Task[] = [];
   const src: Task[] = [];
   for (let i = 0; i < tasks.length; i++) {
-    const t = tasks[i]!;
+    const t = tasks[i];
     if (t.id === id) continue;
     if (t.column === column) dest.push(t);
     else if (!sameCol && t.column === srcCol) src.push(t);
@@ -249,13 +249,13 @@ export function moveLocal(tasks: Task[], id: string, column: string, index?: num
   dest.splice(at, 0, { ...moving, column });
   const renumbered = new Map<string, Task>();
   for (let i = 0; i < dest.length; i++) {
-    const t = dest[i]!;
+    const t = dest[i];
     renumbered.set(t.id, t.order === i && t.id !== id ? t : { ...t, order: i });
   }
   if (!sameCol) {
     src.sort(bySort);
     for (let i = 0; i < src.length; i++) {
-      const t = src[i]!;
+      const t = src[i];
       renumbered.set(t.id, t.order === i ? t : { ...t, order: i });
     }
   }
@@ -267,7 +267,7 @@ export function indexFromY(mids: number[], y: number): number {
   let lo = 0, hi = mids.length;
   while (lo < hi) {
     const mid = (lo + hi) >>> 1;
-    if (y > mids[mid]!) lo = mid + 1;
+    if (y > mids[mid]) lo = mid + 1;
     else hi = mid;
   }
   return lo;
@@ -394,7 +394,7 @@ export function resolveAssignee(input: unknown, people: Person[], meId: string):
   if (address) return address;
   const exact = people.filter((p) => p.email.toLowerCase() === l || p.name.toLowerCase() === l);
   const found = exact.length ? exact : people.filter((p) => p.name.toLowerCase().split(/\s+/)[0] === l);
-  if (found.length === 1) return person(found[0]!.id);
+  if (found.length === 1) return person(found[0].id);
   const names = people.map((p) => p.name).join(", ") || "nobody";
   if (found.length > 1) throw new Error(`More than one person matches "${s}". Use an email address. People on this board: ${names}.`);
   throw new Error(`There is nobody called "${s}" on this board. People on this board: ${names}. Use "agent:<name>" for an agent.`);
@@ -414,7 +414,7 @@ export function daysUntil(due: string | null | undefined, today: string): number
 }
 function dayNumber(s: string): number {
   const [y, m, d] = s.split("-").map(Number);
-  return Math.round(Date.UTC(y!, m! - 1, d!) / DAY);
+  return Math.round(Date.UTC(y, m - 1, d) / DAY);
 }
 
 export type DueTone = "overdue" | "today" | "soon" | "later";
@@ -430,7 +430,7 @@ export function dueInfo(due: string | null | undefined, today: string): { label:
   if (diff === 0) return { label: "Due today", tone: "today" };
   if (diff === 1) return { label: "Due tomorrow", tone: "soon" };
   const [y, m, d] = due.split("-").map(Number);
-  const date = new Date(Date.UTC(y!, m! - 1, d!));
+  const date = new Date(Date.UTC(y, m - 1, d));
   if (diff < 7) return { label: `Due ${date.toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" })}`, tone: "soon" };
   return { label: `Due ${date.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(diff > 300 ? { year: "numeric" } : {}), timeZone: "UTC" })}`, tone: "later" };
 }
@@ -459,6 +459,8 @@ export interface SlimTask {
   updatedAt: number;
   /** When it was made (listed tasks only). Left out for one of the board's own starting points that nobody has touched. */
   createdAt?: number;
+  /** One of those starting points: about the board, and nothing to do. Another app leaves it out of what it offers (listed tasks only). */
+  starter?: true;
   /** Whether it is held up, where the board can say so (listed tasks only). A finished task never is. */
   blocked?: boolean;
   /** The titles of the open tasks it waits for. Left out when none is known. */
@@ -582,7 +584,7 @@ export const OPTION_COLORS: { id: string; label: string; hue: string }[] = [
   { id: "purple", label: "Purple", hue: "#8a5cd6" },
   { id: "pink", label: "Pink", hue: "#c2477d" },
 ];
-export const colorHue = (color: string | undefined): string => OPTION_COLORS.find((c) => c.id === color)?.hue ?? OPTION_COLORS[0]!.hue;
+export const colorHue = (color: string | undefined): string => OPTION_COLORS.find((c) => c.id === color)?.hue ?? OPTION_COLORS[0].hue;
 
 export const visibleFields = (defs: FieldDef[] | undefined): FieldDef[] => (defs ?? []).filter((d) => !d.hidden);
 
@@ -663,8 +665,8 @@ export function matchesField(def: FieldDef, values: FieldValues | undefined, wan
     case "tags": return list.some((x) => x.toLowerCase() === w);
     case "text":
     case "longtext":
-    case "url": return list[0]!.toLowerCase().includes(w);
-    default: return list[0]!.toLowerCase() === w;
+    case "url": return list[0].toLowerCase().includes(w);
+    default: return list[0].toLowerCase() === w;
   }
 }
 

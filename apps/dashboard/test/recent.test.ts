@@ -90,7 +90,7 @@ describe("what the apps list", () => {
     const things = noteThings({ items: Array.from({ length: 40 }, (_, i) => ({ id: `n${i}`, title: `Note ${i}`, time: NOW - i * MIN })).concat({ id: "odd", title: "Odd clock", time: NOW + 86_400_000 }) });
     const out = recentRows([], things, new Map(), NOW);
     expect(out).toHaveLength(30);
-    expect(out[0]!.title).toBe("Note 0");
+    expect(out[0].title).toBe("Note 0");
   });
   it("isDone reads a row the host no longer explains as something done", () => expect(isDone({ id: "x", at: 1, kind: "rule.changed", summary: "You changed a rule", result: "ok", actorKind: "user" })).toBe(true));
 });

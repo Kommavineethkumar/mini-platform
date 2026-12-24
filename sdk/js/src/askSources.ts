@@ -10,6 +10,7 @@
 // there; with it the Agent answers from the attached sources alone. `part` (on an attachment) is how much of the source is in it: the
 // kept words, or `bare` when none were. The Agent reads the rest itself where it can, and says on each what it has.
 // Everything but `openAsk` is pure. A private tab is never in `sources`: the app leaves it out before it calls this.
+import * as MINI from "@mini/types/appIds";
 import { cutWords } from "./boardHandoff";
 import { parseSource, sourceKey, sourceLabel, type SourceRef } from "./source";
 
@@ -117,7 +118,7 @@ export function askSources({ askedIn, sources, own }: AskSourcesInput): Ask | nu
   };
 }
 
-const AGENT = "dev.mini.agent";
+const AGENT = MINI.agent;
 /** The little this needs of `mini`, so a test can stand in for the shell. */
 export interface AskHost {
   request(method: string, path: string): Promise<unknown>;

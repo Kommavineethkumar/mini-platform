@@ -29,7 +29,7 @@ export function diskOver(call: Call, b64: Base64): Disk {
     },
     async create(path, bytes) { await call("create", { path: hostPath(path), content: b64.to(bytes), encoding: "base64" }); },
     async append(path, bytes) { await call("write", { path: hostPath(path), content: b64.to(bytes), encoding: "base64", append: true }); },
-    async rename(from, to, overwrite) { await call("rename", { from: hostPath(from), to: hostPath(to), ...(overwrite ? { overwrite: true } : {}) }); },
+    async rename(from, to, overwrite, was) { await call("rename", { from: hostPath(from), to: hostPath(to), ...(overwrite ? { overwrite: true } : {}), ...(was ? { was } : {}) }); },
     async remove(path) { await call("remove", { path: hostPath(path) }); },
   };
 }

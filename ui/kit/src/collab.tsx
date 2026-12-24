@@ -76,13 +76,13 @@ export function peerHue(hue: number): number {
   return ((n % PEER_HUES) + PEER_HUES) % PEER_HUES;
 }
 /** The shape glyph that goes with a hue. */
-export function peerShape(hue: number): string { return PEER_SHAPES[peerHue(hue)]!; }
+export function peerShape(hue: number): string { return PEER_SHAPES[peerHue(hue)]; }
 /** Up to two initials: "Asha Rao" → "AR", "asha" → "A". */
 export function peerInitials(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean);
   if (!words.length) return "?";
-  const first = [...words[0]!][0] ?? "";
-  const last = words.length > 1 ? [...words[words.length - 1]!][0] ?? "" : "";
+  const first = [...words[0]][0] ?? "";
+  const last = words.length > 1 ? [...words[words.length - 1]][0] ?? "" : "";
   return (first + last).toUpperCase();
 }
 /** "Asha (manager)": the accessible name of a peer wherever only a mark is drawn. */

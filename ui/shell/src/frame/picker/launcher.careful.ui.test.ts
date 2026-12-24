@@ -129,7 +129,7 @@ describe("a screen that changes under the person", () => {
     await key("A", { ctrlKey: true, shiftKey: true }); await modK();
     late({ screen: "list", items: [b] }); await flush();
     expect(titles(shown()!)).toContain("Book 1");
-    expect(shown()!.querySelector(".lp-actions")!.getAttribute("aria-label")).toBe(`Actions for ${a!.title}`);
+    expect(shown()!.querySelector(".lp-actions")!.getAttribute("aria-label")).toBe(`Actions for ${a.title}`);
     await type("add again"); answer = () => books(); await key("Enter"); await flush();
     expect(calls.filter((c) => c.action === "books.add.v1").at(-1)!.input).toEqual({ title: "Book 0" });
   });

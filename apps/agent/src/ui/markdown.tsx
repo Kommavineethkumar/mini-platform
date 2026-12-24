@@ -73,12 +73,12 @@ function notesOf(text: string): Notes {
     fence = FENCE.exec(line)?.[1] ?? "";
     if (fence) continue;
     const m = NOTE_LINE.exec(line);
-    if (m) said.set(m[1]!, plainWords(m[2]!));
+    if (m) said.set(m[1], plainWords(m[2]));
     else prose.push(line);
   }
   const out = new Map<string, { n: number; text: string }>();
   const add = (label: string) => { if (!out.has(label) && (said.has(label) || /^\d{1,3}$/.test(label))) out.set(label, { n: out.size + 1, text: said.get(label) ?? "" }); };
-  for (const m of prose.join("\n").replace(/`[^`\n]*`/g, "").matchAll(/\[\^([^\]\s]+)\]/g)) add(m[1]!);
+  for (const m of prose.join("\n").replace(/`[^`\n]*`/g, "").matchAll(/\[\^([^\]\s]+)\]/g)) add(m[1]);
   for (const label of said.keys()) add(label);
   return out;
 }
@@ -515,10 +515,10 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
       while (i < lines.length) {
         const m = NOTE_LINE.exec(lines[i]);
         if (!m) break;
-        let words = m[2]!;
+        let words = m[2];
         i++;
         while (i < lines.length && lines[i].trim() && !startsBlock(lines, i)) words += ` ${lines[i++].trim()}`;
-        rows.push(<li key={rows.length} value={noteNumber(m[1]!)?.n}>{inline(words)}</li>);
+        rows.push(<li key={rows.length} value={noteNumber(m[1])?.n}>{inline(words)}</li>);
         // A blank line between two notes does not end the list of them.
         let j = i;
         while (j < lines.length && !lines[j].trim()) j++;

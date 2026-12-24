@@ -95,7 +95,7 @@ describe("placing from the catalog (store)", () => {
     const want = insertIndexForCell(s.doc.value!.items, "m", { col: 0, row: 0 }, 4);
     const r = s.place({ app: "dev.mini.agent", widget: "runs", size: "xl", cell: { col: 0, row: 0 }, cols: 4 });
     expect(r).toMatchObject({ ok: true, index: want });
-    const added = s.doc.value!.items[want]!;
+    const added = s.doc.value!.items[want];
     expect(added).toMatchObject({ ref: { t: "app", app: "dev.mini.agent", widget: "runs" }, size: "m" }); // xl is not declared: its default
     expect(s.announce.value).toMatch(/runs widget added to your dashboard, position 1 of 3/);
   });
@@ -112,9 +112,9 @@ describe("placing from the catalog (store)", () => {
   it("saves a tile's theme and puts the default look back", async () => {
     const s = await mount([{ id: "t", ref: { t: "app", app: "dev.mini.notes", widget: "pinned" }, size: "m" }]);
     s.styleTile("t", { mode: "dark", tint: "accent" });
-    expect(s.doc.value!.items[0]!.style).toEqual({ preset: "glass", mode: "dark", split: true, tint: "accent" });
+    expect(s.doc.value!.items[0].style).toEqual({ preset: "glass", mode: "dark", split: true, tint: "accent" });
     s.styleTile("t", null);
-    expect(s.doc.value!.items[0]!.style).toBeUndefined();
+    expect(s.doc.value!.items[0].style).toBeUndefined();
   });
 });
 
@@ -271,7 +271,7 @@ describe("Edit widget", () => {
     await vi.waitFor(() => { expect(document.querySelector('[data-testid="edit-widget"]')).not.toBeNull(); });
     const pop = document.querySelector('[data-testid="edit-widget"]')!;
     expect(pop).not.toBeNull();
-    const sizeSeg = [...pop.querySelectorAll('[role="tablist"], [role="radiogroup"], .mini-seg')][0]!;
+    const sizeSeg = [...pop.querySelectorAll('[role="tablist"], [role="radiogroup"], .mini-seg')][0];
     expect([...sizeSeg.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["S", "M"]);
     await act(async () => { [...pop.querySelectorAll("button")].find((b) => b.textContent === "Dark")!.click(); });
     expect(s.doc.value!.items.find((i) => i.id === "t")!.style?.mode).toBe("dark");

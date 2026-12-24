@@ -73,7 +73,7 @@ export function LineChart({ times, series, format, floor, axisEnd = niceMax, lab
   }, [series, floor, axisEnd]);
   const grid = useMemo(() => ticks(top, 4), [top]);
   const at = hover ?? (n ? n - 1 : null);
-  const x1 = n ? times[n - 1]! : 0;
+  const x1 = n ? times[n - 1] : 0;
   // Two points have no middle: without the dedupe the first label was drawn twice, on top of itself.
   const xTicks = useMemo(() => (n > 1 ? [...new Set([0, Math.floor((n - 1) / 2), n - 1])] : []), [n]);
   const area = useMemo(
@@ -149,11 +149,11 @@ export function LineChart({ times, series, format, floor, axisEnd = niceMax, lab
       </svg>
       {showTip && at !== null && (
         <div class="tip" aria-hidden="true" style={{ left: `${Math.min(Math.max(tipX, 90), w - 90)}px` }}>
-          <div class="tip-t">{clock(times[at]!)} · {ago(times[at]!, x1)}</div>
+          <div class="tip-t">{clock(times[at])} · {ago(times[at], x1)}</div>
           {series.map((s) => (
             <div class="tip-r" key={s.id}>
               {series.length > 1 && <Key slot={s.slot} />}
-              <b class="num">{s.values[at] === null || s.values[at] === undefined ? "–" : format(s.values[at]!)}</b>
+              <b class="num">{s.values[at] === null || s.values[at] === undefined ? "–" : format(s.values[at])}</b>
               <span class="muted">{s.name}</span>
             </div>
           ))}

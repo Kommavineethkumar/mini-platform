@@ -21,7 +21,7 @@ const talk = (key: string, over: Partial<DiscussionEntry> = {}): [string, unknow
 const kept = (key: string, title: string, note?: string): [string, unknown] => { const id = discussionEntryId(APP, key); return [id, shelfValue({ id, app: APP, key, title, by: { id: "u_asha", name: "Asha" }, at: AT, pos: 0, seq: 1, ...(note ? { note } : {}) })]; };
 const DECIDED = [{ id: "m_2", seq: 2, text: "Ship on Friday", by: { id: "u_ben", name: "Ben" }, at: AT - 25 * H }];
 async function screen(p: FakePortal, input?: unknown, over: Partial<WorkerCtx> = {}): Promise<LauncherListScreen> {
-  const s = await (worker as unknown as Record<string, (i: unknown, c: WorkerCtx) => Promise<LauncherListScreen>>)["platform.team.screen.v1"]!(input, p.ctx(over));
+  const s = await (worker as unknown as Record<string, (i: unknown, c: WorkerCtx) => Promise<LauncherListScreen>>)["platform.team.screen.v1"](input, p.ctx(over));
   expect(checkLauncherScreen(s)).toBeNull();
   for (const a of s.sections.flatMap((x) => x.items).flatMap((i) => i.actions ?? [])) {
     expect(launcherActionAllowed(manifest, a), a.title).toBe(true);
@@ -52,8 +52,8 @@ describe("Find what the team said", () => {
   it("lists what holds the words, each once, with what opens it", async () => {
     const p = fakePortal({ items: [talk("a", { decided: DECIDED }), talk("friday", { title: "Friday list" }), talk("shut", { title: "Pay" })], board: { tasks: [{ id: "t1", title: "Friday mail", column: "todo", assigneeLabel: "Ben", updatedAt: AT }] } });
     for (const k of ["a", "friday"]) p.channel(discussionTitle(APP, k), ["u_asha"]);
-    p.say(p.channels[0]!, "u_ben", "Friday or Monday?", { at: AT - 60_000, via: "Claude" });
-    p.say(p.channels[0]!, "u_ben", "Ship on Friday", { at: AT });
+    p.say(p.channels[0], "u_ben", "Friday or Monday?", { at: AT - 60_000, via: "Claude" });
+    p.say(p.channels[0], "u_ben", "Ship on Friday", { at: AT });
     p.say(p.channel("general", ["u_asha"]), "u_asha", "friday lunch", { at: AT - 5 * 60_000 });
     const s = await screen(p, { query: " friday " });
     expect(shown(s)).toEqual([
@@ -103,15 +103,15 @@ describe("Find what the team said", () => {
     // Discussions the person never opened cannot be looked through: each is a row that opens its item, the newest first.
     const shut = await screen(fakePortal({ items: Array.from({ length: 7 }, (_, i) => talk(`n${i}`, { lastAt: AT - i * H })) }), { query: "zebra" });
     expect(shut.sections.map((x) => [x.title, x.items.map((i) => i.title)])).toEqual([["Nothing found. Not searched, as you have not opened them", ["Board n0", "Board n1", "Board n2", "Board n3", "Board n4"]], ["Not searched", ["Some of it was not searched"]]]);
-    expect(shut.sections[1]!.items[0]!.subtitle).toBe("2 more discussions you have not opened.");
-    expect(shut.sections[0]!.items[0]!.actions?.[0]).toMatchObject({ do: "link", title: "Open the item" });
+    expect(shut.sections[1].items[0].subtitle).toBe("2 more discussions you have not opened.");
+    expect(shut.sections[0].items[0].actions?.[0]).toMatchObject({ do: "link", title: "Open the item" });
     const p = fakePortal({});
     expect(await screen(p, { query: "x" }, { context: { workspace: "local:1" } } as Partial<WorkerCtx>)).toMatchObject({ sections: [], empty: { title: "There is no team here" } });
     expect(p.read).toEqual([]);
   });
 
   it("stays a screen Mini can draw with long, odd and many words", async () => {
-    const p = fakePortal({ items: Array.from({ length: 60 }, (_, i) => talk(`k${i}`, { title: `題${"𝒳".repeat(80)}`, decided: [{ ...DECIDED[0]!, text: `題 \u200b${"漢".repeat(100)}` }] })) }), c = p.channel(discussionTitle(APP, "k1"), ["u_asha"]);
+    const p = fakePortal({ items: Array.from({ length: 60 }, (_, i) => talk(`k${i}`, { title: `題${"𝒳".repeat(80)}`, decided: [{ ...DECIDED[0], text: `題 \u200b${"漢".repeat(100)}` }] })) }), c = p.channel(discussionTitle(APP, "k1"), ["u_asha"]);
     for (let i = 0; i < 40; i++) p.say(c, "u_ben", `題\u202e\n${"字𝒳".repeat(1500)}`, { at: AT - i });
     await screen(p); await screen(p, { query: "題" }); await screen(p, { query: "x".repeat(900) });
   });
