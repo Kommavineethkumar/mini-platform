@@ -38,7 +38,7 @@ export function safeHref(href: string): string | null {
 
 const ALNUM = /[A-Za-z0-9]/;
 const SPACE = /\s/;
-const LINK = /^\[((?:[^\[\]\\]|\\.)*)\]\(\s*<?([^\s<>()]*(?:\([^\s<>()]*\)[^\s<>()]*)*)>?(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/;
+const LINK = /^\[((?:[^[\]\\]|\\.)*)\]\(\s*<?([^\s<>()]*(?:\([^\s<>()]*\)[^\s<>()]*)*)>?(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/;
 
 /** Where the emphasis opened at `i` with `marker` closes, or -1. */
 function closeOf(src: string, i: number, marker: string): number {

@@ -198,7 +198,7 @@ export function makeLink(getBridge: () => Bridge, handle: Handle): MiniLink {
     offHandlers.push(handle("link.close", (a) => { const o = isRecord(a) ? a : {}; const p = providers.get(String(o.link ?? "")); if (p && isRecord(o.consumer)) safe(() => p.onClose?.({ appId: String(o.consumer && (o.consumer as Record<string, unknown>).appId) })); return { ok: true }; }));
     offHandlers.push(handle("link.call", async (a) => {
       const o = isRecord(a) ? a : {}; const p = providers.get(String(o.link ?? ""));
-      if (!p || !p.onCall) throw new MiniApiError("not_found", "This app does not handle that call.");
+      if (!p?.onCall) throw new MiniApiError("not_found", "This app does not handle that call.");
       return (await p.onCall(String(o.name ?? ""), o.args ?? null, { appId: isRecord(o.from) ? String(o.from.appId ?? "") : "" })) ?? null;
     }));
   }
@@ -214,7 +214,7 @@ export function makeLink(getBridge: () => Bridge, handle: Handle): MiniLink {
       wire();
       const c = { status: { link, state: "down", reason: "no_provider" } as LinkStatus, subs: { status: new Set<(s: LinkStatus) => void>(), state: new Set<(d: unknown) => void>(), signal: new Set<(v: number[]) => void>() } };
       let set = consumers.get(link);
-      if (!set) consumers.set(link, (set = new Set()));
+      if (!set) { set = new Set(); consumers.set(link, set); }
       set.add(c);
       const hello = () => getBridge().post("link.hello", { link, role: "consumer", range: opts.range, features: opts.features ?? [] });
       hello();

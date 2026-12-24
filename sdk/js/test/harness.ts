@@ -136,7 +136,7 @@ export function fakeCollabHost(scope: CollabScope, o: { kv?: ReturnType<typeof f
     },
     post(type, payload) { posts.push({ type, payload: copy(payload) }); },
     onLocal(cb) { localSubs.add(cb); return () => { localSubs.delete(cb); }; },
-    hostEvent(type, cb) { let s = hostSubs.get(type); if (!s) hostSubs.set(type, (s = new Set())); s.add(cb); return () => { s!.delete(cb); }; },
+    hostEvent(type, cb) { let s = hostSubs.get(type); if (!s) { s = new Set(); hostSubs.set(type, s); } s.add(cb); return () => { s!.delete(cb); }; },
     onVisibility(cb) { visSubs.add(cb); return () => { visSubs.delete(cb); }; },
     onLeaving(cb) { leaving.add(cb); return () => { leaving.delete(cb); }; },
   };

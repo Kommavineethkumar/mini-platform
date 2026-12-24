@@ -1,17 +1,17 @@
 // mini://updates, "Page updates": what is new on the pages the person watches, and when Mini tells them. The daily summary opens
 // it. Opening a row, or its check mark, is having looked: the row goes here and everywhere else, with an Undo until the next change.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Disclosure, Empty, Field, IconButton, PageHead, SettingRow, Toggle, ago, useDelayed, useListMotion } from "@mini/kit";
+import { Button, Disclosure, Empty, Field, IconButton, MenuItem, PageHead, SettingRow, Toggle, ago, useDelayed, useListMotion } from "@mini/kit";
 import { QUIET_FROM, QUIET_TO, SUMMARY_AT, isClock, isQuietClock, summaryClock, type UpdatePrefs } from "../core/updateSummary";
 import { followPageUpdates, loadPageUpdates, markSeen, pageUpdates, saveOnPhone, saveUpdatePrefs, setRightAway, updatePrefs, updatesOnPhone, type PageUpdate } from "../pageUpdates";
+import { clockWords } from "../watch/core/list";
 import { newWords } from "../watch/posts/words";
-import { openWatchHistory } from "../watchPages";
-import { SiteTile, placeOf } from "./common";
+import { HISTORY_LABEL, openWatchHistory } from "../watchPages";
+import { ROW_MENU_WIDTH } from "./Pages";
+import { Popup, SiteTile, anchorBelow, placeOf } from "./common";
 import { focusFell } from "./focusFell";
+import "./ReadLater.css";
 import "./PageUpdates.css";
-
-/** "9:00 AM" or "09:00", as this computer writes it. */
-export const clockWords = (clock: string): string => new Date(2000, 0, 1, Number(clock.slice(0, 2)), Number(clock.slice(3))).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
 /** The person's choices in one line, so the times are known without opening them. */
 export function timesWords(p: UpdatePrefs): string {
@@ -38,12 +38,17 @@ function Posts({ u, onOpen }: { u: PageUpdate; onOpen(u: PageUpdate): void }) {
   );
 }
 
+/** Whether there is more to see of how it changed than the row says. */
+const hasMore = (u: PageUpdate): boolean => !u.posts && u.times > 1;
+
 export function PageUpdatesPage({ onOpen }: { onOpen(u: PageUpdate): void }) {
   useEffect(followPageUpdates, []);
   const { status, list, watching } = pageUpdates.value, now = Date.now(), slow = useDelayed(status === "loading");
   const [said, setSaid] = useState<{ text: string; ids: string[] } | null>(null), [problem, setProblem] = useState("");
   const heading = useRef<HTMLSpanElement>(null), rows = useRef<HTMLUListElement>(null);
   useListMotion(rows, list.map((u) => u.id));
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number; opener: HTMLElement } | null>(null), menuRow = menu ? list.find((u) => u.id === menu.id) : undefined;
+  const closeMenu = () => { const opener = menu?.opener; setMenu(null); if (opener?.isConnected) opener.focus({ preventScroll: true }); };
   const run = async (step: () => Promise<unknown>, sorry: string, after?: () => void) => {
     setProblem("");
     try { await step(); after?.(); } catch { setProblem(sorry); }
@@ -52,7 +57,7 @@ export function PageUpdatesPage({ onOpen }: { onOpen(u: PageUpdate): void }) {
   const seen = (us: readonly PageUpdate[], text: string) => run(() => markSeen(us.map((u) => u.id)), "Couldn’t save that. Try again.", () => setSaid({ text, ids: us.map((u) => u.id) }));
   const undo = () => { const ids = said?.ids ?? []; setSaid(null); void run(() => markSeen(ids, false), "Couldn’t undo that. Try again."); };
   return (
-    <div class="int"><div class="int-in pu-page" data-testid="page-updates">
+    <div class="int"><div class="int-in rl-page pu-page" data-testid="page-updates">
       <PageHead icon="eye" title={<span ref={heading} tabIndex={-1}>Page updates</span>} count={list.length || undefined}
         right={list.length > 1 ? <Button size="sm" kind="ghost" icon="check" onClick={() => void seen(list, `Marked ${list.length} pages as seen.`)}>Mark all as seen</Button> : undefined} />
       {slow && <p role="status">Loading your updates…</p>}
@@ -63,21 +68,25 @@ export function PageUpdatesPage({ onOpen }: { onOpen(u: PageUpdate): void }) {
       {list.length > 0 && (
         <ul ref={rows} class="hist-rows" aria-label="Pages that changed">
           {list.map((u) => (
-            <li class="hist-row pu-row" key={u.id} data-flip-key={u.id}>
+            <li class="hist-row rl-row pu-row" key={u.id} data-flip-key={u.id} onContextMenu={(e) => { const opener = e.currentTarget.querySelector<HTMLElement>(".lnk"); if (opener && (u.goesOn || hasMore(u))) { e.preventDefault(); setMenu({ id: u.id, x: e.clientX, y: e.clientY, opener }); } }}>
               <SiteTile url={u.url} title={u.title} />
               <button type="button" class="lnk" onClick={() => { onOpen(u); void run(() => markSeen([u.id]), "The page is open, but it couldn’t be marked as seen."); }}>
                 <span class="ti" dir="auto">{u.title}</span>
                 <Words u={u} />
                 <span class="ho">{[placeOf(u.url, u.title), ago(u.at, now), !u.posts && u.times > 1 && `changed ${u.times} times`].filter(Boolean).join(" · ")}</span>
               </button>
-              {!u.posts && u.times > 1 && <IconButton icon="history" size={14} label={`See each change of ${u.title}`} title="See each change" onClick={() => void openWatchHistory(u.id)} />}
-              {u.goesOn && <IconButton icon="bell" size={14} pressed={u.rightAway} active={u.rightAway} label={`Tell me right away when ${u.title} changes`} title={u.rightAway ? "Tells you right away. Press to wait for the summary instead" : "Tell me right away next time"}
-                onClick={() => void run(() => setRightAway(u.id, !u.rightAway), "Couldn’t save that. Try again.")} />}
-              <IconButton icon="check" size={14} label={`Mark ${u.title} as seen`} title="Mark as seen" onClick={() => void seen([u], `Marked “${u.title}” as seen.`)} />
+              <span class="row-acts rl-done"><Button size="sm" kind="ghost" icon="check" label={`Mark ${u.title} as seen`} title="Mark as seen" onClick={() => void seen([u], `Marked “${u.title}” as seen.`)}><span class="rl-word">Mark as seen</span></Button></span>
+              {(u.goesOn || hasMore(u)) && <span class="row-acts rl-done"><IconButton icon="more" size={13} label={`More for ${u.title}`} haspopup="menu" expanded={menu?.id === u.id} onClick={(e) => { const opener = e.currentTarget as HTMLElement; setMenu(menu?.id === u.id ? null : { id: u.id, ...anchorBelow(opener, ROW_MENU_WIDTH), opener }); }} /></span>}
               {u.posts && u.posts.n > 1 && <Posts u={u} onOpen={onOpen} />}
             </li>
           ))}
         </ul>
+      )}
+      {menu && menuRow && (
+        <Popup x={menu.x} y={menu.y} width={ROW_MENU_WIDTH} label="Page actions" onClose={closeMenu}>
+          {hasMore(menuRow) && <MenuItem icon="history" onClick={() => { closeMenu(); void openWatchHistory(menuRow.id); }}>{HISTORY_LABEL}</MenuItem>}
+          {menuRow.goesOn && <MenuItem icon="bell" check={menuRow.rightAway} onClick={() => { closeMenu(); void run(() => setRightAway(menuRow.id, !menuRow.rightAway), "Couldn’t save that. Try again."); }}>Tell me right away</MenuItem>}
+        </Popup>
       )}
       <Times onSave={(p) => run(() => saveUpdatePrefs(p), "Couldn’t save the time. Try again.")} onPhone={(on) => run(() => saveOnPhone(on), "Couldn’t save that. Try again.")} />
     </div></div>

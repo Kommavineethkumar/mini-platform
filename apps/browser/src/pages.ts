@@ -2696,7 +2696,8 @@ export async function control(tabId: string, op: "back" | "forward" | "reload" |
     setPage(tabId, { loading: false });
   }
   else if (w) { if (op === "back") w.history.back(); else w.history.forward(); }
-  else throw new MiniApiError("unsupported_role", "Back and forward need the Mini desktop app. This preview can't control other sites.");
+  // A page of the Browser itself with nothing before it: Back has nowhere to go, and that is no problem to tell of.
+  else if (!tab || isWebUrl(tab.url)) throw new MiniApiError("unsupported_role", "Back and forward need the Mini desktop app. This preview can't control other sites.");
 }
 
 export async function setZoom(tabId: string, factor: number) {
