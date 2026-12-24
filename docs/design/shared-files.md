@@ -9,7 +9,7 @@ Files, Labs switch `labsShelf` ("Labs: Shared files"), off by default. Code: `ap
 - The folder's More menu has **Shared files** (with "2 new" or the count). A search in Files says when shared files match too.
 - One shared file shows its preview, who shared it and why, and **Discuss** (see "Gathering around a file"). **Save a copy** puts it in the open folder under a free
   name, with Undo. The sharer gets **Update shared copy…** once their own file differs. The sharer, and an owner or admin (a manager in
-  a project), get **Stop sharing…**, which asks first.
+  a project), get **Stop sharing…** in the file's ⋯, which asks first.
 - **Ask for a file…** and **Share with \<workspace\>…** for several picked files: see the two sections below.
 - Marks: "New" and "Updated" for what somebody else shared or changed since the person last opened it (see "New since you looked"), and
   "Updated since you saved a copy".
@@ -45,7 +45,8 @@ shows who else has it open, its discussion with @mentions and "Hand to a teammat
 - A request is new until it was on screen once; its mark stays until Shared files closes.
 - The folder's More button has a dot while there is any, with "2 new shared files" in its tooltip; the menu row counts them. Its name
   stays "More". The marks are words with a dot, and what arrives while the list is open is read out.
-- Kept in this app's own storage on the device, per workspace, and never sent. It reads the two lists that are open anyway.
+- What is new to a person is kept in this app's own storage on the device, per workspace, and never sent. (That they opened a file is
+  told: "Who has opened it".) It reads the two lists that are open anyway.
 
 ## Ask for a file
 
@@ -146,6 +147,66 @@ Teammates' words come back marked as content (`untrusted`). With the switch off 
 **What changed.** `mini.shared.did` after the person shared a file that is now open, updated it, brought a version back, or answered a
 request: "updated the file", never a name or a word of it. Not for a teammate's change, an agent, or when nothing differed.
 
+## Groups
+
+Forty shared files are one long row. A group ("Press kit") gathers some of them under a heading.
+
+**On screen**
+
+- *Putting a file there.* An open file's ⋯ has **Move to a group…**: pick one, or **New group…** and type a name, or **No group**. The
+  same choice, **Group (optional)**, stands in the share dialogs, also for several files, and stays while the dialog is open. The ⋯ also
+  holds **Stop sharing…**, so the buttons beside it are what people do with the file.
+- *The list.* Files with no group first, then the groups by name, each a heading with its count that folds. A folded one says when
+  something new is in it. Folding is this device's own. A file that is opened from a link, or that the person just moved, unfolds its group.
+- *The heading's ⋯* has **Rename group…** and **Take the group apart**, which leaves the files shared and has Undo.
+- *The filter* finds by group name too, and shows what it finds unfolded.
+- *Nothing in a group:* the list is as it was. *Offline:* the groups are there, changing them waits. *Who may only look* sees them and
+  can fold them. *An older Files* shows the same files in one list.
+
+**Data.** An older Files refuses an entry of `shelf` with a field it does not know, so groups have a room of their own, `shelf-groups`:
+one entry per group, `{ v: 1, kind: "group", id, name }`, and one per file in one, `{ v: 1, kind: "in", id: <share>, group }`. It is
+opened with Shared files or a share dialog, never before.
+
+- **A name stands in one place,** so a rename is one write whatever is in the group. Two people who rename at once end with the later name,
+  two who move the same file with the later group, and a file that is moved into a group while somebody takes it apart is in none. Every
+  write is made at the exact revision and tried again on top of the newer one, so everybody sees the same.
+- **Two groups with one name are shown as one** (upper and lower case do not count): two people may start "Press kit" at the same moment.
+  Renaming or taking it apart does it to both. So does renaming a group to the name of another: they become one, and the dialog says so.
+- **A group exists only while a file is in it.** An empty one is not shown and not offered. Who opens Shared files clears what is left of
+  one after ten minutes, and the entries of files that are no longer shared.
+- Anyone who can share can group: it is the team's list, and no file is lost by it. Teammates are not told who did it.
+- *Room:* 2,000 entries are 2,000 files and groups together. When it is full, the file is shared all the same and the person is told
+  that it is in no group.
+
+## Who has opened it
+
+The person who shared a file wants to know whether anyone has looked.
+
+**On screen**
+
+- Under an open file: **Opened by Ben and Priya**, for everybody who can see it. A press shows when: "Ben, 10:42". From four people on it
+  says "Opened by Ben, Priya and 3 others".
+- **Nobody has opened it yet** is only for the person who shared it.
+- *After an update* it starts again: "Nobody has opened this version yet. Opened before the last update by Priya"
+- *Told before.* On top of Shared files: "Teammates see which shared files you open. A file counts as opened after 2 seconds, or when you save
+  a copy." It stays until **Got it** is pressed, once in each team on this device, and nothing is noted before it was on screen.
+- *Not shown* are people who may only look (the Portal takes no write from them), an older Mini, and what was opened before this was
+  there. The list says so behind the press, because "nobody" would be too strong a word without it.
+
+**What counts.** The preview of the version in use was in front for 2 seconds with the page visible, or a copy of it was saved. Not a file in
+the list, not an earlier version, not an agent that reads, and never the person who shared it. The first time for each version is kept,
+not how often or how long. Offline nothing is noted, also not later.
+
+**Data.** The room `shelf-opened-<id>`, one per shared file and one entry per person: `{ v: 1, by: { id, name }, version, at }` under their
+own account id. An entry counts only when that account wrote it, and only for a version there has been.
+
+- *Why a room for each file.* 200 files × 20 people are 4,000 entries and one room holds 2,000. With its own room a file has as many
+  entries as people opened it (about 150 bytes each), nobody writes over anybody else's, and only the open file's is read. The cost: the
+  list itself does not say who opened what.
+- *An update* writes nothing here: an entry from an earlier version is what "before the last update" is made of.
+- *Cleared with the file.* **Stop sharing** clears it. If an older Files did that, every Mini that wrote there noted the room and clears it
+  the next time it opens the list, after ten minutes.
+
 ## Data
 
 | Room | Entries |
@@ -154,6 +215,8 @@ request: "updated the file", never a name or a word of it. Not for a teammate's 
 | `shelf-copy-<copy>` | one version's bytes: `p0000…`, each `{ d: <up to 30,000 base64 characters> }` |
 | `shelf-talk-<id>` | one per comment: `id, text, by, at` |
 | `shelf-versions` | one per updated share, see "What changed" |
+| `shelf-groups` | one per group and one per file in a group, see "Groups" |
+| `shelf-opened-<id>` | one per person who opened the file, see "Who has opened it" |
 | `shelf-asks` | one per request: `kind: "ask", id, what, by, at, due?, to?`; one per answer: `kind: "answer", id, ask, by, at` |
 
 Each version has a room of its own. A 2 MB file is 2.8 MB as base64 and a room holds 4 MB, so an old and a new version do not fit in one.
@@ -163,7 +226,7 @@ answer has the id of the file it names, and counts only when the same person wro
 
 - **Share:** bytes first, each piece confirmed by the portal, then the entry in `shelf`.
 - **Update:** the new version's bytes, then the entry at its exact revision (`writeNow`), see "What changed". The version before stays.
-- **Stop:** the entry goes first, then the bytes and the comments, and its answer to a request.
+- **Stop:** the entry goes first, then the bytes, the comments and who opened it, its place in a group and its answer to a request.
 - **Answer:** the file is shared first, then the answer is written. An answer whose request or file is gone is cleared by its writer's
   Files after ten minutes, and by anyone's after a week.
 - **Half-finished work:** the room's name is noted on the device before the first byte is sent, and cleared when Files next opens the
@@ -178,11 +241,12 @@ the words). Words that were sent have no local file, so the device notes none fo
 
 ## Limits
 
-2 MB a file; 200 characters of why; 2,000 characters a comment and 1,000 comments a file; up to 2,000 files on the list.
+2 MB a file; 60 characters of a group's name; 200 characters of why; 2,000 characters a comment and 1,000 comments a file; up to 2,000 files on the list.
 
 ## Privacy and trust
 
 - What Mini is told about an open file is its share's id and name, which the workspace already sees.
+- That a person opened a file is told to those who can see the file, after the line that says so was on screen. See "Who has opened it".
 - Which app words came from, and the way back to them, is shown to the person who sent them and never written to a room.
 - Nothing about a file goes into a room before **Share file** is pressed. The folder is never sent, and the path behind a share stays in
   this device's storage.
@@ -212,7 +276,9 @@ the words). Words that were sent have no local file, so the device notes none fo
   Both refuse to replace a file.
 - A request reaches people only when they open Files. A request taken back while someone was sharing for it leaves a shared file whose Why
   still names the request.
-- No folders, no more than one version to go back to, no notice outside Files when something is shared.
+- Groups don't nest, and a file is in one at most. An agent and Mini's search do not know them, and neither does "shared files match too"
+  under a search in Files: the filter in Shared files does.
+- No more than one version to go back to, no notice outside Files when something is shared.
 - Replacing a saved copy writes over it: Mini has no "replace only if unchanged" for files. It is read and checked just before. Undo
   lasts while the file is open in Shared files.
 - A copy saved before this was built, or on another device, is not known here: it is compared with the version before, and there is no

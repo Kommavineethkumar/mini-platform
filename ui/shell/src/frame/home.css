@@ -13,7 +13,7 @@
 .home:has(.home-main .home-sec)::before { flex: 0 1 10%; }
 .home-col { position: relative; box-sizing: border-box; flex: none; width: min(100%, 720px); padding: var(--sp-8) var(--sp-6); display: flex; flex-direction: column; gap: var(--sp-6); color: var(--ink); }
 
-.home-main, .home-side { display: flex; flex-direction: column; gap: var(--sp-6); min-width: 0; }
+.home-main, .home-side, .home-ahead { display: flex; flex-direction: column; gap: var(--sp-6); min-width: 0; }
 .home-main:not(:has(.home-sec)), .home-side:empty { display: none; }
 
 /* Greeting */
@@ -28,7 +28,8 @@
 .home-ask:focus-within { box-shadow: 0 0 0 var(--bw-strong) var(--focus-ring); }
 .home-ask-icon { align-self: flex-start; display: inline-flex; align-items: center; flex: none; height: calc(var(--sp-12) - 2 * var(--sp-15)); }
 .home-ask-input { flex: 1; min-width: 0; box-sizing: border-box; max-height: calc(var(--sp-12) * 3); margin: 0; padding: calc((var(--sp-12) - 2 * var(--sp-15) - 1lh) / 2) 0; resize: none; overflow: auto; font-family: inherit; line-height: var(--lh); border: 0; outline: none; background: transparent; color: var(--ink); font-size: max(var(--fs-lead), var(--field-fs)); }
-.home-ask-input::placeholder { color: var(--muted); opacity: 1; }
+/* One line in a narrow pane too: the field is one line high until something is typed, so a second line of it would be cut in half. */
+.home-ask-input::placeholder { overflow: hidden; color: var(--muted); opacity: 1; white-space: nowrap; text-overflow: ellipsis; }
 .home-ask .btn.home-ask-go { flex: none; min-height: var(--hit); margin-block: max(0px, calc((var(--sp-12) - 2 * var(--sp-15) - var(--hit)) / 2)); padding-inline: var(--sp-35); border-radius: var(--r-md); }
 
 /* Sections and rows */
@@ -126,10 +127,10 @@
 }
 /* Compact density, for a mouse: the same page, closer. */
 :root[data-density="compact"][data-pointer="fine"] .home-row { padding-block: var(--sp-1); }
-:root[data-density="compact"][data-pointer="fine"] :is(.home-col, .home-main, .home-side) { gap: var(--sp-5); }
+:root[data-density="compact"][data-pointer="fine"] :is(.home-col, .home-main, .home-side, .home-ahead) { gap: var(--sp-5); }
 @container home (max-width: 460px) {
   .home-col { padding: var(--sp-5) var(--sp-4); }
-  .home-col, .home-main, .home-side { gap: var(--sp-5); }
+  .home-col, .home-main, .home-side, .home-ahead { gap: var(--sp-5); }
   .home-head { flex-direction: column; align-items: flex-start; gap: var(--sp-05); }
 }
 
