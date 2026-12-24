@@ -22,6 +22,7 @@ vi.mock("@mini/sdk", () => ({ mini: {
     commit: call("commit", (h, o: { repo?: string; paths?: string[]; message?: string }) => { h.run("commit", "-qm", o.message ?? "", "--", ...(o.paths ?? [])); return { short: "x" }; }),
   },
   fs: {
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: the host's own placeholder
     list: async (p: string) => readdirSync(join(top.dir, p.replace("${workspace}", "")), { withFileTypes: true }).map((e) => ({ name: e.name, kind: e.isDirectory() ? "dir" : "file" })),
     stat: (p: string) => top.fs.stat(p),
   },

@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { FolderStat } from "@mini/kit/src/workspacePath";
+import { type FolderStat, WORKSPACE } from "@mini/kit/src/workspacePath";
 import { placeElsewhere } from "../src/linkPlace";
 
 const TOP = "/home/pat/shop", FILES = new Set([`${TOP}/web/src/cart.ts`]);
 const stat: FolderStat = async (p) => {
-  const full = p.replace("${workspace}", TOP);
+  const full = p.replace(WORKSPACE, TOP);
   if (full !== TOP && !full.startsWith(`${TOP}/`)) throw new Error("outside");
   return full === TOP ? { exists: true, kind: "dir", name: "shop" } : { exists: FILES.has(full), kind: "file" };
 };

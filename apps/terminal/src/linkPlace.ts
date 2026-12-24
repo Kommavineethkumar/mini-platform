@@ -11,7 +11,7 @@ export async function placeElsewhere(printed: PrintedPlace, full: string, cwd: s
   if (!printed.line || !cwd || isFullPath(printed.path) || /^(?:~|\.\.?[\\/])/.test(printed.path)) return null;
   try {
     const st = await stat(full);
-    if (!st || st.exists !== false || (await insideWorkspace(cwd, stat)) === null) return null;
+    if (st?.exists !== false || (await insideWorkspace(cwd, stat)) === null) return null;
   } catch { return null; }
   return { intent: "open.places", data: { text: `${printed.path}:${printed.line}${printed.col ? `:${printed.col}` : ""}`, cwd } };
 }
