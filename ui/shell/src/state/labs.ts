@@ -295,7 +295,7 @@ export type LabId =
   | "followup"
   | "notetables"
   | "asknotes" | "notetemplates" | "keptlists" | "notepictures"
-  | "picknotes" | "tidytags" | "noteparts" | "noteformat" | "movepart" | "comparefiles"
+  | "picknotes" | "tidytags" | "noteparts" | "noteformat" | "movepart" | "reword" | "comparefiles"
   | "foldernote"
   | "tidyfolder"
   | "filenames"
@@ -2031,6 +2031,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Choose words in a note, or be in a list item or a section, and send them to another note, at its end or under one of its headings. You see exactly what goes, a link can stay in their place, and one Undo puts both notes back. In the preview, rest on a link for a short look at the note behind it.",
     get where() { return `Open note: choose some words, then "Move to…", or ${formatShortcut("Mod+Shift+J")}; also under More`; },
     switch: { kind: "app", app: NOTES_APP, key: "labsMovePart" },
+  },
+  {
+    id: "reword",
+    name: "Reword what you choose",
+    sentence: "Choose some words in a note and have your model fix the spelling, make them shorter, clearer or friendlier, or change them the way you say. You see what goes and what comes, word by word, and nothing changes until you take it. Only the words you chose are sent.",
+    where: "Open note: choose some words, then \"Reword\"",
+    switch: { kind: "app", app: NOTES_APP, key: "labsReword" },
   },
   {
     id: "filepreviews",

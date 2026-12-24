@@ -42,6 +42,8 @@ function askedBy(e: KeyboardEvent): Does | null {
   return letter === "b" ? { mark: "bold" } : letter === "i" ? { mark: "italic" } : letter === "u" ? "link" : null;
 }
 
+/** A button of another feature for the chosen words, after the bar's own. */
+export interface MoreButton { label: string; icon: string; key?: string; onPress: () => void }
 export interface FormatBarProps {
   taRef: Ref<HTMLTextAreaElement | null>;
   /** The note's text: a change that came from somewhere else than typing moves the words too. */
@@ -52,11 +54,12 @@ export interface FormatBarProps {
   blocked: boolean;
   /** "Move words to another note" (labs, move/): its button stands in this bar, so there is one bar. Absent: not offered. */
   move?: MoveButton;
+  more?: readonly MoreButton[];
 }
 interface Asking { from: number; to: number; /** The words the link will be on. */ on: { from: number; to: number }; value: string; start: string; linked: boolean }
 interface Place { left: number; top: number; over: boolean }
 
-export function FormatBar({ taRef, text, notes, noteId, blocked, move }: FormatBarProps) {
+export function FormatBar({ taRef, text, notes, noteId, blocked, move, more }: FormatBarProps) {
   const [asking, setAsking] = useState<Asking | null>(null);
   const [menu, setMenu] = useState<{ of: "turn" | "more"; x: number; y: number; up: boolean } | null>(null);
   /** The bar with "Move to…" is wider than the text: what is used least waits behind More. */
@@ -274,6 +277,8 @@ export function FormatBar({ taRef, text, notes, noteId, blocked, move }: FormatB
                 )}
                 {folded ? <Button size="sm" kind="ghost" class="format-mark" label="More" haspopup="menu" expanded={menu?.of === "more"} onClick={(e) => openMenu(e, "more")}><Icon name="more" size={14} /></Button>
                   : moveButton && <><span class="format-rule" aria-hidden="true" />{moveButton}</>}
+                {!!more?.length && <span class="format-rule" aria-hidden="true" />}
+                {more?.map((m) => <Button key={m.label} size="sm" kind="ghost" class="format-more" title={named(m.label, m.key)} onClick={m.onPress}><Icon name={m.icon} size={14} />{m.label}</Button>)}
               </>
             )}
           </div>

@@ -350,6 +350,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   noteparts: "Put a long note in order by its headings, or make one part its own note.",
   noteformat: "Make words bold, a link, a list or a heading without typing marks.",
   movepart: "Send chosen words or a list item to another note, with one Undo.",
+  reword: "Fix the spelling of chosen words, or make them shorter, clearer or friendlier.",
   // Files
   comparefiles: "See which of two files is newer and what differs between them.",
   foldernote: "Shows a folder's README beside its files, or offers to start one.",
