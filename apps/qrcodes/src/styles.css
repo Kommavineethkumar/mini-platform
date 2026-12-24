@@ -19,6 +19,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .qr-light { fill: white; } /* style-ok: a camera needs black on white in every theme */
 .qr-dark { fill: black; } /* style-ok: a camera needs black on white in every theme */
 .qr-empty { display: grid; place-items: center; padding: var(--sp-5); border: 1px dashed var(--hair); color: var(--muted); text-align: center; overflow-wrap: anywhere; }
+/* In a narrow pane the saved codes stand under this: an empty square would push them out of sight. */
+@container (max-width: 560px) { .qr-empty { aspect-ratio: auto; } }
 .qr-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); }
 .qr-out > .qr-acts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); width: 100%; max-width: 300px; }
 .qr-out > .qr-acts > :last-child:nth-child(odd) { grid-column: 1 / -1; }

@@ -172,9 +172,9 @@ export interface CodeRow { id: string; name: string; kind: Kind; detail: string 
 
 export function newCode(id: string, name: unknown, kind: Kind, given: Fields, made: number): Code {
   contentOf(kind, given);
-  const fields = fieldsFor(kind, given), given_ = typeof name === "string" ? line(name) : "";
-  if ([...given_].length > NAME_MAX) throw problem(`Use a name of at most ${NAME_MAX} characters.`);
-  return { v: 1, id, name: given_ || nameFor(kind, fields), kind, fields, made };
+  const fields = fieldsFor(kind, given), chosen = typeof name === "string" ? line(name) : "";
+  if ([...chosen].length > NAME_MAX) throw problem(`Use a name of at most ${NAME_MAX} characters.`);
+  return { v: 1, id, name: chosen || nameFor(kind, fields), kind, fields, made };
 }
 
 /** A stored value as a code, or null when it is none, or one that can not be drawn any more. */
