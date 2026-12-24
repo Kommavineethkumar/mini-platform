@@ -39,6 +39,9 @@ import { HoldMoveSaid, useHoldMove, useHoldMoveLab } from "./HoldCarry";
 import { useLaneLife, useLaneLifeLab } from "./LaneLifeWatch";
 import { ThumbDock, useThumbReachLab } from "./ThumbDock";
 import { NoticeSlot, UndoNotice, useUndo } from "./undo";
+import { undoTogetherLab } from "./history";
+import { useHistory } from "./useHistory";
+import { HISTORY_TITLE, HistoryPanel } from "./ChangesPanel";
 import { appCardTimes, onSessionTold, refreshedAppCards } from "./sessionInStep";
 import { focusLost, useKeepFocus } from "./keepFocus";
 import { useFlipSettled } from "./flipSettled";
@@ -2378,6 +2381,16 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   /** A card the keyboard goes with once its lane is on screen: one just moved, if nothing else has taken the keyboard, or
    *  one moved back by Undo (`sure`), which takes it from wherever the notice left it. */
   const followFocus = useRef<{ id: string; sure?: boolean } | null>(null);
+  // Undo together (Labs; history.ts): Ctrl+Z takes back your own last step without wiping anyone else's later change,
+  // the Changes panel lists what everyone did while you were here, and a removed card can be put back by anyone.
+  const [undoTogether, setUndoTogether] = useState(() => { try { return undoTogetherLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  useEffect(() => { try { return mini.on("settings", (s) => setUndoTogether(undoTogetherLab(s))); } catch { return undefined; } }, []);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const laneTitle = useCallback((lane: string) => laneOptions.find((o) => o.value === lane)?.label ?? lane, [laneOptions]);
+  const history = useHistory({
+    room, on: undoTogether, me, entries: rs.entries, quiet: roundLive, laneTitle,
+    onSay: (text) => { setSaid(""); setTimeout(() => setSaid(text), 0); }, onUndone: dropUndo,
+  });
   const laneTitles = useRef(laneOptions);
   laneTitles.current = laneOptions;
   // A vote pressed with none left says why near the cards, and once to a screen reader; the line goes quiet again.
@@ -3310,6 +3323,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             : <MenuItem icon="edit" onClick={showMenuView("round")}><span ref={roundRow}>Writing round</span></MenuItem>)}
           {helperOn && !rs.readOnly && !helper && <MenuItem icon="wand" agent onClick={() => { setMenu(null); inviteHelper(); }}>Invite the helper</MenuItem>}
           <TogetherMenuRow kind={kind} onPick={() => setMenu(null)} />
+          {history.on && <MenuItem icon="history" sub={history.shelf.length > 0 ? `${history.shelf.length} removed` : undefined} onClick={() => { setMenu(null); setHistoryOpen(true); }}>{HISTORY_TITLE}</MenuItem>}
           <MenuItem icon="keyboard" shortcut="?" onClick={() => { setMenu(null); setTimeout(openKeys, 0); }}>{SHORTCUTS_TITLE}</MenuItem>
           {sortable && <MenuSep />}
           {sortable && ORDERS.map((o) => (
@@ -3326,6 +3340,12 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       <DoorKnocks door={door} onSaid={setSaid} />
       <DoorScreen door={door} guest={!!room && isGuest(room.scope)} onBack={onBack} />
       {keysOpen && <KeyboardSheet groups={SESSION_SHORTCUTS} readonly={rs.readOnly} onClose={() => setKeysOpen(false)} />}
+      {history.on && historyOpen && (
+        <HistoryPanel changes={history.changes} shelf={history.shelf} undone={history.undone} steps={history.steps}
+          canUndo={history.canUndo} canRedo={history.canRedo} readonly={rs.readOnly} said={history.said} laneTitle={laneTitle} textOf={history.textOf}
+          onUndo={() => void history.undo()} onRedo={() => void history.redo()} onUndoStep={(s) => void history.undoStep(s)}
+          onPutBack={(s) => void history.putBack(s)} onClose={() => setHistoryOpen(false)} />
+      )}
 
       {/* One message at a time: a room that failed to open says so before anything else, then a failed action or a
           card draft to review, then being offline, then a quiet confirmation. The room offers no retry, so no Try again.
