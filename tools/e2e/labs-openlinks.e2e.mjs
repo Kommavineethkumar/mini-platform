@@ -76,6 +76,10 @@ try {
     assert.deepEqual(group.map((x) => !!x.sleeping), [false, true, true, true, true, true, true]);
     await until("the toast", () => viewOf(BROWSER).getByText("Opened 7 pages in Trip plan. The “…” menu takes you back.").isVisible());
     await snap(page, "2-group-light");
+    await page.setViewportSize({ width: 352, height: 780 });
+    await until("a narrow pane", async () => (await viewOf(BROWSER).evaluate(() => innerWidth)) <= 345);
+    await snap(page, "2a-group-narrow");
+    await page.setViewportSize({ width: 1280, height: 920 });
     // The sidebar's list of tabs has no heading for a group, so a tab's own menu has the way back too.
     await bar.getByText("Boat hire", { exact: true }).first().click({ button: "right" });
     await page.getByRole("menuitem", { name: "More…" }).click();
@@ -125,8 +129,7 @@ try {
     await page.emulateMedia({ colorScheme: "dark" });
     await page.getByRole("toolbar", { name: "Page", exact: true }).getByRole("button", { name: "More", exact: true }).click();
     const back = page.getByRole("menuitem", { name: "Back to Trip plan" });
-    await until("the row", async () => { if (await back.count()) return true; const more = page.getByRole("menuitem", { name: /^More…$/ }); if (await more.count()) await more.first().click(); return false; });
-    await back.scrollIntoViewIfNeeded();
+    await back.waitFor(); // in sight at once, not behind "More…": the first message says that this menu takes you back
     await snap(page, "6-page-menu-dark");
     await page.keyboard.press("Escape");
     await heading("Trip plan").click({ button: "right" });

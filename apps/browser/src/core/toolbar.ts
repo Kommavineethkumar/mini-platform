@@ -148,6 +148,7 @@ const MENU_OPEN_SYSTEM: ToolbarMenuEntry = { id: "menu:openSystem", label: "Open
 const MENU_POP_ELEMENT: ToolbarMenuEntry = { id: "menu:popElement", label: "Pop out part of page…", icon: "pip" };
 /** "Back to Trip plan" (Labs, Open links together). */
 export const GROUP_BACK_ITEM = "menu:groupBack";
+const MENU_SEP_BACK: ToolbarMenuEntry = { id: "sBack", kind: "sep" };
 const MENU_COMPARE: ToolbarMenuEntry = { id: "menu:compare", label: "Compare pages…", icon: "columns" };
 const MENU_CARD_PARTS: ToolbarMenuEntry = { id: "menu:cardParts", label: "Make a live card from parts of this page…", icon: "plus" };
 const MENU_LIVE_CARD: ToolbarMenuEntry = { id: "menu:liveCard", label: "Live card for this site…", icon: "eye" };
@@ -255,14 +256,16 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
 
 export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   // The daily rows come first, in the same order as the Browser's own More menu; the rest follow after a separator.
+  // The way back of a group opened from another app leads them: Mini's top bar puts its own rows before these, and only about one
+  // of these shows before "More…".
   const m: ToolbarMenuEntry[] = [
+    ...(i.groupBack ? [{ id: GROUP_BACK_ITEM, label: i.groupBack, icon: "left" }, MENU_SEP_BACK] : []),
     MENU_NEW_PRIVATE,
     MENU_HISTORY,
     MENU_BOOKMARKS,
     MENU_READ_LATER,
     MENU_SEP_2,
   ];
-  if (i.groupBack) m.push({ id: GROUP_BACK_ITEM, label: i.groupBack, icon: "left" });
   if (i.web) m.push({ id: "zoom", kind: "zoom", label: "Zoom", sub: `${Math.round(i.zoom * 100)}%` });
   m.push(MENU_FIND);
   if (i.web && i.translate) m.push(MENU_TRANSLATE);

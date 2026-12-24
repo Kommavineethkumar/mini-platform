@@ -84,7 +84,7 @@ describe("the menus", () => {
     if (one) expect(tabActions(one, s).some((a) => a.id === GROUP_BACK_ACTION)).toBe(false);
   });
   it("add one row to the page menu, only with words for it", () => {
-    const menu = (groupBack?: string) => toolbarMenu({ url: "https://a.example/", web: true, zoom: 1, snoozed: [], closedCount: 0, groupBack } as unknown as ToolbarInput).filter((m) => m.id === "menu:groupBack");
+    const menu = (groupBack?: string) => toolbarMenu({ url: "https://a.example/", web: true, zoom: 1, snoozed: [], closedCount: 0, groupBack } as unknown as ToolbarInput).filter((m, at) => m.id === "menu:groupBack" && at === 0); // first, so it is in sight before "More…"
     expect(menu()).toEqual([]);
     expect(menu("Back to Trip plan")).toEqual([{ id: "menu:groupBack", label: "Back to Trip plan", icon: "left" }]);
   });

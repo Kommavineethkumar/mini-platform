@@ -8,7 +8,7 @@ Labs switch: **Open links together** (core setting `labs.openlinks`, off by defa
 
 - **Notes:** "Open 8 links together" in the More menu of a saved note with two links or more.
 - **Schedule:** "Open 3 links together" in an event with two links or more in its notes. A single link, the Join link and an event not saved yet work as before.
-- **Browser:** the first page is in front and the others are asleep until visited. A short message says how many opened, with Undo; for a new group it also says that the “…” menu takes you back. "Back to Trip plan" is in the group's menu, in a tab's own menu (the plain list of tabs has no group headings), in the "…" menu and in the command bar.
+- **Browser:** the first page is in front and the others are asleep until visited. A short message says how many opened, with Undo; for a new group it also says that the “…” menu takes you back. "Back to Trip plan" is in the group's menu, in a tab's own menu (the plain list of tabs has no group headings), in the "…" menu (in sight before "More…") and in the command bar.
 - **Again from the same note:** its group comes forward, with only the links it lacks. A page that sent you on to another address still counts as open. Tabs open elsewhere are left alone.
 - **More than 20 links:** the first 20 open and the message says how many were left out.
 - **The app is gone or turned off:** the way back says so in one sentence. The group stays.
