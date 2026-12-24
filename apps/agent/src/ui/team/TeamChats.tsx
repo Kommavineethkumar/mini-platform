@@ -5,11 +5,13 @@ import { NO_SHARED_INFO, type SharedInfo } from "@mini/types/sharedItem";
 import { memo } from "preact/compat";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { shareWords } from "../../core/team/jobs";
-import { FILTER_FROM, filterChats, messages, type SharedChat, type SharedTurn } from "../../core/team/shared";
+import { FILTER_FROM, filterChats, messages, type SharedChat, type SharedCopy, type SharedTurn } from "../../core/team/shared";
 import type { Controller } from "../controller";
+import { messageBox } from "../keyFocus";
 import { Markdown } from "../markdown";
 import type { DoorState } from "./door";
 import { ShareChat } from "./ShareChat";
+import { Stands } from "./Stands";
 import { type OwnState, type TeamHost, useTeamChats } from "./useTeamChats";
 import "./team.css";
 
@@ -140,7 +142,7 @@ function Page({ c, host, pick, onPick, onOpenChat, onUpdate }: { c: Controller; 
   </div>;
 }
 
-type Opened = { kind: "reading" } | { kind: "ready"; turns: SharedTurn[] } | { kind: "failed"; message: string };
+type Opened = { kind: "reading" } | { kind: "ready"; copy: SharedCopy } | { kind: "failed"; message: string };
 
 function Reader({ c, host, chat, now, back, onUpdate, onOpenChat }: { c: Controller; host: TeamHost; chat: SharedChat; now: number; back?: (() => void) | undefined; onUpdate: (chatId: string) => void; onOpenChat: (id?: string) => void }) {
   const [opened, setOpened] = useState<Opened>({ kind: "reading" });
@@ -159,7 +161,7 @@ function Reader({ c, host, chat, now, back, onUpdate, onOpenChat }: { c: Control
     const stop = new AbortController();
     // An update is read behind what is on screen, so a reader never loses their place to a spinner.
     setOpened((now) => now.kind === "ready" ? now : { kind: "reading" });
-    host.read(chat, stop.signal).then((turns) => { if (!stop.signal.aborted) setOpened({ kind: "ready", turns }); },
+    host.read(chat, stop.signal).then((copy) => { if (!stop.signal.aborted) setOpened({ kind: "ready", copy }); },
       (e) => { if (!stop.signal.aborted) setOpened({ kind: "failed", message: shareWords(e) }); });
     return () => stop.abort();
   }, [chat.copy, turn]);
@@ -183,6 +185,15 @@ function Reader({ c, host, chat, now, back, onUpdate, onOpenChat }: { c: Control
     finally { if (alive.current) setStopping(false); }
   };
 
+  // The words become a chip on a new chat of this person's own. Nothing goes back to the one who shared it.
+  const goOn = () => {
+    if (opened.kind !== "ready") return;
+    c.continueShared(chat, opened.copy);
+    onOpenChat();
+    // The page goes, and what they press next is a key.
+    requestAnimationFrame(() => messageBox()?.focus({ preventScroll: true }));
+  };
+
   const here = own?.kind === "here" ? own : undefined, fresh = here?.fresh ?? 0, may = !host.readOnly;
   return <>
     <header class="tc-title">
@@ -194,15 +205,20 @@ function Reader({ c, host, chat, now, back, onUpdate, onOpenChat }: { c: Control
     </header>
     {chat.note && <p class="tc-why">{chat.note}</p>}
     <div class="tc-acts">
+      {!mine && <Button size="sm" kind="primary" icon="plus" disabled={opened.kind !== "ready"} title="Your agent reads this chat. Nothing is sent until you write." onClick={goOn}>Continue in my own chat</Button>}
       {talk.available && <Button size="sm" icon="chat" onClick={() => c.mini.shared?.discuss?.()}>{talk.comments ? `Discuss (${talk.comments.toLocaleString("en-US")})` : "Discuss"}</Button>}
       {mine && here && <Button size="sm" onClick={() => onOpenChat(here.chat)}>Open my chat</Button>}
       {may && mine && here && <Button size="sm" kind={fresh ? "primary" : undefined} haspopup="dialog" disabled={!online || stopping} onClick={() => onUpdate(here.chat)}>Update…</Button>}
+      {may && mine && talk.available && <Button size="sm" haspopup="dialog" disabled={!online || stopping} onClick={() => c.mini.shared?.handOver?.()}>Hand over…</Button>}
       {may && host.mayStop(chat) && <Button size="sm" haspopup="dialog" disabled={!online || stopping} onClick={() => setAsking(true)}>{stopping ? "Stopping…" : "Stop sharing…"}</Button>}
     </div>
     {may && fresh > 0 && <p class="tc-note"><Icon name="info" size={13} /><span>Your chat has {fresh === 1 ? "1 newer message" : `${fresh.toLocaleString("en-US")} newer messages`}. Teammates see them once you update this.</span></p>}
     {may && mine && own?.kind === "gone" && <p class="tc-note"><Icon name="info" size={13} /><span>Your own chat is gone, so this copy can't be updated. Teammates can still read it.</span></p>}
     {error && <Banner tone="danger" role="alert" onDismiss={() => setError("")}>{error}</Banner>}
-    {opened.kind === "ready" ? <Turns turns={opened.turns} by={mine ? "You" : chat.by.name} />
+    {opened.kind === "ready" ? <>
+      {opened.copy.stands && <section class="tc-stood" aria-label="Where it stands"><h3>Where it stood {when(chat.updatedAt, now)}</h3><Stands items={opened.copy.stands} /></section>}
+      <Turns turns={opened.copy.turns} by={mine ? "You" : chat.by.name} />
+    </>
       : opened.kind === "reading" ? <div class="tc-wait" role="status"><Spinner /><p>Opening the chat…</p></div>
         : <EmptyPanel size="compact" kind="error" title="This chat can't be opened" body={opened.message} action={{ label: "Try again", icon: "refresh", onClick: () => setTurn((n) => n + 1) }} />}
     {asking && <Dialog title="Stop sharing this chat?" sub={chat.title} width={440} onClose={() => setAsking(false)}

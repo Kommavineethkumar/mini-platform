@@ -741,7 +741,18 @@ On a chat's own board, what the Agent is doing shows on its face: working, waiti
 - The Agent's own sub-agents are robots of plain paper. They stand on a card when their task names it, and are in the list under **Helpers** otherwise.
 - A helper that was at work when Mini closed says that it was interrupted. Put it on the card again.
 
-Memory is not there for a model whose size Mini does not know, nor helpers for Claude Code, Codex and other agents that Mini starts, which have their own.
+**Where it stops and asks you.** Point at the cable between two cards and a yellow dot shows on it. Press it, and a small barrier stands there: the Agent stops before the next card, says what it has done and what comes next, and waits for you. `Go on` lets it past, `End the task here` ends it, and an answer in your own words is done first while the barrier stays down. Press the barrier to take it off.
+
+- The flag in the row, **Where it stops and asks you**, lists every cable for the keyboard and for a finger.
+- Mini holds the Agent there too, when the Agent shows the next card as begun without asking, and before any step that cannot be undone while a barrier is down, such as a mail or a command. In Ask mode, Mini's own approval of such a step is that question, so a step you told Mini to always allow is not asked about again. Mini cannot know which card a step that can be undone belongs to, so such work may begin before the Agent asks.
+- What you answer counts at once: unless you say go, nothing else that the Agent had planned with that step runs.
+- A barrier stays with the chat until the Agent is let past it or you take it off. Put one down after a task has ended, and it holds the next task. A card that has already begun is too late to stop before. A chat keeps up to 12. One whose card is not on the board any more still holds, and is first in the list, to take off.
+- **Spending**, in the same place, shows about what the task has cost so far, and takes an amount in US dollars. The Agent stops before its next step once the task has cost that much, sub-agents and helpers included, and asks whether to go on. The step that reaches the amount is finished first, so the task can cost a little more than you set. The amount stays with the chat and counts each task from nothing.
+- When nobody can answer, nothing goes past a barrier or an amount.
+
+**Looking back.** Press **Look back** in the row to see the board as it was at an earlier moment, with what the Agent was doing then. Press `Try another way from here` and say what it should do differently. That starts a new chat with a board of its own: it knows what this chat knew at that moment and starts with the board as it was then. The first chat keeps its board and is paused at its next step. Files are not taken back: what the Agent changed after that moment stays changed. Moments are kept while the board is open, and one from before the Agent last compacted its memory can be looked at but not started from.
+
+Memory is not there for a model whose size Mini does not know, nor spending for one whose price it does not know: an amount set earlier does not hold there, and the chat says so. Helpers, stop points and an amount are not there for Claude Code, Codex and other agents that Mini starts. Mini asks before the Agent hands a part of the work to one of those while a barrier is down.
 
 A shared board has none of this: only the person who started a task can run it. On a shared board, change a card instead.
 
