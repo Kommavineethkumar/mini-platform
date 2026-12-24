@@ -232,7 +232,7 @@ export function useNewHere(needs: NewNeeds): NewHere {
     leave, any: count > 0,
     rows: [{ key: "newhere", label: "What is new here…", icon: "clock", disabled: !keep, onSelect: start }],
     panel: host && <NewPanel key={`${workspace}:${shown?.turn}`} host={host} />,
-    strip: news && line && <div class="fresh-strip"><p role="status"><i class="fresh-dot" aria-hidden="true" />{line}</p>
+    strip: news && line && <div class="fresh-strip"><p role="status"><i class="fresh-dot" aria-hidden="true" />{line.replace(/(\d) (?=\p{L})/gu, "$1\u00a0")}</p>
       <LinkButton onClick={start}>Show</LinkButton><IconButton icon="check" size={14} label="Mark all as seen" onClick={markSeen} /></div>,
     dot: (path) => marks.has(path) && <i class="fresh-dot" />,
     words: (path) => { const said = marks.get(path); return said && <span class="sr-only">, {said}</span>; },

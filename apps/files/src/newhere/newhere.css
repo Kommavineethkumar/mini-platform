@@ -1,6 +1,6 @@
 /* What is new here (Labs, labsNewHere). A dot on the icon says that something is new to the person; what differs from the last commit
    (Labs, labsGitMarks) is a word at the end of the row, so the two can stand in one row and are never taken for each other. */
-.fresh-dot { flex: none; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+.fresh-dot { flex: none; display: inline-block; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--accent); }
 .ficon:has(> .fresh-dot) { position: relative; }
 .ficon > .fresh-dot { position: absolute; top: -2px; inset-inline-end: -3px; box-shadow: 0 0 0 1.5px var(--side); /* style-ok: the ring that parts the dot from the icon under it */ }
 

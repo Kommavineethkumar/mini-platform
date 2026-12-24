@@ -31,7 +31,11 @@ export interface TidyNeeds {
 
 export const disk: TidyDisk = {
   // Files has no action that makes a folder. This is the same host call its copy action makes: one level, never replacing anything.
-  make: async (folder) => (await mini.cap<{ created?: boolean } | undefined>("host.fs", "mkdir", { path: `${WORKSPACE}/${requireSafePath(folder)}`, recursive: false }))?.created === true && (wrote(folder), true),
+  make: async (folder) => {
+    const made = (await mini.cap<{ created?: boolean } | undefined>("host.fs", "mkdir", { path: `${WORKSPACE}/${requireSafePath(folder)}`, recursive: false }))?.created === true;
+    if (made) wrote(folder);
+    return made;
+  },
   count: async (folder) => {
     const reply = await api.list(folder, true);
     if (!Array.isArray(reply?.entries)) throw new Error("Files could not read this folder.");

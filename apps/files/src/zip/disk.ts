@@ -32,7 +32,11 @@ export async function openZip(path: string): Promise<OpenZip> {
 export const packSteps: PackSteps = {
   list, read,
   names: async (folder) => (await mini.fs.list(at(folder))).map((entry) => entry.name),
-  folder: async (path) => (await mini.cap<{ created?: boolean }>("host.fs", "mkdir", { path: at(path), recursive: false }))?.created === true && (wrote(path), true),
+  folder: async (path) => {
+    const made = (await mini.cap<{ created?: boolean }>("host.fs", "mkdir", { path: at(path), recursive: false }))?.created === true;
+    if (made) wrote(path);
+    return made;
+  },
   create: async (path, bytes) => { await mini.cap("host.fs", "create", { path: at(path), content: base64(bytes), encoding: "base64" }); wrote(path); },
   append: async (path, bytes) => { await mini.cap("host.fs", "write", { path: at(path), content: base64(bytes), encoding: "base64", append: true }); wrote(path); },
   rename: async (from, to) => { await mini.cap("host.fs", "rename", { from: at(from), to: at(to) }); tellOwn({ did: "moved", from, to }); },

@@ -66,7 +66,7 @@ async function mount(tree: Tree = NOW_TREE, settings: Record<string, unknown> = 
 const rows = () => [...root.querySelectorAll<HTMLElement>('[aria-label="Files and folders"] .file-row')];
 const row = (name: string) => { const r = rows().find((x) => x.querySelector(".file-name")?.textContent === name); if (!r) throw new Error(`no row ${name}`); return r; };
 const marks = () => Object.fromEntries(rows().filter((r) => r.querySelector(".fresh-dot")).map((r) => [r.querySelector(".file-name")?.textContent, r.querySelector(".sr-only")?.textContent?.replace(/^, /, "")]));
-const strip = () => root.querySelector(".fresh-strip p")?.textContent?.trim();
+const strip = () => root.querySelector(".fresh-strip p")?.textContent?.trim().replace(/\u00a0/g, " ");
 const page = () => root.querySelector<HTMLElement>('section[aria-label="What is new here"]');
 const title = () => page()?.querySelector("h2")?.textContent;
 const button = (text: string, scope: ParentNode | null = page()) => [...(scope?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.textContent?.trim() === text || b.getAttribute("aria-label") === text) ?? null;
