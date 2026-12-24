@@ -10,6 +10,8 @@ html:root[data-phone-shell] { --hit: 44px; --hit-sm: 44px; --hit-lg: 48px; --ico
 .pane-switch.phone-strip .ph-btn { flex: 0 0 auto; min-width: 44px; min-height: 44px; padding: 0 var(--sp-15); display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-1); color: var(--ink); cursor: default; }
 .pane-switch.phone-strip .ph-btn:disabled { color: var(--faint); cursor: default; }
 .pane-switch.phone-strip .ph-btn:disabled:hover { background: transparent; }
+/* Right to left the previous pane is to the right, so its arrow points there (and the sidebar's picture is turned with it). */
+[dir="rtl"] .phone-strip .ph-btn:not(.ph-rooms) > svg { scale: -1 1; }
 .phone-strip .ph-tabs { flex: 1 1 auto; min-width: 0; display: flex; gap: var(--sp-05); overflow-x: auto; scrollbar-width: none; }
 .phone-strip .ph-tabs::-webkit-scrollbar { display: none; }
 /* The name on screen is whole and the others take what they need, up to a point: sharing the row evenly cut all of them ("Feed…"). */
