@@ -342,6 +342,8 @@ export class LiveSession {
   /** Nothing but spaces is selected, or the find bar made the selection: neither is worth asking the agent about. */
   private blankSelection = false;
   private foundSelection = false;
+  /** That selection is a match of what is in the find box now (not the last one found before "No results"). */
+  private litMatch = false;
   /** The document is listening for the end of a drag. */
   private upHeard = false;
   /** Labs, Drop files to paste paths: the cue shown while something is dragged over the pane. */
@@ -1008,11 +1010,12 @@ export class LiveSession {
   /** The scheme's colours. A match the find bar selected keeps its match colour: the grey of a selection without the keyboard hid which one is current. */
   private theme() {
     const t = schemeTheme(this.scheme, this.dark);
-    return this.foundSelection ? { ...t, selectionInactiveBackground: findColors(schemeIsDark(this.scheme, this.dark)).activeMatchBackground } : t;
+    return this.litMatch ? { ...t, selectionInactiveBackground: findColors(schemeIsDark(this.scheme, this.dark)).activeMatchBackground } : t;
   }
-  private setFound(on: boolean): void {
-    if (this.foundSelection === on) return;
+  private setFound(on: boolean, lit = on): void {
     this.foundSelection = on;
+    if (this.litMatch === lit) return;
+    this.litMatch = lit;
     this.term.options.theme = this.theme();
   }
   /** Read the colour tokens again: a theme pack rewrites `--term-bg`/`--term-ink` on the root without a theme change. */
@@ -1069,8 +1072,11 @@ export class LiveSession {
     const addon = this.search ?? await this.ensureSearch();
     if (!addon || this.disposed || generation !== this.findGeneration) return false;
     const so: ISearchOptions = { caseSensitive: opts.caseSensitive, regex: opts.regex, incremental, decorations: findColors(schemeIsDark(this.scheme, this.dark)) };
-    this.setFound(true);
-    try { return dir === 1 ? addon.findNext(term, so) : addon.findPrevious(term, so); } catch { return false; }
+    this.foundSelection = true;
+    let hit = false;
+    try { hit = dir === 1 ? addon.findNext(term, so) : addon.findPrevious(term, so); } catch { /* counted as no match */ }
+    this.setFound(true, hit);
+    return hit;
   }
   clearFind(): void { this.findGeneration++; this.setFound(false); this.search?.clearDecorations(); this.term.clearSelection(); }
 

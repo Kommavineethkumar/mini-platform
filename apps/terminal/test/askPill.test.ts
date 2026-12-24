@@ -171,6 +171,10 @@ describe("the pill in a live pane", () => {
     const t = await setup();
     await t.session.find("hello", { caseSensitive: false, regex: false });
     expect(t.session.term.getSelection()).toBe("hello");
+    const lit = t.session.term.options.theme?.selectionInactiveBackground;
+    // A query with no match leaves the last one selected, but no longer lit as the current match.
+    await t.session.find("zzz", { caseSensitive: false, regex: false });
+    expect(t.session.term.options.theme?.selectionInactiveBackground).not.toBe(lit);
     t.session.refreshAskPill();
     expect(t.pill()).toBeNull();
     t.pane.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
