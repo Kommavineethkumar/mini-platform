@@ -110,6 +110,11 @@ export async function startRealHost(binary, packageDir = resolve(here, "../../pa
       rmSync(dir, { recursive: true, force: true });
     },
     stop: end,
+    /** The process is gone at once, as in a crash or a power cut: nothing is written on the way out. `restart()` opens it again. */
+    crash: async () => {
+      const gone = new Promise((r) => proc.once("exit", r));
+      if (!exited()) { proc.kill("SIGKILL"); await gone; }
+    },
     restart: async () => {
       await end();
       if (!exited()) throw new Error(`restart refused: the previous mini serve (pid ${proc.pid}) is still running`);

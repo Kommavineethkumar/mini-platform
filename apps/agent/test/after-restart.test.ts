@@ -122,7 +122,7 @@ describe("the step a job was cut off in", () => {
     outcomes(back, { state: "unknown" });
     back.answerWith(() => ({ status: "answered", choiceId: "retry" }));
     const { run } = await resumeRun(back, runId);
-    expect(results(back)[0]).toMatchObject({ isError: true, content: expect.stringContaining("Look in Mail first (for example with mail__search__v1)") });
+    expect(results(back)[0]).toEqual({ type: "tool_result", toolUseId: "m1", content: expect.stringContaining("Look in Mail first (for example with mail__search__v1)") });
     expect(back.invocations.map((i) => [i.action, (i.input as { to?: string }).to])).toEqual([["mail.search.v1", undefined], ["mail.send.v1", "Ana@example.com"], ["mail.send.v1", "ben@example.com"]]);
     expect(back.asked.map((a) => a.q.prompt)).toEqual(["“mail.send.v1” (“Ana@example.com”) may already have happened: Mini closed while it was being done. Please check, then choose."]);
     expect(run.resume?.unsure ?? []).toEqual([]);

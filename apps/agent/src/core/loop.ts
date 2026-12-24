@@ -5346,7 +5346,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
             Object.assign(step, { status: "stopped", endedAt: step.endedAt ?? now(), error: "Cut off when Mini closed. The agent goes on with what is left." });
             if (!old) { run.steps.push(step); run.segments.push({ type: "step", stepId: step.id }); }
           }
-          return result(fenceReport("subagent_report", "What became of the work handed on.", helpers.text), true);
+          return result(fenceReport("subagent_report", "What became of the work handed on.", helpers.text));
         }
         const action = resolveTool(tools, use.name);
         if (!action || !pending.idempotencyKey || !p.callOutcome) return undefined;
@@ -5368,11 +5368,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           settled("error", `It failed before Mini closed${went.code ? ` (${went.code})` : ""}.`);
           return result(`This was tried before Mini closed and failed${went.code ? ` (${went.code})` : ""}. It may have partly happened: look before you call it again.`, true);
         }
+        // Not marked as failed: a provider's wire then tells the model that the action did not happen, and nobody knows that.
         const looks = lookers(action, actions);
         if (!looks.length) return undefined;
         unsure([{ action: action.id, title: cutTitle(use), input: use.input, at: pending.dispatchedAt ?? Date.now() }]);
         settled("error", "Mini closed while this was being done. The agent looks whether it happened.");
-        return result(lookFirst(cutTitle(use), action.appName || "the app", looks.map((a) => allTools.nameOf.get(a.id) ?? a.id)), true);
+        return result(lookFirst(cutTitle(use), action.appName || "the app", looks.map((a) => allTools.nameOf.get(a.id) ?? a.id)));
       };
       /** A step that may already have happened is not done a second time on the agent's word alone, in any mode. */
       const askBeforeRepeat = async (use: ToolUse): Promise<ContentBlock | undefined> => {
