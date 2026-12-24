@@ -1,7 +1,7 @@
 // The Dashboard's state, held in signals so that a refresh redraws one widget and nothing else:
 // the document (layout), edit mode, the widget declarations, and one state signal per widget instance.
 import { batch, computed, effect, signal, untracked, type Signal } from "@preact/signals";
-import { DashError, asDashError, type ActivityRow, type HostApi, type RequestsResult } from "./client";
+import { DashError, asDashError, type ActivityRow, type HostApi, type PressOptions, type RequestsResult } from "./client";
 import { ACTIVITY_CAP, INVOKE_CAP, heard, libraryTarget, pressRefused, refusedAccess, stoppedPart, takenIn, takenLine, tileNeeds, type AccessWord, type FollowedCap, type Taken, type TakenRecord } from "./core/accessTaken";
 import { applyMap } from "./core/mapping";
 import { normalizeWidgetData, emptyData } from "./core/data";
@@ -881,6 +881,11 @@ export class Store {
   readOther(action: string, input: unknown): Promise<unknown> {
     const stop = this.stopped(INVOKE_CAP);
     return stop ? Promise.reject(stop) : this.host.invokeRead(action, input);
+  }
+
+  /** Another app's action that changes something, because the person pressed for it here. An approval is waited for. */
+  pressOther(action: string, input: unknown, o?: PressOptions): Promise<unknown> {
+    return this.stopped(INVOKE_CAP) ? Promise.reject(new DashError("capability_not_granted", pressRefused())) : this.host.invokePerson(action, input, o);
   }
 
   /** For a tile: the line it shows while stopped, or undefined. Reads the record, so the tile redraws when it comes or goes. */

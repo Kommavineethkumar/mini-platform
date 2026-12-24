@@ -24,13 +24,15 @@ export interface AppSummary { count: number | null; apps: { id: string; name: st
 export interface HostWidget { status: "loading" | "ok" | "stale" | "error" | "paused" | "off"; data: unknown; updatedAt?: number | null; reason?: string; error?: string }
 export interface OpenArgs { app: string; view?: string; params?: unknown; slot?: string }
 
+export interface PressOptions { onPending?: () => void; onAllowed?: () => void; signal?: AbortSignal }
+
 export interface HostApi {
   widgets(): Promise<WidgetList>;
   actions(): Promise<ActionDef[]>;
   /** Run an action to draw a widget. A `none` action that needs a decision is reported, never waited for. */
   invokeRead(action: string, input: unknown): Promise<unknown>;
-  /** Run an action because the person pressed a button: waits for approvals. */
-  invokePerson(action: string, input: unknown): Promise<unknown>;
+  /** Run an action because the person pressed a button: waits for approvals. `o`: told while Mini asks them first, and a way to stop waiting. */
+  invokePerson(action: string, input: unknown, o?: PressOptions): Promise<unknown>;
   /** What the host's widget runtime (AK19) knows of an app widget: runs it when due, applies its budgets, and says if it is stale, paused or off. */
   /** `force`: run the widget now instead of answering from the host's cache (a manual Refresh or Retry). */
   widgetRead?(app: string, widget: string, input?: Record<string, unknown>, force?: boolean): Promise<HostWidget>;
