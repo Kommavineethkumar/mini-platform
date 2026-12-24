@@ -103,6 +103,8 @@ export interface NoteEditorProps {
   sel: Sel; compact: boolean; shell: boolean; inTrash: boolean; readOnly: boolean; team: boolean; personalCopy: boolean;
   notes: NoteView[] | null; room: NotesRoom | null; ctx: typeof mini.context;
   error: string | null; setError: (e: string | null) => void;
+  /** What went wrong with Trash, and reading it again. */
+  trashError: string | null; loadTrash: () => Promise<void>;
   /** The note in Trash being looked at, if it is still there. */
   trashed: NoteView | undefined; purging: boolean; restoreNote: (id: string) => Promise<void>; setConfirmPurge: (choice: PurgeChoice | null) => void;
   /** Who sees the notes of this library, for an empty one. */
@@ -199,7 +201,7 @@ const openApp = (app: string) => { try { mini.ui.openView({ app, view: "main" })
 
 export function NoteEditor({
   refs,
-  sel, compact, shell, inTrash, readOnly, team, personalCopy, notes, room, ctx, error, setError, trashed, purging, restoreNote, setConfirmPurge,
+  sel, compact, shell, inTrash, readOnly, team, personalCopy, notes, room, ctx, error, setError, trashError, loadTrash, trashed, purging, restoreNote, setConfirmPurge,
   whereKept, back, startNew, startFrom, startKind, current, draft, draftTitle, previewDraft, mode, setMode, peerEditing, togglePin, changeKind, setAgentAccess, deleting, onDelete, onShareBrief, onPublish, onAddToTask, copy, onCopyNote, files,
   surface, baton, history, actionItems, handOff, changeTicked, tickTodo, onConnections, taskTitleCopy, sharedChanges, dayStrip, onBringBack, going, conflict, conflictErr, settle, locked, composition, quoteCaret, onInput, setDraft, setFocused, flush,
   toggleTask, followLink, pickTag, hasNote, openWebLink, openLinkInWrite, openCited, openFile, found, onFoundOver, jump, onJumped, reads, rewindLook, onHideRewind, stainHere, stainMarks, liveWindows, backlinks, openNote, refresh, upsert, failCard, announce, save, saveErr, checkSavedNote, wordsCount,
@@ -335,6 +337,8 @@ export function NoteEditor({
   // The person's own notes: Canvas cannot read a team's (OnBoards.tsx). A notebook's cells are not laid out.
   const ownNote = sel.kind === "note" && current && kindOf(current) !== "notebook" && !room && !(team && !personalCopy) ? sel.id : null;
   const onBoards = useOnBoards(ownNote);
+  // Where the list is not beside the note, what went wrong is said here.
+  const failed = compact && error && <div class="pad"><ErrorNote error={error} /><Button size="sm" onClick={() => setError(null)}>Dismiss</Button></div>;
   return (
     <section ref={editor} class="editor" aria-label={sel.kind === "trash" ? "Deleted note" : "Note editor"} data-mini-region="editor" data-mini-region-label="Note editor">
       {sel.kind === "trash" ? (
@@ -345,6 +349,8 @@ export function NoteEditor({
             <Button size="sm" icon="history" onClick={() => void restoreNote(sel.id)} disabled={!trashed || purging}>Restore</Button>
             <Button size="sm" kind="danger" icon="trash" onClick={() => trashed && setConfirmPurge({ kind: "one", id: trashed.id, title: trashed.title, trashedAt: trashed.trashedAt })} disabled={!trashed || purging}>Delete permanently</Button>
           </div>
+          {failed}
+          {compact && trashError !== null && <div class="pad"><ErrorNote error={trashError} /><Button size="sm" icon="refresh" onClick={() => void loadTrash()}>Retry Trash</Button></div>}
           {trashed ? (
             <div key={trashed.id} class="preview solo" role="document" aria-label={`Deleted note: ${trashed.title}`} tabIndex={0}><Markdown note text={trashed.text} readOnly pictures={pictures.draw} /></div>
           ) : <div class="center"><span class="muted">This note is no longer in Trash.</span></div>}
@@ -370,7 +376,7 @@ export function NoteEditor({
         </div>
       ) : (
         <>
-          {compact && error && <div class="pad"><ErrorNote error={error} /><Button size="sm" onClick={() => setError(null)}>Dismiss</Button></div>}
+          {failed}
           <div class="bar" data-mini-region="editor/toolbar" data-mini-region-label="Editor toolbar">
             {compact && <IconButton icon="left" label="Back to notes" onClick={back} />}
             <span class="grow">{!shell && draftTitle}</span>
