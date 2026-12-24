@@ -110,6 +110,7 @@ import {
 import { boardKitsOn, type KitShelf } from "../core/kitShelf";
 import type { KitTeam } from "../core/kitTeam";
 import type { TeamApp, TeamComment, TeamPage } from "../core/teamApps";
+import type { OwnVersion } from "./TeamAppView";
 import { beforePublish } from "../core/teamAnswers";
 import { baseOf, newSince, suggestTo, whatChanged, withSuggested } from "../core/teamSuggest";
 import { type TeamHost, useTeamApps } from "./useTeamApps";
@@ -1441,28 +1442,34 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     await openApp(fresh.projectId);
   };
   const ownOf = async (key: string) => (await host.store.projects()).find((a) => team?.keyOf(a.id) === key);
-  /** The version that the person's own app is at, for one that a teammate suggests a version for. */
-  const ownVersion = async (key: string): Promise<{ version: string } | null> => {
+  /** The version that the person's own app is at, for one that a teammate suggests a version for; and that app with what the teammate
+   *  changed, where the person went on after the version that the teammate started from. */
+  const ownVersion = async (key: string, theirs?: { since: string; page: TeamPage }): Promise<OwnVersion | null> => {
     const mine = await ownOf(key);
     if (!mine) return null;
     const open = currentDraft.current, d = open?.projectId === mine.id ? open : await host.store.project(mine.id);
     const version = d.app?.turns[d.app.head]?.sha;
-    return version ? { version } : null;
+    if (!version || !d.app) return null;
+    const now = { version, page: { header: d.app.header, html: d.app.html } };
+    return theirs && version !== theirs.since ? { ...now, both: (await import("../core/teamMerge")).together(d.app, theirs.since, theirs.page) } : now;
   };
-  const takeSuggested = async (from: TeamApp, page: TeamPage) => {
+  const takeSuggested = async (from: TeamApp, page: TeamPage, both: boolean) => {
     if (runCtl.current) throw new Error("Builder is still making a change to your app. Use this version when that is done.");
     const mine = from.of && await ownOf(from.of.app);
     if (!team || !mine) throw new Error("This app isn't on this device. Open Builder where you make it.");
     if (currentDraft.current?.projectId !== mine.id || !working) await openApp(mine.id);
     const base = currentDraft.current;
     if (base?.projectId !== mine.id || !base.app) throw new Error("Builder couldn't open your app. Try again in a moment.");
-    const next = await withSuggested(base, from, page);
+    // Put together again from the app as it is now, which may have gone on in another window.
+    const put = both && from.of ? (await import("../core/teamMerge")).together(base.app, from.of.version, page) : { page };
+    if (typeof put === "string") throw new Error("Your app was changed just now. Open the suggested version again.");
+    const next = await withSuggested(base, from, put.page, both);
     if (currentDraft.current !== base || runCtl.current) throw new Error("Your app was changed just now. Try again.");
     setProblem(undefined);
     update(next);
     setTeamKey(null);
     // The app has it, whether or not its maker's thanks arrives.
-    void team.setUsed(from, (next.app?.head ?? 0) + 1).catch(() => {});
+    void team.setUsed(from, (next.app?.head ?? 0) + 1, both).catch(() => {});
   };
   // From a suggested version the way back is the app it is for, unless that is the person's own.
   const teamFrom = teamKey ? team?.list().find((a) => a.key === teamKey)?.of?.app : undefined;

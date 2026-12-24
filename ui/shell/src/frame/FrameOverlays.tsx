@@ -14,7 +14,7 @@ import { stainKeptAsk } from "../state/stainKeptAsk";
 import { workspaceEdit } from "../state/workspaceEdit";
 import { assertiveText, politeText } from "../state/announce";
 import { discussionSheet, wireDiscussions } from "../state/itemDiscussions";
-import { starterSheet } from "../state/starters";
+import { shapeSheet, starterSheet } from "../state/starters";
 import { shelfSheet, wireShelf } from "../state/teamShelf";
 import { wireTitles } from "../state/titleFollow";
 import { whenIdle } from "../state/idle";
@@ -69,6 +69,7 @@ const SwitchSheet = lazyComponent(() => import("./voice/SwitchSheet").then((m) =
 const Palette = lazyComponent(() => import("./Palette").then((m) => m.Palette), PaletteEarly);
 const ItemDiscussion = lazyComponent(() => import("./ItemDiscussion").then((m) => m.ItemDiscussion));
 /** Start a place with a set of first items. */
+const KeepShapeDialog = lazyComponent(() => import("./KeepShapeDialog").then((m) => m.KeepShapeDialog));
 const StarterDialog = lazyComponent(() => import("./StarterDialog").then((m) => m.StarterDialog));
 const TeamShelf = lazyComponent(() => import("./TeamShelf").then((m) => m.TeamShelf));
 // Widgets at a glance (labs.widgetglance)
@@ -112,6 +113,7 @@ export function Overlays() {
       <DiscussionMount />
       <ShelfMount />
       {starterSheet.value && <StarterDialog />}
+      {shapeSheet.value && <KeepShapeDialog />}
       {shortcutsOpen.value && <ShortcutsSheet />}
       {stainKeptAsk.value && <StainKeptAskSheet />}
       {reviewRequestId.value && <RequestReview id={reviewRequestId.value} />}
