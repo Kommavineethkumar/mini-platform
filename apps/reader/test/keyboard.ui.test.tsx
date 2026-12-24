@@ -101,7 +101,7 @@ describe("Study", () => {
   function Panel() {
     const [study, setStudy] = useState<Study>(() => ["xa", "xb", "xc"].reduce((s, id, i) => addExcerpt(s, card(i + 1, id), id.padEnd(11, "a"), i + 1), { excerpts: [] } as Study));
     const [focus, setFocus] = useState<string | null>(null);
-    const api = { on: true, keeps: true, study, map: studyMap(study, []), open: true, setOpen: () => {}, focus, setFocus, fresh: null, excerpt: () => {},
+    const api = { on: true, lab: true, storedAt: null, goTo: () => {}, keeps: true, study, map: studyMap(study, []), open: true, setOpen: () => {}, focus, setFocus, fresh: null, excerpt: () => {},
       change: (fn: (s: Study) => Study) => setStudy(fn), go: () => {}, mapInCanvas: () => {}, arrive: () => {}, scroller: null } satisfies StudyApi;
     return <StudyPanel api={api} title="Cells" onClose={() => {}} onGoChapter={() => {}} />;
   }
