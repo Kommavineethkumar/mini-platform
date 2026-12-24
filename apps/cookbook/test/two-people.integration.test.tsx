@@ -109,6 +109,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one week of dinners, and who cooks", as
     await until("salad written down", () => document.querySelector<HTMLInputElement>("[role=dialog] input")?.value === "salad");
     [...document.querySelectorAll<HTMLElement>("[role=dialog] button")].find((e) => e.textContent === "Save")?.click();
     await ben.says("Asha brings salad"); await vic.says("Asha brings salad"); await asha.says("You bring salad");
+    await until("the dialog to close", () => !document.querySelector("[role=dialog]"));
 
     // Asha says what they do not eat, and everyone who looks at that dinner reads it.
     await asha.press("More");
@@ -170,7 +171,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one cookbook, and who would like what",
 
     // Asha shares another one, and Ben fills the week with it: today has something already, so it goes on tomorrow.
     await asha.press("Share your dishes"); await inDialog("Soup"); await inDialog("Share 1 dish"); await vic.says("Soup");
-    await ben.press("The shared dishes"); await ben.press("This week"); await ben.press("More");
+    await ben.press("The shared dishes"); await ben.says("Soup"); await ben.press("This week"); await ben.press("More");
     (await until("the way to fill it", () => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((e) => e.textContent?.includes("Fill the empty days")))).click();
     await inDialog("Plan 1 dinner");
     await vic.says("Planned for tomorrow"); await asha.press("This week"); await until("both dinners at Asha's", () => asha.control("More for Soup") && asha.control("More for Dal"));
