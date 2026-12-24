@@ -3115,6 +3115,9 @@ export class Controller {
   loadBotPastChats(...a: Parameters<BotActions["loadBotPastChats"]>) { return this.bots((b) => b.loadBotPastChats(...a)); }
   readBotPastChat(...a: Parameters<BotActions["readBotPastChat"]>) { return this.bots((b) => b.readBotPastChat(...a)); }
   deleteBotPastChat(...a: Parameters<BotActions["deleteBotPastChat"]>) { return this.bots((b) => b.deleteBotPastChat(...a)); }
+  setDrawnBotIcon(...a: Parameters<BotActions["setDrawnBotIcon"]>) { return this.bots((b) => b.setDrawnBotIcon(...a)); }
+  drawBotIcon(...a: Parameters<BotActions["drawBotIcon"]>) { return this.bots((b) => b.drawBotIcon(...a)); }
+  drawNewBotIcon(...a: Parameters<BotActions["drawNewBotIcon"]>) { return this.bots((b) => b.drawNewBotIcon(...a)); }
   setBotPicture(...a: Parameters<BotActions["setBotPicture"]>) { return this.bots((b) => b.setBotPicture(...a)); }
   /** What the bots handed to each other; with no bot listed and nothing shown, there is nothing to read or load. */
   loadBotStarted(): Promise<void> {
