@@ -11,7 +11,7 @@ import { PASSED_MS } from "../src/runerrors/LastRunStatus";
 
 const m = vi.hoisted(() => ({
   stat: vi.fn(), read: vi.fn(), list: vi.fn(), write: vi.fn(), settings: {} as Record<string, unknown>, heard: new Map<string, Set<(v: unknown) => void>>(),
-  consumed: [] as { id: string; range: string }[], subs: new Map<string, (v: unknown) => void>(), closed: 0, call: vi.fn(async (_n: string, _a: unknown): Promise<unknown> => ({ ok: true })), send: vi.fn(async (_: unknown) => ({ ok: true })), toast: vi.fn(),
+  consumed: [] as { id: string; range: string }[], subs: new Map<string, (v: unknown) => void>(), closed: 0, call: vi.fn(async (_n: string, _a: unknown): Promise<unknown> => ({ ok: true })), send: vi.fn(async (_: unknown) => ({ ok: true })), toast: vi.fn(), asks: [] as { action: string; answer(v: unknown): void }[],
 }));
 vi.mock("../src/lang", () => ({ loadLang: async () => null }));
 vi.mock("@mini/sdk", () => ({ mini: {
@@ -19,11 +19,13 @@ vi.mock("@mini/sdk", () => ({ mini: {
   get settings() { return m.settings; },
   link: { consume: (id: string, o: { range: string }) => { m.consumed.push({ id, range: o.range }); return { on: (e: string, fn: (v: unknown) => void) => { m.subs.set(e, fn); return () => { m.subs.delete(e); }; }, call: m.call, close: () => { m.closed++; } }; } },
   on: (name: string, fn: (v: unknown) => void) => { const set = m.heard.get(name) ?? new Set(); m.heard.set(name, set.add(fn)); return () => { set.delete(fn); }; },
+  capabilities: async () => ({ "host.pty": { available: true } }), actions: { list: async () => [{ appId: "dev.mini.terminal", id: "terminal.task.run.v1" }] },
+  call: (action: string) => new Promise((answer) => { m.asks.push({ action, answer }); }),
   kv: { get: async () => undefined, set: async () => {}, delete: async () => {}, list: async () => [] },
 } }));
 
 const CART = Array.from({ length: 20 }, (_, i) => (i === 10 ? "  const n: number = name;" : i === 16 ? "  return totl;" : `// ${i + 1}`)).join("\n");
-const FILES: Record<string, string> = { "cart.ts": CART, "price.ts": "export {};\nfoo();\n", "same.ts": "a\nb\n" };
+const FILES: Record<string, string> = { "cart.ts": CART, "price.ts": "export {};\nfoo();\n", "same.ts": "a\nb\n", "package.json": '{ "scripts": { "typecheck": "tsc" } }' };
 const slow = { timeout: 5000 };
 let root: HTMLDivElement, mtime = 1000;
 const HOME = "/home/pat/shop";
@@ -171,4 +173,22 @@ it("a run in another folder says nothing here, and a watch mode offers no second
   await press(root.querySelector(".ed-lastrun-more"));
   expect(row("Run it again")).toBeUndefined();
   expect(document.querySelector(".mini-menu")?.textContent).toContain("It checks again by itself when a file is saved.");
+}, 20_000);
+
+it("beside Run and fix: what that started is marked once, by it; a command run in Terminal is still marked here", async () => {
+  m.settings = { labsRunErrors: true, labsRun: true }; m.asks.length = 0;
+  await mount(); await open("cart.ts"); await tell(run("mine", { command: "npx eslint ." }));
+  expect(marks()).toEqual(["n", "totl"]);
+  await key("F9", { shiftKey: true });
+  await vi.waitFor(() => expect(root.querySelector(".run-res")).not.toBeNull(), slow);
+  await press([...root.querySelectorAll(".run-res")].find((r) => r.querySelector(".n")?.textContent === "typecheck"));
+  const answer = async (what: string, v: unknown) => { await vi.waitFor(() => expect(m.asks.some((a) => a.action === what)).toBe(true), slow); await act(async () => { m.asks.filter((a) => a.action === what).at(-1)?.answer(v); }); await settle(); };
+  await answer("terminal.task.run.v1", { started: true, sessionId: "p", mark: "0:1", cwd: HOME, shellIntegration: true, reused: false });
+  expect(item()).not.toBeNull(); // another command: both stand
+  await answer("terminal.task.follow.v1", { state: "finished", exitCode: 2, output: "cart.ts(11,9): error TS1: no", truncated: false });
+  await tell(run("same", { files: [at("cart.ts", 11, 9, "no (TS1)")] })); // Terminal tells of that very run too
+  expect(item()).toBeNull(); expect(marks()).toEqual([]);
+  expect(root.querySelectorAll(".cm-lineNumbers .cm-run-line")).toHaveLength(1);
+  await tell(run("other", { command: "npm test" }));
+  expect(item()?.textContent).toBe("Last run: 3 errors"); expect(marks()).toEqual(["n", "totl"]);
 }, 20_000);
