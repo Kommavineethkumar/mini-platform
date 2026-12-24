@@ -2,10 +2,10 @@
 import type { Every } from "../../types";
 import { once, wordsOf } from "../cells";
 import { calendarOf } from "../groups";
-import { type Hit } from "../line";
+import type { Hit } from "../line";
 import { monthStart, startOf } from "../show";
-import { dayOf, MONTHS, monthOf, placed, type Span, shifted, whole } from "../time";
-import { type Draft } from "./draft";
+import { dayOf, MONTHS, monthOf, placed, type Span, type Step, shifted, whole } from "../time";
+import type { Draft } from "./draft";
 import { NTH, unitOf } from "./words";
 
 export function readTimes(draft: Draft): void {
@@ -40,7 +40,7 @@ export function readTimes(draft: Draft): void {
 
   line.take("(?:year to date|ytd|so far this year|this year so far)", () => time({ from: startOf(today, "year"), to: whole(today, "day") && today + 86_399_999, unit: "month" }));
   line.take(`(?:the )?(last|past|previous|this|current|next) (day|week|month|quarter|year)`, (m) => {
-    const span = shifted(today, m[2] as Every, /^(this|current)$/.test(m[1]) ? 0 : m[1] === "next" ? 1 : -1);
+    const span = shifted(today, m[2] as Step, /^(this|current)$/.test(m[1]) ? 0 : m[1] === "next" ? 1 : -1);
     // "The past week" may be the seven days up to now.
     return time(m[1] === "past" && "from" in span ? { ...span, doubt: true } : span);
   });

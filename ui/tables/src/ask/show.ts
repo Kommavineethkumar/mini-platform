@@ -1,8 +1,10 @@
 // How a figure and a date are written in an answer: a number the way its own column writes them, a date the same everywhere.
-import type { Column, Every } from "../types";
+import type { Column, Every, Period } from "../types";
 
 export const DAY = 86_400_000;
 export const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+/** Weeks begin on Monday here: 0 is Monday, everywhere. */
+export const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const SHORT = MONTH_NAMES.map((m) => m.slice(0, 3));
 
 const CURRENCY = /\p{Sc}|\b[A-Z]{3}\b|^\s?(kr|zł|Rs\.?|lei|Ft|Kč)\s?$/u;
@@ -52,22 +54,39 @@ export function showDate(ms: number, every?: Every, timed?: boolean): string {
     case "month": return `${SHORT[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
     case "week": return `Week of ${dayText(d)}`;
     case "day": return dayText(d);
+    case "weekday": return WEEKDAYS[weekdayOf(ms)];
     default: return timed ? `${dayText(d)}, ${two(d.getUTCHours())}:${two(d.getUTCMinutes())}` : dayText(d);
   }
+}
+
+/** Which day of the week a moment is on, 0 for Monday. 1 Jan 1970 was a Thursday. */
+export const weekdayOf = (ms: number): number => (((Math.floor(ms / DAY) + 3) % 7) + 7) % 7;
+
+/** A stretch of time by its shortest name: "Mar 2026", "Q1 2026", "2 Mar 2026", or else both its ends. */
+export function showPeriod({ from, to }: Period): string {
+  for (const every of ["year", "quarter", "month", "week", "day"] as const) if (startOf(from, every) === from && nextOf(from, every) - 1 === to) return showDate(from, every);
+  const whole = from % DAY === 0 && (to + 1) % DAY === 0;
+  return `${showDate(from, undefined, !whole)} to ${showDate(to, undefined, !whole)}`;
+}
+
+/** A part of a whole. Nothing that is there is ever "0%", and nothing short of everything "100%". */
+export function showPart(part: number): string {
+  if (part > 0 && part < 0.01) return "under 1%";
+  if (part > 0.99 && part < 1) return "over 99%";
+  return `${showCount(Math.round(part * 100))}%`;
 }
 
 /** The first moment of the day, week (from Monday), month, quarter or year a time is in. */
 export function startOf(ms: number, every: Every): number {
   const day = Math.floor(ms / DAY);
-  if (every === "day") return day * DAY;
-  // 1 Jan 1970 was a Thursday.
-  if (every === "week") return (day - ((((day + 3) % 7) + 7) % 7)) * DAY;
+  if (every === "day" || every === "weekday") return day * DAY;
+  if (every === "week") return (day - weekdayOf(ms)) * DAY;
   const d = new Date(ms), y = d.getUTCFullYear(), m = d.getUTCMonth();
   return every === "month" ? monthStart(y, m) : every === "quarter" ? monthStart(y, m - (m % 3)) : monthStart(y, 0);
 }
 /** The first moment of the one after. `start` is itself such a first moment. */
 export function nextOf(start: number, every: Every): number {
-  if (every === "day") return start + DAY;
+  if (every === "day" || every === "weekday") return start + DAY;
   if (every === "week") return start + 7 * DAY;
   const d = new Date(start);
   return monthStart(d.getUTCFullYear(), d.getUTCMonth() + (every === "month" ? 1 : every === "quarter" ? 3 : 12));

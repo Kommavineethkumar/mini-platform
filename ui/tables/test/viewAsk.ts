@@ -34,6 +34,7 @@ function holds(sheet: Sheet, row: number, f: Filter): boolean {
   if (f.is === "has") return low(text).includes(low(f.text));
   if (f.is === "empty") return !text.trim();
   if (f.is === "filled") return !!text.trim();
+  if (f.is !== "between") return true;
   return key !== null && (f.from === undefined || key >= f.from) && (f.to === undefined || key <= f.to);
 }
 export function keep(sheet: Sheet, only: readonly Filter[]): number[] {
@@ -112,7 +113,7 @@ export function say(sheet: Sheet, q: Question): Part[] {
   q.only.forEach((f, i) => {
     const show = (v: number | undefined): string => (v === undefined ? "" : sheet.columns[f.column]?.kind === "date" ? showDate(v) : v.toLocaleString("en-US"));
     const list = f.is === "any" || f.is === "none" ? (f.values.length > 3 ? `${f.values.slice(0, 2).join(", ")} or ${f.values.length - 2} more` : f.values.map((v) => v || "empty").join(" or ")) : "";
-    const text = f.is === "any" ? `is ${list}` : f.is === "none" ? `is not ${list}` : f.is === "has" ? `contains “${f.text}”` : f.is === "empty" ? "is empty" : f.is === "filled" ? "is filled in"
+    const text = f.is === "any" ? `is ${list}` : f.is === "none" ? `is not ${list}` : f.is === "has" ? `contains “${f.text}”` : f.is === "empty" ? "is empty" : f.is === "filled" ? "is filled in" : f.is !== "between" ? f.is
       : f.to === undefined ? `is ${show(f.from)} or more` : f.from === undefined ? `is up to ${show(f.to)}` : `is from ${show(f.from)} to ${show(f.to)}`;
     out.push({ text: i ? " and " : ", only where " }, { text: `${name(f.column)} ${text}`, slot: { filter: i } });
   });
