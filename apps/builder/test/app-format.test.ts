@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isGlyph } from "../src/core/appIcon";
-import { ICON_ALIASES, type ParsedReply, parseBlocks, parseReply } from "../src/core/app/format";
+import { DESCRIPTION_MAX, ICON_ALIASES, namingLines, type ParsedReply, parseBlocks, parseReply } from "../src/core/app/format";
 
 const DOC = `<!doctype html>
 <html lang="en">
@@ -185,5 +185,19 @@ describe("parseBlocks", () => {
 
   it("reports text with no blocks as no-blocks", () => {
     expect(parseBlocks("nothing here")).toMatchObject({ code: "no-blocks" });
+  });
+});
+
+describe("a new description with a change", () => {
+  it("is one line above the edits, cut like the header's, and can be the whole reply", () => {
+    expect(parseReply("@@ABOUT “Track laptops and mobiles.”")).toMatchObject({ kind: "edits", description: "Track laptops and mobiles.", blocks: [] });
+    const long = namingLines(`@@ABOUT ${"word ".repeat(60)}`).description ?? "";
+    expect([...long].length).toBeLessThanOrEqual(DESCRIPTION_MAX);
+    expect(long.endsWith("…")).toBe(true);
+    // An empty line says nothing, and a line of the app that looks like one is left alone.
+    expect(namingLines("@@ABOUT  ").description).toBeUndefined();
+    const inside = "<<<<<<< SEARCH\n@@ABOUT us\n=======\n@@ABOUT them\n>>>>>>> REPLACE";
+    expect(parseReply(inside)).toMatchObject({ kind: "edits", blocks: [{ search: "@@ABOUT us", replace: "@@ABOUT them" }] });
+    expect(namingLines(inside).description).toBeUndefined();
   });
 });

@@ -37,7 +37,7 @@ export type FormatCode = "no-html" | "truncated" | "bad-header" | "no-blocks";
 
 export type ParsedReply =
   | { kind: "full"; say?: string; header: AppHeader; html: string; fixes: string[]; useProblems?: string[] }
-  | { kind: "edits"; say?: string; blocks: EditBlock[]; uses?: AppUse[]; useProblems?: string[]; name?: string; icon?: string; draws?: DrawAsk[] }
+  | { kind: "edits"; say?: string; blocks: EditBlock[]; uses?: AppUse[]; useProblems?: string[]; name?: string; icon?: string; description?: string; draws?: DrawAsk[] }
   | { kind: "error"; code: FormatCode; detail: string };
 
 /** Names small models reach for that the kit spells differently. */
@@ -60,7 +60,8 @@ export const ICON_ALIASES: Readonly<Record<string, string>> = {
 
 const PERMISSIONS: readonly AppPermission[] = ["storage.kv", "notify", "net.fetch", "model"];
 const NAME_MAX = 40;
-const DESCRIPTION_MAX = 120;
+/** The most a description holds, in the header and on an `@@ABOUT` line. */
+export const DESCRIPTION_MAX = 120;
 const SAY_MAX = 280;
 const DRAW_MAX = 400;
 const DEFAULT_NAME = "My app";
@@ -93,15 +94,15 @@ export function parseReply(reply: string): ParsedReply {
   text = text.replace(/^[ \t]*@@DRAW\b[ \t]*#?(icon|art-[a-z][a-z0-9-]{0,30})[ \t]*[:,-]?[ \t]*(.*)$\n?/gim, (_, what: string, wish: string) => { draws.push({ what: what.toLowerCase(), wish: cap(wish.trim(), DRAW_MAX) }); return ""; });
   const naming = namingLines(text);
   text = naming.rest;
-  const named = naming.name !== undefined || naming.icon !== undefined;
+  const named = naming.name !== undefined || naming.icon !== undefined || naming.description !== undefined;
 
   const docStart = documentStart(text);
   const search = SEARCH_ANYWHERE.exec(text);
-  // A new name or icon can be the whole change: code changes the title and the heading itself.
+  // A new name, icon or description can be the whole change: code changes the title and the heading itself.
   if ((search && (docStart < 0 || search.index < docStart)) || (named && docStart < 0)) {
     const parsed = search ? parseBlocks(text) : { blocks: [] };
     if ("code" in parsed) return { kind: "error", ...parsed };
-    return { kind: "edits", ...(say ? { say } : {}), ...(naming.name !== undefined ? { name: naming.name } : {}), ...(naming.icon !== undefined ? { icon: naming.icon } : {}), ...(draws.length ? { draws } : {}), blocks: parsed.blocks, ...(line ? { uses: line.uses } : {}), ...(line?.problems.length ? { useProblems: line.problems } : {}) };
+    return { kind: "edits", ...(say ? { say } : {}), ...(naming.name !== undefined ? { name: naming.name } : {}), ...(naming.icon !== undefined ? { icon: naming.icon } : {}), ...(naming.description !== undefined ? { description: naming.description } : {}), ...(draws.length ? { draws } : {}), blocks: parsed.blocks, ...(line ? { uses: line.uses } : {}), ...(line?.problems.length ? { useProblems: line.problems } : {}) };
   }
 
   if (docStart < 0 && draws.length) return { kind: "edits", ...(say ? { say } : {}), draws, blocks: [] };
@@ -124,11 +125,11 @@ export function parseReply(reply: string): ParsedReply {
 }
 
 /**
- * `@@NAME New name` and `@@ICON cal`: how a change renames the app or gives it another icon, since an edit never carries the header.
- * Read only above the first edit block, so a line of the app that looks like one is left alone. A name that is empty, or an icon
- * nobody draws, counts as no line at all. `rest` is the reply without the lines.
+ * `@@NAME New name`, `@@ICON cal` and `@@ABOUT What it is for`: how a change renames the app, gives it another icon or says anew what
+ * it is, since an edit never carries the header. Read only above the first edit block, so a line of the app that looks like one is
+ * left alone. A name or description that is empty, or an icon nobody draws, counts as no line at all. `rest` is the reply without the lines.
  */
-export function namingLines(reply: string): { name?: string; icon?: string; rest: string } {
+export function namingLines(reply: string): { name?: string; icon?: string; description?: string; rest: string } {
   const at = SEARCH_ANYWHERE.exec(reply)?.index ?? reply.length;
   const doc = documentStart(reply);
   const end = doc >= 0 ? Math.min(at, doc) : at;
@@ -142,7 +143,8 @@ export function namingLines(reply: string): { name?: string; icon?: string; rest
   const name = capWords(take(/^[ \t]*@@NAME\b[ \t]*(.*)$/m) ?? "", NAME_MAX);
   const asked = (take(/^[ \t]*@@ICON\b[ \t]*(.*)$/m) ?? "").toLowerCase();
   const icon = Object.hasOwn(ICON_ALIASES, asked) ? ICON_ALIASES[asked] : asked;
-  return { ...(name ? { name } : {}), ...(isGlyph(icon) ? { icon } : {}), rest: top + reply.slice(end) };
+  const description = capWords(take(/^[ \t]*@@ABOUT\b[ \t]*(.*)$/m) ?? "", DESCRIPTION_MAX);
+  return { ...(name ? { name } : {}), ...(isGlyph(icon) ? { icon } : {}), ...(description ? { description } : {}), rest: top + reply.slice(end) };
 }
 
 /** The list on an `@@USES` line. Text that is not a JSON list is a problem the model can fix. */

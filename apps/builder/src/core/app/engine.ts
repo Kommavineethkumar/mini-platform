@@ -752,7 +752,8 @@ function interpret(raw: string, base: Base | undefined, leave: ReadonlySet<strin
   const parsed = parseReply(whole ?? reply);
   // A change keeps the app's name and icon unless the reply says so in as many words, whatever a whole new file's header holds.
   const lines = base ? namingLines(reply) : undefined;
-  const renamed = (header: AppHeader): AppHeader => (base ? { ...header, name: lines?.name ?? base.header.name, icon: lines?.icon ?? base.header.icon } : header);
+  const renamed = (header: AppHeader): AppHeader =>
+    base ? { ...header, name: lines?.name ?? base.header.name, icon: lines?.icon ?? base.header.icon, ...(lines?.description ? { description: lines.description } : {}) } : header;
   // Watch it work: the edits the person said to leave out are dropped before any is applied.
   if (parsed.kind === "edits" && leave.size > 0) {
     const kept = parsed.blocks.filter((b) => !leave.has(b.search));
