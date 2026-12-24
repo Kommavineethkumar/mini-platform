@@ -1,8 +1,8 @@
 // The ready-made apps for home (spec.ts says what each part is).
-import { js, on, type ReadySpec } from "./spec";
+import { js, on, type ReadySpec, STYLES } from "./spec";
 
 const shopping: ReadySpec = {
-  id: "shopping", name: "Shopping list", icon: "cart", style: "focus #15803d regular rounded",
+  id: "shopping", name: "Shopping list", icon: "cart", style: STYLES.shopping,
   description: "What to buy, in the order of the shop, to tick off as you go.",
   tables: {
     items: { one: "item", many: "items", title: "item", fields: { item: "text!", amount: "text", aisle: "choice: Fruit and vegetables | Bread | Milk and eggs | Meat and fish | Cupboard | Frozen | Drinks | Household | Other", got: "yesno" } },
@@ -69,7 +69,7 @@ function fromWords(text) {
 };
 
 const budget: ReadySpec = {
-  id: "budget", name: "Monthly budget", icon: "wallet", style: "dashboard #0b7069 regular sans",
+  id: "budget", name: "Monthly budget", icon: "wallet", style: STYLES.budget,
   description: "What you spend each month in each category, and what is left.",
   tables: {
     categories: { one: "category", many: "categories", title: "name", fields: { name: "text!", monthlyLimit: "number" } },
@@ -169,7 +169,7 @@ function monthBar() {
 };
 
 const reading: ReadySpec = {
-  id: "reading", name: "Reading log", icon: "book", style: "board rust regular book",
+  id: "reading", name: "Reading log", icon: "book", style: STYLES.reading,
   description: "Books you want to read, are reading and have finished.",
   tables: {
     books: { one: "book", many: "books", title: "title", fields: { title: "text!", author: "text", shelf: "choice: Want to read | Reading | Finished", finished: "date", stars: "choice: No stars yet | 1 star | 2 stars | 3 stars | 4 stars | 5 stars", thoughts: "long" } },

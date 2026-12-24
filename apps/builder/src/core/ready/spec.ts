@@ -1,12 +1,16 @@
 // What a ready-made app is written from (docs/design/builder-ready.md): plain data, with a few short pieces of script where an app
 // works something out. compose.ts turns one into a whole app in the format a model writes, so it can be changed by asking afterwards.
-// Pure types and two small makers.
+// Types, two small makers and the looks.
 
 /** A piece of the app's script, printed as it is. */
 export interface Js { readonly js: string }
 export const js = (text: string): Js => ({ js: text });
 /** A date in the examples, `n` days from the day the app is opened, so examples never look old. */
 export const on = (n: number): Js => js(`inDays(${n})`);
+
+/** Each app's STYLE line (core/app/look.ts): a layout, its colour, a density and a heading face. The colour is that of its picture on Start, where it has one. */
+// style-ok: the colours of the apps that are made, not Builder's look
+export const STYLES = { tracker: "board #6d4fd8 regular sans", desk: "list-detail #c2410c regular sans", leave: "board #0e7490 regular sans", follow: "focus #a21caf regular sans", customers: "list-detail #15803d regular sans", decisions: "focus #1d63d8 regular book", equipment: "list-detail teal regular sans", hiring: "board #4338ca regular sans", content: "board #c2410c regular rounded", shopping: "focus #15803d regular rounded", budget: "dashboard #0b7069 regular sans", reading: "board rust regular book" } as const;
 
 export interface ReadyTable {
   /** One and many of them, in words. */

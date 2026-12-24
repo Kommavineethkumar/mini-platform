@@ -1,13 +1,13 @@
 // The ready-made apps for work (spec.ts says what each part is). Their words follow the briefs of the same names in core/examples.ts,
 // so "Use this app" and "Describe my own version" are about the same thing.
-import { js, on, type ReadySpec } from "./spec";
+import { js, on, type ReadySpec, STYLES } from "./spec";
 
 const NOTES = (one: string) => ({ one: "note", many: "notes", title: "text", fields: { [one]: `link!: ${one}s`, date: "date", text: "long!" } });
 const working = (n: number) => js(`inWorkdays(${n})`);
 const NOTE_LOOK = { words: true, sub: js('(r) => line(dateWords(r.date), r.addedBy)') };
 
 const tracker: ReadySpec = {
-  id: "tracker", name: "Project tracker", icon: "kanban", style: "board #6d4fd8 regular sans",
+  id: "tracker", name: "Project tracker", icon: "kanban", style: STYLES.tracker,
   description: "Projects with their owner, status and tasks, and what is due this week.",
   tables: {
     projects: { one: "project", many: "projects", title: "name", fields: { name: "text!", owner: "text", status: "choice: Planned | In progress | Waiting | Done", due: "date", notes: "long" } },
@@ -78,7 +78,7 @@ function tasksLeft(project) {
 };
 
 const desk: ReadySpec = {
-  id: "desk", name: "Request desk", icon: "support", style: "list-detail #c2410c regular sans",
+  id: "desk", name: "Request desk", icon: "support", style: STYLES.desk,
   description: "Requests with who asked, how urgent they are, who has them and when they are due.",
   tables: {
     requests: { one: "request", many: "requests", title: "request", fields: { request: "text!", askedBy: "text", urgency: "choice: Normal | Urgent | Can wait", takenBy: "text", status: "choice: New | In progress | Waiting | Done", due: "date", details: "long" } },
@@ -141,7 +141,7 @@ const mostUrgent = (a, b) => URGENCY.indexOf(a.urgency) - URGENCY.indexOf(b.urge
 };
 
 const leave: ReadySpec = {
-  id: "leave", name: "Team leave", icon: "cal", style: "board #0e7490 regular sans",
+  id: "leave", name: "Team leave", icon: "cal", style: STYLES.leave,
   description: "Who is away and when, and how many days each person has left.",
   tables: {
     people: { one: "person", many: "people", title: "name", fields: { name: "text!", daysAYear: "number", notes: "long" } },
@@ -225,7 +225,7 @@ const spanWords = (r) => (r.from === r.until ? dateWords(r.from) : \`\${dateWord
 };
 
 const follow: ReadySpec = {
-  id: "follow", name: "Meeting follow-ups", icon: "check", style: "focus #4338ca regular sans",
+  id: "follow", name: "Meeting follow-ups", icon: "check", style: STYLES.follow,
   description: "What was agreed in each meeting, who does it and by when.",
   tables: {
     meetings: { one: "meeting", many: "meetings", title: "title", fields: { title: "text!", date: "date", people: "text", notes: "long" } },
@@ -287,7 +287,7 @@ const follow: ReadySpec = {
 };
 
 const customers: ReadySpec = {
-  id: "customers", name: "Customer list", icon: "users", style: "list-detail #15803d regular sans",
+  id: "customers", name: "Customer list", icon: "users", style: STYLES.customers,
   description: "The people you work with, what was said, and who to contact next.",
   tables: {
     customers: { one: "customer", many: "customers", title: "name", fields: { name: "text!", company: "text", email: "email", phone: "text", stage: "choice: New | Talking | Customer | Past", contactNext: "date", about: "long" } },
@@ -346,7 +346,7 @@ const customers: ReadySpec = {
 };
 
 const decisions: ReadySpec = {
-  id: "decisions", name: "Decision log", icon: "book", style: "focus #1d63d8 regular book",
+  id: "decisions", name: "Decision log", icon: "book", style: STYLES.decisions,
   description: "What was decided, why, and when to look at it again.",
   tables: {
     decisions: { one: "decision", many: "decisions", title: "decision", fields: { decision: "text!", topic: "text", date: "date", status: "choice: Decided | Thinking about it | Changed", decidedBy: "text", lookAgain: "date", reason: "long", otherOptions: "long" } },
@@ -392,7 +392,7 @@ const decisions: ReadySpec = {
 };
 
 const equipment: ReadySpec = {
-  id: "equipment", name: "Equipment log", icon: "box", style: "list-detail teal regular sans",
+  id: "equipment", name: "Equipment log", icon: "box", style: STYLES.equipment,
   description: "What you own, who has it, and when it is due back.",
   tables: {
     items: { one: "item", many: "items", title: "name", fields: { name: "text!", kind: "text", label: "text", notes: "long" } },
@@ -462,7 +462,7 @@ const loanOf = (item) => linked("loans", "item", item).find((r) => !r.returned);
 };
 
 const hiring: ReadySpec = {
-  id: "hiring", name: "Hiring tracker", icon: "hire", style: "board #a21caf regular sans",
+  id: "hiring", name: "Hiring tracker", icon: "hire", style: STYLES.hiring,
   description: "Candidates by stage, with notes, a score and the next step for each.",
   tables: {
     candidates: { one: "candidate", many: "candidates", title: "name", fields: { name: "text!", role: "text", stage: "choice: Applied | Call | Interview | Offer | Hired | Not now", score: "choice: No score | 1 of 5 | 2 of 5 | 3 of 5 | 4 of 5 | 5 of 5", nextStep: "date", email: "email", website: "url", about: "long" } },
@@ -525,7 +525,7 @@ const bestFirst = (a, b) => scored(b).localeCompare(scored(a)) || byDate("nextSt
 };
 
 const content: ReadySpec = {
-  id: "content", name: "Content calendar", icon: "announce", style: "board #c2410c regular rounded",
+  id: "content", name: "Content calendar", icon: "announce", style: STYLES.content,
   description: "What you publish, where and when, from first idea to published.",
   tables: {
     posts: { one: "post", many: "posts", title: "title", fields: { title: "text!", channel: "choice: Blog | Newsletter | Instagram | LinkedIn | Video | Other", goesOut: "date", status: "choice: Idea | Writing | Ready | Published", owner: "text", link: "url", text: "long" } },

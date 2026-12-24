@@ -25,7 +25,7 @@ the person's own. It is changed afterwards like any other: by hand in Edit, or b
 | `index.ts` | What Start needs: names, icons, three lines each, and three asks to go on with. `makeReady(id)` loads the rest on a press. |
 | `spec.ts` | What an app is described with: tables, views (list, board, month, summary), record pages, widget, reminders, examples, plan. |
 | `compose.ts` | `composeApp(spec)`: one page in the format a model writes (`app/format.ts`), cleaned by the same sanitiser. |
-| `app.txt` | The script every ready-made app shares. Parts between `//#name` and `//#end` go only into apps that use them. |
+| `app.txt`, `look.txt` | The script and the styles every ready-made app shares. Parts of the script between `//#name` and `//#end` go only into apps that use them. |
 | `work.ts`, `home.ts` | The twelve specs. |
 
 - **The page is an ordinary made app.** Its words and choices are constants at the top (`TABLES`, `SHOW`, `VIEWS`, `PAGES`), then its
