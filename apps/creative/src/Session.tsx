@@ -10,7 +10,7 @@ import { memo } from "preact/compat";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, CollabError, liveSession, mini, MiniApiError, type LiveSession } from "@mini/sdk";
 import {
-  ariaKeyShortcuts, AutoChunkSentinel, Banner, Button, CollabStatusPill, Dialog, DoorwayStack, doorwayLab, ErrorNote, Icon, IconButton, LinkButton, LIVE_REACTION_MARKS, LiveBar, LivePeople, liveRefusalText, MenuItem, MenuSep, modPressed, motionLevel, frameHidden, Popover, Spinner,
+  ariaKeyShortcuts, AutoChunkSentinel, Banner, Button, CollabStatusPill, Dialog, DoorwayStack, doorwayLab, ErrorNote, Icon, IconButton, LinkButton, LIVE_REACTION_MARKS, LiveBar, LivePeople, liveSpan, liveRefusalText, MenuItem, MenuSep, modPressed, motionLevel, frameHidden, Popover, Spinner,
   Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, TRAIL_HERE_WHERE, useAutoChunk, useCollabRoom, useDoorway, useLiveSession, withTrail, type CollabPeerLike, type TrailStop,
 } from "@mini/kit";
 import {
@@ -297,7 +297,7 @@ export const MORE_SESSION = "More for this session", MORE_CARD = "More for this 
 export const VOTES_HIDDEN = "Votes are hidden until they are shown.";
 /** What the session menu and the line near the cards call showing hidden votes, and how long the counts take to come in. */
 export const SHOW_VOTES = "Show votes";
-export const HIDE_VOTES = "Hide votes until I show them";
+export const HIDE_VOTES = "Hide votes for now";
 export const REVEAL_MS = 900;
 /** The line over the draft of a card that someone deleted while it was being edited here. */
 export const EDIT_GONE = "This card was deleted while you were editing it. Copy your draft if you still need it.";
@@ -1772,10 +1772,11 @@ function TimerLast({ timer, onSaid }: { timer: { startedAt: number; endsAt: numb
 }
 
 const START_ADDS = "Starting adds a timer, raised hands and reactions.";
+const START_ALONE = "Starting keeps the time and adds a timer.";
 
 // Memo: it follows the live session on its own, so a vote or a lane change on the board does not draw it again.
-const LiveHeader = memo(function LiveHeader({ live, opening, onPeople, onStart, onSaid, next, readonly = false, cards = false, lobby = null, onScreen = null, waits = false, onLine }: {
-  live: LiveSession; opening: Opening; onPeople: () => void; onStart: () => Promise<unknown> | void; /** Said in the screen's one status line. */ onSaid: (text: string) => void; /** What the session leads on to, once it has ended. */ next?: NextJobs; readonly?: boolean; /** The board holds cards. */ cards?: boolean;
+const LiveHeader = memo(function LiveHeader({ live, opening, onPeople, onStart, onSaid, next, readonly = false, cards = false, alone = false, lobby = null, onScreen = null, waits = false, onLine }: {
+  live: LiveSession; opening: Opening; onPeople: () => void; onStart: () => Promise<unknown> | void; /** Said in the screen's one status line. */ onSaid: (text: string) => void; /** What the session leads on to, once it has ended. */ next?: NextJobs; readonly?: boolean; /** The board holds cards. */ cards?: boolean; /** On this device only, with nobody else in it. */ alone?: boolean;
   /** Waiting room (Labs): the room to read presence from, or null when the switch is off (WaitingRoom.tsx). */
   lobby?: LobbyRoom | null; onScreen?: string | null;
   /** Another line has the one place above the board (topLine.ts): the slim line waits. `onLine`: whether there is a slim line. */
@@ -1816,7 +1817,8 @@ const LiveHeader = memo(function LiveHeader({ live, opening, onPeople, onStart, 
   const running = snap.phase === "live" && snap.state !== null, line = slim && snap.phase === "idle";
   return (
     <>
-      <LiveBar session={live} kindLabels={KIND_LABEL} showEnded onPeople={onPeople} />
+      {/* That it has ended is said once: in the section below for whoever can start it again, else in the bar's ended row. */}
+      <LiveBar session={live} kindLabels={KIND_LABEL} showEnded={!snap.canStart} onPeople={onPeople} />
       {running && <TimerLast timer={snap.state?.timer ?? null} onSaid={onSaid} />}
       {lobby && <LateIn live={live} onScreen={onScreen} />}
       {lobby && <Lobby live={live} room={lobby} opening={opening} readonly={readonly} onStart={onStart} />}
@@ -1831,8 +1833,8 @@ const LiveHeader = memo(function LiveHeader({ live, opening, onPeople, onStart, 
             {(!line || !snap.canStart) && <span class="muted">
               {/* Someone sent a link before the start learns who starts it, and what they can do meanwhile. */}
               {!snap.canStart ? (readonly || line ? "The host starts it." : "The host starts it. You can add cards while you wait.")
-                : snap.phase === "ended" ? "The cards and the recap stay here."
-                : START_ADDS}
+                : snap.phase === "ended" ? `${snap.state?.endedAt ? `It ran ${liveSpan(snap.state.endedAt - snap.state.startedAt)}. ` : ""}The cards and the recap stay here.`
+                : alone ? START_ALONE : START_ADDS}
             </span>}
           </div>
           {/* Once it has ended, What next leads on; starting again is there, and quieter. */}
@@ -1840,7 +1842,7 @@ const LiveHeader = memo(function LiveHeader({ live, opening, onPeople, onStart, 
             const idleLabel = snap.phase === "ended" ? "Start again" : "Start session";
             const label = starting ? "Starting…" : idleLabel;
             return (
-              <Button size={line ? "sm" : undefined} title={line ? START_ADDS : undefined} kind={line || (snap.phase === "ended" && next) ? undefined : "primary"} class="start-now" busy={starting} disabled={starting} onClick={begin}>
+              <Button size={line ? "sm" : undefined} title={line ? (alone ? START_ALONE : START_ADDS) : undefined} kind={line || (snap.phase === "ended" && next) ? undefined : "primary"} class="start-now" busy={starting} disabled={starting} onClick={begin}>
                 <span class="start-go-icon" aria-hidden="true">{starting ? <Spinner size={14} color="currentColor" /> : <Icon name="play" size={14} />}</span>
                 <span class="start-go-words" data-alt={starting ? idleLabel : "Starting…"}>
                   <span key={label} class={swapped.current ? "swap" : undefined}>{label}</span>
@@ -2986,7 +2988,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const fullOpen = full && stageView !== null;
   /** The cards the host goes through from their phone (livePhone.ts): the board from its first lane on, a pile by its top card. */
   const phoneOrder = useMemo(() => (canShow ? board.lanes.flatMap((l) => (stacks ? laneWithStacks(l.cards, stacks, NONE) : l.cards).map((c) => c.id)) : NO_ORDER), [canShow, board, stacks]);
-  const showPeople = people ?? (running || peers.length > 0);
+  // A session on this device is one person's: no list of one, and nobody to raise a hand to. "Show people" is still in More.
+  const alone = room?.scope.kind === "personal" && peers.length === 0;
+  const showPeople = people ?? (!alone && (running || peers.length > 0));
   // The order only matters once a vote could change it; copying needs a card; the people list needs the live layer.
   const sortable = !veiled && (board.votes > 0 || order === "votes");
   const canCopy = () => room !== null && (room.status === "live" || room.status === "offline") && room.capabilities.canRead;
@@ -5525,7 +5529,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     <LooksProvider value={looks.value}>
     <PlansProvider value={plans.value}>
     <TactileOn.Provider value={tactile}>
-    <main ref={screen} class={`creative-app session ${kind}${enter && !hopped ? " slide-in" : ""}${roundLive ? " round-on" : ""}${tactile ? " tactile" : ""}${remixOn && dealing ? " remix-arrive" : ""}${rewinding ? " rewinding" : ""}${DARK_LOOKS.has(lookShown) ? " dark" : ""}${calm.calm.room?.paused ? " calm-paused" : ""}`} data-faces={faces ? "" : undefined} data-session-look={lookShown === "plain" ? undefined : lookShown}>
+    <main ref={screen} class={`creative-app session${alone ? " alone" : ""} ${kind}${enter && !hopped ? " slide-in" : ""}${roundLive ? " round-on" : ""}${tactile ? " tactile" : ""}${remixOn && dealing ? " remix-arrive" : ""}${rewinding ? " rewinding" : ""}${DARK_LOOKS.has(lookShown) ? " dark" : ""}${calm.calm.room?.paused ? " calm-paused" : ""}`} data-faces={faces ? "" : undefined} data-session-look={lookShown === "plain" ? undefined : lookShown}>
       <ActionItemsContext.Provider value={actionItems}>
       <header class="bar">
         <IconButton icon="left" label="All sessions" onClick={onBack} />
@@ -5660,7 +5664,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
 
       {live && (
         <>
-          <LiveHeader live={live} opening={opening} onPeople={showPeopleList} onStart={start} onSaid={setSaid} next={copyable ? next : nextOne} readonly={rs.readOnly} cards={!loading && board.cards > 0}
+          <LiveHeader live={live} opening={opening} onPeople={showPeopleList} onStart={start} onSaid={setSaid} next={copyable ? next : nextOne} readonly={rs.readOnly} cards={!loading && board.cards > 0} alone={alone}
             lobby={lobbyOn ? room : null} onScreen={stageView ? oneLine(stageView.text) : null} waits={above !== null && above !== "start"} onLine={setStartLine} />
           <LivePhone live={live} title={opening.title} card={stageView} order={phoneOrder} voted={rs.readOnly || !onStage || (spent !== undefined && !onStage.mine) ? undefined : onStage.mine}
             onVote={() => { if (onStage) act.vote(onStage); }} onShow={(id) => act.show(id)} />

@@ -380,6 +380,12 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an agent asks the team a question, anot
     // Only Asha closes what she asked; after that nothing more is picked.
     expect(JSON.stringify((await allowed(ben, "platform.team.question.close.v1", { ...on, seq: 2, text })).done)).toContain("Only whoever asked");
     expect((await allowed(asha, "platform.team.question.close.v1", { ...on, seq: 2, text })).done.output).toMatchObject({ changed: true, question: { open: false, people: 1 } });
+    // She may give it more time, which shows on the card; closed again, it takes no more answers.
+    const closes = new Date(Date.now() + 86_400_000).toISOString(), more = await allowed(asha, "platform.team.question.reopen.v1", { ...on, seq: 2, text, closes });
+    expect(more.card).toMatchObject({ preview: { text: expect.stringMatching(/\nCloses \w{3}, \w{3} \d+, \d{4} at \d\d:\d\d$/) } });
+    expect(more.done.output).toMatchObject({ changed: true, question: { open: true, closes, people: 1 } });
+    expect((await open(asha, "asked")).questions).toHaveLength(1);
+    expect((await allowed(asha, "platform.team.question.close.v1", { ...on, seq: 2, text })).done.output).toMatchObject({ changed: true });
     expect((await open(asha, "asked")).questions).toEqual([]);
     expect(JSON.stringify((await allowed(ben, "platform.team.question.answer.v1", { ...pick, pick: ["Blue"] })).done)).toContain("closed");
     expect((await asha.asAgent("Claude", "platform.team.discussion.read.v1", { app: APP, key: KEY })).output.messages.at(-1)).toMatchObject({ question: { open: false, people: 1, answers: [{ by: [] }, { by: ["Ben via Claude"] }] } });

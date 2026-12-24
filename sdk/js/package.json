@@ -76,6 +76,10 @@
       "types": "./src/pages.ts",
       "default": "./src/pages.ts"
     },
+    "./fileDrop": {
+      "types": "./src/fileDrop.ts",
+      "default": "./src/fileDrop.ts"
+    },
     "./routineEvents": {
       "types": "./src/routineEvents.ts",
       "default": "./src/routineEvents.ts"
@@ -104,6 +108,10 @@
       "types": "./src/kept.ts",
       "default": "./src/kept.ts"
     },
+    "./quoteCheck": {
+      "types": "./src/quoteCheck.ts",
+      "default": "./src/quoteCheck.ts"
+    },
     "./cite": {
       "types": "./src/cite.ts",
       "default": "./src/cite.ts"
@@ -111,6 +119,10 @@
     "./dates": {
       "types": "./src/dates.ts",
       "default": "./src/dates.ts"
+    },
+    "./linked": {
+      "types": "./src/linked.ts",
+      "default": "./src/linked.ts"
     },
     "./page-links": {
       "types": "./src/pageLinks.ts",

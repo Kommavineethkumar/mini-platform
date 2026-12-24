@@ -2,8 +2,10 @@
 // one that has passed (or is more than a year away, which the Browser would not keep), what "Repeat" offers for a date, and saying the
 // moment in the person's own clock and time zone. The sidebar's picker and the Browser's own both use it.
 //
+// A page can also stay away until it changes. Then the date and time are the latest it stays away, and it may have none.
+//
 // Times are local (Date), like the clock the person sees.
-import { isWeekdays, nextRepeat, readRepeat, repeatSaid, type SnoozeRepeat } from "@mini/types/snoozeRepeat";
+import { isWeekdays, latestAhead, nextRepeat, readRepeat, repeatSaid, type SnoozeRepeat } from "@mini/types/snoozeRepeat";
 import { WEEKDAYS, daysSaid } from "@mini/types/reminderDays";
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -146,6 +148,21 @@ export function checkDraft(d: SnoozeDraft, now: number): DraftCheck {
   const until = nextRepeat(repeat, Math.max(from, now + PICK_MIN_AHEAD_MS) - 1);
   if (until > now + PICK_MAX_AHEAD_MS) return { ok: false, why: "far", line: "Pick a time within a year." };
   return { ok: true, until, repeat };
+}
+
+// ---------------------------------------------------------------- until the page changes
+
+/** `dated`: it comes back at that date and time at the latest. */
+export interface ChangeDraft { dated: boolean; date: string; time: string }
+
+/** Thirty days on at 9:00, as the one-press choice has it, unless the row waits already. */
+export function changeDraftOf(now: number, from: { until?: number | null; change?: { latest: boolean } } = {}): ChangeDraft {
+  const until = from.change?.latest && from.until && from.until > now ? from.until : latestAhead(now);
+  return { dated: from.change?.latest ?? true, date: dateValue(until), time: timeValue(until) };
+}
+/** The latest time a page that waits comes back, or null when none was chosen. */
+export function checkChange(d: ChangeDraft, now: number): Exclude<PickCheck, { ok: true }> | { ok: true; until: number | null } {
+  return d.dated ? checkPick(d.date, d.time, now) : { ok: true, until: null };
 }
 
 /** "Every weekday at 9:00 AM": the rule as a sentence's start. */

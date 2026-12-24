@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.focus",
   "name": "Focus",
-  "version": "0.29.0",
+  "version": "0.30.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -179,6 +179,7 @@
         ]
       },
       "sideEffect": "local",
+      "card": { "undo": { "state": "undoable", "note": "You can stop it in Focus" } },
       "preview": {
         "kind": "text",
         "template": "Starts a private focus block, 25 minutes unless you give the minutes; refused while one is running"

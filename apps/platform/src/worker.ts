@@ -7,11 +7,12 @@ import { joinDiscussion, listItems, readDiscussion, type Asked, type TeamDiscuss
 import { readAbout, type ReminderAbout } from "@mini/types/reminderAbout";
 import { nextMoment } from "@mini/types/reminderDays";
 import { remindersWidget } from "./remindersWidget";
+import { itemsFind, itemsLink, itemsLinked, itemsUnlink, type AskedItem, type Found, type Linked, type Made } from "./linkedItems";
 import { teamItem, type TeamItemAnswer } from "./teamItem";
 import { CLOCK_KEY, cityOf, readCities, withCity, withoutCity, worldClock, type City } from "./worldClock";
 import { explainWord, teamKnows, type Explained, type TeamKnows } from "./teamKnows";
 import { teamPeople, type TeamPeople } from "./teamPeople";
-import { answerQuestion, askQuestion, closeQuestion, teamQuestions, type TeamQuestions } from "./teamQuestion";
+import { answerQuestion, askQuestion, closeQuestion, reopenQuestion, teamQuestions, type TeamQuestions } from "./teamQuestion";
 import { correctMessage, sendMessage, takeBackMessage, teamMessages, type TeamMessages } from "./teamMessages";
 import { waitForAnswer, type TeamAnswer } from "./teamWait";
 import { askAbout, teamWaiting, type Waiting } from "./teamWaiting";
@@ -75,12 +76,16 @@ export type Actions = {
   "platform.clock.add.v1": { input: { city: string; label?: string; first?: boolean; at?: number }; output: { cities: City[] } };
   "platform.clock.remove.v1": { input: { zone: string; label?: string }; output: { cities: City[] } };
   "platform.reminder.fire.v1": { input: { id: string; due?: boolean }; output: { shown: boolean } };
+  "platform.items.linked.v1": { input: AskedItem; output: Linked };
+  "platform.items.find.v1": { input: { query: string; app?: string; limit?: number }; output: Found };
+  "platform.items.link.v1": { input: { item: AskedItem; to: AskedItem[] }; output: Made };
+  "platform.items.unlink.v1": { input: { ids: string[] }; output: Awaited<ReturnType<typeof itemsUnlink>> };
   "platform.team.items.v1": { input: { show?: string; person?: string; limit?: number }; output: TeamItems };
   "platform.team.item.v1": { input: { link?: string; app?: string; key?: string; messages?: number }; output: TeamItemAnswer };
   "platform.team.people.v1": { input: { limit?: number }; output: TeamPeople };
   "platform.team.recap.v1": { input: { since?: string; hours?: number; person?: string }; output: TeamRecap };
   "platform.team.search.v1": { input: { query: string; person?: string; limit?: number }; output: TeamFound };
-  "platform.team.screen.v1": { input: { query?: string }; output: LauncherAnswer };
+  "platform.team.screen.v1": { input: { query?: string; filter?: string }; output: LauncherAnswer };
   "platform.team.discussion.read.v1": { input: Asked & { limit?: number; before?: number }; output: TeamDiscussion };
   "platform.team.discussion.join.v1": { input: Asked; output: { joined: boolean } };
   "platform.team.discussion.reply.v1": { input: ItemInput & { text: string; mention?: string[]; replyTo?: number; answering?: string }; output: { sent: true; seq: number; notReached?: string[]; note?: string } };
@@ -97,6 +102,7 @@ export type Actions = {
   "platform.team.task.ask.v1": { input: { task: string; title: string; to: string; text: string }; output: { asked: true; to: string; after: number } };
   "platform.team.wait.v1": { input: { conversation?: string; app?: string; key?: string; task?: string; after: number; people?: number; from?: string; seconds?: number }; output: TeamAnswer };
   "platform.team.question.close.v1": { input: ItemInput & { seq: number; text: string }; output: { changed: boolean; question: TeamQuestion; note?: string } };
+  "platform.team.question.reopen.v1": { input: ItemInput & { seq: number; text: string; closes?: string }; output: { changed: boolean; question: TeamQuestion; note?: string } };
   "platform.team.item.handover.v1": { input: ItemInput & { to: string; note?: string }; output: { to: string; told: boolean; note?: string } };
   "platform.team.item.done.v1": { input: ItemInput & { note?: string }; output: { changed: boolean; note?: string } };
   "platform.team.discussion.resolve.v1": { input: ItemInput & { note?: string }; output: { changed: boolean; note?: string } };
@@ -381,6 +387,10 @@ export default defineWorker<Actions>({
 
   "platform.team.items.v1": (input, ctx) => listItems(ctx, input),
   "platform.team.item.v1": (input, ctx) => teamItem(ctx, input),
+  "platform.items.linked.v1": (input, ctx) => itemsLinked(ctx, input),
+  "platform.items.find.v1": (input, ctx) => itemsFind(ctx, input),
+  "platform.items.link.v1": (input, ctx) => itemsLink(ctx, input),
+  "platform.items.unlink.v1": (input, ctx) => itemsUnlink(ctx, input),
   "platform.team.people.v1": (input, ctx) => teamPeople(ctx, input),
   "platform.team.words.read.v1": (input, ctx) => teamKnows(ctx, input),
   "platform.team.words.explain.v1": (input, ctx) => explainWord(ctx, input),
@@ -403,6 +413,7 @@ export default defineWorker<Actions>({
   "platform.team.task.ask.v1": (input, ctx) => askAbout(ctx, input),
   "platform.team.wait.v1": (input, ctx) => waitForAnswer(ctx, input),
   "platform.team.question.close.v1": (input, ctx) => closeQuestion(ctx, input),
+  "platform.team.question.reopen.v1": (input, ctx) => reopenQuestion(ctx, input),
   "platform.team.item.handover.v1": (input, ctx) => handOver(ctx, input),
   "platform.team.item.done.v1": (input, ctx) => finish(ctx, "done", input),
   "platform.team.discussion.resolve.v1": (input, ctx) => finish(ctx, "resolve", input),

@@ -844,12 +844,12 @@ pub fn rename(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: Rena
         return Err(not_found());
     }
     let (_, scope_target) = scope_target(&org.id, &conv.scope);
-    let manager = perm::can(tx, user, Perm::ManageMembers, &Target::Org(org.id.clone()))?
-        || (conv.created_by == user.id && perm::can(tx, user, Perm::WriteMessages, &scope_target)?);
-    if !manager {
-        if !answers_for(user, &tx.conversation_members(&conv.id)?) {
-            return Err(not_a_member("You are not in this conversation."));
-        }
+    let admin = perm::can(tx, user, Perm::ManageMembers, &Target::Org(org.id.clone()))?;
+    // Also for whoever started it: taken out, they do not read it any more, so its name is not theirs to change.
+    if !admin && !answers_for(user, &tx.conversation_members(&conv.id)?) {
+        return Err(not_a_member("You are not in this conversation."));
+    }
+    if !admin && !(conv.created_by == user.id && perm::can(tx, user, Perm::WriteMessages, &scope_target)?) {
         let error = MiniError::forbidden("Only the person who started this channel or an org admin can rename it.");
         return Err(coded(error, "not_allowed", json!({})));
     }
@@ -927,6 +927,15 @@ pub fn history(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, q: History
         messages.push(v);
     }
     Ok(json!({"conversation": conv.id, "head": conv.head, "messages": messages, "more": more}))
+}
+
+/// `GET …/{id}/messages/{message}`: one message as it reads now, for whoever may read it there: a link to it shows its words.
+/// One from before they joined is not found, as one that never was.
+pub fn one(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, message: &str) -> MiniResult<Value> {
+    let Open { conv, members } = open(tx, user, org_key, id)?;
+    let floor = floor(user, &members);
+    let m = tx.message_by_id(message)?.filter(|m| m.conversation_id == conv.id && m.seq > floor).ok_or_else(not_found)?;
+    Ok(json!({"message": message_json(&m)}))
 }
 
 /// Zero-allocation byte counter that short-circuits as soon as serialized JSON exceeds `limit`.

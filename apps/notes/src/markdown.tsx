@@ -1,12 +1,13 @@
 // A note's Markdown as vnodes: nothing is ever set as HTML, and a link is only a link when its URL passes `safeUrl`.
 // Task lines carry their line number, so ticking a box in the preview changes exactly that line of the note.
 import { Component, isValidElement, type ComponentChildren, type VNode } from "preact";
-import { Checkbox } from "@mini/kit";
+import { Checkbox, Icon } from "@mini/kit";
 import { TASK_LINE, safeUrl } from "./core";
 import { INLINE_RE, trimBareLinkTail } from "./inline";
 import { appOfLink, footnotesOf, type Footnote, type Footnotes } from "./facts/footnotes";
 import { FoldMark, foldId } from "./parts/FoldMark";
 import type { FoldView } from "./parts/folds";
+import { linkedFile } from "./files/model";
 import type { NotePicture } from "./pictures/model";
 import { citesOf } from "./sources/parse";
 import { QuoteOpen, SourceLine, sourceMarks, type OpenSource, type SourceMarks } from "./sources/QuoteSource";
@@ -45,6 +46,8 @@ export interface MarkdownProps {
   onSource?: OpenSource;
   /** The name of an app was pressed where a footnote says which one a fact is from. Without it, its name alone is drawn. */
   onApp?: (app: string) => void;
+  /** A link to a file of this workspace was pressed (files/, Labs). Without it such a link is its words alone, as it always was. */
+  onFile?: (path: string) => void;
   /** Folding the parts of a note (Labs): what is under a folded heading is left out. Keep it the same object between renders. */
   folds?: FoldView;
   /** Draws a table of the note in place of `plain`, the way it is drawn without this (tablecard/). Tables inside a quote stay plain. */
@@ -151,7 +154,9 @@ function inline(text: string, c: Ctx): ComponentChildren[] {
         continue;
       }
       const url = safeUrl(m[6]);
-      const label = inline(m[5] || m[6]!, { ...c, onWikiLink: undefined, inLink: !!url });
+      const file = !url && c.onFile && !c.inLink && !m[0].startsWith("!") ? linkedFile(m[6]) : null;
+      const label = inline(m[5] || m[6]!, { ...c, onWikiLink: undefined, inLink: !!url || !!file });
+      if (file) { out.push(<button type="button" class="md-wiki md-file" title={`Open ${file} in Files`} onClick={(e) => { e.preventDefault(); c.onFile?.(file); }}><Icon name="file" size={12} />{label}</button>); continue; }
       // A link whose address is not http(s) or mailto is shown as its text, never as something to press.
       out.push(url ? <a href={url} target="_blank" rel="noopener noreferrer" onClick={follow(url, c)}>{label}</a> : <span>{label}</span>);
     } else if (m[7] !== undefined) out.push(<strong>{inline(m[7], c)}</strong>);
@@ -398,6 +403,7 @@ export class Markdown extends Component<MarkdownProps> {
       next.onLink !== p.onLink ||
       next.onSource !== p.onSource ||
       next.onApp !== p.onApp ||
+      next.onFile !== p.onFile ||
       next.stain !== p.stain ||
       next.table !== p.table ||
       next.pictures !== p.pictures ||
