@@ -69,6 +69,10 @@ export function fileNameProblem(name: string, platform: string): string | null {
   return null;
 }
 
+/** Files Explorer never shows (they carry the hidden and system marks there, which the host does not report): `desktop.ini` and the like. */
+export const isSystemClutter = (name: string, platform: string): boolean =>
+  platform === "windows" && /^(?:desktop\.ini|thumbs\.db|ntuser\.(?:dat|ini|pol).*|\$recycle\.bin|system volume information)$/i.test(name);
+
 /**
  * CSV text as it should be saved here: Excel on Windows reads a CSV without a byte order mark in the old system code page, so
  * "Zoë" opens as "ZoÃ«". With the mark it reads UTF-8.

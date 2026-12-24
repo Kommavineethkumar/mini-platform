@@ -79,9 +79,11 @@ export function fileUrlPath(url: unknown): string | null {
  */
 export function relCandidates(abs: string, rootName: string): string[] {
   const p = abs.replace(/\\/g, "/");
-  const marker = `/${rootName}/`;
+  // Windows does not tell `C:\Users\Pat\Mini` from `c:\users\pat\mini`.
+  const any = /^[a-zA-Z]:\//.test(p) || abs.startsWith("\\\\");
+  const [text, marker] = any ? [p.toLowerCase(), `/${rootName.toLowerCase()}/`] : [p, `/${rootName}/`];
   const out: string[] = [];
-  for (let i = p.lastIndexOf(marker); i >= 0; i = i === 0 ? -1 : p.lastIndexOf(marker, i - 1)) {
+  for (let i = text.lastIndexOf(marker); i >= 0; i = i === 0 ? -1 : text.lastIndexOf(marker, i - 1)) {
     try { const r = relPath(p.slice(i + marker.length)); if (r && !out.includes(r)) out.push(r); } catch { /* has .. */ }
   }
   return out;

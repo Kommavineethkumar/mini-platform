@@ -1,5 +1,7 @@
 // Thin wrapper over mini.fs with workspace-relative paths.
 import { FsEntry, mini } from "@mini/sdk";
+import { isSystemClutter } from "@mini/kit/src/nativePath";
+import { platformKind } from "@mini/kit/src/platform";
 import { IGNORE_DIRS, join, toHostPath } from "./paths";
 
 export const fsx = {
@@ -10,9 +12,12 @@ export const fsx = {
   stat: (rel: string) => mini.fs.stat(toHostPath(rel)),
 };
 
-/** Folders first, then files, case-insensitive; `.git` and `.DS_Store` are hidden. */
+/** What the system leaves in folders and nobody opens: `.DS_Store`, and on Windows `desktop.ini` and the like. */
+const clutter = (name: string): boolean => name === ".DS_Store" || isSystemClutter(name, platformKind());
+
+/** Folders first, then files, case-insensitive; `.git` and the system's own files are hidden. */
 export function sortEntries(entries: FsEntry[]): FsEntry[] {
-  return entries.filter((e) => e.name !== ".git" && e.name !== ".DS_Store").sort((a, b) => (a.kind === "dir" ? 0 : 1) - (b.kind === "dir" ? 0 : 1) || a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+  return entries.filter((e) => e.name !== ".git" && !clutter(e.name)).sort((a, b) => (a.kind === "dir" ? 0 : 1) - (b.kind === "dir" ? 0 : 1) || a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
 }
 
 /** Walk the workspace for quick open. Bounded: depth, file count and ignored folders. */
@@ -28,7 +33,7 @@ export async function indexFiles(isCurrent: () => boolean, limit = 8000, maxDept
     for (const e of entries) {
       if (files.length >= limit) { truncated = true; return { files, truncated }; }
       if (e.kind === "dir") { if (!IGNORE_DIRS.has(e.name) && depth < maxDepth) queue.push([join(dir, e.name), depth + 1]); }
-      else if (e.kind === "file" && e.name !== ".DS_Store") files.push(join(dir, e.name));
+      else if (e.kind === "file" && !clutter(e.name)) files.push(join(dir, e.name));
     }
   }
   return { files: files.sort(), truncated };
@@ -53,7 +58,7 @@ export async function walkFiles(limit = 4000, maxDepth = 10, isCurrent: () => bo
         if (depth < maxDepth) queue.push([join(dir, e.name), depth + 1]);
         else truncated = true;
       }
-      else if (e.kind === "file" && e.name !== ".DS_Store") files.push({ path: join(dir, e.name), size: e.size });
+      else if (e.kind === "file" && !clutter(e.name)) files.push({ path: join(dir, e.name), size: e.size });
     }
   }
   return { files, truncated };

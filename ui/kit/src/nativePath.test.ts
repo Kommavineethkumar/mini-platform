@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { csvForSaving, examplePath, fileNameProblem, isWindowsPath, keepLineEndings, pathName, tidyPath, tildePath, unquotePath, usesCrlf } from "./nativePath";
+import { csvForSaving, examplePath, fileNameProblem, isSystemClutter, isWindowsPath, keepLineEndings, pathName, tidyPath, tildePath, unquotePath, usesCrlf } from "./nativePath";
 
 describe("paths as people read them, Windows and Unix side by side", () => {
   it("knows a Windows path from any other", () => {
@@ -55,6 +55,12 @@ describe("file names Windows refuses", () => {
     expect(fileNameProblem("aux.txt", "windows")).toBe("Windows keeps the name AUX for itself. Pick another name.");
     for (const ok of ["notes.md", "console.log", ".gitignore", "com10", "a, b (1).txt"]) expect(fileNameProblem(ok, "windows"), ok).toBeNull();
     for (const p of ["mac", "linux", "other"]) expect(fileNameProblem("plan 10:30?.md", p)).toBeNull();
+  });
+
+  it("knows the files Explorer hides", () => {
+    for (const n of ["desktop.ini", "Thumbs.db", "$RECYCLE.BIN", "System Volume Information", "NTUSER.DAT"]) expect(isSystemClutter(n, "windows"), n).toBe(true);
+    for (const n of ["desktop.ini.md", "thumbs", "notes.md"]) expect(isSystemClutter(n, "windows"), n).toBe(false);
+    expect(isSystemClutter("desktop.ini", "mac")).toBe(false);
   });
 
   it("marks a CSV as UTF-8 for Excel on Windows, once", () => {

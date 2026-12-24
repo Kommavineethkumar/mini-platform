@@ -4,7 +4,7 @@ import type { EditorState, Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { type FsEntry, mini } from "@mini/sdk";
 import { kinSourceOf } from "@mini/types";
-import { Banner, Button, Dialog, Empty, ErrorCard, ErrorNote, Field, Icon, IconButton, fileNameProblem, formatShortcut, keepLineEndings, platformKind, usesCrlf, inShell, Kbd, MenuItem, MenuSep, Popover, Segmented, Spinner, Toolbar, ToolbarButton } from "@mini/kit";
+import { Banner, Button, Dialog, Empty, ErrorCard, ErrorNote, Field, Icon, IconButton, fileNameProblem, formatShortcut, isWindowsPath, keepLineEndings, platformKind, usesCrlf, inShell, Kbd, MenuItem, MenuSep, Popover, Segmented, Spinner, Toolbar, ToolbarButton } from "@mini/kit";
 import { ASK_KINDS, askIntent, askPrompt, lineRange, selectionOf, type AskKind, type CodeSelection } from "./ask";
 import { checkpointShown, collapse, diffLines, diffStats, diskShown, parseUnified, type DiffRow } from "./diff";
 import { DraftSaver, DraftStore, browserStorage } from "./drafts";
@@ -95,6 +95,17 @@ function createCursorTracker(): CursorTracker {
       return () => { listeners.delete(fn); };
     },
   };
+}
+
+/** The path inside the workspace of a file named by its full path: the same file, by size and time. Throws when it is not in there. */
+async function workspaceRel(abs: string): Promise<string> {
+  const [root, target] = await Promise.all([mini.fs.stat(WORKSPACE), mini.fs.stat(abs)]);
+  if (!target.exists) throw new Error(`${abs} does not exist.`);
+  for (const rel of relCandidates(abs, typeof root.name === "string" ? root.name : "")) {
+    const st = await fsx.stat(rel).catch(() => null);
+    if (st?.exists && st.size === target.size && st.mtime === target.mtime) return rel;
+  }
+  throw new Error(`${abs} is not inside your workspace folder.`);
 }
 
 /** Why this computer would refuse a new file at this path (a `:` or a name such as `aux` on Windows), or undefined. */
@@ -570,7 +581,7 @@ export function App() {
   const openFile = useCallback(async (input: string, at?: Pos): Promise<string> => {
     const seq = contextSeq.current;
     let path: string;
-    try { path = relPath(input); if (!path) throw new Error("That is the workspace folder, not a file."); } catch (e) { setError((e as Error).message); throw e; }
+    try { path = isWindowsPath(input) ? await workspaceRel(input) : relPath(input); if (!live(seq)) throw new Error("Workspace changed while opening the file."); if (!path) throw new Error("That is the workspace folder, not a file."); } catch (e) { setError((e as Error).message); throw e; }
     setQuick(false); setFind(null);
     // Recent files (recent.ts): only the path, and not while the person has taken the Editor's storage back on Mini's map.
     const noteOpened = () => { if (!takenRef.current.includes(STORAGE_CAP)) void recentFiles.opened(wsRef.current, path); };
@@ -987,15 +998,9 @@ export function App() {
   const openFileUrl = async (url: unknown) => {
     const abs = fileUrlPath(url);
     if (!abs) { setError("Editor opens files on this computer (file: links) only."); return; }
-    try {
-      const [root, target] = await Promise.all([mini.fs.stat(WORKSPACE), mini.fs.stat(abs)]);
-      if (!target.exists) { setError(`${abs} does not exist.`); return; }
-      for (const rel of relCandidates(abs, typeof root.name === "string" ? root.name : "")) {
-        const st = await fsx.stat(rel).catch(() => null);
-        if (st?.exists && st.size === target.size && st.mtime === target.mtime) { await openFile(rel); return; }
-      }
-      setError(`${abs} is not inside your workspace folder.`);
-    } catch (e) { setError(explain(e)); }
+    let rel: string;
+    try { rel = await workspaceRel(abs); } catch (e) { setError(explain(e)); return; }
+    await openFile(rel).catch(() => {}); // it says itself what went wrong
   };
 
   /** `{ path, line, column }` as view params (at open and on later hand-offs): open the file there. */

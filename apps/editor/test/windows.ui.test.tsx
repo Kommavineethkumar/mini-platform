@@ -7,8 +7,9 @@ import { act } from "preact/test-utils";
 import { EditorView } from "@codemirror/view";
 
 const mocks = vi.hoisted(() => ({ write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn(), cap: vi.fn() }));
+const view = vi.hoisted(() => ({ params: undefined as unknown }));
 const kv = vi.hoisted(() => ({ get: vi.fn(), set: vi.fn(), delete: vi.fn() }));
-vi.mock("@mini/sdk", () => ({ mini: { fs: mocks, cap: mocks.cap, kv, context: { workspace: "ws-win" }, on: () => () => {}, handle: () => () => {}, view: {}, ui: { setTitle: () => {}, toast: () => {} } } }));
+vi.mock("@mini/sdk", () => ({ mini: { fs: mocks, cap: mocks.cap, kv, context: { workspace: "ws-win" }, on: () => () => {}, handle: () => () => {}, view, ui: { setTitle: () => {}, toast: () => {} } } }));
 
 vi.setConfig({ testTimeout: 30_000 }); // the first import of the whole app is slow on a busy computer
 let root: HTMLDivElement;
@@ -19,7 +20,7 @@ const open = async (platform: string) => {
   localStorage.clear();
   vi.resetModules();
   const { App } = await import("../src/App");
-  mocks.list.mockResolvedValue([{ name: "a.txt", kind: "file" }]);
+  mocks.list.mockResolvedValue([{ name: "desktop.ini", kind: "file" }, { name: "a.txt", kind: "file" }]);
   mocks.stat.mockResolvedValue({ kind: "file", size: 9, mtime: 1 });
   mocks.read.mockResolvedValue("one\r\ntwo\r\n");
   root = document.createElement("div"); document.body.appendChild(root);
@@ -42,6 +43,7 @@ afterEach(() => { act(() => render(null, root)); root.remove(); on(""); });
 
 it("keeps a file's Windows line endings when it is saved on Windows", async () => {
   const view = await open("Win32");
+  expect([...root.querySelectorAll(".trow")].map((r) => r.getAttribute("title"))).toEqual(["a.txt"]); // Explorer hides desktop.ini
   expect(root.querySelector('.status [title*="line endings"]')?.getAttribute("title")).toBe("UTF-8, Windows (CRLF) line endings");
   expect(await save(view)).toBe("ONE\r\ntwo\r\n");
 });
@@ -69,4 +71,21 @@ it("answers a name Windows refuses in words, without asking the disk", async () 
   await act(async () => { [...dialog().querySelectorAll("button")].find((b) => b.textContent === "Create")!.click(); });
   expect(dialog().textContent).toContain("Windows does not allow : in a name. Try a dash instead.");
   expect(mocks.cap).not.toHaveBeenCalled();
+});
+
+it("opens a file handed over by its full Windows path, as Terminal's links and the Agent's changes do", async () => {
+  on("Win32");
+  localStorage.clear();
+  vi.resetModules();
+  const { App } = await import("../src/App");
+  view.params = { path: "c:\\Users\\Pat\\mini\\src\\a.txt", line: 2 };
+  mocks.list.mockResolvedValue([{ name: "src", kind: "dir" }]);
+  mocks.stat.mockImplementation(async (p: string) => (p === "${workspace}" ? { exists: true, name: "Mini", kind: "dir", size: 0, mtime: 1 } : { exists: true, kind: "file", size: 9, mtime: 1 }));
+  mocks.read.mockResolvedValue("one\r\ntwo\r\n");
+  root = document.createElement("div"); document.body.appendChild(root);
+  try {
+    await act(async () => { render(<App />, root); }); await flush();
+    await vi.waitFor(() => expect(root.querySelector('.tabs [role="tab"]')?.getAttribute("title")).toBe("src/a.txt"));
+    expect(root.textContent).not.toContain("not a drive path");
+  } finally { view.params = undefined; mocks.stat.mockReset(); }
 });
