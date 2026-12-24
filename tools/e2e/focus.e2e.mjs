@@ -82,7 +82,7 @@ try {
   const message=await page.evaluate(()=>window.__shell.messages.find(m=>m.type === "openView" && m.params?.closeHourId === "hour-123"));
   assert.equal(message.app,"dev.mini.capital");
   const target=await t.open(message.app,{params:message.params,w:320});
-  await target.frame.getByLabel("Actual activity").waitFor();
+  await target.frame.getByLabel("What happened").waitFor();
   await target.page.close();
  });
 } finally {await t.close();}
