@@ -144,6 +144,7 @@ What Mini does with a shared item's comments (`ui/shell/src/state/itemDiscussion
 - **Handing over** is a message in the discussion (`subject: "handover"`) that mentions the person, so the Portal's own notification tells them, and `with` in the index, so everyone sees "With Priya, from Sara". Done clears it and posts nothing. A resolved item opens again when it is handed over.
 - **In the inbox** a mention reads "Priya mentioned you in Launch plan" and opens the item with its discussion beside it. When the title leads to no item here, it opens in Portal's Messages.
 - **On the home page** "With your team" lists the discussions with messages the person has not read, and who is at a shared item now ([home.md](home.md)). It reads the index and "Who is here" as they are, and fetches nothing.
+- **In the island** what a teammate handed to the person waits in the top bar: "Priya handed this to you", the item's name, and "Open" or "Not now" (`ui/shell/src/state/handed.ts`, rules in `handedLogic.ts`). One entry at most, the newest, with how many more there are. "Open" brings up the item with its discussion beside it. The entry goes when the discussion is read anywhere, the item is settled or taken back, or after 7 days; what was opened or put away is remembered on this computer, and the same item handed over again is news again. It waits while Mini is locked, presenting or shared on screen, and while Do Not Disturb, a quiet hour or a focus block is on. It is the shell's own, so it never reaches a paired device or the menu bar.
 - **In Portal's Messages** (`apps/portal/src/itemDiscussions.ts`) these channels read as the item ("Launch plan in Canvas"), sit in their own "About items" group, and have "Open in Canvas" in their header. Only a channel that Mini made (`open: true`) counts; a channel someone titled that way by hand never reads as an item's, and Portal refuses such a title.
 
 ### A task or project in a message
@@ -179,10 +180,20 @@ While no Mini window is in front, what arrives is only counted on the bell. When
 
 `frame/InboxMuted.tsx` draws it, `state/inboxMutes.ts` keeps the list, `state/inboxMuteLogic.ts` holds the rules.
 
-- **What can be muted.** From a row: the task, conversation or item it is about, or everything in its project (or its workspace, outside a project). A direct message has no place, so its button mutes it at once. An app's notice says one thing once and cannot be muted by itself.
+- **What can be muted.** From **More** on a row: the task, conversation or item it is about, or everything in its project (or its workspace, outside a project). A direct message has no place, so only the conversation can be muted. An app's notice says one thing once and cannot be muted by itself.
 - **One rule.** A mute keeps back unread mentions and news. What is given to the person always comes through: a task, a hand-over, a review, a plan, a teammate asking to share an app.
 - **Kept back means quiet, not read.** What is held is not on the bell's count, not read out, not on Home ("With your team") and not in a focus block's dot. It stays unread on the Portal, waits under **Muted** at the end of the list, where it can be opened, and is back in the list when the mute ends. An item's own discussion count is not changed.
 - **Where it is kept.** The core setting `inbox.mutes`, at most 200, on this computer: the Portal and the person's other devices do not know of it. Every window follows it.
+
+### Snoozing a row
+
+Added 2026-12-24. For something that matters, but not now (`ui/shell/src/state/inboxSnoozes.ts`, `inboxSnoozeLogic.ts`, `frame/InboxMore.tsx`, `InboxSnoozed.tsx`).
+
+- **More** on a row (or S) offers, in the row, when to have it back and what to mute. The times are in an hour and the four the sidebar snoozes a tab to: tonight, tomorrow, the weekend, next week. The notice has Undo.
+- **Away** means the whole piece of work: it is not in the list, not in the bell's count and not on the home page. "Snoozed" at the end of the inbox says what is away and until when, opens it, and has "Bring back".
+- **Back** at its time, or at once when something new arrives about the same work. It is an unread row, also when it had been read, and says "back from snooze" until it is opened or marked read. A mute does not keep it back.
+- **Said once.** At its time one notice, "Launch plan is back", in the window in front. Someone who was away gets it with the catch-up. Not during a focus block.
+- **Where it is kept.** The core setting `inbox.snoozes`, at most 100, on this computer, with the notification but not its text: by the time it is due it may be older than the 100 the Portal answers with. One the Portal no longer has because the person cannot see it does not come back.
 
 ### Team shelf
 
