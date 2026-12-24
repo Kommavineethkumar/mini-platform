@@ -9,7 +9,7 @@ import { callScript, DECLARED_LANG, installScript, newKey, readApplied, readKept
 const dir = resolve(import.meta.dirname, "../../../../tools/e2e/fixtures/translate");
 const answers = JSON.parse(readFileSync(join(dir, "answers.json"), "utf8")) as Record<string, Record<string, string | null>>;
 const run = (src: string): unknown => new Function(`return (${src})`)();
-const at = (id: string) => document.getElementById(id)!;
+const at = (id: string) => document.getElementById(id) as HTMLElement;
 let key = "";
 
 function show(html: string, attrs: Record<string, string> = {}, css = "") {
@@ -20,7 +20,7 @@ function show(html: string, attrs: Record<string, string> = {}, css = "") {
 }
 function fixture(name: string) {
   const src = readFileSync(join(dir, name), "utf8");
-  show(/<body>([\s\S]*)<\/body>/.exec(src)![1]!.replace(/<script>[\s\S]*?<\/script>/g, ""), { lang: /<html lang="(\w+)"/.exec(src)?.[1] ?? "" }, /<style>([\s\S]*)<\/style>/.exec(src)?.[1]);
+  show((/<body>([\s\S]*)<\/body>/.exec(src)?.[1] ?? "").replace(/<script>[\s\S]*?<\/script>/g, ""), { lang: /<html lang="(\w+)"/.exec(src)?.[1] ?? "" }, /<style>([\s\S]*)<\/style>/.exec(src)?.[1]);
 }
 const install = (lang = "en", dirOf: "ltr" | "rtl" = "ltr") => { key = newKey(); expect(run(installScript(key, { lang, dir: dirOf, maxChars: 4000, holdMs: 50 }))).toBe(true); };
 const take = (all = false, n = 40, chars = 9000) => readTaken(run(callScript(key, "take", n, chars, 0.8, all)), 4000) as Taken;
@@ -28,8 +28,8 @@ const apply = (items: Passage[]) => readApplied(run(callScript(key, "apply", ite
 /** Take what is near and put in what the pretend model says. */
 function translate(to = "en", all = false) {
   const t = take(all);
-  const known = answers[to]!;
-  const r = apply(t.items.flatMap((p) => (known[p.text] ? [{ id: p.id, text: known[p.text]! }] : [])));
+  const known = answers[to] ?? {};
+  const r = apply(t.items.flatMap((p) => { const text = known[p.text]; return text ? [{ id: p.id, text }] : []; }));
   return { texts: t.items.map((p) => p.text), items: t.items, ...r };
 }
 const settle = () => new Promise((r) => setTimeout(r, 0));
@@ -83,10 +83,10 @@ describe("reading the page", () => {
   });
   it("reads an open shadow root", () => {
     show(`<div id="h"></div>`); at("h").attachShadow({ mode: "open" }).innerHTML = "<p>Bonjour ombre</p>"; install();
-    const [p] = take().items;
-    expect(p?.text).toBe("Bonjour ombre");
-    apply([{ id: p!.id, text: "Hello shadow" }]);
-    expect(at("h").shadowRoot!.textContent).toBe("Hello shadow");
+    const [p] = take().items as [Passage];
+    expect(p.text).toBe("Bonjour ombre");
+    apply([{ id: p.id, text: "Hello shadow" }]);
+    expect(at("h").shadowRoot?.textContent).toBe("Hello shadow");
   });
   it("leaves no name on the page that shows up in a loop, and takes nothing with it when it goes", () => {
     fixture("fr.html"); const before = document.body.innerHTML; install();
@@ -126,9 +126,9 @@ describe("putting the words in", () => {
   });
   it("puts words between two links that had none, and takes them out again", () => {
     show(`<p id="p">Voir <a>ici</a><b>là</b></p>`); const before = document.body.innerHTML; install();
-    const [p] = take().items;
-    expect(p?.text).toBe("Voir ⟦1⟧ici⟦/1⟧⟦2⟧là⟦/2⟧");
-    apply([{ id: p!.id, text: "See ⟦1⟧here⟦/1⟧ and ⟦2⟧there⟦/2⟧ too" }]);
+    const [p] = take().items as [Passage];
+    expect(p.text).toBe("Voir ⟦1⟧ici⟦/1⟧⟦2⟧là⟦/2⟧");
+    apply([{ id: p.id, text: "See ⟦1⟧here⟦/1⟧ and ⟦2⟧there⟦/2⟧ too" }]);
     expect(at("p").innerHTML).toBe("See <a>here</a> and <b>there</b> too");
     run(callScript(key, "show", false));
     expect(document.body.innerHTML).toBe(before);
@@ -140,16 +140,16 @@ describe("putting the words in", () => {
       "A ⟦1⟧link⟦/1⟧ ⟦2⟧bold⟦/2⟧ ⟦3⟧a word⟦/3⟧", "A ⟦1⟧link ⟦2/⟧⟦/1⟧ ⟦3⟧a word⟦/3⟧", "A ⟦1⟧link ⟦2⟧bold⟦/2⟧⟦/1⟧ ⟦3⟧a word⟦/3⟧ ⟦4/⟧", "A ⟦1⟧link ⟦2⟧bold⟦/2⟧⟦/1⟧ ⟦3⟧a word", "A ⟧⟦1⟧link ⟦2⟧bold⟦/2⟧⟦/1⟧ ⟦3⟧a word⟦/3⟧",
     ]) {
       show(html); const before = document.body.innerHTML; install();
-      const [p] = take().items;
-      expect(apply([{ id: p!.id, text: bad }]), bad).toEqual({ done: [], bad: [p!.id], gone: [] });
+      const [p] = take().items as [Passage];
+      expect(apply([{ id: p.id, text: bad }]), bad).toEqual({ done: [], bad: [p.id], gone: [] });
       expect(document.body.innerHTML).toBe(before);
       run(callScript(key, "clear"));
     }
   });
   it("shows an answer's tags as words, never as a page", () => {
     show("<p id=p>Bonjour monde</p>"); install();
-    const [p] = take().items;
-    apply([{ id: p!.id, text: `<img src=x onerror="alert(1)"></script>` }]);
+    const [p] = take().items as [Passage];
+    apply([{ id: p.id, text: `<img src=x onerror="alert(1)"></script>` }]);
     expect(at("p").children).toHaveLength(0);
     expect(at("p").textContent).toContain("<img src=x");
   });
@@ -163,7 +163,7 @@ describe("putting the words in", () => {
   });
   it("counts what stayed in its own language and rings it on the page", () => {
     fixture("fr.html"); install();
-    const t = take(), id = (s: string) => t.items.find((p) => p.text.startsWith(s))!.id;
+    const t = take(), id = (s: string) => t.items.find((p) => p.text.startsWith(s))?.id;
     run(callScript(key, "keep", [id("Le phare")], "number")); run(callScript(key, "keep", [id("Les mouettes")], "lost"));
     expect(take().state.kept).toEqual({ number: 1, lost: 1, long: 0 });
     expect(readKeptAt(run(callScript(key, "kept", 0)))).toEqual({ at: 1, of: 2 });
@@ -173,8 +173,8 @@ describe("putting the words in", () => {
   });
   it("gives a passage back to be asked for again", () => {
     show("<p>Bonjour monde</p>"); install();
-    const [p] = take().items;
-    run(callScript(key, "release", [p!.id]));
+    const [p] = take().items as [Passage];
+    run(callScript(key, "release", [p.id]));
     expect(take().items).toEqual([p]);
   });
 });
@@ -184,14 +184,14 @@ describe("a page that changes", () => {
   it("leaves words the page puts back, and never fights over them", async () => {
     expect(at("own").textContent).toBe("The page keeps its words.");
     for (let i = 0; i < 3; i++) {
-      at("own").firstChild!.nodeValue = "La page garde ses mots."; await settle();
+      (at("own").firstChild as Text).data = "La page garde ses mots."; await settle();
       expect(take().items).toEqual([]);
       expect(at("own").textContent).toBe("La page garde ses mots.");
     }
     expect(at("own").hasAttribute("lang")).toBe(false);
   });
   it("lets a count in a translated sentence move on, and shows the page's own count in the original", async () => {
-    at("n").firstChild!.nodeValue = "4"; await settle();
+    (at("n").firstChild as Text).data = "4"; await settle();
     expect(take().items).toEqual([]);
     expect(at("count").textContent).toBe("Boats in the harbour: 4");
     run(callScript(key, "show", false));
@@ -211,7 +211,7 @@ describe("a page that changes", () => {
     expect(take().items).toEqual([]);
   });
   it("never throws when the page removes its own nodes, as React does", async () => {
-    const p = at("count"), text = p.firstChild!;
+    const p = at("count"), text = p.firstChild as Text;
     expect(() => p.removeChild(text)).not.toThrow(); await settle();
     expect(() => take()).not.toThrow();
     expect(() => run(callScript(key, "show", false))).not.toThrow();

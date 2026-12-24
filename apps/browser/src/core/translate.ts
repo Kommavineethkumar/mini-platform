@@ -63,7 +63,7 @@ export function languageRows(person: readonly TranslateLanguage[], recent: reado
 /** Every decimal digit as 0-9. Unicode keeps each script's ten digits in one run that starts at its zero. */
 export function plainDigits(s: string): string {
   return s.replace(/\p{Nd}/gu, (c) => {
-    const at = c.codePointAt(0)!;
+    const at = c.codePointAt(0) ?? 0;
     if (at < 0x80) return c;
     let zero = at;
     while (at - zero < 9 && /\p{Nd}/u.test(String.fromCodePoint(zero - 1))) zero--;
@@ -80,8 +80,8 @@ function numbersIn(text: string): Written[] {
   return (plainDigits(text).match(GROUPS) ?? []).map((raw) => {
     const parts = raw.split(/\D/), seps = raw.replace(/\d/g, "");
     // A space only groups thousands, and only after a short first part: "in 2020 300 people" is two numbers.
-    if (/[ \u00a0\u2009\u202f]/.test(seps) && parts[0]!.length > 3) return { parts, values: new Set<string>() };
-    const whole = (p: string[]) => p.length === 1 || (p[0]!.length <= 3 && p.slice(1, -1).every((x) => x.length === 2 || x.length === 3) && p.at(-1)!.length === 3);
+    if (/[ \u00a0\u2009\u202f]/.test(seps) && (parts[0] ?? "").length > 3) return { parts, values: new Set<string>() };
+    const whole = (p: string[]) => p.length === 1 || ((p[0] ?? "").length <= 3 && p.slice(1, -1).every((x) => x.length === 2 || x.length === 3) && p.at(-1)?.length === 3);
     const values = new Set<string>();
     const int = (p: string[]) => p.join("").replace(/^0+(?=\d)/, "");
     if (whole(parts)) values.add(int(parts));
@@ -119,13 +119,14 @@ export function numbersKept(source: string, translated: string, from: TranslateL
   const a = bare(source), b = bare(translated);
   const left = numbersIn(a), right = numbersIn(b);
   for (let i = left.length - 1; i >= 0; i--) {
-    const j = right.findIndex((r) => [...left[i]!.values].some((v) => r.values.has(v)));
+    const j = right.findIndex((r) => [...(left[i]?.values ?? [])].some((v) => r.values.has(v)));
     if (j >= 0) { left.splice(i, 1); right.splice(j, 1); }
   }
   // What is left may be the same digits grouped another way (24.12.2026 and 24/12/2026, "12 300 people" and "300 people in 12").
   const runs = left.flatMap((w) => w.parts), others = right.flatMap((w) => w.parts);
   for (let i = runs.length - 1; i >= 0; i--) {
-    const j = others.findIndex((o) => o === runs[i] || (Number(o) === Number(runs[i]) && o.length <= 2 && runs[i]!.length <= 2 && left.every((w) => w.parts.length === 1)));
+    const n = runs[i] ?? "";
+    const j = others.findIndex((o) => o === n || (Number(o) === Number(n) && o.length <= 2 && n.length <= 2 && left.every((w) => w.parts.length === 1)));
     if (j >= 0) { runs.splice(i, 1); others.splice(j, 1); }
   }
   /** `n` is a month or a century in `here`, and `there` says the same one in words. */

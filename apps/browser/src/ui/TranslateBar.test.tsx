@@ -68,7 +68,7 @@ describe("the bar", () => {
     expect(rows()).toEqual(["English", "Tamil", "German", "More languages…"]);
     await press("More languages…");
     expect(rows().length).toBeGreaterThan(50);
-    const field = document.querySelector<HTMLInputElement>('input[aria-label="Find a language"]')!;
+    const field = document.querySelector('input[aria-label="Find a language"]') as HTMLInputElement;
     await act(async () => { field.value = "ital"; field.dispatchEvent(new Event("input", { bubbles: true })); });
     expect(rows()).toEqual(["Italian"]);
     await press("Italian");
@@ -77,7 +77,7 @@ describe("the bar", () => {
   it("keeps the whole page behind More, and says what it costs", async () => {
     await draw({}); await press("More translation options");
     expect(document.body.textContent).toContain("Sends the whole page to your model");
-    await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')][0]!.click(); });
+    await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')][0]?.click(); });
     expect(fx.translateAll).toHaveBeenCalledWith("t1");
   });
 });

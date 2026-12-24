@@ -21,13 +21,13 @@ let asked: Req[] = [], saved: unknown[] = [], answer: (r: Req) => Promise<Transl
 const kv: { value: unknown } = { value: undefined };
 const inPage = (_tab: string, s: string) => Promise.resolve(new Function(`return (${s})`)() as unknown);
 const scripts = vi.fn(inPage);
-const at = (id: string) => document.getElementById(id)!;
+const at = (id: string) => document.getElementById(id) as HTMLElement;
 const T = "t1";
 const tab = (p: Partial<Tab> = {}): Tab => ({ id: T, url: "https://port.example/", title: "Port", pinned: false, group: null, lastActive: 1, ...p }) as Tab;
 const page = (p: Record<string, unknown> = {}) => { pages.value = { ...pages.peek(), [T]: { wvId: "w1", loading: false, loadStart: 1, ...p } as never }; };
 const front = (t: Tab, active = true) => { tabs.value = { tabs: [t, tab({ id: "other" })], groups: [], activeId: active ? t.id : "other", rev: 1 }; };
 const show = (html: string, lang = "fr") => { document.documentElement.setAttribute("lang", lang); document.body.innerHTML = html; };
-const say = (r: Req): TranslateResult => ({ texts: r.texts.map((t) => EN[t] === undefined ? `${t} (en)` : EN[t]!), to: r.to });
+const say = (r: Req): TranslateResult => ({ texts: r.texts.map((t) => (t in EN ? (EN[t] ?? null) : `${t} (en)`)), to: r.to });
 const run = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 const now = () => translations.value[T];
 const sent = () => asked.flatMap((r) => r.texts);
@@ -90,7 +90,7 @@ describe("translating", () => {
     answer = () => new Promise(() => {});
     await startTranslate(T); await run(5000);
     expect(asked).toHaveLength(2);
-    expect(asked[0]!.texts.length).toBeLessThan(asked[1]!.texts.length);
+    expect(asked[0]?.texts.length).toBeLessThan(asked[1]?.texts.length ?? 0);
   });
   it("keeps a passage whose number changed, or that the model lost, after one more try, and can point to it", async () => {
     show(`<p id="a">Le phare a été réparé en 1954.</p><p id="b">Les mouettes ne lisent pas les panneaux.</p><p id="c">Marées</p>`);
@@ -162,7 +162,7 @@ describe("when it can't", () => {
     show("<img alt='x'>"); await startTranslate(T); await run(6000);
     expect(now()).toMatchObject({ busy: false, problem: { text: "There are no words to translate on this page." } });
     document.body.setAttribute("translate", "no"); show("<p>Bonjour</p>"); await startTranslate(T); await run(6000);
-    expect(now()?.problem).toEqual({ text: "This page asks not to be translated." });
+    expect(now()?.problem).toEqual({ text: expect.stringContaining("This page asks not to be translated.") });
     document.body.removeAttribute("translate");
   });
   it("says so when the page can't be read", async () => {

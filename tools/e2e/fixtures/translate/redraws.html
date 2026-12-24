@@ -7,14 +7,14 @@
 <p id="whole">Tout est redessiné.</p>
 <script>
 // Redraws itself the ways pages do: a count that moves on, words put back over ours, new rows, and a block made anew.
-(function(){
-  var ticks = 0;
-  window.redraw = function(){
+(() => {
+  let ticks = 0;
+  window.redraw = () => {
     ticks++;
     document.getElementById("n").firstChild.data = String(3 + ticks);
-    var own = document.getElementById("own"); own.firstChild.data = "La page garde ses mots.";
-    var p = document.createElement("p"); p.textContent = "Nouvelle numéro " + (ticks + 1); if (ticks < 6) document.getElementById("feed").appendChild(p);
-    var w = document.createElement("p"); w.id = "whole"; w.textContent = "Tout est redessiné."; document.getElementById("whole").replaceWith(w);
+    const own = document.getElementById("own"); own.firstChild.data = "La page garde ses mots.";
+    const p = document.createElement("p"); p.textContent = `Nouvelle numéro ${ticks + 1}`; if (ticks < 6) document.getElementById("feed").appendChild(p);
+    const w = document.createElement("p"); w.id = "whole"; w.textContent = "Tout est redessiné."; document.getElementById("whole").replaceWith(w);
   };
   if (!/still/.test(location.search)) setInterval(window.redraw, 2500);
 })();

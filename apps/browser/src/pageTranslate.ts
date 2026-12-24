@@ -89,11 +89,13 @@ let loading: Promise<void> | null = null;
 export const recentLanguages = signal<TranslateLanguage[]>([]);
 const codes = (v: unknown, max: number): TranslateLanguage[] => (Array.isArray(v) ? [...new Set(v.map(languageOf).filter((l): l is TranslateLanguage => !!l))].slice(0, max) : []);
 function loadStored(): Promise<void> {
-  return (loading ??= deps.load().then((v) => {
+  if (loading) return loading;
+  loading = deps.load().then((v) => {
     const r = (v && typeof v === "object" ? v : {}) as Partial<Stored>;
     stored = { quiet: codes(r.quiet, 80), recent: codes(r.recent, 4), ...(r.tip === true ? { tip: true } : {}) };
     recentLanguages.value = stored.recent;
-  }, () => { loading = null; }));
+  }, () => { loading = null; });
+  return loading;
 }
 function store(patch: Partial<Stored>): void {
   if (!translateOn.peek()) return;
@@ -259,7 +261,7 @@ function settle(tabId: string, w: Work, more: boolean): void {
 }
 
 function nothingHere(no: boolean, frame: string | null): Problem {
-  if (no) return { text: "This page asks not to be translated." };
+  if (no) return { text: "This page asks not to be translated. Select the words you need and right-click them to translate those." };
   if (frame && isWebUrl(frame)) return { text: "The words on this page are in a frame Mini can't read.", step: { do: "frame", label: "Open it in a tab" } };
   return { text: "There are no words to translate on this page.", step: TRY_AGAIN };
 }
@@ -269,8 +271,9 @@ async function send(tabId: string, w: Work, items: Passage[]): Promise<void> {
   const t = translations.peek()[tabId];
   if (!t) return;
   const { from, to } = t, epoch = w.epoch;
-  const known = items.filter((p) => cache.has(cacheKey(p.text, from, to)));
-  if (known.length) void put(tabId, w, known, new Map(known.map((p) => [p.text, cache.get(cacheKey(p.text, from, to))!])), from, to);
+  const had = new Map(items.map((p) => [p.text, cache.get(cacheKey(p.text, from, to)) ?? null]));
+  const known = items.filter((p) => typeof had.get(p.text) === "string");
+  if (known.length) void put(tabId, w, known, had, from, to);
   const fresh = items.filter((p) => !known.includes(p)), texts = [...new Set(fresh.map((p) => p.text))];
   if (!texts.length) return;
   const chars = texts.reduce((n, s) => n + s.length, 0);
