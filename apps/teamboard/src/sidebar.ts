@@ -6,6 +6,7 @@ import { bare, dayString, dueInfo } from "./core";
 import type { Ctx, MyTask } from "./core";
 import type { BoardApi } from "./portal";
 import { openRowTask, publishMine } from "./openTasks";
+import type { PressAnswer } from "./openTasks";
 
 /** Noon of a `YYYY-MM-DD` day in local time, in ms: what the Day layout places the entry at. */
 export function dueTime(due: string): number {
@@ -76,11 +77,11 @@ export function syncSidebar(api: BoardApi, ctx: Ctx, force = false): Promise<voi
  * Answers `sidebar.activate` for my tasks' rows: calls `open` with the task id; an explicit refusal is not reported as opened, and
  * `{another}` asks Mini for a second view. Rows of other open tasks (`open:`) are openTasks.ts's.
  */
-export function onSidebarActivate(open: (taskId: string) => boolean | undefined | { another: unknown }): () => void {
+export function onSidebarActivate(open: (taskId: string) => boolean | undefined | PressAnswer | Promise<PressAnswer>): () => void {
   try {
     return mini.sidebar.on("activate", ({ id }) => {
       if (openRowTask(id) !== null) return undefined;
-      const r = open(id);
+      const r = open(id); // an answer that waits for the portal is a promise
       return typeof r === "object" ? r : { opened: r !== false };
     });
   } catch {

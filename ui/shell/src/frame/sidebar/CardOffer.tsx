@@ -14,7 +14,8 @@ import "./cardOffer.css";
 
 /** How long the line after an answer stays. */
 export const AFTER_MS = 8_000;
-const ROOM = 40, HEIGHT = 170;
+/** What the offer keeps free beside the card's picture: its margin and the padding of both boxes, on each side. */
+const ROOM = 44, HEIGHT = 170;
 type After = "kept" | "no" | "off";
 const SAID: Record<After, string> = {
   kept: "Card kept. Rest the pointer on its tab to see it.",

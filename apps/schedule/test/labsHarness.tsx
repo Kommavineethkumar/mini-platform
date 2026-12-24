@@ -27,7 +27,19 @@ export class FakeRoom {
     return row;
   });
   remove = vi.fn(async (id: string) => { this.rows = this.rows.filter((r) => r.id !== id); this.tell(); });
-  batch = vi.fn(async () => {});
+  /** As the room does it on this device: in order, each against the version it was read at, and told of as it lands. */
+  batch = vi.fn(async (ops: { op: "set" | "del"; id: string; value?: unknown; ifSeq?: number }[], o?: { onApplied?: (i: number, seq: number) => void }): Promise<void> => {
+    let refused = false;
+    for (const [i, op] of ops.entries()) {
+      if (op.ifSeq !== undefined && op.ifSeq !== (this.get(op.id)?.seq ?? 0)) { refused = true; continue; }
+      const seq = ++this.seq;
+      const rest = this.rows.filter((r) => r.id !== op.id);
+      this.rows = op.op === "del" ? rest : [...rest, { id: op.id, value: op.value, seq }];
+      o?.onApplied?.(i, seq);
+    }
+    this.tell();
+    if (refused) throw new Error("Someone else changed it.");
+  });
   subscribe = () => () => {};
   close = () => {};
 }
@@ -35,7 +47,7 @@ export class FakeRoom {
 /** A room beside the schedule (the answers, the busy times): entries carry who wrote them, as the Portal records it, and a batch writes. */
 export class RepliesFake extends FakeRoom {
   write = (ops: { op: "set" | "del"; id: string; value?: unknown }[], by = "u1") => {
-    for (const o of ops) this.rows = [...this.rows.filter((r) => r.id !== o.id), ...(o.op === "set" ? [{ id: o.id, value: o.value, seq: ++this.seq, by }] : [])];
+    for (const o of ops) this.rows = [...this.rows.filter((r) => r.id !== o.id), ...(o.op === "set" ? [{ id: o.id, value: o.value, seq: ++this.seq, by, at: Date.now() }] : [])];
     this.tell();
   };
   batch = vi.fn(async (ops?: Parameters<RepliesFake["write"]>[0]) => { this.write(ops ?? []); });
@@ -65,19 +77,27 @@ export const lab = {
   /** What the installed apps can do. */
   actions: [] as { id: string }[],
   openView: vi.fn(),
+  /** What an intent answers. */
+  sendIntent: vi.fn(async (_req: unknown): Promise<unknown> => ({ ok: true, handler: null })),
   /** The shell's toast. Left out, the host has none, and what it would say is spoken in the page. */
   toast: undefined as ((text: string, action?: string) => void) | undefined,
   onCommand: undefined as ((c: { name: string; args?: unknown }) => void) | undefined,
   /** Whoever listens for what the view is opened with. */
   onViewParams: new Set<(p: Record<string, unknown>, h: { initial: boolean; resume: boolean }) => unknown>(),
-  /** The pane the view is in, and what was handed to other apps. */
+  /** The pane the view is in. */
   instance: "pane-1",
-  send: vi.fn(async (_req: unknown): Promise<unknown> => ({ ok: true, handler: null })),
   kind: "workspace",
   shared: new FakeRoom({}),
   mine: new FakeRoom({}),
   replies: new RepliesFake({}),
   busy: new RepliesFake({}),
+  which: new RepliesFake({}),
+  talk: new RepliesFake({}),
+  /** Set to refuse the room of what to talk about, or to keep it from opening. */
+  talkError: undefined as Error | undefined,
+  talkOpens: undefined as Promise<void> | undefined,
+  /** Set to refuse the room of the times people ask about. */
+  whichError: undefined as Error | undefined,
   /** Set to refuse the busy times' room. */
   busyError: undefined as Error | undefined,
   /** Set to refuse the answers' room. */
@@ -86,6 +106,9 @@ export const lab = {
   opened: [] as string[],
   /** Set to refuse the Only me room, as when it cannot be opened. */
   privateError: undefined as Error | undefined,
+  /** The item the view names for the team, each time it said another, and whoever opens a teammate's key. */
+  sharedItems: [] as ({ key: string; title: string } | null)[],
+  onShared: undefined as ((key: string) => void) | undefined,
   kv: new Map<string, unknown>(),
   kvFails: false,
   cap: vi.fn(async (_cap: string, op: string, input: { key: string; value?: unknown }): Promise<unknown> => {
@@ -117,7 +140,6 @@ export const sdkMock = (real: object) => ({
       return () => { lab.onSettings = undefined; };
     },
     view: { get instance() { return lab.instance; } },
-    intents: { send: (req: unknown) => lab.send(req) },
     // Every reader hears the params, as in the host.
     onViewParams: (cb: (p: unknown, h?: unknown) => void) => {
       const was = lab.onParams;
@@ -125,6 +147,7 @@ export const sdkMock = (real: object) => ({
       lab.onViewParams.add(cb);
       return () => { lab.onViewParams.delete(cb); };
     },
+    intents: { send: (req: unknown) => lab.sendIntent(req) },
     collab: {
       room: async (name: string) => {
         lab.opened.push(name);
@@ -137,6 +160,15 @@ export const sdkMock = (real: object) => ({
           if (lab.busyError) throw lab.busyError;
           return lab.busy;
         }
+        if (name === "schedule-talk") {
+          await lab.talkOpens;
+          if (lab.talkError) throw lab.talkError;
+          return lab.talk;
+        }
+        if (name === "schedule-which-time") {
+          if (lab.whichError) throw lab.whichError;
+          return lab.which;
+        }
         if (lab.privateError) throw lab.privateError;
         return lab.mine;
       },
@@ -144,6 +176,10 @@ export const sdkMock = (real: object) => ({
       scope: () => lab.shared.scope,
     },
     get ui() { return { setTitle: () => {}, openView: lab.openView, ...(lab.toast ? { toast: lab.toast, toastError: lab.toast } : {}) }; },
+    shared: {
+      show: (item: { key: string; title: string } | null) => { lab.sharedItems.push(item); },
+      onOpen: (fn: (key: string) => void) => { lab.onShared = fn; return () => { lab.onShared = undefined; }; },
+    },
     activeInterval: (fn: () => void, _ms: number, o?: { immediate?: boolean }) => { if (o?.immediate) fn(); return () => {}; },
     cap: lab.cap,
     call: (action: string, input: unknown) => lab.call(action, input),
@@ -185,10 +221,17 @@ export function setUp(now: number, width = 1200) {
   lab.mine = new FakeRoom({ key: "private", kind: "personal", label: { workspace: "Me" }, self: me });
   lab.replies = new RepliesFake({ key: "team", kind: "workspace", label: { workspace: "Team" }, self: me });
   lab.busy = new RepliesFake({ key: "team", kind: "workspace", label: { workspace: "Team" }, self: me });
+  lab.which = new RepliesFake({ key: "team", kind: "workspace", label: { workspace: "Team" }, self: me });
+  lab.talk = new RepliesFake({ key: "team", kind: "workspace", label: { workspace: "Team" }, self: me });
+  lab.talkError = undefined;
+  lab.talkOpens = undefined;
   lab.repliesError = undefined;
+  lab.whichError = undefined;
   lab.busyError = undefined;
   lab.opened = [];
   lab.privateError = undefined;
+  lab.sharedItems = [];
+  lab.onShared = undefined;
   lab.kv.clear();
   lab.kvFails = false;
   lab.cap.mockClear();
@@ -197,7 +240,7 @@ export function setUp(now: number, width = 1200) {
   lab.actions = [];
   lab.openView.mockReset();
   lab.instance = "pane-1";
-  lab.send.mockClear();
+  lab.sendIntent.mockReset().mockResolvedValue({ ok: true, handler: null });
   lab.toast = undefined;
   root = document.createElement("div");
   document.body.append(root);

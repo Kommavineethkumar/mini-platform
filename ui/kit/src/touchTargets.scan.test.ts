@@ -14,6 +14,7 @@ const CONTROLS: Record<string, string[]> = {
   "apps/notes/src/shelf/shelf.css": [".notes .rail-row"],
   "apps/notes/src/styles.css": [".notes .notes-head .collab-pill", ".notes .list-head .inp", ".notes .list-head .ib"],
   "apps/reader/src/styles.css": [".path-field", ".shortcuts-open"],
+  "apps/tables/src/styles.css": [".file", ".find .inp", ".find-x", ".sheets-more", ".files-x", ".start-more"],
   "apps/terminal/src/styles.css": [".term .acts .ib", ".term .tab"],
 };
 /** The first rule written for exactly this selector. */
@@ -34,7 +35,9 @@ describe("controls that follow the shared target sizes", () => {
 
   it("Terminal's head grows with its buttons", () => {
     const css = readFileSync(join(root, "apps/terminal/src/styles.css"), "utf8");
-    expect(rule(css, ".term .phead, .term .tabs")).toMatch(/height:[^;]*var\(--icon-hit\)/);
+    // Through --bar-h, which Sessions and the panel heads share.
+    expect(rule(css, ".term .phead, .term .tabs")).toMatch(/height: var\(--bar-h\)/);
+    expect(css).toMatch(/--bar-h:[^;]*var\(--icon-hit\)/);
   });
 });
 

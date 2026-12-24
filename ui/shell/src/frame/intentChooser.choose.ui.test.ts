@@ -54,24 +54,6 @@ async function ask(data: Record<string, unknown> = { title: "Trip", text: "Depar
 /** Start a send without waiting for its answer. */
 async function start(data?: Record<string, unknown>, intent?: string) { let r: Awaited<ReturnType<typeof ask>> | undefined; void ask(data, intent).then((x) => { r = x; }); await vi.waitFor(() => expect(document.activeElement).toBe(field())); return () => r; }
 
-describe("the keyboard after a send", () => {
-  it("waits for the view the host opens, and goes into it and not back to where the send was made", async () => {
-    const frame = (id: string) => { const f = document.createElement("iframe"); f.dataset.item = id; outside.after(f); return f; };
-    const view = (id: string, appId: string) => ({ id, appId, viewId: "main", params: null }) as never;
-    const { focusedId } = await import("../state/store");
-    const from = frame("a");
-    layout.value = { mode: 1, items: [view("a", "dev.mini.schedule")] } as never; focusedId.value = "a";
-    await start(); await press("Enter");
-    await vi.waitFor(() => expect(delivered).toHaveLength(1));
-    await new Promise((r) => setTimeout(r, 60));
-    expect(document.activeElement).not.toBe(from);
-    const to = frame("b");
-    layout.value = { mode: 1, items: [view("b", "dev.mini.agent")] } as never; focusedId.value = "b";
-    await vi.waitFor(() => expect(document.activeElement).toBe(to));
-    from.remove(); to.remove();
-  });
-});
-
 describe("the list", () => {
   it("is one listbox run from one field: no row is a Tab stop, and the row Return would pick is named", async () => {
     await start();

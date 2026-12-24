@@ -95,3 +95,11 @@ describe("whyHere", () => {
     expect(many).toHaveLength(WHY_MAX);
   });
 });
+
+describe("an ordinary word for a thing", () => {
+  it("is given as the reason, not a name it does not have", () => {
+    const browser: PaletteItem = { id: "app:dev.mini.browser", kind: "app", title: "Browser" };
+    expect(whyHere(browser, { query: "web", first: true })).toEqual(['"web" is another word for it.']);
+    expect(whyHere(browser, { query: "browser", first: true })[0]).toMatch(/^What you typed spells its name/);
+  });
+});

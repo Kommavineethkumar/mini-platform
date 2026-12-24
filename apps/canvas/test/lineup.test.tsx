@@ -199,17 +199,17 @@ describe("Line up: the note and the Arrange row", () => {
     }
   });
 
-  it("adds Line up in a grid to Arrange only when it is offered", () => {
+  it("adds Tidy up to Arrange only when it is offered", () => {
     const onLineUp = vi.fn();
     mount(h(ArrangeMenu, { count: 3, onOrder: () => {}, onTidy: () => {}, onLineUp }));
     act(() => { host.querySelector<HTMLButtonElement>("button[aria-label=Arrange]")?.click(); });
-    const row = [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((el) => el.textContent?.includes("Line up in a grid"));
+    const row = [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((el) => el.textContent?.includes("Tidy up"));
     expect(row).toBeTruthy();
     act(() => { row?.click(); });
     expect(onLineUp).toHaveBeenCalled();
     render(null, host);
     act(() => { render(h(ArrangeMenu, { count: 3, onOrder: () => {}, onTidy: () => {} }), host); });
     act(() => { host.querySelector<HTMLButtonElement>("button[aria-label=Arrange]")?.click(); });
-    expect([...document.querySelectorAll("[role=menuitem]")].some((el) => el.textContent?.includes("Line up"))).toBe(false);
+    expect([...document.querySelectorAll("[role=menuitem]")].some((el) => el.textContent?.includes("Tidy up"))).toBe(false);
   });
 });

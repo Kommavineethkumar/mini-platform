@@ -34,9 +34,9 @@ describe("templates", () => {
     const t = templateById("archetype:morning-briefing");
     expect(t.kind).toBe("archetype");
     // In plain words in front (no "trigger", "test case" or "starter memory"), the exact parts behind for a tooltip.
-    expect(t.brings).toBe("Ready to run: works on a schedule and remembers between runs");
+    expect(t.brings).toBe("Works on a schedule");
     expect(t.bringsDetail).toBe("1 trigger, 1 test case and starter memory");
-    expect(templateById("archetype:ci-build-watchdog").brings).toBe("Ready to run: works when something happens and remembers between runs");
+    expect(templateById("archetype:ci-build-watchdog").brings).toBe("Works when something happens");
     for (const x of BOT_TEMPLATES) if (x.brings) expect(x.brings).not.toMatch(/trigger|test case|starter memory|\d/);
     // Only triggers it starts with switched on count; being asked by name is what every bot does.
     expect(bringsWords({ triggers: [{ id: "a", kind: "mention", label: "Asked", enabled: true }, { id: "b", kind: "schedule", label: "Hourly", enabled: false }] })).toBeUndefined();

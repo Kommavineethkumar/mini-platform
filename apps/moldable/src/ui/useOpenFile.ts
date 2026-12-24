@@ -29,5 +29,6 @@ export function useOpenFile(ws: Workspace) {
       if (!mine.aborted) setFile({ path, status: "error", message: e instanceof Error ? e.message : String(e) });
     }
   };
-  return { file, open };
+  const close = () => { if (last.current) last.current.aborted = true; setFile(undefined); };
+  return { file, open, close };
 }

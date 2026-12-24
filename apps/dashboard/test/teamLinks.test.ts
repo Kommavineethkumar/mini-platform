@@ -37,6 +37,16 @@ describe("what may be a team link", () => {
     expect(linksProblem(good.id, good.value)).toBeNull();
     expect(readLinks([bad, good, entry("x", {}), entry("link.", {}), entry("link.c", null), link("d", "0"), link("e", "V", { title: " " }), entry("title.zz", { title: "No link" })]).map((l) => l.title)).toEqual(["Rota <b>x</b>"]);
   });
+  it("a later address is where it goes, unless it may not be opened; an app from before it reads the rest as it was", () => {
+    const moved = entry("url.a", { url: "https://wiki.example.org/x", name: "Ben" }, "ben");
+    expect(readLinks([link("a", "V"), moved])).toMatchObject([{ url: "https://wiki.example.org/x", title: "a", added: { by: "asha" }, readdressed: { by: "ben" }, urlSeq: moved.seq }]);
+    for (const value of [{ url: "javascript:alert(1)" }, { url: "https://a:b@example.com" }, { app: "core", view: "map" }, { url: "example.com" }, {}]) {
+      expect(linksProblem("url.a", value)).toBe("not an address");
+      expect(readLinks([link("a", "V"), entry("url.a", value, "ben")])).toMatchObject([{ url: "https://a.example.com/", urlSeq: 0 }]);
+    }
+    // What the app before this one makes of the new entry: no title, so not one it knows (its room leaves such an entry out).
+    expect("title" in (moved.value as object)).toBe(false);
+  });
   it("shows the end of a long site, where its own name is", () => {
     expect(siteShown("https://www.example.com/x")).toBe("example.com");
     const s = siteShown(`https://accounts.example.com.${"a".repeat(30)}.elsewhere.test/`);
@@ -106,8 +116,8 @@ describe("who and when", () => {
 
 it("clears only what is left of links removed over a day ago", () => {
   const old = NOW - 2 * 86_400_000;
-  const all = [link("a", "V", {}, "asha", old), entry("title.a", { title: "A" }, "ben", old), entry("title.b", { title: "B" }, "ben", old), entry("place.b", { pos: "V" }, "ben", NOW), entry("other.b", {}, "ben", old)];
-  expect(leftovers(all, NOW).map((e) => e.id)).toEqual(["title.b"]);
+  const all = [link("a", "V", {}, "asha", old), entry("title.a", { title: "A" }, "ben", old), entry("title.b", { title: "B" }, "ben", old), entry("url.b", { url: "https://b.example.com/" }, "ben", old), entry("place.b", { pos: "V" }, "ben", NOW), entry("other.b", {}, "ben", old)];
+  expect(leftovers(all, NOW).map((e) => e.id)).toEqual(["title.b", "url.b"]);
 });
 
 describe("the rest of the Dashboard", () => {

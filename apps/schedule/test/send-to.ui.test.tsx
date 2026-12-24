@@ -192,7 +192,7 @@ it("an event leads back to what it was made from, and never to an app that is no
   await press("Cancel");
   await pressEvent("Page one");
   await click(origin(), "the origin");
-  expect(lab.send).toHaveBeenCalledExactlyOnceWith({ intent: "open.url", data: { url: "https://example.com/launch" } });
+  expect(lab.sendIntent).toHaveBeenCalledExactlyOnceWith({ intent: "open.url", data: { url: "https://example.com/launch" } });
 });
 
 it("what a team's event itself says of where it came from is not shown: anyone here could have written it", async () => {
@@ -209,8 +209,8 @@ it("sends an event on, with the way back to it and nobody's name", async () => {
   await press("Next week");
   await pressEvent("Launch review");
   await menuRow("Send to…");
-  expect(lab.send).toHaveBeenCalledOnce();
-  const req = lab.send.mock.calls[0]?.[0] as { data: { text: string } };
+  expect(lab.sendIntent).toHaveBeenCalledOnce();
+  const req = lab.sendIntent.mock.calls[0]?.[0] as { data: { text: string } };
   expect(req).toMatchObject({ intent: "share.text", choose: true, data: { title: "Launch review", back: { view: "main", params: { eventId: "e1", day: "2026-12-28" } } } });
   expect(req.data.text).toMatch(/^Monday, December 28, 2026, .*\nRepeats every week\n\nBring the list$/);
   expect(req.data.text).not.toContain("Asha");

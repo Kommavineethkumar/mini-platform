@@ -17,7 +17,7 @@
 .lib-grid .lib-open::after { border-radius: var(--c-card-r, var(--r-md) var(--r-md) var(--r-lg) var(--r-lg)); }
 /* Room for the name: the icon and the Get button share the top row, so a card narrower than --lb-card-min left the name a few letters ("Ag…"). A long name wraps to two lines before it is cut; the full name is the button's title. The Installed pill is wider than Get, so the minimum leaves a whole word such as "Dashboard" room beside it. */
 .lib-grid-wait,
-.lib-grid[role="list"] { --lb-card-min: 248px; grid-template-columns: repeat(auto-fill, minmax(var(--lb-card-min), 1fr)); }
+.lib-grid[role="list"] { --lb-card-min: 248px; grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--lb-card-min)), 1fr)); }
 /* WebKit does not clamp a <button> itself, so the clamp sits on a span inside it (B18). */
 .lib-grid .lib-open { white-space: normal; }
 .lib-grid .lib-open-t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
@@ -83,6 +83,7 @@
   border: var(--bw) solid var(--line);
   transition: background var(--dur-slow) var(--ease), border-color var(--dur-slow) var(--ease);
 }
+.grow-tile:hover { border-color: var(--hair3); }
 .grow-tile[data-size="3"] { grid-column: span 2; }
 .grow-tile[data-size="4"] { grid-column: span 2; grid-row: span 2; padding: var(--sp-35); }
 .grow-open {
@@ -160,7 +161,7 @@
   background: var(--raised); color: var(--ink); font: inherit; text-align: start; cursor: default;
   transition: transform var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
 }
-.st-shop:hover { border-color: var(--sel-strong); }
+.st-shop:hover { border-color: var(--hair3); }
 .st-shop[aria-expanded="true"] { border-color: var(--accent); background: var(--sel); }
 .st-shop:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: var(--bw-strong); }
 .st-aw {
@@ -259,7 +260,7 @@
   color: var(--ink);
   font: inherit;
   font-weight: var(--fw-semibold);
-  cursor: pointer;
+  cursor: default;
   overflow-wrap: anywhere;
   text-align: start;
 }
@@ -295,7 +296,7 @@
 .lib-host-body { min-height: var(--sp-10); display: grid; place-items: center; font-size: var(--fs-sm); border-radius: var(--r-md); background: var(--raised); }
 
 /* LIB-16: the Themes shelf. Each preview is drawn in its pack's own colours (the --tp-* values are set from the pack's data). */
-.tp-shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--sp-4); }
+.tp-shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: var(--sp-4); }
 .tp-item { display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-3); }
 .tp-txt { display: flex; flex-direction: column; gap: var(--sp-05); font-size: var(--fs-sm); }
 .tp-txt b { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
@@ -376,6 +377,8 @@
 .lib-id { display: inline-flex; align-items: center; gap: var(--sp-15); min-width: 0; max-width: 100%; }
 .lib-id-t { font-family: var(--mono); font-size: var(--fs-meta); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; user-select: all; }
 
+/* Why a search found this app, before what the app says about itself. */
+.lib-why { color: var(--ink); }
 /* The part of a card's name the search matched (index.tsx `Hit`): a soft accent wash, the text keeps its colour. */
 .lib-hit { background: color-mix(in srgb, var(--accent) 22%, transparent); color: inherit; border-radius: var(--r-xs); padding: 0 1px; }
 /* Once the box has focus the "/" hint has done its job: it steps back so the typed text has the room. */
@@ -424,6 +427,10 @@
 /* Installed: the toggle and the text sit on the row's centre line. */
 .lib-installed .tbl td { height: 48px; vertical-align: middle; } /* style-ok: two lines of text and a 28 px icon with air around them */
 .lib-on { display: inline-flex; vertical-align: middle; }
+.lib-acts { display: inline-flex; align-items: center; justify-content: flex-end; gap: var(--sp-1); vertical-align: middle; }
+/* In a narrow window, who an app is installed for gives its room to Open: when every app has one copy it says the same on each row,
+   and the app's settings say it too. */
+@media (max-width: 639px) { .lib-installed.is-plain .tbl :is(th, td):nth-child(2) { display: none; } }
 
 /* App settings, Granted: the permission's name, and its exact id under it. */
 .lib-cap { display: inline-flex; flex-direction: column; line-height: 1.35; padding: var(--sp-15) 0; }
@@ -474,7 +481,12 @@
 .lib-touch .cmap-key[data-k="dim"], [data-testid="listing-touch"] .cmap-key[data-k="dim"] { background: none; box-shadow: inset 0 0 0 var(--bw) var(--muted); }
 .lib-touch > .ac-cells { margin-top: var(--sp-3); }
 
-/* The details sheet: the version on a line of its own, then every tag with the same gap, however many there are. */
+/* The details sheet starts with what the app does, beside its icon, then what it helps with. */
+.lib-lead { display: flex; gap: var(--sp-3); align-items: flex-start; }
+.lib-lead-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-body); }
+.lib-lead-t p { margin: 0; line-height: var(--lh); }
+.lib-lead-t .muted { font-size: var(--fs-sm); }
+/* Every tag with the same gap, however many there are. */
 .lib-tags { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); margin-top: var(--sp-1); }
 .lib-tags > [data-tag] { display: inline-flex; }
 /* In the sheet's column a two-line clamp may shrink to nothing: the engine's size and why it can't be used were not to be seen. */
@@ -483,6 +495,8 @@
 /* Apps people here share that are not added yet, over the rest. */
 .lib-shared { display: flex; flex-direction: column; gap: var(--sp-25); }
 .lib-shared + .lib-shared { margin-top: var(--sp-6); }
+/* An app that came to the catalogue in the last week says so before its maker. */
+.lib-new { color: var(--link); font-weight: var(--fw-semibold); }
 .lib-shared > h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 
 /* The catalogue as a list (index.tsx CatalogGrid): one app to a line under a hairline, for a person who knows what they want. The

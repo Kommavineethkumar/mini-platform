@@ -15,7 +15,10 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 const optStr = (o: Record<string, unknown>, k: string) => o[k] === undefined || o[k] === null || typeof o[k] === "string";
 const isNum = (v: unknown) => typeof v === "number" && Number.isFinite(v);
 const goodOpen = (v: unknown) => v === undefined || v === null || (isObj(v) && typeof v.app === "string" && !!v.app);
-const goodAction = (v: unknown) => v === undefined || v === null || (isObj(v) && typeof v.id === "string" && !!v.id && typeof v.label === "string" && !!v.label);
+const goodAction = (v: unknown) => v === undefined || v === null || (isObj(v) && typeof v.id === "string" && !!v.id && typeof v.label === "string" && !!v.label
+  && optStr(v, "icon") && optStr(v, "done") && (v.undo === undefined || v.undo === null || (isObj(v.undo) && typeof v.undo.id === "string" && !!v.undo.id)));
+/** Most buttons a widget may have for itself (`WidgetData.actions`). */
+export const WIDGET_ACTIONS_MAX = 3;
 
 /** Why `v` is not valid `WidgetData`, or null when it is. Mirrors `mini-host/src/widgets.rs`. */
 export function checkWidgetData(v: unknown): string | null {
@@ -58,6 +61,14 @@ export function checkWidgetData(v: unknown): string | null {
       if (!isObj(v.empty) || typeof v.empty.text !== "string") return "an empty widget needs empty.text";
       if (!goodAction(v.empty.action)) return "empty.action needs id and label";
       break;
+  }
+  if (v.actions !== undefined && v.actions !== null) {
+    if (!Array.isArray(v.actions) || v.actions.length > WIDGET_ACTIONS_MAX) return `actions must be a list of at most ${WIDGET_ACTIONS_MAX}`;
+    for (const [i, a] of v.actions.entries()) if (!isObj(a) || !goodAction(a)) return `actions[${i}] needs id and label`;
+  }
+  if (v.add !== undefined && v.add !== null) {
+    const a = v.add;
+    if (!isObj(a) || !["id", "label", "field"].every((k) => typeof a[k] === "string" && !!a[k]) || !optStr(a, "placeholder") || !optStr(a, "done") || !(a.input === undefined || a.input === null || isObj(a.input))) return "add needs id, label and field";
   }
   if (v.footer !== undefined && v.footer !== null) {
     if (!isObj(v.footer) || typeof v.footer.text !== "string") return "footer needs text";
