@@ -17,7 +17,7 @@ describe("agent harness upgrades", () => {
     ] });
     const result = await runTurn(p, { text: "Check the inbox", options: opts() });
     expect(p.requests[0].system).toBe(p.requests[1].system);
-    expect(JSON.stringify(p.requests[1].messages.at(-1)?.content)).toContain("Your checklist from earlier in this chat");
+    expect(p.requests[1].tail).toContain("Your checklist from earlier in this chat");
     expect(JSON.stringify(result.conversation.history)).not.toContain("Your checklist from earlier in this chat");
   });
 
@@ -78,7 +78,8 @@ describe("agent harness upgrades", () => {
     await runTurn(p, { text: "Find a tool", options: opts() });
     expect(p.requests[0].tools?.map((spec) => spec.name)).toContain("activate_tools");
     expect(p.requests[0].tools?.map((spec) => spec.name)).not.toContain("app0__read__v1");
-    expect(JSON.stringify(p.requests[0].messages.at(-1)?.content)).toContain("Additional tool namespaces:");
+    expect(p.requests[0].system).toContain("Additional tool namespaces:");
+    expect(p.requests[1].system).toBe(p.requests[0].system);
     expect(p.requests[1].tools?.map((spec) => spec.name)).toContain("app0__read__v1");
     expect(p.requests[1].tools?.map((spec) => spec.name)).not.toContain("app1__read__v1");
   });
@@ -96,7 +97,7 @@ describe("agent harness upgrades", () => {
     const names = p.requests[0].tools?.map((spec) => spec.name) ?? [];
     expect(names).toContain("notes__list__v1");
     expect(names).not.toContain("notes__create__v1");
-    expect(JSON.stringify(p.requests[0].messages.at(-1)?.content)).toContain("notes (1)");
+    expect(p.requests[0].system).toContain("notes (2)");
   });
 
   it("keeps bot reads available, filters writes by allowlist, and releases after a failed read", async () => {
@@ -183,7 +184,7 @@ describe("agent harness upgrades", () => {
     expect(result.conversation.history).toEqual(history);
     expect(result.conversation.quietChecks).toMatchObject({ count: 1, lastSummary: "No changes found" });
     expect(await p.store.get("bot-state:bot")).toEqual({ cursor: 11, retained: true, lastSeen: 12 });
-    expect(blocks(p.requests[0].messages.at(-1)!).map((block) => block.type === "text" ? block.text : "").join("\n")).toContain('<bot_state>{"cursor":11,"retained":true}</bot_state>');
+    expect(p.requests[0].tail).toContain('<bot_state>{"cursor":11,"retained":true}</bot_state>');
     expect(await p.store.get("conv-lock:bot")).toBeUndefined();
   });
 

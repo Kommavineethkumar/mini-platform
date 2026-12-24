@@ -64,6 +64,18 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Asha shows an app, Ben says what he thi
     const idea = await until("Ben's version at Asha's", () => asha.suggested(second.key)[0]);
     expect(idea).toMatchObject({ by: "Ben", question: "Bigger title", of: { app: second.key, number: 2 } });
     expect((await asha.page(idea)).html).toContain(body(3));
+    // Ben does what a comment on it asks for, and says that this version has it. Vic reads that, and can't say it of another one.
+    await asha.say(second, "Bigger title, please");
+    const todo = await until("the comment at Ben's", () => ben.comments(second.key).find((c) => c.text === "Bigger title, please"));
+    await ben.takeWork(todo);
+    await until("who does it, at Vic's", () => vic.comments(second.key).find((c) => c.id === todo.id)?.work?.by === "Ben");
+    await ben.leaveWork(todo.id);
+    await until("it to be nobody's, at Vic's", () => !vic.comments(second.key).find((c) => c.id === todo.id)?.work);
+    await expect(vic.takeWork(todo)).rejects.toThrow();
+    await ben.takeWork(todo);
+    await ben.madeWork([todo], idea);
+    expect((await until("where it is, at Asha's", () => asha.comments(second.key).find((c) => c.id === todo.id)?.work?.made)).key).toBe(idea.key);
+    await asha.unsay(todo.id);
     await vic.setUsed(idea, 3);
     await asha.setUsed(idea, 3, true);
     expect((await until("the word at Ben's", () => ben.list().find((a) => a.key === idea.key)?.used))).toMatchObject({ number: 3, both: true });

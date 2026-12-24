@@ -1,0 +1,119 @@
+/* Kudos (Labs; Kudos.tsx). Paper notes tinted by their stamp, tipped a degree or two as if pinned by hand, the way the "Apps
+   made together" prototype's kudos wall looks, in kit tokens so they read in light, dark and every theme pack: the paper is
+   the popover surface mixed with the stamp's colour, the words stay --ink. Each stamp's colour is one custom property
+   (`--kd-c`), set below; everything else mixes from it. The long, choreographed parts of a landing are driven from
+   Kudos.tsx (Web Animations) so they follow the kit's motion level; the CSS here is the look, and the card's one glow. */
+
+/* Each stamp's ink. Warm first; the hue is the stamp's own, whatever the theme. */
+.kd-s-thanks { --kd-c: oklch(76% 0.15 70); } /* style-ok: stamp ink, a fixed warm hue per stamp */
+.kd-s-idea { --kd-c: oklch(84% 0.16 95); } /* style-ok: stamp ink, a fixed warm hue per stamp */
+.kd-s-clearer { --kd-c: oklch(74% 0.11 195); } /* style-ok: stamp ink, a fixed hue per stamp */
+.kd-s-rescue { --kd-c: oklch(70% 0.16 30); } /* style-ok: stamp ink, a fixed warm hue per stamp */
+.kd-s-brave { --kd-c: oklch(68% 0.14 300); } /* style-ok: stamp ink, a fixed hue per stamp */
+
+/* The header chip: quiet until the session has kudos, then lit faintly in the first stamp's warmth. */
+.kd-chip {
+  display: inline-flex; align-items: center; gap: var(--sp-1); height: var(--hit-sm, var(--hit)); padding: 0 var(--sp-2);
+  border: 0; border-radius: var(--r-pill); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums; cursor: default; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+.kd-chip:hover { background: var(--c-row-hov-c, var(--sel)); color: var(--ink); }
+.kd-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.kd-chip-has { --kd-c: oklch(76% 0.15 70); color: var(--ink); background: color-mix(in oklch, var(--kd-c) 22%, transparent); } /* style-ok: the chip wears the warm Thank-you ink once kudos are in */
+.kd-chip-has svg { color: color-mix(in oklch, var(--kd-c) 70%, var(--ink)); }
+
+.kd-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* The note. */
+.kd-note {
+  position: relative; display: flex; flex-direction: column; gap: var(--sp-2); margin: 0; padding: var(--sp-3) var(--sp-3) var(--sp-25);
+  border-radius: var(--r-lg); background: color-mix(in oklch, var(--pop) 84%, var(--kd-c)); color: var(--ink);
+  box-shadow: var(--card-shadow), 0 0 0 1px color-mix(in oklch, var(--kd-c) 30%, transparent);
+  transform: rotate(var(--kd-tilt, 0deg)); font-size: var(--fs-body); line-height: var(--lh);
+}
+.kd-stamp {
+  align-self: flex-start; display: inline-flex; align-items: center; gap: var(--sp-1); padding: var(--sp-05) var(--sp-2);
+  border: 1.5px dashed color-mix(in oklch, var(--kd-c) 75%, var(--ink)); border-radius: var(--r-sm); /* style-ok: a stamp's dashed rim */
+  color: color-mix(in oklch, var(--kd-c) 45%, var(--ink)); font-size: var(--fs-meta); font-weight: var(--fw-semibold, 600);
+  letter-spacing: .04em; text-transform: uppercase; transform: rotate(-6deg); transform-origin: left center;
+}
+.kd-quote { margin: 0; padding-left: var(--sp-2); border-left: 2px solid color-mix(in oklch, var(--kd-c) 60%, transparent); color: var(--muted); font-size: var(--fs-sm); }
+.kd-words { margin: 0; overflow-wrap: anywhere; }
+.kd-who { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); color: var(--muted); font-size: var(--fs-meta); }
+.kd-who svg { color: var(--muted); }
+.kd-face { min-width: 20px; height: 20px; padding: 0 var(--sp-05); } /* style-ok: small face, the kit chip at 20px */
+.kd-name { color: var(--ink); }
+.kd-where { flex-basis: 100%; overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
+
+/* A landing: a layer over everything that takes no presses, but for the person thanked's own note. */
+.kd-land { position: fixed; inset: 0; display: flex; align-items: flex-end; justify-content: center; padding: var(--sp-8) var(--sp-4); pointer-events: none; }
+.kd-land-mine { align-items: center; }
+.kd-glow {
+  position: absolute; inset: 0; opacity: 0;
+  background: radial-gradient(ellipse at 50% 55%, transparent 35%, color-mix(in oklch, var(--kd-c) 40%, transparent) 100%);
+}
+.kd-fly { position: relative; width: min(340px, 100%); opacity: 0; } /* style-ok: a note is the width of a paper note */
+.kd-land-mine .kd-fly { width: min(380px, 100%); pointer-events: auto; } /* style-ok: the thanked person's note is a little larger */
+.kd-land-mine .kd-note { font-size: var(--fs-lead); box-shadow: var(--pop-shadow), 0 0 0 1px color-mix(in oklch, var(--kd-c) 40%, transparent); }
+.kd-keep { display: flex; justify-content: center; margin-top: var(--sp-3); }
+
+/* The card a kudos was for glows once, in the stamp's ink. */
+.card.kd-halo { animation: kd-halo var(--dur-loop-slow) var(--ease) 1; }
+@keyframes kd-halo {
+  0% { box-shadow: 0 0 0 0 transparent; }
+  25% { box-shadow: 0 0 0 4px color-mix(in oklch, var(--kd-c) 70%, transparent), 0 0 24px 4px color-mix(in oklch, var(--kd-c) 45%, transparent); } /* style-ok: a warm glow round the card, once */
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+
+/* The give sheet. */
+.kd-give { display: flex; flex-direction: column; gap: var(--sp-3); }
+.kd-empty { margin: 0; color: var(--muted); }
+.kd-stamps { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin: 0; padding: 0; border: 0; min-width: 0; }
+.kd-stamp-pick {
+  display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit); padding: 0 var(--sp-25);
+  border: 1px solid var(--line); border-radius: var(--r-pill); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm);
+  cursor: default; transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+}
+.kd-stamp-pick svg { color: color-mix(in oklch, var(--kd-c) 55%, var(--ink)); }
+.kd-stamp-pick:hover { background: color-mix(in oklch, var(--kd-c) 12%, transparent); }
+.kd-stamp-pick:has(input:checked) { border-color: color-mix(in oklch, var(--kd-c) 80%, var(--ink)); background: color-mix(in oklch, var(--kd-c) 26%, transparent); }
+.kd-stamp-pick:active { transform: scale(var(--press-scale, .97)); }
+.kd-stamp-pick:has(input:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.kd-line { display: flex; flex-direction: column; gap: var(--sp-1); }
+.kd-preview { padding: var(--sp-2) var(--sp-4) var(--sp-1); }
+.kd-preview .kd-note { transition: background-color var(--dur-slow) var(--ease), box-shadow var(--dur-slow) var(--ease); }
+
+/* The session's kudos. */
+.kd-credits { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: 0 0 var(--sp-4); padding: 0; list-style: none; }
+.kd-credit { display: inline-flex; align-items: center; gap: var(--sp-1); padding: var(--sp-1) var(--sp-25) var(--sp-1) var(--sp-1); border-radius: var(--r-pill); background: var(--field); font-size: var(--fs-sm); }
+.kd-count { color: var(--muted); font-variant-numeric: tabular-nums; }
+.kd-credit-stamps { display: inline-flex; gap: var(--sp-05); }
+.kd-mini { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: var(--r-round); background: color-mix(in oklch, var(--kd-c) 30%, transparent); color: color-mix(in oklch, var(--kd-c) 50%, var(--ink)); } /* style-ok: small stamp badge */
+.kd-wall { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--sp-3); margin: 0; padding: var(--sp-1); list-style: none; } /* style-ok: note column width */
+.kd-wall .kd-note { transition: transform var(--dur-base) var(--ease); }
+.kd-wall .kd-note:hover { transform: rotate(0deg) translateY(-2px); }
+@media (prefers-reduced-motion: reduce) { .kd-wall .kd-note:hover { transform: rotate(var(--kd-tilt, 0deg)); } }
+
+/* The wall on Home: a header with whose kudos and who thanked you most, notes a little larger, and the new ones pinned on. */
+.kd-wallhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); margin-bottom: var(--sp-3); }
+.kd-givers { display: inline-flex; align-items: center; gap: var(--sp-2); margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.kd-faces { display: inline-flex; }
+.kd-faces .kd-face + .kd-face { margin-left: calc(var(--sp-1) * -1); box-shadow: 0 0 0 2px var(--pop); } /* style-ok: ring that separates stacked faces */
+.kd-wall-big { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--sp-4); } /* style-ok: note column width */
+.kd-wall-big > li { display: flex; flex-direction: column; gap: var(--sp-1); }
+.kd-open {
+  align-self: flex-start; display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit); padding: 0 var(--sp-1);
+  border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-meta); cursor: default;
+}
+.kd-open:hover { color: var(--ink); }
+.kd-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.kd-new .kd-note { animation: kd-pin var(--dur-enter) var(--ease) both; animation-delay: calc(var(--kd-i, 0) * var(--t-stagger) * 2 + var(--dur-fast)); }
+.kd-new .kd-note::after { content: ""; position: absolute; top: calc(var(--sp-1) * -1); left: 50%; width: var(--sp-2); height: var(--sp-2); border-radius: var(--r-pill); background: var(--kd-c); transform: translateX(-50%); }
+@keyframes kd-pin {
+  from { opacity: 0; transform: translateY(calc(var(--sp-4) * -1)) rotate(calc(var(--kd-tilt, 0deg) - 5deg)) scale(1.06); }
+  60% { opacity: 1; transform: translateY(var(--sp-05)) rotate(calc(var(--kd-tilt, 0deg) + 1deg)) scale(.99); }
+  to { opacity: 1; transform: rotate(var(--kd-tilt, 0deg)); }
+}
+@media (prefers-reduced-motion: reduce) { .kd-new .kd-note { animation: none; } }
+:root[data-motion="reduced"] .kd-new .kd-note { animation-name: kd-fade; }
+@keyframes kd-fade { from { opacity: 0; } to { opacity: 1; } }

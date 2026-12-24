@@ -13,7 +13,7 @@ import { createTeam } from "./teamRoom";
 type Listener = (v: unknown) => void;
 const shell = vi.hoisted(() => ({
   call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(), collab: undefined as unknown, listeners: new Map<string, Set<Listener>>(),
-  cap: (_c: string, _op: string, _args: unknown): Promise<unknown> => Promise.resolve(), shown: [] as unknown[], open: undefined as ((key: string) => void) | undefined,
+  cap: (_c: string, _op: string, _args: unknown): Promise<unknown> => Promise.resolve(), shown: [] as unknown[], did: [] as string[], open: undefined as ((key: string) => void) | undefined,
 }));
 vi.mock("@mini/sdk", () => {
   const call = (action: string, input: unknown) => shell.call(action, input);
@@ -22,7 +22,7 @@ vi.mock("@mini/sdk", () => {
     settings: {}, updateSettings: async () => ({}), cap: (c: string, op: string, args: unknown) => shell.cap(c, op, args),
     on: (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); },
     activeInterval: () => () => {}, get collab() { return shell.collab; },
-    shared: { show: (s: unknown) => { shell.shown.push(s); }, onOpen: (fn: (key: string) => void) => { shell.open = fn; return () => {}; } },
+    shared: { did: (words: string, item: { key: string; title: string }) => { shell.did.push(`${item.title}: ${words}`); }, show: (s: unknown) => { shell.shown.push(s); }, onOpen: (fn: (key: string) => void) => { shell.open = fn; return () => {}; } },
   } };
 });
 import { App } from "../src/App";
@@ -60,7 +60,7 @@ beforeEach(async () => {
   restore = host.clock.install();
   shell.call = (action, input) => host.run(worker, action, input);
   shell.cap = (c, op, args) => host.ctx.cap(c, op, args);
-  shell.collab = team.collab; shell.listeners.clear(); shell.shown.length = 0;
+  shell.collab = team.collab; shell.listeners.clear(); shell.shown.length = 0; shell.did.length = 0;
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   await host.run(worker, "bills.currency.set.v1", { currency: "INR" });
   root = document.body.appendChild(document.createElement("div"));
@@ -109,6 +109,7 @@ describe("putting one on the team's list", () => {
     expect(shell.shown.at(-1)).toBeNull();
     await press("Undo");
     expect(Object.keys(values())).toEqual([key]);
+    expect(shell.did).toEqual(["Figma: shared it", "Figma: took it off the list", "Figma: undid that"]);
   });
 });
 
@@ -129,6 +130,7 @@ describe("before it renews", () => {
     expect(text()).toContain("Studio keeps Hosting");
     await press("Undo");
     expect(values()["s:1"]?.plan).toBeUndefined();
+    expect(shell.did).toEqual(["Hosting: decided to keep it", "Hosting: undid that"]);
   });
   it("plans to cancel it, and says when that is done", async () => {
     team.put("me", "s:1", hosting);
@@ -242,6 +244,7 @@ describe("when the price changes", () => {
     expect([...document.querySelectorAll(".bi-prices li")].map((l) => l.textContent)).toEqual([expect.stringMatching(/^Since .*₹21,000$/), expect.stringMatching(/^Until .*₹18,000$/)]);
     await press("Undo");
     expect(values()).toEqual({ "s:1": hosting });
+    expect(shell.did).toEqual(["Hosting: changed the price", "Hosting: undid that"]);
   });
   it("says it before the decision, and forgets a mistake", async () => {
     team.put("u1", "s:1", { ...hosting, amount: 2100000 }); team.put("u1", "p:1", { kind: "prices", past: [{ amount: 1800000, currency: "INR", until: "2026-09-01" }] });
