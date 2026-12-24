@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.schedule",
   "name": "Schedule",
-  "version": "0.56.0",
+  "version": "0.57.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -55,7 +55,7 @@
     },
     {
       "id": "schedule",
-      "reason": "Check once a minute, only while reminders are on and Mini is open, whether one of your events is about to start or has just ended"
+      "reason": "Check once a minute, only while reminders are on and Mini is open, whether one of your events is about to start or has just ended, and once in the morning what your apps have on that day, when you ask for that note"
     }
   ],
   "actions": [
@@ -1095,6 +1095,28 @@
       "handler": "worker"
     },
     {
+      "id": "schedule.dates.morning.v1",
+      "title": "Morning note",
+      "description": "Runs once a day at the time the person chose under Dates from your apps, and shows one note with what the picked apps have on that day. Only that note itself runs it.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "sent": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "sent"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
       "id": "schedule.event.when.v1",
       "title": "When one event is",
       "description": "When one event pinned to the Dashboard is now, by its id: its start and end, also after it was moved, and its title unless only the person can see it. A repeating event answers with its time on the day given while that is still to come, else its next one. found is false when it is no longer on the Schedule. Answered only to the Dashboard and to the person.",
@@ -1609,7 +1631,7 @@
       "key": "labsAppDates",
       "type": "boolean",
       "title": "Labs: Dates from your apps",
-      "description": "Your other apps can show their dates beside your events: trips, the days bills are paid, chores, birthdays, planned dinners. Pick the apps under “Dates from your apps…” in the More menu; an app you did not pick is never asked. A press opens a date in its own app. The launcher names them too when you ask it about a day or a week, like “friday” or “next week”, and an event you are on says when it falls on a trip. Only you see them: nothing is added to this schedule, kept or sent to anyone, and assistants cannot read them through Schedule. Off by default; also in Settings › Labs.",
+      "description": "Your other apps can show their dates beside your events: trips, the days bills are paid, chores, birthdays, planned dinners. Pick the apps under “Dates from your apps…” in the More menu; an app you did not pick is never asked. A press opens a date in its own app. The launcher names them too when you ask it about a day or a week, like “friday” or “next week”, and an event you are on says when it falls on a trip. Where you pick the apps you can also ask for one note in the morning with what they have on that day. Only you see them: nothing is added to this schedule, kept or sent to anyone, and assistants cannot read them through Schedule. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
