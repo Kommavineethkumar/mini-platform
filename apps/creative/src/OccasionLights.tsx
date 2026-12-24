@@ -12,6 +12,7 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { motionLevel, peerHue } from "@mini/kit";
 import { mini } from "@mini/sdk";
+import { onDevice } from "./kept";
 import { onShown, pushMoment } from "./momentLine";
 import {
   CHASE_MS, deviceZone, localDay, newYearMoment, occasionAt, occasionDayKey, occasionsLab, sagAt, SOCKETS, socketsFor, TAG_MS,
@@ -59,12 +60,8 @@ export function useOccasion(on: boolean, here: number): Occasion | null {
 
 /** "Seen today" for the tag, kept on this device. */
 const TAG_KEY = "creative.occasions.tag";
-function tagSeen(key: string): boolean {
-  try { return localStorage.getItem(TAG_KEY) === key; } catch { return false; }
-}
-function markTag(key: string): void {
-  try { localStorage.setItem(TAG_KEY, key); } catch { /* storage refused: the tag shows again next time */ }
-}
+const tagSeen = (key: string): boolean => onDevice.getItem(TAG_KEY) === key;
+const markTag = (key: string): void => onDevice.setItem(TAG_KEY, key);
 
 // The wire as a line through the sockets' height, in a 1000 × 24 box stretched to the lanes' width.
 const WIRE_TOP = 3;

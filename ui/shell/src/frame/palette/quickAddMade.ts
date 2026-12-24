@@ -1,6 +1,7 @@
 // What a quick-add row says once it has run: what was made, with a way to open it, or to take a reminder back. Used by the
 // palette in the window and by the main window for a row picked in the floating one, so both say the same.
 import { api, explain } from "../../api/client";
+import { madeParams } from "../../state/madeThing";
 import { openView, toast, type ToastItem } from "../../state/store";
 import { focusFrontView } from "../focusReturn";
 
@@ -16,7 +17,7 @@ const REMINDER_REMOVE = "platform.reminder.remove.v1";
 
 /** The notice for the action's answer: its text, and `toast`'s own options for it. */
 export function madeNotice(q: QuickMade, output: unknown): { text: string; more: Pick<ToastItem, "action" | "onAction" | "icon" | "private" | "undo"> } {
-  const out = (output && typeof output === "object" ? output : {}) as { created?: unknown; message?: unknown; id?: unknown; text?: unknown; task?: { id?: unknown } };
+  const out = (output && typeof output === "object" ? output : {}) as { created?: unknown; message?: unknown; id?: unknown; text?: unknown };
   // Schedule answers in words when it added nothing: that time has passed, or it is there already.
   if (out.created === false) return { text: str(out.message) || "Nothing was added.", more: { icon: "info", private: true } };
   if (q.kind === "reminder" && str(out.text) && str(out.id)) {
@@ -30,6 +31,6 @@ export function madeNotice(q: QuickMade, output: unknown): { text: string; more:
   }
   // What else Schedule has to say: a reminder there needs its setting on, and an event may still be waiting to be saved.
   const said = str(out.message).replace(/^Added\.\s*/, "").split(/(?<=\.)\s+/).filter((s) => s && (q.kind === "reminder" || !/^Turn on\b/.test(s))).join(" ");
-  const task = str(out.task?.id);
-  return { text: said && out.created ? `${q.made} ${said}` : q.made, more: { icon: "check", private: true, action: "Open", onAction: () => { openView({ appId: q.appId, ...(task ? { params: { task, taskId: task } } : {}) }); focusFrontView(); } } };
+  const params = madeParams(q.appId, output);
+  return { text: said && out.created ? `${q.made} ${said}` : q.made, more: { icon: "check", private: true, action: "Open", onAction: () => { openView({ appId: q.appId, ...(params ? { params } : {}) }); focusFrontView(); } } };
 }

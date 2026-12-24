@@ -3,7 +3,7 @@
 // then stay in the text, or the person is told what to type. Pure.
 import { currencyOf, isCurrency } from "./currencies";
 import { addDays, dayOf, isDay, makeDay, monthFromWord } from "./days";
-import { amountHelp, type AmountProblem, type Cash, example, readDigits } from "./money";
+import { amountHelp, type AmountProblem, type Cash, example, isSmallUnit, readDigits } from "./money";
 
 export const WHAT_MAX = 120;
 
@@ -11,7 +11,7 @@ export const WHAT_MAX = 120;
 export const oneLine = (text: string, max: number): string => text.replace(/[\s\p{Cc}]+/gu, " ").trim().slice(0, max).trim();
 
 export type Reading =
-  | { ok: true; minor: number; what: string; date: string; dated: boolean }
+  | { ok: true; minor: number; what: string; date: string; dated: boolean; /** Its words say that the money came back. */ back: boolean }
   | { ok: false; help: string };
 
 // ------------------------------------------------------------------ the day at the end
@@ -140,9 +140,11 @@ function candidates(text: string, cash: Cash): Found[] {
 }
 
 const looksLikeMoney = (f: Found): boolean => /[.,]\d\d$/.test(f.digits);
+/** "2 coffees 340" in rupees or yen: nothing costs 2, so that is how many. */
+const isCount = (first: Found, last: Found, cash: Cash): boolean => isSmallUnit(cash.code) && /^[1-9]$/.test(first.digits) && Number(last.digits.replace(/\D/g, "")) >= 10;
 
-/** Which number is the amount: one with the currency beside it, else the one at the start, unless only the last has decimals ("2 coffees 8.40"). */
-function pick(found: Found[]): Found | undefined {
+/** Which number is the amount: one with the currency beside it, else the one at the start, unless only the last has decimals ("2 coffees 8.40") or the first can only be a count. */
+function pick(found: Found[], cash: Cash): Found | undefined {
   const own = found.filter((f) => !f.foreign);
   const marked = own.find((f) => f.marked);
   if (marked) return marked;
@@ -150,7 +152,7 @@ function pick(found: Found[]): Found | undefined {
   if (foreign) return foreign;
   const [first] = own;
   const last = own[own.length - 1];
-  return first && last && first !== last && !looksLikeMoney(first) && looksLikeMoney(last) ? last : first;
+  return first && last && first !== last && !looksLikeMoney(first) && (looksLikeMoney(last) || isCount(first, last, cash)) ? last : first;
 }
 
 /** Reads an amount typed in a field of its own: "12.50", "₹120", "120 rs". */
@@ -163,13 +165,21 @@ export function readMoney(text: string, cash: Cash): { minor: number } | { help:
 /** Spaces that group digits in pasted text (1 234,50 with a no-break space) become apostrophes; the rest become plain ones. */
 const tidy = (text: string): string => oneLine(text.replace(/(\d)[\u00a0\u202f](?=\d{3}(?!\d))/g, "$1'"), 400);
 
+/** "2 lakh" is not 2, and "1.500 lakh" or a "4k screen" would be read wrong: the whole amount is asked for. */
+const LARGE = "(?:lakhs?|lacs?|crores?|cr|thousand|million)(?![\\p{L}\\d])";
+const IN_WORDS = new RegExp(`^\\s?${LARGE}`, "iu"), SHORT = new RegExp(`\\d(?:k(?![\\p{L}\\d])|\\s?${LARGE})`, "iu");
+const IN_FULL = "Write the whole amount in figures, like 150000.";
+const CAME_BACK = /\b(?:refund(?:s|ed)?|cash ?back|money back)\b/i;
+
 function amountIn(text: string, cash: Cash): { minor: number; what: string } | { help: string; missing?: true } {
   const { name, symbol } = currencyOf(cash.code);
   if (/(^|\s)\d{1,3}( \d{3})+[.,]\d{1,2}(\s|$)/.test(text)) return { help: "Write the amount without spaces, like 1234.50." };
-  const f = pick(candidates(text, cash));
+  const f = pick(candidates(text, cash), cash);
+  if ((!f || f.foreign) && SHORT.test(text)) return { help: IN_FULL };
   if (!f) return { missing: true, help: `Start with the amount, like ${example(cash)} lunch.` };
   if (f.foreign) return { help: `Amounts here are in ${name}. Type it in ${symbol}, without ${f.foreign}.` };
-  if (f.signed) return { help: "Leave out the plus or minus. For money back, save the amount and edit it: it is under More details." };
+  if (f.signed) return { help: `Leave out the plus or minus. For money back, write refund, like ${f.digits} refund shoes.` };
+  if (IN_WORDS.test(text.slice(f.end))) return { help: IN_FULL };
   const r = readDigits(f.digits, cash);
   if ("problem" in r) return { help: amountHelp(r.problem satisfies AmountProblem, cash) };
   const left = text.slice(0, f.start).trim(), right = text.slice(f.end).trim().replace(/^[.,;:)\s-]+/, "");
@@ -184,5 +194,5 @@ export function readEntry(raw: string, cash: Cash, today: string = dayOf(new Dat
   // A day never takes the only number there is: "3 dec" is the amount 3.
   const cut = day && /\d/.test(day.rest) ? day : null;
   const r = amountIn(cut?.rest ?? text, cash);
-  return "help" in r ? { ok: false, help: r.help } : { ok: true, ...r, date: cut?.date ?? today, dated: !!cut };
+  return "help" in r ? { ok: false, help: r.help } : { ok: true, ...r, date: cut?.date ?? today, dated: !!cut, back: CAME_BACK.test(r.what) };
 }

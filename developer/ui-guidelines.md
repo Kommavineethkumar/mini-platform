@@ -41,6 +41,8 @@ export function Preferences() {
 }
 ```
 
+The icon names, for `Icon`, `IconButton`, widgets and the launcher: `globe`, `agent`, `term`, `code`, `mic`, `grid`, `gear`, `plus`, `minus`, `x`, `left`, `right`, `down`, `up`, `sidebar`, `popout`, `more`, `doc`, `search`, `check`, `lay1`, `lay2`, `lay3`, `lay4`, `send`, `lock`, `shield`, `book`, `pin`, `clock`, `bookmark`, `window`, `cursor`, `link`, `pause`, `stop`, `play`, `user`, `users`, `org`, `note`, `box`, `download`, `upload`, `history`, `puzzle`, `eye`, `key`, `star`, `folder`, `file`, `branch`, `bell`, `filter`, `update`, `refresh`, `sync`, `trash`, `edit`, `copy`, `warn`, `danger`, `info`, `server`, `laptop`, `cloud`, `chart`, `mail`, `cal`, `speaker`, `mute`, `reader`, `pip`, `split`, `tag`, `db`, `cpu`, `map`, `flag`, `zap`, `layers`, `move`, `columns`, `list`, `kanban`, `logout`, `qr`, `wand`, `eyeoff`, `hand`, `keyboard`, `dock`, `sidepanel`, `beside`, `cloudoff`, `usercopy`, `sliders`, `rotate-left`, `rotate-right`, `sun`, `moon`, `sunmoon`, `image`, `present`, `chat`, `phone`, `hangup`, `voicemail`. An unknown name draws a plain box, and TypeScript does not catch it.
+
 Do not build your own buttons, switches or dialogs unless the kit really lacks the part. When it does, use its tokens so yours still fits.
 
 ## Tokens
@@ -67,7 +69,7 @@ The body text is 13 px. Mini is dense on purpose; do not scale everything up you
 
 ## Native feel
 
-* **Keyboard first.** Every control reachable by Tab, Enter and Space, Escape closes what opened, arrow keys move within a list. Show shortcuts in menus with `Kbd`. Do not trap focus outside dialogs.
+* **Keyboard first.** Every control reachable by Tab, Enter and Space, Escape closes what opened, arrow keys move within a list. Show shortcuts in menus with `Kbd`. Do not trap focus outside dialogs. A toast's Undo is reached with Ctrl+Shift+, (⇧⌘, on a Mac; Settings › Shortcuts can move it) from the shell and from inside any app: the toast waits while the keyboard is on it, and its button, Escape or the same key puts the keyboard back. A `toast` you send gets this by itself, and so does a `ToastStack` of the app's own, so leave that key alone.
 * **Grids of cards.** A grid is one Tab stop; the arrows move in two dimensions, Home and End go to the ends of a row (of the grid with Ctrl or ⌘). `useRovingGrid` from the kit does it from the cards' measured positions, so a grid that reflows still steps the way it looks: mark each card `data-grid-cell`, give its main button `data-grid-focus`, and give that button and the card's own controls `tabIndex={grid.tabIndex(i)}`. The card's main action is a real button (its title, stretched over the card with `::after`, as the Library's cards do); a `Card` with `onClick` and nothing focusable inside is a button by itself.
 * **Rows that leave.** Deleting a row, putting a notice away or turning a button off takes the keyboard with it, and the next Tab starts from the top of the page. `useKeepFocus(ref)` from the kit, with `ref` on the list, moves focus to the same button of the next row, else of the one before, else to the nearest control left in the list. It leaves focus alone once the person has moved it. `Dialog`, `Sheet` and `Popover` already do this for the control they were opened from. Put the ref on an element that is there from the first render.
 * **Real elements.** `<button>`, `<input>`, `<label>`. Not clickable `div`s.
@@ -152,6 +154,8 @@ People open an app to do one thing. Show that thing clearly and keep the rest cl
 * **Show it when it applies.** Actions that need a selection appear with a selection; a filter or tab with nothing in it is hidden; optional form fields sit under "More details", opened when one already has a value.
 * **Plain words in front.** No internal names, ids, JSON, setting keys or command syntax in labels. Put exact terms in a `title` or under "Technical details". Give icons words unless they are universal.
 * **Empty views offer plain starters,** like "Summarise my notes", never commands.
+* **One name, one place.** The same action reads the same in a button, a menu and a message, and is drawn once per screen.
+* **Ask once.** No screen that only announces the next one, and no question with a single sensible answer. What sends, pays or deletes always stays in sight.
 * **Moved, not removed.** Anything in a "More" menu keeps its shortcut and its command-bar entry, and a disclosure opens itself when what it hides needs attention.
 
 ## Words

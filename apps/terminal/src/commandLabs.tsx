@@ -7,6 +7,7 @@ import type { JSX } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { asSteps, type CmdEntry } from "./cmdLog";
 import { copyToClipboard, type LiveSession } from "./live";
+import type { Site } from "./localSite";
 import { LocalSiteButton } from "./localSiteButton";
 import { lineCount } from "./paste";
 import { SNIPPET_MAX_CHARS, SNIPPETS_MAX, type Snippet } from "./profiles";
@@ -62,6 +63,8 @@ export interface CommandLabsDeps {
   broadcasting(): boolean;
   /** Share one with the workspace; absent where that is not possible. */
   share: ((e: CmdEntry) => void) | undefined;
+  /** The bar offers Open for this address already (servers.tsx). */
+  offered(site: Site): boolean;
   /** A list opens, so what else stands at the right goes. */
   opening(): void;
 }
@@ -74,6 +77,8 @@ export interface CommandLabs {
   toggleCommands(): void;
   /** Close the list, for another that takes its place. The keyboard is left alone. */
   hide(): void;
+  /** The errors of the last command, as the button in the tab bar opens them. */
+  toggleErrors(): void;
   /** Settings may have changed. */
   refresh(): void;
   /** A session's log changed (live.ts `onLogChange`). */
@@ -137,6 +142,7 @@ export function useCommandLabs(d: CommandLabsDeps): CommandLabs {
   };
   const closeFilter = useCallback(() => { setFiltering(null); now.current.session()?.focus(); }, []);
 
+  const toggleErrors = () => { if (which === "problems") close(); else openPanel("problems"); };
   const read = () => d.session()?.log ?? null;
   const frame = { activeId: d.activeId, bus, read, over: d.over, takeFocus, close, gone, now };
   return {
@@ -149,9 +155,10 @@ export function useCommandLabs(d: CommandLabsDeps): CommandLabs {
     },
     toggleCommands: () => { if (which === "commands") close(); else openPanel("commands"); },
     hide: () => setWhich(null),
+    toggleErrors,
     button: d.activeId && (errors || sites) ? <>
-      {sites && <SitesButton key={d.activeId} bus={bus} read={read} short={d.over} onOpen={(url) => now.current.openLink(url)} />}
-      {errors && <ProblemsButton bus={bus} read={read} short={d.over} open={which === "problems"} onPress={() => (which === "problems" ? close() : openPanel("problems"))} />}
+      {sites && <SitesButton key={d.activeId} bus={bus} read={read} short={d.over} offered={d.offered} onOpen={(url) => now.current.openLink(url)} />}
+      {errors && <ProblemsButton bus={bus} read={read} short={d.over} open={which === "problems"} inLine={() => !!d.session()?.errorsInLine} onPress={toggleErrors} />}
     </> : null,
     panel: !shown || !d.activeId ? null : which === "commands" ? <CommandsPane key={d.activeId} {...frame} onFilter={canFilter ? openFilter : undefined} onShare={d.share} /> : <ProblemsPane key={d.activeId} {...frame} />,
   };
@@ -167,15 +174,15 @@ export function CoverItem({ session, onDone }: { session: LiveSession | undefine
   );
 }
 
-function SitesButton(p: { bus: Bus; read(): SessionLog | null; short: boolean; onOpen(url: string): void }) {
+function SitesButton(p: { bus: Bus; read(): SessionLog | null; short: boolean; offered(site: Site): boolean; onOpen(url: string): void }) {
   useLogs(p.bus);
-  return <LocalSiteButton sites={p.read()?.sites ?? []} short={p.short} onOpen={p.onOpen} />;
+  return <LocalSiteButton sites={(p.read()?.sites ?? []).filter((s) => !p.offered(s))} short={p.short} onOpen={p.onOpen} />;
 }
 
-function ProblemsButton(p: { bus: Bus; read(): SessionLog | null; short: boolean; open: boolean; onPress(): void }) {
+function ProblemsButton(p: { bus: Bus; read(): SessionLog | null; short: boolean; open: boolean; /** The line at the foot of the pane counts them already (Labs, What to do after a command fails). */ inLine(): boolean; onPress(): void }) {
   useLogs(p.bus);
   const words = p.read()?.found?.words;
-  if (!words) return null;
+  if (!words || p.inLine()) return null;
   return (
     <Button size="sm" kind="ghost" icon={words.includes("error") ? "danger" : "warn"} expanded={p.open} title="Files and lines the last command complained about"
       label={`${words} to open`} onClick={p.onPress}>{p.short ? words : `${words} to open`}</Button>

@@ -1,5 +1,5 @@
 // Cooking from a dish: large text, the ingredients to tick off, and the steps one at a time or all together.
-import { Button, Checkbox, Disclosure, ErrorNote, LinkButton, Segmented, Skeleton, useDelayed } from "@mini/kit";
+import { Button, Checkbox, Disclosure, ErrorNote, LinkButton, Segmented, shortcutTitle, Skeleton, useDelayed } from "@mini/kit";
 import type { RefObject } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { DishOut } from "./answers";
@@ -11,14 +11,16 @@ import { Top, useEscape, Words } from "./parts";
 interface Place { day: string; ticked: ReadonlySet<number>; step: number; all: boolean }
 const places = new Map<string, Place>();
 
-export function CookView({ id, name, servings, today, onBack }: { id: string; name: string; servings?: number; today: string; onBack: () => void }) {
-  const [dish, setDish] = useState<DishOut | null>(null), [error, setError] = useState("");
+/** `given`: a dish that is not in the person's cookbook, as it was when they began. It stays, also when a teammate takes it off meanwhile. */
+export function CookView({ id, name, servings, given, today, onBack }: { id: string; name: string; servings?: number; given?: DishOut; today: string; onBack: () => void }) {
+  const [dish, setDish] = useState<DishOut | null>(given ?? null), [error, setError] = useState("");
   const kept = places.get(id);
   const [place, setPlace] = useState<Place>(kept?.day === today ? kept : { day: today, ticked: new Set(), step: 0, all: false });
   const set = (patch: Partial<Place>): void => setPlace((was) => { const next = { ...was, ...patch }; places.set(id, next); return next; });
   const text = useRef<HTMLElement>(null);
   useEscape(onBack);
   useEffect(() => {
+    if (given) return;
     let live = true;
     call("cookbook.dish.get.v1", { id, servings }).then((r) => { if (live) setDish(r.dish); }, (e: unknown) => { if (live) setError(words(e)); });
     return () => { live = false; };
@@ -26,6 +28,9 @@ export function CookView({ id, name, servings, today, onBack }: { id: string; na
 
   const steps = dish?.steps ?? [], step = Math.min(place.step, Math.max(0, steps.length - 1));
   useSettled(text, place.all ? "all" : step);
+  // In a narrow pane the ingredients stand above the steps: the step the person went to comes into sight.
+  const went = useRef(step);
+  useEffect(() => { if (went.current !== step) text.current?.scrollIntoView?.({ block: "nearest" }); went.current = step; }, [step]);
   const move = (by: number): void => { const next = step + by; if (next >= 0 && next < steps.length) set({ step: next }); };
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   keys.current = (e) => {
@@ -67,7 +72,8 @@ export function CookView({ id, name, servings, today, onBack }: { id: string; na
             <>
               {steps.length > 1 && <div class="cook-choice"><Segmented kind="choice" label="Steps" value={place.all ? "all" : "one"} onChange={(v) => set({ all: v === "all" })} items={[{ value: "one", label: "One step" }, { value: "all", label: "All steps" }]} /></div>}
               {place.all || steps.length === 1 ? (
-                <ol class="cook-all" ref={text as RefObject<HTMLOListElement>}>{steps.map((s, i) => <li key={`${i}`}><Words>{s}</Words></li>)}</ol>
+                // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
+                <ol role="list" class="cook-all" ref={text as RefObject<HTMLOListElement>}>{steps.map((s, i) => <li key={`${i}`}><Words>{s}</Words></li>)}</ol>
               ) : (
                 <>
                   <div class="cook-one" ref={text as RefObject<HTMLDivElement>} aria-live="polite">
@@ -75,8 +81,8 @@ export function CookView({ id, name, servings, today, onBack }: { id: string; na
                     <p class="cook-text"><Words>{steps[step] ?? ""}</Words></p>
                   </div>
                   <div class="cook-nav">
-                    <Button size="lg" icon="left" disabled={step === 0} onClick={() => move(-1)}>Back</Button>
-                    {last ? <Button size="lg" kind="primary" onClick={() => { places.delete(id); onBack(); }}>Finish</Button> : <Button size="lg" kind="primary" onClick={() => move(1)}>Next step</Button>}
+                    <Button size="lg" icon="left" title={shortcutTitle("Step before", "Left")} disabled={step === 0} onClick={() => move(-1)}>Back</Button>
+                    {last ? <Button size="lg" kind="primary" onClick={() => { places.delete(id); onBack(); }}>Finish</Button> : <Button size="lg" kind="primary" title={shortcutTitle("Next step", "Right")} onClick={() => move(1)}>Next step</Button>}
                   </div>
                 </>
               )}

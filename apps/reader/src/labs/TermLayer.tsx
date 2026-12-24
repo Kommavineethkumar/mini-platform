@@ -211,7 +211,7 @@ export function TermLayer({ api, index, stage, root }: { api: LabsApi; index: Te
     setAt({ x: to.x + area.x - b.left, y: to.y + area.y - b.top });
   }, [card, width]);
 
-  const go = (t: Term, d: Definition) => { const block = card?.spot.block; close(); api.visit(definitionTarget(t, d), block); stage.current?.focus({ preventScroll: true }); };
+  const go = (t: Term, d: Definition) => { const block = card?.spot.block; close(); api.visit(definitionTarget(t, d), t.reference ? "references" : "terms", block); stage.current?.focus({ preventScroll: true }); };
   return (
     <>
       {spot && box && !spot.el && spot.rects.map((r, i) => <span key={i} class="term-under" aria-hidden="true" style={{ left: `${r.x - box.left}px`, top: `${r.y - box.top + r.h}px`, width: `${r.w}px` }} />)}

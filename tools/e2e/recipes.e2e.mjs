@@ -24,13 +24,14 @@ try {
     await snap(page, "recipes-gallery");
   });
 
-  await check("category filter and search narrow the gallery, empty search says so", async () => {
-    await frame.click('[aria-label="Category"] button:has-text("Developer")');
-    await frame.waitForFunction(() => document.querySelectorAll(".rc-card").length === 2);
-    assert.deepEqual((await titles()).sort(), ["Explain the last terminal error", "Review a file"]);
-    await frame.click('[aria-label="Category"] button:has-text("All")');
+  await check("the gallery is grouped by chore, search narrows it (the old category names too), and an empty search says so", async () => {
+    assert.ok((await frame.locator(".rc-gal h2").allTextContents()).includes("Code"));
+    await frame.fill('input[placeholder="Search recipes"]', "developer");
+    await frame.waitForSelector('section[aria-label="Recipes found"]');
+    const found = await titles();
+    for (const t of ["Explain the last terminal error", "Review a file"]) assert.ok(found.includes(t), `developer: ${found}`);
     await frame.fill('input[placeholder="Search recipes"]', "standup");
-    await frame.waitForFunction(() => document.querySelectorAll(".rc-card").length === 2);
+    await frame.waitForFunction(() => document.querySelector(".rc-card .title")?.textContent.includes("standup"));
     await frame.fill('input[placeholder="Search recipes"]', "zzzzz");
     await frame.waitForSelector("text=No matches");
     await frame.fill('input[placeholder="Search recipes"]', "");
@@ -63,8 +64,7 @@ try {
     await frame.click("aside button[aria-label=Close]");
     await frame.waitForSelector("aside", { state: "detached" });
     await frame.waitForFunction(() => [...document.querySelectorAll(".rc-card .title")].some((e) => e.textContent === "E2E recipe"));
-    await frame.click('[aria-label="Category"] button:has-text("Yours")');
-    assert.deepEqual(await titles(), ["E2E recipe"]);
+    assert.deepEqual(await frame.locator("section", { has: frame.locator('h2:text-is("Yours")') }).locator(".title").allTextContents(), ["E2E recipe"]);
   });
 
   await check("a saved recipe survives reopening the app and can be edited", async () => {
@@ -88,7 +88,6 @@ try {
   });
 
   await check("running a recipe shows its steps done", async () => {
-    await frame.click('[aria-label="Category"] button:has-text("All")');
     await hoverBtn("Daily standup note", "Use");
     await frame.waitForSelector('aside button:has-text("Run")');
     await frame.click('aside button:has-text("Run")');
@@ -125,7 +124,6 @@ try {
     await frame.click('aside button:has-text("Save")');
     await frame.waitForSelector("aside", { state: "detached" });
     await frame.click('button:has-text("Recipes")');
-    await frame.click('[aria-label="Category"] button:has-text("Yours")');
     await hoverBtn("Doomed", "Preview");
     await frame.click('aside button[aria-label="More for this recipe"]'); await frame.click('[role="menuitem"]:has-text("Edit")');
     // Cancel keeps it.
@@ -145,7 +143,6 @@ try {
     await frame.waitForSelector("text=was deleted");
     // A built-in has nothing to delete.
     await frame.click('button:has-text("Recipes")');
-    await frame.click('[aria-label="Category"] button:has-text("All")');
     await hoverBtn("Daily standup note", "Preview");
     await frame.click('aside button[aria-label="More for this recipe"]'); await frame.click('[role="menuitem"]:has-text("Edit")');
     await frame.waitForSelector('aside button:has-text("Save")');

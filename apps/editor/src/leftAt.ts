@@ -2,13 +2,14 @@
 // same lines instead of the top, and going from tab to tab keeps what was on screen.
 //
 // Kept per workspace in the host key-value store (storage.kv, already scoped to app and workspace), beside the open tabs
-// (session.ts) and the recent files (recent.ts): a path and three numbers, never a file's text. At most MAX_LEFT files, the
+// (session.ts) and the recent files (recent.ts): a path, three numbers and a short hash of the cursor's line (sameLine.ts), which
+// finds that line again in a file that changed meanwhile. Never a file's text. At most MAX_LEFT files, the
 // last ones left. Best effort: a refused read means files open at the top, a refused write is logged and nothing more.
 import { movedPath } from "./kinMoves";
 import type { RecentKv } from "./recent";
 
 /** 1-based: the cursor's line and column, and the first line on screen when it could be told. */
-export interface LeftAt { line: number; column: number; top?: number }
+export interface LeftAt { line: number; column: number; top?: number; /** How the cursor's line read (sameLine.ts). */ hash?: string }
 interface LeftFile extends LeftAt { path: string; at: number }
 
 export const LEFT_PREFIX = "editor.left.v1:";
@@ -35,7 +36,7 @@ export function readLeft(raw: unknown): LeftFile[] {
   return [...ok].sort((a, b) => b.at - a.at)
     .filter((e) => !seen.has(e.path) && !!seen.add(e.path))
     .slice(0, MAX_LEFT)
-    .map(({ path, line, column, top, at }) => ({ path, line, column, ...(isLine(top) ? { top } : {}), at }));
+    .map(({ path, line, column, top, hash, at }) => ({ path, line, column, ...(isLine(top) ? { top } : {}), ...(typeof hash === "string" && hash && hash.length <= 8 ? { hash } : {}), at }));
 }
 
 /** At the very start there is nothing to come back to. */
@@ -89,9 +90,9 @@ export class LeftStore {
     const was = this.files.get(path);
     // The first line on screen could not be told (another view is in its place): the last one known still holds for this line.
     const top = isLine(where.top) ? where.top : was?.line === where.line ? was.top : undefined;
-    if (was && was.line === where.line && was.column === where.column && was.top === top) return;
+    if (was && was.line === where.line && was.column === where.column && was.top === top && was.hash === where.hash) return;
     if (!was && atStart({ ...where, top })) return;
-    this.files.set(path, { path, line: where.line, column: where.column, ...(top ? { top } : {}), at: this.now() });
+    this.files.set(path, { path, line: where.line, column: where.column, ...(top ? { top } : {}), ...(where.hash ? { hash: where.hash } : {}), at: this.now() });
     if (!store || !this.kv) return;
     this.changed.add(path);
     clearTimeout(this.timer);

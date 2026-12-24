@@ -1,0 +1,65 @@
+// Workspace path rules: the ones Files and Reader enforce (apps/files/src/policy.ts), kept as a small copy because apps are separate
+// packages. Tables only ever touches table files, and a temporary file of its own beside the one it saves (disk.ts).
+export const WORKSPACE = "${workspace}";
+
+const BLOCKED = new Set([".ssh", ".gnupg", ".aws", ".kube", "keychains", ".tokens", "tokens", "token", "credentials", ".credentials", ".password-store", ".docker"]);
+
+/** A workspace-relative path; an absolute escape and any `..` are refused. */
+export function normalizePath(input: unknown): string {
+  if (typeof input !== "string" || !input) throw new Error("Choose a table file.");
+  if (/\p{Cc}/u.test(input)) throw new Error("This file's name has a character Mini cannot use.");
+  // A path is an exact name: trimming one could open another file.
+  if (input !== input.trim()) throw new Error("This path starts or ends with a space. Choose the file from the list instead.");
+  let path = input.replace(/\\/g, "/");
+  if (path.startsWith(`${WORKSPACE}/`)) path = path.slice(WORKSPACE.length + 1);
+  else if (/^(\/|[a-z]:\/|~)/i.test(path)) throw new Error("This file is outside your workspace folder.");
+  const parts = path.split("/").filter((p) => p && p !== ".");
+  if (parts.includes("..")) throw new Error("This file is outside your workspace folder.");
+  return parts.join("/");
+}
+
+/** Credentials, keys and environment files are never looked into, listed or written. */
+export function isBlocked(path: string): boolean {
+  const parts = path.split("/").filter(Boolean).map((p) => p.toLowerCase());
+  const leaf = parts.at(-1) ?? "";
+  if (leaf.startsWith(".env") || leaf.endsWith(".pem") || leaf.endsWith(".key")) return true;
+  const after = (a: string, ...rest: string[]) => parts.some((p, i) => p === a && rest.every((r, n) => parts[i + 1 + n] === r));
+  return parts.some((p) => BLOCKED.has(p)) || after(".config", "gcloud") || after("library", "keychains")
+    || after("application support", "mini") || after("appdata", "roaming", "mini") || after(".local", "share", "mini");
+}
+
+export const isTablePath = (path: string): boolean => /\.(csv|tsv|xlsx)$/i.test(path);
+export const basename = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
+export const folderOf = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf("/")));
+export const joinPath = (folder: string, name: string): string => (folder ? `${folder}/${name}` : name);
+export const hostPath = (path: string): string => (path ? `${WORKSPACE}/${path}` : WORKSPACE);
+
+const OTHER_SHEETS = /\.(xls|xlsm|xlsb|ods|numbers)$/i;
+/** Why a file with this name does not open, in words; "" when it may. */
+export const wrongKind = (name: string): string => (isTablePath(name) ? "" : OTHER_SHEETS.test(name)
+  ? `Tables opens Excel files that end in .xlsx, and CSV files. Save ${name} as one of those first.`
+  : `${name} is not a table. Tables opens files that end in .xlsx, .csv or .tsv.`);
+
+/** A table file of the workspace, or an error that says in plain words what is wrong. */
+export function requireTable(input: unknown): string {
+  const path = normalizePath(input);
+  if (isBlocked(path)) throw new Error("Mini does not open files where passwords and keys are kept.");
+  const wrong = wrongKind(basename(path));
+  if (wrong) throw new Error(wrong);
+  return path;
+}
+
+/** A name for a copy as the person typed it, with the ending of the file it is a copy of. */
+export function copyName(typed: string, like: string): string {
+  const name = typed.trim(), end = /\.[a-z]+$/i.exec(like)?.[0] ?? ".csv";
+  if (!name) throw new Error("Give the copy a name.");
+  if (/[\\/]/.test(name)) throw new Error("A name cannot contain / or \\.");
+  if (/[\p{Cc}<>:"|?*]/u.test(name)) throw new Error('A name cannot contain < > : " | ? or *.');
+  if (name.startsWith(".")) throw new Error("A name cannot start with a full stop.");
+  const full = name.toLowerCase().endsWith(end.toLowerCase()) ? name : `${name}${end}`;
+  if (new TextEncoder().encode(full).length > 200) throw new Error("This name is too long.");
+  if (isBlocked(full)) throw new Error("Choose another name. Mini keeps this one for passwords and keys.");
+  return full;
+}
+/** "Orders.csv" → "Orders copy.csv". */
+export const suggestCopy = (name: string): string => name.replace(/(\.[a-z]+)?$/i, (end) => ` copy${end}`);

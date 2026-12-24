@@ -1,7 +1,7 @@
 // "Waiting on a decision" (Prompt 59): why a job is held up, who the escalation went to, and the
 // acknowledgement both teams see. Shown inside Home's "Needs you", Approvals and the Agent runs; not a feed of its own.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Pill, textPx } from "@mini/kit";
+import { Button, Pill } from "@mini/kit";
 import { Async, useBusy, useNow, useResource } from "../kitx";
 import { useSession } from "../session";
 import { fmtTime } from "../util";
@@ -135,15 +135,15 @@ function DecisionCard({ d: listed, account, meId, now, onChanged }: { d: EscDeci
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
         <b>{d.decisionRef}</b>
         <Pill kind={KIND[status]} dot>{ESC_STATUS_LABEL[status]}</Pill>
-        <span class="muted" style={{ fontSize: textPx(12.5) }}>{d.requesterTeam.name} → {d.deciderTeam.name}</span>
+        <span class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>{d.requesterTeam.name} → {d.deciderTeam.name}</span>
       </div>
       {blockedWhy(d) && <p style={{ margin: 0 }}>{blockedWhy(d)}</p>}
       {d.status === "pending" && (
-        <p class="muted" style={{ margin: 0, fontSize: textPx(12.5) }}>
+        <p class="muted" style={{ margin: 0, fontSize: "var(--pt-fs-sm)" }}>
           {deadlineLabel(d, now)} ({fmtTime(d.deadlineAt)}). Time passing is never approval.
         </p>
       )}
-      <p class="muted" style={{ margin: 0, fontSize: textPx(12.5) }}>
+      <p class="muted" style={{ margin: 0, fontSize: "var(--pt-fs-sm)" }}>
         Primary owner: {owners.primary?.name ?? "not named"}{owners.primaryAway ? " (away)" : ""}. Fallback: {owners.fallback?.name ?? "not named"}.
       </p>
       {routedWords(d) && <p style={{ margin: 0 }}>{routedWords(d)}</p>}

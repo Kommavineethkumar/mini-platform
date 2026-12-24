@@ -3,7 +3,7 @@
 // any out. Nothing is added until they press Start session; Cancel leaves Creative as it was.
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, Field, Icon, Segmented } from "@mini/kit";
+import { Button, Checkbox, Dialog, Field, Icon, Segmented, useFieldId } from "@mini/kit";
 import { KIND_LABEL, KINDS, LANES, LIMITS, type Kind } from "./model";
 import { APP_NAME, type SessionArrival } from "./handoff";
 import { aboutLane } from "./aboutPart";
@@ -33,21 +33,32 @@ export interface StartOfferProps {
   seeds?: readonly SeedCard[];
 }
 
-/** One list of starting cards, each ticked so the person can leave any out. */
-function Picks({ legend, cards, picked, onPick }: { legend: string; cards: readonly string[]; picked: readonly boolean[]; onPick: (i: number, v: boolean) => void }) {
-  const n = picked.filter(Boolean).length;
+const willBeAdded = (n: number, all: number): string => (n !== all ? `${n} of ${all} cards will be added.` : all === 1 ? "1 card will be added." : `All ${all} cards will be added.`);
+
+/** One list of starting cards, each ticked so the person can leave any out. `paper`: drawn as small paper cards, for cards on their
+ *  way to a board (AddToSession.tsx); `under`: a quiet line under a card's words. */
+export function Picks({ legend, cards, picked, onPick, say = willBeAdded, left = 0, paper = false, under, all }: {
+  legend: string; cards: readonly string[]; picked: readonly boolean[]; onPick: (i: number, v: boolean) => void;
+  /** The line over the list, from how many are ticked and how many there are. */
+  say?: (n: number, all: number) => string;
+  /** How many more came than the list takes. */
+  left?: number;
+  paper?: boolean; under?: (i: number) => ComponentChildren; all?: ComponentChildren;
+}) {
+  const n = picked.filter(Boolean).length, named = useFieldId("offer-cards");
   return (
-    <fieldset class="offer-cards">
-      <legend class="offer-label">{legend}</legend>
-      <p class="muted offer-count" aria-live="polite">{n === cards.length ? `All ${cards.length} cards will be added.` : `${n} of ${cards.length} cards will be added.`}</p>
+    // biome-ignore lint/a11y/useSemanticElements: not a fieldset, since WebKit counts a legend's line twice in the height of one laid out as a column, until something in it changes: the button under it moved at the first tick.
+    <div role="group" aria-labelledby={named} class={`offer-cards${paper ? " paper" : ""}`}>
+      <span id={named} class="offer-label">{legend}</span>
+      <p class="muted offer-count"><span aria-live="polite">{say(n, cards.length)}{left > 0 ? ` ${left} more did not fit.` : ""}</span>{all}</p>
       <ul class="offer-list">
         {cards.map((c, i) => (
           <li key={`${i}-${c}`}>
-            <Checkbox label={c} checked={picked[i] === true} onChange={(v) => onPick(i, v)} />
+            <Checkbox label={paper ? <span class="paper-words">{c}</span> : c} sub={under?.(i)} checked={picked[i] === true} onChange={(v) => onPick(i, v)} />
           </li>
         ))}
       </ul>
-    </fieldset>
+    </div>
   );
 }
 

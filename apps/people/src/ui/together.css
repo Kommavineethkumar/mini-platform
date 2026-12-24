@@ -1,0 +1,53 @@
+/* Together, on a person's page (TogetherSection.tsx): one quiet thread. The column of icons carries the line that joins what
+   happened, drawn between the icons and never behind them, so it needs no ground of its own (Liquid Glass has none). */
+.tog { --tog-icon: var(--sp-6); display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+.tog p, .tog h2, .tog h3, .tog ul { margin: 0; }
+.tog-heading { font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
+.tog-head { padding-block: var(--sp-1); padding-inline: var(--sp-2); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.tog-none { color: var(--ink2); overflow-wrap: anywhere; }
+.tog-note { color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.tog-note + .tog-note { margin-block-start: var(--sp-1); }
+
+.tog-list { list-style: none; padding: 0; }
+/* The rows' own padding goes outside, so their icons and days line up with the heading and the cards above. */
+.tog > div:not(.tog-next, .tog-wait, .tog-from) { margin-inline: calc(-1 * var(--sp-2)); }
+.tog-list > li { position: relative; min-width: 0; }
+.tog-row {
+  display: flex; gap: var(--sp-2); box-sizing: border-box; width: 100%; min-width: 0; min-height: var(--hit); margin: 0;
+  padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink);
+  font: inherit; text-align: start; cursor: default; transition: background-color var(--dur-fast) var(--ease);
+}
+.tog-row:hover { background: var(--hover); }
+.tog-row:active { background: var(--press); }
+.tog-row:focus-visible { outline-offset: calc(-1 * var(--bw-strong)); }
+.tog-icon { display: flex; flex: none; align-items: center; justify-content: center; width: var(--tog-icon); height: calc(1lh); color: var(--muted); }
+.tog-body { display: flex; flex: 1; flex-direction: column; gap: var(--sp-05); min-width: 0; }
+.tog-top { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--sp-2); min-width: 0; }
+/* The title keeps a readable width: in a narrow pane the day goes under it. */
+.tog-title { flex: 1 1 14ch; min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.tog-when { flex: none; max-width: 100%; color: var(--muted); font-size: var(--fs-sm); }
+.tog-quote { color: var(--ink2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.tog-quote b { font-weight: var(--fw-semibold); }
+.tog-why { color: var(--muted); font-size: var(--fs-meta); overflow-wrap: anywhere; }
+
+/* The coming meeting: its day comes first and reads as the news. */
+.tog-next { padding: var(--sp-1); border-radius: var(--r-xl); background: var(--fill); }
+.tog-next > .tog-list:first-of-type .tog-top { flex-direction: column-reverse; align-items: stretch; }
+.tog-next > .tog-list:first-of-type .tog-title { flex: none; }
+.tog-next > .tog-list:first-of-type .tog-when { color: var(--ink); font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
+
+.tog-line > li:not(:last-child)::before {
+  content: ""; position: absolute; width: var(--bw); border-radius: var(--r-pill); background: var(--hair2);
+  inset-inline-start: calc(var(--sp-2) + (var(--tog-icon) - var(--bw)) / 2);
+  inset-block: calc(var(--sp-2) + 1lh) calc(-1 * var(--sp-1));
+}
+.tog-more { align-self: start; margin-inline-start: calc(var(--tog-icon) + var(--sp-4)); }
+.tog-from .mini-disc-head { color: var(--muted); font-size: var(--fs-sm); }
+
+/* While the first answer is on its way: about the height of what usually comes. */
+.tog-wait { display: flex; flex-direction: column; gap: var(--sp-3); padding-block: var(--sp-2); }
+.tog-wait-row { display: flex; gap: var(--sp-3); min-height: var(--sp-8); }
+.tog-wait-row > div { display: flex; flex: 1; flex-direction: column; gap: var(--sp-2); }
+
+:root[data-motion="reduced"] .tog-row { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .tog-row { transition: none; } }

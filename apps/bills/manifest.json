@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.bills",
   "name": "Bills",
-  "version": "0.1.0",
+  "version": "0.13.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "See which subscriptions and bills come out next, what they cost in a year, and when to cancel before they renew.",
+  "description": "See which subscriptions and bills come out next, what they cost in a year, and when to cancel before they renew. In a team, also what the team pays for, who looks after it, what to keep and what somebody asks for.",
   "audience": "person",
   "icon": "icon.svg",
   "category": "productivity",
@@ -34,6 +34,50 @@
     {
       "id": "storage.kv",
       "reason": "Keep your bills, on this computer"
+    },
+    {
+      "id": "schedule",
+      "reason": "Tell you in the morning when something is due"
+    },
+    {
+      "id": "notify",
+      "reason": "Show the morning reminder"
+    },
+    {
+      "id": "actions.invoke",
+      "reason": "Write a payment into Spending when you ask for it, and show the time you set aside for a bill in Schedule",
+      "actions": [
+        "spending.add.v1",
+        "spending.linked.v1",
+        "spending.linked.update.v1",
+        "schedule.about.list.v1"
+      ]
+    },
+    {
+      "id": "shell.views",
+      "reason": "Open Schedule when you set time aside for a bill"
+    }
+  ],
+  "provides": [
+    {
+      "id": "dates.items",
+      "version": "1.0.0"
+    }
+  ],
+  "settings": [
+    {
+      "key": "remind",
+      "type": "boolean",
+      "title": "Remind me in the morning",
+      "description": "Says how many bills are to pay, and when a free trial or a last day to cancel is near, also for a team subscription you look after. Nothing on other days. Only while Mini is open.",
+      "default": false
+    },
+    {
+      "key": "remindAt",
+      "type": "string",
+      "title": "Time of the reminder",
+      "description": "On a 24-hour clock, like 09:00.",
+      "default": "09:00"
     }
   ],
   "actions": [
@@ -168,6 +212,14 @@
               ]
             },
             "description": "Payments that can still be avoided, when the last day to cancel is within 14 days"
+          },
+          "count": {
+            "type": "integer",
+            "description": "How many payments and decisions “text” tells of"
+          },
+          "text": {
+            "type": "string",
+            "description": "The payments, their total and what must be decided soon, as a list to keep in a note. Empty when there is nothing"
           }
         },
         "required": [
@@ -178,7 +230,9 @@
           "total",
           "estimated",
           "payments",
-          "decisions"
+          "decisions",
+          "count",
+          "text"
         ]
       },
       "sideEffect": "none",
@@ -436,6 +490,10 @@
                 },
                 "cancelledOn": {
                   "type": "string"
+                },
+                "intoSpending": {
+                  "type": "string",
+                  "description": "Each payment is written into Spending by itself, since this day"
                 }
               },
               "required": [
@@ -674,6 +732,10 @@
               },
               "cancelledOn": {
                 "type": "string"
+              },
+              "intoSpending": {
+                "type": "string",
+                "description": "Each payment is written into Spending by itself, since this day"
               }
             },
             "required": [
@@ -718,6 +780,10 @@
                 },
                 "paidOn": {
                   "type": "string"
+                },
+                "inSpending": {
+                  "type": "boolean",
+                  "description": "True when it was written into Spending"
                 }
               },
               "required": [
@@ -881,7 +947,7 @@
     {
       "id": "bills.add.v1",
       "title": "Add a bill",
-      "description": "Adds a subscription or a regular bill the person already has. It pays nothing and signs up for nothing. Use this when they mention something they pay again and again. Ask for the next date when it is not said: without it, the first payment is one time around from today.",
+      "description": "Adds a subscription, a regular bill, or one that comes once, which the person has to pay. It pays nothing and signs up for nothing. Use this when they mention something they pay again and again, or have to pay by a day. Ask for the next date when it is not said: without it, the first payment is one time around from today.",
       "input": {
         "type": "object",
         "properties": {
@@ -899,7 +965,7 @@
           },
           "howOften": {
             "type": "string",
-            "description": "Like “1 month”, “2 weeks”, “3 months” or “1 year”"
+            "description": "Like “1 month”, “2 weeks”, “3 months” or “1 year”, or “once” for a bill that does not come again"
           },
           "next": {
             "type": "string",
@@ -957,6 +1023,10 @@
           "note": {
             "type": "string",
             "maxLength": 1000
+          },
+          "intoSpending": {
+            "type": "boolean",
+            "description": "For a bill that pays itself: write each payment into the Spending app from today on. False turns it off."
           }
         },
         "required": [
@@ -1118,6 +1188,10 @@
               },
               "cancelledOn": {
                 "type": "string"
+              },
+              "intoSpending": {
+                "type": "string",
+                "description": "Each payment is written into Spending by itself, since this day"
               }
             },
             "required": [
@@ -1164,6 +1238,10 @@
               "title"
             ],
             "description": "How to take this change back: one of Bills' own actions and its input, with what it does. Mini's bar offers it on the person's press."
+          },
+          "spending": {
+            "type": "string",
+            "description": "What became of the entries written into Spending, when the change touched any."
           }
         },
         "required": [
@@ -1204,7 +1282,7 @@
           },
           "howOften": {
             "type": "string",
-            "description": "Like “1 month”, “2 weeks”, “3 months” or “1 year”"
+            "description": "Like “1 month”, “2 weeks”, “3 months” or “1 year”, or “once” for a bill that does not come again"
           },
           "next": {
             "type": "string",
@@ -1270,6 +1348,10 @@
           "correction": {
             "type": "boolean",
             "description": "The old amount was a mistake, not a price that changed"
+          },
+          "intoSpending": {
+            "type": "boolean",
+            "description": "For a bill that pays itself: write each payment into the Spending app from today on. False turns it off."
           }
         },
         "required": [
@@ -1429,6 +1511,10 @@
               },
               "cancelledOn": {
                 "type": "string"
+              },
+              "intoSpending": {
+                "type": "string",
+                "description": "Each payment is written into Spending by itself, since this day"
               }
             },
             "required": [
@@ -1475,6 +1561,10 @@
               "title"
             ],
             "description": "How to take this change back: one of Bills' own actions and its input, with what it does. Mini's bar offers it on the person's press."
+          },
+          "spending": {
+            "type": "string",
+            "description": "What became of the entries written into Spending, when the change touched any."
           }
         },
         "required": [
@@ -1675,6 +1765,10 @@
               },
               "cancelledOn": {
                 "type": "string"
+              },
+              "intoSpending": {
+                "type": "string",
+                "description": "Each payment is written into Spending by itself, since this day"
               }
             },
             "required": [
@@ -1728,6 +1822,10 @@
               "type": "string"
             },
             "description": "The payments that were marked"
+          },
+          "spending": {
+            "type": "string",
+            "description": "What became of the entries written into Spending, when the change touched any."
           }
         },
         "required": [
@@ -1914,6 +2012,10 @@
               },
               "cancelledOn": {
                 "type": "string"
+              },
+              "intoSpending": {
+                "type": "string",
+                "description": "Each payment is written into Spending by itself, since this day"
               }
             },
             "required": [
@@ -1960,6 +2062,10 @@
               "title"
             ],
             "description": "How to take this change back: one of Bills' own actions and its input, with what it does. Mini's bar offers it on the person's press."
+          },
+          "spending": {
+            "type": "string",
+            "description": "What became of the entries written into Spending, when the change touched any."
           }
         },
         "required": [
@@ -2145,6 +2251,10 @@
               },
               "cancelledOn": {
                 "type": "string"
+              },
+              "intoSpending": {
+                "type": "string",
+                "description": "Each payment is written into Spending by itself, since this day"
               }
             },
             "required": [
@@ -2191,6 +2301,10 @@
               "title"
             ],
             "description": "How to take this change back: one of Bills' own actions and its input, with what it does. Mini's bar offers it on the person's press."
+          },
+          "spending": {
+            "type": "string",
+            "description": "What became of the entries written into Spending, when the change touched any."
           }
         },
         "required": [
@@ -2376,6 +2490,10 @@
               },
               "cancelledOn": {
                 "type": "string"
+              },
+              "intoSpending": {
+                "type": "string",
+                "description": "Each payment is written into Spending by itself, since this day"
               }
             },
             "required": [
@@ -2422,6 +2540,10 @@
               "title"
             ],
             "description": "How to take this change back: one of Bills' own actions and its input, with what it does. Mini's bar offers it on the person's press."
+          },
+          "spending": {
+            "type": "string",
+            "description": "What became of the entries written into Spending, when the change touched any."
           }
         },
         "required": [
@@ -2465,6 +2587,10 @@
           },
           "message": {
             "type": "string"
+          },
+          "spending": {
+            "type": "string",
+            "description": "What became of the entries written into Spending, when there were any."
           },
           "undo": {
             "type": "object",
@@ -2532,6 +2658,10 @@
           },
           "message": {
             "type": "string"
+          },
+          "spending": {
+            "type": "string",
+            "description": "What became of the entries written into Spending, when the change touched any."
           }
         },
         "required": [
@@ -2609,6 +2739,262 @@
       }
     },
     {
+      "id": "bills.spending.state.v1",
+      "title": "See what is in Spending",
+      "description": "Whether payments can be written into the Spending app, and why not. With a bill's id, also which of its payments are there.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The bill's id"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ready": {
+            "type": "boolean"
+          },
+          "why": {
+            "type": "string",
+            "description": "Why not"
+          },
+          "differs": {
+            "type": "boolean",
+            "description": "True when Spending keeps another currency"
+          },
+          "dates": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The days of the bill's payments that are in Spending"
+          }
+        },
+        "required": [
+          "ready",
+          "dates"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "bills.spending.set.v1",
+      "title": "Put a payment into Spending",
+      "description": "Writes payments of a bill that are paid into the Spending app, each once, or takes them out again. Use this when the person wants a bill they paid counted as spending. An entry they changed there stays.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The bill's id, when you have it from another answer"
+          },
+          "name": {
+            "type": "string",
+            "description": "The bill's name, or enough words of it to fit only one"
+          },
+          "dates": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string"
+            },
+            "description": "The days of the payments, YYYY-MM-DD. Left out: the last one that is paid."
+          },
+          "there": {
+            "type": "boolean",
+            "description": "False takes them out of Spending"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "dates": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Bills' own actions and its input, with what it does. Mini's bar offers it on the person's press."
+          }
+        },
+        "required": [
+          "id",
+          "dates",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Writes a payment of {name} into Spending, or takes it out"
+      }
+    },
+    {
+      "id": "bills.spending.write.v1",
+      "title": "Write due payments into Spending",
+      "description": "For the bills that are set to it, writes the payments since then into the Spending app, each once. Bills does this by itself when it is opened.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "written": {
+            "type": "integer"
+          },
+          "message": {
+            "type": "string",
+            "description": "Empty when there was nothing to write"
+          },
+          "more": {
+            "type": "boolean",
+            "description": "There is more to write: call it again"
+          }
+        },
+        "required": [
+          "written",
+          "message",
+          "more"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Writes payments into Spending for the bills set to it"
+      }
+    },
+    {
+      "id": "bills.dates.list.v1",
+      "title": "Give Schedule its dates",
+      "description": "For the person's Schedule: the days bills are paid and the last day to cancel one, by name. Never an amount. Schedule asks only when the person picked Bills there; other apps and assistants are refused. To answer a question, use bills.upcoming.v1 instead.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "First day, YYYY-MM-DD, local."
+          },
+          "to": {
+            "type": "string",
+            "description": "Last day, YYYY-MM-DD, local, included. At most 400 days in all."
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "icon": {
+            "type": "string"
+          },
+          "dates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "day": {
+                  "type": "string"
+                },
+                "until": {
+                  "type": "string"
+                },
+                "time": {
+                  "type": "string"
+                },
+                "minutes": {
+                  "type": "integer"
+                },
+                "detail": {
+                  "type": "string"
+                },
+                "open": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "day",
+                "open"
+              ]
+            }
+          }
+        },
+        "required": [
+          "dates"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "bills.remind.v1",
+      "title": "Send the morning reminder",
+      "description": "Scheduled once a day while the person has the morning reminder on: tells them how many bills are to pay, and that a free trial or a last day to cancel is near, also for a team subscription they look after, at most once a day. Only Bills itself can run it.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "sent": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "sent"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Tells you what is to pay and what to decide soon"
+      }
+    },
+    {
       "id": "bills.launcher.upcoming.v1",
       "title": "Show the bills in the launcher",
       "description": "The bills as a screen of Mini's launcher, the next ones first. To read them, use bills.upcoming.v1.",
@@ -2625,6 +3011,214 @@
         },
         "required": [
           "screen"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "bills.team.v1",
+      "title": "See the team's subscriptions",
+      "description": "Lists the subscriptions the team in front shares: what each costs and how often, when it renews, whether it is to be kept or cancelled and by which day, who looks after it and who uses it; and, in “askedFor”, the ones somebody asks the team to pay for. Use this when the person asks what the team pays for or is asked for, what renews soon or who uses something. It is read from the copy on this computer, so give the day in “readOn” when it is not today. It changes nothing, and Mini pays and cancels nothing. The person's own bills are in “bills.list.v1”.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": "string",
+            "description": "The answer in a sentence or two"
+          },
+          "place": {
+            "type": "string",
+            "description": "The workspace or project that shares them"
+          },
+          "readOn": {
+            "type": "string",
+            "description": "The day the list was last read on this computer, YYYY-MM-DD"
+          },
+          "subscriptions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "now": {
+                  "type": "string",
+                  "description": "Like “Renews 28 Dec. Keep or cancel it by 26 Dec”"
+                },
+                "cost": {
+                  "type": "number",
+                  "description": "Each time it is paid"
+                },
+                "currency": {
+                  "type": "string",
+                  "description": "Like EUR"
+                },
+                "howOften": {
+                  "type": "string",
+                  "description": "Like “every month”"
+                },
+                "costChanges": {
+                  "type": "boolean",
+                  "description": "The cost is an estimate"
+                },
+                "lookedAfterBy": {
+                  "type": "string",
+                  "description": "“You” for the person"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "running",
+                    "to decide",
+                    "to cancel",
+                    "cancelled"
+                  ]
+                },
+                "renewsOn": {
+                  "type": "string",
+                  "description": "YYYY-MM-DD"
+                },
+                "cancelBy": {
+                  "type": "string",
+                  "description": "The last day to cancel before that renewal, YYYY-MM-DD"
+                },
+                "about": {
+                  "type": "string"
+                },
+                "costBefore": {
+                  "type": "array",
+                  "description": "What it cost before, the newest first",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "cost": {
+                        "type": "number"
+                      },
+                      "currency": {
+                        "type": "string"
+                      },
+                      "until": {
+                        "type": "string",
+                        "description": "The day the price changed, YYYY-MM-DD"
+                      }
+                    },
+                    "required": [
+                      "cost",
+                      "currency",
+                      "until"
+                    ]
+                  }
+                },
+                "usedBy": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "notNeededBy": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "key",
+                "name",
+                "now",
+                "cost",
+                "currency",
+                "howOften",
+                "costChanges",
+                "lookedAfterBy",
+                "state"
+              ]
+            }
+          },
+          "askedFor": {
+            "type": "array",
+            "description": "What somebody asks the team to pay for; nobody pays for these yet",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "description": "The entry in the team's list"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "cost": {
+                  "type": "number",
+                  "description": "What it would cost each time"
+                },
+                "currency": {
+                  "type": "string"
+                },
+                "howOften": {
+                  "type": "string"
+                },
+                "askedBy": {
+                  "type": "string",
+                  "description": "“You”, or a teammate's name"
+                },
+                "askedOn": {
+                  "type": "string",
+                  "description": "YYYY-MM-DD"
+                },
+                "whatFor": {
+                  "type": "string"
+                },
+                "wouldUse": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Who said they would use it"
+                },
+                "notNeededBy": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Who said they do not need it"
+                },
+                "notNow": {
+                  "type": "string",
+                  "description": "Who said not now, when somebody did"
+                }
+              }
+            }
+          },
+          "count": {
+            "type": "integer",
+            "description": "How many there are, also when fewer are given"
+          },
+          "untrusted": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "notice": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "summary",
+          "subscriptions",
+          "count"
         ]
       },
       "sideEffect": "none",
@@ -2651,9 +3245,39 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "bills.launcher.find.v1",
+      "title": "Find a bill in the launcher",
+      "description": "The bills as a screen of Mini's launcher, opened first and marked paid second. To read them, use bills.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "What the person typed."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "screen": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "screen"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     }
   ],
   "launcher": {
+    "search": {
+      "action": "bills.launcher.find.v1"
+    },
     "commands": [
       {
         "id": "upcoming",
@@ -2665,7 +3289,8 @@
           "subscriptions",
           "due",
           "paid",
-          "renew"
+          "renew",
+          "team"
         ],
         "mode": "screen",
         "action": "bills.launcher.upcoming.v1"
@@ -2755,16 +3380,34 @@
       "preview": {
         "kind": "list",
         "title": "Bills",
-        "subtitle": "$84.99 still to come in March",
+        "unit": "bills",
         "glance": {
-          "text": "2 bills this week",
+          "text": "1 to pay",
           "icon": "cal"
         },
         "items": [
           {
             "title": "Electricity",
-            "subtitle": "Was due yesterday · about $62",
-            "icon": "bell"
+            "subtitle": "Overdue 1 day · about $62",
+            "icon": "bell",
+            "action": {
+              "id": "bills.paid.v1",
+              "label": "Mark as paid",
+              "icon": "check",
+              "input": {
+                "id": "electricity",
+                "date": "2026-03-23"
+              },
+              "done": "Marked as paid",
+              "undo": {
+                "id": "bills.paid.v1",
+                "input": {
+                  "id": "electricity",
+                  "date": "2026-03-23",
+                  "paid": false
+                }
+              }
+            }
           },
           {
             "title": "Music",
@@ -2781,7 +3424,14 @@
             "subtitle": "14 Apr · $240",
             "icon": "cal"
           }
-        ]
+        ],
+        "footer": {
+          "text": "About $84.99 still to come in March",
+          "open": {
+            "app": "dev.mini.bills",
+            "view": "main"
+          }
+        }
       }
     }
   ],

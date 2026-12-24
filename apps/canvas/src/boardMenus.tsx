@@ -7,12 +7,12 @@ import { Button, Icon, IconButton, MenuItem, MenuSep, Popover } from "@mini/kit"
 import { hintText } from "./CommandMenu";
 import type { ToolEntry } from "./kinds";
 import { ToolIcon } from "./toolIcons";
-import { TIDY_ITEMS, needsFor, type TidyAction } from "./Tidy";
+import { TIDY_ITEMS, TIDY_UP_KEY, needsFor, type TidyAction } from "./Tidy";
 
 type At = { x: number; y: number } | null;
 
 /** A menu that opens under the button that was pressed, and closes when a row is chosen or the kit says so. */
-function useAnchored(): [at: At, toggle: (e: MouseEvent) => void, close: () => void] {
+export function useAnchored(): [at: At, toggle: (e: MouseEvent) => void, close: () => void] {
   const [at, setAt] = useState<At>(null);
   const toggle = (e: MouseEvent) => {
     if (at) { setAt(null); return; }
@@ -39,21 +39,30 @@ export function ShapePicker({ tool, shapes, onPick }: { tool: string; shapes: re
   );
 }
 
-/** Order and tidy the selection: front and back for any selection, align and distribute for two or more top-level shapes. */
-export function ArrangeMenu({ count, onOrder, onTidy, onLineUp = null }: { count: number; onOrder: (side: "front" | "back") => void; onTidy: (a: TidyAction) => void; onLineUp?: (() => void) | null }) {
-  const [at, toggle, close] = useAnchored();
+/**
+ * Order and tidy the selection: front and back for any selection, tidy up and align for two or more top-level shapes. Distribute
+ * needs three, and waits behind "More…", shown in place.
+ */
+export function ArrangeMenu({ count, loose = count, onOrder, onTidy, onLineUp = null }: { count: number; /** How many shapes Tidy up would move: with one frame selected, those in it. */ loose?: number; onOrder: (side: "front" | "back") => void; onTidy: (a: TidyAction) => void; onLineUp?: (() => void) | null }) {
+  const [at, toggle, shut] = useAnchored();
+  const [showAll, setShowAll] = useState(false);
+  const mark = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => { if (showAll) (mark.current?.nextElementSibling as HTMLElement | null)?.focus(); }, [showAll]);
+  const close = () => { shut(); setShowAll(false); };
+  const tidy = (list: readonly (typeof TIDY_ITEMS)[number][]) => list.map((it) => <MenuItem key={it.label} shortcut={it.keys} onClick={() => { close(); onTidy(it.action); }}>{it.label}</MenuItem>);
+  const far = TIDY_ITEMS.filter((it) => "distribute" in it.action && count >= needsFor(it.action));
   return (
     <>
-      <IconButton icon="move" label="Arrange" title="Arrange the selected shapes" haspopup="menu" expanded={at !== null} onClick={toggle} />
+      <IconButton icon="move" label="Arrange" title="Arrange the selected shapes" haspopup="menu" expanded={at !== null} onClick={(e) => { setShowAll(false); toggle(e); }} />
       {at && (
         <Popover x={at.x} y={at.y} width={260} onClose={close} label="Arrange selected shapes">
           <MenuItem icon="up" shortcut="]" onClick={() => { close(); onOrder("front"); }}>Bring to front</MenuItem>
           <MenuItem icon="down" shortcut="[" onClick={() => { close(); onOrder("back"); }}>Send to back</MenuItem>
-          {count >= 2 && <MenuSep />}
-          {count >= 2 && TIDY_ITEMS.map((it) => (
-            <MenuItem key={it.label} shortcut={it.keys} disabled={count < needsFor(it.action)} onClick={() => { close(); onTidy(it.action); }}>{it.label}</MenuItem>
-          ))}
-          {count >= 2 && onLineUp && <MenuItem shortcut="Alt+G" onClick={() => { close(); onLineUp(); }}>Line up in a grid</MenuItem>}
+          {(count >= 2 || (loose >= 2 && onLineUp)) && <MenuSep />}
+          {loose >= 2 && onLineUp && <MenuItem icon="grid" shortcut={TIDY_UP_KEY} onClick={() => { close(); onLineUp(); }}>{count === 1 ? "Tidy up this frame" : "Tidy up"}</MenuItem>}
+          {count >= 2 && tidy(TIDY_ITEMS.filter((it) => "align" in it.action))}
+          <span ref={mark} hidden />
+          {far.length > 0 && (showAll ? tidy(far) : <MenuItem icon="more" onClick={() => setShowAll(true)}>More…</MenuItem>)}
         </Popover>
       )}
     </>
@@ -61,7 +70,7 @@ export function ArrangeMenu({ count, onOrder, onTidy, onLineUp = null }: { count
 }
 
 /** One row of the board's More menu. `check` makes it a toggle that shows its state. */
-export interface MoreRow { label: string; icon: string; run: () => void; check?: boolean; sub?: ComponentChildren; shortcut?: string; disabled?: boolean }
+export interface MoreRow { label: string; icon: string; run: () => void; check?: boolean; sub?: ComponentChildren; shortcut?: string; disabled?: boolean; /** The last of its group: a line follows it. */ last?: boolean }
 
 /** The board's More menu: the daily rows, a line, the command menu, then "More…" for the rest, shown in place. */
 export function BoardMoreMenu({ daily, menu, rest }: { daily: readonly MoreRow[]; menu: MoreRow; rest: readonly MoreRow[] }) {
@@ -107,7 +116,7 @@ export function BoardMoreMenu({ daily, menu, rest }: { daily: readonly MoreRow[]
       }} />
       {at && (
         <Popover x={at.x} y={at.y} width={260} onClose={done} label="More">
-          {daily.map(r => <Fragment key={r.label}><span hidden data-canvas-daily={r.label} />{row(r)}</Fragment>)}
+          {daily.map(r => <Fragment key={r.label}><span hidden data-canvas-daily={r.label} />{row(r)}{r.last && <MenuSep />}</Fragment>)}
           {daily.length > 0 && <MenuSep />}
           {row(menu)}
           <span ref={mark} hidden />

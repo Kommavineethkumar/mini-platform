@@ -18,11 +18,13 @@ export const fields: FieldDef[] = [
 export interface Call { method: string; path: string; body?: any }
 
 /** The slice of the portal's Team board API the worker uses, in memory, with the portal's response shapes and errors. */
-export function fakePortal(opts: { canWrite?: boolean; fields?: FieldDef[] } = {}) {
+export function fakePortal(opts: { canWrite?: boolean; fields?: FieldDef[]; /** Paths that contain a key answer with that status instead. */ fails?: Record<string, number> } = {}) {
   const defs = opts.fields ?? [];
   const tasks: Task[] = [];
   const comments: Comment[] = [];
   const calls: Call[] = [];
+  /** Shared rooms by path, as the portal answers one: `{id: {value, seq, by, at}}`, or `{tomb: true, …}` for what was removed. */
+  const rooms = new Map<string, Record<string, unknown>>();
   let n = 0;
   const people = [ME, PRIYA, RAHUL];
   const nameOf = (id: string) => people.find((p) => p.id === id)?.name ?? id;
@@ -67,8 +69,25 @@ export function fakePortal(opts: { canWrite?: boolean; fields?: FieldDef[] } = {
   function handle(method: string, rawPath: string, body: any): { status: number; body: any } {
     const [path, query = ""] = rawPath.split("?");
     const q = new URLSearchParams(query);
+    for (const [part, status] of Object.entries(opts.fails ?? {})) if (path?.includes(part)) return err(status, status === 404 ? "not_found" : "internal", "The portal says no.");
     if (method === "GET" && path === "me") return { status: 200, body: { user: ME } };
     if (method === "GET" && /^workspaces\/[^/]+\/projects$/.test(path!)) return { status: 200, body: { projects: [{ id: "prj_1", name: "Apollo", status: "active" }, { id: "prj_2", name: "Borealis", status: "active" }] } };
+    if (method === "GET" && /^orgs\/[^/]+\/collab\//.test(path ?? "")) return { status: 200, body: { v: 1, head: 1, entries: rooms.get(path ?? "") ?? {}, arrangement: {} } };
+    if (method === "POST" && /^orgs\/[^/]+\/collab\/.*\/ops$/.test(path ?? "")) {
+      // As mini-portal's collab service: a write is numbered, one that expected another state is turned down, and a viewer may not write.
+      if (opts.canWrite === false) return err(403, "forbidden", "You have read-only access to this room.");
+      const at = (path ?? "").slice(0, -"/ops".length), room = rooms.get(at) ?? {};
+      const applied: unknown[] = [], rejected: unknown[] = [];
+      (body.ops as { op: string; id: string; value: unknown; ifSeq?: number }[]).forEach((op, i) => {
+        const live = room[op.id] as { seq: number; tomb?: true } | undefined;
+        if (op.op !== "set" || (op.ifSeq !== undefined && op.ifSeq !== (live && !live.tomb ? live.seq : 0))) { rejected.push({ i, code: op.op === "set" ? "conflict" : "invalid" }); return; }
+        const seq = Math.max(0, ...Object.values(room).map((r) => (r as { seq?: number } | null)?.seq ?? 0)) + 1;
+        room[op.id] = { value: op.value, seq, by: ME.id, at: seq };
+        applied.push({ i, seq });
+      });
+      rooms.set(at, room);
+      return { status: 200, body: { applied, rejected } };
+    }
     if (method === "GET" && /^(workspaces|projects)\/[^/]+\/board$/.test(path!)) {
       let list = tasks.slice();
       const a = q.get("assignee");
@@ -135,5 +154,5 @@ export function fakePortal(opts: { canWrite?: boolean; fields?: FieldDef[] } = {
     };
   }
   const expectOp = (op: string) => { if (op !== "request") throw new Error(`unknown op ${op}`); };
-  return { ctxFor, tasks, comments, calls };
+  return { ctxFor, tasks, comments, calls, rooms };
 }

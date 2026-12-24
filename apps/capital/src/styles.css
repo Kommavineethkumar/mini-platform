@@ -26,7 +26,7 @@ h2 { margin-top: 0; }
   max-width: 100%;
   border-radius: var(--c-seg-r, var(--r-md));
   background: var(--c-seg-c, var(--fill2));
-  box-shadow: inset 0 0 0 1px var(--hair);
+  box-shadow: inset 0 0 0 1px var(--hair-0);
 }
 :root[data-platform="windows"] .sections { scrollbar-width: none; } /* the kit's thin-bar rule for every element weighs more than one class */
 .capital.in-shell .sections { margin-top: 0; }
@@ -66,10 +66,10 @@ h2 { margin-top: 0; }
 }
 .sections button:hover:not(:disabled) { background: var(--hover); color: var(--ink); box-shadow: none; }
 .sections button:focus-visible { outline-offset: -2px; } /* inside the tab: the strip scrolls, and cut a ring drawn outside it */
-.sections button[aria-current] {
+.sections button[aria-current], .sections button[aria-current]:hover:not(:disabled) { /* the open section keeps its raised look under the pointer */
   background: var(--c-thumb-c, var(--raised));
   color: var(--ink);
-  box-shadow: var(--c-thumb-sh, 0 0 0 1px var(--hair));
+  box-shadow: var(--c-thumb-sh, var(--pill-shadow));
 }
 
 /* Kit icon buttons (.ib) and menu rows (.mi) keep the kit's own look; :where() keeps these rules' specificity as it was. */
@@ -89,19 +89,19 @@ button:where(:not(.ib, .mi)) {
 }
 button:where(:not(.ib, .mi)):hover:not(:disabled) { background: var(--hover); box-shadow: var(--c-btn-hov-sh, inset 0 0 0 1px var(--hair2)); }
 /* Primary is the kit's accent button, the same blue as every other app's main action. */
-button.primary { background: var(--accent-fill); color: var(--on-accent); box-shadow: none; }
-button.primary:hover:not(:disabled) { background: var(--accent-fill); color: var(--on-accent); filter: brightness(1.07); box-shadow: none; }
+button.primary { background: var(--fill-sheen), var(--accent-fill); color: var(--on-accent); box-shadow: var(--fill-shadow); }
+button.primary:hover:not(:disabled) { background: var(--fill-sheen), var(--accent-fill); color: var(--on-accent); filter: brightness(1.07); box-shadow: var(--fill-shadow); }
 button:disabled { opacity: var(--op-disabled); cursor: default; }
 
 section {
   background: var(--c-card-c, var(--raised));
   border: 0;
   border-radius: var(--c-card-r, var(--r-lg));
-  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
+  box-shadow: var(--c-card-sh, var(--card-shadow));
   padding: 18px var(--sp-5);
   margin: var(--sp-3) 0;
 }
-section > h2, .card-head > h2 {
+section > h2, .card-head > h2, .week-nav > h2, .cw-top h2 {
   font-size: calc(14.5px * var(--text-scale));
   font-weight: var(--fw-semibold);
   letter-spacing: -.01em;
@@ -121,9 +121,6 @@ form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 1
 /* Same label voice as the kit's .lbl, so raw fields and the kit's date, time and number fields read as one form. */
 label { display: grid; gap: 5px; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); }
 /* A raw field's edge, as the kit draws .inp: a hairline on a sharp screen, a full pixel on others and in the dark. */
-:root { --cap-field-sh: 0 0 0 .5px var(--hair3), inset 0 1px 1px rgba(0,0,0,.03); /* style-ok: the kit field's own inner shade */ }
-@media (max-resolution: 1.99dppx) { :root { --cap-field-sh: 0 0 0 1px var(--hair2), inset 0 1px 1px rgba(0,0,0,.03); /* style-ok: the kit field's own inner shade */ } }
-.dark { --cap-field-sh: 0 0 0 1px var(--hair2), inset 0 1px 0 rgba(0,0,0,.25); /* style-ok: the kit field's own inner shade */ }
 input:not(.inp, [type=checkbox], [type=file]), select:not(.inp), textarea:not(.inp) {
   font: inherit;
   font-size: var(--fs-body);
@@ -132,14 +129,14 @@ input:not(.inp, [type=checkbox], [type=file]), select:not(.inp), textarea:not(.i
   /* Drawn as the kit's .inp is (tokens.css), so a raw field and the kit's time or date field beside it share one edge and corner. */
   border: 0;
   border-radius: min(var(--c-field-r, var(--r-md)), 16px); /* style-ok: 16px clamp so a large field radius cannot make the textarea in this rule a stadium */
-  box-shadow: var(--c-field-sh, var(--cap-field-sh));
+  box-shadow: var(--c-field-sh, var(--field-ring));
   padding: 0 var(--sp-25);
   height: var(--field-h);
   background: var(--field);
   color: var(--ink);
   transition: box-shadow var(--t-swap, 0ms);
 }
-:is(input:not(.inp, [type=checkbox], [type=file]), select:not(.inp), textarea:not(.inp)):hover:enabled { box-shadow: var(--c-field-hov-sh, 0 0 0 1px var(--hair3)); }
+:is(input:not(.inp, [type=checkbox], [type=file]), select:not(.inp), textarea:not(.inp)):hover:enabled { box-shadow: var(--c-field-hov-sh, 0 0 0 1px var(--field-line)); }
 textarea:not(.inp) { height: auto; padding: var(--sp-2) var(--sp-25); min-height: 72px; resize: vertical; }
 /* Fields wear the kit look, not the platform's: a drawn chevron on selects, a quiet picker glyph on date and time, a kit-style button on the file chooser. */
 select:not(.inp) {
@@ -261,7 +258,7 @@ progress::-moz-progress-bar { background: var(--ink2); border-radius: var(--r-xs
 
 .error { padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--danger-wash); color: var(--danger-ink); font-size: calc(12.5px * var(--text-scale)); }
 dialog {
-  border: 1px solid var(--hair2);
+  border: 1px solid transparent;
   border-radius: var(--c-dlg-r, var(--r-xl));
   background: var(--pop, var(--raised));
   box-shadow: var(--c-pop-sh, var(--pop-shadow));
@@ -371,7 +368,7 @@ article button + button { margin-left: var(--sp-2); }
   :where(:root[data-look]:not([data-contrast="more"])) button:hover:not(:disabled) { background: var(--sel-strong); }
   :where(:root[data-look]:not([data-contrast="more"])) input[type="file"]::file-selector-button:hover { background: var(--sel-strong); }
   /* The tab bar's own hover would dim the selected tab and drop its edge; under a look it keeps its thumb fill and shadow. */
-  :where(:root[data-look]:not([data-contrast="more"])) .sections button[aria-current]:hover:not(:disabled) { background: var(--c-thumb-c, var(--raised)); box-shadow: var(--c-thumb-sh, 0 0 0 1px var(--hair)); }
+  :where(:root[data-look]:not([data-contrast="more"])) .sections button[aria-current]:hover:not(:disabled) { background: var(--c-thumb-c, var(--raised)); box-shadow: var(--c-thumb-sh, var(--pill-shadow)); }
 }
 
 /* The bar knows the pane: a dry run drawn while the command bar is open over Capital (BarDryRun.tsx). Only drawn: nothing in it
@@ -414,3 +411,6 @@ form.close-form { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 
 /* The kit's toast stack (the Undo) is a section too, and draws its own cards. */
 .capital > .mini-toasts { margin: 0; padding: 0; border: 0; background: none; box-shadow: none; }
+/* With more contrast asked for, a floating surface keeps a drawn edge round its shadow. */
+:root[data-contrast="more"] dialog { border-color: var(--hair3); }
+@media (prefers-contrast: more) { dialog { border-color: var(--hair3); } }

@@ -2,16 +2,21 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.habits",
   "name": "Habits",
-  "version": "0.1.0",
+  "version": "0.7.0",
   "publisher": {"id": "mini", "name": "Mini"},
-  "description": "Keep a few things you want to do regularly, tick them when they are done, and see how it is going.",
+  "description": "Keep a few things you want to do regularly, tick them when they are done, and see how it is going. Let one tick itself when you review in Flashcards or finish a focus block. Keep one together with people in your workspace, and cheer them on or say in a line how it went.",
   "audience": "person",
   "icon": "icon.svg",
   "category": "productivity",
   "kind": "app",
   "entry": {"ui": "ui/index.html", "worker": "worker.js"},
   "views": [{"id": "main", "title": "Habits", "slots": ["pane", "full-page", "sidebar-panel", "dock"], "default": "pane"}],
-  "capabilities": [{"id": "storage.kv", "reason": "Keep your habits and what you ticked on this device"}],
+  "capabilities": [
+    {"id": "storage.kv", "reason": "Keep your habits and what you ticked on this device"},
+    {"id": "schedule", "reason": "Tell you in the evening when a habit is still left"},
+    {"id": "notify", "reason": "Show the evening reminder"},
+    {"id": "actions.invoke", "reason": "See how much you reviewed in Flashcards and which blocks you finished in Focus, for a habit you let tick itself", "actions": ["flashcards.answered.v1", "focus.digest.list.v1"]}
+  ],
   "actions": [
     {
       "id": "habits.today.v1",
@@ -41,6 +46,8 @@
                 "unit": {"type": "string"},
                 "from": {"type": "string"},
                 "howOften": {"type": "string", "description": "How often, in words"},
+                "ticksWith": {"type": "object", "description": "The app it ticks itself with, and in words when", "properties": {"app": {"type": "string", "enum": ["flashcards", "focus"]}, "name": {"type": "string"}, "text": {"type": "string"}}, "required": ["app", "text"]},
+                "pausedUntil": {"type": "string", "description": "The first day it counts again, as YYYY-MM-DD, for a pause that has an end"},
                 "status": {"type": "string", "enum": ["active", "paused", "stopped", "later"]},
                 "today": {
                   "type": "object",
@@ -112,6 +119,8 @@
                 "unit": {"type": "string"},
                 "from": {"type": "string"},
                 "howOften": {"type": "string", "description": "How often, in words"},
+                "ticksWith": {"type": "object", "description": "The app it ticks itself with, and in words when", "properties": {"app": {"type": "string", "enum": ["flashcards", "focus"]}, "name": {"type": "string"}, "text": {"type": "string"}}, "required": ["app", "text"]},
+                "pausedUntil": {"type": "string", "description": "The first day it counts again, as YYYY-MM-DD, for a pause that has an end"},
                 "status": {"type": "string", "enum": ["active", "paused", "stopped", "later"]},
                 "today": {
                   "type": "object",
@@ -197,6 +206,8 @@
                 "unit": {"type": "string"},
                 "from": {"type": "string"},
                 "howOften": {"type": "string", "description": "How often, in words"},
+                "ticksWith": {"type": "object", "description": "The app it ticks itself with, and in words when", "properties": {"app": {"type": "string", "enum": ["flashcards", "focus"]}, "name": {"type": "string"}, "text": {"type": "string"}}, "required": ["app", "text"]},
+                "pausedUntil": {"type": "string", "description": "The first day it counts again, as YYYY-MM-DD, for a pause that has an end"},
                 "status": {"type": "string", "enum": ["active", "paused", "stopped", "later"]},
                 "today": {
                   "type": "object",
@@ -253,6 +264,7 @@
               ]
             }
           },
+          "deleted": {"type": "integer", "description": "How many deleted habits can still be brought back"},
           "stopped": {
             "type": "array",
             "items": {
@@ -267,6 +279,8 @@
                 "unit": {"type": "string"},
                 "from": {"type": "string"},
                 "howOften": {"type": "string", "description": "How often, in words"},
+                "ticksWith": {"type": "object", "description": "The app it ticks itself with, and in words when", "properties": {"app": {"type": "string", "enum": ["flashcards", "focus"]}, "name": {"type": "string"}, "text": {"type": "string"}}, "required": ["app", "text"]},
+                "pausedUntil": {"type": "string", "description": "The first day it counts again, as YYYY-MM-DD, for a pause that has an end"},
                 "status": {"type": "string", "enum": ["active", "paused", "stopped", "later"]},
                 "today": {
                   "type": "object",
@@ -324,7 +338,7 @@
             }
           }
         },
-        "required": ["date", "habits", "stopped"]
+        "required": ["date", "habits", "stopped", "deleted"]
       },
       "sideEffect": "none",
       "handler": "worker"
@@ -356,6 +370,8 @@
               "unit": {"type": "string"},
               "from": {"type": "string"},
               "howOften": {"type": "string", "description": "How often, in words"},
+              "ticksWith": {"type": "object", "description": "The app it ticks itself with, and in words when", "properties": {"app": {"type": "string", "enum": ["flashcards", "focus"]}, "name": {"type": "string"}, "text": {"type": "string"}}, "required": ["app", "text"]},
+              "pausedUntil": {"type": "string", "description": "The first day it counts again, as YYYY-MM-DD, for a pause that has an end"},
               "status": {"type": "string", "enum": ["active", "paused", "stopped", "later"]},
               "today": {
                 "type": "object",
@@ -465,7 +481,8 @@
             "maximum": 999
           },
           "unit": {"type": "string", "description": "What the amount counts, such as glasses or minutes", "maxLength": 20},
-          "from": {"type": "string", "description": "The first day it is due, as YYYY-MM-DD"}
+          "from": {"type": "string", "description": "The first day it is due, as YYYY-MM-DD"},
+          "ticksWith": {"type": "object", "description": "Lets the habit tick itself: with flashcards on a day the person answers cards in Flashcards, with focus on a day they finish a focus block. An amount above 1 counts the answers, or the minutes focused. none: only the person ticks it.", "properties": {"app": {"type": "string", "enum": ["flashcards", "focus", "none"]}, "name": {"type": "string", "description": "Only decks, or focus blocks, with this in their name", "maxLength": 60}}, "required": ["app"]}
         },
         "required": ["name"]
       },
@@ -484,6 +501,8 @@
               "unit": {"type": "string"},
               "from": {"type": "string"},
               "howOften": {"type": "string", "description": "How often, in words"},
+              "ticksWith": {"type": "object", "description": "The app it ticks itself with, and in words when", "properties": {"app": {"type": "string", "enum": ["flashcards", "focus"]}, "name": {"type": "string"}, "text": {"type": "string"}}, "required": ["app", "text"]},
+              "pausedUntil": {"type": "string", "description": "The first day it counts again, as YYYY-MM-DD, for a pause that has an end"},
               "status": {"type": "string", "enum": ["active", "paused", "stopped", "later"]},
               "today": {
                 "type": "object",
@@ -575,7 +594,9 @@
           },
           "unit": {"type": "string", "description": "What the amount counts, such as glasses or minutes", "maxLength": 20},
           "from": {"type": "string", "description": "The first day it is due, as YYYY-MM-DD"},
+          "ticksWith": {"type": "object", "description": "Lets the habit tick itself: with flashcards on a day the person answers cards in Flashcards, with focus on a day they finish a focus block. An amount above 1 counts the answers, or the minutes focused. none: only the person ticks it.", "properties": {"app": {"type": "string", "enum": ["flashcards", "focus", "none"]}, "name": {"type": "string", "description": "Only decks, or focus blocks, with this in their name", "maxLength": 60}}, "required": ["app"]},
           "paused": {"type": "boolean", "description": "true pauses it until it is started again; false starts it again. A pause never ends a run."},
+          "pausedUntil": {"type": "string", "description": "Pauses it up to this day, the first one it counts again, as YYYY-MM-DD"},
           "stopped": {"type": "boolean", "description": "true stops tracking it and keeps its history; false takes it up again."}
         }
       },
@@ -594,6 +615,8 @@
               "unit": {"type": "string"},
               "from": {"type": "string"},
               "howOften": {"type": "string", "description": "How often, in words"},
+              "ticksWith": {"type": "object", "description": "The app it ticks itself with, and in words when", "properties": {"app": {"type": "string", "enum": ["flashcards", "focus"]}, "name": {"type": "string"}, "text": {"type": "string"}}, "required": ["app", "text"]},
+              "pausedUntil": {"type": "string", "description": "The first day it counts again, as YYYY-MM-DD, for a pause that has an end"},
               "status": {"type": "string", "enum": ["active", "paused", "stopped", "later"]},
               "today": {
                 "type": "object",
@@ -686,6 +709,8 @@
               "unit": {"type": "string"},
               "from": {"type": "string"},
               "howOften": {"type": "string", "description": "How often, in words"},
+              "ticksWith": {"type": "object", "description": "The app it ticks itself with, and in words when", "properties": {"app": {"type": "string", "enum": ["flashcards", "focus"]}, "name": {"type": "string"}, "text": {"type": "string"}}, "required": ["app", "text"]},
+              "pausedUntil": {"type": "string", "description": "The first day it counts again, as YYYY-MM-DD, for a pause that has an end"},
               "status": {"type": "string", "enum": ["active", "paused", "stopped", "later"]},
               "today": {
                 "type": "object",
@@ -776,6 +801,8 @@
               "unit": {"type": "string"},
               "from": {"type": "string"},
               "howOften": {"type": "string", "description": "How often, in words"},
+              "ticksWith": {"type": "object", "description": "The app it ticks itself with, and in words when", "properties": {"app": {"type": "string", "enum": ["flashcards", "focus"]}, "name": {"type": "string"}, "text": {"type": "string"}}, "required": ["app", "text"]},
+              "pausedUntil": {"type": "string", "description": "The first day it counts again, as YYYY-MM-DD, for a pause that has an end"},
               "status": {"type": "string", "enum": ["active", "paused", "stopped", "later"]},
               "today": {
                 "type": "object",
@@ -867,9 +894,31 @@
       "handler": "worker"
     },
     {
+      "id": "habits.deleted.v1",
+      "title": "List deleted habits",
+      "description": "Lists the habits deleted in the last 30 days, which habits.restore.v1 can still bring back.",
+      "input": {"type": "object", "properties": {}},
+      "output": {
+        "type": "object",
+        "properties": {
+          "habits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {"id": {"type": "string"}, "name": {"type": "string"}, "when": {"type": "string", "description": "Like “Deleted on Monday 2 November”"}},
+              "required": ["id", "name", "when"]
+            }
+          }
+        },
+        "required": ["habits"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "habits.restore.v1",
       "title": "Bring back a deleted habit",
-      "description": "Brings back a habit deleted in the last 30 days, with its history, by the id habits.delete.v1 answered.",
+      "description": "Brings back a habit deleted in the last 30 days, with its history, by the id habits.delete.v1 or habits.deleted.v1 answered.",
       "input": {"type": "object", "properties": {"id": {"type": "string", "description": "The id of the deleted habit"}}, "required": ["id"]},
       "output": {
         "type": "object",
@@ -886,6 +935,8 @@
               "unit": {"type": "string"},
               "from": {"type": "string"},
               "howOften": {"type": "string", "description": "How often, in words"},
+              "ticksWith": {"type": "object", "description": "The app it ticks itself with, and in words when", "properties": {"app": {"type": "string", "enum": ["flashcards", "focus"]}, "name": {"type": "string"}, "text": {"type": "string"}}, "required": ["app", "text"]},
+              "pausedUntil": {"type": "string", "description": "The first day it counts again, as YYYY-MM-DD, for a pause that has an end"},
               "status": {"type": "string", "enum": ["active", "paused", "stopped", "later"]},
               "today": {
                 "type": "object",
@@ -948,6 +999,48 @@
       "handler": "worker"
     },
     {
+      "id": "habits.remind.v1",
+      "title": "Send the evening reminder",
+      "description": "Scheduled once a day while the person has the evening reminder on: tells them how many habits are left today, at most once a day. Only Habits itself can run it.",
+      "input": {"type": "object", "properties": {}},
+      "output": {"type": "object", "properties": {"sent": {"type": "boolean"}}, "required": ["sent"]},
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {"kind": "text", "template": "Tells you how many habits are left today"}
+    },
+    {
+      "id": "habits.follow.v1",
+      "title": "Tick what was done in other apps",
+      "description": "Ticks the habits the person lets tick themselves, for what they reviewed in Flashcards or finished in Focus in the last 7 days and was not counted yet. Habits runs it when it is opened and before the evening reminder.",
+      "input": {"type": "object", "properties": {}},
+      "output": {
+        "type": "object",
+        "properties": {
+          "ticked": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {"type": "string"},
+                "name": {"type": "string"},
+                "app": {"type": "string", "enum": ["flashcards", "focus"]},
+                "date": {"type": "string"},
+                "was": {"type": "integer"},
+                "amount": {"type": "integer"},
+                "of": {"type": "integer"},
+                "unit": {"type": "string"}
+              },
+              "required": ["id", "name", "app", "date", "was", "amount", "of", "unit"]
+            }
+          }
+        },
+        "required": ["ticked"]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {"kind": "text", "template": "Ticks your habits for what you did in Flashcards and Focus"}
+    },
+    {
       "id": "habits.widget.today.v1",
       "title": "Habits today, for the widget",
       "description": "The today widget's data. To read today's habits, use habits.today.v1.",
@@ -964,9 +1057,39 @@
       "output": {"type": "object", "properties": {"screen": {"type": "string"}}, "required": ["screen"]},
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "habits.launcher.find.v1",
+      "title": "Find a habit in the launcher",
+      "description": "The habits as a screen of Mini's launcher, opened first and ticked second. To read them, use habits.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "What the person typed."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "screen": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "screen"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     }
   ],
   "launcher": {
+    "search": {
+      "action": "habits.launcher.find.v1"
+    },
     "commands": [
       {
         "id": "tick",
@@ -1002,18 +1125,22 @@
       "privacy": "private",
       "detail": {"view": "main"},
       "preview": {
-        "kind": "list",
+        "kind": "progress",
         "title": "Habits today",
-        "subtitle": "habits, 2 done",
+        "progress": {"value": 2, "max": 4, "label": "2 left today"},
         "glance": {"text": "2 of 4", "icon": "check"},
         "items": [
-          {"title": "Drink water", "subtitle": "5 of 8 glasses"},
-          {"title": "Practise the piano", "subtitle": "1 of 3 this week"},
-          {"title": "Walk", "badge": "Done", "tint": "ok"},
+          {"title": "Practise the piano", "subtitle": "12 times in a row", "action": {"id": "habits.tick.v1", "label": "Mark done", "icon": "check", "input": {"id": "piano", "done": true}, "done": "Marked done", "undo": {"id": "habits.tick.v1", "input": {"id": "piano", "done": false}}}, "more": [{"id": "habits.skip.v1", "label": "Skip today", "icon": "right", "input": {"id": "piano", "skip": true}, "done": "Skipped today", "undo": {"id": "habits.skip.v1", "input": {"id": "piano", "skip": false}}}]},
+          {"title": "Drink water", "subtitle": "5 of 8 glasses", "action": {"id": "habits.tick.v1", "label": "Add 1", "input": {"id": "water", "add": 1}, "done": "One added", "undo": {"id": "habits.tick.v1", "input": {"id": "water", "add": -1}}}, "more": [{"id": "habits.skip.v1", "label": "Skip today", "icon": "right", "input": {"id": "water", "skip": true}, "done": "Skipped today", "undo": {"id": "habits.skip.v1", "input": {"id": "water", "skip": false}}}]},
+          {"title": "Walk", "subtitle": "5 days in a row", "badge": "Done", "tint": "ok"},
           {"title": "Read", "badge": "Done", "tint": "ok"}
         ]
       }
     }
+  ],
+  "settings": [
+    {"key": "remind", "type": "boolean", "title": "Remind me in the evening", "description": "Says how many habits are left today, and nothing when all are done or skipped. Only while Mini is open.", "default": false},
+    {"key": "remindAt", "type": "string", "title": "Time of the reminder", "description": "On a 24-hour clock, like 20:00.", "default": "20:00"}
   ],
   "roles": ["desktop", "server"],
   "minHost": "0.1.0"

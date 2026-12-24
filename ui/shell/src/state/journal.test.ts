@@ -158,7 +158,7 @@ describe("dissolving and the keep ladder", () => {
     return draft(s, snap({}, { mode: 1, items: [v("d", "docs")] }, rows, T0 + 120_000), prefs, ids);
   };
 
-  it("drafts and gaps dissolve at midnight; kept lines stay their time", () => {
+  it("drafts and gaps are deleted at midnight; kept lines stay their time", () => {
     let s = base();
     s = keepEntry(s, s.entries[0]!.id, { keepAll: false, keepFor: 1 }, T0 + 130_000);
     expect(dissolve(s, T0 + 3_600_000)).toBe(s);

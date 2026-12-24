@@ -22,6 +22,7 @@ pub use kinds::{kind_of_json, AppKind, Extends, PackBlock, PACK_TYPES};
 pub mod surfaces; // AK7, AK7b: the `surfaces` block, per-surface needs, `system.read` fields
 pub use surfaces::SurfaceDef;
 pub mod widgets;
+pub mod widget_options; // what a person may choose about a placed widget
 pub use widgets::{normalize_widget_style, RunStats, WidgetClaim, WidgetDetail, WidgetExt, WidgetSource, WidgetStyle};
 pub mod redaction; // AK9: presentation levels, the one redaction function for widget output
 pub mod topbar; // AK17: the `topbar` block, fixed top-bar actions
@@ -31,7 +32,7 @@ pub mod language_pack; // CR IDE4: the `pack.languagePack` block of language pac
 pub mod background; // AK11: the `background` block, triggers and budgets of services and background work
 pub use background::{BackgroundBlock, BackgroundTrigger};
 pub mod events_allowlist; // AK11/AK18: the one registry of host events third-party code may subscribe to
-pub use launcher::{LauncherArgument, LauncherBlock, LauncherCommand, LauncherOption};
+pub use launcher::{LauncherArgument, LauncherBlock, LauncherCommand, LauncherOption, LauncherSearch};
 pub use topbar::{TopbarAction, TopbarBlock};
 pub mod sidebar_privacy; // AK9 gap (phase 3): `private` marks on sidebar rows, the app's `shell.sidebar` privacy declaration
 pub mod suggestions; // AK10: widget suggestions, `relevance` rules of widget surfaces
@@ -555,7 +556,7 @@ pub const SKILLS_PATH_MAX: usize = 200;
 pub const WIDGET_SIZES: &[&str] = &["s", "m", "l", "xl"];
 pub const WIDGET_MIN_REFRESH_SEC: u32 = 30;
 /// The intents every Mini knows (CONTRACT § 3.8). Apps may also use their own (`acme.thing`).
-pub const STANDARD_INTENTS: &[&str] = &["share.text", "share.url", "share.file", "open.url", "open.file", "create.note", "create.task", "ask.agent"];
+pub const STANDARD_INTENTS: &[&str] = &["share.text", "share.url", "share.file", "open.url", "open.file", "create.note", "create.task", "create.event", "ask.agent"];
 
 /// A widget (CONTRACT § 3.7).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -601,6 +602,9 @@ pub struct IntentDef {
     /// Input key → `$.path` into `data`, a template with `{$.path}` parts, or a literal. Only with `action`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub map: Option<serde_json::Map<String, Value>>,
+    /// Which own view shows what the action made, so the shell can offer "Open" after it was sent. Only with `action`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<IntentResultView>,
     /// Only for data with a `url`: the URL schemes this handler takes (`["file"]`, `["http", "https"]`).
     /// Empty: any. Lets the Editor take `open.url` for `file:` URLs without showing up for web pages.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -611,6 +615,15 @@ pub struct IntentDef {
     /// File extensions accepted by `open.file` or `share.file`; leading dots are optional.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub extensions: Vec<String>,
+}
+
+/// `IntentDef.result`: the view that opens what the action made. `params` values are like `map`'s, read from the action's OUTPUT.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct IntentResultView {
+    pub view: String,
+    #[serde(default)]
+    pub params: serde_json::Map<String, Value>,
 }
 
 fn default_category() -> String {
@@ -639,6 +652,10 @@ pub struct Entry {
     pub ui: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worker: Option<String>,
+    /// A second, small worker that answers the actions the app's own widgets read, and nothing else. A call loads its whole worker
+    /// file first, which for a large app costs more than the widget's read. `worker` has those actions too (an older Mini uses it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub widget_worker: Option<String>,
 }
 
 pub const SLOTS: &[&str] = &["full-page", "pane", "dock", "sidebar-panel", "topbar-island", "window"];
@@ -876,6 +893,7 @@ pub const CAPABILITIES: &[&str] = &[
     "host.desktop",
     "skills.write",
     "shell.launcher",
+    "web.pdf",
 ];
 
 /// Capabilities granted without a review prompt. (`shell.views` is not here: an app may always open
@@ -926,7 +944,8 @@ impl Manifest {
             return Err(MiniError::invalid("version must be semver"));
         }
         self.host_range()?;
-        if self.data_version > 0 && self.entry.worker.is_none() {
+        // An app with its own server moves its own data when that server starts (mini-host service_data.rs).
+        if self.data_version > 0 && self.entry.worker.is_none() && !self.capabilities.iter().any(|c| c.id == "host.service" && c.constraints.get("confined") == Some(&Value::Bool(true))) {
             return Err(MiniError::invalid("dataVersion needs entry.worker: the data migration (`migrateData`) runs in the worker"));
         }
         if self.audience.as_deref().is_some_and(|a| !matches!(a, "any" | "person")) {
@@ -963,6 +982,9 @@ impl Manifest {
             if a.handler == Handler::Worker && self.entry.worker.is_none() {
                 return Err(MiniError::invalid(format!("action {} uses a worker but entry.worker is missing", a.id)));
             }
+        }
+        if self.entry.widget_worker.is_some() && self.entry.worker.is_none() {
+            return Err(MiniError::invalid("entry.widgetWorker needs entry.worker, which answers the same actions on an older Mini"));
         }
         for (i, id) in self.requires.iter().enumerate() {
             if self.declares(id).is_none() {
@@ -1220,6 +1242,9 @@ impl Manifest {
                     if i.map.is_some() {
                         return Err(MiniError::invalid(format!("intent {}: map only applies to an action", i.intent)));
                     }
+                    if i.result.is_some() {
+                        return Err(MiniError::invalid(format!("intent {}: result only applies to an action", i.intent)));
+                    }
                     format!("view:{v}")
                 }
                 _ => return Err(MiniError::invalid(format!("intent {} needs exactly one of action or view", i.intent))),
@@ -1249,6 +1274,14 @@ impl Manifest {
                     return Err(MiniError::invalid(format!("intent {}: map has too many or invalid keys", i.intent)));
                 }
             }
+            if let Some(r) = &i.result {
+                if !self.views.iter().any(|x| x.id == r.view) {
+                    return Err(MiniError::invalid(format!("intent {}: result names the unknown view {}", i.intent, r.view)));
+                }
+                if r.params.len() > 50 || r.params.keys().any(|k| k.is_empty() || k.len() > 100) {
+                    return Err(MiniError::invalid(format!("intent {}: result.params has too many or invalid keys", i.intent)));
+                }
+            }
         }
         Ok(())
     }
@@ -1263,6 +1296,18 @@ impl Manifest {
 
     pub fn action(&self, id: &str) -> Option<&ActionDef> {
         self.actions.iter().find(|a| a.id == id)
+    }
+
+    /// The worker file that answers `action`: `entry.widgetWorker` for one a widget of this app reads, else `entry.worker`.
+    pub fn worker_for(&self, action: &str) -> Option<&str> {
+        let reads = |w: &WidgetDef| match &w.ext.source {
+            Some(s) => s.app.is_none() && s.action.as_deref() == Some(action),
+            None => w.action == action,
+        };
+        match &self.entry.widget_worker {
+            Some(small) if self.widgets.iter().any(reads) => Some(small.as_str()),
+            _ => self.entry.worker.as_deref(),
+        }
     }
 }
 
@@ -1772,6 +1817,57 @@ pub struct DocumentList {
     pub total: usize,
 }
 
+/// `net.fetch` wants to reach an address on the person's own network that the app did not list (`askLocal`): what the host
+/// asks the person about, once for each app and address.
+#[derive(Debug, Clone)]
+pub struct LocalReach {
+    pub actor: Actor,
+    pub app_id: String,
+    pub context: Context,
+    /// The host as the request names it, lower-cased and without brackets.
+    pub host: String,
+    pub port: u16,
+}
+
+/// How a saved secret goes into a request (`net.fetch` `attach.as`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AttachAs {
+    Bearer,
+    Basic,
+    Header,
+    Query,
+}
+
+/// `net.fetch` wants the host to put a saved secret into a request (`attach`): what the host checks and asks the person
+/// about, once for each app, vault item and origin.
+#[derive(Debug, Clone)]
+pub struct SecretSend {
+    pub actor: Actor,
+    pub app_id: String,
+    pub context: Context,
+    pub item_id: String,
+    pub how: AttachAs,
+    /// `http` or `https`.
+    pub scheme: String,
+    /// Lower-cased and without brackets.
+    pub host: String,
+    pub port: u16,
+}
+
+/// The secret [`HostEnv::secret_for_request`] lends to a provider for one request. Never given to an app, logged or stored;
+/// `Debug` hides it.
+#[derive(Clone)]
+pub struct LentSecret {
+    pub username: Option<String>,
+    pub secret: String,
+}
+
+impl std::fmt::Debug for LentSecret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("LentSecret(••••••)")
+    }
+}
+
 /// What the host lends to capability providers and the worker runtime.
 pub trait HostEnv: Send + Sync {
     fn profile_dir(&self) -> PathBuf;
@@ -1781,6 +1877,10 @@ pub trait HostEnv: Send + Sync {
     /// a failed read, or a folder that is set but gone from the disk is false: none of those prove there is no folder.
     fn personal_workspace_unbound(&self, _context: &Context) -> bool {
         false
+    }
+    /// The person's Downloads folder, where the Browser's pages save (`web.pdf/keep`). `None` when it is not known.
+    fn downloads_dir(&self) -> Option<PathBuf> {
+        None
     }
     fn emit(&self, event: Event);
     fn log_activity(&self, event: ActivityEvent);
@@ -1894,6 +1994,18 @@ pub trait HostEnv: Send + Sync {
     /// Read a secret field from the vault for host-side use only (model keys, fills). Never return it to apps.
     fn vault_secret(&self, item_id: &str, field: &str) -> MiniResult<String>;
 
+    /// May this app reach this address on the person's own network? The host answers from the person's earlier yes, or asks
+    /// them. A host that cannot ask refuses.
+    fn allow_local_reach(&self, ask: LocalReach) -> BoxFuture<'static, MiniResult<()>> {
+        Box::pin(async move { Err(MiniError::forbidden(format!("`{}` is on your own network, and Mini cannot ask about it here", ask.host))) })
+    }
+
+    /// A saved secret for one request, after every check (the app holds `vault` and `net.fetch`, no agent is behind the
+    /// call, the vault is unlocked) and the person's yes for this app, item and origin. Host-side only.
+    fn secret_for_request(&self, _ask: SecretSend) -> BoxFuture<'static, MiniResult<LentSecret>> {
+        Box::pin(async { Err(MiniError::forbidden("saved keys cannot be used here")) })
+    }
+
     /// Read a model API key from the host's environment, live, for a provider the host surfaced from
     /// it (`apiKeyEnv`). Host-side only, like [`HostEnv::vault_secret`]; hosts limit it to known key variables.
     fn env_secret(&self, var: &str) -> MiniResult<String> {
@@ -1988,6 +2100,33 @@ mod tests {
             "capabilities": [{"id": "storage.kv", "reason": "Keep notes"}, {"id": "net.fetch", "hosts": ["a.example.com"]}]
         }))
         .unwrap()
+    }
+
+    /// `entry.widgetWorker` answers what the app's own widgets read; everything else, and every app without it, stays with `entry.worker`.
+    #[test]
+    fn a_widget_worker_answers_only_what_a_widget_of_the_app_reads() {
+        let action = |id: &str| serde_json::json!({"id": id, "title": id, "sideEffect": "none", "handler": "worker"});
+        let mut raw = serde_json::to_value(sample()).unwrap();
+        raw["actions"] = serde_json::json!([action("notes.list.v1"), action("notes.widget.recent.v1"), action("notes.widget.pinned.v1")]);
+        raw["widgets"] = serde_json::json!([
+            {"id": "recent", "title": "Recent", "action": "notes.widget.recent.v1", "sizes": ["s"]},
+            {"id": "pinned", "title": "Pinned", "source": {"action": "notes.widget.pinned.v1"}, "sizes": ["s"]}
+        ]);
+        let read = |raw: &Value| serde_json::from_value::<Manifest>(raw.clone()).unwrap();
+        assert_eq!(read(&raw).worker_for("notes.widget.recent.v1"), Some("worker.js"));
+
+        raw["entry"]["widgetWorker"] = "widget-worker.js".into();
+        let m = read(&raw);
+        m.validate().unwrap();
+        assert_eq!(m.worker_for("notes.widget.recent.v1"), Some("widget-worker.js"));
+        assert_eq!(m.worker_for("notes.widget.pinned.v1"), Some("widget-worker.js"));
+        assert_eq!(m.worker_for("notes.list.v1"), Some("worker.js"));
+        assert_eq!(serde_json::to_value(&m).unwrap()["entry"]["widgetWorker"], "widget-worker.js");
+
+        raw["entry"].as_object_mut().unwrap().remove("worker");
+        raw["actions"] = serde_json::json!([]);
+        raw["widgets"] = serde_json::json!([]);
+        assert!(read(&raw).validate().unwrap_err().message.contains("entry.widgetWorker needs entry.worker"));
     }
 
     fn with_settings(settings: Value) -> Result<Manifest, String> {
@@ -2288,7 +2427,7 @@ mod tests {
         let mut m = sample();
         let i = |v: serde_json::Value| -> IntentDef { serde_json::from_value(v).unwrap() };
         m.intents = vec![
-            i(serde_json::json!({"intent": "share.url", "title": "Save to Notes", "action": "notes.create.v1", "map": {"text": "$.url"}})),
+            i(serde_json::json!({"intent": "share.url", "title": "Save to Notes", "action": "notes.create.v1", "map": {"text": "$.url"}, "result": {"view": "main", "params": {"noteId": "$.id"}}})),
             i(serde_json::json!({"intent": "create.note", "title": "New note", "view": "main"})),
             i(serde_json::json!({"intent": "open.file", "title": "Open file", "action": "notes.create.v1", "types": ["application/pdf", "image/*"], "extensions": ["pdf", ".png"]})),
         ];
@@ -2301,6 +2440,11 @@ mod tests {
         assert!(bad(1, &|x| x.view = None), "one of them");
         assert!(bad(1, &|x| x.view = Some("nope".into())));
         assert!(bad(1, &|x| x.map = Some(Default::default())), "map needs an action");
+        let shows = |v: &str| Some(IntentResultView { view: v.into(), params: Default::default() });
+        assert!(bad(1, &|x| x.result = shows("main")), "result needs an action");
+        assert!(bad(0, &|x| x.result = shows("nope")), "result names a view of this app");
+        assert!(bad(0, &|x| x.result.as_mut().unwrap().params = (0..51).map(|n| (n.to_string(), Value::Null)).collect()));
+        assert!(serde_json::from_value::<IntentDef>(serde_json::json!({"intent": "share.url", "title": "T", "action": "a.b.v1", "result": {"params": {}}})).is_err(), "result needs a view");
         assert!(bad(0, &|x| x.intent = "Share URL".into()));
         assert!(bad(0, &|x| x.intent = "share".into()));
         assert!(bad(2, &|x| x.types = vec!["image/".into()]));

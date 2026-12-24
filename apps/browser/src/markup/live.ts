@@ -84,14 +84,14 @@ export interface MarkupDeps {
 }
 
 const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-async function load(src: string): Promise<HTMLImageElement | null> {
+export async function load(src: string): Promise<HTMLImageElement | null> {
   const img = new Image();
   img.src = src;
   await img.decode().catch(() => undefined);
   return img.naturalWidth && img.naturalHeight ? img : null;
 }
 /** The colours of the marks, from the editor's stylesheet (`.mkp-inks`), as plain colours a canvas takes. */
-function inks(): Inks {
+export function inks(): Inks {
   const el = document.createElement("span");
   el.className = "mini mkp-inks"; el.hidden = true;
   document.body.append(el);

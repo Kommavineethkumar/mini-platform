@@ -79,6 +79,12 @@ export interface MicCapture {
   finish(): Promise<{ audio: string; mime: string }>;
   /** Release the microphone and throw the recording away. */
   abort(): void;
+  /** Recorded by another window of Mini that the person is looking at: this one going to the background does not end it. */
+  elsewhere?: true;
+  /** Says each level as it arrives instead of being asked (a window in the background looks at its clock once a second). */
+  onLevel?(fn: (v: number) => void): void;
+  /** That window ended the recording by itself; what was recorded is ready for `finish`. */
+  onEnd?(fn: () => void): void;
 }
 /** A frame as the bridge sees it. Identity (===) is what keeps audio away from other frames. */
 export interface MicFrame { appId: string; post(msg: { type: string; [k: string]: unknown }): void }
@@ -89,6 +95,8 @@ export interface MicDeps {
   devices(): Promise<{ id: string; label: string }[]>;
   /** False when the shell window is in the background: nothing may start. */
   visible?(): boolean;
+  /** Another window of Mini will do the recording. */
+  elsewhere?(): boolean;
   now?(): number;
 }
 export interface MicActive { appId: string; since: number }
@@ -189,11 +197,14 @@ export function createMicBridge(deps: MicDeps) {
     }
     r.cap = cap;
     r.startedAt = now();
-    r.timer = setInterval(() => {
-      const v = cap.level();
+    const heard = (v: number) => {
+      if (r.done) return;
       if (v > r.peak) r.peak = v;
       frame.post({ type: "mic.level", value: v });
-    }, levelEveryMs(m.levelHz));
+    };
+    if (cap.onLevel) cap.onLevel(heard);
+    else r.timer = setInterval(() => heard(cap.level()), levelEveryMs(m.levelHz));
+    cap.onEnd?.(() => { void finish(r, "hidden"); });
     r.auto = setTimeout(() => { void finish(r, "max"); }, clampMaxMs(m.maxMs));
     active.value = { appId: frame.appId, since: now() };
     frame.post({ type: "mic.started", re: m.id, mime: cap.mime });
@@ -212,7 +223,10 @@ export function createMicBridge(deps: MicDeps) {
   function release(frame: MicFrame, how: MicRelease): boolean {
     const r = cur;
     if (!r || r.frame !== frame || r.done) return false;
+    if (!r.cap && how === "clip" && deps.elsewhere?.()) return false;
     if (!r.cap) { r.cancelled = how === "drop" || how === "revoked" ? how : "error"; return true; }
+    // Only a window that hides asks for this: a recording made in another window goes on.
+    if (how === "clip" && r.cap.elsewhere) return false;
     if (how === "clip") { void finish(r, "hidden"); return true; }
     const id = r.id;
     drop(r);
@@ -244,6 +258,8 @@ export function createMicBridge(deps: MicDeps) {
     releaseApp(appId: string, how: MicRelease = "error"): boolean {
       return cur !== null && cur.frame.appId === appId && release(cur.frame, how);
     },
+    /** The shell window went to the background: what was recorded in it so far is delivered. */
+    windowHidden() { if (cur?.cap && !cur.cap.elsewhere && !cur.done) void finish(cur, "hidden"); },
     /** The person pressed the indicator: deliver what was recorded so far. */
     stopByUser() {
       if (cur && cur.cap && !cur.done) void finish(cur, "user");

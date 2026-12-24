@@ -17,11 +17,12 @@ import { boardCommands, frameCommands, registerAll, type BoardActions, type Pane
 import { CommandMenu } from "./CommandMenu";
 import { commands, pushRecent, readRecents, type Command, type CommandContext } from "./commands";
 import { boundsOfAll, fitViewport, type BoundsSource } from "./fit";
-import { LINK_ELSEWHERE, LINK_GONE, LINK_HELD, LINK_NO_BOARD, encodeLink, linkIsHere, linkOfParams, linkTooMany, planLink, resolveLink, type LinkPlace, type LinkTarget } from "./links";
+import { LINK_ELSEWHERE, LINK_GONE, LINK_HELD, LINK_NO_BOARD, encodeLink, linkIsHere, linkOfParams, linkTooMany, planLink, resolveLink, wholeBoardOf, type LinkPlace, type LinkTarget } from "./links";
 import { frameOf } from "./review";
 import { easeInOutCubic, SLIDE_EASE_MS } from "./motion";
+import { selectable } from "./layerFlags";
 import { drawnOrder, textOf, type Doc, type DocOp, type ShapeId, type Tree } from "./model";
-import { PresentMode } from "./PresentMode";
+import { PresentMode, type PresentModeProps } from "./PresentMode";
 import { slideOrder, slidesSkipped, toggleSkip, type PresentState } from "./slides";
 import type { Tool, Viewport } from "./tools";
 import type { EaseHow } from "./useViewport";
@@ -103,6 +104,8 @@ export interface NavigationHost {
   present?: ((state: PresentState | null) => void) | undefined;
   /** A frame's speaker notes (Labs, speakerNotes.ts), shown to the person presenting. Absent while the switch is off. */
   speakerNotes?: ((id: ShapeId) => string) | undefined;
+  /** The paired phone (`mini.phone`), which steers the show while this person presents. */
+  phone?: PresentModeProps["phone"];
 }
 
 export interface Navigation {
@@ -337,7 +340,7 @@ export function useNavigation(host: NavigationHost): Navigation {
     return {
       tools: h.tools, setTool: h.setTool, travel: h.travel, canUndo: h.canUndo, canRedo: h.canRedo,
       removeSelection: h.removeSelection, duplicateSelection: h.duplicateSelection, reorderSelection: h.reorderSelection,
-      selectAll: () => { const l = h.layout(); h.setSelection(drawnOrder(l.doc, l.tree)); },
+      selectAll: () => h.setSelection(selectable(h.layout())),
       zoomBy: h.zoomBy, fit: h.fit, panels: h.panels, ...(h.overview ? { overview: h.overview } : {}),
       present, hasSlides: slideOrder(h.layout().doc, h.layout().tree).length > 0, copyLink, goTo,
       clipFrames: (ids, on) => { const ops = clipOps(h.layout().doc, ids, on); if (ops.length) h.commit(ops); },
@@ -403,8 +406,13 @@ export function useNavigation(host: NavigationHost): Navigation {
   // A link that arrives while the Canvas is open: the shell hands new view params to the view that is already there.
   // App.tsx has the one `view.params` listener (a host may keep one handler per event) and passes them here.
   const openParams = useCallback((params: unknown) => {
-    const target = linkAt(params, live.current.place());
-    if (!target) return;
+    let target = linkAt(params, live.current.place());
+    if (!target) {
+      // A whole board (links.ts `wholeBoardOf`): gone to the same way, with no shapes to find once there.
+      const board = wholeBoardOf((params as { params?: unknown } | null | undefined)?.params);
+      if (board === undefined) return;
+      target = { ids: [], board, place: live.current.place() };
+    }
     latestLink.current = target;
     setChecked(null);
     setPending(null);
@@ -426,7 +434,7 @@ export function useNavigation(host: NavigationHost): Navigation {
     setMenuOpen(false);
     h.settle();
     if (presenting) leave();
-    if (arrived.board === h.board) { setPending(arrived); return; }
+    if (arrived.board === h.board) { if (arrived.ids.length) setPending(arrived); return; }
     void h.boardOnDevice(arrived.board).then((ok) => {
       if (!currentLink(arrived)) return;
       if (!ok) { live.current.toast(LINK_NO_BOARD); return; }
@@ -445,7 +453,7 @@ export function useNavigation(host: NavigationHost): Navigation {
     }
     setChecked(null);
     if (checked.board !== h.board) h.openBoard(checked.board);
-    setPending(checked);
+    if (checked.ids.length) setPending(checked);
   }, [checked, dialogs, host.inlineLinkHold]);
   const needsLiveLink = (found: ReturnType<typeof resolveLink>) => found.kind === "gone" || found.missing > 0;
   const pendingFound = pending && host.ready && pending.board === host.board && currentLink(pending) ? resolveLink(pending, doc) : null;
@@ -556,7 +564,7 @@ export function useNavigation(host: NavigationHost): Navigation {
         }}>Cancel opening link</Button>
       </div>}
       {show && (
-        <PresentMode order={order} skipped={presenterSkipped} name={name} deckFrameName={host.frameName} from={show.from} onExit={leave} notes={host.speakerNotes}
+        <PresentMode order={order} skipped={presenterSkipped} name={name} deckFrameName={host.frameName} from={show.from} onExit={leave} notes={host.speakerNotes} phone={host.phone}
           skipPending={presenterPending} onSkip={host.readOnly ? undefined : setSlideSkipped}
           onSlide={(s) => { if (before.current) { slide.current = s; setSlideTick((n) => n + 1); live.current.present?.(s); } }} />
       )}

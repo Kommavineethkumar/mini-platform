@@ -18,6 +18,19 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .tr-trip-head > .ib:first-child { margin-inline-start: calc(-1 * var(--sp-15)); }
 .tr-trip-head p { padding-top: var(--sp-05); overflow-wrap: anywhere; }
 
+/* A shared trip: with whom, and who is going. */
+.tr-team { display: flex; flex-direction: column; gap: var(--sp-15); padding-top: var(--sp-1); }
+.tr-shared { display: flex; align-items: baseline; gap: var(--sp-1); }
+.tr-shared > svg { flex: none; align-self: center; }
+.tr-shared > span { min-width: 0; overflow-wrap: anywhere; }
+.trips .tr-going { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
+.trips .tr-going > p { padding: 0; }
+.tr-faces { display: inline-flex; gap: var(--sp-1); }
+.tr-faces > span { display: inline-flex; }
+.tr-by { display: inline-flex; }
+.tr-wants { display: inline-flex; }
+.tr-menu { display: inline-flex; align-items: center; gap: var(--sp-1); }
+
 /* ---------------------------------------------------------------- the trips */
 .tr-main { display: flex; flex-direction: column; border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); overflow: hidden; }
 .tr-main > button { width: 100%; border: 0; background: transparent; color: inherit; font: inherit; text-align: start; cursor: default; border-radius: var(--c-card-r, var(--r-xl)); transition: background-color var(--dur-fast) var(--ease); }
@@ -48,11 +61,14 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .tr-card .mini-lr-title { font-weight: var(--fw-medium); }
 .tr-parts { display: flex; flex-direction: column; gap: var(--sp-4); }
 .tr-part-head { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit); padding-inline-start: var(--sp-1); font-size: var(--fs-sm); }
-.tr-part-head h3 { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
-.tr-part-head h3, .tr-aside { white-space: nowrap; }
+.tr-part-head h2 { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.tr-part-head h2, .tr-aside { white-space: nowrap; }
 .tr-aside { min-width: 0; overflow: hidden; color: var(--muted); text-overflow: ellipsis; }
 .tr-part > .tr-card { margin-top: var(--sp-1); }
 .tr-note { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink2); user-select: text; -webkit-user-select: text; }
+.trips .tr-best { padding: var(--sp-2) var(--sp-1) 0; }
+.trips .tr-missing { padding: var(--sp-2) var(--sp-1) 0; }
+.tr-way-faces { padding-inline-end: var(--sp-1); }
 .tr-tip { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); color: var(--muted); }
 .tr-add { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: var(--sp-2) 0 0; padding: 0; border: 0; min-width: 0; }
 .tr-add > .tr-grow { flex-basis: 160px; }
@@ -73,8 +89,13 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .tr-title { font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight); overflow-wrap: anywhere; }
 .tr-tile { display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; flex: none; border-radius: var(--r-md); background: var(--fill2); color: var(--ink2); }
 .tr-copy { display: flex; align-items: center; gap: var(--sp-3); min-height: var(--hit); }
+.tr-who { display: flex; align-items: center; gap: var(--sp-2); overflow-wrap: anywhere; }
 .tr-pick { flex: 1; min-width: 0; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .tr-code { font-family: var(--mono); font-size: calc(var(--fs-head) * 1.2); font-weight: var(--fw-semibold); letter-spacing: .04em; line-height: var(--lh-tight); }
+
+/* ---------------------------------------------------------------- costs */
+.tr-cost-sum { display: grid; gap: var(--sp-05); padding: var(--sp-5); overflow-wrap: anywhere; }
+.trips .tr-cost-mine { padding-top: var(--sp-2); font-weight: var(--fw-medium); }
 
 /* ---------------------------------------------------------------- packing */
 .tr-progress { display: grid; gap: var(--sp-2); }
@@ -83,10 +104,17 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .tr-pack > li:hover { background: var(--c-row-hov-c, var(--hover)); }
 .tr-pack .mini-check { padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3); overflow-wrap: anywhere; }
 .tr-pack > li[data-packed] .mini-check { color: var(--muted); }
+/* Who brings a thing stands where the box to tick is on the person's own. */
+.tr-bring { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-25); overflow-wrap: anywhere; }
+.tr-bring .muted { display: block; }
+.tr-nobody { box-sizing: border-box; width: 20px; height: 20px; flex: none; border: 1.5px dashed var(--ctl-line); border-radius: var(--r-round); }
+.tr-pack > li[data-packed] .tr-bring { color: var(--muted); }
 .tr-amount { padding-inline-start: var(--sp-15); color: var(--muted); }
 
 /* ---------------------------------------------------------------- forms */
 .tr-form { display: flex; flex-direction: column; gap: var(--sp-4); }
+/* The fold's own padding goes outside, so it and its fields line up with the others. */
+.tr-form > .mini-disc { margin-inline: calc(-1 * var(--sp-2)); }
 .tr-field { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 .tr-field > .lbl { margin-bottom: 0; }
 .tr-field > .mini-seg { align-self: flex-start; }
@@ -100,6 +128,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .tr-row > legend { padding: 0; }
 .tr-row-title > :first-child { flex: 3 1 14em; }
 .tr-row > .hint { flex: 1 1 100%; }
+.tr-for { display: grid; justify-items: start; gap: var(--sp-2); min-width: 0; margin: 0; padding: 0; border: 0; }
+.tr-for > legend { padding: 0; }
 .tr-num .lbl { white-space: nowrap; }
 .tr-foot-start { margin-inline-end: auto; }
 .tr-found { display: flex; gap: var(--sp-2); padding: var(--sp-3); border-radius: var(--r-md); background: var(--info-wash); }
@@ -116,6 +146,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .tr-card > li + li { border-top: 1px solid var(--hair-0); }
 
 @media (max-width: 460px) {
+  .tr-wants .tr-faces, .tr-way-faces { display: none; }
   .tr-column { padding-inline: var(--sp-3); }
   .tr-next > div { grid-template-columns: minmax(0, 1fr); }
   .tr-code { font-size: var(--fs-head); }

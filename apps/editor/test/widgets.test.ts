@@ -70,7 +70,7 @@ describe("projectWidget", () => {
     expect(w.items[1].subtitle).toBeUndefined();
     expect(w.items[3].icon).toBe("code"); // json is code
     expect(w.glance.text).toBe("2 changed today");
-    expect(w.footer.text).toBe("4 files");
+    expect(w.footer.text).toBe("Open the Editor");
   });
   it("one file, nothing today, truncated, many files, hostile names", () => {
     expect(rec(projectWidget({ name: "p", now: NOW, files: [{ path: "a", mtime: NOW - H }] }))).toMatchObject({ value: 1, subtitle: "changed today" });
@@ -127,8 +127,28 @@ describe("editor.widget.project.v1", () => {
     valid(w);
     expect(w.title).toBe("proj");
     expect(w.items.map((i: any) => i.id)).toEqual(["a.ts", "src/b.ts"]);
-    expect(calls.every((c) => c.cap === "host.fs" && (c.op === "stat" || c.op === "list"))).toBe(true);
+    expect(calls.every((c) => (c.cap === "host.fs" && (c.op === "stat" || c.op === "list")) || (c.cap === "storage.kv" && c.op === "get"))).toBe(true);
     expect(calls[0]).toMatchObject({ op: "stat", path: "${workspace}" });
+  });
+  it("begins with the line edited last, and opens there; not when that file is gone", async () => {
+    const files = [{ path: "src/b.ts", mtime: NOW - 10 }, ...Array.from({ length: 8 }, (_, i) => ({ path: `f${i}.ts`, mtime: NOW - 20 - i }))];
+    const w = rec(projectWidget({ name: "p", now: NOW, files, last: { path: "src/b.ts", line: 17, at: NOW - 5 } }));
+    valid(w);
+    expect(w.items).toHaveLength(6);
+    expect(w.items[0]).toMatchObject({ title: "b.ts, line 17", subtitle: "Your last edit · src", time: NOW - 5, private: true, open: { params: { path: "src/b.ts", line: 17 } } });
+    expect(w.items.filter((i: any) => i.id === "src/b.ts")).toHaveLength(1);
+    const stored = { files: [], edit: { path: "src/b.ts", line: 17, column: 1, at: NOW - 5 } };
+    const withKv = (there: boolean) => {
+      const { ctx } = ctxFor({ "": [d("src")], src: [f("b.ts", NOW - 10)] }), cap = ctx.cap.bind(ctx);
+      (ctx as { cap: unknown }).cap = async (c: string, op: string, args: any) => {
+        if (c === "storage.kv") return { value: stored };
+        if (op === "stat" && /b\.ts$/.test(args.path)) { if (!there) throw Object.assign(new Error("gone"), { code: "not_found" }); return { exists: true, kind: "file" }; }
+        return cap(c, op, args);
+      };
+      return ctx;
+    };
+    expect(rec(await worker["editor.widget.project.v1"]({}, withKv(true))).items[0].title).toBe("b.ts, line 17");
+    expect(rec(await worker["editor.widget.project.v1"]({}, withKv(false))).items[0].title).toBe("b.ts");
   });
   it("answers with an empty widget when the workspace has no folder, and lets other errors through", async () => {
     const noFolder = { cap: async () => { throw Object.assign(new Error("no folder is available for this app (the workspace has no folder)"), { code: "forbidden" }); } } as unknown as WorkerCtx;
@@ -150,8 +170,8 @@ describe("the manifest's widgets", () => {
   const m = manifest as any;
   it("passes the install checks", () => expect(checkManifest(m)).toEqual([]));
   it("are none actions with a valid preview under 8 KB, needs inside the app's capabilities, private, and refresh no faster than 30 s", () => {
-    expect(m.widgets.map((w: any) => w.id)).toEqual(["project", "recent"]);
-    const needs: Record<string, string[]> = { project: ["host.fs"], recent: ["storage.kv"] };
+    expect(m.widgets.map((w: any) => w.id)).toEqual(["project", "recent", "changes"]);
+    const needs: Record<string, string[]> = { project: ["host.fs"], recent: ["storage.kv"], changes: ["host.git"] };
     const caps = new Set(m.capabilities.map((c: any) => c.id));
     const views = new Set(m.views.map((v: any) => v.id));
     for (const w of m.widgets) {

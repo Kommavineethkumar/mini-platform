@@ -11,7 +11,8 @@
 // - the room is told who is writing a reply (presence only, never stored), so a pin can show "Ana is replying";
 // - a mention names a person by id as well as by name, so it reaches the right Ana even when two share a name.
 //
-// Everything in this file is pure: the screen (Pins.tsx) and the tests share these functions.
+// Everything in this file is pure, but for what this person has read (kept.ts): the screen (PinBoard.tsx) and the tests share it.
+import { KEPT_LONGEST, onDevice } from "./kept";
 
 /** Creative's own Labs switch, in its manifest (default off). */
 export const PINS_SETTING = "labsPins";
@@ -292,9 +293,9 @@ const SEEN_SESSIONS = 40;
 const SEEN_THREADS = 200;
 
 /** When this person last read each thread of a session, on this device. */
-export function readSeen(session: string, store: Pick<Storage, "getItem"> | null = safeStorage()): Record<string, number> {
+export function readSeen(session: string, store: Pick<Storage, "getItem"> = onDevice): Record<string, number> {
   try {
-    const all = JSON.parse(store?.getItem(SEEN_KEY) ?? "{}") as unknown;
+    const all = JSON.parse(store.getItem(SEEN_KEY) ?? "{}") as unknown;
     const mine = isRecord(all) ? all[session] : undefined;
     if (!isRecord(mine)) return {};
     const out: Record<string, number> = {};
@@ -304,8 +305,7 @@ export function readSeen(session: string, store: Pick<Storage, "getItem"> | null
 }
 
 /** Mark a thread read up to `at`. Old sessions and threads are let go so the record stays small. */
-export function writeSeen(session: string, thread: string, at: number, store: Pick<Storage, "getItem" | "setItem"> | null = safeStorage()): Record<string, number> {
-  if (!store) return { [thread]: at };
+export function writeSeen(session: string, thread: string, at: number, store: Pick<Storage, "getItem" | "setItem"> = onDevice): Record<string, number> {
   let all: Record<string, Record<string, number>> = {};
   try { const read = JSON.parse(store.getItem(SEEN_KEY) ?? "{}") as unknown; if (isRecord(read)) all = read as typeof all; } catch { /* start again */ }
   const mine = { ...(isRecord(all[session]) ? all[session] : {}) };
@@ -313,12 +313,11 @@ export function writeSeen(session: string, thread: string, at: number, store: Pi
   const threads = Object.entries(mine).sort((a, b) => b[1] - a[1]).slice(0, SEEN_THREADS);
   const next: Record<string, Record<string, number>> = { [session]: Object.fromEntries(threads) };
   for (const [k, v] of Object.entries(all)) if (k !== session && Object.keys(next).length < SEEN_SESSIONS) next[k] = v;
-  try { store.setItem(SEEN_KEY, JSON.stringify(next)); } catch { /* full or refused: it is only a convenience */ }
+  // Kept short enough to be stored (kept.ts): the sessions read longest ago go first, never this one.
+  let text = JSON.stringify(next);
+  for (const old of Object.keys(next).reverse()) { if (text.length <= KEPT_LONGEST || old === session) break; delete next[old]; text = JSON.stringify(next); }
+  try { store.setItem(SEEN_KEY, text); } catch { /* full or refused: it is only a convenience */ }
   return next[session] ?? {};
-}
-
-function safeStorage(): Storage | null {
-  try { return typeof localStorage === "undefined" ? null : localStorage; } catch { return null; }
 }
 
 /** The hue (0 to 7) a person's pin takes: their colour here when they are here, else a steady one from their id. */

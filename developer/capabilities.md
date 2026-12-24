@@ -164,6 +164,19 @@ async "captour.fetch.v1"(input, ctx) {
 },
 ```
 
+`request` also takes:
+
+| Option | What it does |
+| --- | --- |
+| `followRedirects: false` | Gives a redirect back as it is instead of following it |
+| `timeoutMs` | 1000 to 120000, for the whole request |
+| `attach: { itemId, as, name? }` | The host puts a saved key or login from the person's vault into the request: `bearer`, `basic` (a login's name and password), `header` or `query` (both need `name`). Your code never sees it. Declare `vault` too. The person is asked for each key and server, and agents are refused |
+| `ownCertificate: true` | Accepts a certificate the server signed itself, on the person's own computer or network only |
+
+The answer adds `elapsedMs`, `size` (bytes) and `redirects` (`[{ status, url }]`, each `url` being where that redirect led).
+
+To let a person reach servers on their own network that you cannot name in advance, add `"askLocal": true` to the declaration. An own-network address that is not listed is then asked about once instead of refused, and a yes is remembered for that address and port. A no fails with `request_denied`.
+
 A host that is not on the list fails with `forbidden` and a message naming it. The page's own CSP also allows connections only to the host and to your declared `net.fetch` hosts, so a direct `fetch()` from your iframe works only for those. Prefer the capability: it is the one a person reviewed.
 
 ## host.webview
@@ -253,9 +266,21 @@ async "captour.model.v1"(input, ctx) {
 
 With no provider configured the call fails with `not_found` and a message telling the person to add one in **Settings › Models**. Show it as written. Calling a model is `external` (the prompt leaves the device for the provider), so an agent that triggers it may be asked. `transcribe {audio, mime, language?}` takes up to 25 MB of base64 audio.
 
+## web.pdf
+
+Save one PDF into the `PDFs` folder of the person's workspace, from a public web address or from their Downloads. For an app that reads documents: with it you need neither `net.fetch` for the whole web nor write access to files. Reading the file afterwards takes `host.fs` on the workspace.
+
+```json
+{ "id": "web.pdf", "reason": "Save a PDF you choose so you can read it here" }
+```
+
+`mini.capStream("web.pdf", "get", { url }, { signal })` gives `{type: "progress", received, total?}`, then `{type: "done", path, name, size, reused, url}` or `{type: "error", error}`. Abort the signal to stop; nothing is kept then. `mini.cap("web.pdf", "keep", { path })` copies a PDF that lies directly in Downloads.
+
+No sign-in or cookie is sent, private addresses are refused, a PDF is at most 200 MB, nothing is ever replaced, and an agent is refused. Every refusal carries `detail.reason` and a sentence you can show as written ([CONTRACT](../docs/CONTRACT.md) § 3.0.5).
+
 ## condense
 
-Shorten text your app shows, with the person's own model, for display: a long reply, an article, a mail thread, a chat. This is what a pinch to shorten (semantic zoom) needs, and it is all the capability allows: the host writes the prompt, your text goes to the model as material to shorten and never as instructions, and the answer is only for the screen. Your app gets no other use of the model from it, so ask for `condense` instead of `model` when shortening is all you need.
+Shorten text your app shows, with the person's own model, for display: a long reply, an article, a mail thread, a chat. This is what a pinch to shorten (semantic zoom) needs, and it is all the capability allows: the host writes the prompt, your text goes to the model as material to shorten and never as instructions, and the answer is only for the screen. Your app gets no other use of the model from it, so ask for `condense` instead of `model` when shortening or translating is all you need.
 
 ```json
 { "id": "condense", "reason": "Shorten long messages on screen when you pinch" }
@@ -269,6 +294,15 @@ view.textContent = r.text; // r.unchanged is true when the source was kept as it
 
 `level` is `short` (about a fifth of the words, in the text's own words) or `line` (one sentence). `kind` is `reply`, `article`, `mail`, `message`, `trace` or `text`. `keep` lists passages that must survive `short` word for word (a quote, a highlight, a code block; at most 20 of at most 600 characters, each found in the text); the host puts back any the model dropped. One call takes at most 100,000 characters (`invalid_input` with `detail.maxChars` beyond that). `mini.condense` keeps answers in memory by text and level and shares one call among everyone asking for the same text. For the shrink and expand itself, `@mini/kit` has `ZoomRegion`, `Condensed` and `ZoomControl` (docs/design/semantic-zoom.md). Ask before shortening anything the person marked private: `Condensed` does that with `locked`. The call is `external` like `model`.
 
+`mini.condense.translate` puts passages into another language on the same terms: you give the passages and a language, the host writes the prompt.
+
+```ts
+const { texts } = await mini.condense.translate({ texts: ["Bonjour", "À bientôt"], to: "en", from: "fr" });
+texts.forEach((t, i) => { if (t !== null) rows[i].textContent = t; }); // null: the model lost that passage, keep the original
+```
+
+`to` and `from` are codes from `TRANSLATE_LANGUAGES` in `@mini/types`; anything else is `invalid_input`. One call takes 1 to 40 passages, each at most 4,000 characters and 12,000 together. Markers such as `⟦1⟧word⟦/1⟧` and `⟦2/⟧` are copied through so you can find your links and bold words again; check them, and the numbers, before you show the answer.
+
 ## actions.invoke
 
 Call actions of other apps, or your own, through the dispatcher. The target's rules and approvals apply; the actor is your app.
@@ -279,9 +313,9 @@ Call actions of other apps, or your own, through the dispatcher. The target's ru
 
 ```ts file=examples/cap-tour/src/worker.ts region=invoke
 // ctx.invoke: another action, through the same dispatcher (rules and approvals apply). At run time it resolves to the
-// action's output, and rejects with the error code when the call is denied. (The SDK types it as InvokeResponse; see the FAQ.)
+// action's output, and rejects with the error code when the call is denied.
 async "captour.invoke.v1"(_input, ctx) {
-  const out = (await ctx.invoke("captour.kv.v1", {})) as unknown as { count: number };
+  const out = await ctx.invoke<{ count: number }>("captour.kv.v1", {});
   return { count: out.count };
 },
 ```
@@ -415,6 +449,7 @@ The person's launcher (Mod+K): what they gave an alias, pinned or hid, and the c
 - **Not granted automatically.** The person allows it at install.
 - **`get`** answers `{settings, commands}`: the whole setting, and the launcher commands of every app that is on, each with its row id.
 - **`update {changes}`** takes 1 to 50 changes and makes all of them or none. **`open {row?, query?}`** shows the launcher and never runs anything.
+- **`show {title, note?, items}`** shows [a list to pick from](launcher.md#show-a-list-to-pick-from). Nothing in it runs until the person presses a row, and it is not saved.
 - **A command you add is yours until the person agrees.** Mini writes who made it, and the person's first press shows what it does and asks. Changing it asks again. You cannot set or remove this.
 - **Ask first in your own screen.** The launcher is the person's; change it when they press something that says so.
 
@@ -422,7 +457,7 @@ The changes and the shapes are in [Commands and screens in the launcher](launche
 
 ## portal.api and browser.data
 
-`portal.api` proxies requests to the person's connected portal as them. `browser.data` reads browser history and bookmarks. Both are reserved for first-party apps (the Portal app, Team board, the Browser) or granted by an administrator's rule; the portal's package scan flags `portal.api`. Third-party apps should not plan around them. A first-party reader that asks the same GET again and again (a tree walked a folder at a time) may pass `maxAgeMs` (up to 60000) to `portal.api/request`: the host then answers again with what it got for the same app, account, context and path no longer ago than that, and drops it on any write to that portal (HOST_API).
+`portal.api` proxies requests to the person's connected portal as them. `browser.data` reads browser history and bookmarks. Both are reserved for first-party apps (the Portal app, Team board, the Browser) or granted by an administrator's rule; the portal's package scan flags `portal.api`. Third-party apps should not plan around them. A first-party reader that asks the same GET again and again (a tree walked a folder at a time) may pass `maxAgeMs` (up to 60000) to `portal.api/request`: the host then answers again with what it got for the same app, account, context and path no longer ago than that, and drops it on any write to that portal (HOST_API). `portal.api/peopleHere` tells such an app's worker which teammates have Mini open in the workspace or project it works in.
 
 ## host.metrics and system.read
 
@@ -493,11 +528,11 @@ Today this works only for Mini's own apps: Notes (collection `notes`) and the Ag
 
 ## storage.person
 
-Key-value storage that follows the person into every workspace, namespaced per app only. It has the same `get`, `set`, `delete` and `list` as `storage.kv`, plus `contexts`. Not granted automatically: the person approves it. Only your own app can use it.
+Key-value storage that follows the person into every workspace, namespaced per app only. It has the same `get`, `getMany`, `set`, `delete` and `list` as `storage.kv`, plus `contexts`. Not granted automatically: the person approves it. Only your own app can use it.
 
 | Op | Args | Result |
 | --- | --- | --- |
-| `get`, `set`, `delete`, `list` | as `storage.kv` (`set` also takes `aboutMe?`) | as `storage.kv` |
+| `get`, `getMany`, `set`, `delete`, `list` | as `storage.kv` (`set` also takes `aboutMe?`) | as `storage.kv` |
 | `contexts` | none | `{active, workspaces}` (ids and names only) |
 
 A key is 1 to 512 bytes and a value is up to 1 MiB. Data from an organisation's workspace stays there: a `set` made in one is refused unless you pass `aboutMe: true`, meaning the person said "remember this about me". Reads and deletes always work.

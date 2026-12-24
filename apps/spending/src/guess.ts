@@ -35,6 +35,12 @@ export function learn(entries: readonly Entry[]): Learned {
   return [...seen];
 }
 
+/** The category the person chose for exactly these words before, if it is still in use. */
+export function chosenBefore(what: string, learned: Learned, categories: readonly Category[]): string | undefined {
+  const key = wordsOf(what).join(" "), cat = key ? learned.find(([k]) => k === key)?.[1] : undefined;
+  return categories.some((c) => c.id === cat && !c.hidden) ? cat : undefined;
+}
+
 const within = (few: readonly string[], many: readonly string[]): boolean => few.every((w) => many.includes(w));
 
 /**
@@ -45,9 +51,8 @@ export function guessCategory(what: string, learned: Learned, categories: readon
   const words = wordsOf(what);
   const usable = (id: string | undefined): id is string => id !== undefined && categories.some((c) => c.id === id && !c.hidden);
   if (!words.length) return OTHER;
-  const key = words.join(" ");
-  const same = learned.find(([k]) => k === key)?.[1];
-  if (usable(same)) return same;
+  const same = chosenBefore(what, learned, categories);
+  if (same) return same;
   let best: { cat: string; shared: number } | null = null;
   for (const [k, cat] of learned) {
     const other = k.split(" ");

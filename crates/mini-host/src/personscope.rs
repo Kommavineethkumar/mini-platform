@@ -2,8 +2,8 @@
 //!
 //! `storage.kv` is per app x workspace (`app:<id>:<workspace>`), so a note an app saves in one workspace is invisible in the
 //! next. The Agent's memory (docs/research/agent-memory.md § 5.2, owner default Q3: person-wide memory) needs one place that
-//! follows the person into every workspace. This capability is that place: the same four operations as `storage.kv`, in the
-//! namespace `app:<id>:~person`. Everything else about storage stays as it is:
+//! follows the person into every workspace. This capability is that place: `get`, `set`, `delete`, `list` and `getMany`, each
+//! as in `storage.kv`, in the namespace `app:<id>:~person`. Everything else about storage stays as it is:
 //!
 //! * The namespace lives under `app:<id>:`, so uninstalling the app with its data, the per-app storage figures, data export
 //!   and the sealing of kv values (data-protection DP3, which seals every value written through the store) all cover it
@@ -16,19 +16,25 @@
 //!   deleting is always allowed (forgetting must never be blocked). No org admin can read this store: it is local kv and no
 //!   portal endpoint reads it.
 //!
+//! * One loan ([`lend`]): while the person's own chat with Mini's Agent runs `people.lookup.v1`, People's worker may read
+//!   People's store although the Agent is the caller. It covers `get`, `getMany` and `list` of that one run of that one
+//!   action, asked for by the Agent's own window with nothing in between, and nothing else.
+//!
 //! The extra op `contexts` returns the workspaces and projects the person can scope data to (ids and names only, no roles
 //! and no folder paths): an app token cannot read `GET /contexts`, and a project picker needs real project ids.
 
 use crate::portal;
 use crate::state::{HostState, S};
-use mini_contract::{Actor, BoxFuture, CapCall, CapOutput, Capability, Context, MiniError, MiniResult, SideEffect};
+use mini_contract::{ActionDef, Actor, BoxFuture, CapCall, CapOutput, Capability, Context, InstalledApp, MiniError, MiniResult, SideEffect};
 use serde_json::{json, Value};
 use std::sync::{Arc, OnceLock, Weak};
 
 pub const CAPABILITY: &str = "storage.person";
-const OPS: &[&str] = &["get", "set", "delete", "list", "contexts"];
+const OPS: &[&str] = &["get", "getMany", "set", "delete", "list", "contexts"];
 pub const MAX_VALUE_BYTES: usize = 1024 * 1024;
 const MAX_KEY_BYTES: usize = 512;
+/// Keys one `getMany` may name, as in `storage.kv`.
+const MAX_BATCH_KEYS: usize = 500;
 
 /// The kv namespace of an app's person-wide store.
 pub fn namespace(app_id: &str) -> String {
@@ -46,6 +52,50 @@ impl PersonCap {
     }
 }
 
+/// The actions `(app, action)` that may read their own app's store for a run of Mini's Agent. Adding one is the owner's call:
+/// what it answers goes to the person's model.
+const LENT_ACTIONS: &[(&str, &str)] = &[("dev.mini.people", "people.lookup.v1")];
+const LENT_OPS: &[&str] = &["get", "getMany", "list"];
+const AGENT_APP: &str = "dev.mini.agent";
+
+/// The store of one app, lent for reading to one execution of one action. It ends with the `Arc` that [`lend`] gave with it.
+pub(crate) struct Lend {
+    app_id: String,
+    run: Actor,
+    open: Weak<()>,
+}
+
+impl Lend {
+    /// Is this capability call a read of the lent store, by the run it was lent to, while the action still runs?
+    pub(crate) fn covers(&self, actor: &Actor, app_id: &str, capability: &str, op: &str) -> bool {
+        self.open.strong_count() > 0 && capability == CAPABILITY && LENT_OPS.contains(&op) && app_id == self.app_id && actor == &self.run
+    }
+}
+
+/// Lends `app`'s store to the call that is about to run `def`, when all of this holds; otherwise the store stays shut.
+///
+/// * The action is one of [`LENT_ACTIONS`], runs in the worker of Mini's own copy of its app (or of a folder linked in developer
+///   mode, `dev`), and is declared to change nothing.
+/// * `window` is Mini's own Agent: the app whose window made the call itself (`dispatch::invoke_from_view`). A call from a
+///   worker (the Agent's too), another app, a recipe, a guest or the command line has none.
+/// * The call is a run of that Agent, and no surface is behind it.
+/// * The Agent says that the person is there: `unattended` is `false`. True, missing or anything else will not do.
+pub(crate) fn lend(dev: bool, window: Option<&InstalledApp>, actor: &Actor, task: Option<&str>, app: &InstalledApp, def: &ActionDef, input: &Value) -> Option<(Lend, Arc<()>)> {
+    use crate::apps::{is_first_party, DEV_SOURCE};
+    let action = LENT_ACTIONS.contains(&(app.id.as_str(), def.id.as_str()))
+        && (is_first_party(app) || (dev && app.source == DEV_SOURCE))
+        && def.side_effect == SideEffect::None
+        && matches!(def.handler, mini_contract::Handler::Worker);
+    let own_window = window.is_some_and(|w| w.id == AGENT_APP && is_first_party(w)) && crate::surfaces::current_claim().is_none();
+    let own_run = matches!(actor, Actor::Agent { app_id, run_id } if app_id == AGENT_APP && !run_id.is_empty() && task == Some(run_id.as_str()));
+    let attended = input.get("unattended") == Some(&Value::Bool(false));
+    if !(action && own_window && own_run && attended) {
+        return None;
+    }
+    let open = Arc::new(());
+    Some((Lend { app_id: app.id.clone(), run: actor.clone(), open: Arc::downgrade(&open) }, open))
+}
+
 /// The app whose store this is: the caller itself (or its own agent runs). Anyone else is refused.
 fn owner(actor: &Actor, app_id: Option<&str>) -> MiniResult<String> {
     let own = match actor {
@@ -59,11 +109,23 @@ fn owner(actor: &Actor, app_id: Option<&str>) -> MiniResult<String> {
 }
 
 fn key_of(args: &Value) -> MiniResult<&str> {
-    let k = args.get("key").and_then(|v| v.as_str()).ok_or_else(|| MiniError::invalid("`key` is required"))?;
+    checked_key(args.get("key").and_then(|v| v.as_str()).ok_or_else(|| MiniError::invalid("`key` is required"))?)
+}
+
+fn checked_key(k: &str) -> MiniResult<&str> {
     if k.is_empty() || k.len() > MAX_KEY_BYTES {
         return Err(MiniError::invalid(format!("`key` must be 1-{MAX_KEY_BYTES} bytes")));
     }
     Ok(k)
+}
+
+/// The keys of a `getMany`: a list of at most 500, each one a key `get` would take.
+fn keys_of(args: &Value) -> MiniResult<Vec<String>> {
+    let named = args.get("keys").and_then(|v| v.as_array()).ok_or_else(|| MiniError::invalid("`keys` must be an array"))?;
+    if named.len() > MAX_BATCH_KEYS {
+        return Err(MiniError::invalid(format!("`keys` may contain at most {MAX_BATCH_KEYS} items")));
+    }
+    named.iter().map(|k| checked_key(k.as_str().ok_or_else(|| MiniError::invalid("each key must be a string"))?).map(String::from)).collect()
 }
 
 /// D19: a write from an organisation's context needs the person's explicit "about me".
@@ -126,6 +188,14 @@ impl Capability for PersonCap {
             let env = &call.env;
             let out = match call.op.as_str() {
                 "get" => json!({ "value": env.kv_get(&ns, key_of(&call.args)?)?.unwrap_or(Value::Null) }),
+                // Up to 500 values are read and unsealed: off the async threads.
+                "getMany" => {
+                    let (keys, env) = (keys_of(&call.args)?, call.env.clone());
+                    let values = tokio::task::spawn_blocking(move || env.kv_get_many(&ns, &keys))
+                        .await
+                        .map_err(|_| MiniError::internal("the read stopped before it was done"))??;
+                    json!({ "values": values })
+                }
                 "set" => {
                     let key = key_of(&call.args)?;
                     check_write(&call.context, &call.args)?;
@@ -200,5 +270,174 @@ mod tests {
         assert!(key_of(&json!({ "key": "" })).is_err());
         assert!(key_of(&json!({ "key": "x".repeat(513) })).is_err());
         assert_eq!(key_of(&json!({ "key": "mem/a" })).unwrap(), "mem/a");
+    }
+
+    #[test]
+    fn a_batch_of_keys_is_bounded_like_storage_kv() {
+        assert_eq!(keys_of(&json!({ "keys": ["p/a", "p/b"] })).unwrap(), ["p/a", "p/b"]);
+        assert!(keys_of(&json!({ "keys": [] })).unwrap().is_empty());
+        assert!(keys_of(&json!({ "keys": vec!["k"; MAX_BATCH_KEYS] })).is_ok());
+        for bad in [json!({}), json!({ "keys": "p/a" }), json!({ "keys": [1] }), json!({ "keys": [""] }), json!({ "keys": ["x".repeat(513)] }), json!({ "keys": vec!["k"; MAX_BATCH_KEYS + 1] })] {
+            assert!(matches!(keys_of(&bad), Err(e) if e.code == mini_contract::ErrorCode::InvalidInput), "{bad}");
+        }
+    }
+
+    fn host() -> (tempfile::TempDir, crate::Host) {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).build().unwrap();
+        (dir, host)
+    }
+
+    /// The provider as the capability router calls it: `app_id` is the app whose code is running.
+    async fn cap(h: &crate::Host, actor: Actor, app: &str, ctx: Context, op: &str, args: Value) -> MiniResult<Value> {
+        let provider = h.state.caps.get(CAPABILITY).unwrap().clone();
+        assert!(provider.ops().contains(&op), "{op}");
+        let call = CapCall { actor, app_id: Some(app.into()), context: ctx, op: op.into(), args, constraints: json!({}), env: crate::env::host_env(&h.state) };
+        match provider.call(call).await? {
+            CapOutput::Json(v) => Ok(v),
+            CapOutput::Stream(_) => panic!("a stream"),
+        }
+    }
+
+    #[tokio::test]
+    async fn many_keys_are_read_at_once_in_every_context() {
+        let (_dir, h) = host();
+        let me = || Actor::App { app_id: "dev.test.mem".into() };
+        for (key, value) in [("p/a", json!({ "name": "Asha" })), ("p/b", json!(2))] {
+            cap(&h, me(), "dev.test.mem", ctx(None), "set", json!({ "key": key, "value": value })).await.unwrap();
+        }
+        let ask = json!({ "keys": ["p/a", "p/gone", "p/b"] });
+        for at in [ctx(None), ctx(Some("acme"))] {
+            let got = cap(&h, me(), "dev.test.mem", at, "getMany", ask.clone()).await.unwrap();
+            assert_eq!(got, json!({ "values": { "p/a": { "name": "Asha" }, "p/b": 2 } }), "a key that is not there is left out");
+        }
+        // The app's own agent run reads it as `get` does, and another app's store is another store.
+        let own_run = Actor::Agent { app_id: "dev.test.mem".into(), run_id: "r".into() };
+        assert_eq!(cap(&h, own_run, "dev.test.mem", ctx(None), "getMany", json!({ "keys": ["p/b"] })).await.unwrap()["values"]["p/b"], 2);
+        let other = Actor::App { app_id: "dev.test.other".into() };
+        assert_eq!(cap(&h, other, "dev.test.other", ctx(None), "getMany", ask).await.unwrap(), json!({ "values": {} }));
+    }
+
+    #[tokio::test]
+    async fn many_keys_are_refused_to_anyone_but_the_app() {
+        let (_dir, h) = host();
+        cap(&h, Actor::App { app_id: "dev.test.mem".into() }, "dev.test.mem", ctx(None), "set", json!({ "key": "k", "value": "mine" })).await.unwrap();
+        for who in [
+            Actor::App { app_id: "dev.test.other".into() },
+            Actor::Agent { app_id: "dev.test.other".into(), run_id: "r".into() },
+            Actor::External { agent_id: "x".into(), name: "x".into() },
+            Actor::User,
+            Actor::System,
+        ] {
+            let e = cap(&h, who.clone(), "dev.test.mem", ctx(None), "getMany", json!({ "keys": ["k"] })).await.unwrap_err();
+            assert_eq!(e.code, mini_contract::ErrorCode::Forbidden, "{who:?}");
+        }
+    }
+
+    // ---- the loan to the Agent's lookup. The whole way, through People's real worker: tests/integration/person_scope.rs
+
+    const PEOPLE: &str = "dev.mini.people";
+    const LOOKUP: &str = "people.lookup.v1";
+
+    fn app(id: &str, source: &str) -> InstalledApp {
+        serde_json::from_value(json!({
+            "id": id, "version": "1.0.0", "manifest": crate::dispatch::blank_manifest(), "scope": { "kind": "user" }, "enabled": true,
+            "source": source, "sha256": "", "installedAt": 0, "dir": "/nowhere",
+        }))
+        .unwrap()
+    }
+    fn def(id: &str, side_effect: &str, handler: &str) -> ActionDef {
+        serde_json::from_value(json!({ "id": id, "title": "Look someone up", "input": {}, "output": {}, "sideEffect": side_effect, "handler": handler })).unwrap()
+    }
+    fn agent(app_id: &str, run_id: &str) -> Actor {
+        Actor::Agent { app_id: app_id.into(), run_id: run_id.into() }
+    }
+
+    /// The one call that is lent to, to change in one place at a time.
+    struct Ask {
+        dev: bool,
+        window: Option<InstalledApp>,
+        actor: Actor,
+        task: Option<&'static str>,
+        app: InstalledApp,
+        def: ActionDef,
+        input: Value,
+    }
+    fn ask() -> Ask {
+        Ask {
+            dev: false,
+            window: Some(app(AGENT_APP, "local")),
+            actor: agent(AGENT_APP, "run_1"),
+            task: Some("run_1"),
+            app: app(PEOPLE, "local"),
+            def: def(LOOKUP, "none", "worker"),
+            input: json!({ "name": "Asha", "unattended": false }),
+        }
+    }
+    fn lent(change: impl FnOnce(&mut Ask)) -> Option<(Lend, Arc<()>)> {
+        let mut a = ask();
+        change(&mut a);
+        lend(a.dev, a.window.as_ref(), &a.actor, a.task, &a.app, &a.def, &a.input)
+    }
+
+    #[test]
+    fn the_store_is_lent_to_one_lookup_asked_for_in_the_agents_own_window() {
+        assert!(lent(|_| ()).is_some());
+        // A linked People counts in developer mode only.
+        assert!(lent(|a| (a.app, a.dev) = (app(PEOPLE, "dev"), true)).is_some());
+
+        type Change = fn(&mut Ask);
+        let refused: &[(&str, Change)] = &[
+            ("nobody is there", |a| a.input = json!({ "name": "Asha", "unattended": true })),
+            ("nobody said who is there", |a| a.input = json!({ "name": "Asha" })),
+            ("that is not a no", |a| a.input = json!({ "name": "Asha", "unattended": "false" })),
+            ("nor is that", |a| a.input = json!({ "name": "Asha", "unattended": null })),
+            ("a worker, another app, a recipe, a guest or the command line made the call", |a| a.window = None),
+            ("another app's window", |a| a.window = Some(app("dev.test.helper", "local"))),
+            ("an app that says it is the Agent", |a| a.window = Some(app(AGENT_APP, "file"))),
+            ("a linked Agent", |a| (a.window, a.dev) = (Some(app(AGENT_APP, "dev")), true)),
+            ("another agent app", |a| a.actor = agent("dev.test.helper", "run_1")),
+            ("a guest", |a| a.actor = Actor::External { agent_id: "x".into(), name: "x".into() }),
+            ("the Agent's window outside a run", |a| a.actor = Actor::App { app_id: AGENT_APP.into() }),
+            ("the person", |a| a.actor = Actor::User),
+            ("Mini", |a| a.actor = Actor::System),
+            ("another run's call", |a| a.task = Some("run_2")),
+            ("no run", |a| a.task = None),
+            ("a run without a name", |a| (a.actor, a.task) = (agent(AGENT_APP, ""), Some(""))),
+            ("another action of People", |a| a.def = def("people.list.v1", "none", "worker")),
+            ("a lookup of another app", |a| a.app = app("dev.test.people", "local")),
+            ("a People that is not Mini's", |a| a.app = app(PEOPLE, "file")),
+            ("a linked People outside developer mode", |a| a.app = app(PEOPLE, "dev")),
+            ("a lookup that changes something", |a| a.def = def(LOOKUP, "local", "worker")),
+            ("a lookup in a view", |a| a.def = def(LOOKUP, "none", "ui")),
+        ];
+        for (why, change) in refused {
+            assert!(lent(change).is_none(), "{why}");
+        }
+    }
+
+    #[tokio::test]
+    async fn nothing_is_lent_behind_a_surface() {
+        let surface = serde_json::from_value(json!({ "id": "s", "type": "status", "title": "S", "action": "a.b.v1", "needs": [CAPABILITY] })).unwrap();
+        let claim = crate::surfaces::Claim { app_id: AGENT_APP.into(), app_name: "Agent".into(), surface };
+        assert!(crate::surfaces::with_claim(claim, async { lent(|_| ()) }).await.is_none());
+    }
+
+    #[test]
+    fn what_is_lent_is_reading_that_store_until_the_action_is_over() {
+        let (it, open) = lent(|_| ()).unwrap();
+        let run = agent(AGENT_APP, "run_1");
+        for op in ["get", "getMany", "list"] {
+            assert!(it.covers(&run, PEOPLE, CAPABILITY, op), "{op}");
+        }
+        for op in ["set", "delete", "contexts", "anything"] {
+            assert!(!it.covers(&run, PEOPLE, CAPABILITY, op), "{op}");
+        }
+        assert!(!it.covers(&run, "dev.mini.keep", CAPABILITY, "get"), "another app's store");
+        assert!(!it.covers(&run, PEOPLE, "storage.kv", "get"), "another capability");
+        assert!(!it.covers(&agent(AGENT_APP, "run_2"), PEOPLE, CAPABILITY, "get"), "another run");
+        assert!(!it.covers(&agent("dev.test.helper", "run_1"), PEOPLE, CAPABILITY, "get"));
+        drop(open);
+        assert!(!it.covers(&run, PEOPLE, CAPABILITY, "get"), "the action is over");
     }
 }

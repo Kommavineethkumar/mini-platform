@@ -1,6 +1,6 @@
 import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Field, Icon, Pill, Segmented, Tile, ago, textPx, useGrantReady } from "@mini/kit";
+import { Button, Field, Icon, Pill, Segmented, Tile, ago, useGrantReady } from "@mini/kit";
 import * as api from "../portal";
 import { Async, Avatar, EmptyState, Note, RiskPill, SearchBox, StatusPill, Who, confirmDialog, run, useBusy, useNow, useResource, PageHead } from "../kitx";
 import { can } from "../perms";
@@ -12,8 +12,9 @@ import { BlockedEscalation } from "./BlockedEscalation";
 import { WorkspaceAccessRequests } from "./WorkspaceAccessRequests";
 import type { AgentRequest, Device } from "../types";
 import { defaultKind, findDecided, jointToDecide, oldestFirst, reasonError, pendingDevices, totalWaiting, waitingLine, type QueueCounts, type QueueKind } from "../approvalsQueue";
-import { DeviceRows, JointRows, ListingDecision, ListingRows, ProjectAccessRows, QueueChips } from "./ApprovalsQueue";
+import { DeviceRows, JointRows, ListingDecision, ListingRows, ProjectAccessRows, QueueChips, QueueKeys } from "./ApprovalsQueue";
 import { Fold } from "../fold";
+import { stepTo, useDecline, usePageKeys } from "../approvalKeys";
 import "./admin.css";
 import { PORTAL_DECISION, PORTAL_OFFER_LABEL, decidedWords, noLineSentence, portalCard, type PortalOffer } from "../approvalCard";
 import { Panel, Rows, useShown } from "../moves";
@@ -100,6 +101,10 @@ export function Approvals() {
   // The kind the page opened by itself stays too, once every source has answered: until its last one is decided here.
   const allRead = [res, listings, devices, joint, project].every((r) => r.data !== undefined || r.error);
   if (lastOne.current && counts[lastOne.current] === 0) openKind.current = lastOne.current = undefined;
+  // Nothing else waits and requests to rejoin a project could not be checked: that kind is shown, so its Retry is in sight.
+  const others = totalWaiting(counts) - counts.project;
+  if (others === 0 && project.error && !project.loading) openKind.current = "project";
+  else if (openKind.current === "project" && projectRows && !projectRows.length && others > 0) openKind.current = undefined;
   const kind = picked ?? openKind.current ?? defaultKind(counts, false);
   if (allRead && !picked && counts[kind] > 0) openKind.current = kind;
   const kindsWaiting = Object.values(counts).filter((n) => n > 0).length;
@@ -120,9 +125,28 @@ export function Approvals() {
     setListingSel(id);
   };
 
+  // The right side, where a device or a request to rejoin a project shows itself.
+  const [side, setSide] = useState<HTMLDivElement | null>(null);
   // Another request picked, or the next one after a decision: the panel beside the list settles.
   const detail = useRef<HTMLDivElement>(null);
   useShown(detail, kind === "agent" ? cur?.id ?? "" : kind === "listings" ? curListing?.id ?? "" : "");
+
+  // The arrows pick the next request, and the row picked takes the focus so it scrolls into view and is read out.
+  const queue = useRef<HTMLDivElement>(null);
+  const stepped = useRef(false);
+  const step = (by: 1 | -1) => {
+    const next = kind === "agent" ? stepTo(list.map((r) => r.id), cur?.id, by) : stepTo(listingList.map((l) => l.id), curListing?.id, by);
+    if (!next) return;
+    stepped.current = true;
+    if (kind === "agent") setSel(next); else pickListing(next);
+  };
+  const walks = kind === "agent" ? list.length > 0 : kind === "listings" && listingList.length > 0;
+  usePageKeys(queue, walks ? { ArrowDown: () => step(1), ArrowUp: () => step(-1) } : {});
+  useLayoutEffect(() => {
+    if (!stepped.current) return;
+    stepped.current = false;
+    queue.current?.querySelector<HTMLElement>('.adm-queue-list [data-queue-row][aria-current="true"], .adm-queue-list [aria-label="Listings"] [aria-current="true"]')?.focus();
+  });
 
   const after = (r: { reload: () => Promise<unknown> }, id?: string) => async () => {
     if (id) decidedHere.current.add(id);
@@ -132,14 +156,15 @@ export function Approvals() {
   };
 
   return (
-    <div class="adm-queue">
+    <div ref={queue} class="adm-queue">
       <div class="adm-queue-list">
-        <div style={{ padding: "var(--sp-5) var(--sp-4) var(--sp-3)", display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
+        <div class="adm-queue-head">
           <div class="pt-queue-head">
             {/* The line below says the count in words, so the head does not show it a second time. */}
             <PageHead title="Approvals" />
-            <p class="muted pt-queue-count">{projectRows ? waitingLine(counts)
-              : `${totalWaiting(counts)} shown in other categories. Project access not yet checked.`}</p>
+            <p class="muted pt-queue-count">{waitingLine(counts, projectRows ? "known" : project.error ? "failed" : "checking")}</p>
+            {((walks && tab === "waiting") || (kind === "devices" && deviceList.length > 0) || (kind === "project" && projectList.length > 0)) &&
+              <QueueKeys yes={kind === "agent" ? "Allow once" : "Approve"} no={kind === "agent" ? "Don’t allow" : kind === "listings" ? "Send back" : "Deny"} />}
           </div>
           {/* The kind chips and Waiting/Decided only matter when more than one kind waits or a filter is set; otherwise the
               queue already shows the one kind with something in it, and the filters stay folded (still in the page). */}
@@ -159,15 +184,15 @@ export function Approvals() {
         <Async res={res} rows={4} isEmpty={() => list.length === 0} empty={tab === "decided" && decided.length > 0 ? <EmptyState icon="search" title="No decisions match" sub="Try a person, a word from the request or what was decided." action={<Button onClick={() => setFind("")}>Show all decisions</Button>} />
           : <EmptyState icon={tab === "waiting" ? "check" : "history"} title={tab === "waiting" ? "Nothing waiting" : "Nothing decided yet"} sub={tab === "waiting" ? "Requests your policies route to admins appear here." : "Decisions you and other approvers make appear here."} />}>
           {() => (
-            <Rows as="div" keys={list.map((r) => r.id)} view={tab} role="list" aria-label="Requests" style={{ display: "flex", flexDirection: "column", padding: "0 var(--sp-2) var(--sp-3)" }}>
+            <Rows as="div" keys={list.map((r) => r.id)} view={tab} role="list" aria-label="Requests" class="adm-queue-rows">
               {list.map((r) => (
-                <button key={r.id} type="button" role="listitem" aria-current={cur?.id === r.id ? "true" : undefined} onClick={() => setSel(r.id)}
+                <button key={r.id} type="button" role="listitem" data-queue-row="" aria-current={cur?.id === r.id ? "true" : undefined} onClick={() => setSel(r.id)}
                   style={{ all: "unset", cursor: "pointer", display: "flex", alignItems: "center", gap: "var(--sp-25)", padding: "var(--sp-25) var(--sp-25)", borderRadius: "var(--r-lg)", boxShadow: cur?.id === r.id ? "var(--pill-shadow)" : "none", background: cur?.id === r.id ? "var(--raised)" : "transparent" }}>
                   {/* The face alone: the name is in the line beside it, and twice left no room for what was asked. */}
                   <Avatar name={r.user?.name ?? s.nameOf(r.userId)} size={28} />
                   <span style={{ flex: 1, minWidth: 0, lineHeight: 1.25 }}>
                     <span style={{ display: "block", fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.summary}</span>
-                    <span class="muted" style={{ fontSize: textPx(11.5) }}>{(r.user?.name ?? s.nameOf(r.userId))}'s agent · {r.status === "pending" ? waitingWords(r.createdAt, now) : ago(r.decidedAt ?? r.createdAt)}</span>
+                    <span class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>{(r.user?.name ?? s.nameOf(r.userId))}'s agent · {r.status === "pending" ? waitingWords(r.createdAt, now) : ago(r.decidedAt ?? r.createdAt)}</span>
                     {/* The oldest comes first, so one that is about to run out says so wherever it stands. */}
                     {r.status === "pending" && slaCountdown(r.createdAt, r.expiresAt, now).level !== "ok" && <span class="adm-queue-soon">{r.expiresAt > now ? `${formatDuration(r.expiresAt - now)} left` : "Past its deadline"}</span>}
                   </span>
@@ -178,10 +203,10 @@ export function Approvals() {
           )}
         </Async></>
         ) : kind === "listings" ? <ListingRows now={now} list={listingList} selected={curListing?.id ?? ""} onSelect={pickListing} />
-          : kind === "devices" ? <DeviceRows now={now} list={deviceList} onDecided={after(devices)} />
+          : kind === "devices" ? <DeviceRows now={now} list={deviceList} onDecided={after(devices)} side={side} />
           : kind === "joint" ? <JointRows list={jointList} />
-          : projectRows ? <ProjectAccessRows now={now} list={projectList} onDecided={after(project)} />
-          : <div style={{ padding: "var(--sp-4)" }}>
+          : projectRows ? <ProjectAccessRows now={now} list={projectList} onDecided={after(project)} side={side} />
+          : <div class="adm-queue-find">
               {project.loading || !project.error ? <p role="status">Checking project access requests…</p>
                 : <Note icon="warn">Couldn’t check project access requests.{" "}
                     <Button size="sm" onClick={() => void retryProject()}>Retry project access</Button>
@@ -192,6 +217,7 @@ export function Approvals() {
       <div class="adm-queue-main">
         {/* Shown while there is one: "Nothing is waiting on a decision" above a request that is waiting for one reads as a contradiction. */}
         <div class="adm-queue-notes"><WorkspaceAccessRequests org={org} /><BlockedEscalation org={org} hideEmpty /></div>
+        <div ref={setSide} />
         {kind === "agent" ? (cur ? <Detail key={checkKey} box={detail} r={cur} now={now} onDecided={after(res, cur.id)}
           getCheck={() => checks.current.get(checkKey)} setCheck={value => updateCheck(checkKey, value)} /> : (
           <div style={{ height: "100%", display: "grid", placeItems: "center" }}><EmptyState icon="hand" title="Select a request" sub="Pick one from the list to see what the agent wants to do." /></div>
@@ -199,6 +225,8 @@ export function Approvals() {
           isCurrent={() => activeListing.current === curListing && api.getAccount() === s.account} onDecided={after(listings, curListing.id)} />
           : kind === "listings" && listingList.length > 0 ? (
           <div style={{ height: "100%", display: "grid", placeItems: "center" }}><EmptyState icon="hand" title="Select a listing" sub="Pick one from the list to see what it asks for." /></div>
+        ) : kind === "joint" && jointList.length > 0 ? (
+          <div style={{ height: "100%", display: "grid", placeItems: "center" }}><EmptyState icon="layers" title="Choose a run" sub="It opens in Runs with partners, where you see what it may cost before you decide." /></div>
         ) : null}
       </div>
     </div>
@@ -233,7 +261,7 @@ function Detail({ r, now, onDecided, getCheck, setCheck, box }: {
   const review = useMemo(() => new AbortController(), [s.account, s.org.id, s.me?.user.id, reviewed, pending, needsAdmin]);
   useLayoutEffect(() => () => review.abort(), [review]);
   const inFlight = useRef(false);
-  const decide = async (offer: PortalOffer) => {
+  const decide = async (offer: PortalOffer, byKey = false) => {
     if (review.signal.aborted || !pending || needsAdmin || inFlight.current || getCheck()) return;
     const account = api.getAccount();
     // Denying needs a reason the requester will read (the portal stores it as the decision's note); approving does not.
@@ -243,7 +271,8 @@ function Detail({ r, now, onDecided, getCheck, setCheck, box }: {
     inFlight.current = true;
     try {
       await wrap(async () => {
-        if (offer === "once" && r.risk === "high" && !(await confirmDialog({ title: "Allow a high-risk action once?", body: `${who}'s agent will be allowed to do this one time: ${card.title}`, confirmLabel: "Allow once", danger: false, signal: review.signal }))) return;
+        // A key is pressed more easily than a button, and the portal cannot take a decision back: so it asks, once.
+        if (offer === "once" && (byKey || r.risk === "high") && !(await confirmDialog({ title: r.risk === "high" ? "Allow a high-risk action once?" : "Allow this once?", body: `${who}'s agent will be allowed to do this one time: ${card.title}`, confirmLabel: "Allow once", danger: false, signal: review.signal }))) return;
         if (review.signal.aborted || account !== api.getAccount()) return;
         const done = offer === "deny" ? `Not allowed for ${who}` : offer === "task" ? `Allowed for this task for ${who}` : `Allowed once for ${who}`;
         // `allow_task` is refused by the Portal unless the Mac's card offered it, and the Mac checks again against its own card.
@@ -269,6 +298,13 @@ function Detail({ r, now, onDecided, getCheck, setCheck, box }: {
       inFlight.current = false;
     }
   };
+
+  const decline = useDecline();
+  const open = pending && !needsAdmin && !busy && !check;
+  usePageKeys(box, {
+    a: open && ready && card.offers.includes("once") ? () => void decide("once", true) : undefined,
+    d: open && card.offers.includes("deny") ? decline.start : undefined,
+  });
 
   const checkCurrent = async () => {
     const held = getCheck();
@@ -301,17 +337,17 @@ function Detail({ r, now, onDecided, getCheck, setCheck, box }: {
   };
 
   return (
-    <div ref={box} style={{ padding: "22px 26px", display: "flex", flexDirection: "column", gap: "var(--sp-4)", minHeight: "100%", boxSizing: "border-box" }}>
+    <div ref={box} class="adm-queue-detail">
       <div style={{ display: "flex", gap: "var(--sp-3)", alignItems: "flex-start" }}>
         <Tile icon="agent" size={36} color="var(--agent-ink)" />
         <div style={{ flex: 1, minWidth: 0 }}>
-          <h2 style={{ margin: 0, fontSize: textPx(17), fontWeight: 650 }}>{card.title}</h2>
-          <div class="muted" style={{ fontSize: textPx(12.5), marginTop: 3 }}>{card.askedBy} · Requested {ago(r.createdAt)} · {fmtTime(r.createdAt)}</div>
+          <h2 style={{ margin: 0, fontSize: "var(--pt-fs-title)", fontWeight: 650 }}>{card.title}</h2>
+          <div class="muted" style={{ fontSize: "var(--pt-fs-sm)", marginTop: 3 }}>{card.askedBy} · Requested {ago(r.createdAt)} · {fmtTime(r.createdAt)}</div>
         </div>
         {pending ? <Pill kind={sla.level === "ok" ? "neutral" : sla.level === "warn" ? "warn" : "danger"} icon="clock">{sla.label}</Pill> : <StatusPill status={r.status} />}
       </div>
 
-      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap", fontSize: textPx(12.5) }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap", fontSize: "var(--pt-fs-sm)" }}>
         <Who name={who} sub="Member" /><Icon name="right" size={13} color="var(--muted)" />
         <Pill icon="agent" kind="agent">Agent</Pill>
         <span style={{ flex: 1 }} /><RiskPill risk={r.risk} />
@@ -338,7 +374,7 @@ function Detail({ r, now, onDecided, getCheck, setCheck, box }: {
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--sp-3)" }}>
         <div style={{ border: "1px solid var(--hair)", borderRadius: "var(--r-lg)", padding: "var(--sp-3)" }}>
           <div class="cap" style={{ marginBottom: "var(--sp-15)" }}>Why it came to you</div>
-          <div style={{ fontSize: "var(--fs-body)" }}>Your policies route high-risk agent actions to {r.routedToRole === "admin" ? "organisation admins" : "approvers and admins"}.</div>
+          <div style={{ fontSize: "var(--fs-body)" }}>Your policies send high-risk agent actions to {r.routedToRole === "admin" ? "organisation admins" : "approvers and admins"}.</div>
         </div>
         <div style={{ border: "1px solid var(--hair)", borderRadius: "var(--r-lg)", padding: "var(--sp-3)" }}>
           <div class="cap" style={{ marginBottom: "var(--sp-15)" }}>Timing</div>
@@ -348,14 +384,14 @@ function Detail({ r, now, onDecided, getCheck, setCheck, box }: {
 
       {pending ? (
         <>
-          {needsAdmin && <Note icon="lock">This request is routed to admins. An owner or admin needs to decide it.</Note>}
+          {needsAdmin && <Note icon="lock">An owner or admin needs to decide this one.</Note>}
           <Note icon="info">{noLineSentence(who, taskOffered)}</Note>
           {(check || checked) && <p role="status">
             {check?.notice ?? "The same request is still pending. Review it before deciding again."}
             {recordedReviewer && recordedReviewer !== "Someone" ? ` Reviewer: ${recordedReviewer}.` : ""}
           </p>}
           {check?.state === "check" && <Button disabled={busy} onClick={() => void checkCurrent()}>Check request status</Button>}
-          <Field label="Reason" disabled={busy || !!check} value={note} onInput={(v) => { setNote(v); if (err) setErr(null); }} placeholder="Required when denying" error={err ?? undefined} hint={`${who} sees your decision and this reason.`} />
+          <div ref={decline.reason}><Field label="Reason" disabled={busy || !!check} onEnter={decline.declining ? () => void decide("deny") : undefined} value={note} onInput={(v) => { setNote(v); if (err) setErr(null); }} placeholder="Required when denying" error={err ?? undefined} hint={decline.declining ? "Press Enter to send it with this reason, or Esc to go back." : `${who} sees your decision and this reason.`} /></div>
           <div style={{ display: "flex", gap: "var(--sp-2)", justifyContent: "flex-end", alignItems: "center", marginTop: "auto" }}>
             <span class="muted" style={{ fontSize: "var(--fs-sm)", marginRight: "auto" }}>{check?.state !== "recorded" && "Decided by you · written to the activity log"}</span>
             {card.offers.map((o) => (

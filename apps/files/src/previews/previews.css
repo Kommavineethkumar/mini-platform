@@ -3,6 +3,8 @@
 .pv > .preview-meta { justify-content: space-between; height: 34px; }
 .pv-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
+.pv-acts { display: flex; flex: none; gap: var(--sp-05); }
+
 /* Behind transparent parts: two quiet greys that a black and a white drawing both stand out from. */
 .pv, .pv-grid { --pv-a: color-mix(in srgb, var(--ink) 7%, var(--ground)); --pv-b: color-mix(in srgb, var(--ink) 15%, var(--ground)); }
 .dark :is(.pv, .pv-grid) { --pv-a: color-mix(in srgb, var(--ink) 48%, var(--ground)); --pv-b: color-mix(in srgb, var(--ink) 54%, var(--ground)); }

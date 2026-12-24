@@ -5,19 +5,19 @@ export type PolicyArea = "agent" | "browser" | "data" | "models" | "devices" | "
 
 export type PolicyGroup = "ai" | "apps" | "devices" | "look";
 
-export const AREAS: { id: PolicyArea; label: string; group: PolicyGroup; blurb: string }[] = [
-  { id: "agent", label: "Agent", group: "ai", blurb: "Which agent modes members may use, who decides high-risk actions, and where agents may act." },
-  { id: "browser", label: "Browser", group: "apps", blurb: "Rules for the Browser app on members' devices." },
-  { id: "data", label: "Data and sync", group: "devices", blurb: "Retention, export and sync for organisation data." },
-  { id: "models", label: "Models", group: "ai", blurb: "Which model providers members may use in organisation workspaces." },
-  { id: "devices", label: "Devices", group: "devices", blurb: "Minimum version, encryption and approval of new devices." },
-  { id: "publishing", label: "Publishing", group: "apps", blurb: "Who may publish apps and who may approve organisation-wide listings. The portal enforces this one itself." },
-  { id: "dashboard", label: "Dashboard", group: "look", blurb: "Where members land and whether the Dashboard may show approvals inline." },
-  { id: "background", label: "Background", group: "devices", blurb: "Whether Mini may keep running with no window open and start when members sign in to their computer." },
-  { id: "topbar", label: "Top bar", group: "look", blurb: "Whether apps may show alerts in the top bar when something happens (a command finished, a routine failed). Members can still mute any app or turn on Do Not Disturb." },
-  { id: "services", label: "Services", group: "ai", blurb: "Whether services and background work from outside Mini's own apps may run on members' devices." },
-  { id: "notifications", label: "Notifications", group: "look", blurb: "What native notifications on members' computers may show. They show only the app and a short line unless a member turns on details." },
-  { id: "apps", label: "Apps", group: "apps", blurb: "How apps on members' devices update, and which version of an app to stay on." },
+export const AREAS: { id: PolicyArea; label: string; group: PolicyGroup; /** What the policy does, in one line. */ blurb: string; /** Who notices it, in one line. */ affects: string }[] = [
+  { id: "agent", label: "Agent", group: "ai", blurb: "What an agent may do on its own, what it has to ask about, and where it may act.", affects: "Everyone who uses an agent in an organisation workspace" },
+  { id: "browser", label: "Browser", group: "apps", blurb: "Which sites the Browser opens, and what happens to downloads.", affects: "Everyone who uses the Browser in an organisation workspace" },
+  { id: "data", label: "Data and sync", group: "devices", blurb: "How long things are kept, and what may leave the organisation.", affects: "Everyone in the organisation" },
+  { id: "models", label: "Models", group: "ai", blurb: "Which AI providers people may use, and with whose key.", affects: "Everyone who uses AI in an organisation workspace" },
+  { id: "devices", label: "Devices", group: "devices", blurb: "What a computer needs before it may join, and who lets it in.", affects: "Everyone, on each computer they use Mini on" },
+  { id: "publishing", label: "Publishing", group: "apps", blurb: "Who may publish an app, and who has to approve it first.", affects: "People who publish apps, and the people who approve them" },
+  { id: "dashboard", label: "Dashboard", group: "look", blurb: "Where Mini opens, and how much widgets may show when others can see the screen.", affects: "Everyone who opens the Dashboard in an organisation workspace" },
+  { id: "background", label: "Background", group: "devices", blurb: "Whether Mini may keep running with no window open, and start with the computer.", affects: "Everyone, on each computer they use Mini on" },
+  { id: "topbar", label: "Top bar", group: "look", blurb: "Whether apps may show an alert in the top bar when something happens. Anyone can still turn an app’s alerts off.", affects: "Everyone who has added an app that shows alerts" },
+  { id: "services", label: "Services", group: "ai", blurb: "Whether apps made by others may keep working in the background.", affects: "Everyone who has added an app that is not one of Mini’s own" },
+  { id: "notifications", label: "Notifications", group: "look", blurb: "How much a notification may say outside Mini’s window.", affects: "Everyone who gets notifications on their computer" },
+  { id: "apps", label: "Apps", group: "apps", blurb: "How apps get new versions, and which ones stay on an older one.", affects: "Everyone who has an app installed" },
 ];
 
 /** The policy areas under four plain headings, for the list beside the editor. Every area is in exactly one group (a test checks). */
@@ -111,7 +111,7 @@ export function stainToJson(v: unknown): unknown {
 }
 /** How long this Mac really holds a request for the admins: `invoke` in crates/mini-host/src/dispatch.rs keeps it between 10 minutes and 24 hours whatever the rule says. */
 export const STAIN_SLA_MIN = 10, STAIN_SLA_MAX = 24 * 60;
-export const STAIN_SLA_ERROR = "The SLA must be a whole number of minutes, from 10 minutes to 24 hours (1440).";
+export const STAIN_SLA_ERROR = "The time to answer must be a whole number of minutes, from 10 minutes to 24 hours (1440).";
 /** A wait the host cannot read as a whole number (an emptied field, a fraction, a word) counts as its default there, so it does here too. */
 export const adminWaitMinutes = (slaMinutes: unknown): number =>
   Math.min(STAIN_SLA_MAX, Math.max(STAIN_SLA_MIN, typeof slaMinutes === "number" && Number.isInteger(slaMinutes) ? slaMinutes : DEFAULT_STAIN.slaMinutes));
@@ -119,10 +119,10 @@ export const adminWaitMinutes = (slaMinutes: unknown): number =>
 /** What widgets may show to each audience (design § 7.4): a ceiling, never a raise. Mirrors `dashboard_audience` in crates/mini-host/src/policy.rs. */
 const AUDIENCE_LEVELS = [{ value: "full", label: "No limit" }, { value: "redacted", label: "Redacted" }, { value: "glance", label: "One line (glance)" }, { value: "hidden", label: "Hidden" }];
 const AUDIENCE_FIELDS: FieldSpec[] = [
-  { kind: "select", key: "audience.person", title: "Widgets for the person at an unlocked Mini", sub: "The most widgets may show when nobody else is looking. No limit shows everything the widget returns.", options: AUDIENCE_LEVELS, default: "full" },
-  { kind: "select", key: "audience.locked", title: "Widgets while Mini is locked", sub: "Redacted hides what apps mark private; one line shows only a short summary the app wrote; hidden shows nothing. A person can only choose less than this.", options: AUDIENCE_LEVELS, default: "full" },
-  { kind: "select", key: "audience.presenting", title: "Widgets while a person is presenting", sub: "Applies when someone turns on Presenting to share their screen.", options: AUDIENCE_LEVELS, default: "full" },
-  { kind: "select", key: "audience.team", title: "Widgets on team dashboards and wall displays", sub: "Each viewer's data is fetched as that viewer; this limits how much a shared display shows.", options: AUDIENCE_LEVELS, default: "full" },
+  { kind: "select", key: "audience.person", title: "Widgets for the person at an unlocked Mini", sub: "How much widgets show when only the person is looking.", options: AUDIENCE_LEVELS, default: "full" },
+  { kind: "select", key: "audience.locked", title: "Widgets while Mini is locked", sub: "How much widgets show on a locked screen. People can choose less than this, never more.", options: AUDIENCE_LEVELS, default: "full" },
+  { kind: "select", key: "audience.presenting", title: "Widgets while a person is presenting", sub: "How much widgets show while someone shares their screen with Presenting on.", options: AUDIENCE_LEVELS, default: "full" },
+  { kind: "select", key: "audience.team", title: "Widgets on team dashboards and wall displays", sub: "How much widgets show on a screen that several people see.", options: AUDIENCE_LEVELS, default: "full" },
 ];
 
 export type FieldValue = boolean | number | string | string[] | RiskRule[] | StainValue;
@@ -145,76 +145,76 @@ const DOMAIN = /^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0
 export const FIELDS: Record<PolicyArea, FieldSpec[]> = {
   agent: [
     { kind: "toggle", key: "allowAsk", title: "Ask mode", sub: "The agent asks before changing anything.", default: true },
-    { kind: "toggle", key: "allowFull", title: "Full mode", sub: "The agent acts on its own inside the grants it has.", default: true },
-    { kind: "toggle", key: "allowRead", title: "Read mode", sub: "The agent may look but not change.", default: true },
-    { kind: "toggle", key: "fullModeForGuests", title: "Full mode for guests", sub: "Off keeps guests in Ask or Read mode.", default: false },
-    { kind: "rules", key: "highRisk", title: "High-risk actions", sub: "Who decides when an agent wants to do these.", default: [] },
-    { kind: "stain", key: "stain", title: "Text from web pages", sub: "When an agent wants to send text it took from a web page. Member decides keeps today's card with only Allow once; Admin approves sends it to your approvers or admins, who aim to answer within the SLA (the request lapses after it); Blocked refuses it.", default: DEFAULT_STAIN },
-    { kind: "tags", key: "domains", title: "Domains the agent may act on", sub: "Leave empty to allow any domain. Use *.example.com for subdomains. Applies to agents only: a person can still open any site.", placeholder: "*.example.com", default: [] },
+    { kind: "toggle", key: "allowFull", title: "Full mode", sub: "The agent works without asking, inside what it was given access to.", default: true },
+    { kind: "toggle", key: "allowRead", title: "Read mode", sub: "The agent may look at things but not change them.", default: true },
+    { kind: "toggle", key: "fullModeForGuests", title: "Full mode for guests", sub: "When off, an agent a guest uses always asks or only looks.", default: false },
+    { kind: "rules", key: "highRisk", title: "High-risk actions", sub: "Name an action, and who has to agree before an agent does it.", default: [] },
+    { kind: "stain", key: "stain", title: "Text from web pages", sub: "Who agrees before an agent sends on text it read on a web page. If an admin does and nobody answers in time, the request ends.", default: DEFAULT_STAIN },
+    { kind: "tags", key: "domains", title: "Domains the agent may act on", sub: "The only sites an agent may act on. Empty means any site. People can still open every site themselves.", placeholder: "*.example.com", default: [] },
   ],
   browser: [
-    { kind: "toggle", key: "allowExtensions", title: "Extensions", sub: "Members may install browser extensions.", default: true },
-    { kind: "toggle", key: "httpsOnly", title: "HTTPS only", sub: "The Browser refuses sites that open over plain http. Addresses on this computer are fine.", default: false },
-    { kind: "select", key: "downloads", title: "Downloads", sub: "What happens when a site starts a download. The Browser tells members where it came from (Ask) or marks it blocked (Block); the file may already be saved, so Block is not a guarantee yet.", options: [{ value: "ask", label: "Ask each time" }, { value: "allow", label: "Allow" }, { value: "block", label: "Block" }], default: "ask" },
-    { kind: "tags", key: "blockedDomains", title: "Blocked domains", sub: "The Browser refuses to open these and everything under them (example.com also blocks www.example.com).", placeholder: "example.com", default: [] },
+    { kind: "toggle", key: "allowExtensions", title: "Extensions", sub: "People may add extensions to the Browser.", default: true },
+    { kind: "toggle", key: "httpsOnly", title: "HTTPS only", sub: "The Browser does not open sites without a secure connection. Addresses on the person’s own computer still work.", default: false },
+    { kind: "select", key: "downloads", title: "Downloads", sub: "What happens when a site starts a download. Block marks the file as blocked, but it may already be saved.", options: [{ value: "ask", label: "Ask each time" }, { value: "allow", label: "Allow" }, { value: "block", label: "Block" }], default: "ask" },
+    { kind: "tags", key: "blockedDomains", title: "Blocked domains", sub: "The Browser does not open these sites, or anything under them: example.com also covers www.example.com.", placeholder: "example.com", default: [] },
   ],
   data: [
-    { kind: "number", key: "auditRetentionDays", title: "Audit retention", sub: "How long audit records are kept.", min: 30, max: 3650, unit: "days", default: 365 },
-    { kind: "toggle", key: "allowExport", title: "Allow export", sub: "Members may export organisation data from apps.", default: true },
-    { kind: "toggle", key: "syncEnabled", title: "Sync", sub: "Organisation workspaces sync between members' devices.", default: true },
-    { kind: "toggle", key: "blockSecretsInPrompts", title: "Keep secrets out of prompts", sub: "Passwords, API keys and tokens found in a prompt are replaced with [secret] before it reaches a model.", default: true },
-    { kind: "number", key: "retention.transcripts.maxDays", title: "Chats and transcripts: keep at most", sub: "Caps how long a member may choose to keep them. 0 means no cap.", min: 0, max: 3650, unit: "days", default: 0 },
-    { kind: "number", key: "retention.transcripts.minDays", title: "Chats and transcripts: keep at least", sub: "A hold: nothing is deleted sooner, and it wins over the cap. 0 means no hold.", min: 0, max: 3650, unit: "days", default: 0 },
-    { kind: "number", key: "retention.audit.maxDays", title: "Activity log on devices: keep at most", sub: "Caps how long a member may choose to keep them. 0 means no cap.", min: 0, max: 3650, unit: "days", default: 0 },
-    { kind: "number", key: "retention.audit.minDays", title: "Activity log on devices: keep at least", sub: "A hold: nothing is deleted sooner, and it wins over the cap. 0 means no hold.", min: 0, max: 3650, unit: "days", default: 0 },
-    { kind: "number", key: "retention.history.maxDays", title: "Browsing history: keep at most", sub: "Caps how long a member may choose to keep them. 0 means no cap.", min: 0, max: 3650, unit: "days", default: 0 },
-    { kind: "number", key: "retention.history.minDays", title: "Browsing history: keep at least", sub: "A hold: nothing is deleted sooner, and it wins over the cap. 0 means no hold.", min: 0, max: 3650, unit: "days", default: 0 },
-    { kind: "number", key: "snapshotPayloadLimitBytes", title: "Shared snapshot storage limit", sub: "Retained payload bytes, including expired and revoked snapshots. Revoking does not reclaim storage. 0 means no limit.", min: 0, max: 1_099_511_627_776, unit: "bytes", default: 0 },
-    { kind: "number", key: "defaultSnapshotRetentionDays", title: "Shared snapshots: keep for", sub: "How long a new shared snapshot lasts unless its author picks another time. 0 keeps it until someone deletes it.", min: 0, max: 3650, unit: "days", default: 0 },
-    { kind: "number", key: "maxSnapshotRetentionDays", title: "Shared snapshots: keep at most", sub: "The longest an author may keep a snapshot. 0 means no maximum.", min: 0, max: 3650, unit: "days", default: 0 },
+    { kind: "number", key: "auditRetentionDays", title: "Audit retention", sub: "How long the activity log is kept.", min: 30, max: 3650, unit: "days", default: 365 },
+    { kind: "toggle", key: "allowExport", title: "Allow export", sub: "People may save organisation data from an app to a file.", default: true },
+    { kind: "toggle", key: "syncEnabled", title: "Sync", sub: "Organisation workspaces stay the same on every device a person uses.", default: true },
+    { kind: "toggle", key: "blockSecretsInPrompts", title: "Keep secrets out of prompts", sub: "Passwords and keys found in a message are replaced with [secret] before an AI model sees them.", default: true },
+    { kind: "number", key: "retention.transcripts.maxDays", title: "Chats and transcripts: keep at most", sub: "The longest a person may choose to keep these. 0 means no limit.", min: 0, max: 3650, unit: "days", default: 0 },
+    { kind: "number", key: "retention.transcripts.minDays", title: "Chats and transcripts: keep at least", sub: "Nothing is deleted sooner, even when the longest time is shorter. 0 means people choose.", min: 0, max: 3650, unit: "days", default: 0 },
+    { kind: "number", key: "retention.audit.maxDays", title: "Activity log on devices: keep at most", sub: "The longest a person may choose to keep these. 0 means no limit.", min: 0, max: 3650, unit: "days", default: 0 },
+    { kind: "number", key: "retention.audit.minDays", title: "Activity log on devices: keep at least", sub: "Nothing is deleted sooner, even when the longest time is shorter. 0 means people choose.", min: 0, max: 3650, unit: "days", default: 0 },
+    { kind: "number", key: "retention.history.maxDays", title: "Browsing history: keep at most", sub: "The longest a person may choose to keep these. 0 means no limit.", min: 0, max: 3650, unit: "days", default: 0 },
+    { kind: "number", key: "retention.history.minDays", title: "Browsing history: keep at least", sub: "Nothing is deleted sooner, even when the longest time is shorter. 0 means people choose.", min: 0, max: 3650, unit: "days", default: 0 },
+    { kind: "number", key: "snapshotPayloadLimitBytes", title: "Shared snapshot storage limit", sub: "How much space shared snapshots may take. Ended and taken back ones still count. 0 means no limit.", min: 0, max: 1_099_511_627_776, unit: "bytes", default: 0 },
+    { kind: "number", key: "defaultSnapshotRetentionDays", title: "Shared snapshots: keep for", sub: "How long a new snapshot lasts unless its author picks another time. 0 keeps it until someone deletes it.", min: 0, max: 3650, unit: "days", default: 0 },
+    { kind: "number", key: "maxSnapshotRetentionDays", title: "Shared snapshots: keep at most", sub: "The longest an author may keep a snapshot. 0 means no limit.", min: 0, max: 3650, unit: "days", default: 0 },
   ],
   models: [
-    { kind: "multi", key: "allowedProviders", title: "Providers members may use", options: [{ value: "anthropic", label: "Anthropic" }, { value: "openai", label: "OpenAI" }, { value: "ollama", label: "Ollama (local)" }, { value: "openai_compatible", label: "OpenAI-compatible" }], default: ["anthropic", "openai", "ollama", "openai_compatible"] },
-    { kind: "toggle", key: "allowOwnKeys", title: "Members may add their own keys", sub: "Off limits members to the providers the organisation configures.", default: true },
-    { kind: "text", key: "defaultModel", title: "Default model", sub: "Optional. Used when a person has not chosen a model; what they choose still wins. Leave empty to let each person choose.", placeholder: "claude-sonnet-4-5", default: "" },
-    { kind: "number", key: "maxTokensPerRun", title: "Token limit per run", sub: "0 means no limit.", min: 0, max: 10_000_000, unit: "tokens", default: 0 },
+    { kind: "multi", key: "allowedProviders", title: "Providers members may use", sub: "AI from any other provider does not run in organisation workspaces.", options: [{ value: "anthropic", label: "Anthropic" }, { value: "openai", label: "OpenAI" }, { value: "ollama", label: "Ollama (local)" }, { value: "openai_compatible", label: "OpenAI-compatible" }], default: ["anthropic", "openai", "ollama", "openai_compatible"] },
+    { kind: "toggle", key: "allowOwnKeys", title: "Members may add their own keys", sub: "When off, people use only the providers the organisation has set up.", default: true },
+    { kind: "text", key: "defaultModel", title: "Default model", sub: "Used until a person picks a model themselves. Empty means there is none.", placeholder: "claude-sonnet-4-5", default: "" },
+    { kind: "number", key: "maxTokensPerRun", title: "Token limit per run", sub: "How much one agent run may use before it stops. 0 means no limit.", min: 0, max: 10_000_000, unit: "tokens", default: 0 },
   ],
   devices: [
-    { kind: "text", key: "minVersion", title: "Minimum Mini version", sub: "Older devices are warned, then blocked. Format 1.4.0; empty means any.", placeholder: "1.4.0", pattern: SEMVER, patternHint: "Use the form 1.4.0.", default: "" },
-    { kind: "number", key: "blockAfterDays", title: "Block out-of-date devices after", min: 1, max: 365, unit: "days", default: 14 },
-    { kind: "toggle", key: "requireEncryption", title: "Disk encryption", sub: "Required for organisation workspaces.", default: false },
-    { kind: "toggle", key: "allowDeveloperMode", title: "Developer mode", sub: "Members may turn on developer mode (Inspect Element for web pages and for Mini's own app views). Off locks it off for everyone and refuses every inspector.", default: true },
-    { kind: "toggle", key: "allowDesktopControl", title: "Control of other programs", sub: "Members may let apps read a window of another program and press its buttons, asking each time. Off refuses it for everyone.", default: true },
-    { kind: "select", key: "approval", title: "Approve new devices", sub: "Automatically: a new device signs in at once. If compliant: at once when it runs at least the minimum version above, otherwise an admin approves it. An admin approves each one: always.", options: [{ value: "auto", label: "Automatically" }, { value: "if_compliant", label: "If compliant" }, { value: "manual", label: "An admin approves each one" }], default: "if_compliant" },
+    { kind: "text", key: "minVersion", title: "Minimum Mini version", sub: "People on an older Mini are asked to update. Write it as 1.4.0. Empty means any version.", placeholder: "1.4.0", pattern: SEMVER, patternHint: "Use the form 1.4.0.", default: "" },
+    { kind: "number", key: "blockAfterDays", title: "Block out-of-date devices after", sub: "How long someone has to update before their computer is shut out.", min: 1, max: 365, unit: "days", default: 14 },
+    { kind: "toggle", key: "requireEncryption", title: "Disk encryption", sub: "Organisation workspaces open only on a computer whose disk is encrypted.", default: false },
+    { kind: "toggle", key: "allowDeveloperMode", title: "Developer mode", sub: "People may turn on developer mode, which can inspect web pages and apps.", default: true },
+    { kind: "toggle", key: "allowDesktopControl", title: "Control of other programs", sub: "People may let an app read another program’s window and press its buttons. It asks each time.", default: true },
+    { kind: "select", key: "approval", title: "Approve new devices", sub: "“If compliant” lets a computer in at once when its Mini is new enough, and asks an admin otherwise.", options: [{ value: "auto", label: "Automatically" }, { value: "if_compliant", label: "If compliant" }, { value: "manual", label: "An admin approves each one" }], default: "if_compliant" },
   ],
   dashboard: [
-    { kind: "select", key: "startPage", title: "Start page", sub: "Where Mini opens for members. Dashboard fixes it for them; New tab keeps the Dashboard from opening first.", options: [{ value: "person", label: "Each person chooses" }, { value: "dashboard", label: "Dashboard" }, { value: "newtab", label: "New tab" }], default: "person" },
-    { kind: "select", key: "inlineApprovals", title: "Approvals on the Dashboard", sub: "Whether Approve and Deny buttons show on the Dashboard. Off sends members to Requests to decide.", options: [{ value: "person", label: "Each person chooses" }, { value: "on", label: "Always on" }, { value: "off", label: "Off" }], default: "person" },
+    { kind: "select", key: "startPage", title: "Start page", sub: "What people see first when Mini opens.", options: [{ value: "person", label: "Each person chooses" }, { value: "dashboard", label: "Dashboard" }, { value: "newtab", label: "New tab" }], default: "person" },
+    { kind: "select", key: "inlineApprovals", title: "Approvals on the Dashboard", sub: "Whether people can approve and deny right on the Dashboard. When off, they do it in Requests.", options: [{ value: "person", label: "Each person chooses" }, { value: "on", label: "Always on" }, { value: "off", label: "Off" }], default: "person" },
     ...AUDIENCE_FIELDS,
-    { kind: "select", key: "proactive", title: "Widget suggestions", sub: "Whether Mini may suggest widgets to add or build, from apps that ask and from how a person uses Mini (counts kept on their computer). Off shows no suggestion anywhere in the organisation's workspaces.", options: [{ value: "on", label: "Allowed" }, { value: "off", label: "Off" }], default: "on" },
+    { kind: "select", key: "proactive", title: "Widget suggestions", sub: "Mini may suggest widgets that fit what a person does. What it goes by stays on their computer.", options: [{ value: "on", label: "Allowed" }, { value: "off", label: "Off" }], default: "on" },
   ],
   background: [
-    { kind: "toggle", key: "allow", title: "Background Mini", sub: "Members may keep Mini running in the background (its icon stays in the menu bar, notification area or tray) and start it at login. Off locks both settings off for everyone.", default: true },
+    { kind: "toggle", key: "allow", title: "Background Mini", sub: "People may keep Mini running with its window closed, and have it start when they sign in to their computer.", default: true },
   ],
   topbar: [
-    { kind: "toggle", key: "proactive", title: "Alerts from apps", sub: "Apps may show an alert in the top bar when something happens, if the person allowed it when they added the app. Off hides every such alert for everyone; the alerts an app asks for with a request or a notification are not affected.", default: true },
+    { kind: "toggle", key: "proactive", title: "Alerts from apps", sub: "Apps a person allowed may show an alert in the top bar. When off, nobody sees them. Requests and notifications still arrive.", default: true },
   ],
   services: [
-    { kind: "toggle", key: "allowThirdParty", title: "Third-party services", sub: "Members may turn on services and background work from outside Mini's own apps (Settings, Running). Off blocks them for everyone: they cannot be turned on and do not run. Mini's own services are not affected.", default: true },
+    { kind: "toggle", key: "allowThirdParty", title: "Third-party services", sub: "People may let apps made by others work in the background. When off, they stop for everyone. Mini’s own apps go on.", default: true },
   ],
   notifications: [
-    { kind: "select", key: "details", title: "Details in notifications", sub: "Notifications that appear outside Mini's window (a request waiting, an app's alert) show the app and a short line such as \"1 approval waiting\". Allowed lets each member choose to include the request or message text; Never keeps every notification to the short line and locks the member's Show details switch off.", options: [{ value: "allow", label: "Each person chooses" }, { value: "never", label: "Never" }], default: "allow" },
+    { kind: "select", key: "details", title: "Details in notifications", sub: "People may choose to see the text itself. With Never, a notification says only the app and a short line such as “1 approval waiting”.", options: [{ value: "allow", label: "Each person chooses" }, { value: "never", label: "Never" }], default: "allow" },
   ],
   apps: [
-    { kind: "select", key: "autoUpdate", title: "Updating apps", sub: "Each person chooses lets members pick for every app (click to update by default). The other choices decide for everyone: Click to update shows the update icon and installs on a click; Automatic installs updates that add no new permissions after they have been out for 12 hours; Off stops updates, including from the Library.", options: [{ value: "person", label: "Each person chooses" }, { value: "click", label: "Click to update" }, { value: "auto-safe", label: "Automatic when safe" }, { value: "off", label: "Off" }], default: "person" },
-    { kind: "tags", key: "pins", title: "Pinned versions", sub: "An app listed as id@version stays on that version: newer ones are not offered and cannot be installed as updates. Example: dev.mini.notes@1.2.0.", placeholder: "dev.mini.notes@1.2.0", default: [] },
+    { kind: "select", key: "autoUpdate", title: "Updating apps", sub: "Who decides when an app gets a new version. “Automatic when safe” waits 12 hours and skips versions that ask for more access.", options: [{ value: "person", label: "Each person chooses" }, { value: "click", label: "Click to update" }, { value: "auto-safe", label: "Automatic when safe" }, { value: "off", label: "Off" }], default: "person" },
+    { kind: "tags", key: "pins", title: "Pinned versions", sub: "These apps stay on the version written here, for example dev.mini.notes@1.2.0. Newer ones are not offered.", placeholder: "dev.mini.notes@1.2.0", default: [] },
   ],
   // Keys read by the portal server (crates/mini-portal/src/perm.rs `org_policy`).
   publishing: [
-    { kind: "select", key: "publishRequires", title: "Who may publish", sub: "Guests can never publish. Developers and above is stricter than any member.", options: [{ value: "member", label: "Any member except guests" }, { value: "developer", label: "Developers and above" }], default: "member" },
-    { kind: "toggle", key: "approverCanApproveOrg", title: "Approvers may approve organisation listings", sub: "Off means only owners and admins can approve apps for the whole organisation.", default: false },
+    { kind: "select", key: "publishRequires", title: "Who may publish", sub: "Guests can never publish an app.", options: [{ value: "member", label: "Any member except guests" }, { value: "developer", label: "Developers and above" }], default: "member" },
+    { kind: "toggle", key: "approverCanApproveOrg", title: "Approvers may approve organisation listings", sub: "When off, only owners and admins can approve an app for the whole organisation.", default: false },
     // The same switch as Settings › Accounts and organisations in the shell (ui/shell/src/pages/settings/MemberSharing.tsx).
-    { kind: "toggle", key: "memberShare", title: "Members share their own apps", sub: "When on, a member can share their own app in their workspace right away. When off, an admin approves it first. Apps already shared stay shared.", default: true },
+    { kind: "toggle", key: "memberShare", title: "Members share their own apps", sub: "People can share an app of their own in their workspace at once. When off, an admin approves it first. Apps already shared stay shared.", default: true },
   ],
 };
 
@@ -325,7 +325,7 @@ export function validate(area: PolicyArea, values: Values): Record<string, strin
         if (!r.action.trim()) { errors[f.key] = "Every rule needs an action, for example terminal.run git push."; break; }
         if (names.has(r.action)) { errors[f.key] = `"${r.action}" appears twice.`; break; }
         names.add(r.action);
-        if (r.decision === "admin" && !(r.slaMinutes >= 1 && r.slaMinutes <= 10_080)) { errors[f.key] = "The SLA must be between 1 minute and 7 days."; break; }
+        if (r.decision === "admin" && !(r.slaMinutes >= 1 && r.slaMinutes <= 10_080)) { errors[f.key] = "The time to answer must be between 1 minute and 7 days."; break; }
       }
     }
   }
@@ -343,10 +343,10 @@ const show = (f: FieldSpec, v: unknown): string => {
   if (f.kind === "toggle") return v ? "on" : "off";
   if (f.kind === "select") return f.options.find((o) => o.value === v)?.label ?? String(v);
   if (f.kind === "number") return `${v}${f.unit ? " " + f.unit : ""}`;
-  if (f.kind === "stain") { const r = asStain(v); return `${RULE_DECISIONS.find((d) => d.value === r.decision)?.label}${r.decision === "admin" ? ` (${r.routeTo}, ${r.slaMinutes} min SLA)` : ""}`; }
+  if (f.kind === "stain") { const r = asStain(v); return `${RULE_DECISIONS.find((d) => d.value === r.decision)?.label}${r.decision === "admin" ? ` (${r.routeTo}, answer within ${r.slaMinutes} min)` : ""}`; }
   return v === "" || v == null ? "empty" : String(v);
 };
-const ruleLine = (r: RiskRule) => `${r.action} → ${RULE_DECISIONS.find((d) => d.value === r.decision)?.label}${r.decision === "admin" ? ` (${r.routeTo}, ${r.slaMinutes} min SLA)` : ""}`;
+const ruleLine = (r: RiskRule) => `${r.action} → ${RULE_DECISIONS.find((d) => d.value === r.decision)?.label}${r.decision === "admin" ? ` (${r.routeTo}, answer within ${r.slaMinutes} min)` : ""}`;
 
 /** Human-readable change list between two stored policies (for the draft badge and the publish impact note). */
 export function diffPolicy(area: PolicyArea, before: unknown, after: unknown): string[] {
@@ -374,6 +374,37 @@ export function diffPolicy(area: PolicyArea, before: unknown, after: unknown): s
   return lines;
 }
 
+/** One setting that differs, in words: what it becomes and what it was. `was` is empty where there is only something added or taken away. */
+export interface PolicyDelta { key: string; title: string; next: string; was: string }
+
+/** What a change does, setting by setting, for people to read before it is saved or published. The same comparison as `diffPolicy`. */
+export function policyDelta(area: PolicyArea, before: unknown, after: unknown): PolicyDelta[] {
+  const a = jsonToForm(area, before).values, b = jsonToForm(area, after).values;
+  const says = (r: RiskRule | undefined) => (r ? decisionWords(r) : "no rule");
+  return FIELDS[area].flatMap((f): PolicyDelta[] => {
+    const x = a[f.key], y = b[f.key];
+    if (f.kind === "tags" || f.kind === "multi") {
+      const name = (v: string) => (f.kind === "multi" ? f.options.find((o) => o.value === v)?.label ?? v : v);
+      const added = (y as string[]).filter((t) => !(x as string[]).includes(t)).map(name), gone = (x as string[]).filter((t) => !(y as string[]).includes(t)).map(name);
+      const next = [added.length ? `adds ${added.join(", ")}` : "", gone.length ? `removes ${gone.join(", ")}` : ""].filter(Boolean).join("; ");
+      return next ? [{ key: f.key, title: f.title, next, was: "" }] : [];
+    }
+    if (f.kind === "rules") {
+      const xs = x as RiskRule[], ys = y as RiskRule[];
+      return [...new Set([...ys, ...xs].map((r) => r.action))].flatMap((action) => {
+        const old = xs.find((r) => r.action === action), now = ys.find((r) => r.action === action);
+        return JSON.stringify(old) === JSON.stringify(now) ? [] : [{ key: f.key, title: `Agents doing “${action}”`, next: says(now), was: says(old) }];
+      });
+    }
+    const same = f.kind === "stain" ? JSON.stringify(stainCanon(x)) === JSON.stringify(stainCanon(y)) : JSON.stringify(x) === JSON.stringify(y);
+    return same ? [] : [{ key: f.key, title: f.title, next: deltaWords(f, y), was: deltaWords(f, x) }];
+  });
+}
+/** "An admin approves, within 30 min": a decision and, for an admin's, who it goes to and how long they have. */
+const decisionWords = (r: StainRule & { appliesTo?: string }): string =>
+  (r.decision === "admin" ? `${r.routeTo === "admins" ? "an admin" : "an approver"} decides within ${r.slaMinutes} min` : r.decision === "blocked" ? "blocked" : "the person decides") + (r.appliesTo && r.appliesTo !== "Everyone" ? ` (${r.appliesTo})` : "");
+const deltaWords = (f: FieldSpec, v: unknown): string => (f.kind === "stain" ? decisionWords(asStain(v)) : f.kind === "number" && v === 0 && f.sub?.includes("0 means no limit") ? "no limit" : show(f, v));
+
 export interface PolicyRow { version: number; isDraft: boolean; json: unknown; publishedAt?: number; publishedBy?: string }
 
 /** Latest published row, and the draft (if any). */
@@ -381,4 +412,12 @@ export function splitPolicyRows(rows: PolicyRow[]): { published?: PolicyRow; dra
   const published = rows.filter((r) => !r.isDraft).sort((a, b) => b.version - a.version);
   const draft = rows.filter((r) => r.isDraft).sort((a, b) => b.version - a.version)[0];
   return { published: published[0], draft, history: published };
+}
+
+/** A saved draft of this area says something else than the rules in force, so publishing it would change them. */
+export function draftWaits(area: PolicyArea, rows: readonly (PolicyRow & { area: string })[]): boolean {
+  const { published, draft } = splitPolicyRows(rows.filter((r) => r.area === area));
+  if (!draft) return false;
+  const form = jsonToForm(area, draft.json);
+  return policyDelta(area, published?.json, formToJson(area, form.values, form.extra)).length > 0;
 }

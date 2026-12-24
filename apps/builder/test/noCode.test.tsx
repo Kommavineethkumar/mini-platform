@@ -51,7 +51,7 @@ describe("Builder with the no-code view on", () => {
     expect(check()).toBe(true);
   }
   let settings: (s: Record<string, unknown>) => void;
-  async function open(labs: Record<string, unknown>) {
+  async function open(labs: Record<string, unknown>, ready = "") {
     let app = await commit(undefined, { html: page("One"), header: { name: "Tally", description: "Count.", icon: "check", permissions: [] }, ask: "A tally", status: "done", at: 1 });
     app = await commit(app, { html: page("Two"), ask: "Call it two", status: "done", at: 2 });
     const host: Host = {
@@ -62,7 +62,7 @@ describe("Builder with the no-code view on", () => {
     await act(async () => { render(h(App, { initial: { ...withApp(draftOf("focus"), app), name: "Tally", surfaces: ["main"] }, host }), root); });
     const resume = root.querySelector<HTMLButtonElement>(".bd-start-continue");
     if (resume) await act(async () => { resume.click(); });
-    await until(() => names().length > 0);
+    await until(() => (ready ? root.querySelector(ready) !== null : names().length > 0));
   }
 
   it("has Try it and Edit in the header, Compare in the View menu, and Esc leaves Edit", async () => {
@@ -78,6 +78,24 @@ describe("Builder with the no-code view on", () => {
     await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
     expect(selected("Try it")).toBe(true);
     expect(button("Select a part")).toBeUndefined();
+  });
+
+  it("in a narrow window keeps everything on the row of App and Chat, with a View menu that has no sizes", async () => {
+    const was = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 500 });
+    try {
+      await open({ labsNoCode: true }, ".bd-work-side button");
+      const row = () => [...root.querySelectorAll(".bd-work-side button")].map((b) => b.textContent?.trim());
+      await until(() => row().includes("View"));
+      expect(row()).toEqual(["App", "Chat", "Try it", "Edit", "View"]);
+      expect(root.querySelector(".bd-stage-bar")).toBeNull();
+      await act(async () => { button("View")?.click(); });
+      const items = [...document.querySelectorAll("[role^=menuitem]")].map((m) => m.textContent?.trim());
+      expect(items).toEqual(["With sample data", "Compare versions", "Reload the app"]);
+      await act(async () => { button("View")?.click(); });
+      await act(async () => { button("Edit")?.click(); });
+      expect(row()).toEqual(["App", "Chat", "Try it", "Edit", "Select a part", "Edit text", "Style"]);
+    } finally { Object.defineProperty(window, "innerWidth", { configurable: true, value: was }); }
   });
 
   it("leaves out the one tool a person turned off", async () => {

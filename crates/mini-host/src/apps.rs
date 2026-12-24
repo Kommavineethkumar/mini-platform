@@ -1,7 +1,6 @@
 //! Package manager: parse/verify `.minipkg`, install review, unpack, scopes, settings, local catalog.
 
 use crate::state::{sha256_hex, HostState, PendingReview};
-use include_dir::Dir;
 use mini_contract::{
     new_id, now_ms, Actor, Context, ErrorCode, Event, Grant, InstalledApp, Manifest, MiniError, MiniResult, RuleDecision,
     Scope, ScopeKind, AUTO_GRANTED,
@@ -24,10 +23,6 @@ pub const MAX_PACKAGE_BYTES: usize = 50 * 1024 * 1024;
 const MAX_UNPACKED_BYTES: u64 = 200 * 1024 * 1024;
 const MAX_ENTRIES: usize = 10_000;
 const REVIEW_TTL_MS: i64 = 60 * 60 * 1000;
-
-pub fn local_packages() -> &'static Dir<'static> {
-    crate::bundled::bundled().local_packages
-}
 
 pub struct ParsedPackage {
     pub manifest: Manifest,
@@ -115,10 +110,11 @@ pub(crate) fn parse_package_manifest(bytes: Vec<u8>) -> MiniResult<(ParsedPackag
             return Err(bad(format!("entry.ui {ui} is missing from the package")));
         }
     }
-    if let Some(w) = &manifest.entry.worker {
+    for (label, file) in [("entry.worker", &manifest.entry.worker), ("entry.widgetWorker", &manifest.entry.widget_worker)] {
+        let Some(w) = file else { continue };
         check_entry_name(w)?;
         if zip.by_name(w).is_err() {
-            return Err(bad(format!("entry.worker {w} is missing from the package")));
+            return Err(bad(format!("{label} {w} is missing from the package")));
         }
     }
     // The syntax of `minHost` and `maxHost` only. Whether this Mini is inside the range is `check_host_range`, called by the install,
@@ -769,15 +765,22 @@ pub(crate) fn capability_label(c: &mini_contract::CapabilityRequest) -> String {
         "host.process" => "Run programs on this computer".into(),
         "host.service" => {
             let cmds = c.constraints.get("commands").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(", ")).filter(|s| !s.is_empty());
+            if c.constraints.get("confined").and_then(|v| v.as_bool()) == Some(true) {
+                return format!("Run its own program in the background with {}. It can use only this app's own files and data, and cannot reach the internet", cmds.unwrap_or_default());
+            }
             match cmds {
                 Some(cmds) => format!("Run helper programs in the background: {cmds}"),
                 None => "Run helper programs in the background".into(),
             }
         }
-        "net.fetch" => format!(
-            "Connect to {}",
-            c.constraints.get("hosts").map(|v| v.to_string()).unwrap_or_else(|| "the internet".into())
-        ),
+        "net.fetch" => {
+            let hosts = c.constraints.get("hosts").map(|v| v.to_string()).unwrap_or_else(|| "the internet".into());
+            if c.constraints.get("askLocal").and_then(|v| v.as_bool()) == Some(true) {
+                format!("Connect to {hosts} and, if you say yes each time, addresses on your own network")
+            } else {
+                format!("Connect to {hosts}")
+            }
+        }
         "host.webview" => "Show web pages".into(),
         "host.metrics" if c.constraints.get("manage").and_then(|v| v.as_bool()) == Some(true) => {
             "See how much memory, processor and disk space Mini itself uses (never other programs), open the folder of its caches and clear the ones it can rebuild".into()
@@ -787,8 +790,9 @@ pub(crate) fn capability_label(c: &mini_contract::CapabilityRequest) -> String {
         "host.desktop" => crate::desktop_gate::review_label(&c.constraints),
         "vault" => "Ask you each time before it fills or lists your saved passwords and keys, or generates verification codes".into(),
         "model" => "Use your AI models".into(),
-        "condense" => "Shorten text it shows you with your AI model, for display only (it cannot ask the model anything else)".into(),
+        "condense" => "Shorten or translate text it shows you with your AI model, for display only (it cannot ask the model anything else)".into(),
         "notify" => "Show notifications".into(),
+        "web.pdf" => "Save a PDF you choose, from a public web address or your Downloads, into the PDFs folder of your workspace".into(),
         "speech" => "Download speech models to this computer when you ask, and remove them".into(),
         "portal.api" => "Act on your organization's portal".into(),
         "collab.messages" => "Read and send your team chats, mentions and mail as you".into(),
@@ -866,6 +870,10 @@ pub fn review_json(r: &PendingReview) -> Value {
     // The icon the package brings, so the person sees the app they are adding: it is not installed, so nothing serves it yet.
     if let Some(icon) = package_icon(r) {
         out["icon"] = json!(icon);
+    }
+    let downloads: Vec<String> = crate::service_data::downloads(m).iter().filter_map(|r| r.offer()).collect();
+    if !downloads.is_empty() {
+        out["downloads"] = json!(downloads);
     }
     if m.background.is_some() {
         // AK11: what working in the background means, in plain words (derived from `background`, not a capability).
@@ -991,7 +999,8 @@ fn namespace_refusal(manifest: &Manifest, source: &str, what: &str) -> MiniError
 fn bundled_hashes() -> &'static std::collections::HashSet<String> {
     static HASHES: std::sync::OnceLock<std::collections::HashSet<String>> = std::sync::OnceLock::new();
     HASHES.get_or_init(|| {
-        local_packages().files().filter(|f| f.path().extension().is_some_and(|e| e == "minipkg")).map(|f| sha256_hex(f.contents())).collect()
+        let bundled = crate::bundled::bundled();
+        (bundled.local_package_ids)().into_iter().filter_map(bundled.local_package).map(|bytes| sha256_hex(&bytes)).collect()
     })
 }
 
@@ -1106,15 +1115,15 @@ pub fn refresh_bundled_installs(state: &HostState) -> Vec<String> {
                 }
             }
         }
-        let Ok(slice) = local_package_slice(&prev.id) else { continue };
-        let bundled_sha = sha256_hex(slice);
+        let Ok(bytes) = local_package_bytes(&prev.id) else { continue };
+        let bundled_sha = sha256_hex(&bytes);
         let marker_ok = std::fs::read_to_string(prev.dir.join(".sha256"))
             .map(|s| s.trim().eq_ignore_ascii_case(&bundled_sha))
             .unwrap_or(false);
         if prev.sha256.eq_ignore_ascii_case(&bundled_sha) && marker_ok {
             continue;
         }
-        if let Some(id) = refresh_one_with_sha(state, prev, slice.to_vec(), Some(bundled_sha)) {
+        if let Some(id) = refresh_one_with_sha(state, prev, bytes, Some(bundled_sha)) {
             refreshed.push(id);
         }
     }
@@ -1476,6 +1485,12 @@ fn finish_authorized_install(
     let _one_at_a_time = lock.lock().unwrap_or_else(|e| e.into_inner());
     let previous = state.store.app_get(&pkg.manifest.id, &scope)?;
     check_previous(previous.as_ref())?;
+    // An app with its own server is mostly updated from a file, by the person or the agent who builds it. Another version of it
+    // is an update like any other: it is checked first and the version before stays for a day.
+    let update = update.or_else(|| {
+        let prev = previous.as_ref().filter(|p| crate::service_data::has_own_data(&p.manifest) && p.version != pkg.manifest.version)?;
+        Some(crate::updates::UpdateInfo { from: prev.version.clone(), added: vec![], via: "review".into() })
+    });
     // A version that reads an older shape of data than the installed one wrote cannot open it, and data too large to keep a copy
     // of cannot be moved: both are refused before anything changes.
     migrate::check_before(state, previous.as_ref(), &pkg.manifest)?;
@@ -1525,6 +1540,12 @@ fn finish_authorized_install(
             expires_at,
         });
     }
+    // Own-network addresses and saved keys the person said always to: an update of the same app from the same place keeps them.
+    if previous.as_ref().is_some_and(|p| p.source == app.source) {
+        for g in old_grants.iter().filter(|g| crate::net_ask::kept_by_update(g, &app.manifest)) {
+            candidate_grants.push(Grant { id: new_id("gr"), ..g.clone() });
+        }
+    }
     // AK18: the person's answer to the "alerts in the top bar" line, kept like a capability grant (`proactive.rs` reads it).
     if mini_contract::topbar_activities::has_triggers(&app.manifest) && !is_first_party(&app) {
         let id = mini_contract::topbar_activities::CONSENT_ID;
@@ -1573,6 +1594,27 @@ fn finish_authorized_install(
             return Err(e);
         }
     }
+    // An app with its own server: no server of it runs from here until the new version is recorded, and what it saved is copied
+    // first, so there is always a way back (service_data.rs). Without a copy there is no update.
+    let mut data_copy = None;
+    let _servers = match &previous {
+        Some(prev) if crate::service_data::has_own_data(&prev.manifest) => {
+            let held = state.services.hold(&app.id);
+            match crate::service_data::keep_copy(&state.services, &app.id, &prev.version) {
+                Ok(copy) => data_copy = copy,
+                Err(e) => {
+                    drop_files(Some(prev));
+                    let msg = format!("{} {} was not installed, so {} stays. {}", app.manifest.name, app.version, prev.version, e.message);
+                    if update.is_some() {
+                        crate::updates::record_failure(state, &app.id, &app.version, &msg, &prev.version);
+                    }
+                    return Err(MiniError { message: msg, ..e });
+                }
+            }
+            Some(held)
+        }
+        _ => None,
+    };
     // The old version's work has stopped and the new one is not yet recorded: move the stored data to the shape the new version
     // reads. From here until the new record is written, other writes to the app's data are refused (the hold). If the migration
     // fails the data is put back, and the old version stays with it exactly as it was.
@@ -1609,7 +1651,7 @@ fn finish_authorized_install(
     // fails nothing of it was written: the old record and grants stay, and so must the data and files they read.
     let installed = match (&previous, &update) {
         // An update keeps the old files, grants and (if it moved them) the data from before, for the rollback (updates.rs).
-        (Some(prev), Some(info)) => crate::updates::on_updated(state, prev, &app, &old_grants, &candidate_grants, info, migration.as_ref()),
+        (Some(prev), Some(info)) => crate::updates::on_updated(state, prev, &app, &old_grants, &candidate_grants, info, migration.as_ref(), data_copy.as_deref()),
         _ => state.store.app_install(&app, &candidate_grants, None),
     };
     if let Err(e) = installed {
@@ -1639,6 +1681,18 @@ fn finish_authorized_install(
         None,
     );
     state.emit(Event::new("apps.changed", json!({ "appId": app.id, "change": "installed" })));
+    // The language its server needs, which the review named: on its way before the app is first opened.
+    if state.store.grants_for(&app.id, crate::service::CAPABILITY).is_ok_and(|g| g.iter().any(|g| g.decision == RuleDecision::Allow)) {
+        if let Ok(rt) = tokio::runtime::Handle::try_current() {
+            for r in crate::service_data::downloads(&app.manifest) {
+                rt.spawn(async move {
+                    if let Err(e) = mini_caps::runtimes::ensure(r).await {
+                        tracing::warn!(runtime = %r.id, error = %e.message, "a language could not be downloaded; the app tries again when it opens");
+                    }
+                });
+            }
+        }
+    }
     Ok(app)
 }
 
@@ -2130,8 +2184,8 @@ pub(crate) fn parse_local_catalog() -> Vec<LocalParsed> {
     {
         let mut rows = parse_catalog_rows(crate::bundled::bundled().local_catalog);
         for row in &mut rows {
-            if let Ok(bytes) = local_package_slice(&row.listing.package_id) {
-                row.listing.sha256 = Some(sha256_hex(bytes));
+            if let Ok(bytes) = local_package_bytes(&row.listing.package_id) {
+                row.listing.sha256 = Some(sha256_hex(&bytes));
             }
         }
         rows
@@ -2216,18 +2270,13 @@ pub fn local_catalog() -> Vec<LocalListing> {
     CACHED.get_or_init(|| parse_local_catalog().into_iter().map(|p| p.listing).collect()).clone()
 }
 
-pub fn local_package_slice(package_id: &str) -> MiniResult<&'static [u8]> {
+/// A bundled package's bytes, exactly as it was packed.
+pub fn local_package_bytes(package_id: &str) -> MiniResult<Vec<u8>> {
     if !package_id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '-') {
         return Err(bad("Invalid package id."));
     }
-    let f = local_packages()
-        .get_file(format!("{package_id}.minipkg"))
-        .ok_or_else(|| MiniError::not_found(format!("{package_id} is not in the local catalog.")))?;
-    Ok(f.contents())
-}
-
-pub fn local_package_bytes(package_id: &str) -> MiniResult<Vec<u8>> {
-    Ok(local_package_slice(package_id)?.to_vec())
+    (crate::bundled::bundled().local_package)(package_id)
+        .ok_or_else(|| MiniError::not_found(format!("{package_id} is not in the local catalog.")))
 }
 
 /// One file under `listing/` of a package in the bundled catalogue (a screenshot), for the Library's cards and pages.
@@ -2242,7 +2291,7 @@ pub fn local_listing_file(package_id: &str, file: &str) -> Option<Vec<u8>> {
         }
     }
     let res = (|| {
-        let bytes = local_package_slice(package_id).ok()?;
+        let bytes = local_package_bytes(package_id).ok()?;
         let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).ok()?;
         let mut f = zip.by_name(&format!("listing/{file}")).ok()?;
         if f.size() > crate::listing::MAX_SCREENSHOT_BYTES {
@@ -2304,7 +2353,7 @@ pub fn local_icon_layer(package_id: &str, n: usize) -> Option<String> {
         }
     }
     let svg = (|| {
-        let bytes = local_package_slice(package_id).ok()?;
+        let bytes = local_package_bytes(package_id).ok()?;
         let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).ok()?;
         let name = {
             let m = zip.by_name("manifest.json").ok()?;
@@ -2336,7 +2385,7 @@ pub fn local_icon(package_id: &str) -> Option<String> {
         }
     }
     let svg = (|| {
-        let bytes = local_package_slice(package_id).ok()?;
+        let bytes = local_package_bytes(package_id).ok()?;
         let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).ok()?;
         let name = {
             let m = zip.by_name("manifest.json").ok()?;

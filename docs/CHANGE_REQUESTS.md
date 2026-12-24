@@ -636,3 +636,10 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **Status:** open.
 - **Why:** The code of a job or a tool of an app made in Builder runs in the worker, and AI models write `new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", currencyDisplay: "narrowSymbol" })` for money. In the page that gives `₹1,23,456`. In the worker `narrowSymbol` throws, and `en-IN` resolves to `en-US`, so a widget or a report a closed app writes says `₹123,456` beside a page that says `₹1,23,456`. Builder now refuses `currencyDisplay` in a job before the app is kept; the grouping is a difference nothing reports.
 - **Needs:** Owner of `crates/mini-runtime/src/intl.js`: `en-IN` as a formatted locale (day/month order as `en-GB`, digits grouped 3 then 2), and `currencyDisplay: "narrowSymbol"`. CONTRACT "Worker globals" lists what is covered.
+
+## player-calls: tell the shell when a call begins in a tab, and run a page script as the person's press on Windows
+
+- **From:** Browser, Controls for what's playing (Labs, `docs/design/player.md`, 2026-12-24).
+- **Status:** open.
+- **Why:** What plays in tabs waits while the person talks to Voice, because the shell knows that from its own switches. A call on a website (or a huddle, once Mini has one) should do the same, and no event says one began: the engines report `sharing` for a shared screen, and nothing for a camera or microphone in use. Picture in picture is not offered on Windows, because WebView2's `ExecuteScript` runs without a user gesture and the engine refuses `requestPictureInPicture()`.
+- **Needs:** Owner of `crates/mini-desktop` and `crates/mini-host`: (a) a page event beside `audible` and `sharing`, `capturing {capturing: boolean}`, true while a page has a live microphone or camera track; (b) an optional `gesture: true` on `host.webview/eval`, for the Browser's own scripts only, that uses `Runtime.evaluate` with `userGesture` through `CallDevToolsProtocolMethod` on WebView2. The macOS and Linux engines already run app scripts as a gesture.

@@ -6,7 +6,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { WidgetBody, type WgActions, type WgData, type WgSize, type WgSlots } from "@mini/kit";
 import { buildChart, nearestIndex, type Box } from "../core/chart";
 import { fmtNumber, fmtShort } from "../core/format";
-import { parseMarkdown, type Block, type Inline } from "../core/markdown";
+import { parseInline, parseMarkdown, type Block, type Inline } from "../core/markdown";
 import type { ActionRef, OpenTarget, WidgetData } from "../core/types";
 
 export interface Actions { open(t: OpenTarget): void; run(a: ActionRef): Promise<boolean> }
@@ -28,6 +28,7 @@ function Inl({ nodes }: { nodes: Inline[] }) {
   return <>{nodes.map((n) => {
     switch (n.t) {
       case "text": return n.v;
+      case "br": return <br />;
       case "strong": return <strong><Inl nodes={n.c} /></strong>;
       case "em": return <em><Inl nodes={n.c} /></em>;
       case "code": return <code class="mono">{n.v}</code>;
@@ -46,8 +47,10 @@ function Blk({ b }: { b: Block }) {
     case "hr": return <hr />;
   }
 }
-export function Markdown({ src }: { src: string }) {
-  const blocks = useMemo(() => parseMarkdown(src), [src]);
+/** One line of Markdown: bold, code and links, as text nodes. */
+export function InlineText({ src }: { src: string }) { return <Inl nodes={useMemo(() => parseInline(src), [src])} />; }
+export function Markdown({ src, breaks }: { src: string; breaks?: boolean }) {
+  const blocks = useMemo(() => parseMarkdown(src, breaks), [src, breaks]);
   return <div class="md">{blocks.map((b) => <Blk b={b} />)}</div>;
 }
 

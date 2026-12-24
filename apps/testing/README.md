@@ -1,0 +1,63 @@
+# Tests
+
+Send a request to a web API, read the answer, press what you see to turn it into a check, and run the whole set again with one
+press. App id `dev.mini.testing`; not a starter app, added from the Library.
+
+## Where things are
+
+| Path | What |
+| --- | --- |
+| `src/core/` | Everything that decides something, with no imports from outside the folder: the request that is sent (`request.ts`, `address.ts`, `values.ts`), curl in and out (`curl.ts`), checks (`checks.ts`, `json.ts`), one request and a whole run (`run.ts`), page checks from the Browser (`pages.ts`), a Mini too old to add a saved key (`older.ts`), what is remembered (`history.ts`), files (`file.ts`), storage (`store.ts`), the practice server (`practice.ts`), the widget and the lists (`widgets.ts`) |
+| `src/core/secrets.ts` | What counts as a secret, and the `scrub*` functions that take every one out |
+| `src/model.ts` | The state of the view and what changes it |
+| `src/ui/` | The view. `Answer.tsx` draws a JSON answer with the kit's `JsonView`; `NoAnswer.tsx` says why nothing came and what to do next; `PageView.tsx` is a page check; `RunView.tsx` a whole run |
+| `src/worker.ts` | Running a collection without the view, the lists, the widget |
+
+## Rules this app keeps
+
+- **A secret stays in memory.** What a person types is held as typed in the model; `store.ts` is the only way to disk and calls
+  `scrub*` on every write, and files, curl text and reports go through the same functions. A key that should last goes to Vault:
+  the request then holds the item's id, and Mini adds the secret on the way out (`attach` of `net.fetch/request`).
+  `test/secrets.test.ts` and `test/storage.test.ts` look for one in everything written.
+- **Answers are never stored.** Runs keep times, statuses and which checks held. A value kept for the next request is in memory.
+- **Nothing is sent that a person did not press.** A request filled in by an action or a link is shown as not saved and waits
+  for Send. Agents and other apps may not run, list or read tests (`forPerson` in `worker.ts`).
+- **A saved key is sent or nothing is.** A Mini that does not know `attach` would send the request without the key, so
+  `older.ts` finds that out first, without a server, and refuses.
+- **A page check stays in the Browser.** A collection holds its id and what is typed in its blanks, never its steps. It runs only
+  when a person runs it here; with the Browser's switch off it counts as not run, and the summary says so. A value that looks
+  like a password or key is not handed over.
+- **The tea shop** at `teashop.test` is answered by `practice.ts` inside the app. `.test` names never belong to a real site.
+
+## Labs
+
+Each has its own setting, off by default, with a row in Settings › Labs. With all of them off the app is as it was: the ways to
+run (`src/ui/Ways.tsx`) are not drawn, and a check compares with what is typed in it.
+
+- **Run once for each row** (`labsRows`): `core/table.ts` reads pasted cells or a .csv file, `core/rows.ts` runs the rows and finds
+  what the failing ones share, `src/rows.ts` is its part of the model, `ui/Rows.tsx` the dialog and the grid. A pattern is one
+  column value that every failing row has and no other row does; it is not claimed from a single failure, nor while a row with
+  that value was not run in full. Rows go four at a time only when every request reads, keeps nothing for the next one and needs
+  no Browser; after a 429 they go one at a time. A table is stored without the cells that hold a password or key.
+- **Compare two servers** (`labsCompare`): `core/compare.ts` sends the collection to the first set of values, the second, and the
+  first again, and compares by meaning. Places that differ between the two calls to the first server change by themselves and are
+  left out; `Req.ignore` keeps the places a person left out, never a value. Requests other than GET, HEAD and OPTIONS are listed
+  and need a yes each time. Nothing of a comparison is stored. `src/compare.ts` is its part of the model, `ui/Compare.tsx` the view.
+- **Tests that run by themselves** (`labsWatchTests`): the `schedule` capability calls `testing.watch.run.v1` in the worker, as this
+  app and as nobody else. `core/watch.ts` holds the rules: only requests that read; nothing that Mini would ask about unless the
+  try before it was turned on showed that it no longer asks (`askKey`, `quiet`); a failure is tried again before it is told; a
+  notice only when the result changes, or when it stops for good. Page checks are left out: they need the Browser open, and a
+  worker cannot see whether it is. Only a change becomes a past run. `src/watch.ts` keeps the schedule in step, `ui/Watch.tsx` is
+  the dialog. How "no longer asks" is known: a call that spent under 0.4 s outside the network was not waiting for a person.
+
+## Try it
+
+    pnpm --filter @mini-app/testing build && node tools/pack-apps.mjs --apps testing
+    node tools/e2e/testing.e2e.mjs                       # against the dev host
+    node tools/e2e/testing.e2e.mjs --binary <path/mini>  # against the real one
+    node tools/e2e/testing-keys.e2e.mjs --binary <path/mini>   # saved keys, the questions, a server's own certificate
+    node tools/e2e/testing-pages.e2e.mjs --binary <path/mini>  # with page checks from the Browser
+
+    node tools/e2e/testing-more.e2e.mjs --binary <path/mini>   # the Labs additions, with two servers that differ
+
+The two before the last need the built shell and a few variables, listed at the top of each file.

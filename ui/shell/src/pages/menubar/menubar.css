@@ -61,6 +61,16 @@
   justify-content: flex-end;
 }
 
+@keyframes mb-breathe {
+  from { transform: scale(.96); }
+  to { transform: scale(1.07); }
+}
+
+@keyframes mb-swell {
+  from { transform: scaleY(.14); }
+  to { transform: scaleY(.8); }
+}
+
 @keyframes mb-arrive {
   from { opacity: 0; transform: translateY(6px) scale(.7); }
 }
@@ -116,7 +126,17 @@
   animation: mb-look calc(2 * var(--dur-loop-slow)) var(--ease-in-out) infinite;
 }
 
-.mb-pop.is-open .mb-face:is([data-mood="idle"], [data-mood="working"], [data-mood="needs-you"]) .mb-face-eyes {
+/* The person talks: the petals open with their voice (`--lv`, TalkBar.tsx). Mini talks: they breathe. */
+.mb-face[data-mood="listening"] .mb-face-petals {
+  transform: scale(calc(.94 + .14 * var(--lv, 0)));
+  transition: transform var(--dur-fast) var(--ease);
+}
+
+.mb-pop.is-open .mb-face[data-mood="speaking"] .mb-face-petals {
+  animation: mb-breathe calc(var(--dur-loop-slow) / 2) var(--ease-in-out) infinite alternate;
+}
+
+.mb-pop.is-open .mb-face:is([data-mood="idle"], [data-mood="working"], [data-mood="needs-you"], [data-mood="listening"], [data-mood="speaking"]) .mb-face-eyes {
   transform-origin: 32px 31px;
   animation: mb-blink calc(2 * var(--dur-loop-slow)) var(--ease-in-out) var(--dur-slow) infinite;
 }
@@ -225,6 +245,12 @@
   outline-color: var(--focus-ring);
 }
 
+/* A file is held over the window: this is where it goes. */
+.mb-ask[data-over] {
+  background: color-mix(in srgb, var(--accent) 8%, var(--field));
+  outline-color: var(--accent);
+}
+
 .mb-ask-in {
   display: block;
   width: 100%;
@@ -325,6 +351,131 @@
 .mb-send:disabled {
   background: var(--fill2);
   color: var(--faint);
+}
+
+/* Talking: the bar that stands where the box is, with the same surface and the same corner. */
+.mb-talk {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-2);
+  border-radius: var(--c-card-r, var(--r-xl));
+  background: var(--field);
+  box-shadow: var(--ns-composer-shadow);
+  animation: mb-rise var(--dur-enter) var(--ease) backwards;
+}
+
+.mb-talk-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.mb-talk-mid {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-05);
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+}
+
+.mb-talk-line {
+  max-width: 100%;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-tight);
+  color: var(--muted);
+  text-align: center;
+  animation: mb-rise var(--dur-enter) var(--ease) backwards;
+}
+
+.mb-meter {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-05);
+  width: 100%;
+  height: 24px;
+  mask-image: linear-gradient(90deg, transparent, var(--ink) 35%);
+}
+
+.mb-meter i {
+  flex: none;
+  width: 3px;
+  height: 100%;
+  border-radius: var(--r-round);
+  background: var(--accent);
+  transform: scaleY(.12);
+  transition: transform var(--dur-fast) linear, background-color var(--dur-fast) var(--ease);
+}
+
+.mb-meter:not([data-phase="listening"], [data-phase="speaking"]) i {
+  background: var(--faint);
+}
+
+.mb-meter[data-phase="speaking"] {
+  mask-image: none;
+}
+
+/* Mini's voice: a slow swell that runs along the bars. What it plays is in another window, so this is not its level. */
+.mb-pop.is-open .mb-meter[data-phase="speaking"] i {
+  animation: mb-swell calc(var(--dur-loop-slow) / 3) var(--ease-in-out) calc(var(--i) * -110ms) infinite alternate;
+}
+
+.mb-talk-main {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-round);
+  background: var(--accent-fill);
+  color: var(--on-accent);
+  transition: transform var(--t-release) var(--e-press), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.mb-talk-main:hover:not([aria-disabled]) {
+  filter: brightness(1.07);
+}
+
+.mb-talk-main:active:not([aria-disabled], :focus-visible) {
+  transform: scale(var(--press-scale));
+}
+
+.mb-talk-main[aria-disabled] {
+  background: var(--fill2);
+  color: var(--muted);
+}
+
+.mb-talk-err {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-15);
+  padding: var(--sp-1) var(--sp-1) 0;
+  font-size: var(--fs-sm);
+}
+
+.mb-talk-err .ttl {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-15);
+  font-weight: var(--fw-semibold);
+}
+
+.mb-talk-err .sub,
+.mb-talk-err ol {
+  color: var(--muted);
+}
+
+.mb-talk-err ol {
+  margin: 0;
+  padding-inline-start: var(--sp-4);
 }
 
 .mb-metrics {
@@ -789,6 +940,8 @@ button.mb-stat:hover {
   display: flex;
   align-items: center;
   gap: var(--sp-2);
+  /* Room for the edge of Stop, which the scrolling part cut off. */
+  padding-inline-end: var(--sp-05);
   font-size: var(--fs-body);
   color: var(--muted);
 }
@@ -957,6 +1110,9 @@ button.mb-stat:hover {
 
 .mb-err {
   grid-column: 1 / -1;
+  /* One line for each file that could not be added. */
+  white-space: pre-line;
+  overflow-wrap: anywhere;
   font-size: var(--fs-sm);
   color: var(--danger-ink, var(--danger));
 }
@@ -1042,6 +1198,8 @@ button.mb-stat:hover {
 :root[data-motion="reduced"] .mb-req,
 :root[data-motion="reduced"] .mb-stat,
 :root[data-motion="reduced"] .mb-send,
+:root[data-motion="reduced"] .mb-talk-main,
+:root[data-motion="reduced"] .mb-face-petals,
 :root[data-motion="reduced"] .mb-tile,
 :root[data-motion="reduced"] .mb-app,
 :root[data-motion="reduced"] .mb-bar > span {
@@ -1059,6 +1217,8 @@ button.mb-stat:hover {
   :root:not([data-motion="full"]) .mb-req,
   :root:not([data-motion="full"]) .mb-stat,
   :root:not([data-motion="full"]) .mb-send,
+  :root:not([data-motion="full"]) .mb-talk-main,
+  :root:not([data-motion="full"]) .mb-face-petals,
   :root:not([data-motion="full"]) .mb-tile,
   :root:not([data-motion="full"]) .mb-app,
   :root:not([data-motion="full"]) .mb-bar > span {
@@ -1176,7 +1336,7 @@ html.mini-linux:has(.mb-pop), html.mini-linux:has(.mb-pop) body { background: tr
 /* biome-ignore lint/style/noDescendingSpecificity: only the card's background, which the mood rules above never set */
 html.mini-linux .mb-pop { background: var(--sheet); }
 
-/* Copied text and pictures waiting to go with the next message, and the names of those that went. */
+/* Files, copied text and pictures waiting to go with the next message, and the names of those that went. */
 .mb-files {
   display: flex;
   flex-direction: column;
@@ -1259,4 +1419,15 @@ html.mini-linux .mb-pop { background: var(--sheet); }
 
 .mb-unseen .t {
   flex: 1 0 100%;
+}
+
+/* With less motion the bars still show that Mini hears, at their new height at once, and the face keeps still. */
+:root[data-motion="reduced"] .mb-face[data-mood="listening"] .mb-face-petals { transform: none; transition: none; }
+:root[data-motion="reduced"] .mb-meter i { transition: background-color var(--dur-fast) var(--ease); }
+:root[data-motion="reduced"] .mb-meter[data-phase="speaking"] i { transform: scaleY(.4); }
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .mb-face[data-mood="listening"] .mb-face-petals { transform: none; transition: none; }
+  :root:not([data-motion="full"]) .mb-meter i { transition: background-color var(--dur-fast) var(--ease); }
+  :root:not([data-motion="full"]) .mb-meter[data-phase="speaking"] i { transform: scaleY(.4); }
 }

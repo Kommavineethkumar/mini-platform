@@ -12,7 +12,7 @@ import { deadLetterEvidence, heldKeyWitness, sameDeadLetterEvidence, type DeadLe
 import type { ReconcileLogEntry } from "../core/store";
 import type { BotWake } from "../core/bot-wakes";
 import type { BotHandoffRule, BotTrigger, BotTriggerKind, Conversation, DeadLetterEntry, Mode, RunSummary, Thinking } from "../core/types";
-import { ALL_BLUEPRINTS, MODE_CHOICES, accessLine, botHealth, botStanding, configOf, lockChecks, quietLine, reconcileLine, recoveryView, scheduleFromDraft, stampText, whenText, type BotActivitySource, type BotActivityView, type BotConfig, type BotTone, type ScheduleDraft } from "./bot";
+import { ALL_BLUEPRINTS, MODE_CHOICES, accessLine, botHealth, botExtras, botStanding, configOf, lockChecks, quietLine, reconcileLine, recoveryView, scheduleFromDraft, stampText, whenText, withConfig, type BotActivitySource, type BotActivityView, type BotConfig, type BotTone, type ScheduleDraft } from "./bot";
 import { dur, kTokens, openRun, openView } from "./common";
 import type { Controller, UiState } from "./controller";
 import type { RetryOutcome } from "./controllerBots";
@@ -25,6 +25,7 @@ import "./bots/bot-studio.css";
 import { Advanced } from "./bots/Advanced";
 import { BotCreate } from "./bots/Create";
 import { errText } from "./bots/actions";
+import { useChangeCheck } from "./bots/useChangeCheck";
 import { Confirm } from "./bots/Confirm";
 import { useKeepFocus } from "./keyFocus";
 import { LoadFailed } from "./bots/LoadFailed";
@@ -40,6 +41,7 @@ import { TestBench, type BenchSeed } from "./bots/TestBench";
 import { TriggerPrecheck } from "./bots/TriggerPrecheck";
 import { useBot } from "./bots/useBot";
 import { useDraft, useUnsavedMark } from "./bots/useDraft";
+import { SuggestedFixNote, useSuggestedFix } from "./bots/SuggestedFix";
 import { type ListEdit, editList, listChanged, listToWrite, shownList } from "./bots/listDraft";
 import { EMPTY_CONDITIONS, HandoffConditions, NextRuns, TimeZoneSelect, TriggerSnippet, conditionsOf, handoffConditionWords, type HandoffConditionDraft } from "./bots/Workflow";
 
@@ -286,6 +288,7 @@ function BuilderTab({ c, s, conv, onSaved, onDirty }: { c: Controller; s: UiStat
   const idPrefix = `set-${conv.id}`;
   const onChange = (p: BotPatch) => change((x) => ({ ...x, ...p }));
   const fields = { s, cfg, onChange, idPrefix };
+  const fix = useSuggestedFix(c, s, conv.id, cfg.instructions, (instructions) => onChange({ instructions }));
   const save = async () => {
     if (busy || !dirty || running) return;
     await write(async (changes) => {
@@ -295,6 +298,7 @@ function BuilderTab({ c, s, conv, onSaved, onDirty }: { c: Controller; s: UiStat
       onSaved();
     });
   };
+  const check = useChangeCheck(c, conv, dirty, JSON.stringify(edits), (bot) => withConfig(bot, merge(behaviourOf(bot), edits)));
   const persona = cfg.persona ?? "custom";
   const snippet = cfg.persona === "custom" ? CUSTOM_PERSONA_SNIPPET : personaPrompt(cfg.persona);
   const hasSnippet = !!snippet && cfg.instructions.includes(snippet);
@@ -311,8 +315,9 @@ function BuilderTab({ c, s, conv, onSaved, onDirty }: { c: Controller; s: UiStat
         <div class="bot-preview-info"><b>{conv.title}</b><div class="muted">{cfg.role.trim() || "Assistant"}</div><div class="muted bs-access">{accessLine(cfg)}</div></div>
       </div>
       <div class="bs-grid">
-        <section class="bs-card" aria-label="Role and instructions">
+        <section ref={fix.area} class="bs-card" aria-label="Role and instructions">
           <div class="bs-card-title">Role &amp; instructions</div>
+          <SuggestedFixNote placed={fix.placed} waiting={dirty} />
           <IdentityFields {...fields} editing />
           <div>
             <div class="lbl">Tone preset</div>
@@ -359,7 +364,8 @@ function BuilderTab({ c, s, conv, onSaved, onDirty }: { c: Controller; s: UiStat
         </Advanced>
       </div>
       <div class="muted bs-note">Bots share Agent permissions and workspace memory. Responsibilities run only while Mini is open.</div>
-      <SaveBar title={conv.title} label="Save bot settings" waiting={dirty} busy={busy} running={running} saved={saved ? "Saved. The next run uses these settings." : undefined} error={error} onSave={() => void save()} onDiscard={discard} />
+      <SaveBar title={conv.title} label="Save bot settings" waiting={dirty} busy={busy} running={running} saved={saved ? "Saved. The next run uses these settings." : undefined} error={error} onSave={() => void save()} onDiscard={discard} onCheck={check.open} />
+      {check.sheet}
     </div>
   );
 }
@@ -690,6 +696,11 @@ function TriggersTab({ c, s, conv, onChanged, onDirty }: { c: Controller; s: UiS
   };
   const triggers = shownList(draft.triggers, nowTriggers);
   const handoffs = shownList(draft.handoffs, nowHandoffs);
+  // A handoff changes what follows a run, never its answer, so only a change to the triggers can be checked.
+  const check = useChangeCheck(c, conv, dirty && listChanged(draft.triggers, nowTriggers), JSON.stringify(draft.triggers), (bot) => {
+    const next = listToWrite(draft.triggers, bot.botTriggers ?? [], BOT_LIMITS.triggers, "triggers");
+    return next ? { ...bot, ...botExtras({ triggers: next }, true, bot.botTriggers) } : bot;
+  });
   // A trigger, schedule or handoff that is deleted hands the keyboard to the next one, or to the button that adds one.
   const root = useRef<HTMLDivElement>(null);
   useKeepFocus(root, ({ gone, at }) => {
@@ -721,7 +732,8 @@ function TriggersTab({ c, s, conv, onChanged, onDirty }: { c: Controller; s: UiS
           </div>
         </Advanced>
       </div>
-      <SaveBar title={conv.title} label="Save automation" waiting={dirty} busy={busy} running={false} saved={saved ? "Saved." : undefined} error={error} onSave={save} onDiscard={discard} />
+      <SaveBar title={conv.title} label="Save automation" waiting={dirty} busy={busy} running={false} saved={saved ? "Saved." : undefined} error={error} onSave={save} onDiscard={discard} onCheck={check.open} />
+      {check.sheet}
     </div>
   );
 }

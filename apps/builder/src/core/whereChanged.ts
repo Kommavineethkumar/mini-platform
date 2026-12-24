@@ -56,16 +56,16 @@ const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : 
 
 /**
  * The chat's quiet line for a change: "2 new parts and 1 changed in your app.", "1 part taken away from your app.". Null when
- * nothing that shows changed (a change to how it saves, say): there is nothing to point at.
+ * nothing that shows changed (a change to how it saves, say): there is nothing to point at. `where` ends the line in other words.
  */
-export function whereWords(t: Toured): string | null {
+export function whereWords(t: Toured, where = "in your app"): string | null {
   const bits: string[] = [];
   if (t.added) bits.push(count(t.added, "new part", "new parts"));
   if (t.changed) bits.push(t.added ? `${t.changed} changed` : count(t.changed, "part changed", "parts changed"));
   if (t.removed) bits.push(count(t.removed, "part taken away", "parts taken away"));
   if (!bits.length) return null;
   const said = bits.length === 1 ? bits.join("") : `${bits.slice(0, -1).join(", ")} and ${bits[bits.length - 1]}`;
-  return `${said.charAt(0).toUpperCase()}${said.slice(1)} in your app.`;
+  return `${said.charAt(0).toUpperCase()}${said.slice(1)} ${where}.`;
 }
 
 /** The parent of a mark's path ("body > div > p" → "body > div"); null at the top. */

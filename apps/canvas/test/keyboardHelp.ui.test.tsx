@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CanvasRoom } from "../src/collab";
 import { commands, type CommandContext } from "../src/commands";
 import { TOOL_ENTRIES } from "../src/kinds";
-import { useBoardKeys, useSnapKeys, useTidyKeys, type KeyActs, type KeyHost } from "../src/keymap";
+import { useBoardKeys, useSnapKeys, useLineUpKey, useTidyKeys, type KeyActs, type KeyHost } from "../src/keymap";
 import { ALT, ARROWS, HELP_KEY, KeyboardHelpSheet, SHIFT, shortcutGroups, useKeyboardHelp } from "../src/KeyboardHelp";
 import type { Doc, Shape, ShapeId } from "../src/model";
 import { MENU_SHORTCUT } from "../src/navigation";
@@ -23,9 +23,9 @@ const A = "a:1" as ShapeId, B = "a:2" as ShapeId, N = "a:3" as ShapeId;
  * pointer reads during a draw or a resize (tools.ts `step`, checked below), Alt, which it reads during a drag
  * (leaveCopy.test.ts), copy, cut and paste, which arrive as the
  * browser's clipboard events (boardClipboard.ui.test.tsx), the menu key (BoardView.tsx, contextMenu.ui.test.tsx)
- * and F2 in the Layers list (LayerRename.tsx, layersList.ui.test.tsx).
+ * Tab in a sticky note (nextNote.ui.test.tsx), and F2 and the keys that move a row in the Layers list (LayerRename.tsx, layerMove.ts, layersList.ui.test.tsx).
  */
-const ELSEWHERE = new Set([MENU_SHORTCUT, "/", HELP_KEY, SHIFT, ALT, "Mod+C", "Mod+X", "Mod+V", "Shift+F10", "F2"]);
+const ELSEWHERE = new Set([MENU_SHORTCUT, "/", HELP_KEY, SHIFT, ALT, "Mod+C", "Mod+X", "Mod+V", "Shift+F10", "F2", "Tab", "Alt+Up", "Alt+Down"]);
 
 interface Chord { key: string; code: string; mod: boolean; shift: boolean; alt: boolean }
 /** A row's key in the platform's spelling, as the key presses it stands for. */
@@ -56,13 +56,14 @@ describe("the rows", () => {
   function Probe() {
     useBoardKeys(host);
     useTidyKeys((a) => { tidied.push(a); }, (t) => !t || t === document.body || t === host.canvasRef.current);
+    useLineUpKey(() => { tidied.push("tidy up"); }, (t) => !t || t === document.body || t === host.canvasRef.current);
     snap = useSnapKeys();
     return null;
   }
   beforeEach(() => {
     acts = {
       dispatch: vi.fn(), travel: vi.fn(), removeSelection: vi.fn(), reorderSelection: vi.fn(), nudge: vi.fn(), setTool: vi.fn(),
-      setSelection: vi.fn(), setComposeFor: vi.fn(), quickAdd: vi.fn(), duplicateSelection: vi.fn(), frame: vi.fn(), borrowKey: vi.fn(() => false), sayKey: vi.fn(() => false), laserKey: vi.fn(() => false), hopKey: vi.fn(() => false), cheerKey: vi.fn(() => false), peekKey: vi.fn(() => false), zoom: vi.fn(), pan: vi.fn(), resize: vi.fn(), place: vi.fn(() => false), mindKey: vi.fn(() => false), focusKey: vi.fn(() => false),
+      setSelection: vi.fn(), setComposeFor: vi.fn(), quickAdd: vi.fn(), duplicateSelection: vi.fn(), frame: vi.fn(), borrowKey: vi.fn(() => false), sayKey: vi.fn(() => false), laserKey: vi.fn(() => false), hopKey: vi.fn(() => false), cheerKey: vi.fn(() => false), peekKey: vi.fn(() => false), zoom: vi.fn(), pan: vi.fn(), resize: vi.fn(), place: vi.fn(() => false), mindKey: vi.fn(() => false), putToolDown: vi.fn(() => false), focusKey: vi.fn(() => false),
     };
     const store = new Layout();
     store.update(new Map<ShapeId, Shape>([[A, rect()], [B, rect({ x: 300 })], [N, rect({ kind: "sticky", y: 300 })]]) as Doc);
@@ -133,7 +134,7 @@ describe("the rows", () => {
   it("a view-only board lists no key that changes it", () => {
     const groups = shortcutGroups({ tools: TOOL_ENTRIES, readOnly: true, comment: true });
     expect(groups.map((g) => g.title)).toEqual(["Selection", "View"]);
-    expect(groups.flatMap((g) => g.rows.map((r) => r.label))).toEqual(["Select all", "Clear the selection", "Copy", "Command menu", "Keyboard shortcuts", "Menu for the selection or the board", "Move around the board, with nothing selected", "Drag to move around the board", "Zoom in", "Zoom out", "Zoom to fit", "Zoom to 100%", "Zoom to selection"]);
+    expect(groups.flatMap((g) => g.rows.map((r) => r.label))).toEqual(["Select all", "Clear the selection", "Copy", "Command menu", "Keyboard shortcuts", "Menu for the selection or the board", "Move around the board, with nothing selected", "Go through the rows of Layers", "Drag to move around the board", "Zoom in", "Zoom out", "Zoom to fit", "Zoom to 100%", "Zoom to selection"]);
   });
 });
 

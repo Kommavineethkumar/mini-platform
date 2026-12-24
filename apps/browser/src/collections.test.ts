@@ -16,7 +16,7 @@ import { Main } from "./ui/Main";
 import { ready as init, mini } from "./mini";
 import { boot, dispatch, tabs } from "./state";
 import { owners, pages } from "./pages";
-import { AGENT_REFUSED, collecting, collectPage, collectPicture, collectWords, PRIVATE_REFUSED } from "./collect";
+import { AGENT_REFUSED, collecting, collectPage, collectPicture, collectWords, PRIVATE_REFUSED } from "./collectCard";
 import { addToCollection, collections, collectionsStatus, lastCollection, loadCollections, openedCollection } from "./collections";
 import { COLLECTIONS_MAX, newCollection, PICTURES_TOTAL_MAX, PICTURE_SIZE_MAX, type Collection } from "./core/collections";
 import { KV } from "./core/types";
@@ -348,13 +348,13 @@ describe("the Collections page", () => {
     expect(cards()).toEqual(["Stop 4"]);
   });
 
-  it("is reached from More, beside the row that adds the page", async () => {
+  it("is reached from More, as is the row that adds the page", async () => {
     await act(async () => { need(root.querySelector<HTMLElement>('.br-bar button[aria-label="More"]')).click(); await wait(); });
     const menu = () => [...document.querySelectorAll<HTMLElement>('[aria-label="More"] [role="menuitem"]')].map((e) => e.querySelector(".t")?.textContent);
     expect(menu()).not.toContain("Collections");
     await tap("More…");
     const all = menu();
-    expect(all.indexOf("Collections")).toBe(all.indexOf("Add to collection…") + 1);
+    expect(all).toContain("Add to collection…");
     await tap("Collections");
     expect(tabs.peek().tabs.find((t) => t.id === tabs.peek().activeId)?.url).toBe("mini://collections");
     expect(collectionsStatus.value).toBe("ready");

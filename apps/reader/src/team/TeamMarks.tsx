@@ -2,20 +2,20 @@
 // says a teammate shares highlights here, the questions before sharing and before stopping, and, handed to the Study panel and
 // the page view through `onApi`, the teammates' cards, marks and replies. Fetched only with the switch on and in a team.
 import type { ComponentChildren } from "preact";
-import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Icon, LinkButton, peerHue, peerShape, Radio, Segmented } from "@mini/kit";
 import type { CollabScope } from "@mini/sdk";
+import { focusLost, useFocusBack } from "../keepFocus";
 import type { DocState, ReaderSession } from "../session";
 import { studyMap, turnBoxes, type Excerpt } from "../study/model";
 import type { StudyApi } from "../study/useStudy";
-import type { StudyMark } from "../view/PageScroller";
-import { count, hueOf, LIMITS, sharedWords, type Reply, type Share, type TeamMark } from "./model";
+import { sameLine } from "../view/dotPlace";
+import { count, freshWords, hueOf, LIMITS, sharedWords, wordsOf, type Reply, type Share, type TeamMark } from "./model";
+import type { TeamSpot } from "./ReadingMarks";
 import type { TeamApi, TeamPanel } from "./seam";
 import { FULL, TeamError, useTeamMarks, type TeamState } from "./useTeamMarks";
 
 const FEW = 3;
-/** Marks that start this close to each other down a page (a fraction of it) stand on one line. */
-const SAME_LINE = 0.012;
 
 type Asking = { kind: "share" } | { kind: "stop"; share?: Share } | { kind: "list" } | null;
 const why = (e: unknown, fallback: string): string => (e instanceof TeamError ? e.message : fallback);
@@ -40,11 +40,11 @@ export function TeamMarks(p: {
 
   const { team, view } = st, shown = view === "everyone" ? team.marks : [];
   const rot = s.rotation, { focus, setFocus, goTo } = study;
-  const marks = useMemo<StudyMark[]>(() => shown.map((m, i) => {
-    const e = m.excerpt, y = e.rects[0]?.y ?? 0;
+  const marks = useMemo<TeamSpot[]>(() => shown.map((m) => ({ m, rects: turnBoxes(m.excerpt.rects, m.excerpt.rot, rot) })).map(({ m, rects }, i, all) => {
+    const e = m.excerpt, line = rects[0];
     return {
-      id: e.id, page: e.page, rects: turnBoxes(e.rects, e.rot, rot), hue: e.hue, focused: e.id === focus,
-      peer: { hue: peerHue(m.hue), glyph: peerShape(m.hue), slot: shown.slice(0, i).filter((o) => o.excerpt.page === e.page && Math.abs((o.excerpt.rects[0]?.y ?? 0) - y) < SAME_LINE).length },
+      id: e.id, page: e.page, rects, hue: e.hue, focused: e.id === focus, quote: wordsOf(e.quote),
+      peer: { hue: peerHue(m.hue), glyph: peerShape(m.hue), slot: all.slice(0, i).filter((o) => o.m.excerpt.page === e.page && line && o.rects[0] && sameLine(o.rects[0], line, rot)).length },
       label: `Open the highlight by ${m.name}: “${e.quote.length > 40 ? `${e.quote.slice(0, 39)}…` : e.quote}”`,
     };
   }), [shown.length ? team.marks : null, rot, focus]);
@@ -52,10 +52,11 @@ export function TeamMarks(p: {
     [shown.length ? team.marks : null, study.study, s.outline]);
 
   const { keeps, lab } = study, canShare = keeps && !!study.storedAt && st.canWrite && !st.tooBig;
+  const fresh = useMemo(() => new Set(st.fresh.map((f) => f.id)), [st.fresh]), { looked } = st;
   const panel = useMemo<TeamPanel>(() => {
     const byId = new Map(team.marks.map((m) => [m.excerpt.id, m]));
     return {
-      map,
+      map, fresh, looked,
       bar: <TeamBar st={st} keeps={keeps} canShare={canShare} ask={setAsking} />,
       card: (e, c) => {
         const m = byId.get(e.id);
@@ -63,17 +64,25 @@ export function TeamMarks(p: {
       },
       under: (e) => <UnderMine e={e} st={st} />,
     };
-  }, [st, map, keeps, canShare, goTo]);
+  }, [st, map, keeps, canShare, goTo, fresh, looked]);
   const row = useMemo<TeamApi["row"]>(() => {
     // One row, whatever the state: with Study's own row out of the menu, this one is also the way to the list.
     if (canShare && !team.mine && (lab || !team.marks.length)) return { label: `Share highlights with ${st.where}…`, run: () => setAsking({ kind: "share" }) };
     if (lab && team.mine && st.canWrite) return { label: "Stop sharing highlights…", run: () => setAsking({ kind: "stop" }) };
-    if (!lab && (team.mine || team.marks.length)) return { label: "Team highlights", run: () => deps.current.openStudy() };
+    if (!lab && (team.mine || team.marks.length)) return { label: `Team highlights${st.fresh.length ? ` (${st.fresh.length} new)` : ""}`, run: () => deps.current.openStudy() };
     return null;
-  }, [canShare, team, lab, st.where, st.canWrite]);
-  const open = asking !== null, api = useMemo<TeamApi>(() => ({ row, marks, panel, asking: open }), [row, marks, panel, open]);
+  }, [canShare, team, lab, st.where, st.canWrite, st.fresh.length]);
+  const open = asking !== null, api = useMemo<TeamApi>(() => ({ row, marks, panel, asking: open, fresh: st.fresh.length }), [row, marks, panel, open, st.fresh.length]);
   useEffect(() => { onApi(api); }, [api, onApi]);
   useEffect(() => () => onApi(null), [onApi]);
+
+  // What is new since this PDF was last open here is said once, when everything about it has been read.
+  const all = st.known && (!keeps || study.loaded), toldFor = useRef<number>();
+  useEffect(() => {
+    if (!all || toldFor.current === s.generation) return;
+    toldFor.current = s.generation;
+    if (st.fresh.length) deps.current.say(`${freshWords(st.fresh)}.`);
+  }, [all, s.generation]);
 
   // ---- a teammate shares here, and this person has not said whether to see it ----------------------------------------
   const offer = st.known && view === undefined && !p.quiet ? sharedWords(team.marks) : "";
@@ -128,6 +137,7 @@ function ShareDialog({ st, title, onClose, onDone }: { st: TeamState; title: str
   const [all, setAll] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  useFocusBack(busy);
   const name = useId(), head = useId();
   const go = async () => {
     if (busy) return;
@@ -165,6 +175,7 @@ function ShareDialog({ st, title, onClose, onDone }: { st: TeamState; title: str
 function StopDialog({ st, share, onClose, onDone }: { st: TeamState; share?: Share; onClose(): void; onDone(): void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  useFocusBack(busy);
   const n = st.team.own.size;
   const what = share ? `Your highlights in “${share.title || "Untitled PDF"}”` : n ? `Your ${count(n)}` : "Your highlights";
   const go = async () => {
@@ -183,6 +194,18 @@ function StopDialog({ st, share, onClose, onDone }: { st: TeamState; share?: Sha
   );
 }
 
+/** The card after the open one that has something new on it, or the first, takes the keyboard. */
+function showNext(ev: { currentTarget: EventTarget | null }) {
+  const list = (ev.currentTarget as Element | null)?.closest(".study-body");
+  const news = [...list?.querySelectorAll("[data-news]") ?? []].map((at) => ({ at, card: at.closest(".study-node")?.querySelector<HTMLElement>("[data-excerpt]") }));
+  const here = news.map((n) => !!n.card?.hasAttribute("data-focused")).lastIndexOf(true), next = news[here + 1] ?? news[0];
+  next?.at.scrollIntoView?.({ block: "center", inline: "nearest" });
+  next?.card?.focus({ preventScroll: true });
+}
+
+/** The dot and the word: never the dot alone. */
+const NewMark = () => <span class="note-new">New </span>;
+
 /** At the top of the Study panel: whose highlights show, and whether mine are shared. */
 function TeamBar({ st, keeps, canShare, ask }: { st: TeamState; keeps: boolean; canShare: boolean; ask(a: Asking): void }) {
   const { team, where } = st;
@@ -200,6 +223,7 @@ function TeamBar({ st, keeps, canShare, ask }: { st: TeamState; keeps: boolean; 
         <Segmented kind="choice" label="Whose highlights to show" value={st.view === "everyone" ? "everyone" : "mine"} onChange={st.setView}
           items={[{ value: "everyone", label: "Everyone" }, { value: "mine", label: "Mine" }]} />
       )}
+      {st.fresh.length > 0 && <p class="team-line">{freshWords(st.fresh)}. <LinkButton size="inline" onClick={showNext}>Show next</LinkButton></p>}
       {line && <p class="team-line">{line}</p>}
       {st.offline && <p role="status" class="team-line">Not connected right now. {team.mine ? "Changes are shared once the connection is back." : "Teammates' new highlights show once the connection is back."}</p>}
       {st.left > 0 && <p role="status" class="team-line">{st.left === 1 ? "1 highlight is" : `${st.left} highlights are`} not shared. {FULL(where)}</p>}
@@ -214,7 +238,7 @@ const Who = ({ id, name }: { id: string; name: string }) => (
 );
 
 function TeamCard({ m, st, keeps, focused, onFocus, onStep, onGo }: { m: TeamMark; st: TeamState; keeps: boolean; focused: boolean; onFocus(): void; onStep(by: number): void; onGo(): void }) {
-  const e = m.excerpt;
+  const e = m.excerpt, fresh = st.fresh.some((f) => f.id === m.entry);
   return (
     <article class="study-card team-card" data-flip-key={e.id} data-excerpt={e.id} data-peer-hue={peerHue(m.hue)} data-focused={focused ? "" : undefined}
       // biome-ignore lint/a11y/noNoninteractiveTabindex: each card is one stop in the list, as the person's own are; Enter goes to its passage
@@ -226,8 +250,8 @@ function TeamCard({ m, st, keeps, focused, onFocus, onStep, onGo }: { m: TeamMar
         if (ev.key === "Enter") { ev.preventDefault(); onGo(); }
         else if (ev.key === "ArrowDown" || ev.key === "ArrowUp") { ev.preventDefault(); onStep(ev.key === "ArrowDown" ? 1 : -1); }
       }}>
-      <p class="team-who"><Who id={m.by} name={m.name} /></p>
-      <blockquote class="study-quote">{e.quote}</blockquote>
+      <p class="team-who"><Who id={m.by} name={m.name} />{fresh && <NewMark />}</p>
+      <blockquote class="study-quote" data-news={fresh ? m.entry : undefined}>{e.quote}</blockquote>
       {e.note && <p class="team-note">{e.note}</p>}
       <div class="study-card-foot">
         <button type="button" class="study-page" onClick={(ev) => { ev.stopPropagation(); onGo(); }} title="Go to the passage (Enter)"><Icon name="doc" size={12} />p. {e.page}</button>
@@ -253,9 +277,15 @@ function Replies({ st, to, about }: { st: TeamState; to: string; about: string }
   const [all, setAll] = useState(false);
   const [writing, setWriting] = useState(false);
   const [error, setError] = useState("");
-  const opener = useRef<HTMLSpanElement>(null);
-  // The newest are the ones to read first, in the order they were written.
-  const seen = all ? list : list.slice(-FEW);
+  const opener = useRef<HTMLSpanElement>(null), said = useRef<HTMLUListElement>(null);
+  // "Show all" goes away with the press: the keyboard goes on in the replies it brought.
+  useLayoutEffect(() => { if (all && focusLost()) said.current?.focus({ preventScroll: true }); }, [all]);
+  // The newest are the ones to read first, in the order they were written; a new one is never folded away, nor is one that was
+  // new a moment ago.
+  const fresh = new Set(st.fresh.map((f) => f.id)), from = useRef<string>();
+  const start = Math.max(0, Math.min(list.length - FEW, ...[list.findIndex((r) => fresh.has(r.id)), list.findIndex((r) => r.id === from.current)].filter((i) => i >= 0)));
+  from.current = list[start]?.id;
+  const seen = all ? list : list.slice(start);
   const done = () => { setWriting(false); requestAnimationFrame(() => opener.current?.querySelector("button")?.focus()); };
   const remove = (r: Reply) => {
     setError("");
@@ -267,12 +297,12 @@ function Replies({ st, to, about }: { st: TeamState; to: string; about: string }
     <div class="team-replies" onClick={(ev) => ev.stopPropagation()}>
       {list.length > seen.length && <LinkButton size="inline" onClick={() => setAll(true)}>Show all {list.length} replies</LinkButton>}
       {seen.length > 0 && (
-        <ul class="team-reply-list" aria-label={`Replies to ${about}`}>
+        <ul ref={said} tabIndex={-1} class="team-reply-list" aria-label={`Replies to ${about}`}>
           {seen.map((r) => (
             <li key={r.id}>
-              <p class="team-who"><Who id={r.by} name={r.by === st.me ? "You" : r.name} />
+              <p class="team-who"><Who id={r.by} name={r.by === st.me ? "You" : r.name} />{fresh.has(r.id) && <NewMark />}
                 {r.by === st.me && st.canWrite && <button type="button" class="tool plain" aria-label="Remove your reply" title="Remove your reply" onClick={() => remove(r)}><Icon name="trash" size={12} /></button>}</p>
-              <p class="team-text">{r.text}</p>
+              <p class="team-text" data-news={fresh.has(r.id) ? r.id : undefined}>{r.text}</p>
             </li>
           ))}
         </ul>
@@ -289,6 +319,7 @@ function ReplyBox({ st, to, about, onDone }: { st: TeamState; to: string; about:
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  useFocusBack(busy);
   const box = useRef<HTMLTextAreaElement>(null), hint = useId();
   useEffect(() => { box.current?.focus(); }, []);
   const send = async () => {

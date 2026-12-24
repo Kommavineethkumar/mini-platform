@@ -16,17 +16,26 @@ export interface RunNow {
   /** How many helpers work at once. Absent: this run can have none. */
   atOnce?: number;
   helpers?: RunHelper[];
+  /** Its stop points. Absent: this run cannot be held at one. */
+  gates?: RunGate[];
+  /** What this task has cost so far, and the amount at which it stops and asks. Absent: this model has no known price. */
+  spend?: { usd: number; at?: number; about?: boolean };
   /** Ids of the changes (`agent.run.tune.v1`) it has taken, and of those that came too late. */
   heard?: string[];
   late?: string[];
   failed?: string[];
 }
+/** A stop point on the cable from one card to the next. */
+export interface RunGate { from: string; to: string; /** The card it stands in front of. */ title: string; state: (typeof GATE_STATES)[number] }
+export const GATE_STATES = ["shut", "asking", "open"] as const;
 export const HELPER_STATES = ["waiting", "working", "done", "failed", "stopped"] as const;
 /** Someone who helps the run: put on a card by the person, or the agent's own. */
 export interface RunHelper { id: string; card?: string; title: string; /** The agent's own. */ own?: boolean; state: (typeof HELPER_STATES)[number]; line?: string }
 /** The same as in the Agent (core/liveboard/tune.ts). */
 export const MARK = { min: 30, max: 90, usual: 75 } as const;
 export const AT_ONCE = { min: 1, max: 4 } as const;
+export const SPEND = { min: 0.05, max: 1000 } as const;
+export const MAX_GATES = 12;
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const str = (v: unknown, max: number): v is string => typeof v === "string" && v.length > 0 && v.length <= max;
 const ids = (v: unknown): boolean => v === undefined || Array.isArray(v) && v.length <= 20 && v.every((t) => str(t, 100));
@@ -42,6 +51,9 @@ export function validNow(v: unknown): v is RunNow {
   if (kept !== undefined && !(isObj(kept) && str(kept.of, 100) && Array.isArray(kept.lines) && kept.lines.length <= 40 && kept.lines.every((l) => typeof l === "string" && l.length <= 300))) return false;
   if (atOnce !== undefined && !(typeof atOnce === "number" && atOnce >= AT_ONCE.min && atOnce <= AT_ONCE.max)) return false;
   if (helpers !== undefined && !(Array.isArray(helpers) && helpers.length <= 12 && helpers.every((h) => isObj(h) && str(h.id, 200) && str(h.title, 200) && (h.card === undefined || str(h.card, 100)) && (h.line === undefined || typeof h.line === "string" && h.line.length <= 300) && (HELPER_STATES as readonly unknown[]).includes(h.state)))) return false;
+  const { gates, spend } = v, money = (n: unknown) => typeof n === "number" && Number.isFinite(n) && n >= 0;
+  if (gates !== undefined && !(Array.isArray(gates) && gates.length <= MAX_GATES && gates.every((g) => isObj(g) && str(g.from, 100) && str(g.to, 100) && str(g.title, 200) && (GATE_STATES as readonly unknown[]).includes(g.state)))) return false;
+  if (spend !== undefined && !(isObj(spend) && money(spend.usd) && (spend.at === undefined || money(spend.at)))) return false;
   return (v.state !== "asking" || ask !== undefined) && (v.state !== "approval" || review !== undefined);
 }
 

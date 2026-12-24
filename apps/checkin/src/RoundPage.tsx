@@ -142,7 +142,7 @@ function Turn({ person, round, talk, feed, visible, onNotice }: Props & { person
     </>) : <>
       <p class="round-when"><time class="muted" dateTime={new Date(u.createdAt).toISOString()} title={new Date(u.createdAt).toLocaleString()}>{timeAgo(u.createdAt)}</time>{u.health === "on_track" ? <span class="sr-only">On track</span> : <Pill kind={u.health === "at_risk" ? "warn" : "danger"} dot>{healthLabel(u.health)}</Pill>}</p>
       {!parts ? <p class="round-words body" dir="auto">{u.body}</p> : !parts.length ? <p class="muted round-none">Nothing listed.</p>
-        : <div class="round-words glance">{parts.map(q => <section key={q.id} class="glance-part" data-part={q.id}><h3>{q.title}</h3>
+        : <div class="round-words glance">{parts.map(q => <section key={q.id} class="glance-part" data-part={q.id}><h3 dir="auto">{q.title}</h3>
           <ul>{q.lines.map((l, i) => <li key={i} dir="auto" data-level={l.level || undefined}>{l.text}</li>)}</ul></section>)}</div>}
       <EntryTalk key={u.id} u={u} talk={talk} visible={visible} onNotice={onNotice} />
     </>}

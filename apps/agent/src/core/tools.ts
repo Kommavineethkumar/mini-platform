@@ -1,6 +1,7 @@
 // Turning Mini actions into model tools: sanitized names (with a map back), schemas passed through,
 // read-mode filtering, and the agent's own actions excluded.
 import { PLATFORM_APP_ID, PLATFORM_GUIDE_ACTION } from "@mini/types";
+import { RECIPES_APP, RECIPE_LOOKUPS } from "./recipeOffer";
 import { AGENT_APP_ID, type ActionInfo, type Mode, type ModelMessage, type ToolSpec } from "./types";
 
 const MAX_NAME = 64;
@@ -56,7 +57,7 @@ export const PROGRESSIVE_TOOL_THRESHOLD = 48;
 /** The reserved tool name the host gives to the connect action (`mini_connect` in `mcp_client.rs`). */
 export const CONNECT_TOOL = "mini_connect";
 /** Always loaded under progressive discovery, like the agent's own tools: the model can ask what Mini can do before it activates anything. */
-const alwaysActive = (a: ActionInfo) => (a.appId === AGENT_APP_ID && OWN_TOOLS.has(a.id)) || isPlatformGuide(a);
+const alwaysActive = (a: ActionInfo) => (a.appId === AGENT_APP_ID && OWN_TOOLS.has(a.id)) || isPlatformGuide(a) || (a.appId === RECIPES_APP && RECIPE_LOOKUPS.has(a.id));
 const isPlatformGuide = (a: ActionInfo) => a.appId === PLATFORM_APP_ID && a.id === PLATFORM_GUIDE_ACTION;
 /** A Platform tools action an allowlist must name even when it only reads. The guide is documentation and stays open. */
 const platformGated = (a: ActionInfo) => a.appId === PLATFORM_APP_ID && !isPlatformGuide(a);
@@ -97,7 +98,11 @@ export function actionNamespace(a: ActionInfo): string {
   return a.id.split(".", 1)[0] || a.appId;
 }
 
-export function progressiveCatalog(actions: ActionInfo[], activeActions: Set<string>, activeNamespaces: Set<string>): string {
+/** The tools a run has from its first step whatever else is loaded: they are left out of the catalog's counts. */
+export const residentActions = (offered: readonly ActionInfo[]): Set<string> => new Set(offered.filter(alwaysActive).map((a) => a.id));
+
+/** `canvas`: how this run draws on Canvas (`drawHint`), said beside an app whose own tools only read. */
+export function progressiveCatalog(actions: ActionInfo[], activeActions: Set<string>, activeNamespaces: Set<string>, canvas = ""): string {
   const counts = new Map<string, number>();
   const previouslyUsed = new Set<string>();
   for (const a of actions) {
@@ -109,7 +114,7 @@ export function progressiveCatalog(actions: ActionInfo[], activeActions: Set<str
   if (!groups.length) return "";
   const shown = groups.map(([name, count]) => `${name} (${count})`);
   const hint = counts.has("platform") ? ` ${PLATFORM_NAMESPACE_HINT}` : "";
-  return `Additional tool namespaces: ${shown.join(", ")}. Call activate_tools with namespace names to load their schemas.${hint}`;
+  return `Additional tool namespaces: ${shown.join(", ")}. Call find_tools with a few words about what you want to do to load the tools for it, or activate_tools with namespace names to load every tool of an app.${hint}${canvas && counts.has("canvas") ? ` ${canvas}` : ""}`;
 }
 
 /** Build the initially active subset of `allTools` when progressive tool discovery is enabled. */

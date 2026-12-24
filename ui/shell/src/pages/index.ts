@@ -53,5 +53,6 @@ export const PAGES: Record<string, PageEntry> = {
   moving: { title: "Move in", icon: "box", component: lazyPage(() => import("./moving").then((m) => m.MovingPage)), keywords: ["import", "bookmarks", "move in", "another browser"], palette: false },
   // Seasons (a lab): opened from the season chip, Settings › General and the palette's "Edit seasons", so not listed twice.
   seasons: { title: "Seasons", icon: "cal", component: lazyPage(() => import("./seasons").then((m) => m.SeasonsPage)), keywords: ["season", "seasons", "work", "weekend", "schedule", "mode"], palette: false },
+  reminders: { title: "Reminders", icon: "bell", component: lazyPage(() => import("./reminders").then((m) => m.RemindersPage)), keywords: ["remind", "timer", "timers", "alarm", "later", "repeat"] },
   map: { title: "Map", icon: "map", component: lazyPage(() => import("./map").then((m) => m.MapPage)), keywords: ["workspaces", "overview", "everything"] },
 };

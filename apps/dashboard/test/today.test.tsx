@@ -58,7 +58,7 @@ const button = (re: RegExp) => [...root.querySelectorAll("button")].find((b) => 
 const row = (id: string) => [...root.querySelectorAll(".td-i")].find((li) => li.querySelector(".li-t")?.textContent === id)!;
 
 describe("Dashboard Ask the Agent", () => {
-  const input = () => root.querySelector<HTMLInputElement>('[aria-label="Ask the agent anything"]')!;
+  const input = () => root.querySelector<HTMLTextAreaElement>('[aria-label="Ask the Agent, or write something down"]')!;
   const type = (value: string) => act(() => { const el = input(); el.value = value; el.dispatchEvent(new Event("input", { bubbles:true })); });
   const submit = () => input().form!.dispatchEvent(new Event("submit", { bubbles:true, cancelable:true }));
   const mountAsk = async (askAgent: HostApi["askAgent"]) => {
@@ -96,11 +96,16 @@ describe("Dashboard Ask the Agent", () => {
       const held = key("Enter", true);
       input().dispatchEvent(held);
       expect(held.defaultPrevented).toBe(true);
-      for (const permitted of [key("Enter"), key("Enter", true, true), key("Enter", true, false, 229), key("a", true)]) {
+      for (const permitted of [key("Enter", false, true), key("Enter", true, true), key("Enter", true, false, 229), key("a", true)]) {
         input().dispatchEvent(permitted);
         expect(permitted.defaultPrevented).toBe(false);
       }
       expect(ask.mock.calls).toEqual([["Keep the original after cancel"]]);
+      await act(async () => { input().dispatchEvent(key("Enter")); await Promise.resolve(); });
+      expect(ask).toHaveBeenCalledTimes(2);
+      const newline = new KeyboardEvent("keydown", { key: "Enter", shiftKey: true, bubbles: true, cancelable: true });
+      input().dispatchEvent(newline);
+      expect(newline.defaultPrevented).toBe(false);
     } finally { s.dispose(); }
   });
 
@@ -120,16 +125,20 @@ describe("Dashboard Ask the Agent", () => {
     } finally { s.dispose(); }
   });
 
-  it("does not discard a typed draft when a suggestion is selected", async () => {
+  it("a suggestion asks at once, and makes way for the places once something is typed", async () => {
     const ask = vi.fn(async () => "intent" as const);
     const s = await mountAsk(ask);
     try {
-      await type("Leave this draft here");
-      await act(() => button(/^What needs my attention today/)!.click());
-      expect(input().value).toBe("Leave this draft here");
+      await act(() => button(/^What needs my attention today/)?.click());
       expect(ask.mock.calls).toEqual([["What needs my attention today?"]]);
+      await type("Leave this draft here");
+      expect(button(/^What needs my attention today/)).toBeUndefined();
+      expect(button(/^Note$/)).toBeDefined();
+      await type("");
+      expect(button(/^What needs my attention today/)).toBeDefined();
     } finally { s.dispose(); }
   });
+
 });
 
 describe("Today card", () => {
@@ -217,7 +226,7 @@ describe("Layouts dialog", () => {
     expect(text(/^Layouts/)).toBeUndefined();
     await act(() => press(/^More$/));
     await act(() => press(/^Layouts…$/));
-    await vi.waitFor(() => { expect(document.body.textContent).toContain("Command Center: the Today briefing"); });
+    await vi.waitFor(() => { expect(document.body.textContent).toContain("Command Center: the Today briefing"); }, { timeout: 8000 }); // the dialogs are a chunk of their own, loaded on first use
     expect(text(/^Use the Today layout$/)).toBeTruthy();
     await act(() => { text(/^Use the Minimal layout$/)!.click(); });
     expect(modal.value).toBeNull();

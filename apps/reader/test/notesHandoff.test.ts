@@ -35,3 +35,12 @@ describe("documentCapture and keptAboutView", () => {
     expect(keptAboutView(PICKED)).toBeNull();
   });
 });
+
+describe("a PDF that came from the web", () => {
+  const web = "https://example.org/attention.pdf";
+  it("hands its address over beside its path, and cites it on a line of its own", () => {
+    expect(shareText({ ...DOC, web }, "words", "", "c").data).toMatchObject({ path: "papers/attention.pdf", page: 3, web });
+    expect(documentCapture({ ...DOC, web })?.params.capture.web).toBe(web);
+    expect(shareText({ ...PICKED, web }, "words", "", "c").data).not.toHaveProperty("web");
+  });
+});

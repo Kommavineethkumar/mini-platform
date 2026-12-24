@@ -1,6 +1,8 @@
 // Writing a dish down: plain fields, with ingredients and steps typed or pasted as lines. "Paste a whole recipe" takes a text
 // apart into the same fields, so the person sees and corrects what was read before anything is saved.
 import { BusyButton, Button, Chip, ChipGroup, Dialog, Disclosure, ErrorNote, Field, NumberField, TextArea } from "@mini/kit";
+import { Fragment } from "preact";
+import type { MutableRef } from "preact/hooks";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { DishOut } from "./answers";
 import { call, linesOf, type Undo, words } from "./api";
@@ -10,6 +12,7 @@ import { hasUnread, readIngredient } from "./ingredient";
 import { useSettled } from "./motion";
 import { readWhole } from "./paste";
 import { focusSoon, Top, useEscape, Words } from "./parts";
+import type { Sent } from "./sent";
 import { counted } from "./sentences";
 
 interface Draft { name: string; serves: number | null; minutes: number | null; ingredients: string; steps: string; tags: string; notes: string; source: string }
@@ -35,11 +38,15 @@ function Understood({ lines }: { lines: string[] }) {
   );
 }
 
-export function DishForm({ id, paste, tags, onSaved, onPaste, onBack }: {
-  id?: string; paste?: boolean; tags: { name: string; count: number }[]; onSaved: (d: DishOut, message: string, undo: Undo | undefined, isNew: boolean) => void; onPaste: (paste: boolean) => void; onBack: () => void;
+export function DishForm({ id, paste, sent, tags, unsaved, onSaved, onBack }: {
+  id?: string; /** Begin with a whole recipe as text. */ paste?: boolean; /** What another app handed over. */ sent?: Sent; tags: { name: string; count: number }[];
+  /** Whether something is typed here and not saved, for App to ask before it opens something else. */ unsaved: MutableRef<boolean>;
+  onSaved: (d: DishOut, message: string, undo: Undo | undefined, isNew: boolean) => void; onBack: () => void;
 }) {
-  const [d, setD] = useState<Draft | null>(id ? null : EMPTY), [start, setStart] = useState<Draft>(EMPTY);
-  const [text, setText] = useState(""), [wasPasted, setWasPasted] = useState(false);
+  const first = sent ? draftOf(sent.fields) : EMPTY;
+  const [d, setD] = useState<Draft | null>(id ? null : first), [start, setStart] = useState<Draft>(first);
+  /** `reading`: the box for a whole recipe is in place of the fields. */
+  const [text, setText] = useState(sent?.text ?? ""), [reading, setReading] = useState(!!paste), [wasPasted, setWasPasted] = useState(!!sent?.text);
   const [problem, setProblem] = useState<{ field: string; text: string } | null>(null), [error, setError] = useState("");
   const [busy, setBusy] = useState(false), [leaving, setLeaving] = useState(false);
   const form = useRef<HTMLFormElement>(null);
@@ -47,20 +54,26 @@ export function DishForm({ id, paste, tags, onSaved, onPaste, onBack }: {
   const field = (name: string): HTMLElement | null | undefined => form.current?.querySelector<HTMLElement>(`[data-field="${name}"] :is(input, textarea)`);
 
   useEffect(() => {
-    if (!id) { focusSoon(() => field(paste ? "text" : "name")); return; }
+    if (!id) { focusSoon(() => field(reading ? "text" : "name")); return; }
     let live = true;
     call("cookbook.dish.get.v1", { id }).then(({ dish }) => { if (live) { const was = draftOf({ ...dish, ingredients: linesOf(dish) }); setD(was); setStart(was); } }, (e: unknown) => { if (live) setError(words(e)); });
     return () => { live = false; };
-  }, [id, paste]);
+  }, [id]);
 
-  const dirty = d !== null && JSON.stringify(d) !== JSON.stringify(start) || text.trim() !== "";
+  const dirty = d !== null && JSON.stringify(d) !== JSON.stringify(start) || text.trim() !== (sent?.text ?? "");
+  useEffect(() => { unsaved.current = dirty; });
+  useEffect(() => () => { unsaved.current = false; }, []);
   const leave = (): void => { if (dirty) setLeaving(true); else onBack(); };
   useEscape(leave);
 
+  const readText = (): void => { setReading(true); focusSoon(() => field("text")); };
   function read(): void {
     if (!text.trim()) { setProblem({ field: "text", text: "Paste the recipe first." }); field("text")?.focus(); return; }
-    setD(draftOf(readWhole(text)));
+    const got = draftOf(readWhole(text, d?.name));
+    // The page it was handed over from is still where it came from.
+    setD({ ...got, source: got.source || start.source });
     setWasPasted(true);
+    setReading(false);
     setProblem(null);
     focusSoon(() => field("name"));
   }
@@ -76,22 +89,23 @@ export function DishForm({ id, paste, tags, onSaved, onPaste, onBack }: {
     } catch (e) { setError(words(e)); setBusy(false); }
   }
 
-  const reading = paste && !wasPasted;
   useSettled(form, reading);
   const lines = d ? ingredientLines(d.ingredients) : [], read_ = lines.map(readIngredient).filter((i) => !i.head), kept = read_.filter(hasUnread).length;
   const chosen = d ? readTags(d.tags) : [], offered = tags.filter((t) => !chosen.some((c) => flat(c) === flat(t.name))).slice(0, OFFERED);
   const wrong = (name: string): string | undefined => (problem?.field === name ? problem.text : undefined);
   return (
     <form ref={form} class="form" onSubmit={(e) => { e.preventDefault(); if (reading) read(); else void save(); }}>
-      <Top title={id ? "Edit dish" : paste ? "Paste a whole recipe" : "Add a dish"} back={{ label: "Go back", go: leave }} focus={false} />
+      <Top title={id ? "Edit dish" : reading || (wasPasted && !sent) ? "Paste a whole recipe" : sent ? "Save as a dish" : "Add a dish"} back={{ label: "Go back", go: leave }} focus={false} />
       {!d ? <ErrorNote error={error} /> : reading ? (
-        <>
+        // Keyed, so that no button of one becomes the button in the same place of the other while it is pressed.
+        <Fragment key="text">
           <div data-field="text"><TextArea label="The whole recipe" rows={14} value={text} error={wrong("text")} onInput={(v) => { setText(v); setProblem(null); }} hint="Name, ingredients and steps as one text. You see what was read, and can correct it, before it is saved." /></div>
-          <div class="do"><Button kind="primary" type="submit">Read it</Button><Button kind="ghost" onClick={() => onPaste(false)}>Type it instead</Button></div>
-        </>
+          <div class="do"><Button kind="primary" type="submit">Read it</Button><Button kind="ghost" onClick={() => { setReading(false); setProblem(null); focusSoon(() => field("name")); }}>Type it instead</Button></div>
+        </Fragment>
       ) : (
-        <>
+        <Fragment key="fields">
           {wasPasted && <p class="read-note" role="status">This is what was read. Check it, then save.</p>}
+          {sent && !wasPasted && <div class="read-note"><p role="status">{`Only the page's ${sent.fields.name ? "name and address" : "address"} came along, not the recipe itself. Copy the recipe from the page and paste it, or type it here.`}</p><Button size="sm" icon="copy" onClick={readText}>Paste the recipe</Button></div>}
           <div data-field="name"><Field label="Name" value={d.name} error={wrong("name")} onInput={(name) => set({ name })} /></div>
           <div class="pair">
             <div data-field="serves"><NumberField label="Serves" value={d.serves} min={1} max={LIMITS.serves} steppers error={wrong("serves")} onInput={(serves) => set({ serves })} /></div>
@@ -116,9 +130,9 @@ export function DishForm({ id, paste, tags, onSaved, onPaste, onBack }: {
           <ErrorNote error={error} />
           <div class="do sticky">
             <BusyButton kind="primary" type="submit" busy={busy} busyLabel="Saving…">Save dish</BusyButton>
-            {wasPasted ? <Button onClick={() => { setWasPasted(false); focusSoon(() => field("text")); }}>Back to the text</Button> : <Button onClick={leave}>Cancel</Button>}
+            {wasPasted ? <Button onClick={() => { setWasPasted(false); readText(); }}>Back to the text</Button> : <Button onClick={leave}>Cancel</Button>}
           </div>
-        </>
+        </Fragment>
       )}
       {leaving && (
         <Dialog title="Leave without saving?" sub="What you typed here will be lost." width={380} onClose={() => setLeaving(false)}

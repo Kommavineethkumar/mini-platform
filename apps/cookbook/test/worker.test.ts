@@ -1,5 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { checkWidgetData } from "@mini/sdk";
+import { parseKeptAbout, parseKeptList } from "@mini/sdk/kept";
 import { createTestHost, type TestHost } from "@mini/sdk/testing";
 import { checkLauncherScreen, launcherActionAllowed, launcherCommandsOf } from "@mini/types/launcher";
 import { redactWidgetOutput } from "@mini/types/redaction";
@@ -52,9 +53,16 @@ describe("dishes", () => {
     await back(r);
     expect(await names()).toEqual([]);
   });
+  it("keeps the page it came from where the worker runs, which has no URL", async () => {
+    vi.stubGlobal("URL", undefined);
+    try { expect((await run("cookbook.dish.add.v1", { name: "Dal", source: "https://example.com/dal" })).dish.source).toBe("https://example.com/dal"); } finally { vi.unstubAllGlobals(); }
+  });
   it("keeps one from a whole text, and a field beside it wins", async () => {
     const r = await run("cookbook.dish.add.v1", { text: "Toast\nServes 1\nIngredients\n2 slices bread\nMethod\nToast it.", name: "Plain toast" });
     expect(r.dish).toMatchObject({ name: "Plain toast", serves: 1, steps: ["Toast it."] });
+  });
+  it("counts what is needed, not the headings between", async () => {
+    expect((await run("cookbook.dish.add.v1", { name: "Dal", ingredients: ["For the pan:", "1 onion"] })).message).toBe("Added Dal with 1 ingredient.");
   });
   it("changes only the fields given, and undoes it unless it was changed again", async () => {
     const id = await add("Dal", ["1 cup dal"], { minutes: 30, notes: "x" });
@@ -292,6 +300,30 @@ describe("in the rest of Mini", () => {
     expect(checkWidgetData(w)).toBeNull();
     expect(w).toMatchObject({ kind: "list", items: [{ title: "Dal", subtitle: "For 2 · 30 minutes" }], footer: { text: "2 things to buy" } });
   });
+  it("plans dinner from the box: a dish by its name, anything else as it was typed", async () => {
+    await add("Dal", ["1 cup dal"], { minutes: 30 });
+    const box = (await run("cookbook.widget.tonight.v1", {})).add;
+    for (const words of ["dal", "Leftovers"]) await host.run(worker, box?.id ?? "", { ...box?.input, [box?.field ?? ""]: words });
+    expect((await run("cookbook.widget.tonight.v1", {})).items).toMatchObject([{ title: "Dal", icon: "book" }, { title: "Leftovers", icon: "note" }]);
+    await run("cookbook.week.plan.v1", { date: "2026-12-26", text: "Dal" });
+    expect(await week()).toContain("12-26 Dal"); // as a line: a dish would say for how many
+  });
+  it("is a shopping list to tick off and add to, with Undo and a glance that is a count", async () => {
+    const widget = async () => { const w = await run("cookbook.widget.shopping.v1", {}); expect(checkWidgetData(w)).toBeNull(); return w; };
+    const none = await widget(), box = none.add;
+    expect(none).toMatchObject({ kind: "empty", empty: { text: "Nothing to buy." }, glance: { text: "Nothing to buy" } });
+    await host.run(worker, box?.id ?? "", { [box?.field ?? ""]: "2 onions, milk" });
+    const w = await widget();
+    expect(w).toMatchObject({ kind: "list", value: 2, subtitle: "to buy", glance: { text: "2 to buy" } });
+    const onions = w.items?.find((i) => /onion/i.test(i.title));
+    expect(onions).toMatchObject({ badge: "2", action: { icon: "check", done: "Ticked off" } });
+    await host.run(worker, onions?.action?.id ?? "", onions?.action?.input);
+    expect(await widget()).toMatchObject({ value: 1, glance: { text: "1 to buy" } });
+    await host.run(worker, onions?.action?.undo?.id ?? "", onions?.action?.undo?.input);
+    expect(await widget()).toEqual(w);
+    for (const ctx of [{ surface: "topbar" as const }, { presenting: true }, { locked: true }]) expect(JSON.stringify(redactWidgetOutput(w, "private", ctx))).not.toMatch(/onion|milk/i);
+    for (const x of manifest.widgets) expect(checkWidgetData(x.preview), x.id).toBeNull();
+  });
   it("shows no word of the person's where others may look, and has a believable preview", async () => {
     await run("cookbook.week.plan.v1", { text: "Secret supper" });
     const w = await run("cookbook.widget.tonight.v1", {}), [widget] = manifest.widgets;
@@ -307,4 +339,53 @@ it("reads junk in storage as nothing", async () => {
   expect(await week()).toEqual([]);
   await add("Dal");
   expect(await names()).toEqual(["Dal"]);
+});
+
+it("adds up what to buy for some days with what is left on the list, and changes nothing", async () => {
+  expect(await run("cookbook.shopping.needed.v1", {})).toMatchObject({ from: TODAY, to: "2026-12-30", dinners: [], count: 0, text: "" });
+  await plan(await add("Dal", ["2 onions", "200 g lentils", "salt"], { serves: 2 }), "2026-12-25", 4);
+  await plan(await add("Soup", ["1 onion"], { serves: 2 }), "2027-01-20", 2);
+  await run("cookbook.shopping.add.v1", { text: "milk\n1 onion\nbread" });
+  await run("cookbook.shopping.tick.v1", { name: "bread" });
+  const before = JSON.stringify([...host.kv]);
+  const r = await run("cookbook.shopping.needed.v1", { days: 3 });
+  expect(JSON.stringify([...host.kv])).toBe(before);
+  expect(r).toMatchObject({ to: "2026-12-26", dinners: ["Dal (tomorrow)"], count: 3, leftOut: ["salt"] });
+  expect(r.text.split("\n").filter((l) => l.startsWith("- "))).toEqual(["- [ ] Onion, 5", "- [ ] Milk", "- [ ] Lentils, 400 g"]);
+  // On the list already: added up once.
+  await run("cookbook.shopping.add.v1", { days: 3 });
+  expect((await run("cookbook.shopping.needed.v1", { days: 3 })).text).toBe(r.text);
+  expect(await refusal("cookbook.shopping.needed.v1", { days: 0 })).toContain("from 1 to 31");
+});
+
+describe("on Notes' shelf", () => {
+  const shelf = async (input = {}) => { const r = await run("cookbook.kept.list.v1", input); expect(parseKeptList(JSON.parse(JSON.stringify(r)))).toEqual(r); return r; };
+  const about = async (url: string) => { const r = await run("cookbook.kept.about.v1", { subject: { kind: "page", url } }); expect(parseKeptAbout(JSON.parse(JSON.stringify(r)))).toEqual(r); return r.sections.flatMap((s) => s.items.map((i) => i.title)); };
+  it("lists dishes, the newest first, page by page, and finds them by words", async () => {
+    expect(await shelf()).toEqual({ sources: [{ id: "dishes", label: "Dishes", icon: "book", count: 0 }], items: [], total: 0 });
+    const dal = await add("Dal", ["1 cup red lentils", "1 onion"], { minutes: 30, tags: ["soup"] }); await add("Toast"); await add("X".repeat(120), Array.from({ length: 60 }, (_, i) => `${i + 1} g thing number ${i}`));
+    const first = await shelf({ limit: 2 });
+    expect(first.items.map((i) => i.title.slice(0, 5))).toEqual(["XXXXX", "Toast"]);
+    expect(first).toMatchObject({ total: 3, nextCursor: "2" });
+    expect(await shelf({ limit: 2, cursor: "2" })).toMatchObject({ total: 3, items: [{ id: dal, title: "Dal", snippet: "30 minutes · red lentils, onion", badge: "soup", open: { view: "main", params: { dish: dal } } }] });
+    expect((await shelf({ query: "lentil" })).items.map((i) => i.title)).toEqual(["Dal"]);
+    expect(await shelf({ source: "other" })).toMatchObject({ sources: [{ count: 3 }], items: [] });
+    expect(await refusal("cookbook.kept.list.v1", { limit: 0 })).toContain("limit must be");
+    expect(await refusal("cookbook.kept.list.v1", { cursor: "x" })).toContain("cursor must be");
+  });
+  it("knows which dishes came from a page, also those kept before it wrote that down on the shelf", async () => {
+    const id = await add("Dal", [], { source: "https://www.example.com/dal/?utm_source=x" });
+    await add("Toast", [], { source: "https://example.com/toast" });
+    const now = host.kv.get("shelf") as { rows: Record<string, unknown>[] };
+    host.kv.set("shelf", { v: 1, rows: now.rows.map(({ page: _, ...row }) => row) });
+    expect(await about("https://www.example.com/dal#steps")).toEqual(["Dal"]);
+    await run("cookbook.dish.update.v1", { id, source: null });
+    expect(await about("https://www.example.com/dal")).toEqual([]);
+    expect(await about("https://example.com/toast")).toEqual(["Toast"]);
+    for (const subject of [{ kind: "page", url: "javascript:x" }, { kind: "chat", chatId: "c" }, { kind: "document", path: "a.pdf" }, null]) expect(await host.run(worker, "cookbook.kept.about.v1", { subject })).toEqual({ sections: [] });
+  });
+  it("keeps where a dish came from out of the lists that never said it", async () => {
+    await add("Dal", [], { source: "https://example.com/dal" });
+    expect((await run("cookbook.dishes.search.v1", {})).dishes[0]).not.toHaveProperty("page");
+  });
 });

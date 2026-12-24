@@ -31,7 +31,7 @@ import { setKeepClear } from "../../state/keepClear";
 import { connection } from "../../state/store";
 import { visibleInterval } from "../../state/visibleInterval";
 import { orgName } from "../common/scopes";
-import { cardFor, decideRefusal, detailMasked, requestStainHint, type DecideRefusal } from "../../state/trustModel";
+import { cardFor, decideRefusal, detailMasked, requestStainHint, splitOffers, type DecideRefusal } from "../../state/trustModel";
 import { summaryShown } from "../../state/summaryShown";
 import { stainLabOn } from "../../state/stainLab";
 import { StainHint } from "../common/StainHint";
@@ -42,7 +42,7 @@ import { narrowDecisions } from "../../state/refusalWords";
 import { AppIcon, ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import "../common/techDetails.css";
-import { KIND_META, PASSWORD_NOTE, pendingCountLabel, QUESTION_TEXT_MAX, RISK_META, answerText, buildAnswer, buildLimits, chain, decidable, limitsText, decidedGroups, decisionsFor, routeRequestId, detailView, splitDetailRows, FACET_LABEL, filterRequests, installAsk, morePermissionsLabel, requestChips, rowLead, toggleFacet, type RequestFilter, type RowLead as RowLeadView, looksSecret, mergeRequests, questionOf, questionShown, rowTitle, siteOf, statusPill, taskSite, waiting, type InstallLine, type LimitChoice, decidedByText } from "./logic";
+import { KIND_META, PASSWORD_NOTE, pendingCountLabel, QUESTION_TEXT_MAX, RISK_META, answerText, buildAnswer, buildLimits, chain, decidable, plainRowLabel, limitsText, decidedGroups, decisionsFor, routeRequestId, detailView, splitDetailRows, FACET_LABEL, filterRequests, installAsk, morePermissionsLabel, requestChips, rowLead, toggleFacet, type RequestFilter, type RowLead as RowLeadView, looksSecret, mergeRequests, questionOf, questionShown, rowTitle, siteOf, statusPill, taskSite, waiting, type InstallLine, type LimitChoice, decidedByText } from "./logic";
 
 export function RequestsPage(props: PageProps) {
   const list = useLoad(() => api.requests("all"), [pendingRequests.value]);
@@ -64,7 +64,9 @@ export function RequestsPage(props: PageProps) {
   // none yet, changes nothing.
   const held = useRef<{ read?: ApprovalRequest[]; all: ApprovalRequest[] }>({ all: [] });
   if (list.data && list.data !== held.current.read) {
-    held.current = { read: list.data, all: mergeRequests(held.current.all, list.data, pendingRequests.peek()) };
+    // The shell's own read has every request that waits, the ones past the page's read too: those run out first.
+    const waits = pendingRequests.peek();
+    held.current = { read: list.data, all: mergeRequests([...held.current.all, ...waits], list.data, waits) };
   }
   const all = held.current.all;
   const names = appNames(apps.data);
@@ -95,6 +97,8 @@ export function RequestsPage(props: PageProps) {
   // picked request replaces it with a Back control (B13).
   const box = useRef<HTMLDivElement>(null);
   const narrow = useNarrow(box);
+  // Both columns fit, only just: the list and the labels give way, so what a request asks for is not read a word a line.
+  const tight = useNarrow(box, TIGHT_PX);
   const showList = !narrow || sel === undefined;
   // Nothing in this list and no filter hiding any: the list takes the whole page, rather than stand beside an empty half.
   const bare = !narrow && !!list.data && !current && (tab === "waiting" ? pending.length === 0 : allGroups.length === 0);
@@ -166,7 +170,7 @@ export function RequestsPage(props: PageProps) {
   return (
     <Page>
       <div ref={box} data-narrow={narrow ? "" : undefined} style={{ flex: 1, minHeight: 0, display: "flex" }}>
-        {showList && <div style={{ width: narrow || bare ? "100%" : 360, flex: narrow || bare ? 1 : "none", minWidth: 0, borderRight: narrow || bare ? 0 : "1px solid var(--hair)", display: "flex", flexDirection: "column", minHeight: 0 }}>
+        {showList && <div style={{ width: narrow || bare ? "100%" : tight ? 300 : 360, flex: narrow || bare ? 1 : "none", minWidth: 0, borderRight: narrow || bare ? 0 : "1px solid var(--hair)", display: "flex", flexDirection: "column", minHeight: 0 }}>
           <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", padding: "var(--sp-4) var(--sp-4) var(--sp-25)" }}>
             <h1 class="t-head" style={{ margin: 0 }}>Requests</h1>
             {pending.length > 0 && <span ref={count} style={{ display: "inline-flex" }}><Badge>{pendingCountLabel(pending.length)}<span class="sr-only"> waiting</span></Badge></span>}
@@ -206,7 +210,7 @@ export function RequestsPage(props: PageProps) {
           {narrow && <div ref={backBox} style={{ padding: "var(--sp-3) var(--sp-4) 0" }}><Button icon="left" onClick={() => setSel(undefined)}>Requests</Button></div>}
           <RequestsLeash />
           {current
-            ? <KeyWidth.Provider value={narrow ? 100 : 160}><Detail key={current.id} settle={chosen} follows={next} r={current} names={names} now={now} orgOf={(id) => orgName(tree.data, id.replace(/^org:/, ""))}
+            ? <KeyWidth.Provider value={tight ? 100 : KEY_WIDTH}><Detail key={current.id} settle={chosen} follows={next} r={current} names={names} now={now} orgOf={(id) => orgName(tree.data, id.replace(/^org:/, ""))}
                 onDecided={(msg, action) => { if (action) props.toast(msg, action); else props.toast(msg); answered.current.add(current.id); if (open.current === current.id) { focusFrom.current = current.id; letGo(); } void list.reload(); }} /></KeyWidth.Provider>
             : (tab === "waiting" ? pending.some((r) => !isAnswered(r)) : allGroups.length > 0) && <Settled on={chosen} style={{ paddingTop: "var(--req-empty-top, 58px)" }}><Empty icon="shield" title="Select a request" sub="Pick one on the left to see who is asking and what happens if you allow it." /></Settled>}
         </div>}
@@ -316,18 +320,19 @@ function exactTitle(r: ApprovalRequest): string | undefined {
   if (r.capability) { const t = capabilityInfo(r.capability).title; return t && t !== r.capability ? t : undefined; }
   return r.appId ? appById.value.get(r.appId)?.manifest.actions?.find((a) => a.id === r.action)?.title : undefined;
 }
-const detailRow = ([a, b]: [string, string]): [string, ComponentChildren] => [a, <span class={/^(Input|Arguments)/.test(a) ? "mono" : ""} style={{ fontSize: "var(--fs-sm)" }}>{b}</span>];
+const detailRow = ([a, b]: [string, string], _i: number, rows: [string, string][]): [string, ComponentChildren] => [plainRowLabel(a, rows), <span class={/^(Input|Arguments)/.test(a) ? "mono" : ""} style={{ fontSize: "var(--fs-sm)" }}>{b}</span>];
 
 function Detail({ r, names, now, orgOf, onDecided, settle, follows }: { r: ApprovalRequest; names: Record<string, string>; now: number; orgOf: (id: string) => string | undefined; onDecided: (msg: string, action?: ToastAction) => void; /** Mounted by the person's own choice: settle into place (kit `.mini-settle-sm`), read once as it mounts. */ settle?: boolean; /** Mounted in the place of the request just answered, read once as it mounts. */ follows?: boolean }) {
   const k = KIND_META[r.kind];
   const risk = RISK_META[r.risk];
+  const side = useContext(KeyWidth) < KEY_WIDTH ? "var(--sp-4)" : "var(--sp-6)"; // with little room the three answers still stand on one line
   // Round two hundred and twenty-one: the summary and what the request carries are shown with every card or routing number
   // masked (`summaryShown`, `detailMasked`); the request, its limits and its decision use the request as it is.
   const detailShown = detailMasked(r.detail);
   // An install request that carries its permission lines shows them in the install review's words, in place of the raw rows.
   const ask = installAsk(r.kind, detailShown);
   const dv = detailView(detailShown);
-  const split = splitDetailRows(dv.rows);
+  const split = splitDetailRows(dv.rows, detailShown);
   const plain = split.plain, technical = [...split.technical, ...(dv.tech ?? [])];
   const nodes = chain(r, names, undefined, exactTitle);
   const site = siteOf(r);
@@ -382,13 +387,13 @@ function Detail({ r, names, now, orgOf, onDecided, settle, follows }: { r: Appro
     // Round two hundred and sixty-five: a yes that leaves a line in the Trust ledger offers Open the Trust ledger, at that line,
     // as the approval card's toast does (frame/decidedLedger.ts); nothing is read until it is pressed.
     const ledger = decidedLedgerAction(r.id, d.decision);
-    onDecided(r.kind === "agent_connect" ? (d.decision === "deny" ? `${actorLabel(r.actor, names)} was not connected` : `${actorLabel(r.actor, names)} is connected`) : d.decision === "deny" ? "Denied" : d.decision === "allow_always" ? "Allowed, and a rule was added" : d.decision === "allow_task_site" ? `Allowed on ${taskSite(r)} for this task` : d.decision === "allow_task" ? "Allowed for this task" : d.label === "Fill once" ? "Filled once" : "Allowed once",
+    onDecided(r.kind === "agent_connect" ? (d.decision === "deny" ? `${actorLabel(r.actor, names)} was not connected` : `${actorLabel(r.actor, names)} is connected`) : d.decision === "deny" ? "Denied" : d.decision === "allow_always" ? "Allowed, and a rule was added" : d.decision === "allow_task_site" ? `Allowed on ${taskSite(r)} for this task` : d.decision === "allow_task" ? "Allowed for this task" : "Allowed once",
       ledger && { label: ledger.action, run: ledger.onAction });
   };
 
   return (
     <div class={settleOnMount} style={{ minHeight: "100%", display: "flex", flexDirection: "column" }}>
-      <div style={{ flex: 1, padding: "var(--sp-5) var(--sp-6)", display: "flex", flexDirection: "column", gap: "var(--sp-4)", maxWidth: 860 }}>
+      <div style={{ flex: 1, padding: `var(--sp-5) ${side}`, display: "flex", flexDirection: "column", gap: "var(--sp-4)", maxWidth: 860 }}>
         {/* In a narrow pane the risk and the countdown drop below the title instead of squeezing it to a word a line. */}
         <div class="rq-head" style={{ display: "flex", alignItems: "flex-start", flexWrap: "wrap", gap: "var(--sp-3)" }}>
           <Tile icon={k.icon} size={40} radius={11} color="var(--agent-ink)" bg="var(--wash)" />
@@ -485,13 +490,12 @@ function Detail({ r, names, now, orgOf, onDecided, settle, follows }: { r: Appro
       </div>
 
       {r.status === "pending" && (
-        <div ref={bar} style={{ position: "sticky", bottom: 0, background: "var(--cover)", borderTop: "1px solid var(--hair)", padding: "var(--sp-3) var(--sp-6)", display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-2)" }}>
+        <div ref={bar} style={{ position: "sticky", bottom: 0, background: "var(--cover)", borderTop: "1px solid var(--hair)", padding: `var(--sp-3) ${side}`, display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-2)" }}>
           <span class="muted" style={{ flex: "1 1 220px", fontSize: "var(--fs-sm)", display: "flex", gap: "var(--sp-15)", alignItems: "center" }}><Icon name="shield" size={13} />Mini asks you this, not the app or page.</span>
           {canDecide && r.kind === "question" ? null : canDecide
             ? <div ref={decisionBar} style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", justifyContent: "flex-end", marginLeft: "auto" }}>{(() => {
                 const all = narrowDecisions(decisionsFor(r.kind, r), refused);
-                const main = all.filter((d) => d.decision === "deny" || d.primary || all.length <= 2);
-                const extra = all.filter((d) => !main.includes(d));
+                const { main, more: extra } = splitOffers(all);
                 const shown = moreWays ? [...extra, ...main] : main;
                 return <>
                   {extra.length > 0 && !moreWays && <Button kind="ghost" expanded={false} disabled={act.busy || held(false)} onClick={() => { moreWaysFocus.current = true; setMoreWays(true); }}>More ways to allow</Button>}
@@ -593,19 +597,22 @@ function QuestionForm({ q, busy, waits, cancelWaits, error, onAnswer, onCancel }
 }
 
 export const NARROW_PX = 640;
+/** Under this the list and its request stand side by side with little to spare. */
+const TIGHT_PX = 860;
 /** The room a request's labels take: in a narrow pane 160px left the values beside them a few letters to a line. */
-const KeyWidth = createContext(160);
+const KEY_WIDTH = 160;
+const KeyWidth = createContext(KEY_WIDTH);
 function Facts({ rows }: { rows: [ComponentChildren, ComponentChildren][] }) {
   return <KV keyWidth={useContext(KeyWidth)} rows={rows} />;
 }
 
-/** True while the element is narrower than NARROW_PX. Starts from the window width so the first paint is close. */
-function useNarrow(ref: { current: HTMLElement | null }): boolean {
-  const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && window.innerWidth < NARROW_PX);
+/** True while the element is narrower than `px`. Starts from the window width so the first paint is close. */
+function useNarrow(ref: { current: HTMLElement | null }, px = NARROW_PX): boolean {
+  const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && window.innerWidth < px);
   useEffect(() => {
     const el = ref.current;
     if (!el || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(() => setNarrow(el.clientWidth > 0 && el.clientWidth < NARROW_PX));
+    const ro = new ResizeObserver(() => setNarrow(el.clientWidth > 0 && el.clientWidth < px));
     ro.observe(el);
     return () => ro.disconnect();
   }, []);

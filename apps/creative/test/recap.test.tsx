@@ -4,6 +4,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { boardOf, laneText, recapDay, recapOf, recapText, RULES_ID, voteId, type Card, type Entry, type Item } from "../src/model";
+import { pastedCards } from "../src/CardField";
 
 const fx = vi.hoisted(() => ({ room: undefined as unknown }));
 vi.mock("@mini/sdk", async (original) => {
@@ -71,7 +72,6 @@ describe("recapText", () => {
       "# Offsite ideas", "", "Brainstorm · 16 December 2026 · 4 cards · 6 votes", "",
       "## Ideas", "", "- Hack week (3 votes)", "- Team offsite in Lisbon (1 vote)", "- Quiet Fridays", "",
       "## Shortlist", "", "- Customer day (2 votes)", "",
-      "## Decided", "", "No cards.", "",
     ].join("\n"));
     expect(text).not.toContain("!");
     expect(text).not.toContain("Rico");
@@ -86,9 +86,18 @@ describe("recapText", () => {
     expect(laneText(board, "elsewhere")).toBeNull();
   });
 
+  it("writes actions as tasks that Notes can tick, a meeting's whole Actions lane and cards labelled Action", () => {
+    const meeting = boardOf([card("a", { text: "Book the\nvenue", lane: "actions" }), card("b", { text: "Costs?", lane: "actions", label: "question", at: T0 + 1 }), card("n", { text: "Went well", lane: "notes" }), vote("b")], "meeting", "u1");
+    expect(laneText(meeting, "actions")).toBe("## Actions\n\n- [ ] Question: Costs? (1 vote)\n- [ ] Book the venue\n");
+    expect(laneText(meeting, "notes")).toBe("## Notes\n\n- Went well\n");
+    expect(laneText(boardOf([card("a", { text: "Ship it", label: "action" })], "brainstorm", "u1"), "ideas")).toBe("## Ideas\n\n- [ ] Ship it\n");
+    // Pasted into a lane, the list is the cards' words again.
+    expect(pastedCards(laneText(meeting, "actions")?.split("\n").slice(2).join("\n") ?? "")).toEqual(["Question: Costs? (1 vote)", "Book the venue"]);
+  });
+
   it("still reads well for an empty board", () => {
     const text = recapText("Standup", "meeting", boardOf([], "meeting", "u1"), "");
-    expect(text.split("\n").slice(0, 3)).toEqual(["# Standup", "", "Meeting · No cards"]);
+    expect(text).toBe("# Standup\n\nMeeting · No cards\n");
   });
 
   it("says the day in words", () => {

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, IconButton, Segmented, Select, Table, TextArea, ago, textPx } from "@mini/kit";
+import { Button, Checkbox, Dialog, IconButton, LinkButton, Segmented, Select, Table, TextArea, ago } from "@mini/kit";
 import * as api from "../portal";
-import { Async, CopyButton, EmptyState, MoreMenu, Note, Page, SearchBox, StatusPill, Who, confirmDialog, copyText, run, toast, useBusy, useDebounced, useResource, useWidth, PageHead, type PageHeadMoreItem } from "../kitx";
+import { Async, CopyButton, EmptyState, MoreMenu, Note, Page, SearchBox, StatusPill, Who, confirmDialog, copyText, run, toast, useBusy, useDebounced, useResource, useWidth, PageHead, QuietSelect, type PageHeadMoreItem } from "../kitx";
 import { ORG_ROLES, ROLE_BLURB, ROLE_LABEL, can, roleChangeReview, type OrgRole } from "../perms";
 import { useSession, type Session } from "../session";
 import { bare, fmtDate, inviteWhen, parseEmails, plural, restoreRefusal, workspaceDisplayNames } from "../util";
@@ -228,12 +228,15 @@ export function Members() {
           // Removed people and access reviews open from More; while one is open it shows here, selected, so the person sees where they are.
           ...(tab === "removed" ? [{ value: "removed" as const, label: "Removed" }] : []),
           ...(tab === "reviews" ? [{ value: "reviews" as const, label: width > 0 && width < 420 ? "Reviews" : "Access reviews" }] : [])]} />}
-        {tab === "active" && <>
-          <SearchBox value={q} onInput={setQ} placeholder="Search by name or email" page />
-          <Select ariaLabel="Role" width={160} value={role} options={[{ value: "", label: "All roles" }, ...ORG_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))]} onChange={setRole} />
-        </>}
+        {tab === "active" && <SearchBox value={q} onInput={setQ} placeholder="Search by name or email" page />}
       </div>
-      {tab === "active" && <p class="muted" role="status" style={{ margin: 0, minHeight: "1lh", fontSize: "var(--fs-sm)" }}>{settled && rows.length > 0 ? membersLine(rows.length, { filtered: !!(q.trim() || role), paged: !!nextCursor || cursors.length > 0 }) : ""}</p>}
+      {tab === "active" && <div class="portal-sentence-line">
+        <fieldset class="portal-sentence" aria-label="Which members">
+          <QuietSelect label="Role" value={role} set={role !== ""} words={(name, r) => (r ? `With the role ${name}` : "With any role")} options={[{ value: "", label: "All roles" }, ...ORG_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))]} onChange={setRole} />
+          {role !== "" && <LinkButton tone="muted" onClick={() => setRole("")}>Clear</LinkButton>}
+        </fieldset>
+        <p class="muted" role="status" style={{ margin: 0, minHeight: "1lh", fontSize: "var(--fs-sm)" }}>{settled && rows.length > 0 ? membersLine(rows.length, { filtered: !!(q.trim() || role), paged: !!nextCursor || cursors.length > 0 }) : ""}</p>
+      </div>}
       {tab === "active" && roleHelp && (
         <Arrive><dl class="portal-rolehelp" aria-label="What each role can do">
           {ORG_ROLES.map((r) => <div key={r}><dt>{ROLE_LABEL[r]}</dt><dd>{ROLE_BLURB[r]}</dd></div>)}
@@ -299,10 +302,10 @@ export function Members() {
                   </div>
                 </div>) },
             ] : [
-              { key: "email", title: "Email", render: (i) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{i.email}</b> },
-              { key: "role", title: "Role", width: 110, render: (i) => ROLE_LABEL[i.role as OrgRole] ?? i.role },
-              { key: "state", title: "Status", width: 120, render: (i) => <StatusPill status={i.state ?? "pending"} /> },
-              { key: "dates", title: "Dates", width: 240, render: (i) => <span class="muted">{inviteDates(i)}</span> },
+              { key: "email", title: "Email", render: (i) => <b style={{ fontWeight: "var(--fw-semibold)", whiteSpace: "normal", overflowWrap: "anywhere" }}>{i.email}</b> },
+              { key: "role", title: "Role", width: 90, render: (i) => ROLE_LABEL[i.role as OrgRole] ?? i.role },
+              { key: "state", title: "Status", width: 100, render: (i) => <StatusPill status={i.state ?? "pending"} /> },
+              { key: "dates", title: "Dates", width: 170, render: (i) => <span class="muted" style={{ whiteSpace: "normal" }}>{inviteDates(i)}</span> },
               { key: "act", title: <span class="sr-only">Actions</span>, width: 90, align: "right", render: revokeButton },
             ]} /></TableRows>
           )}
@@ -705,7 +708,7 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
             <div style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{email}</div>
             {c?.url && <CodeRow label="Invite link" value={c.url} />}
             {c?.token && <CodeRow label="Invite code" value={c.token} />}
-            {!c?.token && <div class="muted" style={{ fontSize: textPx(12.5) }}>
+            {!c?.token && <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>
               {entry.replacementFor ? "Replacement not confirmed." : status === "pending" ? "Invitation exists, but its original code cannot be shown again."
                 : status === "accepted" ? "This teammate already accepted." : status === "revoked" || status === "expired" ? `This invitation is ${status}.`
                 : "Creation not confirmed."}
@@ -806,10 +809,10 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
       </div>
       <div>
         <div class="lbl">Workspaces</div>
-        {wsRes.loading && !wsRes.data ? <div class="muted" style={{ fontSize: textPx(12.5) }}>Loading workspaces…</div> : wsFailure ? <div>
+        {wsRes.loading && !wsRes.data ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>Loading workspaces…</div> : wsFailure ? <div>
           <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{plainReason(wsFailure)}</div>
           <Button size="sm" disabled={busy} onClick={retryWorkspaces}>Retry workspaces</Button>
-        </div> : wsList.length === 0 ? <div class="muted" style={{ fontSize: textPx(12.5) }}>No workspaces yet. They join the organisation only.</div> : (
+        </div> : wsList.length === 0 ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>No workspaces yet. They join the organisation only.</div> : (
           <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2) 18px" }}>{wsList.map((w) => <Checkbox key={w.id} disabled={busy} checked={wsIds.includes(bare(w.id))} label={labelsById.get(bare(w.id)) ?? w.name} onChange={(on) => selectAccess("wsIds", bare(w.id), on)} />)}</div>
         )}
       </div>

@@ -17,7 +17,7 @@ export function SignoffList({ signs }: { signs: SharedSigns }) {
   const [writing, setWriting] = useState<Writing | null>(null), [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const [problem, setProblem] = useState<string | null>(null), [undo, setUndo] = useState<{ id: string; title: string } | null>(null);
   const [showRemoved, setShowRemoved] = useState(false), [heard, setHeard] = useState("");
-  const root = useRef<HTMLDivElement>(null), list = useRef<HTMLUListElement>(null), busy = useRef(new Set<string>()), composing = useRef(false);
+  const root = useRef<HTMLDivElement>(null), list = useRef<HTMLUListElement>(null), busy = useRef(new Map<string, Promise<string | null>>()), saving = useRef(false), composing = useRef(false);
   const { focus, focusOn } = useFocusNext(root);
   useListMotion(list, lines.map(l => l.id));
   const latest = useRef(lines);
@@ -42,9 +42,10 @@ export function SignoffList({ signs }: { signs: SharedSigns }) {
 
   const act = async (id: string, go: () => Promise<string | null>): Promise<boolean> => {
     if (busy.current.has(id)) return false;
-    busy.current.add(id);
     setProblem(null); setHeard("");
-    const failed = await go().finally(() => busy.current.delete(id));
+    const going = go().finally(() => busy.current.delete(id));
+    busy.current.set(id, going);
+    const failed = await going;
     if (failed) { focus.current = null; setProblem(failed); }
     return !failed;
   };
@@ -56,10 +57,14 @@ export function SignoffList({ signs }: { signs: SharedSigns }) {
   };
   const stop = (id: string) => { focusOn(`${row(id)} .sign-more button`, true); setWriting(null); };
   const save = async (l: Line) => {
-    if (!writing || composing.current || (writing.what === "words" && !writing.text.trim())) return;
+    if (!writing || saving.current || composing.current || (writing.what === "words" && !writing.text.trim())) return;
     const { what, text, seq } = writing;
     if (what === "words" && text.trim() === l.title) { stop(l.id); return; }
-    if (await act(l.id, () => what === "words" ? signs.rename({ id: l.id, seq }, text) : signs.say(l, "not_ready", text))) stop(l.id);
+    // What was pressed on this line just before is still on its way: written words wait for it, they are never dropped.
+    saving.current = true;
+    await busy.current.get(l.id)?.catch(() => {});
+    const saved = await act(l.id, () => what === "words" ? signs.rename({ id: l.id, seq }, text) : signs.say(l, "not_ready", text)).finally(() => { saving.current = false; });
+    if (saved) stop(l.id);
     // Read again before trying once more: from here on it is the line as it now reads.
     else setWriting(w => w && { ...w, seq: latest.current.find(x => x.id === l.id)?.seq ?? w.seq });
   };

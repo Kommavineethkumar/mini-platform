@@ -1,0 +1,686 @@
+// The team's reading list, from the menu to the shared room and back: what is sent and what never is, the line a teammate's page
+// carries, reading, removing, and the page being named to the team only while the person discusses it.
+import { readFileSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { capabilitiesFor, type CollabEntry, type CollabRole, type CollabScope } from "@mini/types";
+import { NO_SHARED_INFO, type SharedInfo } from "@mini/types/sharedItem";
+
+const posted: Record<string, unknown>[] = [];
+vi.mock("./shell", async (orig) => ({ ...(await orig<typeof import("./shell")>()), postShell: (m: Record<string, unknown>) => { posted.push(m); } }));
+/** Where a press took the page: the words are looked for by passageOpen.ts, which has tests of its own. */
+const went = vi.fn(async (_tab: string, _quote: string) => "found");
+vi.mock("./passageOpen", () => ({ showPassage: went }));
+vi.mock("./mini", async (orig) => ({ ...(await orig<typeof import("./mini")>()), standalone: false }));
+
+import "./ui/TeamPageDialog";
+import "./ui/TeamPassageDialog";
+import "./ui/TeamLinkDialog";
+import "./ui/TeamSiteDialog";
+import "./ui/TeamSiteNote";
+import { Main } from "./ui/Main";
+import { ready as init, mini } from "./mini";
+import { activeTab, boot, dispatch, tabs } from "./state";
+import { owners } from "./pages";
+import { teamPagesProblem, type TeamEntry } from "./core/teamPages";
+import { teamPassageProblem, type TeamPassage } from "./core/teamPassages";
+import { teamSiteProblem, type TeamSiteNote } from "./core/teamSites";
+import { teamLinkProblem, type TeamLink } from "./core/teamLinks";
+import { REFUSED, laterSide, openTeamPages, teamPages, teamPagesStatus } from "./teamPages";
+import { askTeamPassage } from "./teamPassages";
+import { PageActions } from "./ui/PageActions";
+
+const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
+const need = <T>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`Expected ${what} to exist.`); return v; };
+type Handler = Parameters<typeof mini.handle>[1];
+const handlers = new Map<string, Handler>();
+const originalUi = mini.ui;
+let root: HTMLElement;
+let spies: { mockRestore(): void }[] = [];
+let toast: ReturnType<typeof vi.fn>;
+
+/** The team's room on the Portal: it says who wrote each entry, whatever the entry itself says. */
+type Held = TeamEntry | TeamPassage | TeamSiteNote | TeamLink;
+let entries: Map<string, CollabEntry<Held>>;
+let listeners: Set<() => void>;
+let seq = 0, offline = false;
+let scope: CollabScope, scopeListeners: Set<(s: CollabScope) => void>;
+const people = { asha: { id: "u_asha", name: "Asha" }, ben: { id: "u_ben", name: "Ben" } };
+const scopeOf = (role: CollabRole = "member", over: Partial<CollabScope> = {}): CollabScope => ({ kind: "workspace", key: "w:acc/org/ws", workspaceId: "ws", label: { workspace: "Harbour" }, role, capabilities: capabilitiesFor(role, "workspace"), self: people.asha, ...over });
+const personal: CollabScope = { kind: "personal", key: "p:local", workspaceId: "local", label: { workspace: "Personal" }, role: "owner", capabilities: capabilitiesFor("owner", "personal") };
+const write = (by: string, id: string, value: Held) => { entries.set(id, { id, value: structuredClone(value), by, seq: ++seq, at: seq }); for (const l of [...listeners]) l(); };
+const collab = {
+  scope: () => scope,
+  onScope: (cb: (s: CollabScope) => void) => { scopeListeners.add(cb); return () => { scopeListeners.delete(cb); }; },
+  room: vi.fn(async () => {
+    const at = scope;
+    const guard = (id: string, value?: Held) => {
+      if (offline) throw Object.assign(new Error("offline"), { collabCode: "collab_offline" });
+      const passage = value && teamPassageProblem(id, value), known = passage === undefined ? value && (id.startsWith("l:") ? teamLinkProblem(id, value) : teamSiteProblem(id, value)) : passage, problem = known === undefined ? value && teamPagesProblem(id, value) : known;
+      if (problem) throw new Error(problem);
+    };
+    return {
+      scope: at, readOnly: !at.capabilities.canWrite, status: "live",
+      get: (id: string) => entries.get(id), entries: () => [...entries.values()],
+      update: async (id: string, value: Held) => { guard(id, value); write(need(at.self).id, id, value); },
+      remove: async (id: string) => { guard(id); entries.delete(id); for (const l of [...listeners]) l(); },
+      batch: async (ops: ({ op: "del"; id: string } | { op: "set"; id: string; value: Held })[]) => { for (const o of ops) { guard(o.id, "value" in o ? o.value : undefined); if ("value" in o) write(need(at.self).id, o.id, o.value); else entries.delete(o.id); } for (const l of [...listeners]) l(); },
+      subscribe: (ev: string, cb: () => void) => { if (ev === "change") listeners.add(cb); return () => { listeners.delete(cb); }; },
+      close: () => {},
+    };
+  }),
+};
+let info: SharedInfo, infoListeners: Set<(i: SharedInfo) => void>, link: ((key: string) => unknown) | undefined;
+let shown: { key: string; title: string } | null;
+const names: string[] = [];
+const shared = {
+  show: (item: typeof shown) => { if (JSON.stringify(item) !== JSON.stringify(shown)) { shown = item; if (item) names.push(item.title); info = item ? { ...NO_SHARED_INFO, available: true } : NO_SHARED_INFO; queueMicrotask(() => { for (const l of [...infoListeners]) l(info); }); } },
+  onOpen: (fn: (key: string) => unknown) => { link = fn; return () => { link = undefined; }; },
+  discuss: vi.fn(), handOver: vi.fn(), info: () => info,
+  onInfo: (cb: (i: SharedInfo) => void) => { infoListeners.add(cb); cb(info); return () => { infoListeners.delete(cb); }; },
+};
+const install = (key: string, value: unknown) => Object.defineProperty(mini, key, { value, configurable: true });
+
+const bens = (over: object = {}): TeamEntry => ({ v: 1, url: "https://tides.example/tables", title: "Tide tables", why: "For the Friday sailing", at: Date.now() - 1_000, by: people.ben, ...over });
+const open = (id: string, extra: Record<string, unknown> = {}) => act(async () => { await dispatch({ type: "open", id, url: `https://${id}.example/story`, title: `Story ${id}`, now: Date.now(), ...extra } as Parameters<typeof dispatch>[0]); await wait(); });
+const item = async (id: string) => { await act(async () => { await need(handlers.get("toolbar.item"), "the band's handler")({ id } as never, {} as never); await wait(); }); };
+const menuRow = () => (need([...posted].reverse().find((x) => x.type === "toolbar.state" && x.state), "a toolbar state").state as { menu: { id: string }[] }).menu.find((e) => e.id === "menu:teamPage");
+const dialog = () => document.querySelector<HTMLElement>('[role="dialog"], [role="alertdialog"]');
+const button = (label: string, within: ParentNode = document) => need([...within.querySelectorAll<HTMLButtonElement>('button, [role="menuitem"]')].find((b) => b.getAttribute("aria-label") === label || b.textContent?.trim() === label), label);
+const press = async (label: string, within?: ParentNode) => { await act(async () => { const b = button(label, within); b.focus(); b.click(); await wait(); }); };
+const type = async (el: HTMLInputElement | HTMLTextAreaElement | null, text: string) => { await act(async () => { const e = need(el); e.value = text; e.dispatchEvent(new Event("input", { bubbles: true })); await wait(10); }); };
+const note = () => root.querySelector<HTMLElement>(".tp-note");
+const inRoom = () => [...entries.values()].map((e) => e.value);
+const toScope = async (s: CollabScope) => { await act(async () => { scope = s; for (const l of [...scopeListeners]) l(s); await wait(); }); };
+
+beforeEach(async () => {
+  posted.length = 0; names.length = 0; handlers.clear(); entries = new Map(); listeners = new Set(); scopeListeners = new Set(); infoListeners = new Set();
+  scope = scopeOf(); info = NO_SHARED_INFO; shown = null; link = undefined; offline = false; laterSide.value = "mine"; collab.room.mockClear(); shared.discuss.mockClear(); shared.handOver.mockClear();
+  install("collab", collab); install("shared", shared);
+  await init(); await boot({ wipePrivate: false });
+  await dispatch(...tabs.peek().tabs.map((t) => ({ type: "close", id: t.id }) as const));
+  owners.value = {};
+  toast = vi.fn();
+  const handle = mini.handle.bind(mini);
+  spies = [vi.spyOn(mini, "handle").mockImplementation((name: string, fn: Handler) => { handlers.set(name, fn); return handle(name, fn); })];
+  Object.defineProperty(mini, "ui", { value: new Proxy(originalUi, { get: (t, f) => (f === "toast" || f === "toastError" ? toast : Reflect.get(t, f)) }) });
+  root = document.body.appendChild(document.createElement("div"));
+  await act(async () => { render(h(Main, {}), root); await wait(); });
+  await open("a");
+});
+afterEach(() => { render(null, root); root.remove(); for (const s of spies) s.mockRestore(); Object.defineProperty(mini, "ui", { value: originalUi }); document.body.innerHTML = ""; });
+
+describe("adding a page", () => {
+  it("shows what the team gets, sends nothing until Add, and then sends that", async () => {
+    await open("s", { url: "https://me:pw@s.example/plan?id=7&access_token=abc", title: "The plan" });
+    await item("menu:teamPage");
+    const d = need(dialog());
+    expect(d.textContent).toContain("Everyone in Harbour sees this.");
+    expect(d.textContent).toContain("https://s.example/plan?id=7");
+    expect(d.textContent).not.toContain("abc");
+    expect(d.textContent).toContain("Sign-in details were taken out of this address");
+    expect(document.activeElement?.tagName).toBe("TEXTAREA");
+    expect(entries.size).toBe(0);
+    await type(d.querySelector("textarea"), " Read this \n before Friday ");
+    await press("Add", d);
+    expect(inRoom()).toEqual([{ v: 1, url: "https://s.example/plan?id=7", title: "The plan", why: "Read this before Friday", at: expect.any(Number), by: people.asha }]);
+    expect(dialog()).toBeNull();
+    expect(toast).toHaveBeenLastCalledWith("Added to the team reading list.");
+    expect(note()).toBeNull();
+    expect(names).toEqual([]);
+  });
+
+  it("sends nothing when the person cancels", async () => {
+    await item("menu:teamPage");
+    await press("Cancel", need(dialog()));
+    expect(entries.size).toBe(0);
+  });
+
+  it("keeps what was typed when it did not go, and says so", async () => {
+    await item("menu:teamPage");
+    offline = true;
+    await type(need(dialog()).querySelector("textarea"), "Worth it");
+    await press("Add", need(dialog()));
+    expect(need(dialog()).textContent).toContain("That page was not added. Check your connection, then try again.");
+    expect(need(dialog()).querySelector("textarea")?.value).toBe("Worth it");
+  });
+
+  it("is not offered for a private tab, an agent's tab or a page that is not on the web, and refuses them in words", async () => {
+    expect(menuRow()).toBeDefined();
+    for (const [id, extra] of [["p", { private: true }], ["g", { agent: true }], ["h", { url: "mini://history" }], ["l", { url: "http://localhost:5173/" }]] as const) {
+      await open(id, extra);
+      expect(menuRow(), id).toBeUndefined();
+    }
+    await act(async () => { await dispatch({ type: "activate", id: "p", now: Date.now() }); await wait(); });
+    await item("menu:teamPage");
+    expect(dialog()).toBeNull();
+    expect(toast).toHaveBeenLastCalledWith(REFUSED.private);
+    expect(entries.size).toBe(0);
+  });
+
+  it("is not there in a personal workspace, or for somebody who may only look", async () => {
+    await toScope(personal);
+    expect(teamPagesStatus.value).toBe("none");
+    expect(menuRow()).toBeUndefined();
+    await toScope(scopeOf("viewer"));
+    expect(teamPagesStatus.value).toBe("ready");
+    expect(menuRow()).toBeUndefined();
+  });
+
+  it("says who added a page that is there already, in place of adding it twice", async () => {
+    write("u_ben", "p:tide", bens());
+    await open("t", { url: "https://www.tides.example/tables/" });
+    await item("menu:teamPage");
+    const d = need(dialog());
+    expect(d.textContent).toContain("Already on the team reading list");
+    expect(d.textContent).toContain("For the Friday sailing");
+    expect(d.textContent).toContain("Added by Ben, today");
+    await press("Close", d);
+    expect(entries.size).toBe(1);
+  });
+});
+
+describe("a page a teammate added", () => {
+  beforeEach(async () => { await act(async () => { write("u_ben", "p:tide", bens()); await wait(); }); });
+
+  it("carries their words until it is marked as read, and tells nobody it is open", async () => {
+    await open("t", { url: "https://tides.example/tables?utm=1" });
+    expect(note()).toBeNull();
+    await open("u", { url: "https://tides.example/tables" });
+    expect(note()?.textContent).toContain("Ben: For the Friday sailing");
+    expect(entries.size).toBe(1);
+    expect(names).toEqual([]);
+    await press("Mark as read", need(note()));
+    expect(note()).toBeNull();
+    expect(entries.get("r:u_asha")?.value).toEqual({ v: 1, read: ["p:tide"], by: people.asha });
+  });
+
+  it("shows no line in a private tab, and none again once it was put away", async () => {
+    await open("p", { url: "https://tides.example/tables", private: true });
+    expect(note()).toBeNull();
+    await open("u", { url: "https://tides.example/tables" });
+    await press("Hide this note");
+    expect(note()).toBeNull();
+    expect(entries.size).toBe(1);
+  });
+
+  it("is named to the team from pressing Discuss until the person leaves the page", async () => {
+    await open("u", { url: "https://tides.example/tables" });
+    await press("Discuss", need(note()));
+    expect(shown).toEqual({ key: "p:tide", title: "Tide tables" });
+    expect(shared.discuss).toHaveBeenCalledTimes(1);
+    await act(async () => { await dispatch({ type: "update", id: "u", patch: { url: "https://secret.example/" } }); await wait(); });
+    expect(shown).toBeNull();
+    // Coming back is not discussing it again.
+    await act(async () => { await dispatch({ type: "update", id: "u", patch: { url: "https://tides.example/tables" } }); await wait(); });
+    expect(shown).toBeNull();
+    expect(names).toEqual(["Tide tables"]);
+  });
+
+  it("is sent to a teammate from the menu: straight from the list, and through the dialog when it is not on it", async () => {
+    await open("u", { url: "https://tides.example/tables" });
+    await item("menu:sendPage");
+    expect(dialog()).toBeNull();
+    expect(shown).toEqual({ key: "p:tide", title: "Tide tables" });
+    expect(shared.handOver).toHaveBeenCalledTimes(1);
+    expect(shared.discuss).not.toHaveBeenCalled();
+
+    await open("n", { url: "https://names.example/list?token=abc", title: "Names we like" });
+    expect(shown).toBeNull();
+    await item("menu:sendPage");
+    // Nothing has gone yet, and the dialog says that everyone will see it.
+    expect(entries.size).toBe(1);
+    expect(dialog()?.textContent).toContain("which everyone in");
+    await press("Add and pick who", need(dialog()));
+    expect(dialog()).toBeNull();
+    expect(entries.size).toBe(2);
+    expect(shown).toMatchObject({ title: "Names we like" });
+    expect(JSON.stringify(inRoom())).not.toContain("abc");
+    expect(shared.handOver).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not ask who to send to when the page did not go on the list", async () => {
+    await open("n", { url: "https://names.example/list", title: "Names we like" });
+    await item("menu:sendPage");
+    offline = true;
+    await press("Add and pick who", need(dialog()));
+    expect(dialog()?.textContent).toContain("That page was not added.");
+    expect(shared.handOver).not.toHaveBeenCalled();
+    expect(shown).toBeNull();
+  });
+
+  it("opens from a teammate's link in a tab of its own, and says when it is gone", async () => {
+    await act(async () => { link?.("p:tide"); await wait(); });
+    expect(activeTab.value?.url).toBe("https://tides.example/tables");
+    expect(shown).toEqual({ key: "p:tide", title: "Tide tables" });
+    const before = tabs.value.tabs.length;
+    await act(async () => { link?.("p:none"); await wait(); });
+    expect(tabs.value.tabs).toHaveLength(before);
+    expect(toast).toHaveBeenLastCalledWith("That page is no longer on the team reading list.");
+  });
+
+  it("keeps a link that comes before the list is open", async () => {
+    await toScope(personal);
+    await act(async () => { link?.("p:tide"); await wait(); });
+    expect(shown).toBeNull();
+    await toScope(scopeOf());
+    expect(activeTab.value?.url).toBe("https://tides.example/tables");
+  });
+});
+
+describe("the list", () => {
+  const show = async () => { await open("l", { url: "mini://readlater" }); await press("Team"); };
+  const rows = () => [...root.querySelectorAll(".tp-row")].map((el) => el.querySelector(".lnk")?.textContent);
+
+  it("sits beside the person's own list only where there is a team", async () => {
+    await open("l", { url: "mini://readlater" });
+    expect([...root.querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual(["Mine", "Team"]);
+    await press("Team");
+    expect(root.textContent).toContain("Nothing for the team to read yet");
+    await toScope(personal);
+    expect(root.querySelector('[role="tablist"]')).toBeNull();
+    expect(root.textContent).toContain("Nothing to read later yet");
+  });
+
+  it("says who added each page, when, why and who has read it", async () => {
+    write("u_ben", "p:tide", bens());
+    write("u_ben", "p:mast", bens({ url: "https://masts.example/", title: "Masts", why: undefined, at: Date.now() }));
+    write("u_cleo", "r:u_cleo", { v: 1, read: ["p:tide"], by: { id: "u_cleo", name: "Cleo" } });
+    await show();
+    expect(rows()).toEqual(["New: MastsBen, today · masts.example", "New: Tide tablesFor the Friday sailingBen, today · tides.example · Read by Cleo"]);
+    await press("Mark as read: Tide tables");
+    expect(teamPages.value.map((r) => r.read)).toEqual([false, true]);
+    await press("Undo");
+    expect(teamPages.value.map((r) => r.read)).toEqual([false, false]);
+  });
+
+  it("takes the person's own page back with an Undo, and asks before removing somebody else's", async () => {
+    write("u_asha", "p:mine", bens({ url: "https://mine.example/", title: "Mine", by: people.asha }));
+    write("u_ben", "p:tide", bens({ at: 5 }));
+    await show();
+    await press("More for Mine"); await press("Remove for everyone");
+    expect([...entries.keys()]).toEqual(["p:tide"]);
+    await press("Undo");
+    expect(entries.get("p:mine")?.value).toMatchObject({ title: "Mine", by: people.asha });
+    await press("More for Tide tables"); await press("Remove for everyone…");
+    expect(need(dialog()).textContent).toContain("Ben added “Tide tables”.");
+    await press("Keep it", need(dialog()));
+    expect(entries.has("p:tide")).toBe(true);
+    await press("More for Tide tables"); await press("Remove for everyone…"); await press("Remove", need(dialog()));
+    expect(entries.has("p:tide")).toBe(false);
+  });
+
+  it("goes for good when two people had added it at the same moment", async () => {
+    write("u_asha", "p:mine", bens({ at: 4, by: people.asha }));
+    write("u_ben", "p:tide", bens({ at: 5 }));
+    write("u_ben", "p:rest", bens({ at: 6, url: "https://rest.example/", title: "Rest" }));
+    await show();
+    await press("More for Tide tables"); await press("Remove for everyone");
+    expect([...entries.keys()]).toEqual(["p:rest"]);
+  });
+  it("lets the person change their own title and reason", async () => {
+    write("u_asha", "p:mine", bens({ url: "https://mine.example/", title: "Mine", by: people.asha }));
+    await show();
+    await press("More for Mine"); await press("Edit title and note…");
+    await type(need(dialog()).querySelector("textarea"), "Newer reason");
+    await press("Save", need(dialog()));
+    expect(entries.get("p:mine")?.value).toMatchObject({ title: "Mine", why: "Newer reason" });
+  });
+
+  it("gives a viewer the list and no way to change it", async () => {
+    write("u_ben", "p:tide", bens());
+    await toScope(personal); await toScope(scopeOf("viewer"));
+    await show();
+    expect(rows()).toEqual(["Tide tablesFor the Friday sailingBen, today · tides.example"]);
+    expect(root.textContent).not.toContain("Mark as read");
+    await press("More for Tide tables");
+    expect([...document.querySelectorAll('[role="menuitem"]')].map((el) => el.textContent?.trim())).not.toContain("Remove for everyone…");
+  });
+
+  it("says so when it cannot open, and opens on Try again", async () => {
+    collab.room.mockRejectedValueOnce(new Error("no"));
+    await act(async () => { await openTeamPages(); });
+    await show();
+    expect(root.textContent).toContain("Couldn’t open the team’s reading list.");
+    await press("Try again");
+    expect(teamPagesStatus.value).toBe("ready");
+  });
+
+  it("is told of on the new tab page while something on it is new", async () => {
+    write("u_ben", "p:tide", bens());
+    await open("n", { url: "mini://newtab" });
+    await press("1 new page on the team reading list");
+    expect(activeTab.value?.url).toBe("mini://readlater");
+    expect(laterSide.value).toBe("team");
+  });
+});
+
+describe("a passage on a page", () => {
+  const words = "High water is at noon on Friday";
+  const bensWords = (over: object = {}): TeamPassage => ({ v: 1, quote: words, say: "Leave by ten", at: Date.now(), by: people.ben, ...over });
+  const mark = async (id: string, text = words) => { await act(async () => { await askTeamPassage(id, text); await wait(); }); };
+  // What was seen stays known from one test to the next, so each test has passages of its own.
+  beforeEach(() => { went.mockClear(); });
+
+  it("shows the words and the address, sends nothing until Point out, and puts the page on the list with them", async () => {
+    await open("s", { url: "https://s.example/plan?access_token=abc", title: "The plan" });
+    await mark("s", ` High water\n is at noon on Friday `);
+    const d = need(dialog());
+    expect(d.querySelector("blockquote")?.textContent).toBe(words);
+    for (const x of ["Everyone in Harbour sees this.", "https://s.example/plan", "This page goes on the team reading list with it.", "Sign-in details were taken out of this address"]) expect(d.textContent).toContain(x);
+    expect(d.textContent).not.toContain("abc");
+    expect(document.activeElement?.tagName).toBe("TEXTAREA");
+    expect(entries.size).toBe(0);
+    await type(d.querySelector("textarea"), "Leave by ten");
+    await press("Point out", d);
+    expect(inRoom()).toEqual([
+      { v: 1, url: "https://s.example/plan", title: "The plan", at: expect.any(Number), by: people.asha },
+      { v: 1, quote: words, say: "Leave by ten", at: expect.any(Number), by: people.asha },
+    ]);
+    expect(dialog()).toBeNull();
+    expect(toast).toHaveBeenLastCalledWith("Pointed out to the team.");
+    expect(note()).toBeNull();
+    expect(names).toEqual([]);
+  });
+
+  it("goes on a page that is listed already, and keeps what was typed when it did not go", async () => {
+    write("u_ben", "p:tide", bens());
+    await open("t", { url: "https://tides.example/tables" });
+    await mark("t");
+    expect(need(dialog()).textContent).not.toContain("goes on the team reading list with it");
+    offline = true;
+    await type(need(dialog()).querySelector("textarea"), "Leave by ten");
+    await press("Point out", need(dialog()));
+    expect(need(dialog()).textContent).toContain("That passage was not shared. Check your connection, then try again.");
+    expect(need(dialog()).querySelector("textarea")?.value).toBe("Leave by ten");
+    offline = false;
+    await press("Point out", need(dialog()));
+    expect([...entries.keys()].filter((id) => id.startsWith("p:"))).toEqual(["p:tide"]);
+    expect([...entries.keys()].at(-1)).toMatch(/^q:tide:/);
+  });
+
+  it("is never offered or taken from a private tab, an agent's tab or a page that is not on the web", async () => {
+    const box = document.body.appendChild(document.createElement("div"));
+    const offered = async (tabId: string) => { await act(async () => { render(h(PageActions, { tabId, selection: words, onDone: () => {} }), box); await wait(); }); return !!box.textContent?.includes("Point this out to the team…"); };
+    expect(await offered("a")).toBe(true);
+    for (const [id, extra] of [["p", { private: true }], ["g", { agent: true }], ["l", { url: "http://localhost:5173/" }]] as const) {
+      await open(id, extra);
+      expect(await offered(id), id).toBe(false);
+      await mark(id);
+      expect(dialog(), id).toBeNull();
+    }
+    await toScope(personal); await toScope(scopeOf("viewer"));
+    expect(await offered("a")).toBe(false);
+    render(null, box); box.remove();
+    await mark("a", " ");
+    expect(dialog()).toBeNull();
+    expect(entries.size).toBe(0);
+  });
+
+  it("stands in the line over the page after why the page is there, one at a time, with the way to each", async () => {
+    write("u_ben", "p:tide", bens());
+    write("u_ben", "q:tide:one1", bensWords({ at: 10 })); write("u_ben", "q:tide:two2", bensWords({ quote: "Low water at six", say: undefined, at: 20 }));
+    await open("u", { url: "https://tides.example/tables" });
+    expect(note()?.textContent).toContain("Ben: For the Friday sailing");
+    expect(note()?.textContent).toContain("1 of 3");
+    await press("Next", need(note()));
+    expect(note()?.textContent).toContain(`Ben: Leave by ten ${words}`);
+    expect(went).toHaveBeenLastCalledWith("u", words);
+    expect(note()?.textContent).toContain("2 of 3");
+    await press("Next", need(note()));
+    expect(note()?.textContent).toContain("Ben points out Low water at six");
+    await press("Show the passage on the page");
+    expect(went).toHaveBeenLastCalledWith("u", "Low water at six");
+    expect(note()?.textContent).toContain("3 of 3");
+    await press("Next", need(note()));
+    expect(note()?.textContent).toContain("For the Friday sailing");
+    // Reading is said of the page; that a passage was looked at stays here.
+    await press("Mark as read", need(note()));
+    expect(note()).toBeNull();
+    expect(entries.get("r:u_asha")?.value).toEqual({ v: 1, read: ["p:tide"], by: people.asha });
+    expect(entries.size).toBe(4);
+    expect(names).toEqual([]);
+  });
+
+  it("brings the line back over a page that was read, and to its own page, until it is dealt with", async () => {
+    write("u_asha", "p:mine", bens({ url: "https://mine.example/", title: "Mine", by: people.asha }));
+    await open("m", { url: "https://mine.example/" });
+    expect(note()).toBeNull();
+    await act(async () => { write("u_ben", "q:mine:one1", bensWords()); await wait(); });
+    expect(note()?.textContent).toContain(`Ben: Leave by ten ${words}`);
+    const before = entries.size;
+    await press("Hide this note");
+    expect(note()).toBeNull();
+    expect(entries.size).toBe(before);
+    expect(await mini.kv.get("browser.teamPassagesSeen")).toContain("q:mine:one1");
+    await act(async () => { write("u_ben", "q:mine:two2", bensWords({ say: undefined })); await wait(); });
+    expect(note()?.textContent).toContain(`Ben points out ${words}`);
+  });
+
+  it("is listed under its page, opens the page at the words, and is new until it is read", async () => {
+    write("u_ben", "p:tide", bens({ at: 5 })); write("u_asha", "r:u_asha", { v: 1, read: ["p:tide"], by: people.asha });
+    for (const [id, at] of [["one1", 10], ["two2", 20], ["three", 30]] as const) write("u_ben", `q:tide:l${id}`, bensWords({ quote: `Words ${id}`, at }));
+    write("u_asha", "q:tide:mine", bensWords({ quote: "My words", say: undefined, at: 40, by: people.asha }));
+    await open("n", { url: "mini://newtab" });
+    await press("3 new passages on the team reading list");
+    expect(root.querySelector(".tp-row .lnk")?.textContent).toMatch(/^New: Tide tables/);
+    const list = () => [...root.querySelectorAll(".tq-lnk")].map((x) => x.textContent);
+    expect(list()).toEqual(["Words one1Ben: Leave by ten", "Words two2Ben: Leave by ten"]);
+    await press("Show 2 more");
+    expect(list().at(-1)).toBe("My wordsYou");
+    expect(document.activeElement?.className).toBe("tq-lnk");
+    await press("Remove “My words” for everyone");
+    expect(entries.has("q:tide:mine")).toBe(false);
+    await press("Mark as read: Tide tables");
+    expect(root.querySelector(".tp-row .lnk")?.textContent).toMatch(/^Tide tables/);
+    await press("Undo");
+    expect(root.querySelector(".tp-row .lnk")?.textContent).toMatch(/^New: Tide tables/);
+    await press("Words two2Ben: Leave by ten");
+    expect(activeTab.value?.url).toBe("https://tides.example/tables");
+    expect(went).toHaveBeenLastCalledWith(activeTab.value?.id, "Words two2");
+    expect(note()?.textContent).toContain("Ben: Leave by ten Words two2");
+    // Going to it does not name the page to the team.
+    expect(names).toEqual([]);
+  });
+
+  it("is told of by name on the new tab page when it is the only news", async () => {
+    write("u_asha", "p:mine", bens({ url: "https://mine.example/", title: "Mine", by: people.asha }));
+    write("u_ben", "q:mine:named", bensWords());
+    await open("n", { url: "mini://newtab" });
+    expect(root.textContent).toContain("Ben points out a passage in “Mine”");
+  });
+});
+
+it("no agent action reads or writes the list", () => {
+  const manifest = readFileSync("manifest.json", "utf8");
+  expect(manifest).not.toMatch(/team reading list|teamPages/i);
+});
+
+describe("a note on a whole site", () => {
+  const bensNote = (over: object = {}): TeamSiteNote => ({ v: 1, site: "https://a.example", text: "Resets every night at 2", at: Date.now() - 1_000, by: people.ben, ...over });
+  const add = (id: string, over: object = {}) => act(async () => { write("u_ben", id, bensNote(over)); await wait(); });
+
+  it("sends the site and the words, and nothing of the page it was written on", async () => {
+    await open("s", { url: "https://s.example/orders/77?access_token=abc", title: "Order 77" });
+    await item("menu:siteNote");
+    const d = need(dialog());
+    expect(d.textContent).toContain("Everyone in Harbour sees it when they open s.example.");
+    expect(d.textContent).not.toMatch(/77|abc/);
+    expect(document.activeElement?.tagName).toBe("TEXTAREA");
+    expect(button("Add", d).disabled).toBe(true);
+    await type(d.querySelector("textarea"), " Ask Priya \n before you change prices ");
+    await press("Add", d);
+    expect(inRoom()).toEqual([{ v: 1, site: "https://s.example", text: "Ask Priya before you change prices", at: expect.any(Number), by: people.asha }]);
+    expect(toast).toHaveBeenLastCalledWith("Teammates see it when they open s.example.");
+    expect(note()).toBeNull();
+  });
+
+  it("stands over every page of the site until Got it, told to nobody, and again once it was changed", async () => {
+    await add("s:note1");
+    expect(note()?.textContent).toContain("Ben on a.example: Resets every night at 2");
+    await open("b");
+    expect(note()).toBeNull();
+    await open("sub", { url: "https://docs.a.example/x" });
+    const before = JSON.stringify([...entries]);
+    await press("Got it");
+    expect(note()).toBeNull();
+    await act(async () => { await dispatch({ type: "activate", id: "a", now: Date.now() } as never); await wait(); });
+    expect(note()).toBeNull();
+    expect(JSON.stringify([...entries])).toBe(before);
+    expect(names).toEqual([]);
+    await add("s:note1", { text: "Resets at 3 now", at: Date.now() });
+    expect(note()?.textContent).toContain("Resets at 3 now");
+  });
+
+  it("goes through several one at a time, after what is said of the page itself", async () => {
+    await add("s:note1", { at: 2 });
+    await add("s:note2", { text: "Sign in with the shared card", at: 1 });
+    await act(async () => { write("u_ben", "p:pageone", bens({ url: "https://a.example/story", title: "Story a" })); await wait(); });
+    expect(note()?.textContent).toContain("For the Friday sailing");
+    await press("Hide this note");
+    expect(note()?.textContent).toContain("Resets every night at 2");
+    expect(note()?.textContent).toContain("1 of 2");
+    await press("Next");
+    expect(note()?.textContent).toContain("Sign in with the shared card");
+    await press("Got it");
+    expect(note()?.textContent).toContain("Resets every night at 2");
+    await press("Got it");
+    expect(note()).toBeNull();
+  });
+
+  it("is not shown in a private tab or past its day, and is not offered on a private tab", async () => {
+    await add("s:note1", { until: Date.now() - 1 });
+    expect(note()).toBeNull();
+    await add("s:note1");
+    expect(note()).not.toBeNull();
+    await open("p", { url: "https://a.example/p", private: true });
+    expect(note()).toBeNull();
+    await item("menu:siteNote");
+    expect(dialog()).toBeNull();
+    expect(toast).toHaveBeenLastCalledWith("Sites in private tabs are not shared.");
+  });
+
+  it.each([["note", "menu:siteNote"], ["page", "menu:teamPage"]])("leaves no dialog about a %s open over another workspace", async (_what, press) => {
+    await item(press);
+    expect(dialog()).not.toBeNull();
+    await toScope(scopeOf("member", { key: "w:acc/org/other", workspaceId: "other", label: { workspace: "Studio" } }));
+    expect(dialog()).toBeNull();
+    expect(entries.size).toBe(0);
+  });
+
+  it("is on the Team side of Read later, where the writer changes it and others ask before removing it", async () => {
+    await add("s:note1");
+    await item("menu:siteNote");
+    expect(need(dialog()).querySelector(".ts-has")?.textContent).toBe("Ben: Resets every night at 2");
+    await type(need(dialog()).querySelector("textarea"), "Prices are in euros");
+    await press("Add", need(dialog()));
+    await open("l", { url: "mini://readlater" });
+    await press("Team");
+    expect(root.textContent).toContain("Notes on sites");
+    expect(root.textContent).not.toContain("Nothing for the team to read yet");
+    await press("Edit the note on a.example");
+    await type(need(dialog()).querySelector("textarea"), "Prices are in dollars");
+    await press("Save", need(dialog()));
+    expect(inRoom()).toContainEqual(expect.objectContaining({ text: "Prices are in dollars", by: people.asha }));
+    await press("Remove the note on a.example for everyone");
+    expect(need(dialog()).textContent).toContain("Ben wrote it about a.example.");
+    await press("Remove", need(dialog()));
+    expect(entries.has("s:note1")).toBe(false);
+    await press("Edit the note on a.example");
+    await press("Remove", need(dialog()));
+    expect(entries.size).toBe(0);
+  });
+
+  it("keeps what was typed when it did not go", async () => {
+    await item("menu:siteNote");
+    await type(need(dialog()).querySelector("textarea"), "Prices are in euros");
+    offline = true;
+    await press("Add", need(dialog()));
+    expect(need(dialog()).textContent).toContain("The note was not saved. Check your connection");
+    expect(need(dialog()).querySelector("textarea")?.value).toBe("Prices are in euros");
+  });
+});
+
+describe("a short link", () => {
+  const bensLink = (over: object = {}): TeamLink => ({ v: 1, url: "https://tides.example/tables", title: "Tide tables", at: Date.now() - 1_000, by: people.ben, ...over });
+  const add = (name: string, over: object = {}) => act(async () => { write("u_ben", `l:${name}`, bensLink(over)); await wait(); });
+  const suggest = async (text: string) => ((await need(handlers.get("toolbar.suggest"))({ text } as never, {} as never)) as { rows: { title: string; enter?: boolean }[] }).rows;
+  const name = async (text: string) => type(need(dialog()).querySelector("input"), text);
+
+  it("is given to the page in front, sent without its sign-in, and typed in the address bar", async () => {
+    await open("s", { url: "https://s.example/plan?access_token=abc", title: "The plan" });
+    await item("menu:teamLink");
+    const d = need(dialog());
+    expect(d.textContent).toContain("It opens the page for everyone in Harbour.");
+    expect(d.textContent).toContain("Sign-in details were taken out of this address");
+    expect(document.activeElement?.tagName).toBe("INPUT");
+    expect(button("Add", d).disabled).toBe(true);
+    await name("The Plan!");
+    expect(d.textContent).toContain("Type go/the-plan in the address bar to open it.");
+    await press("Add", d);
+    expect([...entries]).toEqual([["l:the-plan", expect.objectContaining({ value: { v: 1, url: "https://s.example/plan", title: "The plan", at: expect.any(Number), by: people.asha } })]]);
+    expect(toast).toHaveBeenLastCalledWith("Teammates can type go/the-plan now.");
+    expect((await suggest("go/the-plan"))[0]).toMatchObject({ title: "go/the-plan", enter: true });
+    await open("b");
+    await act(async () => { await need(handlers.get("toolbar.commit"))({ text: "go/the-plan", row: null, alt: false, meta: false, shift: false } as never, {} as never); await wait(); });
+    expect(activeTab.peek()?.url).toBe("https://s.example/plan");
+  });
+
+  it("says where a taken name leads and who said so before it is replaced", async () => {
+    await add("plan");
+    await item("menu:teamLink");
+    await name("plan");
+    const d = need(dialog());
+    expect(d.textContent).toContain("go/plan opens “Tide tables” now. Ben added it.");
+    await press("Replace", d);
+    expect(inRoom()).toEqual([expect.objectContaining({ url: "https://a.example/story", by: people.asha })]);
+    await item("menu:teamLink");
+    expect(need(dialog()).textContent).toContain("go/plan opens this page already.");
+    await name("plan");
+    expect(button("Add", need(dialog())).disabled).toBe(true);
+    await press("Cancel", need(dialog()));
+  });
+
+  it("is on the Team side of Read later: renamed by who added it, removed by others after a question", async () => {
+    await item("menu:teamLink");
+    await name("story");
+    await press("Add", need(dialog()));
+    await add("tides");
+    await open("l", { url: "mini://readlater" });
+    await press("Team");
+    expect(root.textContent).toContain("Short links");
+    expect(root.textContent).not.toContain("Nothing for the team to read yet");
+    await press("Edit go/story");
+    expect(need(dialog()).querySelector("input")?.value).toBe("story");
+    await name("news");
+    await press("Save", need(dialog()));
+    expect([...entries.keys()].sort()).toEqual(["l:news", "l:tides"]);
+    await press("Remove go/tides for everyone");
+    expect(need(dialog()).textContent).toContain("Ben added it for “Tide tables”.");
+    await press("Remove", need(dialog()));
+    await press("Edit go/news");
+    await press("Remove", need(dialog()));
+    expect(entries.size).toBe(0);
+  });
+
+  it("keeps what was typed when it did not go, and is dropped when the workspace changes", async () => {
+    await item("menu:teamLink");
+    await name("story");
+    offline = true;
+    await press("Add", need(dialog()));
+    expect(need(dialog()).textContent).toContain("The link was not saved. Check your connection");
+    expect(need(dialog()).querySelector("input")?.value).toBe("story");
+    offline = false;
+    await toScope(scopeOf("member", { key: "w:acc/org/other", workspaceId: "other", label: { workspace: "Studio" } }));
+    expect(dialog()).toBeNull();
+    expect(entries.size).toBe(0);
+  });
+
+  it("is not offered on a private tab", async () => {
+    await open("p", { url: "https://p.example/", private: true });
+    await item("menu:teamLink");
+    expect(dialog()).toBeNull();
+    expect(toast).toHaveBeenLastCalledWith("Pages in private tabs are not shared.");
+  });
+});

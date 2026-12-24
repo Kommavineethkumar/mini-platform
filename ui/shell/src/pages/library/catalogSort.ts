@@ -37,6 +37,25 @@ export function sortCatalog<T extends Pick<RichEntry, "name" | "packageId">>(ent
   return [...entries].sort((a, b) => (opens.get(b.packageId) ?? 0) - (opens.get(a.packageId) ?? 0) || byName(a, b));
 }
 
+/** Library › Installed: A to Z, or the app you opened last on top. */
+export type InstalledSort = "name" | "recent";
+export const INSTALLED_SORT_KEY = "mini.library.installedSort";
+export const INSTALLED_SORT_OPTIONS: { value: InstalledSort; label: string }[] = [{ value: "name", label: "Name" }, { value: "recent", label: "Last opened" }];
+export function readInstalledSort(store: Store | undefined = local()): InstalledSort {
+  try { return store?.getItem(INSTALLED_SORT_KEY) === "recent" ? "recent" : "name"; } catch { return "name"; }
+}
+export function saveInstalledSort(v: InstalledSort, store: Store | undefined = local()): void {
+  try { store?.setItem(INSTALLED_SORT_KEY, v); } catch { /* kept for this visit */ }
+}
+
+/** `recent` is the launcher's own list, last opened first; it is short, so apps past it go by how often they were opened lately, then by name. */
+export function sortInstalled<T extends { app: { id: string; manifest: { name: string } } }>(rows: readonly T[], sort: InstalledSort, recent: readonly string[] = [], opens: ReadonlyMap<string, number> = new Map()): T[] {
+  const byName = (a: T, b: T) => a.app.manifest.name.localeCompare(b.app.manifest.name, undefined, { sensitivity: "base", numeric: true });
+  if (sort === "name") return [...rows].sort(byName);
+  const at = (r: T) => { const i = recent.indexOf(r.app.id); return i < 0 ? recent.length : i; };
+  return [...rows].sort((a, b) => at(a) - at(b) || (opens.get(b.app.id) ?? 0) - (opens.get(a.app.id) ?? 0) || byName(a, b));
+}
+
 /** "4 apps", "1 of 4 apps" while a search, scope or kind narrows the list, or "1 theme" on the Themes shelf, which holds nothing else. */
 export function countLine(shown: number, total: number, narrowed: boolean, themes = false): string {
   if (themes) return `${shown} ${shown === 1 ? "theme" : "themes"}`;

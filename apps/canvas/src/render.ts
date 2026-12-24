@@ -4,6 +4,7 @@ import { cableOf, cardOf, drawCable, drawCard, drawRing, ringsOf } from "./cards
 import { NO_CLIP, cornersOf, sameClips, type Clip } from "./clip";
 import { ARROW, arrowhead, type ConnectorPath } from "./connector";
 import { FLOW_HUSH } from "./flow";
+import { isSourceLine } from "./fromLine";
 import { glow, type Lantern } from "./lantern";
 import { kindName } from "./kinds";
 import { LOOP_ALPHA, LOOP_MARK, LOOP_ROUND } from "./loops";
@@ -12,11 +13,12 @@ import { TALLY_BAR, TALLY_GAP, TALLY_SIZE, type ShownTally } from "./tallies";
 import { SPROUT_R, type SproutButton, type SproutGhost } from "./sprout";
 import { VOTE_DOTS_SHOWN, type VoteMark } from "./vote";
 import type { Dir } from "./connectorOps";
+import { GROUP_PAD, groupOutline } from "./groupResize";
 import { isBox, isConnector, isOpaque, type BoxKind, type BoxShape, type Connector, type Fill, type Rect, type Shape, type ShapeId } from "./model";
 import { dirOfRoot, mindForest, subtreeOf } from "./mindTree";
 import { HANDLE_HOVER_SCALE, HANDLE_IDLE_ALPHA, partLine } from "./motion";
 import type { Guide } from "./snap";
-import { HEX_INSET, boxed, handlePoints, intersects, ownBox, placedBounds, type Layout, type Placed } from "./spatial";
+import { HEX_INSET, boxed, handlePoints, handleShown, intersects, ownBox, placedBounds, type Layout, type Placed } from "./spatial";
 import { FRAME_NAME_ZOOM } from "./frameLabel";
 import { FRAME_LABEL, LINE, TEXT_SIZE, labelPad, wrapLines } from "./textLayout";
 import type { Handle, Viewport } from "./tools";
@@ -57,6 +59,8 @@ export interface Scene {
   /** The text shape under the text field: the field draws its text. */
   editing: ShapeId | null;
   handles: boolean;
+  /** Several shapes selected that can be resized together: the box round them has a handle on each corner and side (groupResize.ts). */
+  groupHandles?: boolean;
   /** The shape under the pointer, which a press would select: outlined faintly unless it is selected already. */
   under?: ShapeId | null;
   /** Snap guides for the drag or resize in progress (snap.ts), in canvas coordinates. */
@@ -216,15 +220,15 @@ export { TEXT_SIZE };
 const layouts = new Map<string, string[]>();
 
 /** Lines of a text shape, wrapped to its width. Cached: text is laid out once and drawn every frame. */
-function layout(g: CanvasRenderingContext2D, text: string, width: number): string[] {
-  const key = `${g.font}|${Math.round(width)}|${text}`;
+function layout(g: CanvasRenderingContext2D, text: string, width: number, edge: number): string[] {
+  const key = `${g.font}|${Math.round(width)}|${Math.round(edge)}|${text}`;
   const hit = layouts.get(key);
   if (hit) {
     layouts.delete(key);
     layouts.set(key, hit);
     return hit;
   }
-  const lines = wrapLines(text, width, (t) => g.measureText(t).width);
+  const lines = wrapLines(text, width, (t) => g.measureText(t).width, edge);
   if (layouts.size >= 2000) {
     let drop = Math.max(1, Math.floor(layouts.size * 0.25));
     for (const k of layouts.keys()) {
@@ -312,7 +316,7 @@ export function nameWithin(name: string, width: number, measure: (t: string) => 
 /** Text in the middle of a shape, wrapped to its width less a margin; what is too long for the shape ends in "…". */
 function label(g: CanvasRenderingContext2D, text: string, box: Rect, pal: Palette) {
   const pad = labelPad(box.w), width = Math.max(1, box.w - pad * 2), step = TEXT_SIZE * LINE;
-  const lines = fitLines(layout(g, text, width), box.h, step, width, (t) => cachedTextWidth(g, t));
+  const lines = fitLines(layout(g, text, width, box.w), box.h, step, width, (t) => cachedTextWidth(g, t));
   g.save();
   g.beginPath(); g.rect(box.x, box.y, box.w, box.h); g.clip();
   g.fillStyle = pal.ink; g.textAlign = "center"; g.textBaseline = "middle";
@@ -478,6 +482,8 @@ function drawShape(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palett
   drawNotInApp(g, s, m, pal, zoom);
 }
 
+/** The outline of the shape a line in hand joins when let go, in screen pixels. */
+const JOIN_LINE = 3;
 /** How strongly the outline of the shape under the pointer is drawn. */
 const UNDER_ALPHA = 0.35;
 /** How strongly a part no longer in the app is drawn, and the words it shows. */
@@ -526,7 +532,8 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
     if (s.stroke !== "none" && maxPx >= 6) { g.lineWidth = hairline(1, zoom, dpr); g.strokeStyle = stroke; g.strokeRect(m[4], m[5], s.w, s.h); }
     return;
   }
-  const showText = !editing && zoom >= 0.22 && pxH >= 14;
+  // A text box one line high is all words: it shows them for as long as the words around it show.
+  const showText = !editing && zoom >= 0.22 && pxH >= (s.kind === "text" ? 6 : 14);
   if (!plain) {
     g.save();
     g.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
@@ -558,12 +565,12 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
   if (s.fill !== "none") { g.fillStyle = fill; g.fill(); }
   if (s.stroke !== "none") { g.lineWidth = line; g.strokeStyle = stroke; g.stroke(); }
   if (s.kind === "text" && s.text && showText) {
-    g.fillStyle = pal.ink;
+    g.fillStyle = isSourceLine(s) ? pal.muted : pal.ink;
     g.font = `${TEXT_SIZE}px ${pal.font}`;
     g.textBaseline = "top";
     g.save();
     g.beginPath(); g.rect(box.x, box.y, box.w, box.h); g.clip();
-    layout(g, s.text, s.w).forEach((line, i) => g.fillText(line, box.x, box.y + i * TEXT_SIZE * LINE));
+    layout(g, s.text, s.w, s.w).forEach((line, i) => g.fillText(line, box.x, box.y + i * TEXT_SIZE * LINE));
     g.restore();
   }
   // While a frame is being named, the field stands where its name is drawn.
@@ -669,34 +676,38 @@ function drawVotes(g: CanvasRenderingContext2D, layout: Layout, marks: readonly 
   g.restore();
 }
 
-/** Even gaps (Labs): how long the ticks at each end of a marked space are, and the size of its label, in screen pixels. */
+/** How long the ticks at each end of a marked space are, and the size of its label, in screen pixels. */
 const GAP_TICK = 4;
 const GAP_LABEL = 10;
 
 /**
- * Even gaps (Labs): one of the equal spaces a move snapped to, marked end to end in the accent colour with a short
- * tick at each end, and its size in a small pill at its middle, so two spaces read as the same at a glance.
+ * A measured space (gaps.ts, measure.ts), marked end to end with a short tick at each end, and its size in a small pill at
+ * its middle, or beside it when the space is too short to hold one. Equal spaces are in the accent colour, so they read as
+ * the same at a glance; the plain distance to a neighbour is a quiet line with its size in ink.
  */
 function drawGap(g: CanvasRenderingContext2D, l: Guide, pal: Palette, zoom: number, dpr: number) {
   const k = 1 / zoom, dx = l.x2 - l.x1, dy = l.y2 - l.y1, len = Math.hypot(dx, dy);
   if (len * zoom < 2) return;
   const nx = (-dy / len) * GAP_TICK * k, ny = (dx / len) * GAP_TICK * k;
-  const tone = l.even && pal.fills.ok?.stroke ? pal.fills.ok.stroke : pal.accent;
+  const tone = l.even && pal.fills.ok?.stroke ? pal.fills.ok.stroke : l.near ? pal.muted : pal.accent;
   g.lineWidth = hairline(1, zoom, dpr); g.strokeStyle = tone;
   g.beginPath();
   g.moveTo(l.x1, l.y1); g.lineTo(l.x2, l.y2);
   g.moveTo(l.x1 - nx, l.y1 - ny); g.lineTo(l.x1 + nx, l.y1 + ny);
   g.moveTo(l.x2 - nx, l.y2 - ny); g.lineTo(l.x2 + nx, l.y2 + ny);
   g.stroke();
-  if (len * zoom < 24) return; // too short to label without hiding what it measures
   const text = String(l.gap);
   g.font = `${GAP_LABEL * k}px ${pal.font}`;
-  const w = cachedTextWidth(g, text) + 8 * k, h = (GAP_LABEL + 6) * k, cx = (l.x1 + l.x2) / 2, cy = (l.y1 + l.y2) / 2;
-  g.fillStyle = tone;
+  const w = cachedTextWidth(g, text) + 8 * k, h = (GAP_LABEL + 6) * k;
+  // Too short to label without hiding what it measures: the pill stands beside it, below a space across or right of one down.
+  const across = Math.abs(dx) >= Math.abs(dy), aside = len < (across ? w : h) + 8 * k ? (across ? h : w) / 2 + (GAP_TICK + 3) * k : 0;
+  const cx = (l.x1 + l.x2) / 2 + (across ? 0 : aside), cy = (l.y1 + l.y2) / 2 + (across ? aside : 0);
+  g.fillStyle = l.near && !l.even ? pal.ground : tone;
   g.beginPath();
   if (typeof g.roundRect === "function") g.roundRect(cx - w / 2, cy - h / 2, w, h, h / 2); else g.rect(cx - w / 2, cy - h / 2, w, h);
   g.fill();
-  g.fillStyle = pal.ground; g.textAlign = "center"; g.textBaseline = "middle";
+  if (l.near && !l.even) g.stroke();
+  g.fillStyle = l.near && !l.even ? pal.ink : pal.ground; g.textAlign = "center"; g.textBaseline = "middle";
   g.fillText(text, cx, cy);
   g.textAlign = "start";
 }
@@ -811,7 +822,7 @@ function drawPlaceholder(g: CanvasRenderingContext2D, kind: string, w: number, h
 function outline(g: CanvasRenderingContext2D, r: Rect, color: string, zoom: number, dashed: boolean, dpr = 1, turned = false, css = 2) {
   g.save();
   g.strokeStyle = color;
-  const width = turned ? hairline(css, zoom, dpr) : crispWidth(hairline(css, zoom, dpr)), pad = (dashed ? 4 : 0) / zoom;
+  const width = turned ? hairline(css, zoom, dpr) : crispWidth(hairline(css, zoom, dpr)), pad = (dashed ? GROUP_PAD : 0) / zoom;
   g.lineWidth = width;
   if (dashed) g.setLineDash([3 / zoom, 3 / zoom]);
   const at = { x: r.x - pad, y: r.y - pad, w: r.w + pad * 2, h: r.h + pad * 2 }, b = turned ? at : crispRect(at, width);
@@ -829,12 +840,14 @@ function traceMark(g: CanvasRenderingContext2D, line: ConnectorPath, color: stri
 
 /**
  * The eight resize handles of `r`, in the space the context is drawing in (spatial.ts `handleAt` hit-tests the same
- * squares). One under the pointer or in hand is drawn larger; while one is in hand the others are faded.
+ * squares), those there is room for. One under the pointer or in hand is drawn larger; while one is in hand the others are faded.
  */
 function handles(g: CanvasRenderingContext2D, r: Rect, pal: Palette, zoom: number, look?: Scene["handleLook"], dpr = 1, turned = false) {
   const width = turned ? hairline(1, zoom, dpr) : crispWidth(hairline(1, zoom, dpr));
   const active = look?.active ?? null, base = g.globalAlpha;
   for (const [h, x, y] of handlePoints(r)) {
+    // The one in hand stays, however small the shape is made.
+    if (h !== active && !handleShown(r, h, zoom)) continue;
     const half = (4 / zoom) * (h === active ? HANDLE_HOVER_SCALE : look?.grow?.[h] ?? 1), faded = active !== null && h !== active;
     if (faded) { g.save(); g.globalAlpha = base * HANDLE_IDLE_ALPHA; }
     const at = { x: x - half, y: y - half, w: half * 2, h: half * 2 }, b = turned ? at : crispRect(at, width);
@@ -1328,6 +1341,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   // Several shapes selected: one dashed box around them all, so they read as one selection.
   const group = scene.selection.length > 1 ? scene.groupBox ?? selectionBounds(layout, moved, scene.selection) : null;
   if (group) outline(g, group, pal.accent, zoom, true, dpr);
+  if (group && scene.handles && scene.groupHandles) handles(g, groupOutline(group, zoom), pal, zoom, scene.handleLook, dpr);
   if (scene.guides?.length) {
     g.save();
     if (scene.guideAlpha !== undefined) g.globalAlpha = scene.guideAlpha;
@@ -1357,7 +1371,16 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   }
   if (scene.link) {
     const over = scene.link.over ? boundsOf(scene.link.over) : undefined, line = scene.link.path;
-    if (over) outline(g, over, pal.accent, zoom, true, dpr);
+    // The shape this end joins when let go: a full line in its own outline, turned with it. The dashed box is a selection's.
+    const joins = scene.link.over ? doc.get(scene.link.over) : undefined, own = boxed(joins), turned = scene.link.over ? layout.transform(scene.link.over) : undefined;
+    if (over && own && turned) {
+      g.save();
+      g.strokeStyle = pal.accent; g.lineWidth = JOIN_LINE / zoom; g.lineJoin = "round";
+      g.transform(turned[0], turned[1], turned[2], turned[3], turned[4], turned[5]);
+      path(g, joins && !isConnector(joins) && !isOpaque(joins) ? joins.kind : "rect", ownBox(own));
+      g.stroke();
+      g.restore();
+    } else if (over) outline(g, over, pal.accent, zoom, true, dpr);
     if (line) {
       g.save(); g.setLineDash([4 / zoom, 4 / zoom]);
       if (scene.link.alpha !== undefined) g.globalAlpha = Math.max(0, Math.min(1, scene.link.alpha));

@@ -2,7 +2,7 @@
 // it, and inspect each run: when it ran, what it gathered, what failed, whether it waits for approval, and who saw it.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Disclosure, ErrorNote, Field, IconButton, MenuItem, MenuSep, Pill, Popover, Select, useListMotion } from "@mini/kit";
+import { Button, Disclosure, Empty, ErrorNote, Field, IconButton, MenuItem, MenuSep, Pill, Popover, Select, useListMotion } from "@mini/kit";
 import { useKeepFocus } from "./keepFocus";
 import { explain, personal, type Context } from "./core";
 import type { CheckRun, Digest, GatheredInputs, Member, ProjectCheck } from "./projectcheck";
@@ -63,7 +63,7 @@ function Gathered({ g }: { g: GatheredInputs }) {
 }
 
 export function CheckPanel({ ctx }: { ctx: Context }) {
-  if (personal(ctx) || !ctx.project) return <section class="stack"><p class="muted">A recurring check needs a project in a team workspace. Open a project first.</p></section>;
+  if (personal(ctx) || !ctx.project) return <section class="stack"><Empty icon="cal" title="A weekly check is for a shared project" sub="Once a week it gathers what needs attention in the project and posts it for the team. Open a project in a team workspace to set one up." /></section>;
   return <ScopedCheckPanel key={JSON.stringify([ctx.account, ctx.org, ctx.workspace, ctx.project])} project={ctx.project} />;
 }
 
@@ -190,7 +190,7 @@ function ScopedCheckPanel({ project }: { project: string }) {
       </section>}
       <h3>Runs</h3>{!runs.length && <p class="muted">No runs yet.</p>}
       {(allRuns.has(c.id) ? runs : runs.filter(shownAtRest)).map(r => { const [label, kind] = STATUS[r.status]; const s = seen[r.period]; return <details class="entry" key={r.period} open={r.status === "awaiting_approval" || r.status === "held_scope"}>
-        <summary><span class="num" title={r.period}>{weekLabel(r.period)}</span> · {new Date(r.scheduledFor).toLocaleString()} · {r.status === "published" ? <span class="muted">{label}</span> : <Pill kind={kind}>{label}</Pill>}
+        <summary><span class="num" title={r.period}>{weekLabel(r.period)}</span> · {new Date(r.scheduledFor).toLocaleString()} {r.status === "published" ? <span class="muted">· {label}</span> : <Pill kind={kind}>{label}</Pill>}
           {r.publication ? <> · {s ? (s.count ? `Seen by ${s.count}${s.names ? `: ${s.names.join(", ")}` : ""}` : "Not seen yet") : "Seen by: not known yet"}</> : null}</summary>
         {r.duplicateWakes ? <p class="muted">Started {r.duplicateWakes} extra time{r.duplicateWakes === 1 ? "" : "s"}; the extras were ignored.</p> : null}
         {r.failure ? <p role="status">Failed while {({ access: "checking access", gather: "gathering", provider: "writing the digest", publish: "publishing" } as const)[r.failure.stage]}: {r.failure.message} {r.failure.retryable ? "" : "This will not be retried."}</p> : null}

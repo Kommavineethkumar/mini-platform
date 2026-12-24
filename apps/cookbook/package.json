@@ -1,9 +1,10 @@
 {
   "name": "@mini-app/cookbook",
-  "version": "0.1.0",
+  "version": "0.13.0",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
+  "mini": { "runtime": "everyday" },
   "scripts": {
     "dev": "vite",
     "build": "vite build",
@@ -11,6 +12,7 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
+    "@mini/bring": "workspace:*",
     "@mini/kit": "workspace:*",
     "@mini/sdk": "workspace:*",
     "@mini/types": "workspace:*",

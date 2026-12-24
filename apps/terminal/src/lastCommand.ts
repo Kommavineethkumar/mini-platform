@@ -12,7 +12,15 @@ export class LastCommand {
   /** For each chunk handed to xterm and not parsed yet: is it a replay (or what was missed while disconnected)? */
   private chunks: boolean[] = [];
 
-  constructor(private readonly term: Terminal, private readonly cwd: () => string) {}
+  /** The newest command that took over the screen (an editor, a pager), by its number in the log. */
+  private screenOf = 0;
+
+  constructor(private readonly term: Terminal, private readonly cwd: () => string) {
+    term.buffer.onBufferChange?.((b) => { const e = this.entry; if (b.type === "alternate" && e?.running) this.screenOf = e.n; });
+  }
+
+  /** The running or last command used the whole screen. */
+  get usedScreen(): boolean { const e = this.entry; return !!e && e.n === this.screenOf; }
 
   /** The running or last command. */
   get entry(): CmdEntry | null { return this.log.last; }
@@ -46,5 +54,10 @@ export class LastCommand {
   lines(e: CmdEntry): { lines: string[]; cut: boolean } | null {
     const b = this.term.buffer.normal, s = this.log.span(e, b.baseY + b.cursorY);
     return s && { lines: readLines(b, s, READ_ROWS), cut: s.cut || s.to - s.from >= READ_ROWS };
+  }
+  /** The newest rows of the terminal, line by line, whatever printed them: a watch mode clears its screen, and with it the marks. */
+  tail(rows: number): string[] {
+    const b = this.term.buffer.normal, to = b.baseY + b.cursorY;
+    return readLines(b, { from: Math.max(0, to - rows + 1), to, cut: false, endCol: Number.POSITIVE_INFINITY }, rows);
   }
 }

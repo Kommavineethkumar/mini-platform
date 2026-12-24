@@ -11,19 +11,24 @@ type Listener = (v: unknown) => void;
 const shell = vi.hoisted(() => ({
   call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(),
   listeners: new Map<string, Set<Listener>>(), ticks: [] as (() => void)[], setTitle: vi.fn(), view: { params: {} as Record<string, unknown> },
+  settings: {} as Record<string, unknown>, cap: (_c: string, _op: string, _args: unknown): Promise<unknown> => Promise.resolve(), apps: [] as { id: string; enabled?: boolean }[],
 }));
 vi.mock("@mini/sdk", () => {
   const call = (action: string, input: unknown) => shell.call(action, input);
   return { mini: {
-    app: { id: "dev.mini.bills" }, context: { workspace: "local:ws_1" }, view: shell.view, ui: { setTitle: shell.setTitle },
-    typed: () => ({ call }), call,
+    app: { id: "dev.mini.bills" }, context: { workspace: "local:ws_1" }, view: shell.view, ui: { setTitle: shell.setTitle, selectionFrom: () => () => {} },
+    typed: () => ({ call }), call, request: () => Promise.resolve(shell.apps),
+    get settings() { return shell.settings; }, cap: (c: string, op: string, args: unknown) => shell.cap(c, op, args),
+    updateSettings: async (patch: object) => { shell.settings = { ...shell.settings, ...patch }; return shell.settings; },
     on: (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); },
     activeInterval: (fn: () => void) => { shell.ticks.push(fn); return () => {}; },
   } };
 });
 import { App } from "../src/App";
+import { spendingBeside } from "./neighbour";
+import { fakeSchedule } from "./schedule";
 
-let host: ReturnType<typeof createTestHost>, restore: () => void, root: HTMLElement, wide = false;
+let host: ReturnType<typeof createTestHost>, spending: ReturnType<typeof spendingBeside>, schedule: ReturnType<typeof fakeSchedule>, restore: () => void, root: HTMLElement, wide = false;
 const settle = async (ms = 0) => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, i ? 0 : ms)); }); };
 const send = (name: string, v: unknown) => { for (const fn of shell.listeners.get(name) ?? []) fn(v); };
 const run = (action: string, input: unknown) => host.run<{ bill: { id: string } }>(worker, action, input);
@@ -53,9 +58,11 @@ const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
 async function mount() { await act(async () => { render(<App />, root); }); await settle(); }
 
 beforeEach(async () => {
-  host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10) });
+  spending = spendingBeside(); schedule = fakeSchedule();
+  host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10), caps: schedule.caps, actions: spending.actions });
   restore = host.clock.install();
   shell.call = (action, input) => host.run(worker, action, input);
+  shell.settings = {}; shell.cap = (c, op, args) => host.ctx.cap(c, op, args); shell.apps = [];
   shell.listeners.clear(); shell.ticks.length = 0; shell.setTitle.mockClear(); shell.view.params = {};
   wide = false;
   vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("860") && wide, addEventListener() {}, removeEventListener() {} }));
@@ -89,6 +96,25 @@ describe("first run", () => {
     await act(async () => { await new Promise((r) => requestAnimationFrame(r)); });
     expect((document.activeElement as HTMLInputElement).labels?.[0]?.textContent).toBe("Last amount (₹)");
     expect(dialog()?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked).toBe(true);
+  });
+  it("takes a bill that comes once, which the person marks themselves", async () => {
+    await mount();
+    await press("Add bill");
+    await type("Name", "School fee"); await type("Amount (₹)", "20,000");
+    const often = [...document.querySelectorAll("select")].find((s) => s.labels?.[0]?.textContent === "How often");
+    if (!often) throw new Error("No “How often”");
+    await act(async () => { often.value = "once"; often.dispatchEvent(new Event("change", { bubbles: true })); often.dispatchEvent(new Event("input", { bubbles: true })); });
+    await confirm();
+    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toBe("Choose the day it is due.");
+    await type("Due on", "2026-12-26"); await confirm();
+    expect(group("Next 7 days")).toContain("School feeIn 2 days, 26 Dec · once");
+    expect(text()).toContain("Added: School feeDue in 2 days, 26 Dec");
+    await press("Mark School fee as paid"); await press("Dismiss"); await settle(500);
+    await press("Ended (1)");
+    expect(text()).toContain("Paid 24 Dec · once");
+    expect(text()).not.toContain("a yearIt was");
+    await press("School fee, ₹20,000, paid 24 December, once"); await press("Edit");
+    expect([...document.querySelectorAll("select")].some((s) => s.value === "once")).toBe(true);
   });
   it("says beside each field what is missing, and keeps what was typed", async () => {
     await mount();
@@ -145,6 +171,13 @@ describe("the list", () => {
     await press("Undo");
     expect((await stored()).find((b) => b.name === "Rent")).toMatchObject({ next: "2026-12-20", waiting: 1 });
     expect(has("Mark Rent as paid")).toBe(true);
+  });
+  it("offers Paid only for what is due or near; a later one is marked from the bill itself", async () => {
+    await add("Gas", 900, { next: "2027-02-10", payMyself: true });
+    await mount();
+    expect([has("Mark Rent as paid"), has("Mark Gas as paid")]).toEqual([true, false]);
+    await press("Gas, ");
+    expect(has("Paid already")).toBe(true);
   });
   it("asks what it came to when the amount changes each time", async () => {
     await mount();
@@ -278,6 +311,97 @@ describe("the list", () => {
   });
 });
 
+describe("with Spending beside it", () => {
+  beforeEach(async () => { shell.apps = [{ id: "dev.mini.spending", enabled: true }]; await add("Rent", 25_000, { next: "2026-12-20", payMyself: true }); await add("Music", 119, { next: "2026-12-24" }); });
+  const flip = async (name: string) => { await act(async () => { document.querySelector<HTMLElement>(`[role="switch"][aria-label="${name}"]`)?.click(); }); await settle(); };
+  const toast = () => document.querySelector(".mini-toast")?.textContent ?? "";
+
+  it("offers a payment just marked, and one Undo takes back both", async () => {
+    await mount();
+    await press("Mark Rent as paid");
+    await press("Add to Spending");
+    expect(toast()).toContain("Marked as paid: RentIt is in Spending now.");
+    expect(has("Add to Spending")).toBe(false);
+    expect(await spending.rows()).toEqual(["2026-12-24 Rent 25000 Bills"]);
+    await press("Undo");
+    expect(toast()).toContain("UndoneIt is taken out of Spending too.");
+    expect(await spending.rows()).toEqual([]);
+    expect(has("Mark Rent as paid")).toBe(true);
+  });
+  it.each([
+    ["is not installed", () => { shell.apps = []; }],
+    ["is turned off", () => { shell.apps = [{ id: "dev.mini.spending", enabled: false }]; }],
+    ["is an older one that takes nothing from here", () => { spending.app.on = false; }],
+    ["keeps another currency", async () => { await spending.run("spending.currency.set.v1", { currency: "EUR" }); }],
+  ])("offers nothing when it %s", async (_why, make) => {
+    await make();
+    await mount();
+    await press("Mark Rent as paid");
+    expect(toast()).toContain("Marked as paid: Rent");
+    expect(has("Add to Spending")).toBe(false);
+    if (!shell.apps.length) expect(host.invoked).toEqual([]);
+  });
+  it("puts a past payment there, or takes it out, from the payment itself", async () => {
+    await mount();
+    await press("Music"); await press("Edit"); await type("Next payment", "2026-12-20"); await press("Save changes");
+    await press("Change the payment of 20 December 2026");
+    await flip("In Spending"); await press("Save");
+    expect(toast()).toContain("Added to Spending: Music, the payment of 20 Dec.");
+    expect(dialog()?.textContent).toContain("20 December 2026In Spending₹119");
+    // Deleted there: the payment says how it is now, once the person is back here.
+    await spending.run("spending.delete.v1", { id: (await spending.entries())[0]?.id });
+    await act(async () => send("visibility", true)); await settle(80);
+    expect(dialog()?.textContent).not.toContain("In Spending");
+    await press("Change the payment of 20 December 2026");
+    expect(document.querySelector('[role="switch"][aria-label="In Spending"]')?.getAttribute("aria-checked")).toBe("false");
+    await flip("In Spending"); await press("Save");
+    await press("Change the payment of 20 December 2026"); await flip("In Spending"); await press("Save");
+    expect(await spending.rows()).toEqual([]);
+  });
+  it("writes each payment of a bill that pays itself once its switch is on, and says so", async () => {
+    await mount();
+    await press("Music"); await press("Edit"); await press("More details");
+    expect(document.body.textContent).toContain("From today, on the day it is paid.");
+    await flip("Write each payment into Spending");
+    await press("Save changes");
+    expect(text() + (dialog()?.textContent ?? "")).toContain("Written into Spending: Music, ₹119");
+    expect(dialog()?.textContent).toContain("Each payment since 24 Dec");
+    expect(await spending.rows()).toEqual(["2026-12-24 Music 119 Bills"]);
+    // The next one, once the day turns while Bills is open.
+    host.clock.set(new Date(2027, 0, 24, 0, 0, 5));
+    await act(async () => { for (const tick of shell.ticks) tick(); }); await settle();
+    expect(await spending.rows()).toHaveLength(2);
+  });
+  it("says why it cannot be switched on, and offers no switch for a bill paid by hand", async () => {
+    await spending.run("spending.currency.set.v1", { currency: "EUR" });
+    await mount();
+    await press("Music"); await press("Edit"); await press("More details");
+    expect(document.body.textContent).toContain("Spending is in euros and Bills is in Indian rupees, so nothing can be written there.");
+    expect(document.querySelector('[aria-label="Write each payment into Spending"]')).toBeNull();
+    await press("Cancel"); await press("Close");
+    await press("Rent"); await press("Edit"); await press("More details");
+    expect(document.body.textContent).toContain("Last day to cancel");
+    expect(document.body.textContent).not.toContain("Spending");
+  });
+});
+
+describe("the morning reminder", () => {
+  it("is turned on with a time from More, and off again", async () => {
+    await add("Music", 119);
+    await mount();
+    await press("More"); await press("Remind me in the morning");
+    await act(async () => { document.querySelector<HTMLElement>('[role="switch"][aria-label="Morning reminder"]')?.click(); });
+    await confirm();
+    expect(text()).toContain("Reminder on, at");
+    expect(shell.settings).toEqual({ remind: true, remindAt: "09:00" });
+    expect(schedule.entries.get("morning")).toMatchObject({ action: "bills.remind.v1", spec: { at: "09:00" } });
+    await press("More"); await press("Remind me in the morning");
+    await act(async () => { document.querySelector<HTMLElement>('[role="switch"][aria-label="Morning reminder"]')?.click(); });
+    await confirm();
+    expect(schedule.entries.size).toBe(0);
+  });
+});
+
 describe("motion", () => {
   const rows = () => [...root.querySelectorAll<HTMLElement>("li[data-flip-key]")].map((r) => r.dataset.flipKey ?? "");
   it("a bill keeps its key when it goes to its next date, and is another row once it is over", async () => {
@@ -304,5 +428,44 @@ describe("motion", () => {
     await settle(800);
     expect(sum?.querySelectorAll(".figure > span")).toHaveLength(0);
     expect(sum?.textContent).toBe("₹11 still to come in December");
+  });
+});
+
+describe("to a screen reader (a11y)", () => {
+  const statuses = () => [...document.querySelectorAll('.sr-only[role="status"]')].map((n) => n.textContent).filter(Boolean);
+  const kept = () => [...root.querySelectorAll("ul")].every((l) => l.getAttribute("role") === "list");
+  it("reads a bill with its amount, its dates in full and that it is free until then, in lists that keep their role", async () => {
+    await add("Music", 119, { freeTrial: true, cancelDaysBefore: 2 });
+    await mount();
+    expect(has("Music, ₹119, in 3 days, 27 December, every month, free until then")).toBe(true);
+    expect(has("Cancel Music by 25 December to avoid ₹119. The free trial ends 27 December, then it is paid every month")).toBe(true);
+    expect(kept()).toBe(true);
+    for (const tab of ["By month", "Costs"]) { await press(tab); expect(root.querySelector("ul")).not.toBeNull(); expect(kept()).toBe(true); }
+  });
+  it("says that a bill has opened beside the list, and nothing where it opens as a dialog", async () => {
+    await add("Rent", 800, { next: "2026-12-20", payMyself: true });
+    await mount();
+    await press("Rent, ₹800");
+    expect(statuses()).toEqual([]);
+    await press("Close");
+    wide = true;
+    await act(async () => { render(null, root); }); await mount();
+    await press("Rent, ₹800");
+    expect(statuses()).toEqual(["Rent is open beside the list"]);
+    expect(kept()).toBe(true);
+  });
+  it("ties a missing number of days, weeks or months to its field and goes there", async () => {
+    await mount();
+    await press("Add bill");
+    await type("Name", "Water"); await type("Amount (₹)", "50"); await type("Next payment", "2026-12-27");
+    const often = [...document.querySelectorAll("select")].find((s) => s.labels?.[0]?.textContent === "How often");
+    if (!often) throw new Error("No choice of how often");
+    await act(async () => { often.value = "other"; often.dispatchEvent(new Event("change", { bubbles: true })); });
+    await type("Every how many", "");
+    await confirm(); await settle(30);
+    const field = document.activeElement;
+    expect(field?.getAttribute("aria-label")).toBe("Every how many");
+    expect(field?.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(field?.getAttribute("aria-describedby") ?? "")?.textContent).toMatch(/^Say how often/);
   });
 });

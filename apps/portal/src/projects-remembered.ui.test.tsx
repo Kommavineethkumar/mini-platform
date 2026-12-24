@@ -42,7 +42,7 @@ const order = () => {
   return el;
 };
 
-it("keeps the order picked last time, and names it on the closed fold", async () => {
+it("keeps the order picked last time, and says it in the sentence over the cards", async () => {
   await open();
   expect(cards()).toEqual(["Alpha", "Beta"]);
   await act(async () => { order().value = "date"; order().dispatchEvent(new Event("change", { bubbles: true })); });
@@ -51,7 +51,7 @@ it("keeps the order picked last time, and names it on the closed fold", async ()
   forgetChoices(); // as after a restart: only what kv holds is left
   await open();
   expect(cards()).toEqual(["Beta", "Alpha"]);
-  expect(root.querySelector("#fold-projects-filters, .portal-fold")?.textContent).toContain("Next date first");
+  expect(root.querySelector(".portal-sentence .set")?.textContent).toContain("Next date first");
 });
 
 it("comes back on the roadmap after it was left there", async () => {
@@ -76,4 +76,16 @@ it("shows what a link asks for without remembering it, and opens with the defaul
   world.broken = true;
   await open();
   expect(cards()).toEqual(["Alpha", "Beta"]);
+});
+
+it("offers Clear only once the order is another one, and goes back to the plain one", async () => {
+  const clear = () => [...root.querySelectorAll<HTMLButtonElement>(".portal-sentence button")].find((b) => b.textContent === "Clear");
+  await open();
+  expect(clear()).toBeUndefined();
+  await act(async () => { order().value = "date"; order().dispatchEvent(new Event("change", { bubbles: true })); });
+  expect(cards()).toEqual(["Beta", "Alpha"]);
+  await act(async () => { clear()?.click(); });
+  expect(cards()).toEqual(["Alpha", "Beta"]);
+  expect(order().value).toBe("attention");
+  expect(clear()).toBeUndefined();
 });

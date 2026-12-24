@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import type { ApprovalRequest } from "@mini/types";
-import { answerInPlace, buildLimits, chain, limitsText, DASHBOARD_APP, decidable, decidedGroups, decisionLabel, decisionsFor, detailView, splitDetailRows, filterRequests, pendingCountLabel, requestAgent, requestApp, requestChips, requestStatus, routeDecision, rowLead, rowTitle, routeRequestId, siteOf, statusPill, toggleFacet, waiting, decidedByText } from "../requests/logic";
+import { answerInPlace, buildLimits, chain, limitsText, DASHBOARD_APP, decidable, decidedGroups, decisionLabel, decisionsFor, detailView, plainRowLabel, splitDetailRows, filterRequests, pendingCountLabel, requestAgent, requestApp, requestChips, requestStatus, routeDecision, rowLead, rowTitle, routeRequestId, siteOf, statusPill, toggleFacet, waiting, decidedByText } from "../requests/logic";
 
 const req = (o: Partial<ApprovalRequest> = {}): ApprovalRequest => ({
   id: "req_1", kind: "action", actor: { kind: "agent", runId: "run_42", appId: "dev.mini.agent" }, summary: "Type a comment", detail: {}, risk: "medium", status: "pending", limits: {},
@@ -28,9 +28,20 @@ describe("decisions", () => {
       expect(d.filter((x) => x.primary)).toHaveLength(1);
     }
   });
+  it("offers what the host's card offers for one saved key, in its words, and keeps the exact values aside", () => {
+    const cell = { text: "x", source: "mini" };
+    const card = { v: 1, kind: "credential", risk: "high", title: "Send", who: { kind: "app", name: "Tests" }, what: cell, where: { ...cell, text: "api.stripe.com" }, cost: cell, undo: { ...cell, state: "no" }, flags: [], routedTo: "user", expiresAt: 1,
+      offers: [{ id: "deny", decision: "deny", label: "Don't allow" }, { id: "once", decision: "allow_once", label: "Allow once", primary: true }, { id: "always", decision: "allow_always", label: "Always allow" }] };
+    const r = req({ kind: "credential", capability: "vault.send", action: "cap:vault.send", detail: { appName: "Tests", where: "api.stripe.com", whereKind: "address", constraints: { itemId: "itm_1", origin: "https://api.stripe.com:443" }, card } });
+    expect(decisionsFor("credential", r).map((d) => [d.decision, d.label, !!d.primary])).toEqual([["deny", "Don't allow", false], ["allow_once", "Allow once", true], ["allow_always", "Always allow", false]]);
+    const v = detailView(r.detail);
+    expect(splitDetailRows(v.rows).plain.map(([k]) => k)).not.toContain("Limits asked for · Item Id");
+    expect(v.rows.filter(([k]) => k === "Where")).toEqual([["Where", "api.stripe.com"]]);
+    expect(JSON.stringify(v.tech)).toContain("itm_1");
+  });
   it("offers the four decisions for actions, in order", () => {
     expect(decisionsFor("action").map((d) => d.decision)).toEqual(["deny", "allow_once", "allow_task", "allow_always"]);
-    expect(decisionsFor("credential")[1]!.label).toBe("Fill once");
+    expect(decisionsFor("credential")[1]!.label).toBe("Allow once");
     expect(decisionsFor("agent_connect").map((d) => [d.decision, d.label])).toEqual([["deny", "Don't connect"], ["allow_once", "Connect"]]);
   });
   it("words the refusal Don't allow, as the approval card does (LIB-04)", () => {
@@ -242,6 +253,33 @@ describe("answering from the Dashboard (NTF-05)", () => {
     const src = readFileSync(new URL("../../frame/AppFrame.tsx", import.meta.url), "utf8");
     expect(src).toMatch(/answerInPlace\(a\.id, msg\.view/);
     expect(src).toMatch(/if \(inPlace\) reviewRequestId\.value = inPlace;/);
+  });
+});
+
+describe("a call whose card says it in plain words", () => {
+  const card = (o: object = {}) => ({ v: 1, kind: "send", what: { source: "mini", text: "Send “Plan” to ana@x.example" }, where: { source: "mini", text: "Mail" }, cost: { source: "mini", text: "Free" }, undo: { source: "mini", state: "no", text: "Can't be undone" }, ...o });
+  const input = { to: ["ana@x.example"], amount: 40, targetPath: "/a/b.txt", command: "rm -rf /tmp/x", body: "See you at 3.", isPublic: true, format: "rich", threadRef: "abc", options: { track: false } };
+  const split = (detail: object) => { const { plain, technical } = splitDetailRows(detailView(detail).rows, detail); return { plain: plain.map(([k]) => plainRowLabel(k, plain)), technical: technical.map(([k]) => k), all: plain.length + technical.length }; };
+  it("puts the raw call under Technical details, and keeps who, how much, which file, which command and the words in sight", () => {
+    const s = split({ card: card(), input });
+    expect(s.plain).toEqual(["Where", "Undo", "Cost", "To", "Amount", "Target path", "Command", "Body", "Is public"]);
+    expect(s.technical).toEqual(["Card", "Input · Format", "Input · Thread ref", "Input · Options"]);
+    expect(s.all).toBe(detailView({ card: card(), input }).rows.length);
+  });
+  it("puts a body that is JSON away, whether it comes as an object or as text", () => {
+    expect(split({ card: card(), input: { url: "https://x.example", body: { a: 1 } } }).technical).toContain("Input · Body");
+    expect(split({ card: card(), input: { url: "https://x.example", body: '{"a":1}' } }).technical).toContain("Input · Body");
+  });
+  it("puts nothing away without such a card: none, one Mini could not fill in, or one in the agent's words", () => {
+    for (const detail of [{ input }, { card: card({ what: { source: "mini", text: "An action", unknown: true } }), input }, { card: card({ what: { source: "agent", text: "Tidy up" } }), input }]) {
+      expect(split(detail).technical.filter((k) => k !== "Card")).toEqual([]);
+    }
+  });
+  it("says a cost nobody can see only where money may be involved", () => {
+    const unseen = { source: "mini", text: "Not stated", sub: "Mini can't see what this costs", unknown: true };
+    expect(split({ card: card({ kind: "other", what: { source: "mini", text: "Start a timer" }, cost: unseen }) }).plain).toEqual(["Where", "Undo"]);
+    expect(split({ card: card({ kind: "other", what: { source: "mini", text: "Order lunch" }, cost: unseen }) }).plain).toContain("Cost");
+    expect(split({ card: card({ kind: "pay", cost: unseen }) }).plain).toContain("Cost");
   });
 });
 

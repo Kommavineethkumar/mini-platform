@@ -278,7 +278,7 @@ export function carryingLines(c: Carrying, stops: readonly unknown[] = []): { le
   const hall = isHallway(c.room);
   const where = hall ? "" : named(c);
   const lead = hall
-    ? "In the hallway, this run read only what belongs to no room."
+    ? "Outside your rooms, this run read only what belongs to no room."
     : c.brought.length
       ? `This run read what is kept in ${where}, what belongs to no room, and only what you brought in from other rooms.`
       : `This run read only what is kept in ${where} and what belongs to no room.`;

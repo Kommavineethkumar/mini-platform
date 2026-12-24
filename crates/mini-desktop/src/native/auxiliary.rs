@@ -31,6 +31,9 @@ pub(super) struct Menubar {
     pub veiled: Option<Instant>,
     /// Its height is on the way to the one last fitted.
     pub height: Option<Glide>,
+    /// The system may be asking the person about the microphone, until then at the latest; and whether that took the keyboard.
+    pub asking: Option<Instant>,
+    pub asked_away: bool,
 }
 
 /// A height on its way from one to another: quick to leave, slow to arrive.
@@ -104,6 +107,8 @@ const UNFOLD_PLAY: std::time::Duration = std::time::Duration::from_millis(600);
 const VEIL: std::time::Duration = std::time::Duration::from_millis(250);
 /// On screen, so that its page draws, and not to be seen.
 const HARDLY: f64 = 0.01;
+/// The longest the window waits for the person to answer the system about the microphone.
+const ASKING: std::time::Duration = std::time::Duration::from_secs(60);
 /// How soon after the window lost the keyboard a press is the one that took it. On Windows and Linux the press on the icon moves the
 /// keyboard and its release reports the click; on X11 a system-wide key takes the keyboard for as long as it is held.
 const SAME_PRESS: std::time::Duration = std::time::Duration::from_millis(400);
@@ -384,7 +389,7 @@ impl Native {
         }
         if let Some(m) = &self.menubar {
             let _ = m.view.evaluate_script(&self.menubar_shown(m.shown));
-            let _ = m.view.evaluate_script(&scripts::menubar_pictures_script(crate::screen_picture::offered()));
+            let _ = m.view.evaluate_script(&scripts::menubar_pictures_script(self.pictures_offered()));
             match self.glance.latest() {
                 Some(model) => {
                     let _ = m.view.evaluate_script(&scripts::glance_script(model));
@@ -732,13 +737,26 @@ impl Native {
         }
     }
 
-    /// Take the window off the screen, a kept one too, for a picture of the screen (crate::screen_picture), without letting go of its
-    /// page. The screen it is on, or none when Mini is locked or a picture is being taken already.
-    pub fn hide_for_picture(&mut self, target: &EventLoopWindowTarget<UserEvent>) -> Option<crate::screen_picture::Screen> {
-        if self.picturing || self.locked {
+    /// Which pictures of the screen the menu bar window's box may ask for now.
+    pub fn pictures_offered(&self) -> &'static [crate::screen_picture::Want] {
+        crate::screen_picture::offered(self.picture_lab)
+    }
+
+    /// The switch in Labs moved, or the main window says how it stands: the box offers what goes with it at once.
+    pub fn set_picture_lab(&mut self, on: bool) {
+        self.picture_lab = on;
+        if let Some(m) = &self.menubar {
+            let _ = m.view.evaluate_script(&scripts::menubar_pictures_script(self.pictures_offered()));
+        }
+    }
+
+    /// Take the window off the screen, a kept one too, for a picture of the screen (crate::screen_picture) or the file dialog
+    /// (crate::menubar_files), without letting go of its page. The screen it is on, or none when Mini is locked or one of them is going.
+    pub fn step_aside(&mut self, target: &EventLoopWindowTarget<UserEvent>) -> Option<crate::screen_picture::Screen> {
+        if self.aside || self.locked {
             return None;
         }
-        self.picturing = true;
+        self.aside = true;
         self.close_menubar();
         if let Some(m) = self.menubar.as_mut() {
             m.idle.shown();
@@ -749,22 +767,41 @@ impl Native {
         Some(screens.iter().find(on).or(screens.first()).copied().unwrap_or((0.0, 0.0, 1440.0, 900.0)))
     }
 
-    /// The picture is taken, or there is none: the window comes back where it was and is told. Mini locked meanwhile: the picture is
-    /// dropped and the window stays away.
+    /// The picture is taken, or there is none.
     pub fn picture_taken(&mut self, target: &EventLoopWindowTarget<UserEvent>, want: crate::screen_picture::Want, outcome: &crate::screen_picture::Outcome) {
-        self.picturing = false;
+        if self.come_back(target) {
+            self.answer_picture(want, outcome);
+        }
+    }
+
+    /// The file dialog closed (the first answer), or the next file is read. Files of a dialog that a lock cut short are dropped.
+    pub fn files_picked(&mut self, target: &EventLoopWindowTarget<UserEvent>, answer: &Value) {
+        if answer.get("count").is_none() || self.come_back(target) {
+            self.tell_files(answer);
+        }
+    }
+
+    pub(super) fn tell_files(&self, answer: &Value) {
+        if let Some(m) = self.menubar.as_ref().filter(|_| !self.locked) {
+            let _ = m.view.evaluate_script(&scripts::menubar_files_script(answer));
+        }
+    }
+
+    /// The window comes back where it was. False when Mini locked meanwhile: it stays away, and what it stepped aside for is dropped.
+    fn come_back(&mut self, target: &EventLoopWindowTarget<UserEvent>) -> bool {
+        self.aside = false;
         if self.locked {
             if let Some(m) = self.menubar.as_mut().filter(|m| !m.shown && RELEASE_HIDDEN_AUX) {
                 m.idle.hidden(Instant::now(), self.pressure);
             }
-            return;
+            return false;
         }
         if self.menubar.as_ref().is_some_and(|m| !m.shown) {
             if let Some(rect) = self.menubar_rect(target, self.menubar_h) {
                 self.show_menubar(rect);
             }
         }
-        self.answer_picture(want, outcome);
+        true
     }
 
     pub fn answer_picture(&self, want: crate::screen_picture::Want, outcome: &crate::screen_picture::Outcome) {
@@ -860,6 +897,17 @@ impl Native {
         }
     }
 
+    /// The window asked for the microphone, or has its answer. The system's question takes the keyboard, and the person who answers it is
+    /// still in this window: it stays, and has the keyboard again after.
+    pub fn menubar_asking(&mut self, on: bool) {
+        self.menubar_state.asking = on.then(|| Instant::now() + ASKING);
+        if std::mem::take(&mut self.menubar_state.asked_away) && !on {
+            if let Some(m) = self.menubar.as_ref().filter(|m| m.shown && !m.window.is_focused()) {
+                m.show_with_keyboard();
+            }
+        }
+    }
+
     /// Keep the window open where it is until the person closes it.
     pub fn keep_menubar(&mut self) {
         let Some(m) = self.menubar.as_ref().filter(|m| m.shown) else { return };
@@ -869,6 +917,10 @@ impl Native {
 
     /// The window lost the keyboard: it closes, unless it is kept or a drag took the keyboard.
     pub(super) fn menubar_blurred(&mut self) {
+        if self.menubar_state.asking.is_some_and(|until| Instant::now() < until) {
+            self.menubar_state.asked_away = true;
+            return;
+        }
         if self.menubar.as_ref().is_some_and(|m| m.shown) {
             self.menubar_state.left = Some(Instant::now());
             self.menubar_state.away = self.menubar_state.kept && self.menubar_state.drag != Drag::Held;
@@ -895,6 +947,8 @@ impl Native {
     fn close_menubar(&mut self) {
         self.menubar_state.drag = Drag::No;
         self.menubar_state.away = false;
+        self.menubar_state.asking = None;
+        self.menubar_state.asked_away = false;
         self.menubar_state.height = None;
         let hidden = self.menubar_shown(false);
         if let Some(m) = self.menubar.as_mut() {

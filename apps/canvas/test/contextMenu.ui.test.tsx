@@ -22,7 +22,7 @@ vi.mock("@mini/sdk", async (actual) => {
 import { createCollabRoom, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
 import { App } from "../src/App";
 import type { CanvasRoom } from "../src/collab";
-import { boardRows, selectionRows, type ContextActs, type ContextMenu } from "../src/BoardContextMenu";
+import { boardRows, lockedRows, selectionRows, type ContextActs, type ContextMenu } from "../src/BoardContextMenu";
 import { validShape, type BoxShape as Shape, type Doc, type ShapeId } from "../src/model";
 import { closeMenus, menuRows, openMenu, rowLabel } from "./fixtures/boardMenus";
 import { connector } from "./fixtures/boards";
@@ -104,10 +104,12 @@ const choose = async (menu: string, label: string) => {
   await act(async () => { row.click(); });
   await tick(60);
 };
+/** A row that waits behind More…. */
+const chooseMore = async (row: string) => { await choose("Selected shapes", "More…"); await choose("Selected shapes", row); };
 const label = () => stage().getAttribute("aria-label");
 
 describe("the rows", () => {
-  const acts = Object.fromEntries(["edit", "cut", "copy", "paste", "duplicate", "order", "copyLink", "remove", "zoomToSelection", "frame", "unframe", "reshape", "add", "selectAll", "selectAlike", "fit", "layouts", "commandMenu"].map((k) => [k, vi.fn()])) as unknown as ContextActs;
+  const acts = Object.fromEntries(["edit", "cut", "copy", "paste", "duplicate", "order", "tidyUp", "copyLink", "remove", "zoomToSelection", "frame", "unframe", "reshape", "add", "selectAll", "selectAlike", "fit", "layouts", "commandMenu", "flag"].map((k) => [k, vi.fn()])) as unknown as ContextActs;
   const A = "a:1" as ShapeId, F = "a:2" as ShapeId, L = "a:3" as ShapeId;
   const doc: Doc = new Map([[A, rect()], [F, rect({ kind: "frame", fill: "ok", stroke: "ok" })], [L, connector()]] as [ShapeId, Shape][]);
   const names = (m: ContextMenu) => m.groups.flat().map((r) => r.label);
@@ -116,20 +118,40 @@ describe("the rows", () => {
   it("stay within ten, and name what they act on", () => {
     expect(names(selectionRows({ doc, order: [...doc.keys()], selection: [A], readOnly: false }, acts))).toEqual(["Edit text", "Cut", "Copy", "Paste here", "Duplicate", "Bring to front", "Send to back", "Copy link to selection", "Delete"]);
     // "More…" is the tenth.
-    expect(behind(selectionRows({ doc, order: [...doc.keys()], selection: [A], readOnly: false }, acts))).toEqual(["Bring forward", "Send backward", "Change shape…", "Put in a new frame", "Zoom to selection"]);
-    expect(behind(selectionRows({ doc, order: [...doc.keys()], selection: [F], readOnly: false }, acts))).toEqual(["Bring forward", "Send backward", "Put in a new frame", "Remove frame, keep shapes", "Zoom to selection"]);
-    expect(behind(selectionRows({ doc, order: [...doc.keys()], selection: [L], readOnly: false }, acts))).toEqual(["Bring forward", "Send backward", "Zoom to selection"]);
+    expect(behind(selectionRows({ doc, order: [...doc.keys()], selection: [A], readOnly: false }, acts))).toEqual(["Bring forward", "Send backward", "Change shape…", "Put in a new frame", "Lock in place", "Hide", "Zoom to selection"]);
+    expect(behind(selectionRows({ doc, order: [...doc.keys()], selection: [F], readOnly: false }, acts))).toEqual(["Bring forward", "Send backward", "Put in a new frame", "Remove frame, keep shapes", "Lock in place", "Hide", "Zoom to selection"]);
+    expect(behind(selectionRows({ doc, order: [...doc.keys()], selection: [L], readOnly: false }, acts))).toEqual(["Bring forward", "Send backward", "Lock in place", "Hide", "Zoom to selection"]);
     expect(names(selectionRows({ doc, order: [...doc.keys()], selection: [F], readOnly: false }, acts))).toEqual(expect.arrayContaining(["Name this frame", "Copy link to this frame"]));
     expect(names(selectionRows({ doc, order: [...doc.keys()], selection: [L], readOnly: false }, acts))[0]).toBe("Edit label");
     expect(names(selectionRows({ doc, order: [...doc.keys()], selection: [A, F], readOnly: false }, acts))[0]).toBe("Cut");
+    // Time for the shape waits behind "More…", first there; a view-only board has no "More…", and it is in the open.
+    const time = { label: "Plan time…", run: () => {} }, task = { label: "Make a task", run: () => {} };
+    const timed = selectionRows({ doc, order: [...doc.keys()], selection: [A], readOnly: false, task, time }, acts);
+    expect(names(timed)).toHaveLength(9);
+    expect(names(timed)).not.toContain("Plan time…");
+    expect(behind(timed).slice(0, 2)).toEqual(["Plan time…", "Copy link to selection"]);
+    expect(names(selectionRows({ doc, order: [...doc.keys()], selection: [A], readOnly: true, time }, acts))[0]).toBe("Plan time…");
+    // Two or more that can be put in rows: that comes first.
+    expect(names(selectionRows({ doc, order: [...doc.keys()], selection: [A, F], readOnly: false, loose: 2 }, acts))[0]).toBe("Tidy up");
+    // One frame with shapes in it: they are what is tidied.
+    expect(behind(selectionRows({ doc, order: [...doc.keys()], selection: [F], readOnly: false, loose: 2 }, acts))[0]).toBe("Tidy up this frame");
     expect(names(boardRows({ count: 2, readOnly: false }, acts)).length).toBeLessThanOrEqual(10);
+  });
+
+  it("offer the selection to a task behind More…, and beside Copy link on a view-only board", () => {
+    const sending = { ...acts, addToTask: vi.fn() };
+    const o = { doc, order: [...doc.keys()], selection: [A] };
+    const all = selectionRows({ ...o, readOnly: false }, sending);
+    expect(names(all).length + 1).toBeLessThanOrEqual(10);
+    expect(behind(all)[0]).toBe("Add to a task…");
+    expect(names(selectionRows({ ...o, readOnly: true }, sending))).toEqual(["Copy", "Copy link to selection", "Add to a task…", "Zoom to selection"]);
   });
 
   it("offer to pick what is alike only while there is more of it, on a view-only board too", () => {
     const two: Doc = new Map([[A, rect({ kind: "sticky" })], [F, rect({ kind: "sticky", fill: "ok" })], [L, rect({ kind: "pill" })]] as [ShapeId, Shape][]);
     const rows = (selection: ShapeId[], readOnly = false) => selectionRows({ doc: two, order: [...two.keys()], selection, readOnly }, acts);
     expect(behind(rows([A])).slice(-3)).toEqual(["Select all sticky notes", "Select all in this colour", "Zoom to selection"]);
-    expect(behind(rows([A, F, L])).slice(-2)).toEqual(["Put in a new frame", "Zoom to selection"]);
+    expect(behind(rows([A, F, L])).slice(-4)).toEqual(["Put in a new frame", "Lock in place", "Hide", "Zoom to selection"]);
     expect(names(rows([F], true))).toEqual(["Copy", "Copy link to selection", "Select all sticky notes", "Zoom to selection"]);
   });
 
@@ -137,6 +159,24 @@ describe("the rows", () => {
     expect(names(selectionRows({ doc, order: [...doc.keys()], selection: [A], readOnly: true }, acts))).toEqual(["Copy", "Copy link to selection", "Zoom to selection"]);
     expect(names(boardRows({ count: 2, readOnly: true }, acts))).toEqual(["Select all", "Zoom to fit", "Command menu"]);
     expect(names(boardRows({ count: 0, readOnly: false }, acts))).toEqual(["Add a sticky note", "Add text", "Paste here", "Start from a layout…", "Command menu"]);
+  });
+
+  it("offer both ways for a selection that is only part locked, and Show for what is hidden", () => {
+    const part: Doc = new Map([[A, { ...rect(), locked: true }], [F, { ...rect({ kind: "pill" }), hidden: true }], [L, rect()]] as [ShapeId, Shape][]);
+    const rows = (selection: ShapeId[]) => behind(selectionRows({ doc: part, order: [L], selection, readOnly: false }, acts));
+    expect(rows([A, L])).toEqual(expect.arrayContaining(["Lock in place", "Unlock", "Hide"]));
+    expect(rows([F])).toContain("Show");
+    expect(rows([F])).not.toContain("Hide");
+    expect(rows([L])).not.toContain("Unlock");
+  });
+
+  it("offer a locked shape Unlock and nothing that would change it", () => {
+    const held: Doc = new Map([[A, { ...rect(), locked: true }], [F, rect({ kind: "pill", fill: "ok" })]] as [ShapeId, Shape][]);
+    const rows = selectionRows({ doc: held, order: [F], selection: [A], readOnly: false }, acts);
+    expect([names(rows), behind(rows)]).toEqual([["Unlock", "Copy", "Copy link to selection", "Zoom to selection"], []]);
+    expect(names(lockedRows({ count: 2, readOnly: false }, acts))).toEqual(["Unlock", ...names(boardRows({ count: 2, readOnly: false }, acts))]);
+    expect(names(lockedRows({ count: 2, readOnly: false }, acts)).length).toBeLessThanOrEqual(10);
+    expect(names(lockedRows({ count: 2, readOnly: true }, acts))).not.toContain("Unlock");
   });
 });
 
@@ -153,6 +193,38 @@ describe("a right-click on the board", () => {
     expect(await front()).toBe(false);
     await key("}", { shiftKey: true });
     expect(await front()).toBe(true);
+  });
+
+  it("unlocks a locked shape where it is pressed, and picks it", async () => {
+    const r = await room("canvas");
+    await r.batch([{ op: "set", id: "me1:2", value: { ...rect({ x: 200, text: "Second" }), locked: true } as Shape }]);
+    r.close();
+    await mount();
+    await rightClick(250, 50);
+    expect(openMenu("Selected shapes")).toBeNull();
+    expect(labels("Locked shape")[0]).toBe("Unlock");
+    expect(menuRows("Locked shape")[0]?.querySelector(".open-lock")).not.toBeNull();
+    await choose("Locked shape", "Unlock");
+    await vi.waitFor(async () => { expect((await shapes()).get("me1:2")).not.toHaveProperty("locked"); });
+    expect(label()).toContain("1 selected");
+    await rightClick(250, 50);
+    expect(openMenu("Selected shapes")).not.toBeNull();
+  });
+
+  it("locks or hides everything selected from More… in one step, and says where hidden shapes went", async () => {
+    await mount();
+    await key("a", { ctrlKey: true }, stage());
+    await rightClick(250, 50);
+    await chooseMore("Lock in place");
+    await vi.waitFor(async () => { expect([...(await shapes()).values()].map((s) => (s as { locked?: boolean }).locked)).toEqual([true, true]); });
+    await key("z", { ctrlKey: true }, stage());
+    await vi.waitFor(async () => { expect([...(await shapes()).values()].some((s) => "locked" in s)).toBe(false); });
+    await rightClick(250, 50);
+    await chooseMore("Hide");
+    await vi.waitFor(async () => { expect([...(await shapes()).values()].map((s) => (s as { hidden?: boolean }).hidden)).toEqual([true, true]); });
+    const note = await vi.waitFor(() => { const n = el.querySelector(".toast-wrap .mini-toast"); expect(n?.textContent).toContain("Hid 2 shapes. They are still in Layers."); return n as Element; });
+    await act(async () => { note.querySelector<HTMLButtonElement>(".ta button")?.click(); });
+    await vi.waitFor(async () => { expect([...(await shapes()).values()].some((s) => "hidden" in s)).toBe(false); });
   });
 
   it("picks the shape under the pointer and acts on it", async () => {

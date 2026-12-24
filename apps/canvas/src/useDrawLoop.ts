@@ -12,6 +12,8 @@ import { connectorPath, type ConnectorPath } from "./connector";
 import { connectorBetween, reattachOps } from "./connectorOps";
 import { copyInHand } from "./leaveCopy";
 import { tellGlide } from "./glideSignal";
+import { isLocked } from "./layerFlags";
+import { groupNow, groupPatches } from "./groupResize";
 import { fingerOf, hoverOf, shapeUnder } from "./handleHover";
 import { GLIDE_MS, HANDLE_HOVER_SCALE, SWAY_SETTLE_MS, arrival, between, betweenRects, constrainEase, glideOffset, growth, guideFade, handleGrow, leaving, liftEase, readoutFade, selectionBoxEase, selectionFade, sizeText, sway } from "./motion";
 import { descendants, isBox, isConnector, isOpaque, shifted, toLocal, topLevel, type Doc, type Rect, type Shape, type ShapeId } from "./model";
@@ -32,9 +34,11 @@ import type { Guide, createSnapper } from "./snap";
 import { placedBounds, type Layout, type Placed } from "./spatial";
 import { onGrow, shownHeight, sizeEditor } from "./textFit";
 import { FIND_DIM, FIND_MS, findAmount, findRings, type FindLook } from "./find";
-import { CLICK_SLOP, angleTo, drawnTo, keepAspect, rectFrom, squareTo, type Handle, type Mode, type Pt, type Tip, type Viewport } from "./tools";
+import { CLICK_SLOP, angleTo, drawnTo, keptBox, rectFrom, squareTo, type Handle, type Mode, type Pt, type Tip, type Viewport } from "./tools";
 import { applyLinear, invert, turnOf } from "./transform";
 
+/** How long a board that is not on screen waits after the last change before it is drawn. */
+export const PARKED_MS = 1000;
 /** A change that takes more shapes than this off the board at once is not animated. */
 const MAX_GHOSTS = 200;
 /** An Align, Distribute or Tidy that moves more shapes than this puts them in place at once, without gliding. */
@@ -68,8 +72,12 @@ export interface DrawLoopHost {
   studyPinsRef?: { current: HTMLDivElement | null };
   /** Tasks made from the board (TaskMark.tsx): where each stands, placed below its shape's bottom-right corner. */
   taskPinsRef?: { current: HTMLDivElement | null };
+  /** The times this person set aside for shapes (PlanTime.tsx), placed as the task marks are, one row lower where both show. */
+  planPinsRef?: { current: HTMLDivElement | null };
   /** Where a shape came from (useShapeSources.tsx): the button under the one selected shape, placed the same way. */
   sourcePinsRef?: { current: HTMLDivElement | null };
+  /** The marks of meetings above their frames (MeetingBoard.tsx): placed on the top-left corner, clear of the frame's name. */
+  meetingPinsRef?: { current: HTMLDivElement | null };
   /** The theme's colours as last read; null to read them again at the next paint. */
   palette: { current: Palette | null };
   /** Where the canvas is on screen, as last measured; forgotten when the stage or the window moves. */
@@ -186,7 +194,9 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     for (const p of peers()) { const d = liveDrag(p); if (d && (d.dx || d.dy)) shift(d.ids, d.dx, d.dy); }
     const m = mode.current;
     if (m.kind === "dragging" && m.moved && !m.copy) shift(m.ids, m.dx - m.written.x, m.dy - m.written.y);
-    if (m.kind === "resizing") { const s = doc.get(m.id); if (isBox(s)) changes.set(m.id, { ...s, ...localRect(m.id, resized ?? m.rect) }); }
+    if (m.kind === "resizing" && m.group) {
+      for (const [id, patch] of groupPatches(layout, m.group, resized ?? m.rect)) { const s = doc.get(id); if (s) changes.set(id, { ...s, ...patch } as Shape); }
+    } else if (m.kind === "resizing") { const s = doc.get(m.id); if (isBox(s)) changes.set(m.id, { ...s, ...localRect(m.id, resized ?? m.rect) }); }
     // Turning by a corner (Turn, Labs): the shape at the angle in hand, which is on the canvas; its own is under its frame's.
     if (m.kind === "turning") { const s = doc.get(m.id); if (isBox(s)) changes.set(m.id, { ...s, rot: wrap(m.rot - turnOf(layout.space(s.parent.id))) }); }
     // Borrow a look (Labs): the selection wearing the look of the shape under the pointer, before the click keeps it.
@@ -216,7 +226,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const focused = typeof document !== "undefined" ? document.activeElement : null;
     // Comment markers on a frame's top-right corner; Comments to the Agent pins (Labs) on any shape's top-left one.
     // "Made in Builder" marks (Labs) just below a frame's bottom-left one, and task marks below any shape's bottom-right one.
-    for (const [box, corner] of [[pinsRef.current, "tr"], [annotPinsRef.current, "tl"], [host.madePinsRef?.current ?? null, "bl"], [host.studyPinsRef?.current ?? null, "bl"], [host.sourcePinsRef?.current ?? null, "bl"], [host.taskPinsRef?.current ?? null, "br"]] as const) {
+    for (const [box, corner] of [[pinsRef.current, "tr"], [annotPinsRef.current, "tl"], [host.madePinsRef?.current ?? null, "bl"], [host.studyPinsRef?.current ?? null, "bl"], [host.sourcePinsRef?.current ?? null, "bl"], [host.taskPinsRef?.current ?? null, "br"], [host.planPinsRef?.current ?? null, "br"], [host.meetingPinsRef?.current ?? null, "above"]] as const) {
       for (const el of Array.from(box?.children ?? []) as HTMLElement[]) {
         const id = (el.dataset.frame ?? el.dataset.shape) as ShapeId, p = placed.get(id);
         const b = hidden.has(id) ? undefined : p ? placedBounds(p) : layout.bounds(id);
@@ -229,7 +239,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
         // always placed.
         if (was && off(was.x, was.y) && off(x, y) && !(focused && el.contains(focused))) continue;
         at.set(el, { x, y });
-        el.style.transform = corner === "bl" ? `translate(${x}px, ${y}px)` : corner === "br" ? `translate(${x}px, ${y}px) translate(-100%, 0)` : `translate(${x}px, ${y}px) translate(-50%, -50%)`;
+        el.style.transform = corner === "bl" ? `translate(${x}px, ${y}px)` : corner === "br" ? `translate(${x}px, ${y}px) translate(-100%, 0)` : corner === "above" ? `translate(${x}px, ${y}px) translate(0, -100%)` : `translate(${x}px, ${y}px) translate(-50%, -50%)`;
       }
     }
   };
@@ -467,8 +477,8 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     }
     if (m.kind === "resizing") {
       // Shift held while resizing: the box eases between as dragged and with the shape's proportions kept.
-      const { k, easing } = squareness(t, m.from, !!m.keep), free = m.free ?? m.rect;
-      const resized = easing ? betweenRects(free, keepAspect(m.start, m.rot, m.handle, free), k) : null;
+      const { k, easing } = squareness(t, m.from, !!m.keep || !!m.group?.keep), free = m.free ?? m.rect;
+      const resized = easing ? betweenRects(free, keptBox({ ...m, free }), k) : null;
       const changed = m.rect.w !== m.start.w || m.rect.h !== m.start.h;
       return { draft: null, tip: null, easing, resized, readout: m.free && changed ? { text: sizeText(m.rect.w, m.rect.h), at: m.at ?? m.from } : null };
     }
@@ -689,6 +699,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
   };
   const paint = () => {
     frameReq.current = 0;
+    if (parked.current) { clearTimeout(parked.current); parked.current = undefined; }
     if (!dirty.current) return;
     dirty.current = false;
     motionNow.current = reducedMotion();
@@ -764,7 +775,8 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
         // A connector just drawn: the dashed line it was drawn with, fading as the connector grows over it.
         : grown.under ? { path: grown.under.path, over: null, alpha: grown.under.alpha } : null,
       editing: m.kind === "editingText" ? m.id : null,
-      handles: !roomRef.current?.readOnly && m.kind !== "dragging",
+      handles: !roomRef.current?.readOnly && m.kind !== "dragging" && !(picked.length === 1 && isLocked(doc.get(picked[0]))),
+      groupHandles: picked.length > 1 && (m.kind === "resizing" ? !!m.group : m.kind !== "editingText" && !!groupNow(layout, picked)),
       guides: guides.guides,
       grid: !host.plain?.(),
       crisp: true,
@@ -801,7 +813,17 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
   // The frame runs the latest render's paint, whichever render asked for it.
   const paintRef = useRef(paint);
   paintRef.current = paint;
-  const invalidate = () => { dirty.current = true; if (!frameReq.current) frameReq.current = raf(() => paintRef.current()); };
+  // A board nobody can see (another tab, the spare the shell keeps ready) hears every change made in the one that is open, and both
+  // draw on one thread. It waits until the changes stop, so it never costs the open board a frame. Shown again, its document
+  // loses the mark that says it is hidden, and the observer below asks for a frame at once.
+  const parked = useRef<ReturnType<typeof setTimeout>>();
+  const invalidate = () => {
+    dirty.current = true;
+    if (frameReq.current) return;
+    if (!frameHidden()) { frameReq.current = raf(() => paintRef.current()); return; }
+    if (parked.current) clearTimeout(parked.current);
+    parked.current = setTimeout(() => { parked.current = undefined; paintRef.current(); }, PARKED_MS);
+  };
   /** Paint now, instead of at the next frame (which is no longer asked for). */
   const paintNow = () => {
     if (frameReq.current) { unraf(frameReq.current); frameReq.current = 0; }
@@ -836,6 +858,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       window.removeEventListener("resize", clearRect);
       window.removeEventListener("scroll", clearRect, true);
       // A frame still waiting would paint a board that is gone.
+      if (parked.current) { clearTimeout(parked.current); parked.current = undefined; }
       if (frameReq.current) { unraf(frameReq.current); frameReq.current = 0; }
     };
   }, []);

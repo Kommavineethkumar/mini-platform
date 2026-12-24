@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote, Field, Segmented } from "@mini/kit";
 import { cardName, cardSite, cleanNote, NOTE_MAX, pageCardOf, priceWords, type Collection, type CollectionCard } from "../core/collections";
-import { addCollecting, collecting, type Collecting } from "../collect";
+import { addCollecting, collecting, type Collecting } from "../collectCard";
 import { collections, collectionsStatus, loadCollections, whyNot } from "../collections";
 import type { SmallPicture } from "../smallPicture";
 import { mini } from "../mini";

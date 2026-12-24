@@ -3,18 +3,23 @@ import { Button, Disclosure, Icon, IconButton, ListRow, useKeepFocus, useListMot
 import { Fragment } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { compareRows, type ChoreRow, type Status } from "./core";
-import { capital } from "./glances";
+import { capital, spokenDates } from "./days";
 import { menuAt, type MenuAt } from "./ChoreMenu";
 import { useFolding } from "./motion";
+import { useRowStops } from "./rowStops";
 
 /** Rows marked done a moment ago, as they were before: they keep their place, so nothing moves under a second press. */
 export type Held = ReadonlyMap<string, ChoreRow>;
 
-interface RowActions { onOpen: (row: ChoreRow) => void; onDone: (row: ChoreRow) => void; onResume: (row: ChoreRow) => void; onMenu: (at: MenuAt) => void }
+/** What a shared chore says beside its dates, and who did it last. */
+export interface ListedChore extends ChoreRow { turn?: string; yours?: boolean; thanked?: string }
+
+export interface RowActions { /** For someone who may only look. */ look?: boolean; onOpen: (row: ChoreRow) => void; onDone: (row: ChoreRow) => void; onResume: (row: ChoreRow) => void; onMenu: (at: MenuAt) => void }
 
 /** `folded`: the row is not on screen, so nothing travels to it. */
-function Row({ row, held, open, showPlace, folded, onOpen, onDone, onResume, onMenu }: RowActions & { row: ChoreRow; held: boolean; open: boolean; showPlace: boolean; folded: boolean }) {
-  const facts = [<span key="when" class="ch-when" data-status={row.status}>{capital(row.when)}</span>, row.rhythm, row.last, showPlace && row.place].filter(Boolean);
+function Row({ row, held, open, showPlace, folded, look, onOpen, onDone, onResume, onMenu }: RowActions & { row: ListedChore; held: boolean; open: boolean; showPlace: boolean; folded: boolean }) {
+  const facts = [<span key="when" class="ch-when" data-status={row.status}>{capital(row.when)}</span>, row.turn && <span key="turn" class="ch-turn" data-yours={row.yours ? "" : undefined}>{row.turn}</span>, row.rhythm, row.last, showPlace && row.place, row.thanked].filter(Boolean);
+  const said = [row.name, capital(row.when), row.turn, row.rhythm, row.last, showPlace && row.place, row.thanked].filter(Boolean).join(", ");
   const action = row.status === "paused" ? <Button size="sm" label={`Turn on ${row.name} again`} onClick={() => onResume(row)}>Turn on</Button>
     // Just pressed: it stays a button, so the keyboard stays on it and a second press of a double click does nothing.
     : held ? <Button size="sm" class="ch-did" icon="check" label={`${row.name}, marked done`} pressed>Done</Button>
@@ -22,16 +27,16 @@ function Row({ row, held, open, showPlace, folded, onOpen, onDone, onResume, onM
       : <Button size="sm" label={`Mark ${row.name} done`} onClick={() => onDone(row)}>Done</Button>;
   return (
     <li data-id={row.id} data-flip-key={folded ? undefined : row.id}>
-      <ListRow size="lg" wrap selected={open} title={row.name} data-col="open" onClick={() => onOpen(row)}
+      <ListRow size="lg" wrap selected={open} title={row.name} data-col="open" aria-label={spokenDates(said)} onClick={() => onOpen(row)}
         sub={facts.map((f, i) => <Fragment key={i}><span class="ch-fact">{f}{i < facts.length - 1 && " ·"}</span> </Fragment>)}
-        actions={<><span data-col="act">{action}</span><span data-col="menu"><IconButton icon="more" label={`More for ${row.name}`} haspopup="menu" onClick={(e) => onMenu(menuAt(e, row))} /></span></>} />
+        actions={look ? undefined : <><span data-col="act">{action}</span><span data-col="menu"><IconButton icon="more" label={`More for ${row.name}`} haspopup="menu" onClick={(e) => onMenu(menuAt(e, row))} /></span></>} />
     </li>
   );
 }
 
 const GROUPS: readonly { status: Status; title: string }[] = [{ status: "due", title: "Due" }, { status: "soon", title: "Soon" }, { status: "later", title: "Later" }];
 
-/** Up and Down go to the same control of the next row; Tab still visits every one. */
+/** Up and Down go to the same control of the next row (rowStops.ts has the Tab stops). */
 function moveRows(e: KeyboardEvent): void {
   if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || e.altKey || e.ctrlKey || e.metaKey) return;
   const from = (e.target as HTMLElement).closest<HTMLElement>("[data-col]");
@@ -45,9 +50,10 @@ function moveRows(e: KeyboardEvent): void {
 }
 
 /** `view`: the place it shows. `above`: words over the list, which push it when they come or go. */
-export function ChoreList({ rows, view, above, held, openId, showPlace, ...on }: RowActions & { view: string; above: string; rows: readonly ChoreRow[]; held: Held; openId: string | null; showPlace: boolean }) {
+export function ChoreList({ rows, view, above, held, openId, showPlace, ...on }: RowActions & { view: string; above: string; rows: readonly ListedChore[]; held: Held; openId: string | null; showPlace: boolean }) {
   const list = useRef<HTMLDivElement>(null);
   useKeepFocus(list);
+  useRowStops(list);
   const [pausedOpen, setPausedOpen] = useState(false);
   const place = (r: ChoreRow): ChoreRow => held.get(r.id) ?? r;
   const ordered = [...rows].sort((a, b) => compareRows(place(a), place(b)));
@@ -64,11 +70,15 @@ export function ChoreList({ rows, view, above, held, openId, showPlace, ...on }:
         return items.length > 0 && (
           <section key={status} aria-labelledby={`ch-${status}`}>
             <h2 id={`ch-${status}`} class="ch-group" data-group={status}>{title}</h2>
-            <ul class="ch-card">{items}</ul>
+            {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+            <ul class="ch-card" role="list">{items}</ul>
           </section>
         );
       })}
-      {paused.length > 0 && <Disclosure title={`Paused (${paused.length})`} class="ch-paused" open={pausedOpen} onToggle={setPausedOpen}><ul class="ch-card">{paused}</ul></Disclosure>}
+      {paused.length > 0 && <Disclosure title={`Paused (${paused.length})`} class="ch-paused" open={pausedOpen} onToggle={setPausedOpen}>
+        {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+        <ul class="ch-card" role="list">{paused}</ul>
+      </Disclosure>}
     </div>
   );
 }

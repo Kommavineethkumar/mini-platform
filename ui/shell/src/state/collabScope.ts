@@ -42,10 +42,12 @@ export function scopeFor(tree: ContextsTree | null | undefined, mode?: CollabMod
   const role = effectiveRole({ org: org?.role, workspace: ws?.role, project: prj?.role }, kind);
   const ids = { account: act.account, orgId: act.org, workspaceId: act.workspace, projectId: act.project };
   const name = acct?.user.name || acct?.user.email || "";
+  // Taken out of it: an account that is online lists every place its person is in. What an open view shows from there goes too.
+  const gone = acct?.status === "online" && (!ws || (kind === "project" && !prj));
   return {
     kind, key: collabScopeKey(kind, ids), account: act.account, ...(act.org ? { orgId: act.org } : {}), workspaceId: act.workspace,
     ...(act.project ? { projectId: act.project } : {}),
-    label, role, capabilities: capabilitiesFor(role, kind),
+    label, role, capabilities: { ...capabilitiesFor(role, kind), ...(gone ? { canRead: false } : {}) },
     ...(acct?.user.id ? { self: { id: acct.user.id, name } } : {}),
   };
 }
@@ -81,15 +83,19 @@ export function forgetCollabStatus(itemId: string) {
 
 export interface FocusedCollab { itemId: string; appId: string; scope: CollabScope; report: CollabStatusReport; personalCopy: boolean }
 
+const NO_ROOM: CollabStatusReport = { room: "", status: "closed", readOnly: false, peers: [] };
 /** The focused view's room and scope, when that view has a live room; null otherwise (the pill is not drawn). */
 export const focusedCollab = computed<FocusedCollab | null>(() => {
   const f = focused.value;
   if (!f) return null;
   const report = collabStatus.value[f.id];
-  if (!report || report.status === "closed") return null;
-  const scope = resolveCollabScope(f.appId);
+  const copy = inTeamContext.value && appCollabMode.value[f.appId] === "personal";
+  // An app that has no room of its own in a personal copy still needs the pill: it is the only way back to the team.
+  if ((!report || report.status === "closed") && !copy) return null;
+  // Of a personal copy the pill names the team it was copied from, which is where its button leads back to.
+  const scope = copy ? scopeFor(contexts.value, "team") : resolveCollabScope(f.appId);
   if (!scope) return null;
-  return { itemId: f.id, appId: f.appId, scope, report, personalCopy: inTeamContext.value && appCollabMode.value[f.appId] === "personal" };
+  return { itemId: f.id, appId: f.appId, scope, report: report ?? NO_ROOM, personalCopy: copy };
 });
 
 // ------------------------------------------------------------------ `collab.local` relay (§ 4.3)

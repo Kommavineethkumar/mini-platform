@@ -122,9 +122,9 @@ it("clears only what is left of links removed over a day ago", () => {
 
 describe("the rest of the Dashboard", () => {
   it("offers it only where there is a team, and puts it on nobody's dashboard", () => {
-    expect(builtinsFor(true)).toBe(BUILTINS);
+    expect(builtinsFor(true)).toEqual(BUILTINS.filter((b) => !b.pinned));
     expect(builtinsFor(false).map((b) => b.id)).not.toContain("team-links");
-    expect(builtinsFor(false)).toHaveLength(BUILTINS.length - 1);
+    expect(builtinsFor(false)).toHaveLength(builtinsFor(true).length - 1);
     expect(JSON.stringify(PRESETS)).not.toContain("team-links");
   });
   const doc: Doc = { v: 1, items: [{ id: "a", ref: { t: "builtin", id: "team-links" }, size: "l" }, { id: "b", ref: { t: "builtin", id: "clock" }, size: "s" }], customs: {}, edited: true, seeded: [] };

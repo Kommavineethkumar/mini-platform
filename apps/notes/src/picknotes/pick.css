@@ -1,0 +1,90 @@
+/* Pick several notes (Labs, labsPickNotes): the sister of Files' pick/pick.css. None of these classes is drawn while the switch is off. */
+
+/* The box stands at the end of a row's first line, in the place of the time. Hover, focus or a first pick brings it, and once
+   something is picked the time moves over and both show. */
+.notes li.pickable { position: relative; }
+.notes .pick-box { position: absolute; right: var(--sp-15); top: 0; width: 34px; height: 32px; padding: var(--sp-2) 0 0; border: 0; background: none; display: grid; place-items: start center; opacity: 0; cursor: pointer; transition: opacity var(--dur-fast) var(--ease); }
+.pick-tick { width: 16px; height: 16px; flex: none; display: grid; place-items: center; border-radius: var(--r-xs); background: var(--ground); box-shadow: inset 0 0 0 1.5px var(--hair3); /* style-ok: the ring of the kit check box */ }
+.pick-tick > b { width: 8px; height: 2px; background: currentColor; }
+.pick-tick[data-on] { background: var(--ink-fill); color: var(--on-ink); box-shadow: none; }
+.notes .pick-box:hover > .pick-tick:not([data-on]) { box-shadow: inset 0 0 0 1.5px var(--muted); /* style-ok: the ring of the kit check box */ }
+.notes [data-picking] .pick-box { opacity: 1; height: 100%; }
+.notes [data-picking] .pickable .when { margin-right: calc(var(--sp-6) - var(--sp-05)); }
+.notes .pickable:hover .pick-box, .notes .pickable:has(.item:focus-visible) .pick-box { opacity: 1; }
+.notes .scroll:not([data-picking]) .pickable:hover .when, .notes .scroll:not([data-picking]) .pickable:has(.item:focus-visible) .when { visibility: hidden; }
+.notes .pickable[data-picked] .item { background: var(--c-row-sel-c, var(--sel)); }
+/* The open note, not picked, stands back while others are. */
+.notes [data-picking] .pickable:not([data-picked]) .item[aria-current="true"] { background: var(--hover); }
+.notes .pickable[data-picked] .item :is(.when, .sub, .tasks) { color: var(--ink2); }
+/* With no pointer that hovers, the box is always the way in, so it always stands beside the time. */
+@media (hover: none) {
+  .notes .pick-box { opacity: 1; height: 100%; width: 40px; right: 3px; /* style-ok: the box keeps its place while the room for a finger grows about it */ }
+  .notes .pickable .when, .notes .scroll:not([data-picking]) .pickable:hover .when, .notes .scroll:not([data-picking]) .pickable:has(.item:focus-visible) .when { visibility: visible; margin-right: calc(var(--sp-6) - var(--sp-05)); }
+}
+
+/* Under the list: what is picked, a job, or how it ended. */
+.pick-foot { flex: none; min-width: 0; }
+.pick-bar { container-type: inline-size; min-width: 0; margin: 0; border: 0; border-top: 1px solid var(--hair); padding: var(--sp-15) var(--sp-2) var(--sp-2) var(--sp-3); font-size: var(--fs-sm); animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
+:root[data-motion="reduced"] .pick-bar { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .pick-bar { animation-name: mini-fade; } }
+.pick-head { display: flex; align-items: center; gap: var(--sp-1); min-height: 28px; min-width: 0; }
+.pick-head > strong { font-weight: var(--fw-semibold); }
+.pick-grow { flex: 1; min-width: 0; font-variant-numeric: tabular-nums; }
+.pick-note { margin: 0; color: var(--muted); font-size: var(--fs-meta); line-height: 1.4; }
+.pick-bar > .pick-note { margin-bottom: var(--sp-15); }
+.pick-acts { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-15); margin-top: var(--sp-05); }
+.pick-acts .btn { padding: 0 var(--sp-15); }
+/* An odd button out takes the whole line, so the block stays square. */
+.pick-acts .btn:last-child:nth-child(odd) { grid-column: 1 / -1; }
+@container (min-width: 340px) { .pick-acts { display: flex; } .pick-acts .btn { flex: 1 1 auto; } }
+.pick-result { align-items: flex-start; }
+.pick-result > svg { flex: none; margin: var(--sp-15) var(--sp-05) 0 0; }
+.pick-result > .pick-grow { padding: var(--sp-1) 0; line-height: 1.4; overflow-wrap: anywhere; }
+.pick-after { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin: var(--sp-05) 0 0 var(--sp-5); }
+.pick-left { margin: 0 0 var(--sp-1) var(--sp-5); max-height: 9rem; overflow: auto; color: var(--ink2); }
+/* Mini's own fold (.set-disc), not the browser's triangle. */
+.pick-left > summary { list-style: none; display: flex; align-items: center; gap: var(--sp-15); min-height: var(--hit-sm); cursor: default; border-radius: var(--r-xs); }
+.pick-left > summary::-webkit-details-marker { display: none; }
+.pick-left > summary::before { content: ""; flex: none; width: 5px; height: 5px; margin: 0 var(--sp-05); border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); }
+.pick-left[open] > summary::before { transform: rotate(45deg); }
+.pick-left > summary:focus-visible { outline-offset: -2px; } /* inside: the list clips what stands outside it */
+.pick-left > summary:hover { color: var(--ink); }
+.pick-left ul { margin: var(--sp-05) 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-05); }
+.pick-left li { overflow-wrap: anywhere; line-height: 1.4; }
+.pick-left li strong { font-weight: var(--fw-medium); color: var(--ink); }
+
+/* The tags of the picked notes. */
+.pick-tags { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-1); }
+.pick-tags > .pick-note { padding: 0 var(--sp-1); }
+.pick-tag-rows { display: flex; flex-direction: column; max-height: min(260px, 40vh); overflow: auto; margin: 0 calc(-1 * var(--sp-05)); }
+.pick-tag-rows > .pick-note { padding: var(--sp-1) var(--sp-15); }
+.pick-tag { flex: none; display: flex; align-items: center; gap: var(--sp-2); min-height: 30px; width: 100%; padding: 0 var(--sp-15); border: 0; border-radius: var(--r-sm); background: none; color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: left; cursor: default; }
+.pick-tag:hover { background: var(--hover); }
+.pick-tag:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.pick-tag-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick-tag-says { flex: none; color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+.pick-tag[data-changed] .pick-tag-says { color: var(--ink); font-weight: var(--fw-medium); }
+.pick-tags-foot { display: flex; justify-content: flex-end; gap: var(--sp-15); padding-top: var(--sp-2); border-top: 1px solid var(--hair); }
+
+/* Joining: the order, what becomes of the old notes, and the new one as it will read. */
+.join { display: flex; flex-direction: column; gap: var(--sp-4); }
+.join-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-2); margin-bottom: var(--sp-15); }
+.join :is(h3, legend).lbl { margin: 0; padding: 0; font-size: var(--fs-sm); }
+.join-rows { margin: 0; padding: 0; list-style: none; border: 1px solid var(--hair); border-radius: var(--r-md); max-height: 232px; overflow: auto; }
+.join-rows li { display: flex; align-items: center; gap: var(--sp-2); min-height: 36px; padding: 0 var(--sp-1) 0 var(--sp-25); background: var(--ground); }
+.join-rows li + li { border-top: 1px solid var(--hair); }
+.join-n { flex: none; min-width: 1.4em; color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+.join-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-body); }
+.join-words { flex: none; color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+.join-moves { flex: none; display: flex; }
+.join-then { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.join-then > legend + * { margin-top: var(--sp-2); }
+.join-long { margin: 0; color: var(--warn-ink); font-size: var(--fs-sm); line-height: 1.4; }
+.join-long > svg { vertical-align: -2px; }
+.join-page { margin-top: var(--sp-15); padding: var(--sp-4); border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--ground); font-size: var(--fs-body); line-height: 1.6; overflow-wrap: anywhere; }
+
+@media (forced-colors: active) {
+  .pick-tick { border: 1px solid ButtonText; }
+  .pick-tick[data-on] { background: Highlight; color: HighlightText; forced-color-adjust: none; }
+  .notes .pickable[data-picked] .item { outline: 1px solid Highlight; outline-offset: -1px; }
+}

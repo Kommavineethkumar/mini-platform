@@ -1,7 +1,7 @@
 import { checkWidgetData } from "@mini/sdk";
 import { createTestHost } from "@mini/sdk/testing";
 import { checkActionPreview } from "@mini/types/actionPreview";
-import { checkLauncherScreen, launcherActionAllowed, launcherCommandsOf, type LauncherAction, type LauncherItem } from "@mini/types/launcher";
+import { checkLauncherScreen, launcherActionAllowed, launcherCommandsOf, launcherSearchOf, type LauncherAction, type LauncherItem } from "@mini/types/launcher";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import manifest from "../manifest.json";
 import { addDays } from "../src/days";
@@ -192,7 +192,13 @@ describe("looking", () => {
   it("gives a widget Mini can draw, whatever there is", async () => {
     const w = await run("chores.widget.due.v1", {});
     expect(checkWidgetData(w)).toBeNull();
-    expect(w).toMatchObject({ kind: "list", subtitle: "due or soon", glance: { text: "1 due" }, items: [{ title: "Wash the bed sheets", subtitle: "Due 3 days ago" }, { subtitle: "Due tomorrow" }] });
+    expect(w).toMatchObject({ kind: "list", subtitle: "due or soon", glance: { text: "1 due" }, items: [{ title: "Wash the bed sheets", subtitle: "Overdue 3 days" }, { subtitle: "Due tomorrow" }] });
+    const tick = w.items?.[0]?.action;
+    expect(tick).toMatchObject({ id: "chores.done.v1", icon: "check", done: "Marked done" });
+    await host.run(worker, tick?.id ?? "", tick?.input);
+    expect((await run("chores.widget.due.v1", {})).items?.map((i) => i.title)).not.toContain("Wash the bed sheets");
+    await host.run(worker, tick?.undo?.id ?? "", tick?.undo?.input);
+    expect(await run("chores.widget.due.v1", {})).toEqual(w);
     await run("chores.done.v1", { name: "sheets" });
     await run("chores.done.v1", { name: "laptop" });
     const calm = await run("chores.widget.due.v1", {});
@@ -204,9 +210,31 @@ describe("looking", () => {
     expect(checkWidgetData(none)).toBeNull();
     expect(none.empty?.text).toContain("No chores yet");
   });
+  it("puts a chore off a day or a week from its row, from its own day when that is ahead, and takes it back", async () => {
+    await add("Water the plants", "1 day", { lastDone: "2026-12-20" });
+    await add("Clean the oven", "1 month", { lastDone: "2026-11-26" });
+    const before = await run("chores.widget.due.v1", {});
+    const row = (title: string) => before.items?.find((i) => i.title === title);
+    expect(row("Water the plants")?.more?.map((a) => [a.label, a.hint, a.input])).toMatchObject([["Put off a day", "Fri 25 Dec", { to: "2026-12-25" }], ["Put off a week", "Thu 31 Dec", { by: "week" }]]);
+    expect(row("Clean the oven")?.more?.[0]?.input).toMatchObject({ to: "2026-12-27" });
+    for (const [n, due] of [[0, "2026-12-25"], [1, "2026-12-31"]] as const) {
+      const a = row("Water the plants")?.more?.[n];
+      const out = await host.run(worker, a?.id ?? "", a?.input) as { chore: { due: string }; undo: { action: string; input: Record<string, unknown> } };
+      expect(out.chore.due).toBe(due);
+      await undo(out.undo);
+      expect(await run("chores.widget.due.v1", {})).toEqual(before);
+    }
+  });
   it("counts the rows a full widget leaves out", async () => {
     for (let i = 0; i < 15; i++) await add(`Chore ${i}`);
     expect(await run("chores.widget.due.v1", {})).toMatchObject({ footer: { text: "5 more" } });
+  });
+  it("finds a chore for the launcher's search, and Return opens it instead of marking it done", async () => {
+    await add("Wash the car");
+    expect(launcherSearchOf(manifest)?.action).toBe("chores.launcher.find.v1");
+    const s = await run("chores.launcher.find.v1", { query: "car" });
+    expect(checkLauncherScreen(s)).toBeNull();
+    expect((s.screen === "list" && "sections" in s ? (s.sections ?? []) : []).flatMap((x) => x.items).find((i) => i.title === "Wash the car")?.actions).toMatchObject([{ do: "open", view: "main" }, { title: "Mark done today" }, { title: "Put off a week" }]);
   });
   it("gives the launcher a screen, due first, whose first action marks it done and asks again", async () => {
     const screen = async () => {

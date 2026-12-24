@@ -60,9 +60,10 @@ it.each([false, true])("creates from the reviewed conversation, warning first if
 
   try {
     await act(() => { render(<App initial={original} host={host} />, root); });
-    await vi.waitFor(() => expect(composeName().value).toBe(original.name));
+    // The screens are fetched on first use, which takes as long as it takes on a busy machine.
+    await vi.waitFor(() => expect(composeName().value).toBe(original.name), 5000);
     await press("Set up by talking");
-    await vi.waitFor(() => expect(root.querySelector("#st-in")).not.toBeNull());
+    await vi.waitFor(() => expect(root.querySelector("#st-in")).not.toBeNull(), 5000);
     const conversation = panel();
     if (!conversation) throw new Error("Missing setup conversation");
     await answer(root, "A pomodoro timer");

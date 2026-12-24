@@ -1,4 +1,5 @@
-// Playful sessions' sounds (Labs, play.ts): off unless someone turns on More › Play sounds, kept on this device.
+// Playful sessions' sounds (Labs, play.ts), played through Creative's one sound layer (sound.ts): off until someone turns
+// on Settings > Labs > Sound for live moments, or More › Play sounds in a session, which is the same switch.
 //
 // Every person has a note of their own, taken from their colour in a five-note scale, so a room of reactions is a small
 // tune rather than a pile of beeps: my Agree and Ben's Agree sound like two people. Each reaction kind plays its note its
@@ -6,12 +7,14 @@
 // a press, a chorus is everyone's notes at once, and a group moment is everyone's notes rising one after another. A wave
 // is a small hello, a high five two bright taps, a note at a card one soft tick.
 //
-// Calm on purpose: quiet sine and triangle tones under a fifth of a second, at most one cue every 90 ms, nothing while
-// the window is hidden. Synthesised, so there is no audio file to ship; silent, never an error, where there is no audio.
+// Calm on purpose: quiet tones under half a second. The engine spaces them, folds a burst into a chord, turns down as the
+// room fills and plays nothing while the window is hidden. Synthesised, so there is no audio file to ship; silent, never
+// an error, where there is no audio.
+import { mini } from "@mini/sdk";
 import type { LiveReactionLike } from "@mini/kit";
+import { onDevice } from "./kept";
+import { configureSound, onSoundState, playFigure, soundState, SOUND_SETTING, type Moment } from "./sound";
 
-/** Where the choice is kept on this device. */
-export const SOUND_STORE = "mini.creative.playSound";
 
 /** The five-note scale (major pentatonic from C5) and its octave, one note for each of the eight peer colours. */
 const SCALE = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.51] as const;
@@ -73,74 +76,48 @@ export function sayCue(hue: number | null): Tone[] {
   return [{ hz: noteOf(hue) * 2, at: 0, len: 0.05, peak: PEAK * 0.5, wave: "sine" }];
 }
 
-// ---------------------------------------------------------------- on or off, on this device
+// ---------------------------------------------------------------- one switch, one engine
 
-const subs = new Set<() => void>();
-let cached: boolean | null = null;
+/** Turned on before Creative had one sound switch, this device kept its choice here; read once, then given to the switch. */
+export const SOUND_STORE = "mini.creative.playSound";
 
-/** Whether sounds are on, on this device. Off when nothing was chosen or storage cannot be read. */
+/** Whether sounds are on: Creative's one sound switch (Labs: Sound for live moments), as the engine follows it. */
 export function soundOn(): boolean {
-  if (cached !== null) return cached;
-  try { cached = globalThis.localStorage?.getItem(SOUND_STORE) === "on"; } catch { cached = false; }
-  return cached;
+  return soundState().on;
 }
 
-/** Turn sounds on or off on this device. Turning them on plays one small hello, so you hear what you chose. */
+/**
+ * Turn sounds on or off. This is the same switch as Settings > Labs > Sound for live moments, so the session's More row
+ * and Settings never disagree. Turning them on plays one small hello, so you hear what you chose.
+ */
 export function setSoundOn(on: boolean): void {
-  cached = on;
-  try { if (on) globalThis.localStorage?.setItem(SOUND_STORE, "on"); else globalThis.localStorage?.removeItem(SOUND_STORE); } catch { /* kept for this visit only */ }
-  for (const f of [...subs]) f();
-  if (on) play(waveCue(null));
+  configureSound({ on });
+  try { void mini.updateSettings({ [SOUND_SETTING]: on }).catch(() => undefined); } catch { /* outside Mini: this visit only */ }
+  if (on) playFigure("wave", waveCue(null), { preview: true });
 }
 
 /** Follow the choice: call `f` when it changes. */
 export function onSoundChange(f: () => void): () => void {
-  subs.add(f);
-  return () => { subs.delete(f); };
+  return onSoundState(f);
 }
 
-// ---------------------------------------------------------------- playing
-
-let ctx: AudioContext | null = null;
-let last = 0;
-let idle: ReturnType<typeof setTimeout> | null = null;
-/** How long the audio device stays open after the last cue before it is given back. */
-const IDLE_MS = 5000;
-/** The shortest gap between two cues, so a burst of reactions never becomes noise. */
-const GAP_MS = 90;
-
-/** Play a cue when sounds are on and the window shows. Silent where the page has no audio. */
-export function cue(tones: readonly Tone[]): void {
-  if (!soundOn()) return;
-  play(tones);
-}
-
-function play(tones: readonly Tone[]): void {
-  if (tones.length === 0) return;
-  if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
-  const now = Date.now();
-  if (now - last < GAP_MS) return;
-  last = now;
-  const Ctx = typeof AudioContext === "undefined" ? undefined : AudioContext;
-  if (!Ctx) return;
+/**
+ * A device that chose Play sounds before there was one switch carries that choice over once, the first time a session
+ * opens with the switch still off.
+ */
+export function carryOverDeviceChoice(on: boolean): void {
   try {
-    ctx ??= new Ctx();
-    if (ctx.state === "suspended") void ctx.resume().catch(() => {});
-    const t0 = ctx.currentTime + 0.01;
-    for (const t of tones) {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = t.wave;
-      osc.frequency.setValueAtTime(t.hz, t0 + t.at);
-      if (t.to) osc.frequency.exponentialRampToValueAtTime(t.to, t0 + t.at + t.len);
-      gain.gain.setValueAtTime(0, t0 + t.at);
-      gain.gain.linearRampToValueAtTime(t.peak, t0 + t.at + 0.012);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + t.at + t.len);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(t0 + t.at);
-      osc.stop(t0 + t.at + t.len + 0.02);
-    }
-    if (idle) clearTimeout(idle);
-    idle = setTimeout(() => { idle = null; const c = ctx; ctx = null; void c?.close().catch(() => {}); }, IDLE_MS);
-  } catch { /* no audio: the marks and words still say it */ }
+    // Kept with this device's other choices (kept.ts), which is this app's own storage inside Mini.
+    if (onDevice.getItem(SOUND_STORE) !== "on") return;
+    onDevice.removeItem(SOUND_STORE);
+    if (!on) void mini.updateSettings({ [SOUND_SETTING]: true }).catch(() => undefined);
+  } catch { /* nothing to carry */ }
+}
+
+/**
+ * Play a cue for a moment, through Creative's sound engine (sound.ts): its switch, volume, calm in a busy room and soft
+ * limiter, in the session's own key and timbre. Silent where there is no audio.
+ */
+export function cue(tones: readonly Tone[], moment: Moment = "react"): void {
+  playFigure(moment, tones);
 }

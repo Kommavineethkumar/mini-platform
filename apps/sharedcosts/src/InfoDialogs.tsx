@@ -1,11 +1,11 @@
-// Two dialogs to read and take away: how a balance came about, and the summary to paste into a chat.
+// Dialogs to read and take away: how a balance came about, the summary to paste into a chat, and one entry for who may only look.
 import { Button, Checkbox, Dialog, ErrorNote, Field, Skeleton, TextArea } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { ExplainOut } from "./answers";
-import { dayName } from "./days";
+import type { EntryOut, ExplainOut } from "./answers";
+import { dayName, dayTitle } from "./days";
 import { ME, NAME_MAX, oneLine } from "./group";
-import { costs, type Desk, type GroupFull, messageOf, minorOf, personCalled } from "./shared";
-import { called, capital, paymentWords, stateWords } from "./words";
+import { costs, type Desk, type GroupFull, messageOf, minorOf, paidAs, personCalled } from "./shared";
+import { called, capital, paymentWords, questionWords, stateWords } from "./words";
 
 /** Lines drawn at first: the newest. The earlier ones stand as one line until they are asked for. */
 const LINES = 60;
@@ -47,7 +47,7 @@ export function SummaryDialog({ desk, group: g, myName, onClose }: { desk: Desk;
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let on = true;
-    costs.call("sharedcosts.summary.v1", { group: g.id, costs: withCosts, myName: oneLine(name) || ME }).then((r) => { if (on) setText(r.text); }, (e) => { if (on) setError(messageOf(e)); });
+    costs.call("sharedcosts.summary.v1", { group: g.id, costs: withCosts, ...(g.shared ? {} : { myName: oneLine(name) || ME }) }).then((r) => { if (on) setText(r.text); }, (e) => { if (on) setError(messageOf(e)); });
     return () => { on = false; };
   }, [g, withCosts, name]);
   async function copy(): Promise<void> {
@@ -59,16 +59,32 @@ export function SummaryDialog({ desk, group: g, myName, onClose }: { desk: Desk;
     }
     onClose();
     desk.tell("Copied. Paste it into a chat.");
-    if (oneLine(name) !== (myName ?? "")) await costs.call("sharedcosts.myname.set.v1", { name }).then(desk.refresh, desk.fail);
+    if (!g.shared && oneLine(name) !== (myName ?? "")) await costs.call("sharedcosts.myname.set.v1", { name }).then(desk.refresh, desk.fail);
   }
   return (
     <Dialog title="Copy summary" sub="Plain text to paste into a chat. Mini sends nothing." width={440} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" icon="copy" onClick={() => void copy()}>Copy</Button></>}>
       <div class="fields" ref={box}>
         <ErrorNote error={error} />
-        <Field label="Your name in the text" value={name} placeholder={ME} hint={name.trim() ? undefined : "Left empty, the text says “Me”."} onInput={(v) => setName(v.slice(0, NAME_MAX))} />
+        {!g.shared && <Field label="Your name in the text" value={name} placeholder={ME} hint={name.trim() ? undefined : "Left empty, the text says “Me”."} onInput={(v) => setName(v.slice(0, NAME_MAX))} />}
         <Checkbox label="List all costs too" checked={withCosts} onChange={setWithCosts} />
         <TextArea label="Text" value={text} rows={Math.min(12, Math.max(4, text.split("\n").length))} />
       </div>
+    </Dialog>
+  );
+}
+
+/** A cost or payment in words, for someone who may not change it. */
+export function EntryDialog({ desk, group: g, entry: e, onClose }: { desk: Desk; group: GroupFull; entry: EntryOut; onClose: () => void }) {
+  const home = (n: number): string => desk.say(minorOf(n, g.currency), g.currency), name = (n: string, you: string): string => (personCalled(g, n)?.me ? you : n);
+  const facts: [string, string][] = [
+    ["Amount", [home(e.value), paidAs(e, g.currency, desk.say)].filter(Boolean).join(", ")], ["Day", dayTitle(e.date, desk.today)],
+    ...(e.paid ?? []).map((p): [string, string] => [`${name(p.person, "You")} paid`, desk.say(minorOf(p.amount, e.currency), e.currency)]),
+    ...(e.shares ?? []).map((s): [string, string] => [`${name(s.person, "Your")}${personCalled(g, s.person)?.me ? "" : "’s"} share`, home(s.part)]),
+    ...(e.note ? [["Note", e.note] as [string, string]] : []), ...(e.monthly ? [["Comes", "Every month"] as [string, string]] : []), ...(e.question ? [["Question", questionWords(e.question)] as [string, string]] : []), ...(e.addedBy ? [["Added by", e.addedBy] as [string, string]] : []),
+  ];
+  return (
+    <Dialog title={e.kind === "payment" ? paymentWords(personCalled(g, e.from), personCalled(g, e.to)) : e.what} sub={g.name} width={400} onClose={onClose} footer={<Button kind="primary" onClick={onClose}>Done</Button>}>
+      <dl class="facts">{facts.map(([what, value]) => <div key={what}><dt class="muted">{what}</dt><dd>{value}</dd></div>)}</dl>
     </Dialog>
   );
 }

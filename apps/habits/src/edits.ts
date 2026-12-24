@@ -1,15 +1,16 @@
 // What a person or the Agent may ask for, checked, and what it does to a habit. Every refusal is a plain sentence that says what
 // to do. Pure: the worker reads and writes.
-import { AMOUNT_MAX, type Every, type Habit, type Mark, NAME_MAX, oneLine, type Plan, planOn, pausedOn, UNIT_MAX } from "./core";
+import { AMOUNT_MAX, type Every, type Habit, type Mark, NAME_MAX, oneLine, type Plan, planOn, pausedOn, pauseOn, type Ticker, TICKERS, type TicksWith, UNIT_MAX } from "./core";
 import { DAY_IDS, longDate, parseDate, wordList } from "./days";
 
 const problem = (code: string, message: string): Error => Object.assign(new Error(message), { code });
 export const invalid = (message: string): Error => problem("invalid_input", message);
 export const notFound = (message: string): Error => problem("not_found", message);
+export const forbidden = (message: string): Error => problem("forbidden", message);
 export const conflict = (message: string): Error => problem("conflict", message);
 
 /** The details of a habit as an action takes them. What is left out keeps its value, or the plain default for a new one. */
-export interface Details { name?: string; every?: Every; days?: string[]; times?: number; amount?: number; unit?: string; from?: string }
+export interface Details { name?: string; every?: Every; days?: string[]; times?: number; amount?: number; unit?: string; from?: string; ticksWith?: { app: Ticker | "none"; name?: string } }
 export interface Which { id?: string; name?: string }
 
 const YEARS_BACK = 10;
@@ -54,9 +55,19 @@ function cleanFrom(v: unknown, today: number): number {
   return from;
 }
 
+/** The app a habit ticks itself with, from what was asked. The same choice again keeps the day it was made. */
+function cleanTicksWith(v: Details["ticksWith"], was: TicksWith | undefined, today: number): { ticksWith?: TicksWith } {
+  if (v === undefined) return was ? { ticksWith: was } : {};
+  if (v?.app === "none") return {};
+  const app = TICKERS.find((t) => t === v?.app), name = oneLine(v?.name, Number.MAX_SAFE_INTEGER);
+  if (!app) throw invalid("A habit can tick itself with flashcards or focus. Say none to tick it yourself.");
+  if ([...name].length > NAME_MAX) throw invalid(`Keep what the name has in it to ${NAME_MAX} characters.`);
+  return { ticksWith: was?.app === app && (was.name ?? "") === name ? was : { app, ...(name ? { name } : {}), since: today } };
+}
+
 export function newHabit(input: Details, id: string, today: number, now: number): Habit {
   const name = cleanName(input.name), from = input.from === undefined ? today : cleanFrom(input.from, today);
-  return { id, name, from, plans: [cleanPlan(input, undefined, from)], pauses: [], created: now };
+  return { id, name, from, plans: [cleanPlan(input, undefined, from)], pauses: [], ...cleanTicksWith(input.ticksWith, undefined, today), created: now };
 }
 
 const samePlan = (a: Plan, b: Plan) => a.every === b.every && a.times === b.times && a.amount === b.amount && a.unit === b.unit && a.days.join() === b.days.join();
@@ -73,7 +84,8 @@ export function edited(h: Habit, input: Details, today: number): Habit {
     // A habit that starts today or later has no days under the old rule.
     plans = from >= today || !kept.length ? [plan] : [...kept, plan];
   }
-  return { ...h, name, from, plans };
+  const { ticksWith, ...rest } = h;
+  return { ...rest, name, from, plans, ...cleanTicksWith(input.ticksWith, ticksWith, today) };
 }
 
 /** Off from today until it is taken up again. */
@@ -81,7 +93,17 @@ export function paused(h: Habit, on: boolean, today: number): Habit {
   if (on === pausedOn(h, today)) return h;
   if (on) return { ...h, pauses: [...h.pauses.filter((p) => p.from < today), { from: today }] };
   // A pause that began today leaves nothing behind.
-  return { ...h, pauses: h.pauses.flatMap((p) => (p.to !== undefined ? [p] : p.from >= today ? [] : [{ from: p.from, to: today }])) };
+  return { ...h, pauses: h.pauses.flatMap((p) => (p.to !== undefined && p.to <= today ? [p] : p.from >= today ? [] : [{ from: p.from, to: today }])) };
+}
+
+/** Off from today, or from when it was paused already, up to `until`, the first day it counts again. */
+export function pausedUntil(h: Habit, until: unknown, today: number): Habit {
+  const to = parseDate(until);
+  if (to === null) throw invalid("Give the day as year, month and day, such as 2026-01-31.");
+  if (to <= today) throw invalid("Choose a day that is still to come.");
+  if (to > today + 366) throw invalid("Choose a day within a year.");
+  const now = pauseOn(h, today);
+  return { ...h, pauses: [...h.pauses.filter((p) => p !== now && p.from < today), { from: now?.from ?? today, to }] };
 }
 
 /** No longer tracked, with everything kept; taken up again, the time between counts as a pause, so a run is still there. */

@@ -54,6 +54,9 @@ export interface Draft {
   /** What an agent asked for on the person's behalf (`builder.draft.create.v1`), in its own words: Start offers it in the box, and
    *  the app is built in this project once the person presses Make it. Means nothing once there is an `app`. */
   asked?: string;
+  /** What the person asked for on Start when this app was begun: its row goes by these words until there is an `app`, and opening it
+   *  puts them in the box again (core/neverMade.ts). Means nothing once there is one. */
+  wanted?: string;
   /** Which blueprint this started from (and which parts the manifest builder adds for each surface). */
   blueprint: string;
   id: string;
@@ -70,8 +73,12 @@ export interface Draft {
   intro?: IntroDraft;
   /** Try another way (Labs): the project this draft was copied from, so Start can keep the copies together (core/ways.ts). */
   copyOf?: string;
+  /** The teammate's app, and its version, that this one is a copy of, so that it can be suggested back (core/teamSuggest.ts). */
+  fromTeam?: import("./teamBase").TeamOrigin;
   /** App notes (Labs): short lines the person keeps with this app, sent with every ask (core/appnotes.ts). */
   notes?: string[];
+  /** This app doesn't keep to the rules that the team has for its apps (core/teamRules.ts). */
+  noTeamRules?: true;
   /** The icon the person chose (core/appIcon.ts). What it leaves out follows the app. */
   icon?: import("./appIcon").IconChoice;
   /** An icon drawn for this app before it was built, by the Agent in a chat (core/draftCreate.ts). The first build puts it in the app. */

@@ -145,8 +145,11 @@ const REFUSALS = new Map<string, (re: string) => Parameters<typeof post>[1]>([
   ["intent.send", (re) => ({ type: "intent.result", re, ok: false, handler: null, error: { code: "invalid_input", message: REFUSED } })],
   ["contextMenu", (re) => ({ type: "commandResult", re, error: { code: "invalid_input", message: REFUSED } })],
   ["ui/engineAction", (re) => ({ type: "ui/engineAction.result", re, ok: false, error: REFUSED })],
+  ["links.of", (re) => ({ type: "links.result", re, links: [] })],
   ["addons.menu", (re) => ({ type: "addons.menu.result", re, items: [] })],
   ["addons.run", (re) => ({ type: "addons.run.result", re, ok: false, error: { code: "invalid_input", message: "That is too much to hand to an add-on." } })],
+  ["places.read", (re) => ({ type: "places.read.result", re, answer: { ok: false, reason: "refused" } })],
+  ["places.take", (re) => ({ type: "places.take.result", re, answer: { ok: false, reason: "refused" } })],
   ["room.ask", (re) => ({ type: "room.ask.result", re, ok: false, reason: "refused" })],
 ]);
 
@@ -251,6 +254,14 @@ export function markReady(ctx: FrameCtx) {
   w.forEach((f) => f());
   for (const t of readyTaps) { try { t(ctx); } catch (e) { console.error("[mini] frame ready tap failed", e); } }
 }
+
+/**
+ * An app says it is ready before it has registered what answers its rows and actions (the Browser reads its tabs first), and
+ * until then it answers as one with no handler does. So a view that became ready less than this long ago is asked again.
+ */
+const STARTING_MS = 6000;
+export const AGAIN_MS = 120;
+export const starting = (c: FrameCtx): boolean => c.readyAt !== undefined && performance.now() - c.readyAt < STARTING_MS;
 
 export function waitReady(ctx: FrameCtx, ms: number): Promise<boolean> {
   if (ctx.ready) return Promise.resolve(true);

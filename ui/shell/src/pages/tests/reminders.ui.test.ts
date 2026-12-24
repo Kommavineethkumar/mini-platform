@@ -1,0 +1,114 @@
+// @vitest-environment happy-dom
+// The Reminders page: add with a sentence, change, take off with Undo, and what it says when it cannot work.
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { api } from "../../api/client";
+import { apps, toasts } from "../../state/store";
+import { invalidateLoadCache } from "../common/hooks";
+import type { PageProps } from "../common/shell";
+import { RemindersPage } from "../reminders";
+
+let root: HTMLElement, list: { id: string; text: string; when: string; nextAt: number | null }[];
+const calls: { action: string; input: any }[] = [], navigate = vi.fn();
+const settle = async () => { for (let i = 0; i < 8; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
+const mount = async (enabled = true) => {
+  apps.value = (enabled ? [{ id: "dev.mini.platform", enabled: true, manifest: { name: "Platform tools", views: [] } }] : []) as never;
+  act(() => { render(h(RemindersPage, { navigate, openApp: () => {}, toast: () => {} } as unknown as PageProps), root); });
+  await settle();
+};
+const button = (name: string) => [...root.querySelectorAll("button")].find((b) => b.textContent === name || b.getAttribute("aria-label") === name) as HTMLButtonElement;
+const press = async (name: string) => { act(() => { button(name).click(); }); await settle(); };
+const type = (label: string, value: string) => act(() => { const i = root.querySelector(`input[aria-label="${label}"]`) as HTMLInputElement; i.value = value; i.dispatchEvent(new Event("input", { bubbles: true })); });
+const submit = async () => { act(() => { root.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); }); await settle(); };
+const names = () => [...root.querySelectorAll(".rem-name")].map((e) => e.textContent);
+
+beforeEach(() => {
+  invalidateLoadCache(); calls.length = 0; navigate.mockClear(); toasts.value = [];
+  root = document.createElement("div"); document.body.appendChild(root);
+  list = [{ id: "tea", text: "5-minute timer is up", when: "Once", nextAt: Date.now() + 5 * 60_000 }, { id: "water", text: "Drink water", when: "Every 2 hours", nextAt: Date.now() + 7_200_000 }];
+  vi.spyOn(api, "invoke").mockImplementation(async (r) => {
+    const input = r.input as { id?: string; text: string; at?: string };
+    if (!r.action.includes(".list.")) calls.push({ action: r.action, input });
+    if (r.action.includes(".set.")) list = [...list.filter((x) => x.id !== input.id), { id: input.id ?? "new", text: input.text, when: input.at ? "Once" : "Repeats", nextAt: input.at ? Date.parse(input.at) : null }];
+    if (r.action.includes(".remove.")) list = list.filter((x) => x.id !== input.id);
+    return { status: "ok", invocation: "i", output: { reminders: list } } as never;
+  });
+});
+afterEach(() => { act(() => { render(null, root); }); root.remove(); vi.restoreAllMocks(); });
+
+it("lists them by when, with a clock on the one that is close", async () => {
+  await mount();
+  expect(names()).toEqual(["5-minute timer", "Drink water"]);
+  expect(root.querySelectorAll(".rem-left")).toHaveLength(1);
+  expect(root.textContent).toContain("Every 2 hours");
+  expect(button("Change Drink water")).toBeUndefined();
+});
+it("adds what is typed and says it first", async () => {
+  await mount();
+  type("New reminder", "call mum");
+  expect(button("Add").disabled).toBe(true);
+  type("New reminder", "timer 20 min for laundry");
+  expect(root.querySelector("#rem-said")!.textContent).toContain("Laundry · 20 minutes");
+  await submit();
+  expect(calls[0]).toMatchObject({ action: "platform.reminder.set.v1", input: { text: "Laundry" } });
+  expect(names()).toContain("Laundry");
+  expect((root.querySelector('input[aria-label="New reminder"]') as HTMLInputElement).value).toBe("");
+});
+it("changes the words and leaves the moment as it was", async () => {
+  await mount();
+  const was = list[0]!.nextAt!;
+  await press("Change 5-minute timer");
+  type("What", "Eggs");
+  act(() => { root.querySelector(".rem-edit")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+  await settle();
+  expect(calls[0]).toEqual({ action: "platform.reminder.set.v1", input: { id: "tea", text: "Eggs", at: new Date(was).toISOString() } });
+  expect(names()).toContain("Eggs");
+});
+it("changes how often one repeats, and puts one back as it was", async () => {
+  list = [{ id: "water", text: "Drink water", when: "Every 2 hours", nextAt: Date.now() + 7_200_000, every: "2h" }, { id: "vit", text: "Vitamins", when: "Daily at 09:00", nextAt: Date.now() + 7_300_000, daily: "09:00" }] as never;
+  await mount();
+  await press("Change Drink water");
+  type("How many", "0");
+  const save = async () => { act(() => { root.querySelector(".rem-edit")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); }); await settle(); };
+  await save();
+  expect(root.querySelector('[role="alert"]')!.textContent).toContain("whole number");
+  type("How many", "3");
+  await save();
+  expect(calls.at(-1)).toEqual({ action: "platform.reminder.set.v1", input: { id: "water", text: "Drink water", every: "3h" } });
+  await press("Take off Vitamins");
+  act(() => { toasts.value.find((t) => t.action === "Undo")!.onAction!(); });
+  await settle();
+  expect(calls.at(-1)).toMatchObject({ action: "platform.reminder.set.v1", input: { id: "vit", text: "Vitamins", daily: "09:00" } });
+});
+it("refuses a time that has passed, in words", async () => {
+  await mount();
+  await press("Change 5-minute timer");
+  type("Day", "2020-01-01");
+  act(() => { root.querySelector(".rem-edit")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+  await settle();
+  expect(root.querySelector('[role="alert"]')!.textContent).toContain("already passed");
+  expect(calls).toEqual([]);
+});
+it("takes one off, and Undo puts it back", async () => {
+  await mount();
+  const was = list[0]!;
+  await press("Take off 5-minute timer");
+  expect(names()).toEqual(["Drink water"]);
+  act(() => { toasts.value.find((t) => t.action === "Undo")!.onAction!(); });
+  await settle();
+  expect(list.find((x) => x.id === "tea")).toEqual(was);
+  expect(names()).toContain("5-minute timer");
+});
+it("with none, offers sentences to start from", async () => {
+  list = [];
+  await mount();
+  await press("Call mum at 5pm");
+  expect((root.querySelector('input[aria-label="New reminder"]') as HTMLInputElement).value).toBe("Call mum at 5pm");
+});
+it("without Platform tools it says so and where to go", async () => {
+  await mount(false);
+  expect(root.textContent).toContain("Reminders need Platform tools");
+  await press("Open in the Library");
+  expect(navigate).toHaveBeenCalledWith("library", { appId: "dev.mini.platform" });
+});

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActionInfo, InvokeResponse } from "@mini/types";
 import type { CrossHit, CrossKind } from "../../state/crossSearch";
 import { must } from "../../testSupport";
-import { peekAsk, peekBlocks } from "./peekKinds";
+import { peekAsk, peekBlocks, peekCarried } from "./peekKinds";
 import { forgetPeeks, peekReading, PEEK_TIMEOUT_MS } from "./peekRead";
 import { blockWords } from "./peekText";
 
@@ -39,6 +39,13 @@ describe("an answer as blocks", () => {
     expect(words(hit("note", "dev.mini.notes"), { note: { text: "secret", private: true } })).toEqual([]);
     expect(words(hit("note", "dev.mini.notes"), "odd")).toEqual([]);
     expect(words(hit("chat", "dev.mini.agent"), { text: "You: hi" })).toEqual([]);
+  });
+  it("shows what is in a folder, folders first, and says how much; nothing Files hides", () => {
+    const e = (name: string, kind = "file", over = {}) => ({ path: `docs/${name}`, name, kind, ...over });
+    const f = hit("folder", "dev.mini.files", { ref: "docs" }), show = (entries: unknown[]) => peekBlocks(f, { entries }, { query: "", actions: [] });
+    expect(show([e("a.md"), e(".env"), e("old", "dir")])).toEqual([{ is: "about", text: "1 folder and 1 file." }, { is: "item", depth: 0, mark: "•", spans: [{ t: "old/" }] }, { is: "item", depth: 0, mark: "•", spans: [{ t: "a.md" }] }]);
+    expect(show(Array.from({ length: 20 }, (_, i) => e(`f${i}`))).at(-1)).toEqual({ is: "about", text: "And 6 more." });
+    expect(show([])).toEqual([{ is: "about", text: "This folder is empty." }]);
   });
   it("shows a file's own lines, and says the size and kind of one that has none", () => {
     const f = hit("file", "dev.mini.files", { ref: "a/data.json", line: 2 });
@@ -117,5 +124,16 @@ describe("an event", () => {
   });
   it("shows nothing of a time that is only busy, or of one that is gone", () => {
     expect([words(found, { events: [{ id: "1", start: "2026-12-24T15:00", end: "2026-12-24T16:00", busy: true }] }), words(found, { events: [] })]).toEqual([[], []]);
+  });
+});
+
+describe("a live session", () => {
+  it("shows what its row carries, asks no app, and shows nothing when it came to nothing", () => {
+    const h = hit("live", "dev.mini.creative", { about: { line: "1 decided", points: ["Go **blue**"] } });
+    expect(peekAsk(h, ACTIONS)).toBeNull();
+    expect(peekCarried(h)).toBe(true);
+    expect(peekCarried(hit("task", "dev.mini.teamboard"))).toBe(false);
+    expect(peekBlocks(h, null, W)).toEqual([{ is: "about", text: "1 decided" }, { is: "item", depth: 0, mark: "•", spans: [{ t: "Go **blue**" }] }]);
+    expect(peekBlocks(hit("live", "dev.mini.creative"), null, W)).toEqual([]);
   });
 });

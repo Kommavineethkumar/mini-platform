@@ -5,7 +5,7 @@ import { KIND_ICON, KIND_LABEL } from "./kinds";
 import { openTaskCount } from "./quickFilters";
 
 /** `text` with the words of `query` marked. */
-function Highlight({ text, query }: { text: string; query: string }) {
+export function Highlight({ text, query }: { text: string; query: string }) {
   const ws = words(query);
   if (!ws.length) return <>{text}</>;
   const re = new RegExp(`(${ws.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "gi");
@@ -20,8 +20,14 @@ type NoteRowProps = {
   peer: CollabPeerLike | undefined;
   /** A shared note a teammate changed since this person last read it. */
   changed?: boolean;
+  /** A teammate asked this person to read the note, and waits: who, and by when. */
+  asked?: string;
   /** In a list with one Tab stop: whether this row holds it (the arrows go to the others). Left out, every row is a stop. */
   tabStop?: boolean;
+  /** The day it comes back on (bringback/), in a few letters. */
+  back?: string;
+  /** Picked with others (picknotes/): said with the title, as the box beside the row is not where the keyboard is. */
+  picked?: boolean;
   /** Stable for the life of the list, or every row re-renders with it. */
   onPick: (note: NoteView, inTrash: boolean) => void;
 };
@@ -31,9 +37,9 @@ export class NoteRow extends Component<NoteRowProps> {
   /** Every prop must be compared here: a prop left out would leave its row stale. */
   shouldComponentUpdate(next: NoteRowProps) {
     const p = this.props;
-    return next.note !== p.note || next.query !== p.query || next.selected !== p.selected || next.inTrash !== p.inTrash || next.peer !== p.peer || next.changed !== p.changed || next.tabStop !== p.tabStop || next.onPick !== p.onPick;
+    return next.note !== p.note || next.query !== p.query || next.selected !== p.selected || next.inTrash !== p.inTrash || next.peer !== p.peer || next.changed !== p.changed || next.asked !== p.asked || next.tabStop !== p.tabStop || next.picked !== p.picked || next.back !== p.back || next.onPick !== p.onPick;
   }
-  render({ note: n, query, selected, inTrash, peer, changed, tabStop, onPick }: NoteRowProps) {
+  render({ note: n, query, selected, inTrash, peer, changed, asked, tabStop, picked, back, onPick }: NoteRowProps) {
     const marked = inTrash ? "" : query;
     const kind = kindOf(n);
     const tasks = inTrash ? 0 : openTaskCount(n.text);
@@ -41,15 +47,18 @@ export class NoteRow extends Component<NoteRowProps> {
       <button type="button" class="item" data-row={n.id} data-flip-key={n.id} tabIndex={tabStop === undefined ? undefined : tabStop ? 0 : -1} aria-current={selected} onClick={() => onPick(n, inTrash)}>
         <div class="top">
           {changed && <span class="since-dot" role="img" aria-label="Changed since you read it" title="Changed since you read it" />}
+          {picked && <span class="sr-only">Picked, </span>}
           <span class="title"><Highlight text={n.title} query={marked} /></span>
+          {asked && <span class="asked" role="img" aria-label={asked} title={asked}><Icon name="eye" size={12} /></span>}
           {kind !== "note" && <span class="kind" role="img" aria-label={KIND_LABEL[kind]} title={KIND_LABEL[kind]}><Icon name={KIND_ICON[kind]} size={11} /></span>}
           {agentsOnlyRead(n) && <span class="kind" role="img" aria-label="Agents can only read" title="Agents can only read"><Icon name="lock" size={11} /></span>}
           {n.pinned && <span class="pin" role="img" aria-label="Pinned" title="Pinned"><Icon name="pin" size={11} /></span>}
-          <span class="when" title={new Date(inTrash ? (n.trashedAt ?? n.updatedAt) : n.updatedAt).toLocaleString()}>{inTrash ? `deleted ${ago(n.trashedAt ?? n.updatedAt)}` : ago(n.updatedAt)}</span>
+          <span class="when" title={new Date(inTrash ? (n.trashedAt ?? n.updatedAt) : n.updatedAt).toLocaleString()}>{inTrash ? `deleted ${ago(n.trashedAt ?? n.updatedAt).replace(/^(Just now|Yesterday)$/, (w) => w.toLowerCase())}` : ago(n.updatedAt)}</span>
         </div>
         <div class="second">
           <div class="sub"><Highlight text={n.snippet || previewOf(n.text) || "No additional text"} query={marked} /></div>
           {tasks > 0 && <span class="tasks" title="To-dos still open in this note">{tasks === 1 ? "1 to-do" : `${tasks} to-dos`}</span>}
+          {back && <span class="back-mark" title={`Comes back ${back}`}><Icon name="clock" size={11} /><span class="sr-only">Comes back </span>{back}</span>}
         </div>
       </button>
     );

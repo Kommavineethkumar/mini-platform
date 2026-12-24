@@ -42,6 +42,7 @@ import { boardPane } from "../../agent/src/ui/boardModel";
 import { ON, call, fakeCtx, say, type CapArgs } from "../../agent/test/liveboardHost";
 import { CANCEL, GET, PAUSE, STEER } from "../src/useRun";
 import { TUNE } from "../src/useTune";
+import { FORK, MOMENTS } from "../src/WayBar";
 
 const shell = vi.hoisted(() => ({ answer: undefined as unknown as (id: string, reply: { choiceId?: string; text?: string }) => Promise<{ ok: true } | { ok: false; error: string }>, reviewed: [] as string[] }));
 vi.mock("../src/askShell", () => ({ askShell: () => ({ answer: (id: string, r: { choiceId?: string }) => shell.answer(id, r), review: (id: string) => { shell.reviewed.push(id); } }) }));
@@ -54,7 +55,7 @@ const MOVE = {
   picture: { parts: [{ id: "orders", kind: "store", title: "Orders" }, { id: "reader", kind: "limit", title: "Reader", value: "At most 8" }], links: [["orders", "reader"]] },
 };
 type Ask = NonNullable<Parameters<typeof fakeCtx>[5]>;
-const OWN = [STEER, PAUSE, CANCEL, GET, TUNE] as const;
+const OWN = [STEER, PAUSE, CANCEL, GET, TUNE, MOMENTS, FORK] as const;
 /** Canvas's calls to the Agent reach the real worker, as Canvas. */
 const joined = () => {
   const calls: { action: string; input: Record<string, unknown> }[] = [], was = mocks.call;
@@ -208,5 +209,68 @@ describe("running the agent from its board", () => {
     expect(heard).toContain("Eight is too many. Use four.");
     expect(join.run<Run>([...join.kv.keys()].find((k) => k.startsWith("run:"))!.slice(4)).tune).toMatchObject({ mark: 90 });
     expect(join.refused).toEqual([]);
+  });
+
+  it("stops at a cable where the person put a stop point, and goes on when it is let past", { timeout: 60_000 }, async () => {
+    const calls = joined();
+    let settle: (d: { status: "allowed"; answer: { choiceId?: string } }) => void = () => {}, heard = "";
+    shell.answer = async (_, reply) => { settle({ status: "allowed", answer: reply }); return { ok: true }; };
+    const out = await run(async (args, n) => {
+      if (n === 0) return call("t0", "board_draw", DRAW);
+      if (n === 1) {
+        await openBoard();
+        await until("its stops are there", () => !!$('[aria-label="Where it stops and asks you"]'));
+        await press("Where it stops and asks you"); await press("Stop between Orders and Reader");
+        expect($(".stop-point[data-state=shut]")).not.toBeNull();
+        return call("t1", "notes__list__v1", {});
+      }
+      if (n === 2) return call("t2", "board_gate", { gate: "orders>reader", did: "Read the table: a year of orders.", next: "Set the reader up." });
+      heard = JSON.stringify(args.messages);
+      await until("it was let past", () => !!$(".stop-point[data-state=open]"));
+      return say("Done.");
+    }, async () => {
+      const decided = new Promise<never>((resolve) => { settle = resolve as never; });
+      void (async () => {
+        await until("it asks at the cable", () => !!$(".run-ask") && !!$(".stop-point[data-state=asking]"));
+        expect($(".run-ask p")?.textContent).toContain("Read the table: a year of orders.");
+        await press("Go on");
+      })().catch((e) => { settle({ status: "allowed", answer: { choiceId: String(e) } }); });
+      return await decided;
+    });
+    expect(out.status).toBe("done");
+    expect(calls.filter((c) => c.action === TUNE).map((c) => c.input.gate)).toEqual([{ from: "orders", to: "reader", title: "Reader", on: true }]);
+    expect(heard).toContain("Go on");
+    expect(join.refused).toEqual([]);
+  });
+
+  it("another way from an earlier moment starts in a chat of its own, with the board as it was", { timeout: 60_000 }, async () => {
+    const calls = joined(), inner = mocks.call;
+    let other = "", first = "";
+    mocks.call = async (action, input) => {
+      if (action !== "agent.ask.v1") return inner(action, input);
+      other = (input as { conversationId: string }).conversationId;
+      return worker["agent.ask.v1"](input as never, fakeCtx(((a: CapArgs) => { first ||= JSON.stringify(a.messages); return say("Done."); }) as never, ON, join.kv, join.toCanvas).ctx as never);
+    };
+    await run(async (_, n) => {
+      if (n === 0) return call("t0", "board_draw", DRAW);
+      if (n === 1) { await openBoard(); await until("the pill is there", () => !!$(".board-dock")); return call("t1", "notes__list__v1", {}); }
+      return say("Done.");
+    });
+    // The board is recorded once it has been quiet for a moment.
+    await until("it can look back", () => !!$('[aria-label="Look back"]'));
+    await tick(9000);
+    await press("Look back");
+    await until("it says what it was doing", () => !!$(".way-bar"));
+    await press("Try another way from here");
+    const el = $<HTMLInputElement>(".way-bar input") as HTMLInputElement;
+    await act(async () => { el.value = "Use one export"; el.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { el.form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    await until("the new chat's board is on show", () => !!other && !$(".canvas-history") && !!$(".board-dock"));
+    expect(other).not.toBe(CHAT);
+    expect(first).toContain("Use one export");
+    expect(calls.map((c) => c.action)).toContain(FORK);
+    const made = [...join.kv.entries()].flatMap(([k, v]) => (k.startsWith("run:") && (v as Run).conversationId === other ? [(v as Run).liveBoard] : []))[0];
+    expect(made).toMatchObject({ board: { session: other }, lastApply: { applied: true }, doc: { board: { picture: { parts: [{ id: "orders" }, { id: "reader" }] } } } });
+    expect($(".canvas-app")?.textContent).toContain(MOVE.goal);
   });
 });

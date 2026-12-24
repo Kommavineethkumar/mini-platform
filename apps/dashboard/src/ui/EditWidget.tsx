@@ -3,7 +3,7 @@
 // layout and Reset look under "More look options". Rename, settings, links and Rebuild open their own dialogs. Every change is saved at
 // once through the store (`styleTile`, `resize`).
 import { useMemo } from "preact/hooks";
-import { Button, Disclosure, Popover, Segmented } from "@mini/kit";
+import { Button, Disclosure, Popover, RadioGroup, Segmented } from "@mini/kit";
 import { normalizeWidgetStyle, type WidgetStyleMode, type WidgetStyleTint } from "@mini/types";
 import { builtinSpec } from "../core/builtins";
 import { fieldsOf } from "../core/schemaForm";
@@ -35,7 +35,7 @@ export function EditWidget({ inst, x, y, onClose }: { inst: Instance; x: number;
   const say = (t: string) => store.did(`${title}: ${t}.`);
   const left = Math.min(x, (typeof window !== "undefined" ? window.innerWidth : 1200) - 312);
   return (
-    <Popover x={left} y={y} width={300} label={`Edit widget ${title}`} onClose={onClose}>
+    <Popover x={left} y={y} width={300} label={`Edit widget ${title}`} role="dialog" modal onClose={onClose}>
       <div class="ew" data-testid="edit-widget">
         <div class="ew-h">Edit widget<span class="muted"> · {title}</span></div>
         <div class="ew-f">
@@ -52,12 +52,12 @@ export function EditWidget({ inst, x, y, onClose }: { inst: Instance; x: number;
         </div>
         <div class="ew-f">
           <span class="ew-l" id={`ew-tint-${inst.id}`}>Tint</span>
-          <div class="ew-tints" role="radiogroup" aria-labelledby={`ew-tint-${inst.id}`}>
+          <RadioGroup class="ew-tints" labelledBy={`ew-tint-${inst.id}`}>
             {TINT_LABEL.map((t) => (
               <button type="button" role="radio" aria-checked={(style.tint ?? "") === t.value} aria-label={t.label} title={t.label} class="ew-tint" data-t={t.value || "none"}
                 onClick={() => { store.styleTile(inst.id, { tint: t.value || null }); say(t.value ? `${t.label.toLowerCase()} tint` : "no tint"); }} />
             ))}
-          </div>
+          </RadioGroup>
         </div>
         <label class="ew-check">
           <input type="checkbox" checked={style.split !== false} onChange={(e) => { const on = (e.currentTarget as HTMLInputElement).checked; store.styleTile(inst.id, { split: on }); say(on ? "summary beside detail" : "one pane"); }} />

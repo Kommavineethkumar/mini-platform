@@ -124,7 +124,7 @@ describe("picking a mode", () => {
     expect(labels()).toEqual(["Chat", "Work", "Vibe", "More ways to work…", "Setups…"]);
     expect(rows()[1]!.getAttribute("aria-checked")).toBe("true");
     await act(() => rows()[3]!.click());
-    expect(labels()).toEqual(["Chat", "Work", "Vibe", "Act", "Plan", "Review", "Ask first", "Make changes in Mini", "Look only", "Setups…"]);
+    expect(labels()).toEqual(["Chat", "Work", "Vibe", "Do it", "Plan", "Review", "Ask first", "Make changes in Mini", "Look only", "Setups…"]);
     expect(document.activeElement).toBe(rows()[3]);
     await act(() => rows()[4]!.click());
     expect(button().getAttribute("aria-label")).toBe("Mode: Plan, Ask first");

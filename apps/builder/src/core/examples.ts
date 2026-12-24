@@ -31,7 +31,7 @@ export const WORK_STARTERS: readonly { label: string; icon: string; picture: Sta
     text: "A decision log for my work. Keep each decision with its date, topic, reason, the options I looked at, who decided and its status. Show the newest first, let me search every word and filter by topic or status, and open one to read or edit it. Let me set a date to look at a decision again, show the ones that are due, and remind me on that day." },
 ];
 
-/** More ideas on Start: everyday small apps for home, each a full sentence for the box. */
+/** More ideas on Start: everyday apps for home, then three more for work, each a full brief for the box. */
 export const HOME_STARTERS: readonly { label: string; text: string }[] = [
   { label: "Chore chart", text: "A chore chart that shares out jobs for the week and shows who has done theirs" },
   { label: "Shopping list", text: "A shopping list I can sort by aisle and tick off as I go" },
@@ -39,6 +39,9 @@ export const HOME_STARTERS: readonly { label: string; text: string }[] = [
   { label: "Reading log", text: "A reading log with books I want to read, am reading and have finished" },
   { label: "Recipe box", text: "A recipe box where I can save recipes and search them by ingredient" },
   { label: "Workout timer", text: "An interval timer for workouts with work and rest rounds and a sound at each change" },
+  { label: "Equipment log", text: "An equipment log that shows who has what and when it is due back. Keep each item with its kind, label and notes, and every loan with who has it and its dates. Show what is out now with late ones first, let me tick something when it is back, and give each item a page with everyone who had it. Remind me when something is due back." },
+  { label: "Hiring tracker", text: "A hiring tracker for the people who apply to work with us. Keep each candidate with their role, stage, score and next step, and dated notes. Give me a board by stage, a list I can search and filter by role, and a page for each candidate. Show the next steps of this week and remind me on the day." },
+  { label: "Content calendar", text: "A content calendar for what we publish. Keep each post with its channel, date, status, owner and text. Show the month on a calendar, a board from idea to published, and a list I can search and filter by channel. Remind me on the day a post goes out." },
 ];
 
 /**
@@ -78,6 +81,18 @@ export const FOLLOW_UPS: readonly string[] = [
   "Let me edit something after I add it",
   "Let me save the list as a file",
 ];
+
+/**
+ * What in an app's file (the words on it, its script) shows that it already does one of the follow-ups. Loose on purpose: a
+ * suggestion for what is there makes Builder look as if it never saw the app, and one too few is hardly missed.
+ */
+const THERE: Readonly<Record<string, (text: string, script: string) => boolean>> = {
+  "Add a short summary at the top": (text) => /\b(?:summary|overview|dashboard|report|totals?)\b/i.test(text),
+  "Let me edit something after I add it": (text, script) => /\bedit\b/i.test(text) || /["'`>]\s*Edit\b|\bshowModal\(\)[\s\S]*\.update\(|\.update\([\s\S]*\bshowModal\(\)/.test(script),
+  "Let me save the list as a file": (_text, script) => /\.download\s*=|\bdownload\s*[:=]|setAttribute\(\s*["']download/.test(script),
+};
+/** Whether the app already does this follow-up. False for any other ask, and for one nothing in a file can show. */
+export const alreadyThere = (ask: string, text: string, script: string): boolean => THERE[ask]?.(text, script) ?? false;
 
 /** An ask as it compares with another: case, spacing and the full stop at the end do not count. */
 const sameAsk = (s: string) => s.toLowerCase().replace(/\s+/g, " ").replace(/[.!?\s]+$/, "").trim();

@@ -31,7 +31,7 @@ describe("which step comes first", () => {
     expect(assistantSteps(reg({ checkError: FAILED, canSignIn: false, allowTurns: false }))).toEqual(["refresh", "enable"]);
   });
   it("says why it could not be read, or how many models it has", () => {
-    expect(assistantSub(reg({ checkError: FAILED }))).toBe("The last check failed. The runtime did not start.");
+    expect(assistantSub(reg({ checkError: FAILED }))).toBe("The last check failed. The assistant did not start.");
     expect(assistantSub(reg({ status: { ...STATUS, models: ["one"] } }))).toMatch(/^1 model · refreshed /);
     expect(assistantSub(reg({ status: null }))).toBe("Press Refresh to read its models.");
   });
@@ -91,7 +91,7 @@ describe("the row", () => {
     vi.mocked(api.removeAcp).mockRejectedValueOnce(new Error("No such ACP registration."));
     await pick("acp_1", "Claude Code", "Remove");
     await press(named(must(dialog(), "the question"), "Remove"), "Remove");
-    expect(dialog()?.textContent).toContain("No such ACP registration.");
+    expect(dialog()?.textContent).toContain("That assistant is no longer here.");
     const yes = must(named(must(dialog(), "the question"), "Remove"), "Remove");
     expect(yes.classList.contains("danger")).toBe(true);
     await press(yes, "Remove");

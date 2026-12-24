@@ -63,7 +63,14 @@ shell test suite.
 
 ## The next thing (`start.html#next`, CRITIQUE row "start | The next thing")
 - Switch: Settings › Labs › The next thing (`labs.nextthing`), off by default. Built as its own lab although the hub marks it
-  superseded by Mise en place; when Mise en place has a desk to offer, its card stands alone, so the page never shows two.
+  superseded by Mise en place.
+- One suggestion at a time on the page, whichever labs are on (`suggesting` in state/nextThingStore.ts): a meeting about to
+  start, then the season the schedule offers, then Mise en place's desk for a usual room, then the next thing. The palette
+  says the same one. After any of them is turned away nothing but a meeting is suggested for ten minutes. The season chip
+  in the top bar keeps its offer either way. Tests: frame/emptyPaneOneSuggestion.ui.test.ts.
+- One thing, one row on that page (`listedAbove` in state/deskHourStore.ts): the tab or stone the card names, and the kept stone
+  in the day's list, are not in "Pick up where you left off" as well, and the season's quiet line gives way to its row in the
+  day's list. Tests: frame/homeStartLabs.ui.test.ts, with every "Start page and history" lab on.
 - The first empty pane (the shell's start page) shows one dashed card, never a list: the single next thing, a because line
   and what the press opens ("Nothing is sent or run."). The palette has the same one row ("The next thing: …") and Not now.
 - Local signals only, no network and no model; each source is read only while its own lab is on. Strongest first: a
@@ -241,7 +248,8 @@ shell test suite.
   behind it ("Because your schedule has Work on weekdays 9:00 to 18:00.", "Because you chose it at 9:12. It stays until
   Friday 18:00, when your schedule brings Weekend."), and a quiet line in the first empty pane.
 - The schedule asks first: when a season's time comes the chip, the empty pane and one toast offer it ("It is Friday
-  18:10. Your schedule has Weekend on Fridays from 18:00.") with Change and Not now (Not now holds for that stretch). The
+  18:10. Your schedule has Weekend on Fridays from 18:00.") with Change and Not now (Not now holds for that stretch).
+  While the start page shows another suggestion, the chip's own words hold the offer back and its menu still has it. The
   person can let it change without asking; it then changes and says so, with Go back. A season chosen by hand, or gone
   back to, holds until the schedule's next change. Nothing is offered or changed while locked or presenting.
 - Changing season: the room through `enterRoom` (one undo step, old views parked, not closed), the pins through
@@ -332,8 +340,8 @@ shell test suite.
   kept in memory only (at most 12), never written anywhere, and dropped on lock, Presenting, Glance-safe, a workspace switch or the lab
   turning off; while Presenting or someone may be looking none are shown. The desk says this in its legend line.
 - The key inside an app: ⌘⇧D is one of the lab keys an app frame forwards while its lab is on (`LAB_KEYS`, frame/labKeys.ts; "Keys that
-  reach the shell" below), and on Windows and Linux a Browser page hands it over too. The Terminal (split), the Agent (changes), the Browser
-  (its own ⌘D, bookmark, ignores Shift) and the Canvas (⌘D, duplicate, likewise) keep it for themselves while the keyboard is in them.
+  reach the shell" below), and on Windows and Linux a Browser page hands it over too. The Terminal (split) and the Agent (changes) keep
+  it for themselves while the keyboard is in them. The Browser's ⌘D (bookmark) and the Canvas' (duplicate) are not taken with Shift.
 - Missing: the native macOS menu has no key equivalent for ⌘⇧D, so on a Mac it does nothing while the keyboard is in a web page (the
   palette works everywhere); pop-out windows, saved layouts and the launcher strip
   from the hub's mock are not on the desk (only rooms and the screen); drag-to-merge a pop-out onto the window's edge; reordering panes
@@ -1177,7 +1185,8 @@ sentence and keeps every number one press away.
 - Voice side: a new shell command `voice.sayit {on}` (sdk/types/sayIt.ts). While on, Voice publishes the words as `heard` in its
   `voice.session` state and rests in "ready": no Agent hand-off, no headless ask, nothing said aloud. Off again when the bar closes,
   and forgotten when Voice's session ends, so ordinary voice goes to the Agent as before. Only the Voice app's own session frame is
-  told; the retired Voice Island app (which would send the words on) never is.
+  told; the retired Voice Island app (which would send the words on) never is. `{on, recorded: true}` is the menu bar window's talk (D159):
+  the words come from a recording made there, never from the browser's recogniser.
 - Matching is a few word rules on this device (state/sayIt.ts): number words and "half an hour", "open/launch/show <app> [beside/
   next to <pane>]", focus phrases, then Mini's command list and the apps' actions scored by how much of what was said their names
   explain. Talk and point (`labs.talkpoint`) is unchanged; marks made during a spoken command are dropped, not sent.
@@ -1475,7 +1484,15 @@ admin and one team (tools/e2e/labs-app-misc.e2e.mjs): off shows Numbers only; on
   title, a blank first line left out) is never sent back as an edit. Text longer than a sticky holds (4000 characters) is
   refused, never cut. No new network calls, no manifest change, nothing from the Rust host, and nothing an agent can call (the
   shell → app commands `surface.state` and `surface.take` stay shell-only).
-- Two places changed at once: both versions are kept. The newest shows everywhere; the shell keeps the one it overtook and says
+- Two places changed at once, clearly apart (different lines with an untouched line between them, or one line with at least three
+  untouched words between the two changes): Mini joins them, every place follows the joined text, and one toast says so once
+  ("Your note and its sticky both changed, so Mini joined them.") with Undo, which puts the choice between the two versions
+  back. It uses the word-by-word laying together that Baton uses in Notes, moved to the shared types (`textMerge.ts`), under
+  stricter rules because nobody looks at the result first. The shell knows what each place wrote from by keeping the text each
+  place that is behind last showed, on this device, forgotten with the lab. When the open note takes a joined text, the caret
+  stays with the words it was at.
+- Two places changed at once in the same or neighbouring words or lines (or joined text over 4,000 characters, or while a choice
+  already waits): both versions are kept. The newest shows everywhere; the shell keeps the one it overtook and says
   so once ("“Launch plan” was changed in two places at once. Both versions are kept: open it to choose one."), and the note, the
   selected sticky and the card's sheet show one line with one press, "Choose a version", which opens both whole ("Shown now",
   "From Launch canvas"; the kit's `VersionsPrompt`). A renamed workspace renames its canvas in every "Also on"; a deleted
@@ -1501,12 +1518,12 @@ admin and one team (tools/e2e/labs-app-misc.e2e.mjs): off shows Numbers only; on
   survive turning the lab off, an agent edit reaching the other places before the
   app it edited is next open (an agent's edit to a linked card does reach the note and sticky once the board reads it, as an
   agent's edit to a linked note already reached the canvas), and a look in a running Mini.
-- Code: sdk/types/oneSurface.ts (`surfaceTargets`, `SURFACE_PUT_WORDS`); sdk/js/src/oneSurface.ts (`mini.surface`);
+- Code: sdk/types/oneSurface.ts (`surfaceTargets`, `SURFACE_PUT_WORDS`), textMerge.ts (`joinTexts`); sdk/js/src/oneSurface.ts (`mini.surface`);
   ui/shell/src/state/oneSurface.ts (pure: `leave` with a held delete, `restored`, `expire`), state/oneSurfaceStore.ts (wired in
   frame/Frame.tsx), state/bridgeMsg.ts; apps/notes/src/surface.ts (`takeRefusal`) and App.tsx (the "Also on…" menu, taking a
   sticky or card); apps/canvas/src/surface.ts and App.tsx ("Put in Notes", the Undo's restore); apps/teamboard/src/surface.ts
   (pure), BoardSurface.tsx (`useBoardSurface`, the column question, the sheet's strip and "Put in Notes"), Board.tsx,
-  TableView.tsx, TimelineView.tsx, TaskSheet.tsx, styles.css. Tests: sdk/js/test/oneSurface.test.ts, state/oneSurface.test.ts,
+  TableView.tsx, TimelineView.tsx, TaskSheet.tsx, styles.css. Tests: sdk/js/test/oneSurface.test.ts, textMerge.test.ts, state/oneSurface.test.ts,
   state/oneSurfaceStore.ui.test.ts, apps/notes/test/surface*.ts(x), apps/canvas/test/surface*.ts(x),
   apps/teamboard/test/surface.test.ts, surface.ui.test.tsx and surface-views.ui.test.tsx.
 
@@ -1692,6 +1709,11 @@ change to that spec, previewed on the same value the Tools surface already previ
   link tag says "offline: captures wait here"; each item reads Waiting, Sent, Waiting for <Room>, Landed, Held (with the Mac's
   reason) or Undone, with Undo and Clear. Waiting items go when the link is live; a Sent item not acknowledged in 30 s goes again
   and the Mac drops the repeat by id.
+- A link (added 2026-12-24): a thought that is only an http(s) address is kept whole (up to 2,000 characters, no capital, no date, no
+  Room guessed from its words). When the computer's Browser is installed the digest says `can: ["open"]`, and the phone offers
+  "Open on your computer" first; pressing it sends `to: "browser"`, and the shell opens that address as a tab in the Browser, once,
+  and says so. The shell refuses `to: "browser"` for anything but a web address. An older computer never says `can`, so there it
+  stays a line in Notes.
 - Wire: the only path is the existing relay link. The Mac publishes a small digest (`core.sayland` status item: Room names, the
   current Room, up to 30 recent-item words a Room, results of the last 12 captures; no words while the Mac is locked, private
   entries never). The phone sends a core `focus_app` command (`viewId: "sayland"`, `openIfClosed: false`), which the host already
@@ -2044,7 +2066,7 @@ the open note; the person's first keystroke takes the pen back.
 Same switch (`labs.baton`), still off by default; the Agent may do nothing new, and nothing is sent anywhere.
 
 - Word by word: when a held edit shares lines with the person's change, the stretch is laid together line by line with a word
-  diff (`mergeLine`/`mergeLines` in baton.ts: words, the spaces between them and each mark are the units; an LCS diff of each
+  diff (`mergeLine`/`mergeLines` in sdk/types/textMerge.ts: words, the spaces between them and each mark are the units; an LCS diff of each
   side against the line as it was, insertions and deletions slid right so the same change seen from two texts sits in one
   place). Two changes to different words merge; the same change made by both counts once. It stays a clash, with both versions,
   when both changed the same words, when one added words right beside the other's change, when both added the same words in two

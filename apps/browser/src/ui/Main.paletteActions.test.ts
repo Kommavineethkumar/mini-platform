@@ -29,7 +29,7 @@ const IDS = {
   close: "browser.tabs.closeUnpinned.v1", tidy: "browser.tabs.tidy.v1", mute: "browser.site.mute.v1", agentsRead: "browser.page.agentsRead.v1",
   markdown: "browser.page.copyMarkdownLink.v1", reopen: "browser.tabs.reopenAll.v1",
   recent: "browser.tabs.recent.v1", bookmarkAll: "browser.tabs.bookmarkAll.v1", bookmarkGroup: "browser.tabs.bookmarkGroup.v1",
-  backToPin: "browser.tabs.backToPin.v1", newInGroup: "browser.tabs.newInGroup.v1", media: "browser.media.control.v1", readLater: "browser.page.readLater.v1",
+  backToPin: "browser.tabs.backToPin.v1", newInGroup: "browser.tabs.newInGroup.v1", media: "browser.media.control.v1", readLater: "browser.page.readLater.v1", readGroupLater: "browser.tabs.readGroupLater.v1", translate: "browser.page.translate.v1", compare: "browser.tabs.compare.v1",
 } as const;
 const DAY = 86_400_000;
 type Handler = (input: unknown, ctx?: UiHandlerCtx) => Promise<unknown>;
@@ -141,10 +141,37 @@ describe("the manifest and the registration", () => {
     expect(entry(IDS.markdown)?.sideEffect).toBe("local");
     expect(entry(IDS.reopen)?.sideEffect).toBe("local");
     expect(entry(IDS.recent)?.sideEffect).toBe("local");
+    // A page's text leaves for the person's model.
+    expect(entry(IDS.translate)?.sideEffect).toBe("external");
     expect(entry(IDS.tidy)?.description).toContain("Count tabs as inactive after (days)");
-    expect((manifest as { version: string }).version).toBe("1.27.0");
+    expect((manifest as { version: string }).version).toBe("1.41.0");
     // Export is already a command bar action.
     expect(entry("browser.tabs.export.v1")?.handler).toBe("worker");
+  });
+});
+
+describe("Translate page", () => {
+  const labs = (on: boolean) => { settings.value = { ...settings.peek(), labsTranslate: on }; };
+  afterEach(() => labs(false));
+  it("is refused with the switch off, off the web, and on a private tab or the assistant's", async () => {
+    const no = async () => (await refusal(IDS.translate, ctxOf(user))).message;
+    await fresh(() => open("a"));
+    expect(await no()).toBe("Turn on Translate a page in Labs first.");
+    labs(true);
+    await fresh(() => open("hush", { private: true })); expect(await no()).toBe("Mini never sends a private tab's text to a model.");
+    await fresh(() => open("robot", { agent: true })); await front("robot"); expect(await no()).toContain("This tab is the assistant's.");
+    await fresh(() => open("blank", { url: "mini://newtab" })); expect(await no()).toBe("Open a web page first.");
+  });
+  it("is refused to an assistant, another app and anything that runs in a task", async () => {
+    await fresh(() => open("a")); labs(true);
+    for (const c of [ctxOf({ kind: "agent" }), ctxOf({ kind: "app", app: "dev.x" }), ctxOf(user, { task: "t" })]) expect((await refusal(IDS.translate, c)).message).toBe("Only you can run this from the command bar.");
+  });
+  it("opens the translation's bar on the page in front", async () => {
+    await fresh(() => open("a")); labs(true); await settle();
+    await run(IDS.translate, ctxOf(user)); await settle(200);
+    expect(root.querySelector('[aria-label="Translation of this page"]')).not.toBeNull();
+    labs(false); await settle();
+    expect(root.querySelector('[aria-label="Translation of this page"]')).toBeNull();
   });
 });
 
@@ -580,5 +607,28 @@ describe("Pause or resume playing tabs", () => {
   it("says so when nothing is playing sound", async () => {
     await fresh(() => open("a"));
     expect(await refusal(IDS.media, ctxOf(user))).toMatchObject({ code: "conflict", message: "Nothing is playing sound right now." });
+  });
+});
+
+describe("Compare pages (Labs)", () => {
+  const lab = (on: boolean) => act(async () => { settings.value = { ...settings.value, labsComparePages: on }; });
+  const comparing = () => tabs.peek().tabs.filter((t) => t.url === "mini://compare").length;
+  afterEach(() => lab(false));
+
+  it("is refused while the switch is off, for anyone but the person, and with fewer than two pages to compare", async () => {
+    await fresh(() => open("a"), () => open("b"));
+    expect((await refusal(IDS.compare, ctxOf(user))).message).toBe("Turn on Compare pages in Settings > Labs first.");
+    await lab(true);
+    await refusal(IDS.compare, ctxOf({ kind: "agent", id: "x" }));
+    await fresh(() => open("a"), () => open("p", { private: true }), () => open("g", { agent: true }));
+    expect((await refusal(IDS.compare, ctxOf(user))).message).toContain("Open at least two web pages first.");
+    expect(comparing()).toBe(0);
+  });
+  it("opens the page to tick the tabs on, and answers with nothing about them", async () => {
+    await lab(true);
+    await fresh(() => open("a"), () => open("b"));
+    expect(await run(IDS.compare, ctxOf(user))).toEqual({ ok: true });
+    await settle();
+    expect(comparing()).toBe(1);
   });
 });

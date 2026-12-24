@@ -91,6 +91,17 @@ const pointer = async (type: string, x: number, y: number, o: MouseEventInit = {
 const label = () => stage().getAttribute("aria-label");
 const boxes = async () => [...(await shapes()).values()].map((s) => [s.x, s.y, s.text ?? ""]);
 
+it("shows the move cursor while a shape is dragged, and the plain one before and after", async () => {
+  await mount();
+  await pointer("pointerdown", 250, 50);
+  await pointer("pointermove", 251, 50);
+  expect(stage().style.cursor).toBe("");
+  await pointer("pointermove", 250, 150);
+  expect(stage().style.cursor).toBe("move");
+  await pointer("pointerup", 250, 150);
+  expect(stage().style.cursor).toBe("");
+});
+
 it("leaves a copy where the drag ends, as one undo step", async () => {
   await mount();
   await pointer("pointerdown", 250, 50);

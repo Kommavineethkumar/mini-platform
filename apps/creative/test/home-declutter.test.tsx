@@ -110,7 +110,7 @@ it.each(["removed", "pending", "offline", "form", "offered", "outside"] as const
   },
 );
 
-it("keeps each row quiet: the author in the tooltip, rename and remove in the row's tools", async () => {
+it("keeps each row quiet: the author in the tooltip, and everything else in the row's one menu", async () => {
   await show();
   const row = earlier().querySelector(".session-row") as HTMLElement;
   const open = row.querySelector(".session-open") as HTMLElement;
@@ -118,7 +118,7 @@ it("keeps each row quiet: the author in the tooltip, rename and remove in the ro
   expect(row.querySelector(".session-meta")?.textContent).not.toContain("Amy Lee");
   expect(row.querySelector(".session-title svg")).toBeNull();
   const title = open.querySelector(".t")?.textContent;
-  expect([...row.querySelectorAll(".row-tools button")].map((b) => b.getAttribute("aria-label"))).toEqual([`Rename ${title}`, `Remove ${title} from this list`]);
+  expect([...row.querySelectorAll(".row-tools button")].map((b) => b.getAttribute("aria-label"))).toEqual([`More for ${title}`]);
 });
 
 it("says one thing at a time, and still says a refused link when it is the only news", async () => {

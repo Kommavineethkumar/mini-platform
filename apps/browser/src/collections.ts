@@ -1,5 +1,5 @@
 // Collections: the store (per workspace, as bookmarks are) and every change to it. The pure rules are in core/collections.ts, how a card
-// is read off a page in ./collect.ts, the page in ui/Collections.tsx.
+// is read off a page in ./collectCard.ts, the page in ui/Collections.tsx.
 //
 // One row for each collection (`KV.collection` + id) and one for each card's small picture (`KV.collectionPicture` + id). A change is
 // worked out on what is stored now and written in one step together with the pictures that come or go with it, so another Browser view

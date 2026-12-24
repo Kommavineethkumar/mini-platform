@@ -6,7 +6,7 @@
 // layout sees the pane without it, and `.pages` sits inside it, so page 1 clears the toolbar at the top.
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { ZOOM_MAX, ZOOM_MIN } from "../core";
+import { ZOOM_MAX, ZOOM_MIN, type Rotation } from "../core";
 import type { PdfDocument } from "../pdf";
 import {
   CSS_PER_PT, jumpOffsets, layoutPages, PAD, readingAt, reportedPage, restoredEdge, sameShown, shownAt, spotAt, stepPage, viewPointAt, type Layout, type PageBox,
@@ -21,6 +21,7 @@ import { LIVE_PAGES, type RenderQueue } from "./renderQueue";
 import type { ViewState } from "./viewState";
 import { rectOnPage, type PageRect } from "../placeLight";
 import { lineBoxes, type Box, type Hue } from "../study/model";
+import { dotAt } from "./dotPlace";
 import { rangeText } from "../selectionPages";
 
 export interface PageScrollerHandle {
@@ -66,9 +67,9 @@ export interface ScrollerFind { query: string; opts: FindOptions; hit: { page: n
     /** The words of it that run on to the next page. */
     tail?: { page: number; text: string } } }
 
-/** Which current mark to go to: Find's (and the Labs tools'), or the review note's. */
-export type MarkKind = "find" | "note";
-const MARK_OF: Record<MarkKind, string> = { find: ".mark.current", note: ".note-marks [data-current] .note-line" };
+/** Which current mark to go to: Find's (and the Labs tools'), the review note's, or the passage being read aloud. */
+export type MarkKind = "find" | "note" | "spoken";
+const MARK_OF: Record<MarkKind, string> = { find: ".mark.current", note: ".note-marks [data-current] .note-line", spoken: ".aloud-marks .aloud-line" };
 
 /** How long a `showMark` waits for its mark to be drawn before giving up. */
 const MARK_WAIT_MS = 3000;
@@ -95,6 +96,8 @@ export interface PageScrollerProps {
   over?: (box: PageBox) => ComponentChildren;
   /** Something to lay over a drawn page that finds its place in the page's own text (review notes). */
   overDrawn?: (drawn: DrawnPage) => ComponentChildren;
+  /** The form's own boxes are being filled in over the pages, so the pages leave them out (fill/). */
+  forms?: boolean;
   handle(h: PageScrollerHandle | null): void;
 }
 
@@ -151,7 +154,7 @@ function nearestPages(centre: number, pages: number, count: number): Set<number>
  *  row, and only while that page is still the one reported (`spotFor`). */
 interface Reading extends Spot { axis: "x" | "y"; alt?: AltSpot }
 
-export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, onShownZoom, onLink, find, study, over, overDrawn, handle }: PageScrollerProps) {
+export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, onShownZoom, onLink, find, study, over, overDrawn, forms, handle }: PageScrollerProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [pane, setPane] = useState<Pane | null>(null);
   const [sizes, setSizes] = useState<ReadonlyMap<number, Size>>(() => new Map());
@@ -759,9 +762,9 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
       {layout.boxes.map((b) => near.has(b.page)
         ? <PageView key={b.page} doc={doc} box={b} rotation={view.rotation} live={live.has(b.page)} label={labelOf(b.page)}
             queue={queue} gen={gen} priority={Math.abs(b.page - centre)} onSize={onSize} onLink={follow}
-            find={litFind && b.page === passage?.page ? litFind : tailFind && b.page === tail?.page ? tailFind : b.page === hitPage ? hitFind : pageFind} over={overDrawn} />
+            find={litFind && b.page === passage?.page ? litFind : tailFind && b.page === tail?.page ? tailFind : b.page === hitPage ? hitFind : pageFind} over={overDrawn} forms={forms} />
         : empty(b))}
-      {study && study.marks.length > 0 && <StudyLayer layout={layout} near={near} study={study} />}
+      {study && study.marks.length > 0 && <StudyLayer layout={layout} near={near} study={study} rotation={view.rotation} />}
       {over && layout.boxes.map((b) => (near.has(b.page) ? over(b) : null))}
       {lit && litBox && (
         <div class="placeLit" aria-hidden="true" data-place-lit={lit.out ? "out" : "on"}
@@ -773,10 +776,10 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
 
 /**
  * Study (Labs): each kept excerpt's lines, softly tinted over its page (they take no press, so the words stay selectable),
- * and a dot in the page's left margin beside its first line that opens its card. Drawn from the layout's own boxes, so they
+ * and a dot in the page's margin at the start of its first line (a teammate's: at its end) that opens its card. Drawn from the layout's own boxes, so they
  * follow zoom; only on pages near the view.
  */
-function StudyLayer({ layout, near, study }: { layout: Layout; near: ReadonlySet<number>; study: ScrollerStudy }) {
+function StudyLayer({ layout, near, study, rotation }: { layout: Layout; near: ReadonlySet<number>; study: ScrollerStudy; rotation: Rotation }) {
   const boxes = new Map(layout.boxes.map((b) => [b.page, b]));
   return (
     <>
@@ -784,14 +787,15 @@ function StudyLayer({ layout, near, study }: { layout: Layout; near: ReadonlySet
         const b = boxes.get(m.page);
         const first = m.rects[0];
         if (!b || !near.has(m.page) || !first) return null;
+        const dot = dotAt(first, b, rotation, m.peer?.slot);
         return (
-          <div key={m.id} class="studyMarks" data-hue={m.peer ? undefined : m.hue} data-peer-hue={m.peer?.hue} data-focused={m.focused ? "" : undefined} data-covered={m.covered ? "" : undefined}>
+          <div key={m.id} class="studyMarks" data-hue={m.peer ? undefined : m.hue} data-peer-hue={m.peer?.hue} data-turned={m.peer && rotation ? rotation : undefined} data-focused={m.focused ? "" : undefined} data-covered={m.covered ? "" : undefined}>
             {m.rects.map((r, i) => (
               <div key={i} class="studyMark" aria-hidden="true"
                 style={{ left: `${b.x + r.x * b.w}px`, top: `${b.y + r.y * b.h}px`, width: `${r.w * b.w}px`, height: `${r.h * b.h}px` }} />
             ))}
             <button type="button" class="studyDot" aria-label={m.label} title={m.label} data-strength={m.strength}
-              style={{ left: `${m.peer ? b.x + Math.min(b.w - 8, (first.x + first.w) * b.w + 14) - m.peer.slot * 18 : b.x + Math.max(0, first.x * b.w - 14)}px`, top: `${b.y + (first.y + first.h / 2) * b.h}px` }}
+              style={{ left: `${b.x + dot.x}px`, top: `${b.y + dot.y}px` }}
               onClick={(e) => { e.stopPropagation(); study.onPick(m.id); }}>{m.peer && <span class="peer-glyph" aria-hidden="true">{m.peer.glyph}</span>}</button>
           </div>
         );

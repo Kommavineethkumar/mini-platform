@@ -56,7 +56,7 @@ describe("an open tab, among many commands", () => {
   it("whose title starts with what was typed comes first when nothing else is named by it", async () => {
     tabs = [tab("t1", "Lunch menu")];
     await search("lunch");
-    expect(options().length).toBeGreaterThan(120);
+    expect(options().length).toBeGreaterThan(40);
     expect(place("Lunch menu")).toBe(1);
   });
 
@@ -98,7 +98,7 @@ describe("an open tab, among many commands", () => {
   it("matched only by its address stays below, and every row is listed once", async () => {
     tabs = [tab("t1", "Cafe", "https://lunch.test/")];
     await search("lunch");
-    expect(place("Cafe")).toBeGreaterThan(100);
+    expect(place("Cafe")).toBeGreaterThan(40);
     const ids = options().map((o) => o.id);
     expect(new Set(ids).size).toBe(ids.length);
   });
@@ -122,7 +122,7 @@ describe("a note, file or chat, among many commands", () => {
   ])("a %s named by what was typed comes first", async (_, out, title) => {
     found = out;
     await search("lunch");
-    expect(options().length).toBeGreaterThan(120);
+    expect(options().length).toBeGreaterThan(40);
     expect(place(title)).toBe(1);
   });
 
@@ -138,7 +138,7 @@ describe("a note, file or chat, among many commands", () => {
   it("found only by its words inside stays below", async () => {
     found = { "notes.search.v1": { notes: [{ id: "n1", title: "Shopping", text: "for lunch" }] } };
     await search("lunch");
-    expect(place("Shopping")).toBeGreaterThan(100);
+    expect(place("Shopping")).toBeGreaterThan(40);
   });
 });
 

@@ -42,7 +42,7 @@ export function fallbackIcon(url: string, opts: { private?: boolean; title?: str
   if (opts.private) return svgDataUrl(tileSvg("P", "#7047d6"));
   if (url.startsWith(INTERNAL_SCHEME)) {
     const p = url.slice(INTERNAL_SCHEME.length);
-    return svgDataUrl(tileSvg(p === "history" ? "H" : p === "bookmarks" ? "B" : p === "readlater" ? "R" : p === "collections" ? "C" : p === "extensions" ? "E" : "+", "#6b6b73"));
+    return svgDataUrl(tileSvg(p === "history" ? "H" : p === "bookmarks" ? "B" : p === "readlater" ? "R" : p === "collections" ? "C" : p === "extensions" ? "E" : p.startsWith("compare") ? "C" : "+", "#6b6b73"));
   }
   const host = hostOf(url) || opts.title || "?";
   return svgDataUrl(tileSvg(siteLetter(host), tileColor(host)));

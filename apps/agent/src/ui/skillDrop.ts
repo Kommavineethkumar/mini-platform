@@ -1,10 +1,11 @@
-// The skill among the things a person dropped or picked: a Markdown file, or a folder with a `SKILL.md` in it. Finding it
-// reads no file (names only), so a drop of anything else stays the composer's own business. `takeSkillDrop` must be called
+// The skill among the things a person dropped or picked: a Markdown file, a folder with a `SKILL.md` in it, or a package
+// (`.skill`, `.zip`; core/skillPackage.ts). Finding it reads no file (names only), so a drop of anything else stays the composer's own business. `takeSkillDrop` must be called
 // while the drop event is running: the browser empties the list of dropped things right after.
+import { SKILL_PACKAGE_BYTES, SKILL_PACKAGE_WORDS, isSkillPackageName, readSkillPackage, type SkillPackageResult } from "../core/skillPackage";
 import { SKILL_FILE_BYTES, SKILL_FILE_WORDS, isSkillFileName, readSkillText, type SkillFileResult } from "../core/skillFile";
 
 /** For the file picker of "Add a skill". */
-export const SKILL_ACCEPT = ".md,.markdown,text/markdown";
+export const SKILL_ACCEPT = ".md,.markdown,.skill,.zip,text/markdown,application/zip";
 
 /** A file and, when it came in a folder, the path it had there (`before-after/SKILL.md`). */
 export interface FoundSkill {
@@ -49,7 +50,9 @@ export function takeSkillDrop(src: Dropped): Promise<FoundSkill | undefined> | u
     const entry = (item as { webkitGetAsEntry?(): Entry | null }).webkitGetAsEntry?.();
     if (entry?.isDirectory) folders.push(entry);
   }
-  const plain = Array.from(src.files ?? []).find((f) => f && isSkillFileName(f.name ?? ""));
+  const files = Array.from(src.files ?? []).filter((f) => f);
+  // A dropped folder is among the files too, under its own name, and has no bytes: `tools.zip` can be a folder's name.
+  const plain = files.find((f) => isSkillFileName(f.name ?? "")) ?? files.find((f) => isSkillPackageName(f.name ?? "") && !folders.some((d) => d.name === f.name));
   if (plain) return Promise.resolve({ file: plain, path: plain.name });
   const folder = folders[0];
   if (!folder) return undefined;
@@ -68,5 +71,19 @@ export async function readSkillFile(found: Pick<FoundSkill, "file" | "path">): P
     return readSkillText(found.path, await found.file.text());
   } catch {
     return { ok: false, message: "This file could not be read." };
+  }
+}
+
+/** Read what was found: one skill, or every skill of a package. The size is checked before a byte is read. */
+export async function readFoundSkill(found: FoundSkill): Promise<SkillPackageResult> {
+  if (!isSkillPackageName(found.file.name)) {
+    const read = await readSkillFile(found);
+    return read.ok ? { ok: true, skills: [{ name: read.draft.name, read }], others: !!found.others } : read;
+  }
+  if (found.file.size > SKILL_PACKAGE_BYTES) return { ok: false, message: SKILL_PACKAGE_WORDS.tooBig };
+  try {
+    return await readSkillPackage(found.file.name, new Uint8Array(await found.file.arrayBuffer()));
+  } catch {
+    return { ok: false, message: "This package could not be read." };
   }
 }

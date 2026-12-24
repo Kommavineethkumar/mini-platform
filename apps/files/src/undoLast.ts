@@ -8,7 +8,9 @@ export type Change =
   | { kind: "trash"; id: string; from: string; /** It was the open file, so undoing opens it again. */ wasOpen: boolean }
   | { kind: "move" | "rename"; from: string; to: string }
   /** Files added from this computer: undoing moves them to Trash. */
-  | { kind: "add"; paths: readonly string[] };
+  | { kind: "add"; paths: readonly string[] }
+  /** Files put back from a kept folder (keepfolder/): one step, taken back by its id. `paths` are the ones it touched. */
+  | { kind: "putBack"; id: string; paths: readonly string[] };
 
 export interface HeldChange { change: Change; workspace: string | undefined; at: number }
 
@@ -39,7 +41,7 @@ export function afterUndo(held: readonly HeldChange[], wanted: string, got: stri
   const rest = held.slice(0, -1);
   if (wanted === got) return rest;
   const moved = (path: string) => path === wanted ? got : path.startsWith(`${wanted}/`) ? got + path.slice(wanted.length) : path;
-  return rest.map((h) => h.change.kind === "trash" ? h : { ...h, change: h.change.kind === "add" ? { ...h.change, paths: h.change.paths.map(moved) } : { ...h.change, to: moved(h.change.to) } });
+  return rest.map((h) => h.change.kind === "trash" || h.change.kind === "putBack" ? h : { ...h, change: h.change.kind === "add" ? { ...h.change, paths: h.change.paths.map(moved) } : { ...h.change, to: moved(h.change.to) } });
 }
 
 export interface UndoSteps {
@@ -64,7 +66,7 @@ export async function takeAway(paths: readonly string[], steps: Pick<UndoSteps, 
 }
 
 /** Take one change back. Answers where the item is now; `reached` hears each place on the way, so a second step that fails loses nothing. */
-export async function takeBack(change: Exclude<Change, { kind: "add" }>, steps: UndoSteps, reached: (at: string) => void): Promise<string> {
+export async function takeBack(change: Exclude<Change, { kind: "add" | "putBack" }>, steps: UndoSteps, reached: (at: string) => void): Promise<string> {
   if (change.kind === "trash") return confirmed(await steps.restore(change.id), change.from);
   let at = change.to;
   const step = (path: string) => { at = path; reached(path); };
@@ -78,7 +80,7 @@ export async function takeBack(change: Exclude<Change, { kind: "add" }>, steps: 
 }
 
 /** What the undo did, in a line. */
-export function undoneWords(change: Change, now: string): string {
+export function undoneWords(change: Exclude<Change, { kind: "putBack" }>, now: string): string {
   if (change.kind === "add") return change.paths.length === 1 ? `Moved ${leaf(change.paths[0] ?? "")} to Trash` : `Moved ${change.paths.length} added files to Trash`;
   const folder = parentPath(change.from) || "the workspace folder";
   if (now !== change.from) return `Put back as ${now}, because ${change.from} is in use now`;

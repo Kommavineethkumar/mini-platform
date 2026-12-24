@@ -1,6 +1,6 @@
 // What a page's card shows, read off the page once when the person presses "Add to collection…": the picture that stands for the page
 // and a price, when the page itself states both an amount and a currency. The pure half: the one in-page script and the check of its
-// answer, which is a page's word and so never trusted. The live half is ../collect.ts.
+// answer, which is a page's word and so never trusted. The live half is ../collectCard.ts.
 //
 // The script asks nothing of the network and changes nothing: it looks at the pictures that are on the page and draws the best one
 // to a small canvas. Most shops keep pictures on another host, and such a picture may be shown but not read; then only the place where

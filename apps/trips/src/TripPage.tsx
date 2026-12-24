@@ -1,28 +1,36 @@
-// One trip: its head, the three tabs, and the menu for the trip as a whole.
-import { IconButton, MenuItem, MenuSep, Popover, SETTLE_SM, Tabs, useSettle } from "@mini/kit";
+// One trip: its head, its tabs, and the menu for the trip as a whole.
+import { AsideTime, EmptyPanel, IconButton, MenuItem, MenuSep, Popover, SETTLE_SM, Skeleton, Tabs, useSettle } from "@mini/kit";
+import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { BookingsTab } from "./BookingsTab";
-import { plural } from "./core";
+import { CostsTab } from "./CostsTab";
+import { isAhead, plural } from "./core";
+import { useTripCosts } from "./costs";
 import { CopyPlan, DuplicateForm, SaveList, TripForm } from "./dialogs";
 import { PackingTab, untickAll } from "./PackingTab";
 import { dots } from "./parts";
 import { PlanTab } from "./PlanTab";
-import { attempt, trips, under, type Desk, type Tab } from "./shared";
+import { attempt, trips, under, type Desk, type Sharing, type Tab } from "./shared";
+import type { Made } from "./teamRooms";
+import { SharedLines, ShareTrip, StopSharing } from "./Together";
 import type { TripOut } from "./worker";
 
 const MENU = 240;
-type Open = "edit" | "copy" | "duplicate" | "save";
+type Open = "edit" | "copy" | "duplicate" | "save" | "share" | "stop";
 
-export function TripPage({ data, tab, desk, onTab, onBack, onOpen }: { data: TripOut; tab: Tab; desk: Desk; onTab: (t: Tab) => void; onBack: () => void; onOpen: (id: string) => void }) {
-  const { trip, packing } = data;
+export function TripPage({ data, tab: asked, desk, sharing, onTab, onBack, onOpen }: { data: TripOut; tab: Tab; desk: Desk; /** Null outside a team. */ sharing: Sharing | null; onTab: (t: Tab) => void; onBack: () => void; onOpen: (id: string) => void }) {
+  const { trip, packing } = data, { shared } = trip, { fixed } = desk;
+  const costs = useTripCosts(data, !sharing, asked === "costs"), tab: Tab = asked === "costs" && costs === null ? "plan" : asked;
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [open, setOpen] = useState<Open | null>(null);
+  const made = useRef<Made | undefined>(undefined);
   const [starting, setStarting] = useState(false);
   const [show, setShow] = useState<string | null>(null);
   const title = useRef<HTMLHeadingElement>(null), panel = useRef<HTMLDivElement>(null);
   useSettle(panel, tab, SETTLE_SM);
   useEffect(() => title.current?.focus({ preventScroll: true }), []);
 
+  const edit = () => { made.current = trips.reading("t", trip); setOpen("edit"); };
   const pick = (run: () => void) => () => { setMenu(null); run(); };
   const remove = () => attempt(desk, async () => {
     const r = await trips.call("trips.delete.v1", { trip: trip.id });
@@ -34,19 +42,26 @@ export function TripPage({ data, tab, desk, onTab, onBack, onOpen }: { data: Tri
     await desk.reload();
     desk.tell("Emptied the packing list", r.undo);
   });
+  const leave = () => attempt(desk, async () => { await sharing?.going(false); await desk.reload(); });
   return <>
     <header class="tr-head tr-trip-head">
       <IconButton icon="left" label="All trips" onClick={onBack} />
       <div class="tr-grow">
         <h1 ref={title} tabIndex={-1}>{trip.name}</h1>
         <p class="muted">{dots(trip.when, trip.dates, trip.places)}</p>
+        {trip.from && isAhead(trip) && <AsideTime host={mini} date={{ id: trip.id, title: trip.name, day: trip.from, open: { view: "main", params: { trip: trip.id } } }} />}
+        {shared && sharing && <SharedLines shared={shared} sharing={sharing} desk={desk} />}
       </div>
       <IconButton icon="more" label="More" haspopup="menu" onClick={(e) => setMenu(under(e, MENU))} />
     </header>
-    <Tabs label="Parts of the trip" value={tab} onChange={onTab} items={[{ value: "plan", label: "Plan" }, { value: "bookings", label: "Bookings" }, { value: "packing", label: "Packing" }]} />
-    <div ref={panel} role="tabpanel" aria-label={{ plan: "Plan", bookings: "Bookings", packing: "Packing" }[tab]}>
-      {tab === "plan" ? <PlanTab data={data} desk={desk} onDates={() => setOpen("edit")} onBooking={(id) => { setShow(id); onTab("bookings"); }} />
-        : tab === "bookings" ? <BookingsTab data={data} desk={desk} show={show} onShown={() => setShow(null)} />
+    <Tabs label="Parts of the trip" value={tab} onChange={onTab} items={[{ value: "plan", label: "Plan" }, { value: "bookings", label: "Bookings" }, { value: "packing", label: "Packing" }, ...(costs || tab === "costs" ? [{ value: "costs" as const, label: "Costs" }] : [])]} />
+    <div ref={panel} role="tabpanel" aria-label={{ plan: "Plan", bookings: "Bookings", packing: "Packing", costs: "Costs" }[tab]}>
+      {tab === "costs" ? (costs ? <CostsTab data={data} costs={costs} /> : <div aria-busy="true"><Skeleton height={96} /></div>)
+        : shared?.unread && tab !== "packing" ? (sharing?.offline
+        ? <EmptyPanel level={2} icon="cloudoff" title="This trip has not been read yet" body="It was shared while this computer was away. It comes as soon as you are online." />
+        : <div class="tr-parts" aria-busy="true"><Skeleton height={48} /><Skeleton height={120} /></div>)
+        : tab === "plan" ? <PlanTab data={data} desk={desk} onDates={edit} onBooking={(id) => { setShow(id); onTab("bookings"); }} />
+        : tab === "bookings" ? <BookingsTab data={data} desk={desk} costs={costs} show={show} onShown={() => setShow(null)} />
         : <PackingTab data={data} desk={desk} starting={starting} onStart={setStarting} />}
     </div>
     {menu && <Popover x={menu.x} y={menu.y} width={MENU} label="More" onClose={() => setMenu(null)}>
@@ -57,17 +72,20 @@ export function TripPage({ data, tab, desk, onTab, onBack, onOpen }: { data: Tri
         <MenuItem icon="x" onClick={pick(() => void clear())}>Empty the packing list</MenuItem>
         <MenuSep />
       </>}
-      <MenuItem icon="edit" onClick={pick(() => setOpen("edit"))}>Edit trip…</MenuItem>
+      {!fixed && <MenuItem icon="edit" onClick={pick(edit)}>Edit trip…</MenuItem>}
       <MenuItem icon="copy" onClick={pick(() => setOpen("copy"))}>Copy the plan…</MenuItem>
       <MenuItem icon="layers" onClick={pick(() => setOpen("duplicate"))}>Duplicate trip…</MenuItem>
-      <MenuSep />
-      <MenuItem icon="trash" danger onClick={pick(() => void remove())}>Delete trip</MenuItem>
+      {!shared && sharing?.canWrite && <MenuItem icon="cloud" onClick={pick(() => setOpen("share"))}>{`Share with ${sharing.place}…`}</MenuItem>}
+      {shared?.iGo && !fixed && <MenuItem icon="x" onClick={pick(() => void leave())}>I’m not going</MenuItem>}
+      {(!shared || sharing?.canStop) && <MenuSep />}
+      {shared ? sharing?.canStop && <MenuItem icon="lock" onClick={pick(() => setOpen("stop"))}>Stop sharing…</MenuItem>
+        : <MenuItem icon="trash" danger onClick={pick(() => void remove())}>Delete trip</MenuItem>}
     </Popover>}
-    {open === "edit" && <TripForm trip={trip} onClose={() => setOpen(null)} onSave={async (v) => {
-      const r = await trips.call("trips.update.v1", { trip: trip.id, ...v });
+    {open === "edit" && <TripForm trip={trip} planned={[...data.days.flatMap((d) => d.entries), ...data.outside].filter((e) => e.kind === "item").length} onClose={() => setOpen(null)} onSave={async (v) => {
+      const r = await trips.call("trips.update.v1", { trip: trip.id, ...v }, made.current);
       setOpen(null);
       const now = await desk.reload(), out = now && r.trip.from ? now.outside.length : 0;
-      desk.tell(`Saved: ${r.trip.name}`, r.undo, out > data.outside.length ? `${plural(out, "thing")} on the plan ${out === 1 ? "is" : "are"} now outside these dates.` : undefined);
+      desk.tell(`Saved: ${r.trip.name}`, r.undo, out > data.outside.length ? `Outside the new dates: ${plural(out, "thing")}` : undefined);
     }} />}
     {open === "copy" && <CopyPlan data={data} onClose={() => setOpen(null)} onCopied={() => { setOpen(null); desk.tell("Copied the plan"); }} />}
     {open === "duplicate" && <DuplicateForm trip={trip} today={data.today} onClose={() => setOpen(null)} onSave={async (v) => {
@@ -76,6 +94,8 @@ export function TripPage({ data, tab, desk, onTab, onBack, onOpen }: { data: Tri
       onOpen(r.trip.id);
       desk.tell(`Duplicated: ${r.trip.name}`, r.undo, r.trip.dates ?? "Without dates");
     }} />}
+    {open === "share" && sharing && <ShareTrip trip={trip} bookings={data.bookings} sharing={sharing} onClose={() => setOpen(null)} onDone={() => { setOpen(null); void desk.reload(); desk.tell(`Shared with ${sharing.place}: ${trip.name}`); }} />}
+    {open === "stop" && sharing && <StopSharing trip={trip} suggested={!!data.dates?.length} sharing={sharing} onClose={() => setOpen(null)} onDone={() => { setOpen(null); void desk.reload(); desk.tell(`Yours alone again: ${trip.name}`); }} />}
     {open === "save" && <SaveList trip={trip} count={packing.total} onClose={() => setOpen(null)} onSave={async (name) => {
       const r = await trips.call("trips.packing.save.v1", { trip: trip.id, name });
       setOpen(null);

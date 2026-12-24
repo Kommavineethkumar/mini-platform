@@ -1,0 +1,425 @@
+// The notebook pages of the team this Moldable is open in, over one room of the app's own. Beside pageBook.ts, which holds the
+// person's own pages: nothing goes from there to here except a copy the person shares.
+//
+// Words typed here wait 400 ms as a draft, then go up against the text they were typed on: the room joins changes to different
+// lines. When someone changed the same words, both stay: theirs in the snippet, the person's own in a new one below it. What can no
+// longer go into a page (it was removed, or refused) is handed back through `takeRescued`, for a page of the person's own.
+import { mergeText, type CollabOp, type CollabRoom, type MiniCollab } from "@mini/sdk";
+import { COLLAB_LIMITS, type CollabEntry, type CollabPeer } from "@mini/types";
+import type { Page, SnippetKind } from "./core/notebook";
+import {
+  ENTRY_MOST, PARTS_MOST, TITLE_MOST, byTitle, cleanLine, cleanText, entriesOf, entryBytes, entryProblem, newPartId, newTeamId, pageKey, pagesOf, partKey, readKey,
+  type PartEntry, type TeamEntry, type TeamPage,
+} from "./core/teamPages";
+
+export const PAGES_ROOM = "notebook-pages";
+const SAVE_DELAY = 400;
+/** How long a page that went without word of who removed it stays as it was. */
+const GONE_DELAY = 1000;
+
+type Room = CollabRoom<TeamEntry, string[]>;
+/** `base`: the entry these words were typed on. `busy`: a write of them is on its way. */
+interface Draft { text: string; base: TeamEntry; busy: boolean; problem?: string; timer?: ReturnType<typeof setTimeout>; sending?: Promise<void> }
+/** A page a teammate removed, as it last read here. */
+export interface GonePage { page: TeamPage; who?: string; /** It was on this person's screen, who is offered a copy. */ open: boolean }
+export interface Rescued { title: string; kind: SnippetKind; source: string }
+
+const wordsOf = (e: TeamEntry): string => ("title" in e ? cleanLine(e.title, TITLE_MOST) : cleanText(e.source));
+const withWords = (e: TeamEntry, text: string): TeamEntry => ("title" in e ? { ...e, title: text } : { ...e, source: text });
+const bothNote = (who: string): string => `${who} changed the same words while you wrote, so both are kept. This is yours.`;
+const deletedNote = (who: string): string => `${who} deleted this snippet while you were writing in it, so your version stays.`;
+const codeOf = (e: unknown): string => String((e as { collabCode?: unknown } | null)?.collabCode ?? "");
+
+/** Why a change was not taken, for the screen. */
+function said(e: unknown, value?: TeamEntry): string {
+  const code = codeOf(e);
+  if (code === "collab_forbidden") return "Not saved: you can look at shared pages, but not change them.";
+  if (code === "collab_too_large") {
+    return value && entryBytes(value) > ENTRY_MOST ? "Not saved: this snippet is too long for a shared page. Make it shorter, or split it in two."
+      : "Not saved: there is no more room for shared pages here. Remove a page that nobody needs.";
+  }
+  return "Not saved. Check your connection, then try again.";
+}
+
+/** The shared pages of the team this app is open in. Rejects when the room cannot be opened. */
+export async function openTeamBook(collab: Pick<MiniCollab, "room">): Promise<TeamBook> {
+  return new TeamBook(await collab.room<TeamEntry, string[]>(PAGES_ROOM, { scope: "team", validate: entryProblem, maxEntryBytes: ENTRY_MOST }));
+}
+
+export class TeamBook {
+  pages: TeamPage[] = [];
+  /** Pages that went while this view was open, by id. */
+  readonly gone = new Map<string, GonePage>();
+  /** What to say beside a snippet that holds the person's own version, by snippet id, and beside a page's title, by page id. */
+  readonly notes = new Map<string, string>();
+  private drafts = new Map<string, Draft>();
+  private rescued: Rescued[] = [];
+  /** The last words kept apart, by the snippet they were typed in: one clash can be reported twice. */
+  private keptWords = new Map<string, string>();
+  private removing = new Set<string>();
+  /** Pages missing just now, by id. A room that loads again can miss a page for a moment and then bring it back (it was shared while
+   * the room was being read), so it stays on the screen, and its words wait, until it is sure to be gone. */
+  private missing = new Map<string, { sure: boolean; timer: ReturnType<typeof setTimeout> }>();
+  /** Names of people seen here, for a change that arrives after they left. */
+  private names = new Map<string, string>();
+  private where: string | null = null;
+  private listeners = new Set<() => void>();
+  private movers = new Set<(from: string, to: string) => void>();
+  private offs: (() => void)[];
+
+  constructor(private room: Room) {
+    this.offs = [
+      room.subscribe("change", (e) => this.took(e.entries, e.removed, e.by, e.origin === "local")),
+      room.subscribe("arrange", () => this.read()),
+      room.subscribe("conflict", (e) => this.clash(e.id, e.mine, e.theirs)),
+      room.subscribe("unsent", () => this.takeUnsent()),
+      ...(["presence", "status", "access", "replaced"] as const).map((t) => room.subscribe(t, () => this.read())),
+    ];
+    this.at(null);
+    this.read();
+    this.takeUnsent();
+  }
+
+  // ---- what is there
+  get scope(): Room["scope"] { return this.room.scope; }
+  get status(): Room["status"] { return this.room.status; }
+  get canWrite(): boolean { return !this.room.readOnly && this.room.status !== "closed"; }
+  page(id: string): TeamPage | undefined { return this.pages.find((p) => p.id === id); }
+  /** Changes to this page are kept on this device until there is a connection. */
+  waiting(id: string): boolean {
+    return this.room.status === "offline" && this.room.entries().some((e) => e.pending && readKey(e.id)?.page === id);
+  }
+  problem(page: string, part?: string): string | undefined { return this.drafts.get(part ? partKey(page, part) : pageKey(page))?.problem; }
+
+  /** Everyone else in the shared pages, once each. */
+  others: CollabPeer[] = [];
+  private present(): CollabPeer[] {
+    const seen = new Map<string, CollabPeer>();
+    for (const p of this.room.presence()) {
+      if (p.id === this.me || (seen.get(p.id)?.at ?? 0) > p.at) continue;
+      seen.set(p.id, { ...p, name: cleanLine(p.name, 60).trim() || "A teammate" });
+    }
+    return [...seen.values()];
+  }
+  writer(page: string, part: string): CollabPeer | undefined { return this.others.find((p) => p.selection?.[0] === page && p.selection[1] === part); }
+  /**
+   * This person has `page` open, and writes in `part` of it. The others are told only of the writing: who has a page open is Mini's to
+   * say. `editing` is shown to people by Mini's own bar, so it is the page's title, not an id.
+   */
+  at(page: string | null, part?: string): void {
+    this.where = page;
+    const title = page && this.page(page)?.title;
+    this.room.setPresence({ selection: page && part ? [page, part] : [], editing: part ? title || "a shared page" : null });
+  }
+
+  onChange(f: () => void): () => void { this.listeners.add(f); return () => { this.listeners.delete(f); }; }
+  /** The person's own words went from one snippet to a new one: the keyboard follows them. Told before the page is drawn again. */
+  onMoved(f: (from: string, to: string) => void): () => void { this.movers.add(f); return () => { this.movers.delete(f); }; }
+
+  // ---- changes
+  /** Start an empty page. Its first snippet is `part`. Rejects like `share`. */
+  async create(title: string): Promise<{ id: string; part: string }> {
+    const id = await this.share({ title, snippets: [{ id: "", kind: "text", source: "" }] });
+    return { id, part: this.page(id)?.snippets[0]?.id ?? "" };
+  }
+
+  /** Put a copy of a page here. Rejects, with words for the screen, when it did not go; nothing of it stays then. */
+  async share(page: Pick<Page, "title" | "snippets">): Promise<string> {
+    const id = newTeamId(), entries = entriesOf(page, id, this.myName, Date.now());
+    if (page.snippets.length > PARTS_MOST) throw new Error(`This page has more than ${PARTS_MOST} snippets, too many to share. Split it into two pages.`);
+    const long = entries.findIndex((e) => entryBytes(e.value) > ENTRY_MOST);
+    if (long > 0) throw new Error(`Snippet ${long} is too long to share. Make it shorter, or split it in two.`);
+    try { await this.put(entries); } catch (e) { throw new Error(said(e)); }
+    return id;
+  }
+
+  setTitle(page: string, title: string): void { this.notes.delete(page); this.type(pageKey(page), cleanLine(title, TITLE_MOST)); }
+  /** `from`: what the field showed before this change, when a teammate's words may have come in since (a field holds them back while a word is composed). */
+  write(page: string, part: string, source: string, from?: string): void {
+    this.notes.delete(part);
+    this.type(partKey(page, part), cleanText(source), from === undefined ? undefined : cleanText(from));
+  }
+
+  /** A new snippet at this place, for a new one, a copy, or one put back: always under an id of its own, so it never writes over anyone's words. */
+  insert(page: string, kind: SnippetKind, source: string, at: number): string {
+    const id = newPartId(), ids = this.page(page)?.snippets.map((s) => s.id) ?? [];
+    this.notes.delete(page);
+    if (ids.length >= PARTS_MOST) { this.notes.set(page, `A shared page holds at most ${PARTS_MOST} snippets.`); this.tell(); return id; }
+    const ops: CollabOp<TeamEntry, string[]>[] = [{ op: "set", id: partKey(page, id), value: this.newPart(kind, cleanText(source)) }];
+    // At the foot nothing has to be arranged, so it takes nothing from a teammate who is moving snippets.
+    if (at < ids.length) ops.push({ op: "arr", key: page, value: [...ids.slice(0, at), id, ...ids.slice(at)] });
+    this.room.batch(ops).catch((e) => this.failed(page, e));
+    return id;
+  }
+
+  move(page: string, part: string, by: -1 | 1): void {
+    const ids = this.page(page)?.snippets.map((s) => s.id) ?? [], i = ids.indexOf(part);
+    if (i < 0 || !(i + by in ids)) return;
+    this.notes.delete(page);
+    [ids[i], ids[i + by]] = [ids[i + by], ids[i]];
+    this.room.arrange({ [page]: ids }).catch((e) => this.failed(page, e));
+  }
+
+  /** Only as it reads here: words a teammate wrote in it that had not arrived yet keep it (`clash` says so). */
+  removePart(page: string, part: string): void {
+    const key = partKey(page, part), now = this.room.get(key);
+    this.notes.delete(page);
+    this.drop(key);
+    this.room.remove(key, now && !now.pending ? { ifSeq: now.seq } : undefined).catch((e) => { if (codeOf(e) !== "collab_conflict") this.failed(page, e); });
+  }
+
+  /** Take a page away for everyone. The page's own entry goes first, so nobody sees it empty out. */
+  async removePage(page: string): Promise<void> {
+    this.removing.add(page);
+    const ids = [pageKey(page), ...this.room.entries().map((e) => e.id).filter((k) => readKey(k)?.part && readKey(k)?.page === page)];
+    for (const id of ids) this.drop(id);
+    const ops: CollabOp<TeamEntry, string[]>[] = ids.map((id) => ({ op: "del", id }));
+    if (this.room.arrangement()[page]) ops.push({ op: "arr", key: page, value: null });
+    try { await this.room.batch(ops); }
+    catch (e) { this.removing.delete(page); throw new Error(said(e)); }
+  }
+
+  /** Send what waits, now. False when some of it was not taken. */
+  async flush(): Promise<boolean> {
+    await Promise.all([...this.drafts.keys()].map((k) => this.send(k)));
+    return this.drafts.size === 0;
+  }
+
+  /** The person's own words that no longer have a place here. Each is given once. */
+  takeRescued(): Rescued[] { return this.rescued.splice(0); }
+
+  /** Save what waits, then leave the room. What was not taken comes back as `takeRescued` gives it. */
+  async close(): Promise<Rescued[]> {
+    this.at(null);
+    await this.flush();
+    for (const [key, d] of this.drafts) this.rescue(key, d.text, d.base);
+    this.drafts.clear();
+    for (const off of this.offs) off();
+    for (const m of this.missing.values()) clearTimeout(m.timer);
+    this.listeners.clear();
+    this.movers.clear();
+    this.room.close();
+    return this.takeRescued();
+  }
+
+  // ---- drafts
+  private get me(): string | undefined { return this.room.scope.self?.id; }
+  private get myName(): string { return this.room.scope.self?.name || "A teammate"; }
+  private newPart(kind: SnippetKind, source: string): PartEntry { return { v: 1, kind, source, made: Date.now() }; }
+
+  private async put(entries: { id: string; value: TeamEntry }[]): Promise<void> {
+    if (this.room.entries().length + entries.length > COLLAB_LIMITS.roomEntries) throw Object.assign(new Error("full"), { collabCode: "collab_too_large" });
+    try { await this.room.batch(entries.map((e) => ({ op: "set" as const, ...e }))); }
+    catch (e) {
+      // A long page goes up in several requests: take back what arrived before the one that was refused.
+      const there = entries.filter((x) => this.room.get(x.id));
+      if (there.length) await this.room.batch(there.map((x) => ({ op: "del" as const, id: x.id }))).catch(() => {});
+      throw e;
+    }
+  }
+
+  private failed(page: string, e: unknown): void { this.notes.set(page, said(e)); this.tell(); }
+
+  private type(key: string, typed: string, from?: string): void {
+    const now = this.room.get(key), d = this.drafts.get(key), base = now?.value ?? this.shown(key), shows = d?.text ?? (now && wordsOf(now.value));
+    let text = typed;
+    if (from !== undefined && shows !== undefined && from !== shows) {
+      if (typed === from) return;
+      const joined = mergeText(from, typed, shows);
+      if (joined === null) {
+        if (now) this.keepApart(key, typed, now.value, bothNote(this.nameOf(now.by)));
+        return;
+      }
+      text = joined;
+    }
+    if (d) { d.text = text; d.problem = undefined; }
+    else if (base) this.drafts.set(key, { text, base, busy: false });
+    else return;
+    this.later(key);
+    this.read();
+  }
+
+  /** The entry as the screen has it, while its page is missing. */
+  private shown(key: string): TeamEntry | undefined {
+    const at = readKey(key), p = at && this.missing.has(at.page) ? this.page(at.page) : undefined;
+    if (!at?.part) return p && { v: 1, title: p.title, by: p.by };
+    const s = p?.snippets.find((x) => x.id === at.part);
+    return s && { v: 1, kind: s.kind, source: s.source, made: 0 };
+  }
+
+  private later(key: string): void {
+    const d = this.drafts.get(key);
+    if (!d) return;
+    clearTimeout(d.timer);
+    d.timer = setTimeout(() => { void this.send(key); }, SAVE_DELAY);
+  }
+
+  private drop(key: string): Draft | undefined {
+    const d = this.drafts.get(key);
+    clearTimeout(d?.timer);
+    this.drafts.delete(key);
+    return d;
+  }
+
+  /** One write at a time for each entry: words typed meanwhile go after it, on top of what came of it. */
+  private async send(key: string): Promise<void> {
+    const d = this.drafts.get(key);
+    if (!d) return;
+    clearTimeout(d.timer);
+    if (this.missing.has(readKey(key)?.page ?? "")) { this.later(key); return; }
+    if (d.sending) {
+      await d.sending;
+      if (this.drafts.get(key) === d && !d.problem) await this.send(key);
+      return;
+    }
+    d.sending = this.writeDraft(key, d).finally(() => { d.sending = undefined; });
+    await d.sending;
+  }
+
+  private async writeDraft(key: string, d: Draft): Promise<void> {
+    const was = d.base, sent = d.text;
+    if (sent === wordsOf(was)) { this.drop(key); return; }
+    const value = withWords(this.room.get(key)?.value ?? was, sent);
+    d.busy = true;
+    d.base = value;
+    d.problem = undefined;
+    try { await this.room.update(key, value, { base: was }); }
+    catch (e) {
+      // A clash was already told as `conflict`, which took the draft.
+      if (this.drafts.get(key) === d) { d.base = was; d.problem = said(e, value); }
+    }
+    d.busy = false;
+    if (this.drafts.get(key) === d && !d.problem) {
+      if (d.text === sent) this.drafts.delete(key);
+      else { this.catchUp(key, d); this.later(key); }
+    }
+    this.read();
+  }
+
+  /** Bring words not sent yet up to date with a change to the entry they were typed on. */
+  private catchUp(key: string, d: Draft): void {
+    const now = this.room.get(key)?.value;
+    if (d.busy || !now) return;
+    const text = mergeText(wordsOf(d.base), d.text, wordsOf(now));
+    // The same words: the draft keeps its old base, so that the room refuses it and `clash` keeps both.
+    if (text === null) return;
+    d.text = text;
+    d.base = now;
+    if (text === wordsOf(now)) this.drop(key);
+  }
+
+  // ---- what comes in
+  private took(entries: CollabEntry<TeamEntry>[], removed: string[], by: CollabPeer | undefined, own: boolean): void {
+    for (const { id } of entries) { const d = this.drafts.get(id); if (d) this.catchUp(id, d); }
+    for (const key of removed) {
+      const d = this.drafts.get(key), at = readKey(key);
+      if (!d || d.busy || !at?.part || !this.room.get(pageKey(at.page))) continue;
+      this.drop(key);
+      this.keepApart(key, d.text, d.base, deletedNote(this.nameOf(by?.id)));
+    }
+    this.read(by, own || by ? removed : []);
+  }
+
+  private clash(key: string, mine: TeamEntry | undefined, theirs: CollabEntry<TeamEntry>): void {
+    const at = readKey(key);
+    if (!at) return;
+    if (!mine) {
+      // A delete of this person's that was refused, because the words are newer than the ones they saw.
+      if (!theirs.value) return;
+      this.notes.set(at.page, `${this.nameOf(theirs.by)} changed that snippet just before you deleted it, so it is still here.`);
+      this.tell();
+      return;
+    }
+    const d = this.drop(key), from = d?.base ?? mine;
+    const text = d?.text ?? wordsOf(mine), now: TeamEntry | undefined = theirs.value;
+    if (now && text === wordsOf(now)) return;
+    const who = this.nameOf(theirs.by);
+    if (!this.room.get(pageKey(at.page))) { this.rescue(key, text, from); return; }
+    if (at.part) this.keepApart(key, text, from, now ? bothNote(who) : deletedNote(who));
+    else this.notes.set(at.page, `${who} renamed this page at the same time. You had written “${text}”.`);
+  }
+
+  /** The person's words as a snippet of their own, under the one they were typed in (in its place when that one is gone). */
+  private keepApart(key: string, text: string, from: TeamEntry, note: string): void {
+    const { page, part } = readKey(key) as { page: string; part: string };
+    if (!text.trim() || this.keptWords.get(key) === text) return;
+    this.keptWords.set(key, text);
+    const id = newPartId(), kind = "kind" in from ? from.kind : "text";
+    const ids = (this.page(page)?.snippets ?? []).map((s) => s.id);
+    const i = ids.indexOf(part);
+    if (i < 0) ids.push(id); else if (this.room.get(key)) ids.splice(i + 1, 0, id); else ids[i] = id;
+    this.notes.set(id, note);
+    for (const f of this.movers) f(part, id);
+    this.room.batch([{ op: "set", id: partKey(page, id), value: this.newPart(kind, text) }, { op: "arr", key: page, value: ids }])
+      .catch(() => { this.keptWords.delete(key); this.rescue(key, text, from); this.tell(); });
+  }
+
+  private rescue(key: string, text: string, from: TeamEntry): void {
+    const at = readKey(key);
+    // A title alone is not worth a page, and a page that went from this person's screen is offered to them whole.
+    if (!at?.part || !text.trim() || !("kind" in from) || this.gone.get(at.page)?.open || this.keptWords.get(key) === text) return;
+    this.keptWords.set(key, text);
+    const title = this.page(at.page)?.title ?? this.gone.get(at.page)?.page.title ?? "";
+    this.rescued.push({ title, kind: from.kind, source: text });
+  }
+
+  /** Changes the room gave up on (it was deleted or restored): the words are the person's, so they go back to them. */
+  private takeUnsent(): void {
+    const writes = this.room.unsent();
+    if (!writes.length) return;
+    for (const w of writes) {
+      if (w.op !== "set" || entryProblem(w.id, w.value)) continue;
+      const value = w.value as TeamEntry, text = wordsOf(value);
+      if (![...this.keptWords.values()].includes(text)) this.rescue(w.id, text, value);
+    }
+    void this.room.discardUnsent(writes);
+    this.tell();
+  }
+
+  private nameOf(id: string | undefined): string {
+    if (id && id === this.me) return "Another window of yours";
+    return this.names.get(id ?? "") ?? "Someone";
+  }
+
+  /** `removed`: entries that someone is known to have removed. */
+  private read(by?: CollabPeer, removed: string[] = []): void {
+    const was = this.pages;
+    this.others = this.present();
+    for (const p of this.others) this.names.set(p.id, p.name);
+    const there = pagesOf(this.room.entries(), this.room.arrangement());
+    for (const { id } of there) { this.gone.delete(id); clearTimeout(this.missing.get(id)?.timer); this.missing.delete(id); }
+    this.pages = [...there, ...this.held(was, there, removed)].sort(byTitle).map((p) => this.withDrafts(p));
+    // Not when access was taken away: those pages are no longer this person's to keep.
+    if (this.room.status !== "access-removed" && this.room.status !== "closed") {
+      for (const page of was) {
+        if (this.page(page.id)) continue;
+        if (!this.removing.has(page.id)) this.gone.set(page.id, { page, open: this.where === page.id, ...(by ? { who: this.nameOf(by.id) } : {}) });
+        for (const [key, d] of [...this.drafts]) if (readKey(key)?.page === page.id) { this.drop(key); this.rescue(key, d.text, d.base); }
+      }
+    } else for (const key of [...this.drafts.keys()]) this.drop(key);
+    this.tell();
+  }
+
+  /** The pages missing from `there` that may still come back. */
+  private held(was: TeamPage[], there: TeamPage[], removed: string[]): TeamPage[] {
+    if (this.room.status === "access-removed" || this.room.status === "closed") return [];
+    return was.filter(({ id }) => {
+      if (there.some((p) => p.id === id)) return false;
+      const m = this.missing.get(id);
+      if (removed.includes(pageKey(id)) || m?.sure || this.removing.has(id)) { clearTimeout(m?.timer); this.missing.delete(id); return false; }
+      if (!m) {
+        const wait = { sure: false, timer: setTimeout(() => { wait.sure = true; this.read(); }, GONE_DELAY) };
+        this.missing.set(id, wait);
+      }
+      return true;
+    });
+  }
+
+  private withDrafts(p: TeamPage): TeamPage {
+    if (!this.drafts.size) return p;
+    const title = this.drafts.get(pageKey(p.id))?.text ?? p.title;
+    return { ...p, title, snippets: p.snippets.map((s) => { const d = this.drafts.get(partKey(p.id, s.id)); return d ? { ...s, source: d.text } : s; }) };
+  }
+
+  private tell(): void { for (const f of [...this.listeners]) f(); }
+}

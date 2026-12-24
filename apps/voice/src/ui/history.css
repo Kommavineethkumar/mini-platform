@@ -1,14 +1,16 @@
-/* Voice's Recent list (LiveBits.tsx HistoryList): Open Agent once on the heading row, and one quiet More button per row that shows
-   on hover or keyboard focus, while its menu is open (the menu is drawn in the overlay root, outside the row), and always on touch. */
+/* Voice's Recent list (LiveBits.tsx HistoryList): Open Agent once on the heading row, and one quiet More button at the end of each
+   row. It is always there: hidden until hover, it left Ask more standing short of the edge beside nothing. */
 .voice .hist-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); margin-top: var(--sp-25); }
-.voice .history .hist-more { display: inline-flex; opacity: 0; transition: opacity var(--dur-base) var(--ease); }
-.voice .history li:hover .hist-more,
-.voice .history li:focus-within .hist-more,
-.voice .history .hist-more[data-open] { opacity: 1; }
-@media (hover: none) { .voice .history .hist-more { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .voice .history .hist-more { transition: none; } }
-:root[data-motion="reduced"] .voice .history .hist-more { transition: none; }
-.voice .hist-empty { margin: 0; }
+.voice .history .hist-more { display: inline-flex; margin-inline-end: calc(-1 * var(--sp-1)); }
+.voice .hist-empty, .voice .hist-none { margin: 0; }
+/* With more than a few there is a box to find one, and a heading for each day. */
+.voice .hist-find { display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-3); border: 1px solid var(--hair2); border-radius: var(--r-md); background: var(--raised); color: var(--muted); }
+.voice .hist-find:focus-within { border-color: var(--focus-ring); box-shadow: 0 0 0 1px var(--focus-ring); }
+.voice .hist-find-in { flex: 1; min-width: 0; height: 32px; padding: 0; border: 0; outline: 0; background: none; color: var(--ink); font: inherit; font-size: var(--fs-body); -webkit-appearance: none; appearance: none; }
+.voice .hist-find-in::placeholder { color: var(--muted); opacity: 1; }
+.voice .history li.hist-day, .voice .history li.hist-day:hover { padding: var(--sp-2) 0 0; border: 0; background: none; box-shadow: none; }
+.voice .history li.hist-day h4 { margin: 0; }
+.voice .hist-all { align-self: flex-start; }
 .voice .history .a.whole { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Voice messages (Messages.tsx): who it is for or from, the words, then the answer in a box of its own. Both are there to read whole
@@ -35,15 +37,30 @@
 .voice .fix-offer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
 .voice .fix-offer > p { margin: 0; min-width: 0; flex: 1 1 auto; overflow-wrap: anywhere; }
 .voice .fix-offer > .fix-problem { flex-basis: 100%; color: var(--warn-ink); }
+/* The dialog is drawn outside of .voice. */
+.fix-share { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--sp-1) var(--sp-3); margin: 0; }
+.fix-share dt { color: var(--muted); }
+.fix-share dd { margin: 0; overflow-wrap: anywhere; }
+.fix-share b { font-weight: var(--fw-semibold); }
+.fix-share-note { margin: var(--sp-3) 0 0; font-size: var(--fs-sm); color: var(--muted); }
 .voice .word-fixes { padding: var(--sp-3) 0; border-top: 1px solid var(--hair); }
 .voice .word-fixes > h4 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-medium); }
-.voice .word-fixes > p { margin: var(--sp-05) 0 0; font-size: var(--fs-sm); color: var(--muted); }
-.voice .word-fixes > .fix-said:not(:empty) { margin-top: var(--sp-15); }
-.voice .word-fixes > ul { list-style: none; margin: var(--sp-2) 0 0; padding: 0; }
+.voice .word-fixes h5 { margin: var(--sp-3) 0 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.voice .word-fixes p { margin: var(--sp-05) 0 0; font-size: var(--fs-sm); color: var(--muted); }
+.voice .word-fixes .fix-said:not(:empty) { margin-top: var(--sp-15); }
+.voice .word-fixes ul { list-style: none; margin: var(--sp-2) 0 0; padding: 0; }
 .voice .word-fixes li { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit-sm); font-size: var(--fs-body); }
+.voice .fix-words svg { flex: none; color: var(--muted); }
 .voice .word-fixes li > svg { flex: none; color: var(--muted); }
-.voice .word-fixes li > .ell { min-width: 0; }
-.voice .word-fixes li > b { font-weight: var(--fw-medium); }
-.voice .word-fixes li > button { margin-inline-start: auto; }
+.voice .word-fixes li .ell { min-width: 0; }
+.voice .word-fixes li b { font-weight: var(--fw-medium); }
+.voice .word-fixes li > button { flex: none; }
+.voice .word-fixes li > .ell ~ button:first-of-type { margin-inline-start: auto; }
+/* A shared one has a second line: who shared it. */
+.voice .fix-team li { padding: var(--sp-15) 0; }
+.voice .fix-words { flex: 1; min-width: 0; }
+.voice .fix-words > div { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.voice .fix-words > p { overflow-wrap: anywhere; }
+.voice .fix-wait { display: grid; gap: var(--sp-2); margin-top: var(--sp-2); }
 .voice .word-fixes > form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-top: var(--sp-2); }
 .voice .word-fixes > form > input { flex: 1 1 0; min-width: 0; }

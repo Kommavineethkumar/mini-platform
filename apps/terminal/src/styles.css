@@ -80,11 +80,13 @@ body { overflow: hidden; }
   cursor: pointer;
   transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
-.term .tab:hover { background: var(--c-row-hov-c, var(--hover)); color: var(--ink2); }
+.term .tab:where(.tab-cell:hover *) { background: var(--c-row-hov-c, var(--hover)); color: var(--ink2); }
 .term .tab[aria-selected="true"] { color: var(--ink); font-weight: var(--fw-medium); background: var(--c-row-sel-c, var(--sel)); }
 /* On the selected tab's --sel fill, --muted drops to 4.21:1 in Tint light; the duplicate number reads in --ink2 there. */
 .term .tab[aria-selected="true"] .tdup { color: var(--ink2); }
 .term .tab:focus-visible, .term .srow:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+
+.term .term-read:focus { top: var(--sp-1); left: var(--sp-1); z-index: 13; /* style-ok: over the tabs and the panes */ width: auto; height: auto; margin: 0; padding: var(--sp-1) var(--sp-25); overflow: visible; clip-path: none; border: 1px solid var(--line-2); background: var(--ground); }
 
 /* Names the screen for pointing; takes the screen's place in the column. */
 .term .screen-area { flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -183,6 +185,9 @@ body { overflow: hidden; }
 .term .overlay[data-ended-pane] { padding: var(--sp-2); overflow: auto; align-items: safe center; }
 .term .overlay[data-ended-pane] > .mini-empty-panel { padding-inline: var(--sp-2); }
 /* The folder a new session opens in: its own line, in the terminal's letters, never broken at the middle of a name if it can be helped. */
+/* What was run there last, set as the folder above it is: a long command is cut, and whole in the title. */
+.term .endrun { display: block; margin-top: var(--sp-2); }
+.term .endrun-cmd { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--fs-sm)/var(--lh) var(--mono); color: var(--ink2); }
 .term .endcwd { display: block; font: var(--fs-sm)/var(--lh) var(--mono); color: var(--ink2); overflow-wrap: anywhere; }
 /* No room beside the words in a narrow view: the banner's button goes under them. */
 @media (max-width: 480px) {
@@ -235,7 +240,8 @@ body { overflow: hidden; }
 .term .findbar .ib { width: var(--hit-sm); height: var(--hit-sm); min-width: var(--hit-sm); min-height: var(--hit-sm); border-radius: var(--c-btn-r, 5px); }
 
 /* Command history */
-.term .histpick { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 4; width: min(520px, calc(100% - 16px)); max-height: calc(100% - 16px); box-sizing: border-box; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2); border-radius: var(--c-pop-r, var(--r-xl)); background: var(--c-pop-c, var(--sheet)); border: 1px solid var(--hair); box-shadow: var(--c-pop-sh, var(--pop-shadow)); }
+.term .histpick { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 4; width: min(520px, calc(100% - 16px)); max-height: calc(100% - 16px); box-sizing: border-box; display: flex; flex-direction: column; gap: var(--sp-15); padding: calc(var(--sp-2) + 1px); border-radius: var(--c-pop-r, var(--r-xl)); background: var(--c-pop-c, var(--sheet)); border: 0; box-shadow: var(--c-pop-sh, var(--pop-shadow)); }
+@media (forced-colors: active) { .term .histpick { border: 1px solid CanvasText; } }
 .term .histpick .histq { width: 100%; height: 28px; font-size: calc(12.5px * var(--text-scale)); flex: none; }
 .term .histpick .histn { font-size: calc(11.5px * var(--text-scale)); color: var(--muted); padding: 0 var(--sp-1); flex: none; }
 .term .histpick .histlist { overflow: auto; min-height: 0; }
@@ -276,13 +282,14 @@ body { overflow: hidden; }
 }
 
 /* ---- tabs (always shown), split panes, broadcast, shell-integration marks */
-.term .tabs .tab { cursor: default; user-select: none; padding: 0 var(--sp-1) 0 9px; max-width: calc(220px * var(--text-scale)); }
+.term .tabs .tab { cursor: default; user-select: none; padding: 0 calc(var(--sp-1) + var(--hit-sm) + var(--sp-15)) 0 9px; /* the end is the close button's */ max-width: calc(220px * var(--text-scale)); }
 .term .tabs .tab .tlabel { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .term .tabs .tab .tcount { font: 500 var(--fs-micro)/1 var(--mono); color: var(--muted); padding: var(--sp-05) var(--sp-1); border-radius: var(--c-badge-r, var(--r-xs)); background: var(--c-badge-c, var(--fill2)); }
-.term .tabs .tab .tclose { display: inline-flex; align-items: center; justify-content: center; width: var(--hit-sm); height: var(--hit-sm); border: 0; border-radius: var(--c-btn-r, var(--r-xs)); background: transparent; color: var(--faint); cursor: pointer; opacity: 0; padding: 0; }
-.term .tabs .tab:is(:hover, :focus-within) .tclose, .term .tabs .tab[aria-selected="true"] .tclose { opacity: 1; }
-.term .tabs .tab .tclose:focus-visible { opacity: 1; outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.term .tabs .tab .tclose:hover { background: var(--hover); color: var(--ink); }
+.term .tabs .tab-cell { display: inline-flex; align-items: center; flex: none; }
+.term .tabs .tclose { position: relative; margin-inline: calc(-1 * (var(--hit-sm) + var(--sp-1))) var(--sp-1); display: inline-flex; align-items: center; justify-content: center; width: var(--hit-sm); height: var(--hit-sm); border: 0; border-radius: var(--c-btn-r, var(--r-xs)); background: transparent; color: var(--faint); cursor: pointer; opacity: 0; padding: 0; }
+.term .tabs .tab-cell:is(:hover, :focus-within) .tclose, .term .tabs .tab[aria-selected="true"] + .tclose { opacity: 1; }
+.term .tabs .tclose:focus-visible { opacity: 1; outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.term .tabs .tclose:hover { background: var(--hover); color: var(--ink); }
 .term .tabs .tab .tabname { font: var(--fs-sm) var(--mono); box-sizing: border-box; width: clamp(88px, 34vw, 170px); height: var(--hit-sm); padding: 0 var(--sp-1); outline: 0; border: 1px solid var(--focus-ring); /* one frame, inside the tab strip: it cuts off what stands out above and below */ border-radius: var(--c-field-r, var(--r-xs)); background: var(--term-bg); color: var(--ink); }
 .term .tabs .tab.bc { box-shadow: inset 0 -2px 0 var(--warn); }
 /* Each state has its own shape as well as its colour: round is ready, a halo is running, a square failed, a diamond wants you,
@@ -343,7 +350,13 @@ body { overflow: hidden; }
 .term .snippick .snipname { grid-area: name; min-width: 0; font-size: calc(12.5px * var(--text-scale)); font-weight: var(--fw-medium); color: var(--ink); display: flex; gap: var(--sp-15); align-items: center; }
 .term .snippick .snipname > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .term .snippick .snipmore { flex: none; font-weight: var(--fw-regular); font-size: var(--fs-meta); color: var(--muted); }
+.term .snippick .snipmore.by { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.term .snippick .snipgroup { padding: var(--sp-2) var(--sp-2) var(--sp-05); }
 .term .snippick .sniprow .cmd { grid-area: cmd; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Commands from the history, offered under the saved ones. */
+.term .snippick .snipoffers { display: grid; flex: none; }
+.term .snippick .snipoffer { width: 100%; border: 0; background: transparent; color: var(--muted); font: inherit; text-align: start; min-height: 28px; }
+.term .snippick .snipoffer:hover { background: var(--hover); color: var(--ink); }
 .term .snippick .snipedit { grid-area: edit; display: inline-flex; gap: var(--sp-15); opacity: 0; }
 .term .snippick .sniprow:hover .snipedit, .term .snippick .sniprow[aria-selected="true"] .snipedit { opacity: 1; }
 .term .snippick .sniprow:focus-within .snipedit { opacity: 1; }
@@ -525,7 +538,7 @@ body { overflow: hidden; }
 .term .chatview .chat-mark { color: var(--accent, currentColor); }
 .term .chatview .chat-composer { position: relative; padding: 0 var(--sp-4) var(--sp-3); }
 .term .chatview .chat-field { max-width: 720px; margin: 0 auto; display: flex; align-items: flex-end; gap: var(--sp-2); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3); border-radius: var(--r-3xl); background: var(--field); box-shadow: var(--card-shadow); }
-.term .chatview .chat-field:focus-within { box-shadow: 0 0 0 2px var(--focus-ring); }
+.term .chatview .chat-field:focus-within { box-shadow: 0 0 0 2px var(--focus-ring), var(--card-shadow); }
 /* Send is a filled round button once there is something to send, and Stop a solid square: as a bare outline it looked like a box to tick. */
 .term .chatview .chat-go { flex: none; display: inline-flex; }
 .term .chatview .chat-go .ib { border-radius: var(--r-pill); }

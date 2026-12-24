@@ -1,6 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { Select } from "@mini/kit";
 import type { Session, Tool } from "../core/session";
+import { errorText } from "../core/lang/errors";
 import type { ViewSpec } from "../core/views";
 import type { SurfaceProps } from "../services";
 import { MoldTalk } from "./MoldTalk";
@@ -30,7 +31,7 @@ export function ToolPreview({ tool, session, inspect, talk }: { tool: Tool; sess
     setShown(undefined);
     if (!d || !name) return;
     Promise.resolve().then(() => d.build(session.variables()[name]))
-      .then((spec) => { if (live) setShown({ spec }); }, (e: unknown) => { if (live) setShown({ error: e instanceof Error ? e.message : String(e) }); });
+      .then((spec) => { if (live) setShown({ spec }); }, (e: unknown) => { if (live) setShown({ error: errorText(e) }); });
     return () => { live = false; };
   }, [tool, name]);
 

@@ -15,7 +15,7 @@ import { glanceAudience } from "./glanceSafeStore";
 import { labProjects } from "./labSignals";
 import { openUrl } from "./openUrl";
 import {
-  addItems, addProject, addRows, briefOf, byId, canHold, cleanName, deleteProject, emptyProjects, followLive, freeName, holds, itemKey, keysFor, listProjects, looseOf, MAX_PROJECTS, newProjectId, nextColor, noteShare,
+  addItems, addProject, addRows, briefOf, byId, canHold, cleanName, deleteProject, emptyProjects, followLive, freeName, holds, itemKey, keysFor, listProjects, looseOf, MAX_PROJECTS, newProjectId, nextColor, noteShare, paired, pairProjects, followMoves,
   outside, parseProjects, removeItems, restoreItems, serializeProjects, toggleApp, updateProject,
   type Project, type ProjectItem, type ProjectsState, type TeamProject,
 } from "./projects";
@@ -85,6 +85,8 @@ export const offeredRows = computed<SbEntry[]>(() => {
 
 /** The panel that adds rows to projects (frame/sidebar/ProjectPanels.tsx), and where it opens. */
 export const projectPick = signal<{ rows: readonly SbEntry[]; x: number; y: number } | null>(null);
+/** What an app's own list is dragging, for a project to take (frame/projectPickFrames.ts). Good only for a drag with `CARRY_MARK` on it. */
+export const projectCarry = signal<readonly SbEntry[]>([]);
 /** The project whose name is being typed. */
 export const renamingProject = signal<string | null>(null);
 
@@ -139,7 +141,7 @@ effect(() => {
   const r = read(ws);
   making = [];
   batch(() => {
-    projectsState.value = r.state; projectsLocked.value = r.keep; projectPick.value = null; renamingProject.value = null;
+    projectsState.value = r.state; projectsLocked.value = r.keep; projectPick.value = null; projectCarry.value = []; renamingProject.value = null;
     if (starting) currentId.value = readCurrent(ws); else setCurrent(null);
   });
 });
@@ -157,6 +159,21 @@ effect(() => {
   projectsState.value = next;
   if (!followTimer) followTimer = setTimeout(write, FOLLOW_DELAY);
 });
+
+/**
+ * The person renamed or moved a file or folder of `ws` in Files: the projects of that workspace go on pointing at it, all of them.
+ * Another workspace's are changed where they are kept, never in what this window shows. Nothing is said: Files has said it.
+ */
+export function followFileMove(ws: string, from: string, to: string): boolean {
+  if (!labProjects.peek() || !ws) return false;
+  if (ws === loadedWs) {
+    const next = followMoves(projectsState.peek(), from, to);
+    return !projectsLocked.peek() && next !== projectsState.peek() && commit(next);
+  }
+  const was = read(ws), next = followMoves(was.state, from, to);
+  if (was.keep || next === was.state) return false;
+  try { local?.setItem(projectsKey(ws), serializeProjects(next)); return true; } catch { return false; }
+}
 
 // ---------------------------------------------------------------- things made from inside a project
 
@@ -312,6 +329,15 @@ export function saveEnvironment(id: string, env: ProjectEnv): boolean {
   announce("Environment saved");
   return true;
 }
+/** The two may ask each other, or not any more. */
+export function pairUp(a: string, b: string, on: boolean): boolean {
+  const x = own(a), y = own(b);
+  return !!x && !!y && commit(pairProjects(projectsState.peek(), x, y, on));
+}
+/** The projects `p` may ask, and that may ask it. */
+export const pairedWith = (p: Project): Project[] => projects.value.filter((x) => paired(p, x));
+/** The sheet that lists them, for the project with this id. */
+export const pairSheet = signal<string | null>(null);
 export const skipEnvironment = (id: string) => { editProject(id, { envAsked: true }); };
 export function toggleProjectApp(id: string, appId: string) {
   const target = own(id);

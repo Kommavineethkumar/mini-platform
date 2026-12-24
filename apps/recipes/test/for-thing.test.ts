@@ -47,21 +47,20 @@ describe("which recipes take it", () => {
     ];
     expect(recipesFor(list, NOTE, new Set(["dev.mini.notes"])).map((r) => r.id)).toEqual(["yours", "mini", "asks", "gone"]);
   });
-  it("finds Mini's own recipes for a page and a file, and none yet for an event", () => {
+  it("finds Mini's own recipes for a page, a file, a task and an event", () => {
     const ids = (raw: unknown) => { const t = readForThing(raw); return t ? recipesFor(BUILTIN, t, new Set()).map((r) => r.id) : null; };
     expect(ids({ kind: "page", url: "https://a.example" })).toEqual(["summarise-page", "watch-page"]);
-    expect(ids({ kind: "file", path: "a.ts" })).toEqual(["review-file"]);
-    expect(ids({ kind: "event", id: "e" })).toEqual([]);
+    expect(ids({ kind: "file", path: "a.ts" })).toEqual(["copy-file-today", "review-file"]);
+    expect(ids({ kind: "event", id: "me:e@2026-12-24" })).toEqual(["meeting-ready", "meeting-reminder", "meeting-follow-up"]);
+    expect(ids({ kind: "task", id: "tsk_1" })).toEqual(["task-next-week", "task-focus", "task-note"]);
   });
   it("Make one starts with an input the thing fits, and could be saved once it has a name", () => {
-    for (const kind of ["note", "page", "file", "folder"] as const) {
+    for (const kind of ["note", "page", "file", "folder", "task", "event"] as const) {
       const start = starterFor({ ...NOTE, kind });
-      if (!start) throw new Error(kind);
       const made = validateRecipe({ ...start, title: "Mine" });
       expect(made.prompt).toContain(`{{${made.inputs[0]?.name}}}`);
       expect(inputsWith(made, { ...NOTE, kind })).toBeDefined();
     }
-    expect(starterFor({ ...NOTE, kind: "event" })).toBeNull();
   });
 });
 

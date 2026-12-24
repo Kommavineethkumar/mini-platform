@@ -7,11 +7,21 @@
 .term .after-line .btn { flex: none; }
 .term .after-said { display: inline-flex; align-items: center; gap: var(--sp-15); min-width: 0; font-variant-numeric: tabular-nums; }
 .term .after-said > svg { flex: none; }
+.term button.after-said { border: 0; padding: 0; background: none; font: inherit; cursor: pointer; }
+.term button.after-said:hover .after-words { text-decoration: underline; }
+.term button.after-said:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: var(--bw-strong); border-radius: var(--r-xs); }
 .term .after-said[data-kind="danger"] { color: var(--danger-ink); }
 .term .after-said[data-kind="ok"] { color: var(--ok-ink); }
 .term .after-words { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .term .after-acts { display: inline-flex; flex: none; align-items: center; gap: var(--sp-05); margin-inline-start: auto; }
 /* A narrow pane: the actions keep their icons (their names are read out and in their tips), then the words go. */
 @container (max-width: 520px) { .term .after-fold { display: none; } }
+/* Beside the errors there is room for half of the words: the sign and the errors say it. */
+@container (max-width: 380px) { .term .after-said:has(+ .btn) .after-words { display: none; } }
 @container (max-width: 280px) { .term .after-words { display: none; } }
 @media (forced-colors: active) { .term .after-line { border-top-color: CanvasText; } }
+/* The tests that failed (testList.tsx), over the output and under the find bar, as tall as a few rows. */
+.term .after-tests { box-sizing: border-box; border-top: 1px solid var(--hair); background: var(--sheet); color: var(--ink); font-size: var(--fs-sm); }
+.term .after-rows { max-height: min(40vh, 18rem); margin: 0; padding: var(--sp-1); overflow-y: auto; list-style: none; }
+.term .after-foot { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-15) var(--sp-1) var(--sp-3); border-top: 1px solid var(--hair); }
+.term .after-note { color: var(--muted); }

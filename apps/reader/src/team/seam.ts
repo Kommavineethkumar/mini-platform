@@ -5,12 +5,15 @@ import { useEffect, useState } from "preact/hooks";
 import { mini, type CollabScope, type MiniCollab } from "@mini/sdk";
 import type { Excerpt, MapBranch } from "../study/model";
 import type { ScrollerStudy, StudyMark } from "../view/PageScroller";
+import type { TeamSpot } from "./ReadingMarks";
 
 export interface TeamApi {
   /** The one row in More: share, or stop. Null when there is nothing this person can do there. */
   row: { label: string; run(): void } | null;
-  /** Teammates' highlights for the page view. */
-  marks: StudyMark[];
+  /** Teammates' highlights, for the pages and the reading view. */
+  marks: TeamSpot[];
+  /** How many of those, and of replies, the person has not looked at. */
+  fresh: number;
   /** One of its questions is up: the Reader's own keys wait. */
   asking: boolean;
   /** What the Study panel shows more of. */
@@ -25,6 +28,9 @@ export interface TeamPanel {
   card(e: Excerpt, p: { focused: boolean; onFocus(): void; onStep(by: number): void }): JSX.Element | null;
   /** Under one of the person's own cards: what teammates replied. */
   under(e: Excerpt): ComponentChildren;
+  /** What is new, by the `data-news` its card carries, and what to call once some of it has been on screen for a moment. */
+  fresh: ReadonlySet<string>;
+  looked(ids: readonly string[]): void;
 }
 
 const collab = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).collab;

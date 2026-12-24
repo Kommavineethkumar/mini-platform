@@ -3,9 +3,11 @@ import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { actionPath } from "./openPath";
 import { relPath, toHostPath } from "./paths";
 import { isNoWorkspaceError, projectWidget, recentWidget, scanChanged, type FsListEntry } from "./widgets";
+import { changesWidget, noChanges } from "./changesWidget";
 import { recentKey } from "./recent";
+import { readWork, workKey } from "./lastWork";
 import { recentScreen } from "./launcherScreen";
-import type { LauncherAnswer } from "@mini/types";
+import type { GitStatus, LauncherAnswer, WidgetData } from "@mini/types";
 import { readSession, sessionKey } from "./session";
 import { madeKey, readMade, withMade } from "./place";
 import { KIN_SOURCE_FIELD, kinSourceOf } from "@mini/types";
@@ -20,6 +22,7 @@ export type EditorActions = {
   "editor.files.recent.v1": { input: { path?: string } | undefined; output: { workspace: string; files: RecentFile[] } };
   "editor.widget.project.v1": { input: Record<string, never>; output: ReturnType<typeof projectWidget> };
   "editor.widget.recent.v1": { input: Record<string, never>; output: ReturnType<typeof recentWidget> };
+  "editor.widget.changes.v1": { input: Record<string, never>; output: WidgetData };
   "editor.launcher.recent.v1": { input: Record<string, never> | undefined; output: LauncherAnswer };
 };
 
@@ -39,6 +42,16 @@ export function makerOf(kinFrom: unknown, actor: unknown): { appId: string; id: 
   if (a?.kind !== "agent" || typeof a.appId !== "string" || a.appId.trim() === APP_ID || typeof kinFrom !== "string") return undefined;
   const link = kinSourceOf({ [KIN_SOURCE_FIELD]: { id: kinFrom, appId: a.appId } });
   return link?.appId ? { appId: link.appId, id: link.id } : undefined;
+}
+
+/** The line the person edited last here (lastWork.ts), if that file is still there. The widget does without when it can't be told. */
+async function lastEdit(ctx: WorkerCtx): Promise<{ path: string; line: number; at: number } | undefined> {
+  try {
+    const { edit } = readWork((await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: workKey(ctx.context?.workspace ?? "") }))?.value);
+    if (!edit) return undefined;
+    const st = await ctx.cap<{ exists?: boolean; kind?: string }>("host.fs", "stat", { path: toHostPath(relPath(edit.path)) });
+    return st?.exists === false || st?.kind === "dir" ? undefined : edit;
+  } catch { return undefined; }
 }
 
 /** Was `rel` in the folder before the write: false only when the host said it was not there; null when it could not tell. */
@@ -227,12 +240,13 @@ export default defineWorker<EditorActions>({
     return { workspace, files: order.map((p) => (p === s.active ? { path: p, active: true, ...(s.line ? { line: s.line } : {}) } : { path: p })) };
   },
 
-  /** The "Project" widget: the workspace folder and the files changed in it lately, from a bounded walk through host.fs. */
+  /** The "Project" widget: the workspace folder, the line edited last and the files changed in it lately, from a bounded walk through host.fs. */
   async "editor.widget.project.v1"(_input, ctx) {
     try {
       const root = await ctx.cap<{ name?: string | null }>("host.fs", "stat", { path: toHostPath("") });
       const { files, truncated } = await scanChanged(async (dir) => (await ctx.cap<{ entries?: FsListEntry[] }>("host.fs", "list", { path: toHostPath(dir) }))?.entries ?? []);
-      return projectWidget({ name: root?.name, files, truncated });
+      const last = await lastEdit(ctx);
+      return projectWidget({ name: root?.name, files, truncated, ...(last ? { last } : {}) });
     } catch (e) {
       if (isNoWorkspaceError(e)) return projectWidget({ files: [], noWorkspace: true });
       throw e;
@@ -246,6 +260,15 @@ export default defineWorker<EditorActions>({
   async "editor.widget.recent.v1"(_input, ctx) {
     const stored = await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: recentKey(ctx.context?.workspace ?? "") });
     return recentWidget({ stored: stored?.value });
+  },
+
+  /** The "Changes to commit" widget: `status` alone, which reads the folder and changes nothing. */
+  async "editor.widget.changes.v1"(_input, ctx) {
+    try { return changesWidget(await ctx.cap<GitStatus>("host.git", "status", {})); } catch (e) {
+      const why = noChanges(e);
+      if (why) return why;
+      throw e;
+    }
   },
 
   async "editor.launcher.recent.v1"(_input, ctx) {

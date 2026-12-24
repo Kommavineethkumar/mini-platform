@@ -1,13 +1,16 @@
 // The personal board: what Team board is in a local workspace, where there is no organisation portal to reach.
-// One `storage.kv` key per local workspace holds its columns' tasks and comments. It speaks the same `BoardApi` as the
-// portal client, so the board view, the task sheet and the worker's actions work on it unchanged.
+// One `storage.kv` key per local workspace holds its columns' tasks and comments; a long board has more (boardParts.ts). It speaks
+// the same `BoardApi` as the portal client, so the board view, the task sheet and the worker's actions work on it unchanged.
 // No DOM and no host calls here: the view and the worker each pass their own `KvStore`.
 import { addressParts, parseAddress, userAddress, workMoveAllowed, type BotAddress, type TaskAssignee } from "@mini/types";
 import { assigneeKind, bare, groupByColumn, isAssignedTo, isBotTask, moveLocal } from "./core";
 import type { AssigneeIn, BlockedBy, Board, BoardData, Column, Comment, Ctx, FieldDef, FieldValues, Milestone, MyTask, Person, Risk, Task, TaskWork, WorkState } from "./core";
 import type { BoardApi, ListFilter, MilestoneIn, MilestonePatch, MoveArgs, NewTask, TaskPatch } from "./portal";
+import { boardIsFull, type Kept, layOut, partKey, readKept } from "./boardParts";
 import { MAX_DEPENDENCIES } from "./plan";
+import { untouchedSample, type ProjectPlan } from "./projectPlan";
 import type { DecisionRecord, WorkDecision } from "./decisions";
+import type { ImportRecord } from "./bringPlan";
 
 /** The little of `storage.kv` the personal board needs. */
 export interface KvStore {
@@ -19,6 +22,8 @@ export interface KvStore {
    * (`storage.kv` `compareExchange`): no write of one ever erases the other's.
    */
   compareExchange?(key: string, expected: unknown, replacement: unknown): Promise<boolean>;
+  /** Writes `entries` and deletes `gone` together, only while `key` is still `expected` (`storage.kv` `compareExchangeMany`). */
+  swapMany?(key: string, expected: unknown, entries: Record<string, unknown>, gone: string[]): Promise<boolean>;
 }
 
 /**
@@ -47,16 +52,20 @@ export const PERSONAL_FIELDS: FieldDef[] = [{
 
 /** `taskId` waits on `dependsOn`. Milestones and blockers are optional: a board saved before they existed has neither. */
 export interface PersonalDep { taskId: string; dependsOn: string }
-export interface PersonalState { v: 1; seq: number; createdAt: number; tasks: Task[]; comments: Comment[]; milestones?: Milestone[]; deps?: PersonalDep[] }
+export interface PersonalState { v: 1; seq: number; createdAt: number; tasks: Task[]; comments: Comment[]; milestones?: Milestone[]; deps?: PersonalDep[]; /** What was imported, the newest first, so it can be taken back (bringBoard.ts). */ imports?: PersonalImport[] }
+export interface PersonalImport extends ImportRecord { /** The milestone it made for its tasks. */ milestoneId?: string }
 
 /** A task as it was when it was deleted, with what went with it: enough to put it back. */
 export interface DeletedTask { task: Task; /** Where it was in its column. */ index: number; comments: Comment[]; deps: PersonalDep[] }
+
+/** What setting up a project did (projectPlan.ts): enough to take all of it back. */
+export interface ProjectMade { milestoneId: string; name: string; added: string[]; removed: DeletedTask[] }
 
 const me = { id: PERSONAL_ME.id, name: PERSONAL_ME.name };
 const notFound = () => Object.assign(new Error("That task is no longer on your personal board."), { code: "not_found" });
 const fixedSetup = () => new Error("A personal board keeps a simple To do, Doing, Done setup. Board settings and templates belong to organisation boards.");
 
-function makeTask(workspace: string, id: string, now: number, t: Partial<Task> & Pick<Task, "title" | "column" | "order">): Task {
+export function makeTask(workspace: string, id: string, now: number, t: Partial<Task> & Pick<Task, "title" | "column" | "order">): Task {
   return {
     id, boardId: personalKey(workspace), workspaceId: bare(workspace), projectId: null,
     notes: "", assignee: null, assigneeLabel: null, due: null, labels: [], fields: {}, createdBy: me, via: null, createdAt: now, updatedAt: now, commentCount: 0,
@@ -64,22 +73,22 @@ function makeTask(workspace: string, id: string, now: number, t: Partial<Task> &
   };
 }
 
-const taskId = (now: number, seq: number) => `tsk_${now.toString(36)}${seq.toString(36).padStart(3, "0")}`;
+export const taskId = (now: number, seq: number) => `tsk_${now.toString(36)}${seq.toString(36).padStart(3, "0")}`;
 
 /** A first board that shows what it is for: three real starting points, never an empty page. */
 export function seedState(workspace: string, now = Date.now()): PersonalState {
   const tasks = [
     makeTask(workspace, taskId(now, 1), now, {
-      title: "Explore the files in this workspace", column: "todo", order: 0, labels: ["Getting started"], fields: { priority: "medium" },
-      notes: "Open Files and skim the main folders. Jot down anything that needs attention (a stale README, a TODO, a config to tidy) and add each one here as its own card.",
+      title: "Move this card to Doing", column: "todo", order: 0, labels: ["Getting started"], fields: { priority: "medium" },
+      notes: "Drag it across, or press Alt with the right arrow while the card is selected. That is how a task says you have started. Move it on to Done when you have finished.",
     }),
     makeTask(workspace, taskId(now, 2), now, {
       title: "Hand a task to the Agent", column: "todo", order: 1, labels: ["Agent"], fields: { priority: "high" },
       notes: "Pick a card and press Run with Agent. The Agent gets the title, status, priority and these notes as a ready-to-send prompt; you review it before anything runs.",
     }),
     makeTask(workspace, taskId(now, 3), now, {
-      title: "Draft a note or blueprint for your next idea", column: "doing", order: 0, labels: ["Planning"], fields: { priority: "medium" },
-      notes: "Write a short plan in Notes, or start a blueprint in Builder: the goal, the first three steps and what done looks like. Move this card to Done when the draft exists.",
+      title: "Write down one thing to finish this week", column: "doing", order: 0, labels: ["Planning"], fields: { priority: "medium" },
+      notes: "Press Add task under To do and type it in your own words. Open the new card to give it a day: it then shows on the Timeline too.",
     }),
   ];
   // the board's own starting points, written for its owner when it is first opened: theirs
@@ -88,9 +97,6 @@ export function seedState(workspace: string, now = Date.now()): PersonalState {
 
 /** One of the board's own starting points that nobody has touched yet: it says what the board is for and is nothing to do. */
 export const isUntouchedStarter = (t: Task): boolean => !t.assignee && t.updatedAt === t.createdAt && seedState("").tasks.some((s) => s.title === t.title);
-
-const validState = (v: unknown): v is PersonalState =>
-  !!v && typeof v === "object" && (v as PersonalState).v === 1 && Array.isArray((v as PersonalState).tasks) && Array.isArray((v as PersonalState).comments);
 
 /**
  * A task saved before assignees were addresses held `{kind: "user", id, name}` or `{kind: "agent", name}`: read as the address
@@ -105,17 +111,23 @@ export function upgradeAssignee(t: Task): Task {
   return { ...t, assignee: null, assigneeLabel: o.kind === "agent" ? name : null };
 }
 
+/** The board as it is saved, all of it, or null where none is. */
+export async function savedBoard(store: Pick<KvStore, "get">, workspace: string): Promise<PersonalState | null> {
+  const { state } = await readKept(store, personalKey(workspace));
+  return state && { ...state, tasks: state.tasks.map(upgradeAssignee) };
+}
+
 /** The workspace's board, seeded (and saved) the first time it is opened. */
 export async function loadPersonal(store: KvStore, workspace: string, now = Date.now()): Promise<PersonalState> {
   const key = personalKey(workspace);
-  const got = await store.get<PersonalState>(key);
-  if (validState(got)) return { ...got, tasks: got.tasks.map(upgradeAssignee) };
+  const { raw: got, state } = await readKept(store, key);
+  if (state) return { ...state, tasks: state.tasks.map(upgradeAssignee) };
   const seeded = seedState(workspace, now);
   const swapped = store.compareExchange ? await store.compareExchange(key, got ?? undefined, seeded).catch((e) => { if ((e as { code?: unknown })?.code === "unsupported") return null; throw e; }) : null;
   if (swapped === null) await store.set(key, seeded);
   else if (!swapped) {
-    const again = await store.get<PersonalState>(key);
-    if (validState(again)) return { ...again, tasks: again.tasks.map(upgradeAssignee) };
+    const again = await savedBoard(store, workspace);
+    if (again) return again;
   }
   return seeded;
 }
@@ -347,8 +359,11 @@ export function personalApi(store: KvStore, ctx: Pick<Ctx, "workspace">, clock: 
   return personalBoard(store, ctx, clock, writer).api;
 }
 
+/** One change of the whole board, made on what is there at that moment and written in one go, or not at all. */
+export type ChangeBoard = <T>(fn: (s: PersonalState, now: number) => T | Promise<T>) => Promise<T>;
+
 /** The personal board's api and its work queue, sharing one write queue. */
-export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock: () => number = Date.now, writer: string = OWNER_WRITER): { api: BoardApi; work: PersonalWork } {
+export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock: () => number = Date.now, writer: string = OWNER_WRITER): { api: BoardApi; work: PersonalWork; change: ChangeBoard } {
   const ws = ctx.workspace;
   const key = personalKey(ws);
   let queue: Promise<unknown> = Promise.resolve();
@@ -364,29 +379,40 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
       return true;
     }
   };
+  /** Writes the board while it is still what was read: as one value, or in parts once it is long. */
+  const save = async (was: Kept, next: PersonalState): Promise<boolean> => {
+    const split = !!(was.raw as { more?: unknown[] } | null)?.more?.length;
+    try {
+      if (atomic && store.swapMany) {
+        const l = layOut(next, was, LAST_COLUMN, () => newDriver().slice(4));
+        if (l) return await store.swapMany(key, was.raw, { [key]: l.main, ...Object.fromEntries([...l.add].map(([id, part]) => [partKey(key, id), part])) }, l.drop.map((id) => partKey(key, id)));
+      }
+      if (split) throw boardIsFull();
+      if (atomic) return await swap(was.raw ?? undefined, next);
+      await store.set(key, next);
+      return true;
+    } catch (e) { throw /larger than 1 MB|at most 4 MiB/i.test(e instanceof Error ? e.message : String(e)) ? boardIsFull() : e; }
+  };
   // The first read of an empty (or corrupt) key seeds it. Reads that overlap there (the view loads the board and its milestones
   // at once) share one seed: two seeds a millisecond apart get different task ids, and on a host without the atomic swap the
   // later one replaced the board the view already showed, so its first edit failed with "no longer on your personal board".
   let seeding: Promise<PersonalState> | undefined;
   const seed = () => (seeding ??= loadPersonal(store, ws, clock()).finally(() => { seeding = undefined; }));
   const read = async (): Promise<PersonalState> => {
-    const got = await store.get<PersonalState>(key);
-    if (validState(got)) return { ...got, tasks: got.tasks.map(upgradeAssignee) };
-    return JSON.parse(JSON.stringify(await seed())) as PersonalState; // each reader its own copy
+    return (await savedBoard(store, ws)) ?? JSON.parse(JSON.stringify(await seed())) as PersonalState; // each reader its own copy
   };
   // One change at a time here; and against the other side (the view, the worker the host wakes), compare-and-set on the board's
   // one key, read again on a conflict. A change that changes nothing writes nothing, so the host is not woken for it.
-  const change = <T>(fn: (s: PersonalState, now: number) => T | Promise<T>): Promise<T> => {
+  const change: ChangeBoard = <T>(fn: (s: PersonalState, now: number) => T | Promise<T>): Promise<T> => {
     const run = queue.then(async () => {
       for (let attempt = 0; ; attempt++) {
-        const raw = await store.get<PersonalState>(key);
-        const before = validState(raw) ? JSON.stringify({ ...raw, tasks: raw.tasks.map(upgradeAssignee) }) : JSON.stringify(await seed());
+        const kept = await readKept(store, key), { state } = kept;
+        const before = JSON.stringify(state ? { ...state, tasks: state.tasks.map(upgradeAssignee) } : await seed());
         const s = JSON.parse(before) as PersonalState; // the worker's runtime has no structuredClone
         const out = await fn(s, clock());
         const after = JSON.stringify(s);
-        if (after === before && validState(raw)) return out;
-        if (!atomic) { await store.set(key, s); return out; }
-        if (await swap(raw ?? undefined, JSON.parse(after))) return out;
+        if (after === before && state) return out;
+        if (await save(kept, JSON.parse(after) as PersonalState)) return out;
         if (attempt >= 30) throw Object.assign(new Error("The board kept changing while this was saved: try again."), { code: "conflict" });
       }
     });
@@ -486,6 +512,43 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
         s.deps = [...(s.deps ?? []), link];
       }
       return out(s, id);
+    }),
+    setUpProject: (plan: ProjectPlan) => change((s, now): ProjectMade => {
+      const linked = new Set((s.deps ?? []).flatMap((d) => [d.taskId, d.dependsOn]));
+      const groups = groupByColumn(PERSONAL_COLUMNS, s.tasks);
+      const removed = s.tasks.filter((t) => untouchedSample(t) && !linked.has(t.id))
+        .map((task): DeletedTask => ({ task, index: groups[task.column]?.indexOf(task) ?? 0, comments: [], deps: [] }));
+      const gone = new Set(removed.map((d) => d.task.id));
+      s.tasks = s.tasks.filter((t) => !gone.has(t.id));
+      s.seq += 1;
+      const milestone: Milestone = {
+        id: `ms_${now.toString(36)}${s.seq.toString(36).padStart(3, "0")}`, workspaceId: bare(ws), projectId: null, title: milestoneTitleOk(plan.name),
+        description: "", dueDate: dueDayOk(plan.due), status: "open", createdAt: now, updatedAt: now,
+      };
+      s.milestones = [...(s.milestones ?? []), milestone];
+      const added = plan.tasks.map((t) => {
+        const column = columnOf(t.column) ?? FIRST_COLUMN;
+        const task = makeTask(ws, nextId(s, now), now, {
+          title: titleOk(t.title), column, order: s.tasks.filter((x) => x.column === column).reduce((m, x) => Math.max(m, x.order + 1), 0),
+          notes: t.notes.slice(0, 10_000), due: dueOk(t.due) ?? null, fields: personalFields({}, t.fields), milestoneId: milestone.id, writtenBy: [writer],
+        });
+        s.tasks.push(task);
+        return task.id;
+      });
+      return { milestoneId: milestone.id, name: milestone.title, added, removed };
+    }),
+    undoProject: (made: ProjectMade) => change((s) => {
+      const mine = new Set(made.added), linked = new Set((s.deps ?? []).flatMap((d) => [d.taskId, d.dependsOn]));
+      const asMade = (t: Task) => mine.has(t.id) && t.updatedAt === t.createdAt && t.commentCount === 0 && !linked.has(t.id);
+      const kept = s.tasks.filter((t) => mine.has(t.id) && !asMade(t)).length;
+      s.tasks = s.tasks.filter((t) => !asMade(t));
+      if (!s.tasks.some((t) => t.milestoneId === made.milestoneId)) s.milestones = (s.milestones ?? []).filter((m) => m.id !== made.milestoneId);
+      for (const d of made.removed) {
+        if (s.tasks.some((t) => t.id === d.task.id)) continue;
+        s.tasks.push({ ...d.task });
+        place(s, d.task.id, d.task.column, d.index);
+      }
+      return { kept };
     }),
     task: async (id: string) => { const s = await queue.then(read); return { task: out(s, id), comments: s.comments.filter((c) => c.taskId === id) }; },
     milestones: async () => { const s = await queue.then(read); return (s.milestones ?? []).map((m) => withProgress(s, m)); },
@@ -671,7 +734,7 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
       await store.compareExchange(k, cur, undefined).catch((e) => { if ((e as { code?: unknown })?.code === "unsupported") return drop(); throw e; });
     },
   };
-  return { api, work };
+  return { api, work, change };
 }
 
 /**

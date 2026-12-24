@@ -14,7 +14,7 @@
 .sw-plus { flex: none; width: max(24px, var(--hit-sm)); height: max(24px, var(--hit-sm)); display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--sb-label2); }
 .sw-plus:hover { background: var(--sb-fill2); color: var(--sb-label); }
 .sw-plus:focus-visible, .sw-fix:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.sw-list { display: flex; flex-direction: column; gap: var(--sp-1); overflow-y: auto; min-height: 0; padding-bottom: var(--sp-05); }
+.sw-list { display: flex; flex-direction: column; gap: var(--sp-1); overflow-y: auto; min-height: 0; padding-bottom: var(--sp-15); }
 .sw { border-radius: var(--r-2xl); background-color: var(--wg-fill); background-image: var(--wg-specular); box-shadow: var(--wg-rim), var(--card-shadow); color: var(--wg-ink); padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-15); display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; flex: none; contain: layout style; }
 .sw[data-wtint] { background-image: var(--wg-specular), linear-gradient(150deg, color-mix(in srgb, var(--wg-tint) 24%, transparent), color-mix(in srgb, var(--wg-tint) 8%, transparent)); }
 .sw .wv { --wv-ink: var(--wg-ink); --wv-ink-2: var(--wg-ink-3); }
@@ -37,12 +37,14 @@
 .sw-icon { width: 24px; height: 24px; border-radius: var(--r-md); background: var(--wg-chip); box-shadow: var(--wg-pane-rim); display: grid; place-items: center; flex: none; }
 .sw-text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 .sw-subtitle { font-size: var(--fs-meta); font-weight: var(--fw-regular); color: var(--wg-ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sw-title-one .sw-subtitle { white-space: normal; overflow-wrap: anywhere; }
 .sw-title[aria-expanded="true"] .sw-subtitle { white-space: normal; overflow-wrap: anywhere; }
 .sw-title .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sw-title:hover { color: var(--wg-ink); }
 /* The options button takes no room at rest: it shows beside the arrow while the card has the pointer or the focus, and the text gives way.
    Where nothing hovers (touch) it always shows. */
-.sw-more { position: absolute; right: 18px; top: 4px; width: 24px; height: 24px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--sb-label3); display: grid; place-items: center; padding: 0; opacity: 0; }
+.sw-more { position: absolute; right: 18px; top: calc(50% - 12px); width: 24px; height: 24px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--sb-label3); display: grid; place-items: center; padding: 0; opacity: 0; }
+.sw-title-one ~ .sw-more { right: auto; inset-inline-end: 0; }
 .sw:hover .sw-more, .sw:focus-within .sw-more, .sw-more[aria-expanded="true"] { opacity: 1; }
 .sw:is(:hover, :focus-within) .sw-text { padding-right: var(--sp-6); }
 @media (hover: none) { .sw-more { opacity: 1; } .sw-text { padding-right: var(--sp-6); } }
@@ -53,6 +55,23 @@
 .sw-open { min-height: var(--hit-sm); border: 0; border-radius: var(--r-sm); background: var(--sb-fill2); color: var(--sb-label); font: inherit; font-size: var(--fs-meta); padding: 3px var(--sp-2); margin-top: var(--sp-2); }
 .sw-open:hover { background: var(--sb-fill3); }
 .sw-m .sw-body { min-height: 86px; }
+/* "Show one at a time" (WidgetStack.tsx): one open card and a row of dots, one for each widget. */
+.sw-stack { display: flex; flex-direction: column; min-height: 0; }
+.sw-title-one { cursor: default; }
+.sw-stack-in { animation: sw-stack-in var(--dur-enter) var(--ease-settle); }
+@keyframes sw-stack-in { from { opacity: 0; } }
+:root[data-motion="reduced"] .sw-stack-in { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .sw-stack-in { animation: none; } }
+.sw-dots { flex: none; display: flex; align-items: center; justify-content: center; }
+.sw-dots-row { display: flex; }
+.sw-flip, .sw-dot { min-width: 24px; height: 24px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--sb-label2, var(--muted)); }
+.sw-flip:hover { background: var(--sb-fill2, var(--hover)); color: var(--sb-label, var(--ink)); }
+[dir="rtl"] .sw-flip svg { transform: scaleX(-1); }
+.sw-dot::before { content: ""; width: var(--sp-15); height: var(--sp-15); border-radius: var(--r-pill); background: var(--sb-label3, var(--faint)); }
+.sw-dot:hover::before { background: var(--sb-label2, var(--muted)); }
+.sw-dot[aria-selected="true"]::before { width: var(--sp-4); background: var(--sb-label, var(--ink)); }
+.sw-dot:focus-visible, .sw-flip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+@media (forced-colors: active) { .sw-dot::before { background: CanvasText; } .sw-dot[aria-selected="true"]::before { background: Highlight; } }
 .sw-status { display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-meta); color: var(--muted); }
 .sw-status .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sw-status-wrap { align-items: flex-start; } .sw-status-wrap .t { white-space: normal; overflow: visible; }
@@ -73,6 +92,7 @@
 .wg-pv-in { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .wg-preview .none, .wg-stage .none { color: var(--muted); font-size: var(--fs-sm); }
 .wg-desc { font-size: calc(12.5px * var(--text-scale)); color: var(--muted); margin: 0; }
+.wg-does { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-medium); }
 .wg-sizes { display: inline-flex; gap: var(--sp-05); padding: var(--sp-05); border-radius: var(--c-seg-r, var(--r-pill)); background: var(--c-seg-c, var(--fill2)); align-self: flex-start; }
 .wg-sizes button { min-width: 34px; height: var(--seg-h); border: 0; border-radius: var(--c-thumb-r, var(--r-pill)); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-meta); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .wg-sizes button:hover:not([aria-checked="true"]) { color: var(--ink); background: var(--hover); }
@@ -93,8 +113,9 @@
 .wg-side-h h2 { margin: 0; font-size: calc(13.5px * var(--text-scale)); font-weight: var(--fw-semibold); }
 .wg-side-none { margin: 0; font-size: var(--fs-sm); }
 .wg-side-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr)); gap: var(--sp-25); }
-.wg-side-i { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-25) var(--sp-3); border-radius: var(--c-card-r, var(--r-3xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); min-width: 0; }
+.wg-side-i { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); padding: var(--sp-25) var(--sp-3); border-radius: var(--c-card-r, var(--r-3xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); min-width: 0; }
 .wg-side-pv { flex: none; }
 .wg-side-tx { flex: 1; min-width: 90px; display: flex; flex-direction: column; font-size: var(--fs-sm); }
+.wg-side-ch { margin: var(--sp-1) 0 0 calc(-1 * var(--sp-2)); }
 .wg-side-tx b { font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wg-side-i .mini-seg { flex: none; }

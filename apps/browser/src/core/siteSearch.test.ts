@@ -152,12 +152,15 @@ describe("the address field", () => {
   });
 
   it("never changes the rows above it, or what Enter does with a word, a word and a space, or an address", () => {
+    // A visit counts for less as it ages, so two lists made a moment apart differ in the last digits of a score.
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now());
     for (const text of ["wiki", "wiki ", "wiki red pandas", "github", "github.com", "gh", "en.wikipedia.org"]) {
       const plain = addressSuggestions(text, null, source), now = rows(text);
       expect(now.slice(0, plain.length), text).toEqual(plain);
       const go = (list: typeof now) => resolveCommit(text, enterPick(text, list, 0, false, "duckduckgo"), {}, "duckduckgo");
       expect(go(now), text).toEqual(go(plain));
     }
+    clock.mockRestore();
     expect(resolveCommit("wiki red", enterPick("wiki red", rows("wiki red"), 0, false, "duckduckgo"), {}, "duckduckgo")).toEqual({ kind: "open", url: "https://duckduckgo.com/?q=wiki+red", beside: false });
   });
 

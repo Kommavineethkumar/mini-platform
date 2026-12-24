@@ -85,6 +85,12 @@ pub async fn call(state: &S, actor: Actor, app_id: String, ctx: Option<Context>,
     call_in(state, actor, app_id, ctx, cap, op, args, None, None).await
 }
 
+/// A read of the app's person-wide store that it was lent (personscope.rs `lend`): judged and written down as the run's own
+/// call, and answered as the app's. Only `HostEnvImpl::cap` calls it, after `Lend::covers`.
+pub(crate) async fn call_lent(state: &S, actor: Actor, app_id: String, ctx: Context, cap: &str, op: &str, args: Value) -> MiniResult<CapOutput> {
+    call_as(state, actor, app_id, Some(ctx), cap, op, args, None, None, true).await
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn call_in(
     state: &S,
@@ -96,6 +102,22 @@ pub(crate) async fn call_in(
     args: Value,
     relay_session: Option<&str>,
     view: Option<&ViewAuthority>,
+) -> MiniResult<CapOutput> {
+    call_as(state, actor, app_id, ctx, cap, op, args, relay_session, view, false).await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn call_as(
+    state: &S,
+    actor: Actor,
+    app_id: String,
+    ctx: Option<Context>,
+    cap: &str,
+    op: &str,
+    args: Value,
+    relay_session: Option<&str>,
+    view: Option<&ViewAuthority>,
+    lent: bool,
 ) -> MiniResult<CapOutput> {
     let ctx = if let Some(view) = view {
         view.context.clone()
@@ -199,6 +221,14 @@ pub(crate) async fn call_in(
         }
     }
 
+    // Said before the rules below, so nobody is asked about a request that is certain to be refused.
+    if cap == "net.fetch" {
+        if let Err(e) = crate::net_ask::refuse_agents(&actor, &args) {
+            state.log(&actor, Some(&app.id), "capability.denied", Some(&rule_id), format!("Refused {cap}.{op}"), "denied", json!({ "error": e }), task_of(&actor), Some(&ctx));
+            return Err(e);
+        }
+    }
+
     // Rules and agent mode apply when the agent drives its own app (the agent app's view or
     // worker). When another app's worker implements an action the agent already got through the
     // dispatcher, that action's decision covers its implementation; grants still apply.
@@ -228,7 +258,7 @@ pub(crate) async fn call_in(
     // Labs "Stain": a page an agent run fetches is indexed by its addresses (stain_origins.rs); keep what was asked for.
     let fetch_args = (cap == "net.fetch" && matches!(actor, Actor::Agent { .. })).then(|| args.clone());
     let mut call = CapCall {
-        actor: actor.clone(),
+        actor: if lent { Actor::App { app_id: app.id.clone() } } else { actor.clone() },
         app_id: Some(app.id.clone()),
         context: ctx.clone(),
         op: op.to_string(),
@@ -548,6 +578,7 @@ async fn ask_for_capability(
                 asked
             }
         }
+        ("vault", "list") => format!("{who} wants to see the names of your saved logins and keys"),
         ("vault", "delete") => format!("{who} wants to permanently delete a saved item from your vault"),
         ("vault", "totpCode") => format!("{who} wants to read a current 2FA code from your vault"),
         _ => format!("{who} wants to use {cap} ({op})"),
@@ -624,7 +655,7 @@ async fn actions_invoke(state: &S, app: &InstalledApp, call: CapCall) -> MiniRes
                 Actor::External { .. } | Actor::Agent { .. } => call.actor.clone(),
                 _ => Actor::App { app_id: call.app_id.clone().unwrap_or_default() },
             };
-            let mode = call.args.get("mode").and_then(|m| m.as_str()).map(String::from);
+            let mode = dispatch::call_mode(&call.args);
             let resp = Box::pin(dispatch::invoke_from_app(state, actor, req, mode, app)).await?;
             Ok(CapOutput::Json(serde_json::to_value(resp).map_err(|e| MiniError::internal(e.to_string()))?))
         }
@@ -836,7 +867,7 @@ fn open_view_here(
 
 /// Validate and emit `view.open`.
 /// Core pages the shell can open for `appId: "core"` (settings may carry a sub-route, e.g. `settings/accounts`).
-const CORE_PAGES: [&str; 8] = ["settings", "library", "requests", "activity", "onboarding", "map", "vault", "widgets"];
+const CORE_PAGES: [&str; 9] = ["settings", "library", "requests", "activity", "onboarding", "map", "reminders", "vault", "widgets"];
 
 /// The context a `view.open` targets (`args.context`, CONTRACT § 5 `openView`). Without one it is the caller's context.
 /// With one it must be a workspace the person has: a local workspace, or an account/org/workspace/project from the
@@ -1407,6 +1438,7 @@ mod tests {
         assert_eq!(out["context"]["org"], "org_b");
         let ev = rx.try_recv().unwrap();
         assert_eq!(ev.kind, "view.open");
+        assert!(open_view(&h.state, &here(), "core", &json!({ "viewId": "reminders" }), &Actor::User).is_ok());
         let plain = open_view(&h.state, &here(), "core", &json!({ "viewId": "library" }), &Actor::User).unwrap();
         assert!(plain.get("context").is_none());
         assert!(open_view(&h.state, &here(), "dev.mini.teamboard", &json!({ "context": { "workspace": "local:ws_nope" } }), &Actor::User).is_err());

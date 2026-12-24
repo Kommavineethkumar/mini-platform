@@ -1026,7 +1026,7 @@ pub fn decide_from_seen(state: &HostState, id: &str, decision: Decision, limits:
                         scope: pane.as_ref().and_then(|(_, scope, _)| scope.clone()),
                         source: "local".into(),
                         created_at: now,
-                        expires_at: Some(now + lasting.ms),
+                        expires_at: lasting.ms.map(|ms| now + ms),
                         created_from: Some(RuleOrigin { request_id: Some(r.id.clone()), via: via.map(String::from) }),
                         kind: Some(lasting.kind),
                         risk: pane.as_ref().map(|_| lasting.risk),
@@ -1046,7 +1046,7 @@ pub fn decide_from_seen(state: &HostState, id: &str, decision: Decision, limits:
                         // An explicit "always allow" from a request (not an install review).
                         granted_by: GRANTED_BY_REQUEST.into(),
                         created_at: now,
-                        expires_at: Some(now + lasting.ms),
+                        expires_at: lasting.ms.map(|ms| now + ms),
                     };
                     state.store.grant_insert(&grant)?;
                     trust::created(state, &format!("grant:{}", grant.id), &format!("cap:{cap}"), &r);
@@ -1094,9 +1094,10 @@ pub(crate) fn is_harness_ask(r: &ApprovalRequest) -> bool {
     r.kind == RequestKind::Action && r.action.is_none() && r.capability.is_none()
 }
 
-/// What an Always yes makes: a rule (or grant) that ends after `ms`, bound to `place` (`*` or a place).
+/// What an Always yes makes: a rule (or grant) that ends after `ms` (`None`: once the person takes it back), bound to
+/// `place` (`*` or a place).
 struct Lasting {
-    ms: i64,
+    ms: Option<i64>,
     place: String,
     kind: ActionKind,
     /// The risk the yes was given at (a guest's pane scope covers nothing riskier).
@@ -1158,6 +1159,15 @@ fn check_trust_limits(r: &ApprovalRequest, decision: Decision, limits: Option<&V
     let risk = trust_model::effective_risk(r, kind);
     let limit = |k: &str| limits.map(|l| &l[k]).filter(|v| !v.is_null());
     let task_yes = matches!(decision, Decision::AllowTask | Decision::AllowTaskSite | Decision::AllowTaskWhere);
+    // One own-network address, or one saved item to one server (`net_ask`): the request itself names all a lasting yes
+    // covers, so it may last until the person takes it back, although sending a key is high risk.
+    if crate::net_ask::asked_here(r) {
+        if task_yes {
+            return Err(trust_refusal("Allow this once, or always.", "task_yes_not_offered"));
+        }
+        let ms = limit("expiresInMs").and_then(Value::as_i64).filter(|ms| *ms > 0);
+        return Ok((decision == Decision::AllowAlways && !by.starts_with("org:")).then_some(Lasting { ms, place: "*".into(), kind, risk }));
+    }
     // The card's own limits (TRUST-HOST.md Part 2): a blocked card (pay with no stated amount) has only Don't allow, and a
     // stained request only Allow once and Don't allow.
     if crate::card::of(r).is_some_and(|c| c.blocked.is_some()) {
@@ -1202,7 +1212,7 @@ fn check_trust_limits(r: &ApprovalRequest, decision: Decision, limits: Option<&V
         (None, Some(w)) if limit("where").and_then(Value::as_str) == Some("site") => w.to_string(),
         _ => "*".to_string(),
     };
-    Ok(Some(Lasting { ms, place, kind, risk: crate::card::of(r).map_or(risk, |c| c.risk.max(risk)) }))
+    Ok(Some(Lasting { ms: Some(ms), place, kind, risk: crate::card::of(r).map_or(risk, |c| c.risk.max(risk)) }))
 }
 
 fn decision_label(d: Decision) -> &'static str {
@@ -1767,6 +1777,19 @@ pub async fn invoke(state: &S, actor: Actor, req: InvokeRequest) -> MiniResult<I
     invoke_with_mode(state, actor, req, None).await
 }
 
+/// The mode value for a call the caller wants asked about whatever a lasting rule says ([`call_mode`]).
+const CONFIRM: &str = "confirm";
+
+/// The mode of an `actions.invoke` body. `mustAsk: true` (a check the person turned on wants their yes for this very call)
+/// becomes `confirm`: Ask, and a lasting allow rule does not cover it. It only ever tightens, so Read stays Read.
+pub(crate) fn call_mode(args: &Value) -> Option<String> {
+    let mode = args.get("mode").and_then(|m| m.as_str());
+    if args.get("mustAsk").and_then(Value::as_bool) == Some(true) && mode != Some("read") {
+        return Some(CONFIRM.into());
+    }
+    mode.map(String::from)
+}
+
 /// `mode`: optional stricter agent mode for this call (CR A4), applied to agent/external actors only.
 pub async fn invoke_with_mode(state: &S, actor: Actor, req: InvokeRequest, mode: Option<String>) -> MiniResult<InvokeResponse> {
     invoke_inner(state, actor, req, mode, false, None, None).await
@@ -1774,7 +1797,21 @@ pub async fn invoke_with_mode(state: &S, actor: Actor, req: InvokeRequest, mode:
 
 /// Use the install already authorized for the caller, even when the target is in another known context.
 pub(crate) async fn invoke_from_app(state: &S, actor: Actor, req: InvokeRequest, mode: Option<String>, app: &InstalledApp) -> MiniResult<InvokeResponse> {
-    invoke_inner(state, actor, req, mode, false, None, Some(app)).await
+    invoke_inner(state, actor, req, mode, false, None, Some(CallingApp { app, window: false })).await
+}
+
+/// [`invoke_from_app`], for a call that the app's own open view made itself (`POST /actions/invoke` with a token of that view,
+/// not of a surface). A worker, a recipe or another app that passes a call on never comes this way.
+pub(crate) async fn invoke_from_view(state: &S, actor: Actor, req: InvokeRequest, mode: Option<String>, app: &InstalledApp) -> MiniResult<InvokeResponse> {
+    invoke_inner(state, actor, req, mode, false, None, Some(CallingApp { app, window: true })).await
+}
+
+/// The app that made a call, from the install its token was given for.
+#[derive(Clone, Copy)]
+struct CallingApp<'a> {
+    app: &'a InstalledApp,
+    /// Its own open view made the call, with nothing in between.
+    window: bool,
 }
 
 /// Like [`invoke_with_mode`], for a call that reached the host through `via` (`cli` or `mcp`, decided from
@@ -1810,7 +1847,8 @@ fn replayed(state: &HostState, actor: &Actor, app: &InstalledApp, def: &ActionDe
     InvokeResponse::Denied { error, invocation: original }
 }
 
-async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<String>, via_intent: bool, via: Option<&'static str>, caller: Option<&InstalledApp>) -> MiniResult<InvokeResponse> {
+async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<String>, via_intent: bool, via: Option<&'static str>, calling: Option<CallingApp<'_>>) -> MiniResult<InvokeResponse> {
+    let caller = calling.map(|c| c.app);
     let actor = effective_actor(state, actor, req.task.as_deref(), caller)?;
     if let Some(key) = req.idempotency_key.as_deref() {
         crate::receipts::validate_key(key)?;
@@ -1907,7 +1945,9 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
     }
     let target = where_for_action(&def, &req.input);
     let facts = CallFacts { recipients: recipients_for_action(&def, &req.input), money: crate::card::money_of(&def, &req.input) };
-    let (mut verdict, allowed_by_rule) = evaluate_call(state, &actor, &def.id, def.side_effect, target.as_deref(), &ctx, mode.as_deref(), &facts)?;
+    let must_ask = mode.as_deref() == Some(CONFIRM);
+    let mode_cap = if must_ask { Some("ask") } else { mode.as_deref() };
+    let (mut verdict, allowed_by_rule) = evaluate_call(state, &actor, &def.id, def.side_effect, target.as_deref(), &ctx, mode_cap, &facts)?;
     let rule_verdict_allowed = matches!(verdict, Verdict::Allow);
     // Org policy `agent.highRisk` & `agent.domains`: fetch effective policy once per invoke.
     let mut routed: Option<(Value, String)> = None;
@@ -2003,8 +2043,9 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
             verdict = crate::release::gate(state, v, &actor, &def, target.as_deref(), &ctx, verdict)?;
         }
     }
-    // A stained call asks whatever a rule or the mode says (the person's own calls are never asked).
-    if stain.is_some() && !matches!(actor, Actor::User | Actor::System) && matches!(verdict, Verdict::Allow) {
+    // A stained call, or one a check of the person's wants a yes for, asks whatever a rule or the mode says (the person's
+    // own calls are never asked). A yes for the task still covers the second kind.
+    if (stain.is_some() || must_ask) && !matches!(actor, Actor::User | Actor::System) && matches!(verdict, Verdict::Allow) {
         verdict = Verdict::Ask;
     }
     let log_ctx = Some(&ctx);
@@ -2153,7 +2194,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                     RequestStatus::Allowed if crate::trust::swapped(&decided) || state.store.request_input_hash(&decided.id)?.as_deref() != Some(hash.as_str()) => {
                         // The request never held the input's secrets: they come from the call that is waiting here.
                         let again = InvokeRequest { input: restore_secrets(&decided.detail["input"], &req.input), wait_ms: 0, ..req.clone() };
-                        return run_swapped(state, actor, again, mode, via_intent, via, caller).await;
+                        return run_swapped(state, actor, again, mode, via_intent, via, calling).await;
                     }
                     RequestStatus::Allowed => {
                         use_decided(state, &decided)?;
@@ -2191,7 +2232,10 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
         None => None,
     };
     let started = now_ms();
-    let work = execute(state, &app, &def, req.input.clone(), actor.clone(), ctx.clone(), req.task.clone(), &invocation);
+    // The person asked the Agent something that needs a contact: People may read its own store for that (personscope.rs).
+    let window = calling.filter(|c| c.window).map(|c| c.app);
+    let lend = crate::personscope::lend(state.dev, window, &actor, task, &app, &def, &req.input);
+    let work = execute(state, &app, &def, req.input.clone(), actor.clone(), ctx.clone(), req.task.clone(), &invocation, lend);
     // A background run that reads from another app: that app answers with its own permissions, as it does for an open one.
     let result = if crate::surfaces::reads_another_app_in_background(&app.id, def.side_effect == SideEffect::None) {
         crate::surfaces::without_claim(work).await
@@ -2274,9 +2318,9 @@ fn run_swapped<'a>(
     mode: Option<String>,
     via_intent: bool,
     via: Option<&'static str>,
-    caller: Option<&'a InstalledApp>,
+    calling: Option<CallingApp<'a>>,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = MiniResult<InvokeResponse>> + Send + 'a>> {
-    Box::pin(invoke_inner(state, actor, req, mode, via_intent, via, caller))
+    Box::pin(invoke_inner(state, actor, req, mode, via_intent, via, calling))
 }
 
 /// How long one app's repeated reads (`sideEffect: none`) of the same action of another app, in the same place, make one
@@ -2353,6 +2397,7 @@ async fn execute(
     ctx: Context,
     task: Option<String>,
     invocation: &str,
+    lend: Option<(crate::personscope::Lend, Arc<()>)>,
 ) -> MiniResult<Value> {
     if app.id == crate::mcp_client::APP_ID {
         return state.mcp.call(state, &def.id, input, &actor, Some(&ctx)).await;
@@ -2368,7 +2413,9 @@ async fn execute(
                 )
             })?;
             let timeout = Duration::from_millis(def.timeout_ms.unwrap_or(30_000).clamp(1, 600_000));
-            let env: Arc<dyn mini_contract::HostEnv> = crate::surfaces::narrow(crate::env::host_env(state)); // AK7: under a surface claim, narrowed
+            // `_open` lives as long as this call: a worker that keeps its `env` keeps nothing that was lent.
+            let (lend, _open) = lend.unzip();
+            let env: Arc<dyn mini_contract::HostEnv> = crate::surfaces::narrow(crate::env::host_env_lending(state, lend)); // AK7: under a surface claim, narrowed
             match tokio::time::timeout(timeout, worker.run_measured(app.clone(), def.id.clone(), input, actor, ctx, task, env)).await {
                 Ok(r) => r.map(|(v, stats)| {
                     crate::bgwork::record_stats(stats); // AK11: a background run is measured against its budget
@@ -3307,6 +3354,39 @@ mod tests {
         let ledger = state.store.activity_query(&mini_store::ActivityQuery { q: Some("its own tool".into()), limit: 20, ..Default::default() }).unwrap();
         let kinds: Vec<&str> = ledger.iter().map(|e| e.kind.as_str()).collect();
         assert!(kinds.contains(&"request.created") && kinds.contains(&"request.decided"), "{kinds:?}");
+    }
+
+    // ---------------------------------------------------------------- a call that must be asked about
+
+    #[test]
+    fn must_ask_becomes_a_mode_that_only_tightens() {
+        assert_eq!(call_mode(&json!({})), None);
+        assert_eq!(call_mode(&json!({ "mode": "full" })).as_deref(), Some("full"));
+        assert_eq!(call_mode(&json!({ "mode": "full", "mustAsk": false })).as_deref(), Some("full"));
+        assert_eq!(call_mode(&json!({ "mode": "full", "mustAsk": "yes" })).as_deref(), Some("full"));
+        assert_eq!(call_mode(&json!({ "mode": "ask", "mustAsk": true })).as_deref(), Some(CONFIRM));
+        assert_eq!(call_mode(&json!({ "mustAsk": true })).as_deref(), Some(CONFIRM));
+        assert_eq!(call_mode(&json!({ "mode": "read", "mustAsk": true })).as_deref(), Some("read"), "Read mode still refuses");
+    }
+
+    /// A lasting allow rule lets an outside agent's call through; the same call with `mustAsk` is asked about.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_lasting_rule_does_not_cover_a_call_that_must_be_asked() {
+        let (_dir, host) = host();
+        let state = host.state.clone();
+        state.store.app_upsert(&app("com.acme.notes", &["notes.make.v1"], user(), "file", true)).unwrap();
+        let ext = Actor::External { agent_id: "ag-check".into(), name: "Some agent".into() };
+        let call = |mode: Option<String>| {
+            let req = InvokeRequest { action: "notes.make.v1".into(), input: json!({ "title": "t" }), task: None, context: None, wait_ms: 0, stain: None, claim: None, idempotency_key: None };
+            invoke_with_mode(&state, ext.clone(), req, mode)
+        };
+        let rule = json!({ "id": "rule_keep", "actorKind": "external", "actionPattern": "notes.make.v1", "decision": "allow", "source": "local", "createdAt": now_ms() });
+        state.store.rule_insert(&serde_json::from_value(rule).unwrap()).unwrap();
+        // The rule covers it: it goes on to the app's view (which is not there to answer), and nobody is asked.
+        let _ = tokio::time::timeout(Duration::from_millis(300), call(call_mode(&json!({ "mode": "ask" })))).await;
+        assert!(state.store.request_list(Some(RequestStatus::Pending), 10).unwrap().is_empty(), "the rule covers it");
+        assert!(matches!(call(call_mode(&json!({ "mode": "ask", "mustAsk": true }))).await, Ok(InvokeResponse::Pending { .. })));
+        assert!(matches!(call(call_mode(&json!({ "mode": "full", "mustAsk": true }))).await, Ok(InvokeResponse::Pending { .. })));
     }
 
     // ---------------------------------------------------------------- a caller that stops waiting

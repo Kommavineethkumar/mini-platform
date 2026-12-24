@@ -1,5 +1,5 @@
 // A chat or one run as Markdown, and the two ways out of the app: the clipboard and a `.md` file.
-import { chatMarkdown, exportFileName } from "../core/chat-export";
+import { chatMarkdown, exportFileName, type ExportOptions } from "../core/chat-export";
 import { chatLink } from "../core/chatLink";
 import type { Conversation, Run } from "../core/types";
 import { toast, toastError } from "./common";
@@ -52,8 +52,9 @@ export interface ChatFileSource {
  * A chat as the Markdown file a person saves: its title and day, each turn under who said it, what each run did as one
  * short line per action, and the names of what was attached. The open chat by default, or any chat by id. Every answer is
  * in it: a run the view does not hold (a long thread shows only its latest part) is read from storage. Only reads.
+ * `o` leaves the actions and attached names out for a chat that is sent to another app (sendTo.ts).
  */
-export async function chatFile(c: ChatFileSource, id?: string): Promise<{ title: string; name: string; markdown: string } | undefined> {
+export async function chatFile(c: ChatFileSource, id?: string, o: ExportOptions = { steps: true, date: true }): Promise<{ title: string; name: string; markdown: string } | undefined> {
   const open = c.state.conv;
   const conv = !id || open?.id === id ? open : await c.store.getConversation(id);
   if (!conv) return undefined;
@@ -63,7 +64,7 @@ export async function chatFile(c: ChatFileSource, id?: string): Promise<{ title:
     runs[it.runId] = c.state.runs[it.runId] ?? (await c.store.getRun(it.runId, { readOnly: true }).catch(() => undefined));
   }
   const has = conv.items.some((it) => it.kind === "user" || (it.kind === "run" && !!runs[it.runId]));
-  return { title: conv.title, name: exportFileName(conv.title), markdown: has ? chatMarkdown(conv, runs, { steps: true, date: true }) : "" };
+  return { title: conv.title, name: exportFileName(conv.title), markdown: has ? chatMarkdown(conv, runs, o) : "" };
 }
 
 /** The chat's menu's "Export as Markdown": any chat of the list, open or not, into a `.md` file. Says how it went in a toast. */

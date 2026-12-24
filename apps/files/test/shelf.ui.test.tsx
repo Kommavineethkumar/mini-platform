@@ -4,8 +4,10 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import { App } from "../src/App";
+import { makeShared, type SharedRuntime } from "../../../sdk/js/src/shared";
 import { type Answer, type Ask, ASKS_ROOM, dayOf } from "../src/shelf/asks";
 import { copyRoom, MAX_SHARED_BYTES, newToken, piecesFor, sha256, type SharedFile, SHELF_ROOM, splitPieces, pieceId, talkRoom } from "../src/shelf/shelf";
+import { type Version, VERSIONS_ROOM } from "../src/shelf/versions";
 import { fakeCtx } from "./fake-ctx";
 import { type FakeClient, FakeRooms, type FakeScope } from "./fake-rooms";
 import { closeMore, menuItem, openMore, press } from "./menus";
@@ -33,12 +35,12 @@ vi.mock("../src/api", async () => {
 });
 const sdk = vi.hoisted(() => ({
   toast: vi.fn(), settings: {} as Record<string, unknown>, context: { workspace: "fixture" }, params: {} as Record<string, unknown>,
-  listeners: new Map<string, Set<(value: unknown) => void>>(), collab: undefined as unknown, handlers: new Map<string, unknown>(),
+  listeners: new Map<string, Set<(value: unknown) => void>>(), collab: undefined as unknown, shared: undefined as unknown, handlers: new Map<string, unknown>(),
 }));
 vi.mock("@mini/sdk", () => {
   const cap = (capability: string, op: string, args: unknown) => disk.fake.ctx.cap<{ entries: unknown[]; content: string; value: unknown; keys: string[] }>(capability, op, args);
   return { mini: {
-    get context() { return sdk.context; }, get settings() { return sdk.settings; }, get collab() { return sdk.collab; },
+    get context() { return sdk.context; }, get settings() { return sdk.settings; }, get collab() { return sdk.collab; }, get shared() { return sdk.shared; },
     view: { get params() { return sdk.params; }, slot: "full-page" },
     on: (event: string, fn: (value: unknown) => void) => { const all = sdk.listeners.get(event) ?? new Set(); sdk.listeners.set(event, all.add(fn)); return () => { all.delete(fn); }; },
     handle: (id: string, fn: unknown) => { sdk.handlers.set(id, fn); return () => {}; },
@@ -62,7 +64,7 @@ globalThis.ResizeObserver = class { constructor(private cb: (entries: unknown[])
 const root = document.body.appendChild(document.createElement("div"));
 let server: FakeRooms, amy: FakeClient;
 const AMY = { id: "u-amy", name: "Amy" }, BEN = { id: "u-ben", name: "Ben" };
-afterEach(async () => { await act(() => render(null, root)); sdk.toast.mockClear(); sdk.settings = {}; sdk.params = {}; sdk.context = { workspace: "fixture" }; size.width = 1000; });
+afterEach(async () => { await act(() => render(null, root)); sdk.toast.mockClear(); sdk.shared = undefined; sdk.settings = {}; sdk.params = {}; sdk.context = { workspace: "fixture" }; size.width = 1000; });
 // The dialogs are fetched when first opened. Once they are here, opening one takes no longer than a turn.
 beforeAll(async () => { await Promise.all([import("../src/shelf/ShelfSheet"), import("../src/shelf/ShareDialog"), import("../src/shelf/ShareMany"), import("../src/shelf/ChooseFile")]); });
 const settle = async (turns = 8) => { for (let i = 0; i < turns; i++) await act(async () => { await new Promise((done) => setTimeout(done, 0)); }); };
@@ -191,23 +193,30 @@ it("offers to update only once the person's own file changed, also after a renam
   await mount();
   await openShare("server.txt"); await press(button(share(), "Share file")); await settle(20);
   await openShelf(); await pick("server.txt");
-  expect(button(pane(), "Update shared copy")).toBeNull();
+  expect(button(pane(), "Update shared copy…")).toBeNull();
   await press(button(sheet(), "Close")); await settle();
 
   const { default: worker } = await import("../src/worker");
   await worker["files.rename.v1"]({ path: "server.txt", name: "greeting.txt" }, disk.fake.ctx);
   await openShelf(); await pick("server.txt"); await settle();
-  expect(button(pane(), "Update shared copy")).toBeNull();
+  expect(button(pane(), "Update shared copy…")).toBeNull();
   // Changed in another app while the shared copy is open: noticed when the person comes back.
   disk.fake.files.set("greeting.txt", { content: "hello again", kind: "file", mtime: 999 });
   await act(() => { window.dispatchEvent(new Event("focus")); }); await settle();
   expect(pane()?.textContent).toContain("Updating replaces the copy that teammates see.");
-  await press(button(pane(), "Update shared copy")); await settle(20);
+  await press(button(pane(), "Update shared copy…")); await settle(12);
+  // What is different comes first. Nothing went out yet.
+  const review = [...document.body.querySelectorAll<HTMLElement>(".mini-dialog")].at(-1) ?? null;
+  expect([...(review?.querySelectorAll(".cmp-t.right") ?? [])].map((el) => el.textContent)).toEqual([expect.stringContaining("hello again")]);
+  expect(server.names().filter((n) => n.startsWith("shelf-copy-"))).toHaveLength(1);
+  await type(review?.querySelector("input") ?? null, "Said again");
+  await press(button(review, "Update shared copy")); await settle(24);
   expect(pane()?.textContent).toContain("Updated. Teammates see the new version now.");
   expect(pane()?.querySelector("pre.code")?.textContent).toBe("hello again");
-  expect(button(pane(), "Update shared copy")).toBeNull();
-  // The old version's bytes are gone.
-  expect(server.names().filter((n) => n.startsWith("shelf-copy-"))).toHaveLength(1);
+  expect(button(pane(), "Update shared copy…")).toBeNull();
+  expect(pane()?.querySelector(".shelf-version")?.textContent).toContain("Version 2: Said again");
+  // The version before stays, and no more than that.
+  expect(server.names().filter((n) => n.startsWith("shelf-copy-"))).toHaveLength(2);
   expect(everything()).not.toContain("greeting");
 });
 
@@ -295,11 +304,11 @@ it("says so offline, keeps the list, and shares nothing", async () => {
   await settle();
   await act(() => amy.setOnline(false)); await settle();
   await openShelf();
-  expect(sheet()?.textContent).toContain("You're offline. You can look at this list");
+  expect(sheet()?.textContent).toContain("You are offline. You can look at this list");
   expect(names()).toEqual(["Agenda.md"]);
   await press(button(sheet(), "Close")); await settle();
   await openShare("Plan.md");
-  expect(share()?.textContent).toContain("You're offline. You can share this when you're connected.");
+  expect(share()?.textContent).toContain("You are offline. You can share this when you are back online.");
   expect(button(share(), "Share file")?.disabled).toBe(true);
   await act(() => amy.setOnline(true)); await settle();
   expect(button(share(), "Share file")?.disabled).toBe(false);
@@ -425,7 +434,7 @@ it("tries a copy again by itself once the person is back online", async () => {
   server.room("ws1", copyRoom(file.copy)).clear();
   await act(() => amy.setOnline(false)); await settle();
   await pick("Agenda.md");
-  expect(pane()?.textContent).toContain("This copy can be opened when you're connected.");
+  expect(pane()?.textContent).toContain("This copy can be opened when you are back online.");
   for (const [id, e] of held) server.room("ws1", copyRoom(file.copy)).set(id, e);
   await act(() => amy.setOnline(true)); await settle(12);
   expect(pane()?.querySelector(".pv-page h1")?.textContent).toBe("Agenda");
@@ -596,7 +605,7 @@ it("keeps requests to read offline, and changes none", async () => {
   await press(button(sheet(), "Ask for a file…")); await settle();
   const form = dialog("Ask for a file");
   await type(form?.querySelector<HTMLInputElement>("input:not([type=date])") ?? null, "The logo");
-  expect(form?.textContent).toContain("You're offline. You can ask when you're connected.");
+  expect(form?.textContent).toContain("You are offline. You can ask when you are back online.");
   expect(button(form, "Ask")?.disabled).toBe(true);
 });
 
@@ -696,7 +705,7 @@ it("stops when the person cancels or the connection drops, and nothing goes out 
   server.put = (key, name, id, value, by) => { const seq = off(key, name, id, value, by); if (name === SHELF_ROOM) queueMicrotask(() => amy.setOnline(false)); return seq; };
   await press(button(many(), "Share 3 files")); await settle(40);
   expect(many()?.textContent).toContain("Shared 1 of 3 files with Acme.");
-  expect(many()?.textContent).toContain("You're offline, so nothing changed.");
+  expect(many()?.textContent).toContain("You are offline, so nothing changed.");
   server.put = off;
   await act(() => amy.setOnline(true)); await settle(12);
   expect(listed()).toHaveLength(1);
@@ -704,4 +713,438 @@ it("stops when the person cancels or the connection drops, and nothing goes out 
   await press(button(many(), "Cancel")); await settle(40);
   expect(many()?.textContent).toContain("You stopped before this one.");
   expect(listed().length).toBeLessThan(3);
+});
+
+// ------------------------------------------------------------------ What the team gathers around, and what is new
+
+/** The SDK's own `mini.shared`, and a shell that keeps what it is told. `answers`: whether Mini has discussions. */
+function shell(answers = true) {
+  const heard: { type: string; payload: Record<string, unknown> }[] = [];
+  const shared: SharedRuntime = makeShared({ post: (type, payload) => {
+    heard.push({ type, payload });
+    const item = payload.item as { key: string } | null | undefined;
+    if (type === "shared.show" && item && answers) queueMicrotask(() => { void act(() => info({ key: item.key })); });
+    return true;
+  } });
+  const info = (more: Record<string, unknown>) => shared.heard({ available: true, comments: 0, unread: 0, resolved: false, ...more });
+  sdk.shared = shared.api;
+  const shows = () => heard.filter((m) => m.type === "shared.show").map((m) => m.payload.item);
+  return { heard, shows, last: () => shows().at(-1) ?? null, asked: () => heard.filter((m) => m.type === "shared.ask").map((m) => m.payload.act), info, go: async (key: string) => { await act(() => shared.open(key)); await settle(12); }, open: shared.open };
+}
+const marks = () => [...(sheet()?.querySelectorAll(".shelf-row .shelf-mark") ?? [])].map((el) => el.textContent);
+const close = async () => { await press(button(sheet(), "Close")); await settle(); };
+/** What the folder's More button says on top of its name. */
+const moreSays = () => { const title = root.querySelector('[aria-label="More"]')?.getAttribute("title"); return title === "More" ? "" : title; };
+const toBirch = async () => { await act(() => { sdk.context = { workspace: "other" }; amy.setScope({ key: "ws2", label: { workspace: "Birch" } }); for (const fn of sdk.listeners.get("context") ?? []) fn(sdk.context); }); await settle(12); };
+
+it("names a shared file to Mini only while it is open, by its share and never by a place on disk", async () => {
+  const mini = shell();
+  await mount();
+  const file = await bens("Agenda.md", "# Agenda"), other = await bens("Other.md", "x");
+  await press(row("Plan.md")); await settle();
+  await openShelf();
+  // Files's own file is open behind the sheet, and nobody hears of it.
+  expect(mini.shows().filter(Boolean)).toEqual([]);
+  await pick("Agenda.md");
+  expect(mini.last()).toEqual({ key: file.id, title: "Agenda.md" });
+  await pick("Other.md");
+  expect(mini.last()).toEqual({ key: other.id, title: "Other.md" });
+  await act(() => { server.drop("ws1", SHELF_ROOM, other.id); }); await settle();
+  expect(mini.last()).toBeNull();
+  await pick("Agenda.md");
+  await close();
+  expect(mini.last()).toBeNull();
+  expect(JSON.stringify(mini.heard)).not.toContain("Plan");
+});
+
+it("says nothing is open at the very moment the workspace changes", async () => {
+  const mini = shell();
+  await mount();
+  await bens("Agenda.md", "# Agenda");
+  await openShelf(); await pick("Agenda.md");
+  expect(mini.last()).not.toBeNull();
+  // Before any painting: the scope alone has changed.
+  amy.setScope({ key: "ws2", label: { workspace: "Birch" } });
+  expect(mini.last()).toBeNull();
+  await settle(12);
+  expect(mini.last()).toBeNull();
+});
+
+it("opens a teammate's file when Files was closed before, and says when it is gone", async () => {
+  const mini = shell(), rooms = new FakeRooms();
+  server = rooms;
+  const file = await bens("Agenda.md", "# Agenda");
+  mini.open(file.id);
+  await mount({ rooms }); await settle(12);
+  expect(pane()?.querySelector("h3")?.textContent).toBe("Agenda.md");
+  expect(mini.last()).toEqual({ key: file.id, title: "Agenda.md" });
+  await close();
+
+  const gone = newToken();
+  await mini.go(gone);
+  expect(pane()?.textContent).toContain("This file is no longer shared with Acme");
+  expect(mini.last()).toBeNull();
+  // Where the list is open already, the next one shows in it.
+  await mini.go(file.id);
+  expect(pane()?.querySelector("h3")?.textContent).toBe("Agenda.md");
+});
+
+it("opens nothing for a key that is no share, with the switch off, or alone", async () => {
+  const mini = shell();
+  await mount();
+  for (const key of ["Plan.md", "../../etc/passwd", "docs/Notes.txt", "x".repeat(24).toUpperCase(), "__proto__"]) {
+    await mini.go(key);
+    expect(sheet()).toBeNull();
+    expect(sdk.toast).toHaveBeenLastCalledWith("That link doesn't lead to a shared file.");
+  }
+  await act(() => amy.setScope({ kind: "personal", key: "personal:ws1", self: undefined })); await settle();
+  await mini.go(newToken());
+  expect(sheet()).toBeNull();
+  expect(sdk.toast).toHaveBeenLastCalledWith("Shared files needs a team workspace. This one is only yours.");
+  await act(() => render(null, root));
+  await mount({ on: false });
+  await mini.go(newToken());
+  expect(sdk.toast).toHaveBeenLastCalledWith("Shared files is off. Turn it on in Settings › Labs.");
+  expect(server.opened).toEqual([]);
+  expect(mini.shows().filter(Boolean)).toEqual([]);
+});
+
+it("finds a teammate's file that came just ahead of the switch into its workspace", async () => {
+  const mini = shell();
+  await mount();
+  const file = await bens("Agenda.md", "# Agenda");
+  const id = newToken();
+  server.put("ws2", SHELF_ROOM, id, { ...file, id, name: "Birch plan.md" }, BEN.id);
+  await mini.go(id);
+  expect(pane()?.textContent).toContain("no longer shared with Acme");
+  await toBirch();
+  expect(pane()?.querySelector("h3")?.textContent).toBe("Birch plan.md");
+  expect(mini.last()).toEqual({ key: id, title: "Birch plan.md" });
+});
+
+it("keeps a half done share, and opens the teammate's file after it", async () => {
+  const mini = shell();
+  await mount();
+  const file = await bens("Agenda.md", "# Agenda");
+  await openShare("Plan.md");
+  await type(share()?.querySelector("input") ?? null, "Is Tuesday right?");
+  await mini.go(file.id);
+  expect(share()?.querySelector("input")?.value).toBe("Is Tuesday right?");
+  expect(sdk.toast).toHaveBeenLastCalledWith("Finish or close this first. The shared file opens after that.");
+  await press(button(share(), "Cancel")); await settle(12);
+  expect(pane()?.querySelector("h3")?.textContent).toBe("Agenda.md");
+});
+
+it("says offline that a teammate's file waits, and shows it once it can", async () => {
+  const mini = shell();
+  await mount();
+  await act(() => amy.setOnline(false)); await settle();
+  const file = await bens("Agenda.md", "# Agenda");
+  await mini.go(file.id);
+  expect(pane()?.textContent).toContain("This file isn't on your list yet. It opens here when you are back online.");
+  await act(() => amy.setOnline(true)); await settle(12);
+  expect(pane()?.querySelector("h3")?.textContent).toBe("Agenda.md");
+});
+
+it("sends new words to Mini's discussion, with its count, and keeps the earlier comments to read", async () => {
+  const mini = shell();
+  await mount();
+  const file = await bens("Agenda.md", "# Agenda");
+  await openShelf(); await pick("Agenda.md");
+  expect(pane()?.querySelector(".shelf-talk")).toBeNull();
+  await press([...(pane()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.textContent === "Discuss"));
+  expect(mini.asked()).toEqual(["discuss"]);
+  await act(() => mini.info({ key: file.id, comments: 3, unread: 1 }));
+  const discuss = [...(pane()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.textContent?.startsWith("Discuss"));
+  expect(discuss?.textContent).toBe("Discuss · 3, 1 new");
+  expect(discuss?.getAttribute("aria-label")).toBe("Discuss Agenda.md, 3 comments, 1 new");
+
+  const id = newToken(), mine = newToken();
+  await act(() => { server.put("ws1", talkRoom(file.id), id, { v: 1, id, text: "From before", by: BEN, at: server.clock }, BEN.id); server.put("ws1", talkRoom(file.id), mine, { v: 1, id: mine, text: "Mine", by: AMY, at: server.clock + 1 }, AMY.id); }); await settle();
+  expect(pane()?.querySelector(".shelf-talk h4")?.textContent).toBe("Earlier comments");
+  expect(pane()?.textContent).toContain("From before");
+  expect(pane()?.querySelector("textarea")).toBeNull();
+  // One's own words can still be taken back.
+  expect(pane()?.querySelectorAll('button[aria-label^="Delete your comment"]')).toHaveLength(1);
+});
+
+it("keeps its own comments where Mini has no discussion, and shows no box before that is clear", async () => {
+  const mini = shell(false);
+  await mount();
+  const file = await bens("Agenda.md", "# Agenda");
+  await openShelf(); await pick("Agenda.md");
+  expect(pane()?.querySelector("textarea")).toBeNull();
+  await vi.waitFor(() => expect(pane()?.querySelector("textarea")).not.toBeNull(), { timeout: 2000 });
+  expect(button(pane(), "Discuss")).toBeNull();
+  await type(pane()?.querySelector("textarea") ?? null, "Half a thought");
+  // Mini has one after all: what was typed is not lost, and is not written here either.
+  await act(() => mini.info({ key: file.id })); await settle();
+  expect(pane()?.querySelector("textarea")).toBeNull();
+  expect(pane()?.textContent).toContain("Half a thought");
+  expect(server.room("ws1", talkRoom(file.id)).size).toBe(0);
+});
+
+it("marks what others shared or updated since the person looked, until it is opened", async () => {
+  await mount();
+  const file = await bens("Agenda.md", "# Agenda"); server.clock += 1;
+  await bens("Other.md", "x");
+  await settle();
+  expect(moreSays()).toBe("2 new shared files");
+  expect(root.querySelector(".more-news > i")).not.toBeNull();
+  await openShelf();
+  expect(marks()).toEqual(["New", "New"]);
+  await pick("Agenda.md");
+  expect(marks()).toEqual(["New"]);
+  await close();
+  // Seeing the list is not opening the file.
+  expect(moreSays()).toBe("1 new shared file");
+  await openShelf(); await pick("Other.md"); await close();
+  expect(moreSays()).toBe("");
+  expect(root.querySelector(".more-news > i")).toBeNull();
+
+  server.clock += 1;
+  await act(async () => { await bens("Agenda.md", "# Agenda 2", { id: file.id, version: 2 }); }); await settle();
+  expect(moreSays()).toBe("1 new shared file");
+  await openShelf();
+  expect(marks()).toEqual(["Updated"]);
+  await pick("Agenda.md");
+  expect(marks()).toEqual([]);
+  // An update that arrives while it is open and on screen has been looked at.
+  await act(async () => { await bens("Agenda.md", "# Agenda 3", { id: file.id, version: 3 }); }); await settle(12);
+  expect(sheet()?.querySelector('[role="status"]')?.textContent).toBe("Ben updated Agenda.md");
+  expect(marks()).toEqual([]);
+  // Nothing of it leaves this device.
+  expect(server.names().filter((n) => !n.startsWith("shelf-copy-"))).toEqual([SHELF_ROOM]);
+});
+
+it("does not count as looked at what arrives while the page is hidden", async () => {
+  const state = vi.spyOn(document, "visibilityState", "get");
+  try {
+    await mount();
+    const file = await bens("Agenda.md", "# Agenda");
+    await openShelf(); await pick("Agenda.md");
+    expect(marks()).toEqual([]);
+    state.mockReturnValue("hidden");
+    await act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    await act(async () => { await bens("Agenda.md", "# Agenda 2", { id: file.id, version: 2 }); }); await settle(12);
+    expect(marks()).toEqual(["Updated"]);
+    state.mockReturnValue("visible");
+    await act(() => { document.dispatchEvent(new Event("visibilitychange")); }); await settle();
+    expect(marks()).toEqual([]);
+  } finally { state.mockRestore(); }
+});
+
+it("clears every file mark with one press once there are more than three, and keeps it for the next time and place", async () => {
+  await mount();
+  for (let i = 1; i <= 3; i++) await bens(`Report ${i}.txt`, "x");
+  await openShelf();
+  expect(button(sheet(), "Mark all as seen")).toBeNull();
+  await act(async () => { await bens("Report 4.txt", "x"); }); await settle();
+  expect(marks()).toHaveLength(4);
+  await press(button(sheet(), "Mark all as seen")); await settle();
+  expect(marks()).toEqual([]);
+  expect(button(sheet(), "Mark all as seen")).toBeNull();
+  expect(sheet()?.contains(document.activeElement)).toBe(true);
+  expect([...(sheet()?.querySelectorAll('[role="status"]') ?? [])].map((el) => el.textContent)).toContain("All files marked as seen");
+  await close(); await openShelf();
+  expect(marks()).toEqual([]);
+  await close(); await toBirch();
+  // Another workspace has its own.
+  await act(async () => { const file = await bens("Report 5.txt", "x"); server.put("ws2", SHELF_ROOM, file.id, file, BEN.id); }); await settle();
+  expect(moreSays()).toBe("1 new shared file");
+});
+
+it("marks a new request until it was on screen, and never the person's own", async () => {
+  await mount();
+  asks("The March budget"); asks("My own", { by: AMY });
+  await settle();
+  expect(moreSays()).toBe("1 new request for a file");
+  await openShelf();
+  expect([...(needed()?.querySelectorAll(".shelf-mark") ?? [])].map((el) => el.textContent)).toEqual(["New"]);
+  await close();
+  expect(moreSays()).toBe("");
+  await openShelf();
+  expect(needed()?.querySelector(".shelf-mark")).toBeNull();
+});
+
+// ------------------------------------------------------------------ what changed
+
+/** Ben updates what he shared, as his own Mini would: the bytes, what he says about it, then the list. */
+async function bensNext(file: SharedFile, words: string, note?: string, { by = BEN.id, told = true, versions = [] as Version[] } = {}): Promise<SharedFile> {
+  const bytes = new TextEncoder().encode(words);
+  const next: SharedFile = { ...file, copy: newToken(), version: file.version + 1, size: bytes.length, pieces: piecesFor(bytes.length), sha256: await sha256(bytes), updatedAt: file.updatedAt + 1000 };
+  const of = (f: SharedFile, said?: string): Version => ({ version: f.version, copy: f.copy, sha256: f.sha256, size: f.size, pieces: f.pieces, at: f.updatedAt, ...(said ? { note: said } : {}) });
+  if (told) server.put("ws1", VERSIONS_ROOM, file.id, { v: 1, id: file.id, by: BEN, at: server.clock, versions: versions.length ? versions : [of(next, note), of(file)] }, by);
+  splitPieces(bytes).forEach((d, i) => { server.put("ws1", copyRoom(next.copy), pieceId(i), { d }, BEN.id); });
+  server.put("ws1", SHELF_ROOM, file.id, next, BEN.id);
+  return next;
+}
+const lines = (scope: ParentNode | null, side: "left" | "right") => [...(scope?.querySelectorAll(`.differs .cmp-t.${side}`) ?? [])].map((el) => el.lastChild?.parentElement?.textContent ?? "");
+const review = () => [...document.body.querySelectorAll<HTMLElement>(".mini-dialog")].at(-1) ?? null;
+const V1 = "Monday\nTuesday\n", V2 = "Monday\nWednesday\n";
+
+it("says what changed beside the version and in the list, and shows it against the version before", async () => {
+  await mount();
+  const file = await bens("Agenda.md", V1, { why: "For Monday" });
+  expect(server.opened).not.toContain(VERSIONS_ROOM);
+  await openShelf(); await pick("Agenda.md");
+  expect(button(pane(), "See what changed")).toBeNull();
+  expect(pane()?.querySelector(".shelf-version")).toBeNull();
+  await act(async () => { await bensNext(file, V2, "New <b>day</b>"); }); await settle(12);
+  expect(pane()?.querySelector(".shelf-version")?.textContent).toContain("Version 2: New <b>day</b>");
+  expect(sheet()?.querySelector(".shelf-row .shelf-why")?.textContent).toBe("Changed: New <b>day</b>");
+  await press(button(pane(), "See what changed")); await settle(12);
+  expect(pane()?.querySelector(".cmp-cards")?.textContent).toMatch(/Version 1.*Version 2/);
+  expect(pane()?.querySelector(".shelf-answer")?.textContent).toBe("1 place differs");
+  expect(lines(pane(), "left").join()).toContain("Tuesday");
+  expect(lines(pane(), "right").join()).toContain("Wednesday");
+  await press(button(pane(), "Show the file")); await settle();
+  expect(pane()?.querySelector(".cmp-text")).toBeNull();
+  expect(pane()?.textContent).toContain("Wednesday");
+});
+
+it("puts the new version in the saved copy when that is as it was saved, and takes it back with Undo", async () => {
+  await mount();
+  const file = await bens("Agenda.md", V1);
+  await openShelf(); await pick("Agenda.md");
+  await press(button(pane(), "Save a copy")); await settle(12);
+  expect(button(pane(), "Update my copy")).toBeNull();
+  // Moved in Files since: the note follows it.
+  const { default: worker } = await import("../src/worker");
+  await worker["files.rename.v1"]({ path: "Agenda.md", name: "Mine.md" }, disk.fake.ctx);
+  await act(async () => { await bensNext(file, V2); }); await settle(12);
+  expect(pane()?.textContent).toContain("Updated since you saved a copy");
+  await press(button(pane(), "See what changed")); await settle(12);
+  expect(pane()?.querySelector(".cmp-cards")?.textContent).toMatch(/Your copy.*Version 2/);
+  await press(button(pane(), "Compare with version 1 instead")); await settle(12);
+  expect(pane()?.querySelector(".cmp-cards")?.textContent).toMatch(/Version 1.*Version 2/);
+
+  await press(button(pane(), "Update my copy")); await settle(16);
+  expect(disk.fake.files.get("Mine.md")?.content).toBe(V2);
+  expect(disk.fake.files.has("Agenda.md")).toBe(false);
+  expect(pane()?.textContent).toContain("Your copy Mine.md is now version 2.");
+  expect(pane()?.textContent).not.toContain("Updated since you saved a copy");
+  expect(button(pane(), "Update my copy")).toBeNull();
+  await press(button(pane(), "Undo")); await settle(16);
+  expect(disk.fake.files.get("Mine.md")?.content).toBe(V1);
+  expect(pane()?.textContent).toContain("Updated since you saved a copy");
+  expect(button(pane(), "Update my copy")).not.toBeNull();
+
+  // Changed after the replacing: Undo leaves it alone.
+  await press(button(pane(), "Update my copy")); await settle(16);
+  disk.fake.files.set("Mine.md", { content: "my words", kind: "file", mtime: 5 });
+  await press(button(pane(), "Undo")); await settle(12);
+  expect(pane()?.textContent).toContain("Your copy changed since, so it stays as it is now.");
+  expect(disk.fake.files.get("Mine.md")?.content).toBe("my words");
+});
+
+it("never writes over a copy the person changed: both are kept, and the difference is one press away", async () => {
+  await mount();
+  const file = await bens("Agenda.md", V1);
+  await openShelf(); await pick("Agenda.md");
+  await press(button(pane(), "Save a copy")); await settle(12);
+  disk.fake.files.set("Agenda.md", { content: `${V1}Mine\n`, kind: "file", mtime: 777 });
+  await act(async () => { await bensNext(file, V2); }); await settle(12);
+  await press(button(pane(), "Update my copy")); await settle(16);
+  expect(disk.fake.files.get("Agenda.md")?.content).toBe(`${V1}Mine\n`);
+  expect(pane()?.textContent).toContain("You changed Agenda.md since you saved it, so nothing was replaced.");
+  await press(button(pane(), "See what changed")); await settle(12);
+  expect(lines(pane(), "left").join()).toContain("Mine");
+  await press(button(pane(), "Keep both")); await settle(16);
+  expect(disk.fake.files.get("Agenda 2.md")?.content).toBe(V2);
+  expect(disk.fake.files.get("Agenda.md")?.content).toBe(`${V1}Mine\n`);
+  expect(pane()?.textContent).toContain("The new version is saved beside your copy as Agenda 2.md.");
+  expect(button(pane(), "Update my copy")).toBeNull();
+});
+
+it("says where a saved copy was when it is gone, and offers Save a copy", async () => {
+  await mount();
+  const file = await bens("Agenda.md", V1);
+  await openShelf(); await pick("Agenda.md");
+  await press(button(pane(), "Save a copy")); await settle(12);
+  disk.fake.files.delete("Agenda.md");
+  await act(async () => { await bensNext(file, V2, undefined, { told: false }); }); await settle(12);
+  expect(pane()?.textContent).toContain("Your copy is no longer at Agenda.md. To have the new version, save a copy.");
+  expect(button(pane(), "Update my copy")).toBeNull();
+  expect(button(pane(), "See what changed")).toBeNull();
+  await press(button(pane(), "Save a copy")); await settle(12);
+  expect(disk.fake.files.get("Agenda.md")?.content).toBe(V2);
+  expect(pane()?.textContent).not.toContain("no longer at");
+});
+
+it("lets someone who can only look see the version before and save it, and only the sharer bring it back", async () => {
+  await mount({ scope: { role: "viewer", capabilities: { canRead: true, canWrite: false, canArrange: false } } });
+  const file = await bens("Agenda.md", V1);
+  await bensNext(file, V2, "New day");
+  await openShelf(); await pick("Agenda.md"); await settle();
+  await press(button(pane(), "Look at version 1")); await settle(12);
+  expect(pane()?.textContent).toContain("You're looking at version 1");
+  expect(pane()?.querySelector(".shelf-inside")?.textContent).toContain("Tuesday");
+  expect(button(pane(), "Bring it back…")).toBeNull();
+  await press(button(pane(), "Save this version")); await settle(12);
+  expect(disk.fake.files.get("Agenda.md")?.content).toBe(V1);
+  // An old version is not "my copy", so nothing asks to update it.
+  expect(button(pane(), "Update my copy")).toBeNull();
+  await press(button(pane(), "Show version 2")); await settle();
+  expect(pane()?.querySelector(".shelf-inside")?.textContent).toContain("Wednesday");
+});
+
+it("shows the sharer what differs before it goes, keeps what was written on Cancel, and brings the version before back", async () => {
+  await mount();
+  await press(row("docs")); await settle();
+  await press(row("Notes.txt")); await settle(); await openMore(root, "file"); await press(menuItem("Share with Acme…")); await settle();
+  await press(button(share(), "Share file")); await settle(20);
+  disk.fake.files.set("docs/Notes.txt", { content: "one\n2\n", kind: "file", mtime: 900 });
+  await openShelf(); await pick("Notes.txt"); await settle();
+  const before = everything();
+  await press(button(pane(), "Update shared copy…")); await settle(12);
+  await type(review()?.querySelector("input") ?? null, "Two is a number");
+  await press(button(review(), "Cancel")); await settle();
+  expect(everything()).toBe(before);
+  await press(button(pane(), "Update shared copy…")); await settle(12);
+  expect(review()?.querySelector("input")?.value).toBe("Two is a number");
+  // Saved again while the dialog is open: what was on screen is what goes.
+  disk.fake.files.set("docs/Notes.txt", { content: "one\n2\nsecret\n", kind: "file", mtime: 950 });
+  await press(button(review(), "Update shared copy")); await settle(24);
+  expect(pane()?.querySelector(".shelf-version")?.textContent).toContain("Version 2: Two is a number");
+  expect(everything()).not.toContain(btoa("one\n2\nsecret\n"));
+
+  await press(button(pane(), "Look at version 1")); await settle(12);
+  await press(button(pane(), "Bring it back…")); await settle(12);
+  expect(review()?.textContent).toContain("Bring back version 1?");
+  expect(review()?.querySelector("input")?.value).toBe("Brought back version 1");
+  await press(button(review(), "Bring it back")); await settle(24);
+  expect(pane()?.textContent).toContain("Version 1 is back, as version 3.");
+  expect(pane()?.querySelector(".shelf-inside")?.textContent).toContain("two");
+  expect(disk.fake.files.get("docs/Notes.txt")?.content).toBe("one\n2\nsecret\n");
+  expect([...server.room("ws1", SHELF_ROOM).values()].map((e) => (e.value as SharedFile).version)).toEqual([3]);
+});
+
+it("ignores what someone else says about Ben's file, and what an older Files left out", async () => {
+  await mount();
+  const file = await bens("Agenda.md", V1);
+  const next = await bensNext(file, V2, "Forged", { by: "u-mallory" });
+  await openShelf(); await pick("Agenda.md"); await settle();
+  expect(sheet()?.textContent).not.toContain("Forged");
+  expect(button(pane(), "See what changed")).toBeNull();
+  await act(async () => { await bensNext(next, "Friday\n", undefined, { told: false }); }); await settle(12);
+  expect(pane()?.textContent).toContain("Friday");
+  expect(pane()?.querySelector(".shelf-version")).toBeNull();
+});
+
+it("says offline that the version before needs a connection, and holds an update back", async () => {
+  await mount();
+  const file = await bens("Agenda.md", V1);
+  await bensNext(file, V2, "New day");
+  await openShelf(); await pick("Agenda.md"); await settle();
+  await act(() => amy.setOnline(false)); await settle();
+  expect(pane()?.textContent).toContain("New day");
+  server.rooms.delete(`ws1/${copyRoom(file.copy)}`);
+  await press(button(pane(), "See what changed")); await settle(12);
+  expect(pane()?.textContent).toContain("This can't be compared");
+  expect(pane()?.textContent).toContain("You are offline.");
+  // The room of versions goes with the workspace like the list.
+  await act(() => { sdk.context = { workspace: "other" }; amy.setScope({ key: "ws2", label: { workspace: "Birch" } }); for (const fn of sdk.listeners.get("context") ?? []) fn(sdk.context); }); await settle(12);
+  expect(sheet()).toBeNull();
+  expect([...amy.open].filter((r) => r.scope.key !== "ws2")).toEqual([]);
 });

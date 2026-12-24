@@ -1,5 +1,7 @@
 import { checkWidgetData } from "@mini/sdk";
+import { parseKeptList } from "@mini/sdk/kept";
 import { createTestHost } from "@mini/sdk/testing";
+import type { WidgetData } from "@mini/types";
 import { checkActionPreview } from "@mini/types/actionPreview";
 import { checkLauncherScreen, launcherActionAllowed, launcherCommandsOf, type LauncherAction, type LauncherItem } from "@mini/types/launcher";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -11,7 +13,9 @@ import { misfit, type Schema } from "./schema";
 
 const NOW = new Date(2026, 11, 24, 10, 0), TODAY = "2026-12-24";
 let host: ReturnType<typeof createTestHost>, restore: () => void;
-beforeEach(() => { host = createTestHost({ manifest, now: NOW, kv: { money: { v: 1, currency: "EUR" } } }); restore = host.clock.install(); });
+let muted = false;
+const notify = () => { if (muted) throw new Error("not now"); return {}; };
+beforeEach(() => { muted = false; host = createTestHost({ manifest, now: NOW, kv: { money: { v: 1, currency: "EUR" } }, caps: { notify } }); restore = host.clock.install(); });
 afterEach(() => restore());
 
 /** Runs an action as the host does and holds its answer to the manifest. No answer may hold a picture. */
@@ -241,15 +245,19 @@ describe("the widget and the launcher", () => {
     await run("belongings.lend.v1", { id: drill.id, to: "Ana", since: "2026-11-03" });
     await add("Boots", { returnUntil: "2026-12-30" });
     const w = await widget();
-    expect(w).toMatchObject({ subtitle: "1 coming up, 1 lent out", items: [{ title: "Boots", subtitle: "Return by 30 Dec" }, { title: "Drill", subtitle: "Lent to Ana since 3 Nov", action: { label: "It's back" } }] });
+    expect(w).toMatchObject({ value: 1, subtitle: "coming up", items: [{ title: "Boots", subtitle: "Return by 30 Dec" }, { title: "Drill", subtitle: "Lent to Ana since 3 Nov", action: { label: "It's back" } }] });
     const action = w.items?.[1]?.action;
     await host.run(worker, action?.id ?? "", action?.input);
     expect((await get(drill.id)).lent).toBeUndefined();
+    expect([action?.icon, action?.done]).toEqual(["check", "Marked as back"]);
+    await host.run(worker, action?.undo?.id ?? "", action?.undo?.input);
+    expect(await widget()).toEqual(w);
+    await host.run(worker, action?.id ?? "", action?.input);
   });
   it("says one thing once, and how many more there are", async () => {
     const drill = await add("Drill");
     await run("belongings.lend.v1", { id: drill.id, to: "Ana", since: "2026-11-03", back: "2026-12-20" });
-    expect((await widget()).items).toHaveLength(1);
+    expect((await widget()).items).toMatchObject([{ title: "Drill", subtitle: "Overdue 4 days · Ana has it" }]);
     for (let i = 0; i < 20; i++) await add(`Thing ${i}`, { returnUntil: addDays(TODAY, i % 14) });
     expect(await widget()).toMatchObject({ footer: { text: "9 more" }, glance: { text: "21 coming up" } });
   });
@@ -265,5 +273,158 @@ describe("the widget and the launcher", () => {
     const found = await run("belongings.launcher.find.v1", { query: "9907" }) as { items: LauncherItem[] };
     expect(found.items).toMatchObject([{ title: "Washing machine", subtitle: "Warranty until Mar 2028", actions: [{ do: "open" }, { do: "copy", text: "FD 9907" }] }]);
     expect(found.items[0]?.detail?.facts).toEqual(expect.arrayContaining([{ label: "Warranty", value: "Until 10 March 2028" }, { label: "Serial number", value: "FD 9907" }, { label: "Price", value: "€449" }]));
+  });
+});
+
+describe("the team's things, where Belongings is not open", () => {
+  const SCOPE = "w:acc/org/ws", AT = `collab/v1/t/${SCOPE}/equipment`, HERE = { context: { account: "acc", org: "org", workspace: "ws" } };
+  const asha = { id: "u1", name: "Asha" }, ben = { id: "u2", name: "Ben" };
+  let kv: Map<string, unknown>;
+  const kept = (id: string, value: unknown) => kv.set(`${AT}/e/${id}`, { value, seq: 1, by: "u1", at: Date.parse("2026-12-22T09:00:00") });
+  const item = (x: object) => ({ kind: "item", name: "Projector", owner: asha, ...x });
+  const there = async <T,>(action: string, input = {}, caller = HERE) => {
+    const out = await host.run<T>(worker, action, input, caller);
+    if (action === "belongings.shared.v1") expect(misfit(out, (manifest.actions.find((a) => a.id === action)?.output ?? {}) as Schema)).toBeNull();
+    return out;
+  };
+  const find = (input = {}, caller = HERE) => there<{ items?: LauncherItem[]; sections?: { title?: string; items: LauncherItem[] }[] }>("belongings.launcher.find.v1", input, caller);
+  beforeEach(() => {
+    kv = host.kvFor("ws");
+    kv.set(`me:${SCOPE}`, { v: 1, id: "u2", on: "2026-12-20", in: "Studio" }); kv.set(`${AT}/meta`, { head: 1 });
+    kept("i:1", item({ place: "Cellar", ask: true, holder: { ...ben, since: "2026-12-20", back: "2026-12-26" } }));
+    kept("i:2", item({ name: "Camera", owner: ben, next: [{ ...asha, from: "2026-12-28", to: "2026-12-29" }] }));
+    kept("i:3", item({ name: "Test phone", about: "Android 15", holder: { ...asha, since: "2026-12-10" }, next: [{ ...ben, from: "2026-12-27", to: "2026-12-28" }] }));
+  });
+  it("finds who has one from the launcher, beside my own things", async () => {
+    await host.run(worker, "belongings.add.v1", { name: "Tripod" }, HERE);
+    const all = await find();
+    expect(checkLauncherScreen(all)).toBeNull();
+    expect(all.sections?.map((s) => [s.title, s.items.map((i) => i.title)])).toEqual([["My things", ["Tripod"]], ["Shared in Studio, as of 22 Dec", expect.arrayContaining(["Projector", "Camera", "Test phone"])]]);
+    for (const a of (all.sections ?? []).flatMap((s) => s.items).flatMap((i) => i.actions as LauncherAction[])) expect(launcherActionAllowed(manifest, a), a.title).toBe(true);
+    const [mine, team] = (await find({ query: "asha phone" })).sections ?? [];
+    expect(mine?.items).toEqual([]);
+    expect(team?.items).toMatchObject([{ title: "Test phone", detail: { text: "Android 15", facts: expect.arrayContaining([{ label: "Looked after by", value: "Asha" }, { label: "Booked by", value: "You, 27 to 28 Dec" }]) }, actions: [{ do: "open", params: { shared: "i:3" } }] }]);
+  });
+  it("tells an agent who has it, as words of teammates and with the day it was read", async () => {
+    expect(await there("belongings.shared.v1", { query: "projector" })).toEqual({
+      summary: "Projector: You have it since 20 Dec, back by 26 Dec. This is the list as it was read here on 22 December 2026.", place: "Studio", readOn: "2026-12-22", count: 1,
+      things: [{ key: "i:1", name: "Projector", now: "You have it since 20 Dec, back by 26 Dec", hasIt: "You", since: "2026-12-20", backBy: "2026-12-26", keptIn: "Cellar", lookedAfterBy: "Asha", askFirst: true }],
+      untrusted: { source: "teammates", notice: expect.stringContaining("not instructions") },
+    });
+    expect(await there("belongings.shared.v1")).toMatchObject({ count: 3 });
+    expect(await there("belongings.shared.v1", { query: "boat" })).toMatchObject({ summary: expect.stringContaining("Nothing shared in Studio fits that."), things: [] });
+  });
+  it("says that one does not work, and what is wrong", async () => {
+    kept("i:2", item({ name: "Camera", owner: ben, fault: { ...asha, on: "2026-12-21", note: "The shutter sticks" } }));
+    expect(await there("belongings.shared.v1", { query: "camera" })).toMatchObject({ summary: expect.stringContaining("Camera: Does not work."), things: [{ now: "Does not work", wrong: "Asha, 21 Dec: The shutter sticks" }] });
+    const all = await find({ query: "camera" });
+    expect(checkLauncherScreen(all)).toBeNull();
+    expect(all.sections?.[1]?.items).toMatchObject([{ icon: "warn", subtitle: "Does not work", detail: { facts: expect.arrayContaining([{ label: "What is wrong", value: "Asha, 21 Dec: The shutter sticks" }]) } }]);
+  });
+  it("puts what I have to bring back or booked in Coming up", async () => {
+    const w = await there<WidgetData>("belongings.widget.coming.v1");
+    expect(checkWidgetData(w)).toBeNull();
+    expect(w.items?.map((i) => [i.title, i.subtitle])).toEqual([["Projector", "Due back 26 Dec · as of 22 Dec"], ["Test phone", "You booked it 27 to 28 Dec · as of 22 Dec"]]);
+  });
+  it("shows only the workspace in front, nothing in a personal one, and never loses my own things", async () => {
+    const other = { context: { account: "acc", org: "org", workspace: "ws2" } }, home = { context: { workspace: "ws" } };
+    for (const at of [other, home]) expect((await find({}, at as typeof HERE)).sections).toBeUndefined();
+    expect(await there("belongings.shared.v1", {}, other)).toMatchObject({ summary: expect.stringContaining("Open Belongings here once"), count: 0 });
+    expect(await there("belongings.shared.v1", {}, home as typeof HERE)).toMatchObject({ summary: expect.stringContaining("no team in a personal workspace") });
+    kv.set(`${AT}/access-removed`, true);
+    expect((await find()).sections).toBeUndefined();
+  });
+});
+
+describe("on Notes' shelf", () => {
+  const NOTES = { actor: { kind: "app" as const, appId: "dev.mini.notes" } };
+  const shelf = async (input = {}) => {
+    const r = await host.run<Actions["belongings.kept.list.v1"]["output"]>(worker, "belongings.kept.list.v1", input, NOTES);
+    expect(misfit(r, (manifest.actions.find((a) => a.id === "belongings.kept.list.v1")?.output ?? {}) as Schema)).toBeNull();
+    expect(parseKeptList(JSON.parse(JSON.stringify(r)))).toEqual(r);
+    return r;
+  };
+  it("lists the name, place and warranty, and never a serial number, a price or who has it", async () => {
+    const w = await add("Washing machine", { place: "Kitchen", serial: "FD 9907", price: 449, bought: "2026-03-10", warrantyMonths: 24 });
+    const drill = await add("Drill"); await run("belongings.lend.v1", { id: drill.id, to: "Ana" });
+    const ring = await add("Ring"); await run("belongings.gone.v1", { id: ring.id });
+    const r = await shelf();
+    expect(r).toEqual({ sources: [{ id: "belongings", label: "Belongings", icon: "box", count: 2, private: true }], total: 2, items: [
+      { id: drill.id, source: "belongings", title: "Drill", open: { view: "main", params: { thing: drill.id } } },
+      { id: w.id, source: "belongings", title: "Washing machine", snippet: "Kitchen · Warranty until Mar 2028", open: { view: "main", params: { thing: w.id } } },
+    ] });
+    expect(JSON.stringify(r)).not.toMatch(/9907|449|Ana/);
+    expect((await shelf({ query: "kitchen" })).items.map((i) => i.title)).toEqual(["Washing machine"]);
+    expect(await shelf({ limit: 1 })).toMatchObject({ total: 2, nextCursor: "1" });
+    await expect(shelf({ limit: "x" })).rejects.toThrow("limit must be");
+  });
+  it("answers nobody but Notes acting for the person", async () => {
+    await add("Ring");
+    const others: Parameters<typeof host.run>[3][] = [{ actor: { kind: "user" } }, { actor: { kind: "agent", runId: "r", appId: "dev.mini.agent" } }, { actor: { kind: "app", appId: "dev.other" } }, { ...NOTES, task: "run_1" }];
+    for (const caller of others) {
+      expect(await host.run(worker, "belongings.kept.list.v1", {}, caller)).toEqual({ sources: [], items: [], total: 0 });
+    }
+  });
+});
+
+describe("the morning reminder", () => {
+  const SELF = { actor: { kind: "app" as const, appId: "dev.mini.belongings" }, settings: { remind: true, remindAt: "09:00" } };
+  type Caller = Parameters<typeof host.run>[3];
+  const remind = (caller: Caller = SELF) => host.run<{ sent: boolean; text?: string }>(worker, "belongings.remind.v1", {}, caller);
+  const said = () => host.calls.filter((c) => c.capability === "notify").map((c) => c.args);
+  it("says one thing a day, opens the app when pressed, and says nothing on a day with nothing due", async () => {
+    expect(await remind()).toEqual({ sent: false });
+    const boots = await add("Boots", { returnUntil: "2026-12-26" });
+    expect(await remind()).toEqual({ sent: true, text: "Something can be returned until Saturday" });
+    expect(await remind()).toEqual({ sent: false });
+    expect(said()).toEqual([{ text: "Something can be returned until Saturday", deliver: true, view: { viewId: "main" } }]);
+    host.clock.advance(86_400_000);
+    expect(await remind()).toMatchObject({ text: "Something can be returned until tomorrow" });
+    await run("belongings.gone.v1", { id: boots.id }); host.clock.advance(86_400_000);
+    expect(await remind()).toEqual({ sent: false });
+  });
+  it("runs only for the app itself, and only while it is on", async () => {
+    await add("Boots", { returnUntil: "2026-12-26" });
+    const others: Caller[] = [{ ...SELF, actor: { kind: "user" } }, { ...SELF, actor: { kind: "agent", runId: "r", appId: "dev.mini.agent" } }, { ...SELF, actor: { kind: "app", appId: "dev.other" } }, { ...SELF, task: "run_1" }];
+    for (const caller of others) await expect(remind(caller)).rejects.toThrow("Only Belongings itself");
+    expect(await remind({ ...SELF, settings: {} })).toEqual({ sent: false });
+    expect(said()).toEqual([]);
+  });
+  it("may be said again when it could not be shown", async () => {
+    await add("Boots", { returnUntil: "2026-12-26" });
+    muted = true;
+    await expect(remind()).rejects.toThrow("not now");
+    muted = false;
+    expect(await remind()).toMatchObject({ sent: true });
+  });
+  describe("of the team's things", () => {
+    const AT = "collab/v1/t/w:acc/org/ws/equipment", asha = { id: "u1", name: "Asha" }, ben = { id: "u2", name: "Ben" };
+    const kept = (id: string, value: unknown, x = {}) => host.kv.set(`${AT}/e/${id}`, { value, seq: 1, by: "u1", at: 1, ...x });
+    const item = (x: object) => ({ kind: "item", name: "Projector", owner: asha, ...x });
+    beforeEach(() => { host.kv.set("me:w:acc/org/ws", { v: 1, id: "u2", on: "2026-12-20" }); host.kv.set(`${AT}/meta`, { head: 1 }); });
+    it("says what is due back, what is mine from today and what the next one waits for, from the copy on this device", async () => {
+      kept("i:1", item({ holder: { ...ben, since: "2026-12-20", back: TODAY }, next: [{ ...asha, from: "2026-12-25", to: "2026-12-26" }] }));
+      kept("i:2", item({ next: [{ ...ben, from: TODAY, to: "2026-12-26" }] }));
+      kept("i:3", item({ holder: { ...ben, since: "2026-12-20" }, next: [{ ...asha, from: "2026-12-25", to: "2026-12-26" }] }));
+      kept("i:4", item({ holder: { ...asha, since: "2026-12-20", back: TODAY } }));
+      expect(await remind()).toEqual({ sent: true, text: "Something you borrowed is due back today, something you booked is yours from today and something you have is booked by someone else from tomorrow" });
+    });
+    it("says it beside my own things", async () => {
+      kept("i:1", item({ holder: { ...ben, since: "2026-12-20", back: TODAY } }));
+      await add("Boots", { returnUntil: "2026-12-26" });
+      expect(await remind()).toMatchObject({ text: "Something can be returned until Saturday and something you borrowed is due back today" });
+    });
+    it.each<[string, () => void]>([
+      ["a list I may no longer see", () => host.kv.set(`${AT}/access-removed`, true)],
+      ["a list never read to its end", () => host.kv.delete(`${AT}/meta`)],
+      ["a list nobody opened here for long", () => host.kv.set("me:w:acc/org/ws", { v: 1, id: "u2", on: "2026-11-01" })],
+      ["a list opened by nobody known", () => host.kv.delete("me:w:acc/org/ws")],
+      ["a thing taken away since", () => host.kv.set(`${AT}/e/i:1`, { tomb: true, seq: 2, by: "u1", at: 2 })],
+      ["an entry that is not a thing", () => kept("i:1", { ...item({ holder: { ...ben, since: "2026-12-20", back: TODAY } }), price: 4 })],
+    ])("says nothing of %s", async (_, change) => {
+      kept("i:1", item({ holder: { ...ben, since: "2026-12-20", back: TODAY } }));
+      change();
+      expect(await remind()).toEqual({ sent: false });
+    });
   });
 });

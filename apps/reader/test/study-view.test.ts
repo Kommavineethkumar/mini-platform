@@ -3,6 +3,11 @@
 import { describe, expect, it } from "vitest";
 import { chipPlace } from "../src/study/ExcerptChip";
 import { addExcerpt, studyMap, type NewExcerpt, type Study } from "../src/study/model";
+import { locatePassage } from "../src/labs/passage";
+import { pageItemsOf } from "../src/pdf";
+import { rangeBoxes } from "../src/study/readingExcerpt";
+import { bytesModel } from "./pdf-node";
+import { synthPdf } from "./synth-pdf";
 import { excerptLight, handoffId, studyHandoff, studyOn } from "../src/study/useStudy";
 
 const must = <T>(v: T | null | undefined): T => { if (v === null || v === undefined) throw new Error("expected a value"); return v; };
@@ -45,5 +50,27 @@ describe("study view", () => {
     expect(chipPlace({ x: 400, y: 590, top: 20 }, root).y).toBe(560);
     expect(chipPlace({ x: 2, y: 100, top: 80 }, root).x).toBe(8);
     expect(chipPlace({ x: 799, y: 100, top: 80 }, root).x).toBe(680);
+  });
+});
+
+describe("an excerpt made in the reading view", () => {
+  it("is lit where the PDF draws the words, a line at a time, turned pages and parts of a line included", async () => {
+    for (const rotate of [0, 90] as const) {
+      const { doc } = await bytesModel(synthPdf([{ lines: ["Durable queues keep every audit write", "until the batch is flushed. And more."], rotate }]));
+      const page = await doc.getPage(1), content = await page.getTextContent(), items = pageItemsOf(content);
+      const at = (text: string) => rangeBoxes(content, page.getViewport({ scale: 1 }), locatePassage(items, { text }).text);
+      const [first, second] = at("every audit write until the batch is flushed.");
+      const whole = must(at("Durable queues keep every audit write")[0]);
+      expect(at("nowhere to be found in here")).toEqual([]);
+      if (rotate === 0) {
+        // Ends where the whole line ends, and starts partway along it; the next line is under it, from the left.
+        expect(must(first).x).toBeGreaterThan(whole.x + whole.w * 0.3);
+        expect(must(first).x + must(first).w).toBeCloseTo(whole.x + whole.w, 2);
+        expect(must(second).y).toBeGreaterThan(must(first).y);
+        expect(must(second).x).toBeCloseTo(whole.x, 2);
+        expect(whole.h).toBeLessThan(0.03);
+      } else expect(whole.h).toBeGreaterThan(whole.w); // the line runs down a page lying on its side
+      await doc.destroy();
+    }
   });
 });

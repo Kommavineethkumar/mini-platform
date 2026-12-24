@@ -49,6 +49,27 @@ export function step(s: Sitting, answer: Answer, card: Card, ms: number): Sittin
   return { ...s, queue, steps: [...s.steps, { item, before: item.card.plan, after: card.plan, answer, queue: s.queue }] };
 }
 
+/** All cards of a deck once, in the order given: for going through them without changing when they come back. */
+export const beginAll = (items: readonly Item[]): Sitting => ({ queue: [...items], total: items.length, steps: [] });
+
+/** Going through all cards: one that was not known comes again after the others. Its plan stays as it is. */
+export function stepOn(s: Sitting, knew: boolean): Sitting {
+  const [item, ...rest] = s.queue;
+  if (!item) return s;
+  const { plan } = item.card;
+  return { ...s, queue: knew ? rest : [...rest, item], steps: [...s.steps, { item, before: plan, after: plan, answer: knew ? "good" : "again", queue: s.queue }] };
+}
+
+/** Another order each time, so that a card is not known by its place. */
+export function shuffled<T>(list: readonly T[], random: () => number = Math.random): T[] {
+  const out = [...list];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [out[i], out[j]] = [out[j] as T, out[i] as T];
+  }
+  return out;
+}
+
 /** The sitting before its last answer. */
 export function back(s: Sitting): Sitting {
   const last = s.steps[s.steps.length - 1];

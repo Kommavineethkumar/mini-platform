@@ -206,6 +206,8 @@ Before saving a bot edit, replay up to 5 (max 10) saved ledger trigger payloads 
 
 **Blocking check (read from code on 2026-12-11, not yet run as a test).** The sandbox stubs every write: `sandboxPlatform` (`core/bot-test.ts:64-86`) sends any action whose `sideEffect` is not `"none"` to `simulateDryRunTool`, and the loop does the same under `dryRun` (`loop.ts:2521`, `:2598`); memory writes, mail sends and background shells are skipped. **One leak found:** a person's configured hook commands. `loop.ts:967` loads them for every non-sub-agent run, dry or not, and they run through `p.runHookCommand` (`core/hook-config.ts:75`), which `sandboxPlatform` does not override. So a sandbox test today can run a real hook command. Stage 6 starts by closing this (no configured hooks in a dry, ephemeral run) with a failing test first. If it cannot be closed, stages 6 and 6b stop.
 
+Amended 2026-12-24 (stage 6): built as "Check this change" beside Save on Bot Studio's Behaviour and Automation tabs (`2026-12-24-check-a-bot-edit-design.md`). What differs from the above: 5 inputs at most, with no choice of up to 10; an input the change does not touch is not run or paid for; one the edited trigger no longer takes is named with the reason instead of being compared; the bot's chat is taken back to before each input where that can be worked out; a bot with no recorded input uses its Test Bench cases; reports are not stored, for the same reason as in 10b; and a check with an outside agent on either side is refused. The hook leak named above was already closed (`loop.ts` loads no configured hooks in a dry or ephemeral run and `sandboxPlatform` has no `runHookCommand`; `test/sandbox-hooks.test.ts`). One other leak was found and closed: a sub-agent asked to work in its own git worktree made a real one.
+
 ### 10b. Dry-run of a setting change (chats)
 
 Decided by the owner on 2026-12-11 (decision 7). Before changing a chat's model or effort, replay its last 3 prompts (max 5) with the current and the changed setting, and compare.
@@ -226,6 +228,8 @@ Amended 2026-12-23 (stage 6b): built as "Move to another model…" (`2026-12-23-
 
 User-triggered, shows a cost estimate, uses the background model. For a **bot**, the proposal is a find/replace patch on `instructions` (within `BOT_VERSION_FIELDS`), validated locally, tested by dry-run first, and applied through `recordBotVersion` / `restorePatch` (`controllerBots.ts` ~145, ~168) so Restore undoes it. For a **chat**, the result is advice plus a copyable prompt, with no undo claimed (`ReviewCard` `applyReviewFix`, `controller.ts:4054`, is not undoable). Never auto-applies. If the spend switch is off, show the digest preview and offer to turn it on in one click.
 
+Amended 2026-12-24 (stage 7b): built as "What went wrong?" (`2026-12-24-what-went-wrong-design.md`), beside the Noticed line, on a failed run, and on an open Issue for its latest run. What differs: a bot's change is not applied from the sheet; it lands in Bot Studio's unsaved draft, where Save keeps a version (`recordBotVersion`) and Restore undoes it, so the dry run of stage 6 is the person's to run on that draft and is not required first. The answer is kept in memory only, so there is no `diagnosis` record. The digest's answer now also leaves out a sentence that quotes a step's input or output in part. The preview in the sheet holds the bot's instructions and Mini's question (Call 21).
+
 ### 12. The switch set
 
 | Switch | Default | Covers |
@@ -239,6 +243,8 @@ User-triggered, shows a cost estimate, uses the background model. For a **bot**,
 Amended 2026-12-12 (stage 4): this is the fifth switch; Run health off also turns off report_issue for everyone, the "The agent said..." display and the version and cost strip.
 
 Amended 2026-12-12 (stage 5): the settings behind the "Let Mini read finished runs with a cheaper model" row are `backgroundAi` (the switch, off by default), `backgroundModel` (the model id, empty until chosen) and `backgroundDailyBudgetUsd` (a string, `0` meaning off). Stage 5 builds the resolver, the cap, the spend line and the preview, but the switch has no effect until stages 7a/7b add the first background call. A call also needs the person's confirmation of the model with its price (`bg:consent`, written by the Issues tab's consent step: a model typed in Settings is not used until then; Call 16).
+
+Amended 2026-12-24 (stage 7b): the switch now covers one thing, a question the person presses for, and its words say so. The price shown with a model is that question's (`bgDiagnose*`), because it is the only call there is. The sheet writes the same `bg:consent`. A confirmation given so far was for questions a person presses for, so stage 7a, which reads runs unasked, must ask again.
 
 Rule signals are on by default so chat users get them without a Labs flag. The one spend switch is what makes rollback simple: turning it off stops all model calls.
 

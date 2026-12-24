@@ -2,13 +2,12 @@
  "schema": "mini.app/v1",
  "id": "dev.mini.sharedcosts",
  "name": "Shared costs",
- "version": "0.1.0",
+ "version": "0.11.0",
  "publisher": {
   "id": "mini",
   "name": "Mini"
  },
- "description": "Write down who paid what in a group, and see who owes whom with the fewest payments.",
- "audience": "person",
+ "description": "Write down who paid what in a group, and see who owes whom with the fewest payments. Keep a group to yourself, or share it with your workspace.",
  "icon": "icon.svg",
  "category": "productivity",
  "kind": "app",
@@ -32,7 +31,16 @@
  "capabilities": [
   {
    "id": "storage.kv",
-   "reason": "Keep your groups and their costs, on this computer"
+   "reason": "Keep your groups and their costs on this computer. Only a group you share goes to your workspace"
+  },
+  {
+   "id": "actions.invoke",
+   "reason": "Write your share of a cost into Spending when you ask for it",
+   "actions": [
+    "spending.add.v1",
+    "spending.linked.v1",
+    "spending.linked.update.v1"
+   ]
   }
  ],
  "launcher": {
@@ -101,6 +109,7 @@
    "refreshSec": 300,
    "placements": [
     "sidebar",
+    "menubar",
     "dashboard"
    ],
    "privacy": "private",
@@ -110,6 +119,8 @@
    "preview": {
     "kind": "list",
     "title": "Shared costs",
+    "value": 2,
+    "unit": "to settle",
     "glance": {
      "text": "2 to settle",
      "icon": "users"
@@ -196,7 +207,48 @@
         },
         "mine": {
          "type": "string",
-         "description": "The same in words"
+         "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
+        },
+        "intoSpending": {
+         "type": "string",
+         "description": "The person's shares are written into the Spending app, for costs from this day on"
+        },
+        "trip": {
+         "type": "string",
+         "description": "The id of the trip in the Trips app that these costs are for"
+        },
+        "shared": {
+         "type": "object",
+         "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+         "properties": {
+          "with": {
+           "type": "string"
+          },
+          "by": {
+           "type": "string"
+          },
+          "mine": {
+           "type": "boolean",
+           "description": "The person shared it themselves"
+          },
+          "notRead": {
+           "type": "boolean",
+           "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+          }
+         },
+         "required": [
+          "with",
+          "by",
+          "mine"
+         ]
+        },
+        "toConfirm": {
+         "type": "integer",
+         "description": "Payments to the person that they have not confirmed, in a shared group"
+        },
+        "toCheck": {
+         "type": "integer",
+         "description": "Costs the person wrote down or paid that a teammate asks them to check, in a shared group"
         }
        },
        "required": [
@@ -291,7 +343,7 @@
         },
         "me": {
          "type": "boolean",
-         "description": "The person who keeps the group"
+         "description": "The person using Mini here"
         },
         "balance": {
          "type": "number",
@@ -304,6 +356,10 @@
         "entries": {
          "type": "integer",
          "description": "Costs and payments they are in"
+        },
+        "linked": {
+         "type": "boolean",
+         "description": "In a shared group: a teammate said that this is them"
         }
        },
        "required": [
@@ -342,6 +398,39 @@
        ]
       },
       "description": "The fewest payments that make everyone even"
+     },
+     "intoSpending": {
+      "type": "string",
+      "description": "The person's shares are written into the Spending app, for costs from this day on"
+     },
+     "trip": {
+      "type": "string",
+      "description": "The id of the trip in the Trips app that these costs are for"
+     },
+     "shared": {
+      "type": "object",
+      "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+      "properties": {
+       "with": {
+        "type": "string"
+       },
+       "by": {
+        "type": "string"
+       },
+       "mine": {
+        "type": "boolean",
+        "description": "The person shared it themselves"
+       },
+       "notRead": {
+        "type": "boolean",
+        "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+       }
+      },
+      "required": [
+       "with",
+       "by",
+       "mine"
+      ]
      }
     },
     "required": [
@@ -354,6 +443,80 @@
      "costs",
      "people",
      "payments"
+    ]
+   },
+   "sideEffect": "none",
+   "handler": "worker"
+  },
+  {
+   "id": "sharedcosts.owed.v1",
+   "title": "See who owes whom in every group",
+   "description": "The fewest payments that make everyone even, for every group in use at once. Groups where everyone is even are left out. Use this when the person asks who owes whom and names no group.",
+   "input": {
+    "type": "object",
+    "properties": {}
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "groups": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "name": {
+         "type": "string"
+        },
+        "payments": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "from": {
+            "type": "string"
+           },
+           "to": {
+            "type": "string"
+           },
+           "amount": {
+            "type": "number"
+           },
+           "text": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "from",
+           "to",
+           "amount",
+           "text"
+          ]
+         }
+        }
+       },
+       "required": [
+        "id",
+        "name",
+        "payments"
+       ]
+      }
+     },
+     "count": {
+      "type": "integer",
+      "description": "Payments left to settle, in all groups"
+     },
+     "text": {
+      "type": "string",
+      "description": "The same as a list to keep in a note. Empty when everyone is even"
+     }
+    },
+    "required": [
+     "groups",
+     "count",
+     "text"
     ]
    },
    "sideEffect": "none",
@@ -416,7 +579,7 @@
         },
         "me": {
          "type": "boolean",
-         "description": "The person who keeps the group"
+         "description": "The person using Mini here"
         },
         "balance": {
          "type": "number",
@@ -429,6 +592,10 @@
         "entries": {
          "type": "integer",
          "description": "Costs and payments they are in"
+        },
+        "linked": {
+         "type": "boolean",
+         "description": "In a shared group: a teammate said that this is them"
         }
        },
        "required": [
@@ -564,6 +731,60 @@
         },
         "note": {
          "type": "string"
+        },
+        "inSpending": {
+         "type": "boolean",
+         "description": "True when the person's share was written into the Spending app"
+        },
+        "addedBy": {
+         "type": "string",
+         "description": "The teammate who wrote it down, when that was not the person"
+        },
+        "confirmed": {
+         "type": "boolean",
+         "description": "Only in a shared group: whether the teammate who got the payment said that it came. The balances count it either way"
+        },
+        "question": {
+         "type": "object",
+         "description": "Only in a shared group, on a cost: a teammate asked to check it. The balances count the cost either way",
+         "properties": {
+          "by": {
+           "type": "string",
+           "description": "Who asked"
+          },
+          "text": {
+           "type": "string",
+           "description": "What they said, in their own words"
+          },
+          "mine": {
+           "type": "boolean",
+           "description": "The person asked it themselves"
+          },
+          "toMe": {
+           "type": "boolean",
+           "description": "It is open, and the person is the one to answer: they wrote the cost down or paid it"
+          },
+          "kept": {
+           "type": "string",
+           "description": "Who said that the cost is right as it is. Without it, the question is open"
+          },
+          "keptByMe": {
+           "type": "boolean"
+          }
+         },
+         "required": [
+          "by",
+          "mine",
+          "toMe"
+         ]
+        },
+        "monthly": {
+         "type": "boolean",
+         "description": "The cost comes every month"
+        },
+        "next": {
+         "type": "string",
+         "description": "For the last one so far of a cost that comes every month: the day the next one comes. From that day on sharedcosts.cost.again.v1 adds it"
         }
        },
        "required": [
@@ -586,6 +807,39 @@
       "type": [
        "string",
        "null"
+      ]
+     },
+     "intoSpending": {
+      "type": "string",
+      "description": "The person's shares are written into the Spending app, for costs from this day on"
+     },
+     "trip": {
+      "type": "string",
+      "description": "The id of the trip in the Trips app that these costs are for"
+     },
+     "shared": {
+      "type": "object",
+      "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+      "properties": {
+       "with": {
+        "type": "string"
+       },
+       "by": {
+        "type": "string"
+       },
+       "mine": {
+        "type": "boolean",
+        "description": "The person shared it themselves"
+       },
+       "notRead": {
+        "type": "boolean",
+        "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+       }
+      },
+      "required": [
+       "with",
+       "by",
+       "mine"
       ]
      }
     },
@@ -771,7 +1025,7 @@
   {
    "id": "sharedcosts.cost.add.v1",
    "title": "Add a cost",
-   "description": "Writes down something that was paid for a group. Use this when the person says who paid what. Split equally between everyone unless told otherwise. It moves no money and tells nobody.",
+   "description": "Writes down something that was paid for a group. Use this when the person says who paid what. Split equally between everyone unless told otherwise. It moves no money and tells nobody. A group shared with a workspace is changed in the open app only.",
    "input": {
     "type": "object",
     "properties": {
@@ -797,7 +1051,7 @@
      },
      "paidBy": {
       "type": "string",
-      "description": "Who paid it all, by name. “Me” is the person who keeps the group. Without it, Me."
+      "description": "Who paid it all, by name. “Me” is the person using Mini here. Without it, Me."
      },
      "paid": {
       "type": "array",
@@ -880,6 +1134,10 @@
      "note": {
       "type": "string",
       "maxLength": 500
+     },
+     "monthly": {
+      "type": "boolean",
+      "description": "It comes every month, like rent. Nothing is added by itself: the next one is added from it when the person says so."
      }
     },
     "required": [
@@ -984,6 +1242,60 @@
        },
        "note": {
         "type": "string"
+       },
+       "inSpending": {
+        "type": "boolean",
+        "description": "True when the person's share was written into the Spending app"
+       },
+       "addedBy": {
+        "type": "string",
+        "description": "The teammate who wrote it down, when that was not the person"
+       },
+       "confirmed": {
+        "type": "boolean",
+        "description": "Only in a shared group: whether the teammate who got the payment said that it came. The balances count it either way"
+       },
+       "question": {
+        "type": "object",
+        "description": "Only in a shared group, on a cost: a teammate asked to check it. The balances count the cost either way",
+        "properties": {
+         "by": {
+          "type": "string",
+          "description": "Who asked"
+         },
+         "text": {
+          "type": "string",
+          "description": "What they said, in their own words"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person asked it themselves"
+         },
+         "toMe": {
+          "type": "boolean",
+          "description": "It is open, and the person is the one to answer: they wrote the cost down or paid it"
+         },
+         "kept": {
+          "type": "string",
+          "description": "Who said that the cost is right as it is. Without it, the question is open"
+         },
+         "keptByMe": {
+          "type": "boolean"
+         }
+        },
+        "required": [
+         "by",
+         "mine",
+         "toMe"
+        ]
+       },
+       "monthly": {
+        "type": "boolean",
+        "description": "The cost comes every month"
+       },
+       "next": {
+        "type": "string",
+        "description": "For the last one so far of a cost that comes every month: the day the next one comes. From that day on sharedcosts.cost.again.v1 adds it"
        }
       },
       "required": [
@@ -1040,7 +1352,48 @@
        },
        "mine": {
         "type": "string",
-        "description": "The same in words"
+        "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
+       },
+       "intoSpending": {
+        "type": "string",
+        "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
+       "trip": {
+        "type": "string",
+        "description": "The id of the trip in the Trips app that these costs are for"
+       },
+       "shared": {
+        "type": "object",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "properties": {
+         "with": {
+          "type": "string"
+         },
+         "by": {
+          "type": "string"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person shared it themselves"
+         },
+         "notRead": {
+          "type": "boolean",
+          "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+         }
+        },
+        "required": [
+         "with",
+         "by",
+         "mine"
+        ]
+       },
+       "toConfirm": {
+        "type": "integer",
+        "description": "Payments to the person that they have not confirmed, in a shared group"
+       },
+       "toCheck": {
+        "type": "integer",
+        "description": "Costs the person wrote down or paid that a teammate asks them to check, in a shared group"
        }
       },
       "required": [
@@ -1080,6 +1433,10 @@
        "title"
       ],
       "description": "How to take this change back: one of this app's own actions and its input."
+     },
+     "spending": {
+      "type": "string",
+      "description": "What became of the person's share in Spending, when the change touched it"
      }
     },
     "required": [
@@ -1125,7 +1482,7 @@
      },
      "paidBy": {
       "type": "string",
-      "description": "Who paid it all, by name. “Me” is the person who keeps the group. Without it, Me."
+      "description": "Who paid it all, by name. “Me” is the person using Mini here. Without it, Me."
      },
      "paid": {
       "type": "array",
@@ -1208,6 +1565,15 @@
      "note": {
       "type": "string",
       "maxLength": 500
+     },
+     "monthly": {
+      "type": [
+       "boolean",
+       "integer"
+      ],
+      "description": "It comes every month, like rent. Nothing is added by itself: the next one is added from it when the person says so. False says that it no longer does. A number is the day of the month it comes on.",
+      "minimum": 1,
+      "maximum": 31
      }
     },
     "required": [
@@ -1311,6 +1677,60 @@
        },
        "note": {
         "type": "string"
+       },
+       "inSpending": {
+        "type": "boolean",
+        "description": "True when the person's share was written into the Spending app"
+       },
+       "addedBy": {
+        "type": "string",
+        "description": "The teammate who wrote it down, when that was not the person"
+       },
+       "confirmed": {
+        "type": "boolean",
+        "description": "Only in a shared group: whether the teammate who got the payment said that it came. The balances count it either way"
+       },
+       "question": {
+        "type": "object",
+        "description": "Only in a shared group, on a cost: a teammate asked to check it. The balances count the cost either way",
+        "properties": {
+         "by": {
+          "type": "string",
+          "description": "Who asked"
+         },
+         "text": {
+          "type": "string",
+          "description": "What they said, in their own words"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person asked it themselves"
+         },
+         "toMe": {
+          "type": "boolean",
+          "description": "It is open, and the person is the one to answer: they wrote the cost down or paid it"
+         },
+         "kept": {
+          "type": "string",
+          "description": "Who said that the cost is right as it is. Without it, the question is open"
+         },
+         "keptByMe": {
+          "type": "boolean"
+         }
+        },
+        "required": [
+         "by",
+         "mine",
+         "toMe"
+        ]
+       },
+       "monthly": {
+        "type": "boolean",
+        "description": "The cost comes every month"
+       },
+       "next": {
+        "type": "string",
+        "description": "For the last one so far of a cost that comes every month: the day the next one comes. From that day on sharedcosts.cost.again.v1 adds it"
        }
       },
       "required": [
@@ -1367,7 +1787,48 @@
        },
        "mine": {
         "type": "string",
-        "description": "The same in words"
+        "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
+       },
+       "intoSpending": {
+        "type": "string",
+        "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
+       "trip": {
+        "type": "string",
+        "description": "The id of the trip in the Trips app that these costs are for"
+       },
+       "shared": {
+        "type": "object",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "properties": {
+         "with": {
+          "type": "string"
+         },
+         "by": {
+          "type": "string"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person shared it themselves"
+         },
+         "notRead": {
+          "type": "boolean",
+          "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+         }
+        },
+        "required": [
+         "with",
+         "by",
+         "mine"
+        ]
+       },
+       "toConfirm": {
+        "type": "integer",
+        "description": "Payments to the person that they have not confirmed, in a shared group"
+       },
+       "toCheck": {
+        "type": "integer",
+        "description": "Costs the person wrote down or paid that a teammate asks them to check, in a shared group"
        }
       },
       "required": [
@@ -1407,6 +1868,10 @@
        "title"
       ],
       "description": "How to take this change back: one of this app's own actions and its input."
+     },
+     "spending": {
+      "type": "string",
+      "description": "What became of the person's share in Spending, when the change touched it"
      }
     },
     "required": [
@@ -1424,9 +1889,993 @@
    }
   },
   {
+   "id": "sharedcosts.cost.again.v1",
+   "title": "Add the next of a monthly cost",
+   "description": "For a cost that comes every month: adds the next one, a month later, paid and split like the last. Use this when the person says that it came again. If the amount is different this time, change the new one with sharedcosts.cost.update.v1.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The id of the last one so far, from sharedcosts.costs.list.v1: the one that has “next”."
+     }
+    },
+    "required": [
+     "id"
+    ]
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "entry": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "kind": {
+        "type": "string",
+        "description": "cost or payment"
+       },
+       "date": {
+        "type": "string",
+        "description": "The day, like 2026-12-03"
+       },
+       "what": {
+        "type": "string"
+       },
+       "about": {
+        "type": "string",
+        "description": "Who paid and for whom, in words"
+       },
+       "amount": {
+        "type": "number",
+        "description": "As it was paid, in the currency beside it"
+       },
+       "currency": {
+        "type": "string"
+       },
+       "value": {
+        "type": "number",
+        "description": "In the group's currency"
+       },
+       "paid": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "person": {
+           "type": "string"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "person",
+          "amount"
+         ]
+        }
+       },
+       "split": {
+        "type": "string",
+        "description": "equally, parts, amounts or percent"
+       },
+       "shares": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "person": {
+           "type": "string"
+          },
+          "value": {
+           "type": "number",
+           "description": "What was given: parts, an exact amount or percent"
+          },
+          "part": {
+           "type": "number",
+           "description": "The person's part in the group's currency"
+          }
+         },
+         "required": [
+          "person",
+          "value",
+          "part"
+         ]
+        }
+       },
+       "rate": {
+        "type": "string"
+       },
+       "rateOtherWay": {
+        "type": "boolean"
+       },
+       "from": {
+        "type": "string",
+        "description": "Who paid, for a payment"
+       },
+       "to": {
+        "type": "string",
+        "description": "Who got it, for a payment"
+       },
+       "note": {
+        "type": "string"
+       },
+       "inSpending": {
+        "type": "boolean",
+        "description": "True when the person's share was written into the Spending app"
+       },
+       "addedBy": {
+        "type": "string",
+        "description": "The teammate who wrote it down, when that was not the person"
+       },
+       "confirmed": {
+        "type": "boolean",
+        "description": "Only in a shared group: whether the teammate who got the payment said that it came. The balances count it either way"
+       },
+       "question": {
+        "type": "object",
+        "description": "Only in a shared group, on a cost: a teammate asked to check it. The balances count the cost either way",
+        "properties": {
+         "by": {
+          "type": "string",
+          "description": "Who asked"
+         },
+         "text": {
+          "type": "string",
+          "description": "What they said, in their own words"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person asked it themselves"
+         },
+         "toMe": {
+          "type": "boolean",
+          "description": "It is open, and the person is the one to answer: they wrote the cost down or paid it"
+         },
+         "kept": {
+          "type": "string",
+          "description": "Who said that the cost is right as it is. Without it, the question is open"
+         },
+         "keptByMe": {
+          "type": "boolean"
+         }
+        },
+        "required": [
+         "by",
+         "mine",
+         "toMe"
+        ]
+       },
+       "monthly": {
+        "type": "boolean",
+        "description": "The cost comes every month"
+       },
+       "next": {
+        "type": "string",
+        "description": "For the last one so far of a cost that comes every month: the day the next one comes. From that day on sharedcosts.cost.again.v1 adds it"
+       }
+      },
+      "required": [
+       "id",
+       "kind",
+       "date",
+       "what",
+       "about",
+       "amount",
+       "currency",
+       "value"
+      ]
+     },
+     "group": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "name": {
+        "type": "string"
+       },
+       "currency": {
+        "type": "string",
+        "description": "ISO 4217 code"
+       },
+       "people": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       "archived": {
+        "type": "boolean"
+       },
+       "state": {
+        "type": "string",
+        "description": "Like “3 payments to settle” or “Everyone is even”"
+       },
+       "payments": {
+        "type": "integer",
+        "description": "Payments left to settle"
+       },
+       "costs": {
+        "type": "integer"
+       },
+       "total": {
+        "type": "number",
+        "description": "All costs together"
+       },
+       "myBalance": {
+        "type": "number",
+        "description": "The person's own balance: above 0 they get money back, below 0 they owe"
+       },
+       "mine": {
+        "type": "string",
+        "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
+       },
+       "intoSpending": {
+        "type": "string",
+        "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
+       "trip": {
+        "type": "string",
+        "description": "The id of the trip in the Trips app that these costs are for"
+       },
+       "shared": {
+        "type": "object",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "properties": {
+         "with": {
+          "type": "string"
+         },
+         "by": {
+          "type": "string"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person shared it themselves"
+         },
+         "notRead": {
+          "type": "boolean",
+          "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+         }
+        },
+        "required": [
+         "with",
+         "by",
+         "mine"
+        ]
+       },
+       "toConfirm": {
+        "type": "integer",
+        "description": "Payments to the person that they have not confirmed, in a shared group"
+       },
+       "toCheck": {
+        "type": "integer",
+        "description": "Costs the person wrote down or paid that a teammate asks them to check, in a shared group"
+       }
+      },
+      "required": [
+       "id",
+       "name",
+       "currency",
+       "people",
+       "archived",
+       "state",
+       "payments",
+       "costs",
+       "total",
+       "myBalance",
+       "mine"
+      ]
+     },
+     "message": {
+      "type": "string",
+      "description": "What was done, as a sentence"
+     },
+     "undo": {
+      "type": "object",
+      "properties": {
+       "action": {
+        "type": "string"
+       },
+       "input": {
+        "type": "object"
+       },
+       "title": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "action",
+       "input",
+       "title"
+      ],
+      "description": "How to take this change back: one of this app's own actions and its input."
+     },
+     "spending": {
+      "type": "string",
+      "description": "What became of the person's share in Spending, when the change touched it"
+     }
+    },
+    "required": [
+     "entry",
+     "group",
+     "message",
+     "undo"
+    ]
+   },
+   "sideEffect": "local",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Adds the next of a cost that comes every month"
+   }
+  },
+  {
+   "id": "sharedcosts.cost.question.v1",
+   "title": "Ask about a cost",
+   "description": "In a shared group: asks whoever wrote a cost down or paid it to check it, or takes that question back. Everyone in the group sees it. Only in the open app. It changes no balance.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The cost's id, from sharedcosts.costs.list.v1."
+     },
+     "text": {
+      "type": "string",
+      "description": "What does not look right, in a few words. Up to 200 characters. It can be left out."
+     },
+     "open": {
+      "type": "boolean",
+      "description": "False takes the person's own question back. Without it, true."
+     }
+    },
+    "required": [
+     "id"
+    ]
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "entry": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "kind": {
+        "type": "string",
+        "description": "cost or payment"
+       },
+       "date": {
+        "type": "string",
+        "description": "The day, like 2026-12-03"
+       },
+       "what": {
+        "type": "string"
+       },
+       "about": {
+        "type": "string",
+        "description": "Who paid and for whom, in words"
+       },
+       "amount": {
+        "type": "number",
+        "description": "As it was paid, in the currency beside it"
+       },
+       "currency": {
+        "type": "string"
+       },
+       "value": {
+        "type": "number",
+        "description": "In the group's currency"
+       },
+       "paid": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "person": {
+           "type": "string"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "person",
+          "amount"
+         ]
+        }
+       },
+       "split": {
+        "type": "string",
+        "description": "equally, parts, amounts or percent"
+       },
+       "shares": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "person": {
+           "type": "string"
+          },
+          "value": {
+           "type": "number",
+           "description": "What was given: parts, an exact amount or percent"
+          },
+          "part": {
+           "type": "number",
+           "description": "The person's part in the group's currency"
+          }
+         },
+         "required": [
+          "person",
+          "value",
+          "part"
+         ]
+        }
+       },
+       "rate": {
+        "type": "string"
+       },
+       "rateOtherWay": {
+        "type": "boolean"
+       },
+       "from": {
+        "type": "string",
+        "description": "Who paid, for a payment"
+       },
+       "to": {
+        "type": "string",
+        "description": "Who got it, for a payment"
+       },
+       "note": {
+        "type": "string"
+       },
+       "inSpending": {
+        "type": "boolean",
+        "description": "True when the person's share was written into the Spending app"
+       },
+       "addedBy": {
+        "type": "string",
+        "description": "The teammate who wrote it down, when that was not the person"
+       },
+       "confirmed": {
+        "type": "boolean",
+        "description": "Only in a shared group: whether the teammate who got the payment said that it came. The balances count it either way"
+       },
+       "question": {
+        "type": "object",
+        "description": "Only in a shared group, on a cost: a teammate asked to check it. The balances count the cost either way",
+        "properties": {
+         "by": {
+          "type": "string",
+          "description": "Who asked"
+         },
+         "text": {
+          "type": "string",
+          "description": "What they said, in their own words"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person asked it themselves"
+         },
+         "toMe": {
+          "type": "boolean",
+          "description": "It is open, and the person is the one to answer: they wrote the cost down or paid it"
+         },
+         "kept": {
+          "type": "string",
+          "description": "Who said that the cost is right as it is. Without it, the question is open"
+         },
+         "keptByMe": {
+          "type": "boolean"
+         }
+        },
+        "required": [
+         "by",
+         "mine",
+         "toMe"
+        ]
+       },
+       "monthly": {
+        "type": "boolean",
+        "description": "The cost comes every month"
+       },
+       "next": {
+        "type": "string",
+        "description": "For the last one so far of a cost that comes every month: the day the next one comes. From that day on sharedcosts.cost.again.v1 adds it"
+       }
+      },
+      "required": [
+       "id",
+       "kind",
+       "date",
+       "what",
+       "about",
+       "amount",
+       "currency",
+       "value"
+      ]
+     },
+     "group": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "name": {
+        "type": "string"
+       },
+       "currency": {
+        "type": "string",
+        "description": "ISO 4217 code"
+       },
+       "people": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       "archived": {
+        "type": "boolean"
+       },
+       "state": {
+        "type": "string",
+        "description": "Like “3 payments to settle” or “Everyone is even”"
+       },
+       "payments": {
+        "type": "integer",
+        "description": "Payments left to settle"
+       },
+       "costs": {
+        "type": "integer"
+       },
+       "total": {
+        "type": "number",
+        "description": "All costs together"
+       },
+       "myBalance": {
+        "type": "number",
+        "description": "The person's own balance: above 0 they get money back, below 0 they owe"
+       },
+       "mine": {
+        "type": "string",
+        "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
+       },
+       "intoSpending": {
+        "type": "string",
+        "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
+       "trip": {
+        "type": "string",
+        "description": "The id of the trip in the Trips app that these costs are for"
+       },
+       "shared": {
+        "type": "object",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "properties": {
+         "with": {
+          "type": "string"
+         },
+         "by": {
+          "type": "string"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person shared it themselves"
+         },
+         "notRead": {
+          "type": "boolean",
+          "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+         }
+        },
+        "required": [
+         "with",
+         "by",
+         "mine"
+        ]
+       },
+       "toConfirm": {
+        "type": "integer",
+        "description": "Payments to the person that they have not confirmed, in a shared group"
+       },
+       "toCheck": {
+        "type": "integer",
+        "description": "Costs the person wrote down or paid that a teammate asks them to check, in a shared group"
+       }
+      },
+      "required": [
+       "id",
+       "name",
+       "currency",
+       "people",
+       "archived",
+       "state",
+       "payments",
+       "costs",
+       "total",
+       "myBalance",
+       "mine"
+      ]
+     },
+     "message": {
+      "type": "string",
+      "description": "What was done, as a sentence"
+     },
+     "undo": {
+      "type": "object",
+      "properties": {
+       "action": {
+        "type": "string"
+       },
+       "input": {
+        "type": "object"
+       },
+       "title": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "action",
+       "input",
+       "title"
+      ],
+      "description": "How to take this change back: one of this app's own actions and its input."
+     },
+     "spending": {
+      "type": "string",
+      "description": "What became of the person's share in Spending, when the change touched it"
+     }
+    },
+    "required": [
+     "entry",
+     "group",
+     "message",
+     "undo"
+    ]
+   },
+   "sideEffect": "local",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Asks about a cost, or takes that back"
+   }
+  },
+  {
+   "id": "sharedcosts.cost.answer.v1",
+   "title": "Answer a question about a cost",
+   "description": "In a shared group: the person says that a cost a teammate asked about is right as it is, or opens the question again. Only for a cost they wrote down or paid, and only in the open app. A wrong cost is changed with sharedcosts.cost.update.v1, which answers the question too.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The cost's id, from sharedcosts.costs.list.v1."
+     },
+     "right": {
+      "type": "boolean",
+      "description": "False opens the question again. Without it, true."
+     }
+    },
+    "required": [
+     "id"
+    ]
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "entry": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "kind": {
+        "type": "string",
+        "description": "cost or payment"
+       },
+       "date": {
+        "type": "string",
+        "description": "The day, like 2026-12-03"
+       },
+       "what": {
+        "type": "string"
+       },
+       "about": {
+        "type": "string",
+        "description": "Who paid and for whom, in words"
+       },
+       "amount": {
+        "type": "number",
+        "description": "As it was paid, in the currency beside it"
+       },
+       "currency": {
+        "type": "string"
+       },
+       "value": {
+        "type": "number",
+        "description": "In the group's currency"
+       },
+       "paid": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "person": {
+           "type": "string"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "person",
+          "amount"
+         ]
+        }
+       },
+       "split": {
+        "type": "string",
+        "description": "equally, parts, amounts or percent"
+       },
+       "shares": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "person": {
+           "type": "string"
+          },
+          "value": {
+           "type": "number",
+           "description": "What was given: parts, an exact amount or percent"
+          },
+          "part": {
+           "type": "number",
+           "description": "The person's part in the group's currency"
+          }
+         },
+         "required": [
+          "person",
+          "value",
+          "part"
+         ]
+        }
+       },
+       "rate": {
+        "type": "string"
+       },
+       "rateOtherWay": {
+        "type": "boolean"
+       },
+       "from": {
+        "type": "string",
+        "description": "Who paid, for a payment"
+       },
+       "to": {
+        "type": "string",
+        "description": "Who got it, for a payment"
+       },
+       "note": {
+        "type": "string"
+       },
+       "inSpending": {
+        "type": "boolean",
+        "description": "True when the person's share was written into the Spending app"
+       },
+       "addedBy": {
+        "type": "string",
+        "description": "The teammate who wrote it down, when that was not the person"
+       },
+       "confirmed": {
+        "type": "boolean",
+        "description": "Only in a shared group: whether the teammate who got the payment said that it came. The balances count it either way"
+       },
+       "question": {
+        "type": "object",
+        "description": "Only in a shared group, on a cost: a teammate asked to check it. The balances count the cost either way",
+        "properties": {
+         "by": {
+          "type": "string",
+          "description": "Who asked"
+         },
+         "text": {
+          "type": "string",
+          "description": "What they said, in their own words"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person asked it themselves"
+         },
+         "toMe": {
+          "type": "boolean",
+          "description": "It is open, and the person is the one to answer: they wrote the cost down or paid it"
+         },
+         "kept": {
+          "type": "string",
+          "description": "Who said that the cost is right as it is. Without it, the question is open"
+         },
+         "keptByMe": {
+          "type": "boolean"
+         }
+        },
+        "required": [
+         "by",
+         "mine",
+         "toMe"
+        ]
+       },
+       "monthly": {
+        "type": "boolean",
+        "description": "The cost comes every month"
+       },
+       "next": {
+        "type": "string",
+        "description": "For the last one so far of a cost that comes every month: the day the next one comes. From that day on sharedcosts.cost.again.v1 adds it"
+       }
+      },
+      "required": [
+       "id",
+       "kind",
+       "date",
+       "what",
+       "about",
+       "amount",
+       "currency",
+       "value"
+      ]
+     },
+     "group": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "name": {
+        "type": "string"
+       },
+       "currency": {
+        "type": "string",
+        "description": "ISO 4217 code"
+       },
+       "people": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       "archived": {
+        "type": "boolean"
+       },
+       "state": {
+        "type": "string",
+        "description": "Like “3 payments to settle” or “Everyone is even”"
+       },
+       "payments": {
+        "type": "integer",
+        "description": "Payments left to settle"
+       },
+       "costs": {
+        "type": "integer"
+       },
+       "total": {
+        "type": "number",
+        "description": "All costs together"
+       },
+       "myBalance": {
+        "type": "number",
+        "description": "The person's own balance: above 0 they get money back, below 0 they owe"
+       },
+       "mine": {
+        "type": "string",
+        "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
+       },
+       "intoSpending": {
+        "type": "string",
+        "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
+       "trip": {
+        "type": "string",
+        "description": "The id of the trip in the Trips app that these costs are for"
+       },
+       "shared": {
+        "type": "object",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "properties": {
+         "with": {
+          "type": "string"
+         },
+         "by": {
+          "type": "string"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person shared it themselves"
+         },
+         "notRead": {
+          "type": "boolean",
+          "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+         }
+        },
+        "required": [
+         "with",
+         "by",
+         "mine"
+        ]
+       },
+       "toConfirm": {
+        "type": "integer",
+        "description": "Payments to the person that they have not confirmed, in a shared group"
+       },
+       "toCheck": {
+        "type": "integer",
+        "description": "Costs the person wrote down or paid that a teammate asks them to check, in a shared group"
+       }
+      },
+      "required": [
+       "id",
+       "name",
+       "currency",
+       "people",
+       "archived",
+       "state",
+       "payments",
+       "costs",
+       "total",
+       "myBalance",
+       "mine"
+      ]
+     },
+     "message": {
+      "type": "string",
+      "description": "What was done, as a sentence"
+     },
+     "undo": {
+      "type": "object",
+      "properties": {
+       "action": {
+        "type": "string"
+       },
+       "input": {
+        "type": "object"
+       },
+       "title": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "action",
+       "input",
+       "title"
+      ],
+      "description": "How to take this change back: one of this app's own actions and its input."
+     },
+     "spending": {
+      "type": "string",
+      "description": "What became of the person's share in Spending, when the change touched it"
+     }
+    },
+    "required": [
+     "entry",
+     "group",
+     "message",
+     "undo"
+    ]
+   },
+   "sideEffect": "local",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Says that a cost is right, or opens the question again"
+   }
+  },
+  {
    "id": "sharedcosts.payment.add.v1",
    "title": "Record a payment",
-   "description": "Writes down that one person gave another money to settle. Use this when the person says someone paid someone back. It moves no money.",
+   "description": "Writes down that one person gave another money to settle. Use this when the person says someone paid someone back. It moves no money. A group shared with a workspace is changed in the open app only.",
    "input": {
     "type": "object",
     "properties": {
@@ -1436,7 +2885,7 @@
      },
      "from": {
       "type": "string",
-      "description": "Who paid, by name. “Me” is the person who keeps the group. Without it, Me."
+      "description": "Who paid, by name. “Me” is the person using Mini here. Without it, Me."
      },
      "to": {
       "type": "string",
@@ -1456,6 +2905,10 @@
      "note": {
       "type": "string",
       "maxLength": 500
+     },
+     "owed": {
+      "type": "boolean",
+      "description": "True writes it down only when exactly this is owed now, as sharedcosts.balances.v1 gives it. So nothing is written down twice."
      }
     },
     "required": [
@@ -1560,6 +3013,60 @@
        },
        "note": {
         "type": "string"
+       },
+       "inSpending": {
+        "type": "boolean",
+        "description": "True when the person's share was written into the Spending app"
+       },
+       "addedBy": {
+        "type": "string",
+        "description": "The teammate who wrote it down, when that was not the person"
+       },
+       "confirmed": {
+        "type": "boolean",
+        "description": "Only in a shared group: whether the teammate who got the payment said that it came. The balances count it either way"
+       },
+       "question": {
+        "type": "object",
+        "description": "Only in a shared group, on a cost: a teammate asked to check it. The balances count the cost either way",
+        "properties": {
+         "by": {
+          "type": "string",
+          "description": "Who asked"
+         },
+         "text": {
+          "type": "string",
+          "description": "What they said, in their own words"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person asked it themselves"
+         },
+         "toMe": {
+          "type": "boolean",
+          "description": "It is open, and the person is the one to answer: they wrote the cost down or paid it"
+         },
+         "kept": {
+          "type": "string",
+          "description": "Who said that the cost is right as it is. Without it, the question is open"
+         },
+         "keptByMe": {
+          "type": "boolean"
+         }
+        },
+        "required": [
+         "by",
+         "mine",
+         "toMe"
+        ]
+       },
+       "monthly": {
+        "type": "boolean",
+        "description": "The cost comes every month"
+       },
+       "next": {
+        "type": "string",
+        "description": "For the last one so far of a cost that comes every month: the day the next one comes. From that day on sharedcosts.cost.again.v1 adds it"
        }
       },
       "required": [
@@ -1616,7 +3123,48 @@
        },
        "mine": {
         "type": "string",
-        "description": "The same in words"
+        "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
+       },
+       "intoSpending": {
+        "type": "string",
+        "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
+       "trip": {
+        "type": "string",
+        "description": "The id of the trip in the Trips app that these costs are for"
+       },
+       "shared": {
+        "type": "object",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "properties": {
+         "with": {
+          "type": "string"
+         },
+         "by": {
+          "type": "string"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person shared it themselves"
+         },
+         "notRead": {
+          "type": "boolean",
+          "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+         }
+        },
+        "required": [
+         "with",
+         "by",
+         "mine"
+        ]
+       },
+       "toConfirm": {
+        "type": "integer",
+        "description": "Payments to the person that they have not confirmed, in a shared group"
+       },
+       "toCheck": {
+        "type": "integer",
+        "description": "Costs the person wrote down or paid that a teammate asks them to check, in a shared group"
        }
       },
       "required": [
@@ -1656,6 +3204,10 @@
        "title"
       ],
       "description": "How to take this change back: one of this app's own actions and its input."
+     },
+     "spending": {
+      "type": "string",
+      "description": "What became of the person's share in Spending, when the change touched it"
      }
     },
     "required": [
@@ -1685,7 +3237,7 @@
      },
      "from": {
       "type": "string",
-      "description": "Who paid, by name. “Me” is the person who keeps the group. Without it, Me."
+      "description": "Who paid, by name. “Me” is the person using Mini here. Without it, Me."
      },
      "to": {
       "type": "string",
@@ -1808,6 +3360,60 @@
        },
        "note": {
         "type": "string"
+       },
+       "inSpending": {
+        "type": "boolean",
+        "description": "True when the person's share was written into the Spending app"
+       },
+       "addedBy": {
+        "type": "string",
+        "description": "The teammate who wrote it down, when that was not the person"
+       },
+       "confirmed": {
+        "type": "boolean",
+        "description": "Only in a shared group: whether the teammate who got the payment said that it came. The balances count it either way"
+       },
+       "question": {
+        "type": "object",
+        "description": "Only in a shared group, on a cost: a teammate asked to check it. The balances count the cost either way",
+        "properties": {
+         "by": {
+          "type": "string",
+          "description": "Who asked"
+         },
+         "text": {
+          "type": "string",
+          "description": "What they said, in their own words"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person asked it themselves"
+         },
+         "toMe": {
+          "type": "boolean",
+          "description": "It is open, and the person is the one to answer: they wrote the cost down or paid it"
+         },
+         "kept": {
+          "type": "string",
+          "description": "Who said that the cost is right as it is. Without it, the question is open"
+         },
+         "keptByMe": {
+          "type": "boolean"
+         }
+        },
+        "required": [
+         "by",
+         "mine",
+         "toMe"
+        ]
+       },
+       "monthly": {
+        "type": "boolean",
+        "description": "The cost comes every month"
+       },
+       "next": {
+        "type": "string",
+        "description": "For the last one so far of a cost that comes every month: the day the next one comes. From that day on sharedcosts.cost.again.v1 adds it"
        }
       },
       "required": [
@@ -1864,7 +3470,48 @@
        },
        "mine": {
         "type": "string",
-        "description": "The same in words"
+        "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
+       },
+       "intoSpending": {
+        "type": "string",
+        "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
+       "trip": {
+        "type": "string",
+        "description": "The id of the trip in the Trips app that these costs are for"
+       },
+       "shared": {
+        "type": "object",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "properties": {
+         "with": {
+          "type": "string"
+         },
+         "by": {
+          "type": "string"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person shared it themselves"
+         },
+         "notRead": {
+          "type": "boolean",
+          "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+         }
+        },
+        "required": [
+         "with",
+         "by",
+         "mine"
+        ]
+       },
+       "toConfirm": {
+        "type": "integer",
+        "description": "Payments to the person that they have not confirmed, in a shared group"
+       },
+       "toCheck": {
+        "type": "integer",
+        "description": "Costs the person wrote down or paid that a teammate asks them to check, in a shared group"
        }
       },
       "required": [
@@ -1904,6 +3551,10 @@
        "title"
       ],
       "description": "How to take this change back: one of this app's own actions and its input."
+     },
+     "spending": {
+      "type": "string",
+      "description": "What became of the person's share in Spending, when the change touched it"
      }
     },
     "required": [
@@ -1918,6 +3569,334 @@
    "preview": {
     "kind": "text",
     "template": "Changes a payment"
+   }
+  },
+  {
+   "id": "sharedcosts.payment.confirm.v1",
+   "title": "Confirm a payment",
+   "description": "In a shared group: the person says that a payment to them came, or takes that back. Only for payments to them, and only in the open app. It changes no balance.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The payment's id, from sharedcosts.costs.list.v1."
+     },
+     "came": {
+      "type": "boolean",
+      "description": "False takes the confirmation back. Without it, true."
+     }
+    },
+    "required": [
+     "id"
+    ]
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "entry": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "kind": {
+        "type": "string",
+        "description": "cost or payment"
+       },
+       "date": {
+        "type": "string",
+        "description": "The day, like 2026-12-03"
+       },
+       "what": {
+        "type": "string"
+       },
+       "about": {
+        "type": "string",
+        "description": "Who paid and for whom, in words"
+       },
+       "amount": {
+        "type": "number",
+        "description": "As it was paid, in the currency beside it"
+       },
+       "currency": {
+        "type": "string"
+       },
+       "value": {
+        "type": "number",
+        "description": "In the group's currency"
+       },
+       "paid": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "person": {
+           "type": "string"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "person",
+          "amount"
+         ]
+        }
+       },
+       "split": {
+        "type": "string",
+        "description": "equally, parts, amounts or percent"
+       },
+       "shares": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "person": {
+           "type": "string"
+          },
+          "value": {
+           "type": "number",
+           "description": "What was given: parts, an exact amount or percent"
+          },
+          "part": {
+           "type": "number",
+           "description": "The person's part in the group's currency"
+          }
+         },
+         "required": [
+          "person",
+          "value",
+          "part"
+         ]
+        }
+       },
+       "rate": {
+        "type": "string"
+       },
+       "rateOtherWay": {
+        "type": "boolean"
+       },
+       "from": {
+        "type": "string",
+        "description": "Who paid, for a payment"
+       },
+       "to": {
+        "type": "string",
+        "description": "Who got it, for a payment"
+       },
+       "note": {
+        "type": "string"
+       },
+       "inSpending": {
+        "type": "boolean",
+        "description": "True when the person's share was written into the Spending app"
+       },
+       "addedBy": {
+        "type": "string",
+        "description": "The teammate who wrote it down, when that was not the person"
+       },
+       "confirmed": {
+        "type": "boolean",
+        "description": "Only in a shared group: whether the teammate who got the payment said that it came. The balances count it either way"
+       },
+       "question": {
+        "type": "object",
+        "description": "Only in a shared group, on a cost: a teammate asked to check it. The balances count the cost either way",
+        "properties": {
+         "by": {
+          "type": "string",
+          "description": "Who asked"
+         },
+         "text": {
+          "type": "string",
+          "description": "What they said, in their own words"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person asked it themselves"
+         },
+         "toMe": {
+          "type": "boolean",
+          "description": "It is open, and the person is the one to answer: they wrote the cost down or paid it"
+         },
+         "kept": {
+          "type": "string",
+          "description": "Who said that the cost is right as it is. Without it, the question is open"
+         },
+         "keptByMe": {
+          "type": "boolean"
+         }
+        },
+        "required": [
+         "by",
+         "mine",
+         "toMe"
+        ]
+       },
+       "monthly": {
+        "type": "boolean",
+        "description": "The cost comes every month"
+       },
+       "next": {
+        "type": "string",
+        "description": "For the last one so far of a cost that comes every month: the day the next one comes. From that day on sharedcosts.cost.again.v1 adds it"
+       }
+      },
+      "required": [
+       "id",
+       "kind",
+       "date",
+       "what",
+       "about",
+       "amount",
+       "currency",
+       "value"
+      ]
+     },
+     "group": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "name": {
+        "type": "string"
+       },
+       "currency": {
+        "type": "string",
+        "description": "ISO 4217 code"
+       },
+       "people": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       "archived": {
+        "type": "boolean"
+       },
+       "state": {
+        "type": "string",
+        "description": "Like “3 payments to settle” or “Everyone is even”"
+       },
+       "payments": {
+        "type": "integer",
+        "description": "Payments left to settle"
+       },
+       "costs": {
+        "type": "integer"
+       },
+       "total": {
+        "type": "number",
+        "description": "All costs together"
+       },
+       "myBalance": {
+        "type": "number",
+        "description": "The person's own balance: above 0 they get money back, below 0 they owe"
+       },
+       "mine": {
+        "type": "string",
+        "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
+       },
+       "intoSpending": {
+        "type": "string",
+        "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
+       "trip": {
+        "type": "string",
+        "description": "The id of the trip in the Trips app that these costs are for"
+       },
+       "shared": {
+        "type": "object",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "properties": {
+         "with": {
+          "type": "string"
+         },
+         "by": {
+          "type": "string"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person shared it themselves"
+         },
+         "notRead": {
+          "type": "boolean",
+          "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+         }
+        },
+        "required": [
+         "with",
+         "by",
+         "mine"
+        ]
+       },
+       "toConfirm": {
+        "type": "integer",
+        "description": "Payments to the person that they have not confirmed, in a shared group"
+       },
+       "toCheck": {
+        "type": "integer",
+        "description": "Costs the person wrote down or paid that a teammate asks them to check, in a shared group"
+       }
+      },
+      "required": [
+       "id",
+       "name",
+       "currency",
+       "people",
+       "archived",
+       "state",
+       "payments",
+       "costs",
+       "total",
+       "myBalance",
+       "mine"
+      ]
+     },
+     "message": {
+      "type": "string",
+      "description": "What was done, as a sentence"
+     },
+     "undo": {
+      "type": "object",
+      "properties": {
+       "action": {
+        "type": "string"
+       },
+       "input": {
+        "type": "object"
+       },
+       "title": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "action",
+       "input",
+       "title"
+      ],
+      "description": "How to take this change back: one of this app's own actions and its input."
+     },
+     "spending": {
+      "type": "string",
+      "description": "What became of the person's share in Spending, when the change touched it"
+     }
+    },
+    "required": [
+     "entry",
+     "group",
+     "message",
+     "undo"
+    ]
+   },
+   "sideEffect": "local",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Confirms that a payment came"
    }
   },
   {
@@ -2033,6 +4012,60 @@
        },
        "note": {
         "type": "string"
+       },
+       "inSpending": {
+        "type": "boolean",
+        "description": "True when the person's share was written into the Spending app"
+       },
+       "addedBy": {
+        "type": "string",
+        "description": "The teammate who wrote it down, when that was not the person"
+       },
+       "confirmed": {
+        "type": "boolean",
+        "description": "Only in a shared group: whether the teammate who got the payment said that it came. The balances count it either way"
+       },
+       "question": {
+        "type": "object",
+        "description": "Only in a shared group, on a cost: a teammate asked to check it. The balances count the cost either way",
+        "properties": {
+         "by": {
+          "type": "string",
+          "description": "Who asked"
+         },
+         "text": {
+          "type": "string",
+          "description": "What they said, in their own words"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person asked it themselves"
+         },
+         "toMe": {
+          "type": "boolean",
+          "description": "It is open, and the person is the one to answer: they wrote the cost down or paid it"
+         },
+         "kept": {
+          "type": "string",
+          "description": "Who said that the cost is right as it is. Without it, the question is open"
+         },
+         "keptByMe": {
+          "type": "boolean"
+         }
+        },
+        "required": [
+         "by",
+         "mine",
+         "toMe"
+        ]
+       },
+       "monthly": {
+        "type": "boolean",
+        "description": "The cost comes every month"
+       },
+       "next": {
+        "type": "string",
+        "description": "For the last one so far of a cost that comes every month: the day the next one comes. From that day on sharedcosts.cost.again.v1 adds it"
        }
       },
       "required": [
@@ -2089,7 +4122,48 @@
        },
        "mine": {
         "type": "string",
-        "description": "The same in words"
+        "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
+       },
+       "intoSpending": {
+        "type": "string",
+        "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
+       "trip": {
+        "type": "string",
+        "description": "The id of the trip in the Trips app that these costs are for"
+       },
+       "shared": {
+        "type": "object",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "properties": {
+         "with": {
+          "type": "string"
+         },
+         "by": {
+          "type": "string"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person shared it themselves"
+         },
+         "notRead": {
+          "type": "boolean",
+          "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+         }
+        },
+        "required": [
+         "with",
+         "by",
+         "mine"
+        ]
+       },
+       "toConfirm": {
+        "type": "integer",
+        "description": "Payments to the person that they have not confirmed, in a shared group"
+       },
+       "toCheck": {
+        "type": "integer",
+        "description": "Costs the person wrote down or paid that a teammate asks them to check, in a shared group"
        }
       },
       "required": [
@@ -2129,6 +4203,10 @@
        "title"
       ],
       "description": "How to take this change back: one of this app's own actions and its input."
+     },
+     "spending": {
+      "type": "string",
+      "description": "What became of the person's share in Spending, when the change touched it"
      }
     },
     "required": [
@@ -2155,6 +4233,10 @@
      "id": {
       "type": "string",
       "description": "The id it had."
+     },
+     "share": {
+      "type": "boolean",
+      "description": "False when the person's share was not in Spending when it was deleted, so it does not go there now. Undo gives it."
      }
     },
     "required": [
@@ -2258,6 +4340,60 @@
        },
        "note": {
         "type": "string"
+       },
+       "inSpending": {
+        "type": "boolean",
+        "description": "True when the person's share was written into the Spending app"
+       },
+       "addedBy": {
+        "type": "string",
+        "description": "The teammate who wrote it down, when that was not the person"
+       },
+       "confirmed": {
+        "type": "boolean",
+        "description": "Only in a shared group: whether the teammate who got the payment said that it came. The balances count it either way"
+       },
+       "question": {
+        "type": "object",
+        "description": "Only in a shared group, on a cost: a teammate asked to check it. The balances count the cost either way",
+        "properties": {
+         "by": {
+          "type": "string",
+          "description": "Who asked"
+         },
+         "text": {
+          "type": "string",
+          "description": "What they said, in their own words"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person asked it themselves"
+         },
+         "toMe": {
+          "type": "boolean",
+          "description": "It is open, and the person is the one to answer: they wrote the cost down or paid it"
+         },
+         "kept": {
+          "type": "string",
+          "description": "Who said that the cost is right as it is. Without it, the question is open"
+         },
+         "keptByMe": {
+          "type": "boolean"
+         }
+        },
+        "required": [
+         "by",
+         "mine",
+         "toMe"
+        ]
+       },
+       "monthly": {
+        "type": "boolean",
+        "description": "The cost comes every month"
+       },
+       "next": {
+        "type": "string",
+        "description": "For the last one so far of a cost that comes every month: the day the next one comes. From that day on sharedcosts.cost.again.v1 adds it"
        }
       },
       "required": [
@@ -2314,7 +4450,48 @@
        },
        "mine": {
         "type": "string",
-        "description": "The same in words"
+        "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
+       },
+       "intoSpending": {
+        "type": "string",
+        "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
+       "trip": {
+        "type": "string",
+        "description": "The id of the trip in the Trips app that these costs are for"
+       },
+       "shared": {
+        "type": "object",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "properties": {
+         "with": {
+          "type": "string"
+         },
+         "by": {
+          "type": "string"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person shared it themselves"
+         },
+         "notRead": {
+          "type": "boolean",
+          "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+         }
+        },
+        "required": [
+         "with",
+         "by",
+         "mine"
+        ]
+       },
+       "toConfirm": {
+        "type": "integer",
+        "description": "Payments to the person that they have not confirmed, in a shared group"
+       },
+       "toCheck": {
+        "type": "integer",
+        "description": "Costs the person wrote down or paid that a teammate asks them to check, in a shared group"
        }
       },
       "required": [
@@ -2354,6 +4531,10 @@
        "title"
       ],
       "description": "How to take this change back: one of this app's own actions and its input."
+     },
+     "spending": {
+      "type": "string",
+      "description": "What became of the person's share in Spending, when the change touched it"
      }
     },
     "required": [
@@ -2392,6 +4573,11 @@
      "currency": {
       "type": "string",
       "description": "ISO 4217 code, like INR. Without it, the one used last."
+     },
+     "trip": {
+      "type": "string",
+      "maxLength": 64,
+      "description": "The id of a trip in the Trips app, when the group is for its costs."
      }
     },
     "required": [
@@ -2445,7 +4631,48 @@
        },
        "mine": {
         "type": "string",
-        "description": "The same in words"
+        "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
+       },
+       "intoSpending": {
+        "type": "string",
+        "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
+       "trip": {
+        "type": "string",
+        "description": "The id of the trip in the Trips app that these costs are for"
+       },
+       "shared": {
+        "type": "object",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "properties": {
+         "with": {
+          "type": "string"
+         },
+         "by": {
+          "type": "string"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person shared it themselves"
+         },
+         "notRead": {
+          "type": "boolean",
+          "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+         }
+        },
+        "required": [
+         "with",
+         "by",
+         "mine"
+        ]
+       },
+       "toConfirm": {
+        "type": "integer",
+        "description": "Payments to the person that they have not confirmed, in a shared group"
+       },
+       "toCheck": {
+        "type": "integer",
+        "description": "Costs the person wrote down or paid that a teammate asks them to check, in a shared group"
        }
       },
       "required": [
@@ -2484,6 +4711,10 @@
        "title"
       ],
       "description": "How to take this change back: one of this app's own actions and its input."
+     },
+     "spending": {
+      "type": "string",
+      "description": "What became of the person's share in Spending, when the change touched it"
      }
     },
     "required": [
@@ -2519,6 +4750,15 @@
      },
      "archived": {
       "type": "boolean"
+     },
+     "intoSpending": {
+      "type": "boolean",
+      "description": "True: write the person's own share of each cost into the Spending app, for costs from today on. False stops it."
+     },
+     "trip": {
+      "type": "string",
+      "maxLength": 64,
+      "description": "The id of the trip in the Trips app that these costs are for. Empty takes the link away."
      }
     },
     "required": [
@@ -2571,7 +4811,48 @@
        },
        "mine": {
         "type": "string",
-        "description": "The same in words"
+        "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
+       },
+       "intoSpending": {
+        "type": "string",
+        "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
+       "trip": {
+        "type": "string",
+        "description": "The id of the trip in the Trips app that these costs are for"
+       },
+       "shared": {
+        "type": "object",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "properties": {
+         "with": {
+          "type": "string"
+         },
+         "by": {
+          "type": "string"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person shared it themselves"
+         },
+         "notRead": {
+          "type": "boolean",
+          "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+         }
+        },
+        "required": [
+         "with",
+         "by",
+         "mine"
+        ]
+       },
+       "toConfirm": {
+        "type": "integer",
+        "description": "Payments to the person that they have not confirmed, in a shared group"
+       },
+       "toCheck": {
+        "type": "integer",
+        "description": "Costs the person wrote down or paid that a teammate asks them to check, in a shared group"
        }
       },
       "required": [
@@ -2610,6 +4891,10 @@
        "title"
       ],
       "description": "How to take this change back: one of this app's own actions and its input."
+     },
+     "spending": {
+      "type": "string",
+      "description": "What became of the person's share in Spending, when the change touched it"
      }
     },
     "required": [
@@ -2687,7 +4972,48 @@
        },
        "mine": {
         "type": "string",
-        "description": "The same in words"
+        "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
+       },
+       "intoSpending": {
+        "type": "string",
+        "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
+       "trip": {
+        "type": "string",
+        "description": "The id of the trip in the Trips app that these costs are for"
+       },
+       "shared": {
+        "type": "object",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "properties": {
+         "with": {
+          "type": "string"
+         },
+         "by": {
+          "type": "string"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person shared it themselves"
+         },
+         "notRead": {
+          "type": "boolean",
+          "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+         }
+        },
+        "required": [
+         "with",
+         "by",
+         "mine"
+        ]
+       },
+       "toConfirm": {
+        "type": "integer",
+        "description": "Payments to the person that they have not confirmed, in a shared group"
+       },
+       "toCheck": {
+        "type": "integer",
+        "description": "Costs the person wrote down or paid that a teammate asks them to check, in a shared group"
        }
       },
       "required": [
@@ -2726,6 +5052,10 @@
        "title"
       ],
       "description": "How to take this change back: one of this app's own actions and its input."
+     },
+     "spending": {
+      "type": "string",
+      "description": "What became of the person's share in Spending, when the change touched it"
      }
     },
     "required": [
@@ -2803,7 +5133,48 @@
        },
        "mine": {
         "type": "string",
-        "description": "The same in words"
+        "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
+       },
+       "intoSpending": {
+        "type": "string",
+        "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
+       "trip": {
+        "type": "string",
+        "description": "The id of the trip in the Trips app that these costs are for"
+       },
+       "shared": {
+        "type": "object",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "properties": {
+         "with": {
+          "type": "string"
+         },
+         "by": {
+          "type": "string"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person shared it themselves"
+         },
+         "notRead": {
+          "type": "boolean",
+          "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+         }
+        },
+        "required": [
+         "with",
+         "by",
+         "mine"
+        ]
+       },
+       "toConfirm": {
+        "type": "integer",
+        "description": "Payments to the person that they have not confirmed, in a shared group"
+       },
+       "toCheck": {
+        "type": "integer",
+        "description": "Costs the person wrote down or paid that a teammate asks them to check, in a shared group"
        }
       },
       "required": [
@@ -2842,6 +5213,10 @@
        "title"
       ],
       "description": "How to take this change back: one of this app's own actions and its input."
+     },
+     "spending": {
+      "type": "string",
+      "description": "What became of the person's share in Spending, when the change touched it"
      }
     },
     "required": [
@@ -2929,7 +5304,48 @@
        },
        "mine": {
         "type": "string",
-        "description": "The same in words"
+        "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
+       },
+       "intoSpending": {
+        "type": "string",
+        "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
+       "trip": {
+        "type": "string",
+        "description": "The id of the trip in the Trips app that these costs are for"
+       },
+       "shared": {
+        "type": "object",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "properties": {
+         "with": {
+          "type": "string"
+         },
+         "by": {
+          "type": "string"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person shared it themselves"
+         },
+         "notRead": {
+          "type": "boolean",
+          "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+         }
+        },
+        "required": [
+         "with",
+         "by",
+         "mine"
+        ]
+       },
+       "toConfirm": {
+        "type": "integer",
+        "description": "Payments to the person that they have not confirmed, in a shared group"
+       },
+       "toCheck": {
+        "type": "integer",
+        "description": "Costs the person wrote down or paid that a teammate asks them to check, in a shared group"
        }
       },
       "required": [
@@ -2968,6 +5384,10 @@
        "title"
       ],
       "description": "How to take this change back: one of this app's own actions and its input."
+     },
+     "spending": {
+      "type": "string",
+      "description": "What became of the person's share in Spending, when the change touched it"
      }
     },
     "required": [
@@ -3050,7 +5470,48 @@
        },
        "mine": {
         "type": "string",
-        "description": "The same in words"
+        "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
+       },
+       "intoSpending": {
+        "type": "string",
+        "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
+       "trip": {
+        "type": "string",
+        "description": "The id of the trip in the Trips app that these costs are for"
+       },
+       "shared": {
+        "type": "object",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "properties": {
+         "with": {
+          "type": "string"
+         },
+         "by": {
+          "type": "string"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person shared it themselves"
+         },
+         "notRead": {
+          "type": "boolean",
+          "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+         }
+        },
+        "required": [
+         "with",
+         "by",
+         "mine"
+        ]
+       },
+       "toConfirm": {
+        "type": "integer",
+        "description": "Payments to the person that they have not confirmed, in a shared group"
+       },
+       "toCheck": {
+        "type": "integer",
+        "description": "Costs the person wrote down or paid that a teammate asks them to check, in a shared group"
        }
       },
       "required": [
@@ -3089,6 +5550,10 @@
        "title"
       ],
       "description": "How to take this change back: one of this app's own actions and its input."
+     },
+     "spending": {
+      "type": "string",
+      "description": "What became of the person's share in Spending, when the change touched it"
      }
     },
     "required": [
@@ -3139,6 +5604,216 @@
    }
   },
   {
+   "id": "sharedcosts.spending.state.v1",
+   "title": "See which shares are in Spending",
+   "description": "Whether the person's shares of a group can be written into the Spending app, why not, and which costs' shares are there.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "group": {
+      "type": "string",
+      "description": "The group's name or id. Without it: the only group in use."
+     }
+    }
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "ready": {
+      "type": "boolean"
+     },
+     "why": {
+      "type": "string",
+      "description": "Why not"
+     },
+     "differs": {
+      "type": "boolean",
+      "description": "True when Spending keeps another currency"
+     },
+     "ids": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "The ids of the costs"
+     }
+    },
+    "required": [
+     "ready",
+     "ids"
+    ]
+   },
+   "sideEffect": "none",
+   "handler": "worker"
+  },
+  {
+   "id": "sharedcosts.spending.set.v1",
+   "title": "Put my share into Spending",
+   "description": "Writes the person's own share of a cost into the Spending app, once, or takes it out again. Use this when they want their part counted as spending. One they changed there stays.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The cost's id, from sharedcosts.costs.list.v1"
+     },
+     "there": {
+      "type": "boolean",
+      "description": "False takes it out of Spending"
+     }
+    },
+    "required": [
+     "id"
+    ]
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "message": {
+      "type": "string"
+     },
+     "undo": {
+      "type": "object",
+      "properties": {
+       "action": {
+        "type": "string"
+       },
+       "input": {
+        "type": "object"
+       },
+       "title": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "action",
+       "input",
+       "title"
+      ],
+      "description": "How to take this change back: one of this app's own actions and its input."
+     }
+    },
+    "required": [
+     "id",
+     "message"
+    ]
+   },
+   "sideEffect": "local",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Writes your share of a cost into Spending, or takes it out"
+   }
+  },
+  {
+   "id": "sharedcosts.spending.write.v1",
+   "title": "Write waiting shares into Spending",
+   "description": "For a group that is set to it, writes the person's shares that are not in the Spending app yet, each once. Shared costs does this by itself when the group is opened.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "group": {
+      "type": "string",
+      "description": "The group's name or id. Without it: the only group in use."
+     }
+    }
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "written": {
+      "type": "integer"
+     },
+     "message": {
+      "type": "string",
+      "description": "Empty when there was nothing to write"
+     },
+     "more": {
+      "type": "boolean",
+      "description": "There is more to write: call it again"
+     }
+    },
+    "required": [
+     "written",
+     "message",
+     "more"
+    ]
+   },
+   "sideEffect": "local",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Writes your shares into Spending for a group set to it"
+   }
+  },
+  {
+   "id": "sharedcosts.dates.list.v1",
+   "title": "Give Schedule its dates",
+   "description": "For the person's Schedule: when each cost that comes every month comes next, by what it is for and its group. Never an amount or who pays. Schedule asks only when the person picked Shared costs there; other apps and assistants are refused. To answer a question, use sharedcosts.costs.list.v1 instead.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "from": {
+      "type": "string",
+      "description": "First day, YYYY-MM-DD, local."
+     },
+     "to": {
+      "type": "string",
+      "description": "Last day, YYYY-MM-DD, local, included. At most 400 days in all."
+     }
+    },
+    "required": [
+     "from",
+     "to"
+    ]
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "icon": {
+      "type": "string"
+     },
+     "dates": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "title": {
+         "type": "string"
+        },
+        "day": {
+         "type": "string"
+        },
+        "detail": {
+         "type": "string"
+        },
+        "open": {
+         "type": "object"
+        }
+       },
+       "required": [
+        "id",
+        "title",
+        "day",
+        "open"
+       ]
+      }
+     }
+    },
+    "required": [
+     "dates"
+    ]
+   },
+   "sideEffect": "none",
+   "handler": "worker"
+  },
+  {
    "id": "sharedcosts.launcher.balances.v1",
    "title": "Who owes whom, for the launcher",
    "description": "The groups in use as a launcher screen.",
@@ -3167,6 +5842,19 @@
    },
    "sideEffect": "none",
    "handler": "worker"
+  }
+ ],
+ "provides": [
+  {
+   "id": "dates.items",
+   "version": "1.0.0"
+  }
+ ],
+ "intents": [
+  {
+   "intent": "share.text",
+   "title": "Add a shared cost",
+   "view": "main"
   }
  ],
  "roles": [

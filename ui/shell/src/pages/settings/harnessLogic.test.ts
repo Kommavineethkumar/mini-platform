@@ -44,7 +44,7 @@ describe("harnessKind", () => {
   });
   it("has a line for every kind", () => {
     for (const line of Object.values(HARNESS_LINES)) expect(line.length).toBeGreaterThan(20);
-    expect(HARNESS_LINES.pi).toContain("without tools");
+    expect(HARNESS_LINES.pi).toContain("cannot act");
   });
 });
 

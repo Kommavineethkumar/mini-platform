@@ -1,0 +1,146 @@
+// A host for the tests: a workspace folder in memory that answers `host.fs` as crates/mini-caps/src/fs.rs does (its codes, its
+// refusals, `append`, `rename` that replaces only when told), and the slice of `mini` Tables uses. `fault` breaks a call on purpose.
+import type { SidebarEntry } from "@mini/types";
+import { strToU8, strFromU8 } from "./bytes";
+
+const fail = (code: string, message: string, detail?: unknown) => Object.assign(new Error(message), { code, ...(detail ? { detail } : {}) });
+interface Node { bytes: Uint8Array; mtime: number; readonly?: boolean; link?: boolean }
+type Args = { path?: string; from?: string; to?: string; content?: string; encoding?: string; offset?: number; length?: number; append?: boolean; overwrite?: boolean };
+
+export class FakeHost {
+  files = new Map<string, Node>();
+  kv = new Map<string, unknown>();
+  rows = new Map<string, SidebarEntry>();
+  calls: { op: string; path: string }[] = [];
+  toasts: { text: string; action?: string; error?: boolean }[] = [];
+  opened: unknown[] = [];
+  sent: { intent: string; data: Record<string, unknown> }[] = [];
+  title = "";
+  settings: Record<string, unknown> = {};
+  /** The person's model: none, or what it says to a letter. */
+  model: ((letter: { system: string; user: string }, signal?: AbortSignal) => Promise<string>) | undefined;
+  letters: { system: string; user: string }[] = [];
+  workspace = "ws-a";
+  params: Record<string, unknown> = {};
+  clock = 1000;
+  /** Asked before every file call: throw to refuse it. `after` runs once the call is done, for a lost answer. */
+  fault: ((op: string, a: Args) => void) | undefined;
+  after: ((op: string, a: Args) => void) | undefined;
+  private listeners = new Map<string, Set<(v: never) => void>>();
+  private handlers = new Map<string, (v: unknown) => unknown>();
+  private sidebar = new Map<string, Set<(v: { id: string; action?: string }) => unknown>>();
+  private apply = new Set<(p: Record<string, unknown>) => unknown>();
+  private watches = new Set<{ path: string; tell: () => void }>();
+
+  put(path: string, text: string, more: Partial<Node> = {}): void { this.files.set(path, { bytes: strToU8(text), mtime: ++this.clock, ...more }); }
+  text(path: string): string | undefined { const n = this.files.get(path); return n && strFromU8(n.bytes); }
+  /** Every file left in the folder: a save must not leave its temporary one. */
+  names(): string[] { return [...this.files.keys()].sort(); }
+
+  async fs(op: string, a: Args): Promise<unknown> {
+    const rel = (p = "") => p.replace(/^\$\{workspace\}\/?/, "");
+    const path = rel(a.from ?? a.path);
+    this.calls.push({ op, path });
+    await Promise.resolve();
+    this.fault?.(op, a);
+    const node = this.files.get(path), body = () => Uint8Array.from(atob(a.content ?? ""), (c) => c.charCodeAt(0));
+    const out = ((): unknown => {
+      switch (op) {
+        case "stat": return node ? { exists: true, kind: node.link ? "symlink" : "file", size: node.link ? 11 : node.bytes.length, mtime: node.mtime, readonly: !!node.readonly } : { exists: false };
+        case "read": {
+          if (!node) throw fail("not_found", "file not found");
+          const bytes = node.bytes.slice(a.offset ?? 0, (a.offset ?? 0) + (a.length ?? 0));
+          return { data: btoa(String.fromCharCode(...bytes)), size: node.bytes.length, offset: a.offset, length: bytes.length };
+        }
+        case "create":
+          if (node) throw fail("conflict", "a file with that name already exists");
+          this.files.set(path, { bytes: body(), mtime: ++this.clock });
+          return {};
+        case "write": {
+          const was = a.append && node ? node.bytes : new Uint8Array(), add = body(), bytes = new Uint8Array(was.length + add.length);
+          bytes.set(was); bytes.set(add, was.length);
+          this.files.set(path, { bytes, mtime: ++this.clock });
+          return {};
+        }
+        case "rename": {
+          const to = rel(a.to);
+          if (!node) throw fail("not_found", "nothing to rename at that path");
+          if (this.files.has(to) && !a.overwrite) throw fail("conflict", "something already exists at the destination");
+          this.files.delete(path); this.files.set(to, node);
+          return { ok: true };
+        }
+        case "remove": if (!this.files.delete(path)) throw fail("not_found", "nothing to remove at that path"); return { ok: true };
+        case "list": {
+          const at = path ? `${path}/` : "", seen = new Map<string, { name: string; kind: string; size: number; mtime: number }>();
+          for (const [p, n] of this.files) {
+            if (!p.startsWith(at)) continue;
+            const [name = "", ...below] = p.slice(at.length).split("/");
+            seen.set(name, below.length ? { name, kind: "dir", size: 0, mtime: 0 } : { name, kind: "file", size: n.bytes.length, mtime: n.mtime });
+          }
+          if (path && !seen.size) throw fail("not_found", "folder not found");
+          return { entries: [...seen.values()] };
+        }
+        default: throw fail("invalid_input", `host.fs has no operation ${op}`);
+      }
+    })();
+    this.after?.(op, a);
+    return out;
+  }
+
+  /** What `@mini/sdk` is to the app under test. */
+  readonly mini = (() => {
+    const host = this;
+    const listen = <T>(map: Map<string, Set<T>>, name: string, fn: T) => { const set = map.get(name) ?? new Set<T>(); map.set(name, set.add(fn)); return () => { set.delete(fn); }; };
+    const guard = (ws?: string) => { if (ws !== undefined && ws !== host.workspace) throw fail("invalid_input", "storage.kv workspace changed"); };
+    const key = (k: string) => `${host.workspace}|${k}`;
+    return {
+      get context() { return { workspace: host.workspace }; },
+      get view() { return { params: host.params, instance: "v1", slot: "full-page" }; },
+      get settings() { return host.settings; },
+      model: {
+        catalog: async () => ({ models: host.model ? [{ id: "m", provider: "p" }] : [] }),
+        async *complete(req: { system: string; messages: { content: string }[] }, o: { signal?: AbortSignal } = {}) {
+          const letter = { system: req.system, user: req.messages[0].content };
+          host.letters.push(letter);
+          yield { type: "text", text: await host.model?.(letter, o.signal) };
+          yield { type: "done" };
+        },
+      },
+      cap: (_id: string, op: string, a: Args) => host.fs(op, a),
+      fs: { watch: async (path: string, tell: () => void) => { const w = { path: path.replace("${workspace}/", ""), tell }; host.watches.add(w); return () => { host.watches.delete(w); }; } },
+      kv: {
+        get: async (k: string, ws?: string) => { guard(ws); return structuredClone(host.kv.get(key(k))); },
+        set: async (k: string, v: unknown, ws?: string) => { guard(ws); host.kv.set(key(k), structuredClone(v)); },
+        delete: async (k: string, ws?: string) => { guard(ws); host.kv.delete(key(k)); },
+        getPrefix: async (p: string, _n?: number, ws?: string) => { guard(ws); return [...host.kv].filter(([k]) => k.startsWith(key(p))).map(([k, value]) => ({ key: k.slice(host.workspace.length + 1), value: structuredClone(value) })); },
+      },
+      on: (name: string, fn: (v: never) => void) => listen(host.listeners, name, fn),
+      handle: (name: string, fn: (v: unknown) => unknown) => { host.handlers.set(name, fn); return () => { host.handlers.delete(name); }; },
+      onViewParams: (fn: (p: Record<string, unknown>) => unknown) => { host.apply.add(fn); void fn(host.params); return () => { host.apply.delete(fn); }; },
+      ui: {
+        setTitle: (t: string) => { host.title = t; }, openView: (v: unknown) => { host.opened.push(v); },
+        toast: (text: string, action?: string) => { host.toasts.push({ text, ...(action ? { action } : {}) }); }, toastError: (text: string) => { host.toasts.push({ text, error: true }); },
+      },
+      intents: { send: async (r: { intent: string; data: Record<string, unknown> }) => { host.sent.push(r); return { ok: true, status: "ok", handler: "dev.mini.notes/notes.create.v1" }; } },
+      sidebar: {
+        list: async () => structuredClone([...host.rows.values()]),
+        upsert: async (rows: SidebarEntry[]) => { for (const r of rows) { const { ownerInstance = host.rows.get(r.id)?.ownerInstance, ...rest } = r; host.rows.set(r.id, { ...rest, ...(ownerInstance ? { ownerInstance } : {}) }); } return rows.length; },
+        remove: async (ids: string[]) => { for (const id of ids) host.rows.delete(id); return ids.length; },
+        on: (name: string, fn: (v: { id: string; action?: string }) => unknown) => listen(host.sidebar, name, fn),
+      },
+    };
+  })();
+
+  tell(name: string, v: unknown): void { for (const fn of [...this.listeners.get(name) ?? []]) fn(v as never); }
+  async hand(params: Record<string, unknown>): Promise<void> { for (const fn of this.apply) await fn(params); }
+  async call(action: string, input?: unknown): Promise<unknown> { const h = this.handlers.get(action); if (!h) throw new Error(`no handler for ${action}`); return h(input); }
+  async row(command: string, id: string): Promise<unknown> { let out: unknown; for (const fn of [...this.sidebar.get(command) ?? []]) { const r = await fn({ id }); out ??= r; } return out; }
+  /** Presses the button of the last toast. */
+  press(): void { this.tell("command", { name: "toast.action", args: { action: this.toasts.at(-1)?.action } }); }
+  /** Another app wrote the file: the host says so. */
+  async touched(path: string): Promise<void> { for (const w of this.watches) if (w.path === path) w.tell(); }
+  reset(): void {
+    for (const m of [this.files, this.kv, this.rows, this.listeners, this.handlers, this.sidebar]) m.clear();
+    this.apply.clear(); this.watches.clear(); this.calls = []; this.letters = []; this.model = undefined; this.settings = {}; this.toasts = []; this.opened = []; this.sent = []; this.params = {}; this.workspace = "ws-a"; this.fault = this.after = undefined;
+  }
+}

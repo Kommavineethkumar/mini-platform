@@ -41,19 +41,22 @@ describe("module import order", () => {
     await expect(loadWindowModule()).resolves.toBeDefined();
     await expect(import("./frame/commands")).resolves.toBeDefined();
     expect(windowModule.value).not.toBeNull();
+    // What the window loads for itself once it is up (a card, a panel) is waited for too, for the same reason.
+    await vi.dynamicImportSettled();
   }, 60_000);
 
   it("finds the modules", () => { expect(modules.length).toBeGreaterThan(100); });
 
-  // One test per module would be slow to report; collect every failure so a fix sees them all.
-  it("every module loads when it is the first import of a fresh module graph", async () => {
+  // One test per module would be slow to report; collect every failure so a fix sees them all. In quarters, because the shell has
+  // some 1,500 modules now and each loads a fresh graph: all of them in one test outlast its limit on a slower computer.
+  it.each([1, 2, 3, 4])("every module loads when it is the first import of a fresh module graph, part %i of 4", async (part) => {
     vi.stubGlobal("fetch", async () => new Response("{}", { status: 200, headers: { "content-type": "application/json" } }));
     const failed: string[] = [];
-    for (const f of modules) {
+    for (const f of modules.filter((_, i) => i % 4 === part - 1)) {
       vi.resetModules();
       try { await import(/* @vite-ignore */ `./${f.replace(/\.tsx?$/, "")}`); }
       catch (e) { failed.push(`${f}: ${(e as Error).message.split("\n")[0]}`); }
     }
     expect(failed).toEqual([]);
-  }, 300_000); // every module of the shell in turn: about two minutes on a busy machine
+  }, 300_000);
 });

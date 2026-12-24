@@ -7,8 +7,20 @@ Labs, off by default (`labsComments`, "Labs: Comments on a line"). Code: `apps/e
 - **Comment on this line**: in More, on the bar that comes up for selected lines, or Shift+Alt+N. A small composer opens in the Comments panel. It shows the lines that will be sent and says who will see them. Ctrl+Enter (⌘Enter) posts. Escape puts it away and keeps the words until the Editor closes.
 - **Suggest a change**: under the words while writing, or editing, a comment. The commented lines go into a small code box to change, or to empty, which means "delete them". Words are optional then. See below.
 - **Marks**: a line with open comments has a small speech bubble in the margin, filled while something in it is new. Press it, or F7 (Shift+F7 for the one before), to read, reply, Resolve or Reopen.
-- **Comments panel**: from More or the count in the status bar. It has the open and resolved comments of this file, those whose lines are not in this copy, and the other files that have comments.
+- **Comments panel**: from More or the count in the status bar. It has the open and resolved comments of this file, those whose lines are not in this copy, and the other files that have comments, those with something new first and with how many are new.
+- **Next new comment**: beside "In other files", or Shift+Alt+F7 anywhere in the Editor. It goes through what is new in this file from the caret on, then opens the next file that has something new. F7 stays in the file and goes through all of its open comments.
+- **The file as one of the team's shared items**: see below.
 - **Who has the file open**: their marks stand by the file's name while the file has comments. Choosing a person goes to the line they are on.
+
+## The file as a shared item
+
+`sharedFile.ts`; "Shared items" in [collaboration-framework.md](collaboration-framework.md). While the file in front has comments, resolved ones too, the Editor names it with `mini.shared.show`, so Mini shows who else has it open, its discussion, "Hand to a teammate" and the team shelf for it.
+
+- The key is the path the comments carry, from the workspace folder, with é always spelled one way. The title is the file's name. A file without comments, a draft, a file that holds keys, one outside the folder and a path of more than 120 characters are never named. Closing the file, leaving the workspace and turning the switch off take the name back.
+- **A teammate's link** opens the file in the person's own copy, at the line they were on, with the Comments panel beside it. Nothing is counted as read by that. It opens in a tab, so unsaved words in other files stay as they are and nothing has to be asked.
+- When the file is not here, the panel says "cart.js is not in your copy of this folder" and shows its comments, as "In other files" does.
+- A key passes the same rules as a path in a comment (`mayHaveComments`), or nothing is opened.
+- With the switch off, a link opens the file like any other and no comments are loaded.
 
 ## Finding the line again
 
@@ -52,7 +64,7 @@ What a person has read is kept on their own device (`mini.editor.comments.seen.v
 ## Privacy
 
 - Nothing about a file is shared before someone presses Post comment under the sentence that says what teammates will see. The sentence names the suggested lines too while there are any.
-- "Has this file open" is sent only for a file that already has comments, so its path is already known. It is a comment's id and a line number, never the path or any words. The panel and the switch in Labs both say so.
+- "Has this file open" is sent only for a file that already has comments, so its path is already known. In the shared comments it is a comment's id and a line number, never the path or any words. As a shared item Mini is told the path and the file's name, which show in Here now and wherever Mini lists shared items. The panel and the switch in Labs both say so. "Show teammates what I have open" (Settings, Privacy and data) keeps it out of Here now.
 - Files that hold keys (`.env`, `*.pem`, `.ssh` and the others Files keeps closed) never have comments. A quoted or suggested line that looks like a password brings a warning, and such a line is left out of the lines around.
 - Drafts and files outside the workspace folder never have comments.
 
@@ -65,6 +77,7 @@ What a person has read is kept on their own device (`mini.editor.comments.seen.v
 
 ## Not done
 
+- "Share a copy" from the Editor to Shared files. Opening Files with `{ share }` needs the `shell.views` permission, which the Editor does not have, and an app can read only its own settings, so it cannot know whether Shared files is on. "Show in Files" leads to the file, and its More menu has it.
 - Suggestions in replies, and applying several at once.
 - Knowing, after a file was closed and opened, that a deletion was applied and then not saved: Apply is offered where the lines still stand.
 - Mentions, notifications outside the Editor, and comments in Preview, Table or Diff.

@@ -75,7 +75,7 @@ describe("recipes worker: bulk KV reads", () => {
   });
 
   it("recipes.trigger.event.v1 lists routines in one getPrefix", async () => {
-    const { a, b } = await both((ctx) => worker["recipes.trigger.event.v1"]({ event: "note.created" } as never, ctx));
+    const { a, b } = await both((ctx) => worker["recipes.trigger.event.v1"]({ event: "note.created" } as never, { ...ctx, actor: { kind: "user" } } as typeof ctx));
     expect(a.out).toEqual(b.out);
     expect(a.kv).toBe(1);
     expect(b.kv).toBe(2 + ROUTINES);

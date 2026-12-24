@@ -250,4 +250,269 @@ describe("a frame's fold", () => {
     await press();
     expect(listed()).not.toContain("me1:8");
   });
+
+  it("folds or opens every frame from the small menu, which is there only when a frame holds something", async () => {
+    await layers();
+    const more = need(el.querySelector<HTMLElement>('.layers-find button[aria-label="Fold or open frames"]'), "menu button");
+    const choose = async (label: string) => { await act(async () => { more.click(); }); await tick(); const r = need(menuRows("Fold or open frames").find((b) => rowLabel(b) === label), label); expect(r.getAttribute("aria-disabled") === "true" || (r as HTMLButtonElement).disabled).toBe(false); await act(async () => { r.click(); }); await tick(); };
+    await choose("Fold all");
+    expect(listed()).not.toContain("me1:7");
+    await choose("Open all");
+    expect(listed()).toContain("me1:7");
+    for (const [id, shiftKey] of [["me1:7", false], ["me1:8", true]] as const) await act(async () => { need(row(id), id).dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, shiftKey })); });
+    await key("Delete");
+    await vi.waitFor(() => expect(el.querySelector('.layers-find button[aria-label="Fold or open frames"]')).toBeNull());
+  });
+
+  it("is gone through with the arrow keys, and nothing on the board moves", async () => {
+    await layers();
+    const at = () => (document.activeElement as HTMLElement).dataset.layerId;
+    const go = (k: string, o: KeyboardEventInit = {}) => key(k, o, document.activeElement as HTMLElement);
+    const before = JSON.stringify([...(await shapes())]);
+    await act(async () => { need(row("me1:4"), "row").focus(); });
+    expect(await go("ArrowDown")).toBe(true);
+    expect(at()).toBe("me1:3");
+    // Right goes into an open frame, Left back to it, then folds it; Right opens it again.
+    await go("ArrowRight");
+    expect(at()).toBe("me1:8");
+    await go("ArrowLeft");
+    expect([at(), listed().includes("me1:8")]).toEqual(["me1:3", true]);
+    await go("ArrowLeft");
+    expect([at(), listed().includes("me1:8")]).toEqual(["me1:3", false]);
+    await go("ArrowRight");
+    expect([at(), listed().includes("me1:8")]).toEqual(["me1:3", true]);
+    await go("End");
+    expect(at()).toBe(listed().at(-1));
+    await go("Home");
+    expect(at()).toBe(listed()[0]);
+    expect(await go("ArrowUp")).toBe(true);
+    expect(at()).toBe(listed()[0]);
+    expect(JSON.stringify([...(await shapes())])).toBe(before);
+  });
+
+  it("is one Tab stop, and Shift with the arrows selects the rows it passes", async () => {
+    await layers();
+    const stops = () => [...el.querySelectorAll<HTMLButtonElement>("ul.layers button[data-layer-id]")].filter((b) => b.tabIndex === 0).map((b) => b.dataset.layerId);
+    expect(stops()).toEqual([listed()[0]]);
+    await act(async () => { need(row("me1:3"), "row").focus(); });
+    await tick();
+    expect(stops()).toEqual(["me1:3"]);
+    await key("ArrowDown", { shiftKey: true }, need(row("me1:3"), "row"));
+    await key("ArrowDown", { shiftKey: true }, document.activeElement as HTMLElement);
+    expect(listed().filter((id) => row(need(id, "id"))?.getAttribute("aria-pressed") === "true")).toEqual(["me1:3", "me1:8", "me1:7"]);
+    expect(stops()).toEqual(["me1:7"]);
+  });
+
+  it("moves a row with Alt+Up and Alt+Down, into a frame and out again, keeps the keyboard on it, and says where it went", async () => {
+    await layers();
+    const alt = (k: string, to = document.activeElement as HTMLElement) => key(k, { altKey: true }, to);
+    const parents = async () => (await shapes()).get("me1:4")?.parent.id;
+    expect(listed().slice(2, 6)).toEqual(["me1:4", "me1:3", "me1:8", "me1:7"]);
+    await act(async () => { need(row("me1:4"), "row").focus(); });
+    expect(await alt("ArrowDown")).toBe(true);
+    expect(listed().slice(2, 6)).toEqual(["me1:3", "me1:4", "me1:8", "me1:7"]);
+    expect(await parents()).toBe("me1:3");
+    expect((document.activeElement as HTMLElement).dataset.layerId).toBe("me1:4");
+    expect(row("me1:4")?.getAttribute("aria-pressed")).toBe("true");
+    expect(el.textContent).toContain("put in Frame 1.");
+    await alt("ArrowUp");
+    expect(listed().slice(2, 6)).toEqual(["me1:4", "me1:3", "me1:8", "me1:7"]);
+    expect(await parents()).toBe("root");
+    expect((document.activeElement as HTMLElement).dataset.layerId).toBe("me1:4");
+    // One undo step each.
+    await key("z", { metaKey: true });
+    expect(await parents()).toBe("me1:3");
+  });
+
+  describe("dragging a row", () => {
+    const list = () => need(el.querySelector<HTMLElement>("ul.layers"), "list");
+    const H = 30;
+    let was: typeof HTMLElement.prototype.getBoundingClientRect;
+    beforeEach(() => {
+      was = HTMLElement.prototype.getBoundingClientRect;
+      HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+        if (this.matches("ul.layers")) return new DOMRect(0, 0, 220, 600);
+        const li = this.closest("li[data-flip-key]");
+        return li ? new DOMRect(0, [...list().querySelectorAll("li[data-flip-key]")].indexOf(li) * H, 220, H) : was.call(this);
+      };
+    });
+    afterEach(() => { HTMLElement.prototype.getBoundingClientRect = was; });
+    const send = (type: string, on: Element, y: number, o: PointerEventInit = {}) => act(async () => { on.dispatchEvent(new PointerEvent(type, { clientX: 80, clientY: y, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 7, pointerType: "mouse", bubbles: true, cancelable: true, ...o })); });
+    const yOf = (id: string, part = 0.5) => (listed().indexOf(id) + part) * H;
+    const marked = () => [...list().querySelectorAll<HTMLElement>("li[data-drop]")].map((li) => `${li.dataset.flipKey} ${li.dataset.drop}`);
+
+    it("shows a line where it will land, lands there, and the release picks nothing else", async () => {
+      await layers();
+      const from = need(row("me1:5"), "row");
+      await send("pointerdown", from, yOf("me1:5"));
+      await send("pointermove", list(), yOf("me1:5") + 2);
+      expect(list().hasAttribute("data-dragging")).toBe(false);
+      await send("pointermove", list(), yOf("me1:2", 0.8));
+      expect(marked()).toEqual(["me1:2 below"]);
+      expect(from.closest("li")?.hasAttribute("data-held")).toBe(true);
+      await send("pointerup", list(), yOf("me1:2", 0.8));
+      await act(async () => { need(row("me1:2"), "row").click(); });
+      await tick();
+      expect(marked()).toEqual([]);
+      expect(list().querySelector("[data-held]")).toBeNull();
+      expect(listed().indexOf("me1:5")).toBe(listed().indexOf("me1:2") + 1);
+      expect(row("me1:5")?.getAttribute("aria-pressed")).toBe("true");
+      expect(row("me1:2")?.getAttribute("aria-pressed")).toBe("false");
+    });
+
+    it("goes into a frame in the middle of its row, and Escape leaves everything as it was", async () => {
+      await layers();
+      const before = listed();
+      await send("pointerdown", need(row("me1:5"), "row"), yOf("me1:5"));
+      await send("pointermove", list(), yOf("me1:3"));
+      expect(marked()).toEqual(["me1:3 in"]);
+      await key("Escape", {}, list());
+      expect(marked()).toEqual([]);
+      await send("pointerup", list(), yOf("me1:3"));
+      expect(listed()).toEqual(before);
+      await tick();
+      await send("pointerdown", need(row("me1:5"), "row"), yOf("me1:5"));
+      await send("pointermove", list(), yOf("me1:3"));
+      await send("pointerup", list(), yOf("me1:3"));
+      await tick();
+      expect((await shapes()).get("me1:5")?.parent.id).toBe("me1:3");
+    });
+
+    it("starts afresh after a press that was let go outside the list", async () => {
+      await layers();
+      await send("pointerdown", need(row("me1:5"), "row"), yOf("me1:5"));
+      await send("pointerdown", need(row("me1:4"), "row"), yOf("me1:4"));
+      await send("pointermove", list(), yOf("me1:3"));
+      expect(row("me1:4")?.closest("li")?.hasAttribute("data-held")).toBe(true);
+      expect(row("me1:5")?.closest("li")?.hasAttribute("data-held")).toBe(false);
+      await send("pointercancel", list(), yOf("me1:3"));
+      expect(marked()).toEqual([]);
+    });
+
+    it("leaves a finger to scroll the list", async () => {
+      await layers();
+      await send("pointerdown", need(row("me1:5"), "row"), yOf("me1:5"), { pointerType: "touch" });
+      await send("pointermove", list(), yOf("me1:2"), { pointerType: "touch" });
+      expect(marked()).toEqual([]);
+    });
+  });
+
+  it("is reached from the search with Down", async () => {
+    await layers();
+    const find = need(el.querySelector<HTMLInputElement>(".layers-find input"), "search");
+    await act(async () => { find.focus(); });
+    await key("ArrowDown", {}, find);
+    expect((document.activeElement as HTMLElement).dataset.layerId).toBe(listed()[0]);
+  });
+});
+
+describe("Layers from the keyboard", () => {
+  const at = () => (document.activeElement as HTMLElement | null)?.dataset.layerId;
+
+  it("takes the keyboard when it was opened from there, on its first row", async () => {
+    await mount();
+    await key("Tab");
+    await boardAction("Layers", el);
+    await tick(80);
+    expect(need(at(), "a focused row")).toBe(el.querySelector<HTMLElement>("ul.layers button[data-layer-id]")?.dataset.layerId);
+  });
+
+  it("starts at the shape that is picked", async () => {
+    await mount();
+    await key("a", { ctrlKey: true });
+    await key("Escape");
+    await boardAction("Layers", el);
+    await tick(80);
+    await act(async () => { need(row("me1:2"), "row").click(); });
+    await boardAction("Layers", el);
+    await tick(400);
+    await key("Tab");
+    await boardAction("Layers", el);
+    await tick(120);
+    expect(at()).toBe("me1:2");
+    await boardAction("Layers", el);
+    await tick(400);
+    await act(async () => { stage().focus(); stage().dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); stage().dispatchEvent(new PointerEvent("pointerup", { bubbles: true })); });
+    await boardAction("Layers", el);
+    await tick(120);
+    expect(at()).toBeUndefined();
+  });
+});
+
+describe("the lock and the eye of a row", () => {
+  const mark = (id: string, what: string) => need(row(id)?.closest("li")?.querySelector<HTMLButtonElement>(`[data-layer-mark="${what}"]`), `${what} of ${id}`);
+  const press = async (id: string, what: string) => { await act(async () => { mark(id, what).click(); }); await tick(60); };
+  /** The board is seen from -40, -40 at 100%: client = board + 40. */
+  const click = async (x: number, y: number) => {
+    for (const type of ["pointerdown", "pointerup"]) await act(async () => { stage().dispatchEvent(new PointerEvent(type, { clientX: x + 40, clientY: y + 40, button: 0, pointerId: 1, pointerType: "mouse", bubbles: true, cancelable: true })); });
+    await tick();
+  };
+  const picked = () => [...el.querySelectorAll<HTMLElement>("ul.layers button[aria-pressed=true]")].map((b) => b.dataset.layerId);
+
+  it("a locked shape is passed by when pressed on the board, still picked in Layers, and free again once unlocked", async () => {
+    await layers();
+    expect(mark("me1:2", "locked").getAttribute("aria-label")).toBe("Lock Rectangle: Second");
+    expect(mark("me1:2", "locked").querySelector(".open-lock")).not.toBeNull();
+    await press("me1:2", "locked");
+    await vi.waitFor(async () => { expect((await shapes()).get("me1:2")).toMatchObject({ locked: true, text: "Second" }); });
+    expect(mark("me1:2", "locked").getAttribute("aria-label")).toBe("Unlock Rectangle: Second");
+    expect(mark("me1:2", "locked").querySelector("svg:not(.open-lock)")).not.toBeNull();
+    expect(need(row("me1:2"), "row").textContent).toContain("locked");
+    await click(250, 50);
+    expect(picked()).toEqual([]);
+    await act(async () => { need(row("me1:2"), "row").click(); });
+    expect(picked()).toEqual(["me1:2"]);
+    // The arrow keys do not move it either.
+    await key("ArrowRight");
+    expect((await shapes()).get("me1:2")?.x).toBe(200);
+    await press("me1:2", "locked");
+    await vi.waitFor(async () => { expect((await shapes()).get("me1:2")).not.toHaveProperty("locked"); });
+    await click(50, 50);
+    await click(250, 50);
+    expect(picked()).toEqual(["me1:2"]);
+  });
+
+  it("a hidden shape and the line joined to it leave the board; Layers says so, and one Undo brings them back", async () => {
+    await layers();
+    await act(async () => { need(row("me1:2"), "row").click(); });
+    await press("me1:2", "hidden");
+    await vi.waitFor(async () => { expect((await shapes()).get("me1:2")).toMatchObject({ hidden: true }); });
+    expect(picked()).toEqual([]);
+    expect(need(row("me1:2"), "row").textContent).toContain("hidden");
+    expect(need(row("me1:6"), "line").closest("li")?.dataset.off).toBe("");
+    expect(mark("me1:2", "hidden").title).toContain("not drawn or exported");
+    await click(250, 50);
+    expect(picked()).toEqual([]);
+    await key("a", { ctrlKey: true });
+    expect(picked()).not.toContain("me1:2");
+    expect(picked()).toContain("me1:1");
+    await key("z", { ctrlKey: true });
+    await vi.waitFor(async () => { expect((await shapes()).get("me1:2")).not.toHaveProperty("hidden"); });
+  });
+
+  it("says how many are hidden above the list, and Show all brings them back in one step", async () => {
+    await layers();
+    const line = () => el.querySelector(".layers-hidden");
+    expect(line()).toBeNull();
+    for (const id of ["me1:1", "me1:2"]) { await press(id, "hidden"); }
+    await vi.waitFor(() => expect(line()?.querySelector("span")?.textContent).toBe("2 hidden"));
+    const all = need(line()?.querySelector<HTMLButtonElement>("button"), "Show all");
+    await act(async () => { all.focus(); all.click(); });
+    await vi.waitFor(async () => { expect([...(await shapes()).values()].some((s) => "hidden" in s)).toBe(false); });
+    expect(line()).toBeNull();
+    expect((document.activeElement as HTMLElement).dataset.layerId).toBeDefined();
+    await key("z", { ctrlKey: true });
+    await vi.waitFor(() => expect(line()?.querySelector("span")?.textContent).toBe("2 hidden"));
+  });
+
+  it("the arrow keys still go from row to row, and Tab reaches the lock and the eye of the row they are on alone", async () => {
+    await layers();
+    const stops = () => [...el.querySelectorAll<HTMLElement>("ul.layers button")].filter((b) => b.tabIndex === 0).map((b) => b.dataset.layerId ?? b.dataset.layerMark);
+    const top = need(el.querySelector<HTMLButtonElement>("ul.layers button[data-layer-id]"), "row");
+    await act(async () => { top.focus(); });
+    expect(stops()).toEqual([top.dataset.layerId, "locked", "hidden"]);
+    await key("ArrowDown", {}, mark(top.dataset.layerId as string, "hidden"));
+    expect((document.activeElement as HTMLElement).dataset.layerId).toBeDefined();
+    expect(document.activeElement).not.toBe(top);
+  });
 });

@@ -23,6 +23,10 @@ export interface MoreScope {
    * panes did for it, so those are not listed; the panes stay reachable from Code.
    */
   app?: boolean;
+  /** Builder is open where there are teammates to show the app to (ui/TeamDialog.tsx); "shown" when they have it already. */
+  team?: "show" | "shown";
+  /** The app is a copy of one that this teammate shows, and can be suggested to them. */
+  suggestTo?: string;
   /** There is nothing made yet (the first version is being made, or it failed): only the rows that need no app are shown. */
   empty?: boolean;
 }
@@ -34,7 +38,7 @@ export const SEND_ROWS: readonly { label: string; to: "creative" | "canvas"; ico
 ];
 
 /** Where a More row goes: a Builder pane, or the Start screen for another app. */
-export type MoreTarget = Pane | "start" | "keys" | "send" | "about";
+export type MoreTarget = Pane | "start" | "keys" | "send" | "about" | "team";
 export interface MoreRow { label: string; to: MoreTarget; icon?: string; dev?: true }
 
 /**
@@ -46,6 +50,7 @@ export function moreRows(scope: MoreScope): MoreRow[] {
   if (scope.app) {
     const rows: (MoreRow | false)[] = [
       { label: "About this app", to: "about", icon: "info" },
+      scope.team !== undefined && { label: scope.team === "shown" ? "What the team says" : scope.suggestTo ? `Suggest to ${scope.suggestTo}…` : "Show to the team…", to: "team", icon: "chat" },
       scope.org && { label: "Project reviews", to: "workshop", icon: "users" },
       scope.send === true && { label: "Send to…", to: "send", icon: "send" },
       { label: "Keyboard shortcuts", to: "keys", icon: "keyboard" },

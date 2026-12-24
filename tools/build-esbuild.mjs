@@ -1,13 +1,13 @@
-// Ultra-fast native-Go esbuild bundler for Mini's JS/TS workspace (sdk/js, ui/shell, and all 27 apps/*).
+// Ultra-fast native-Go esbuild bundler for Mini's JS/TS workspace (sdk/js, ui/shell, and all apps/*).
 //
 // Replaces 28 slow Rollup/Vite builds (~50-95s cold) with concurrent native esbuild calls over a
 // single shared esbuild service (~3-6s true-cold from zero cache), while preserving exact Mini
 // semantics: shared /shared/v1/kit.css & /shared/v1/fonts/*, mini-boot.js, ui/shell BOOT_PACKS,
 // ?raw imports, import.meta.env.VITE_*, manifest/icon/static copying, and single-file worker.js.
 import { Buffer } from "node:buffer";
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 
 const req = createRequire(import.meta.url);
 const esbuild = createRequire(req.resolve("vite/package.json"))("esbuild");
@@ -175,6 +175,18 @@ async function renderShellBootPacks(shellDir) {
 }
 
 /**
+ * The stylesheets of `metafile` that only repeat the page's own. esbuild writes one beside every `import()` target,
+ * with all the CSS that part reaches, but nothing ever loads it: the page's stylesheet already holds the same files.
+ * One with a file of its own is kept.
+ */
+export function repeatedStyles(metafile, pageCss) {
+  const sheets = Object.entries(metafile.outputs).filter(([path]) => path.endsWith(".css"));
+  const page = sheets.find(([path]) => resolve(path) === resolve(pageCss));
+  if (!page) return [];
+  return sheets.filter((s) => s !== page && Object.keys(s[1].inputs).every((file) => file in page[1].inputs)).map(([path]) => path);
+}
+
+/**
  * Find the JS and CSS outputs of one entry file. With `splitting: true` every
  * dynamic `import()` target is also marked as an entryPoint in the metafile,
  * so match on the entry's own path rather than taking any entry output.
@@ -249,6 +261,7 @@ export async function buildShellWithEsbuild(shellDir) {
 
   const { jsRel, cssRel } = findEntryOutputs(res.metafile, join(shellDir, "src/main.tsx"), distDir);
   if (!jsRel) throw new Error("esbuild did not emit shell entry JS");
+  if (cssRel) for (const path of repeatedStyles(res.metafile, join(distDir, cssRel))) rmSync(path, { force: true });
 
   let html = readFileSync(join(shellDir, "index.html"), "utf8");
   if (html.includes(BOOT_PACKS_TOKEN)) html = html.replace(BOOT_PACKS_TOKEN, bootJson);
@@ -262,6 +275,124 @@ export async function buildShellWithEsbuild(shellDir) {
   html = injectHeadTag(html, `<script type="module" crossorigin src="/${jsRel}"></script>`);
   writeFileSync(join(distDir, "index.html"), html);
 }
+
+/** esbuild options of everything that ends up in an app's `dist/ui/assets/`. */
+const appUiOptions = (outdir, plugins) => ({
+  bundle: true,
+  format: "esm",
+  splitting: true,
+  target: "es2022",
+  jsx: "automatic",
+  jsxImportSource: "preact",
+  minify: true,
+  sourcemap: false,
+  metafile: true,
+  outdir,
+  entryNames: "assets/[name]-[hash]",
+  chunkNames: "assets/[name]-[hash]",
+  assetNames: "assets/[name]-[hash]",
+  // No publicPath: apps are served under a per-install URL, so chunk imports must stay
+  // relative to the importing file. A publicPath of "./" is prefixed onto "assets/…"
+  // and resolves to ui/assets/assets/… from inside ui/assets/ (every split app blank).
+  external: ["/shared/*", "fs", "http", "https", "url", "path", "zlib", "stream", "node:*"],
+  loader: { ".svg": "dataurl", ".png": "dataurl", ".webp": "dataurl", ".woff2": "file" },
+  define: viteEnvDefines("./"),
+  plugins,
+  logLevel: "error",
+});
+
+// ---------------------------------------------------------------- a common runtime for a group of apps
+//
+// Most of a small app's package is the parts of the kit, the SDK and Preact it uses. Apps that name the same group in
+// their package.json (`"mini": { "runtime": "everyday" }`) get those parts as files of their own: one build of what the
+// group's apps use between them, byte for byte the same in each package. Every package still carries its own copy and
+// runs alone; the Mini binary, which embeds a file that several packages share once, carries one (crates/mini-assets).
+
+const RUNTIME_MODULES = ["@mini/kit", "@mini/sdk", "preact", "preact/hooks", "preact/jsx-runtime"];
+const RUNTIME_RE = /^(?:@mini\/kit|@mini\/sdk|preact|preact\/hooks|preact\/jsx-runtime)$/;
+/** `import { … } from "x"` statements of a source file; `import type` ones do not match. */
+const NAMED_IMPORT_RE = /\bimport\s+(?!type\b)([^;"'()]*?)\s*from\s*["']([^"']+)["']/g;
+
+const runtimeOf = (appDir) => JSON.parse(readFileSync(join(appDir, "package.json"), "utf8")).mini?.runtime ?? null;
+
+/** The names a group's apps import from each module of the runtime, sorted: `{ "@mini/kit": ["Button", …], … }`. */
+export function runtimeNames(appDirs) {
+  const names = Object.fromEntries(RUNTIME_MODULES.map((m) => [m, new Set()]));
+  for (const name of ["jsx", "jsxs", "Fragment"]) names["preact/jsx-runtime"].add(name); // the JSX transform's own imports
+  for (const dir of appDirs) {
+    const src = join(dir, "src");
+    for (const file of readdirSync(src, { recursive: true })) {
+      if (!/\.[jt]sx?$/.test(file) || /\.test\./.test(file)) continue;
+      for (const [, clause, from] of readFileSync(join(src, file), "utf8").matchAll(NAMED_IMPORT_RE)) {
+        if (!names[from]) continue;
+        const list = /^\{([^}]*)\}$/.exec(clause.trim());
+        if (!list) throw new Error(`[mini] ${join(src, file)}: import names from ${from} in braces; its app shares a runtime with others (docs/APPS.md)`);
+        for (const item of list[1].split(",")) {
+          const name = item.trim().split(/\s+as\s+/)[0];
+          if (name && !name.startsWith("type ")) names[from].add(name);
+        }
+      }
+    }
+  }
+  return Object.fromEntries(RUNTIME_MODULES.map((m) => [m, [...names[m]].sort()]));
+}
+
+const runtimeBuilds = new Map();
+
+/** Builds the runtime of `appDir`'s group once per process: its files, entry names and the module text apps import it through. */
+function groupRuntime(appDir) {
+  const group = runtimeOf(appDir);
+  if (!group) return null;
+  const parent = dirname(resolve(appDir));
+  const key = `${parent}\0${group}`;
+  if (!runtimeBuilds.has(key)) runtimeBuilds.set(key, buildRuntime(parent, group));
+  return runtimeBuilds.get(key);
+}
+
+async function buildRuntime(parent, group) {
+  const appDirs = readdirSync(parent).sort().map((name) => join(parent, name)).filter((dir) => existsSync(join(dir, "package.json")) && runtimeOf(dir) === group);
+  const names = runtimeNames(appDirs);
+  const alias = (m, name) => `m${RUNTIME_MODULES.indexOf(m)}_${name}`;
+  const list = (m) => names[m].map((name) => `${name} as ${alias(m, name)}`).join(", ");
+  const state = { usedSharedKitCss: false };
+  const outdir = join(parent, ".runtime"); // names only: nothing is written there
+  const res = await esbuild.build({
+    ...appUiOptions(outdir, createMiniEsbuildPlugins(state)),
+    stdin: {
+      contents: `import "@mini/kit";\n${RUNTIME_MODULES.map((m) => `export { ${list(m)} } from "${m}";`).join("\n")}`,
+      resolveDir: appDirs[0],
+      sourcefile: `runtime-${group}.js`,
+      loader: "js",
+    },
+    entryNames: `assets/${group}-[hash]`,
+    write: false,
+  });
+  const entry = Object.entries(res.metafile.outputs).find(([, o]) => o.entryPoint);
+  const repeated = new Set(entry[1].cssBundle ? repeatedStyles(res.metafile, entry[1].cssBundle).map((path) => resolve(path)) : []);
+  const files = res.outputFiles.filter((f) => !repeated.has(resolve(f.path))).map((f) => ({ rel: relative(outdir, f.path).replaceAll("\\", "/"), contents: f.contents }));
+  const rel = (p) => relative(outdir, resolve(p)).replaceAll("\\", "/");
+  const jsRel = rel(entry[0]);
+  return {
+    files,
+    jsRel,
+    /** The entry and every file it needs before it can run: the page asks for all of them at once. */
+    startRel: [jsRel, ...entry[1].imports.filter((i) => i.kind === "import-statement" && !i.external).map((i) => rel(i.path))],
+    cssRel: entry[1].cssBundle ? rel(entry[1].cssBundle) : "",
+    usedSharedKitCss: state.usedSharedKitCss,
+    moduleText: (m) => `export { ${names[m].map((name) => `${alias(m, name)} as ${name}`).join(", ")} } from "./${basename(jsRel)}";`,
+  };
+}
+
+/** Points an app's own imports of the runtime's modules at the group's file. A name the runtime lacks fails the build. */
+const runtimePlugin = (runtime) => ({
+  name: "mini-group-runtime",
+  setup(build) {
+    const file = `./${basename(runtime.jsRel)}`;
+    build.onResolve({ filter: /^\.\// }, (args) => (args.path === file && args.namespace === "mini-runtime" ? { path: file, external: true } : null));
+    build.onResolve({ filter: RUNTIME_RE }, (args) => ({ path: args.path, namespace: "mini-runtime", sideEffects: false }));
+    build.onLoad({ filter: /.*/, namespace: "mini-runtime" }, (args) => ({ contents: runtime.moduleText(args.path), loader: "js" }));
+  },
+});
 
 export async function buildAppWithEsbuild(appDir) {
   const distDir = join(appDir, "dist");
@@ -292,34 +423,18 @@ export async function buildAppWithEsbuild(appDir) {
       const entryRel = entryMatch[1].replace(/^\//, "");
       const entryAbs = join(appDir, entryRel);
 
-      const state = { usedSharedKitCss: false };
+      const runtime = await groupRuntime(appDir);
+      const state = { usedSharedKitCss: runtime?.usedSharedKitCss ?? false };
+      const plugins = createMiniEsbuildPlugins(state);
       const res = await esbuild.build({
         entryPoints: { index: entryAbs },
-        bundle: true,
-        format: "esm",
-        splitting: true,
-        target: "es2022",
-        jsx: "automatic",
-        jsxImportSource: "preact",
-        minify: true,
-        sourcemap: false,
-        metafile: true,
-        outdir: uiOutDir,
-        entryNames: "assets/[name]-[hash]",
-        chunkNames: "assets/[name]-[hash]",
-        assetNames: "assets/[name]-[hash]",
-        // No publicPath: apps are served under a per-install URL, so chunk imports must stay
-        // relative to the importing file. A publicPath of "./" is prefixed onto "assets/…"
-        // and resolves to ui/assets/assets/… from inside ui/assets/ (every split app blank).
-        external: ["/shared/*", "fs", "http", "https", "url", "path", "zlib", "stream", "node:*"],
-        loader: { ".svg": "dataurl", ".png": "dataurl", ".webp": "dataurl", ".woff2": "file" },
-        define: viteEnvDefines("./"),
-        plugins: createMiniEsbuildPlugins(state),
-        logLevel: "error",
+        ...appUiOptions(uiOutDir, runtime ? [runtimePlugin(runtime), ...plugins] : plugins),
       });
+      for (const file of runtime?.files ?? []) writeFileSync(join(uiOutDir, file.rel), file.contents);
 
       const { jsRel, cssRel } = findEntryOutputs(res.metafile, entryAbs, uiOutDir);
       if (!jsRel) throw new Error(`esbuild did not emit entry JS for ${appDir}`);
+      if (cssRel) for (const path of repeatedStyles(res.metafile, join(uiOutDir, cssRel))) rmSync(path, { force: true });
 
       writeFileSync(join(uiOutDir, "mini-boot.js"), BOOT_SCRIPT);
       let html = rawHtml.replace(entryMatch[0], "");
@@ -327,17 +442,19 @@ export async function buildAppWithEsbuild(appDir) {
       if (state.usedSharedKitCss) {
         html = injectHeadTag(html, `<link rel="stylesheet" href="${SHARED_KIT_CSS_HREF}">`);
       }
-      if (cssRel) {
-        html = injectHeadTag(html, `<link rel="stylesheet" crossorigin href="./${cssRel}">`);
+      for (const css of [runtime?.cssRel, cssRel]) {
+        if (css) html = injectHeadTag(html, `<link rel="stylesheet" crossorigin href="./${css}">`);
       }
+      for (const js of runtime?.startRel ?? []) html = injectHeadTag(html, `<link rel="modulepreload" crossorigin href="./${js}">`);
       html = injectHeadTag(html, `<script type="module" crossorigin src="./${jsRel}"></script>`);
       writeFileSync(join(uiOutDir, "index.html"), html);
     })());
   }
 
-  // 2. Worker bundle (when src/worker.ts or src/worker.js exists)
-  const workerEntry = ["src/worker.ts", "src/worker.js"].map((f) => join(appDir, f)).find(existsSync);
-  if (workerEntry) {
+  // 2. Worker bundle (when src/worker.ts or src/worker.js exists), and the small one its widgets read from (manifest `entry.widgetWorker`)
+  for (const name of ["worker", "widget-worker"]) {
+    const workerEntry = [`src/${name}.ts`, `src/${name}.js`].map((f) => join(appDir, f)).find(existsSync);
+    if (!workerEntry) continue;
     tasks.push((async () => {
       const built = await esbuild.build({
         entryPoints: [workerEntry],
@@ -370,9 +487,9 @@ export async function buildAppWithEsbuild(appDir) {
       const outputs = Object.values(built.metafile.outputs);
       const imported = outputs.flatMap((o) => (o.imports ?? []).map((i) => i.path));
       if (imported.length) {
-        throw new Error(`[mini] dist/worker.js has an import statement (${imported.join(", ")}): workers must be dependency-free single modules`);
+        throw new Error(`[mini] dist/${name}.js has an import statement (${imported.join(", ")}): workers must be dependency-free single modules`);
       }
-      writeFileSync(join(distDir, "worker.js"), built.outputFiles[0].contents);
+      writeFileSync(join(distDir, `${name}.js`), built.outputFiles[0].contents);
     })());
   }
 

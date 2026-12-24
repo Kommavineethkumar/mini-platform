@@ -3,15 +3,19 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
+import { sendTo } from "@mini/sdk/sendTo";
 import { Icon } from "@mini/kit";
 import { FolderPicker } from "../FolderPicker";
 import { useLabSwitch } from "../labSwitch";
+import type { MoreRow } from "../MoreMenu";
 import { countItems, failedWords, resultWords, runJob, undoJob, type JobItem, type JobKind } from "./job";
 import { topMost, type NamePlan, type PickedItem } from "./names";
 import { JobLine, JobProgress, PickBar } from "./PickFoot";
 import { RenameSheet } from "./RenameSheet";
+import { namesRequest } from "./sendNames";
 import { ownerOn, steps, useJobs, type JobHost, type Jobs } from "./useJobs";
 import { leafName, usePicks, type PickRow } from "./usePicks";
+import { startZip, ZIP_KEY } from "../zip/start";
 import "./pick.css";
 
 export const PICK_KEY = "labsPick";
@@ -29,6 +33,16 @@ export interface PickHost extends JobHost {
   copy: (text: string) => Promise<boolean>;
   /** Compare two files, while Labs' Compare two files is on. */
   compare?: (a: string, b: string) => void;
+  /** Get the picked pictures ready to send, while Labs' Pictures ready to send is on. */
+  ready?: { some: (rows: readonly PickRow[]) => boolean; open: (rows: readonly PickRow[], started: () => void) => void };
+  /** Make a PDF of the photos among the picked items, while that lab is on and there is one. */
+  papers?: (items: readonly PickRow[]) => (() => void) | undefined;
+  /** "Add to project…" for the picked items, while that lab is on. */
+  project?: (items: readonly PickRow[]) => MoreRow[];
+  /** Mark the picked items to come back to, while that lab is on. `done` runs once they are marked. */
+  mark?: (items: readonly PickRow[], done: () => void) => void;
+  /** Put the pages of the picked PDFs together, while Labs' Arrange PDF pages is on and there is one. */
+  pages?: (items: readonly PickRow[]) => { label: string; open: () => void } | undefined;
   /** Share the picked files with the team, while Labs' Shared files is on in a team workspace. `done` runs once all of them went. */
   share?: { label: string; open: (paths: string[], done: () => void) => void };
 }
@@ -56,6 +70,7 @@ export function usePicking(host: PickHost): Picking {
   const scope = JSON.stringify([host.workspace, host.folder, host.view]);
   const picks = usePicks(on, scope, host.shown, host.refuse);
   const jobs = useJobs(host);
+  const zipping = useLabSwitch(ZIP_KEY); // Look inside a zip (Labs: zip/)
   const [chooser, setChooser] = useState<{ verb: "Move" | "Copy"; items: PickRow[]; scope: string }>();
   const [renaming, setRenaming] = useState<{ items: PickedItem[]; scope: string }>();
   // What was chosen belongs to the list it was chosen in, and a job's line to its workspace.
@@ -94,11 +109,12 @@ export function usePicking(host: PickHost): Picking {
       else mini.ui.toastError("Files could not copy the names.");
     });
   };
+  /** The picked names to an app the person picks. They stay picked, and the keyboard goes back to the list when nothing went. */
+  const sendNames = () => { const req = namesRequest(picks.picked, host.folder); if (req) void sendTo(mini, req, host.focusList); };
   const clear = () => { picks.clear(); host.focusList(); };
   const chosen = useMemo(() => chooser?.items.map((row) => row.path) ?? [], [chooser]);
   const active = picks.picked.length > 0;
-  const { running } = jobs;
-  const busy = !!running;
+  const busy = !!jobs.running;
 
   // Two files, and nothing else, can be compared.
   const [one, two] = picks.picked;
@@ -108,18 +124,21 @@ export function usePicking(host: PickHost): Picking {
   const sharing = share && picks.picked.some((row) => row.kind !== "dir") ? { label: share.label, open: () => { if (host.available()) share.open(picks.picked.map((row) => row.path), clear); } } : undefined;
   const foot = (summary: ComponentChildren) => {
     // A finished job is said while the lab that ran it is on.
-    const result = jobs.ended && ownerOn(jobs.ended.owner) ? jobs.ended.result : undefined;
+    // The preview shows its own job (zip/): once is enough.
+    const beside = jobs.shownBeside.current, running = jobs.running?.tag && jobs.running.tag === beside ? undefined : jobs.running;
+    const result = jobs.ended && ownerOn(jobs.ended.owner) && !(jobs.ended.tag && jobs.ended.tag === beside) ? jobs.ended.result : undefined;
     if (!on && !running && !result) return summary;
     const state = running ? <JobProgress job={running} onStop={jobs.stop} />
       : active ? <PickBar picks={picks} busy={busy} onMove={() => choose("Move")} onCopy={() => choose("Copy")}
         onRename={() => { if (host.available()) setRenaming({ items: picks.picked.map((row) => ({ path: row.path, name: leafName(row.path), kind: row.kind })), scope }); }}
-        onTrash={() => start("trash", topMost(picks.picked).map(({ path }) => ({ path })))} onCopyNames={copyNames} onClear={clear} onCompare={pair} share={sharing} />
+        onTrash={() => start("trash", topMost(picks.picked).map(({ path }) => ({ path })))} onCopyNames={copyNames} onSend={sendNames} onClear={clear} onCompare={pair} onReady={host.ready?.some(picks.picked) ? () => { if (host.available()) host.ready?.open(picks.picked, picks.clear); } : undefined}
+        onZip={zipping ? () => { if (host.available()) { startZip(jobs, topMost(picks.picked), host.folder); picks.clear(); } } : undefined} share={sharing} project={host.project?.(picks.picked)} pages={picks.picked.length ? host.pages?.(picks.picked) : undefined} onPapers={picks.picked.length ? host.papers?.(picks.picked) : undefined} onMark={host.mark && (() => { if (host.available()) host.mark?.(picks.picked, picks.clear); })} />
       : summary;
     // Said once per change: how many are picked, that a job began, and how it ended. Its steps are the progress bar's to say.
     const said = running ? "" : active ? `${countItems(picks.picked.length)} picked. ${picks.note}` : result ? resultWords(result) + (result.failed.length ? ` ${failedWords(result)}.` : "") : "";
     return <>
       <span class="sr-only" role="status">{said}</span>
-      {result && !running && <JobLine job={result} busy={busy} onUndo={undo} onDismiss={() => { jobs.dismiss(); host.focusList(); }} />}
+      {result && !running && <JobLine job={result} busy={busy} onUndo={undo} onShow={jobs.ended?.show} onDismiss={() => { jobs.dismiss(); host.focusList(); }} />}
       {state}
     </>;
   };

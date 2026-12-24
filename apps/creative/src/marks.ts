@@ -12,6 +12,7 @@
 //   each session as full as it was when this person last looked (kept on this device);
 // - the mark tells time without words: a session still to come is faint, a live one twinkles, a finished one is still.
 //   The words beside it (Live, the time) stay, so the mark is never the only signal.
+import { onDevice } from "./kept";
 import type { Kind } from "./model";
 
 /** Creative's own Labs switch, in its manifest (default off). */
@@ -112,33 +113,33 @@ export const MARKS_KEY = "mini.creative.marks";
 /** How many sessions it keeps: the ones looked at most recently. */
 export const MARKS_KEPT = 80;
 
-type Kept = Record<string, [cards: number, at: number]>;
+type Counts = Record<string, [cards: number, at: number]>;
 
-function readKept(): Kept {
+function readCounts(): Counts {
   try {
-    const raw = localStorage.getItem(MARKS_KEY);
+    const raw = onDevice.getItem(MARKS_KEY);
     const v: unknown = raw ? JSON.parse(raw) : null;
-    return v && typeof v === "object" && !Array.isArray(v) ? (v as Kept) : {};
-  } catch { return {}; /* storage is off or the value is not ours: start afresh */ }
+    return v && typeof v === "object" && !Array.isArray(v) ? (v as Counts) : {};
+  } catch { return {}; /* the value is not ours: start afresh */ }
 }
 
 /** The number of cards a session had when this person last looked at it here, if they have. */
 export function rememberedCards(session: string): number | undefined {
-  const v = readKept()[session];
+  const v = readCounts()[session];
   return Array.isArray(v) && typeof v[0] === "number" && Number.isFinite(v[0]) && v[0] >= 0 ? v[0] : undefined;
 }
 
 /** Keeps how many cards a session has, for its mark on the list. Only the most recent sessions are kept. */
 export function rememberCards(session: string, cards: number, at: number): void {
   if (!Number.isFinite(cards) || cards < 0) return;
-  const kept = readKept();
-  const was = kept[session];
+  const all = readCounts();
+  const was = all[session];
   if (Array.isArray(was) && was[0] === cards) return;
-  kept[session] = [Math.floor(cards), at];
-  const ids = Object.keys(kept);
+  all[session] = [Math.floor(cards), at];
+  const ids = Object.keys(all);
   if (ids.length > MARKS_KEPT) {
-    ids.sort((a, b) => (kept[b]?.[1] ?? 0) - (kept[a]?.[1] ?? 0));
-    for (const id of ids.slice(MARKS_KEPT)) delete kept[id];
+    ids.sort((a, b) => (all[b]?.[1] ?? 0) - (all[a]?.[1] ?? 0));
+    for (const id of ids.slice(MARKS_KEPT)) delete all[id];
   }
-  try { localStorage.setItem(MARKS_KEY, JSON.stringify(kept)); } catch { /* no storage: the list shows each whole face */ }
+  onDevice.setItem(MARKS_KEY, JSON.stringify(all));
 }

@@ -236,7 +236,7 @@ describe("taking it back", () => {
   it("undoes each thing, the last one first, and once only", async () => {
     const f = await undone(3);
     const did = didOf(f.kept(), ACTIONS as never, Date.now());
-    expect(did && undoPlan(did)).toBe("Takes back all 3 things “Write files” did.");
+    expect(did && undoPlan(did)).toBe("Takes back all 3 things “Write files” did. A file edited since the run is left as it is.");
     const r = await f.undo();
     expect(f.invoked.map((i) => i.input.id)).toEqual(["cp Backups/1 f3.md", "cp Backups/1 f2.md", "cp Backups/1 f1.md"].map((x, i) => x.replace("1 ", `${3 - i} `)));
     expect(r).toMatchObject({ undone: [1], left: [] });
@@ -260,7 +260,7 @@ describe("taking it back", () => {
     const g = await undone(3, (id) => { if (busy && id.includes("f1")) throw fail("Its app is busy."); return { restored: true }; });
     expect((await g.undo()).left[0]).not.toHaveProperty("final");
     const more = didOf(g.kept(), ACTIONS as never, Date.now());
-    expect(more && undoPlan(more)).toBe("Takes back the one other thing “Write files” did.");
+    expect(more && undoPlan(more)).toBe("Takes back the one other thing “Write files” did. A file edited since the run is left as it is.");
     busy = false;
     g.invoked.length = 0;
     expect((await g.undo()).undone).toEqual([1]);
@@ -273,7 +273,7 @@ describe("taking it back", () => {
     expect(kept.map((u) => u.input.id)).toEqual(["Backups/6 f6.md", "Backups/7 f7.md", "Backups/8 f8.md", "Backups/9 f9.md", "Backups/10 f10.md"]);
     expect(JSON.stringify(kept).length).toBeLessThan(RUN_HINTS_MAX);
     const did = didOf(f.kept(), ACTIONS as never, Date.now());
-    expect(did && undoPlan(did)).toBe("Takes back the last 5 of 10 things “Write files” did, as the others have no way back.");
+    expect(did && undoPlan(did)).toBe("Takes back the last 5 of 10 things “Write files” did, as the others have no way back. A file edited since the run is left as it is.");
     const r = await f.undo();
     expect(r.left).toEqual([{ step: 1, partly: true, final: true, why: "5 of 10 things were undone. 5 had no way back." }]);
   });

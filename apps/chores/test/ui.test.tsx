@@ -7,24 +7,28 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
+import { fakeSchedule } from "./schedule";
 
 type Listener = (v: unknown) => void;
 const shell = vi.hoisted(() => ({
   call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(),
   listeners: new Map<string, Set<Listener>>(), ticks: [] as (() => void)[], setTitle: vi.fn(), view: { params: {} as Record<string, unknown> },
+  settings: {} as Record<string, unknown>, cap: (_c: string, _op: string, _args: unknown): Promise<unknown> => Promise.resolve(),
 }));
 vi.mock("@mini/sdk", () => {
   const call = (action: string, input: unknown) => shell.call(action, input);
   return { mini: {
     app: { id: "dev.mini.chores" }, context: { workspace: "local:ws_1" }, view: shell.view, ui: { setTitle: shell.setTitle },
     typed: () => ({ call }), call,
+    get settings() { return shell.settings; }, cap: (c: string, op: string, args: unknown) => shell.cap(c, op, args),
+    updateSettings: async (patch: object) => { shell.settings = { ...shell.settings, ...patch }; return shell.settings; },
     on: (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); },
     activeInterval: (fn: () => void) => { shell.ticks.push(fn); return () => {}; },
   } };
 });
 import { App } from "../src/App";
 
-let host: ReturnType<typeof createTestHost>, restore: () => void, root: HTMLElement, wide = false;
+let host: ReturnType<typeof createTestHost>, plan: ReturnType<typeof fakeSchedule>, restore: () => void, root: HTMLElement, wide = false;
 const settle = async (ms = 0) => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, i ? 0 : ms)); }); };
 const send = (name: string, v: unknown) => { for (const fn of shell.listeners.get(name) ?? []) fn(v); };
 const run = (action: string, input: unknown) => host.run<{ chore: { id: string } }>(worker, action, input);
@@ -50,7 +54,9 @@ const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
 async function mount() { await act(async () => { render(<App />, root); }); await settle(); }
 
 beforeEach(() => {
-  host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10) });
+  plan = fakeSchedule();
+  host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10), caps: plan.caps });
+  shell.settings = {}; shell.cap = (c, op, args) => host.ctx.cap(c, op, args);
   restore = host.clock.install();
   shell.call = (action, input) => host.run(worker, action, input);
   shell.listeners.clear(); shell.ticks.length = 0; shell.setTitle.mockClear(); shell.view.params = {};
@@ -176,6 +182,48 @@ describe("the list", () => {
     await press("Undo");
     expect(group("Due")).toContain("Change the water filter");
   });
+  it("puts off until a day of one's own choosing, by keyboard", async () => {
+    await mount();
+    await press("Change the water filter");
+    await press("Not now"); await press("Until a day…");
+    await key(await type("Due again on", "2026-12-20"), "Enter");
+    expect(text() + document.body.textContent).toContain("Give a day after today to put it off to.");
+    await key(await type("Due again on", "2027-01-09"), "Enter");
+    expect(group("Later")).toContain("Put off to 9 Jan");
+    await press("Undo");
+    expect(group("Due")).toContain("Change the water filter");
+  });
+  it("takes back a Done long after its message has gone", async () => {
+    await mount();
+    await press("More for Back up the laptop");
+    expect(has("Not done today")).toBe(false);
+    await press("Back up the laptop"); await press("Close");
+    await press("Mark Back up the laptop done"); await press("Dismiss");
+    await press("More for Back up the laptop"); await press("Not done today");
+    expect(group("Soon")).toContain("last done 18 Dec");
+    await press("Undo");
+    expect(group("Later")).toContain("last done today");
+  });
+  it("shows a chore that was just added, whatever was looked for before", async () => {
+    await mount();
+    const places = document.querySelector<HTMLSelectElement>('select[aria-label="Place"]');
+    await act(async () => { if (places) { places.value = "Kitchen"; places.dispatchEvent(new Event("change", { bubbles: true })); } });
+    await press("Add chore");
+    await key(await type("What needs doing", "Wash the car"), "Enter");
+    expect(group("Due")).toContain("Wash the car");
+  });
+  it("saves with Enter from the number and the date boxes too", async () => {
+    await mount();
+    await press("Add chore");
+    await type("What needs doing", "Wash the car");
+    await key(await type("Every how many", "3"), "Enter");
+    expect(dialog()).toBeNull();
+    expect(group("Due")).toContain("every 3 months");
+    await press("More for Wash the car"); await press("Done on another day…");
+    await key(await type("Day it was done", "2026-12-22"), "Enter");
+    expect(dialog()).toBeNull();
+    expect(group("Later")).toContain("last done 22 Dec");
+  });
   it("deletes with a way back, from the toast and from Deleted chores", async () => {
     await mount();
     await press("More for Change the water filter"); await press("Delete");
@@ -268,5 +316,96 @@ describe("the list", () => {
     await press("Mark Change the water filter done");
     expect(text()).toContain("Try again in a moment.");
     expect(has("Mark Change the water filter done")).toBe(true);
+  });
+});
+
+describe("the morning reminder", () => {
+  const toggle = () => act(async () => { dialog()?.querySelector<HTMLElement>('[role="switch"]')?.click(); });
+  beforeEach(async () => { await run("chores.add.v1", { name: "Wash the car", rhythm: "1 month" }); });
+  it("is off until it is turned on, with a time, and says so in the menu", async () => {
+    await mount();
+    expect(plan.entries.size).toBe(0);
+    await press("More"); await press("Remind me in the morning");
+    expect(dialog()?.textContent).toContain("Only while Mini is open.");
+    await toggle();
+    await key(await type("Time", "07:30"), "Enter");
+    expect(dialog()).toBeNull();
+    expect(plan.entries.get("morning")?.spec.at).toBe("07:30");
+    expect(shell.settings).toEqual({ remind: true, remindAt: "07:30" });
+    expect(text()).toMatch(/Reminder on, at 0?7:30/);
+    await press("More");
+    expect(button("Remind me in the morning").getAttribute("aria-current")).toBe("true");
+    await press("Remind me in the morning"); await toggle(); await press("Save");
+    expect(plan.entries.size).toBe(0);
+    expect(text()).toContain("Reminder off");
+  });
+  it("stays off, and says why, when Mini does not allow it", async () => {
+    host.revoke("schedule");
+    await mount();
+    await press("More"); await press("Remind me in the morning"); await toggle(); await press("Save");
+    expect(dialog()?.textContent).toContain("has not been allowed to use schedule");
+    expect(shell.settings).toEqual({});
+  });
+  it("follows a change made in Settings, and is put back in the schedule when the view opens", async () => {
+    shell.settings = { remind: true, remindAt: "09:00" };
+    await mount();
+    expect(plan.entries.get("morning")?.spec.at).toBe("09:00");
+    await act(async () => { send("settings", { remind: false, remindAt: "09:00" }); }); await settle();
+    expect(plan.entries.size).toBe(0);
+  });
+});
+
+describe("to a screen reader (a11y)", () => {
+  const statuses = () => [...document.querySelectorAll('.sr-only[role="status"]')].map((n) => n.textContent).filter(Boolean);
+  it("reads a row as one sentence with its dates in full, in a list that keeps its role", async () => {
+    await run("chores.add.v1", { name: "Descale the kettle", rhythm: "2 months", place: "Kitchen", lastDone: "2026-12-20" });
+    await run("chores.add.v1", { name: "Air the attic", rhythm: "1 month", lastDone: "2026-12-20" });
+    await mount();
+    expect(has("Descale the kettle, Due 20 February, every 2 months, last done 20 December, Kitchen")).toBe(true);
+    expect([...root.querySelectorAll("ul")].every((l) => l.getAttribute("role") === "list")).toBe(true);
+  });
+  it("says that a chore has opened beside the list, and nothing where it opens as a dialog", async () => {
+    await run("chores.add.v1", { name: "Descale the kettle", rhythm: "2 months", lastDone: "2026-12-20" });
+    await mount();
+    await press("Descale the kettle");
+    expect(statuses()).toEqual([]);
+    await press("Close");
+    wide = true;
+    await act(async () => { render(null, root); }); await mount();
+    await press("Descale the kettle");
+    expect(statuses()).toEqual(["Descale the kettle is open beside the list"]);
+    expect(root.querySelector(".ch-history")?.getAttribute("role")).toBe("list");
+  });
+  it("says how many chores fit a place", async () => {
+    for (const [name, place] of [["Mop", "Kitchen"], ["Descale", "Kitchen"], ["Air", "Attic"]]) await run("chores.add.v1", { name, place, rhythm: "1 month", lastDone: "2026-12-20" });
+    await mount();
+    expect(statuses()).toEqual([]);
+    const place = root.querySelector<HTMLSelectElement>('select[aria-label="Place"]');
+    if (!place) throw new Error("No choice of place");
+    await act(async () => { place.value = "Kitchen"; place.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(statuses()).toEqual(["2 chores fit"]);
+  });
+  it("ties a missing name to its field and goes there", async () => {
+    await mount();
+    await press("Add chore");
+    await act(async () => { dialog()?.querySelector<HTMLElement>(".df .btn.primary")?.click(); }); await settle();
+    const field = document.activeElement as HTMLInputElement;
+    expect(field.labels?.[0]?.textContent).toBe("What needs doing");
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(field.getAttribute("aria-describedby") ?? "")?.textContent).toMatch(/^Give the chore a name/);
+    await type("What needs doing", "Mop");
+    const every = await type("Every how many", "");
+    await act(async () => { dialog()?.querySelector<HTMLElement>(".df .btn.primary")?.click(); }); await settle();
+    expect(every.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(every.getAttribute("aria-describedby") ?? "")?.textContent).toMatch(/^Say how often/);
+  });
+  it("lists the deleted chores and says when one is back", async () => {
+    const { chore } = await run("chores.add.v1", { name: "Mop", rhythm: "1 week" });
+    await run("chores.delete.v1", { id: chore.id });
+    await mount();
+    await press("Deleted chores");
+    expect(dialog()?.querySelectorAll('ul[role="list"] > li')).toHaveLength(1);
+    await press("Bring back Mop");
+    expect(statuses()).toEqual(["Brought back: Mop"]);
   });
 });

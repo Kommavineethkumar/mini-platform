@@ -45,12 +45,12 @@ export function Privacy(props: PageProps) {
   return (
     <>
       <SectionHead title="Privacy and data" sub="Encrypted on this computer. Only Mini can open it." />
-      <DataLocationLink navigate={props.navigate} />
       {st.error && !s ? <ErrorState error={st.error} cause={st.cause} onRetry={st.reload} title="Mini cannot read its protection status" safe="Nothing about how your data is protected was changed." />
         : !s ? <Loading rows={4} />
         : s.state === "needs_setup" ? <SettingGroup id="passphrase-setup" title="Choose a passphrase"><div style={{ padding: "var(--sp-2) 0 var(--sp-35)" }}><PassphraseSetup why={s.why} onDone={() => void st.reload()} /></div></SettingGroup>
         : s.state === "locked" ? <SettingGroup id="locked" title="Locked"><div style={{ padding: "var(--sp-2) 0 var(--sp-35)" }}><LockedPanel st={s} onUnlocked={() => void st.reload()} /></div></SettingGroup>
         : <Ready s={s} reload={() => void st.reload()} navigate={props.navigate} />}
+      {s && (s.state === "needs_setup" || s.state === "locked" ? <DataLocationLink navigate={props.navigate} /> : null)}
     </>
   );
 }
@@ -67,24 +67,28 @@ export function DataLocationLink({ navigate }: { navigate?: PageProps["navigate"
 }
 
 function Ready({ s, reload, navigate }: { s: DataProtectionStatus; reload: () => void; navigate?: PageProps["navigate"] }) {
+  const protection = [<Status key="status" s={s} />, <RecoverySection key="recovery" s={s} reload={reload} />];
+  const usual = [
+    <LockSection key="lock" s={s} reload={reload} />,
+    <RetentionSection key="retention" />,
+    <SettingGroup key="clear" id="clear-history" title="Delete browsing data"><ClearHistory /></SettingGroup>,
+  ];
+  // What people come for is first: the lock, what is kept, deleting. A protection that needs something done goes before it. Keyed,
+  // so a card that moves (the recovery key was just saved) keeps what it is showing.
   return (
     <>
-      <Status s={s} />
-      <ReceiptSection />
-      <RecoverySection s={s} reload={reload} />
-      <LockSection s={s} reload={reload} />
-      <GlanceSection />
+      {needsCare(s) ? [...protection, ...usual] : [...usual, ...protection]}
       <TeamSection />
+      <GlanceSection />
       <TouchSection navigate={navigate} />
-      <SettingGroup id="clear-history" title="Delete browsing data"><ClearHistory /></SettingGroup>
-      <RetentionSection />
+      <ReceiptSection />
       <RecallSection />
       <TapeSection />
       <JournalSection />
       {/* Simple first (docs/dev/SIMPLE_FIRST.md): the rows most people never change. Search and links open this on their own
           (focusSetting opens a closed disclosure around the row it finds). */}
       <details class="set-disc">
-        <summary>More privacy options · passphrase, lock screen widgets, who can read private content, clipboard, backup, export</summary>
+        <summary>More privacy options · passphrase, lock screen widgets, who can read private content, clipboard, backup, export, where your data lives</summary>
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-5)", marginTop: "var(--sp-3)" }}>
           <PassphraseSection s={s} reload={reload} />
           <WidgetsSection />
@@ -93,20 +97,28 @@ function Ready({ s, reload, navigate }: { s: DataProtectionStatus; reload: () =>
           <SealedSection />
           <BackupSection />
           <ExportSection />
+          <DataLocationLink navigate={navigate} />
         </div>
       </details>
     </>
   );
 }
 
+/** The protection wants something from the person: it is weak, the recovery key is not saved, or older data waits to be encrypted. */
+export const needsCare = (s: Pick<DataProtectionStatus, "protection" | "keystore" | "recovery" | "migration">): boolean =>
+  (s.protection ?? s.keystore.level) === "Weak" || !s.recovery?.acknowledged || (s.migration.needed && !s.migration.running);
+
 function Status({ s }: { s: DataProtectionStatus }) {
   const m = s.migration;
   const level = s.protection ?? s.keystore.level;
+  const note = levelNote(level, s.keystore);
+  // In sight only while there is something to do or know about it; otherwise it is what "?" explains.
+  const said = `${level === "Weak" ? note : ""}${s.keystore.available ? "" : " The keystore is not available now."}`.trim();
   return (
     <SettingGroup id="privacy-status">
-      <Setting id="protection" title="How your data is protected" sub={unlockText(s)}
+      <Setting id="protection" title="How your data is protected" sub={unlockText(s)} help={level === "Weak" ? undefined : note || undefined}
         control={<Pill kind={level === "Weak" ? "warn" : "ok"} dot>{level}</Pill>} />
-      <div class="muted" style={{ fontSize: "var(--fs-sm)", padding: "0 0 var(--sp-3)" }}>{levelNote(level, s.keystore)}{s.keystore.available ? "" : " The keystore is not available now."}</div>
+      {said && <div class="muted" style={{ fontSize: "var(--fs-sm)", padding: "0 0 var(--sp-3)" }}>{said}</div>}
       {m.running || (m.needed && m.state) ? (
         <div style={{ padding: "0 0 var(--sp-3)" }}>
           <div style={{ fontSize: "var(--fs-sm)", marginBottom: "var(--sp-1)" }}>{m.running ? "Encrypting existing data (sealing)…" : "Encrypting existing data (sealing) is paused."} {m.state ? `${m.state.sealed} of ${m.state.total} values` : ""}</div>
@@ -289,8 +301,8 @@ function ExportSection() {
   const act = useAction();
   return (
     <SettingGroup id="export">
-      <Setting id="export-data" title="Export my data" sub="Saves your chats, memory, terminal text, history and activity as one decrypted file."
-        help="The file is not encrypted, so keep it as private as the data in it."
+      <Setting id="export-data" title="Export my data" sub="Saves your notes, chats and other app data, history and activity as one file that is not encrypted."
+        help="Keep the file as private as the data in it. To bring data back into Mini, make a backup instead."
         control={<Button onClick={async () => { const doc = await act.run(() => api.dpExport()); if (doc) downloadText(`mini-export-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(doc, null, 2), "application/json"); }} disabled={act.busy}>{act.busy ? "Preparing…" : "Export my data"}</Button>} />
       <ErrorNote error={act.error} />
     </SettingGroup>

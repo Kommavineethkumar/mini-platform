@@ -2,7 +2,7 @@
 // role, remove one person. Each is its own request (`POST`/`DELETE …/members`); a portal without them gets the old
 // replace-all `PUT` with the list as it stands.
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, IconButton, Pill, Select, Table, textPx } from "@mini/kit";
+import { Button, IconButton, Pill, Select, Table } from "@mini/kit";
 import * as api from "../portal";
 import { Async, Avatar, EmptyState, confirmDialog, run, useBusy, useResource } from "../kitx";
 import { PROJECT_ROLES, WS_ROLES } from "../perms";
@@ -81,7 +81,7 @@ export function MembershipEditor({ kind, id, editable, leadUserId, onChanged }: 
                 ...(editable ? [{ key: "rm", title: <span class="sr-only">Remove</span>, width: 40, align: "right" as const, render: (m: ScopeMember) => <IconButton icon="trash" label={`Remove ${m.name}`} disabled={busy} onClick={() => void remove(m)} /> }] : []),
               ]} />
             )}
-            {members.length === 0 && <div class="muted" style={{ fontSize: textPx(12.5) }}>No members yet.</div>}
+            {members.length === 0 && <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>No members yet.</div>}
             {editable && !available.length && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Everyone is already here.</div>}
             {editable && available.length > 0 && (
               <div class="adm-add portal-addseat">

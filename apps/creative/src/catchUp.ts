@@ -5,6 +5,7 @@
 // marks that leave as you reach each card are Mini's own. Nothing here is sent anywhere: when you were last here is
 // kept on this device only.
 import { peerHue, peerInitials } from "@mini/kit";
+import { onDevice } from "./kept";
 import { hashOf } from "./lightUp";
 import { wroteHere, type Board, type Entry, type Item } from "./model";
 
@@ -22,14 +23,12 @@ const KEY = (scope: string, session: string) => `creative.seen.${scope}.${sessio
 
 /** When this person last had the session open on this device, or null for the first visit (or no storage). */
 export function lastSeen(scope: string, session: string): number | null {
-  try {
-    const v = Number(localStorage.getItem(KEY(scope, session)));
-    return Number.isFinite(v) && v > 0 ? v : null;
-  } catch { return null; }
+  const v = Number(onDevice.getItem(KEY(scope, session)));
+  return Number.isFinite(v) && v > 0 ? v : null;
 }
 /** Remembers now (or `at`) as the last time this person had the session open. */
 export function markSeen(scope: string, session: string, at = Date.now()): void {
-  try { localStorage.setItem(KEY(scope, session), String(Math.round(at))); } catch { /* no storage: every visit is a first */ }
+  onDevice.setItem(KEY(scope, session), String(Math.round(at)));
 }
 
 /** What came in since you were here: the new cards, the cards with new votes (how many each), and who. */
@@ -44,6 +43,8 @@ export interface CatchUp {
   voteCount: number;
   /** Who wrote them, most recent first, each once. */
   people: string[];
+  /** Names off (Labs): some of the new cards have no name, so `people` is not everyone who wrote. */
+  unnamed?: true;
 }
 
 /**
@@ -51,22 +52,29 @@ export interface CatchUp {
  * hidden, votes are left out entirely (their count and who gave them would tell what the board hides). Null when
  * nothing came in.
  */
-export function catchUpOf(entries: readonly Entry<Item>[], board: Board, me: string, since: number, veiled: boolean): CatchUp | null {
+export function catchUpOf(entries: readonly Entry<Item>[], board: Board, me: string, since: number, veiled: boolean, mine?: ReadonlySet<string>): CatchUp | null {
   const onBoard = new Set<string>();
   for (const l of board.lanes) for (const c of l.cards) onBoard.add(c.id);
   const cards = new Set<string>();
   const votes = new Map<string, number>();
   const who: { name: string; at: number }[] = [];
   let voteCount = 0;
+  let unnamed = false;
   for (const e of entries) {
     const v = e.value;
     if (v.t === "card") {
       // A card an app wrote, or one brought in from last time, counts as new but names nobody.
-      if (v.at > since && v.by?.id !== me && onBoard.has(e.id)) { cards.add(e.id); const by = wroteHere(v); if (by) who.push({ name: by.name, at: v.at }); }
+      // Names off (Labs): a card with no name counts as new and names nobody; your own (`mine`) is not news to you.
+      if (v.at > since && v.by?.id !== me && !(v.anon && mine?.has(e.id)) && onBoard.has(e.id)) {
+        cards.add(e.id);
+        const by = wroteHere(v);
+        if (by) who.push({ name: by.name, at: v.at });
+        else if (v.anon) unnamed = true;
+      }
     } else if (v.t === "vote" && !veiled) {
       if (v.at > since && v.by.id !== me && onBoard.has(v.card)) {
-        votes.set(v.card, (votes.get(v.card) ?? 0) + 1);
-        voteCount += 1;
+        votes.set(v.card, (votes.get(v.card) ?? 0) + (v.n ?? 1));
+        voteCount += v.n ?? 1;
         who.push({ name: v.by.name, at: v.at });
       }
     }
@@ -79,7 +87,7 @@ export function catchUpOf(entries: readonly Entry<Item>[], board: Board, me: str
     const name = w.name.trim();
     if (name && !people.includes(name)) people.push(name);
   }
-  return { steps, cards, votes, voteCount, people };
+  return { steps, cards, votes, voteCount, people, ...(unnamed ? { unnamed: true as const } : {}) };
 }
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -96,7 +104,9 @@ export function namesText(people: readonly string[]): string {
 export function catchUpText(c: CatchUp): string {
   const parts = [c.cards.size > 0 ? count(c.cards.size, "new card", "new cards") : "", c.voteCount > 0 ? count(c.voteCount, "vote", "votes") : ""].filter(Boolean);
   const from = namesText(c.people);
-  return `Since you were here: ${parts.join(" and ")}${from ? `, from ${from}` : ""}.`;
+  // Names off (Labs): never let a list of names read as everyone who wrote.
+  const tail = c.unnamed ? (from ? `, from ${from} and some without a name` : ", without names") : from ? `, from ${from}` : "";
+  return `Since you were here: ${parts.join(" and ")}${tail}.`;
 }
 
 /** The walk's button: "Show me" first, then "Next (2 of 3)", and "Done" once every card has been reached. */

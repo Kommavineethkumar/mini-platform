@@ -23,3 +23,10 @@ it("keeps one plain line as the command, and refuses anything that could run or 
   expect(readTerminalAsk({ command: "x".repeat(ASK_COMMAND_MAX + 1) })).toEqual({ refused: "The command was left out: it is too long to put at the prompt." });
   expect(readTerminalAsk({ command: 7, name: "a\tb" })).toEqual({});
 });
+
+it("takes the session a command first ran in, only with a command and only an id", () => {
+  expect(readTerminalAsk({ command: "npm test", session: "s-1" })).toEqual({ command: "npm test", session: "s-1" });
+  expect(readTerminalAsk({ session: "s-1" })).toEqual({});
+  for (const session of ["", "a b", "a\nb", 7, "x".repeat(201)]) expect(readTerminalAsk({ command: "ls", session })).toEqual({ command: "ls" });
+  expect(readTerminalAsk({ command: "a\nb", session: "s-1" }).session).toBeUndefined();
+});

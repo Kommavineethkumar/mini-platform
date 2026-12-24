@@ -37,6 +37,7 @@ pub use mini_contract;
 mod budget;
 mod convert;
 mod tz;
+mod weburl;
 
 const PRELUDE: &str = include_str!("prelude.js");
 // The `Intl` shim is a module of its own, evaluated in a context only when the worker first uses `Intl`.
@@ -777,11 +778,10 @@ impl WorkerExecutor for QuickJsExecutor {
                     "action {action} is handled by the app's UI, not its worker"
                 )));
             }
+            // The app's small worker for what its widgets read, when it has one: loading the file is most of what such a call costs.
             let rel_worker = app
                 .manifest
-                .entry
-                .worker
-                .as_deref()
+                .worker_for(&action)
                 .ok_or_else(|| MiniError::invalid(format!("{} has no worker", app.manifest.name)))?
                 .to_string();
             let rel_path = Path::new(&rel_worker);
@@ -1439,6 +1439,28 @@ fn install_bridges<'js>(ctx: &Ctx<'js>, slot: &Slot) -> rquickjs::Result<()> {
             },
         )?,
     )?;
+    // `URL` in the prelude: the parts of an address in the prelude's order, or undefined when it is none.
+    g.set(
+        "__mini_url",
+        Function::new(ctx.clone(), |text: String, base: rquickjs::function::Opt<Option<String>>| {
+            weburl::parse(&text, base.0.flatten().as_deref())
+        })?,
+    )?;
+    g.set(
+        "__mini_url_set",
+        Function::new(ctx.clone(), |href: String, part: String, value: String| {
+            weburl::set(&href, &part, &value)
+        })?,
+    )?;
+    g.set(
+        "__mini_sha256",
+        Function::new(ctx.clone(), |bytes: TypedArray<'js, u8>| {
+            use sha2::Digest;
+            // SAFETY: no JS executes while `slice` is borrowed here.
+            let slice = unsafe { bytes.as_bytes() }.unwrap_or(&[]);
+            sha2::Sha256::digest(slice).to_vec()
+        })?,
+    )?;
     g.set(
         "__mini_uuid",
         Function::new(ctx.clone(), || uuid::Uuid::new_v4().to_string())?,
@@ -1899,6 +1921,16 @@ async fn run_job(job: Job, limits: Limits, rt_pool: RuntimePool, mut share: Load
     }
 }
 
+/// How a worker's bytecode is kept. Without its source text: QuickJS puts a copy of each function's source into the bytecode, only for
+/// `Function.prototype.toString`, which doubled what a kept worker takes and what every call has to load. Line numbers stay, so an
+/// error still says where it happened.
+fn cached_form() -> rquickjs::module::WriteOptions {
+    rquickjs::module::WriteOptions {
+        strip_source: true,
+        ..Default::default()
+    }
+}
+
 /// The worker's code for a call: its cached bytecode, or its source for the call to compile. Concurrent first calls
 /// of one worker version compile it once: one holds the version's compile lock until its bytecode is cached (see
 /// [`CompileSink`]); the others wait for that, within their deadline and until stopped, then load the bytecode.
@@ -2039,7 +2071,7 @@ async fn execute(
                 Code::Source(src, sink) => {
                     let m = Module::declare(ctx.clone(), name.as_str(), src)?;
                     // Cached now, before the module runs: a worker whose evaluation or action throws still compiles once.
-                    sink.store(m.write(rquickjs::module::WriteOptions::default())?);
+                    sink.store(m.write(cached_form())?);
                     m
                 }
             };

@@ -157,7 +157,7 @@ const r = await mini.intents.send({ intent: "share.url", data: { url, title } })
 // r: { ok, handler, status: "ok" | "opened" | "cancelled" | "none" | "denied" | "pending" | "error", output?, error? }
 ```
 
-The shell shows its chooser (⌘1–9 picks, "Always use this" is remembered per intent in the core setting `intents.defaults`); you only learn the chosen handler's id. Standard intents and their data: `share.text {text, title?}`, `share.url {url, title?, excerpt?}`, `share.file {path} | {name, mime, base64}`, `open.url {url}`, `create.note {text, title?}`, `create.task {title, notes?, due?}`, `ask.agent {prompt, attachments?}`.
+The shell shows its chooser (⌘1–9 picks, "Always use this" is remembered per intent in the core setting `intents.defaults`); you only learn the chosen handler's id. Standard intents and their data: `share.text {text, title?}`, `share.url {url, title?, excerpt?}`, `share.file {path} | {name, mime, base64}`, `open.url {url}`, `create.note {text, title?}`, `create.task {title, notes?, due?}`, `create.event {title, notes?, start?, end?, url?}`, `ask.agent {prompt, attachments?}`. All but the file and `open.url` ones may add `back: {view, params}`, the way back to the thing in the sending app; read a received one with `parseIntentBack(data.back)`.
 
 **Widgets.** Offer data to the Dashboard: a widget names one of your own actions with `sideEffect: "none"` that returns `WidgetData` (`@mini/types`).
 

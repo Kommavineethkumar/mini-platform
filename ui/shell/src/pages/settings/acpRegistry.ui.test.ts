@@ -111,7 +111,7 @@ describe("the list", () => {
   it("says so when the registry cannot be reached, and tries again", async () => {
     list.mockRejectedValueOnce(new Error("Could not reach the ACP Registry."));
     await mount();
-    expect(root.textContent).toContain("Mini cannot load the ACP Registry");
+    expect(root.textContent).toContain("Mini cannot load the list of assistants");
     press("/"); // no search on the page: nothing to jump to, and nothing breaks
     click("Try again");
     await flush();
@@ -126,7 +126,7 @@ describe("adding one", () => {
     act(() => must(button("Add Kimi")).focus());
     click("Add Kimi");
     expect(register).not.toHaveBeenCalled();
-    expect(dialog()?.textContent).toContain("Version 1.2.0, started with npx");
+    expect(dialog()?.textContent).toContain("Version 1.2.0");
     click("Add assistant");
     await flush();
     expect(register).toHaveBeenCalledExactlyOnceWith("kimi");

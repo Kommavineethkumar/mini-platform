@@ -1,10 +1,11 @@
-// A removal, a card moved to another lane or a pasted list, that can be taken back for a few seconds: one quiet notice with Undo, never a
-// confirm dialog.
+// A removal, or another change (a card moved, labelled or edited, a session renamed, a pasted list), that can be taken back for a few
+// seconds: one quiet notice with Undo, never a confirm dialog.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { Banner, Button } from "@mini/kit";
+import { Banner, Button, formatShortcut, modPressed } from "@mini/kit";
 import type { Room } from "./rooms";
 import { closeNotice } from "./slide";
+import { UNDO_KEYS } from "./shortcuts";
 
 /** How long the latest removal can be taken back. */
 export const UNDO_MS = 6000;
@@ -19,11 +20,21 @@ export interface Removed<T> {
    * how to take it back, in place of putting `items` back. Resolves false when the moment has passed.
    */
   restore?: () => Promise<boolean>;
+  /** With `restore`: the item it was about, which gets the keyboard back. */
+  of?: string;
   /** What the screen says, before the reason, when taking it back does not go through; without it, that a card could not be put back. */
   failed?: string;
+  /** Where the step went, when that is somewhere else: the notice offers Open before Undo. `label` is the button's whole name. */
+  open?: { label: string; run: () => void };
   /** The screen's status line says this step already, so the notice is not read out as well. */
   said?: boolean;
 }
+
+/** A renamed session, on the list and in the session itself. */
+export const RENAMED = "Session renamed";
+export const RENAME_UNDO_FAILED = "The title was not put back";
+/** Undo of a rename, when someone has renamed the session again or taken it off the list meanwhile: that stays. */
+export const RENAME_PASSED = "Someone changed this session after you renamed it, so its title stays as it is.";
 
 interface Offer<T> { room: Room<T>; removed: Removed<T>; seq: number }
 
@@ -82,14 +93,33 @@ export function useUndo<T>(room: Room<T> | null) {
   return { offer: offer && offer.room === room ? offer.removed : null, offerUndo, undo, drop, hold: setHeld };
 }
 
-/** The notice itself: the words, an Undo button and a way to put it away. */
-export function UndoNotice({ text, onUndo, onDismiss, hold, said = false }: { text: string; said?: boolean; onUndo: () => void; onDismiss: () => void; hold: (on: boolean) => void }) {
+/** Whether a key press belongs to a field, which has an undo of its own for what is typed in it. */
+const inField = (at: EventTarget | null): boolean => at instanceof HTMLElement && (at.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(at.tagName));
+
+/** The notice itself: the words, an Undo button and a way to put it away. While it shows, Ctrl+Z (Command+Z on a Mac) is its Undo. */
+export function UndoNotice({ text, onUndo, onDismiss, hold, said = false, open }: { text: string; said?: boolean; open?: Removed<unknown>["open"]; onUndo: () => void; onDismiss: () => void; hold: (on: boolean) => void }) {
+  const undoNow = useRef(onUndo);
+  undoNow.current = onUndo;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!modPressed(e) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "z" || e.repeat || e.defaultPrevented || e.isComposing || inField(e.target)) return;
+      // An open menu or dialog keeps the keyboard.
+      if (document.querySelector('[role="menu"], [role="dialog"], [role="alertdialog"]')) return;
+      e.preventDefault();
+      undoNow.current();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
   // In a slot that opens to the notice's height, so the screen below eases down to make room rather than jumping, and
   // closes again as the notice fades when it is put away. A second removal only changes the words in place.
   return (
     <NoticeSlot class="creative-undo-slot">
     <Banner class="creative-notice creative-undo" tone="info" toneLabel="" role={said ? "note" : "status"} dismissLabel="Dismiss"
-      onDismiss={onDismiss} action={<Button size="sm" onClick={onUndo}>Undo</Button>}
+      onDismiss={onDismiss} action={<>
+        {open && <Button size="sm" kind="ghost" label={open.label} onClick={open.run}>Open</Button>}
+        <Button size="sm" title={`Undo (${formatShortcut(UNDO_KEYS)})`} onClick={onUndo}>Undo</Button>
+      </>}
       attrs={{
         onFocusIn: () => hold(true),
         onFocusOut: (e: FocusEvent) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node | null)) hold(false); },

@@ -1,0 +1,257 @@
+// A PDF's home, the view's half (home.ts holds the rules): remembers where on the web the open PDF came from, notices that the
+// file being opened is one the Reader knew by another path and brings what was kept there over (carry.ts), and finds a PDF that
+// is missing. A file is taken for the same one only when its fingerprint is the same and the old path is empty: with both there
+// it is a copy, and nothing is moved. Everything here waits for the PDF to be open; none of it holds the page back.
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { mini } from "@mini/sdk";
+import { insideWorkspace, isFullPath, type FolderStat } from "@mini/kit/src/workspacePath";
+import { api } from "../api";
+import { basename, hostPath, WORKSPACE } from "../policy";
+import { hostRead } from "../ranged";
+import type { DocState, ReaderSession } from "../session";
+import { moveBookmarks } from "../bookmarks";
+import { moveCite } from "../cite/kept";
+import { pathId, type PlaceKv } from "../filePlace";
+import { carryOver, keepsHere, type CarryKv } from "./carry";
+import { pdfsUnder, rank, theSame, type Entry, type FoundPdf } from "./folderPdfs";
+import { EMPTY_HOME, homeOf, loadHome, movedTo, readPrint, relinked, sameFile, unlinked, updateHome, withPrint, withWeb, type Home, type WebHome } from "./home";
+
+export interface HomeDeps {
+  session: ReaderSession;
+  /** The Study lab is on: excerpts are read and carried only then. */
+  study: boolean;
+  tell(text: string, action?: string): void;
+  /** The PDF at `from` is not there any more: a sidebar row that would open it has nothing to open. */
+  left(from: string): void;
+  /** The pins changed in storage. */
+  pinsChanged(): void;
+}
+
+/** Looking for one missing PDF: its old path, the PDFs that may be it, and the very same file when there is one. */
+export interface Hunt { path: string; busy: boolean; pdfs: FoundPdf[]; same: string | null; cut: boolean; failed?: true }
+
+export interface HomeApi {
+  /** Where the open PDF is from on the web, when the Browser said so. */
+  web: WebHome | null;
+  webOf(path: string): WebHome | null;
+  /** The Browser handed the PDF at `path` over from this address. */
+  arrived(path: string, web: WebHome): void;
+  forgetWeb(): void;
+  /** Goes up when what is kept for a PDF was moved in storage: read it again. */
+  moves: number;
+  hunt: Hunt | null;
+  /** Look for the PDF that was at `path`. */
+  find(path: string): void;
+  stopFinding(): void;
+  /** The missing PDF being looked for is the one at `to`. Resolves with whether it was put right. */
+  isHere(to: string): Promise<boolean>;
+  /** A press of a button on one of Mini's messages (`toast.action`): true when it was the Undo of the last line said here. */
+  pressed(action: unknown): boolean;
+  /** Another message with an Undo of its own is shown: the next press is for that one. */
+  endUndo(): void;
+}
+
+/** How long the line's Undo is answered: longer than the line shows. */
+const UNDO_MS = 20_000;
+
+const kvNow = (): CarryKv | undefined => { try { return mini.kv as unknown as CarryKv; } catch { return undefined; } };
+const workspaceNow = (): string | undefined => { try { return mini.context?.workspace || undefined; } catch { return undefined; } };
+
+/** Whether a file is at `path`: "unknown" when the host will not say. */
+async function look(path: string): Promise<"there" | "gone" | "unknown"> {
+  try { return (await mini.fs.stat(hostPath(path))).exists === false ? "gone" : "there"; }
+  catch (e) { return (e as { code?: unknown } | null)?.code === "not_found" ? "gone" : "unknown"; }
+}
+
+/** The path inside the workspace folder of a file another app names by its full path, or null when it is somewhere else. */
+export async function workspacePathOf(full: string): Promise<string | null> {
+  return isFullPath(full) ? insideWorkspace(full, ((p: string) => mini.fs.stat(p)) as unknown as FolderStat) : full;
+}
+
+/** A file as a person tells it from the one at `other`: its name, or its folder too when both have one name. */
+export const namedApart = (path: string, other: string): string => (basename(path) === basename(other) ? path : basename(path));
+
+/** "This PDF was renamed": said when it was asked for by the path it had before. */
+export const renamedLine = (from: string, to: string): string =>
+  basename(from) !== basename(to) ? `This PDF was renamed. It is ${basename(to)} now.` : `This PDF was moved. It is in ${to.includes("/") ? to.slice(0, to.lastIndexOf("/")) : "your workspace folder"} now.`;
+
+export function carriedLine(c: { excerpts: number; pin: boolean; page: number; bookmarks: number }, from: string, to: string): string {
+  const name = namedApart(from, to);
+  if (c.excerpts) return c.excerpts === 1 ? `Your excerpt from ${name} is here now.` : `Your ${c.excerpts} excerpts from ${name} are here now.`;
+  if (c.pin) return `Your pin and your places from ${name} are here now.`;
+  if (c.bookmarks) return `Your ${c.bookmarks === 1 ? "bookmark" : `${c.bookmarks} bookmarks`} from ${name} ${c.bookmarks === 1 ? "is" : "are"} here now.`;
+  return c.page > 1 ? `Back at page ${c.page}, where you were in ${name}.` : "";
+}
+
+export function useHome(d: HomeDeps, s: Pick<DocState, "path" | "status" | "generation">): HomeApi {
+  const deps = useRef(d);
+  deps.current = d;
+  const workspace = workspaceNow();
+  const [home, setHome] = useState<{ ws: string | undefined; home: Home }>({ ws: undefined, home: EMPTY_HOME });
+  const [moves, setMoves] = useState(0);
+  const [hunt, setHunt] = useState<Hunt | null>(null);
+  const huntNow = useRef(0);
+  const undoing = useRef<{ undo(): Promise<void>; until: number } | null>(null);
+  /** The opening that "This PDF was renamed" was said for. */
+  const said = useRef(-1);
+  const known = home.ws === workspace ? home.home : EMPTY_HOME;
+
+  const change = useCallback(async (ws: string, fn: (h: Home) => Home): Promise<Home | null> => {
+    const kv = kvNow();
+    if (!kv) return null;
+    const next = await updateHome(kv, ws, fn);
+    if (workspaceNow() === ws) setHome({ ws, home: next });
+    return next;
+  }, []);
+
+  useEffect(() => {
+    const kv = kvNow();
+    if (!kv || !workspace) return;
+    let live = true;
+    void loadHome(kv, workspace).then((h) => { if (live) setHome({ ws: workspace, home: h }); }).catch(() => { /* nothing is known of these PDFs */ });
+    return () => { live = false; };
+  }, [workspace]);
+
+  // The path a PDF has now, for a link that names the one it had before.
+  useEffect(() => {
+    const { session } = deps.current;
+    session.renamedTo = async (path) => {
+      const kv = kvNow(), ws = workspaceNow();
+      return kv && ws ? movedTo(await loadHome(kv, ws), path) : undefined;
+    };
+    return () => { session.renamedTo = undefined; };
+  }, []);
+
+  // The Undo of the last line said here: answered once, for as long as it can be on screen, and not after another line's.
+  const say = useCallback((text: string, undo: () => Promise<void>) => {
+    undoing.current = { undo, until: Date.now() + UNDO_MS };
+    deps.current.tell(text, "Undo");
+  }, []);
+  const pressed = useCallback((action: unknown): boolean => {
+    const last = undoing.current;
+    if (action !== "Undo" || !last || Date.now() > last.until) return false;
+    undoing.current = null;
+    void last.undo().catch(() => deps.current.tell("That could not be undone. Nothing was lost."));
+    return true;
+  }, []);
+  const endUndo = useCallback(() => { undoing.current = null; }, []);
+
+  /** What was kept at `from` goes to `to`, and `from` leads there from now on. The line to say about it, with its Undo. */
+  const bring = useCallback(async (ws: string, kv: CarryKv, from: string, to: string): Promise<{ excerpts: number; pin: boolean; page: number; bookmarks: number; left: number; undo(): Promise<void> }> => {
+    const { session, study } = deps.current;
+    const { generation } = session.state, open = session.state.path === to && session.inThisWorkspace() ? session.state : null;
+    const records = await api.library(30).then((r) => r.documents, () => []);
+    const place = records.find((r) => r.path === from), here = records.find((r) => r.path === to);
+    const carried = await carryOver(kv, ws, from, to, { study, title: open?.title ?? here?.title ?? "" });
+    const marks = await moveBookmarks({ kv: kv as PlaceKv, workspace: ws, account: mini.context?.account }, await pathId(from), await pathId(to)).catch(() => null);
+    // Some of what is kept stayed: the old path is still where its own details are.
+    const cited = carried.left ? null : await moveCite(kv, ws, from, to).catch(() => null);
+    const before = await loadHome(kv, ws);
+    // Some of it stayed: the old path is still where that is.
+    if (!carried.left) await change(ws, (h) => relinked(h, from, to, Date.now()));
+    // The page reached: only for a PDF that had none of its own yet, and a person who has not gone anywhere in it.
+    let page = 0;
+    if (place && open && session.state.generation === generation && session.startedAt === "first" && session.state.page === 1 && session.state.pages === place.pages) {
+      page = place.page;
+      if (place.rotation) session.setRotation(place.rotation);
+      if (page > 1) session.goto(page);
+    }
+    if (place) await api.forget(from).catch(() => { /* its row says itself that the file is gone */ });
+    setMoves((n) => n + 1);
+    if (carried.pin) deps.current.pinsChanged();
+    if (!carried.left) deps.current.left(from);
+    return {
+      ...carried, page, bookmarks: marks?.count ?? 0,
+      undo: async () => {
+        await carried.undo();
+        await marks?.undo();
+        await cited?.undo();
+        await change(ws, (h) => unlinked(h, before, from, to));
+        if (place) await api.saveProgress(from, place.page, place.pages, place.title, place.rotation).catch(() => undefined);
+        if (page > 1 && session.state.path === to && session.state.page === page) session.goto(1);
+        setMoves((n) => n + 1);
+        if (carried.pin) deps.current.pinsChanged();
+      },
+    };
+  }, [change]);
+
+  // A PDF was opened: keep its fingerprint, and see whether it is one that was known by another path.
+  const ready = s.status === "ready" && !!s.path;
+  useEffect(() => {
+    const { session, study } = deps.current, kv = kvNow(), ws = workspaceNow();
+    if (!ready || !kv || !ws || !session.inThisWorkspace()) return;
+    const { generation, path } = session.state;
+    const here = () => session.state.generation === generation && workspaceNow() === ws;
+    if (session.askedFor && said.current !== generation) { said.current = generation; deps.current.tell(renamedLine(session.askedFor, path)); }
+    void (async () => {
+      const print = await session.fingerprint();
+      if (!here()) return;
+      const was = await loadHome(kv, ws), { copies, known: old } = sameFile(was, path, print);
+      const states = session.folder.closed ? [] : await Promise.all(copies.slice(0, 12).map(look));
+      const gone = copies.filter((_, i) => states[i] === "gone");
+      // One of them is still there: this is a copy of it, with a life of its own.
+      const from = states.some((x) => x !== "gone") ? undefined : gone[0];
+      let done = false;
+      if (here() && from && !(await keepsHere(kv, ws, path, study))) {
+        if (!here()) return;
+        const c = await bring(ws, kv, from, path), line = carriedLine(c, from, path);
+        done = !c.left;
+        if (here() && line) say(line, c.undo);
+      }
+      // Study was off when the PDF was found at its new path: its excerpts come now.
+      for (const at of study && !done ? old : []) {
+        if (!here() || !(await keepsHere(kv, ws, at, true)) || (await look(at)) !== "gone" || (await keepsHere(kv, ws, path, true))) continue;
+        const c = await bring(ws, kv, at, path), line = carriedLine(c, at, path);
+        if (here() && line) say(line, c.undo);
+      }
+      if (print && here()) await change(ws, (h) => withPrint(h, path, print, Date.now()));
+    })().catch(() => { /* it is looked at again the next time it opens */ });
+  }, [ready, s.generation, d.study, bring, change, say]);
+
+  const webOf = useCallback((path: string): WebHome | null => (path ? homeOf(known, path)?.web ?? null : null), [known]);
+  const arrived = useCallback((path: string, web: WebHome) => {
+    const ws = workspaceNow();
+    if (ws) void change(ws, (h) => withWeb(h, path, web, Date.now())).catch(() => { /* the PDF opens without it */ });
+  }, [change]);
+  const forgetWeb = useCallback(() => {
+    const ws = workspaceNow(), { path } = deps.current.session.state;
+    if (ws && path) void change(ws, (h) => withWeb(h, path, null, Date.now())).then(() => deps.current.tell("The web address was removed from this PDF."), () => deps.current.tell("Couldn't remove the web address. Try again."));
+  }, [change]);
+
+  const stopFinding = useCallback(() => { huntNow.current++; setHunt(null); }, []);
+  const find = useCallback((path: string) => {
+    const kv = kvNow(), ws = workspaceNow(), mine = ++huntNow.current, live = () => huntNow.current === mine && workspaceNow() === ws;
+    if (!kv || !ws) return;
+    setHunt({ path, busy: true, pdfs: [], same: null, cut: false });
+    void (async () => {
+      const list = (folder: string) => mini.fs.list(folder ? hostPath(folder) : WORKSPACE) as Promise<Entry[]>;
+      // The top of the folder is asked for by itself, so a folder that can't be read is not taken for an empty one.
+      const first = await list("");
+      const { pdfs, cut } = await pdfsUnder((f) => (f ? list(f) : Promise.resolve(first)), live);
+      if (!live()) return;
+      const want = homeOf(await loadHome(kv, ws), path)?.print;
+      const same = await theSame(pdfs, want, (p) => {
+        const read = hostRead(hostPath(p.path));
+        return readPrint(p.size, async (a, b) => { const got = await read(a, b - a); return got.length === b - a ? got : got.subarray(a, b); });
+      });
+      if (live()) setHunt({ path, busy: false, pdfs: rank(pdfs, path, same), same, cut });
+    })().catch(() => { if (live()) setHunt({ path, busy: false, pdfs: [], same: null, cut: false, failed: true }); });
+  }, []);
+  const isHere = useCallback(async (to: string): Promise<boolean> => {
+    const kv = kvNow(), ws = workspaceNow(), from = hunt?.path;
+    if (!kv || !ws || !from) return false;
+    try {
+      if ((await look(from)) === "there") { deps.current.tell(`${basename(from)} is back where it was.`); setMoves((n) => n + 1); stopFinding(); return true; }
+      const c = await bring(ws, kv, from, to), name = namedApart(to, from);
+      if (c.left) { deps.current.tell(`${name} has too many excerpts to take these too. They stay where they were.`); return false; }
+      say(c.excerpts ? `Found. Your ${c.excerpts === 1 ? "excerpt is" : `${c.excerpts} excerpts are`} with ${name} now.` : `Found. Links to ${basename(from)} open ${name} now.`, c.undo);
+      stopFinding();
+      return true;
+    } catch { deps.current.tell("Couldn't put these together. Nothing was changed. Try again."); return false; }
+  }, [hunt?.path, bring, say, stopFinding]);
+  // A look belongs to the workspace it was started in.
+  useEffect(() => stopFinding, [workspace, stopFinding]);
+
+  const web = ready ? webOf(s.path) : null;
+  return useMemo(() => ({ web, webOf, arrived, forgetWeb, moves, hunt, find, stopFinding, isHere, pressed, endUndo }), [web, webOf, arrived, forgetWeb, moves, hunt, find, stopFinding, isHere, pressed, endUndo]);
+}

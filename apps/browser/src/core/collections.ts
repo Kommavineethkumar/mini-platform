@@ -1,5 +1,5 @@
 // Collections: named boards of cards. The pure part: what a card and a collection hold, how a stored one is read back, and every
-// change to one. The store and the words are in ../collections.ts, how a card is read off a page in ../collect.ts, the page in
+// change to one. The store and the words are in ../collections.ts, how a card is read off a page in ../collectCard.ts, the page in
 // ui/Collections.tsx.
 //
 // A card is a page, a picture from a page, or words the person selected on it, always with the address it came from and, if they

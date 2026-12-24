@@ -1,0 +1,16 @@
+/* Fill in hours from your day (Labs): the quiet line on Today, and the list it opens, one hour to a row. */
+.fill-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); padding-block: var(--sp-3); }
+.fill-line > p { flex: 1 1 260px; margin: 0; min-width: 0; color: var(--ink2); font-variant-numeric: tabular-nums; } /* style-ok: the least that reads as a sentence beside its button */
+.fill-hours > .card-head { margin-bottom: var(--sp-1); }
+.fill-hours > p { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); }
+.fill-hours > ol { margin: 0 0 var(--sp-3); padding: 0; list-style: none; }
+.fill-hours li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); min-height: var(--sp-10); padding: var(--sp-25) 0; border-top: 1px solid var(--hair); }
+.fill-hours li > .mini-check { flex: 1 1 260px; min-width: 0; font-weight: var(--fw-regular); overflow-wrap: anywhere; } /* style-ok: the least that keeps a title readable beside its value */
+.fill-hours li strong { font-weight: var(--fw-semibold); }
+.fill-hours li .time { color: var(--muted); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
+.fill-hours li.is-out strong { color: var(--muted); font-weight: var(--fw-medium); }
+.fill-acts { display: flex; align-items: center; gap: var(--sp-2); margin-inline-start: auto; }
+.fill-acts .mini-seg > button, .fill-acts .mini-seg > button:hover:not(:disabled) { background: transparent; box-shadow: none; }
+.fill-acts .mini-seg > button { min-width: var(--hit-sm); justify-content: center; }
+.fill-change { flex: 1 0 100%; display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: var(--sp-3); padding: var(--sp-1) 0 var(--sp-2) var(--sp-6); }
+@media (max-width: 520px) { .fill-change { grid-template-columns: minmax(0, 1fr); } }

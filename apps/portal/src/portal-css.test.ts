@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 
 const css = readFileSync(new URL("./portal.css", import.meta.url), "utf8");
@@ -6,7 +6,7 @@ const css = readFileSync(new URL("./portal.css", import.meta.url), "utf8");
 it("sizes Portal buttons to the vision with named properties, not bare literals", () => {
   expect(css).toMatch(/--pt-btn-radius:\s*9px/);
   expect(css).toMatch(/--pt-btn-weight:\s*550/);
-  const rule = css.match(/\.portal-page \.btn:not\(\.sm\):not\(\.lg\)\s*\{([^}]*)\}/)?.[1] ?? "";
+  const rule = css.match(/\.portal-page \.btn:not\(\.sm, \.lg, \.mini-linkbtn\)\s*\{([^}]*)\}/)?.[1] ?? "";
   expect(rule).toContain("min-height: var(--hit-lg)");
   expect(rule).toContain("border: var(--bw) solid var(--hair2)");
   expect(rule).toContain("border-radius: var(--c-btn-r, var(--pt-btn-radius))");
@@ -114,4 +114,10 @@ it("lines up what sits side by side on Home and Overview", () => {
   // Four counts in a narrow pane are two and two, not three and one.
   const admin = readFileSync(new URL("./sections/admin.css", import.meta.url), "utf8");
   expect(admin).toMatch(/@container \(max-width: 560px\) \{ \.adm-stats \{ grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/);
+});
+
+it("sizes text on every page from the four steps: only a figure has a size of its own", () => {
+  const dir = new URL("./sections/", import.meta.url);
+  const own = readdirSync(dir).filter((f) => f.endsWith(".tsx")).flatMap((f) => [...readFileSync(new URL(f, dir), "utf8").matchAll(/textPx\(([\d.]+)\)/g)].map((m) => `${f} ${m[1]}`));
+  expect(own).toEqual(["Gateway.tsx 26", "Gateway.tsx 18"]);
 });

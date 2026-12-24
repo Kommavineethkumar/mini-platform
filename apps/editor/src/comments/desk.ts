@@ -4,15 +4,18 @@
 import { isolateHistory, undo } from "@codemirror/commands";
 import type { Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
+import { formatShortcut } from "@mini/kit";
 import { type CollabRoom, type CollabScope, type CollabUnsentWrite, type MiniCollab, mini } from "@mini/sdk";
-import { fsx } from "../files";
 import { basename } from "../paths";
+import { nameShared } from "../sharedItem";
 import { textHash } from "../undo";
 import { type Anchor, capture, locateAll, type Place, stillSays } from "./anchor";
 import { type Placed, placedNow, showComments, showLines } from "./commentsField";
 import * as m from "./model";
 import { mayHaveComments, mayHoldSecret, pathKey } from "./policy";
+import { fileHere, NO_FILE, notHere, openPlainly, sharedFileOf } from "./sharedFile";
 import * as sg from "./suggest";
+import { NEXT_NEW_KEY } from "./useComments";
 import "./comments.css";
 
 /** What the desk needs of the Editor. */
@@ -43,7 +46,10 @@ export interface Snap {
   canWrite: boolean;
   front: string | null;
   here: Here[];
+  /** Those with something new first. */
   others: Elsewhere[];
+  /** How many new words are in them. */
+  elsewhere: number;
   /** A file with comments that is not in this copy of the project, being read. */
   away: { path: string; list: Here[] } | null;
   open: boolean;
@@ -125,6 +131,7 @@ export class Desk {
     this.gen++;
     this.stopScope();
     this.stopUndo();
+    nameShared("comments", null);
     this.leave();
     for (const t of Object.values(this.timers)) clearTimeout(t);
     const v = this.host.view();
@@ -153,6 +160,7 @@ export class Desk {
     try { this.scope = c?.scope() ?? null; } catch { /* not ready: onScope says when */ }
     const scope = this.scope;
     this.place(); // the marks of the place that was left go at once
+    if (scope && this.asked !== null) { const key = this.asked; this.asked = null; void this.openShared(key); }
     if (!c || !scope || scope.kind === "personal") return;
     try {
       const room = await c.room<m.Value, unknown>(m.ROOM, { validate: m.problemWith, notifySetConfirmation: true });
@@ -224,7 +232,7 @@ export class Desk {
     const want = this.wanted;
     if (want && path && pathKey(want.path) === pathKey(path)) {
       this.wanted = null;
-      const id = want.id ?? this.ordered().find((h) => !h.thread.resolved)?.thread.id ?? null;
+      const list = this.ordered(), id = want.id ?? (list.find((h) => h.fresh > 0) ?? list.find((h) => !h.thread.resolved))?.thread.id ?? null;
       // The file just took the focus, as any opened file does.
       if (id) this.show(id, null);
     }
@@ -307,6 +315,9 @@ export class Desk {
     });
   }
 
+  /** Tell Mini which shared item is open: the file in front while it has comments, else none. It is sent only when it changed. */
+  private nameFile(): void { const path = this.front(); nameShared("comments", sharedFileOf(path, this.threadsIn(path).length)); }
+
   goTo(reader: m.Reader): void {
     const v = this.host.view(), path = this.front();
     if (!v || !path) return;
@@ -343,12 +354,12 @@ export class Desk {
     const room = this.room, s = this.scope, front = this.front(), team = s && s.kind !== "personal" ? s.label.project || s.label.workspace || "this workspace" : null;
     const others = [...this.files].filter(([key]) => !front || key !== pathKey(front)).map(([, threads]): Elsewhere => ({
       path: threads[0]?.path ?? "", threads, open: threads.filter((t) => !t.resolved).length, fresh: threads.reduce((n, t) => n + this.freshIn(t), 0),
-    })).filter((o) => o.open || o.fresh).sort((a, b) => a.path.localeCompare(b.path));
+    })).filter((o) => o.open || o.fresh).sort((a, b) => Number(b.fresh > 0) - Number(a.fresh > 0) || a.path.localeCompare(b.path));
     const { open, tab, active, compose, busy, said, asked, focus } = this.ui;
     return {
       team: team && m.drawn(team), loading: !!team && !room && !this.error, error: this.error, offline: room?.status === "offline", shut: room?.status === "access-removed",
       canWrite: room ? !room.readOnly && this.readable() : false,
-      front, here: this.ordered(), others, away: this.awayPath ? { path: this.awayPath, list: (this.files.get(pathKey(this.awayPath)) ?? []).map((t) => ({ ...this.hereOf(t), line: null, changed: false })) } : null,
+      front, here: this.ordered(), others, elsewhere: others.reduce((n, o) => n + o.fresh, 0), away: this.awayPath ? { path: this.awayPath, list: (this.files.get(pathKey(this.awayPath)) ?? []).map((t) => ({ ...this.hereOf(t), line: null, changed: false })) } : null,
       open, tab, active, compose, busy, said, asked, focus,
       readers: room && this.readable() ? m.readersOf(room.freshPresence?.() ?? room.presence(), this.threadsIn(front), room.scope.self?.id ?? "") : [],
       ...this.space,
@@ -362,6 +373,7 @@ export class Desk {
     this.look();
     this.snap = this.make();
     this.tellPresence();
+    this.nameFile();
     for (const fn of [...this.subs]) fn();
   }
 
@@ -395,8 +407,8 @@ export class Desk {
   step(dir: 1 | -1): void {
     const list = this.ordered().filter((h) => !h.thread.resolved && h.line !== null), v = this.host.view();
     if (!list.length || !v) {
-      const other = this.snap.others.length;
-      mini.ui.toast(this.front() ? `No open comments in this file${other ? ". Comments lists those in other files." : ""}` : "No comments to go to here");
+      const { others, elsewhere } = this.snap;
+      mini.ui.toast(elsewhere ? `No open comments ${this.front() ? "in this file" : "here"}. ${formatShortcut(NEXT_NEW_KEY)} goes to the new ones in other files.` : this.front() ? `No open comments in this file${others.length ? ". Comments lists those in other files." : ""}` : "No comments to go to here");
       return;
     }
     const open = this.ui.open ? list.findIndex((h) => h.thread.id === this.ui.active) : -1, line = v.state.doc.lineAt(v.state.selection.main.head).number;
@@ -408,21 +420,64 @@ export class Desk {
     if (id) this.show(id, "thread");
   }
 
-  /** Open another file that has comments, at the first of them; one that is not in this copy is read here instead. */
-  async goOther(path: string): Promise<void> {
-    const gen = this.gen;
-    let there = true;
-    try { const s = await fsx.stat(path) as { kind?: string; exists?: boolean }; there = s.exists !== false && s.kind !== "dir"; } catch { there = false; }
+  /** The next comment with something new: from the caret's line on in this file, and when it has none left, in the next file. */
+  nextNew(): void {
+    const { away, here, others } = this.snap, v = this.host.view();
+    if (!this.readable()) { mini.ui.toast(this.room ? "You can no longer read these comments" : this.error ?? "Comments are still loading. Try again in a moment."); return; }
+    const list = (away?.list ?? here).filter((h) => h.fresh > 0), caret = v && !away ? v.state.doc.lineAt(v.state.selection.main.head).number : 0;
+    // A file that is not in this copy was being read: back to the one in front first, then on.
+    const next = list.find((h) => h.line !== null && h.line >= caret) ?? list[0] ?? here.find((h) => h.fresh > 0), file = others.find((o) => o.fresh > 0);
+    if (next) { if (away && !list.length) this.awayPath = null; this.show(next.thread.id, "thread"); }
+    else if (file) void this.goOther(file.path, true);
+    else mini.ui.toast("No new comments");
+  }
+
+  /** Open another file that has comments, at the first new one or else the first; one that is not in this copy is read here instead. */
+  async goOther(of: string, toNew = false): Promise<void> {
+    const gen = this.gen, path = await fileHere(of);
     if (gen !== this.gen || this.stopped) return;
-    if (!there) { this.cancelCompose(); this.awayPath = path; this.ui = { ...this.ui, active: null, focus: "panel", asked: this.ui.asked + 1 }; this.changed(); return; }
+    if (path === null) { this.readAway(of, toNew); return; }
     this.awayPath = null;
     this.wanted = { path, id: null };
     try {
-      await this.host.open(path, this.threadsIn(path).find((t) => !t.resolved)?.anchor.line ?? 1);
+      const all = this.threadsIn(path);
+      await this.host.open(path, (all.find((t) => this.freshIn(t) > 0) ?? all.find((t) => !t.resolved))?.anchor.line ?? 1);
       this.frontChanged();
+      // The focus is in another file now, which nothing else says.
+      if (toNew && gen === this.gen) { this.ui.said = `New comment in ${m.drawn(basename(path))}`; this.changed(); }
       // Coming from the preview, the Editor goes to the line once the text is drawn: the line where it was, not where it is.
       this.later("land", 80, () => { const v = this.host.view(), p = v && placedNow(v).find((x) => x.id === this.ui.active); if (v && p) showLines(v, p.from); });
     } catch { if (gen === this.gen) this.wanted = null; }
+  }
+  /** The comments of a file that is not in this copy, in the panel. */
+  private readAway(path: string, toNew = false): void {
+    this.cancelCompose();
+    this.awayPath = path;
+    const id = toNew ? this.threadsIn(path).find((t) => this.freshIn(t) > 0)?.id ?? null : null;
+    this.ui = { ...this.ui, open: true, active: id, focus: id ? "thread" : "panel", asked: this.ui.asked + 1 };
+    this.changed();
+  }
+
+  private asked: string | null = null;
+  /** A teammate's link to a file, through Mini: open it here with its comments beside it. It waits until the workspace is known. */
+  async openShared(key: string): Promise<void> {
+    if (!mayHaveComments(key)) { mini.ui.toast(NO_FILE); return; }
+    if (!this.scope && api()) { this.asked = key; return; }
+    const gen = this.gen, current = () => gen === this.gen && !this.stopped;
+    if (!this.scope || this.scope.kind === "personal") { await openPlainly(key, (p) => this.host.open(p), current); return; }
+    const path = await fileHere(key);
+    if (!current()) return;
+    if (path === null) {
+      if (this.error || (this.room && !this.readable())) mini.ui.toast(notHere(key)); // the panel has something else to say
+      this.readAway(key);
+      return;
+    }
+    this.awayPath = null;
+    this.wanted = null;
+    this.ui.open = true;
+    this.changed();
+    // At the line they were on: nothing is counted as read that they have not chosen to read.
+    await this.host.open(path).then(() => this.frontChanged(), () => { /* the Editor has said why */ });
   }
   back(): void { this.awayPath = null; this.ui = { ...this.ui, active: null, focus: "panel", asked: this.ui.asked + 1 }; this.changed(); }
 
@@ -518,8 +573,10 @@ export class Desk {
     if (!ok) return;
     this.keepDraft("new", c.path, "");
     this.keepSuggest("new", c.path, "", null);
-    this.ui.compose = null;
     this.ui.said = "Comment posted";
+    // Sending can take a while. Who has gone on to another file, perhaps to write there, is left alone.
+    if (this.front() !== c.path) { this.changed(); return; }
+    this.ui.compose = null;
     this.show(id, "thread");
   }
   private fits(value: unknown): boolean {

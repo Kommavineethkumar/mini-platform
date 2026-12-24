@@ -9,8 +9,8 @@ import { cannotAdd, addExcerpt, excerptId, readStudy, type Excerpt } from "../st
 import type { StudyApi } from "../study/useStudy";
 import { chapterAt } from "../reading/queries";
 import {
-  fits, keptKey, leftovers, markId, news, plan, readKept, readShares, readTeam, replyId, replyValue, sameWords, seenIds, shareId, shareValue, stopOps,
-  toShare, type Entry, type Kept, type Op, type Share, type TeamDoc, type TeamMark,
+  fits, freshOf, keptKey, leftovers, markId, news, plan, readKept, readShares, readTeam, remember, replyId, replyValue, sameWords, seenIds, shareId, shareValue, stopOps,
+  toShare, type Entry, type Fresh, type Kept, type Op, type Share, type TeamDoc, type TeamMark,
 } from "./model";
 import { useSpace } from "./useSpace";
 
@@ -52,6 +52,9 @@ export interface TeamState {
   mine: number;
   /** Other documents this person shares highlights in. */
   others: Share[];
+  /** What teammates added since this person last looked, on this device. Empty while only their own show. */
+  fresh: readonly Fresh[];
+  looked(ids: readonly string[]): void;
   setView(v: "everyone" | "mine"): void;
   start(all: boolean): Promise<void>;
   /** Stop sharing this document, or another one of mine. */
@@ -65,10 +68,12 @@ export interface TeamState {
   myEntry(e: Excerpt): string;
 }
 
+const NOTHING_NEW: readonly Fresh[] = [];
+
 /** What went wrong, in words for the person. Anything else is said by whoever asked. */
 export class TeamError extends Error {}
 export const FULL = (where: string): string => `${where} has no space for these. Stop sharing highlights in a document you are done with, then try again.`;
-const isFull = (e: unknown): boolean => (e as { code?: string } | null)?.code === "collab_too_large";
+const isFull = (e: unknown): boolean => (e as { collabCode?: string } | null)?.collabCode === "collab_too_large";
 const readKv = (key: string, workspace: string): Promise<unknown> => mini.kv.get(key, workspace);
 
 export function useTeamMarks(p: TeamDeps): TeamState {
@@ -212,7 +217,7 @@ export function useTeamMarks(p: TeamDeps): TeamState {
       if (todo.left || !fits(r.entries(), ops)) throw new TeamError(FULL(where));
       try {
         await r.batch(ops);
-        await keep(d, (k) => ({ view: "everyone", share: { since, sent: [...new Set([...k.share?.sent ?? [], ...todo.sent])] } }));
+        await keep(d, (k) => ({ ...k, view: "everyone", share: { since, sent: [...new Set([...k.share?.sent ?? [], ...todo.sent])] } }));
       } catch (e) {
         // Part of it may have gone, or this device could not remember it: take it back, so that a failed press shares nothing.
         const back = ops.filter((o) => r.get(o.id) && !(had && o.id === shareId(me, d))).map((o): Op => ({ op: "del", id: o.id }));
@@ -230,7 +235,7 @@ export function useTeamMarks(p: TeamDeps): TeamState {
     try {
       const r = open();
       await r.batch(stopOps(r.entries(), me, d).filter((o) => r.get(o.id))).catch(() => { throw new TeamError("Couldn't stop sharing. Your highlights are still shared. Try again."); });
-      await keep(d, (k) => (k.view ? { view: k.view } : {}));
+      await keep(d, ({ share: _ended, ...k }) => k);
     } finally { busy.current--; setTurn((n) => n + 1); }
   }, [me, where, keep]);
 
@@ -268,11 +273,35 @@ export function useTeamMarks(p: TeamDeps): TeamState {
     if (said.replies) tell(said.replies);
   }, [doc, team, me]);
 
+  // ---- new since this person looked ----------------------------------------------------------------------------------
+  // Kept on this device and never sent. It begins with the first time teammates' highlights show: what is there then is not new.
+  const [seenNow, setSeenNow] = useState<{ doc: string; ids: ReadonlySet<string> } | null>(null);
+  const teamNow = useRef(team);
+  teamNow.current = team;
+  const begun = kept?.seen !== undefined, all = view === "everyone";
+  useEffect(() => {
+    if (!doc || !kept || begun || !all || !live) return;
+    void keep(doc, (k) => (k.seen ? k : { ...k, seen: [...seenIds(teamNow.current)] })).catch(() => { /* Then nothing is called new. */ });
+  }, [doc, kept, begun, all, live, keep]);
+  const fresh = useMemo(() => {
+    if (!all || !kept?.seen) return NOTHING_NEW;
+    const ids = new Set([...kept.seen, ...(seenNow?.doc === doc ? seenNow.ids : [])]);
+    const found = freshOf(team, ids, me, new Set(study.study.excerpts.map((e) => markId(me, e.id))));
+    return found.length ? found : NOTHING_NEW;
+  }, [all, kept, seenNow, doc, team, me, study.study]);
+  const looked = useCallback((ids: readonly string[]) => {
+    const d = now.current.doc;
+    if (!d || !ids.length) return;
+    // At once here, whatever becomes of the write: a mark that went does not come back while this PDF is open.
+    setSeenNow((s2) => ({ doc: d, ids: new Set([...(s2?.doc === d ? s2.ids : []), ...ids]) }));
+    void keep(d, (k) => ({ ...k, seen: remember(k.seen ?? [], ids, seenIds(teamNow.current)) })).catch(() => {});
+  }, [keep]);
+
   const others = useMemo(() => shares.filter((x) => x.by === me && x.doc !== doc), [shares, me, doc]);
   const mine = useMemo(() => toShare(study.study.excerpts, 0).length, [study.study]);
   const here = !!kept?.share, known = kept !== null, offline = !!space && at.status === "offline", readOnly = !!space && at.readOnly;
   return useMemo(() => ({
-    me, where, team, view, known, canWrite, readOnly, offline, here, left, failed, tooBig, mine, others,
+    me, where, team, view, known, canWrite, readOnly, offline, here, left, failed, tooBig, mine, others, fresh, looked,
     setView, start, stop, retry, reply, unreply, copy, has, myEntry: (e: Excerpt) => markId(me, e.id),
-  }), [me, where, team, view, known, canWrite, readOnly, offline, here, left, failed, tooBig, mine, others, setView, start, stop, retry, reply, unreply, copy, has]);
+  }), [me, where, team, view, known, canWrite, readOnly, offline, here, left, failed, tooBig, mine, others, fresh, looked, setView, start, stop, retry, reply, unreply, copy, has]);
 }

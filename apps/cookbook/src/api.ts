@@ -1,7 +1,9 @@
 // What the parts of the view share: the calls to the worker, and what App does for them.
 import { mini } from "@mini/sdk";
 import type { DishOut } from "./answers";
-import type { Actions, Undo } from "./worker";
+import type { Planned, PlannedWeek } from "./dinners";
+import type { GroupId } from "./food";
+import type { Actions, ListOut, NeededMeal, Undo } from "./worker";
 
 const actions = mini.typed<Actions>();
 export const call = actions.call;
@@ -14,12 +16,44 @@ export async function copyText(text: string): Promise<boolean> {
   try { await navigator.clipboard.writeText(text); return true; } catch { return false; }
 }
 
+/** What a change answers with: what was done, and the way back. */
+export interface Done { message: string; undo?: Undo | (() => Promise<unknown>) }
+/** A shopping list the page can draw and change: the person's own, or the one of the team in front. */
+export interface ShopList {
+  list: ListOut;
+  mayWrite: boolean;
+  add: (text: string) => Promise<Done>;
+  /** Answers with what a screen reader says. The page may already show it. */
+  tick: (id: string, ticked: boolean) => Promise<string>;
+  change: (id: string, to: { name?: string; amount?: string; group?: GroupId }) => Promise<Done>;
+  remove: (what: { ids: string[] } | { ticked: true } | { everything: true }) => Promise<Done>;
+}
+
+/** Seven days the page can draw and change: the person's own, or those of the team in front. */
+export interface WeekPlan {
+  week: PlannedWeek;
+  mayWrite: boolean;
+  /** `dish`: one of the person's own dishes or, on the shared week, one of the team's. */
+  plan: (date: string, what: { dish: string; servings?: number } | { text: string }) => Promise<Done>;
+  change: (m: Planned, to: { date?: string; servings?: number }) => Promise<Done>;
+  remove: (m: Planned) => Promise<Done>;
+  open: (m: Planned) => void;
+  cook: (m: Planned) => void;
+  /** "I'll cook", and letting go of it. Only on the shared week. */
+  takeOn?: (m: Planned, on: boolean) => Promise<Done>;
+  /** "I'm in" or not for a shared dinner; null takes one's word back. Only on the shared week. */
+  eat?: (m: Planned, yes: boolean | null) => Promise<Done>;
+  /** What of these days could go on the shopping list. */
+  needs: () => Promise<{ meals: NeededMeal[]; leftOut: string[] }>;
+  shop: (meals: string[]) => Promise<Done>;
+}
+
 export interface ToastExtra { label: string; run: () => void }
 /** What a part of the view asks App for. */
 export interface Desk {
   today: string;
   /** Says what was done, with a way back and perhaps a place to look. */
-  tell: (text: string, undo?: Undo | (() => Promise<unknown>), show?: ToastExtra) => void;
+  tell: (text: string, undo?: Done["undo"], show?: ToastExtra) => void;
   /** Says what went wrong. */
   fail: (e: unknown) => void;
   refresh: () => Promise<void>;
@@ -27,9 +61,19 @@ export interface Desk {
   /** Asks for a day and a number of people, then plans the dish. */
   planDish: (dish: { id: string; name: string; serves: number }) => void;
   shopFor: (dish: { id: string; name: string }, servings?: number) => Promise<void>;
+  /** Asks before one of the person's own dishes goes to the team. Not there where nothing can be shared. */
+  shareDish?: (dish: { id: string; name: string }) => void;
   deleteDish: (dish: { id: string; name: string }) => Promise<void>;
   editDish: (id: string) => void;
+  /** Opens the window that reads recipes from a file. */
+  bringIn: () => void;
+  /** Opens the window that saves recipes as a file: all, or this one. */
+  takeOut: (dish?: { id: string; name: string }) => void;
   cook: (id: string, servings?: number) => void;
+  /** Puts a text into Notes as a new note. Not there while Notes is not installed or is off. `done`: what is said then. */
+  toNote?: (text: string, done: string) => void;
+  /** Opens Recipes to put the shopping list in a note every week. Not there without Recipes and Notes. */
+  everyWeek?: () => void;
 }
 
 /** The lines of a dish as they are typed, headings with their colon. */

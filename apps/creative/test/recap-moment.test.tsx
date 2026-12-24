@@ -80,7 +80,7 @@ describe("when the session ends", () => {
     await setPhase("ended");
     expect(toggle()?.getAttribute("aria-expanded")).toBe("true");
     expect(document.activeElement).toBe(toggle());
-    expect(sessionStorage.getItem(recapShownKey("end-1"))).toBe("1");
+    expect(localStorage.getItem(recapShownKey("end-1"))).toBe("1");
 
     // Folded again by the person, it stays folded: another end, or coming back, does not reopen it.
     await act(() => { toggle()?.click(); });
@@ -106,7 +106,7 @@ describe("when the session ends", () => {
     await open("end-3");
     await setPhase("idle");
     expect(toggle()?.getAttribute("aria-expanded")).toBe("false");
-    expect(sessionStorage.getItem(recapShownKey("end-3"))).toBeNull();
+    expect(localStorage.getItem(recapShownKey("end-3"))).toBeNull();
   });
 });
 

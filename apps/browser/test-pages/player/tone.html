@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Tide tables, episode 12</title>
+<style>body { font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 3rem auto; padding: 0 1rem; }</style>
+<h1>Tide tables, episode 12</h1>
+<audio id="a" controls><track kind="captions"></audio>
+<script src="sound.js"></script>
+<script>
+  const a = document.getElementById("a");
+  a.src = toneUrl(32 * 60);
+  if (navigator.mediaSession && window.MediaMetadata) navigator.mediaSession.metadata = new MediaMetadata({ title: "The harbour at night", artist: "Tide tables" });
+  // ?at=960 begins 16 minutes in, the first time only: a reload then starts over, as a page that remembers nothing does.
+  const at = Number(new URLSearchParams(location.search).get("at"));
+  if (at > 0 && !sessionStorage.begun) { sessionStorage.begun = "1"; a.addEventListener("loadedmetadata", () => { a.currentTime = at; }, { once: true }); }
+  a.play().catch(() => {});
+</script>
+</html>

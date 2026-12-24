@@ -76,7 +76,7 @@ describe("each change answers with its undo", () => {
     expect(back.session).toMatchObject({ status: "active", endsAt: started.session.endsAt, title: "Pricing copy" });
     expect(back.session.completedAt).toBeUndefined();
     expect(await status(c)).toMatchObject({ status: "active", remainingSeconds: 18 * 60 });
-    expect(c.notifications.at(-1)).toEqual({ state: "working", text: "Focus · 18m left" });
+    expect(c.notifications.at(-1)).toMatchObject({ op: "start", id: "block", title: "Focus", endsAt: Date.now() + 18 * 60_000 });
     expect(back.undo).toMatchObject({ action: "focus.session.cancel.v1", title: "Cancel “Pricing copy” again" });
     await undo(c, back.undo);
     expect(await status(c)).toMatchObject({ status: "idle", todayCount: 0 });
@@ -101,7 +101,7 @@ describe("each change answers with its undo", () => {
     const more = await run(c, "focus.session.extend.v1");
     expect(more.session).toMatchObject({ durationMin: 30, status: "active" });
     expect(await status(c)).toMatchObject({ remainingSeconds: 10 * 60 });
-    expect(c.notifications.at(-1)).toEqual({ state: "working", text: "Focus · 10m left" });
+    expect(c.notifications.at(-1)).toMatchObject({ op: "update", id: "block", title: "Focus", endsAt: Date.now() + 10 * 60_000 });
     expect(more.undo).toMatchObject({ action: "focus.session.extend.v1", title: "Take back the 5 min added to “Pricing copy”", input: { minutes: -5 } });
     const back = await undo(c, more.undo);
     expect(back.undo?.title).toBe("Give “Pricing copy” its 5 min back");

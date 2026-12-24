@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import { Icon, Section, Segmented, Select, textPx } from "@mini/kit";
+import { Icon, Section, Segmented, Select } from "@mini/kit";
 import * as api from "../portal";
 import { Async, Note, Page, SearchBox, useResource, PageHead } from "../kitx";
 import { ORG_ROLES, ROLE_BLURB, ROLE_LABEL, can, permissionGroups, type Cell, type Permission } from "../perms";
@@ -10,10 +10,10 @@ import "./admin.css";
 import { Panel } from "../moves";
 
 function CellView({ cell, role, perm }: { cell: Cell; role: string; perm: string }) {
-  const label = `${ROLE_LABEL[role as keyof typeof ROLE_LABEL]}: ${cell === "yes" ? "allowed" : cell === "no" ? "not allowed" : cell === "scoped" ? "allowed in the scope they manage" : "allowed if the organisation policy says so"} for ${perm}`;
+  const label = `${ROLE_LABEL[role as keyof typeof ROLE_LABEL]}: ${cell === "yes" ? "allowed" : cell === "no" ? "not allowed" : cell === "scoped" ? "allowed in the places they manage" : "allowed if the organisation policy says so"} for ${perm}`;
   if (cell === "yes") return <span role="img" aria-label={label} style={{ color: "var(--ok)", display: "inline-flex" }}><Icon name="check" size={14} /></span>;
   if (cell === "no") return <span role="img" aria-label={label} style={{ color: "var(--faint)" }}>—</span>;
-  return <span role="img" aria-label={label} class="chip" style={{ height: 18, fontSize: "var(--fs-micro)", padding: "0 var(--sp-15)" }}>{cell === "scoped" ? "In scope" : "If policy"}</span>;
+  return <span role="img" aria-label={label} class="chip" style={{ height: 18, fontSize: "var(--fs-micro)", padding: "0 var(--sp-15)" }}>{cell === "scoped" ? "Some places" : "By policy"}</span>;
 }
 
 /** The permission groups whose name, permission label or note holds `query` (case ignored). A group named by the query
@@ -41,7 +41,7 @@ export function Groups() {
           <div style={{ maxWidth: 300, marginBottom: "var(--sp-3)" }}>
             <SearchBox value={q} onInput={setQ} placeholder="Find a permission" page />
           </div>
-          {q.trim() !== "" && <p class="muted" role="status" style={{ margin: "0 0 var(--sp-3)", fontSize: textPx(12.5) }}>
+          {q.trim() !== "" && <p class="muted" role="status" style={{ margin: "0 0 var(--sp-3)", fontSize: "var(--pt-fs-sm)" }}>
             {groups.length === 0 ? <>No permissions match “{q.trim()}”.</> : <><span class="num">{found}</span> {found === 1 ? "permission matches" : "permissions match"}</>}
           </p>}
           <div style={{ overflow: "auto" }} hidden={groups.length === 0}>
@@ -57,8 +57,8 @@ export function Groups() {
                   <tr key={g.group}><td colSpan={ORG_ROLES.length + 1} class="cap" style={{ background: "var(--wash)", height: 28 }}>{g.group}</td></tr>,
                   ...g.items.map((p) => (
                     <tr key={p.id}>
-                      <th scope="row" style={{ fontWeight: "var(--fw-regular)", textTransform: "none", letterSpacing: 0, fontSize: textPx(12.5), color: "var(--ink)", whiteSpace: "normal", padding: "var(--sp-15) var(--sp-25)", height: 40, minWidth: 200 }}>
-                        {p.label}{p.note && <span class="muted" style={{ display: "block", fontSize: textPx(11.5) }}>{p.note}</span>}
+                      <th scope="row" style={{ fontWeight: "var(--fw-regular)", textTransform: "none", letterSpacing: 0, fontSize: "var(--pt-fs-sm)", color: "var(--ink)", whiteSpace: "normal", padding: "var(--sp-15) var(--sp-25)", height: 40, minWidth: 200 }}>
+                        {p.label}{p.note && <span class="muted" style={{ display: "block", fontSize: "var(--pt-fs-sm)" }}>{p.note}</span>}
                       </th>
                       {ORG_ROLES.map((r) => <td key={r} style={{ textAlign: "center" }}><CellView cell={p.who[r]} role={r} perm={p.label} /></td>)}
                     </tr>
@@ -94,14 +94,14 @@ function MembershipPanel({ editable }: { editable: boolean }) {
   useEffect(() => { if (rows && !selected) setProject(bare(rows[0]?.id)); }, [rows, selected]);
 
   return (
-    <Async res={wsRes} rows={3} isEmpty={(d) => d.length === 0} empty={<div class="muted" style={{ fontSize: textPx(12.5) }}>There are no workspaces yet. Create one under Workspaces.</div>}>
+    <Async res={wsRes} rows={3} isEmpty={(d) => d.length === 0} empty={<div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>There are no workspaces yet. Create one under Workspaces.</div>}>
       {(list) => (
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
           <Select label="Workspace" value={ws} options={list.map((w) => ({ value: bare(w.id), label: labels.get(w.id) ?? w.name }))} onChange={(v) => { setWs(v); setProject(""); }} />
           <Segmented label="Level" value={level} onChange={setLevel} items={[{ value: "workspace", label: "Workspace members" }, { value: "project", label: "Project members" }]} />
           <Panel shows={level}>
           {level === "project" && (
-            <Async res={projects} rows={1} isEmpty={({ rows }) => rows.length === 0} empty={<div class="muted" style={{ fontSize: textPx(12.5) }}>This workspace has no projects.</div>}>
+            <Async res={projects} rows={1} isEmpty={({ rows }) => rows.length === 0} empty={<div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>This workspace has no projects.</div>}>
               {({ rows }) => <Select label="Project" value={project} options={rows.map((p) => ({ value: bare(p.id), label: p.name }))} onChange={setProject} />}
             </Async>
           )}

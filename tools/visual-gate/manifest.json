@@ -34,7 +34,6 @@
     "sidebar-layout-day": { "ls": { "mini.sidebar.layoutDefault": "\"day\"" } },
     "sidebar-layout-stacks": { "ls": { "mini.sidebar.layoutDefault": "\"stacks\"" } },
     "sidebar-layout-zero": { "ls": { "mini.sidebar.layoutDefault": "\"zero\"" } },
-    "sidebar-layout-sites": { "ls": { "mini.sidebar.layoutDefault": "\"sites\"" } },
     "sidebar-tint-orange": { "host": { "appearance.sidebarTint": "orange" } },
     "sidebar-tint-green": { "host": { "appearance.sidebarTint": "green" } },
     "sidebar-tint-blue": { "host": { "appearance.sidebarTint": "blue" } },

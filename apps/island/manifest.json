@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.island",
   "name": "Island",
-  "version": "1.1.0",
+  "version": "1.3.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "The island in the middle of the top bar. It shows what is happening in your apps: runs, timers, downloads, calls, a voice session. Click it to see every entry, press its buttons or dismiss it. With Voice installed, a voice session turns the whole bar into an orb that moves with your voice, and opens into a full-window stage.",
+  "description": "The island in the middle of the top bar. It shows what is happening in your apps: runs, timers, downloads, calls, a voice session. Click it to see every entry, press its buttons or dismiss it. With nothing running, click it to start a timer. With Voice installed, a voice session turns the whole bar into an orb that moves with your voice, and opens into a full-window stage.",
   "icon": "icon.svg",
   "category": "agent",
   "entry": {

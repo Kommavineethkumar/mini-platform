@@ -190,6 +190,15 @@ pub fn safe_text(text: &str) -> String {
     }
 }
 
+/// The words an action would send, on its card: the start of them, and how many characters are not shown. A character that turns
+/// the direction of the text around it would make the card read as something else than what is sent, so it shows as a mark.
+fn words_preview(text: &str) -> CardPreview {
+    let turns = |c: char| matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    let head: String = text.chars().take(280).map(|c| if turns(c) { '\u{fffd}' } else { c }).collect();
+    let more = text.chars().count().saturating_sub(280) as u64;
+    CardPreview { kind: "text".into(), text: safe_text(&head), more: (more > 0).then_some(more) }
+}
+
 /// A name with mixed scripts or a punycode label: shown raw and flagged (spec 5.5 rule 4).
 pub fn is_mixed_script(host: &str) -> bool {
     let lower = host.to_ascii_lowercase();
@@ -387,7 +396,7 @@ fn seen_of(r: &ApprovalRequest, def: Option<&ActionDef>) -> Seen {
     }
     let paths: Vec<String> = input["paths"].as_array().map(|l| l.iter().filter_map(text_of).collect()).unwrap_or_default();
     let count = input["paths"].as_array().map(Vec::len).or_else(|| input["ids"].as_array().map(Vec::len));
-    let text = ["text", "body", "message", "content"].into_iter().find_map(|k| text_of(&input[k]));
+    let text = ["text", "body", "message", "content", "note"].into_iter().find_map(|k| text_of(&input[k]));
     Seen {
         where_,
         where_kind,
@@ -577,11 +586,7 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
             }
             what = known(&w);
             if preview.is_none() {
-                if let Some(t) = &s.text {
-                    let head: String = t.chars().take(280).collect();
-                    let more = t.chars().count().saturating_sub(280) as u64;
-                    preview = Some(CardPreview { kind: "text".into(), text: safe_text(&head), more: (more > 0).then_some(more) });
-                }
+                preview = s.text.as_deref().map(words_preview);
             }
             kind_undo = undo(UndoState::No, "Can't be undone", Some("It leaves your computer"));
         }
@@ -767,6 +772,12 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
             }
             kind_undo = undo(UndoState::Undoable, "Closes when the task ends", Some("Revoke any time"));
         }
+        // Reading what is saved: no login goes anywhere, so the card does not say that one does.
+        ActionKind::Credential if action == "cap:vault.list" => {
+            what = known("See the names of your saved items");
+            where_ = cell("Vault · on this computer", Some("Never a password or a key"), false, 40);
+            kind_undo = undo(UndoState::Readonly, "Read only", None);
+        }
         ActionKind::Credential => {
             what = known("Fill a saved login");
             where_ = match &s.host {
@@ -784,7 +795,23 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
             where_ = cell("Mini · lists apps only until you allow each pane", None, false, 60);
             kind_undo = undo(UndoState::Undoable, "Revoke any time", None);
         }
-        ActionKind::Other => {}
+        ActionKind::Other => {
+            // No kind of its own, but someone else will see what it does: the thing it is about, who it is for, and its words.
+            if matches!(side, Some(SideEffect::External | SideEffect::Destructive)) {
+                if let Some(t) = &s.title {
+                    what = known(&format!("{} '{t}'", title_word.as_deref().unwrap_or("Use")));
+                }
+                if let Some(to) = s.to.as_ref().and_then(|t| t.first()) {
+                    where_ = cell(&format!("{app} · {}", middle_ellipsis(to, 40)), None, false, 60);
+                }
+                // How long it stands goes with the words: "Out today" until tomorrow is not the same as until March.
+                let words = s.text.as_deref().map(|t| match text_of(&r.detail["input"]["until"]) {
+                    Some(until) => format!("{t}\nUntil {until}"),
+                    None => t.to_string(),
+                });
+                preview = words.as_deref().map(words_preview);
+            }
+        }
     }
 
     // Cost (spec 5.7): declared, then derived from the input and kind, then the kind's default.
@@ -1221,6 +1248,16 @@ mod tests {
     }
 
     #[test]
+    fn looking_at_what_is_saved_does_not_say_that_a_login_is_filled() {
+        let mut r = crate::dispatch::new_request(RequestKind::Credential, &Actor::App { app_id: "a.b".into() }, Some("a.b"), Some("cap:vault.list"), Some("vault"), "Tests wants to see the names of your saved logins and keys".into(), json!({ "appName": "Tests" }), Risk::High, None);
+        attach(&mut r, &CardInputs::default());
+        let c = of(&r).expect("a card");
+        assert_eq!((c.what.text.as_str(), c.r#where.text.as_str(), c.r#where.unknown), ("See the names of your saved items", "Vault · on this computer", None), "{c:?}");
+        assert_eq!((c.r#where.sub.as_deref(), c.undo.state), (Some("Never a password or a key"), UndoState::Readonly));
+        assert_eq!(ids(&c), [OfferId::Deny, OfferId::Once], "no wider than before");
+    }
+
+    #[test]
     fn a_tab_action_is_placed_in_the_open_tabs_not_at_a_missing_site() {
         let group = def("browser.tabs.group.v1", SideEffect::External, json!({ "groups": { "type": "array" } }), json!(null));
         let browser = app("Browser", vec![group.clone()]);
@@ -1324,6 +1361,32 @@ mod tests {
         assert_eq!((c.kind, c.risk), (ActionKind::Other, Risk::Medium));
         assert_eq!((c.cost.text.as_str(), c.undo.text.as_str(), c.undo.unknown), ("Not stated", "Can't be undone", Some(true)));
         assert_eq!(ids(&c), OD);
+    }
+
+    #[test]
+    fn an_action_with_no_kind_of_its_own_shows_what_others_will_see() {
+        let props = json!({ "title": { "type": "string" }, "to": { "type": "string" }, "note": { "type": "string" } });
+        let hint = json!({ "kind": "other", "undo": { "state": "partly", "note": "They have been told" }, "cost": { "free": true } });
+        let mut hand = def("team.handover.v1", SideEffect::External, props.clone(), hint.clone());
+        hand.title = "Hand over".into();
+        let team = app("Platform tools", vec![hand.clone()]);
+        let long = format!("Finish the top row\u{202e} {}", "x".repeat(300));
+        let c = card_for(&team, &hand, json!({ "title": "Launch board", "to": "Ben", "note": long }), Some("run_1"), None, &Own::default());
+        assert_eq!((c.kind, c.risk), (ActionKind::Other, Risk::Medium));
+        assert_eq!((c.what.text.as_str(), c.r#where.text.as_str()), ("Hand over 'Launch board'", "Platform tools · Ben"));
+        let p = c.preview.as_ref().expect("the words they will read");
+        assert!(p.text.starts_with("Finish the top row\u{fffd} xxx"), "text turned around does not read as other text");
+        assert_eq!(p.more, Some(long.chars().count() as u64 - 280));
+        assert_eq!((c.cost.text.as_str(), c.undo.text.as_str(), c.undo.sub.as_deref()), ("Free", "Partly undoable", Some("They have been told")));
+        let c = card_for(&team, &hand, json!({ "text": "Out today", "until": "2026-12-28" }), Some("run_1"), None, &Own::default());
+        assert_eq!(c.preview.as_ref().map(|p| p.text.as_str()), Some("Out today\nUntil 2026-12-28"));
+        assert_eq!(ids(&c), OD);
+
+        // One that stays on this computer keeps its card as it was.
+        let mut local = def("team.handover.v1", SideEffect::Local, props, hint);
+        local.title = "Hand over".into();
+        let c = card_for(&app("Platform tools", vec![local.clone()]), &local, json!({ "title": "Launch board", "note": "hi" }), Some("run_1"), None, &Own::default());
+        assert_eq!((c.what.text.as_str(), c.preview.is_none()), ("Hand over", true));
     }
 
     #[test]

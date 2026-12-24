@@ -6,6 +6,8 @@ import { postDesktop } from "./popWindows";
 import { parseGlance, type GlanceAct, type GlanceModel } from "./glanceModel";
 
 export const GLANCE_ACT_TIMEOUT_MS = 8000;
+/** A line for a widget's box may be answered by a slow action; the box is free again long before (widgets.tsx `ADD_WAIT_MS`). */
+export const GLANCE_ADD_TIMEOUT_MS = 60_000;
 export const GLANCE_NO_ANSWER = "Mini did not answer";
 
 /** The model last published, or null before the first one arrives. */
@@ -23,15 +25,21 @@ export interface GlanceActResult { ok: boolean; message?: string }
 const waiting = new Map<string, (r: GlanceActResult) => void>();
 let seq = 0;
 
-/** Ask the main shell to do what the person pressed. Always resolves: a press that gets no answer fails after 8 s. */
-export function sendGlanceAct(act: GlanceAct): Promise<GlanceActResult> {
+/** Ask the main shell to do what the person pressed. Always resolves: a press that gets no answer fails after 8 s (`waitMs`). */
+export function sendGlanceAct(act: GlanceAct, waitMs = GLANCE_ACT_TIMEOUT_MS): Promise<GlanceActResult> {
   seq += 1;
   const id = `g${Date.now().toString(36)}-${seq.toString(36)}`;
   return new Promise((resolve) => {
-    const timer = setTimeout(() => { waiting.delete(id); resolve({ ok: false, message: GLANCE_NO_ANSWER }); }, GLANCE_ACT_TIMEOUT_MS);
+    const timer = setTimeout(() => { waiting.delete(id); resolve({ ok: false, message: GLANCE_NO_ANSWER }); }, waitMs);
     waiting.set(id, (r) => { clearTimeout(timer); waiting.delete(id); resolve(r); });
     postDesktop({ type: "glance.act", id, act });
   });
+}
+
+/** Say something nobody answers: the microphone's levels and its recording. */
+export function postGlanceAct(act: GlanceAct): void {
+  seq += 1;
+  postDesktop({ type: "glance.act", id: `m${Date.now().toString(36)}-${seq.toString(36)}`, act });
 }
 
 /** `window.__MINI_SHELL__.glanceResult({id, ok, message?})`. An answer to a press nobody is waiting on is dropped. */

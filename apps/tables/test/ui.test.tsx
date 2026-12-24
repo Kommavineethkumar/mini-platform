@@ -1,0 +1,273 @@
+// @vitest-environment happy-dom
+// The app as a person meets it: choose a file, find, type, save, and what the one line under the bar says when something is off.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { book, openBook, TestGrid } from "./book";
+import { FakeHost } from "./host";
+
+const fx = vi.hoisted(() => ({ host: null as unknown as FakeHost }));
+vi.mock("@mini/sdk", () => ({ get mini() { return fx.host.mini; } }));
+vi.mock("../src/parts", async (load) => {
+  const real = await load<typeof import("../src/parts")>();
+  return { ...real, Grid: TestGrid, openTable: (b: Uint8Array, n: string, o?: object) => (n.endsWith(".xlsx") ? openBook(b) : real.openTable(b, n, o)) };
+});
+const { App } = await import("../src/App");
+const { everyPlace, forgetPlaces } = await import("../src/api");
+
+const host = new FakeHost();
+fx.host = host;
+const CSV = "Item,Cost\npear,10\nfig,9\napple,100\n";
+let root: HTMLDivElement;
+const wait = (ms = 20) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
+const all = (sel: string) => [...document.querySelectorAll<HTMLElement>(sel)];
+const button = (words: string) => all("button").find((b) => (b.getAttribute("aria-label") ?? b.textContent ?? "").trim() === words || b.querySelector(".t")?.textContent?.trim() === words);
+const press = async (words: string) => { const b = button(words); if (!b) throw new Error(`no button "${words}" among: ${all("button").map((x) => x.getAttribute("aria-label") ?? x.textContent).join(" | ")}`); await act(async () => { b.click(); }); await wait(); };
+const fill = async (el: Element | null | undefined, text: string) => { await act(async () => { (el as HTMLInputElement).value = text; el?.dispatchEvent(new Event("input", { bubbles: true })); el?.dispatchEvent(new Event("change", { bubbles: true })); }); await wait(); };
+const cell = (k: string) => document.querySelector<HTMLInputElement>(`[data-cell="${k}"]`);
+const line = () => document.querySelector(".line")?.textContent ?? "";
+const key = async (k: string, more: KeyboardEventInit = {}) => { await act(async () => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: k, ctrlKey: true, bubbles: true, cancelable: true, ...more })); }); await wait(); };
+const mount = async () => { await act(async () => { render(<App />, root); }); await wait(); };
+const unmount = () => { act(() => render(null, root)); };
+const open = async (path: string) => { await act(async () => { await host.hand({ path }); }); await wait(); };
+
+beforeEach(() => {
+  host.reset(); forgetPlaces();
+  host.put("money/a.csv", CSV); host.put("notes.txt", "x");
+  host.put("b.xlsx", book({ One: [["x", "y"], ["1", "2"]], Two: [["p", "total"], ["5", "=SUM(A1)"]] }));
+  root = document.createElement("div"); document.body.append(root);
+});
+// What waits to be written is written now, not into the next test.
+afterEach(async () => { unmount(); for (const p of everyPlace()) p.desk.flush(); root.remove(); document.getElementById("mini-overlay-root")?.replaceChildren(); await wait(1); });
+
+describe("the start screen", () => {
+  it("lists the table files of the workspace, newest first, and then the ones opened lately", async () => {
+    await mount();
+    expect(all(".files-open").map((b) => b.querySelector(".files-name")?.textContent)).toEqual(["b.xlsx", "a.csv"]);
+    await act(async () => { all(".files-open")[1].click(); });
+    await wait();
+    expect([cell("0:0")?.value, host.title]).toEqual(["pear", "a.csv"]);
+    await fill(cell("0:0"), "plum");
+    await key("o");
+    expect(all("section").map((s) => s.getAttribute("aria-label"))).toEqual(["Opened lately", "In this workspace"]);
+  });
+
+  it("says what to do when there is nothing to open", async () => {
+    host.files.clear();
+    await mount();
+    expect(root.textContent).toContain("No tables yet");
+    expect(root.textContent).toContain("Put a CSV or Excel file in your workspace folder");
+    expect(button("Open a file from this computer")).toBeTruthy();
+  });
+
+  it("opens a file dropped on it, to read, and saves a copy of it in the workspace", async () => {
+    await mount();
+    // Preact listens for "Drop" where the DOM has no ondrop, as this one.
+    const e = new Event("ondrop" in root ? "drop" : "Drop", { bubbles: true, cancelable: true });
+    Object.assign(e, { dataTransfer: { types: ["Files"], files: [new File([CSV], "from desk.csv")] } });
+    await act(async () => { root.querySelector(".tables")?.dispatchEvent(e); });
+    await wait(40);
+    expect([cell("0:0"), root.querySelector("td")?.textContent]).toEqual([null, "pear"]);
+    expect(line()).toContain("outside your workspace");
+    await press("Save a copy…");
+    await press("Save copy");
+    expect(host.text("from desk.csv")).toBe(CSV);
+    expect([cell("0:0")?.value, line()]).toEqual(["pear", ""]);
+  });
+});
+
+describe("one table", () => {
+  it("offers Save only with something to save, says how much, and saves with the keys", async () => {
+    host.params = { path: "money/a.csv" };
+    await mount();
+    expect(button("Save")).toBeUndefined();
+    await fill(cell("0:0"), "plum"); await fill(cell("1:1"), "8");
+    expect(document.querySelector(".save-n")?.textContent).toBe("2 changes");
+    await key("s");
+    expect(host.text("money/a.csv")).toBe("Item,Cost\nplum,10\nfig,8\napple,100\n");
+    expect([button("Save"), host.toasts.at(-1)]).toEqual([undefined, { text: "Saved a.csv", action: "Undo" }]);
+    await act(async () => { host.press(); });
+    await wait();
+    expect([host.text("money/a.csv"), document.querySelector(".save-n")?.textContent]).toEqual([CSV, "2 changes"]);
+  });
+
+  it("opens through the open.file intent and through the action, which answers nothing of what is inside", async () => {
+    host.params = { intent: "open.file", data: { path: "money/a.csv", mime: "text/csv" } };
+    await mount();
+    expect(cell("0:0")?.value).toBe("pear");
+    let said: unknown;
+    await act(async () => { said = await host.call("tables.open.v1", { path: "b.xlsx" }); });
+    expect([said, host.title]).toEqual([{ opened: true, name: "b.xlsx" }, "b.xlsx"]);
+    await expect(host.call("tables.open.v1", { path: "gone.csv" })).rejects.toThrow("not in the workspace any more");
+  });
+
+  it("finds rows, says how many, and gives every row back", async () => {
+    await mount(); await open("money/a.csv");
+    await key("f");
+    const box = document.querySelector<HTMLInputElement>('[aria-label="Find in this table"]');
+    await fill(box, "p");
+    expect([all("tbody tr").length, document.querySelector(".tables > [role=status]")?.textContent]).toEqual([2, "2 of 3 rows"]);
+    await fill(box, "zzz");
+    expect(root.textContent).toContain("No row has “zzz”.");
+    await press("Show every row");
+    expect(all("tbody tr")).toHaveLength(3);
+  });
+
+  it("takes changes back and puts them again with the keys, and adds a row", async () => {
+    await mount(); await open("money/a.csv");
+    await fill(cell("0:0"), "plum");
+    await key("z"); expect(cell("0:0")?.value).toBe("pear");
+    await key("z", { shiftKey: true }); expect(cell("0:0")?.value).toBe("plum");
+    await press("Add a row");
+    expect(cell("3:0")?.value).toBe("");
+  });
+
+  it("does not save over a file that changed, and shows the new one when asked", async () => {
+    await mount(); await open("money/a.csv");
+    await fill(cell("0:0"), "plum");
+    host.put("money/a.csv", "Item,Cost\nnew,1\n");
+    await press("Save");
+    expect(host.text("money/a.csv")).toBe("Item,Cost\nnew,1\n");
+    expect(line()).toContain("a.csv changed on disk since you opened it.Your 1 change is still here");
+    await press("Open the new one");
+    expect([cell("0:0")?.value, /earlier version/.test(line())]).toEqual(["new", true]);
+    await press("Put it back");
+    expect([cell("0:0")?.value, line()]).toEqual(["plum", ""]);
+  });
+
+  it("shows what another app saved by itself when nothing was changed here", async () => {
+    await mount(); await open("money/a.csv");
+    host.put("money/a.csv", "Item,Cost\nnew,1\n");
+    await act(async () => { await host.touched("money/a.csv"); });
+    await wait();
+    expect([cell("0:0")?.value, line()]).toEqual(["new", ""]);
+  });
+
+  it("brings changes back that were not saved when the view went away", async () => {
+    await mount(); await open("money/a.csv");
+    await fill(cell("0:0"), "plum");
+    await act(async () => { host.tell("lifecycle", { state: "discarding" }); });
+    unmount(); forgetPlaces();
+    await mount();
+    expect(root.textContent).toContain("1 change not saved");
+    await open("money/a.csv");
+    expect([cell("0:0")?.value, /from last time is back/.test(line())]).toEqual(["plum", true]);
+  });
+
+  it("says once that totals wait for a spreadsheet app, only when the file has formulas and was changed", async () => {
+    await mount(); await open("b.xlsx");
+    expect(line()).toBe("");
+    await act(async () => { all('[role="tab"]')[1].click(); });
+    await wait();
+    expect(line()).toBe("");
+    await fill(cell("0:0"), "6");
+    expect(line()).toBe("Totals worked out by formulas update when you open this file in Excel or another spreadsheet app.");
+    await press("Dismiss");
+    await fill(cell("0:0"), "7");
+    expect(line()).toBe("");
+  });
+
+  it("keeps five sheets in sight and the rest under one button, the one in front always in sight", async () => {
+    host.put("year.xlsx", book(Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`M${i + 1}`, [["a"], [`v${i + 1}`]]]))));
+    await mount(); await open("year.xlsx");
+    const tabs = () => all('[role="tab"]').map((t) => t.textContent);
+    expect(tabs()).toEqual(["M1", "M2", "M3", "M4", "M5"]);
+    await press("3 more");
+    await press("M7");
+    expect([tabs(), cell("0:0")?.value]).toEqual([["M1", "M2", "M3", "M4", "M7"], "v7"]);
+  });
+});
+
+describe("the folder taken away", () => {
+  it("keeps the table with its changes, asks nothing of the folder, and saves once it is back", async () => {
+    await mount(); await open("money/a.csv");
+    await fill(cell("0:0"), "plum");
+    host.calls = [];
+    await act(async () => { host.tell("access", { lost: ["host.fs"], back: [] }); });
+    expect(line()).toContain("can't reach this workspace's folder");
+    expect((button("Save") as HTMLButtonElement).disabled).toBe(true);
+    await key("s");
+    expect(host.calls).toEqual([]);
+    await press("Open in Library");
+    expect(host.opened).toMatchObject([{ app: "core", view: "library", params: { appId: "dev.mini.tables" } }]);
+    await act(async () => { host.tell("access", { lost: [], back: ["host.fs"] }); });
+    await wait();
+    expect(line()).toBe("");
+    await press("Save");
+    expect(host.text("money/a.csv")).toContain("plum");
+  });
+
+  it("learns it from the host's refusal too", async () => {
+    await mount(); await open("money/a.csv");
+    await fill(cell("0:0"), "plum");
+    host.fault = () => { throw Object.assign(new Error("no grant"), { code: "capability_not_granted" }); };
+    await press("Save");
+    expect(line()).toContain("Mini did not allow it. The table stays here with your changes.");
+  });
+});
+
+describe("rows in the sidebar", () => {
+  it("has one for each open file, shows the pressed one here, and takes a closed one away", async () => {
+    await mount(); await open("money/a.csv"); await wait(160); await open("b.xlsx"); await wait(160);
+    expect([...host.rows.values()].map((r) => [r.id, r.title, !!r.state?.active])).toEqual([["open:money/a.csv", "a.csv", false], ["open:b.xlsx", "b.xlsx", true]]);
+    await act(async () => { expect(await host.row("activate", "open:money/a.csv")).toEqual({ opened: true }); });
+    await wait(160);
+    expect(cell("0:0")?.value).toBe("pear");
+    await fill(cell("0:0"), "plum");
+    await act(async () => { await host.row("close", "open:money/a.csv"); });
+    await wait(160);
+    expect([[...host.rows.keys()], host.toasts.at(-1)?.text]).toEqual([["open:b.xlsx"], "Your 1 change to a.csv is kept for when you open it again."]);
+    expect(root.textContent).toContain("Open a table");
+  });
+
+  it("keeps each workspace's files apart, and finds them again on the way back", async () => {
+    await mount(); await open("money/a.csv");
+    await fill(cell("0:0"), "plum");
+    host.workspace = "ws-b";
+    await act(async () => { host.tell("context", {}); });
+    await wait();
+    expect([cell("0:0"), root.textContent?.includes("Open a table")]).toEqual([null, true]);
+    host.workspace = "ws-a";
+    await act(async () => { host.tell("context", {}); });
+    await wait();
+    expect(cell("0:0")?.value).toBe("plum");
+  });
+});
+
+describe("a table that is no file yet", () => {
+  const given = async (data: unknown) => { await act(async () => { await host.hand({ intent: "open.table", data, from: "dev.mini.browser" }); }); await wait(); };
+  const table = { name: "Tea prices", columns: ["Item", "Price"], rows: [["Black\u202e", "4.50"], ["<b>Green</b>", "5"]], source: { url: "https://www.shop.example/prices?x=1", title: "Tea shop", at: Date.UTC(2026, 2, 4, 12) } };
+
+  it("comes from a page with a line that says so, and is saved under a name", async () => {
+    await mount();
+    await given(table);
+    expect([host.title, line(), cell("0:0")?.value, cell("1:0")?.value]).toEqual(["Tea prices •", expect.stringMatching(/^From “Tea shop” on shop\.example, read /), "Black", "<b>Green</b>"]);
+    expect(document.querySelector(".line a")).toBeNull();
+    await press("Save");
+    await press("Save table");
+    expect([host.text("Tea prices.csv"), host.title, line()]).toEqual(["Item,Price\r\nBlack,4.50\r\n<b>Green</b>,5\r\n", "Tea prices.csv", ""]);
+  });
+
+  it("is refused in words when it is not a table", async () => {
+    await mount();
+    await given({ name: "x", columns: "a", rows: [] });
+    expect(host.toasts.at(-1)).toMatchObject({ text: "This table could not be read, so it was not opened.", error: true });
+  });
+
+  it("is offered on the start screen until it is saved, and can be deleted there and brought back", async () => {
+    await mount();
+    await given(table);
+    await press("More"); await press("Close table");
+    expect(document.querySelector('[aria-label="Not saved yet"]')?.textContent).toContain("2 rows, from shop.example");
+    await press("Delete Tea prices");
+    expect([document.querySelector('[aria-label="Not saved yet"]'), host.toasts.at(-1)]).toMatchObject([null, { text: "Deleted Tea prices", action: "Undo" }]);
+  });
+
+  it("is made of cells that are pasted, and says when there were none", async () => {
+    await mount();
+    await press("Paste cells");
+    const box = document.querySelector<HTMLTextAreaElement>(".paste-box");
+    await fill(box, "Name\tCost\nTea\t4\nCake\t5");
+    expect([cell("1:0")?.value, host.title]).toEqual(["Cake", "Pasted table •"]);
+  });
+});

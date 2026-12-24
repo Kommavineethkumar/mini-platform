@@ -120,7 +120,11 @@ export interface Kept {
   share?: { since: number; sent: string[] };
   /** Whose highlights show. Absent: the person has not said. */
   view?: "everyone" | "mine";
+  /** The entries of teammates (highlights and replies) that were there or have been looked at. Absent: this has not begun. */
+  seen?: string[];
 }
+/** More than one document's worth of entries: past this, only the ones still in the space are remembered. */
+const SEEN_MAX = 2500;
 export const keptKey = (scope: string, doc: string): string => `mini.reader.teammarks.v1:${encodeURIComponent(scope)}:${doc}`;
 
 export function readKept(v: unknown): Kept {
@@ -128,6 +132,7 @@ export function readKept(v: unknown): Kept {
   return {
     ...(s && typeof s.since === "number" && s.since >= 0 && Array.isArray(s.sent) ? { share: { since: s.since, sent: s.sent.filter((x): x is string => typeof x === "string" && ID.test(x)) } } : {}),
     ...(r?.view === "everyone" || r?.view === "mine" ? { view: r.view } : {}),
+    ...(Array.isArray(r?.seen) ? { seen: r.seen.filter((x): x is string => typeof x === "string" && x.length <= 200) } : {}),
   };
 }
 
@@ -216,6 +221,27 @@ export const count = (n: number): string => `${n} ${n === 1 ? "highlight" : "hig
 /** The one line that says teammates share highlights here; "" when they have none yet. */
 export function sharedWords(marks: readonly TeamMark[]): string {
   return marks.length ? `${names([...new Map(marks.map((m) => [m.by, m.name])).values()])} shared ${count(marks.length)} in this document` : "";
+}
+
+/** The words to look for in the text: a long passage was cut when it was shared, and ends in a mark that is not in it. */
+export const wordsOf = (quote: string): string => (quote.length >= LIMITS.quote - 1 && quote.endsWith("…") ? quote.slice(0, -1).trimEnd() : quote);
+
+/** Something of a teammate's that this person has not looked at: a highlight, or a reply on a card they have here. */
+export interface Fresh { id: string; name: string }
+/** `cards`: the entries of the person's own highlights that have a card here. A reply that no card shows is not counted. */
+export function freshOf(team: TeamDoc, seen: ReadonlySet<string>, me: string, cards: ReadonlySet<string>): Fresh[] {
+  const shown = new Set([...cards, ...team.marks.map((m) => m.entry)]);
+  return [
+    ...team.marks.filter((m) => !seen.has(m.entry)).map((m) => ({ id: m.entry, name: m.name })),
+    ...[...team.replies].flatMap(([to, list]) => (shown.has(to) ? list.filter((r) => r.by !== me && !seen.has(r.id)).map((r) => ({ id: r.id, name: r.name })) : [])),
+  ];
+}
+/** "3 new from Ben and Sara"; "" for none. */
+export const freshWords = (fresh: readonly Fresh[]): string => (fresh.length ? `${fresh.length} new from ${names(fresh.map((f) => f.name))}` : "");
+/** What to remember once `more` was looked at. `there`: everything the space holds about this document now. */
+export function remember(seen: readonly string[], more: Iterable<string>, there: ReadonlySet<string>): string[] {
+  const all = [...new Set([...seen, ...more])];
+  return all.length > SEEN_MAX ? all.filter((id) => there.has(id)) : all;
 }
 
 /** What came since `seen` (entry ids), in a sentence each for highlights and for replies to mine; "" for nothing. */

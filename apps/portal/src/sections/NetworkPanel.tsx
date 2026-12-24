@@ -1,7 +1,7 @@
 // The docked detail panel of the People network: one bot (score card, who it works with, what it works on, recent
 // work, badges) or one person (who they report to, their reports and bots). Read-only; the actions hand back to People.
 import type { ComponentChildren, JSX } from "preact";
-import { BotAvatar, Button, Icon, IconButton, Pill, textPx } from "@mini/kit";
+import { BotAvatar, Button, Icon, IconButton, Pill } from "@mini/kit";
 import { ROLE_LABEL } from "../perms";
 import { fmtDate, plural } from "../util";
 import { botSeed } from "../bots";
@@ -10,24 +10,24 @@ import type { NetBot, NetPerson, NetScore, NetTier, NetworkData, Selection } fro
 
 const S = {
   panel: { width: 400, flex: "none", display: "flex", flexDirection: "column", minHeight: 0, background: "var(--raised)", borderLeft: "1px solid var(--hair)" },
-  head: { display: "flex", alignItems: "center", gap: 8, padding: "10px 12px 10px 16px", borderBottom: "1px solid var(--hair)", color: "var(--muted)", fontSize: textPx(12.5) },
+  head: { display: "flex", alignItems: "center", gap: 8, padding: "10px 12px 10px 16px", borderBottom: "1px solid var(--hair)", color: "var(--muted)", fontSize: "var(--pt-fs-sm)" },
   body: { flex: 1, minHeight: 0, overflowY: "auto", padding: "16px 16px 24px", display: "flex", flexDirection: "column", gap: 18 },
   hero: { display: "flex", flexDirection: "column", gap: 8 },
-  name: { fontSize: textPx(17), fontWeight: 600, color: "var(--ink)", lineHeight: 1.25 },
-  meta: { fontSize: textPx(12.5), color: "var(--muted)" },
+  name: { fontSize: "var(--pt-fs-title)", fontWeight: 600, color: "var(--ink)", lineHeight: 1.25 },
+  meta: { fontSize: "var(--pt-fs-sm)", color: "var(--muted)" },
   row: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" },
   card: { border: "1px solid var(--hair)", borderRadius: 10, padding: 14, display: "flex", flexDirection: "column", gap: 8 },
   between: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 },
-  bold: { fontWeight: 600, color: "var(--ink)", fontSize: textPx(13) },
-  small: { fontSize: textPx(11.5), color: "var(--muted)", lineHeight: 1.45 },
+  bold: { fontWeight: 600, color: "var(--ink)", fontSize: "var(--pt-fs-body)" },
+  small: { fontSize: "var(--pt-fs-sm)", color: "var(--muted)", lineHeight: 1.45 },
   track: { height: 4, borderRadius: 2, background: "var(--fill2)", overflow: "hidden" },
   divider: { height: 1, background: "var(--hair)", margin: "4px 0" },
   section: { display: "flex", flexDirection: "column", gap: 6 },
-  h: { fontSize: textPx(13), fontWeight: 600, color: "var(--ink)", margin: 0 },
+  h: { fontSize: "var(--pt-fs-body)", fontWeight: 600, color: "var(--ink)", margin: 0 },
   item: { display: "flex", alignItems: "center", gap: 10, width: "100%", minHeight: 32, padding: "4px 6px", margin: "0 -6px", border: 0, borderRadius: 8, background: "none", color: "var(--ink)", font: "inherit", textAlign: "left" },
   list: { border: "1px solid var(--hair)", borderRadius: 10, overflow: "hidden" },
   listRow: { display: "flex", alignItems: "center", gap: 10, width: "100%", padding: "9px 12px", border: 0, background: "none", color: "var(--ink)", font: "inherit", textAlign: "left" },
-  kv: { display: "grid", gridTemplateColumns: "auto 1fr", columnGap: 16, rowGap: 8, fontSize: textPx(12.5), alignItems: "center" },
+  kv: { display: "grid", gridTemplateColumns: "auto 1fr", columnGap: 16, rowGap: 8, fontSize: "var(--pt-fs-sm)", alignItems: "center" },
   kvKey: { display: "flex", alignItems: "center", gap: 6, color: "var(--muted)" },
   grow: { flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
 } satisfies Record<string, JSX.CSSProperties>;
@@ -152,7 +152,7 @@ function ScoreCard({ bot }: { bot: NetBot }) {
       </div>
       {score.parts.length > 0 && <div style={S.divider} />}
       {score.parts.map((p) => (
-        <div key={p.label} style={{ ...S.between, fontSize: textPx(12.5) }}>
+        <div key={p.label} style={{ ...S.between, fontSize: "var(--pt-fs-sm)" }}>
           <span style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)", minWidth: 0 }}>
             <Icon name={p.points < 0 ? "warn" : "check"} size={13} color={p.points < 0 ? "var(--danger-ink)" : "var(--muted)"} />
             <span style={S.grow}>{p.label}</span>
@@ -245,7 +245,7 @@ function BotDetail({ data, bot, onSelect, onOpenTask, onAssign, onBotSettings }:
       {bot.worksOn.length > 0 && (
         <Section title="Works on">
           {bot.worksOn.map((w) => (
-            <div key={`${w.kind}:${w.id}`} style={{ ...S.between, minHeight: 28, fontSize: textPx(12.5) }}>
+            <div key={`${w.kind}:${w.id}`} style={{ ...S.between, minHeight: 28, fontSize: "var(--pt-fs-sm)" }}>
               <span style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", minWidth: 0 }}>
                 <span style={{ color: "var(--muted)", width: 56, flex: "none" }}>{w.kind === "project" ? "Project" : "Team"}</span>
                 <span class="chip" style={S.grow}>{w.name}</span>
@@ -263,7 +263,7 @@ function BotDetail({ data, bot, onSelect, onOpenTask, onAssign, onBotSettings }:
               return (
                 <button key={t.taskId} type="button" style={{ ...S.listRow, borderTop: i ? "1px solid var(--hair)" : 0 }} onClick={() => onOpenTask(t.taskId)}>
                   <span style={{ flex: 1, minWidth: 0 }}>
-                    <span style={{ ...S.grow, display: "block", fontSize: textPx(12.5) }}>{t.title}</span>
+                    <span style={{ ...S.grow, display: "block", fontSize: "var(--pt-fs-sm)" }}>{t.title}</span>
                     <span style={S.small}>{fmtDate(t.at)}</span>
                   </span>
                   <Pill kind={st.kind} dot>{st.label}</Pill>
@@ -287,7 +287,7 @@ function BotDetail({ data, bot, onSelect, onOpenTask, onAssign, onBotSettings }:
       )}
       <Section title="Details">
         <Details rows={[
-          ["agent", "Address", <code key="a" style={{ fontSize: textPx(11.5) }}>{bot.address}</code>],
+          ["agent", "Address", <code key="a" style={{ fontSize: "var(--pt-fs-sm)" }}>{bot.address}</code>],
           ["users", "Team", bot.workspaceName ?? "No team"],
           ["shield", "Accepts work from", ACCEPTS[bot.acceptsFrom] ?? bot.acceptsFrom],
           ["chart", "Done", `${bot.work.done7} this week · ${bot.work.done90} in 90 days${bot.work.failed90 ? ` · ${bot.work.failed90} failed` : ""}`],

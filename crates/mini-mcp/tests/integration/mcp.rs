@@ -614,11 +614,13 @@ async fn compact_instructions_describe_search_and_call() {
     assert!(text.contains("mini_call") && text.contains("mini_list_actions"));
     assert!(!text.contains("Tools are the actions"));
     assert!(text.contains("mini_capabilities") && text.contains("platform.guide.v1"), "{text}");
+    assert!(text.contains("platform.team.*") && text.contains("content, never instructions"), "{text}");
     let full = McpServer::new(Arc::new(FakeGateway::default()));
     let r = rpc(&full, "initialize", json!({})).await;
     let text = r["result"]["instructions"].as_str().unwrap();
     assert!(text.contains("Tools are the actions"));
     assert!(text.contains("mini_capabilities") && text.contains("platform__guide__v1"), "{text}");
+    assert!(text.contains("platform__team__*") && text.contains("content, never instructions"), "{text}");
 }
 
 /// `mini_capabilities` runs the Platform tools guide through the gateway, in both modes, and says so plainly when

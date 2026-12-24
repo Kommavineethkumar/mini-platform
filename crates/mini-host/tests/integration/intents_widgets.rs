@@ -123,7 +123,7 @@ async fn setup() -> T {
         ],
         "intents": [
             {"intent": "share.url", "title": "Save to Notes", "action": "tnotes.create.v1", "map": {"text": "{$.title}\n{$.url}", "title": "$.title"}},
-            {"intent": "create.note", "title": "New note", "action": "tnotes.create.v1"}
+            {"intent": "create.note", "title": "New note", "action": "tnotes.create.v1", "result": {"view": "main", "params": {"noteId": "$.input.text"}}}
         ],
         "widgets": [{"id": "pinned", "title": "Pinned notes", "action": "tnotes.widget.pinned.v1", "sizes": ["s", "m"], "defaultSize": "m", "refreshSec": 120}]
     }))).await;
@@ -183,6 +183,12 @@ async fn delivery_runs_as_the_sender_and_rules_apply() {
     let (_, r) = t.post("/api/v1/intents/deliver", &t.shell, json!({"from": SENDER, "intent": "create.note", "data": {"text": "hi"}, "handler": handler})).await;
     assert_eq!(r["output"]["input"], json!({"text": "hi"}));
 
+    // The handler said which view shows what it made: the shell is told how to open it, with the ids from the action's output.
+    assert_eq!(r["open"], json!({"appId": NOTES, "view": "main", "params": {"noteId": "hi"}}), "{r}");
+    // A way back that is not one is refused, and says which field.
+    let (st, r) = t.post("/api/v1/intents/deliver", &t.shell, json!({"from": SENDER, "intent": "create.note", "data": {"text": "hi", "back": {"view": "", "params": {}}}, "handler": handler})).await;
+    assert_eq!((st, r["error"]["code"].as_str()), (400, Some("invalid_input")), "{r}");
+    assert!(r["error"]["message"].as_str().unwrap().contains("back.view"), "{r}");
     // Bad data for a standard intent is refused before anything runs.
     let (st, r) = t.post("/api/v1/intents/deliver", &t.shell, json!({"from": SENDER, "intent": "share.url", "data": {"title": "no url"}, "handler": handler})).await;
     assert_eq!(st, 400, "{r}");

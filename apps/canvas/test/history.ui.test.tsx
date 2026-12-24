@@ -4,7 +4,7 @@
 // for someone who can only view plays back without offering either. The rooms are the SDK's real personal ones over
 // a fake kv.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render } from "preact";
+import { render, type VNode } from "preact";
 import { act } from "preact/test-utils";
 import { personalCollabScope, type CollabScope } from "@mini/types";
 
@@ -32,6 +32,7 @@ import { App } from "../src/App";
 import type { CanvasRoom } from "../src/collab";
 import { HISTORY_ENTRY_MAX, HISTORY_LIMITS, HISTORY_ROOM, momentId, readTimeline, recordEntries, thinStep, validMoment, type Moment, type Timeline } from "../src/history";
 import { HistoryMode } from "../src/HistoryMode";
+import { WayBar } from "../src/WayBar";
 import { validShape, type BoxShape, type Doc, type Shape, type ShapeId } from "../src/model";
 import { reach } from "./fixtures/boardMenus";
 import { historyRoomName, recordNow, requests, type HistoryRoom } from "../src/useBoardHistory";
@@ -253,7 +254,7 @@ describe("opening the history view", () => {
     await closeMenu();
     expect(options()).toEqual([]);
     expect(view()).not.toBeNull();
-    for (const edit of ["Undo", "Redo", "Delete selection", "Duplicate selection", "Bring to front", "Send to back", "New mind map", "Paste as mind map", "Import Mermaid", "Rectangle tool", "Connector tool"]) {
+    for (const edit of ["Undo", "Redo", "Delete selection", "Duplicate selection", "Bring to front", "Send to back", "Tidy up", "Add a sticky note beside", "New mind map", "Paste as mind map", "Import Mermaid", "Rectangle tool", "Connector tool"]) {
       expect(listed.filter((o) => o.startsWith(edit))).toEqual([]);
     }
     // Whatever is offered, run: none of it writes to the board.
@@ -417,13 +418,28 @@ describe("the view by itself", () => {
     });
     return readTimeline(raw);
   };
-  const show = async (o: { readOnly?: boolean; playMs?: number; live?: Doc; onRestore?: () => void; onCopy?: () => void; paused?: boolean; offline?: boolean; timeline?: Timeline } = {}) => {
+  const show = async (o: { readOnly?: boolean; playMs?: number; live?: Doc; onRestore?: () => void; onCopy?: () => void; paused?: boolean; offline?: boolean; timeline?: Timeline; foot?: (m: { at: number }) => VNode; onExit?: () => void } = {}) => {
     await act(async () => {
       render(<HistoryMode timeline={o.timeline ?? timelineOf([ONE, TWO, THREE])} state="ready" live={o.live ?? new Map()} readOnly={o.readOnly ?? false} paused={o.paused ?? false} offline={o.offline ?? false}
-        viewport={{ x: -40, y: -40, zoom: 1 }} zoom={{ min: 0.1, max: 8 }} playMs={o.playMs ?? 20} onRestore={o.onRestore ?? (() => {})} onCopy={o.onCopy ?? (() => {})} onExit={() => {}} />, el);
+        viewport={{ x: -40, y: -40, zoom: 1 }} zoom={{ min: 0.1, max: 8 }} playMs={o.playMs ?? 20} onRestore={o.onRestore ?? (() => {})} onCopy={o.onCopy ?? (() => {})} onExit={o.onExit ?? (() => {})} {...(o.foot ? { foot: o.foot } : {})} />, el);
     });
     await tick(10);
   };
+
+  it("Escape in the box for another way closes the box and not the history, and arrows in it move no moment", async () => {
+    const onExit = vi.fn(), host = { board: "canvas.session.44444444-aaaa-4bbb-8ccc-000000000004", running: null, go: () => {}, tell: () => {}, call: async () => ({ moments: [{ id: "m", task: "r", at: 1, text: "Drew the board", open: true }] }) };
+    await show({ onExit, foot: (m) => <WayBar host={host} at={m.at} /> });
+    await click("Try another way from here");
+    const box = need(el.querySelector<HTMLInputElement>(".way-bar input"), "the box");
+    expect(document.activeElement).toBe(box);
+    const before = status();
+    await act(async () => { box.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true, cancelable: true })); });
+    expect(status()).toBe(before);
+    await act(async () => { box.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(onExit).not.toHaveBeenCalled();
+    expect(el.querySelector(".way-bar input")).toBeNull();
+    expect(document.activeElement?.textContent).toBe("Try another way from here");
+  });
 
   it.each(["appends a moment", "removes the reviewed moment"])("never retargets a restore when a teammate %s", async (change) => {
     const timeline = timelineOf([ONE, TWO]);

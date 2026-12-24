@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findProjectCommands, makeTargets, type ProjectReader, readPackageJson, shellQuote } from "../src/projectCommands";
+import { findProjectCommands, type ProjectReader, readPackageJson, shellQuote } from "../src/projectCommands";
 
 /** A project held as `{path: text}`; a path that ends in "/" is a folder. */
 const project = (files: Record<string, string>): ProjectReader => ({
@@ -16,19 +16,19 @@ const pkg = (scripts: Record<string, string>, more: object = {}) => JSON.stringi
 describe("package.json", () => {
   it("lists the scripts with npm when nothing says otherwise, tests first, hooks left out", async () => {
     expect(await find({ "package.json": pkg({ zip: "zip -r a", build: "tsc", pretest: "x", test: "node --test", postinstall: "y" }) }))
-      .toEqual(["test = npm test", "build = npm run build", "zip = npm run zip", "postinstall = npm run postinstall"]);
+      .toEqual(["test = npm run test", "build = npm run build", "zip = npm run zip", "postinstall = npm run postinstall"]);
   });
   it("uses the lockfile's program, also the one at the top for a package below it", async () => {
     const files = { "pnpm-lock.yaml": "", "package.json": pkg({ lint: "eslint ." }), "packages/web/package.json": pkg({ test: "vitest" }), "packages/web/src/a.ts": "" };
-    expect(await find(files, "packages/web/src/a.ts")).toEqual(["packages/web: test = pnpm test", "packages/web: a.ts = node src/a.ts", "lint = pnpm run lint"]);
-    expect(await find({ "yarn.lock": "", "package.json": pkg({ test: "a", dev: "b" }) })).toEqual(["test = yarn test", "dev = yarn run dev"]);
+    expect(await find(files, "packages/web/src/a.ts")).toEqual(["packages/web: test = pnpm run test", "packages/web: a.ts = node src/a.ts", "lint = pnpm run lint"]);
+    expect(await find({ "yarn.lock": "", "package.json": pkg({ test: "a", dev: "b" }) })).toEqual(["test = yarn run test", "dev = yarn run dev"]);
     expect(await find({ "bun.lockb": "", "package.json": pkg({ test: "a" }) })).toEqual(["test = bun run test"]);
   });
   it("believes packageManager without a lockfile", async () => {
-    expect(await find({ "package.json": pkg({ test: "a" }, { packageManager: "pnpm@9.1.0" }) })).toEqual(["test = pnpm test"]);
+    expect(await find({ "package.json": pkg({ test: "a" }, { packageManager: "pnpm@9.1.0" }) })).toEqual(["test = pnpm run test"]);
   });
   it("says what the script itself runs", async () => {
-    expect((await findProjectCommands(project({ "package.json": pkg({ test: "node check.mjs" }) })))[0]).toMatchObject({ kind: "script", does: "node check.mjs", id: "\nnpm test" });
+    expect((await findProjectCommands(project({ "package.json": pkg({ test: "node check.mjs" }) })))[0]).toMatchObject({ kind: "script", does: "node check.mjs", id: "\nnpm run test" });
   });
   it("quotes an odd name so it stays one word, and leaves out what no line can hold", async () => {
     expect(await find({ "package.json": pkg({ "a; rm -rf ~": "x", "say $(whoami)": "x", "it's": "x", "two\nlines": "x", "--flag": "x" }) }))
@@ -36,7 +36,9 @@ describe("package.json", () => {
   });
   it("reads past a broken or odd file", async () => {
     for (const text of ["{", "[]", "null", '{"scripts": []}', '{"scripts": {"test": 3}}', '{"scripts": {"test": " "}}']) expect(await find({ "package.json": text })).toEqual([]);
-    expect(readPackageJson(`\ufeff${pkg({ test: "a" })}`)?.scripts).toEqual([["test", "a"]]);
+    expect(await find({ "package.json": `\ufeff${pkg({ test: "a" })}` })).toEqual(["test = npm run test"]);
+    expect([...(readPackageJson(`\ufeff${pkg({}, { dependencies: { a: "1" }, devDependencies: { b: "1" } })}`)?.deps ?? [])]).toEqual(["a", "b"]);
+    expect(readPackageJson("{")).toBeNull();
   });
 });
 
@@ -63,13 +65,13 @@ describe("the file in front", () => {
 });
 
 describe("other projects", () => {
-  it("reads a Makefile's targets, not its variables, patterns, files or recipes", () => {
-    expect(makeTargets(".PHONY: test site.zip \\\n  deploy\nCC := gcc\nURL = http://x\nall: build\nbuild test: a.o\n\tcc -o x: y\n%.o: %.c\nout/app: x\nmain.o: x\nsite.zip: x\ndeploy::\nexport A: b\n$(X): y\n"))
-      .toEqual(["all", "build", "test", "site.zip", "deploy"]);
+  it("reads a Makefile's targets, not its variables, patterns, files or recipes", async () => {
+    expect(await find({ Makefile: ".PHONY: test site.zip \\\n  deploy\nCC := gcc\nURL = http://x\nall: build\nbuild test: a.o\n\tcc -o x: y\n%.o: %.c\nout/app: x\nmain.o: x\nsite.zip: x\ndeploy::\nexport A: b\n$(X): y\n" }))
+      .toEqual(["test", "build", "all", "site.zip", "deploy"].map((t) => `${t} = make ${t}`));
   });
   it("Cargo, Go and Make", async () => {
-    expect(await find({ "Cargo.toml": '[package]\nname = "x"', "src/main.rs": "" })).toEqual(["test = cargo test", "check = cargo check", "build = cargo build", "run = cargo run"]);
-    expect(await find({ "Cargo.toml": "[workspace]" })).toEqual(["test = cargo test", "check = cargo check", "build = cargo build"]);
+    expect(await find({ "Cargo.toml": '[package]\nname = "x"', "src/main.rs": "" })).toEqual(["test = cargo test", "build = cargo build", "run = cargo run", "clippy = cargo clippy", "check = cargo check"]);
+    expect(await find({ "Cargo.toml": "[workspace]" })).toEqual(["test = cargo test", "build = cargo build", "clippy = cargo clippy", "check = cargo check"]);
     expect(await find({ "go.mod": "", "main.go": "" })).toContain("run = go run .");
     expect(await find({ Makefile: "test:\n\ttrue\n" })).toEqual(["test = make test"]);
   });
@@ -82,7 +84,13 @@ describe("other projects", () => {
   it("Gradle, Maven and Composer", async () => {
     expect(await find({ gradlew: "" })).toEqual(["test = ./gradlew test", "build = ./gradlew build"]);
     expect(await find({ "pom.xml": "", mvnw: "" })).toEqual(["test = ./mvnw test", "package = ./mvnw package"]);
-    expect(await find({ "composer.json": pkg({ test: "phpunit", all: "x" }) })).toEqual(["test = composer run test", "all = composer run all"]);
+    expect(await find({ "composer.json": pkg({ test: "phpunit", all: "x" }) })).toEqual(["test = composer run-script test", "all = composer run-script all"]);
+  });
+  it("what Run a script reads too: Deno, just, tox and tasks in pyproject.toml, never a recipe that needs a word typed after it", async () => {
+    expect(await find({ "deno.json": '{"tasks": {"dev": "deno run a.ts"}}' })).toEqual(["dev = deno task dev"]);
+    expect(await find({ justfile: "build:\n  true\ndeploy where:\n  true\n" })).toEqual(["build = just build"]);
+    expect(await find({ "tox.ini": "[tox]\n[testenv:py312]\n" })).toEqual(["tox = tox", "py312 = tox -e py312"]);
+    expect(await find({ "pyproject.toml": '[tool.poe.tasks]\nlint = "ruff check"\n', "uv.lock": "" })).toEqual(["lint = uv run poe lint"]);
   });
   it("an empty project, one that cannot be read, and a very deep file", async () => {
     expect(await find({})).toEqual([]);

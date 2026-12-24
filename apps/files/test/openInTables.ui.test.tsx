@@ -1,0 +1,52 @@
+// @vitest-environment happy-dom
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { App } from "../src/App";
+import { previewOf } from "../src/core";
+
+const h = vi.hoisted(() => ({ send: vi.fn(), toast: vi.fn(), files: {} as Record<string, string> }));
+vi.mock("../src/api", () => ({ explain: (e: Error) => e.message, api: {
+  list: async (path: string) => ({ path, entries: Object.keys(h.files).map((p) => ({ path: p, name: p, kind: "file", size: 9, mtime: 1, hidden: false, blocked: false })) }),
+  read: async (path: string) => ({ path, preview: previewOf(path, h.files[path] ?? ""), revision: "r" }), recent: async () => ({ items: [] }), bookmarks: async () => ({ bookmarks: [] }),
+} }));
+vi.mock("@mini/sdk", () => ({ mini: {
+  settings: {}, context: { workspace: "one" }, view: { params: {}, slot: "full-page" }, on: () => () => {}, handle: () => () => {},
+  ui: { setTitle: () => {}, toast: h.toast, toastError: h.toast }, fs: { watch: async () => () => {} }, intents: { send: h.send },
+} }));
+if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
+
+let root: HTMLDivElement;
+beforeEach(() => { h.send.mockReset(); h.toast.mockReset(); root = document.createElement("div"); document.body.append(root); });
+afterEach(() => { act(() => render(null, root)); root.remove(); });
+const button = (words: string) => [...document.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === words || b.textContent?.trim() === words);
+const show = async (name: string, content: string) => {
+  h.files = { [name]: content };
+  await act(async () => { render(<App />, root); });
+  await vi.waitFor(() => expect(button(`More for ${name}`)).toBeTruthy());
+};
+const press = (words: string) => act(async () => { button(words)?.click(); });
+
+it("offers an Excel file to Tables on its empty preview, as the standard open.file intent", async () => {
+  h.send.mockResolvedValue({ ok: true, handler: "dev.mini.tables", status: "opened" });
+  await show("Budget.xlsx", "PK\0\0");
+  await press("Open in Tables");
+  expect(h.send).toHaveBeenCalledExactlyOnceWith({ intent: "open.file", data: { path: "${workspace}/Budget.xlsx", mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" } });
+  expect(h.toast).not.toHaveBeenCalled();
+});
+
+it("offers a CSV file to Tables in its More menu, and says where to get Tables when nothing answers", async () => {
+  h.send.mockResolvedValue({ ok: false, handler: null, status: "none" });
+  await show("a.csv", "x,y\n1,2\n");
+  expect(button("Open in Tables")).toBeUndefined();
+  await press("More for a.csv");
+  await press("Open in Tables");
+  expect(h.send).toHaveBeenCalledExactlyOnceWith({ intent: "open.file", data: { path: "${workspace}/a.csv", mime: "text/csv" } });
+  await vi.waitFor(() => expect(h.toast).toHaveBeenCalledWith("Install Tables from the Library to open this file in Mini"));
+});
+
+it("does not offer it for other files", async () => {
+  await show("photo.bin", "a\0b");
+  await press("More for photo.bin");
+  expect(button("Open in Tables")).toBeUndefined();
+});

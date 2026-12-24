@@ -1,5 +1,5 @@
-// "When a step fails" (Labs, `labsStepRetry`): what the run engine does with a step's `onFail`, what a run then says, and that
-// with the lab off nothing is different.
+// "When a step fails" (Labs, `labsStepRetry`): what the run engine does with a step's `onFail`, what a run then says, and what
+// does not wait for the lab: going on without a step.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Recipe, type RunOutput, type RunRecord, KEY, runFailed, runFailure, validateRecipe } from "../src/core";
 import { makeRecipeFile, readRecipeFile, reviewRecipe } from "../src/recipeFile";
@@ -146,12 +146,33 @@ describe("Carry on without it", () => {
     expect(runFailure(out)).toMatchObject({ step: 1, reason: "Down" });
   });
 
-  it("a refused step, or one no app here provides, still stops the run", async () => {
-    const no = await run(recipe([{ ...SEARCH, onFail: "carry" }, MAKE]), { "notes.search.v1": [fail("No", "request_denied")] });
+  it("a no to something that would change something still stops the run, and a no to reading does not", async () => {
+    const no = await run(recipe([{ ...MAKE, onFail: "carry" }, MAKE]), { "notes.create.v1": [fail("No", "request_denied")] });
     expect(no.out.steps.map((s) => s.status)).toEqual(["denied"]);
-    const gone = await run(recipe([{ action: "gone.away.v1", onFail: "carry" }, MAKE], { actions: ["gone.*", "notes.*"] }), {});
-    expect(gone.out.steps).toHaveLength(1);
-    expect(gone.invoked).toEqual([]);
+    const read = await run(recipe([{ ...SEARCH, onFail: "carry" }, MAKE]), { "notes.search.v1": [fail("No", "denied_by_rule")] });
+    expect(read.out.steps.map((s) => [s.status, !!s.passedOver])).toEqual([["error", true], ["ok", false]]);
+    expect(read.out).toMatchObject({ status: "partial", summary: "Find notes failed, carried on (1/2 steps done)" });
+  });
+
+  it("goes on without an app that is not here: said in a recipe of the person's, quiet in a ready-made one", async () => {
+    const steps = [{ action: "gone.away.v1", label: "Ask it", onFail: "carry" }, MAKE];
+    const gone = await run(recipe(steps, { actions: ["gone.*", "notes.*"] }), {});
+    expect(gone.out).toMatchObject({ status: "partial", summary: "Ask it failed, carried on (1/2 steps done)" });
+    expect(gone.out.steps[0]?.error).toBe("No installed app provides gone.away.v1.");
+    const made = await run(recipe(steps, { actions: ["gone.*", "notes.*"], builtin: true }), {});
+    expect(made.out).toMatchObject({ status: "ok", summary: "1/1 steps done" });
+    expect(made.out.steps[0]).toMatchObject({ status: "skipped", quiet: true, error: "its app is not installed" });
+    const stops = await run(recipe([{ action: "gone.away.v1" }, MAKE], { actions: ["gone.*", "notes.*"] }), {});
+    expect(stops.out.steps).toHaveLength(1);
+  });
+
+  it("a step that puts parts together goes on with the ones there are", async () => {
+    const parts = [{ heading: "Found", text: "{{steps.0.output.text}}" }, { heading: "Mine", text: "Hello" }];
+    const { invoked } = await run(recipe([{ ...SEARCH, onFail: "carry" }, { action: "recipes.text.join.v1", input: { parts } }, { ...MAKE, input: { text: "{{steps.1.output.text}}" } }], { actions: ["notes.*", "recipes.text.join.v1"] }), { "notes.search.v1": [fail("Down")] });
+    expect(invoked.at(-1)).toEqual({ action: "notes.create.v1", input: { text: "## Mine\n\nHello" } });
+  });
+
+  it("does so for a Bot too", async () => {
     const bot = await run(recipe([{ action: "agent.bot.trigger.v1", input: { botId: "b" }, onFail: "carry" }, MAKE]), { "agent.bot.trigger.v1": [fail()] });
     expect(bot.out.steps.map((s) => s.status)).toEqual(["error", "ok"]);
   });
@@ -169,8 +190,8 @@ describe("Carry on without it", () => {
 });
 
 describe("with the lab off", () => {
-  it("the choice has no effect at all: the same record as a recipe without it", async () => {
-    for (const onFail of ["retry", "carry"] as const) {
+  it("nothing is tried again: the same record as a recipe that says nothing", async () => {
+    for (const onFail of ["retry"] as const) {
       const answers = () => ({ "notes.search.v1": [fail("Down"), {}, {}] });
       const a = await run(recipe([{ ...SEARCH, onFail }, MAKE]), answers(), { on: false });
       const b = await run(recipe([SEARCH, MAKE]), answers(), { on: false });
@@ -180,6 +201,13 @@ describe("with the lab off", () => {
       expect(is).toEqual(was);
       expect(Object.keys(is.steps[0] ?? {}).sort()).toEqual(["action", "error", "label", "ms", "status"]);
     }
+  });
+
+  it("going on without a step does not wait for the lab", async () => {
+    const { out } = await run(recipe([{ ...SEARCH, onFail: "carry" }, MAKE]), { "notes.search.v1": [fail("Down")] }, { on: false });
+    expect(out.steps.map((s) => s.status)).toEqual(["error", "ok"]);
+    expect(afterError("carry", fail(), false)).toBe("carry");
+    expect(afterError("retry", fail(), false)).toBe("stop");
   });
 
   it("with it on, a recipe that says nothing stops as before", async () => {
@@ -209,7 +237,7 @@ describe("a routine", () => {
   it("a step that failed for good does count", async () => {
     const { error, toast } = await fire([{ ...SEARCH, onFail: "retry" }], { "notes.search.v1": [fail("Down"), fail("Down"), fail("Down")] });
     expect(error?.message).toBe("Failed: Down");
-    expect(toast).toBe("Morning did not finish: Failed: Down");
+    expect(toast).toBe("Morning did not finish: Down");
   });
 });
 
@@ -243,11 +271,11 @@ it("a practice says what a real run would do, by the same choice", async () => {
   expect((await go(false)).steps.map((s) => s.fate)).toEqual(["failed", "after", "after"]);
 });
 
-it("a practice stops where a real run would: at a no, and after the last try", async () => {
+it("a practice stops where a real run would, after the last try, and goes on past a step it may do without", async () => {
   const go = (onFail: "carry" | "retry", e: Error) => practise(recipe([{ ...SEARCH, onFail }, { action: "notes.get.v1", input: { id: "n1" } }]), {}, { now: 0, tz: 0, signal: new AbortController().signal, explain: () => "Down, password=hunter2x", list: async () => ACTIONS, call: async (a) => { if (a === "notes.search.v1") throw e; return {}; }, failRules: afterError });
   const no = await go("carry", fail("No", "denied_by_rule"));
-  expect(no.steps.map((s) => s.fate)).toEqual(["failed", "after"]);
-  expect(no.steps[0]?.why).toMatch(/^It could not be read, so a real run would stop here: /);
+  expect(no.steps.map((s) => s.fate)).toEqual(["failed", "read"]);
+  expect((await go("retry", fail("No", "denied_by_rule"))).steps[0]?.why).toMatch(/^It could not be read, so a real run would stop here: /);
   expect((await go("retry", fail())).steps[0]?.why).toMatch(/would try again, then stop here: /);
   expect((await go("retry", fail("Bad", "invalid_input"))).steps[0]?.why).toMatch(/would stop here: /);
   expect((await go("carry", fail())).steps[0]?.why).toBe("It could not be read. A real run would carry on without it: Down, password=(hidden)");

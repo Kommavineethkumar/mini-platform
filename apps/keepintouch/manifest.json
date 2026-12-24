@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.keepintouch",
   "name": "Keep in touch",
-  "version": "0.1.1",
+  "version": "0.6.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -545,6 +545,10 @@
             "type": "string",
             "description": "What was said, in a line",
             "maxLength": 600
+          },
+          "talked": {
+            "type": "boolean",
+            "description": "false takes back that they talked that day, when nothing was written down with it"
           }
         }
       },
@@ -2593,7 +2597,7 @@
     {
       "id": "keepintouch.home.v1",
       "title": "Read the Keep in touch home screen",
-      "description": "What the app's own screen shows: the dates of the next 30 days and everyone by name. To answer a question use keepintouch.coming.v1 or keepintouch.people.search.v1. Phone numbers, email addresses and street addresses are left out; to get them for one person, use keepintouch.person.get.v1 with contact: true.",
+      "description": "What the app's own screen shows: the dates of the next 30 days, the birthdays that just passed, and everyone by name. To answer a question use keepintouch.coming.v1 or keepintouch.people.search.v1. Phone numbers, email addresses and street addresses are left out; to get them for one person, use keepintouch.person.get.v1 with contact: true.",
       "input": {
         "type": "object",
         "properties": {}
@@ -2659,6 +2663,45 @@
                 "date",
                 "days",
                 "text"
+              ]
+            }
+          },
+          "passed": {
+            "type": "array",
+            "description": "Birthdays of the last 7 days with no talk noted since, the newest first",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "The person's id"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string",
+                  "description": "“Ravi's birthday”"
+                },
+                "date": {
+                  "type": "string",
+                  "description": "The day it was, YYYY-MM-DD"
+                },
+                "when": {
+                  "type": "string",
+                  "description": "“3 days ago”"
+                },
+                "years": {
+                  "type": "string",
+                  "description": "“turned 40”, when the year is known"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "title",
+                "date",
+                "when"
               ]
             }
           },
@@ -2756,6 +2799,7 @@
           "today",
           "summary",
           "coming",
+          "passed",
           "people",
           "circles",
           "deleted"
@@ -2763,6 +2807,105 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "keepintouch.dates.list.v1",
+      "title": "Give Schedule its dates",
+      "description": "For the person's Schedule: birthdays, other dates and the days to say hello, by name. Never a note, a gift idea or how to reach someone. Schedule asks only when the person picked Keep in touch there; other apps and assistants are refused. To answer a question, use keepintouch.coming.v1 instead.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "First day, YYYY-MM-DD, local."
+          },
+          "to": {
+            "type": "string",
+            "description": "Last day, YYYY-MM-DD, local, included. At most 400 days in all."
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "icon": {
+            "type": "string"
+          },
+          "dates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "day": {
+                  "type": "string"
+                },
+                "until": {
+                  "type": "string"
+                },
+                "time": {
+                  "type": "string"
+                },
+                "minutes": {
+                  "type": "integer"
+                },
+                "detail": {
+                  "type": "string"
+                },
+                "open": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "day",
+                "open"
+              ]
+            }
+          }
+        },
+        "required": [
+          "dates"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "keepintouch.remind.v1",
+      "title": "Send the morning reminder",
+      "description": "Scheduled once a day while the person has the morning reminder on: tells them, without names, that a birthday or another date is today or tomorrow and, on Mondays if they want it, how many people to say hello to. Only Keep in touch itself can run it.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "sent": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "sent"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Tells you that a birthday or another date is near"
+      }
     },
     {
       "id": "keepintouch.widget.coming.v1",
@@ -2801,6 +2944,9 @@
     }
   ],
   "launcher": {
+    "search": {
+      "action": "keepintouch.launcher.find.v1"
+    },
     "commands": [
       {
         "id": "find",
@@ -2871,8 +3017,9 @@
       "privacy": "private",
       "preview": {
         "kind": "list",
+        "unit": "coming up",
         "title": "Keep in touch",
-        "subtitle": "2 dates in the next 30 days",
+        
         "glance": {
           "text": "Birthday tomorrow",
           "icon": "cal"
@@ -2894,7 +3041,45 @@
             "title": "Say hello to Leena",
             "subtitle": "Last talked 5 weeks ago · every month",
             "icon": "chat",
-            "private": true
+            "private": true,
+            "action": {
+              "id": "keepintouch.talked.v1",
+              "label": "Talked today",
+              "icon": "check",
+              "input": {
+                "id": "leena"
+              },
+              "done": "Noted that you talked today",
+              "undo": {
+                "id": "keepintouch.talked.v1",
+                "input": {
+                  "id": "leena",
+                  "talked": false
+                }
+              }
+            },
+            "more": [
+              {
+                "id": "keepintouch.notnow.v1",
+                "label": "Not now, for a week",
+                "icon": "clock",
+                "input": {
+                  "id": "leena",
+                  "for": "week"
+                },
+                "done": "Back in a week"
+              },
+              {
+                "id": "keepintouch.notnow.v1",
+                "label": "Not now, for a month",
+                "icon": "clock",
+                "input": {
+                  "id": "leena",
+                  "for": "month"
+                },
+                "done": "Back in a month"
+              }
+            ]
           }
         ]
       }
@@ -2904,6 +3089,50 @@
     {
       "id": "storage.kv",
       "reason": "Keep the people you add, and what you note about them, on this device"
+    },
+    {
+      "id": "schedule",
+      "reason": "Tell you in the morning when there is a birthday or another date"
+    },
+    {
+      "id": "notify",
+      "reason": "Show the morning reminder"
+    },
+    {
+      "id": "actions.invoke",
+      "reason": "Add a time to talk to your Schedule when you ask for it",
+      "actions": [
+        "schedule.event.create.v1"
+      ]
+    }
+  ],
+  "provides": [
+    {
+      "id": "dates.items",
+      "version": "1.0.0"
+    }
+  ],
+  "settings": [
+    {
+      "key": "remind",
+      "type": "boolean",
+      "title": "Remind me in the morning",
+      "description": "Says when there is a birthday or another date today or tomorrow, without the name. Only while Mini is open.",
+      "default": false
+    },
+    {
+      "key": "remindAt",
+      "type": "string",
+      "title": "Time of the reminder",
+      "description": "On a 24-hour clock, like 09:00.",
+      "default": "09:00"
+    },
+    {
+      "key": "remindHello",
+      "type": "boolean",
+      "title": "Also tell me on Mondays who I have not talked to in a while",
+      "description": "With the morning reminder on: says how many people are under Say hello.",
+      "default": false
     }
   ],
   "roles": [

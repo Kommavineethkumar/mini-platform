@@ -4,7 +4,7 @@ import { addUp, amountText, isUnit, sameFamily, type UnitId } from "./amount";
 import { dayInWords } from "./days";
 import { type Dish, ingredientsFor } from "./dish";
 import { apart, foodKey, type GroupId, GROUPS, guessGroup, isBasic, isGroup, shopName } from "./food";
-import { type Ingredient, readAmount, readIngredient } from "./ingredient";
+import { type Ingredient, ONLY_HOW, readAmount, readIngredient } from "./ingredient";
 
 export interface Part {
   n?: number; unit?: UnitId; size?: string;
@@ -14,6 +14,8 @@ export interface Part {
   text: string;
   /** What asked for it: "meal:<id>" or "dish:<id>". Without it, the person. */
   src?: string; dish?: string; day?: string;
+  /** On a shared list: who put it there. */
+  who?: { id: string; name: string };
 }
 export interface Line { id: string; name: string; group: GroupId; parts: Part[]; at: number; ticked?: number }
 export interface Shopping {
@@ -44,6 +46,7 @@ function readPart(v: unknown): Part[] {
   return [{
     text: v.text, ...(n ? { n } : {}), ...(n && isUnit(v.unit) ? { unit: v.unit } : {}), ...(n && str(v.size) ? { size: v.size } : {}),
     ...(str(v.free) ? { free: v.free } : {}), ...(str(v.src) ? { src: v.src } : {}), ...(str(v.dish) ? { dish: v.dish } : {}), ...(str(v.day) ? { day: v.day } : {}),
+    ...(isObj(v.who) && str(v.who.id) && str(v.who.name) ? { who: { id: v.who.id, name: v.who.name } } : {}),
   }];
 }
 
@@ -78,7 +81,7 @@ function needOf(i: Ingredient, groups: Shopping["groups"]): Need {
 }
 
 /** What a dish needs for some people, and which basics are left out because the person always has them. */
-export function needsOf(d: Dish, servings: number, from: Pick<Part, "src" | "day">, groups: Shopping["groups"], basics: readonly string[]): { needs: Need[]; leftOut: string[] } {
+export function needsOf(d: Pick<Dish, "name" | "ingredients" | "serves">, servings: number, from: Pick<Part, "src" | "day">, groups: Shopping["groups"], basics: readonly string[]): { needs: Need[]; leftOut: string[] } {
   const needs: Need[] = [], leftOut: string[] = [];
   for (const i of ingredientsFor(d, servings)) {
     if (i.head) continue;
@@ -91,14 +94,30 @@ export function needsOf(d: Dish, servings: number, from: Pick<Part, "src" | "day
   return { needs, leftOut };
 }
 
-/** What the person typed, one thing on each line or with commas between plain words: "2 onions", "milk, bread". */
+/** Words after a comma that say what the kitchen does with a thing: "cubed", "at room temperature". The shop does not ask. */
+const KITCHEN = /^(?:\p{L}+ly )*(?:\p{L}{2,}[a-df-z]ed|cut|torn|beaten|whole|large|medium|small|big|fresh|ripe|optional|boneless|skinless|to|at|plus|in|about|for (?:the )?\p{L}+ing|juice|zest|leaves|skin|rind)\b|\bonly$/iu;
+/** Words after a comma that say which one is meant: "blue", "the good one", "for Ana". */
+const WHICH = /^(?:the|an?|not|no|any|if|for|from|with|without|or|and|like|same|organic)\b|^(?:(?:dark|light) )?(?:red|blue|green|white|black|yellow|brown|pink|orange|purple|grey|gray)$|^[\d.,]+ ?%/i;
+
+const isKnown = (words: string): boolean => { const i = readIngredient(words); return i.amount !== undefined || guessGroup(shopName(i.item)) !== "other"; };
+/** "bread and 6 eggs" are two things. "Salt and vinegar crisps" and "mac and cheese" are one: what follows must be counted, or each side one word we know. */
+function atAnd(piece: string): string[] {
+  const sides = piece.split(/\s+(?:and|&)\s+/i);
+  return sides.length > 1 && sides.every(isKnown) && (sides.slice(1).every((s) => readIngredient(s).amount !== undefined) || sides.every((s) => !/\s/.test(s.trim()))) ? sides : [piece];
+}
+/** What was typed about a thing without an amount is shown where the amount would be, so that it is not lost: "Milk, the blue one". */
+function typedNeed(i: Ingredient, groups: Shopping["groups"]): Need {
+  const need = needOf(i.head ? { text: i.text, item: i.text } : i, groups);
+  return i.head || need.n || !i.note || KITCHEN.test(i.note) ? need : { ...need, free: i.note };
+}
+
+/** What the person typed, one thing on each line or with commas between them: "2 onions", "milk, bread and eggs". */
 export function typedNeeds(text: string, groups: Shopping["groups"]): Need[] {
   return text.split(/\r\n?|\n/).flatMap((line) => {
-    // "paneer, cubed" is one thing, "milk, bread, eggs" are three: commas part a line only when each piece is known or counted.
-    const pieces = line.split(/\s*[,;]\s*/).filter((p) => p.trim());
-    const each = pieces.length > 1 && pieces.every((p) => { const i = readIngredient(p); return i.amount !== undefined || guessGroup(shopName(i.item)) !== "other"; });
-    return each ? pieces : [line];
-  }).map(readIngredient).filter((i) => i.text).map((i) => needOf(i.head ? { text: i.text, item: i.text } : i, groups));
+    // "paneer, cubed" is one thing, "milk, bread, bin bags" are three.
+    const pieces = line.split(/\s*[,;]\s*(?!\d{3}\b)/).filter((p) => p.trim()).flatMap(atAnd);
+    return pieces.every((p) => !ONLY_HOW.test(readIngredient(p).item) && (isKnown(p) || !KITCHEN.test(p.trim()) && !WHICH.test(p.trim()))) ? pieces : [line];
+  }).map(readIngredient).filter((i) => i.text).map((i) => typedNeed(i, groups));
 }
 
 // ------------------------------------------------------------------ putting it on the list
@@ -115,7 +134,7 @@ export function put(s: Shopping, needs: readonly Need[], newId: () => string, no
   needs.forEach(({ name, key, group, ...part }, i) => {
     const was = open.get(key);
     // Typed again without an amount: it says nothing new.
-    if (was && !part.src && !part.n) { already.push(was); return; }
+    if (was && !part.src && !part.dish && !part.n && !part.free) { already.push(was); return; }
     const next: Line = was ? { ...was, parts: [...was.parts, part] } : { id: newId(), name, group, parts: [part], at: now + i / 1000 };
     if (!was) fresh++;
     open.set(key, next);
@@ -140,7 +159,7 @@ export function changeLine(s: Shopping, l: Line, to: { name?: string; amount?: s
   if (to.group) s.groups[key] = to.group;
   let parts = l.parts;
   if (to.amount !== undefined && to.amount !== lineAmount(l)) {
-    const read = to.amount ? readAmount(to.amount) : null, plain = l.parts.filter((p) => p.src).map(({ n: _n, unit: _u, size: _s, free: _f, ...rest }) => rest);
+    const read = to.amount ? readAmount(to.amount) : null, plain = l.parts.filter((p) => p.src || p.dish).map(({ n: _n, unit: _u, size: _s, free: _f, ...rest }) => rest);
     parts = [...plain, { text: [to.amount, (to.name ?? l.name).toLowerCase()].filter(Boolean).join(" "), ...(read ?? (to.amount ? { free: to.amount } : {})) }];
   }
   const next: Line = { ...l, name: to.name ?? l.name, group, parts };
@@ -171,10 +190,11 @@ export const lineText = (l: Line): string => [l.name, lineAmount(l)].filter(Bool
 
 /** "200 g paneer, cubed: Palak paneer, Thursday" */
 export function partText(p: Part, today: string): string {
-  return p.dish ? `${p.text}, for ${p.dish}${p.day ? ` (${dayInWords(p.day, today)})` : ""}` : `${p.text}, added by you`;
+  const by = p.who?.name ?? "you", dish = p.dish ? `, for ${p.dish}${p.day ? ` (${dayInWords(p.day, today)})` : ""}` : "";
+  return `${p.text}${dish}${p.who || !dish ? `, added by ${by}` : ""}`;
 }
 
-export interface ItemOut { id: string; name: string; amount: string; ticked: boolean; group: GroupId; for: string[] }
+export interface ItemOut { id: string; name: string; amount: string; ticked: boolean; group: GroupId; for: string[]; /** On a shared list: "Asha got it". */ got?: string }
 export interface GroupOut { id: GroupId; name: string; items: ItemOut[] }
 
 export const itemOut = (l: Line, today: string): ItemOut => ({ id: l.id, name: l.name, amount: lineAmount(l), ticked: !isLeft(l), group: l.group, for: l.parts.map((p) => partText(p, today)) });

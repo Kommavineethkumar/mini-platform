@@ -1,5 +1,6 @@
 import type { ComponentType } from "preact";
 import { Suspense, lazy } from "preact/compat";
+import { useState } from "preact/hooks";
 
 const isTest = Boolean((import.meta as unknown as { env?: { MODE?: string } }).env?.MODE === "test");
 const testPreloaders: Array<() => Promise<unknown>> = [];
@@ -25,10 +26,10 @@ export function lazyModule<P extends object>(loader: () => Promise<ComponentType
   }
   const Lazy = lazy(load);
   return function LazyWrapper(props: P) {
-    if (resolved) {
-      const Comp = resolved;
-      return <Comp {...props} />;
-    }
+    // Decided once for each time it is shown. Going from one to the other would build the view again, and what the person had
+    // picked or typed in it would be gone.
+    const [ready] = useState(() => resolved && { Comp: resolved });
+    if (ready) return <ready.Comp {...props} />;
     return (
       <Suspense fallback={null}>
         <Lazy {...props} />

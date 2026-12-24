@@ -1,0 +1,3 @@
+/* "See what changed" in the tab bar (agentChangesBar.tsx). In a narrow pane it is its icon, and keeps its name. */
+.term .see-changes { flex: none; }
+@media (max-width: 720px) { .term .see-changes-words { display: none; } }

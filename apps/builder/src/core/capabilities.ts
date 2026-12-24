@@ -60,7 +60,8 @@ export function defaultReason(id: string): string {
     case "actions.invoke": return "Use actions that other apps offer.";
     case "shell.views": return "Open other apps and hand them work.";
     case "model": return "Ask your connected AI models.";
-    case "condense": return "Shorten long text on screen when you pinch or ask.";
+    case "web.pdf": return "Save a PDF you choose into your workspace.";
+    case "condense": return "Shorten long text on screen, or translate it, when you ask.";
     default: return "";
   }
 }
@@ -108,6 +109,7 @@ const USES: Record<string, RegExp> = {
   "activity.read": /["']activity\.read["']|\bmini\.activity\b/,
   "browser.data": /["']browser\.data["']/,
   "schedule": /["']schedule["']/,
+  "web.pdf": /["']web\.pdf["']/,
   "speech": /["']speech["']/,
   "device.microphone": /["']device\.microphone["']/,
   "shell.sidebar": /["']shell\.sidebar["']|\bmini\.sidebar\b/,

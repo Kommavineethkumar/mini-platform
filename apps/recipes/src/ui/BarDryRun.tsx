@@ -34,7 +34,7 @@ export function useBarDryRun(read: () => RecipesDryContext, bar: BarLike | undef
 }
 
 const FATE_WORD: Record<DryStep["fate"], string> = {
-  runs: "Runs", unknown: "Can't tell", notAllowed: "Skipped", missing: "Stops", mode: "Skipped", asks: "Skipped", after: "Not reached",
+  runs: "Runs", unknown: "Can't tell", notAllowed: "Skipped", missing: "Stops", without: "Left out", mode: "Skipped", asks: "Skipped", after: "Not reached",
 };
 
 /** The strip along the bottom of the pane: what would happen, each step's fate, then the agent part or the schedule. */

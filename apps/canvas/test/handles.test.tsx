@@ -7,13 +7,14 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CanvasRoom } from "../src/collab";
+import { groupStart } from "../src/groupResize";
 import { setHover } from "../src/handleHover";
 import type { Doc, Rect, ShapeId } from "../src/model";
 import { CONSTRAIN_MS, HANDLE_HOVER_MS, HANDLE_HOVER_SCALE, HANDLE_IDLE_ALPHA, READOUT_FADE_MS, SELECT_BOX_MS, betweenRects, handleGrow, selectionBoxEase } from "../src/motion";
 import { draw, selectionBounds } from "../src/render";
 import { createSnapper } from "../src/snap";
-import { Layout } from "../src/spatial";
-import { keepAspect, resizeTurned, step, type Ctx, type Handle, type Input, type Mode } from "../src/tools";
+import { Layout, handleAt, handleShown } from "../src/spatial";
+import { keepAspect, resizeMiddle, resizeTurned, step, type Ctx, type Handle, type Input, type Mode } from "../src/tools";
 import { useDrawLoop, type DrawLoopHost } from "../src/useDrawLoop";
 import { FIXED_PALETTE, recorder, rect, sceneOf } from "./fixtures/boards";
 
@@ -88,6 +89,52 @@ describe("Shift keeps the proportions while resizing", () => {
   it("the resize keeps where the pointer is and the box as dragged, for the size shown and the easing", () => {
     const { mode } = run([pressSe, to(300, 110, true)]);
     expect(mode).toMatchObject({ kind: "resizing", keep: true, at: { x: 300, y: 110 }, free: { w: 300, h: 110 }, rect: { w: 300, h: 150 } });
+  });
+});
+
+describe("handles on a small shape", () => {
+  const all: Handle[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
+  const shown = (w: number, h: number, zoom = 1) => all.filter((x) => handleShown({ w, h }, x, zoom));
+  it("leave out the middle of a side with no room for it, and all but one corner of a tiny shape", () => {
+    expect(shown(100, 100)).toEqual(all);
+    expect(shown(100, 16)).toEqual(["nw", "n", "ne", "se", "s", "sw"]);
+    expect(shown(16, 16)).toEqual(["se"]);
+    expect(shown(100, 100, 0.2)).toEqual(["se"]);
+    expect(shown(16, 16, 4)).toEqual(all);
+  });
+
+  it("count only where they are drawn, so the rest of a tiny shape can be dragged", () => {
+    const box = { x: 0, y: 0, w: 16, h: 16 };
+    expect(handleAt(box, 2, 2, 6, undefined, 1)).toBeNull();
+    expect(handleAt(box, 15, 15, 6, undefined, 1)).toBe("se");
+    expect(handleAt(box, 2, 2, 6)).toBe("nw");
+  });
+});
+
+describe("Alt resizes from the middle", () => {
+  const start: Rect = { x: 0, y: 0, w: 200, h: 100 };
+  const middle = (r: Rect) => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
+  it("the other side goes as far the other way, and past the middle the shape does not vanish", () => {
+    expect(resizeMiddle(start, 0, "se", 20, 10)).toEqual({ x: -20, y: -10, w: 240, h: 120 });
+    expect(resizeMiddle(start, 0, "w", 20, 50)).toEqual({ x: 20, y: 0, w: 160, h: 100 });
+    expect(resizeMiddle(start, 0, "e", -100, 0).w).toBe(1);
+  });
+
+  it("holds the middle of a turned shape, and with Shift its proportions too", () => {
+    const rot = Math.PI / 5, r = resizeMiddle(start, rot, "ne", 30, -40), kept = keepAspect(start, rot, "ne", r, true);
+    expect(middle(r)).toEqual(middle(start));
+    expect(middle(kept)).toEqual(middle(start));
+    expect(kept.w / kept.h).toBeCloseTo(2, 1);
+  });
+
+  it("follows Alt pressed or let go part way", () => {
+    const c: Ctx = { tool: "select", selection: [A], viewport: vp, now: 0, readOnly: false, rectOf: () => ({ ...start }), within: () => [] };
+    const move = (alt: boolean, shift = false): Input => ({ type: "move", at: { x: 220, y: 100 }, screen: { x: 220, y: 100 }, alt, shift });
+    let mode = step({ kind: "idle" }, { type: "down", at: { x: 200, y: 100 }, screen: { x: 200, y: 100 }, hit: null, handle: "e", shift: false, pan: false }, c).mode;
+    const at = (i: Input) => { mode = step(mode, i, c).mode; return mode.kind === "resizing" ? mode.rect : null; };
+    expect(at(move(true))).toEqual({ x: -20, y: 0, w: 240, h: 100 });
+    expect(at(move(true, true))).toEqual({ x: -20, y: -10, w: 240, h: 120 });
+    expect(at(move(false))).toEqual({ x: 0, y: 0, w: 220, h: 100 });
   });
 });
 
@@ -278,6 +325,22 @@ describe("the draw loop around handles", () => {
     const after = groupBox()!;
     expect(after[3]).toBeGreaterThan(mid[3]!);
     expect(frames.size).toBe(0);
+  });
+
+  it("the box round several shapes has a handle on each corner and side, and shows its size while one is dragged", () => {
+    host.selRef.current = [A, B];
+    paint();
+    expect(sides().filter((w) => w === 8)).toHaveLength(8);
+    const group = groupStart(host.store.current, [A, B]);
+    if (!group) throw new Error("no box round them");
+    const to = { ...group.box, w: 800, h: 200 };
+    set({ kind: "resizing", id: A, handle: "se", from: { x: 500, y: 200 }, start: group.box, rot: 0, rect: to, free: to, written: group.box, writtenAt: 0, at: { x: 900, y: 300 }, group });
+    expect(texts()).toEqual(["800 × 200"]);
+    // The shapes are drawn where they will be, before anything is written.
+    expect(last().some((c) => c.op === "strokeRect" && c.args[0] === 700.5 && c.args[2] === 200)).toBe(true);
+    host.roomRef.current = { readOnly: true, presence: () => [] } as unknown as CanvasRoom;
+    set({ kind: "idle" });
+    expect(sides().filter((w) => w === 8)).toHaveLength(0);
   });
 
   it("with reduced motion the box goes to its new place at once", () => {

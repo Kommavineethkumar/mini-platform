@@ -52,6 +52,7 @@ const JS: [string, Record<string, string>, unknown][] = [
   ["passed on by name", { "a.ts": "import { go } from './b';\n«go»;", "b.ts": "export { run as go } from './c';", "c.ts": "export function run() {}" }, "c.ts:1 function"],
   ["passed on whole, through two files", { "a.ts": "import { go } from './b';\n«go»;", "b.ts": "export * from './x';\nexport * from './c';", "x.ts": "export const other = 1;", "c.ts": "export * from './d';", "d.ts": "export type go = 1;" }, "d.ts:1 type"],
   ["files that pass on to each other end", { "a.ts": "import { go } from './b';\n«go»;", "b.ts": "export * from './c';", "c.ts": "export * from './b';" }, "file b.ts"],
+  ["on the new name it is passed on by", { "a.ts": "export type { Voice as «Face» } from './b';", "b.ts": "export type Voice = 1;" }, "b.ts:1 type"],
   ["imported, then exported", { "a.ts": "import { go } from './b';\n«go»;", "b.ts": "import { go } from './c';\nexport { go };", "c.ts": "export const go = 1;" }, "c.ts:1 constant"],
   ["a package of the workspace", { "apps/a/x.ts": "import { Icon } from '@mini/kit';\n«Icon»;", "kit/package.json": '{ "name": "@mini/kit", "exports": { ".": "./src/index.ts", "./*": "./src/*.ts" } }', "kit/src/index.ts": "export { Icon } from './icon';", "kit/src/icon.ts": "export const Icon = () => 1;" }, "kit/src/icon.ts:1 function"],
   ["a part of such a package", { "x.ts": "import { a } from '@mini/kit/deep';\n«a»;", "kit/package.json": '{ "name": "@mini/kit", "exports": { "./*": "./src/*.ts" } }', "kit/src/deep.ts": "export const a = 1;" }, "kit/src/deep.ts:1 constant"],

@@ -12,6 +12,7 @@ import { EnvironmentCard } from "./EnvironmentCard";
 import { copyText } from "./copy";
 import { CodeCallOpen } from "./copyCall";
 import { addressFileLink, codeFileLink, textFileLinks } from "./FileRefLink";
+import { addressItemLink, textItemLinks } from "./ItemRefLink";
 import { looksLikeMath, mathNodes } from "./mathText";
 import { tableTsv } from "./tableText";
 import { CodeToTerminal } from "./toTerminal";
@@ -91,11 +92,17 @@ const noteNumber = (label: string) => notesNow.get(label);
  */
 export type MarkWords = (text: string, kind: "text" | "code") => ComponentChildren | undefined;
 let wordsNow: MarkWords | undefined;
+/**
+ * Someone else's answer, read here (team/TeamChats.tsx): its words never offer to act on this device, so no file of this
+ * computer is linked, no environment card is drawn, and code has Copy but neither Terminal nor the command bar.
+ */
+let inertNow = false;
 /** Inside a link's own words: no marks and no file links there, since a link holds no other control. */
 let inLink = false;
 // Files named with a line (`src/a.ts:12`) open in the Editor (FileRefLink.tsx), where nothing above has marked those words.
-const said = (text: string): ComponentChildren => (inLink ? text : wordsNow?.(text, "text") ?? textFileLinks(text) ?? text);
-const saidCode = (text: string): ComponentChildren => (inLink ? text : wordsNow?.(text, "code") ?? codeFileLink(text) ?? text);
+const said = (text: string): ComponentChildren => (inLink ? text : wordsNow?.(text, "text") ?? (inertNow ? undefined : textItemLinks(text, files) ?? textFileLinks(text)) ?? text);
+const files = (text: string): ComponentChildren => textFileLinks(text) ?? text;
+const saidCode = (text: string): ComponentChildren => (inLink ? text : wordsNow?.(text, "code") ?? (inertNow ? undefined : codeFileLink(text)) ?? text);
 function unmarked<T>(read: () => T): T {
   const was = inLink;
   inLink = true;
@@ -134,7 +141,7 @@ function inline(text: string, key = 0, depth = 0): ComponentChildren[] {
       // Bold or code inside the words is shown as such; an address in them stays plain, so no link sits in a link.
       const shown = /[`*~\\]/.test(label) && !/https?:|\]\(/i.test(label) ? unmarked(() => nest(label)) : label;
       const plain = typeof shown === "string" ? label : label.replace(/[`*~\\]/g, "");
-      out.push(!SAFE_URL.test(href) ? <Fragment key={k++}>{(!inLink && addressFileLink(href, shown)) || shown}</Fragment> : WEB_URL.test(href)
+      out.push(!SAFE_URL.test(href) ? <Fragment key={k++}>{(!inLink && !inertNow && (addressItemLink(href, shown) ?? addressFileLink(href, shown))) || shown}</Fragment> : WEB_URL.test(href)
         ? <AnswerLink key={k++} href={href} title={plain}>{shown}</AnswerLink>
         : <a key={k++} href={href} target="_blank" rel="noopener noreferrer">{shown}</a>);
     } else if (m[5]) out.push(<AnswerLink key={k++} href={t}>{t}</AnswerLink>);
@@ -430,7 +437,7 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
       i++;
       const code = body.join("\n");
       // An environment proposed for a project (Labs): drawn as what it would set, once it is whole. Anything else stays code.
-      const proposal = lang === ENV_FENCE ? parseEnvProposal(code) : null;
+      const proposal = lang === ENV_FENCE && !inertNow ? parseEnvProposal(code) : null;
       if (proposal) { blocks.push(<EnvironmentCard key={k++} proposal={proposal} />); continue; }
       blocks.push(
         // biome-ignore lint/a11y/useSemanticElements: a named group, not a form's fieldset
@@ -438,8 +445,8 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
           <CodeText lang={lang || undefined} code={code} />
           <div class="md-pre-tools">
             {lang && <span class="md-lang" style={badge}>{lang.slice(0, 24)}</span>}
-            <CodeCallOpen code={code} />
-            {closed && <CodeToTerminal code={code} lang={lang} />}
+            {!inertNow && <CodeCallOpen code={code} />}
+            {closed && !inertNow && <CodeToTerminal code={code} lang={lang} />}
             <IconSwapButton class="md-copy" icon="copy" activeIcon="check" label={lang ? `Copy ${lang} code` : "Copy code"} activeLabel="Copied" size={13} onClick={() => copyText(code)} />
           </div>
         </div>,
@@ -481,7 +488,7 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
           <div class="md-table-wrap" tabIndex={0} role="region" aria-label={`Table: ${table.head.filter(Boolean).join(", ")}`}>
             <table class="md-table">
               <thead>
-                <tr>{table.head.map((c, j) => <th key={j} scope="col" style={align(j)}>{cellContent(c)}</th>)}</tr>
+                <tr>{table.head.map((c, j) => <th key={j} scope="col" class={c.length <= 24 ? "short" : undefined} style={align(j)}>{cellContent(c)}</th>)}</tr>
               </thead>
               <tbody>
                 {rows.map((r, n) => (
@@ -660,23 +667,25 @@ export function splitBlocks(text: string): string[] {
 }
 
 /** One top-level block. Memoised on its source, so while a reply streams only the block still growing is parsed again. */
-const Block = memo(function Block({ source, notes, mark }: { source: string; notes: Notes; mark?: MarkWords | undefined }) {
+const Block = memo(function Block({ source, notes, mark, inert }: { source: string; notes: Notes; mark?: MarkWords | undefined; inert?: boolean | undefined }) {
   notesNow = notes;
   wordsNow = mark;
+  inertNow = !!inert;
   try {
     return <>{blocksOf(source.split("\n"))}</>;
   } finally {
     notesNow = NO_NOTES;
     wordsNow = undefined;
+    inertNow = false;
   }
 });
 
-export const Markdown = memo(function Markdown({ text, caret, mark }: { text: string; caret?: boolean; mark?: MarkWords | undefined }) {
+export const Markdown = memo(function Markdown({ text, caret, mark, inert }: { text: string; caret?: boolean; mark?: MarkWords | undefined; /** Written by someone else: nothing in it can act on this device. */ inert?: boolean }) {
   const parts = splitBlocks(text);
   const notes = useMemo(() => notesOf(text), [text]);
   return (
     <div class="md">
-      {parts.map((source, i) => <Block key={i} source={source} notes={source.includes("[^") ? notes : NO_NOTES} mark={mark} />)}
+      {parts.map((source, i) => <Block key={i} source={source} notes={source.includes("[^") ? notes : NO_NOTES} mark={mark} inert={inert} />)}
       {caret && (parts.length ? <span class="caret-wrap"><span class="caret" aria-hidden="true" /></span> : <p class="md-p"><span class="caret" aria-hidden="true" /></p>)}
     </div>
   );

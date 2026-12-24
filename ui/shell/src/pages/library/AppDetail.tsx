@@ -21,9 +21,10 @@ import { AppIcon, Cap, Chips, Loading } from "../common/ui";
 import { Screenshots } from "./Screenshots";
 import { contextKey } from "./savedCatalog";
 import { AppWidgets } from "../widgets/Gallery";
+import { helpsWith } from "./findApps";
 import { blockLine } from "./blockLine";
 import { BlockWords } from "./BlockWords";
-import { askedCapabilities, entryByline, homepageOf, entryStatus, insideApp, kindLabel, sourceFrom, sourceText, worksWith, type EnginePackView, type RichEntry } from "./logic";
+import { askedCapabilities, entryByline, homepageOf, entryStatus, insideApp, kindLabel, kindOf, sourceFrom, sourceText, worksWith, type EnginePackView, type RichEntry } from "./logic";
 import { EngineFacts } from "./EngineFacts";
 import { AddOnWarningNote } from "./AddOnLoad";
 import { AddOnDiagram, hostNamer } from "./AddOnParts";
@@ -145,9 +146,11 @@ export function AppDetail(props: {
   const availability = hostStatus.value?.capabilityAvailability;
   const tags = appTags(e, availability);
   const missing = missingFor(e, availability);
+  const helps = helpsWith(e).slice(0, 4);
+  const versionLine = <>{e.installed ? (installedVersion ? `Installed version ${installedVersion}` : "Installed version not confirmed") : e.version}{e.installed && e.version !== installedVersion && <span class="muted"> · Listed version {e.version}</span>}</>;
   const openable = Boolean(shellApp?.enabled && shellApp.manifest.views?.length) && !e.updateAvailable;
   return (
-    <Sheet title={props.engine?.label ?? e.name} sub={entryByline(e, props.tree)} width={440} onClose={() => { versions.leave(); props.onClose(); }}
+    <Sheet title={props.engine?.label ?? e.name} sub={entryByline(e, props.tree)} width={440} start="footer" onClose={() => { versions.leave(); props.onClose(); }}
       footer={<>
         {e.installed && <Button onClick={props.onSettings}>Settings</Button>}
         {openable && shellApp && <Button kind="primary" onClick={() => { openShellApp(shellApp); props.onClose(); }}>Open</Button>}
@@ -158,23 +161,21 @@ export function AppDetail(props: {
         Version {blockedHere.version} was blocked by the portal operator{blockedHere.blockedAt ? ` on ${new Date(blockedHere.blockedAt).toLocaleDateString()}` : ""}. {e.installed ? "Your copy keeps working, but it can’t be reinstalled or updated to this version." : "It can’t be installed."} Ask your admin for the reason.
       </div>}
       {blockWords && <BlockWords block={blockWords} sheet />}
-      <div style={{ display: "flex", gap: "var(--sp-3)", alignItems: "center" }}>
+      <div class="lib-lead">
         <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} name={e.name} category={e.category} size={48} />
-        <div style={{ flex: 1 }}>
-          <div style={{ fontSize: "var(--fs-body)", color: "var(--muted)" }}>
-            <span>{e.installed ? (installedVersion ? `Installed version ${installedVersion}` : "Installed version not confirmed") : `Version ${e.version}`}</span>
-            {e.installed && e.version !== installedVersion && <span> · Listed version {e.version}</span>}
-          </div>
+        <div class="lib-lead-t">
+          <p>{e.summary || e.description || "No description."}</p>
+          {helps.length > 0 && <p class="muted" data-testid="helps-with">Helps with {helps.join(", ")}</p>}
           <div class="lib-tags">
-            <Pill>{kindLabel(e)}</Pill>
+            {block ? <Pill kind={block.kind === "yanked" ? "warn" : "danger"}>{block.pill}</Pill>
+              : status && <Pill kind={status.kind} dot={status.kind === "ok"}>{status.text}</Pill>}
+            {/* "App" says nothing in a list of apps; a pack, a service or an add-on is worth a word. */}
+            {kindOf(e) !== "app" && <Pill>{kindLabel(e)}</Pill>}
             {tags.map((t) => <span key={t.id} data-tag={t.id} title={t.title}><Pill kind={t.kind}>{t.label}</Pill></span>)}
           </div>
-          {block ? <div style={{ marginTop: "var(--sp-1)" }}><Pill kind={block.kind === "yanked" ? "warn" : "danger"}>{block.pill}</Pill></div>
-            : status && <div style={{ marginTop: "var(--sp-1)" }}><Pill kind={status.kind} dot={status.kind === "ok"}>{status.text}</Pill></div>}
         </div>
       </div>
       {e.installed && props.openApp && <AddOnWarningNote hostId={e.packageId} hostName={e.name} openApp={props.openApp} toast={props.toast} onTurnedOff={props.onChanged} />}
-      <p style={{ margin: 0, fontSize: "var(--fs-body)" }}>{e.summary || e.description || "No description."}</p>
       {missing.length > 0 && <Banner tone="warn" role="note" attrs={{ "data-testid": "app-missing" }}>{missingLine(missing)}</Banner>}
       {props.engine && <EngineFacts engine={props.engine} />}
       {e.screenshots && e.screenshots.length > 0 && <Screenshots shots={e.screenshots} />}
@@ -185,13 +186,6 @@ export function AppDetail(props: {
           {asksMore && <div class="muted" style={{ fontSize: textPx(12.5) }}>Asks for more: {(e.permissionsAdded ?? []).map((p) => `${p.label || p.id}${p.change === "wider" ? " (wider)" : ""}`).join(", ")}. You review it before it installs.</div>}
         </div>
       )}
-      <KV keyWidth={110} rows={[
-        ["Publisher", e.publisher],
-        ["Category", e.category ? e.category[0].toUpperCase() + e.category.slice(1) : "Other"],
-        ["From", sourceText(e.source)],
-        ["Available to", e.availability === "required" ? "Required here" : AVAILABLE_TO[e.scopeKind] ?? e.scopeKind],
-        ...(homepage ? [["Website", <a data-testid="listing-homepage" href={homepage} target="_blank" rel="noopener noreferrer">{new URL(homepage).host}</a>] satisfies [string, ComponentChildren]] : []),
-      ]} />
       {/* LIB-16: a theme pack's preview, light and dark, in the pack's own colours. */}
       {themePack && <div data-testid="theme-detail"><Cap>Preview</Cap><div class="tp-pair">{(["light", "dark"] as const).map((m) => <ThemePreview pack={themePack} mode={m} />)}</div></div>}
       {/* LIB-14: an add-on's host app, drawn with the parts the add-on fills. */}
@@ -205,23 +199,10 @@ export function AppDetail(props: {
           </ul>
         </div>
       )}
-      {inside.length > 0 && (
-        <div data-testid="inside-app">
-          <Cap>Inside this app</Cap>
-          <ul style={{ margin: "var(--sp-1) 0 0", paddingLeft: 18, fontSize: textPx(12.5) }}>{inside.map((t) => <li>{t}</li>)}</ul>
-        </div>
-      )}
-      {(e.widgets?.length ?? 0) > 0 && (
-        <div data-testid="app-widgets">
-          <Cap>Widgets</Cap>
-          <div style={{ marginTop: "var(--sp-15)" }}><AppWidgets appId={e.packageId} tree={props.tree} /></div>
-        </div>
-      )}
-      {e.slots && e.slots.length > 0 && <div><Cap>Where it can appear</Cap><Chips items={e.slots} /></div>}
       {lab ? (
         <div data-testid="listing-touch" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
           {diff.length > 0 && <p class="muted" data-testid="listing-diff" style={{ margin: 0, fontSize: textPx(12.5) }}>{diff.join(" ")}</p>}
-          <CapabilityMap lines={mapLines} appName={e.name} compact title={update ? `What ${e.version} can touch` : "What it can touch"} />
+          <CapabilityMap lines={mapLines} appName={e.name} compact brief title={update ? `What ${e.version} can touch` : "What it can touch"} />
           {!blockedHere && (
             <div class="muted" data-testid="listing-touch-note" style={{ fontSize: textPx(12.5) }}>
               {e.installed
@@ -243,6 +224,25 @@ export function AppDetail(props: {
             </>}
         </div>
       )}
+      {/* After what it can reach: a preview is as tall as the sheet, and nobody should have to pass it to read the rest. */}
+      {(e.widgets?.length ?? 0) > 0 && (
+        <div data-testid="app-widgets">
+          <Cap>Widgets</Cap>
+          <div style={{ marginTop: "var(--sp-15)" }}><AppWidgets appId={e.packageId} tree={props.tree} /></div>
+        </div>
+      )}
+      {e.slots && e.slots.length > 0 && <div><Cap>Where it can appear</Cap><Chips items={e.slots} /></div>}
+      <div>
+        <Cap>About</Cap>
+        <KV keyWidth={110} rows={[
+          ["Version", versionLine],
+          ["Publisher", e.publisher],
+          ["Category", e.category ? e.category[0].toUpperCase() + e.category.slice(1) : "Other"],
+          ["From", sourceText(e.source)],
+          ["Available to", e.availability === "required" ? "Required here" : AVAILABLE_TO[e.scopeKind] ?? e.scopeKind],
+          ...(homepage ? [["Website", <a data-testid="listing-homepage" href={homepage} target="_blank" rel="noopener noreferrer">{new URL(homepage).host}</a>] satisfies [string, ComponentChildren]] : []),
+        ]} />
+      </div>
       <div>
         <Cap>Versions</Cap>
         {versions.loading && !versions.data ? <Loading rows={2} />
@@ -266,8 +266,14 @@ export function AppDetail(props: {
               ))}
             </div>}
       </div>
-      {/* The exact ID is for a bug report or a developer: kept, one press away. */}
+      {/* What the package is made of, and the exact ID for a bug report or a developer: kept, one press away. */}
       <details class="set-disc lib-tech"><summary>Technical details</summary>
+        {inside.length > 0 && (
+          <div data-testid="inside-app">
+            <Cap>Inside this app</Cap>
+            <ul style={{ margin: "var(--sp-1) 0 0", paddingLeft: 18, fontSize: textPx(12.5) }}>{inside.map((t) => <li>{t}</li>)}</ul>
+          </div>
+        )}
         <KV keyWidth={110} rows={[["App ID", <CopyId id={e.packageId} toast={props.toast} />]]} />
       </details>
     </Sheet>

@@ -5,6 +5,8 @@ import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { dayOf } from "./days";
 import { ENTRIES_MAX } from "./group";
 import { costs, type GroupFull, type Lists, messageOf } from "./shared";
+import { tripAsked } from "./trip";
+import { useTeam } from "./useTeam";
 
 /** Several stored values change together: they are read once. */
 const SETTLE_MS = 120;
@@ -13,18 +15,24 @@ const DAY_CHECK_MS = 20_000;
 /** The group a widget, the launcher or a link asks for. */
 export const groupAsked = (params: unknown): string | null => { const g = (params as { group?: unknown } | null | undefined)?.group; return typeof g === "string" && g ? g : null; };
 
-export function useCosts() {
+/** `tell` says something nobody pressed for. `gone` hears that the shared group on screen is not shared with the person any more. */
+export function useCosts(tell: (text: string) => void, gone: (group: GroupFull) => void) {
+  const later = useRef<() => void>(() => {}), last = useRef<GroupFull | null>(null), heard = useRef(gone);
+  heard.current = gone;
+  const team = useTeam(() => later.current(), tell);
   const [lists, setLists] = useState<Lists | null>(null);
   const [group, setGroup] = useState<GroupFull | null>(null);
   const [openId, setOpenId] = useState<string | null>(() => groupAsked(mini.view?.params));
   const [error, setError] = useState<string | null>(null);
   const [today, setToday] = useState(() => dayOf(new Date()));
-  const wanted = useRef(openId), turn = useRef(0), asked = useRef(openId !== null);
+  const wanted = useRef(openId), turn = useRef(0), asked = useRef(openId !== null || !!tripAsked(mini.view?.params));
 
   const refresh = useCallback(async (): Promise<void> => {
     const mine = ++turn.current;
     try {
-      const all = await costs.call("sharedcosts.groups.list.v1", { archived: true });
+      const every = await costs.call("sharedcosts.groups.list.v1", { archived: true });
+      // In someone's personal Mini, and before Mini has said where the view is, what a team shares stays out of sight.
+      const all = !team || team.personal ? { ...every, groups: every.groups.filter((g) => !g.shared) } : every;
       if (mine !== turn.current) return;
       // With one group in use, that is the one the person came for.
       const used = all.groups.filter((g) => !g.archived), [only] = used;
@@ -33,7 +41,12 @@ export function useCosts() {
       const id = wanted.current && all.groups.some((g) => g.id === wanted.current) ? wanted.current : null;
       const one = id ? await costs.call("sharedcosts.costs.list.v1", { group: id, limit: ENTRIES_MAX }) : null;
       if (mine !== turn.current) return;
-      if (!id && wanted.current) { wanted.current = null; setOpenId(null); }
+      if (!id && wanted.current) {
+        if (last.current?.id === wanted.current && last.current.shared && team && !team.personal) heard.current(last.current);
+        wanted.current = null;
+        setOpenId(null);
+      }
+      last.current = one;
       setLists(all);
       setGroup(one);
       setToday(dayOf(new Date()));
@@ -41,7 +54,7 @@ export function useCosts() {
     } catch (e) {
       if (mine === turn.current) setError(messageOf(e));
     }
-  }, []);
+  }, [team]);
 
   const open = useCallback((id: string | null): Promise<void> => { wanted.current = id; asked.current = true; setOpenId(id); if (!id) setGroup(null); return refresh(); }, [refresh]);
 
@@ -49,6 +62,7 @@ export function useCosts() {
     void refresh();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const soon = (): void => { clearTimeout(timer); timer = setTimeout(() => void refresh(), SETTLE_MS); };
+    later.current = soon;
     let day = dayOf(new Date());
     const offs = [
       mini.on("storage.changed", (e) => { if (!e.appId || e.appId === mini.app.id) soon(); }),
@@ -61,5 +75,9 @@ export function useCosts() {
     return () => { clearTimeout(timer); for (const off of offs) off(); };
   }, [refresh, open]);
 
-  return { lists, group: group && group.id === openId ? group : null, openId, open, error, today, refresh };
+  // The room of a shared group stays open while the group is on screen. Asked for each time: it opens again with the view.
+  const showing = group && group.id === openId && group.shared ? group.id : null;
+  useEffect(() => team?.show(showing));
+
+  return { team, lists, group: group && group.id === openId ? group : null, openId, open, error, today, refresh };
 }

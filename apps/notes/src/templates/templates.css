@@ -1,0 +1,73 @@
+/* "Your own templates" (labs): the line in an empty new note, the blanks left to fill in, the offer, and the two side sheets. */
+/* ---- the sheets */
+.tpl-foot { flex: 1; min-width: 0; font-size: var(--fs-sm); line-height: 1.4; color: var(--muted); }
+.tpl-say { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); line-height: 1.5; color: var(--muted); }
+.tpl-say b { font-weight: var(--fw-medium, 500); color: var(--ink); }
+.tpl-paper { padding: var(--sp-4) var(--sp-4) var(--sp-5); border: 1px solid var(--hair2); border-radius: var(--r-lg); background: var(--ground); font-size: var(--fs-body); line-height: 1.75; color: var(--ink); overflow-wrap: anywhere; }
+.tpl-row { display: flex; gap: var(--sp-2); min-height: 1.75em; }
+.tpl-words { min-width: 0; white-space: pre-wrap; }
+.tpl-gap { height: .7em; }
+.tpl-row.heading { font-weight: var(--fw-semibold); }
+.tpl-row.h1 { font-size: var(--fs-lead); }
+.tpl-row.h3 { color: var(--ink2); }
+.tpl-row.code { font-family: var(--mono); font-size: var(--fs-sm); color: var(--muted); }
+.tpl-row.drawn { font-family: var(--mono); font-size: var(--fs-sm); color: var(--faint); }
+.tpl-row.table { font-family: var(--mono); font-size: var(--fs-sm); }
+.tpl-dot { flex: none; min-width: 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.tpl-box { flex: none; width: 14px; height: 14px; margin-top: calc((1.75em - 14px) / 2); /* style-ok: the 14px box in the middle of its line */ border: var(--bw-md) solid var(--hair2); border-radius: var(--r-xs); }
+.tpl-part { cursor: pointer; border-radius: var(--r-xs); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+/* Words can be chosen with the pointer, though a press on them does something. */
+.tpl-paper .tpl-part { -webkit-user-select: text; user-select: text; }
+.tpl-part:hover { background: var(--hover); }
+.tpl-part.fixed { cursor: default; }
+.tpl-part:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.tpl-blank, .tpl-text mark { background: color-mix(in srgb, var(--sys-accent) 14%, transparent); color: inherit; border-radius: var(--r-xs); }
+.tpl-blank { padding: 1px var(--sp-15); white-space: normal; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.tpl-blank svg { margin-right: var(--sp-1); vertical-align: -1px; opacity: var(--op-soft); }
+.tpl-part.on:hover { background: none; }
+.tpl-part.on:not(.fixed):hover .tpl-blank { background: color-mix(in srgb, var(--sys-accent) 24%, transparent); }
+.tpl-none { color: var(--faint); }
+
+.tpl-text-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin-bottom: var(--sp-05); }
+.tpl-text-head .lbl { margin: 0; }
+.tpl-text-head > span { display: flex; gap: var(--sp-05); margin-right: calc(-1 * var(--sp-1)); }
+.tpl-text { display: grid; border: 1px solid transparent; border-radius: var(--r-md); background: var(--field); box-shadow: var(--field-ring); }
+.tpl-text:focus-within { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
+.tpl-text > * { grid-area: 1 / 1; min-width: 0; margin: 0; padding: var(--sp-25) var(--sp-3); border: 0; font: inherit; font-size: var(--field-fs); line-height: 1.65; letter-spacing: 0; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 2; }
+.tpl-text-copy { min-height: 180px; color: transparent; pointer-events: none; }
+.tpl-text textarea { height: 100%; resize: none; overflow: hidden; outline: none; background: transparent; color: var(--ink); }
+.tpl-error { color: var(--danger-ink); }
+
+.tpl-list { list-style: none; margin: 0 calc(-1 * var(--sp-1)); padding: 0; }
+.tpl-list li { display: flex; align-items: center; gap: var(--sp-15); min-height: 48px; padding: var(--sp-15) var(--sp-1); }
+.tpl-list li + li { border-top: 1px solid var(--hair); }
+.tpl-name { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); line-height: 1.35; }
+.tpl-name > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tpl-name b { font-size: var(--fs-body); font-weight: var(--fw-medium, 500); }
+.tpl-name span, .tpl-gone { font-size: var(--fs-sm); color: var(--muted); }
+.tpl-gone { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tpl-none-yet { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
+@media (forced-colors: active) { .tpl-blank, .tpl-text mark { background: Mark; color: MarkText; } }
+
+/* ---- in the editor */
+.notes .panes:has(> .tpl-line) { position: relative; }
+/* Two lines under where the first word will stand, in the note's own column; a press beside its words still reaches the text box. */
+.notes .tpl-line { position: absolute; inset-inline: max(28px, calc((100% - 720px) / 2)); top: calc(28px + 14.5px * var(--text-scale) * 1.7 * 2); display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-15); font-size: var(--fs-body); color: var(--muted); pointer-events: none; } /* style-ok: the write box's own column and line (textarea.body) */
+.notes.compact .tpl-line { inset-inline: var(--sp-4); top: calc(var(--sp-4) + var(--fs-title) * 1.7 * 2.35); }
+.notes:not(.compact) .panes.mode-split .tpl-line { right: 50%; }
+.notes .tpl-line > :first-child { margin-right: var(--sp-05); }
+.notes .tpl-line button { pointer-events: auto; }
+.notes .tpl-start, .notes .tpl-line [data-templates-menu] > .btn { height: auto; min-height: var(--hit); max-width: 200px; padding: 0 var(--sp-25); border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: var(--fill2); color: var(--ink); font: inherit; font-weight: var(--fw-medium, 500); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: none; }
+.notes .tpl-line [data-templates-menu] > .btn { background: none; color: var(--ink2); }
+.notes .tpl-start:hover, .notes .tpl-line [data-templates-menu] > .btn:hover { background: var(--hover); }
+.notes.compact .tpl-start { max-width: 150px; }
+
+.notes :is(.fill-strip, .tpl-offer) { flex: none; display: flex; align-items: center; gap: var(--sp-15); min-height: 38px; padding: var(--sp-05) var(--sp-2) var(--sp-05) var(--sp-35); border-top: 1px solid var(--hair); font-size: var(--fs-sm); color: var(--muted); }
+.notes.compact :is(.fill-strip, .tpl-offer) { padding-left: var(--sp-4); }
+.notes :is(.fill-strip, .tpl-offer) .ib { width: var(--hit); height: var(--hit); }
+.notes .fill-words { flex: 1; min-width: 0; display: flex; gap: var(--sp-2); white-space: nowrap; }
+.notes .fill-words b { flex: none; font-weight: var(--fw-medium, 500); color: var(--ink); font-variant-numeric: tabular-nums; }
+.notes .fill-names { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.notes .fill-strip .kbd { margin-left: var(--sp-15); }
+.notes .tpl-offer > svg { flex: none; }
+.notes .tpl-offer-words { flex: 1; min-width: 0; line-height: 1.35; }

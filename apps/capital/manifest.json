@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.capital",
   "name": "Capital",
-  "version": "0.5.0",
+  "version": "0.10.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -38,11 +38,11 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Share a follow-up to the Board when you choose, and, with its Labs switch on, read your Board tasks to plan the day"
+      "reason": "Read your events from Schedule, finished blocks from Focus and your tasks from Board to suggest an open hour, what to plan, which hours are not here yet and what to write when you close one, share a follow-up to Board when you choose, and put an hour on your schedule, or take it off, when you choose"
     },
     {
       "id": "shell.views",
-      "reason": "Open the Agent when you choose"
+      "reason": "Open the Agent, or your day in Schedule, when you choose"
     }
   ],
   "settings": [
@@ -57,7 +57,14 @@
       "key": "labsPlanDayHours",
       "type": "boolean",
       "title": "Labs: Plan the day in one go",
-      "description": "Adds “Plan the day” to Today. Tick what the day is for, from your Board tasks for today, your open backlog, yesterday or the same weekday last week, and Capital lays it into the free hours between 8 AM and 6 PM, one hour each. Shift the hours, change a category, then plan them all with one press; one Undo takes them back. The Board is only read. Off by default; also in Settings › Labs.",
+      "description": "Adds “Plan the day” to Today. Tick what the day is for, from your Board tasks for today, your open backlog, yesterday or the same weekday last week, and Capital lays it into the free hours between 8 AM and 6 PM, one hour each and never over what is on your schedule. Shift the hours, change a category, then plan them all with one press; one Undo takes them back. The Board is only read. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsFillHours",
+      "type": "boolean",
+      "title": "Labs: Fill in hours from your day",
+      "description": "A quiet line on Today says which hours of today are not here yet, and in the morning those of yesterday: your meetings from Schedule, your finished blocks from Focus and the tasks you finished on the Board. It opens a short list, one line for each hour, with its category guessed from what you chose before. Tick, change or leave out, give a value if you like, then add them with one press and one Undo. Private events come without their name and stay out unless you tick them. Nothing is added without your press, and the other apps are only read. Off by default; also in Settings › Labs.",
       "default": false
     }
   ],
@@ -844,7 +851,7 @@
           {
             "id": "h1",
             "title": "Draft the launch note",
-            "subtitle": "Now · 25 min left",
+            "subtitle": "Now, until 15:00",
             "tint": "accent",
             "action": {
               "id": "capital.hour.done.v1",
@@ -872,7 +879,7 @@
           {
             "id": "h2",
             "title": "Read the pricing research",
-            "subtitle": "15:00 · in 40 min",
+            "subtitle": "15:00 · in 25 min",
             "icon": "clock",
             "open": {
               "app": "dev.mini.capital",

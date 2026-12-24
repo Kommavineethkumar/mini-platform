@@ -9,11 +9,14 @@ import { addressSuggestions, enterPick, isCurrentTabPick, pasteAndGo, resolveCom
 import type { Tab } from "../core/types";
 import { bookmarks, history, searchChoice, tabs } from "../state";
 import { useOcclusion } from "../tabActions";
-import { PAGE_NOT_OPEN, usePageNotOpen } from "../pageNotOpen";
+import { teamFound } from "../teamFound";
+import { teamLinks } from "../teamPages";
+import { PAGE_NOT_OPEN, PAGE_OPENING, usePageNotOpen, usePageOpening } from "../pageNotOpen";
 import { Popup, SiteTile } from "./common";
 import { TaskMarks } from "./AskMarks";
 import { CutMark } from "./CutMark";
 import { KeptMark } from "./KeptMark";
+import { NoticeMark } from "./NoticeMark";
 import { barChipText, barChipTitle, opensAtChange, rowMayCarry, type BarChange } from "../core/lookAgainBar";
 import { barChangeFor, lookUpBarChanges, resetBarChanges, tabChangeFor } from "../lookAgainBar";
 
@@ -150,7 +153,7 @@ function TabOmnibox({ tab, engineBadge, apiRef, canCommit, onGo, onBeside, onAsk
       if (menuUp.current) afterClose.current = apply;
       else apply();
     };
-    const p = typeof text === "string" ? pasteAndGo(text, searchChoice.value) : undefined;
+    const p = typeof text === "string" ? pasteAndGo(text, searchChoice.value, tab?.agent ? undefined : teamLinks.peek()) : undefined;
     if (p?.kind === "go") {
       settle(() => {
         clearTimeout(menuTimer.current);
@@ -201,12 +204,12 @@ function TabOmnibox({ tab, engineBadge, apiRef, canCommit, onGo, onBeside, onAsk
   const listFor = (q: string): Suggestion[] => {
     if (composingText || !focused || draft === "dismissed") return [];
     if (site) return siteSuggestions(q, site, hist);
-    return addressSuggestions(q, tab, { tabs: tabs.value.tabs, history: hist, bookmarks: bookmarks.value.items, engine: searchChoice.value, sites });
+    return addressSuggestions(q, tab, { tabs: tabs.value.tabs, history: hist, bookmarks: bookmarks.value.items, engine: searchChoice.value, team: teamFound.value, sites, links: teamLinks.value });
   };
   const typed = draft === "edited" && !composingText ? text : "";
   const throttled = useThrottled(typed, SUGGEST_MS);
   const query = typed.trim() ? throttled : typed;
-  const rows = useMemo(() => listFor(query), [composingText, focused, draft, query, url, tabs.value, hist, bookmarks.value, searchChoice.value, sites, site]);
+  const rows = useMemo(() => listFor(query), [composingText, focused, draft, query, url, tabs.value, hist, bookmarks.value, searchChoice.value, teamFound.value, teamLinks.value, sites, site]);
   const shownFor = draft === "initial" ? text : query;
   /** The list for what is in the field now: ⇥ and ↵ never act on a list that has not caught up with the last key. */
   const rowsNow = (value: string) => suggestionsDismissed.current ? [] : value === shownFor ? rows : listFor(value);
@@ -313,6 +316,7 @@ function TabOmnibox({ tab, engineBadge, apiRef, canCommit, onGo, onBeside, onAsk
 
   // An address whose page never arrived has no connection to call secure or not: neither the lock nor "Not secure" stands beside it.
   const notOpen = usePageNotOpen(tab?.id);
+  const opening = usePageOpening(tab?.id) && !notOpen, unknown = notOpen || opening;
   const sec = securityOf(url);
   const shown = focused ? text : fieldText(url);
 
@@ -395,15 +399,15 @@ function TabOmnibox({ tab, engineBadge, apiRef, canCommit, onGo, onBeside, onAsk
 
   /** What the footer says Enter does: ask Mini on the "Ask Mini" row (BRW-02), open at the change on a row that has one, else go. */
   const enterWord = (r: Suggestion | undefined) => r?.site ? `search ${r.site.name}` : r?.kind === "ask" ? "ask Mini" : changeOf(r) ? "open at the change" : "go";
-  const lockLabel = notOpen ? `${PAGE_NOT_OPEN}. Site information` : sec === "secure" ? "Connection is secure. Site information" : sec === "insecure" ? "Connection is not secure. Site information" : "Site information";
+  const lockLabel = notOpen ? `${PAGE_NOT_OPEN}. Site information` : opening ? `${PAGE_OPENING}. Site information` : sec === "secure" ? "Connection is secure. Site information" : sec === "insecure" ? "Connection is not secure. Site information" : "Site information";
   return (
     <div ref={box} class="omni" data-mini-region="address-bar" data-mini-region-label="Address bar">
       <div class={`omni-field ${focused ? "focused" : ""} ${tab?.private ? "private" : ""} ${tab?.agent && tab.control !== "person" ? "agent" : ""} ${sec}`} title={engineBadge && !focused ? `Opened in ${engineBadge}` : undefined}>
         {focused || sec === "none" || blank
           ? <span class="omni-ind" aria-hidden="true"><Icon name={tab?.private && !focused ? "eyeoff" : "search"} size={13} /></span>
-          : <button type="button" class={`omni-ind${notOpen ? "" : ` sec-${sec}`}`} aria-label={lockLabel} title={lockLabel} onMouseDown={(e) => e.preventDefault()} onClick={(e) => onSite(e.currentTarget as HTMLElement)}>
-              <Icon name={notOpen ? "info" : sec === "secure" ? "lock" : sec === "insecure" ? "warn" : "globe"} size={13} />
-              {sec === "insecure" && !notOpen && <span class="omni-warn">Not secure</span>}
+          : <button type="button" class={`omni-ind${unknown ? "" : ` sec-${sec}`}`} aria-label={lockLabel} title={lockLabel} onMouseDown={(e) => e.preventDefault()} onClick={(e) => onSite(e.currentTarget as HTMLElement)}>
+              <Icon name={unknown ? "info" : sec === "secure" ? "lock" : sec === "insecure" ? "warn" : "globe"} size={13} />
+              {sec === "insecure" && !unknown && <span class="omni-warn">Not secure</span>}
             </button>}
         {site && <button type="button" class="omni-site" title={`Stop searching ${site.name}`} aria-label={`Stop searching ${site.name}`} onMouseDown={(e) => e.preventDefault()} onClick={leaveSite}><span>{site.name}</span><Icon name="x" size={10} /></button>}
         <input ref={input} type="text" role="combobox" aria-label={site ? `Search ${site.name}` : "Address and search"} aria-expanded={open} aria-controls={open ? "omni-list" : undefined} aria-autocomplete="list"
@@ -445,6 +449,8 @@ function TabOmnibox({ tab, engineBadge, apiRef, canCommit, onGo, onBeside, onAsk
         {tab && !focused && <CutMark tab={tab} onOpen={onCuts ?? onSite} />}
         {/* Labs, X-ray: the outlines are kept on in this tab, as a mark that opens site information. */}
         {tab && !focused && <KeptMark tab={tab} onOpen={onSite} />}
+        {/* Labs, Say no to cookie notices: Mini answered this page's, as a mark that opens site information. */}
+        {tab && !focused && <NoticeMark tabId={tab.id} onOpen={onSite} />}
       </div>
       <span class="sr-only" aria-live="polite">{site ? `Searching ${site.name}. Press Backspace to search the web again.` : ""}</span>
       {noMatches && <div role="status" class="sug muted">No matching tabs</div>}
@@ -459,7 +465,7 @@ function TabOmnibox({ tab, engineBadge, apiRef, canCommit, onGo, onBeside, onAsk
         }}>
           {rows.map((r, i) => { const ch = changeOf(r); const t = Date.now(); return (
             <ListRow key={r.kind + r.url + i} id={`sug-${i}`} role="option" size="sm" selected={i === sel} onAuxClick={(e) => openBehind(e, r)} onMouseMove={() => { if (searchingTabs || moved.current) reviewRow(i); else setSel(i); }} onClick={(e) => { if (!suggestionsDismissed.current && input.current?.value === shownFor) commit(shownFor, r, { alt: e.altKey }); }}
-              lead={r.kind === "ask" ? <Icon name="agent" size={14} /> : r.kind === "search" || r.site ? <Icon name="search" size={14} /> : r.kind === "history" ? <Icon name="history" size={14} /> : r.kind === "bookmark" ? <Icon name="bookmark" size={14} /> : r.kind === "tab" ? <SiteTile url={r.url} title={r.title} /> : <Icon name="globe" size={14} />}
+              lead={r.kind === "ask" ? <Icon name="agent" size={14} /> : r.kind === "search" || r.site ? <Icon name="search" size={14} /> : r.kind === "history" ? <Icon name="history" size={14} /> : r.kind === "bookmark" ? <Icon name="bookmark" size={14} /> : r.kind === "team" ? <Icon name="users" size={14} /> : r.kind === "tab" ? <SiteTile url={r.url} title={r.title} /> : <Icon name="globe" size={14} />}
               title={<><span style={{ fontWeight: r.top ? 600 : 450 }}>{r.title}</span>{r.sub && r.kind !== "search" && <span class="muted" style={{ marginLeft: "var(--sp-15)" }}>{r.kind === "url" ? "" : r.sub}</span>}</>}
               meta={r.label}
               trail={ch && <Chip class="omni-changes" size="sm" icon="eye" title={barChipTitle(ch, t)}>{barChipText(ch, t)}</Chip>} />

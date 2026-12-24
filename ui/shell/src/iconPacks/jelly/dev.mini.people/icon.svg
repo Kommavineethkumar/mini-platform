@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>People</title>
+<g>
+<circle cx="42" cy="18" r="11" fill="#8C399E"/>
+<path d="M24 56C24 43 31 34 42 34C53 34 60 42 60 52C60 55 58 57 55 57H25C24.4 57 24 56.6 24 56Z" fill="#8C399E"/>
+</g>
+<g>
+<defs>
+  <linearGradient id="people-body" gradientUnits="userSpaceOnUse" x1="16" y1="10" x2="34" y2="60">
+    <stop offset="0" stop-color="#F4C3FF"/>
+    <stop offset="1" stop-color="#D777ED"/>
+  </linearGradient>
+</defs>
+<circle cx="25" cy="22" r="12" fill="url(#people-body)"/>
+<path d="M4 55C4 45 12 38 25 38C38 38 46 45 46 55C46 58 44 60 41 60H9C6 60 4 58 4 55Z" fill="url(#people-body)"/>
+</g>
+<g>
+<path d="M18 23C19.5 26.5 22 28 25 28C28 28 30.5 26.5 32 23" fill="none" stroke="#FFFFFF" stroke-width="3.6" stroke-linecap="round"/>
+</g>
+</svg>

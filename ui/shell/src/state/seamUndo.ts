@@ -37,7 +37,7 @@ const pending = new Set<string>();
  * words for the ledger.
  */
 export async function undoCrossing(row: { target: string; landing: string }, appName: string, deps: SeamUndoDeps = seamUndoDeps): Promise<{ ok: true } | { ok: false; note: string }> {
-  if (!labSeams.peek()) return { ok: false, note: "Living seams is off." };
+  if (!labSeams.peek()) return { ok: false, note: "“Remember what moved between panes” is off." };
   const key = `${row.target}|${row.landing}`;
   if (pending.has(key)) return { ok: false, note: `Still waiting for ${appName}.` };
   pending.add(key);

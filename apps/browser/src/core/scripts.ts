@@ -348,14 +348,15 @@ export const viewportScript = `({w:window.innerWidth||0,h:window.innerHeight||0}
  * - "play": starts ONE paused element that can sound: the one that was being watched (it has a position), else the
  *   largest on screen, else the first. `found` is how many could be started, `changed` is 1 once `play()` was called
  *   (its refusal is caught: whether the page played is asked afterwards with "state"), `playing` is always false.
+ * `silent` counts elements that are muted or turned down too: a tab the person muted can still be paused and started.
  */
-export const mediaScript = (op: "pause" | "play" | "state") => `(function(){try{var op=${lit(op)};var m=document.querySelectorAll('video,audio');var n=Math.min(m.length,50);
+export const mediaScript = (op: "pause" | "play" | "state", silent = false) => `(function(){try{var op=${lit(op)},all=${silent};var m=document.querySelectorAll('video,audio');var n=Math.min(m.length,50);
 var found=0,changed=0,playing=false,i,e;
 if(op==='state'){for(i=0;i<n;i++){e=m[i];found++;if(!e.paused&&!e.ended)playing=true;}return {found:found,changed:0,playing:playing};}
-if(op==='pause'){var on=[];for(i=0;i<n;i++){e=m[i];if(!e.paused&&!e.ended&&!e.muted&&e.volume>0&&e.readyState>2)on.push(e);}
+if(op==='pause'){var on=[];for(i=0;i<n;i++){e=m[i];if(!e.paused&&!e.ended&&(all||(!e.muted&&e.volume>0))&&e.readyState>2)on.push(e);}
 found=on.length;for(i=0;i<on.length;i++){try{on[i].pause();changed++;}catch(x){}}
 for(i=0;i<on.length;i++){if(!on[i].paused)playing=true;}return {found:found,changed:changed,playing:playing};}
-var can=[];for(i=0;i<n;i++){e=m[i];if(e.paused&&!e.ended&&e.readyState>=1&&!e.muted&&e.volume>0)can.push(e);}
+var can=[];for(i=0;i<n;i++){e=m[i];if(e.paused&&!e.ended&&e.readyState>=1&&(all||(!e.muted&&e.volume>0)))can.push(e);}
 found=can.length;if(!found)return {found:0,changed:0,playing:false};
 var area=function(el){var r=el.getBoundingClientRect();var w=Math.max(0,Math.min(r.right,window.innerWidth||r.right)-Math.max(r.left,0));var h=Math.max(0,Math.min(r.bottom,window.innerHeight||r.bottom)-Math.max(r.top,0));return w*h;};
 var best=can[0],bw=best.currentTime>0,ba=area(best);

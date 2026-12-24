@@ -243,7 +243,11 @@ fn personal_orgs(profile: &Path, host: &mut Reaped) -> Vec<serde_json::Value> {
     loop {
         let (status, me) = host_api(profile, "GET", "portal/acct_personal/me");
         if let Some(orgs) = me["orgs"].as_array().filter(|orgs| status == 200 && !orgs.is_empty()) {
-            return orgs.clone();
+            // The portal answers for itself here. The host saves what it says a moment later, and until then a call that
+            // names no account finds no organization, so wait for the host's own view as well.
+            if host_api(profile, "GET", "messages/me").0 == 200 {
+                return orgs.clone();
+            }
         }
         assert!(host.0.try_wait().unwrap().is_none(), "host exited before its personal account was ready");
         assert!(Instant::now() < deadline, "the personal account was not ready: {status} {me}");

@@ -1,0 +1,123 @@
+// The tab groups the team shares, above the pages on the Team side of Read later: who shared each, how many pages it has, the pages
+// themselves when the row is opened up, and one press that opens the set as a tab group here. The rules are in core/teamGroups.ts, the
+// changes in ../teamGroups.ts. A page can be picked with its star, and a picked page can be marked as the one the team goes with
+// (../teamPicks.ts).
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import type { RefObject } from "preact";
+import { Button, Dialog, Icon, IconButton, useListMotion } from "@mini/kit";
+import { sitesWords, type TeamGroupRow } from "../core/teamGroups";
+import { teamPageName } from "../core/teamPages";
+import { groupPickWords, pickCount, pickedWords } from "../core/teamPicks";
+import { useOcclusion } from "../tabActions";
+import { askTeamGroup, followed, openTeamGroup, openTeamGroupPage, removeTeamGroupPage, seeTeamGroups, shareGroupRows, stopTeamGroup } from "../teamGroups";
+import { teamGroups, teamPicks, teamPlace } from "../teamPages";
+import { choosePage, pickPage } from "../teamPicks";
+import { SiteTile, placeOf } from "./common";
+import { focusFell } from "./focusFell";
+import { addedWords } from "./teamWords";
+import "./TeamPages.css";
+
+const count = (n: number) => `${n} ${n === 1 ? "page" : "pages"}`;
+
+export function TeamGroups({ viewerId, heading }: { viewerId?: string; heading: RefObject<HTMLSpanElement> }) {
+  const rows = teamGroups.value, picks = teamPicks.value, { readOnly } = teamPlace.value;
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const [stopping, setStopping] = useState<TeamGroupRow | null>(null);
+  const [problem, setProblem] = useState("");
+  const list = useRef<HTMLUListElement>(null);
+  useListMotion(list, rows.map((x) => x.id), { ready: true });
+  // Seeing the list is what the line on the new tab page is for. It is kept here, and nobody is told.
+  useEffect(() => seeTeamGroups(), [rows]);
+  // A row or a page that goes takes the button that was pressed with it.
+  const gone = useRef(false);
+  useLayoutEffect(() => {
+    if (!gone.current) return;
+    gone.current = false;
+    if (focusFell()) (list.current?.querySelector<HTMLElement>(".lnk") ?? heading.current)?.focus({ preventScroll: true });
+  }, [rows]);
+  const change = async (run: () => Promise<string | null>) => {
+    setProblem("");
+    gone.current = true;
+    const sorry = await run();
+    if (sorry) { gone.current = false; setProblem(sorry); }
+  };
+  const fold = (id: string) => setOpen((was) => { const next = new Set(was); if (!next.delete(id)) next.add(id); return next; });
+  const rowKey = (e: KeyboardEvent) => {
+    if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || e.defaultPrevented || e.isComposing || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    const links = [...(list.current?.querySelectorAll<HTMLElement>(".lnk") ?? [])], at = links.indexOf(e.currentTarget as HTMLElement);
+    if (at < 0) return;
+    e.preventDefault();
+    links[at + (e.key === "ArrowDown" ? 1 : -1)]?.focus();
+  };
+  if (!rows.length) return problem ? <p role="alert">{problem}</p> : null;
+  const now = Date.now();
+  return (
+    <section aria-labelledby="team-groups-title">
+      <h2 id="team-groups-title" class="sec-title tp-sec">Tab groups</h2>
+      {problem && <p role="alert">{problem}</p>}
+      <ul ref={list} class="hist-rows">
+        {rows.map((x) => {
+          const shown = open.has(x.id), here = !!followed(x.id), more = shareGroupRows.value.get(x.id), picked = picks[x.id], chosen = picked?.chosen;
+          const about = [addedWords(x, now), count(x.pages.length), groupPickWords(x, picked), x.pending ? "Waiting to send" : ""].filter(Boolean).join(" · ");
+          return (
+            <li key={x.id} data-flip-key={x.id} class="tg-item">
+              <div class="hist-row rl-row tp-row">
+                <span class={`tg-fold${shown ? " open" : ""}`} aria-hidden="true"><Icon name="right" size={12} /></span>
+                <button type="button" class="lnk" aria-expanded={shown} onKeyDown={rowKey} onClick={() => fold(x.id)} title={sitesWords(x.pages)}>
+                  <span class="ti" dir="auto">{x.name}</span>
+                  <span class="ho">{about}</span>
+                </button>
+                <span class="row-acts rl-done"><Button size="sm" label={here ? `Go to the tabs of ${x.name}` : `Open ${x.name} as a tab group`} title={here ? "This group is among your tabs" : "Open as a tab group"} disabled={!x.pages.length} onClick={() => void openTeamGroup(x, viewerId)}>{here ? "Go to tabs" : "Open"}</Button></span>
+              </div>
+              {shown && (
+                <div class="tg-pages">
+                  <ul>
+                    {x.pages.map((p) => {
+                      const name = teamPageName(p), at = picked?.pages[p.id], n = pickCount(at), isChosen = chosen?.page === p.id;
+                      const chosenBy = isChosen ? `Chosen by ${chosen.mine ? "you" : chosen.by.name || "someone"}` : "";
+                      return (
+                        <li key={p.id} class={isChosen ? "tg-chosen" : undefined}>
+                          <button type="button" class="lnk tg-lnk" onKeyDown={rowKey} title={[p.url, `Shared by ${p.mine ? "you" : p.by.name || "a teammate"}`, chosenBy, pickedWords(at)].filter(Boolean).join("\n")} onClick={() => void openTeamGroupPage(x, p.url)}>
+                            <SiteTile url={p.url} title={name} />
+                            <span class="ti" dir="auto">{name}</span>
+                            {isChosen && <span class="tg-mark"><Icon name="check" size={12} />{chosenBy}</span>}
+                            <span class="ho">{[pickedWords(at) || (p.mine ? "You" : p.by.name || "A teammate"), placeOf(p.url, name)].filter(Boolean).join(" · ")}</span>
+                          </button>
+                          {!readOnly && (n > 0 || isChosen) && (
+                            <Button size="sm" kind="ghost" label={isChosen ? `Undo choosing ${name}` : `Choose ${name} for the team`} title={isChosen ? undefined : "Mark as the one the team goes with"}
+                              onClick={(e) => { if (isChosen && !n) (e.currentTarget as HTMLElement).parentElement?.querySelector<HTMLElement>(".tg-star")?.focus(); void change(() => choosePage(x.id, isChosen ? null : p.id)); }}>{isChosen ? "Undo" : "Choose"}</Button>
+                          )}
+                          {!readOnly && <Button size="sm" kind="ghost" class="tg-star" icon="star" pressed={!!at?.mine} label={`Pick ${name}`} title={at?.mine ? "Take back your pick" : "Pick it for the team to see"} onClick={() => void change(() => pickPage(x.id, p.id, !at?.mine))}>{n || ""}</Button>}
+                          {p.mine && !readOnly && <IconButton icon="x" size={12} label={`Remove ${name} for everyone`} title="Remove for everyone" onClick={() => void change(() => removeTeamGroupPage(x.id, p.id))} />}
+                          {!p.mine && !readOnly && x.pages.some((q) => q.mine) && <span class="tg-gap" aria-hidden="true" />}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  <p class="muted">{here ? "Pages teammates add come to your group as sleeping tabs. Pages you open in it stay yours until you share them. A star shows the team your pick." : x.pages.length ? "Opening the group adds these as sleeping tabs, and nobody is told. A star shows the team your pick." : "Nobody has a page in this group now."}</p>
+                  {!readOnly && (more || x.mine) && (
+                    <div class="tg-acts">
+                      {more && <Button size="sm" kind="ghost" icon="plus" onClick={() => askTeamGroup(x.id)}>{more}</Button>}
+                      {x.mine && <Button size="sm" kind="ghost" onClick={() => setStopping(x)}>Stop sharing…</Button>}
+                    </div>
+                  )}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {stopping && <StopDialog row={stopping} onClose={() => setStopping(null)} onStop={() => { const { id } = stopping; setStopping(null); void change(() => stopTeamGroup(id)); }} />}
+    </section>
+  );
+}
+
+function StopDialog({ row, onClose, onStop }: { row: TeamGroupRow; onClose(): void; onStop(): void }) {
+  useOcclusion(true, "team-group-stop");
+  return (
+    <Dialog alert title={`Stop sharing “${row.name}”?`} width={380} onClose={onClose}
+      footer={<><Button onClick={onClose}>Keep sharing</Button><Button kind="danger" onClick={onStop}>Stop sharing</Button></>}>
+      <p>{`${row.pages.length ? `The group and its ${count(row.pages.length)} leave the team’s list.` : "The group leaves the team’s list."} Everyone keeps the tabs they have open.`}</p>
+    </Dialog>
+  );
+}

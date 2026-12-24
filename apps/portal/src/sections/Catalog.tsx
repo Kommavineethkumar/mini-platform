@@ -1,8 +1,8 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Chip, ChipGroup, Dialog, Field, FilePicker, ListRow, Pill, Section, Segmented, Select, Sheet, Table, TextArea, Tile, Who, ago, textPx } from "@mini/kit";
+import { Button, Dialog, Field, FilePicker, LinkButton, ListRow, Pill, Section, Segmented, Select, Sheet, Table, TextArea, Tile, Who, ago } from "@mini/kit";
 import * as api from "../portal";
 import { mini, publishPackage, toPortalError, type PortalError, type PublishResult, uploadPackage } from "../host";
-import { Async, EmptyState, ErrorState, Note, Page, SearchBox, StatusPill, confirmDialog, toast, useResource, useWidth, PageHead } from "../kitx";
+import { Async, EmptyState, ErrorState, Note, Page, SearchBox, StatusPill, confirmDialog, toast, useResource, useWidth, PageHead, QuietSelect } from "../kitx";
 import { can, mayTry } from "../perms";
 import { useSession } from "../session";
 import { Fold } from "../fold";
@@ -18,12 +18,14 @@ import type { Listing, Template, TemplateItem } from "../types";
 import { TableRows } from "../moves";
 
 type Tab = "listings" | "review" | "templates" | "rollouts";
-/** The status chips over "All apps", in the words the status pills use. */
+/** The statuses over "All apps", in the words the status pills use. */
 export const LISTING_STATUSES = [
   { value: "", label: "All" }, { value: "pending", label: "Pending" }, { value: "approved", label: "Approved" }, { value: "rejected", label: "Sent back" },
   { value: "blocked", label: "Blocked" }, { value: "withdrawn", label: "Withdrawn" },
 ] as const;
 type StatusFilter = (typeof LISTING_STATUSES)[number]["value"];
+/** A status as the sentence over the list says it. */
+const statusWords = (v: StatusFilter): string => ({ "": "With any status", pending: "Waiting for review", approved: "Approved", rejected: "Sent back", blocked: "Blocked", withdrawn: "Withdrawn" })[v];
 
 export function Catalog() {
   const s = useSession();
@@ -102,19 +104,27 @@ function ListingTable({ rows, onOpen, bundle }: { rows: Listing[]; onOpen: (l: L
 function Listings({ changes, onOpen }: { changes: number; onOpen: (l: Listing) => void }) {
   const s = useSession();
   const org = bare(s.org.id);
-  const [status, setStatus] = useState<StatusFilter>("");
+  // A figure on Overview opens the apps it counted.
+  const [status, setStatus] = useState<StatusFilter>(() => LISTING_STATUSES.find((x) => x.value === s.nav.params.status)?.value ?? "");
   const [q, setQ] = useState("");
   const bundle = useResource(() => api.catalogBundle(), [org]);
   const last = s.isOperator ? importSummary(bundle.data?.lastImport ?? null) : null;
   const imported = Object.keys(bundle.data?.origins ?? {}).length;
-  // One read answers every chip, so switching between them waits for nothing.
+  // One read answers every choice, so switching between them waits for nothing.
   const read = useResource(async () => ({ org, rows: await api.orgListings(org) }), [org, changes]);
   const res = { ...read, data: read.data?.org === org ? read.data.rows : undefined, set: (rows: Listing[]) => read.set({ org, rows }) };
   const nameOf = s.nameOf;
   const found = useMemo(() => matchListings(res.data ?? [], q, nameOf), [res.data, q, nameOf]);
-  const count = (value: StatusFilter) => value ? found.filter((l) => l.status === value).length : found.length;
-  const chips = LISTING_STATUSES.map((c) => ({ ...c, n: count(c.value) })).filter((c) => !c.value || c.n > 0 || c.value === status);
-  const rows = status ? found.filter((l) => l.status === status) : found;
+  const [place, setPlace] = useState("");
+  const placeOf = (l: Listing) => `${l.scopeKind} ${l.scopeKind === "org" ? "" : bare(l.scopeId)}`;
+  const places = [{ value: "", label: "Anyone" }, ...[...new Map((res.data ?? []).map((l) => [placeOf(l), scopeLabel(s, l.scopeKind, l.scopeId)]))].map(([value, label]) => ({ value, label: label === "Organisation" ? `Everyone in ${s.org.name}` : label.replace(/^(Workspace|Project) · /, "") })).sort((a, b) => a.label.localeCompare(b.label))];
+  const here = place ? found.filter((l) => placeOf(l) === place) : found;
+  const narrowed = status !== "" || place !== "";
+  const count = (value: StatusFilter) => value ? here.filter((l) => l.status === value).length : here.length;
+  const statuses = LISTING_STATUSES.map((c) => ({ ...c, n: count(c.value) })).filter((c) => !c.value || c.n > 0 || c.value === status);
+  // The other choice never takes this one off the page.
+  const pickStatus = status !== "" || new Set((res.data ?? []).map((l) => l.status)).size > 1;
+  const rows = status ? here.filter((l) => l.status === status) : here;
   const all = res.data?.length ?? 0;
   return (
     <>
@@ -122,15 +132,18 @@ function Listings({ changes, onOpen }: { changes: number; onOpen: (l: Listing) =
       {!last && imported > 0 && <Note>{plural(imported, "app version")} in this catalog came from a signed bundle.</Note>}
       <search class="portal-toolbar">
         <SearchBox value={q} onInput={setQ} placeholder="Find an app or requester" page />
-        {/* One status is no choice: every row already says it. */}
-        {(chips.length > 2 || status !== "") && <ChipGroup label="Status">
-          {chips.map((c) => <Chip key={c.value} pressed={status === c.value} count={c.n} onClick={() => setStatus(c.value)}>{c.label}</Chip>)}
-        </ChipGroup>}
       </search>
+      {/* One status, or one place, is no choice: every row already says it. */}
+      {(pickStatus || places.length > 2 || narrowed) && <div class="portal-sentence-line"><fieldset class="portal-sentence" aria-label="Which apps">
+        {pickStatus && <QuietSelect<StatusFilter> label="Status" value={status} set={status !== ""} words={(_, v) => `${statusWords(v)}${places.length > 2 || place ? "," : ""}`}
+          options={statuses.map((c) => ({ value: c.value, label: `${c.label} (${c.n})` }))} onChange={setStatus} />}
+        {(places.length > 2 || place !== "") && <QuietSelect label="For" value={place} set={place !== ""} words={(name, v) => (v ? `for ${name || "a place that is gone"}` : "for anyone")} options={places} onChange={setPlace} />}
+        {narrowed && <LinkButton tone="muted" onClick={() => { setStatus(""); setPlace(""); }}>Clear</LinkButton>}
+      </fieldset></div>}
       <Async res={res} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="box" title="No listings yet" sub="Publish an app, or approve what members request, and it shows up here." />}>
         {() => rows.length === 0
-          ? <EmptyState icon="search" title="No listings match" sub={q.trim() ? "Try an app name, a version or who asked for it." : "No listing has this status any more."}
-              action={<Button onClick={() => { setQ(""); setStatus(""); }}>Show all apps</Button>} />
+          ? <EmptyState icon="search" title="No listings match" sub={q.trim() ? "Try an app name, a version or who asked for it." : "No app fits both choices above."}
+              action={<Button onClick={() => { setQ(""); setStatus(""); setPlace(""); }}>Show all apps</Button>} />
           : <>
             {q.trim() !== "" && <p class="muted" role="status" style={{ margin: "0 0 var(--sp-2)", fontSize: "var(--fs-sm)" }}><span class="num">{rows.length}</span> of {plural(all, "listing")}</p>}
             <ListingTable rows={rows} onOpen={onOpen} bundle={bundle.data} />
@@ -309,14 +322,14 @@ function ScopedReviewSheet({ listing, onClose, onDecided, account }: ReviewSheet
       </Fold>
 
       {pending && canRequire && <Select label="Make it" disabled={busy} value={availability} options={[{ value: "available", label: "Suggested (members choose)" }, { value: "required", label: "Required (installed for everyone it covers)" }]} onChange={chooseAvailability} />}
-      {!pending && <div class="muted" style={{ fontSize: textPx(12.5) }}>Members get it as: {listing.availability === "required" ? "required (installed for everyone it covers)" : "suggested (members choose)"}.</div>}
+      {!pending && <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>Members get it as: {listing.availability === "required" ? "required (installed for everyone it covers)" : "suggested (members choose)"}.</div>}
       {pending && <div onCompositionStart={() => composeNote(true)} onCompositionEnd={e => {
         if (e.target instanceof HTMLTextAreaElement) changeNote(e.target.value);
         composeNote(false);
       }}>
         <TextArea label="Note to the requester (optional)" disabled={busy} rows={2} value={note} onInput={changeNote} placeholder="Why you decided this" />
       </div>}
-      {!pending && <div class="muted" style={{ fontSize: textPx(12.5) }}>{listing.status === "approved" ? "Approved" : listing.status === "rejected" ? "Sent back" : listing.status === "blocked" ? "Blocked" : "Withdrawn"}{listing.decidedBy ? ` by ${listing.decidedByName ?? s.nameOf(listing.decidedBy)}` : ""}{listing.decidedAt ? ` · ${fmtDate(listing.decidedAt)}` : ""}{listing.note ? ` — “${listing.note}”` : ""}</div>}
+      {!pending && <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>{listing.status === "approved" ? "Approved" : listing.status === "rejected" ? "Sent back" : listing.status === "blocked" ? "Blocked" : "Withdrawn"}{listing.decidedBy ? ` by ${listing.decidedByName ?? s.nameOf(listing.decidedBy)}` : ""}{listing.decidedAt ? ` · ${fmtDate(listing.decidedAt)}` : ""}{listing.note ? ` — “${listing.note}”` : ""}</div>}
     </Sheet>
   );
 }
@@ -434,9 +447,9 @@ function PublishDialog({ onClose, onDone }: { onClose: () => void; onDone: () =>
         {(kind === "workspace" || kind === "project") && <Select label={kind === "workspace" ? "Workspace" : "Project"} value={target} disabled={locked} onChange={(target) => changeAudience({ target })} options={[{ value: "", label: targets.length ? "Choose…" : "None available" }, ...targets.map((t) => ({ value: t.id, label: duplicates.has(t.name) ? `${t.name} · ${t.path}` : t.name }))]} />}
       </div>
       {canRequire && <Select label="Make it" value={availability} disabled={locked} onChange={(availability) => changeAudience({ availability })} options={[{ value: "available", label: "Suggested (members choose)" }, { value: "required", label: "Required (installed for everyone)" }]} />}
-      <Note>{kind === "user" ? "Private listings are available to you straight away." : "Project, workspace and organisation listings wait for an approver unless you are allowed to approve that scope yourself."}</Note>
+      <Note>{kind === "user" ? "Private listings are available to you straight away." : "Project, workspace and organisation listings wait for an approver unless you may approve them there yourself."}</Note>
       {unconfirmed && <div role="status">Portal did not confirm this publication. {kind === "user" ? "Look for this version in Mini Library before uploading again." : "Open Requests to check before uploading again."} Nothing was resent.</div>}
-      {err && <div role="alert" style={{ fontSize: textPx(12.5), color: "var(--danger-ink)" }}>{err}</div>}
+      {err && <div role="alert" style={{ fontSize: "var(--pt-fs-sm)", color: "var(--danger-ink)" }}>{err}</div>}
     </Dialog>
   );
 }
@@ -465,7 +478,7 @@ function Templates() {
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
       <div style={{ display: "flex", gap: "var(--sp-3)", alignItems: "flex-end", flexWrap: "wrap" }}>
         <Select label="Template for" width={260} value={target} options={targets} onChange={next => { selectedTarget.current = next; setOpened(undefined); setTarget(next); }} />
-        <div class="muted" style={{ fontSize: textPx(12.5), flex: 1, minWidth: 220 }}>Choose the required and suggested apps for people joining an organisation or workspace. A template does not confirm which apps a teammate can receive or has installed.</div>
+        <div class="muted" style={{ fontSize: "var(--pt-fs-sm)", flex: 1, minWidth: 220 }}>Choose the required and suggested apps for people joining an organisation or workspace. A template does not confirm which apps a teammate can receive or has installed.</div>
       </div>
       <Async res={tpls} rows={3}>
         {() => <Async res={cat} rows={1}>{(items) => <TemplateEditor target={target} targetName={targetName} existing={existing} catalog={items.map((c) => ({ id: c.packageId, name: c.name }))} onSaved={tpls.reload} onCreated={id => setOpened({ target, id })} />}</Async>}
@@ -733,7 +746,7 @@ function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog,
           }}>Keep my draft against this revision</Button>
           : <Note>This is not the same reviewed template. Reopen this target to edit the current template.</Note>}
       </Section>}
-      {items.length === 0 ? <div class="muted" style={{ fontSize: textPx(12.5) }}>{existing ? "This template has no apps." : "No template yet. Add apps below and save to create one."}</div> : (
+      {items.length === 0 ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>{existing ? "This template has no apps." : "No template yet. Add apps below and save to create one."}</div> : (
         <TableRows keys={items.map((i) => i.packageId)}><Table label="Apps in this template" rows={items} columns={[
           { key: "app", title: "App", render: (i) => <span style={{ display: "inline-flex", gap: "var(--sp-2)", alignItems: "center" }}>
             <Tile icon="box" size={24} />
@@ -783,7 +796,7 @@ function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog,
             undefined, () => setCleanItems(items), onWriteError);
         }}>Save template</Button>
       </div>
-      {existing && revision === undefined && <Note>This Portal does not expose a review revision for this template. Existing templates cannot be saved or deleted safely.</Note>}
+      {existing && revision === undefined && <Note>Your organisation’s server is too old to say if someone else changed this template, so it cannot be saved or deleted here.</Note>}
     </div>
   );
 }
