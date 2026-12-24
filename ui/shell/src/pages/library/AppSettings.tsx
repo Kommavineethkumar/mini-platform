@@ -559,6 +559,11 @@ export function SettingField({ def, value, error, first, typed, marked, onChange
       </div>
     );
   }
+  if (isJsonDef(def)) {
+    // The lab is off: the setting is named, so nothing seems to be missing, but there is no box that could save text over it.
+    return <SettingRow first={first} title={title} sub={def.description} control={
+      <span class="muted" data-testid="json-lab-off">To change this, turn on “JSON and number ranges in app settings” in Settings › Labs.</span>} />;
+  }
   const range = typed ? rangeHint(def) : undefined;
   if (def.type === "boolean") {
     return <SettingRow first={first} title={title} sub={def.description} control={<Toggle label={def.title} on={Boolean(value)} onChange={onChange} />} />;

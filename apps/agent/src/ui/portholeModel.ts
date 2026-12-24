@@ -1,9 +1,7 @@
-// Labs: Porthole (app setting `labsPorthole`, off by default; Settings › Labs). After a reference Vinny shared of an agent's
-// background task shown in chat: one card per run with the plan as a checklist that fills in as steps finish, the step
-// it is on, a small window onto the page or app it is acting in, a short status line, collapse, and a Stop that halts it.
-// This file is the pure part: what the card says, read from the run the Agent already keeps. Nothing here acts: the card's
-// Stop calls the same stop as the composer's, and the live picture only reads the run's own Browser tab (Porthole.tsx).
-import type { Run, Step, TodoItem } from "../core/types";
+// The live preview of where a run is working (Porthole.tsx; Labs › Porthole follows it through every app). After a
+// reference Vinny shared of an agent's background task shown in chat. This file is the pure part: what the card says,
+// read from the run the Agent already keeps. Nothing here acts, and the live picture only reads the run's own Browser tab.
+import type { Run, Step } from "../core/types";
 import { imageFromOutput } from "./images";
 import { stepName } from "./shadesModel";
 
@@ -36,42 +34,6 @@ export const PHASE_DOT: Record<Phase, { label: string; tone: "live" | "wait" | "
   failed: { label: "Ended with an error", tone: "bad" },
 };
 
-/** One line of the checklist the card shows. */
-export interface PlanLine { key: string; text: string; state: "done" | "now" | "next" | "blocked"; note?: string }
-
-const TODO_STATE: Record<TodoItem["status"], PlanLine["state"]> = { done: "done", in_progress: "now", pending: "next", blocked: "blocked" };
-
-/**
- * The plan as the card lists it: the checklist the model keeps when it keeps one; otherwise the steps it has taken, the
- * newest few, so a run without a checklist still shows its path. An ended run has no step "now".
- */
-export function planLines(run: Run, max = 6): { lines: PlanLine[]; fromSteps: boolean; hidden: number } {
-  const live = isLive(phaseOf(run));
-  const todo = run.todo ?? [];
-  if (todo.length) {
-    const lines = todo.map((t, i): PlanLine => {
-      const state = TODO_STATE[t.status] ?? "next";
-      return { key: t.id ?? `t${i}`, text: t.text, state: !live && state === "now" ? "next" : state, ...(t.status === "blocked" && t.blockedReason ? { note: t.blockedReason } : {}) };
-    });
-    return { lines, fromSteps: false, hidden: 0 };
-  }
-  const steps = (run.steps ?? []).filter((s) => s.kind !== "model");
-  const shown = steps.slice(-max);
-  const lines = shown.map((s): PlanLine => ({
-    key: s.id,
-    text: stepName(s),
-    state: s.status === "running" || s.status === "waiting" ? (live ? "now" : "next") : s.status === "denied" || s.status === "error" ? "blocked" : "done",
-    ...(s.status === "denied" ? { note: "Not allowed" } : s.status === "error" && s.error ? { note: s.error.slice(0, 120) } : {}),
-  }));
-  return { lines, fromSteps: true, hidden: steps.length - shown.length };
-}
-
-/** How far along the plan is: for the ring in the card's head. `total` 0 means there is no plan to count. */
-export function progressOf(run: Run): { done: number; total: number } {
-  const todo = run.todo ?? [];
-  return { done: todo.filter((t) => t.status === "done").length, total: todo.length };
-}
-
 /** The step the card says it is on: the one running or waiting, else the checklist's current item. */
 export function currentStep(run: Run): string | undefined {
   const steps = run.steps ?? [];
@@ -92,12 +54,13 @@ export function statusLine(run: Run): string {
     return n === 0 ? "Done" : `Done in ${n} step${n === 1 ? "" : "s"}`;
   }
   if (p === "stopped") return "You stopped it";
+  if (run.status === "interrupted") return "Interrupted";
   if (p === "failed") return run.error ? `Ended: ${run.error.replace(/\s+/g, " ").slice(0, 80)}` : "Ended with an error";
   if (run.takenOver) return "You have the tab; it waits until you hand it back";
   if (run.pause) return "Paused at its token budget";
   if (run.paused) return "Paused";
   const waiting = [...steps].reverse().find((s) => s.status === "waiting");
-  if (waiting) return waiting.virtual === "ask" ? "Asking you something" : `Waiting for you to allow ${stepName(waiting).replace(/^./, (x) => x.toLowerCase())}`;
+  if (waiting) return waiting.virtual === "ask" ? "Asking you something" : `Asking to ${stepName(waiting).replace(/^./, (x) => x.toLowerCase())}`;
   const going = [...steps].reverse().find((s) => s.status === "running" && s.kind !== "model");
   if (going?.virtual === "delegate") {
     // Crew: a split across sub-agents says how many are at work, as the crew card in the thread does.
@@ -159,7 +122,8 @@ export function placeOf(run: Run): Place | undefined {
     const s = steps[i];
     if (s?.kind !== "tool" || !s.action) continue;
     const app = s.action.split(".")[0];
-    if (!app) continue;
+    // The Agent's own actions (its memory, its chats) are not a place it went to.
+    if (!app || app === "agent") continue;
     if (app !== "browser") return { app, label: appName(app), icon: APP_ICON[app] ?? "box", stepId: s.id };
     // The Browser: the address and title the step reported, else the one it was asked to open. Earlier browser steps fill
     // in what this one did not say (a click reports no address; the page is the one opened before it).
@@ -187,7 +151,7 @@ export interface WakeStop { key: string; label: string; icon: string; stepIds: s
 function stopOf(s: Step, lastHost: string | undefined): { label: string; icon: string } | undefined {
   if (s.kind !== "tool" || !s.action) return undefined;
   const app = s.action.split(".")[0];
-  if (!app) return undefined;
+  if (!app || app === "agent") return undefined;
   if (app !== "browser") return { label: appName(app), icon: APP_ICON[app] ?? "box" };
   const out = asRecord(s.output);
   const host = hostOf(str(out?.url) ?? (s.action.startsWith("browser.navigate") ? str(asRecord(s.input)?.url) : undefined)) ?? lastHost;
@@ -233,6 +197,17 @@ export function picturesOf(run: Run, max = 6): { src: string; stepId: string }[]
     if (img) out.push({ src: `data:${img.mediaType};base64,${img.data}`, stepId: s.id });
   }
   return out.slice(-max);
+}
+
+/** How far above the thread's foot (in px) the card must reach before it counts as in view. */
+export const FLOAT_EDGE = 32;
+/** The floating copy's width beside the column, and the least that is worth it. */
+const FLOAT_WIDTH = 240, FLOAT_LEAST = 176, FLOAT_MARGIN = 20;
+
+/** The floating copy's width in the empty space beside the column (`room` px), or 0 when it has to be a pill over the foot. */
+export function floatRoom(room: number): number {
+  const w = Math.min(FLOAT_WIDTH, room - FLOAT_MARGIN * 2);
+  return w >= FLOAT_LEAST ? w : 0;
 }
 
 /** How long to wait between two live pictures of the same run. */

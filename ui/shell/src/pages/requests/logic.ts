@@ -246,7 +246,7 @@ function cardRows(card: unknown): [string, string][] {
   return ([["Where", said("where")], ["Undo", said("undo")], ["Cost", said("cost")]] as [string, string][]).filter(([, v]) => v);
 }
 
-const TITLE: Record<string, string> = { taskTitle: "Task", input: "Input", args: "Arguments", constraints: "Limits asked for", item: "Item", sideEffect: "Effect", site: "Site", host: "Site", domain: "Site", field: "Field", fields: "Fields", name: "Name", kind: "Kind", reason: "Why", path: "Path", url: "Address", command: "Command", capabilities: "Capabilities", newCapabilities: "New permissions", usedBy: "Used by", loggedTo: "Logged to" };
+const TITLE: Record<string, string> = { taskTitle: "Task", actionTitle: "Action", appName: "App", input: "Input", args: "Arguments", constraints: "Limits asked for", item: "Item", sideEffect: "Effect", site: "Site", host: "Site", domain: "Site", field: "Field", fields: "Fields", name: "Name", kind: "Kind", reason: "Why", path: "Path", url: "Address", command: "Command", capabilities: "Capabilities", newCapabilities: "New permissions", usedBy: "Used by", loggedTo: "Logged to" };
 const TEXT_KEYS = ["explanation", "description", "message", "text", "why"];
 const SECRET = /pass(word)?|secret|token|api[-_]?key|otp|totp/i;
 const SKIP = new Set(["checks", ...TEXT_KEYS]);
@@ -267,6 +267,14 @@ export function scalar(v: unknown, depth = 0): string {
   return String(v);
 }
 
+/** Rows Mini keeps for its own books (ids, the card it draws the request from): true, but no help in deciding. */
+const TECHNICAL = new Set(["card", "context", "bind", "invocation", "whereKind", "kinFrom", "runId"]);
+const TECHNICAL_LABELS = new Set([...TECHNICAL].flatMap((k) => [label(k), `${label("input")} · ${label(k)}`]));
+/** The rows a person decides by, and the ones that wait under Technical details. Nothing is left out. */
+export function splitDetailRows(rows: DetailView["rows"]): { plain: DetailView["rows"]; technical: DetailView["rows"] } {
+  return { plain: rows.filter(([k]) => !TECHNICAL_LABELS.has(k)), technical: rows.filter(([k]) => TECHNICAL_LABELS.has(k)) };
+}
+
 /** Render a request's free-form `detail` as a sentence, key/value rows and checks. Secret-looking fields are never shown. */
 export function detailView(detail: unknown): DetailView {
   const out: DetailView = { rows: [], checks: [] };
@@ -284,7 +292,7 @@ export function detailView(detail: unknown): DetailView {
   const tech: [string, string][] = [];
   const connect = plainObject(d.card) && d.card.kind === "connect";
   for (const [k, v] of Object.entries(d)) {
-    if (k === "card" && plainObject(v)) { out.rows.unshift(...cardRows(v)); continue; }
+    if (k === "card" && plainObject(v)) { out.rows.unshift(...cardRows(v)); out.rows.push([label(k), scalar(v)]); continue; } // its words first; the card itself waits under Technical details
     if (typeof v === "string" && (MADE_ID.test(v) || (connect && k === "kind"))) { tech.push([label(k), v]); continue; }
     if (connect && k === "name") continue; // the heading and the chain already name it
     if (SKIP.has(k) || v === null || v === undefined || v === "") continue;

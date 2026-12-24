@@ -204,7 +204,7 @@ describe("milestones", () => {
     await mount();
     expect(titles()).toHaveLength(7);
     const sel = byLabel("Filter by milestone", host) as HTMLSelectElement;
-    expect([...sel.options].map((o) => o.textContent)).toEqual(["All milestones", "No milestone", "Release 1.4 · 1/3", "Docs push · 0/0"]);
+    expect([...sel.options].map((o) => o.textContent)).toEqual(["All milestones", "No milestone", "Release 1.4 · 1/3", "Docs push"]);
 
     await choose(sel, "ms1");
     expect(titles()).toEqual(["Write docs", "Ship build", "Polish copy"]);
@@ -594,7 +594,7 @@ describe("milestones", () => {
     await mount();
     await openTask("a4");
     const sel = document.getElementById("ts-ms") as HTMLSelectElement;
-    expect([...sel.options].map((o) => o.textContent)).toEqual(["No milestone", "Release 1.4 · 1/3", "Docs push · 0/0"]);
+    expect([...sel.options].map((o) => o.textContent)).toEqual(["No milestone", "Release 1.4 · 1/3", "Docs push"]);
     await choose(sel, "ms1");
     await click(button("Save", must(sheet(), "sheet()")));
     expect(must(sent("PATCH", /^tasks\/a4$/)[0], "sent(\"PATCH\", /^tasks\\/a4$/)[0]").body).toMatchObject({ milestoneId: "ms1" });

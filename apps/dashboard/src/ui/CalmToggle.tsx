@@ -19,9 +19,10 @@ export function CalmToggle({ store }: { store: Store }) {
   const [on, setOn] = useState<boolean | null>(null); // null until the record is read
   const [line, setLine] = useState("");
   const [flip, setFlip] = useState<((v: boolean) => void) | null>(null);
+  void store.doc.value; // subscribe: another workspace comes with another layout, and has a record of its own
+  const ws = store.docWorkspace;
 
   useEffect(() => {
-    const ws = store.docWorkspace;
     let gone = false, stop = () => {};
     void Promise.resolve().then(() => store.kv.get(CALM_KEY, ws)).then(parseCalm, () => parseCalm(null)).then((r) => {
       if (gone) return;
@@ -29,8 +30,8 @@ export function CalmToggle({ store }: { store: Store }) {
       setFlip(() => watch.flip);
       stop = watch.stop;
     });
-    return () => { gone = true; stop(); };
-  }, [store]);
+    return () => { gone = true; stop(); setOn(null); };
+  }, [store, ws]);
 
   if (on === null || !flip || store.editing.value) return null;
   return (

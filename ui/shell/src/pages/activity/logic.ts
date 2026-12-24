@@ -24,6 +24,16 @@ export function heatDays(days: Stats["days"]): number[] {
   return [...Array<number>(pad).fill(0), ...sorted.map((d) => d.count)];
 }
 
+/** What each cell of `heatDays` says when pointed at: "Thu, 24 Dec 2026: 25 actions". The cells that only fill the first week say nothing. */
+export function heatTitles(days: Stats["days"]): string[] {
+  if (!days.length) return [];
+  const sorted = [...days].sort((a, b) => a.date.localeCompare(b.date));
+  // A calendar day, not a moment: written in UTC, so no time zone moves it to the day before.
+  const day = new Intl.DateTimeFormat([], { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  const words = (d: Stats["days"][number]) => `${day.format(new Date(`${d.date}T00:00:00Z`))}: ${d.count === 0 ? "no actions" : d.count === 1 ? "1 action" : `${d.count.toLocaleString()} actions`}`;
+  return [...Array<string>(weekdayIndex(sorted[0]!.date)).fill(""), ...sorted.map(words)];
+}
+
 /** "Tuesday" when Tuesdays carry the most actions (weekdays only, as in A5). */
 export function busiestWeekday(days: Stats["days"]): string | undefined {
   const sums = Array<number>(7).fill(0);
@@ -220,6 +230,30 @@ export function eventSummaryShown(e: Pick<ActivityEvent, "kind" | "summary">): s
   return summaryShown(typeof e.summary === "string" ? e.summary : "");
 }
 
+/** The name the host starts a line with (mini-contract `Actor::label`): the app's or run's id, "You", or the agent's own name. */
+function lineActor(actor: ActivityEvent["actor"]): string {
+  switch (actor.kind) {
+    case "user": return "You";
+    case "app": return actor.appId;
+    case "agent": return `Agent (${actor.runId})`;
+    case "external": return actor.name;
+    case "system": return "Mini";
+  }
+}
+
+/**
+ * What happened, without who did it: the list's What column and the sheet's heading stand beside a Who, so a line the host wrote
+ * as "You: Create a note" or "dev.mini.notes used files.read" reads "Create a note" and "Used files.read" there. Any other line
+ * is shown as it is. The search and the export keep the whole line.
+ */
+export function eventWhatShown(e: Pick<ActivityEvent, "kind" | "summary" | "actor">): string {
+  const line = typeof e.summary === "string" ? e.summary : "";
+  const who = lineActor(e.actor);
+  if (who && line.startsWith(`${who}: `) && line.length > who.length + 2) return summaryShown(line.slice(who.length + 2));
+  if (who && line.startsWith(`${who} used `)) return summaryShown(`U${line.slice(who.length + 2)}`);
+  return eventSummaryShown(e);
+}
+
 /**
  * Round two hundred and sixty-six: the sheet's Detail as it shows it, the log's detail with secrets hidden (`redactSecrets`)
  * and each card or routing number in a value masked (../../state/trustModel.ts `detailMasked`, as the Requests page's and the
@@ -254,8 +288,7 @@ export const callLineShown = (line: string): string => numbersMasked(line);
  */
 export function eventLine(e: Pick<ActivityEvent, "kind" | "summary" | "actor">, apps: AppNames, workspaceName: (id: string) => string | undefined = () => undefined): string {
   if (e.kind === "retention.sweep") return "Cleared old records";
-  let s = eventSummaryShown(e);
-  if (e.actor.kind === "app" && s.startsWith(`${e.actor.appId}: `)) s = s.slice(e.actor.appId.length + 2);
+  let s = eventWhatShown(e);
   s = s.replace(/ \((user|workspace:([^\s)]+))\)$/, (_m, scope: string, ws: string | undefined) => (scope === "user" ? "" : ` for ${(ws && workspaceName(ws)) || "one workspace"}`));
   return s.replace(/\b(?:[a-z][a-z0-9-]*\.){2,}[a-z][a-z0-9-]*\b/g, (id) => apps[id] ?? id);
 }
