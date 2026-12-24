@@ -11,7 +11,6 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 
 const req = createRequire(import.meta.url);
 const esbuild = createRequire(req.resolve("vite/package.json"))("esbuild");
-const kitRequire = createRequire(new URL("../ui/kit/package.json", import.meta.url));
 
 const SHARED_FONT_RE = /(?:\.\/)?fonts\/(GoogleSans(?:Code)?-Variable-Latin\.woff2)/g;
 const KIT_BASE_CSS_RE = /\/(?:ui\/kit|@mini\/kit)\/src\/(?:tokens|tactile|keyboard|flow|linux)\.css$/;
@@ -305,7 +304,7 @@ const appUiOptions = (outdir, plugins) => ({
 // ---------------------------------------------------------------- a common runtime for a group of apps
 //
 // Most of a small app's package is the parts of the kit, the SDK and Preact it uses. Apps that name the same group in
-// their package.json (`"mini": { "runtime": "everyday" }`) get those parts as files of their own: one build of what the
+// their package.json (`"mini": { "runtime": "everyday" }`, or `"tools"` for the larger apps) get those parts as files of their own: one build of what the
 // group's apps use between them, byte for byte the same in each package. Every package still carries its own copy and
 // runs alone; the Mini binary, which embeds a file that several packages share once, carries one (crates/mini-assets).
 
@@ -320,8 +319,6 @@ const runtimeOf = (appDir) => JSON.parse(readFileSync(join(appDir, "package.json
 export function runtimeNames(appDirs) {
   const names = Object.fromEntries(RUNTIME_MODULES.map((m) => [m, new Set()]));
   for (const name of ["jsx", "jsxs", "Fragment"]) names["preact/jsx-runtime"].add(name); // the JSX transform's own imports
-  // A library an app uses (preact/compat) may ask for any name of Preact's: all of it is small, so all of it is there.
-  for (const m of ["preact", "preact/hooks"]) for (const name of Object.keys(kitRequire(m))) names[m].add(name);
   for (const dir of appDirs) {
     const src = join(dir, "src");
     for (const file of readdirSync(src, { recursive: true })) {
@@ -355,6 +352,13 @@ function groupRuntime(appDir) {
 async function buildRuntime(parent, group) {
   const appDirs = readdirSync(parent).sort().map((name) => join(parent, name)).filter((dir) => existsSync(join(dir, "package.json")) && runtimeOf(dir) === group);
   const names = runtimeNames(appDirs);
+  // A type may be imported without saying so; it is no value, so there is none of that name to give. Of Preact, which is small,
+  // everything is there: a library an app uses (preact/compat) may ask for any of it.
+  await Promise.all(RUNTIME_MODULES.slice(0, 4).map(async (m) => {
+    const all = await esbuild.build({ ...appUiOptions(join(parent, ".runtime"), createMiniEsbuildPlugins({ usedSharedKitCss: false })), stdin: { contents: `export * from "${m}";`, resolveDir: appDirs[0], loader: "js" }, write: false });
+    const given = Object.values(all.metafile.outputs).find((o) => o.entryPoint).exports.sort();
+    names[m] = m.startsWith("@") ? names[m].filter((name) => given.includes(name)) : given;
+  }));
   const alias = (m, name) => `m${RUNTIME_MODULES.indexOf(m)}_${name}`;
   const list = (m) => names[m].map((name) => `${name} as ${alias(m, name)}`).join(", ");
   const state = { usedSharedKitCss: false };
