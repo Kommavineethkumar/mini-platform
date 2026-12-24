@@ -391,7 +391,7 @@ function list(lines: string[], start: number, depth: number, key: number): { nod
 
 // ---------------------------------------------------------------- blocks
 
-const badge: JSX.CSSProperties = { fontFamily: "var(--mono)", fontSize: "var(--fs-micro)", letterSpacing: ".04em", textTransform: "uppercase", color: "var(--term-ink)", opacity: 0.75, pointerEvents: "none", userSelect: "none" };
+const badge: JSX.CSSProperties = { fontFamily: "var(--mono)", fontSize: "var(--fs-meta)", color: "var(--term-ink)", opacity: 0.75, pointerEvents: "none", userSelect: "none" };
 
 /** Copies the table beside the pressed button as tab-separated text, as it is on screen now. */
 function copyTable(e: MouseEvent): Promise<boolean> | false {
@@ -447,7 +447,7 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
             {lang && <span class="md-lang" style={badge}>{lang.slice(0, 24)}</span>}
             {!inertNow && <CodeCallOpen code={code} />}
             {closed && !inertNow && <CodeToTerminal code={code} lang={lang} />}
-            <IconSwapButton class="md-copy" icon="copy" activeIcon="check" label={lang ? `Copy ${lang} code` : "Copy code"} activeLabel="Copied" size={13} onClick={() => copyText(code)} />
+            <IconSwapButton class="md-copy" icon="copy" activeIcon="check" label={lang ? `Copy ${lang} code` : "Copy code"} activeLabel="Copied" size={14} onClick={() => copyText(code)} />
           </div>
         </div>,
       );
@@ -497,7 +497,7 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
               </tbody>
             </table>
           </div>
-          <IconSwapButton class="md-table-copy" icon="copy" activeIcon="check" label="Copy table" activeLabel="Copied" size={13} onClick={copyTable} />
+          <IconSwapButton class="md-table-copy" icon="copy" activeIcon="check" label="Copy table" activeLabel="Copied" size={14} onClick={copyTable} />
         </div>,
       );
       continue;

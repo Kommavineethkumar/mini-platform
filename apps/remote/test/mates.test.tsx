@@ -2,7 +2,7 @@
 // "Your team" on the paired phone: the wire both ends share (src/mates.ts) and the card (ui/Mates.tsx).
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MATES_MAX, MATES_STATUS, MATES_TEXT_MAX, hereSays, matesCommand, matesItem, parseMatesDigest, parseMatesWire, type Mate, type MatesDigest, type MatesWire } from "../src/mates";
 import { normalizeSnapshot } from "../src/model";
 import type { RemoteCommandResult } from "../src/protocol";
@@ -72,16 +72,42 @@ describe("the card", () => {
   it("keeps the words when it did not go, and never sends them to somebody of another team", async () => {
     await show(digest({ read: "all" }));
     await press("Write to someone");
-    expect(sent).toEqual([]);
+    await show(digest({ read: "all", last: { cmd: "c1", ok: true, say: "" } }));
     await press("Ben");
     await type("Hi");
     await press("Send");
-    await show(digest({ read: "all", last: { cmd: "c1", ok: false, say: "Not sent. You are offline." } }));
+    await show(digest({ read: "all", last: { cmd: "c2", ok: false, say: "Not sent. You are offline." } }));
     expect([root.querySelector("textarea")?.value, said(), button("Send").disabled]).toEqual(["Hi", "Not sent. You are offline.", false]);
     await show(digest({ place: "p-2", where: "Sales", people: [cy], read: "all" }));
     expect([root.querySelector("textarea"), names()]).toEqual([null, ["Cy"]]);
     await press("Cy");
     expect(root.querySelector("textarea")?.value).toBe("Hi");
+  });
+  it("reads the people again each time it is opened, with those it knows on screen", async () => {
+    await show(digest({ people: [ben, priya, cy], read: "all" }));
+    await press("Write to someone");
+    expect([sent.map((s) => s.press), names(), root.textContent?.includes("Reading who else")]).toEqual([["look"], ["Ben", "Priya", "Cy"], false]);
+    await show(digest({ read: "all", last: { cmd: "c1", ok: true, say: "" } }));
+    expect(names()).toEqual(["Ben", "Priya"]);
+    await press("Close");
+    await press("Write to someone");
+    expect(sent.map((s) => s.cmd)).toEqual(["c1", "c2"]);
+  });
+  it("does not wait for ever for an answer that never comes", async () => {
+    vi.useFakeTimers();
+    try {
+      await show(digest({ read: "all" }));
+      await press("Write to someone");
+      await show(digest({ read: "all", last: { cmd: "c1", ok: true, say: "" } }));
+      await press("Ben");
+      await type("Hi");
+      await press("Send");
+      expect(button("Send").disabled).toBe(true);
+      await act(async () => { vi.advanceTimersByTime(20_000); });
+      expect([said(), root.querySelector("textarea")?.value, button("Send").disabled]).toEqual(["Your computer has not answered yet. Look there before you try again.", "Hi", false]);
+      await show(digest({ read: "all", last: { cmd: "c2", ok: true, say: "Sent to Ben." } }));
+      expect([root.querySelector("textarea"), said()]).toEqual([null, "Sent to Ben."]);
+    } finally { vi.useRealTimers(); }
   });
   it("goes back a step with Escape, and says why a phone may not", async () => {
     answer = { ok: false, status: "denied", error: { code: "forbidden", message: "x" } } as RemoteCommandResult;
@@ -99,12 +125,13 @@ describe("the card", () => {
     const many = Array.from({ length: MATES_MAX }, (_, i): Mate => ({ id: `x-${i}`, name: `Person ${i}`, line: "" }));
     await show(digest({ people: many, read: "part" }));
     await press("Write to someone");
+    await show(digest({ people: many, read: "part", last: { cmd: "c1", ok: true, say: "" } }));
     expect(root.textContent).toContain(`The first ${MATES_MAX} people are listed.`);
     await type("person 41", "input");
     expect(names()).toEqual(["Person 41"]);
     await type("zoe", "input");
     expect(root.textContent).toContain("Nobody here by that name.");
-    await show(digest({ read: "part" }));
+    await show(digest({ read: "part", last: { cmd: "c1", ok: true, say: "" } }));
     expect(root.textContent).toContain("Not everyone could be read.");
   });
   it("cannot be opened while the computer is away", async () => {

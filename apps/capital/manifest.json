@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.capital",
   "name": "Capital",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -38,7 +38,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Read your events from Schedule, finished blocks from Focus and your tasks from Board to suggest an open hour, what to plan, which hours are not here yet and what to write when you close one, share a follow-up to Board when you choose, and put an hour on your schedule, or take it off, when you choose"
+      "reason": "Read your events and working hours from Schedule, finished blocks from Focus and your tasks from Board to suggest an open hour, what to plan, which hours are not here yet and what to write when you close one, share a follow-up to Board when you choose, and put an hour on your schedule, or take it off, when you choose"
     },
     {
       "id": "shell.views",

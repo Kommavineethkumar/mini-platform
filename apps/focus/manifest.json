@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.focus",
   "name": "Focus",
-  "version": "0.21.0",
+  "version": "0.23.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -54,16 +54,20 @@
   "actions": [
     {
       "id": "focus.session.start.v1",
-      "title": "Session Start",
+      "title": "Session start",
       "description": "Manage your private focus blocks.",
       "input": {
         "type": "object",
         "properties": {
           "title": {
-            "type": "string"
+            "type": "string",
+            "title": "What it is for",
+            "description": "The name of the focus block"
           },
           "minutes": {
             "type": "integer",
+            "title": "How many minutes",
+            "description": "How long the block lasts",
             "minimum": 10,
             "maximum": 180
           },
@@ -71,7 +75,9 @@
             "type": "string"
           },
           "category": {
-            "type": "string"
+            "type": "string",
+            "title": "Category",
+            "description": "What it is counted under in Focus"
           },
           "expectedWorkspace": {
             "type": "string"
@@ -102,7 +108,7 @@
     },
     {
       "id": "focus.session.status.v1",
-      "title": "Session Status",
+      "title": "Session status",
       "description": "Manage your private focus blocks.",
       "input": {
         "type": "object",
@@ -121,7 +127,7 @@
     },
     {
       "id": "focus.session.pause.v1",
-      "title": "Session Pause",
+      "title": "Session pause",
       "description": "Manage your private focus blocks.",
       "input": {
         "type": "object",
@@ -148,7 +154,7 @@
     },
     {
       "id": "focus.session.resume.v1",
-      "title": "Session Resume",
+      "title": "Session resume",
       "description": "Manage your private focus blocks.",
       "input": {
         "type": "object",
@@ -175,7 +181,7 @@
     },
     {
       "id": "focus.session.complete.v1",
-      "title": "Session Complete",
+      "title": "Session complete",
       "description": "Manage your private focus blocks.",
       "input": {
         "type": "object",
@@ -202,7 +208,7 @@
     },
     {
       "id": "focus.session.cancel.v1",
-      "title": "Session Cancel",
+      "title": "Session cancel",
       "description": "Manage your private focus blocks.",
       "input": {
         "type": "object",
@@ -329,8 +335,8 @@
     },
     {
       "id": "focus.session.alarm.v1",
-      "title": "Session Alarm",
-      "description": "Scheduled wake-up that completes a focus block whose time has run out. Safe to run more than once.",
+      "title": "Session alarm",
+      "description": "Scheduled wake-up that completes a focus block whose time has run out, or says that a break is over. Safe to run more than once.",
       "input": {
         "type": "object",
         "properties": {
@@ -339,6 +345,9 @@
           },
           "endsAt": {
             "type": "string"
+          },
+          "breakUntil": {
+            "type": "number"
           }
         }
       },
@@ -455,18 +464,21 @@
     },
     {
       "id": "focus.session.digest.v1",
-      "title": "Session Digest",
+      "title": "Session digest",
       "description": "Summary view: totals, focused minutes per day, categories and streak over the last days, built from the same records as focus.digest.list.v1. `text` says it in words, without what a block was about.",
       "input": {
         "type": "object",
         "properties": {
           "days": {
             "type": "integer",
+            "title": "How many days",
+            "description": "How many days back to add up",
             "minimum": 1,
             "maximum": 90
           },
           "asIs": {
             "type": "boolean",
+            "title": "Leave a finished block alone",
             "description": "Only read: a block whose time is up is not ended and counted first."
           },
           "expectedWorkspace": {
@@ -498,7 +510,7 @@
     },
     {
       "id": "focus.digest.list.v1",
-      "title": "Digest List",
+      "title": "Digest list",
       "description": "Per-session records of completed focus blocks (title, category, links, planned and focused minutes, one-line summary), newest first. Cancelled sessions are not included.",
       "input": {
         "type": "object",
@@ -577,7 +589,7 @@
     },
     {
       "id": "focus.presets.list.v1",
-      "title": "Presets List",
+      "title": "Presets list",
       "description": "Manage your private focus blocks.",
       "input": {
         "type": "object",
@@ -596,7 +608,7 @@
     },
     {
       "id": "focus.presets.save.v1",
-      "title": "Presets Save",
+      "title": "Presets save",
       "description": "Manage your private focus blocks.",
       "input": {
         "type": "object",
@@ -631,7 +643,7 @@
     },
     {
       "id": "focus.widget.active.v1",
-      "title": "Widget Active",
+      "title": "Widget active",
       "description": "Manage your private focus blocks.",
       "input": {
         "type": "object",
@@ -732,6 +744,112 @@
       },
       "sideEffect": "local",
       "handler": "worker"
+    },
+    {
+      "id": "focus.widget.lengths.v1",
+      "title": "Lengths a widget can start",
+      "description": "The person's own block lengths, to choose one from for the Focus widget. For other uses, use focus.presets.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "choices": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "choices"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "focus.widget.abouts.v1",
+      "title": "What a widget can start a block for",
+      "description": "What the person's last blocks were for, to choose one from for the Focus widget.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "choices": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "choices"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "focus.break.start.v1",
+      "title": "Take a break",
+      "description": "Starts a break of 1 to 60 minutes (5 when no number is given). Mini shows the time left and says when it is over. Refused while a focus block is on.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "minutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 60
+          },
+          "expectedWorkspace": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "until": {
+            "type": "number",
+            "description": "When it is over, in milliseconds"
+          },
+          "minutes": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "until",
+          "minutes"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "focus.break.end.v1",
+      "title": "End the break",
+      "description": "Ends the break that is on. Does nothing when there is none.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "expectedWorkspace": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ended": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ended"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
     }
   ],
   "launcher": {
@@ -827,7 +945,7 @@
     {
       "id": "active",
       "title": "Focus",
-      "description": "The time left in your focus block, with pause, 5 more minutes and finish. When none is on: start one, and see how long you focused today.",
+      "description": "The time left in your focus block, with pause, 5 more minutes and finish. When none is on: start one, and see how long you focused today. It can start one length, for one thing.",
       "action": "focus.widget.active.v1",
       "sizes": [
         "s",
@@ -874,7 +992,33 @@
         },
         "markdown": "Focus · 12m left"
       },
-      "privacy": "private"
+      "privacy": "private",
+      "options": [
+        {
+          "id": "length",
+          "label": "Length",
+          "kind": "choice",
+          "choices": [
+            {
+              "value": "",
+              "label": "My lengths"
+            }
+          ],
+          "from": "focus.widget.lengths.v1"
+        },
+        {
+          "id": "about",
+          "label": "What it is for",
+          "kind": "choice",
+          "choices": [
+            {
+              "value": "",
+              "label": "Nothing set"
+            }
+          ],
+          "from": "focus.widget.abouts.v1"
+        }
+      ]
     }
   ],
   "settings": [

@@ -6,7 +6,7 @@
 // With a sentence, the draft also keeps the words (`asked`): opened in Mini, Start has them in its box, and Make it builds the app
 // with the person's model. The template draft stays for a copy with no model.
 import { blueprint } from "./blueprints";
-import { readIcon } from "./draw/iconArt";
+import { readIcon } from "@mini/draw";
 import { applyPlan, nsFromName, planFromPrompt, widgetTitlesFor, type Plan } from "./scaffold";
 import { couldNotMake, readSentence } from "./sentenceApp";
 import type { Draft } from "./types";

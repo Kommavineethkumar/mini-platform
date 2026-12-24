@@ -6,6 +6,7 @@ import { BOT_CLEARABLE_FIELDS, type BotField } from "./bot-fields";
 import { clampBotIdentity } from "./bot-limits";
 import { botLastActiveAt, ensureDeadLetter, fenceDeletedBotDeadLetters, noteTriggerFired, recordTriggerIdempotency, settleRetryingDeadLetter, updateBotHealthAfterRun } from "./bot-engine";
 import { botMemoryKey, botStateKey } from "./bot-state";
+import { dropPictures } from "./liveboard/pictures";
 import { ISSUES_KEY, RING_KEY, alertBotKey, bookOf, bookWithoutRuns, ringOf, ringWithoutRuns, runStampKey, type Ring } from "./run-health-records";
 import { HOOK_LOG_KEY, withoutChat } from "./hook-log";
 import type { IssueBook } from "./run-health-issues";
@@ -277,6 +278,9 @@ export const K = {
   tune: (runId: string) => `tune:${runId}`,
   /** Moments of a run that the person can go back to (core/liveboard/moments.ts). */
   moments: (runId: string) => `moments:${runId}`,
+  /** Pictures given on the board that the run has not taken yet: their message ids, and each picture (core/liveboard/pictures.ts). */
+  pictures: (runId: string) => `pictures:${runId}`,
+  picture: (runId: string, id: string) => `picture:${runId}:${id}`,
   /** The composer's unsent text for a chat (DC3: deleted with it). */
   failedSend: (convId: string) => `failed-send:${convId}`,
   outbox: (convId: string) => `send-outbox:${convId}`,
@@ -718,7 +722,7 @@ export function storableConversation(c: Conversation): Conversation {
  */
 function withStoredListFields(c: Conversation, cur: Conversation | undefined): Conversation {
   if (!cur) return c;
-  const out: Conversation = { ...c, pinned: cur.pinned, archived: cur.archived, project: cur.project, projectId: cur.projectId, projectWorkspace: cur.projectWorkspace, memoryOff: cur.memoryOff, canvas: cur.canvas ?? c.canvas };
+  const out: Conversation = { ...c, pinned: cur.pinned, archived: cur.archived, project: cur.project, projectId: cur.projectId, projectWorkspace: cur.projectWorkspace, memoryOff: cur.memoryOff, canvas: cur.canvas ?? c.canvas, planFirst: cur.planFirst ?? c.planFirst };
   if (cur.goalRevision !== c.goalRevision) {
     out.goal = cur.goal;
     out.goalRevision = cur.goalRevision;
@@ -727,6 +731,7 @@ function withStoredListFields(c: Conversation, cur: Conversation | undefined): C
   if (out.projectWorkspace === undefined) delete out.projectWorkspace;
   if (out.memoryOff === undefined) delete out.memoryOff;
   if (out.canvas === undefined) delete out.canvas;
+  if (out.planFirst === undefined) delete out.planFirst;
   if (cur.seenAt !== undefined && cur.seenAt > (c.seenAt ?? 0)) out.seenAt = cur.seenAt;
   if (cur.titleSet) {
     out.title = cur.title;
@@ -736,7 +741,7 @@ function withStoredListFields(c: Conversation, cur: Conversation | undefined): C
   return out;
 }
 
-const LIST_FIELDS = ["pinned", "archived", "project", "projectId", "projectWorkspace", "memoryOff", "canvas", "seenAt", "title", "titleSet", "botScheduleHint", "goal", "goalRevision"] as const satisfies readonly (keyof Conversation)[];
+const LIST_FIELDS = ["pinned", "archived", "project", "projectId", "projectWorkspace", "memoryOff", "canvas", "planFirst", "seenAt", "title", "titleSet", "botScheduleHint", "goal", "goalRevision"] as const satisfies readonly (keyof Conversation)[];
 
 /** Keep a copy someone holds for long (a run's) in step with the list fields its save took from storage. */
 export function adoptListFields(held: Conversation, saved: Conversation): void {
@@ -801,6 +806,7 @@ export function convSummary(c: Conversation): ConversationSummary {
     ...(isUnread(c) ? { unread: true } : {}),
     ...(c.interactionMode && c.interactionMode !== "act" ? { interactionMode: c.interactionMode } : {}),
     ...(c.permission ? { permission: c.permission } : {}),
+    ...(c.planFirst !== undefined ? { planFirst: c.planFirst } : {}),
     ...(c.forkOf ? { forkOf: { conversationId: c.forkOf.conversationId, title: c.forkOf.title } } : {}),
     ...(c.branches?.length ? { branchCount: c.branches.length } : {}),
     ...(c.worktree ? { worktree: { ...c.worktree } } : {}),
@@ -2289,6 +2295,7 @@ export class AgentStore {
       await this.deleteKey(K.ctl(rid));
       await this.deleteKey(K.tune(rid));
       await this.deleteKey(K.moments(rid));
+      await dropPictures(this.kv, rid);
     }
     if ((await this.rawRuns()).some((r) => r.conversationId === id || runs.has(r.id))) {
       await this.updateIndex<RunSummary>(K.runIndex, (list) => list.filter((r) => r.conversationId !== id && !runs.has(r.id)));
@@ -2354,7 +2361,7 @@ export class AgentStore {
         // A run is gone once its record is the permanent run tombstone (a missing record is not proof: a save in flight
         // could still land it untracked) and its flags are gone.
         if (!isRunTombstone(await this.kv.get<unknown>(K.run(rid)))) { left.push(rid); continue; }
-        for (const k of [K.stop(rid), K.ctl(rid), K.tune(rid), K.moments(rid)]) if ((await this.kv.get<unknown>(k)) !== undefined) { left.push(rid); break; }
+        for (const k of [K.stop(rid), K.ctl(rid), K.tune(rid), K.moments(rid), K.pictures(rid)]) if ((await this.kv.get<unknown>(k)) !== undefined) { left.push(rid); break; }
       }
       const index = await this.rawRuns();
       const registry = await this.registeredRuns(id);
@@ -2619,6 +2626,7 @@ export class AgentStore {
           await this.deleteKey(K.ctl(rid));
           await this.deleteKey(K.tune(rid));
           await this.deleteKey(K.moments(rid));
+          await dropPictures(this.kv, rid);
         }
         if ((await this.rawRuns()).some((r) => runs.has(r.id))) await this.updateIndex<RunSummary>(K.runIndex, (list) => list.filter((r) => !runs.has(r.id)));
         await this.unregisterRuns(id, runs);
@@ -2731,7 +2739,7 @@ export class AgentStore {
   }
 
   /** Keep a chat's list fields (pin, archive, name, project, seen) in step with its stored object. */
-  async updateConversation(id: string, patch: Partial<Pick<Conversation, "pinned" | "archived" | "title" | "titleSet" | "project" | "projectId" | "projectWorkspace" | "memoryOff" | "canvas" | "seenAt" | "worktree" | "quietChecks" | BotField>>): Promise<Conversation | undefined> {
+  async updateConversation(id: string, patch: Partial<Pick<Conversation, "pinned" | "archived" | "title" | "titleSet" | "project" | "projectId" | "projectWorkspace" | "memoryOff" | "canvas" | "planFirst" | "seenAt" | "worktree" | "quietChecks" | BotField>>): Promise<Conversation | undefined> {
     return this.serial(K.conv(id), () => this.casConversation(id, (c) => {
       const next: Conversation = { ...c, ...patch };
       if (patch.pinned === false) delete next.pinned;
@@ -3099,6 +3107,7 @@ export class AgentStore {
         await this.kv.delete(K.ctl(old.id));
         await this.kv.delete(K.tune(old.id));
         await this.kv.delete(K.moments(old.id));
+        await dropPictures(this.kv, old.id);
         this.indexed.delete(old.id);
       } catch {
         // Best effort: a record left behind costs space, never correctness.

@@ -5,13 +5,15 @@
 .ic-url.short { display: -webkit-box; max-height: none; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 /* What is being sent, never more than a few lines of it. "Copy instead" stands beside its first line, and the rest runs under it. */
 .ic-sent { position: relative; flex: none; padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--fill); }
+.ic-sent.with-picture { display: flex; align-items: center; gap: var(--sp-3); }
+.ic-picture { flex: none; width: 72px; height: 54px; object-fit: cover; border-radius: var(--r-sm); background: var(--surface-2); }
 .ic-sent-text { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
 .ic-sent-text.with-copy > :first-child { padding-right: 128px; } /* style-ok: the width of "Copy instead" */
 .ic-copy { position: absolute; top: var(--sp-1); right: var(--sp-1); }
 /* An address shown whole can run to many lines and scrolls: it takes the full width, and the button stands under it. */
 .ic-sent-text.with-copy > .ic-url:first-child:not(.short) { padding-right: 0; }
 .ic-sent-text.with-copy:has(> .ic-url:first-child:not(.short)) + .ic-copy { position: static; margin: var(--sp-1) 0 calc(-1 * var(--sp-1)) calc(-1 * var(--sp-2)); }
-.ic-sent-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
+.ic-sent-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-medium); }
 .ic-sent-lines { display: flex; flex-direction: column; gap: var(--sp-05); max-height: calc(24 * var(--dvh)); overflow: hidden; color: var(--ink2); overflow-wrap: anywhere; user-select: text; }
 .ic-line { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
 .ic-line.code { display: block; font-family: var(--mono); font-size: var(--fs-sm); font-feature-settings: var(--mono-features); text-overflow: ellipsis; white-space: pre; }
@@ -44,7 +46,7 @@
 .ic-find.quiet:focus-within + .ic-list .ic-row.sel { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .ic-icon { width: 30px; height: 30px; flex: none; display: inline-flex; align-items: center; justify-content: center; color: var(--ink2); }
 .ic-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.ic-app { font-size: calc(13.5px * var(--text-scale)); font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ic-app { font-size: var(--fs-body); font-weight: var(--fw-medium); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ic-does { font-size: var(--fs-sm); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ic-last { flex: none; font-size: var(--fs-sm); color: var(--muted); }
 /* A row's own key stays out of the way until the row is the one in hand, or the key that goes with it is held. */
@@ -56,6 +58,8 @@
 .ic-row[aria-disabled="true"] :is(.ic-icon, .ic-text, .ic-pick) { opacity: var(--op-disabled); }
 .ic-count { flex: 1; min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
 .ic-foot { flex: none; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-25) 0 0; border-top: 1px solid var(--hair); }
+/* With "Another project…" too there may be more buttons than a phone is wide. */
+.ic-foot.wraps { flex-wrap: wrap; }
 .ic-always { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); cursor: default; }
 .ic-what { color: var(--ink2); }
 

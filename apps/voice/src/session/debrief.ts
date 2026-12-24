@@ -262,7 +262,7 @@ export class DebriefSession {
   editLine(group: "summary" | "questions" | "tasks", id: string, patch: { text?: string; included?: boolean }) { this.edit((d) => editLine(d, group, id, patch)); }
   addLine(group: "summary" | "questions" | "tasks", text: string) { this.edit((d) => addLine(d, group, text, this.nextId)); }
   setAssignee(taskId: string, memberId: string | null) { if (this.s.projectPending) return; this.edit((d) => setTaskAssignee(d, taskId, memberId)); }
-  setTaskFor(taskId: string, name: string) { this.edit((d) => setTaskFor(d, taskId, name)); }
+  setTaskFor(taskId: string, name: string, id?: string) { this.edit((d) => setTaskFor(d, taskId, name, id)); }
   setKeepTranscript(keep: boolean) { this.edit((d) => setKeepTranscript(d, keep)); }
 
   listProjects(): Promise<Project[]> { return this.p.projects(); }

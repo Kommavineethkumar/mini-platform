@@ -1,11 +1,11 @@
 // Pictures ready to send (Labs): the copies, through the same one-by-one job "Pick several files" uses: progress, Stop, one Undo.
 import { runJob, type JobResult, type JobSteps, type JobWatch } from "../pick/job";
-import type { TidyDisk } from "../tidy/run";
+import type { FolderDisk } from "../pick/made";
 import { copyName, freeName, READY_FOLDER } from "./plan";
 import type { Made } from "./make";
 
 export interface ReadyItem { path: string; size: number; make: () => Promise<Pick<Made, "bytes" | "kind">> }
-export interface ReadyDisk extends TidyDisk {
+export interface ReadyDisk extends FolderDisk {
   names: (folder: string) => Promise<string[]>;
   /** Never over a file that is there. */
   write: (path: string, bytes: Uint8Array) => Promise<void>;

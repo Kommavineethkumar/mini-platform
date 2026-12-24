@@ -3876,6 +3876,21 @@ describe("Bookmarks: several at once", () => {
     expect(onOpen).toHaveBeenCalledWith("https://one.test/");
   });
 
+  it("hands the ticked ones to Recipes by address and title, and never one saved from a private tab", async () => {
+    const ask = vi.spyOn(mini, "request").mockResolvedValue([{ id: "dev.mini.recipes", enabled: true }] as never), openView = vi.spyOn(mini.ui, "openView").mockImplementation((() => undefined) as never);
+    try {
+      const saved = await show();
+      S.bookmarks.value = { ...saved, items: saved.items.map((x) => (x.id === "b2" ? { ...x, private: true as const } : x)) };
+      await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+      await press("b1"); await press("b2"); await press("b3");
+      await act(() => must(btn("Run a recipe…"), "Run a recipe").click());
+      expect(openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.recipes", view: "main", slot: "pane", params: { forThings: {
+        things: [{ kind: "page", url: "https://one.test/", title: "One" }, { kind: "page", url: "https://three.test/", title: "Three" }], left: [{ why: "private", n: 1 }] } } });
+      await press("b1"); await press("b3");
+      expect(btn("Run a recipe…")).toBeUndefined();
+    } finally { ask.mockRestore(); openView.mockRestore(); }
+  });
+
   it("removes them together, and one Undo puts each back in its place and folder", async () => {
     const saved = await show();
     await press("b0"); await press("b3");

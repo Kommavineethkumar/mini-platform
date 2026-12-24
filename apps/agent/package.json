@@ -22,6 +22,7 @@
     "@mini/deck": "workspace:*",
     "@mini/filetext": "workspace:*",
     "@mini/genui": "workspace:*",
+    "@mini/draw": "workspace:*",
     "@mini/kit": "workspace:*",
     "@mini/sdk": "workspace:*",
     "@mini/types": "workspace:*"

@@ -198,7 +198,7 @@ export function DiffView({ diff, collapsedLines = DIFF_COLLAPSED_LINES, defaultE
     <div class="diff" role="group" aria-label={`Changes to ${name}: ${additions} added, ${deletions} removed`}
       style={{ border: "1px solid var(--hair)", borderRadius: "var(--r-md)", background: "var(--raised)", overflow: "hidden", minWidth: 0 }}>
       <div class="diff-head" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", padding: "5px var(--sp-15) 5px var(--sp-25)", borderBottom: rows.length ? "1px solid var(--hair)" : undefined, background: "var(--wash)", minWidth: 0 }}>
-        <Icon name="file" size={13} color="var(--muted)" />
+        <Icon name="file" size={14} color="var(--muted)" />
         <span class="diff-path" title={path} style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontFamily: "var(--mono)", fontSize: "var(--fs-meta)", color: "var(--ink)" }}>
           {name === path ? <PathName path={name} /> : name}{diff.title && diff.path && diff.title !== diff.path && <span style={{ color: "var(--muted)" }}> · {path}</span>}
         </span>
@@ -206,14 +206,14 @@ export function DiffView({ diff, collapsedLines = DIFF_COLLAPSED_LINES, defaultE
         {diff.isNew && <Pill kind="ok">New</Pill>}
         <span class="diff-add" style={{ ...stat, color: "var(--ok-ink)" }}><span aria-hidden="true">+{additions}</span><span class="visually-hidden">{additions} added</span></span>
         <span class="diff-del" style={{ ...stat, color: "var(--danger-ink)" }}><span aria-hidden="true">−{deletions}</span><span class="visually-hidden">{deletions} removed</span></span>
-        {canOpen && openFromHead && <IconButton icon="popout" size={13} label={`Open ${name} in Editor`} onClick={() => onOpenInEditor!(diff.path, rows.find((r) => r.kind === "add" || r.kind === "ctx")?.newNo)} />}
-        {copy && <IconSwapButton icon="copy" activeIcon="check" label={diff.unified?.trim() ? "Copy diff" : "Copy new text"} activeLabel="Copied" size={13} onClick={() => copyText(copy)} />}
+        {canOpen && openFromHead && <IconButton icon="code" size={14} label={`Open ${name} in Editor`} onClick={() => onOpenInEditor!(diff.path, rows.find((r) => r.kind === "add" || r.kind === "ctx")?.newNo)} />}
+        {copy && <IconSwapButton icon="copy" activeIcon="check" label={diff.unified?.trim() ? "Copy diff" : "Copy new text"} activeLabel="Copied" size={14} onClick={() => copyText(copy)} />}
       </div>
       {rows.length === 0 ? (
         <div class="muted" style={{ padding: "var(--sp-2) var(--sp-25)", fontSize: "var(--fs-meta)" }}>{diff.complete === false ? "Partial diff: changes may exist beyond the displayed portion." : diff.isNew ? "An empty file." : "No changes to show."}</div>
       ) : (
         <div class="diff-scroll" role="region" tabIndex={0} aria-label={`Diff of ${name}`} style={{ overflowX: "auto", maxHeight: expanded ? "60vh" : undefined, overflowY: expanded ? "auto" : undefined }}>
-          <table class="diff-table" style={{ borderCollapse: "collapse", width: "100%", fontFamily: "var(--mono)", fontSize: "var(--fs-meta)", lineHeight: 1.5 }}>
+          <table class="diff-table" style={{ borderCollapse: "collapse", width: "100%", fontFamily: "var(--mono)", fontSize: "var(--fs-meta)", lineHeight: "var(--lh)" }}>
             <thead class="visually-hidden">
               <tr><th scope="col">Old line</th><th scope="col">New line</th><th scope="col">Change</th></tr>
             </thead>
@@ -226,7 +226,7 @@ export function DiffView({ diff, collapsedLines = DIFF_COLLAPSED_LINES, defaultE
                       {r.kind === "hunk" && onStageHunk && <button type="button" class="diff-hunk-act" onClick={() => onStageHunk(r.text)}>{hunkAction}</button>}
                       {canOpen && r.kind === "hunk" && hunkLine(r.text) !== undefined && (
                         <button type="button" class="diff-hunk-open" style={hunkOpen} aria-label={`Open ${name} in Editor at line ${hunkLine(r.text)}`} title={`Open in Editor at line ${hunkLine(r.text)}`} onClick={() => onOpenInEditor!(diff.path, hunkLine(r.text))}>
-                          <Icon name="popout" size={11} />
+                          <Icon name="code" size={12} />
                         </button>
                       )}</span>
                     </td>

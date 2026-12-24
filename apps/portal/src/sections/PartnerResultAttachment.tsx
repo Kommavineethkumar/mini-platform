@@ -167,7 +167,7 @@ export function PartnerResultAttachment({ account, org, author, requestId, recip
     {error && <p role="alert">{error}</p>}
     {busy && <p role="status">Checking result…</p>}
     {result && <>
-      <p role="status">Result attached to agreement revision {result.agreement.revision}. {decisionRead === "checking" ? "Checking the current result decision."
+      <p role="status">Result attached to agreement version {result.agreement.revision}. {decisionRead === "checking" ? "Checking the current result decision."
         : decisionRead === "unverified" ? "The current result decision could not be verified."
         : decision?.changeRequest ? "The recipient requested changes." : decision
           ? (decision.decision ? `The recipient accepted the result · ${fmtTime(decision.decision.acceptedAt)}.` : "No result decision has been recorded.")
@@ -190,7 +190,7 @@ export function PartnerResultAttachment({ account, org, author, requestId, recip
         options={[{ value: "", label: "Choose a share" }, ...choices.map(c => ({ value: c.id, label: c.label }))]}
         onChange={value => { if (!locked.current) { selectedNow.current = value; setSelected(value); setPreview(undefined); setError(""); } }} />
       <Button disabled={busy || !selected} onClick={() => void action(review)}>Preview result attachment</Button>
-      {preview && <Section title={`Reviewed result · Agreement revision ${preview.agreement.revision}`}>
+      {preview && <Section title={`Reviewed result · Agreement version ${preview.agreement.revision}`}>
         <ArtifactDetails artifact={preview} />
         <Button kind="primary" disabled={busy} onClick={() => void action(() => confirm(preview))}>Attach reviewed result</Button>
       </Section>}
@@ -301,8 +301,8 @@ function PartnerResultReplacement({ account, org, author, requestId, recipient, 
   }
   async function confirm(p: api.PartnerReplacementPreview) {
     if (p.candidate.shareId !== selectedNow.current) return;
-    const ok = await confirmDialog({ title: "Save this revised result privately?", confirmLabel: "Confirm private revision save",
-      body: "This saves the reviewed revision for you. It does not replace the result the partner sees or send another message.", danger: false });
+    const ok = await confirmDialog({ title: "Save this revised result privately?", confirmLabel: "Confirm private version save",
+      body: "This saves the reviewed version for you. It does not replace the result the partner sees or send another message.", danger: false });
     if (!ok || !active() || !canUseDecision()) return;
     setPending(p);
     try {
@@ -318,13 +318,13 @@ function PartnerResultReplacement({ account, org, author, requestId, recipient, 
         setPending(undefined); setPreview(undefined); setChoices(undefined);
         throw failure;
       }
-      setError("Portal did not confirm the private save. Check the saved revision without submitting again.");
+      setError("Portal did not confirm the private save. Check the saved version without submitting again.");
     }
   }
 
   async function publish(expected: api.PartnerReplacement) {
     if (!expected.available || expected.publishedAt || pendingPublish) return;
-    const ok = await confirmDialog({ title: "Share this revision for review?", confirmLabel: "Confirm sharing this revision",
+    const ok = await confirmDialog({ title: "Share this version for review?", confirmLabel: "Confirm sharing this version",
       body: `Share ${expected.shareId} will become the current result on this agreement. This does not send a message, grant access or approve the result.`,
       danger: false });
     if (!ok || !active() || !canUseDecision()) return;
@@ -340,8 +340,8 @@ function PartnerResultReplacement({ account, org, author, requestId, recipient, 
       if (!active()) return;
       const failure = toPortalError(e);
       const refused = failure.status >= 400 && failure.status < 500 && failure.status !== 408;
-      setError(refused ? `${failure.message} Check whether the exact revision was shared.`
-        : "Portal did not confirm sharing. Check the exact revision without submitting again.");
+      setError(refused ? `${failure.message} Check whether the exact version was shared.`
+        : "Portal did not confirm sharing. Check the exact version without submitting again.");
     }
   }
 
@@ -367,8 +367,8 @@ function PartnerResultReplacement({ account, org, author, requestId, recipient, 
 
   return <Section title="Revised partner result" sub="A private save does not change the result shown on the agreement.">
     {error && <p role="alert">{error}</p>}
-    {saved && <p role="status">{saved.publishedAt ? `Revision shared on this agreement · ${fmtTime(saved.publishedAt)}.`
-        : `Revision saved privately · ${fmtTime(saved.savedAt)}. Not shared on this agreement.`}
+    {saved && <p role="status">{saved.publishedAt ? `Version shared on this agreement · ${fmtTime(saved.publishedAt)}.`
+        : `Version saved privately · ${fmtTime(saved.savedAt)}. Not shared on this agreement.`}
       {!saved.available && " The saved share is no longer available."}</p>}
     {saved?.publishedAt && !pendingPublish && <Button disabled={blocked} onClick={() => void action(() => checkRevisionDecision(saved))}>
       Check revised result decision
@@ -378,10 +378,10 @@ function PartnerResultReplacement({ account, org, author, requestId, recipient, 
       : "Version 2 is awaiting review."}</p>}
     {saved && !saved.publishedAt && saved.available && !pendingPublish && <>
       <KV rows={[[ "Saved share", saved.shareId ]]} />
-      <Button kind="primary" disabled={blocked} onClick={() => void action(() => publish(saved))}>Share revision for review</Button>
+      <Button kind="primary" disabled={blocked} onClick={() => void action(() => publish(saved))}>Share version for review</Button>
     </>}
     {(!choices?.length || pending) && <Button disabled={blocked} onClick={() => void action(check)}>
-      {pendingPublish ? "Check whether revision was shared" : pending || saved ? "Check saved revision" : choices !== undefined ? "Check revised result again" : "Prepare or check a revised result"}
+      {pendingPublish ? "Check whether version was shared" : pending || saved ? "Check saved version" : choices !== undefined ? "Check revised result again" : "Prepare or check a revised result"}
     </Button>}
     {choices && !pending && !saved && (choices.length ? <>
       <Select label="Existing share for the revised result" value={selected} disabled={blocked}

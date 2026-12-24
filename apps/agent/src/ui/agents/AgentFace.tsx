@@ -75,7 +75,7 @@ export function AgentFace({ s, role, botId, id, kind, state, queued, size = "sm"
   const px = SIZES[size];
   return (
     <span class="ag-face" data-shape="tile" data-kind={kind ?? "sub-task"} data-size={size}>
-      <BotAvatar seed={agentSeed({ role, id, kind })} size={px} state={shown} {...(label ? { label } : {})} />
+      <BotAvatar orb seed={agentSeed({ role, id, kind })} size={px} state={shown} {...(label ? { label } : {})} />
       <span class="ag-face-mark" aria-hidden="true"><Icon name={agentMark(role, kind)} size={Math.round(px * 0.56)} /></span>
       {!bare && <FaceState state={shown} />}
     </span>

@@ -9,6 +9,7 @@ import { useCarryLab } from "./CarrySheet";
 import { copySettings, copyTitle, rulesIn } from "./duplicate";
 import { dateText, defaultTitle, filterSessions, isKind, KIND_HINT, KIND_ICON, KIND_LABEL, KINDS, LIMITS, listSessions, newSessionId, SEARCH_FROM, sessionCount, timeLeft, type Kind, type Listed, type SessionList, type Opening, type SessionInfo } from "./model";
 import { kindFromWords } from "./kindFromWords";
+import type { Begin } from "./handoff";
 import { useFlipSettled } from "./flipSettled";
 import { onDevice } from "./kept";
 import { liveRooms } from "./liveNow";
@@ -326,9 +327,9 @@ function SessionRow({ row, flip, on, now, arrive, readOnly, marks, remembered, u
         <Popover x={menu.x} y={menu.y} width={menuWidth} label="Session options" onClose={() => setMenu(null)}>
           <MenuItem icon="edit" shortcut="F2" onClick={pick(begin)}>Rename</MenuItem>
           <MenuItem icon="copy" onClick={pick(() => onDuplicate(row))}>Duplicate without cards</MenuItem>
-          {onTakeShape && <MenuItem icon="external" onClick={pick(() => onTakeShape(row))}>{TAKE_SHAPE}</MenuItem>}
+          {onTakeShape && <MenuItem icon="popout" onClick={pick(() => onTakeShape(row))}>{TAKE_SHAPE}</MenuItem>}
           <MenuSep />
-          <MenuItem icon="x" onClick={pick(() => onForget(row))}>Remove from this list</MenuItem>
+          <MenuItem icon="trash" onClick={pick(() => onForget(row))}>Remove from this list</MenuItem>
         </Popover>
       )}
       </>}
@@ -367,11 +368,14 @@ export interface HomeProps {
   aheadSessions?: ReadonlySet<string>;
   /** The sessions where this person left a card unfinished. */
   unfinished?: ReadonlySet<string>;
+  /** A session to begin (handoff.ts): the form is filled with it once it is there, and `onBegun` says it was taken. */
+  begin?: Begin;
+  onBegun?: () => void;
   /** What's happening (Labs): show Live now, the sessions others are in right now. */
   live?: boolean;
 }
 
-export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, refused, problem, onDismissProblem, back, backTo, revealCappedReturn, ahead, aheadSessions, unfinished, live = false }: HomeProps) {
+export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, refused, problem, onDismissProblem, back, backTo, revealCappedReturn, ahead, aheadSessions, unfinished, begin, onBegun, live = false }: HomeProps) {
   const [title, setTitle] = useState("");
   const marks = useMarksLab();
   const welcome = useWelcomeLab();
@@ -393,7 +397,10 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
   const [kind, setKind] = useState<Kind>(rememberedKind);
   /** The person chose the kind themselves: the words of the title no longer move it, until the title is empty again. */
   const [kindChosen, setKindChosen] = useState(false);
-  const chooseKind = (k: Kind) => { setKind(k); setKindChosen(true); onDevice.setItem(KIND_KEY, k); };
+  /** What the kind goes by when what this device remembers comes in late: the title's words (none once the person chose a kind,
+   *  which is remembered), or a kind that came with the title, which stays. */
+  const said = useRef<{ words: string; given?: boolean }>({ words: "" });
+  const chooseKind = (k: Kind) => { said.current = { words: "" }; setKind(k); setKindChosen(true); onDevice.setItem(KIND_KEY, k); };
   // The kind follows the title as it is typed ("Retro" is a review), and goes back to the person's usual one when the words
   // no longer name a kind (kindFromWords.ts). What the words picked is not remembered: only a choice is.
   const nameSession = (v: string) => {
@@ -401,11 +408,12 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
     setTitle(words); setFailed(false);
     const chosen = kindChosen && words.trim() !== "";
     setKindChosen(chosen);
+    said.current = { words: chosen ? "" : words, given: chosen && !!said.current.given };
     if (!chosen) setKind(kindFromWords(words) ?? rememberedKind());
   };
   /** Goes up when what this device remembers has come in after the list was drawn. */
   const [remembered, setRemembered] = useState(0);
-  useEffect(() => onDevice.onArrive(() => { setKind(rememberedKind()); setRemembered((n) => n + 1); }), []);
+  useEffect(() => onDevice.onArrive(() => { if (!said.current.given) setKind(kindFromWords(said.current.words) ?? rememberedKind()); setRemembered((n) => n + 1); }), []);
   const pending = useRef<{ room: Room<SessionInfo>; releaseFocus(): void }>();
   const [startingRoom, setStartingRoom] = useState<Room<SessionInfo>>();
   const busy = !!room && room === startingRoom;
@@ -543,6 +551,28 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [canStart]);
+
+  // A session to begin: its words and kind go into the form, the cursor after them, and nothing starts before the person does. Words
+  // typed here stay when none came. The kind counts as chosen for this title, and is not remembered as the person's usual one.
+  const [begun, setBegun] = useState(0);
+  useEffect(() => {
+    if (!begin || !room || rs.status === "loading" || busy) return;
+    onBegun?.();
+    if (rs.readOnly) return;
+    const words = begin.title || title;
+    said.current = { words, given: !!begin.kind };
+    setTitle(words); setFailed(false);
+    setKindChosen(!!begin.kind);
+    setKind(begin.kind ?? kindFromWords(words) ?? rememberedKind());
+    setBegun((n) => n + 1);
+  }, [begin, room, rs.status, rs.readOnly, busy]);
+  useLayoutEffect(() => {
+    const input = begun ? titleInput() : null;
+    if (!input) return;
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+    input.scrollIntoView?.({ block: "nearest", behavior: motionLevel() === "full" ? "smooth" : "auto" });
+  }, [begun]);
 
   // With no sessions yet, the only thing to do is name one: the pointer starts in that field, once per list, and only
   // when nothing else on the page has the keyboard.
@@ -897,8 +927,8 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
           </Button>
           {failed && <p id={failedId} class="start-failed" role="alert"><Icon name="warn" size={14} />
             <span class="start-failed-words">Could not start. Try again.{failedWhy && <> <span class="start-failed-why">{failedWhy}</span></>}</span></p>}
-          {/* An empty list already offers each kind as a start card below, so the kind shows there once the title is typed. */}
-          {(!empty || welcome || title.trim() !== "") && <KindChoice value={kind} onChange={chooseKind} back={() => titleInput()?.focus()} />}
+          {/* An empty list already offers each kind as a start card below, so the kind shows there once the title is typed or a kind came with it. */}
+          {(!empty || welcome || title.trim() !== "" || kindChosen) && <KindChoice value={kind} onChange={chooseKind} back={() => titleInput()?.focus()} />}
         </form>
       ))}
 

@@ -19,9 +19,11 @@ import { handCommand, type HandWire } from "../remotehand";
 import { PhonePad } from "./PhonePad";
 import { padCommand, type PadWire } from "../phonepad";
 import { MyStatus } from "./MyStatus";
+import { CheckinCard } from "./CheckinCard";
 import { Mates } from "./Mates";
 import { TeamCards } from "./TeamCards";
 import { statusCommand, type StatusWire } from "../mystatus";
+import { checkinCommand, type CheckinWire } from "../checkinpad";
 import { matesCommand, type MatesWire } from "../mates";
 import { teamCommand, type TeamWire } from "../teamcard";
 import { RunCards } from "./RunCards";
@@ -72,6 +74,7 @@ export function Mobile({ ctl, onPair, top }: { ctl: RemoteCtl; onPair?: () => vo
   const sendPad = useCallback((params: PadWire) => ctl.source.send(padCommand(params), null), [ctl.source]);
   const sendTeam = useCallback((params: TeamWire) => ctl.source.send(teamCommand(params), null), [ctl.source]);
   const sendMates = useCallback((params: MatesWire) => ctl.source.send(matesCommand(params), null), [ctl.source]);
+  const sendCheckin = useCallback((params: CheckinWire) => ctl.source.send(checkinCommand(params), null), [ctl.source]);
   const sendStatus = useCallback((params: StatusWire) => ctl.source.send(statusCommand(params), null), [ctl.source]);
   // Presenting and the top bar are one tap away in the strip: its alerts pill, or More → "Top bar and system".
   const toggleDnd = () => {
@@ -100,10 +103,10 @@ export function Mobile({ ctl, onPair, top }: { ctl: RemoteCtl; onPair?: () => vo
           {desktopApp ? <><AppGlyph app={desktopApp} size={14} via={ctl.via} /><span>{desktopApp.name}</span></> : <span class="muted">{s.context.workspaceName ?? "Mini"}</span>}
         </span>
         {ctl.via !== "mini" && s.apps.length > 0 && actionProvided(s, REMINDER_SET) && (
-          <button type="button" class={`tb-btn icon${timing ? " on" : ""}`} aria-expanded={timing} aria-label="Timers and reminders" onClick={() => { pick("controls"); setTiming(!timing || shownTab !== "controls"); }}><Icon name="clock" size={15} /></button>
+          <button type="button" class={`tb-btn icon${timing ? " on" : ""}`} aria-expanded={timing} aria-label="Timers and reminders" title="Timers and reminders" onClick={() => { pick("controls"); setTiming(!timing || shownTab !== "controls"); }}><Icon name="clock" size={16} /></button>
         )}
-        <button type="button" class={`tb-btn icon${s.shell.dnd.enabled ? " on" : ""}`} aria-pressed={s.shell.dnd.enabled} aria-label="Do Not Disturb" onClick={toggleDnd}><Icon name="bell" size={15} /></button>
-        {onPair && <button type="button" class="tb-btn icon" aria-label="Pair a phone" onClick={onPair}><Icon name="qr" size={15} /></button>}
+        <button type="button" class={`tb-btn icon${s.shell.dnd.enabled ? " on" : ""}`} aria-pressed={s.shell.dnd.enabled} aria-label="Do Not Disturb" title="Do Not Disturb" onClick={toggleDnd}><Icon name="bell" size={16} /></button>
+        {onPair && <button type="button" class="tb-btn icon" aria-label="Pair a phone" title="Pair a phone" onClick={onPair}><Icon name="qr" size={16} /></button>}
       </header>
       {ctl.conn !== "live" && ctl.conn !== "unpaired" && <ConnBanner conn={ctl.conn} detail={ctl.connError} onRetry={() => void ctl.source.refresh()} />}
 
@@ -121,6 +124,7 @@ export function Mobile({ ctl, onPair, top }: { ctl: RemoteCtl; onPair?: () => vo
             <LiveOutput ctl={ctl} /><PhoneTerminal ctl={ctl} />
             {phone && <MyStatus digest={s.mystatus ?? null} online={ctl.conn === "live" && s.hostOnline !== false} send={sendStatus} haptic={ctl.haptic} />}
             {phone && <Mates digest={s.mates ?? null} online={ctl.conn === "live" && s.hostOnline !== false} send={sendMates} haptic={ctl.haptic} />}
+            {phone && <CheckinCard digest={s.checkin ?? null} online={ctl.conn === "live" && s.hostOnline !== false} send={sendCheckin} haptic={ctl.haptic} />}
             {ctl.target.app && <h2 class="m-h">Actions</h2>}
             <ActionsList ctl={ctl} />
             <AppOptions ctl={ctl} />
