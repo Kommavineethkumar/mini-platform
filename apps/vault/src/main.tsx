@@ -501,7 +501,12 @@ export function App() {
     changeAway.current = null;
     if (!change?.back(items)) return;
     const item = items.find(i => i.id === change.login.id);
-    if (!item) { change.end(); return; }
+    if (!item) {
+      // Deleted elsewhere meanwhile. A kept copy is still in the list under its own name.
+      if (change.password && !change.kept) setChangeNote(`${change.login.name} is no longer in Vault, so its new password was not saved and is gone. If the site already accepted it, set another one there with “Forgot password”.`);
+      change.end();
+      return;
+    }
     setDetail(item); setChanging(change);
     if (change.password) setSaid(`The new password for ${item.name} is not saved on it yet.`);
   }

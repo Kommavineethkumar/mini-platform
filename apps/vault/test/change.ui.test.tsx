@@ -452,6 +452,17 @@ it("tells of a change left half way after Mini was closed, how to finish it, and
   expect(text()).toContain("Pear Mail was changed after that. If you can sign in at pear.example with the password it has now, delete the copy.");
 });
 
+it("leaves the copy in the list when the login itself was deleted elsewhere meanwhile", async () => {
+  const password = await copied();
+  await visible(false);
+  mock.items = mock.items.filter(i => i.id !== "v1");
+  await visible(true);
+  expect(card()).toBeNull();
+  await open(KEPT);
+  expect(text()).toContain("To read it, open Settings, Vault");
+  expect(notes[KEPT]).toBe(password);
+});
+
 it("does not remind again of a copy once its line was dismissed", async () => {
   await copied(); quit(); await start();
   await press("Dismiss");
