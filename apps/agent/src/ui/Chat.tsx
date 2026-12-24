@@ -3,7 +3,7 @@ import { tidyPath } from "@mini/kit/src/nativePath";
 import { AgentBarDryRun } from "./BarDryRun";
 import { UseAnswer } from "./answerBack";
 import { CheckAgain, SeeChanges, latestChange } from "./afterChanges";
-import { AutoChunkSentinel, Button, Chip, EmptyPanel, FailureCard, Icon, IconButton, LinkButton, MenuItem, MenuSep, Pill, Popover, Skeleton, ZoomControl, ZoomRegion, ago, useFocusScope, useAutoChunk, useListMotion, useScrollEdges, Waiting } from "@mini/kit";
+import { AutoChunkSentinel, Button, Chip, EmptyPanel, FailureCard, Icon, IconButton, LinkButton, MenuItem, MenuSep, Pill, Popover, Skeleton, ZoomControl, ZoomRegion, ago, useFocusScope, useAutoChunk, useListMotion, useScrollEdges, Waiting, useMakesRoom } from "@mini/kit";
 import { createPortal, memo } from "preact/compat";
 import type { ComponentChild } from "preact";
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -37,7 +37,7 @@ import { MessageMenu } from "./MessageMenu";
 import { waitingSkills } from "../core/skillChoices";
 import { keepSteps } from "./keepSteps";
 import { makeRoutine } from "./routineFromChat";
-import { justSent, useSentMotion, useThreadSettle } from "./motion";
+import { justSent, useArrive, useSentMotion, useSwapRoom, useThreadSettle } from "./motion";
 import { DeleteConfirm } from "./DeleteConfirm";
 import { DitherBackdrop } from "./DitherBackdrop";
 import { messageBox, useDrawerKeys, useRovingRows } from "./keyFocus";
@@ -109,6 +109,7 @@ const LazyMailView = lazyModule(() => import("./MailView").then((m) => m.MailVie
 const LazyBeacon = lazyModule(() => import("./team/Beacon").then((m) => m.Beacon));
 const LazyAnswerLine = lazyModule(() => import("./team/AnswerLine").then((m) => m.AnswerLine));
 const LazyReachLine = lazyModule(() => import("./team/ReachLine").then((m) => m.ReachLine));
+const LazyTeamNews = lazyModule(() => import("./team/TeamNews").then((m) => m.TeamNews));
 const LazyTipLine = lazyModule(() => import("./team/TipLine").then((m) => m.TipLine));
 const LazyTeamGuide = lazyModule(() => import("./team/TeamGuide").then((m) => m.TeamGuide));
 const LazyGuideLine = lazyModule(() => import("./team/GuideLine").then((m) => m.GuideLine));
@@ -180,6 +181,8 @@ const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: 
   // Cancel and Escape take the box away: the keyboard goes back to the pencil that opened it. A resend goes on in the message box.
   const shown = useRef<HTMLDivElement>(null);
   useSentMotion(shown, it.at);
+  const form = useRef<HTMLFormElement>(null);
+  useSwapRoom(() => form.current ?? shown.current, editing ? "edit" : "said", ":scope > :is(.msg-user-edit, .msg-user-row)");
   const wasEditing = useRef(false);
   useLayoutEffect(() => {
     const closed = wasEditing.current && !editing;
@@ -199,7 +202,7 @@ const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: 
   };
   if (editing) {
     return (
-      <form class="msg-user-edit" aria-label="Edit your message" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+      <form ref={form} class="msg-user-edit" aria-label="Edit your message" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         {images.length > 0 && <div class="att-imgs">{images.map((a) => <img class="att-img" src={imageSrc(a)} alt={a.label} title={a.label} />)}</div>}
         {others.length > 0 && <div class="att">{others.map((a) => <Chip size="sm" icon={attIcon(a.kind)}>{a.label}</Chip>)}</div>}
         <textarea ref={ta} class="inp" autoCorrect="off" aria-label="Edit your message" aria-describedby={noteId} rows={3} value={text} disabled={busy}
@@ -656,8 +659,10 @@ function ArchivedNote({ c, cv, onDone, onLeave }: { c: Controller; cv: Conversat
     }
   };
   // The region stays while it is empty, so a screen reader hears the words that arrive in it.
+  const region = useRef<HTMLDivElement>(null);
+  useMakesRoom(region, cv?.id ?? "");
   return (
-    <div role="status" class="ag-archived-note">
+    <div ref={region} role="status" class="ag-archived-note">
       {cv && <div ref={el}>
         <span title={cv.title}>Archived “{cv.title}”</span>
         <Button size="sm" label={`Undo archiving ${cv.title}`} onClick={() => void undo()}>Undo</Button>
@@ -718,6 +723,8 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
   const composingNow = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout>>();
   const chatRows = useRovingRows(".row, .hit, .list-head.toggle");
+  const panel = useRef<HTMLElement>(null);
+  useArrive(panel);
   // The chat just archived here, as its row was: said at the foot of the list, with Undo.
   const [archivedNow, setArchivedNow] = useState<ConversationSummary>();
   // Enter in the search box opens the first match. Pressed before the matches are in, it waits for them (the search it
@@ -857,7 +864,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
       </>
     );
   return (
-    <nav class="ag-list" aria-label="Chats" data-mini-region="chat-list" data-mini-region-label="Chat list">
+    <nav ref={panel} class="ag-list" aria-label="Chats" data-mini-region="chat-list" data-mini-region-label="Chat list">
       <div style={{ display: "flex", alignItems: "center", padding: "var(--sp-25) var(--sp-2) var(--sp-15) var(--sp-35)" }}>
         <span style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>Chats</span>
         <span style={{ flex: 1 }} />
@@ -1466,7 +1473,7 @@ export function Chat({ c }: { c: Controller }) {
         {page === "chat" && conv && team.door && shares.here.length > 0 && <LazyTipLine key={`tip-${conv.id}`} c={c} scope={team.door.scope} chatId={conv.id} shares={shares.here} onSee={team.see} />}
         {page === "chat" && conv && <AgentsStrip c={c} s={s} run={carryingRun} />}
         {(replay !== undefined || checkpoints) && page === "chat" && <div class="ag-above-box"><GoBackNote c={c} s={s} lab={replay !== undefined} /></div>}
-        <Composer key={convId ?? `new-${s.newChatKey}`} c={c} s={s} to={conv?.bot ? botName(conv) : undefined} onTasks={() => setPage("tasks")} hero={hero ? { tagline: heroTagline(s), starters: heroStarters(s, heroPage), below: <HeroBots c={c} s={s} onOpen={(id) => void c.open(id).catch(fail)} onAll={() => setPage("bots")} /> } : undefined} />
+        <Composer key={convId ?? `new-${s.newChatKey}`} c={c} s={s} to={conv?.bot ? botName(conv) : undefined} onTasks={() => setPage("tasks")} hero={hero ? { tagline: heroTagline(s), starters: heroStarters(s, heroPage), below: <><HeroBots c={c} s={s} onOpen={(id) => void c.open(id).catch(fail)} onAll={() => setPage("bots")} />{team.door && <LazyTeamNews key={team.door.scope.key} c={c} door={team.door} onAll={() => setPage("shared")} />}</> } : undefined} />
         </>}
         {s.memory.open && <LazyMemorySheet c={c} s={s} />}
         {s.skillsSheet.open && <LazySkillsSheet c={c} s={s} />}

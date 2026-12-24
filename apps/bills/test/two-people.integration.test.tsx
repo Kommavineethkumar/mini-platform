@@ -155,7 +155,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a subscription, say who uses it a
 
     // Ben can not look after it any more: Asha sees that and takes it over, and he is told. Vic is offered nothing.
     await ben.press("Miro, ");
-    await ben.press("More");
+    await ben.press("More for Miro");
     await ben.anywhere("Find someone to look after it");
     await asha.says("Needs someone to look after it");
     await vic.says("needs someone to look after it");

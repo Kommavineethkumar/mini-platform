@@ -44,6 +44,25 @@ On macOS and Linux it stays all but invisible until the page says that its first
 0.25 s; the motion waits 50 ms for that. What moves is made of `transform` and `opacity` only: these run apart from the page, which is busy
 when the window is new.
 
+## Closing
+
+Asked for on December 24: "The closing motion of the menu bar needs to be handled, right now it disappears suddenly." Closed, the window goes
+back into the icon: **the opening run backwards, three times as fast** (`FOLD_RATE`; 187 ms). The glass comes over the rows, the face leaves
+the head, and the drop shrinks into the icon. It is one set of animations with one clock, so it can turn round at any moment: closed while it
+still opens, it goes back from there, and opened again half way, it comes out again from there.
+
+- It is under a fifth of a second because the window has the keyboard until it is gone. It is closed for the desktop from the first moment:
+  presses go to what is under it.
+- `native/auxiliary.rs` keeps the window on screen meanwhile (`Leave::Fold`). `menubarShown` says `shown: false` with the same
+  `unfold: {x, below}`. The page answers `{type:"menubar.folding"}` once the glass covers the window, and macOS's own glass and shadow
+  go, then `{type:"menubar.folded"}`, and the window goes. Whatever the page does, it is gone after 0.4 s.
+- A window the person keeps open somewhere else has no icon to go back into, and with the switch off there is no such motion: both fade in
+  140 ms (`Leave::Fade`; not on Windows, where this window cannot fade).
+- At once, as before: reduced motion, motion off, a saved battery, a lock, and stepping aside for a picture of the screen.
+
+While the window is open the main window looks as it did: the person is still in Mini (`menubarHasPerson` in `state/desktopBridge.ts`). Its
+chrome does not dim, and with the Pointer tail on the island's pill does not come back beside Voice.
+
 ## Its height
 
 The window is as tall as what is in it. While it is seen to open it keeps the height it has, and takes the new one after. Then a new height
@@ -103,5 +122,5 @@ draws a pose from the mark's own numbers), `tray.rs` (puts it on the icon), `bgr
 
 ## Not seen yet
 
-Tried in Mini's own window on Linux, with a stand-in tray set to `alive`. On macOS and Windows the code is type-checked only: the drop
+Tried in Mini's own window on Linux, with a stand-in tray set to `alive`; closing was looked at there picture by picture. On macOS and Windows the code is type-checked only: the drop
 against the real glass panel and shadow, the icon at its real size in the menu bar, and what the motion costs a battery still need a look.
