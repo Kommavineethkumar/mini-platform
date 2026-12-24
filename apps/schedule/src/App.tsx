@@ -41,6 +41,7 @@ import { useKeepFocus } from "./keepFocus";
 import { usePortfolioWeek, type PortfolioWeekScope } from "./portfolioWeek";
 import { draftOf, newDraft, type Draft, type Visibility } from "./form";
 import { APPS_PATH, joinInMini } from "./live";
+import { occurrenceAt, readEventAt, type EventAt } from "./openAt";
 import { liveDraft, readLivePlan, type LivePlan } from "./planLive";
 import {
   KIND_ICON, KIND_LABEL, MINUTE, PRIVATE_ROOM, SCHEDULE_ROOM, addDays, addMonths, clock, dayFromKey, dayKey, daysBetween, eventProblem, expandEvents, ignoresDayChange, rangeLabel,
@@ -764,6 +765,21 @@ export function App() {
     if (rs.readOnly) { setNotice("Your role cannot add events to this schedule, so the live session was not planned."); return; }
     setOpen({ mode: "new", id: crypto.randomUUID(), draft: liveDraft(livePlan, now) });
   }, [livePlan, room, rs.status, rs.readOnly, open]);
+  // One event, from Mini's launcher (openAt.ts): its day comes into view and its details open, once the schedule is read.
+  const [eventAt, setEventAt] = useState<(EventAt & { restored: boolean }) | null>(null);
+  const openFound = useRef<(o: Occurrence) => void>(() => {});
+  useEffect(() => { try { return mini.onViewParams((p, h) => { const at = h.resume ? null : readEventAt(p); if (at) setEventAt({ ...at, restored: h.initial }); }); } catch { return undefined; } }, []);
+  useEffect(() => {
+    // What is being written in an open dialog stays: the event opens when that is closed.
+    if (!eventAt || !room || rs.status === "loading" || open) return;
+    const found = occurrenceAt(stored, eventAt);
+    // It can be one of the Only me events, which are read a moment later.
+    if (!found?.occurrence && privateRoom && ps.status === "loading") return;
+    setEventAt(null);
+    if (found?.occurrence) { setAnchor(found.dayStart); openFound.current(found.occurrence); }
+    // What the view was opened with may be a restored view's old question: nothing is said about an event gone long ago.
+    else if (!eventAt.restored) setNotice("That event is no longer on that day. It was moved or deleted.");
+  }, [eventAt, room, rs.status, open, stored, privateRoom, ps.status]);
 
   // Opened from a task in Board (about.ts): on the day of its planned time, or with the New event form filled in for it. The form
   // waits until the Only me events are open, because that is where such an event is kept. Nothing is saved until Save.
@@ -924,6 +940,7 @@ export function App() {
       setNotice(`The change could not be undone. ${explain(e)}`);
     });
   };
+  openFound.current = openOccurrence;
 
   /** An occurrence was moved or resized: a single event takes the change, a series shifts by the same amount. */
   const change = (id: string, to: ScheduleEvent) => {

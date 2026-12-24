@@ -42,6 +42,7 @@ import { EditorMore, StartFromMenu } from "./EditorMenus";
 import type { NoteFiles } from "./NoteFiles";
 import { KindMenu } from "./KindMenu";
 import { RunBlock } from "../runs/RunBlock";
+import { useRecipeThis } from "../runs/recipeThis";
 import { runKindOf } from "../runs/starters";
 import { MODES, type Announce, type Mode, type NoteConflict, type NotesRefs, type PurgeChoice, type Ref, type SaveState, type Sel } from "./types";
 
@@ -161,6 +162,7 @@ export function NoteEditor({
   const find = useFind({ on: useLabSwitch("labsFindInNote") && writable && !previewing, visit: shown.current.visit, taRef, previewRef });
   const boardSend = useBoardSend({ sel, draft, count: actionItems.length, readOnly, workspace, flush, tick: tickTodo });
   const followUp = useFollowUp({ sel, draft, createdAt: current?.createdAt, readOnly, startFrom });
+  const runRecipe = useRecipeThis(current, draftTitle, !!room || (team && !personalCopy));
   return (
     <section ref={editor} class="editor" aria-label={sel.kind === "trash" ? "Deleted note" : "Note editor"} data-mini-region="editor" data-mini-region-label="Note editor">
       {sel.kind === "trash" ? (
@@ -206,7 +208,7 @@ export function NoteEditor({
                 <Icon name="history" size={13} /><span class="hist-label">History</span>
               </button>
               <EditorMore sel={sel} current={current} draft={draft} readOnly={readOnly} team={team} personalCopy={personalCopy} deleting={deleting} board={actionItems.length > 0 || !!ctx?.account}
-                surface={surface} copy={copy} files={files} find={find?.start} onShareBrief={onShareBrief} onPublish={onPublish} onDelete={onDelete} changeKind={changeKind} setAgentAccess={setAgentAccess} onFollowUp={followUp.start} onBoard={boardSend.start} />
+                surface={surface} copy={copy} files={files} find={find?.start} onShareBrief={onShareBrief} onPublish={onPublish} onDelete={onDelete} changeKind={changeKind} setAgentAccess={setAgentAccess} onFollowUp={followUp.start} onBoard={boardSend.start} onRunRecipe={runRecipe} />
               {followUp.sheet}
               {boardSend.sheet}
             </div>
