@@ -134,7 +134,7 @@ export function DiagramPanel(p: DiagramPanelProps) {
         <div class="canvas-mermaid-warnings">
           <p>{ready.read.warnings.length === 1 ? "1 line was not read:" : `${ready.read.warnings.length} lines were not read:`}</p>
           <ul aria-label="Warnings">
-            {ready.read.warnings.map((w, i) => <li key={i}><span class="canvas-mermaid-line">Line {w.line}</span> {w.message}</li>)}
+            {ready.read.warnings.map((w, i) => <li key={i}><span class="canvas-mermaid-line">Line {w.line}:</span> {w.message}</li>)}
           </ul>
         </div>
       )}
