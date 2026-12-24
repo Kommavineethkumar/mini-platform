@@ -193,6 +193,6 @@ describe("what is new", () => {
 it("keeps / to search in the search field", async () => {
   await draw();
   expect(root.querySelector("form.start-search .start-hint")?.textContent).toBe("/ to search");
-  await act(() => { document.body.focus(); document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true })); });
+  await act(() => { root.querySelector<HTMLInputElement>('input[name="q"]')?.blur(); expect(document.activeElement).toBe(document.body); document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true })); });
   expect(document.activeElement).toBe(root.querySelector('input[name="q"]'));
 });
