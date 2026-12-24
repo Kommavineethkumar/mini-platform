@@ -75,6 +75,12 @@ describe("privacy marks and glance (AK9)", () => {
     expect(d.items!.map((i) => i.private)).toEqual([true, undefined, false]);
     expect(normalizeWidgetData({ kind: "metric", value: 1, glance: { tint: "nope" } }).glance).toBeUndefined();
   });
+  it("keeps a strip of days whole, or not at all", () => {
+    const days = { text: "2 of the last 3 days", from: "2026-12-22", marks: ["done", "missed", "done"] };
+    expect(normalizeWidgetData({ kind: "list", days: { ...days, today: 2 }, items: [{ title: "Read", days }] })).toMatchObject({ days: { ...days, today: 2 }, items: [{ days }] });
+    for (const bad of [{ ...days, marks: ["done", "sort of"] }, { ...days, marks: undefined }, { ...days, text: undefined }, { ...days, marks: undefined, bars: [1, "2"] }, "days"]) expect(normalizeWidgetData({ kind: "metric", value: 1, days: bad })).not.toHaveProperty("days");
+  });
+
   describe("a row's avatar", () => {
     const row = (avatar: unknown) => normalizeWidgetData({ kind: "list", items: [{ title: "Ada", avatar }] }).items?.[0];
     it("keeps a good avatar", () => {

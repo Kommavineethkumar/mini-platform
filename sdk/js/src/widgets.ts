@@ -45,6 +45,24 @@ function avatarProblem(v: unknown): string | null {
 }
 const goodHint = (v: unknown) => v === undefined || v === null || (typeof v === "string" && Array.from(v).length <= WIDGET_HINT_MAX);
 
+/** Most marks and bars of a strip of days (`days`), and the longest sentence about it. */
+export const WIDGET_DAY_MARKS_MAX = 14, WIDGET_DAY_BARS_MAX = 31, WIDGET_DAYS_TEXT_MAX = 120;
+export const WIDGET_DAY_MARKS = ["done", "partly", "missed", "off", "today"] as const;
+/** What is wrong with a strip of days, or null. The twin of `check_days` in `mini-contract/src/widgets.rs`; both run `contract/widget-days.cases.json`. */
+export function checkWidgetDays(v: unknown, at = "days"): string | null {
+  if (v === undefined || v === null) return null;
+  if (!isObj(v)) return `${at} must be an object`;
+  if (typeof v.text !== "string" || !v.text.trim() || Array.from(v.text).length > WIDGET_DAYS_TEXT_MAX) return `${at}.text must be a sentence of at most ${WIDGET_DAYS_TEXT_MAX} characters`;
+  if (typeof v.from !== "string" || !/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(v.from)) return `${at}.from must be a day such as 2026-12-24`;
+  const marks = v.marks ?? undefined, bars = v.bars ?? undefined;
+  if ((marks === undefined) === (bars === undefined)) return `${at} needs marks or bars, and not both`;
+  if (marks !== undefined && !(Array.isArray(marks) && marks.length >= 2 && marks.length <= WIDGET_DAY_MARKS_MAX && marks.every((m) => (WIDGET_DAY_MARKS as readonly unknown[]).includes(m)))) return `${at}.marks must be 2 to ${WIDGET_DAY_MARKS_MAX} of ${WIDGET_DAY_MARKS.join(", ")}`;
+  if (bars !== undefined && !(Array.isArray(bars) && bars.length >= 2 && bars.length <= WIDGET_DAY_BARS_MAX && bars.every((n) => isNum(n) && n >= 0))) return `${at}.bars must be 2 to ${WIDGET_DAY_BARS_MAX} numbers from 0`;
+  const count = ((marks ?? bars) as unknown[]).length;
+  if (v.today !== undefined && v.today !== null && !(Number.isInteger(v.today) && (v.today as number) >= 0 && (v.today as number) < count)) return `${at}.today must be the place of one of its days, from 0`;
+  return null;
+}
+
 /** Why `v` is not valid `WidgetData`, or null when it is. Mirrors `validate_data` in `mini-contract/src/widgets.rs`; both run `sdk/js/contract/widget-data.cases.json`. */
 export function checkWidgetData(v: unknown): string | null {
   if (!isObj(v)) return "WidgetData must be an object";
@@ -66,6 +84,8 @@ export function checkWidgetData(v: unknown): string | null {
       if (!goodAction(it.action)) return `items[${i}].action needs id and label`;
       const face = it.avatar === undefined || it.avatar === null ? null : avatarProblem(it.avatar);
       if (face) return `items[${i}].${face}`;
+      const days = checkWidgetDays(it.days, `items[${i}].days`);
+      if (days) return days;
       if (it.more !== undefined && it.more !== null) {
         if (!Array.isArray(it.more) || it.more.length > WIDGET_ROW_MORE_MAX) return `items[${i}].more must be a list of at most ${WIDGET_ROW_MORE_MAX}`;
         for (const [j, a] of it.more.entries()) {
@@ -99,6 +119,8 @@ export function checkWidgetData(v: unknown): string | null {
       if (!goodAction(v.empty.action)) return "empty.action needs id and label";
       break;
   }
+  const days = checkWidgetDays(v.days);
+  if (days) return days;
   if (v.actions !== undefined && v.actions !== null) {
     if (!Array.isArray(v.actions) || v.actions.length > WIDGET_ACTIONS_MAX) return `actions must be a list of at most ${WIDGET_ACTIONS_MAX}`;
     for (const [i, a] of v.actions.entries()) if (!isObj(a) || !goodAction(a)) return `actions[${i}] needs id and label`;

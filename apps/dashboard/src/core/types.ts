@@ -1,5 +1,5 @@
 // Shapes shared by the Dashboard's logic and views. WidgetData is CONTRACT § 3.7; the rest is the Dashboard's own.
-import type { WidgetChosen, WidgetOption, WidgetStyle } from "@mini/types";
+import type { WidgetChosen, WidgetDays, WidgetOption, WidgetStyle } from "@mini/types";
 
 export type Size = "s" | "m" | "l" | "xl";
 export const SIZES: Size[] = ["s", "m", "l", "xl"];
@@ -20,6 +20,8 @@ export interface WidgetItem {
   open?: OpenTarget; action?: ActionRef;
   /** The row's "More" menu: other things to do with it, at most four. */
   more?: ActionRef[];
+  /** The last days of the row, as marks. */
+  days?: WidgetDays;
   /** AK9: this item is private (a bar in Presenting mode and on the lock screen). */
   private?: boolean;
 }
@@ -32,6 +34,7 @@ export interface WidgetData {
   columns?: string[]; rows?: (string | number)[][];
   markdown?: string;
   progress?: { value: number; max: number; label?: string };
+  /** The last days, or the next ones, as a small picture. */ days?: WidgetDays;
   footer?: { text: string; open?: OpenTarget };
   empty?: { text: string; icon?: string; action?: ActionRef };
   actions?: ActionRef[]; add?: AddRef;

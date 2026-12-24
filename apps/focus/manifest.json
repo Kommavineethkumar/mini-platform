@@ -945,7 +945,7 @@
     {
       "id": "active",
       "title": "Focus",
-      "description": "The time left in your focus block, with pause, 5 more minutes and finish. When none is on: start one, and see how long you focused today. It can start one length, for one thing.",
+      "description": "The time left in your focus block, with pause, 5 more minutes and finish. When none is on: start one, and see how long you focused today and on the last 7 days. It can start one length, for one thing.",
       "action": "focus.widget.active.v1",
       "sizes": [
         "s",

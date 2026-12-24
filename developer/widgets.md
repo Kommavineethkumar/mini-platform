@@ -96,6 +96,25 @@ return { kind: "progress", subtitle: "12 min left", progress: { value: 13, max: 
 
 Write the words as they are now; Mini changes only the time in them. It knows "12 min left", "8 min to go" and "Next in 8 min" in `subtitle`, `caption`, `progress.label` and `glance.text`, a number in `value` with a `unit` or `subtitle` that starts with "min", and a ring whose label says the time left (`max` in minutes). A row's own words are not changed: say "until 16:00" there. Leave `endsAt` out while the thing is paused. An older Mini shows your words as you wrote them.
 
+## Show how it is going
+
+A figure says how things are now. `days` adds a small picture of the last days beside it, so a person sees in a second how it is going:
+
+```js
+return {
+  kind: "metric", title: "Reading", value: 45, unit: "min", caption: "today",
+  days: { text: "3 h 20 min in 7 days, usually about 2 h", from: "2026-12-18", bars: [30, 0, 45, 20, 30, 30, 45] },
+};
+```
+
+- **`bars`** are how much on each day (2 to 31, from 0); **`marks`** say done or not (2 to 14): `done`, `partly`, `missed`, `off` (nothing was asked for that day) and `today` (still open). Oldest first. Give one of the two, not both.
+- **`from`** is the first day, by the person's own calendar. Count in calendar days, not in 24 hours, so that a clock change moves nothing. The last one is today; when it is not (a whole month, the days ahead) say which one is in `today`, counted from 0.
+- **`text`** is the picture in one sentence of at most 120 characters: "5 of the last 7 days". A screen reader says it, and it stands under the picture where there is room, so let it say what the bars do not: how this compares with what is usual.
+- A row can have `days` too (`items[].days`), on its second line. Keep that row's `subtitle` short: where both do not fit, the words stay. When the rows have their own, `days` on the widget is what the smallest card shows for all of them.
+- **Leave it out when it says nothing**: a new person with no history, a single day, a thing that has no days. A row of misses helps nobody.
+
+Mini draws the shapes and picks the colors, so nothing depends on seeing a color. An older Mini shows the widget without it.
+
 ## Let people choose what it shows
 
 "To-dos in notes" may mean one note, "Days until" one trip. Say what there is to choose and Mini puts "Choose what it shows…" in the widget's menu, draws the sheet and keeps the answer; a widget without `options` has none of it.

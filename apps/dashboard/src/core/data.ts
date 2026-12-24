@@ -1,6 +1,6 @@
 // WidgetData arrives from other apps' actions: treat it as untrusted. `normalizeWidgetData` clamps sizes, drops unknown
 // fields and wrong types, and turns anything undrawable into an "empty" widget, so the renderers can trust their input.
-import { BOT_HUES, BOT_IDENTITY_LIMITS, botIconName, firstGrapheme } from "@mini/types";
+import { BOT_HUES, BOT_IDENTITY_LIMITS, botIconName, firstGrapheme, type WidgetDayMark, type WidgetDays } from "@mini/types";
 import type { ActionRef, AddRef, Kind, OpenTarget, Tint, WidgetData, WidgetItem } from "./types";
 import { KINDS, TINTS } from "./types";
 
@@ -65,6 +65,16 @@ function avatar(v: unknown): WidgetItem["avatar"] {
   return out;
 }
 
+const DAY_MARKS: readonly WidgetDayMark[] = ["done", "partly", "missed", "off", "today"];
+/** A strip of days, whole or not at all: half of one would say something else. The kit draws nothing where there is nothing to see. */
+function days(v: unknown): WidgetDays | undefined {
+  if (!isObj(v)) return undefined;
+  const text = str(v.text, 120), from = str(v.from, 10), today = fin(v.today);
+  const marks = Array.isArray(v.marks) && v.marks.length <= 14 && v.marks.every((m) => (DAY_MARKS as readonly unknown[]).includes(m)) ? (v.marks as WidgetDayMark[]) : undefined;
+  const bars = !marks && Array.isArray(v.bars) && v.bars.length <= 31 && v.bars.every((n) => fin(n) !== undefined) ? (v.bars as number[]) : undefined;
+  return text && from && (marks || bars) ? { text, from, ...(marks ? { marks } : { bars }), ...(today !== undefined ? { today } : {}) } : undefined;
+}
+
 function item(v: unknown): WidgetItem | null {
   if (!isObj(v)) return null;
   const title = str(v.title, 300);
@@ -81,6 +91,7 @@ function item(v: unknown): WidgetItem | null {
   const o = open(v.open); if (o) it.open = o;
   const a = action(v.action); if (a) it.action = a;
   if (Array.isArray(v.more)) { const list = v.more.slice(0, 4).map(action).filter((x): x is ActionRef => !!x); if (list.length) it.more = list; }
+  const strip = days(v.days); if (strip) it.days = strip;
   if (typeof v.private === "boolean") it.private = v.private;
   return it;
 }
@@ -112,6 +123,7 @@ export function normalizeWidgetData(raw: unknown): WidgetData {
     if (g.text || g.icon) d.glance = g;
   }
   if (isObj(raw.chosen)) { const c = { text: str(raw.chosen.text, 200), gone: str(raw.chosen.gone, 40), ask: str(raw.chosen.ask, 40) }; if (c.text || c.gone || c.ask) d.chosen = c; }
+  const strip = days(raw.days); if (strip) d.days = strip;
   if (isObj(raw.footer)) { const t = str(raw.footer.text, 200); if (t) d.footer = { text: t, open: open(raw.footer.open) }; }
   if (Array.isArray(raw.actions)) { const list = raw.actions.slice(0, 3).map(action).filter((x): x is ActionRef => !!x); if (list.length) d.actions = list; }
   const box = add(raw.add); if (box) d.add = box;
@@ -135,6 +147,7 @@ export function normalizeWidgetData(raw: unknown): WidgetData {
         if (d.glance) out.glance = d.glance;
         if (d.chosen) out.chosen = d.chosen;
         if (d.title) out.title = d.title;
+        if (d.days) out.days = d.days;
         if (d.footer) out.footer = d.footer;
         if (d.actions) out.actions = d.actions;
         if (d.add) out.add = d.add;

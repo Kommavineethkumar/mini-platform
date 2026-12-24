@@ -482,6 +482,51 @@ fn check_acts(o: &serde_json::Map<String, Value>) -> MiniResult<()> {
     }
 }
 
+/// Most marks and bars of a strip of days (`days`), and the longest sentence about it, in characters.
+pub const DAY_MARKS_MAX: usize = 14;
+pub const DAY_BARS_MAX: usize = 31;
+pub const DAYS_TEXT_MAX: usize = 120;
+pub const DAY_MARKS: &[&str] = &["done", "partly", "missed", "off", "today"];
+
+/// What a day looks like (`YYYY-MM-DD`). Whether the month has that many days is not asked.
+fn day_shaped(s: &str) -> bool {
+    let b = s.as_bytes();
+    let digits = |r: std::ops::Range<usize>| b[r].iter().all(u8::is_ascii_digit);
+    let two = |i: usize| (b[i] - b'0') * 10 + (b[i + 1] - b'0');
+    b.len() == 10 && b[4] == b'-' && b[7] == b'-' && digits(0..4) && digits(5..7) && digits(8..10) && (1..=12).contains(&two(5)) && (1..=31).contains(&two(8))
+}
+
+/// `days` (of the widget or of a row): a few days as marks or bars, with the sentence that says them.
+/// The twin of `checkWidgetDays` in `sdk/js/src/widgets.ts`; both run `sdk/js/contract/widget-days.cases.json`.
+fn check_days(v: Option<&Value>, at: &str) -> MiniResult<()> {
+    let Some(v) = v.filter(|v| !v.is_null()) else { return Ok(()) };
+    let o = v.as_object().ok_or_else(|| inv(format!("{at} must be an object")))?;
+    if !o.get("text").and_then(Value::as_str).is_some_and(|s| !s.trim().is_empty() && s.chars().count() <= DAYS_TEXT_MAX) {
+        return Err(inv(format!("{at}.text must be a sentence of at most {DAYS_TEXT_MAX} characters")));
+    }
+    if !o.get("from").and_then(Value::as_str).is_some_and(day_shaped) {
+        return Err(inv(format!("{at}.from must be a day such as 2026-12-24")));
+    }
+    let part = |k: &str| o.get(k).filter(|v| !v.is_null());
+    let count = match (part("marks"), part("bars")) {
+        (Some(marks), None) => marks
+            .as_array()
+            .filter(|a| (2..=DAY_MARKS_MAX).contains(&a.len()) && a.iter().all(|m| m.as_str().is_some_and(|m| DAY_MARKS.contains(&m))))
+            .map(Vec::len)
+            .ok_or_else(|| inv(format!("{at}.marks must be 2 to {DAY_MARKS_MAX} of {}", DAY_MARKS.join(", "))))?,
+        (None, Some(bars)) => bars
+            .as_array()
+            .filter(|a| (2..=DAY_BARS_MAX).contains(&a.len()) && a.iter().all(|n| n.as_f64().is_some_and(|n| n.is_finite() && n >= 0.0)))
+            .map(Vec::len)
+            .ok_or_else(|| inv(format!("{at}.bars must be 2 to {DAY_BARS_MAX} numbers from 0")))?,
+        _ => return Err(inv(format!("{at} needs marks or bars, and not both"))),
+    };
+    if part("today").is_some_and(|t| !t.as_f64().is_some_and(|n| n.fract() == 0.0 && n >= 0.0 && n < count as f64)) {
+        return Err(inv(format!("{at}.today must be the place of one of its days, from 0")));
+    }
+    Ok(())
+}
+
 /// Check a `WidgetData` value (CONTRACT § 3.7): the kind is known and the fields that kind draws are there and well-typed.
 /// Extra fields are allowed (ignored by the shell). The twin is `checkWidgetData` in `sdk/js/src/widgets.ts`; both run
 /// `sdk/js/contract/widget-data.cases.json`.
@@ -536,6 +581,7 @@ pub fn validate_data(v: &Value) -> MiniResult<()> {
             }
             check_open(io.get("open"), &at)?;
             check_action(io.get("action"), &at)?;
+            check_days(io.get("days"), &format!("{at}.days"))?;
             check_more(io.get("more"), &at)?;
             if let Some(a) = io.get("avatar").filter(|a| !a.is_null()) {
                 check_avatar(a, &at)?;
@@ -597,6 +643,7 @@ pub fn validate_data(v: &Value) -> MiniResult<()> {
         }
         _ => {}
     }
+    check_days(o.get("days"), "days")?;
     check_acts(o)?;
     if let Some(f) = o.get("footer").filter(|f| !f.is_null()) {
         if !f.get("text").is_some_and(Value::is_string) {
@@ -706,6 +753,22 @@ mod tests {
         let with = |c: Value| validate_data(&json!({"kind": "metric", "value": 1, "chosen": c}));
         assert!(with(json!({"text": "Website"})).is_ok() && with(json!({"gone": "note"})).is_ok() && with(json!({"ask": "note"})).is_ok() && with(Value::Null).is_ok());
         assert!(with(json!({"text": 3})).is_err() && with(json!({"ask": true})).is_err() && with(json!("Website")).is_err());
+    }
+
+    /// The fixture shared with `sdk/js/test/widgetDays.test.ts`: the same strip of days, the same answer.
+    #[test]
+    fn days_match_the_shared_cases() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sdk/js/contract/widget-days.cases.json");
+        let doc: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let all = doc["cases"].as_array().unwrap();
+        assert!(all.len() >= 18, "the fixture has {} cases", all.len());
+        for c in all {
+            let (name, problem) = (&c["name"], c["problem"].as_str().map(str::to_string));
+            let whole = validate_data(&json!({"kind": "metric", "value": 1, "days": c["days"]})).err().map(|e| e.message);
+            assert_eq!(whole, problem, "{name}");
+            let row = validate_data(&json!({"kind": "list", "items": [{"title": "A", "days": c["days"]}]})).err().map(|e| e.message);
+            assert_eq!(row, problem.map(|p| format!("items[0].{p}")), "{name} (row)");
+        }
     }
 
     #[test]
