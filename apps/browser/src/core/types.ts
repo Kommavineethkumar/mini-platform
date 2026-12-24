@@ -358,6 +358,8 @@ export const KV = {
   comparePages: "browser.comparePages",
   /** Labs, Fill in your details (details.ts): the person's own name, address, phone and email, by set. Read only while they look at them; no agent action, widget or message reads it. */
   details: "browser.details",
+  /** Jobs from the address field (jobs.ts): what the person asked Mini to do on the web, the answers and the pages they came from. Never from private tabs; no agent action reads it. */
+  jobs: "browser.jobs",
   /** Labs, Keep what you type (typed.ts): not one key but a prefix, one key for each box the person typed in, 14 days at most (manifest `retention`). Never from private or agent tabs; no agent action, widget or message reads it. */
   typedPrefix: "browser.typed.",
   /** The same: sites nothing typed is kept from (host name → true). */
