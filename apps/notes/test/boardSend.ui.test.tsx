@@ -194,6 +194,49 @@ describe("a personal workspace", () => {
   });
 });
 
+describe("a note's decisions", () => {
+  const BOTH = "# Design review\n\n- [ ] Book the room\n\n## Decisions\n\n- Open on Saturdays\n- No loud music\n";
+  const ONLY = "# Design review\n\n## Decisions\n\n- Open on Saturdays\n";
+  const named = (name: string) => document.querySelector<HTMLElement>(`.mini-sheet[aria-label="${name}"]`);
+  const inside = (name: string, label: string) => [...(named(name)?.querySelectorAll("button") ?? [])].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === label);
+  const boxes = (name: string) => [...(named(name)?.querySelectorAll<HTMLInputElement>('input[type="checkbox"]') ?? [])];
+  it("are a second group, not ticked, and a ticked one becomes a decision on Board, once", async () => {
+    // The meeting this note is of says the day, whenever the note was made.
+    const met = new Date(2026, 11, 3, 10).getTime(), day = new Date(met).toLocaleDateString(undefined, { day: "numeric", month: "short", ...(new Date().getFullYear() === 2026 ? {} : { year: "numeric" }) });
+    m.kv.set("meeting.notes", { meetings: [{ key: "me:ev1", start: met, at: 1, noteId: "n_1" }] });
+    await start(BOTH); await more(); await press(menuRow("Add to Board…"));
+    const name = "Add to Board";
+    expect(boxes(name).map((b) => b.checked)).toEqual([true, false, false]);
+    expect(named(name)?.textContent).toContain(`DecisionsTick the ones to keep on Board. Each is marked as a decision there, with “Decided on ${day} in Design review” in its notes.`);
+    expect(inside(name, "Add 1 task")).toBeTruthy();
+    await press(boxes(name)[1]);
+    await press(inside(name, "Add 2 tasks"));
+    expect(m.create.mock.calls.map((c) => c[0])).toEqual([{ title: "Book the room", notes: "From Design review" }, { title: "Open on Saturdays", notes: `Decided on ${day} in Design review`, labels: ["Decision"] }]);
+    await press(inside(name, "Close")); await more(); await press(menuRow("Add to Board…"));
+    const there = named(name)?.querySelector('[aria-label="On Board already"]');
+    expect(there?.textContent).toContain("Open on Saturdays");
+    expect(there?.textContent).toContain("Decision · To do");
+    // The one left out is offered again, still not ticked.
+    expect(boxes(name).map((b) => b.checked)).toEqual([false]);
+  });
+  it("are enough for the sheet, also when Schedule's card after a meeting opens it", async () => {
+    await start(ONLY);
+    await act(async () => { for (const cb of m.cbs.command ?? []) cb({ name: "view.params", args: { noteId: "n_1", board: true, at: Date.now() } }); }); await tick();
+    const name = "Add decisions to Board";
+    expect(boxes(name).map((b) => b.checked)).toEqual([false]);
+    expect(m.create).not.toHaveBeenCalled();
+    await press(inside(name, "Close"));
+    await more(); expect(menuRow("Add decisions to Board…")).toBeTruthy();
+  });
+  it("one that is done on Board is not offered to be ticked in the note, which has no box for it", async () => {
+    m.tasks = [{ id: "tsk_1", title: "Open on Saturdays", columnId: "done", column: "Done" }];
+    m.kv.set("board:n_1", { v: 1, lines: [{ key: "k", board: "local:ws_1/", words: "Open on Saturdays", title: "Open on Saturdays", id: "tsk_1", at: 1, decision: true }] });
+    await start(ONLY); await more(); await press(menuRow("Add decisions to Board…"));
+    expect(named("Add decisions to Board")?.textContent).toContain("Decision · Finished");
+    expect([...(named("Add decisions to Board")?.querySelectorAll("button") ?? [])].some((b) => b.textContent?.startsWith("Tick"))).toBe(false);
+  });
+});
+
 describe("a team's board", () => {
   const people = [{ id: "u1", name: "Maya Lindqvist" }, { id: "u2", name: "Theo Marsh" }, { id: "u4", name: "Inés Ortega" }];
   const mount = async (over: Partial<BoardSheetProps> = {}, fields: unknown[] = []) => {
@@ -224,6 +267,16 @@ describe("a team's board", () => {
     expect(sheet()?.textContent).not.toContain("Priya");
     await press(button("Add 2 tasks"));
     expect(add.mock.calls.map((c) => c[0])).toEqual([{ title: "Send the guest list", assignee: "user:u1", notes: "From Design review" }, { title: "Print badges", assignee: "user:u2", notes: "From Design review" }]);
+  });
+  it("says what the others see of a decision: the day, never which note it is from", async () => {
+    const at = new Date("2026-12-03T10:00:00").getTime();
+    const { add } = await mount({ text: "# Design review\n- [ ] Print badges\n\n## Decisions\n- Open on Saturdays", createdAt: at, updatedAt: at });
+    const box = document.querySelector<HTMLElement>('.mini-sheet[aria-label="Add to Board"]'), day = new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short", ...(new Date().getFullYear() === 2026 ? {} : { year: "numeric" }) });
+    expect(box?.textContent).toContain("Everyone there sees them. Each to-do says which note it is from.");
+    expect(box?.textContent).toContain(`with “Decided on ${day}” in its notes.`);
+    await press(box?.querySelectorAll('input[type="checkbox"]')[1]);
+    await press([...(box?.querySelectorAll("button") ?? [])].find((x) => x.textContent === "Add 2 tasks"));
+    expect(add.mock.calls[1]?.[0]).toEqual({ title: "Open on Saturdays", labels: ["Decision"], notes: `Decided on ${day}` });
   });
   it("asks once for a field the board needs, and stops at one only Board can fill in", async () => {
     const { add } = await mount({}, [{ id: "pr", name: "Priority", type: "select", required: true, options: [{ id: "hi", label: "High" }] }]);
