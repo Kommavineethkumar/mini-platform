@@ -60,7 +60,11 @@
     }
   },
   "dev.mini.belongings": {
+<<<<<<< HEAD
     "version": "0.3.2",
+=======
+    "version": "0.4.0",
+>>>>>>> origin/main
     "permissions": {
       "notify": {},
       "schedule": {},
@@ -123,7 +127,7 @@
     }
   },
   "dev.mini.canvas": {
-    "version": "0.11.0",
+    "version": "0.12.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -223,7 +227,7 @@
     }
   },
   "dev.mini.files": {
-    "version": "1.11.0",
+    "version": "1.12.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -307,7 +311,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.26.0",
+    "version": "1.27.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -363,7 +367,7 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.5.0",
+    "version": "1.6.0",
     "permissions": {
       "activity.read": {},
       "condense": {},
@@ -465,7 +469,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.17.0",
+    "version": "0.18.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -556,7 +560,11 @@
     "permissions": {}
   },
   "dev.mini.trips": {
+<<<<<<< HEAD
     "version": "0.2.1",
+=======
+    "version": "0.3.0",
+>>>>>>> origin/main
     "permissions": {
       "actions.invoke": {
         "actions": [
