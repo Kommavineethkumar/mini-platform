@@ -186,8 +186,10 @@ export function useTags(
         wrote: (n: Note, w) => {
           fresh.set(n.id, entryOf(n));
           const s = selRef.current;
-          if (s.kind === "note" && s.id === n.id && pending.current === null && draftRef.current === w.before) { draftRef.current = n.text; setDraft(n.text); }
+          const mine = s.kind === "note" && s.id === n.id, typed = mine && (pending.current !== null || draftRef.current !== w.before);
+          if (mine && !typed) { draftRef.current = n.text; setDraft(n.text); }
           if (notes?.some((l) => l.id === n.id)) upsert(n as NoteView, true);
+          return !typed;
         },
       }, (done) => {
         const now = Date.now();

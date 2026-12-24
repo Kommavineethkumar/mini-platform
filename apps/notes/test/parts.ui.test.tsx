@@ -65,7 +65,7 @@ describe("the switch and the way in", () => {
     await start(false);
     await press("More"); expect(find("Arrange the parts…")).toBeUndefined();
     // The way back of a sent note (wayBack.ts) is the one thing an open note asks for by itself.
-    expect(vi.mocked(mini.kv.get).mock.calls.filter(([k]) => !k.startsWith("way:"))).toEqual([]);
+    expect(vi.mocked(mini.kv.get).mock.calls.filter(([k]).mock.calls.map((c) => c[0]).filter((k) => !k.startsWith("way:"))).toEqual([]);
     await flip(true);
     expect(find("Arrange the parts…")).toBeDefined();
     render(null, host);
@@ -164,6 +164,19 @@ describe("new notes", () => {
     await press("Remove the new note"); await wait();
     expect(titles()).toEqual(["Open studio"]);
   });
+  it("the new note is not put away while the text it came from is not saved back", async () => {
+    await start(); await open(); await press("Make its own note"); await update();
+    const save = mocks.api.update.getMockImplementation();
+    mocks.api.update.mockRejectedValue(new Error("The disk is full."));
+    await press("Undo"); await wait();
+    expect(box().value).toBe(NOTE);
+    await press("Remove the new note"); await wait();
+    expect(mocks.store.get("n_1")?.text).not.toContain("Some words.");
+    expect([...mocks.store.values()].some((n) => n.text.includes("Some words."))).toBe(true);
+    mocks.api.update.mockImplementation(save as never);
+    await press("Remove the new note"); await wait();
+    expect(mocks.store.get("n_1")?.text).toBe(NOTE); expect(titles()).toEqual(["Open studio"]);
+  });
   it("Split into notes shows them first, then makes them all; a taken title gets a number", async () => {
     await start();
     mocks.store.set("n_c", { id: "n_c", text: "# costs", updatedAt: 1 });
@@ -211,6 +224,16 @@ describe("a text that changed meanwhile", () => {
     await press("Start again");
     expect(rows()).toHaveLength(4); await key("ArrowDown", { altKey: true }); await update();
     expect(mocks.store.get("n_1")?.text).toContain("Theo's line");
+  });
+  it("saved anew from somewhere else while the new notes were being made: those words are not written over", async () => {
+    await start(); await open(); await press("Make its own note");
+    const make = mocks.api.create.getMockImplementation() as (t: string) => Promise<unknown>;
+    mocks.api.create.mockImplementationOnce(async (t: string) => { mocks.store.set("n_1", { id: "n_1", text: `${NOTE}\nTheo's line`, updatedAt: 50 }); return make(t); });
+    await update();
+    expect(mocks.store.get("n_1")?.text).toBe(`${NOTE}\nTheo's line`);
+    expect(titles()).toEqual(["Open studio"]);
+    // The open note follows what was saved elsewhere, and the sheet asks to begin anew.
+    await vi.waitFor(() => { expect(box().value).toContain("Theo's line"); expect(document.body.textContent).toContain("This note changed while you were arranging it"); });
   });
   it("changed while the new notes were being made: they go again", async () => {
     await start(); await open(); await press("Make its own note");

@@ -149,10 +149,15 @@ function inSentence(line: string, spot: Spot, all: readonly Spot[]): boolean {
   return LETTER.test(before.split("|").pop() ?? "") && LETTER.test(after.split("|")[0] ?? "");
 }
 
-/** What goes with a tag that comes off: its brackets, one comma of a list, and one of the gaps around it. */
+const AROUND = [["(", ")"], ["[", "]"], ["**", "**"], ["~~", "~~"], ["*", "*"]] as const;
+/** What goes with a tag that comes off: its brackets, the marks that were on it alone, one comma of a list, and one of the gaps around it. */
 function takeOut(line: string, spot: Spot): Span {
   let at = spot.at, end = spot.tail;
-  if ((line[at - 1] === "(" && line[end] === ")") || (line[at - 1] === "[" && line[end] === "]")) { at--; end++; }
+  for (let pair: (typeof AROUND)[number] | undefined; ;) {
+    pair = AROUND.find(([a, b]) => at >= a.length && line.startsWith(a, at - a.length) && line.startsWith(b, end));
+    if (!pair) break;
+    at -= pair[0].length; end += pair[1].length;
+  }
   const start = PREFIX.exec(line)?.[0].length ?? 0;
   const head = line.slice(start, Math.max(start, at)), rest = line.slice(end);
   const comma = /\s*,\s*$/.exec(head), next = /^\s*,\s*/.exec(rest);

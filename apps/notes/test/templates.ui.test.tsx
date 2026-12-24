@@ -84,7 +84,8 @@ describe("your own templates", () => {
     expect(box().value).toMatch(/^# Meeting · .+\n\nWith: /);
     expect(mini.kv.getPrefix).not.toHaveBeenCalled();
     // The way back of a sent note (wayBack.ts) is the one thing an open note asks for by itself.
-    expect(vi.mocked(mini.kv.get).mock.calls.filter(([k]) => !k.startsWith("way:"))).toEqual([]);
+    // "way:" is how the open note was made, read whatever the switch says.
+    expect(vi.mocked(mini.kv.get).mock.calls.filter(([k]).mock.calls.map((c) => c[0]).filter((k) => !k.startsWith("way:"))).toEqual([]);
   });
 
   it("makes one from a note compared with those like it, and leaves the note as it is", async () => {

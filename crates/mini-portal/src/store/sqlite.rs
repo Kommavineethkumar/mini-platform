@@ -5636,6 +5636,16 @@ impl SqliteTx<'_> {
         )?;
         Ok(())
     }
+    /// `user` wrote on the task: what teammates wrote to them there is read. What gives them the task or asks for work on it
+    /// waits for its own answer.
+    pub fn notifications_answered(&mut self, task: &str, user: &str) -> MiniResult<()> {
+        let waits = note_to_reader(&[&HANDED[..], &WANTED, &TO_REVIEW].concat());
+        self.exec(
+            &format!("UPDATE org_notifications SET read_at = ?3 WHERE task_id = ?1 AND recipient_id = ?2 AND read_at IS NULL AND kind = 'mention' AND NOT {waits}"),
+            params![task, user, mini_contract::now_ms()],
+        )?;
+        Ok(())
+    }
     /// `user` sent the work back: what asked them to look at it is read.
     pub fn notifications_reviewed(&mut self, task: &str, user: &str) -> MiniResult<()> {
         self.exec(

@@ -254,7 +254,7 @@ export function namer(taken: Iterable<string>): (title: string) => string {
   const used = new Set([...taken].map((t) => t.trim().toLowerCase()));
   return (title) => {
     let base = title.replace(/[[\]|]/g, "").replace(/\s+/g, " ").trim() || "Untitled part";
-    if (base.length > NAME_MOST) base = `${base.slice(0, NAME_MOST).trimEnd()}…`;
+    if (base.length > NAME_MOST) base = `${base.slice(0, NAME_MOST).replace(/[\uD800-\uDBFF]$/, "").trimEnd()}…`;
     let name = base;
     for (let n = 2; used.has(name.toLowerCase()); n++) name = `${base} (${n})`;
     used.add(name.toLowerCase());
@@ -292,8 +292,8 @@ function newNote(took: readonly Part[], eol: string, name: (title: string) => st
   const [root, ...rest] = took;
   if (!root) return "";
   const title = name(root.title), end = headEnd(root.body), head = root.body.slice(0, end);
-  // A link in the heading would be lost in a title: its words go first in the text instead.
-  const kept = /\]\(|\[\[/.test(head) ? eol + eol + head.replace(LEVEL, "").trim() + (root.body.length > end ? eol : "") : "";
+  // A link in the heading, words past the length of a title and signs a link cannot hold would be lost: it goes first in the text too.
+  const kept = /\]\(|\[\[/.test(head) || !title.startsWith(root.title.replace(/\s+/g, " ").trim()) ? eol + eol + head.replace(LEVEL, "").trim() + (root.body.length > end ? eol : "") : "";
   const spot = notes.length;
   const own: NewNote = { id: root.id, name: title, text: "", words: took.reduce((n, p) => n + p.words, 0), open: took.reduce((n, p) => n + p.open, 0), first: root.first };
   notes.push(own);
