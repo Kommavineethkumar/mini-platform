@@ -42,7 +42,7 @@ export interface CollectionsPageProps {
 
 /** What the last change did, and its way back. `gone`: its Undo went, so what it was keeping can go too. */
 interface Said { text: string; undo?(): Promise<void>; gone?(): void }
-interface Tell { (what: Said): void }
+type Tell = (what: Said) => void;
 
 export function CollectionsPage(props: CollectionsPageProps) {
   const { viewerId = "" } = props, status = collectionsStatus.value, all = collections.value;

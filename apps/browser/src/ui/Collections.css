@@ -5,7 +5,7 @@
 .co-back { margin-inline-start: calc(-1 * var(--sp-2)); margin-bottom: calc(-1 * var(--sp-2)); }
 .co-acts { display: inline-flex; align-items: center; gap: var(--sp-2); }
 /* What the last change did stays in sight on a long board, with its Undo. */
-.co-line { position: sticky; top: var(--sp-2); z-index: 2; align-self: center; max-width: 100%; box-sizing: border-box; display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); min-height: 36px; padding: var(--sp-1) var(--sp-3); border-radius: var(--r-xl); background: var(--pop); box-shadow: var(--pop-shadow); font-size: var(--fs-body); }
+.co-line { position: sticky; top: var(--sp-2); z-index: 2; /* style-ok: above the cards of its own page, below every overlay */ align-self: center; max-width: 100%; box-sizing: border-box; display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); min-height: 36px; padding: var(--sp-1) var(--sp-3); border-radius: var(--r-xl); background: var(--pop); box-shadow: var(--pop-shadow); font-size: var(--fs-body); }
 .co-problem { color: var(--danger-ink); }
 .co-rest { display: flex; justify-content: center; }
 
@@ -22,7 +22,7 @@
 .co-cover[data-count="3"] { grid-template: 1fr 1fr / 2fr 1fr; }
 .co-cover[data-count="3"] > :first-child { grid-row: 1 / 3; }
 .co-cover-pic { display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: cover; object-position: top center; background: var(--fill); }
-.co-tile > .co-open:focus-visible .co-cover { box-shadow: 0 0 0 2px var(--ground), 0 0 0 4px var(--focus-ring); }
+.co-tile > .co-open:focus-visible .co-cover { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .co-more { position: absolute; top: var(--sp-2); inset-inline-end: var(--sp-2); border-radius: var(--r-md); background: var(--raised); box-shadow: var(--pill-shadow); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
 .co-tile:hover .co-more, .co-more:focus-within, .co-more:has([aria-expanded="true"]) { opacity: 1; }
 
@@ -30,19 +30,18 @@
 .co-card { display: flex; flex-direction: column; border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); transition: opacity var(--dur-fast) var(--ease); }
 .co-card:has(> .co-open:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .co-card > .co-open { flex: 1; border-radius: inherit; }
+.co-price { font-size: var(--fs-body); font-variant-numeric: tabular-nums; }
 .co-card .co-name, .co-card .co-price { padding-inline: var(--sp-3); }
 .co-card .co-name { margin-top: var(--sp-15); }
-.co-card .co-open:hover .co-name { text-decoration: underline; text-decoration-color: var(--muted); text-underline-offset: 3px; }
 .co-pic { display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: cover; object-position: top center; background: var(--fill); border-start-start-radius: inherit; border-start-end-radius: inherit; }
 .co-card > .co-open > .co-pic { border-radius: var(--c-card-r, var(--r-xl)) var(--c-card-r, var(--r-xl)) 0 0; }
 /* A picture kept for itself is shown whole. */
 .co-card.picture .co-pic { object-fit: contain; object-position: center; }
-.co-card .co-pic { box-shadow: inset 0 -1px 0 var(--hair); }
 .co-nopic { display: flex; align-items: center; justify-content: center; }
 .co-words { display: block; box-sizing: border-box; width: 100%; aspect-ratio: 4 / 3; padding: var(--sp-3) var(--sp-3) 0; font-size: var(--fs-title); line-height: 1.5; }
 .co-words > span { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; line-clamp: 6; overflow-wrap: anywhere; white-space: pre-line; }
 .co-card.words .co-name { color: var(--muted); font-weight: var(--fw-regular); font-size: var(--fs-sm); -webkit-line-clamp: 1; line-clamp: 1; }
-.co-price { font-size: var(--fs-body); font-variant-numeric: tabular-nums; }
+.co-card .co-open:hover .co-name { text-decoration: underline; text-decoration-color: var(--muted); text-underline-offset: 3px; }
 .co-note { display: block; margin: var(--sp-1) var(--sp-15) 0; padding: var(--sp-1) var(--sp-15); border: 0; border-radius: var(--r-md); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); line-height: 1.45; text-align: start; white-space: pre-line; overflow-wrap: anywhere; cursor: text; }
 .co-note:hover { background: var(--hover); color: var(--ink); }
 .co-note:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; }
@@ -62,7 +61,10 @@
 @container collections (max-width: 460px) {
   .co-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-4) var(--sp-3); }
   .co-tools .lff { max-width: none; }
-  .co-acts { flex-wrap: wrap; }
+  /* No room for a button that waits for the pointer: Add a note is in the card's More menu too. */
+  .co-hover { display: none; }
+  .co-acts { max-width: 100%; }
+  .co-acts > :first-child:not(.btn, .ib) { min-width: 0; flex: 0 1 140px; }
   .co-words { padding-inline: var(--sp-25); font-size: var(--fs-body); }
   .co-card .co-name, .co-card .co-price { padding-inline: var(--sp-25); }
 }

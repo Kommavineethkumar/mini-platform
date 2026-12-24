@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { pageLookScript, readPageLook } from "./collectPage";
 
 /** Run the script on this document, as the engine does. */
-const look = () => readPageLook((0, eval)(pageLookScript(960)));
+const look = () => readPageLook(new Function(`return ${pageLookScript(960)}`)());
 const product = (offers: unknown, type: unknown = "Product") => `<script type="application/ld+json">${JSON.stringify({ "@context": "https://schema.org", "@type": type, name: "Oak table", offers })}</script>`;
 const page = (html: string) => { document.body.innerHTML = html; };
 interface Pic { src: string; w: number; h: number; left?: number; top?: number }
