@@ -1556,6 +1556,13 @@ change to that spec, previewed on the same value the Tools surface already previ
   `build` returns (core/session.ts `registerView`). "Changes made by talking" lists them with an Undo each; it stays visible with
   the lab off, so an undo is always in reach. Changes survive Duplicate and redefining the view from Play. A change a kind of
   view cannot take (a column move on a list, say, if the tool returns a list for some value) is skipped for that view.
+- A name that fits several columns ("put the date first", with a start and an end date), a value that is in several, or a late
+  date or a number with no column named: Moldable asks "which column do you mean?" with one button per column, and the one
+  picked becomes the proposed change. A whole name is never asked about.
+- A change that contradicts an accepted one (another sort, another first N, the opposite of a filter, the same rows in another
+  colour, the same column first and then last, another group, another currency) says which one it takes the place of, replaces
+  it when accepted, and its Undo brings the old one back where it was (core/moldReplace.ts; `Change.replaced`, up to 5 back).
+  Changes that add up (two columns hidden, "over 50" and "under 100") are both kept.
 - What a change can be (core/molds.ts):
   - Tables: move a column first or last, hide or rename a column, sort rows, group rows by a column, hide rows or show only rows
     (a value in the table, overdue / before today, older than N days, over or under a number, "where X is Y", "where X is over
@@ -1578,6 +1585,9 @@ change to that spec, previewed on the same value the Tools surface already previ
     size in the whole view, so a header counts right in a preview or before "Show more"). A grouped table stays grouped: a later
     sort sorts within each group (also the header-click sort), a limit counts in group order, a rename of the column follows,
     hiding the column keeps the groups. "Group by" used to be a sort; a stored sort from before stays a sort.
+  - Number formats: "show total in dollars" (or euros, pounds, yen), "with two decimals", "round the total", "with commas"
+    (`format`, a Style part). Only how the number is written changes: it still sorts, compares and draws bars as the same number.
+    "As currency" asks for the currency in words rather than guess one.
   - Lists (read as `item` and `detail`): sort (A to Z, by the detail), hide or show only items (a value, "named …",
     "containing …", over or under a number on the detail), mark items with a tone and a word, show only the first N.
   - Bar charts (read as `label` and `value`; the unit's words name the value too): sort (highest first, A to Z), hide or show only
