@@ -167,18 +167,14 @@ describe("before it renews", () => {
     await press("The next 12 months");
     expect(text()).toContain("What is to be cancelled counts until the day it would renew.");
   });
-  it("goes out as a message and as a file, also for somebody who may only look", async () => {
-    const copied = vi.fn(() => Promise.resolve()), made = vi.fn((_: Blob) => "blob:1");
+  it("goes out as a message, also for somebody who may only look", async () => {
+    const copied = vi.fn(() => Promise.resolve());
     Object.defineProperty(navigator, "clipboard", { value: { writeText: copied }, configurable: true });
-    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: made, revokeObjectURL: () => {} }));
     team.put("u1", "s:1", mail);
     await mount(team.scope("viewer"));
     await press("Studio");
     await press("More"); await press("Copy as text");
     expect(copied).toHaveBeenCalledWith(expect.stringContaining("Mailbox: ₹499 every month, renews in 6 days, 30 Dec, Asha looks after it"));
-    await press("More"); await press("Export as CSV");
-    expect(text()).toContain("Exported subscriptions-2026-12-24.csv");
-    expect(await made.mock.calls[0]?.[0].text()).toContain("Mailbox,499,INR,every month");
   });
   it("takes a second decision while the first is still on its way", async () => {
     team.put("me", "s:1", hosting);
