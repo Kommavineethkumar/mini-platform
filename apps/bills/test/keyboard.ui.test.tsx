@@ -1,0 +1,88 @@
+// @vitest-environment happy-dom
+// The keyboard alone: one Tab stop for each list, Enter saves from every box, and focus goes somewhere sensible when its control goes.
+import { createTestHost } from "@mini/sdk/testing";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import manifest from "../manifest.json";
+import worker from "../src/worker";
+
+type Listener = (v: unknown) => void;
+const shell = vi.hoisted(() => ({
+  call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(),
+  listeners: new Map<string, Set<Listener>>(), ticks: [] as (() => void)[], setTitle: vi.fn(), view: { params: {} as Record<string, unknown> },
+  settings: {} as Record<string, unknown>, cap: (_c: string, _op: string, _args: unknown): Promise<unknown> => Promise.resolve(), apps: [] as { id: string; enabled?: boolean }[],
+}));
+vi.mock("@mini/sdk", () => {
+  const call = (action: string, input: unknown) => shell.call(action, input);
+  return { mini: {
+    app: { id: "dev.mini.bills" }, context: { workspace: "local:ws_1" }, view: shell.view, ui: { setTitle: shell.setTitle, selectionFrom: () => () => {} },
+    typed: () => ({ call }), call, request: () => Promise.resolve(shell.apps),
+    get settings() { return shell.settings; }, cap: (c: string, op: string, args: unknown) => shell.cap(c, op, args),
+    updateSettings: async (patch: object) => { shell.settings = { ...shell.settings, ...patch }; return shell.settings; },
+    on: (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); },
+    activeInterval: (fn: () => void) => { shell.ticks.push(fn); return () => {}; },
+  } };
+});
+import { App } from "../src/App";
+import { spendingBeside } from "./neighbour";
+import { fakeSchedule } from "./schedule";
+
+let host: ReturnType<typeof createTestHost>, spending: ReturnType<typeof spendingBeside>, schedule: ReturnType<typeof fakeSchedule>, restore: () => void, root: HTMLElement, wide = false;
+const settle = async (ms = 0) => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, i ? 0 : ms)); }); };
+const run = (action: string, input: unknown) => host.run<{ bill: { id: string } }>(worker, action, input);
+const nameOf = (e: Element) => e.getAttribute("aria-label") ?? (e as HTMLElement).textContent?.trim() ?? "";
+const buttons = () => [...document.querySelectorAll<HTMLElement>("button,[role=menuitem]")];
+function button(name: string): HTMLElement {
+  const hit = buttons().find((b) => nameOf(b) === name) ?? buttons().find((b) => nameOf(b).startsWith(name));
+  if (!hit) throw new Error(`No “${name}” among ${buttons().map(nameOf).join(" | ")}`);
+  return hit;
+}
+const press = async (name: string) => { const b = button(name); await act(async () => { b.focus(); b.click(); }); await settle(); };
+const key = async (el: Element, k: string) => { await act(async () => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); await settle(); };
+const add = (name: string, amount: number, x: Record<string, unknown> = {}) => run("bills.add.v1", { name, amount, howOften: "1 month", next: "2026-12-27", ...x });
+async function mount() { await act(async () => { render(<App />, root); }); await settle(); }
+
+const boxes = () => vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
+beforeEach(async () => {
+  spending = spendingBeside(); schedule = fakeSchedule();
+  host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10), caps: schedule.caps, actions: spending.actions });
+  restore = host.clock.install();
+  shell.call = (action, input) => host.run(worker, action, input);
+  shell.settings = {}; shell.cap = (c, op, args) => host.ctx.cap(c, op, args); shell.apps = [];
+  shell.listeners.clear(); shell.ticks.length = 0; shell.setTitle.mockClear(); shell.view.params = {};
+  wide = false;
+  vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("860") && wide, addEventListener() {}, removeEventListener() {} }));
+  await run("bills.currency.set.v1", { currency: "INR" });
+  boxes();
+  root = document.createElement("div"); document.body.append(root);
+});
+afterEach(async () => { await act(async () => { render(null, root); }); root.remove(); document.body.replaceChildren(); restore(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+const stops = () => [...root.querySelectorAll<HTMLElement>(".bi-card button")].filter((b) => b.tabIndex === 0);
+
+describe("the list of bills", () => {
+  beforeEach(async () => { await add("Rent", 900, { payMyself: true }); await add("Music", 11, { payMyself: true }); await add("Phone", 20, { payMyself: true }); });
+
+  it("is one stop for Tab, and the stop follows the arrow keys", async () => {
+    await mount();
+    expect(root.querySelectorAll(".bi-card > li").length).toBeGreaterThan(2);
+    const lists = root.querySelectorAll(".bi-card").length;
+    expect(new Set(stops().map((b) => b.closest("li"))).size).toBe(lists);
+    const first = root.querySelector<HTMLElement>(".bi-card button");
+    first?.focus();
+    await key(first ?? root, "ArrowDown");
+    expect(document.activeElement).not.toBe(first);
+    expect(stops()).toContain(document.activeElement);
+    expect(first?.tabIndex).toBe(-1);
+  });
+  it("takes the keyboard to a bill opened with it in a wide pane, and Escape brings it back", async () => {
+    wide = true;
+    await mount();
+    await press("Music");
+    expect(document.activeElement?.tagName).toBe("ASIDE");
+    await key(document.activeElement ?? root, "Escape");
+    await settle(30);
+    expect(document.activeElement?.closest("li")?.textContent).toContain("Music");
+  });
+});

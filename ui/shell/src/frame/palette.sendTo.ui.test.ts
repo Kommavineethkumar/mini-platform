@@ -70,7 +70,7 @@ describe("Send to… in the launcher", () => {
     expect(chooser.textContent).toContain("The whole note");
     expect(delivered).toEqual([]);
     await press("Enter");
-    await vi.waitFor(() => expect(delivered).toEqual([{ from: "dev.mini.notes", intent: "share.text", data: { title: "Roadmap", text: "The whole note" }, handler: handler.id }]));
+    await vi.waitFor(() => expect(delivered).toEqual([{ from: "dev.mini.notes", intent: "share.text", data: { title: "Roadmap", text: "The whole note", back: { view: "main", params: { noteId: "n1" } } }, handler: handler.id }]));
     expect(layout.value.items).toEqual([]);
   });
 

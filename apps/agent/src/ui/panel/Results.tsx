@@ -4,10 +4,11 @@
 import { Icon } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { agentsLaunchParams } from "../../core/launch";
+import { PROJECT_ROLE } from "../../core/project-ask";
 import { shownSources, sourceName } from "../../core/sources";
 import type { Run, Source } from "../../core/types";
 import { AgentFaceStack } from "../agents/AgentFace";
-import { familyCounts, familyLine, flatFamily } from "../agents/family";
+import { type AgentNode, familyCounts, familyLine, flatFamily } from "../agents/family";
 import { useFamily } from "../agents/view";
 import type { Controller, UiState } from "../controller";
 import { openRun, openView } from "../parts";
@@ -110,6 +111,13 @@ export function agentsUsedLine(n: number, counts: string): string {
   return counts ? `${head} · ${counts}` : head;
 }
 
+/** "Asked Budget" when all that helped were other projects answering (labs.projects) and all are done; else undefined. */
+export function askedProjectsLine(agents: readonly Pick<AgentNode, "role" | "state">[]): string | undefined {
+  if (!agents.every((a) => a.role?.startsWith(PROJECT_ROLE) && a.state === "done")) return undefined;
+  const names = [...new Set(agents.map((a) => a.role?.slice(PROJECT_ROLE.length) ?? ""))];
+  return names.length > 1 ? `Asked ${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : `Asked ${names[0]}`;
+}
+
 /**
  * The sub-agents an ended run used, as one muted line like the activity line over it: no box, its faces, the count and
  * how they stand, and a chevron. It opens the full Agent view, where the Agents list is. It reads the family itself
@@ -122,7 +130,7 @@ export function AgentsUsed({ c, s, run }: { c: Controller; s: UiState; run: Run 
   if (!runEnded(run)) return null;
   const agents = flatFamily(tree);
   if (!agents.length) return null;
-  const text = agentsUsedLine(agents.length, familyLine(familyCounts(tree)));
+  const text = askedProjectsLine(agents) ?? agentsUsedLine(agents.length, familyLine(familyCounts(tree)));
   const full = () => openView(c, { view: "main", slot: "full-page", params: agentsLaunchParams(run.conversationId, run.id) });
   return (
     <button type="button" class="pn-agents" onClick={full}>

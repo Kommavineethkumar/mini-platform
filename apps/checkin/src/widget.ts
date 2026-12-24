@@ -2,7 +2,7 @@
 // Pure: the worker reads, this draws. Your own check-ins stay on this device, so one line may be written here. A check-in to a
 // project is read by everyone in it and cannot be taken back, so that is written in the app, where its health is chosen too.
 import { type Update, bare, healthLabel, type Context } from "./core";
-import { isAutomatic, newestFirst, parseCheckin } from "./checkinBody";
+import { answersIn, isAutomatic, newestFirst, parseCheckin } from "./checkinBody";
 import { localDay } from "./days";
 import { RUN_ACTION, type CheckRun, type ProjectCheck } from "./projectcheck";
 
@@ -32,12 +32,12 @@ const open: Open = { app: APP_ID, view: "main" };
 const TINT: Record<Update["health"], Tint> = { on_track: "ok", at_risk: "warn", off_track: "danger" };
 const oneLine = (s: string): string => { const t = s.replace(/\s+/g, " ").trim(); return t.length > TITLE_MAX ? `${t.slice(0, TITLE_MAX - 1)}…` : t; };
 
-/** What a check-in says, in one line: a blocker when it is not on track, else what got done. Empty when it says nothing. */
+/** What a check-in says, in one line: a blocker when it is not on track, else what got done, and an answer when that is all there is. Empty when it says nothing. */
 export function gist(u: Update): string {
   const parts = parseCheckin(u.body);
   if (!parts) return oneLine(u.body.replace(/^#+\s*/gm, "").split("\n").find((l) => l.trim()) ?? "");
   const order = u.health === "on_track" ? [parts.done, parts.next, parts.blockers] : [parts.blockers, parts.done, parts.next];
-  const said = order.find((p) => p.length) ?? [];
+  const said = [...order, answersIn(u.body).flatMap((a) => a.entries)].find((p) => p.length) ?? [];
   const [first] = said;
   return first ? oneLine(`${first.text}${said.length > 1 ? `, and ${said.length - 1} more` : ""}`) : "";
 }

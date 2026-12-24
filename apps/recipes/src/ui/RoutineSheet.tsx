@@ -2,7 +2,7 @@
 import { Button, Checkbox, Field, IconButton, LinkButton, Select, Sheet } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useMemo, useRef, useState } from "preact/hooks";
-import { type BotRef, type Recipe, type Routine, type ScheduleForm, ROUTINE_EVENT, allowed, cleanBotRef, defaultCatchUp, deviceTzOffset, deviceZone, formatWhen, newId, nextRuns, KNOWN_EVENTS, resolveInputs, runsFrom, setAllowedAction } from "../core";
+import { type BotRef, type Recipe, type Routine, type ScheduleForm, ROUTINE_EVENT, allowed, cleanBotRef, defaultCatchUp, deviceTzOffset, deviceZone, formatWhen, midLine, newId, nextRuns, KNOWN_EVENTS, resolveInputs, runsFrom, setAllowedAction } from "../core";
 import { isCalendarKind } from "../calendar";
 import { onAfterSave, sheetProblem } from "../once";
 import { UNDO } from "../recentlyDeleted";
@@ -11,27 +11,29 @@ import { BotPicker } from "./BotPicker";
 import { eventCooldown, eventWhen, fillFor, knownEvent, startsItself, suggestedFill } from "../events";
 import { InputsForm, initialValues } from "./Detail";
 import { useHeld } from "./drafts";
+import { OnlyMe } from "./OnlyMe";
 import { BurstLine, EventInputs, type WhenKind, WhenSwitch } from "./EventWhen";
 import { AppTiles, type CatalogueStatus, EventTrigger, RunResult } from "./parts";
+import type { RoutineStart } from "../offer";
 import { ScheduleFields, ScheduleMoreControls, tzName, useActiveSheet, useScheduleFields } from "./scheduleFields";
 
 export { tzName };
 
-export function RoutineSheet({ recipe, routine, presetInputs, actions, installed, catalogue, onClose, onSaved, onDeleted, onHeld }: {
-  recipe: Recipe; routine?: RoutineRow; presetInputs?: Record<string, string>; actions: ActionInfo[]; installed: Set<string>; catalogue?: CatalogueStatus; onClose: () => void; onSaved: () => void; /** Told before `onSaved` when the routine was deleted, for the toast's Undo. */ onDeleted?: (id: string) => void; onHeld?: (held: boolean) => void;
+export function RoutineSheet({ recipe, routine, presetInputs, start, actions, installed, catalogue, onClose, onSaved, onDeleted, onHeld }: {
+  recipe: Recipe; routine?: RoutineRow; presetInputs?: Record<string, string>; /** What a link filled in for a new routine: a name, and when. */ start?: RoutineStart; actions: ActionInfo[]; installed: Set<string>; catalogue?: CatalogueStatus; onClose: () => void; onSaved: () => void; /** Told before `onSaved` when the routine was deleted, for the toast's Undo. */ onDeleted?: (id: string) => void; onHeld?: (held: boolean) => void;
 }) {
-  const sug: ScheduleForm = routine?.schedule ?? recipe.suggested ?? { kind: "weekdays", at: "08:30" };
-  const [label, paintLabel] = useState(routine?.label ?? recipe.title);
+  const sug: ScheduleForm = routine?.schedule ?? start?.schedule ?? recipe.suggested ?? { kind: "weekdays", at: "08:30" };
+  const [label, paintLabel] = useState(routine?.label ?? start?.label ?? recipe.title);
   const currentLabel = useRef(label);
   const composingName = useRef(false);
   const setLabel = (text: string) => { currentLabel.current = text; paintLabel(text); };
   const sched = useScheduleFields(sug, routine, { every: 30, at: "08:30" });
   const { kind, every, unit, at, days, cron, form, tz } = sched;
   const [catchUp, setCatchUp] = useState<boolean | undefined>(routine?.catchUp);
-  const [trigger, setTrigger] = useState(routine?.triggerOnEvent ?? "");
-  const [cooldown, setCooldown] = useState(String(routine?.cooldownSec ?? 30));
-  const [when, setWhen] = useState<WhenKind>(routine?.schedule.kind === "event" ? "event" : "schedule");
-  const [fill, setFill] = useState<Record<string, string>>(() => fillFor(routine?.triggerOnEvent, recipe.inputs, routine?.eventInputs));
+  const [trigger, setTrigger] = useState(routine?.triggerOnEvent ?? start?.event ?? "");
+  const [cooldown, setCooldown] = useState(String(routine?.cooldownSec ?? (start?.event ? eventCooldown(start.event) : 30)));
+  const [when, setWhen] = useState<WhenKind>(routine?.schedule.kind === "event" || (!routine && start?.event) ? "event" : "schedule");
+  const [fill, setFill] = useState<Record<string, string>>(() => (routine || !start?.event ? fillFor(routine?.triggerOnEvent, recipe.inputs, routine?.eventInputs) : fillFor(start.event, recipe.inputs, start.eventInputs)));
   const [notify, setNotify] = useState<Routine["notify"]>(routine?.notify ?? ((mini.settings.notify as Routine["notify"]) || "toast"));
   const [respectFocus, setRespectFocus] = useState(routine?.respectFocus === true);
   const [bot, setBot] = useState<{ id: string; title: string }>({ id: routine?.botTrigger?.botId ?? "", title: routine?.botTrigger?.botTitle ?? "" });
@@ -70,10 +72,10 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
     setError(null);
   };
   const [ran, setRan] = useState<RoutineRow["history"][number] | null>(null);
-  // Changed: differs from what opened or was saved last. Inputs typed in the recipe and brought here count as typed.
+  // Changed: differs from what opened or was saved last. Inputs typed in the recipe and brought here count as typed; what a link filled in does not.
   const wordsWith = (inputs: Record<string, string>) => JSON.stringify([label, kind, every, unit, at, days, cron, sched.cal.words, catchUp, trigger, cooldown, notify, respectFocus, bot, botEvent, botSend, allow, inputs, when, fill]);
   const words = wordsWith(values);
-  const [asSaved, setAsSaved] = useState(() => wordsWith(initialValues(recipe, routine?.inputs)));
+  const [asSaved, setAsSaved] = useState(() => wordsWith(initialValues(recipe, routine?.inputs ?? (start ? presetInputs : undefined))));
   useHeld(busy !== null || words !== asSaved, onHeld);
   const [runNote, setRunNote] = useState<string>();
 
@@ -171,7 +173,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
         if (active.current) onSaved();
         return;
       }
-      mini.ui.toast(onEvent ? `Routine saved. It runs when ${eventWhen(trigger.trim())}` : `Routine saved · ${preview[0] ? "next " + formatWhen(preview[0], tz, Date.now(), form.timeZone) : "scheduled"}`);
+      mini.ui.toast(onEvent ? `Routine saved. It runs when ${eventWhen(trigger.trim())}` : `Routine saved · ${preview[0] ? `next ${midLine(formatWhen(preview[0], tz, Date.now(), form.timeZone))}` : "scheduled"}`);
       onSaved();
       close();
     } catch (e) { showError(explain(e)); } finally { mutating.current = false; setBusy(null); }
@@ -192,7 +194,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
   };
 
   const last = routine?.host?.lastAt ?? routine?.history[0]?.at;
-  const sub = routine ? (last ? `Last ran ${formatWhen(last, tz, Date.now(), form.timeZone)}${routine.history[0] ? ` · finished in ${Math.max(1, Math.round(routine.history[0].durationMs / 1000))} s` : ""}` : "Not run yet") : `Runs “${recipe.title}” by itself while Mini is open`;
+  const sub = routine ? (last ? `Last ran ${midLine(formatWhen(last, tz, Date.now(), form.timeZone))}${routine.history[0] ? ` · finished in ${Math.max(1, Math.round(routine.history[0].durationMs / 1000))} s` : ""}` : "Not run yet") : `Runs “${recipe.title}” by itself while Mini is open`;
   /** Run now needs what only the event brings, so it is not offered. */
   const waits = onEvent && recipe.inputs.some((i) => i.required && fillFor(trigger, recipe.inputs, fill)[i.name] !== undefined && !values[i.name]?.trim());
 
@@ -217,6 +219,8 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
         {onEvent ? <EventInputs recipe={recipe} event={trigger} fill={fill} onFill={setFill} values={values} onChange={setValues} onComposition={composing} />
           : <InputsForm recipe={recipe} values={values} onChange={setValues} onComposition={composing} />}
       </div>}
+
+      <OnlyMe recipe={recipe} event={trigger} />
 
       {onEvent ? null : formError ? <div class="rc-err">{formError}</div> : isCalendarKind(form.kind) ? null : (
         <div class="rc-sub">{preview.length ? `Next runs: ${preview.map((p) => formatWhen(p, tz, Date.now(), form.timeZone)).join(", ")}` : routine?.host?.nextAt ? `Next run: ${formatWhen(routine.host.nextAt, tz, Date.now(), form.timeZone)}` : "Mini works out the next run when you save."}</div>

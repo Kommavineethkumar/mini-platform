@@ -99,7 +99,9 @@ import {
   validateRecipe,
 } from "./core";
 import { inputsShape, type LastAnswers } from "./lastAnswers";
-import { recipesScreen, routinesScreen } from "./launcherScreen";
+import { findAnswer } from "./find";
+import { offerRecipe } from "./offer";
+import { hereScreen, recipesScreen, routinesScreen } from "./launcherScreen";
 import { labOn } from "./labs";
 import type { ListedAction } from "./practice";
 import { NOT_HERE, RETRY_WAITS, RUN_LIMIT_MS, failNote, failRule, goesOn, missingNotes, refused, roomFor, worthRetry } from "./stepFail";
@@ -112,6 +114,7 @@ import { type EachOutput, runEach } from "./runEach";
 import { fitInput, schemaOf } from "./fitInput";
 import { textList } from "./textList";
 import { watchAsSaved, watchSaid } from "./watchPage";
+import { plainWhy } from "./whyFailed";
 import { textJoin, textLines } from "./textParts";
 import { RUN_UNDO, lettingGo, withHints, withoutHint } from "./runHints";
 import { ONLY_YOU, checkUndoCaller, undoRun, undoTarget } from "./runUndo";
@@ -625,6 +628,7 @@ async function fireRoutine(ctx: WorkerCtx, id: string, manualAsked: boolean, sen
   }
   if (manual) out = { ...out, via: "manual" };
   if (event) out = { ...out, event: event.event };
+  out = { ...out, summary: plainWhy(out.summary) };
   const watch = watchSaid(out);
   if (watch) out = { ...out, summary: watch.summary };
   await remember(ctx, KEY.history + id, out);
@@ -1187,7 +1191,7 @@ async function notify(ctx: WorkerCtx, how: Routine["notify"], rec: RunRecord, la
   const ok = rec.status === "ok" || rec.status === "handoff";
   // A run that went on without a step, as it was told to, did finish.
   const finished = ok || (rec.status === "partial" && !runFailed(rec) && rec.steps.some((s) => s.passedOver || s.times));
-  const text = finished ? `${label}: ${rec.summary}` : `${label} did not finish: ${rec.summary}`;
+  const text = finished ? `${label}: ${rec.summary}` : `${label} did not finish: ${rec.summary.replace(/^Failed: /, "")}`;
   try {
     // Its button opens the routine's history at this run ("What this run did", ui/RunDid.tsx).
     const see = rec.routineId && rec.status !== "skipped" ? { action: "See the run", view: { viewId: "main", params: { tab: "routines", routineId: rec.routineId, runId: rec.id } } } : {};
@@ -1215,6 +1219,17 @@ export default defineWorker<RecipesActions>({
     const q = (input?.q ?? "").trim().toLowerCase();
     if (q) list = list.filter((r) => `${r.title} ${r.description}`.toLowerCase().includes(q));
     return { recipes: list };
+  },
+
+  /** The ready-made recipes that do what is asked for (find.ts), and one of them filled in for the person to open (offer.ts). Both only read. */
+  async "recipes.find.v1"(input, ctx) {
+    return findAnswer(await allRecipes(ctx), input);
+  },
+  async "recipes.offer.v1"(input, ctx) {
+    const id = String(input?.recipeId ?? "").trim();
+    const recipe = id ? await findRecipe(ctx, id) : undefined;
+    if (!recipe) throw Object.assign(new Error(`There is no recipe “${id.slice(0, 80)}”. Take the id from recipes.find.v1.`), { code: "not_found" });
+    return offerRecipe(recipe, input);
   },
 
   async "recipes.save.v1"(input, ctx) {
@@ -1719,8 +1734,11 @@ export default defineWorker<RecipesActions>({
     return nextRoutinesWidget(routines, (id) => titles.get(id), input);
   },
 
-  async "recipes.launcher.recipes.v1"(_input, ctx) {
-    return recipesScreen(await allRecipes(ctx));
+  async "recipes.launcher.recipes.v1"(input, ctx) {
+    // Labs, "Recipes for the app you're in": the launcher names the app that is in front. Off, `app` is not looked at.
+    if (typeof input?.app !== "string" || !input.app || !labOn(ctx.settings, "labsRecipesHere")) return recipesScreen(await allRecipes(ctx));
+    const [recipes, actions, recent] = await Promise.all([allRecipes(ctx), hostActions(ctx), kv.get<unknown>(ctx, KEY.recent)]);
+    return hereScreen({ recipes, actions, recent }, input.app, { all: input.all === true, query: typeof input.query === "string" ? input.query : "" });
   },
 
   async "recipes.launcher.routines.v1"(_input, ctx) {
