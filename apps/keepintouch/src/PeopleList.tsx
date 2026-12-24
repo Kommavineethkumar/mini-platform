@@ -31,7 +31,7 @@ export function moveRows(e: KeyboardEvent): void {
 function Group({ id, title, count, children }: { id: string; title: string; count?: number; children: ComponentChildren }) {
   return (
     <section aria-labelledby={`kt-${id}`}>
-      <h2 id={`kt-${id}`} class="kt-group">{title}{count !== undefined && <><RollingTally class="num kt-count" value={count} aria-hidden="true" /><span class="sr-only">{`, ${count === 1 ? "1 person" : `${count} people`}`}</span></>}</h2>
+      <h2 id={`kt-${id}`} class="kt-group">{title}{count !== undefined && <><span class="sr-only">, </span><RollingTally class="num kt-count" value={count} /><span class="sr-only">{count === 1 ? " person" : " people"}</span></>}</h2>
       {children}
     </section>
   );

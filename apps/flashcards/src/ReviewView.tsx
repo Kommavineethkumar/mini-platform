@@ -157,12 +157,12 @@ export function ReviewView({ deck, library, tell, refresh, onLeave, onAgain }: {
   return (
     <div class="review">
       <h1 class="sr-only">{deck ? `Reviewing ${item.deckName}` : "Reviewing"}</h1>
+      {/* The digits on screen roll one by one, so the words for a screen reader stand here, whole. */}
+      <p class="sr-only" id="card-at">{`Card ${where}.`}</p>
       <header class="review-top">
         <IconButton icon="x" label="Stop reviewing" shortcut="Esc" onClick={onLeave} />
         <div class="progress">
           <div class="meter" aria-hidden="true"><span style={{ transform: `scaleX(${p?.part ?? 0})` }} /></div>
-          {/* The digits roll one by one, so the words for a screen reader stand beside them. */}
-          <span class="sr-only" id="card-at">{`Card ${where}.`}</span>
           <span class="num" aria-hidden="true"><Counted text={where} /></span>
           {!!p?.again && <span class="muted num">{`${p.again} to see again`}</span>}
         </div>

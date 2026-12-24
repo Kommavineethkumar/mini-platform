@@ -66,7 +66,7 @@ export function PackingTab({ data, desk, starting, onStart }: { data: TripOut; d
     const items = whole?.items ?? [], done = items.filter((i) => ticks.get(i.id) ?? i.packed).length;
     return (
       <AddSection key={g.name.toLowerCase()} title={g.name} open={g.name === fresh} fresh={g.name === fresh && !items.length && all.length > 0} add={`Add to ${g.name}`} placeholder="3 socks" onAdd={add(g.name)}
-        aside={items.length > 0 && <span class="tr-aside num"><span aria-hidden="true"><RollingTally value={done} /> of <RollingTally value={items.length} /></span><span class="sr-only">{progressText({ packed: done, total: items.length })}</span></span>}>
+        aside={items.length > 0 && <span class="tr-aside num"><RollingTally value={done} /> of <RollingTally value={items.length} /><span class="sr-only"> packed</span></span>}>
         {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
         {g.items.length > 0 && <ul role="list" class="tr-card tr-pack" onKeyDown={moveRows}>{g.items.map(row)}</ul>}
       </AddSection>
@@ -103,7 +103,8 @@ export function PackingTab({ data, desk, starting, onStart }: { data: TripOut; d
       {all.length > 0 && <div class="tr-progress">
         <div class="tr-bar">
           {/* The digits roll one by one, so what is said stands beside them, whole. */}
-          <p class="tr-grow tr-count num"><span aria-hidden="true">{packed === all.length ? progressText({ packed, total: all.length }) : <><RollingTally value={packed} /> of <RollingTally value={all.length} /> packed</>}</span><span class="sr-only" role="status">{progressText({ packed, total: all.length })}</span></p>
+          <p class="tr-grow tr-count num" aria-hidden="true">{packed === all.length ? progressText({ packed, total: all.length }) : <><RollingTally value={packed} /> of <RollingTally value={all.length} /> packed</>}</p>
+          <span class="sr-only" role="status">{progressText({ packed, total: all.length })}</span>
           {packed === all.length ? <Button size="sm" onClick={() => void untickAll(data, desk)}>Untick all</Button>
             : (packed > 0 || away) && <Chip pressed={!!away} onClick={() => setAway(away ? null : new Set(all.filter((i) => i.packed).map((i) => i.id)))}>Left to pack first</Chip>}
         </div>

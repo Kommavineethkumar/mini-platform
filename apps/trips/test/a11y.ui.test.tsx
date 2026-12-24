@@ -117,7 +117,7 @@ it("a packing list says how many of a thing without the ×, and its counts say w
   expect(nameOf(root.querySelector(".tr-part .tr-aside"))).toBe("0 of 2 packed");
   await act(async () => { boxes[0]?.click(); }); await settle(20);
   expect(said()).toEqual(["1 of 2 packed"]);
-  expect(root.querySelector(".tr-count [role=status] span")).toBeNull();
+  expect(root.querySelector("[role=status] span")).toBeNull();
 });
 
 it("a trip without a name, or without its first day, is an error of that field", async () => {

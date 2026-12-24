@@ -73,7 +73,7 @@ export function AddSection({ title, spoken = title, aside, add, placeholder, onA
   return (
     <section ref={part} class={fresh ? "tr-part mini-settle-sm" : "tr-part"} aria-label={spoken}>
       <header class="tr-part-head">
-        <h2>{spoken === title ? title : <><span aria-hidden="true">{title}</span><span class="sr-only">{spoken}</span></>}</h2>{aside}<span class="tr-grow" />
+        <h2 aria-label={spoken === title ? undefined : spoken}>{title}</h2>{aside}<span class="tr-grow" />
         <span ref={button}><Button size="sm" kind="ghost" icon="plus" label={add} expanded={adding} onClick={() => setAdding(!adding)}>Add</Button></span>
       </header>
       {children}

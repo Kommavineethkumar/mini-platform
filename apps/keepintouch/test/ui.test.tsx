@@ -290,7 +290,7 @@ describe("files", () => {
     await type("Search this file", "person 1999");
     await press("Untick all");
     await press("Add 1999 people"); await settle(100);
-    expect(text()).toContain("Everyone1999");
+    expect(text()).toContain("Everyone, 1999 people");
     expect(root.querySelectorAll(".kt-card > li").length).toBeLessThan(200);
     await press("Undo"); await settle(100);
     expect(text()).toContain("Who do you want to keep in touch with?");
