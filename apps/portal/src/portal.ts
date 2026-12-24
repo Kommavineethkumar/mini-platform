@@ -1,3 +1,5 @@
+import type { ConversationKind } from "@mini/types";
+import { parseFound, type Found } from "./foundMessages";
 import type { Mark, Marked } from "./marks";
 import type { rehearsalReviewProjection } from "./strategyRehearsal";
 import { handoffResult, type HandoffInbox, type RunHandoff, type RunHandoffAction } from "./runHandoffs";
@@ -488,7 +490,7 @@ export const workOrderHistory = {
           !Array.isArray(r.artifact.checklist) || !r.artifact.checklist.every(c => typeof c?.item === "string" && typeof c.done === "boolean") ||
           (r.artifact.evidenceGrantIds !== undefined && (!Array.isArray(r.artifact.evidenceGrantIds) ||
             !r.artifact.evidenceGrantIds.every(id => typeof id === "string")))) {
-        throw new Error("Portal did not return the selected delivery revision.");
+        throw new Error("Portal did not return the selected delivery version.");
       }
       if (r.artifact.fixturePublicationId !== undefined
         ? !validDeliveryFixtureEvidence(result.fixtureEvidence) || result.fixtureEvidence.publicationId !== r.artifact.fixturePublicationId
@@ -633,7 +635,7 @@ export async function compareRecommendations(account: string, left: Recommendati
     || !Array.isArray(result.sections) || !result.sections.every(section => section && typeof section.heading === "string"
       && ["same_text", "different_text", "left_only", "right_only"].includes(section.relation)
       && [section.left, section.right].every(body => body === null || typeof body === "string"))) {
-    throw new Error("Portal did not confirm both selected report revisions.");
+    throw new Error("Portal did not confirm both selected report versions.");
   }
   return result;
 }
@@ -648,7 +650,7 @@ export async function checkRecommendationEvidence(account: string, left: Recomme
   const exact = (side: ComparisonEvidenceSide, expected: RecommendationRef) => side?.workOrderId === expected.order.id
     && side.revision === expected.revision && ["none_declared", "grant_scoped", "unavailable"].includes(side.status);
   if (!result || result.binding !== binding || !exact(result.left, left) || !exact(result.right, right)) {
-    throw new Error("Portal did not confirm evidence status for both selected revisions.");
+    throw new Error("Portal did not confirm evidence status for both selected versions.");
   }
   return result;
 }
@@ -700,7 +702,7 @@ export async function readPublishedRecommendationSummary(account: string, orderI
   if (summary === null) return null;
   if (summary?.workOrderId !== orderId || summary.revision !== revision || !Number.isFinite(summary.publishedAt)
     || !["preferred", "not_preferred", "combine", "defer"].includes(summary.outcome)) {
-    throw new Error("Portal did not confirm a published summary for this work order and revision.");
+    throw new Error("Portal did not confirm a published summary for this work order and version.");
   }
   return { workOrderId: orderId, revision, outcome: summary.outcome, publishedAt: summary.publishedAt };
 }
@@ -1107,7 +1109,7 @@ export const createWorkspace = (o: string, body: { name: string; slug: string })
 export const patchWorkspace = (ws: string, body: { name?: string; slug?: string; description?: string; leadUserId?: string | null }) => req<any>("PATCH", `/workspaces/${enc(ws)}`, body).then((r): Workspace => r?.workspace ?? r);
 export const deleteWorkspace = (ws: string) => req("DELETE", `/workspaces/${enc(ws)}`);
 export const projects = async (ws: string) => asList<Project>(await req("GET", `/workspaces/${enc(ws)}/projects`), "projects");
-export const createProject = (ws: string, body: { name: string; slug: string }) => req<any>("POST", `/workspaces/${enc(ws)}/projects`, body).then((r): Project => r?.project ?? r);
+export const createProject = (ws: string, body: { name: string; slug: string } & Pick<ProjectPatch, "status"> & { description?: string; targetDate?: string }) => req<any>("POST", `/workspaces/${enc(ws)}/projects`, body).then((r): Project => r?.project ?? r);
 export const patchProject = (p: string, body: ProjectPatch) => req<any>("PATCH", `/projects/${enc(p)}`, body).then((r): Project => r?.project ?? r);
 
 // ---------------------------------------------------------------- moving a project to another portal (Prompt 37)
@@ -1693,6 +1695,18 @@ export const changedInScope = (targetAccount: string, o: string, scope: { kind: 
 export const changeFeed = (targetAccount: string, o: string, since: number, limit: number) =>
   mini.portal.request<FeedPage>(targetAccount, "GET", `/orgs/${enc(o)}/events?since=${since}&limit=${limit}`);
 
+export interface BoardTask extends OrgTask { notes: string; milestoneId: string | null }
+/** A project's board (`GET /projects/{p}/board`): its tasks in the board's order, and the names of its columns where the project has its own. */
+export async function projectBoard(p: string): Promise<{ tasks: BoardTask[]; ownColumns: string[] }> {
+  const r: any = await req("GET", `/projects/${enc(p)}/board`), board = r?.board;
+  return {
+    tasks: asList<any>(r, "tasks").map((t) => ({ ...normTask(t), notes: typeof t?.notes === "string" ? t.notes : "", milestoneId: typeof t?.milestoneId === "string" && t.milestoneId ? t.milestoneId : null })),
+    ownColumns: board?.sources?.columns === "project" && Array.isArray(board.columns) ? board.columns.map((c: any) => (typeof c?.name === "string" ? c.name : "")) : [],
+  };
+}
+/** Gives a project's board columns of its own (`PUT /projects/{p}/board`). Names alone: each becomes a new column. */
+export const putProjectColumns = (p: string, names: readonly string[]) => req("PUT", `/projects/${enc(p)}/board`, { columns: names.map((name) => ({ name })) });
+
 export const orgApps = async (o: string) => asList<AppWithSettings>(await req("GET", `/orgs/${enc(o)}/apps`), "apps");
 /** Effective settings of an app at an organisation, a workspace (`workspace`) or a project (`project`). */
 export const appConfig = (o: string, appId: string, scope: { workspace?: string; project?: string } = {}) =>
@@ -1847,7 +1861,7 @@ export const projectSearch = async (p: string, q: string, signal?: AbortSignal):
 /** One task through the normal checks (`GET /tasks/{id}`). */
 export const task = async (id: string): Promise<OrgTask> => { const r: any = await req("GET", `/tasks/${enc(id)}`); return normTask({ ...(r?.task ?? r), ...r?.standing }); };
 /** A new task on a workspace's or a project's board, through the board's own checks. `assignee` is an address of this portal. */
-export const createTask = async (at: { workspace: string; project?: string }, t: { title: string; notes?: string; due?: string; assignee?: string }): Promise<OrgTask> => {
+export const createTask = async (at: { workspace: string; project?: string }, t: { title: string; notes?: string; due?: string; assignee?: string; labels?: string[]; milestoneId?: string }): Promise<OrgTask> => {
   const r: any = await req("POST", at.project ? `/projects/${enc(at.project)}/tasks` : `/workspaces/${enc(at.workspace)}/tasks`, t);
   return normTask(r?.task ?? r);
 };
@@ -2216,6 +2230,11 @@ function normAccess(r: any): { access: OrgAccess; canEdit: boolean } {
 }
 
 const marksOf = (raw: unknown): Mark[] => (Array.isArray(raw) ? raw : []).flatMap((m) => (typeof m?.emoji === "string" && Array.isArray(m.by) && m.by.length ? [{ emoji: m.emoji, by: m.by.map(String) }] : []));
+/** The messages that hold every word of `q`, newest first, of the conversations this person is in; `null` on a portal that cannot look. */
+export async function searchMessages(targetAccount: string, o: string, q: string, { kind, limit }: { kind?: ConversationKind | undefined; limit: number }): Promise<Found | null> {
+  const r = await orMissing(readForExplicitCheck<unknown>(targetAccount, `/orgs/${enc(o)}/conversations/search${qs({ q, kind, limit })}`));
+  return r ? parseFound(r) : null;
+}
 /** The marks on up to `limit` messages after `since`, asked now and never from the cache; `null` on a portal without them. */
 export const messageMarks = async (targetAccount: string, o: string, conversation: string, since: number, limit: number): Promise<{ canReact: boolean; canChange: boolean; reactions: Marked[] } | null> => {
   const r: any = await orMissing(readForExplicitCheck(targetAccount, `/orgs/${enc(o)}/conversations/${enc(conversation)}/reactions${qs({ since, limit })}`));

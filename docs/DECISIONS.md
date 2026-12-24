@@ -2,6 +2,12 @@
 
 Decisions the owner made that shape the plan. Newest first. Each points to where the work is planned (`docs/PARITY_PLAN.md` § 5) or to the app research file.
 
+## 2026-12-24: Undoing what the agent changed (see "Flow AGT-22" in `docs/design/mini-vision/SHELL-IDEAS-BUILT.md`)
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D164 | Whose act an Undo is | (Builder's call; the owner asked for one clear way to go back and undo.) (1) Undo, Redo and Go back are the person's own act: a button they pressed, after Mini listed what changes. They run as the Agent app's own call, not as the agent's, so the host does not ask again about each file. (2) They only write what the chat's own copies hold, or run the way back an app named for its own change; never anything that sends data out of Mini. (3) A file the person changed since stays unless they tick it, and then their version is kept first. (4) What can't be undone is said before the press. | A rule for apps (`actorKind` `app` or `any`) still decides, and one that asks is waited for. Never use this path for a step a model chose: `byThePerson` (`apps/agent/src/core/going-back.ts`) is only for a press in the Agent's own view |
+
 ## 2026-12-24: Whose words a memory is, and what the person settles (extends D17)
 
 | # | Topic | Decision | Consequence |

@@ -47,7 +47,7 @@ function Node({ node }: { node: Readable }) {
     case "text": return node.long && isLong(node.text) ? <LongText text={node.text} /> : <span class="rv-text">{node.text}</span>;
     case "later": return <PartsText parts={node.parts} />;
     case "time": return <span class="rv-text num">{when(node.at)}</span>;
-    case "hidden": return <span class="rv-quiet"><Icon name="lock" size={11} /> Hidden, it looks like a secret</span>;
+    case "hidden": return <span class="rv-quiet"><Icon name="lock" size={12} /> Hidden, it looks like a secret</span>;
     case "nothing": return <span class="rv-quiet">Nothing</span>;
     case "rows": {
       const shown = all ? node.rows : node.rows.slice(0, FIRST_ROWS);

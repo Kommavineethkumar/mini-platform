@@ -73,7 +73,8 @@ fn os(what: &str) -> MiniError {
     MiniError::internal(format!("could not limit the program ({what}): {}", std::io::Error::last_os_error()))
 }
 
-fn allow_path(set: &OwnedFd, path: &Path, access: u64) -> MiniResult<()> {
+/// `real`: `path` has no link in it, and is refused when it has got one since it was looked at.
+fn allow_path(set: &OwnedFd, path: &Path, access: u64, real: bool) -> MiniResult<()> {
     let Ok(c) = CString::new(path.as_os_str().as_bytes()) else { return Err(MiniError::invalid("a folder name has a NUL")) };
     // SAFETY: `c` is a valid C string; the descriptor is owned below.
     let fd = unsafe { libc::open(c.as_ptr(), libc::O_PATH | libc::O_CLOEXEC) };
@@ -81,6 +82,9 @@ fn allow_path(set: &OwnedFd, path: &Path, access: u64) -> MiniResult<()> {
         return Ok(()); // not on this computer: nothing to allow
     }
     let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+    if real && std::fs::read_link(format!("/proc/self/fd/{}", fd.as_raw_fd())).ok().as_deref() != Some(path) {
+        return Err(MiniError::forbidden("The program's folder is a link to somewhere else, so it was not started."));
+    }
     let access = if path.is_dir() { access } else { access & ON_FILE };
     let rule = PathRule { allowed: access, fd: fd.as_raw_fd() };
     // SAFETY: `rule` outlives the call; type 1 is LANDLOCK_RULE_PATH_BENEATH.
@@ -102,22 +106,22 @@ fn ruleset(program: &Path, c: &Confine) -> MiniResult<OwnedFd> {
     }
     let set = unsafe { OwnedFd::from_raw_fd(fd as i32) };
     for p in SYSTEM.iter().chain(if c.alone { COMPUTER } else { &["/proc"] }) {
-        allow_path(&set, Path::new(p), READ)?;
+        allow_path(&set, Path::new(p), READ, false)?;
     }
     for p in ETC {
-        allow_path(&set, &Path::new("/etc").join(p), READ)?;
+        allow_path(&set, &Path::new("/etc").join(p), READ, false)?;
     }
     for p in DEVICES {
-        allow_path(&set, Path::new(p), READ_FILE | WRITE_FILE)?;
+        allow_path(&set, Path::new(p), READ_FILE | WRITE_FILE, false)?;
     }
     for p in CHANCE {
-        allow_path(&set, Path::new(p), READ_FILE)?;
+        allow_path(&set, Path::new(p), READ_FILE, false)?;
     }
     for p in program_paths(program).iter().chain(&c.read) {
-        allow_path(&set, p, READ)?;
+        allow_path(&set, p, READ, false)?;
     }
     for p in &c.write {
-        allow_path(&set, p, ALL_FS)?;
+        allow_path(&set, p, ALL_FS, true)?;
     }
     for port in c.ports.iter().filter(|_| !c.network) {
         let rule = PortRule { allowed: BIND_TCP | CONNECT_TCP, port: *port as u64 };
