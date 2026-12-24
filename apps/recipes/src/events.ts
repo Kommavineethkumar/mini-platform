@@ -9,6 +9,8 @@ export interface EventThing {
   types: readonly RecipeInput["type"][];
   /** After "Use": "the page that was bookmarked". */
   use: string;
+  /** The most characters of it, when that is not a name's (`TEXT_MAX`). Longer is left out: half an address opens nothing. */
+  max?: number;
 }
 
 export interface KnownEvent {
@@ -31,6 +33,8 @@ export interface KnownEvent {
    * recipe that may use one is refused for this event: it would start itself again.
    */
   causes?: readonly string[];
+  /** Who made it happen, when that is not the person: a routine's quote says so, and the run is not taken as the person's own press. */
+  from?: string;
 }
 
 const TITLE = (use: string): EventThing => ({ key: "title", types: ["text"], use });
@@ -50,6 +54,12 @@ export const EVENTS: Readonly<Record<string, KnownEvent>> = {
     needs: "Runs 5 minutes before, while “Remind me before my events” is on in Schedule's settings.",
     things: [{ key: "eventId", types: ["event"], use: "the event that is about to start" }, TITLE("what the event is called")],
     causes: ["schedule.event.create.v1"],
+  },
+  "platform.item.handed": {
+    appId: "dev.mini.platform", app: "Mini", label: "A teammate hands you something", when: "a teammate hands you something", past: "a teammate handed you something", cooldown: 0, from: "teammate",
+    needs: "Runs in a workspace you share with others, while Mini is open. What you were handed while it was closed counts when you open it.",
+    things: [TITLE("what was handed to you"), { key: "from", types: ["text"], use: "who handed it over" }, { key: "link", types: ["text"], use: "the link to it", max: 2048 }],
+    causes: ["platform.team.item.handover.v1"],
   },
   "teamboard.task.assigned": {
     appId: "dev.mini.teamboard", app: "Board", label: "A task is given to a bot", when: "a task is given to a bot", past: "a task was given to a bot", cooldown: 30,
@@ -110,13 +120,14 @@ export function thingsFor(event: string | undefined, input: Pick<RecipeInput, "t
 
 /**
  * What to use when an event is first picked: a page for an address, a note for a note, since the recipe asks for just that.
- * Words the person would rather write themselves stay theirs, unless the recipe needs them and has none.
+ * Words the person would rather write themselves stay theirs, unless the recipe needs them and has none, or asks for the very
+ * thing by its name.
  */
 export function suggestedFill(event: string, inputs: readonly Asks[], values: Readonly<Record<string, string>>, gives?: readonly string[]): Record<string, string> {
   const out: Record<string, string> = {};
   for (const i of inputs) {
-    const fit = thingsFor(event, i, gives)[0];
-    if (fit && (i.type !== "text" || (i.required && !values[i.name]?.trim()))) out[i.name] = fit.key;
+    const things = thingsFor(event, i, gives), named = things.find((t) => t.key === i.name), fit = named ?? things[0];
+    if (fit && (i.type !== "text" || ((i.required || named) && !values[i.name]?.trim()))) out[i.name] = fit.key;
   }
   return out;
 }
@@ -130,7 +141,10 @@ export function fillFor(event: string | undefined, inputs: readonly Asks[], save
 
 const TEXT_MAX = 200;
 /** A name as another app sent it: one line, no control or direction characters, at most `TEXT_MAX`. */
-const oneLine = (s: string): string => s.replace(/[\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, TEXT_MAX).replace(/[\ud800-\udbff]$/, "");
+const oneLine = (s: string, whole?: number): string => {
+  const line = s.replace(/[\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069]+/gu, " ").replace(/\s+/g, " ").trim();
+  return whole ? (line.length > whole ? "" : line) : line.slice(0, TEXT_MAX).replace(/[\ud800-\udbff]$/, "");
+};
 
 /** A result for an input that takes several lines keeps its lines. */
 const lines = (s: string): string => s.replace(/\r\n?/g, "\n").replace(/[\u202a-\u202e\u2066-\u2069]|(?![\n\t])\p{Cc}/gu, "").trim();
@@ -143,7 +157,7 @@ export function answersFromEvent(event: string, payload: unknown, inputs: readon
     const key = fill[i.name];
     if (key === undefined) continue;
     const raw = Object.hasOwn(p, key) ? p[key] : undefined;
-    const v = typeof raw === "number" && Number.isFinite(raw) ? String(raw) : typeof raw === "string" ? (i.type !== "text" ? raw.trim() : event === FINISHED && i.multiline ? lines(raw) : oneLine(raw)) : "";
+    const v = typeof raw === "number" && Number.isFinite(raw) ? String(raw) : typeof raw === "string" ? (i.type !== "text" ? raw.trim() : event === FINISHED && i.multiline ? lines(raw) : oneLine(raw, knownEvent(event)?.things.find((t) => t.key === key)?.max)) : "";
     if (!v) {
       if (!i.required && i.type === "text") { out[i.name] = ""; continue; } // a block or a page without a name is common
       throw new Error(`“${i.label}” uses ${useOf(event, key)}, and ${event === FINISHED ? (typeof p.recipe === "string" ? `“${oneLine(p.recipe)}”` : "it") : knownEvent(event)?.app ?? "the app"} did not say. Nothing was run.`);
