@@ -11,6 +11,12 @@ const table = (over: Partial<PageTable> = {}): PageTable => ({
 });
 
 describe("a page for Builder", () => {
+  it("says when the page had more rows than were read", () => {
+    const rows = Array.from({ length: 9 }, (_, i) => [`Boat ${i}`, `${i}`, "North", ""]);
+    const sheet = (cut: { rows: boolean; cols: boolean; cells: boolean }) => { const { data } = makeAppRequest(pageSeed({ url: URL_, title: "Ferries", text: "Boat", tables: [table({ rows, cut })], more: 0 })); return [data.sheet?.rows.length, data.sheet?.part, data.sheet?.wide, data.table?.rows.length]; };
+    expect(sheet({ rows: true, cols: false, cells: false })).toEqual([9, true, undefined, 5]);
+    expect(sheet({ rows: false, cols: false, cells: false })).toEqual([9, undefined, undefined, 5]);
+  });
   it("sends the selected words alone, whatever else the page holds", () => {
     expect(pageSeed({ url: URL_, title: "Ferries", selection: " The first boat leaves at six. ", text: "All of it", tables: [table()] }))
       .toEqual({ kind: "page", title: "Ferries", text: "The first boat leaves at six.", back: { view: "main", params: { url: URL_ } } });
@@ -32,11 +38,11 @@ describe("a page for Builder", () => {
     const rows = Array.from({ length: 9 }, (_, i) => [`Boat ${i}`, `${i}`, i % 2 ? "North" : "South", "https://b.example"]);
     const seed = pageSeed({ url: URL_, title: "Ferries", text: "Menu Boat Seats Pier Site Tern", tables: [table({ rows })], more: 0 });
     expect(seed.text).toBeUndefined();
-    expect(seed.table).toEqual({ rows: rows.slice(0, 5), count: 9, columns: [
+    expect(seed.table).toEqual({ rows, count: 9, columns: [
       { name: "Boat", type: "text" }, { name: "Seats", type: "number" }, { name: "Pier", type: "choice", choices: ["South", "North"] }, { name: "Site", type: "link" },
     ] });
-    // What the SDK sends is the same: nothing in it is over a limit.
-    expect(makeAppRequest(seed).data).toMatchObject({ table: seed.table, back: seed.back });
+    // The SDK shows its first rows and sends the whole beside them: nothing in it is over a limit.
+    expect(makeAppRequest(seed).data).toMatchObject({ table: { rows: rows.slice(0, 5), count: 9 }, sheet: seed.table, back: seed.back });
     expect(pageSeed({ url: URL_, text: "x", tables: [table({ total: 400 })] }).table?.count).toBe(400);
   });
   it("sends the text when the tables are not what the page is", () => {

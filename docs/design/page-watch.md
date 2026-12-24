@@ -84,7 +84,7 @@ Under `mini serve`, which has no window, step 2 is not there and such a page is 
 
 What a check may cost is [`core/backgroundLimits.ts`](../../apps/browser/src/core/backgroundLimits.ts): one page at a time, 30 seconds
 and 10 MB each, 500 MB a day, 15 minutes between checks. The watcher asks `admit` before each and keeps the ledger. Before each
-check it asks the host how the computer is doing (`host.webview/conditions`): it waits while memory is short, the processor is busy, the
+check it asks the host how the computer is doing (`host.webview/conditions`): it waits while memory is short, the processor is busy, the computer has no way out to any site, the
 battery is being saved or background work is paused, and on the battery no page is looked at more than once an hour. Between two opened
 pages it rests 15 seconds, unless the person asked for the check. The numbers, measured: [Pages loaded in the
 background](../performance/background-pages.md).
@@ -236,12 +236,13 @@ other words beside them.
 | `no_posts` | For watches of new posts: no feed and no list of posts on the page | no |
 | `offline`, `no_site`, `slow`, `site_error`, `slow_down` | No answer, no such name, no answer in time, 5xx or a page "down for maintenance", 429 | no |
 | `empty`, `looks_wrong`, `mini_error`, `model_failed` | Nothing on the page, a check that broke in Mini or at the model | no |
-| `no_connection` | Two or more sites were asked in one go and not one answered. It counts against none of the pages; after three such sites the rest are not asked | no |
+| `no_connection` | A check pressed while the computer has no way out (by themselves checks then wait); or two or more sites were asked in one go and not one answered. It counts against none of the pages; after three such sites the rest are not asked | no |
 
 **A failure is never a change.** A failed check remembers nothing of what came, so the page is still compared with the last time it was
 really read, and what happened meanwhile is found at the next good check.
 
-**The next try.** What may pass comes again after 20 minutes, then 40, then further and further apart up to a day. What will not pass is
+**The next try.** What may pass comes again after 20 minutes, then 40, then further and further apart up to a day. A site that gives no
+answer at all is first asked at the watch's own pace for a day, since that may be the connection. What will not pass is
 looked at once more (after 20 minutes, a check for people after an hour), and from then on once a day. `blocked` asks the policy once an hour
 and never the site. Without a connection it is every 15 minutes. `Retry-After` is kept to.
 
