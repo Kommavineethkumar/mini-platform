@@ -6,6 +6,7 @@ import { problem } from "./core";
 import { suggestDates } from "./dates";
 import { localDay } from "./days";
 import { giveUpSeats, handOver, takeBack, takeSeats, type Seat } from "./leaving";
+import { andFollow } from "./schedule";
 import { shownOf } from "./team";
 import type { Gone, Past } from "@mini/past";
 import type { Kept, Made, TeamTrips } from "./teamRooms";
@@ -38,7 +39,10 @@ const own = mini.typed<Actions>();
 export const trips = {
   async call<K extends keyof Actions & string>(action: K, input: Actions[K]["input"], made?: Made): Promise<Actions[K]["output"]> {
     const run = worker[action] as (input: Actions[K]["input"], ctx: ReturnType<TeamTrips["ctx"]>) => Promise<Actions[K]["output"]>, { trip } = (input ?? {}) as { trip?: unknown };
-    return team && typeof trip === "string" && CHANGES.test(action) && await team.owns(trip) ? team.run((ctx) => run(input, ctx), made, input as object) : own.call(action, input);
+    const rooms = team;
+    if (!rooms || typeof trip !== "string" || !CHANGES.test(action) || !await rooms.owns(trip)) return own.call(action, input);
+    const change = () => rooms.run((ctx) => run(input, ctx), made, input as object);
+    return action === "trips.update.v1" ? andFollow(change as () => Promise<Actions["trips.update.v1"]["output"]>) as ReturnType<typeof change> : change();
   },
   /** For a form that shows `thing`: on a shared trip its change gives way when a teammate made one meanwhile. `row`: the entry of the trip's room. */
   reading: (row: string, thing: object): Made => ({ read: { id: row, was: shownOf(row, thing) } }),

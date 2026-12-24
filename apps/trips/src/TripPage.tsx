@@ -1,5 +1,5 @@
 // One trip: its head, its tabs, and the menu for the trip as a whole.
-import { AsideTime, EmptyPanel, IconButton, MenuItem, MenuSep, Popover, SETTLE_SM, Skeleton, Tabs, useSettle } from "@mini/kit";
+import { AsideTime, Button, EmptyPanel, IconButton, MenuItem, MenuSep, Popover, SETTLE_SM, Skeleton, Tabs, useSettle } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { BookingsTab } from "./BookingsTab";
@@ -66,6 +66,7 @@ export function TripPage({ data, tab: asked, desk, sharing, onTab, onBack, onOpe
         <p class="muted">{dots(trip.when, trip.dates, trip.places)}</p>
         {trip.from && isAhead(trip) && <AsideTime host={mini} date={{ id: trip.id, title: trip.name, day: trip.from, open: { view: "main", params: { trip: trip.id } } }} />}
         {shared && sharing && <SharedLines shared={shared} sharing={sharing} desk={desk} />}
+        {shared && !shared.unread && calendar.behind && <p class="muted tr-behind"><span>Your Schedule has other days for this trip.</span><Button size="sm" onClick={() => void toSchedule()}>{trip.from ? "Move them" : "Take them off"}</Button></p>}
       </div>
       <IconButton icon="more" label="More" haspopup="menu" onClick={(e) => setMenu(under(e, MENU))} />
     </header>

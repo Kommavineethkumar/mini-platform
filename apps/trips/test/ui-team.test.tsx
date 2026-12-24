@@ -7,8 +7,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
 import { addBring, updateBring } from "../src/bring";
 import { suggestDates } from "../src/dates";
+import { addDays, localDay } from "../src/days";
 import { TeamTrips } from "../src/teamRooms";
 import worker, { type TripOut } from "../src/worker";
+import { schedule } from "./neighbourApps";
 import { later, type Person, Team } from "./teamHarness";
 
 const shell = vi.hoisted(() => ({
@@ -608,6 +610,39 @@ describe("a teammate", () => {
     await press("Save changes");
     expect(document.querySelector(".mini-dialog [role=alert]")?.textContent).toBe("Asha changed this while you had it open. Close it and look at it again.");
     expect(JSON.stringify([...team.room(`trip.${lisbon}`).values()])).toContain("Tram 24");
+  });
+  it("has its days go along on their own Schedule, and says so when a teammate moved the trip", async () => {
+    // Schedule takes nothing years ahead.
+    const at = (n: number) => addDays(localDay(Date.now()), 30 + n), days = (from: number) => [`Lisbon ${at(from)}..${at(from + 3)}`];
+    await run(asha.host, "update", { trip: lisbon, from: at(0), to: at(3) });
+    await ashaShares();
+    const calendar = schedule(), host = createTestHost({ manifest });
+    shell.apps = [{ id: "dev.mini.schedule" }];
+    await open(team.person("u2", "Ben"), host);
+    shell.call = async (action, input) => (action in calendar.actions ? calendar.actions[action as keyof typeof calendar.actions](input) : host.run(worker, action, input));
+    await says("Also in Mini HQ");
+    await act(async () => { shell.opener?.(lisbon); });
+    await says("Tram 28");
+    await until("Schedule in the menu", async () => { await press("More"); return button("Add to Schedule"); });
+    await press("Add to Schedule");
+    await until("its days there", () => calendar.days.length);
+    expect([calendar.days, text().includes("other days")]).toEqual([days(0), false]);
+    // Their own change takes its days along, and so does the way back.
+    await press("More"); await press("Edit trip…");
+    await type("First day", at(1)); await type("Last day", at(4));
+    await press("Save changes");
+    await says("Changed on your Schedule too");
+    expect([calendar.days, text().includes("other days")]).toEqual([days(1), false]);
+    await press("Undo");
+    await until("the days as they were", () => calendar.days[0] === days(0)[0]);
+    // A teammate's change moves nothing of theirs. The page says it, and one press moves them.
+    await act(async () => { await worker["trips.update.v1"]({ trip: lisbon, from: at(7), to: at(10) }, asha.trips.ctx()); });
+    await says("Your Schedule has other days for this trip.");
+    expect(calendar.days).toEqual(days(0));
+    await press("Move them");
+    await says("Moved on your Schedule");
+    await until("no word of other days", () => !text().includes("other days"));
+    expect(calendar.days).toEqual(days(7));
   });
   it("keeps the dates they are typing when a teammate suggests some first", async () => {
     await run(asha.host, "update", { trip: lisbon, from: "", to: "" });
