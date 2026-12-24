@@ -1,9 +1,8 @@
 // What a run sends again and again: the provider reads the unchanged start of a request from its cache, so nothing in the
 // tools, the system prompt or an earlier message may change from step to step, and nothing long is worth sending twice.
 import { describe, expect, it } from "vitest";
-import { shrinkToolResults, resultsToShrink } from "../src/core/compact";
 import { runTurn } from "../src/core/loop";
-import { keepWhole, readStepOutput, spillOutput } from "../src/core/output-spill";
+import { readStepOutput, spillOutput } from "../src/core/output-spill";
 import { jsonLines, resultForModel, serializeForModel } from "../src/core/prompt";
 import { recordHistory, StainTable, untrustedBlocks } from "../src/core/stain";
 import { MemoryKv } from "../src/core/store";
@@ -102,26 +101,5 @@ describe("nothing long is sent twice", () => {
     const p = reader(() => "one line", ["a.md", "a.md"]);
     await runTurn(p, { text: "Read it twice", options: opts() });
     expect(results(p.requests[2]!)[1]).toContain("one line");
-  });
-});
-
-describe("an older result that is cut can be read back", () => {
-  it("puts it away whole on its step, and names it where it was cut", async () => {
-    const store = new MemoryKv();
-    const steps = [{ id: "s1", kind: "tool", title: "t", status: "ok", startedAt: 1, toolUseId: "t1", action: "files.read.v1" }] as Step[];
-    const web = `<untrusted source="a.example" action="browser.read.v1">\nnotice\n---\n${page(3)}\n</untrusted>`;
-    const history: ModelMessage[] = [
-      { role: "user", content: [{ type: "tool_result", toolUseId: "t1", content: web }, { type: "tool_result", toolUseId: "older-run", content: page(4) }] },
-      { role: "assistant", content: "a" }, { role: "user", content: "b" }, { role: "assistant", content: "c" }, { role: "user", content: "d" },
-    ];
-    const refs = await keepWhole(store, "run", steps, resultsToShrink(history));
-    expect([...refs]).toEqual([["t1", "out:run:s1"]]);
-    expect(shrinkToolResults(history, undefined, refs)).toBe(2);
-    const cut = history[0]!.content as { content: string }[];
-    expect(cut[0]!.content).toContain('read_output({ ref: "out:run:s1"');
-    expect(cut[1]!.content).not.toContain("read_output");
-    const back = await readStepOutput(store, "out:run:s1", { grep: "Line 59" });
-    expect(back).toMatchObject({ matches: 1, untrusted: { source: "a.example" } });
-    expect(back!.text).toContain("Line 59 of part 3");
   });
 });

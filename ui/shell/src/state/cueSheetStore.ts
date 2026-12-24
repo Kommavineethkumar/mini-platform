@@ -79,7 +79,7 @@ function writeBook(b: Book) {
     // Private mode or full: the sheet stays for this window, and the person is told it was not kept.
     if (saidUnsaved) return;
     saidUnsaved = true;
-    toast("The cue sheet could not be saved on this device. It stays here until you close this window.", { icon: "warn" });
+    toast("The meeting plan could not be saved on this device. It stays here until you close this window.", { icon: "warn" });
   }
 }
 
@@ -143,7 +143,7 @@ function change(f: (s: Sheet, now: number) => Sheet): Sheet | null {
 /** Start a sheet for the room you are in. False when there is no room (or the lab is off). */
 export function startCueSheet(): boolean {
   const room = cueRoom.peek();
-  if (!room) { announce("Enter a Room first: a cue sheet belongs to a Room."); return false; }
+  if (!room) { announce("Enter a Room first: a meeting plan belongs to a Room."); return false; }
   if (!cueBook.peek()[room.id]) commit(room.id, emptySheet(room.name, deps.now()));
   return true;
 }
@@ -156,13 +156,13 @@ const viewLabel = (i: Parameters<typeof itemTitle>[0]) => { const t = itemTitle(
 export function addCueFromDesk(title?: string): Cue | null {
   const s = startCueSheet() ? cueSheet.peek() : null;
   if (!s) return null;
-  const name = (title ?? "").trim() || `Cue ${s.cues.length + 1}`;
+  const name = (title ?? "").trim() || `Step ${s.cues.length + 1}`;
   const desk = deskNow(name);
-  if (!hasViews(desk)) { toast("Open the panes this cue needs first; the cue keeps the desk as it is now.", { icon: "info" }); return null; }
+  if (!hasViews(desk)) { toast("Open the panes this step needs first; the step keeps the desk as it is now.", { icon: "info" }); return null; }
   const id = deps.makeId();
   const next = change((x, now) => addCue(x, { id, title: name, desk, objects: objectsOnDesk(layout.peek().items, viewLabel) }, now));
   const cue = next?.cues.find((c) => c.id === id) ?? null;
-  if (!cue) { toast("This cue sheet is full.", { icon: "warn" }); return null; }
+  if (!cue) { toast("This meeting plan is full.", { icon: "warn" }); return null; }
   cueSelected.value = cue.id;
   announce(`Added ${cue.title}, arranged as your desk is now.`);
   return cue;
@@ -239,8 +239,8 @@ export function goToCue(i: number): boolean {
     cueSelected.value = c.id;
   });
   const left = skipped ? ` ${skipped === 1 ? "One app is" : `${skipped} apps are`} not installed and left out.` : "";
-  toast(`Cue ${i + 1}: ${c.title}.${left}`, { icon: skipped ? "warn" : "check" });
-  announce(`Cue ${i + 1} of ${s.cues.length}: ${c.title}. The desk is arranged for it.${c.brief ? " Its brief for the Agent is in the cue sheet." : ""}`);
+  toast(`Step ${i + 1}: ${c.title}.${left}`, { icon: skipped ? "warn" : "check" });
+  announce(`Step ${i + 1} of ${s.cues.length}: ${c.title}. The desk is arranged for it.${c.brief ? " Its brief for the Agent is in the meeting plan." : ""}`);
   return true;
 }
 
@@ -268,7 +268,7 @@ export function closeCueSheet(): boolean {
   change((x, now) => closeSheet(x, now));
   cueScrub.value = null;
   const back = !!cueSheet.peek()?.before;
-  toast("Cue sheet closed. The minutes stay here, each line still pointing at its source.", back ? { icon: "check", action: "Put my desk back", onAction: () => { putDeskBack(); } } : { icon: "check" });
+  toast("Meeting plan closed. The minutes stay here, each line still pointing at its source.", back ? { icon: "check", action: "Put my desk back", onAction: () => { putDeskBack(); } } : { icon: "check" });
   return true;
 }
 
@@ -320,9 +320,9 @@ export function lookAhead(k: number | null): void {
 export function cueKey(): boolean {
   if (!cueRoom.peek()) { startCueSheet(); return false; }
   if (!cueOpen.peek()) { if (!startCueSheet()) return false; cueOpen.value = true; return true; }
-  if (cueScrub.peek() !== null) { announce("Showing an earlier cue. Go back to live first."); return false; }
+  if (cueScrub.peek() !== null) { announce("Showing an earlier step. Go back to live first."); return false; }
   const s = cueSheet.peek();
-  if (!s?.cues.length) { announce("No cues yet. Arrange the desk for the first part, then add it as a cue."); return false; }
+  if (!s?.cues.length) { announce("No steps yet. Arrange the desk for the first part, then add it as a step."); return false; }
   cueAhead.value = null;
   return nextCue();
 }
