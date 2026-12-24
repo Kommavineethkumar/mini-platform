@@ -6,6 +6,7 @@
 import { mini } from "../mini";
 import { copyText } from "../clipboard";
 import { wv } from "../webview";
+import { postShell } from "../shell";
 import { InputQueue, isAppShortcut, keyEvent, mouseEvent, toPage, wheelEvent, type InputEvent, type ScrollMark } from "./input";
 import { parseWireFrame } from "./frameWire";
 
@@ -671,5 +672,7 @@ export function focusSurface(wvId: string | undefined, opts: { passive?: boolean
   if (opts.passive && active && active !== document.body && !active.matches(".eng-ime")) return;
   if (active?.matches("input, textarea:not(.eng-ime), [contenteditable=true]")) return;
   const surface = [...document.querySelectorAll<HTMLElement>(".eng-surface")].find((el) => el.dataset.wv === wvId);
-  surface?.querySelector<HTMLTextAreaElement>(".eng-ime:not(:disabled)")?.focus({ preventScroll: true });
+  if (surface) surface.querySelector<HTMLTextAreaElement>(".eng-ime:not(:disabled)")?.focus({ preventScroll: true });
+  // A page the system draws is not in this document: the shell has the desktop hand it the keyboard.
+  else if (!opts.passive) postShell({ type: "toolbar.page", op: "focus" });
 }
