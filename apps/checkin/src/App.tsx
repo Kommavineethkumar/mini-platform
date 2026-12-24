@@ -479,6 +479,16 @@ export function App() {
   const addSharedLine = (text: string) => writeShared(() => signs.add(text), () => {
     if (signoffDrafts.current.get(selected) === text) { signoffDrafts.current.delete(selected); paintSignoffDrafts(n => n + 1); }
   });
+  const signoffOff = busy || (!sharedSigns && (loadingSigns || !signsLoaded));
+  /** Add the line typed under Sign-offs: its button, or Enter in the field. */
+  const addSignoff = () => {
+    const text = signoffDrafts.current.get(selected) ?? "";
+    if (signoffOff || composingSignoff.current || !text.trim()) return;
+    if (sharedSigns) { addSharedLine(text); return; }
+    runSigns(() => saveSigns([...checklist, { id: crypto.randomUUID(), title: text.trim(), reviewedAt: null }], () => {
+      if (signoffDrafts.current.get(selected) === text) setNewItem("");
+    }));
+  };
   const shareOwn = () => writeShared(() => signs.share(ownTitles), () => {
     ownChoice.choose("shared");
     setNotice(`Shared. Everyone in ${signs.place} sees these lines now.`);
@@ -926,20 +936,13 @@ export function App() {
           setSignReadAttempt(attempt => attempt + 1);
         }}>Reload sign-offs</Button></div>}
         {!sharedSigns && checklist.map(s => <div class="signoff" key={s.id}><Checkbox checked={!!s.reviewedAt} label={s.title} sub={s.reviewedAt ? `Reviewed by ${s.reviewer} · ${new Date(s.reviewedAt).toLocaleString()}` : undefined} disabled={busy || loadingSigns || !signsLoaded} onChange={v => runSigns(async () => { const reviewer = v ? await viewerName() : undefined; await saveSigns(checklist.map(x => x.id === s.id ? { ...x, reviewedAt: v ? Date.now() : null, reviewer } : x)); })} /><IconButton icon="trash" label={`Remove ${s.title}`} disabled={busy || loadingSigns || !signsLoaded} onClick={() => runSigns(() => saveSigns(checklist.filter(x => x.id !== s.id)))} /></div>)}
-        {(!sharedSigns || (signs.ready && signs.canWrite)) && <div class="actions"><Field label={sharedSigns ? "Something to sign off" : "Sign-off item"} value={newItem} onInput={setNewItem} placeholder="QA smoke pass"
+        {(!sharedSigns || (signs.ready && signs.canWrite)) && <div class="actions"><Field label={sharedSigns ? "Something to sign off" : "Sign-off item"} value={newItem} onInput={setNewItem} placeholder="QA smoke pass" onEnter={addSignoff}
           onCompositionStart={() => { composingSignoff.current = true; }}
           onCompositionEnd={text => {
             if (activeContext.current !== ctx || !composingSignoff.current) return;
             setNewItem(text);
             composingSignoff.current = false;
-          }} /><Button disabled={busy || (!sharedSigns && (loadingSigns || !signsLoaded)) || !newItem.trim()} onClick={() => {
-          const text = signoffDrafts.current.get(selected) ?? "";
-          if (composingSignoff.current || !text.trim()) return;
-          if (sharedSigns) { addSharedLine(text); return; }
-          runSigns(() => saveSigns([...checklist, { id: crypto.randomUUID(), title: text.trim(), reviewedAt: null }], () => {
-            if (signoffDrafts.current.get(selected) === text) setNewItem("");
-          }));
-        }}>{sharedSigns ? "Add to the checklist" : "Add sign-off"}</Button></div>}
+          }} /><Button disabled={signoffOff || !newItem.trim()} onClick={addSignoff}>{sharedSigns ? "Add to the checklist" : "Add sign-off"}</Button></div>}
         {sharedSigns && ownChoice.known && <OwnChecklist titles={ownTitles} ticked={checklist.some(s => !!s.reviewedAt)} folded={ownChoice.folded} signs={signs}
           onShare={shareOwn} onKeep={() => { ownChoice.choose("own"); setNotice("Your own checklist stays on this computer."); }} onOpen={ownChoice.open} />}
         {!personal(ctx) && ctx.org && <Button kind="primary" disabled={busy || !gatesLoaded || !signsKnown || (sharedSigns && signs.saving)} onClick={() => {

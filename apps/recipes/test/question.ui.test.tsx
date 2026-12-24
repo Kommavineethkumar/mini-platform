@@ -78,7 +78,7 @@ it("asks in the sheet after what was found, with the first answer focused, and E
   await key("Enter");
   expect(answer.mock.calls).toEqual([[expect.objectContaining({ id: "run_1" }), { choice: 1 }]]);
   expect(question()).toBeNull();
-  expect(document.querySelector(".rc-result")?.textContent).toContain("3/3 steps done");
+  expect(document.querySelector(".rc-result")?.textContent).toContain("Every step worked");
 });
 
 it("takes words and a yes or no, one question after the other, and says what is wrong", async () => {
@@ -158,7 +158,7 @@ it("opens the question from a routine's message, and its row says it waits", asy
   expect((document.activeElement as HTMLInputElement).type).toBe("radio");
   await key("Enter");
   expect(answer.mock.calls[0]?.[1]).toEqual({ choice: 0 });
-  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("3/3 steps done");
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Every step worked");
   await press("Close");
 });
 

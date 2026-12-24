@@ -11,8 +11,9 @@
 //   the same   it goes on only while the recipe is as it was when the run began.
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { definitionDigest } from "@mini/sdk/runs";
-import { type Mode, type Recipe, type RunOutput, type RunRecord, type StepResult, APP_ID, KEY, slimOutput, stepName } from "./core";
+import { type Mode, type Recipe, type Routine, type RunOutput, type RunRecord, type StepResult, APP_ID, KEY, slimOutput, stepName } from "./core";
 import { type Answer, type Asked, answerOf, answeredStep } from "./asking";
+import type { Then } from "./chainStart";
 import { WAIT_MS, answerParams } from "./question";
 import { pathsIn } from "./stepWords";
 import { stepOfPath } from "./stepEach";
@@ -31,7 +32,7 @@ const LOCK = "answering-run:";
 const LOCK_MS = 60_000;
 
 /** How a run was started, as far as going on needs it. */
-export interface KeptOpts { headless: boolean; tz: number; allow: string[]; via: RunRecord["via"]; routineId?: string; slot?: number; untrusted?: boolean; confirmed?: number[] }
+export interface KeptOpts { headless: boolean; tz: number; allow: string[]; via: RunRecord["via"]; routineId?: string; slot?: number; untrusted?: boolean; confirmed?: number[]; /** Set when what waits for this recipe starts once it is done (chainStart.ts). */ then?: Then }
 /** Where a run is between two steps: everything `runSteps` (worker.ts) holds. */
 export interface RunState {
   runId: string;
@@ -182,8 +183,8 @@ function readWaiting(raw: unknown): WaitingRun | null {
 /** What the steps after `w` can use, as `runSteps` holds it. */
 export const resultsOf = (w: Pick<RunState, "steps" | "gave">): { output?: unknown; error?: string }[] => w.steps.map((s, i) => w.gave[i] ?? (s.status === "ok" ? { output: s.output } : { error: s.passedOver ? "failed" : "skipped" }));
 
-/** The person's answer, or their Stop. `out`: the run as it is now; `went`: it went on (and has to be kept and told as a run is); `values`: the answers it began with. */
-export async function answerRun(ctx: Pick<WorkerCtx, "actor" | "task">, input: Partial<RunAnswerInput> | undefined, d: AnswerDeps): Promise<{ out: RunOutput; went: boolean; values: Record<string, string> }> {
+/** The person's answer, or their Stop. `out`: the run as it is now; `went`: it went on (and has to be kept and told as a run is); `was`: what was kept of it. */
+export async function answerRun(ctx: Pick<WorkerCtx, "actor" | "task">, input: Partial<RunAnswerInput> | undefined, d: AnswerDeps): Promise<{ out: RunOutput; went: boolean; was: WaitingRun }> {
   checkAnswerCaller(ctx.actor, ctx.task);
   const runId = typeof input?.runId === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(input.runId) ? input.runId : "";
   if (!runId) throw fail("invalid_input", '"runId" is required.');
@@ -192,7 +193,7 @@ export async function answerRun(ctx: Pick<WorkerCtx, "actor" | "task">, input: P
   const read = async () => { const w = readWaiting(await d.get(KEY.waitingRun + runId)); if (!w) throw fail("not_found", NOT_WAITING); return w; };
   const check = (w: WaitingRun) => { if (input?.step !== w.asked.step) throw fail("conflict", "That question was answered already."); };
   let w = await read();
-  let event: string | undefined; // what started it, which only its record says
+  let from: Pick<RunRecord, "event" | "after"> = {}; // what started it, which only its record says
   check(w);
   const stepAt = w.recipe.steps[w.asked.step] as Recipe["steps"][number];
   const t0 = Date.now();
@@ -205,11 +206,11 @@ export async function answerRun(ctx: Pick<WorkerCtx, "actor" | "task">, input: P
     check(w);
     const key = keyOf({ recipeId: w.recipe.id, ...w.opts });
     const record = (await d.get<RunRecord[]>(key))?.find((r) => r.id === runId) ?? waitingOutput(w, w.recipe.id);
-    event = record.event;
+    from = { ...(record.event ? { event: record.event } : {}), ...(record.after ? { after: record.after } : {}) };
     if (answer === null) {
       await letGo(d, runId);
       await d.set(key, replaceRun(await d.get<RunRecord[]>(key), endedRecord(record, `Stopped at “${stepName(stepAt)}”`, w.recipe.steps.length)));
-      return { out: endedRecord(record, `Stopped at “${stepName(stepAt)}”`, w.recipe.steps.length), went: false, values: w.values };
+      return { out: endedRecord(record, `Stopped at “${stepName(stepAt)}”`, w.recipe.steps.length), went: false, was: w };
     }
     const today = await d.recipe(w.recipe.id);
     if (!today || runDigest(today) !== w.digest) {
@@ -221,7 +222,7 @@ export async function answerRun(ctx: Pick<WorkerCtx, "actor" | "task">, input: P
     await endRecord(d, key, runId, ENDED.cut); // what the history says if this call never comes back
   } finally { await d.del(LOCK + runId).catch(() => undefined); }
   const out = await d.goOn({ ...w, steps: [...w.steps, answeredStep(w.asked, answer, Math.max(0, Date.now() - t0))] });
-  return { out: event ? { ...out, event } : out, went: true, values: w.values };
+  return { out: { ...out, ...from }, went: true, was: w };
 }
 
 /** A list of runs with this one in the place it had, or first. */
@@ -246,7 +247,7 @@ export const skippedWaiting = (l: Pick<WaitingLine, "question">): string => `${E
 export const isSkippedWaiting = (r: RunRecord | undefined): boolean => r?.status === "skipped" && r.summary.startsWith(EARLIER);
 
 /** Tell the person that a run waits. Pressing it opens the question. */
-export async function tellWaiting(ctx: Pick<WorkerCtx, "cap">, how: "toast" | "island" | "none", run: RunRecord, name: string): Promise<void> {
+export async function tellWaiting(ctx: Pick<WorkerCtx, "cap">, how: Routine["notify"], run: RunRecord, name: string): Promise<void> {
   if (how === "none" || !run.waiting) return;
   try {
     await ctx.cap("notify", "toast", {

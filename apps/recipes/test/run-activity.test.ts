@@ -36,7 +36,7 @@ describe("a run in the island", () => {
     const f = host(4_000);
     const run = worker["recipes.run.v1"]({ id: "mine" }, f.ctx);
     await vi.advanceTimersByTimeAsync(SHOW_AFTER_MS + 100);
-    expect(f.shown()).toEqual([expect.objectContaining({ op: "start", kind: "progress", title: "Running a recipe", subtitle: "Step 2 of 3", actions: [{ id: "stop", label: "Stop" }] })]);
+    expect(f.shown()).toEqual([expect.objectContaining({ op: "start", kind: "progress", title: "Running a recipe", subtitle: "Step 2 of 3", actions: [{ id: "stop", label: "Stop", action: "recipes.run.stop.v1", input: { runId: expect.any(String) } }] })]);
     await vi.advanceTimersByTimeAsync(20_000);
     await run;
     expect(f.shown().slice(1)).toMatchObject([{ op: "update", subtitle: "Step 3 of 3", progress: 2 / 3 }, { op: "end", final: { title: "Recipe done", tint: "ok" } }]);
