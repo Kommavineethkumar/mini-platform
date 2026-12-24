@@ -3,7 +3,8 @@
 import type { CollabScope } from "@mini/sdk";
 import { useEffect } from "preact/hooks";
 import type { Person } from "../../core/team/shared";
-import { clearTold, type News, tellPerson, YOUNG_MS } from "../../core/team/tell";
+import { type About, clearTold, type News, tellPerson, YOUNG_MS } from "../../core/team/tell";
+import { MAX_TOLD } from "../../core/team/watch";
 import type { Controller } from "../controller";
 
 /** Nobody waits for it: what it is about is saved, and the person finds it in the Agent either way. */
@@ -13,18 +14,26 @@ export function tellLater(c: Controller, scope: CollabScope, to: Person, news: N
   });
 }
 
+/** The same for those who follow a chat, one after the other, with one line about whoever could not be told. */
+export async function tellFollowers(c: Controller, scope: CollabScope, people: readonly Person[], key: string): Promise<void> {
+  const missed: string[] = [];
+  for (const to of people.slice(0, MAX_TOLD)) if (!await tellPerson(c.mini.messages, scope, to, "updated", key)) missed.push(to.name);
+  if (missed.length) try { c.mini.ui.toast(`${missed.length === 1 ? `${missed[0]} wasn't` : `${missed.length} people who follow this weren't`} told of the update in their inbox.`); } catch { /* outside the shell */ }
+}
+
 /** Notices about anything but `waiting` are read. A press that uses two things in a row looks once. */
-export function useClearTold(c: Controller, scope: CollabScope | undefined, about: "chats" | "questions", names: readonly string[], waiting: readonly string[], ready: boolean): void {
+export function useClearTold(c: Controller, scope: CollabScope | undefined, about: About, names: readonly string[], waiting: readonly string[], ready: boolean): void {
   const held = [...waiting].sort().join(" "), called = [...new Set(names)].sort().join("\n");
   useEffect(() => {
     if (!ready || !scope || !c.mini.messages) return;
     const keys = new Set(held.split(" "));
-    let live = true, timer = 0;
+    let live = true, timer = 0, away: (() => void) | undefined;
     const look = () => void clearTold(c.mini.messages, scope, about, called ? called.split("\n") : [], (key) => keys.has(key)).then((again) => {
       if (live && again) timer = window.setTimeout(look, YOUNG_MS + 2000);
     }).catch(() => {}); // They stay in the inbox, where they can be read by hand.
-    timer = window.setTimeout(look, 800);
-    return () => { live = false; clearTimeout(timer); };
+    // An open chat takes an update in by itself, which is no sign that someone saw it.
+    timer = window.setTimeout(() => { if (about === "follows") away = whenHere(look); else look(); }, 800);
+    return () => { live = false; clearTimeout(timer); away?.(); };
   }, [c, scope?.key, ready, held, called]);
 }
 
