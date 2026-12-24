@@ -10,6 +10,7 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
+    "@mini/bring": "workspace:*",
     "@mini/kit": "workspace:*",
     "@mini/moldscript": "workspace:*",
     "@mini/sdk": "workspace:*",

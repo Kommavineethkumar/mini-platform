@@ -30,6 +30,7 @@ pub mod er1;
 pub mod kept_downloads;
 pub mod launchcheck;
 pub mod sites;
+pub mod stay_out;
 
 #[cfg(test)]
 mod download_tests;
@@ -553,7 +554,9 @@ fn free_download(root: &Path) -> u64 {
             let _ = if p.is_dir() { std::fs::remove_dir_all(&p) } else { std::fs::remove_file(&p) };
         }
     }
-    before.saturating_sub(du(root))
+    let after = du(root);
+    update_du_cache(root, after);
+    before.saturating_sub(after)
 }
 
 fn du(p: &Path) -> u64 {
@@ -565,38 +568,66 @@ fn du(p: &Path) -> u64 {
     }
 }
 
-fn du_sizes() -> &'static std::sync::Mutex<std::collections::HashMap<PathBuf, (Instant, u64)>> {
-    static SIZES: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<PathBuf, (Instant, u64)>>> = std::sync::OnceLock::new();
-    SIZES.get_or_init(Default::default)
+struct DuCache {
+    entries: std::collections::HashMap<PathBuf, (std::time::Instant, u64)>,
+    in_flight: std::collections::HashSet<PathBuf>,
+}
+
+fn du_cache() -> &'static std::sync::Mutex<DuCache> {
+    static CACHE: OnceLock<std::sync::Mutex<DuCache>> = OnceLock::new();
+    CACHE.get_or_init(|| {
+        std::sync::Mutex::new(DuCache {
+            entries: std::collections::HashMap::new(),
+            in_flight: std::collections::HashSet::new(),
+        })
+    })
 }
 
 /// Forget the size kept for `p`: a download was put there or removed, so the kept one is wrong.
 fn du_forget(p: &Path) {
-    if let Ok(mut g) = du_sizes().lock() {
-        g.remove(p);
+    if let Ok(mut g) = du_cache().lock() {
+        g.entries.remove(p);
     }
 }
 
-/// Cached `du(p)` with a short TTL so 5s `GET /api/v1/engines` polling does not recursively `stat()`
-/// thousands of Chromium bundle & cache files on every poll.
+fn update_du_cache(p: &Path, bytes: u64) {
+    if let Ok(mut g) = du_cache().lock() {
+        if g.entries.len() > 64 {
+            g.entries.clear();
+        }
+        g.entries.insert(p.to_path_buf(), (std::time::Instant::now(), bytes));
+    }
+}
+
+/// Cached `du(p)` with stale-while-revalidate (120s TTL) so `GET /api/v1/engines` never stalls
+/// recursively `stat()`-ing thousands of Chromium/CEF bundle files on warm Settings opens.
 fn du_cached(p: &Path) -> u64 {
-    const TTL: Duration = Duration::from_secs(30);
-    let map = du_sizes();
+    use std::time::{Duration, Instant};
+    const TTL: Duration = Duration::from_secs(120);
     let now = Instant::now();
-    if let Ok(g) = map.lock() {
-        if let Some(&(at, bytes)) = g.get(p) {
+    if let Ok(mut g) = du_cache().lock() {
+        if let Some(&(at, bytes)) = g.entries.get(p) {
             if now.duration_since(at) < TTL {
                 return bytes;
             }
+            if g.in_flight.insert(p.to_path_buf()) {
+                let path = p.to_path_buf();
+                std::thread::spawn(move || {
+                    let fresh = du(&path);
+                    if let Ok(mut g) = du_cache().lock() {
+                        if g.entries.len() > 64 {
+                            g.entries.clear();
+                        }
+                        g.entries.insert(path.clone(), (Instant::now(), fresh));
+                        g.in_flight.remove(&path);
+                    }
+                });
+            }
+            return bytes;
         }
     }
     let bytes = du(p);
-    if let Ok(mut g) = map.lock() {
-        if g.len() > 64 {
-            g.clear();
-        }
-        g.insert(p.to_path_buf(), (now, bytes));
-    }
+    update_du_cache(p, bytes);
     bytes
 }
 
@@ -750,12 +781,16 @@ fn packs(state: &HostState) -> MiniResult<Vec<(InstalledApp, MiniResult<EngineSp
     let mut out: Vec<(InstalledApp, MiniResult<EngineSpec>)> = Vec::new();
     let ctx = state.current_context()?;
     let visible = crate::apps::visible_apps(state, &ctx)?;
-    for app in state.store.app_list()? {
+    for app in state.cached_apps()?.iter() {
         if app.manifest.engine_block().is_none() || out.iter().any(|(a, _)| a.id == app.id) {
             continue;
         }
         // Prefer the install visible here.
-        let app = visible.iter().find(|a| a.id == app.id && a.manifest.engine_block().is_some()).cloned().unwrap_or(app);
+        let app = visible
+            .iter()
+            .find(|a| a.id == app.id && a.manifest.engine_block().is_some())
+            .cloned()
+            .unwrap_or_else(|| app.clone());
         let block = app.manifest.engine_block().cloned().unwrap_or_default();
         out.push((app, EngineSpec::parse(&block)));
     }
@@ -946,6 +981,7 @@ impl Engines {
         e["features"] = spec.features_json();
         if let Some(md) = &spec.min_upstream {
             e["minUpstream"] = json!(md);
+            e["startsUntil"] = json!(er1::starts_until(md));
         }
         if let Some((days, level)) = stale {
             e["staleDays"] = json!(days);
@@ -2290,6 +2326,7 @@ impl WebviewRouter {
         }
         if op == "create" {
             mini_contract::webview_download::hold_requested(&args)?;
+            stay_out::StayOut::parse(&args)?;
         }
         // Speculative DNS + TCP/TLS/QUIC preconnect on link/tab hover or URL typing (best-effort, zero error on fallback).
         if op == "preconnect" {
@@ -2367,6 +2404,10 @@ impl WebviewRouter {
                 let route = create_route(wants_cef, eng.cef.enabled(), &args)?;
                 let cef_available = route != CreateRoute::Other;
                 if route == CreateRoute::Cef {
+                    // Only the person's own store opens there. A page that has to stay out of somewhere is not opened in an engine that can't keep it out.
+                    if stay_out::StayOut::parse(&args)?.is_some() {
+                        return Err(MiniError::new(ErrorCode::UnsupportedRole, "This engine cannot keep a page away from an address.").with_detail(json!({ "code": "unsupported" })));
+                    }
                     let url = match args.get("url").and_then(Value::as_str) {
                         Some(u) if !u.is_empty() => validate_nav_url(u)?,
                         _ => "about:blank".into(),
@@ -2416,7 +2457,8 @@ impl WebviewRouter {
                     cr.set_store_policy(store, autoplan::parse_policy(p.as_str().unwrap_or(""))?).await;
                 }
                 let hold = mini_contract::webview_download::hold_requested(&args)?;
-                let (id, navigation_error) = cr.create(&launch, &app, &call.context, store, vi, &url, size, scale, visible, quality, hold).await?;
+                let stay_out = stay_out::StayOut::parse(&args)?;
+                let (id, navigation_error) = cr.create_staying_out(&launch, &app, &call.context, store, vi, &url, size, scale, visible, quality, hold, stay_out).await?;
                 let mut response = json!({ "id": id, "engine": launch.pack, "offscreen": true });
                 if let Some(error) = navigation_error {
                     response["loading"] = json!(false);
@@ -2742,23 +2784,28 @@ pub fn router(state: S, engines: Arc<Engines>) -> Router {
 type R = Result<Json<Value>, ApiError>;
 
 async fn list_engines(State(s): State<S>, Extension(e): Extension<Arc<Engines>>, c: Caller) -> R {
-    if !c.is_user() {
-        // Apps that may use webviews see the list (to offer a choice), and so does an engine pack.
-        let app = c.app_id.as_deref().ok_or_else(|| forbidden("Only the Mini shell, the CLI or apps with host.webview can list engines."))?;
-        let installed = crate::apps::find_app(&s, app)?.ok_or_else(|| forbidden("This app is not installed."))?;
-        let ok = installed.manifest.engine_block().is_some() || crate::dispatch::grant_constraints(&s, &installed, "host.webview").is_ok();
-        if !ok {
-            return Err(forbidden("Only apps that use host.webview can list engines."));
+    let val = tokio::task::spawn_blocking(move || -> Result<Value, ApiError> {
+        if !c.is_user() {
+            // Apps that may use webviews see the list (to offer a choice), and so does an engine pack.
+            let app = c.app_id.as_deref().ok_or_else(|| forbidden("Only the Mini shell, the CLI or apps with host.webview can list engines."))?;
+            let installed = crate::apps::find_app_arc(&s, app)?.ok_or_else(|| forbidden("This app is not installed."))?;
+            let ok = installed.manifest.engine_block().is_some() || crate::dispatch::grant_constraints(&s, &installed, "host.webview").is_ok();
+            if !ok {
+                return Err(forbidden("Only apps that use host.webview can list engines."));
+            }
         }
-    }
-    Ok(Json(json!({
-        "engines": e.list(&s)?, "current": current(&s), "platform": platform(),
-        // EUX7: the list already has an `installed: false` row for each engine pack the bundled catalogue offers, so a
-        // shell need not merge the catalogue in itself.
-        "catalogPacks": true,
-        // Developer mode (D21): on for real (chosen and not locked), and whether the organisation lets it be turned on.
-        "developerMode": devmode::effective(&s), "developerModeAllowed": devmode::allowed(&s),
-    })))
+        Ok(json!({
+            "engines": e.list(&s)?, "current": current(&s), "platform": platform(),
+            // EUX7: the list already has an `installed: false` row for each engine pack the bundled catalogue offers, so a
+            // shell need not merge the catalogue in itself.
+            "catalogPacks": true,
+            // Developer mode (D21): on for real (chosen and not locked), and whether the organisation lets it be turned on.
+            "developerMode": devmode::effective(&s), "developerModeAllowed": devmode::allowed(&s),
+        }))
+    })
+    .await
+    .map_err(|err| ApiError(MiniError::new(ErrorCode::Internal, err.to_string())))??;
+    Ok(Json(val))
 }
 
 async fn start_download(State(s): State<S>, Extension(e): Extension<Arc<Engines>>, c: Caller, AxPath(id): AxPath<String>) -> R {
@@ -3166,7 +3213,10 @@ mod tests {
         assert_eq!(m.id, "dev.mini.engine.chromium");
         let s = EngineSpec::parse(m.engine_block().unwrap()).unwrap();
         assert_eq!((s.channel.as_str(), s.signer.as_deref()), ("developer", Some("google-cft")));
-        assert_eq!(s.min_upstream.as_deref(), Some("2026-12-17"), "the pack says which upstream stable it includes");
+        // Its age is `tools/chromium-pack.mjs check`'s to judge, which says how to update it; this test holds on any day.
+        assert!(s.min_upstream.is_some(), "the pack says which upstream stable it includes");
+        let source = m.engine_block().unwrap()["minUpstreamSource"].as_str().unwrap().to_owned();
+        assert!(source.contains(&s.version), "and where that date comes from, for this very version: {source}");
         for p in ["mac-arm64", "mac-x64", "linux64", "win64"] {
             let a = &s.artifacts[p];
             assert!(a.url.contains(&s.version) && a.url.ends_with(&format!("chrome-{p}.zip")), "{p}");

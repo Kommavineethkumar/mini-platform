@@ -1,7 +1,7 @@
 // The headless half: the launcher's list of table files and its search, the widget with the ones opened lately, taking one off that list, and
 // what Mini's Agent hears of a table when the person asks it something (agentAnswers.ts). Changing and saving a table happens in the
-// view, on the person's own press. The one thing written from here is a log the person set up in another app of Mini: rows at the end
-// of the CSV file they chose (append.ts), never by an agent.
+// view, on the person's own press. Two things are written from here, both set up by the person in Mini's Browser and never by an agent:
+// a log, rows at the end of the CSV file they chose (append.ts), and a file that follows a table on a web page (pageLink.ts).
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { type AnswerInput, type Answered, answerFor, type Looked, type LookInput, look, type Unclear } from "./agentAnswers";
@@ -10,6 +10,7 @@ import { isNoFolder } from "./disk";
 import { diskOver, plainBase64 } from "./diskOver";
 import { Keep, pathKey, type Recent, readRecent, type Store } from "./keep";
 import { tablesScreen } from "./launcherScreen";
+import { linkId, type PageLink, readLink, readPage, PAGE_PREFIX, stampOf, startLink, stopLink, type Startup, type Updated, updateLink } from "./pageLink";
 import { basename, folderOf, hostPath, requireTable } from "./policy";
 import { findTables, type Listed } from "./walk";
 import { recentTables } from "./widget";
@@ -26,10 +27,20 @@ export type TablesActions = {
   "tables.create.v1": { input: { name: string; columns: string[]; expectedWorkspace?: string }; output: { path: string; /** "noFolder": the workspace has no folder yet. */ why?: string; words?: string } };
   /** The tables a log can go into, by name, for that same app's own list. */
   "tables.files.v1": { input: Record<string, never> | undefined; output: { files: { path: string; name: string; folder: string }[]; why?: "noFolder" } };
+  /** A new CSV file with a page's table in it, which follows the page from then on (docs/design/page-tables.md). `id` is the caller's name for the link. */
+  "tables.page.start.v1": { input: { id: string; url: string; title: string; name: string; when: string; table: PageTableIn; expectedWorkspace?: string }; output: Startup };
+  /** The page's table as it is now. Without `table`: go on with the one that waits, `anyway` as the person says that it is right. */
+  "tables.page.update.v1": { input: { id: string; when?: string; table?: PageTableIn; anyway?: boolean; expectedWorkspace?: string }; output: Updated };
+  "tables.page.state.v1": { input: { id: string }; output: { link: PageLink | null } };
+  /** The file stays, and no longer follows the page. `back` takes that back. */
+  "tables.page.stop.v1": { input: { id: string; back?: boolean; expectedWorkspace?: string }; output: { done: boolean } };
   "tables.widget.recent.v1": { input: Record<string, never> | undefined; output: WidgetData };
   "tables.look.v1": { input: LookInput; output: Looked };
   "tables.answer.v1": { input: AnswerInput; output: Answered | Unclear };
 };
+
+/** `part`: the page had more rows than are here. `header`: false when the page gave the columns no names. */
+export interface PageTableIn { columns: string[]; header?: boolean; rows: string[][]; part?: boolean }
 
 /** The launcher waits 10 s for an answer, and a list that is there at once beats a complete one. */
 const LAUNCHER_LIMITS = { folders: 200, ms: 2500, files: 150 };
@@ -52,7 +63,7 @@ const LOGGERS = new Set(["dev.mini.browser", "dev.mini.tables"]);
 /** An agent may not change a table through this app, nor through an app that keeps a log: a run always has a task. */
 function forLog(ctx: WorkerCtx, workspace?: string): void {
   const a = ctx.actor;
-  if (ctx.task || !(a.kind === "user" || a.kind === "system" || (a.kind === "app" && LOGGERS.has(a.appId)))) throw Object.assign(new Error("Only a log you set up yourself can add rows to a table."), { code: "forbidden" });
+  if (ctx.task || !(a.kind === "user" || a.kind === "system" || (a.kind === "app" && LOGGERS.has(a.appId)))) throw Object.assign(new Error("Only a log or a page you set up yourself can write into a table."), { code: "forbidden" });
   if (workspace !== undefined && workspace !== ctx.context.workspace) throw Object.assign(new Error("The workspace changed. Go back to the one the table is in."), { code: "conflict" });
 }
 const diskOf = (ctx: WorkerCtx) => diskOver((op, args) => ctx.cap("host.fs", op, args), plainBase64);
@@ -117,6 +128,29 @@ export default defineWorker<TablesActions>({
     const list = async (folder: string) => (await ctx.cap<{ entries?: Listed[] }>("host.fs", "list", { path: hostPath(folder) }))?.entries ?? [];
     const found = await findTables(list, { limits: LAUNCHER_LIMITS }).catch((e) => { if (isNoFolder(e)) return null; throw e; });
     return !found ? { files: [], why: "noFolder" } : { files: found.files.filter((f) => !/\.xlsx$/i.test(f.path)).slice(0, 100).map((f) => ({ path: f.path, name: basename(f.path), folder: folderOf(f.path) })) };
+  },
+
+  async "tables.page.start.v1"(input, ctx) {
+    forLog(ctx, input?.expectedWorkspace);
+    const url = String(input?.url ?? "");
+    if (!/^https?:\/\/[^\s]{1,2040}$/i.test(url)) throw Object.assign(new Error('"url" must be the address of the page'), { code: "invalid_input" });
+    return startLink(diskOf(ctx), storeOf(ctx), { id: linkId(input?.id), url, title: String(input?.title ?? ""), name: String(input?.name ?? ""), when: stampOf(input?.when), page: readPage(input?.table) });
+  },
+
+  async "tables.page.update.v1"(input, ctx) {
+    forLog(ctx, input?.expectedWorkspace);
+    const id = linkId(input?.id), store = storeOf(ctx), given = input?.table === undefined ? null : { page: readPage(input.table), when: stampOf(input.when) };
+    return updateLink(diskOf(ctx), store, id, given, { anyway: input?.anyway === true, unsaved: async (path) => !!(await new Keep(store).recent(path))?.unsaved });
+  },
+
+  async "tables.page.state.v1"(input, ctx) {
+    forLog(ctx);
+    return { link: readLink(await storeOf(ctx).get(PAGE_PREFIX + linkId(input?.id))) };
+  },
+
+  async "tables.page.stop.v1"(input, ctx) {
+    forLog(ctx, input?.expectedWorkspace);
+    return { done: await stopLink(storeOf(ctx), linkId(input?.id), input?.back === true) };
   },
 
   async "tables.widget.recent.v1"(_input, ctx) {

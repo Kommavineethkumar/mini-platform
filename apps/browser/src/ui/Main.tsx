@@ -213,6 +213,7 @@ import { waitingHere } from "../sitesWait";
 import { startSitesWait } from "../sitesWaitLive";
 import { SiteWaitCard } from "./SiteWaitCard";
 import { TabsNoteOffer } from "./TabsNoteOffer";
+import { EngineAgeNote } from "./EngineAgeNote";
 import { watchOffer } from "../watchOfferNow";
 import { tabsNoteOffer } from "../tabsNoteOffer";
 import { Popup, SiteTile, anchorBelow, titleOf } from "./common";
@@ -2074,8 +2075,8 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
             onOpenBackground={(x) => void openTab(x.url, { after: tab?.id, activate: false, profile: x.profile ?? null }).catch(toastErr)} onOpenBeside={beside}
             onOpenTeam={(u, behind) => void openTab(u, { after: tab?.id, activate: !behind }).catch(toastErr)}
             reader={{ prefs, onPrefs: setPrefs, gather: settings.value.labsGathered && !tab?.private }} />}
-          {internal === "watched" && <LazyWatchedPages onOpenBackground={(w) => void openTab(w.url, { after: tab?.id, activate: false }).catch(toastErr)}
-            onOpen={(w) => void openTab(w.url, { after: tab?.id }).then((id) => { const said = w.lastMatch?.quote?.replace(/^…|…$/g, ""); if (said) return import("../passageOpen").then((m) => { void m.showPassage(id, said); }); }).catch(toastErr)} />}
+          {internal === "watched" && <LazyWatchedPages onOpenBackground={(w) => void openTab(w.posts?.home ?? w.url, { after: tab?.id, activate: false }).catch(toastErr)}
+            onOpen={(w) => void openTab(w.posts?.home ?? w.url, { after: tab?.id }).then((id) => { const said = w.lastMatch?.quote?.replace(/^…|…$/g, ""); if (said) return import("../passageOpen").then((m) => { void m.showPassage(id, said); }); }).catch(toastErr)} />}
           {internal === "answers" && <LazyAnswersPage onOpen={openAnswerPage} onShowTab={(id) => void activate(id).catch(toastErr)} />}
           {internal === "updates" && <LazyPageUpdatesPage onOpen={(u) => void import("../viewHandoff").then((m) => m.handleViewParams({ url: u.url, ...(u.quote ? { quote: u.quote.replace(/^…|…$/g, "") } : {}) })).catch(toastErr)} />}
           {internal === "collections" && <LazyCollectionsPage viewerId={tab?.id} onOpen={(x) => void openCard(x, true).catch(toastErr)} onOpenBackground={(x) => void openCard(x, false).catch(toastErr)} onOpenBeside={beside}
@@ -2182,6 +2183,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
       )}
       {visibleNote && <Banner class="br-note" layout="bleed" role="status" onDismiss={() => setNote(null)}>{visibleNote}</Banner>}
       {!visibleNote && <TabsNoteOffer />}
+      {!visibleNote && web && !covered && !tab?.agent && info?.wvId && <EngineAgeNote engineId={info.engine} />}
       {tab && web && !covered && !(askAccess[0] || perm || fileAsk || visibleNote || showFind || tabsNoteOffer.value) && watchOffer.value && <LazyWatchOffer />}
 
       {tab?.agent && <ControlBar tab={tab} />}

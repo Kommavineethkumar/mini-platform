@@ -10,7 +10,7 @@ import { quietToast } from "./live";
 import { tabs } from "./state";
 import { activate, openToolTab } from "./tabActions";
 import { mini } from "./mini";
-import type { PageNow } from "./watch/core/ask";
+import type { PageNow, PostsNow } from "./watch/core/ask";
 import { watchOffer } from "./watchOfferNow";
 import { everyWords } from "./watch/core/cadence";
 import { hostName, cut, watchUrl } from "./watch/core/page";
@@ -110,6 +110,8 @@ export interface Tried {
   means: string; title: string; met: boolean | null; quote?: string;
   problem?: { code: ProblemCode; says: string; lasting: boolean };
   page?: PageNow;
+  /** Asked for new posts: the ones that are there now. */
+  posts?: PostsNow;
 }
 /** What a check would find now. The site is asked once. */
 export const tryWatch = (input: { url: string; ask?: string; allowModel?: boolean; tabId?: string }): Promise<Tried> => call("try", input, 125_000);
@@ -129,7 +131,7 @@ export async function setRightAway(w: ShownWatch, on: boolean): Promise<void> {
 }
 
 /** Start it. The form closes at once; the first check, from which changes are counted, runs behind it. */
-export async function startWatch(page: { url: string; title?: string; tabId?: string }, c: WatchChoice): Promise<void> {
+export async function startWatch(page: { url: string; title?: string; /** What to call it until its first look, when it is to go by its own title. */ name?: string; tabId?: string }, c: WatchChoice): Promise<void> {
   const { at, ...rest } = wire(c);
   const { watch, created } = await call<{ watch: ShownWatch; created: boolean }>("create", { url: page.url, ...(page.title ? { title: cut(page.title, 120) } : {}), ...(page.tabId ? { tabId: page.tabId } : {}), ...rest, ...(at ? { at } : {}), check: false });
   // The line that offers to watch this page has its answer.
@@ -137,7 +139,7 @@ export async function startWatch(page: { url: string; title?: string; tabId?: st
   await Promise.all([loadWatched(), loadNoticesOutside()]);
   if (!created) { quietToast("You already watch this page for that."); return; }
   void call("check", { id: watch.id }, 125_000).catch(() => { /* it is due, so the schedule takes it */ });
-  const said = `Watching “${nameOf(watch)}”. Mini checks it ${everyWords(watch.every, watch.at)} and tells you ${heardWords(c.rightAway)}.`;
+  const said = `Watching “${nameOf({ url: watch.url, title: watch.title === hostName(watch.url) && page.name ? page.name : watch.title })}”. Mini checks it ${everyWords(watch.every, watch.at)} and tells you ${heardWords(c.rightAway)}.`;
   // The first time it matters, and only then: a watch that can tell nobody outside Mini's window is half a watch.
   if (noticesOutside.peek() === false) quietToast(`${said} Notifications are off, so you’ll hear about it only inside Mini.`, { label: "Turn on", run: openNoticeSettings }, 9000);
   else quietToast(said, { label: "Undo", run: () => { void removeWatch(watch, true); } });

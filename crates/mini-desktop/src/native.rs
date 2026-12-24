@@ -45,6 +45,7 @@ use crate::window_state::{full_stage_width, grown_width, place_pop, plan_restore
 use crate::geometry::{self, Viewport};
 use crate::occlusion::{Effect, Mode, Occlusion, Shot};
 use crate::ops::{allow_child_navigation, scheme_of, Bounds, Store};
+use mini_host::engines::stay_out::StayOut;
 use crate::registry::Registry;
 use crate::scripts;
 use mini_contract::{ErrorCode, MiniError, MiniResult};

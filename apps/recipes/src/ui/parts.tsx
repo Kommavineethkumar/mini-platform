@@ -10,6 +10,7 @@ import { FIX_ICON, OwnWords, doFix } from "./FixIt";
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
 import { isQuestion } from "../question";
 import { isRetired, knownEvent } from "../events";
+import { AppMark } from "./AppMark";
 import { resultLine, stepsToSay } from "../resultWords";
 import { extrasLine } from "../stepEach";
 import { focusFell, useRowKeys } from "./focus";
@@ -109,10 +110,10 @@ const EVENTS_SEARCH = 8;
  * a search once there are many; "Another event…" (or "Use" on a searched name that is not listed) keeps any other event name
  * typed in by hand. `main`: the routine runs only for this, so the list is open until one is picked.
  */
-export function EventTrigger({ value, onChange, events = KNOWN_EVENTS, main = false }: { value: string; onChange: (v: string) => void; events?: readonly string[]; main?: boolean }) {
+export function EventTrigger({ value, onChange, events = KNOWN_EVENTS, main = false, made }: { value: string; onChange: (v: string) => void; events?: readonly string[]; main?: boolean; /** The apps the person made (RecordWhen.tsx): how many rows, what is picked in words, whether a search finds one, and the rows. */ made?: { count: number; now?: string; finds: (q: string) => boolean; rows: (q: string, done: () => void) => ComponentChildren } }) {
   const [open, setOpen] = useState(main && !value);
   const [q, setQ] = useState("");
-  const [other, setOther] = useState(value !== "" && !events.includes(value) && !isRetired(value));
+  const [other, setOther] = useState(value !== "" && !events.includes(value) && !isRetired(value) && !made?.now);
   const groups = useMemo(() => eventGroups(events, q), [events, q]);
   const now = value ? eventChoice(value) : null;
   const known = knownEvent(value);
@@ -131,7 +132,7 @@ export function EventTrigger({ value, onChange, events = KNOWN_EVENTS, main = fa
       <legend class="lbl">{main ? "Runs when" : "Also when something happens (optional)"}</legend>
       {(!main || value || other || !open) && (
         <div class="rc-evt-now">
-          <span class="rc-evt-what" title={now?.event}>{now ? <>{now.app} · {now.label}</> : main ? "Nothing picked yet" : "No event"}</span>
+          <span class="rc-evt-what" title={made?.now ? undefined : now?.event}>{made?.now ? made.now : now ? <>{now.app} · {now.label}</> : main ? "Nothing picked yet" : "No event"}</span>
           <Button size="sm" expanded={open} onClick={() => setOpen(!open)}>{open ? "Close" : value ? "Change" : "Choose an event"}</Button>
         </div>
       )}
@@ -139,7 +140,8 @@ export function EventTrigger({ value, onChange, events = KNOWN_EVENTS, main = fa
       {!open && known?.needs && <div class="rc-sub">{known.needs}</div>}
       {open && (
         <EventPick>
-          {events.length > EVENTS_SEARCH && <Field ariaLabel="Search events" value={q} onInput={setQ} placeholder="Search events" icon="search" />}
+          {events.length + (made?.count ?? 0) > EVENTS_SEARCH && <Field ariaLabel="Search events" value={q} onInput={setQ} placeholder="Search events" icon="search" />}
+          {made?.rows(q, () => { setOther(false); setOpen(false); setQ(""); })}
           {groups.map((g) => (
             // biome-ignore lint/a11y/useSemanticElements: WebKit counts a fieldset's legend twice in a column and leaves a gap
             <div key={g.appId} role="group" aria-label={g.app} class="rc-evt-app">
@@ -151,7 +153,7 @@ export function EventTrigger({ value, onChange, events = KNOWN_EVENTS, main = fa
               ))}
             </div>
           ))}
-          {groups.length === 0 && <div class="rc-sub">{typed ? `No listed event matches “${typed}”.` : "None of the apps installed here can start a routine."}</div>}
+          {groups.length === 0 && !made?.finds(q) && <div class="rc-sub">{typed ? `No listed event matches “${typed}”.` : "None of the apps installed here can start a routine."}</div>}
           {typed && looksLikeEvent(typed) && !events.includes(typed) && <Button size="sm" onClick={() => { onChange(typed); setOther(true); setOpen(false); setQ(""); }}>Use “{typed}”</Button>}
           <div class="rc-evt-foot">
             {value && !main && <Button size="sm" kind="ghost" onClick={() => pick("")}>No event</Button>}
@@ -183,7 +185,7 @@ export function AppTiles({ recipe, installed, catalogue = "pending", size = 24, 
       {apps.slice(0, few).map((a) => {
         const info = appInfo(a);
         const missing = installed && installed.size > 0 && !installed.has(a);
-        return <span key={a} class={`rc-tile${missing ? " missing" : ""}`} style={{ width: size, height: size }} title={tileTitle(info.name, a)}><Icon name={info.icon} size={14} /></span>;
+        return <span key={a} class={`rc-tile${missing ? " missing" : ""}`} style={{ width: size, height: size }} title={tileTitle(info.name, a)}><AppMark app={a} size={14} /></span>;
       })}
       {apps.length > few && <span class="rc-tile-n" title={apps.slice(few).map((a) => appInfo(a).name).join(", ")}>+{apps.length - few}</span>}
       {agent && recipe.prompt.trim() && <span class="rc-tile agent" style={{ width: size, height: size }} title={tileTitle("Uses Mini's agent", AGENT_APP)}><Icon name="agent" size={14} /></span>}

@@ -12,10 +12,11 @@ import { DATES, type WordsFor, pathProblem, pathWords, pathsIn, valueWords } fro
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /**
- * `moment`: a time as a number nobody would type, chosen in words ("A week ago"). `found`: a list a step before it finds, chosen
- * by what is in it. `other`: something a plain field can't hold (an object, a list of objects); it is changed in the step's text.
+ * `date`: a day, as 2026-12-24. `moment`: a time as a number nobody would type, chosen in words ("A week ago"). `found`: a list a
+ * step before it finds, chosen by what is in it. `other`: something a plain field can't hold (an object, a list of objects); it is
+ * changed in the step's text.
  */
-export type FieldKind = "text" | "long" | "number" | "yesno" | "choice" | "list" | "moment" | "found" | "other";
+export type FieldKind = "text" | "long" | "number" | "yesno" | "choice" | "date" | "list" | "moment" | "found" | "other";
 export interface StepField {
   key: string;
   label: string;
@@ -72,7 +73,8 @@ export function fieldsOf(schema: unknown): StepField[] | null {
       f.kind = "choice";
       f.options = values.map((value) => ({ value, label: choiceLabel(value) }));
     } else if (!values && !p.oneOf && !p.anyOf && !p.allOf && p.const === undefined) {
-      if (only === "string") f.kind = (typeof p.maxLength === "number" && p.maxLength > 200 && !/(?:id|url|path|name|title)$/i.test(key)) || LONG_KEYS.test(key) || p.format === "textarea" ? "long" : "text";
+      if (only === "string" && p.format === "date") f.kind = "date";
+      else if (only === "string") f.kind = (typeof p.maxLength === "number" && p.maxLength > 200 && !/(?:id|url|path|name|title)$/i.test(key)) || LONG_KEYS.test(key) || p.format === "textarea" ? "long" : "text";
       else if (only === "boolean") f.kind = "yesno";
       else if (only === "number" || only === "integer") {
         f.kind = "number";
@@ -118,7 +120,7 @@ export function numberOf(typed: string): number | string | undefined {
 export function fits(f: StepField, v: unknown): boolean {
   if (v === undefined) return f.kind !== "other";
   switch (f.kind) {
-    case "text": case "long": return typeof v === "string";
+    case "text": case "long": case "date": return typeof v === "string";
     case "found": return typeof v === "string" && wholePath(v) !== undefined;
     case "number": case "moment": return typeof v === "number" || typeof v === "string";
     case "yesno": return typeof v === "boolean" || typeof v === "string";
@@ -167,6 +169,7 @@ export function fieldProblem(fields: readonly StepField[], input: Record<string,
     } else if (f.kind === "yesno" && typeof v !== "boolean") return say(`“${f.label}” must be yes or no.`);
     else if (f.kind === "list" && !Array.isArray(v)) return say(`“${f.label}” needs a list. Change or add one of its texts.`);
     else if ((f.kind === "text" || f.kind === "long") && typeof v !== "string") return say(`“${f.label}” must be text. Change it under Technical details.`);
+    else if (f.kind === "date" && !(typeof v === "string" && (pathsIn(v).length || /^\d{4}-\d{2}-\d{2}$/.test(v)))) return say(`“${f.label}” must be a date.`);
     else if (f.kind === "choice" && !f.options?.some((o) => o.value === v) && !pathsIn(v).length) return say(`choose something for “${f.label}”.`);
   }
   return null;
