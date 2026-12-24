@@ -216,7 +216,7 @@ describe("readiness card", () => {
     const row = root.querySelector('[data-check="caps.unused"]')!;
     expect(row.className).toContain("warn");
     expect(row.textContent).toContain("To check: ");
-    expect(row.textContent).toContain("host.fs is asked for, but the code never uses it.");
+    expect(row.textContent).toContain("Files (read) is asked for, but the code never uses it.");
     const fix = row.querySelector('button[aria-label^="Fix: "]') as HTMLButtonElement;
     await act(async () => { fix.click(); });
     expect(onFix).toHaveBeenCalledWith(expect.objectContaining({ kind: "removeCapability", id: "host.fs" }));
