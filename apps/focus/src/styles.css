@@ -807,3 +807,5 @@ body {
   .goal-chart i { background: CanvasText; forced-color-adjust: none; }
   .goal-chart [data-when="today"] i { background: Highlight; }
 }
+/* The two ways out of the list, and what came of a press. */
+.spent-out { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-3); }
