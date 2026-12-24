@@ -13,7 +13,7 @@ const put = (f: F, o = {}) => f.worker["articles.saved.put.v1"](page(o), f.ctx);
 describe("saving a page", () => {
   it("keeps the text, then the pictures, then closes", async () => {
     const f = fake();
-    const { page: made, replaced } = await put(f, { blocks: [img(1, 60), p("It began with a door."), img(2), img(3)], picturesFound: 5, byline: " Mara  Lind " });
+    const { page: made, replaced } = await put(f, { blocks: [img(1, 60), p("It began with a door."), img(2), img(3)], picturesFound: 5, byline: " By Mara  Lind " });
     expect(replaced).toBe(false);
     expect(made).toMatchObject({ url: "https://www.a.example/story#part", site: "a.example", byline: "Mara Lind", excerpt: "It began with a door.", words: 5, pending: true, pictures: 0, picturesFound: 5 });
     const pic = (n: number, src = PNG) => f.worker["articles.saved.picture.v1"]({ id: made.id, n, src }, f.ctx);

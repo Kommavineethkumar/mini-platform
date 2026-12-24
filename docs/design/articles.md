@@ -28,6 +28,18 @@ their pictures, without a connection.
 * The article is set in a serif face at a comfortable measure, drawn from typed blocks.
 * A post whose site sends only its first lines says so and offers **Get the whole post**.
 
+## From the Browser
+
+* **Read page later** (the Browser's own list of addresses) also keeps the page itself here while Articles is on: one press, one
+  thing to learn. The page is read as the person sees it, so a page behind a sign-in is kept too.
+* **Follow this site** opens Add with the feed the page names. Nothing is followed until the person presses Follow there.
+* Private tabs are never handed over.
+
+## Ready offline
+
+A site can be set to keep its new posts ready. The copies are made quietly while Articles is on screen, stay out of Saved (the
+person did not save them) and go after 14 days. Pressing Save on such a post moves its copy to Saved.
+
 ## Words
 
 Follow, unfollow, site, post, saved page. Not feed, RSS, Atom, OPML, subscription, unread count or offline cache; those stay in
@@ -39,7 +51,7 @@ search keywords and under "Technical details".
   HTML from a site is ever put in the page, so no script, style, form or frame can arrive with it.
 * Only http and https links are kept. A link opens in the Browser and shows where it goes.
 * The host makes every request, with no cookies, to public addresses only (`publicOnly`).
-* Pictures are fetched by the host when a person opens or saves something, redrawn on this device and kept as pictures. One- and
-  two-pixel pictures are left out: they exist to count readers.
+* Pictures are fetched by the host when a person opens or saves something, checked by their first bytes, and kept as pictures (never
+  SVG). What the view keeps is redrawn on this device first. One- and two-pixel pictures are left out: they exist to count readers.
 * The Agent and outside agents cannot use these actions yet. Whether they may read what a person follows is the person's
   decision, not ours.

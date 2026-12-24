@@ -95,6 +95,29 @@ describe("the row", () => {
   });
 });
 
+describe("the page in front", () => {
+  it("is asked once for its feed after a rest, only with Articles on, so the top bar's menu can offer to follow", async () => {
+    vi.useFakeTimers();
+    try {
+      const stop = mod.watchFront();
+      feeds = [{ url: "https://harbourline.example/feed" }];
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(evalIn, "Articles is not known to be on").not.toHaveBeenCalled();
+      await mod.lookForArticles();
+      await vi.advanceTimersByTimeAsync(600);
+      pages.value = { a: { wvId: "wv1", loadCompletion: 1, title: "still the same page" } };
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(evalIn).toHaveBeenCalledExactlyOnceWith("a", FEED_LINKS_SCRIPT);
+      expect(mod.canFollow(tab())).toBe(true);
+      tabs.value = { activeId: "p", tabs: [tab({ id: "p", private: true })] };
+      pages.value = { p: { wvId: "wv2", loadCompletion: 1 } };
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(evalIn).toHaveBeenCalledOnce();
+      stop();
+    } finally { vi.useRealTimers(); }
+  });
+});
+
 describe("the copy Read later keeps in Articles", () => {
   it("hands over the text, then each picture, then done, and says nothing itself", async () => {
     const copy = await mod.keepCopy("a");

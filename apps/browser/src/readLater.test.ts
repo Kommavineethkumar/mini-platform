@@ -278,7 +278,7 @@ it("with Articles on, the page is kept as well, before its tab closes, and the t
   keepCopy.mockResolvedValue({ cut: false, pictures: Promise.resolve() });
   await saveTabForLater("tide");
   expect(keepCopy).toHaveBeenCalledExactlyOnceWith("tide");
-  expect(words().at(-1)).toBe("Saved to Read later. It opens without a connection too.");
+  expect(words().at(-1)).toBe("Saved to Read later. Articles keeps a copy to read without a connection.");
   setLaterPrefs({ closeTab: true });
   keepCopy.mockImplementation(async () => { await wait(40); expect(isOpen("tide")).toBe(true); return { cut: true, pictures: Promise.resolve() }; });
   await saveTabForLater("tide");

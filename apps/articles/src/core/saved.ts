@@ -39,7 +39,7 @@ export async function putPage(ctx: Ctx, input: PutInput): Promise<{ page: Stored
   if (!old && (await pageList(ctx)).length >= LIMITS.savedPages) throw fail("conflict", `You have ${LIMITS.savedPages} saved pages, which is the most Articles can keep. Remove one first.`);
   const text = blocksText(blocks), want = pictureNumbers(blocks), found = input.picturesFound, body: SavedBody = { blocks };
   const from = typeof input.fromPost?.siteId === "string" && typeof input.fromPost.id === "string" ? { siteId: input.fromPost.siteId, id: input.fromPost.id } : undefined;
-  const byline = line(input.byline, 200), prose = blocks.flatMap((b) => (b.t === "p" ? [b.spans.map((s) => s.text).join("")] : [])).join(" ");
+  const byline = line(input.byline, 200).replace(/^by\s+(?=\p{Lu})/iu, ""), prose = blocks.flatMap((b) => (b.t === "p" ? [b.spans.map((s) => s.text).join("")] : [])).join(" ");
   const made: StoredPage = {
     id, url, title: line(input.title, LIMITS.title) || siteOf(url), site: line(input.site, 120) || siteOf(url), ...(byline ? { byline } : {}),
     excerpt: line(prose || text, LIMITS.summary), savedAt: Date.now(), words: countWords(text), bytes: jsonBytes(body), pictures: 0,

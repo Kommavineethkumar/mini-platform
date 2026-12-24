@@ -205,7 +205,7 @@ async function put(url: string, title: string, profile: string | undefined): Pro
 /** The page was waiting there already, so nothing new was saved: say what did change. */
 const wasWaiting = (done: LaterAdded) => done.kind === "moved" && isWaiting(done.before.item);
 const savedText = (done: LaterAdded, copy?: { cut: boolean } | null) => (wasWaiting(done) ? "Already on Read later, so it moved to the top." : "Saved to Read later.")
-  + (!copy ? "" : copy.cut ? " Its first part opens without a connection too." : " It opens without a connection too.");
+  + (!copy ? "" : copy.cut ? " Articles keeps its first part to read without a connection." : " Articles keeps a copy to read without a connection.");
 /** Longest a press waits for the copy before it says what is saved; the copy then goes on by itself. */
 const COPY_MS = 6000;
 

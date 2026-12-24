@@ -6,9 +6,9 @@
 // private tab is refused before anything of it is read, and a page that changed while it was being read is not handed over. The page
 // is read as the person sees it, on this device, with the Browser's own reader; nothing of it is fetched again. Following only opens
 // Articles with the address filled in: the person decides there.
-import { signal } from "@preact/signals";
+import { computed, effect, signal } from "@preact/signals";
 import { isVisible, mini } from "./mini";
-import { evalIn } from "./pages";
+import { evalIn, pages } from "./pages";
 import { tabs } from "./state";
 import { quietToast } from "./live";
 import { capturePageActionSource, isCurrentPageActionSource, pageActionChanged, type PageActionSource } from "./integrations";
@@ -59,6 +59,26 @@ export function startArticles(): void {
   mini.on("context", () => { void lookForArticles(); });
   mini.on("visibility", (visible: boolean) => { if (visible) void lookForArticles(RETURN_MS); });
   setTimeout(() => { if (isVisible()) void lookForArticles(); }, 3000);
+  watchFront();
+}
+
+/** How long the page in front must have been there, loaded, before its feed is looked for: not while the person is passing through. */
+const REST_MS = 1200;
+/**
+ * The top bar's menu is drawn by the shell from what it was last told, so "Follow this site" has to be known before it opens. With
+ * Articles on, and only then, the page the person stays on is asked once for the feed its head names.
+ */
+export function watchFront(): () => void {
+  const front = computed(() => {
+    const id = tabs.value.activeId, tab = tabs.value.tabs.find((t) => t.id === id), page = id ? pages.value[id] : undefined;
+    return id && here.value.follow && tab && !tab.private && !tab.agent && page?.wvId && !page.loading ? `${id} ${page.loadCompletion ?? 0} ${tab.url}` : null;
+  });
+  return effect(() => {
+    const at = front.value;
+    if (!at) return;
+    const t = setTimeout(() => { if (front.peek() === at && isVisible()) void articleMenuOpened(at.slice(0, at.indexOf(" "))); }, REST_MS);
+    return () => clearTimeout(t);
+  });
 }
 
 // ---------------------------------------------------------------- the row
@@ -89,7 +109,7 @@ async function readFeed(source: PageActionSource): Promise<string | null> {
   return feed;
 }
 
-/** A page's menu opened: look for Articles, and for the feed this page names. Pages whose menu is never opened are never asked. */
+/** A page's menu opened: look for Articles, and for the feed this page names. Without Articles no page is asked. */
 export async function articleMenuOpened(tabId: string): Promise<void> {
   const tab = tabs.peek().tabs.find((t) => t.id === tabId);
   if (!tab || tab.private || !isWebUrl(tab.url)) return;
