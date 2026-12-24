@@ -303,6 +303,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   termsetups: "Save your open tabs and folders, and open them again in one press.",
   scripts: "Lists what your project can run, and runs the one you pick.",
   termsay: "A command from plain words, and plain words for a command that failed.",
+  runtime: "Says about how long a command still takes, and puts one on your Schedule for later.",
   localsite: "A button opens the local address a running command printed.",
   outputfilter: "Filter a long output without running the command again.",
   coversecrets: "Covers what looks like keys and passwords while you share your screen.",

@@ -38,7 +38,8 @@ import { useScripts, type ScriptsLab } from "./scriptsLab";
 import { useSayIt, type SayIt } from "./sayit/useSayIt";
 import { useSetups, type PaneStart, type Setups } from "./setupsLab";
 import { useTeamShare } from "./teamShare";
-import { terminalAsks } from "./openTerminal";
+import { terminalAsks, type TerminalAsks } from "./openTerminal";
+import { useRunTime, type RunTime } from "./runtime/useRunTime";
 import { EndedRun, putBack } from "./endedRun";
 import { keepRuns, type LastRun, readRuns } from "./keptRun";
 import { useAgentChanges, type AgentChanges } from "./agentChangesBar";
@@ -426,6 +427,7 @@ export function App() {
     onShortcut: (sc) => shortcut(sc),
     onFocus: (id) => focusPane(id),
     onInput: (data, id) => {
+      runTime.current?.typed(id, data);
       agentChanges.current?.input(data, id);
       const t = tabOf(tabsRef.current, id);
       if (!t?.broadcast) return;
@@ -438,7 +440,7 @@ export function App() {
     onListErrors: () => commandLabs.current?.toggleErrors(),
     onCwd: () => metaRefresh(),
     onTitle: () => metaRefresh(),
-    onCommandStart: (id) => { lastRuns.current?.started(id); cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { since: Date.now() } }; setCmdRuns(cmdRunsRef.current); saveLayout(); },
+    onCommandStart: (id) => { lastRuns.current?.started(id); runTime.current?.started(id); cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { since: Date.now() } }; setCmdRuns(cmdRunsRef.current); saveLayout(); },
     onCommandDone: (exitCode, id) => {
       lastRuns.current?.ended(id);
       const run = cmdRunsRef.current[id], now = Date.now();
@@ -451,6 +453,7 @@ export function App() {
         if (alert) void mini.activities.trigger(alert.name, alert.data, alert.fallback).catch(() => {});
       }
       scripts.current?.finished(id);
+      runTime.current?.ended(id);
       metaRefresh();
       saveLayout();
     },
@@ -475,6 +478,9 @@ export function App() {
   const scripts = useRef<ScriptsLab | null>(null);
   /** Labs: Say what you want done, and What went wrong (sayit/). */
   const sayIt = useRef<SayIt | null>(null);
+  /** Labs: Time left, and a time to run it later (runtime/). */
+  const runTime = useRef<RunTime | null>(null);
+  const openAsks = useRef<TerminalAsks | null>(null);
   /** Goes up when a list sends commands to the snippet form, so an open one starts again with them; nothing else restarts it. */
   const snipForm = useRef(0);
 
@@ -1307,6 +1313,7 @@ export function App() {
     const asks = terminalAsks({ start: (o) => newSession(o), live: (id) => live.current.get(id),
       session: (id) => { const v = sessionsRef.current.find((s) => s.id === id); return v && !v.ended && tabOf(tabsRef.current, id) ? { agent: !!v.agent } : null; },
       show: (id) => { if (chatPanesRef.current.has(id)) setChatRef.current(id, false); select(id); live.current.get(id)?.focus(); } });
+    openAsks.current = asks;
     const update = async (prefetched?: Parameters<typeof refresh>[0]) => {
       if (!ready || dead) return;
       if (initialized) {
@@ -1406,6 +1413,7 @@ export function App() {
       setups.current?.refresh();
       scripts.current?.refresh();
       sayIt.current?.refresh();
+      runTime.current?.refresh();
       if (next.fontFamily !== prev.fontFamily) void fontsReady(fontStack(next.fontFamily, OS), next.fontSize).then(() => live.current.forEach((s) => { s.apply(next); }));
       if (prev.persistHistory && !next.persistHistory) void kvDelete(HISTORY_KEY);
       if (prev.persistHistory !== next.persistHistory) saveLayout(); // with the last commands' own words, or without them
@@ -1435,6 +1443,7 @@ export function App() {
       if (historyFeed.finished(id, e.command)) saveHistory();
     });
     const offParams = mini.on("params", (params) => {
+      runTime.current?.take(params);
       requestedSession = sessionParam(params);
       if (!requestedSession) return;
       // Living seams: "Go to where it came from" names a session that may have been closed since; say so rather than wait.
@@ -1725,12 +1734,18 @@ export function App() {
     closeOthers: () => { if (findRef.current.open) closeFind(); setHistOpen(null); setSnipOpen(null); scripts.current?.leave(); },
   });
   sayIt.current = say;
+  const timing = useRunTime({
+    settings: () => settingsRef.current, activeId, live: (id) => live.current.get(id), view: (id) => sessionsRef.current.find((s) => s.id === id), folder: folderOf,
+    open: (ask) => openAsks.current?.add(ask), focus: () => activeLive()?.focus(),
+  });
+  runTime.current = timing;
+  const timed = run ? timing.pill(run, Math.max(clock, run.since), compact) : null, pillTip = pill && `${pill.tip}. ${timed ? `${timed.tip}. ` : ""}Show where it started`;
   const actions = (
     <>
       {pill && (
-        <button type="button" class="cmdpill" title={`${pill.tip}. Show where it started.`} aria-label={`${pill.tip}. Show where it started`}
+        <button type="button" class="cmdpill" title={`${pillTip}.`} aria-label={pillTip ?? undefined}
           onClick={() => { const l = activeLive(); if (l && !l.showLastCommand()) mini.ui.toast("That command has scrolled out of the terminal"); l?.focus(); }}>
-          <Pill kind={pill.kind} dot={pill.kind === "progress"}>{pill.text}</Pill>
+          <Pill kind={pill.kind} dot={pill.kind === "progress"}>{timed?.face ?? pill.text}</Pill>
         </button>
       )}
       {say.button}
@@ -1978,6 +1993,7 @@ export function App() {
           </Dialog>)}
 
       {setupsLab.dialog}
+      {timing.dialog}
       {team.dialog}
 
       {newMenu && (
@@ -2000,6 +2016,7 @@ export function App() {
             {cmdRuns[activeId]?.took !== undefined && <MenuItem icon="copy" onClick={() => { setMoreMenu(null); void copyLastOutput(); }}>Copy last command's output</MenuItem>}
             {cmdRuns[activeId]?.took !== undefined && <MenuItem icon="refresh" onClick={() => { setMoreMenu(null); void runAgain(); }} shortcut={sk("runAgain")}>Run the last command again</MenuItem>}
             {changes.row(() => setMoreMenu(null))}
+            {timing.rows(() => setMoreMenu(null))}
             {lists.canFilter && <MenuItem icon="filter" onClick={() => { setMoreMenu(null); lists.filterLast(); }}>Filter the last output…</MenuItem>}
             <MenuItem icon="download" onClick={() => { setMoreMenu(null); void exportSession(); }} shortcut={sk("export")}>Export output…</MenuItem>
             {lists.cover && <CoverItem session={activeLive()} onDone={() => setMoreMenu(null)} />}

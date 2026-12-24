@@ -442,10 +442,27 @@ without Schedule, or with one from before this, there is no control and no reque
 | the same file `takeBack`, `schedule.event.undo.v1` (`undoAsked`) | Undo, right after the press | `{ id, version }` from that answer; the event goes only while it is unchanged and is that app's own; anything else reads as not there | Schedule | nothing else is read or named | `apps/schedule/test/about.test.ts`, `apps/teamboard/test/planTime.ui.test.tsx` |
 | the same file `usePlanTime`, `schedule.about.list.v1` (`apps/schedule/src/about.ts` `plannedFor`) | the task opens, the view comes back or takes focus, after a press; never on a timer | `{ app, tasks: [id] }`; the answer is `{ events: [{ task, eventId, start, end }], incomplete? }`, coming events only; answered to the app named (as the host says it) and to the person, refused to every other app and to an agent. `schedule.events.list.v1` still tells other apps only that the person is busy | Board | titles, notes and links of the events, other apps' planned events | `apps/schedule/test/open-time.test.ts`, `about.test.ts` |
 | the same file `openDay` and `openForm` | "Open" beside the planned time; "Pick a time in Schedule" | view params `{ day, at }`, or `{ planFor: { app, task, title, minutes, start? }, at }`; Schedule drops either after two minutes, since params come back with a restored window; the form is filled in and saves nothing until Create event | Schedule | as above | `apps/schedule/test/about.test.ts`, `about.ui.test.tsx` |
-| `apps/schedule/src/App.tsx` `forTask` | "For a task on Board: <title>" in the event's dialog | view params `{ task }` | Board | the event's time, title and notes | `apps/schedule/test/about.ui.test.tsx` |
+| `apps/schedule/src/App.tsx` `forTask` | "For a task on Board: <title>" in the event's dialog | view params `{ task, at }` | Board | the event's time, title and notes | `apps/schedule/test/about.ui.test.tsx` |
 
 Schedule's screen also keeps who the person is on each shared schedule it opens (`schedule.person.v1/<scope>`: `{ id, name }`, on this
 device), because its worker is told the workspace and not the person. Until it is there, every event of that schedule counts as busy.
+
+## Terminal and Schedule: a time for a command
+
+"Plan the last command…" in Terminal's More (Labs, `labsRunTime`) puts a command on the person's own Schedule at an open time. It uses
+the same `about` as "Plan time" above, with Terminal's own plan as the task. The plan (command, folder, when) stays in Terminal's
+storage; the event is an Only me event. A press on the event opens Terminal, which puts the command at the prompt in its folder and
+never presses Enter. Terminal may call these four actions of Schedule and no others (its manifest lists them), only on the person's
+press. A command that looks like it holds a secret is refused before anything is asked.
+
+| Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
+|---|---|---|---|---|---|
+| `apps/terminal/src/runtime/PlanDialogs.tsx` `PlanDialog`, `schedule.time.open.v1` | the dialog opens, or another length is chosen | `{ minutes, limit }` | Schedule | the command and the folder | `apps/terminal/test/run-time-app.ui.test.tsx` |
+| `apps/terminal/src/runtime/plan.ts` `eventInput`, `schedule.event.create.v1` | Add to Schedule | `{ title: "Run <command>", date, time, minutes, about: { app, task, title }, notes? }`; `notes` is "In the folder <name>." and the title is cut to 120 | Schedule, the Only me events only | the folder's path, output, how long earlier runs took | `apps/terminal/test/run-time.test.ts`, `run-time-app.ui.test.tsx` |
+| `apps/terminal/src/runtime/useRunTime.tsx` `takeBack`, `schedule.event.undo.v1` | Undo on the message, or Remove in Planned commands | `{ id, version }`; an event changed since stays, and that is said | Schedule | nothing else is read or named | `run-time-app.ui.test.tsx` |
+| the same file `rows`, `schedule.about.list.v1` | "Planned commands…" opened | `{ app, tasks }`, Terminal's own plan ids | Schedule | the commands | `run-time-app.ui.test.tsx` |
+| the same file `pressed`, `openDay` | Show on the message | view params `{ day, at }` | Schedule | as above | `run-time-app.ui.test.tsx` |
+| `apps/schedule/src/App.tsx` `forTask` | "For a command in Terminal: <title>" in the event's dialog | view params `{ task, at }`; Terminal answers a press once, and drops one older than two minutes, since params come back with a restored window | Terminal | the event's time, title and notes: the command comes from Terminal's own plan | `apps/schedule/test/about.test.ts`, `run-time-app.ui.test.tsx` |
 
 ## Focus, Schedule and Board
 
