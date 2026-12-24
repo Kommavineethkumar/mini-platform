@@ -25,7 +25,7 @@ import { StepBackDialog } from "./StepBackDialog";
 import { TeamDialog } from "./TeamDialog";
 import { TeamHead, TeamList } from "./TeamList";
 import { TeamPage } from "./TeamPage";
-import { needsMe, type Row, subKey, type Told } from "./teamSubs";
+import { isLong, needsMe, type Row, subKey, type Told } from "./teamSubs";
 import { asksMe, type WishRow } from "./wishes";
 import { WishPage } from "./WishPage";
 import { bills, explain, useBills, useWide } from "./useBills";
@@ -251,7 +251,7 @@ export function App() {
   const sought = (all: readonly Row[]) => `${team} sees that ${all.length === 1 ? `it needs someone: ${all[0]?.sub.name}` : `${all.length} subscriptions need someone`}`;
   const onSub = {
     onOpen: setSubOpen, onAdd: () => setDialog({ kind: "tell" }),
-    onKeep: (r: Row) => quick(() => subs.keep(r), `${team} keeps ${r.sub.name}`, r.where === "decide" ? "Bills asks again before it renews after that." : undefined),
+    onKeep: (r: Row) => quick(() => subs.keep(r), `${team} keeps ${r.sub.name}`, r.where === "decide" && isLong(r.sub) ? "Bills asks again before it renews after that." : undefined),
     onPlan: (r: Row) => quick(() => subs.planCancel(r), `To be cancelled: ${r.sub.name}`, nobody),
     onCancelled: (r: Row) => quick(() => subs.cancelled(r), `Moved to Cancelled: ${r.sub.name}`, "The company is not told."),
     onWould: (w: WishRow) => void attempt(() => subs.use(w, true)),
