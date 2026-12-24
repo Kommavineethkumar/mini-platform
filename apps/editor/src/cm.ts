@@ -10,6 +10,7 @@ import { changesSlot } from "./changes/changesField";
 import { matchCount } from "./matchCount";
 import { placeLitExtension } from "./placeLitField";
 import { problemsSlot } from "./problems/problemsField";
+import { runErrorsSlot } from "./runerrors/runErrorsField";
 import { rewindGhostExtension } from "./rewindGhostField";
 
 export const langCompartment = new Compartment();
@@ -187,6 +188,7 @@ export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean } = {
     rewindGhostExtension,
     changesSlot.of([]),
     problemsSlot.of([]),
+    runErrorsSlot.of([]),
     langCompartment.of([]),
     wrapCompartment.of(wrapExtension(!!opts.wrap)),
     Prec.highest(keymap.of([

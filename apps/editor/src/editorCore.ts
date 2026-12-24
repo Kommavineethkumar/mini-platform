@@ -7,5 +7,6 @@ export { EditorView } from "@codemirror/view";
 export { baseExtensions, langCompartment, readExtensions, replaceDocOnce, tabLeaves, toggleTabOut, wrapCompartment, wrapExtension } from "./cm";
 export { changesNow, linesBefore, markChangesFrom, putChangeBack } from "./changes/changesField";
 export { goToProblem, showProblems } from "./problems/problemsField";
+export { goToRunError, runPlace, runShown, showRunErrors } from "./runerrors/runErrorsField";
 export { endPlaceLitIn, placeLitEffect } from "./placeLitField";
 export { rewindGhostEffect, rewindGhostShows } from "./rewindGhostField";
