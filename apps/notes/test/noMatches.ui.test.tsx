@@ -54,6 +54,8 @@ it("offers the word as the notes have it, and a press looks for that", async () 
 
 it("says that a filter is in the way, never that no note has the words, and looks in all of them", async () => {
   await press("With to-dos1");
+  // Pressed, the chip has the one tick every pressed chip has.
+  expect(must(button("With to-dos1"), "chip").querySelectorAll("svg")).toHaveLength(1);
   await look("onions");
   expect(empty()).toContain("No note with open to-dos has “onions”.");
   expect(button("New note “onions”")).toBeUndefined();

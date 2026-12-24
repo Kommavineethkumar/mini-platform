@@ -123,7 +123,7 @@ export function NoteListNotices({ todayRow, inTrash, railOn, kinds, kind, setKin
         // biome-ignore lint/a11y/useSemanticElements: the same labelled group as the kind and tag filters; a fieldset would restyle the chips
         <div class="tags quick" role="group" aria-label="Quick filters" data-mini-region="note-list/quick" data-mini-region-label="Quick filters">
           {quickShown.map((q) => (
-            <Chip key={q} icon={q === "pinned" ? "pin" : "check"} pressed={quick === q} count={quickCount[q] > 0 ? quickCount[q] : undefined} onClick={() => setQuick(quick === q ? null : q)}>{QUICK_LABEL[q]}</Chip>
+            <Chip key={q} icon={q === "pinned" ? "pin" : quick === q ? undefined : "check"} pressed={quick === q} count={quickCount[q] > 0 ? quickCount[q] : undefined} onClick={() => setQuick(quick === q ? null : q)}>{QUICK_LABEL[q]}</Chip>
           ))}
         </div>
       )}
