@@ -798,7 +798,7 @@ export function App() {
   useEffect(() => mini.on("settings", (s) => { const on = followLab(s); setFollowOn(on); if (!on) { setFollowing(null); setFollowOffer(null); } }), []);
   useEffect(() => mini.on("settings", (s) => { const on = spotlightLab(s); setSpotOn(on); if (!on) setMySpot(null); }), []);
   useEffect(() => mini.on("settings", (s) => { const on = measureLab(s); if (on !== measureRef.current) { measureRef.current = on; measureHot.current = null; invalidate(); } }), []);
-  useEffect(() => mini.on("settings", (s) => { const on = borrowLab(s); if (on !== borrowRef.current) { borrowRef.current = on; borrowHot.current = null; if (!on) copiedLook.current = null; invalidate(); } }), []);
+  useEffect(() => mini.on("settings", (s) => { const on = borrowLab(s); if (on !== borrowRef.current) { borrowRef.current = on; borrowHot.current = null; invalidate(); } }), []);
 
   const setSelection = (ids: ShapeId[]) => {
     selRef.current = ids;
@@ -1044,9 +1044,9 @@ export function App() {
     const wrote = commit([{ op: "update", id, patch: { rot: own } }], gesture.current);
     gesture.current = !final && (gesture.current || wrote);
   };
-  /** Borrow a look (Labs): give the selection `look`, as one undo step; says so when nothing could take it. */
+  /** Give the selection `look`, as one undo step; says so when nothing could take it. */
   const wearLook = (look: Look | null) => {
-    if (!borrowRef.current || readOnly || !look || !selRef.current.length) return false;
+    if (readOnly || !look || !selRef.current.length) return false;
     const { doc } = store.current, ops = borrowOps(doc, selRef.current, look, look.size ? sizeOpsFor(resized(doc, selRef.current, look), look.size) : []);
     // Locked shapes keep the look they have, and one line says so.
     const free = freeNow();
@@ -1055,9 +1055,8 @@ export function App() {
     return true;
   };
   const borrowFrom = (from: ShapeId) => { borrowHot.current = null; wearLook(lookOf(store.current.doc.get(from))); invalidate(); };
-  /** Copy look (Mod+Alt+C) and Paste look (Mod+Alt+V), with Borrow a look on; false when it is off, so the keys do nothing. */
+  /** Copy look (Mod+Alt+C) and Paste look (Mod+Alt+V). True: the key was taken. */
   const borrowKey = (what: "copy" | "paste"): boolean => {
-    if (!borrowRef.current) return false;
     if (what === "paste") {
       if (copiedLook.current) return wearLook(copiedLook.current);
       setToast("Copy a look first: select a shape and press Copy look.");
@@ -1092,9 +1091,9 @@ export function App() {
   const borrowAct = useRef(borrowKey);
   borrowAct.current = borrowKey;
   useEffect(() => {
-    const on = (ctx: CommandContext) => borrowRef.current && !ctx.presenting && ctx.selection.length > 0;
+    const on = (ctx: CommandContext) => !ctx.presenting && ctx.selection.length > 0;
     const undo = [
-      commands.register({ id: "look.copy", label: "Copy look", keywords: ["style", "format", "painter", "borrow"], enabled: (ctx) => on(ctx) && ctx.selection.length === 1, run: () => void borrowAct.current("copy") }),
+      commands.register({ id: "look.copy", label: "Copy look", shortcut: "Mod+Alt+C", keywords: ["style", "format", "painter", "borrow"], enabled: (ctx) => on(ctx) && ctx.selection.length === 1, run: () => void borrowAct.current("copy") }),
       // Cursor chat (Labs): after the menu has closed and given the board its focus back, so the bubble keeps it.
       commands.register({ id: "say.open", label: "Say something to the board", keywords: ["cursor chat", "chat", "message", "bubble", "say"], enabled: (ctx) => sayOnRef.current && !ctx.presenting, run: () => { requestAnimationFrame(() => { sayHandle.current?.open(); }); } }),
       // Quick reactions (Labs): after the menu has closed, so the row of reactions takes the focus.
@@ -1123,7 +1122,7 @@ export function App() {
       commands.register({ id: "hop.out", label: "Take selection out of its frame", keywords: ["frame", "out of frame", "ungroup", "move out", "reparent", "hop"], enabled: (ctx) => hopOnRef.current && needsEditable(ctx) && !ctx.presenting && !!outOf(store.current, selRef.current), run: () => { const o = outOf(store.current, selRef.current); if (o) hopAct.current(selRef.current, o.to); } }),
       // Laser (Labs): one entry that turns it on and off.
       commands.register({ id: "laser.toggle", label: "Laser pointer", keywords: ["laser", "point", "pointer", "show", "highlight", "circle"], enabled: () => laserLabRef.current, run: () => void laserAct.current() }),
-      commands.register({ id: "look.paste", label: "Paste look", keywords: ["style", "format", "painter", "borrow"], enabled: (ctx) => on(ctx) && needsEditable(ctx) && !!copiedLook.current, run: () => void borrowAct.current("paste") }),
+      commands.register({ id: "look.paste", label: "Paste look", shortcut: "Mod+Alt+V", keywords: ["style", "format", "painter", "borrow"], enabled: (ctx) => on(ctx) && needsEditable(ctx) && !!copiedLook.current, run: () => void borrowAct.current("paste") }),
     ];
     return () => { for (const u of undo) u(); };
   }, []);
@@ -3354,7 +3353,7 @@ export function App() {
       sketchSince={sketchSince.shown && { frame: sketchSince.shown.frame, text: sketchSince.shown.text, onShow: showSince, onDismiss: () => { if (sketchSince.seen()) canvasRef.current?.focus({ preventScroll: true }); } }}
       sendSelection={(to) => void sendSelection(to)} shareSelection={() => void sendShare()} askAgent={() => void askAgent()} saveToNotes={writeUpNote}
       addToTask={(what) => void addToTask(what)}
-      pressMenu={{ under, clipboard, duplicate: duplicateSelection, add: addAt, frame: frameSelection, unframe: unframeSelection, reshape, textSize: setTextSize, centreLabel }}
+      pressMenu={{ under, clipboard, duplicate: duplicateSelection, add: addAt, frame: frameSelection, unframe: unframeSelection, reshape, textSize: setTextSize, centreLabel, copyLook: () => void borrowKey("copy"), pasteLook: () => copiedLook.current ? () => void borrowKey("paste") : undefined }}
       confirmInspectGeometry={(ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started")} pinnedCommentCurrent={pinnedCommentCurrent} textConflicts={textConflicts}
       {...{
         annotPinsRef, annotateKey, annotateSentKey, annotating, canAnnotate, canComment, canPutHere, canvasRef, cap, chat, chatDraftKey, chatMod, chatOpen, chipAnchors, commentOnFrame, commenting, commit, composeFor, composeRequest, count, describeShape, diagram, dispatch, door, doorwayOn, draft, dropletOn, draftWorkspace, editShape, editing, error, feedback, feedbackMod, feedbackOpen, finishText, fit, focus, frameName, frameNo, fs, hasSel, historyLen, kv, layersOpen, layersRef, liveboard, me, mermaid, mind, moved, nav, nextVersionPanel, onDblClick, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onWheel, onlySelected, openThreads, order, overview, palette, past, pictureOf, pinName, pinnedNow, pins, pinsRef, placePins, putInNotes, readOnly, firstSticky, startLayout, layoutPicker, setLayoutPicker, removeSelection, reorderSelection, request, reviewFrame, reviewMod, reviewOn, reviewOpen, retryOpen, reviewQueueCurrent, room, rs, said, sayDone, selectedLink, selectedSticky, selection, sendCursor, separateSticky, keepVersion, setChatOpen, setCommenting, setComposeFor, setDraft, setFeedbackOpen, setLayersOpen, setReviewOpen, setSelection, setToast, setTool, setWorkshopOpen, shapeExists, showFrame, stageRef, status, store, surf, surfaceApi, tagBots, team, tidy, toast, togglePin, tool, travel, views, vp, workshop, workshopCloseRequest, workshopMod, workshopOpen, ws, zoomBy,

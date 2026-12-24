@@ -66,7 +66,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   gaps: "Shapes you move line up with equal spaces between them.",
   sprout: "Press + beside a shape to add the next one, already connected.",
   turn: "Drag near a corner to turn a shape.",
-  borrow: "Copy another shape's colours and lines onto your selection.",
+  borrow: "Hold Alt over another shape to try its colours and lines on.",
   cursorchat: "Type a short message beside your pointer for everyone on the board.",
   laser: "Point at things with a fading trail everyone can see.",
   edgemarks: "Shows where teammates are when they are out of view.",

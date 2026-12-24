@@ -39,6 +39,8 @@ export function shortcutGroups({ tools, readOnly, comment, vote, dates, find = t
       { label: "Copy", keys: ["Mod+C"] },
       { label: "Cut", keys: ["Mod+X"] },
       { label: "Paste", keys: ["Mod+V"] },
+      { label: "Copy how the selected shape looks", keys: ["Mod+Alt+C"] },
+      { label: "Give the selection the copied look", keys: ["Mod+Alt+V"] },
       { label: "Duplicate; again to repeat the step", keys: ["Mod+D"] },
       { label: "Delete", keys: ["Delete", "Backspace"] },
       { label: "Type in the selected shape, or name a frame", keys: ["Enter"] },

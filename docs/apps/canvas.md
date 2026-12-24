@@ -1205,6 +1205,10 @@ When it is on and one shape is selected, the space just outside each of its corn
 - `Escape` while dragging puts the shape back as it was. One drag is one undo step, and others see the shape turn as you go.
 - It works for one shape at a time, with the select tool, and not on a board you can only read. A finger or a pen reaches the corner from a little further away.
 
+## Copy a look
+
+Select a shape and press `Mod+Alt+C`, or right-click it and choose `More…`, `Copy look`. Then select other shapes and press `Mod+Alt+V`, or choose `Paste look` in the same place. They take its colours, its line and the size of its words, as one undo step. A text box takes only the outline colour, and between a box and a line only the colour carries. Both are in the command menu too.
+
 ## Borrow a look
 
 Borrow a look is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Borrow a look`; the Canvas also lists it under its own settings as `Labs: Borrow a look`.
@@ -1214,7 +1218,6 @@ When it is on, one shape can give its look to others without opening Inspect.
 - Select the shapes to change, then hold `Alt` (`Option` on a Mac) and point at another shape. The selection shows wearing that shape's look, and the shape lending it gets a dashed ring.
 - Click to keep the look; it is one undo step. Let go of `Alt` or move off the shape to leave things as they were.
 - A box lends its fill and outline; a text box takes only the outline colour. A line lends its colour, route, arrowheads and dashes. Between a box and a line only the colour carries.
-- For shapes far apart, select one and choose `Copy look` in the command menu (`Mod+Alt+C`), then select others and choose `Paste look` (`Mod+Alt+V`).
 - It works with the select tool, and not on a board you can only read.
 
 ## Cursor chat
