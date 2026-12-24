@@ -26,7 +26,9 @@ export function UpdateAllButton({ offers, mayStart, onDone, onGone, class: cls }
     announce(`Updating ${only ?? `${n} apps`}`);
     const s = await updateAll(plan.now, mayStart);
     if (!s) return;
-    toast([s.text, waits].filter(Boolean).join(" "), { icon: s.error ? "warn" : "check" });
+    // Short: a toast shows two lines.
+    const left = plan.review.length > 1 ? `${plan.review.length} updates need your review.` : plan.review[0] ? `${plan.review[0].name} needs your review.` : "";
+    toast(`${s.text} ${left}`.trim(), { icon: s.error ? "warn" : "check" });
     onDone?.();
   };
   // It stays pressable by name while it works, so the keyboard does not lose its place; a press then does nothing.

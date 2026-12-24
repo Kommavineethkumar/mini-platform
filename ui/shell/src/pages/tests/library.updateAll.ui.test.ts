@@ -74,7 +74,7 @@ describe("in the launcher", () => {
     expect(icon("c")).toBeNull();
     expect(icon("d")?.getAttribute("data-needs")).toBe("review");
     expect(updateReview.value).toBeNull();
-    expect(toasts.value.map((t) => t.text)).toEqual(["Couldn’t update B. Updated A and C. D asks for more access, so it waits for your review."]);
+    expect(toasts.value.map((t) => t.text)).toEqual(["Couldn’t update B. Updated A and C. D needs your review."]);
     expect(all()?.textContent).toBe("Update B"); // to try again
   });
 
