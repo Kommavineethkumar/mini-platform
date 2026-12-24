@@ -172,6 +172,18 @@ describe("sharing one answer", () => {
     expect((await amy.c.store.getConversation("c1"))?.items).toHaveLength(4);
   });
 
+  it("folds the checklist away as well, and says so", async () => {
+    const todo = [{ id: "1", text: "Book the hall", status: "pending" }] as Conversation["todo"];
+    await agent(team.person("usr_amy", "Amy"), chatOf(PLAN.items, { todo }), RUNS);
+    await menuShare(-1);
+    await until(() => ticks().length === 2);
+    expect(dialog()?.querySelector(".tc-stands")).toBeNull();
+    expect(dialog()?.textContent).toContain("2 other messages and the checklist stay with you.");
+    await press("Show them", dialog());
+    expect(dialog()?.querySelector(".tc-stands")).not.toBeNull();
+    expect(dialog()?.querySelector<HTMLInputElement>("[aria-label='Where it stands'] input")?.checked).toBe(false);
+  });
+
   it("adds to what is shared already, and takes nothing of it back", async () => {
     await agent(team.person("usr_amy", "Amy"), PLAN, RUNS);
     await menuShare(0);
@@ -667,6 +679,18 @@ describe("how far a team can read in the owner's own chat", () => {
     await press("Update shared chat", dialog());
     await until(() => !dialog() && !line());
     expect(list()[0]?.version).toBe(2);
+  });
+
+  it("doesn't speak of the chat as shared when most of it stayed", async () => {
+    const amy = await agent(team.person("usr_amy", "Amy"), PLAN, RUNS);
+    await pickMore("Share with Design…");
+    await until(() => dialog()?.querySelectorAll(".tc-choice input").length === 4);
+    await act(() => { for (const box of [...(dialog()?.querySelectorAll<HTMLInputElement>(".tc-choice input") ?? [])].slice(1)) box.click(); });
+    await press("Share chat", dialog());
+    await until(() => !dialog());
+    await more(amy.c);
+    await until(line);
+    expect(line()?.textContent).toBe("Only one message up to here is shared with DesignUpdate…");
   });
 
   it("is not there once the chat is no longer shared, whoever stopped it", async () => {
