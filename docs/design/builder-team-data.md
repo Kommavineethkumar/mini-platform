@@ -36,6 +36,9 @@ One line in the app, drawn by Mini and not by the app, says who can see the reco
   name. A press on one shows what was said about it, oldest first, and a box to answer. So the talk about a task stays with the task, in the
   app, whatever the app looks like. A change in the list above has **Comment** beside it too.
 - A comment is new like a change is: **1 new comment, with your name** when it has `@Kim` or Kim's whole name in it. A press on it opens the talk.
+- **`@` in the box** offers the names of the people who use the shared records; one more letter leaves fewer. The arrow keys and Enter or Tab
+  pick one, a press does too, and Escape closes the list alone. Where two people share a first name the whole name is written, and then it is
+  new "with your name" only for that one of them.
 - **Take back** removes one's own comment and puts its words back in the box, to be changed or let go. What was begun and not sent is still
   there when the comments are opened again, until the app is closed. Guests and viewers read.
 - Someone who removes a record takes its comments out of sight. They come back with it.

@@ -220,7 +220,7 @@ function EntryList({ entries, labels, onOpen, label }: { entries: (EntryHead & {
               </span>
               {e.snippet !== undefined && e.snippet !== "" && <span style={{ display: "block", fontSize: "var(--fs-meta)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{e.snippet}</span>}
             </span>
-            {entryTags(e).map((t) => <Pill key={t} kind="neutral">{t}</Pill>)}
+            <span class="pt-row-tags">{entryTags(e).map((t) => <Pill key={t} kind="neutral">{t}</Pill>)}</span>
           </button>
         </li>
       ))}
@@ -253,7 +253,7 @@ function EntryView({ org, path, tick, now, onBack, onFolder }: { org: string; pa
   }, [org, path, tick]);
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
-      <div><Button icon="left" size="sm" kind="ghost" onClick={onBack}>Back</Button></div>
+      <div><Button class="pt-flush" icon="left" size="sm" kind="ghost" onClick={onBack}>Back</Button></div>
       <Async res={currentRead(res)}>
         {({ entry, stamp }) => {
           if (entry === null) return <EmptyState icon="doc" title="This entry is not available." action={<Button onClick={onFolder}>Back to its folder</Button>} />;
@@ -272,7 +272,7 @@ function EntryView({ org, path, tick, now, onBack, onFolder }: { org: string; pa
                 </div>
               </div>
               {parentPath(entry.path) && <div>
-                <Button icon="folder" size="sm" kind="ghost" onClick={onFolder}>Open containing folder</Button>
+                <Button class="pt-flush" icon="folder" size="sm" kind="ghost" onClick={onFolder}>Open containing folder</Button>
               </div>}
               {entry.kind === "link" && entry.url && (
                 <div style={{ overflowWrap: "anywhere" }}>

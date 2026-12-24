@@ -18,6 +18,15 @@ import { lineFor, markOf, mineIn, namedIn, told, type Line, type Mate, type Name
 /** The part of a link that leads to a to-do. */
 const PART = "w.";
 
+const MARK_MS = 1600;
+function mark(preview: HTMLElement | null, line: number) {
+  for (const old of preview?.querySelectorAll("[data-who-shown]") ?? []) old.removeAttribute("data-who-shown");
+  const todo = preview?.querySelector(`.md-task[data-line="${line}"]`);
+  if (!todo) return;
+  todo.setAttribute("data-who-shown", "");
+  setTimeout(() => todo.removeAttribute("data-who-shown"), MARK_MS);
+}
+
 export interface TodoWho {
   given: GivenTodos | null;
   /** The team, the person here included; empty until it is known. */
@@ -82,7 +91,12 @@ export function useTodoWho({ notes, noteId, text, save, refs, jump, onJumped }: 
   });
 
   // ---- the place a notice leads to, with the switch off too
-  const show = useCallback((l: Line) => { if (noteId) showTodo(refs, noteId, l); }, [noteId]);
+  const show = useCallback((l: Line) => {
+    if (!noteId) return;
+    showTodo(refs, noteId, l);
+    // In Preview there is no caret to see, and a short note does not scroll: the to-do is marked for a moment.
+    setTimeout(() => { if (!refs.taRef.current?.isConnected) mark(refs.previewRef.current, l.line); }, 0);
+  }, [noteId]);
   useEffect(() => {
     if (!jump?.part.startsWith(PART) || jump.note !== noteId || !notes || !known) return;
     const now = notes.get(jump.note)?.value.text ?? text, line = lineFor(now, jump.part.slice(PART.length), mates);
