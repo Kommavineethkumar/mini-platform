@@ -13,6 +13,7 @@ import {
 import { ROLE_LABEL } from "../perms";
 import type { AccessApplied, AccessChange, AccessPerson, AccessPreview, ProjectAccess as Access, ProjectRoleChoice, SurfaceRef } from "../types";
 import { ROLE_OPTIONS } from "./common";
+import { Rows } from "../moves";
 
 export function ProjectAccess({ projectId, onChanged }: { projectId: string; onChanged?: () => unknown }) {
   const account = api.getAccount();
@@ -30,9 +31,9 @@ function ProjectAccessScope({ projectId, onChanged }: { projectId: string; onCha
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
           <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Who can use this project, why, and what they can use. Nothing changes until you preview a change and confirm it.</div>
           {a.operatorNote && <Note icon="info">{a.operatorNote}</Note>}
-          <ul class="portal-list" aria-label={`People who can use ${a.project.name}`}>
+          <Rows keys={a.people.map((p) => p.user.id)} class="portal-list" aria-label={`People who can use ${a.project.name}`}>
             {a.people.map((p) => <PersonRow key={p.user.id} p={p} access={a} onPreview={() => setTarget(p)} />)}
-          </ul>
+          </Rows>
           {target && <ChangeDialog projectId={projectId} access={a} person={target} onClose={() => setTarget(null)} onApplied={refreshed} />}
         </div>
       )}

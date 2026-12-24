@@ -18,6 +18,7 @@ import { MembershipEditor } from "./Memberships";
 import "./admin.css";
 import { openBoard } from "./Projects";
 import type { Project, Workspace } from "../types";
+import { Panel, Rows } from "../moves";
 
 type Dlg = { kind: "newWs" } | { kind: "renameWs"; ws: Workspace } | { kind: "team"; ws: Workspace } | { kind: "newProject"; ws: Workspace } | { kind: "renameProject"; ws: Workspace; p: Project } | null;
 
@@ -120,7 +121,7 @@ export function Workspaces({ manage, back, keepLinkedSelection = false }: { mana
         {(items) => (
           <div class="adm-list-detail">
             {/* One real button per workspace inside a list item: no clickable wrapper around it. */}
-            <ul class="portal-list gap" aria-label="Workspaces">
+            <Rows keys={items.map((w) => w.id)} class="portal-list gap" aria-label="Workspaces">
               {items.map((w) => (
                 <li key={w.id}>
                   <button type="button" class="portal-cardbtn" aria-current={bare(w.id) === sel ? "true" : undefined} onClick={() => { setMenu(null); setCreated(undefined); setSel(bare(w.id)); }}
@@ -130,11 +131,11 @@ export function Workspaces({ manage, back, keepLinkedSelection = false }: { mana
                   </button>
                 </li>
               ))}
-            </ul>
+            </Rows>
 
             {missingLinkedWorkspace && linkedWorkspaceNotice}
             {ws && (
-              <div style={{ display: "flex", flexDirection: "column", gap: 22, minWidth: 0 }}>
+              <Panel shows={ws.id} style={{ display: "flex", flexDirection: "column", gap: 22, minWidth: 0 }}>
                 <div class="adm-title">
                   <div class="adm-title-words">
                     <div style={{ fontSize: textPx(17), fontWeight: 650, overflowWrap: "anywhere" }}>{workspaceName}</div>
@@ -171,7 +172,7 @@ export function Workspaces({ manage, back, keepLinkedSelection = false }: { mana
                 <Section title="Members" sub={staffs ? "Workspace admins can manage this workspace." : undefined}>
                   <MembershipEditor kind="workspace" id={bare(ws.id)} editable={staffs} leadUserId={ws.leadUserId} onChanged={refresh} />
                 </Section>
-              </div>
+              </Panel>
             )}
           </div>
         )}
@@ -317,7 +318,7 @@ function ProjectsList({ ws, workspaceName, manage, editable, onOpen, onRename, o
   return (
     <Async res={visible} rows={2} isEmpty={(d) => d.length === 0} empty={<div class="muted" style={{ fontSize: textPx(12.5) }}>No projects in this workspace yet.</div>}>
       {(items) => (
-        <div style={{ display: "flex", flexDirection: "column" }}>
+        <Rows as="div" keys={items.map((p) => p.id)} style={{ display: "flex", flexDirection: "column" }}>
           {items.map((p) => (
             <div key={p.id} style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", padding: "9px 0", borderTop: "1px solid var(--hair)", flexWrap: "wrap" }}>
               <Tile icon="folder" size={26} />
@@ -344,7 +345,7 @@ function ProjectsList({ ws, workspaceName, manage, editable, onOpen, onRename, o
             </div>
           ))}
           {!manage && <div class="hint">{plural(items.length, "project")}</div>}
-        </div>
+        </Rows>
       )}
     </Async>
   );

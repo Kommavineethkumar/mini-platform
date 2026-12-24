@@ -91,7 +91,7 @@
 .bd-start-col > .bd-start-continue { width: auto; max-width: 100%; }
 /* The quiet foot of the page: the template picker (the developer studio's) and the keys. */
 .bd-start-end { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-1) var(--sp-3); }
-.bd-start-end-btn { display: inline-flex; align-items: center; gap: var(--sp-15); padding: var(--sp-05) var(--sp-15); border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; cursor: pointer; }
+.bd-start-end-btn { display: inline-flex; align-items: center; min-height: 28px; gap: var(--sp-15); padding: var(--sp-05) var(--sp-15); border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; cursor: pointer; }
 .bd-start-end-btn:hover { color: var(--ink); background: var(--wash); }
 /* Your apps: a grid of cards, each one button that opens the app and a More button for Rename and Delete. */
 .bd-apps { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-4); padding-top: var(--sp-4); border-top: 1px solid var(--hair); }
@@ -221,6 +221,7 @@
 .bd-work-version { flex: none; font-size: var(--fs-sm); white-space: nowrap; }
 .bd-work-name { min-width: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
 /* The app name reads as a title until pressed; then it is a field of the same size. */
+.bd-work-h { display: flex; min-width: 0; margin: 0; font: inherit; }
 button.bd-work-name { flex: 0 1 auto; padding: var(--sp-05) var(--sp-1); border: 0; border-radius: var(--r-in); background: none; color: var(--ink); text-align: left; cursor: text; }
 button.bd-work-name:hover { background: var(--hover); }
 .bd-work-name-in { flex: 0 1 320px; }
@@ -360,7 +361,7 @@ button.bd-feedback-from:hover { background: var(--press); color: var(--ink); }
 /* About this app, and the Publish panel, which share the marked rows. */
 .bd-about { display: flex; flex-direction: column; gap: var(--sp-5); font-size: var(--fs-sm); line-height: 1.5; }
 .bd-about p, .bd-about dl { margin: 0; }
-.bd-about-say { font-size: var(--fs-ui); }
+.bd-about-say { font-size: var(--fs-body); }
 .bd-about-part { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); }
 .bd-about-part > :is(ul, dl, .bd-about-act) { width: 100%; }
 .bd-about-part h3 { margin: 0; font-size: var(--fs-sm); font-weight: 600; }
@@ -369,7 +370,8 @@ ul.bd-about-list { display: flex; flex-direction: column; gap: var(--sp-1); padd
 .bd-about-kept > div { padding: var(--sp-2) var(--sp-3); }
 .bd-about-kept > div + div { border-top: 1px solid var(--hair); }
 .bd-about-kept dt { font-weight: 600; }
-.bd-about-kept dd { margin: 0; color: var(--muted); }
+.bd-about-kept dd { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--sp-3); margin: 0; color: var(--muted); }
+.bd-about-kept .btn { flex: none; margin: calc(-1 * var(--sp-4)) calc(-1 * var(--sp-15)) calc(-1 * var(--sp-05)) 0; }
 .bd-about-rows { display: flex; flex-direction: column; gap: var(--sp-15); margin: 0; padding: 0; list-style: none; }
 .bd-about-rows li { display: flex; gap: var(--sp-2); }
 .bd-about-rows svg { flex: none; margin-top: var(--sp-05); color: var(--muted); }
@@ -938,7 +940,7 @@ select.inp { padding-right: var(--sp-2); }
 .bd-size figcaption { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; }
 .bd-size-name { align-self: flex-start; display: inline-flex; gap: var(--sp-1); padding: var(--sp-05) var(--sp-1); margin-left: calc(var(--sp-1) * -1); border: 0; border-radius: var(--r-sm); background: none; color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; transition: background-color var(--dur-fast) var(--ease); }
 .bd-size-name:hover { background: var(--hover); }
-.bd-size-name:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.bd-size-name:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .bd-size-fit { display: inline-flex; align-items: flex-start; gap: var(--sp-05); line-height: 1.35; }
 .bd-size-fit.bad { color: var(--warn-ink); }
 .bd-size-fit .icon, .bd-size-fit svg { flex: 0 0 auto; margin-top: var(--sp-05); }

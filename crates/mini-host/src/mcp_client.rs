@@ -1695,7 +1695,7 @@ impl McpHub {
                             Some(APP_ID),
                             Some("cap:mcp.start"),
                             Some("mcp"),
-                            format!("{} wants to start the {server} tool", actor.label()),
+                            format!("{} wants to start the {server} tool", actor.name()),
                             detail,
                             risk,
                             match actor {

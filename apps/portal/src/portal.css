@@ -92,6 +92,11 @@
 
 /* One number alone is a tile, not a banner across the page. */
 .portal-stats > :only-child { width: min(100%, 220px); box-sizing: border-box; }
+/* The panel under a tab or a switch (moves.tsx, Panel): a column with the gap of the page or sheet around it. */
+.portal-view { display: flex; flex-direction: column; gap: inherit; min-width: 0; }
+.portal-tablerows { min-width: 0; }
+/* A count that may pop when it changes needs a box to scale. */
+.portal-count { display: inline-block; }
 
 .portal-toolbar {
   display: flex;

@@ -9,6 +9,7 @@ import { REVIEW_NOTE_MAX, canCloseReview, decisionError, reviewProgress, reviewS
 import { ROLE_LABEL, type OrgRole } from "../perms";
 import { bare, fmtDate, plural } from "../util";
 import type { AccessReview, AccessReviewItem, ReviewDecision } from "../types";
+import { Rows } from "../moves";
 
 export function AccessReviews({ org }: { org: string }) {
   const s = useSession();
@@ -28,7 +29,7 @@ export function AccessReviews({ org }: { org: string }) {
       <Async res={res} rows={3} isEmpty={(d) => !d || d.length === 0}
         empty={<EmptyState icon="shield" title="No access reviews yet" sub="Start one to go through who has access, person by person." action={scopes.length ? <Button kind="primary" onClick={() => setStarting(true)}>Start access review</Button> : undefined} />}>
         {() => (
-          <ul class="portal-list" aria-label="Access reviews">
+          <Rows keys={list.map((r) => r.id)} class="portal-list" aria-label="Access reviews">
             {list.map((r) => {
               const p = reviewProgress(r.items, r);
               return (
@@ -46,7 +47,7 @@ export function AccessReviews({ org }: { org: string }) {
                 </li>
               );
             })}
-          </ul>
+          </Rows>
         )}
       </Async>
       {starting && <StartReview org={org} scopes={scopes} onClose={() => setStarting(false)} onStarted={async (r) => { setStarting(false); await res.reload(); setOpenId(r.id); }} />}
@@ -171,7 +172,7 @@ function ReviewSheet({ org, id, onClose, onChanged }: { org: string; id: string;
             </div>
           )}
           {shown.length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{items.length ? "Everyone here has a decision." : "Nobody has access in this scope."}</div> : (
-            <ul class="portal-list" aria-label="People in this review">
+            <Rows keys={shown.map((i) => i.userId)} view={filter} class="portal-list" aria-label="People in this review">
               {shown.map((i) => (
                 <li key={i.userId} class="portal-row" style={{ alignItems: "flex-start", flexWrap: "wrap", padding: "var(--sp-2) 0" }}>
                   <div style={{ flex: "1 1 200px", minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
@@ -190,7 +191,7 @@ function ReviewSheet({ org, id, onClose, onChanged }: { org: string; id: string;
                   )}
                 </li>
               ))}
-            </ul>
+            </Rows>
           )}
         </>
       )}

@@ -47,6 +47,17 @@ describe("Thread", () => {
     expect(texts(".bd-turn-next button")).toEqual(["Make the buttons bigger"]);
   });
 
+  it("keeps the person's own words when words are handed in, and replaces only words handed in before", async () => {
+    show({ turns: [turn("a")], head: 0 });
+    await type("Make the total bigger");
+    show({ turns: [turn("a")], head: 0, fill: { ask: "On the Report screen, ", key: 1 } });
+    expect(box().value).toBe("Make the total bigger\nOn the Report screen, ");
+    act(() => { render(null, root); });
+    show({ turns: [turn("a")], head: 0, fill: { ask: "On the Report screen, ", key: 1 } });
+    show({ turns: [turn("a")], head: 0, fill: { ask: "Add a screen that shows ", key: 2 } });
+    expect(box().value).toBe("Add a screen that shows ");
+  });
+
   it("is a polite live log", () => {
     show({ turns: [turn("a")], head: 0 });
     const log = root.querySelector('[role="log"]');
