@@ -254,3 +254,8 @@ builder-share.e2e.mjs
 # Added 2026-12-24 with widgets that act in place: every widget of every app read on the real host, and the everyday buttons pressed.
 # Needs packed apps (`pnpm build`), and no browser.
 widgets-in-place.e2e.mjs
+# Added 2026-12-24 with made apps that read other apps (docs/design/builder-cross-app-data.md): Builder's own modules make an app from the
+# actions the real host lists, the install review takes it, and its installed page reads Notes, Board, Schedule and Files. 6 of 6 checks,
+# five runs in a row. Needs packed apps and node_modules (`pnpm build`), and no browser. About 5 seconds.
+# builder-reads-apps.e2e.mjs, the same in Mini's window, waits here for a first run on a machine with Chrome.
+builder-reads-apps.api.e2e.mjs

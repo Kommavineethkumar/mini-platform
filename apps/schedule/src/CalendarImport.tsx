@@ -1,7 +1,5 @@
 // The import window as App opens it: which room the events go to, the record of the last import, and its way back, both from
 // the message right after it and from the window later (docs/design/bring-and-keep.md).
-import { useBrought } from "@mini/bring/brought";
-import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
 import { type MutableRef, useEffect, useRef, useState } from "preact/hooks";
 import { eventsSaid } from "./calendarFile";
@@ -17,6 +15,8 @@ const SAVE_EVERY = 250;
 
 export interface CalendarImportProps<R extends ImportRoom> {
   open: boolean;
+  /** A file brought to Schedule from elsewhere in Mini: read as soon as the window is open. */
+  file?: File | null;
   onClose: () => void;
   /** Where an import goes here: this person's Only me events, their own personal schedule, or nowhere. Never a shared one. */
   to: "private" | "own" | null;
@@ -25,8 +25,6 @@ export interface CalendarImportProps<R extends ImportRoom> {
   /** How many events are in each of the two rooms. */
   held: (isPrivate: boolean) => number;
   othersSeeBusy: boolean;
-  /** Files came from Mini's page "Bring your things": the window is to open with them. */
-  onOpen: () => void;
   /** Filled in with what the message's button does. */
   back: MutableRef<(() => void) | null>;
   explain: (e: unknown) => string;
@@ -40,12 +38,6 @@ export function CalendarImport<R extends ImportRoom>(o: CalendarImportProps<R>) 
   const [last, setLast] = useState<LastImport | null>(null);
   const now = useRef(o);
   now.current = o;
-  const [brought, setBrought] = useState<BroughtFile[] | undefined>();
-  useBrought(mini.files?.onBrought, (files) => {
-    if (!o.to || !o.roomFor(o.to === "private")) return { ok: false, reason: "Schedule can’t import into this schedule. Open your own schedule first, then try again." };
-    setBrought(files);
-    o.onOpen();
-  });
 
   const keep = async (next: LastImport | null): Promise<void> => {
     // Storage that refuses costs only the later take-back, never the import.
@@ -53,7 +45,7 @@ export function CalendarImport<R extends ImportRoom>(o: CalendarImportProps<R>) 
   };
   const load = async (): Promise<LastImport | null> => { try { return readLastImport(await mini.kv.get(LAST_IMPORT_KEY)); } catch { return null; } };
 
-  const close = (): void => { setTarget(null); setBrought(undefined); now.current.onClose(); };
+  const close = (): void => { setTarget(null); now.current.onClose(); };
   const begin = (): void => {
     const { to, roomFor, say } = now.current;
     say(null);
@@ -106,7 +98,7 @@ export function CalendarImport<R extends ImportRoom>(o: CalendarImportProps<R>) 
   // The room it was opened for went away (another workspace, a closed schedule): the window goes with it.
   const showing = o.open && target && here(target) ? target : null;
   return showing && (
-    <ImportDialog host={o.host} existing={(id) => showing.room.get(id)?.value} held={o.held(showing.private)} onlyMe={showing.private} othersSeeBusy={o.othersSeeBusy}
-      last={last} brought={brought} onAdd={(events, from, left, onProgress) => add(showing, events, from, left, onProgress)} onTakeBack={() => void takeBack()} onClose={close} />
+    <ImportDialog file={o.file ?? null} host={o.host} existing={(id) => showing.room.get(id)?.value} held={o.held(showing.private)} onlyMe={showing.private} othersSeeBusy={o.othersSeeBusy}
+      last={last} onAdd={(events, from, left, onProgress) => add(showing, events, from, left, onProgress)} onTakeBack={() => void takeBack()} onClose={close} />
   );
 }

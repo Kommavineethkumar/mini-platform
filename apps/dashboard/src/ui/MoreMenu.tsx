@@ -2,6 +2,7 @@
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { IconButton, MenuItem, Popover } from "@mini/kit";
+import { teamGoals } from "../goalsState";
 import { notices } from "../noticesState";
 import type { Store } from "../store";
 import { teamDates } from "../teamDatesState";
@@ -27,6 +28,9 @@ export function MoreMenu({ label, menu = label, width = 240, children }: { label
 /** Whether the team's dates stand on this person's page: then a new one is added there. */
 export const datesOnPage = (store: Store): boolean => store.datesHidden.value === false && teamDates(store).list(store.minute.value).length > 0;
 
+/** The same for its goals. */
+export const goalsOnPage = (store: Store): boolean => store.goalsHidden.value === false && teamGoals(store).list().length > 0;
+
 /** What a member may put on everyone's Dashboard, in whichever menu is the place for it. The notices are always open, so they know the role. */
 export function ForEveryone({ store, pick }: { store: Store; pick: Pick }) {
   if (!notices(store).canWrite.value) return null;
@@ -35,6 +39,7 @@ export function ForEveryone({ store, pick }: { store: Store; pick: Pick }) {
       <MenuItem icon="pin" onClick={pick(() => { modal.value = { t: "notice" }; })}>Put up a notice…</MenuItem>
       <MenuItem icon="chat" onClick={pick(() => { modal.value = { t: "question" }; })}>Ask the team…</MenuItem>
       {!datesOnPage(store) && <MenuItem icon="cal" onClick={pick(() => { modal.value = { t: "date" }; })}>Add a date for the team…</MenuItem>}
+      {!goalsOnPage(store) && <MenuItem icon="flag" onClick={pick(() => { modal.value = { t: "goal-edit" }; })}>Add a goal for the team…</MenuItem>}
     </>
   );
 }

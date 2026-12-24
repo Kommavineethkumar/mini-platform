@@ -131,6 +131,53 @@ test machine". The welcome says what matters today; this list is the same for ev
 
 The rules are in `state/firstSteps.ts` (pure), what is read and written in `state/firstStepsStore.ts`.
 
+## Who to ask
+
+Somebody new knows neither whose job a thing is nor whom they may bother. A short list says it: "Billing, Ben", "Design, Asha". The
+team writes it once, for a workspace or a project (`frame/WhoToAskDialog.tsx`).
+
+* **Reading it.** Each topic with the person, what they say of themselves ("Out today") or that they are here now, and "Write a message",
+  which opens a new message to them in Portal. The person writes it and sends it; Mini sends nothing. Without Portal here, the list
+  only says who it is. Everyone in the place can read it, viewers too.
+* **Finding it.** By typing the topic in the command bar: "invoices" offers "Ask Ben about Billing". The list itself is under "Who to
+  ask…" there, in "Here now", and on the welcome card, where a face says what to ask that person about.
+* **Writing it.** Up to 30 topics, each with a person and, if it helps, more words it is found by. Anybody who may change the place may
+  change the list, and "Undo" puts it back. A project's list can also name somebody from the rest of its workspace. Nobody is told
+  that they were named, and the dialog says so, so that they are asked first.
+* **When somebody leaves**, their topics stay and say that the person is not in the team any more, until the team names another one. Mini
+  says it only when it could read everybody: a guest of one project may not see its workspace.
+* **What is kept.** One entry `who-to-ask` in the place's `starters` room. It holds names and what the team typed, and nothing about how
+  often somebody is asked.
+
+The rules are in `state/whoToAsk.ts` (pure), what is read and written in `state/whoToAskStore.ts`. The list is read when the command bar opens
+in a team's place, when somebody is welcomed, and by its dialog.
+
+## Hand over your work
+
+Somebody goes on holiday, moves to another project or leaves, and what was with them stays with them: tasks nobody does, questions nobody
+answers. "Hand over your work…" (`frame/HandWorkDialog.tsx`, in the command bar and in "Here now") gives it to one teammate in one go.
+
+* **What it lists.** Everything that is with the person in the place in front, all of it chosen: open tasks with the due ones first,
+  discussions handed to them that are still open, and what they are named for in "Who to ask". Only people who may change the place can take
+  it on. The button says what will move. Meetings stay with whoever holds them, and the dialog says so.
+* **What moves.** Each thing where it is kept: a task on the board, and only while it is still with the giver; a discussion as "Hand to a
+  teammate" does it, with a line in it; a topic in the list. Anything somebody changed a moment before stays as it is and is named, and the
+  dialog stays open with what is left. "Undo" gives back what nobody has touched since; the lines in the discussions stay.
+* **What the teammate finds.** A card on Home (`frame/HandedWorkCard.tsx`): who handed it, their note, and each thing one press away. It
+  stays until "Got it". Handing over twice before that makes one card, not two. The other suggestions wait behind it.
+* **Somebody who left** cannot hand anything over. While open work here is still with them, the dialog offers "Whose work", and the person
+  who is looking may take it on too. Mini says it only when it could read everybody in the place, and never of an owner or admin of
+  the organisation, who is in every place of it without being named there. There is no way back, as nothing can be given to somebody who is
+  not here.
+* **Home says it** (`frame/WorkLeftCard.tsx`) to those who are told that somebody joined: "Cal left, and 3 things in Atlas are still
+  theirs". It opens the dialog on that person's work. The place is read for it every six hours at most, and "Not now" holds on that
+  computer until somebody else leaves.
+* **What is kept.** One entry `over-<them>~<who handed it>` in the place's `starters` room, until "Got it": the note and the names of the
+  things. Everybody in the place can read it, and the dialog says so.
+
+The rules are in `state/handWork.ts` (pure), what moves things in `state/handWorkDo.ts` (loaded with the dialog), and what Home shows in
+`state/handWorkStore.ts`.
+
 ## The story so far
 
 For somebody who joins halfway, or comes back: one page about what happened in a workspace or project and what is next

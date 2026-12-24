@@ -11,7 +11,6 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@mini/bring": "workspace:*",
     "@mini/kit": "workspace:*",
     "@mini/sdk": "workspace:*",
     "@mini/types": "workspace:*",

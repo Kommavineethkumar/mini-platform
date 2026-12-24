@@ -317,6 +317,9 @@ importers:
 
   apps/checkin:
     dependencies:
+      '@mini/briefs':
+        specifier: workspace:*
+        version: link:../../ui/briefs
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
@@ -789,6 +792,9 @@ importers:
       '@mini/sdk':
         specifier: workspace:*
         version: link:../../sdk/js
+      '@mini/tables':
+        specifier: workspace:*
+        version: link:../../ui/tables
       '@mini/types':
         specifier: workspace:*
         version: link:../../sdk/types

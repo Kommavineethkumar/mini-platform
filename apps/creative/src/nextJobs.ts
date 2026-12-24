@@ -49,6 +49,10 @@ export function taskCards(kind: Kind, board: Board, veiled: boolean): NextCard[]
   return [...rows(own, true), ...rows(others.filter(asks), true), ...rows(others.filter((c) => !asks(c)), false)].slice(0, NEXT_LIMITS.tasks);
 }
 
+/** The same for the cards selected on the board (PickedBar.tsx): only those, from any lane, all ticked. */
+export const pickedTaskCards = (board: Board, ids: ReadonlySet<string>, veiled: boolean): NextCard[] =>
+  board.lanes.flatMap((l) => ordered(l.cards.filter((c) => ids.has(c.id)), veiled)).map((c) => ({ id: c.id, text: words(c), on: true }));
+
 /**
  * Make tasks: one card is one task (`create.task`). Several go together as a list of tasks in one send, since every send asks
  * where it goes: Board makes a task of each line, and any app that takes words keeps the list.
@@ -61,6 +65,14 @@ export function tasksShare(s: SessionRef, cards: readonly NextCard[]): Share | n
     return { intent: "create.task", data: { title, notes: title === only.text ? from : `${only.text}\n\n${from}`, back: back(s) } };
   }
   return { intent: "share.text", data: { text: `${cards.map((c) => `- [ ] ${c.text}`).join("\n")}\n`, title: `Tasks from ${name(s)}`, back: back(s) } };
+}
+
+/** Send to… on one card: its words, with its label, under the session's name and the lane it is in. Never who wrote or voted for it. The way back is to that card. */
+export function cardShare(s: SessionRef, lane: string, c: CardView): Share | null {
+  const text = c.card.text.trim();
+  if (!text) return null;
+  const label = isLabel(c.card.label) ? `${LABEL_TEXT[c.card.label]}: ` : "";
+  return { intent: "share.text", data: { text: `${label}${text}\n`, title: `${name(s)} · ${lane}`, back: { view: "main", params: { session: s.session, card: c.id } } } };
 }
 
 /** The same weekday and time as `at`, in the first week after `now`, to the half hour, as local time without a zone. */

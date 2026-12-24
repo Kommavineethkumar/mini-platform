@@ -49,7 +49,6 @@ export const PAGES: Record<string, PageEntry> = {
   onboarding: { title: "Welcome to Mini", icon: "star", component: lazyPage(() => import("./onboarding").then((m) => m.OnboardingPage)), keywords: ["first run", "setup", "welcome"] },
   widgets: { title: "Widget gallery", icon: "layers", component: lazyPage(() => import("./widgets").then((m) => m.WidgetsPage)), keywords: ["widgets", "sidebar", "dashboard", "tiles", "gallery", "add widget"] },
   themes: { title: "Themes", icon: "layers", component: lazyPage(() => import("./themes").then((m) => m.ThemesPage)), keywords: ["theme", "pack", "frame", "look", "gallery"] },
-  bring: { title: "Bring your things", icon: "download", component: lazyPage(() => import("./bring").then((m) => m.BringPage)), keywords: ["import", "bring my things", "import files", "move in", "switch", "from another app", "takeout", "export", "trello", "notion", "evernote", "obsidian", "bookmarks", "passwords", "contacts", "calendar", "csv", "zip"] },
   // Moving day (a lab): opened from Settings › General and the last first-run step, so not listed in the palette.
   moving: { title: "Move in", icon: "box", component: lazyPage(() => import("./moving").then((m) => m.MovingPage)), keywords: ["import", "bookmarks", "move in", "another browser"], palette: false },
   // Seasons (a lab): opened from the season chip, Settings › General and the palette's "Edit seasons", so not listed twice.

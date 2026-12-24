@@ -2,10 +2,11 @@
 // Tidy a folder (Labs), as a person meets it: the view runs against the real worker on a fake disk.
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App";
 import worker from "../src/worker";
 import { fakeCtx } from "./fake-ctx";
+import { WORKSPACE } from "../src/policy";
 import { closeMore, menuItem, openMore, press } from "./menus";
 
 const disk = vi.hoisted(() => ({ fake: undefined as unknown as ReturnType<typeof import("./fake-ctx").fakeCtx> }));
@@ -41,7 +42,7 @@ vi.mock("../src/api", () => {
 });
 const sdk = vi.hoisted(() => ({
   saved: new Map<string, unknown>(), toast: vi.fn(), handlers: new Map<string, () => Promise<unknown>>(), kvSet: vi.fn(),
-  settings: {} as Record<string, unknown>, params: {} as Record<string, unknown>, context: { workspace: "fixture" }, listeners: new Map<string, Set<(value: unknown) => void>>(),
+  apps: [] as unknown, send: vi.fn(), settings: {} as Record<string, unknown>, params: {} as Record<string, unknown>, context: { workspace: "fixture" }, listeners: new Map<string, Set<(value: unknown) => void>>(),
 }));
 vi.mock("@mini/sdk", () => ({ mini: {
   get context() { return sdk.context; },
@@ -54,6 +55,7 @@ vi.mock("@mini/sdk", () => ({ mini: {
   },
   handle: (id: string, fn: () => Promise<unknown>) => { sdk.handlers.set(id, fn); return () => { if (sdk.handlers.get(id) === fn) sdk.handlers.delete(id); }; },
   cap: (capability: string, op: string, args: unknown) => disk.fake.ctx.cap(capability, op, args),
+  request: async () => sdk.apps, intents: { send: sdk.send },
   ui: { setTitle: () => {}, toast: sdk.toast, toastError: () => {} },
   kv: {
     get: async (key: string, workspace?: string) => sdk.saved.get(`${workspace}:${key}`),
@@ -65,7 +67,7 @@ if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {}
 const root = document.body.appendChild(document.createElement("div"));
 afterEach(async () => {
   await act(() => render(null, root));
-  sdk.saved.clear(); sdk.toast.mockClear(); sdk.kvSet.mockClear();
+  sdk.saved.clear(); sdk.toast.mockClear(); sdk.kvSet.mockClear(); sdk.send.mockReset(); sdk.apps = [];
   calls.gate = undefined; calls.fail.clear(); sdk.settings = {}; sdk.params = {}; sdk.context = { workspace: "fixture" };
 });
 
@@ -210,4 +212,59 @@ it("warns before the files of a project move", async () => {
   await mount({ ...FILES, ".git/HEAD": "ref" });
   await open();
   expect(sheet()?.textContent).toContain("This looks like the folder of a code project.");
+});
+
+describe("Do this every week?", () => {
+  const weekly = () => root.querySelector<HTMLElement>(".mini-offer");
+  const RECIPES = [{ id: "dev.mini.recipes", enabled: true }];
+  const tidyDownloads = async (before?: () => Promise<void>) => {
+    await command({ folder: "Downloads" });
+    await openMore(root); await press(menuItem("Tidy this folder…")); await settle();
+    await before?.();
+    await press(modal("Tidy Downloads")?.querySelector<HTMLButtonElement>(".btn.primary") ?? null);
+    await settle(); await settle(); await settle();
+  };
+  it("is offered once a folder was tidied, and hands Recipes the folder's place and how, never what is in it", async () => {
+    sdk.apps = RECIPES;
+    await mount(DOWNLOADS);
+    await tidyDownloads();
+    expect(line()?.textContent).toContain("Moved 8 items");
+    expect(weekly()?.textContent).toContain("Do this every week?");
+    // Mini's chooser closed without a choice: the line is still there.
+    sdk.send.mockResolvedValueOnce({ ok: false, handler: null, status: "cancelled" });
+    await press(buttonIn(weekly(), "Set it up…")); await settle();
+    expect(weekly()).not.toBeNull();
+    sdk.send.mockResolvedValueOnce({ ok: true, handler: "dev.mini.recipes/view:main", status: "opened" });
+    await press(buttonIn(weekly(), "Set it up…")); await settle();
+    expect(sdk.send).toHaveBeenLastCalledWith({ intent: "recipe.run", data: { kind: "folder", path: `${WORKSPACE}/Downloads`, title: "Downloads", recipeId: "tidy-folder", inputs: { by: "Kind" }, routine: { onlyOne: true, label: "Tidy Downloads" } } });
+    expect(weekly()).toBeNull();
+    expect(line()).not.toBeNull();
+  });
+  it("goes with “Not now” and does not come back, and goes when the tidy is undone", async () => {
+    sdk.apps = RECIPES;
+    await mount(DOWNLOADS);
+    await tidyDownloads();
+    await press(buttonIn(weekly(), "Not now")); await settle();
+    expect(weekly()).toBeNull();
+    await press(buttonIn(line(), "Undo")); await settle(); await settle();
+    await tidyDownloads();
+    expect(line()?.textContent).toContain("Moved 8 items");
+    expect(weekly()).toBeNull();
+    sdk.saved.clear();
+    await press(buttonIn(line(), "Undo")); await settle(); await settle();
+    await tidyDownloads();
+    expect(weekly()).not.toBeNull();
+    await press(buttonIn(line(), "Undo")); await settle(); await settle();
+    expect(weekly()).toBeNull();
+  });
+  it("is not offered without Recipes, or when a routine would not do the same", async () => {
+    await mount(DOWNLOADS);
+    await tidyDownloads();
+    expect(weekly()).toBeNull();
+    await press(buttonIn(line(), "Undo")); await settle(); await settle();
+    sdk.apps = RECIPES;
+    await tidyDownloads(async () => { await press([...(modal("Tidy Downloads")?.querySelectorAll<HTMLLabelElement>("label.mini-check") ?? [])].find((l) => l.textContent?.startsWith("d.md"))?.querySelector("input") ?? null); });
+    expect(line()?.textContent).toContain("Moved 7 items");
+    expect(weekly()).toBeNull();
+  });
 });
