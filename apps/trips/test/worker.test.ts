@@ -366,6 +366,22 @@ it("serves a person with years of trips quickly, reading only what it shows", as
   expect(host.calls.length - before).toBeLessThanOrEqual(2);
 });
 
+describe("what is still to book", () => {
+  it("is a booking that nobody made yet, counts with what comes next, and is one change to book", async () => {
+    await add();
+    const { booking } = await run("trips.booking.add.v1", { title: "Hotel in Pisa", type: "stay", from: "2027-05-15", bookedBy: "" });
+    expect(booking).toMatchObject({ open: true });
+    expect((await run("trips.list.v1", {})).next).toMatchObject({ toBook: 1 });
+    expect((await run("trips.next.v1", {})).text).toBe("Tuscany, in 9 days, 14 to 21 May. 1 thing to book.");
+    const done = await run("trips.booking.update.v1", { item: "pisa", bookedBy: "me", fromTime: "15:00", code: "P1" });
+    expect(done.booking).toMatchObject({ hasCode: true, when: "Sat 15 May, 15:00" });
+    expect((await run("trips.get.v1", {})).bookings[0]).not.toHaveProperty("open");
+    expect((await run("trips.list.v1", {})).next).not.toHaveProperty("toBook");
+    await host.run(worker, done.undo.action, done.undo.input);
+    expect((await run("trips.get.v1", {})).bookings).toMatchObject([{ title: "Hotel in Pisa", open: true, hasCode: false }]);
+  });
+});
+
 describe("the next trip as text", () => {
   it("is quiet without a trip ahead", async () => {
     await add("Old", { from: "2026-05-01", to: "2026-05-02" });

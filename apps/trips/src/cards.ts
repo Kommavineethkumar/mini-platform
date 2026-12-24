@@ -3,7 +3,7 @@ import type { LauncherAction, LauncherAnswer, LauncherItem, WidgetChoice, Widget
 import { isAhead, isTheirs, type Booking, type PackItem, type TripRow } from "./core";
 import { addDays, dayTitle, daysBetween } from "./days";
 import { progressText, type Progress } from "./packs";
-import { byStart, isOver, type Entry } from "./plan";
+import { byStart, isOver, whatOf, type Entry } from "./plan";
 
 const APP = "dev.mini.trips";
 /** The bar and a shared screen take this many characters. */
@@ -15,7 +15,7 @@ const WIDGET_PACK = 12;
 const CODES_MAX = 5;
 
 /** One trip with what a glance at it needs. */
-export interface Glimpse { row: TripRow; next: Entry[]; packing: Progress; bookings: Booking[]; toPack: (PackItem & { /** On the list of a shared trip, which only the open app changes. */ forAll?: true })[] }
+export interface Glimpse { row: TripRow; next: Entry[]; packing: Progress; bookings: Booking[]; /** How many things the person still has to book. */ toBook?: number; toPack: (PackItem & { /** On the list of a shared trip, which only the open app changes. */ forAll?: true })[] }
 
 /** "Today, 09:30", "Fri 14 May". */
 export function whenOf(e: Pick<Entry, "day" | "time">, today: string): string {
@@ -39,7 +39,7 @@ function drawTrip(g: Glimpse | null, today: string, chosen: boolean): WidgetData
   const { row, next, packing } = g;
   const open = (tab: string) => ({ app: APP, view: "main", params: { trip: row.id, tab } });
   const items: NonNullable<WidgetData["items"]> = next.slice(0, WIDGET_ENTRIES).map((e) => ({
-    id: `${e.id} ${e.day}`, title: e.text, subtitle: facts(whenOf(e, today), e.what), icon: e.kind === "booking" ? "bookmark" : "clock", open: open("plan"),
+    id: `${e.id} ${e.day}`, title: e.text, subtitle: facts(whenOf(e, today), whatOf(e)), icon: e.kind === "booking" ? "bookmark" : "clock", open: open("plan"),
   }));
   const pack = { id: "packing", title: "Packing", subtitle: progressText(packing), icon: "check", open: open("packing") };
   const add = row.status === "ahead" || row.status === "open" ? { add: { id: "trips.packing.add.v1", label: "Add to the packing list", field: "item", placeholder: "Add something to pack", input: { trip: row.id }, done: "On the packing list" } } : {};

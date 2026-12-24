@@ -336,6 +336,17 @@ describe("the sidebar widget block", () => {
     expect(sidebarWidgets.value.map((w) => w.id)).toEqual(["c", "b", "a"]);
   });
 
+  it("offers no way into an app that has no screen", async () => {
+    const had = apps.value;
+    apps.value = had.map((a) => (a.id === NOTES.id ? { ...a, manifest: { ...a.manifest, views: [] } } : a));
+    try {
+      await mountBlock(st({}));
+      await act(async () => { root.querySelector<HTMLButtonElement>(".sw-title")!.click(); });
+      expect(root.querySelector(".sw-body")?.textContent).toContain("12");
+      expect(root.querySelector(".sw-open")).toBeNull();
+    } finally { await act(async () => { apps.value = had; }); }
+  });
+
   it("shows the rows it holds back at a press, and puts them away when the card is folded", async () => {
     await mountBlock(st({ data: { kind: "list", items: Array.from({ length: 5 }, (_, i) => ({ title: `Note ${i + 1}` })) } as never }));
     const title = () => root.querySelector<HTMLButtonElement>(".sw-title")!, rows = () => root.querySelectorAll(".sw-body .wv-title").length;

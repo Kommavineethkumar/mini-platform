@@ -348,6 +348,14 @@ describe("the menu bar's ask, see, start parts", () => {
     for (const k of ["work", "recent", "ask", "voice", "chat", "made", "switches"]) expect(k in empty).toBe(false);
   });
 
+  it("carries when a session that is on ends, for the person alone", () => {
+    const on = [{ key: "s", appId: "dev.mini.creative", appName: "Creative", title: "Retro", time: { start: 1, end: 9 } }];
+    const m = buildGlance(input({ recent: on }));
+    expect(parseGlance(JSON.parse(JSON.stringify(m)))?.recent).toEqual(on);
+    expect(glanceAllows(m, { kind: "open", target: { recent: "s" } })).toBe(true);
+    for (const audience of ["presenting", "locked"] as const) expect(buildGlance(input({ audience, recent: on })).recent).toBeUndefined();
+  });
+
   it("while presenting names no chat, note or job, and keeps the switches so Presenting can be turned off", () => {
     const m = full("presenting");
     expect(JSON.stringify(m)).not.toMatch(/handbook|Chapter|Open day|Hi"|Milk/);

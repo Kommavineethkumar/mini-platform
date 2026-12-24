@@ -29,7 +29,7 @@ function SetRow({ s, on, changed, names }: { s: MySet; on: boolean; changed: boo
     <li class="mset" data-my-set={s.id} data-on={on ? "" : undefined}>
       <div class="mset-tx">
         <b>{s.name}</b>
-        <span>{names}{shows.map((x, i) => <Fragment key={x}> · <Icon name={s.when && !i ? "clock" : "folder"} size={11} /> {x}</Fragment>)}</span>
+        <span>{names}{shows.map((x, i) => <Fragment key={x}> · <Icon name={s.when && !i ? "clock" : "folder"} size={12} /> {x}</Fragment>)}</span>
       </div>
       {on && <span class="mset-on"><Icon name="check" size={13} /> {changed ? "Showing, changed since" : "Showing"}</span>}
       {on && changed && <Button size="sm" label={`Update ${s.name} to what your sidebar shows`} onClick={() => updateToShown(s.id)}>Update</Button>}
@@ -38,7 +38,7 @@ function SetRow({ s, on, changed, names }: { s: MySet; on: boolean; changed: boo
         onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: Math.max(8, r.right - 250), y: r.bottom + 4 }); }} />
       {menu && (
         <Popover x={menu.x} y={menu.y} width={250} onClose={() => setMenu(null)} label={`${s.name}, more`}>
-          {on && changed && <MenuItem icon="refresh" onClick={pick(() => showSet(s.id))}>Show it as it was kept</MenuItem>}
+          {on && changed && <MenuItem icon="history" onClick={pick(() => showSet(s.id))}>Show it as it was kept</MenuItem>}
           <MenuItem icon="edit" onClick={pick(() => { setAsk.value = { kind: "rename", id: s.id }; })}>{s.auto ? "Name it to keep it…" : "Rename…"}</MenuItem>
           {can && !changed && <MenuItem icon="refresh" onClick={pick(() => updateToShown(s.id))}>Update to what shows now</MenuItem>}
           {!s.auto && <MenuItem icon="clock" onClick={pick(() => { setAsk.value = { kind: "when", id: s.id }; })}>{shows.length ? "Change when it shows…" : places.value.length ? "Show by itself…" : "Show at set times…"}</MenuItem>}

@@ -50,7 +50,7 @@ export type Actions = {
   "flashcards.kept.list.v1": { input: KeptListInput; output: KeptList };
   "flashcards.team.link.v1": { input: { deck?: string; name: string; place: string; where: string; id: string; again?: boolean }; output: { deck: DeckName } };
   "flashcards.team.unlink.v1": { input: { deck: string }; output: { deck: DeckName } };
-  "flashcards.team.sync.v1": { input: { deck: string; id: string; cards: ({ id: string; mine?: boolean } & Pair)[]; all?: { ids: string[]; name: string }; write: boolean }; output: Outgoing };
+  "flashcards.team.sync.v1": { input: { deck: string; id: string; cards: ({ id: string; mine?: boolean; sent?: boolean } & Pair)[]; all?: { ids: string[]; name: string }; write: boolean }; output: Outgoing };
   "flashcards.team.looked.v1": { input: { deck: string; cards: string[] }; output: { deck: DeckName } };
   "flashcards.team.pace.v1": { input: { deck: string; by?: number }; output: { deck: DeckName } };
   "flashcards.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
@@ -351,8 +351,9 @@ export default defineWorker<Actions>({
   async "flashcards.team.sync.v1"(input, ctx) {
     onlyThePerson(ctx);
     const id = text(input.deck);
-    const own = new Set((Array.isArray(input.cards) ? input.cards : []).flatMap((c) => (c?.mine === true ? [c.id] : [])));
-    const cards = cleanCards({ cards: input.cards }).map(({ id: card, front, back }) => ({ id: card, front, back, mine: own.has(card) }));
+    const marked = (as: "mine" | "sent") => new Set((Array.isArray(input.cards) ? input.cards : []).flatMap((c) => (c?.[as] === true ? [c.id] : [])));
+    const own = marked("mine"), sent = marked("sent");
+    const cards = cleanCards({ cards: input.cards }).map(({ id: card, front, back }) => ({ id: card, front, back, mine: own.has(card), sent: sent.has(card) }));
     const all = input.all && { ids: (Array.isArray(input.all.ids) ? input.all.ids : []).filter((i) => typeof i === "string"), name: tidyName(input.all.name) };
     if (all && nameProblem(all.name)) throw new Refusal("The shared deck has no name.");
     const taken = all ? (await loadDecks(ctx)).filter((d) => d.id !== id).map((d) => d.name) : [];

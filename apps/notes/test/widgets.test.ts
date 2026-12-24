@@ -12,10 +12,10 @@ describe("Notes widgets and intents", () => {
     // AK8: they can go in the sidebar and on the Dashboard, and each ships a preview for the Widget Gallery. One note is chosen where it
     // is placed, which a Dashboard tile cannot do.
     for (const w of manifest.widgets) { expect(w.placements).toEqual(w.id === "one" ? ["sidebar", "topbar"] : ["sidebar", "dashboard"]); expect(checkWidgetData(w.preview)).toBeNull(); }
-    expect(manifest.intents.map((i) => i.intent).sort()).toEqual(["create.note", "share.text", "share.url"]);
+    expect(manifest.intents.map((i) => i.intent).sort()).toEqual(["create.note", "share.text", "share.url", "show.note"]);
     // "Save to Notes": a shared page or text opens the capture sheet, where the person chooses what is kept; `create.note`
     // stays the action, so "make a note of this" from another app saves at once.
-    expect(manifest.intents.map((i) => [i.intent, i.action ?? `view:${i.view}`])).toEqual([["share.url", "view:capture"], ["share.text", "view:capture"], ["create.note", "notes.create.v1"]]);
+    expect(manifest.intents.map((i) => [i.intent, i.action ?? `view:${i.view}`])).toEqual([["show.note", "view:main"], ["share.url", "view:capture"], ["share.text", "view:capture"], ["create.note", "notes.create.v1"]]);
     expect(manifest.views.find((v) => v.id === "capture")?.slots).toEqual(["pane", "sidebar-panel", "dock"]);
   });
 

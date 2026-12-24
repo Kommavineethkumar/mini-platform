@@ -16,7 +16,7 @@ All snippets below run in a view after `await mini.ready()`. They are type-check
 
 ## The sidebar
 
-Declare `shell.sidebar`, then publish a list of entries. Mini decides how they look (grouped, flat, as a rail) and sorts them; you provide an `id`, a `title`, and optionally a `subtitle`, `lastActiveAt` and a few context-menu `actions`. Entries are per workspace. Use `set` to replace your whole list, `upsert` to add or change a few, and `remove` to drop some. For something that takes place at a set time, send `time: {start, end}` (milliseconds) and leave the time out of the `subtitle`: Mini says "In 5 min" or "On now · 12 min left" before it and keeps that true while your app is closed.
+Declare `shell.sidebar`, then publish a list of entries. Mini decides how they look (grouped, flat, as a rail) and sorts them; you provide an `id`, a `title`, and optionally a `subtitle`, `lastActiveAt` and a few context-menu `actions`. Entries are per workspace. Use `set` to replace your whole list, `upsert` to add or change a few, and `remove` to drop some. For something that takes place at a set time, send `time: {start, end}` (milliseconds) and leave the time out of the `subtitle`: Mini says "In 5 min" or "On now · 12 min left" before it and keeps that true while your app is closed. When the thing has come to something, say it in `about: {line, points}` ("3 decided, 5 actions", and the decisions themselves): it stays off the row, and Mini's home page says the line.
 
 ```ts file=examples/cap-tour/src/integration.ts region=sidebar
 // Publish what the person may want to jump back to. Mini draws the sidebar; you only send entries.
@@ -147,7 +147,7 @@ When an action makes something the person may want to see, say which view shows 
 | `open.url` | `{url}`. For a website, Mini shows the whole address and asks the person each time. `window.open` and `target="_blank"` open nothing in an app you add to Mini |
 | `create.note` | `{text, title?}` |
 | `create.task` | `{title, notes?, due?}` |
-| `create.event` | `{title, notes?, start?, end?, url?}` (`start` and `end`: unix ms or a local ISO string such as `2026-12-28T10:00`; `url` is http or https) |
+| `create.event` | `{title, notes?, start?, end?, url?}` (`start` and `end`: unix ms or a local ISO string such as `2026-12-28T10:00`, or `2026-12-28` for a whole day, with `end` the last day; `url` is http or https) |
 | `ask.agent` | `{prompt, attachments?: [{kind, title, text?, url?}]}` |
 
 ### The way back
@@ -179,6 +179,10 @@ await mini.intents.send(taskLink(row.name, { view: "main", params: { rowId: row.
 ```
 
 Send ids only, at most 1 KB of plain JSON: Board refuses more. The link is kept on this device and only the person who added it sees it. To show which tasks a thing is on, call `teamboard.work.tasks.v1` (with `actions.invoke`) with `{ back }`, the same `{view, params}`: it answers only for your own app's things.
+
+### Open a note, a task or an event
+
+**New.** Send `show.note`, `show.task` or `show.event` with `{ id }`, and Notes, Board or Schedule opens that very thing. You need no extra permission. For an event that repeats, the id is the event's id, an `@` and the day: `e12@2026-12-28`. If your app keeps notes, tasks or events, declare the same intent with a view and read the id with `shownId` from `@mini/sdk/showItem`.
 
 Your own intents use a vendor prefix: `acme.invoice.create`. The chooser lists handlers installed in the current context.
 

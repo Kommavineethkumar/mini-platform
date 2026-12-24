@@ -22,7 +22,8 @@ export type Glance =
   /** `loose`: no day was named, so the first day with free time answers. */
   | { ask: "free"; from: number; to: number; loose: boolean };
 
-export type ThingKind = "event" | "task" | "todo" | "reminder" | "routine";
+/** `date`: a day another app knows (a trip, a bill), of the apps the person picked in Schedule. */
+export type ThingKind = "event" | "date" | "task" | "todo" | "reminder" | "routine";
 export interface Thing {
   kind: ThingKind;
   /** The app's own id for it. */
@@ -46,6 +47,10 @@ export interface Thing {
   link?: string;
   /** The found thing its row is, as a search would find it. A reminder has none: no app shows it. */
   hit?: CrossHit;
+  /** A reminder as its app gave it, for what can be done with it. */
+  row?: Record<string, unknown>;
+  /** A date opens in the app that knows it, and is drawn with that app's icon. */
+  date?: { appName: string; icon: string; params: Record<string, unknown> };
 }
 export interface Span { start: number; end: number }
 
@@ -133,7 +138,7 @@ export function readDays(g: Glance, now: number): { from: number; to: number } {
 }
 /** Which kinds of thing answer this question. */
 export function wantedKinds(g: Glance): ReadonlySet<ThingKind> {
-  return new Set<ThingKind>(g.ask === "free" ? ["event"] : g.ask === "due" ? ["task", "todo"] : g.ask === "next" ? ["event", "task", "todo", "reminder"] : ["event", "task", "todo", "reminder", "routine"]);
+  return new Set<ThingKind>(g.ask === "free" ? ["event"] : g.ask === "due" ? ["task", "todo"] : g.ask === "next" ? ["event", "task", "todo", "reminder"] : ["event", "date", "task", "todo", "reminder", "routine"]);
 }
 
 // ---------------------------------------------------------------- the answers
@@ -217,7 +222,7 @@ export function readReminders(out: unknown, appId: string, now: number): Known {
   const known = nothing();
   for (const r of rowsOf(out, "reminders")) {
     const at = num(r.nextAt), title = oneLine(r.text);
-    if (at !== null && at > now && str(r.id) && title) known.things.push({ kind: "reminder", ref: str(r.id), title, appId, day: startOfDay(at), at, end: null, late: false, over: false, who: "", where: "" });
+    if (at !== null && at > now && str(r.id) && title) known.things.push({ kind: "reminder", ref: str(r.id), title, appId, day: startOfDay(at), at, end: null, late: false, over: false, who: "", where: "", row: r });
   }
   return known;
 }
@@ -245,6 +250,23 @@ export function readRoutines(out: unknown, appId: string, to: number, now: numbe
   return known;
 }
 
+/** `schedule.dates.day.v1`: the days the picked apps know, from `from` on. One over several days is there from the first of them that is asked about. */
+export function readDates(out: unknown, from: number, now: number): Known {
+  const known = nothing();
+  for (const d of rowsOf(out, "dates")) {
+    const first = dayFrom(d.day), last = dayFrom(d.until) ?? first, ref = str(d.id), title = oneLine(d.title), appId = str(d.app), appName = oneLine(d.appName, 40);
+    if (first === null || last === null || last < from || !ref || !title || !appId || !appName) continue;
+    const time = /^(\d{2}):(\d{2})$/.exec(str(d.time)), at = time ? atMinute(first, Number(time[1]) * 60 + Number(time[2])) : null, end = at === null ? null : at + (num(d.minutes) ?? 30) * MINUTE;
+    const open = (d.open && typeof d.open === "object" ? d.open : {}) as Row;
+    known.things.push({
+      kind: "date", ref, title, appId, day: Math.max(first, from), at, end, late: false, over: end !== null && end <= now, who: "", where: [appName, oneLine(d.detail)].filter(Boolean).join(" · "),
+      // Params are for the app's first view, which is what the launcher opens.
+      date: { appName, icon: str(d.icon) || "cal", params: open.view === "main" && open.params && typeof open.params === "object" ? open.params as Row : {} },
+    });
+  }
+  return known;
+}
+
 export const together = (all: readonly Known[]): Known => ({
   things: all.flatMap((k) => k.things), busy: all.flatMap((k) => k.busy), others: all.flatMap((k) => k.others), incomplete: all.some((k) => k.incomplete),
   until: Math.min(Number.POSITIVE_INFINITY, ...all.map((k) => k.until)),
@@ -252,7 +274,7 @@ export const together = (all: readonly Known[]): Known => ({
 
 // ---------------------------------------------------------------- what the question is about
 
-const ORDER: Record<ThingKind, number> = { event: 0, task: 1, todo: 2, reminder: 3, routine: 4 };
+const ORDER: Record<ThingKind, number> = { event: 0, date: 1, task: 2, todo: 3, reminder: 4, routine: 5 };
 /** Day by day; in a day what has no time first, then by the clock. */
 const inOrder = (a: Thing, b: Thing): number =>
   a.day - b.day || Number(a.at !== null) - Number(b.at !== null) || (a.at ?? 0) - (b.at ?? 0) || ORDER[a.kind] - ORDER[b.kind] || a.title.localeCompare(b.title);

@@ -380,7 +380,7 @@ describe("a decision the host refuses (TRUST-HOST.md Decide, Part 2)", () => {
     act(() => { button("Always allow…")!.click(); });
     await act(async () => { button("Always allow")!.click(); await Promise.resolve(); });
     expect(document.querySelector(".ac-sheet")).toBeNull();
-    expect(refusalNote()?.textContent).toMatch(/made in Settings/);
+    expect(refusalNote()?.textContent).toMatch(/added in Settings/);
     expect(offerLabels()).toEqual(["Don't allow", "Allow once", "Allow northwind.example for this task"]);
   });
 

@@ -121,6 +121,22 @@ pub fn desktop_control_allowed_on_device(state: &HostState, ctx: &Context) -> mi
     Ok(true)
 }
 
+/// Does the organisation keep apps from using `capability` at all, in the active workspace? True when a policy switch turns
+/// it off, or when one of the organisation's own rules denies every use of it by apps. The call itself is checked again
+/// where it is made; this only keeps the Library from offering a yes that could not count.
+pub fn capability_blocked(state: &HostState, capability: &str) -> mini_contract::MiniResult<bool> {
+    let ctx = state.current_context()?;
+    if capability == crate::desktop_gate::CAPABILITY && !desktop_control_allowed_on_device(state, &ctx)? {
+        return Ok(true);
+    }
+    let any_app = Actor::App { app_id: String::new() };
+    let verdict = crate::dispatch::evaluate(state, &any_app, &format!("cap:{capability}.*"), mini_contract::SideEffect::External, None, &ctx)?;
+    let crate::dispatch::Verdict::Deny(e) = verdict else { return Ok(false) };
+    let rule = e.detail.as_ref().and_then(|d| d["rule"].as_str()).unwrap_or_default();
+    // A person's own rule is theirs to change; it still applies to each call.
+    Ok(state.store.rule_list()?.iter().any(|r| r.id == rule && r.source.starts_with("org:")))
+}
+
 /// What one `models.allowedClaudeAccounts` entry names.
 enum ClaudeEntry {
     /// `acme.com` or `@acme.com`: every address at exactly that domain.
@@ -885,6 +901,32 @@ mod tests {
         assert!(!claude_account_listed(&[], Some("ana@acme.com"), Some("9d1f3c1e-2b4a-4c6d-8e0f-123456789abc")));
         assert!(!claude_account_listed(&list(&["acme.com"]), None, None));
         assert!(!claude_account_listed(&list(&["acme.com"]), Some(""), None));
+    }
+
+    /// Allow on an app's page in the Library (`apps::allow_capability`) asks this first: the desktop switch of any organisation
+    /// the person belongs to counts, whatever workspace is open, and it says nothing about other capabilities.
+    #[test]
+    fn the_desktop_switch_keeps_host_desktop_from_being_allowed_and_nothing_else() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).ui_dir(None).build().unwrap().state;
+        assert!(!capability_blocked(&state, "host.desktop").unwrap(), "no organisation, no switch");
+        state.store.account_upsert(&mini_store::AccountRow {
+            id: "acct_1".into(),
+            portal_url: "http://portal.test".into(),
+            user: json!({"id": "u", "email": "u@x.test", "name": "U"}),
+            me: json!({"orgs": [{"id": "org_a", "role": "member"}]}),
+            status: "online".into(),
+            token_item: None,
+            created_at: 1,
+            updated_at: 1,
+        }).unwrap();
+        for (allowed, blocked) in [(true, false), (false, true)] {
+            let mut entry = orgdata::OrgEntry::default();
+            entry.policies.insert("devices".into(), json!({"version": 1, "publishedAt": 1, "json": {"allowDesktopControl": allowed}}));
+            orgdata::put(&state, "acct_1", "org_a", entry);
+            assert_eq!(capability_blocked(&state, "host.desktop").unwrap(), blocked);
+            assert!(!capability_blocked(&state, "host.fs").unwrap());
+        }
     }
 
     #[test]

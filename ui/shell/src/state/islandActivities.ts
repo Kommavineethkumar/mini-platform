@@ -8,6 +8,7 @@ import {
 } from "@mini/sdk/activities";
 import type { PresentedActivity } from "@mini/sdk/island";
 import { topbarActivities as ta, type AudienceContext } from "@mini/types";
+import { runEnding } from "./agentAttentionLogic";
 import type { IslandEntry } from "./island";
 import { applyKept, forgetClosed, parseClosed, parseKept, rememberClosed, wasClosed } from "./islandKept";
 
@@ -119,6 +120,13 @@ export function forAudience(a: LiveActivity, ctx: AudienceContext): LiveActivity
   return ta.present(a as never, { ...ctx, surface: undefined }) as unknown as LiveActivity | null;
 }
 
+/** A run that ended without getting to its end has its own mark (as on the shell's own island and its notice), never the tick
+ *  and the green a presenter gives an ended entry that names neither. */
+function endMark(e: IslandEntry): { icon: string; tint: "danger" | "accent" } | null {
+  const how = e.kind === "done" ? runEnding(e.text ?? "").how : "done";
+  return how === "done" ? null : how === "failed" ? { icon: "warn", tint: "danger" } : { icon: "stop", tint: "accent" };
+}
+
 /** Everything the person can see, in presentation order: live activities, then the old-style `notify/island` states as basic ones. */
 export function buildPresented(
   st: ActivityState,
@@ -128,7 +136,7 @@ export function buildPresented(
   ctx: AudienceContext = CALM,
 ): PresentedActivity[] {
   const live: LiveActivity[] = Object.values(st.items).flatMap((a) => { const p = forAudience(a, ctx); return p ? [p] : []; });
-  const old = legacy.filter((e) => e.kind !== "rest").map((e, i) => legacyActivity({ appId: e.appId, kind: e.kind, text: e.text, progress: e.progress, at: e.at, requestId: e.requestId }, -1 - i, nameOf(e.appId)));
+  const old = legacy.filter((e) => e.kind !== "rest").map((e, i) => ({ ...legacyActivity({ appId: e.appId, kind: e.kind, text: e.text, progress: e.progress, at: e.at, requestId: e.requestId }, -1 - i, nameOf(e.appId)), ...endMark(e) }));
   return orderActivities([...live, ...old]).map((a) => ({ ...a, appName: nameOf(a.appId), stale: isStale(a, now) })) as PresentedActivity[];
 }
 

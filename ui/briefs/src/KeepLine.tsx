@@ -84,5 +84,5 @@ function KeepForm({ draft, today, keep, bot, onDone }: { draft: Draft; today: st
 export function KeptMark({ as }: { as: KeptAs }) {
   const mark = useRef<HTMLSpanElement>(null);
   useArrived(mark);
-  return <span ref={mark} class="brief-kept"><Icon name={as === "task" ? "check" : "cal"} size={11} />{as === "task" ? "Made a task" : "In your Schedule"}</span>;
+  return <span ref={mark} class="brief-kept"><Icon name={as === "task" ? "check" : "cal"} size={12} />{as === "task" ? "Made a task" : "In your Schedule"}</span>;
 }

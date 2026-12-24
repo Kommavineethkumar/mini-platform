@@ -3,11 +3,15 @@ import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { CAPABILITY_GUIDE, capabilityGuide, type CapabilityGuide, type LauncherChange, type LauncherSettings, type LauncherShownList } from "@mini/types";
 import { REMINDER_ACTION, REMINDER_PREFIX, STORE_PREFIX, bareKey, bounded, clip, coded, commandRun, modelAnswer, newProject, projectPackages, projectRun, projectTry, reminderAt, reminderDue, reminderId, reminderWait, reminderWhen, shortenRequest, storeKey, storeValue, trialReady, webRequest } from "./core";
 import { logAnswer, logPlan, type LogAsk } from "./commits";
-import { joinDiscussion, listItems, readDiscussion, type Asked, type TeamDiscussion, type TeamItems } from "./team";
+import { joinDiscussion, listItems, readDiscussion, type Asked, type TeamDiscussion, type TeamItems, type TeamQuestion } from "./team";
 import { remindersWidget } from "./remindersWidget";
 import { teamItem, type TeamItemAnswer } from "./teamItem";
 import { CLOCK_KEY, cityOf, readCities, withCity, withoutCity, worldClock, type City } from "./worldClock";
+import { explainWord, teamKnows, type Explained, type TeamKnows } from "./teamKnows";
 import { teamPeople, type TeamPeople } from "./teamPeople";
+import { answerQuestion, askQuestion, closeQuestion, teamQuestions, type TeamQuestions } from "./teamQuestion";
+import { sendMessage, teamMessages, type TeamMessages } from "./teamMessages";
+import { askAbout, teamWaiting, type Waiting } from "./teamWaiting";
 import { recap, type TeamRecap } from "./teamRecap";
 import { teamScreen } from "./teamScreen";
 import type { LauncherAnswer } from "@mini/types/launcher";
@@ -17,9 +21,11 @@ import { decide, finish, handOver, keepOnShelf, reply, takeOffShelf, undecide, t
 
 type Empty = Record<string, never>;
 type Json = Record<string, unknown>;
-type Reminder = { id: string; text: string; when: string; nextAt: number | null; /** How it repeats, as `set` takes it. */ every?: string; daily?: string };
+type Reminder = { id: string; text: string; when: string; nextAt: number | null; /** How it repeats, as `set` takes it. */ every?: string; daily?: string; days?: number[] };
 
+type ProgramInput = { command: string; args?: string[]; cwd?: string; timeoutMs?: number };
 type Ran = { code: number | null; stdout: string; stderr: string; timedOut: boolean; truncated: boolean };
+type ProgramOutput = Ran & { putBack?: string[]; note?: string };
 type Process = { code: number | null; stdout?: string; stderr?: string; timedOut?: boolean; truncated?: { stdout?: boolean; stderr?: boolean } };
 const ran = (r: Process): Ran => {
   const out = clip(r.stdout ?? ""), err = clip(r.stderr ?? "");
@@ -29,7 +35,9 @@ const ran = (r: Process): Ran => {
 export type Actions = {
   "platform.guide.v1": { input: { capability?: string }; output: { capabilities: CapabilityGuide[] } };
   "platform.web.fetch.v1": { input: { method?: string; url: string; headers?: Record<string, string>; body?: string }; output: { status: number; headers: Json; body: string; truncated: boolean; binary: boolean } };
-  "platform.command.run.v1": { input: { command: string; args?: string[]; cwd?: string; timeoutMs?: number }; output: { code: number | null; stdout: string; stderr: string; timedOut: boolean; truncated: boolean } };
+  "platform.command.run.v1": { input: ProgramInput; output: ProgramOutput };
+  "platform.command.online.v1": { input: ProgramInput; output: ProgramOutput };
+  "platform.command.outside.v1": { input: ProgramInput; output: ProgramOutput };
   "platform.project.new.v1": { input: { name: string; title?: string; stack: string }; output: { folder: string; files: string; readme: string } };
   "platform.project.run.v1": { input: { folder: string; command: string; args?: string[]; timeoutMs?: number }; output: Ran };
   "platform.project.packages.v1": { input: { folder: string; packages?: string[] }; output: Ran };
@@ -52,7 +60,7 @@ export type Actions = {
   "platform.launcher.update.v1": { input: { changes: LauncherChange[] }; output: { settings: LauncherSettings } };
   "platform.launcher.open.v1": { input: { row?: string; query?: string }; output: { shown: boolean } };
   "platform.launcher.show.v1": { input: LauncherShownList; output: { shown: boolean } };
-  "platform.reminder.set.v1": { input: { id?: string; text: string; at?: string; inMinutes?: number; every?: string; daily?: string; tzOffsetMinutes?: number }; output: Reminder };
+  "platform.reminder.set.v1": { input: { id?: string; text: string; at?: string; inMinutes?: number; every?: string; daily?: string; days?: number[]; tzOffsetMinutes?: number }; output: Reminder };
   "platform.reminder.list.v1": { input: Empty; output: { reminders: Reminder[] } };
   "platform.widget.reminders.v1": { input: Empty; output: ReturnType<typeof remindersWidget> };
   "platform.reminder.remove.v1": { input: { id: string }; output: { removed: boolean } };
@@ -71,13 +79,23 @@ export type Actions = {
   "platform.team.discussion.reply.v1": { input: ItemInput & { text: string; mention?: string[] }; output: { sent: true; seq: number; notReached?: string[]; note?: string } };
   "platform.team.discussion.decide.v1": { input: ItemInput & { text: string; seq?: number }; output: { changed: boolean; seq?: number; note?: string } };
   "platform.team.discussion.undecide.v1": { input: ItemInput & { text: string; seq: number }; output: { changed: boolean; note?: string } };
+  "platform.team.questions.v1": { input: { show?: string; limit?: number }; output: TeamQuestions };
+  "platform.team.question.ask.v1": { input: ItemInput & { text: string; answers: string[]; several?: boolean }; output: { asked: true; seq: number; note?: string } };
+  "platform.team.question.answer.v1": { input: ItemInput & { seq: number; text: string; pick: string[] }; output: { changed: boolean; question: TeamQuestion; note?: string } };
+  "platform.team.messages.v1": { input: { with?: string; conversation?: string; limit?: number; before?: number }; output: TeamMessages };
+  "platform.team.message.send.v1": { input: { to: string; conversation?: string; text: string; mention?: string[] }; output: { sent: true; to: string; conversation: string; seq: number } };
+  "platform.team.waiting.v1": { input: { person?: string; limit?: number }; output: Waiting };
+  "platform.team.task.ask.v1": { input: { task: string; title: string; to: string; text: string }; output: { asked: true; to: string } };
+  "platform.team.question.close.v1": { input: ItemInput & { seq: number; text: string }; output: { changed: boolean; question: TeamQuestion; note?: string } };
   "platform.team.item.handover.v1": { input: ItemInput & { to: string; note?: string }; output: { to: string; told: boolean; note?: string } };
   "platform.team.item.done.v1": { input: ItemInput & { note?: string }; output: { changed: boolean; note?: string } };
   "platform.team.discussion.resolve.v1": { input: ItemInput & { note?: string }; output: { changed: boolean; note?: string } };
   "platform.team.shelf.keep.v1": { input: ItemInput & { note?: string }; output: { kept: boolean; note?: string } };
   "platform.team.shelf.remove.v1": { input: ItemInput; output: { removed: boolean } };
+  "platform.team.words.read.v1": { input: { about?: string; limit?: number }; output: TeamKnows };
+  "platform.team.words.explain.v1": { input: { title: string; text: string }; output: Explained };
   "platform.team.status.set.v1": { input: { text: string; until: string }; output: StatusSet };
-  "platform.team.status.clear.v1": { input: Record<string, never>; output: { cleared: true; workspaces: string[]; notReached?: string[] } };
+  "platform.team.status.clear.v1": { input: Record<string, never>; output: { cleared: true; coverEnded?: string; workspaces: string[]; notReached?: string[] } };
 };
 
 type Schedule = { id: string; action: string; describe?: string; nextAt?: number | null; input?: { id?: string } };
@@ -87,8 +105,8 @@ const text = (v: unknown, what: string, max: number): string => {
   return v;
 };
 const scheduleId = (id: string) => `reminder-${id}`;
-type Kept = { text?: string; /** A one-time reminder: its moment, unix ms. */ at?: number; /** One that repeats: as it was asked for. */ every?: string; daily?: string };
-const repeats = (k: { every?: string; daily?: string } | null | undefined) => ({ ...(k?.every ? { every: k.every } : {}), ...(k?.daily ? { daily: k.daily } : {}) });
+type Kept = { text?: string; /** A one-time reminder: its moment, unix ms. */ at?: number; /** One that repeats: as it was asked for. */ every?: string; daily?: string; days?: number[] };
+const repeats = (k: { every?: string; daily?: string; days?: number[] } | null | undefined) => ({ ...(k?.every ? { every: k.every } : {}), ...(k?.daily ? { daily: k.daily } : {}), ...(k?.daily && k.days ? { days: k.days } : {}) });
 /** Set the timer of a one-time reminder. A moment missed while Mini was closed is shown when it is open again. */
 const waitFor = (ctx: WorkerCtx, id: string, words: string, at: number) =>
   ctx.cap("schedule", "set", { id: scheduleId(id), action: REMINDER_ACTION, input: { id }, label: words.slice(0, 80), every: reminderWait(at, Date.now()), catchUp: true });
@@ -111,6 +129,11 @@ const citiesOf = async (ctx: WorkerCtx): Promise<City[]> => readCities((await ct
 /** In the window, and as the computer's own notification when Mini is not in front: a reminder nobody sees is no reminder. */
 const tell = (ctx: WorkerCtx, words: string) => ctx.cap("notify", "toast", { text: `Reminder: ${words}`, deliver: true });
 
+async function program(ctx: WorkerCtx, op: "runClosed" | "runOnline" | "run", input: ProgramInput): Promise<ProgramOutput> {
+  const r = await ctx.cap<Process & { putBack?: string[]; note?: string }>("host.process", op, commandRun(input));
+  return { ...ran(r), ...(r.putBack?.length ? { putBack: r.putBack, ...(r.note ? { note: r.note } : {}) } : {}) };
+}
+
 export default defineWorker<Actions>({
   async "platform.guide.v1"(input) {
     if (input.capability == null || input.capability === "") return { capabilities: Object.values(CAPABILITY_GUIDE) };
@@ -125,11 +148,10 @@ export default defineWorker<Actions>({
     return { status: r.status, headers: r.headers ?? {}, body: body.text, truncated: body.truncated, binary: r.body == null && r.bodyBase64 != null };
   },
 
-  async "platform.command.run.v1"(input, ctx) {
-    const r = await ctx.cap<{ code: number | null; stdout?: string; stderr?: string; timedOut?: boolean; truncated?: { stdout?: boolean; stderr?: boolean } }>("host.process", "run", commandRun(input));
-    const out = clip(r.stdout ?? ""), err = clip(r.stderr ?? "");
-    return { code: r.code ?? null, stdout: out.text, stderr: err.text, timedOut: r.timedOut === true, truncated: out.truncated || err.truncated || r.truncated?.stdout === true || r.truncated?.stderr === true };
-  },
+  // One action for each reach, so a yes to the narrow one never covers a wider one.
+  "platform.command.run.v1": (input, ctx) => program(ctx, "runClosed", input),
+  "platform.command.online.v1": (input, ctx) => program(ctx, "runOnline", input),
+  "platform.command.outside.v1": (input, ctx) => program(ctx, "run", input),
 
   // An app (docs/design/advanced-apps.md) as a folder of files, built the way a coding agent works.
   async "platform.project.new.v1"(input, ctx) {
@@ -326,6 +348,8 @@ export default defineWorker<Actions>({
   "platform.team.items.v1": (input, ctx) => listItems(ctx, input),
   "platform.team.item.v1": (input, ctx) => teamItem(ctx, input),
   "platform.team.people.v1": (input, ctx) => teamPeople(ctx, input),
+  "platform.team.words.read.v1": (input, ctx) => teamKnows(ctx, input),
+  "platform.team.words.explain.v1": (input, ctx) => explainWord(ctx, input),
   "platform.team.recap.v1": (input, ctx) => recap(ctx, input),
   "platform.team.search.v1": (input, ctx) => searchTeam(ctx, input),
   "platform.team.screen.v1": (input, ctx) => teamScreen(ctx, input),
@@ -334,6 +358,14 @@ export default defineWorker<Actions>({
   "platform.team.discussion.reply.v1": (input, ctx) => reply(ctx, input),
   "platform.team.discussion.decide.v1": (input, ctx) => decide(ctx, input),
   "platform.team.discussion.undecide.v1": (input, ctx) => undecide(ctx, input),
+  "platform.team.questions.v1": (input, ctx) => teamQuestions(ctx, input),
+  "platform.team.question.ask.v1": (input, ctx) => askQuestion(ctx, input),
+  "platform.team.question.answer.v1": (input, ctx) => answerQuestion(ctx, input),
+  "platform.team.messages.v1": (input, ctx) => teamMessages(ctx, input),
+  "platform.team.message.send.v1": (input, ctx) => sendMessage(ctx, input),
+  "platform.team.waiting.v1": (input, ctx) => teamWaiting(ctx, input),
+  "platform.team.task.ask.v1": (input, ctx) => askAbout(ctx, input),
+  "platform.team.question.close.v1": (input, ctx) => closeQuestion(ctx, input),
   "platform.team.item.handover.v1": (input, ctx) => handOver(ctx, input),
   "platform.team.item.done.v1": (input, ctx) => finish(ctx, "done", input),
   "platform.team.discussion.resolve.v1": (input, ctx) => finish(ctx, "resolve", input),

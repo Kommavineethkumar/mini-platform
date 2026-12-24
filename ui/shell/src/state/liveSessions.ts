@@ -1,12 +1,13 @@
 // Live sessions in the launcher's search (crossSearch.ts `searchWorkspace`), read from the rows their app already shows in Mini's
 // sidebar. The shell holds those rows, so the app is not asked: a session is found while its app is closed, and no action of the app
-// is needed for it (a read-only action would also be offered to the agent). Pure; state/sidebar.ts `searchRows` gives the rows.
+// is needed for it (a read-only action would also be offered to the agent). A row's `about` says what the session came to, so it is
+// found by what it decided too. Pure; state/sidebar.ts `searchRows` gives the rows.
 import type { CrossHit } from "./crossSearch";
 import { MORE_PER_KIND, dayWords } from "./crossSources";
 import { titleMatch } from "./rank";
 import { rowSubtitle, rowWhen, timesOf } from "./rowTime";
 import type { SbEntry } from "./sidebarModel";
-import { findKindly, hasWords } from "./words";
+import { findKindly, fold, hasWords } from "./words";
 
 interface LiveApp {
   /** The view params that open the session with this id. */
@@ -24,8 +25,34 @@ const appOf = (appId: string): LiveApp | undefined => (Object.hasOwn(LIVE_APPS, 
 /** Is an app that has live sessions on? With none, there are no rows worth reading. */
 export const liveAppOn = (on: (appId: string) => boolean): boolean => Object.keys(LIVE_APPS).some(on);
 
-const isSession = (e: SbEntry): boolean => e.kind === "item" && !!e.id && !!appOf(e.appId) && e.private !== true && e.redacted !== true;
+/** A row that stands for a live session, and is nobody's secret. */
+export const isSession = (e: SbEntry): boolean => e.kind === "item" && !!e.id && !!appOf(e.appId) && e.private !== true && e.redacted !== true;
 const oneLine = (s: string): string => s.replace(/[\s\p{Cc}]+/gu, " ").trim();
+
+/** The longest point in a second line, which goes on to say what kind and when. */
+const POINT_SHOWN = 80;
+/** `text` cut to fit, from a few words before the first one that was typed when that would be cut off. */
+function cutAt(text: string, typed: readonly string[]): string {
+  const chars = [...text];
+  if (chars.length <= POINT_SHOWN) return text;
+  const words = text.split(" "), at = words.findIndex((w) => typed.some((t) => hasWords(t, [w])));
+  const until = [...words.slice(0, at + 1).join(" ")].length;
+  const from = until < POINT_SHOWN ? 0 : [...words.slice(0, Math.max(0, at - 3)).join(" ")].length + 1;
+  const part = chars.slice(from);
+  return `${from ? "…" : ""}${part.length > POINT_SHOWN ? `${part.slice(0, POINT_SHOWN - 1).join("").trimEnd()}…` : part.join("")}`;
+}
+
+/** The point a session was found by: the one with the most of the typed words. None when its title, kind and line have them all. */
+function pointFor(q: string, said: readonly string[], points: readonly string[]): string {
+  if (hasWords(q, said)) return "";
+  const typed = fold(q).split(/\s+/).filter(Boolean);
+  let best = "", most = 0;
+  for (const p of points) {
+    const n = typed.filter((t) => hasWords(t, [p])).length;
+    if (n > most) { best = p; most = n; }
+  }
+  return best && cutAt(best, typed);
+}
 
 /** What is on now, then what comes next, then the rest; by its start while it is to come. */
 function orderOf(e: SbEntry, now: number): { rank: 0 | 1 | 2; start: number } {
@@ -33,21 +60,26 @@ function orderOf(e: SbEntry, now: number): { rank: 0 | 1 | 2; start: number } {
   return { rank: !w || w.phase === "over" ? 2 : w.phase === "now" ? 0 : 1, start: timesOf(e)?.start ?? 0 };
 }
 
-/** The sessions whose title and kind have the words: the best title first, then what is on now, what comes next, and the most recent. */
+/** The sessions that have the words in their title and kind, then those that have some of them in what they came to; in each the best
+ *  title first, then what is on now, what comes next, and the most recent. */
 export function hitsFromLiveRows(entries: readonly SbEntry[], q: string, now: number, max = MORE_PER_KIND): CrossHit[] {
   const rows = entries.filter(isSession).flatMap((e) => {
     const title = oneLine(e.title), kind = oneLine(e.subtitle ?? "");
-    return title ? [{ e, title, kind, at: timesOf(e)?.start ?? e.lastActiveAt ?? e.openedAt ?? 0, ...orderOf(e, now) }] : [];
+    const line = oneLine(e.about?.line ?? ""), points = (e.about?.points ?? []).map(oneLine).filter(Boolean);
+    return title ? [{ e, title, kind, line, points, at: timesOf(e)?.start ?? e.lastActiveAt ?? e.openedAt ?? 0, ...orderOf(e, now) }] : [];
   });
-  return findKindly(rows, q, (r) => [r.title, r.kind], (r) => r.title)
-    .map(({ x, close }) => ({ ...x, close, named: titleMatch(q, x.title) }))
-    .sort((a, b) => b.named - a.named || a.rank - b.rank || (a.rank === 1 && a.start !== b.start ? a.start - b.start : b.at - a.at))
+  return findKindly(rows, q, (r) => [r.title, r.kind, r.line, ...r.points], (r) => r.title)
+    .map(({ x, close }) => ({ ...x, close, own: !!close || hasWords(q, [x.title, x.kind]), named: titleMatch(q, x.title) }))
+    .sort((a, b) => Number(b.own) - Number(a.own) || b.named - a.named || a.rank - b.rank || (a.rank === 1 && a.start !== b.start ? a.start - b.start : b.at - a.at))
     .slice(0, max)
-    .map(({ e, title, at, rank, kind, close }) => {
-      const t = timesOf(e), past = rank === 2 && at > 0 ? dayWords(at, now) : "";
+    .map(({ e, title, at, rank, kind, line, points, close }) => {
+      const t = timesOf(e), past = rank === 2 && at > 0 ? dayWords(at, now) : "", point = close ? "" : pointFor(q, [title, kind, line], points);
+      const says = (point ? [point, kind] : [kind, line]).filter(Boolean).join(" · ");
       return {
         ...(close ? { close } : {}), id: `live:${e.appId}:${e.id}`, kind: "live" as const, title,
-        sub: [rowSubtitle({ ...e, subtitle: kind }, { value: now }), past].filter(Boolean).join(" · ") || "Session", appId: e.appId, ref: e.id,
+        sub: [rowSubtitle({ ...e, subtitle: says }, { value: now }), past].filter(Boolean).join(" · ") || "Session", appId: e.appId, ref: e.id,
+        // What it was found by stays with it, so it is not dropped while the next letter is typed, and is shown beside the list.
+        ...(line || points.length ? { hay: [line, ...points].join("\n"), about: { ...(line ? { line } : {}), points } } : {}),
         ...(rank === 0 && t ? { facts: { on: { from: t.start, until: t.end } } } : {}),
       };
     });

@@ -129,6 +129,12 @@ function becomes(spot: Spot, change: Change): string | null | undefined {
   return next === spot.spelled ? undefined : next;
 }
 
+/** The name every tag has once `change` is made; null when none gets another one (it comes off, or only its spelling changes). */
+export function renamedBy(change: Change): ((tag: string) => string) | null {
+  if (change.kind === "remove" || change.from === change.to.toLowerCase()) return null;
+  return (tag) => (becomes({ at: 0, end: 0, tail: 0, spelled: tag, tag }, change) ?? tag).toLowerCase();
+}
+
 /** What opens a line before its words: quote marks, a heading's marks, a list's mark and box. */
 const PREFIX = /^\s*(?:>\s?)*(?:#{1,6}\s+)?(?:(?:[-*+]|\d{1,9}[.)])\s+(?:\[[ xX]\]\s+)?)?/;
 /** A line with nothing left to say. */

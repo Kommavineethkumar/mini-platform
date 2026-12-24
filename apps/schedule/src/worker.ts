@@ -7,6 +7,8 @@ import { tellRoutines } from "@mini/sdk/routineEvents";
 import { ONLY_ME_ROOM, READ_CAP, busyRoom, calendarChoices, chosenEvents, islandsWidget, nextWidget, repliesRoom, scheduleRooms, storedEvents, talkRoom, whichRoom, type NextChosen, type ScheduleWidget } from "./widgets";
 import { daysChoices, daysUntilWidget } from "./daysUntil";
 import { eventWhen, type EventWhen } from "./eventWhen";
+import { ORIGINS_KEY, readOrigins } from "./origin";
+import { originEvents, type OriginEvents } from "./originEvents";
 import { riverLab } from "./river";
 import { byRecipes, listEvents, mayReadPrivate, recipesReadPrivate } from "./agentEvents";
 import { withText } from "./eventsText";
@@ -21,6 +23,7 @@ import { ME_KEY, PRIVATE_TITLE, REMINDER_ACTIVITY_ID, clean, dueReminders, joinA
 import { nowEnd, nowUpdate, readOnNow, runningNow, type OnNow } from "./meetingNow";
 import { liveAhead, type LiveAhead } from "./liveAhead";
 import { labsOf } from "./labs";
+import { datesDay, mayAskDates, type DatesDay } from "./datesDay";
 import { nextScreen } from "./launcherScreen";
 import { openTimesFor, personKey, readPerson, type OpenTimes } from "./openTime";
 import { mayAskAbout, mayAskToday, plannedFor, plannedToday, type PlannedEvents, type PlannedToday } from "./about";
@@ -46,7 +49,9 @@ export type ScheduleActions = {
   "schedule.launcher.next.v1": { input: Record<string, never> | undefined; output: LauncherAnswer };
   "schedule.time.open.v1": { input: { minutes: number; from?: string; until?: string; days?: number; limit?: number }; output: OpenTimes };
   "schedule.about.list.v1": { input: { app: string; tasks: string[] }; output: PlannedEvents };
+  "schedule.dates.day.v1": { input: { from: string; to: string }; output: DatesDay };
   "schedule.event.when.v1": { input: { id: string; day?: string }; output: EventWhen };
+  "schedule.origin.events.v1": { input: { app: string; params: Record<string, string>; ids?: string[] }; output: OriginEvents };
   "schedule.about.today.v1": { input: Record<string, never> | undefined; output: PlannedToday };
   "schedule.meetings.next.v1": { input: Record<string, never> | undefined; output: { meetings: NextMeeting[] } };
 };
@@ -374,12 +379,27 @@ export default defineWorker<ScheduleActions>({
     return { ...plannedFor(events, input, Date.now(), capped), ...(labsOf(ctx.settings).dateTime ? { dates: true as const } : {}) };
   },
 
+  // What the apps picked under "Dates from your apps" have on these days, for the launcher (datesDay.ts): the person alone.
+  async "schedule.dates.day.v1"(input, ctx) {
+    if (!mayAskDates(ctx.actor, ctx.task)) throw Object.assign(new Error("These dates are only for the person."), { code: "forbidden" });
+    return datesDay(input, ctx);
+  },
+
   // When one event is, by the id the Dashboard was handed with it, for a tile that keeps showing it (eventWhen.ts). It tells that an
   // Only me event is there, so it is answered to the Dashboard alone (as the host names it) and to the person; its words stay here.
   async "schedule.event.when.v1"(input, ctx) {
     if (!mayAskToday(ctx.actor, ctx.task)) throw Object.assign(new Error("Only the Dashboard can ask when an event pinned there is. Use schedule.events.list.v1."), { code: "forbidden" });
     const { events, capped } = await readEvents(ctx, { cap: ALL_CAP });
     return eventWhen(events, input, Date.now(), { includePrivate: ctx.actor?.kind === "user", incomplete: capped });
+  },
+
+  // The events an app's own things led to (originEvents.ts), for Creative to say when a session's follow-up is. It tells that an Only
+  // me event is there, so it is answered as about.list is: to that app alone (as the host names it) and to the person.
+  async "schedule.origin.events.v1"(input, ctx) {
+    if (!mayAskAbout(ctx.actor, input?.app, ctx.task)) throw Object.assign(new Error("Only the app that sent something to Schedule can ask which events were made from it."), { code: "forbidden" });
+    const [{ events, capped, keys, onlyMe }, kept] = await Promise.all([readEvents(ctx, { cap: ALL_CAP }), readKv(ctx, ORIGINS_KEY)]);
+    const shared = scheduleRooms(keys, ctx.context).find((r) => !r.private), heard = new Set(keys);
+    return originEvents(events, input, Date.now(), { origins: readOrigins(kept), onlyMe, incomplete: capped, known: (id) => !!shared && heard.has(`${shared.prefix}/e/${id}`) });
   },
 
   // The person's own time blocks, for Focus, the Board and Check-ins (blocksList.ts). Who asks is settled before anything is read.

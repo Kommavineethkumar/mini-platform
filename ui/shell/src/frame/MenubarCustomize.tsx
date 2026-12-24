@@ -12,6 +12,7 @@ import { menubarNote, readForNotes } from "../state/menubarNote";
 import { appById, apps } from "../state/store";
 import { canChoose, goneLine, menubarId, openChoices, titleWithChoice } from "../state/widgetOptions";
 import { instanceKey } from "../state/widgetsModel";
+import { AppIcon } from "../pages/common/ui";
 import "./topbarActions.css";
 import "./menubarCustomize.css";
 
@@ -39,8 +40,8 @@ export function MenubarCustomizeBody() {
           <ul class="tb-cust">
             {rows.widgets.map((w) => (
               <li key={`${w.app}/${w.widget}`} class="tb-cust-row">
-                {/* An icon-wide gap, so the widget checkboxes line up with the quick actions' below. */}
-                <span class="mbc-ico-gap" aria-hidden="true" />
+                {/* Its app's picture, where the quick actions below have their icon: the checkboxes stand in one line. */}
+                <span class="mbc-ico" aria-hidden="true"><AppIcon appId={w.app} name={w.appName} size={15} /></span>
                 <span class="tb-cust-t">
                   <Checkbox checked={w.on} disabled={!w.on && wFull} label={<>{w.on ? titleWithChoice(w, w.title) : w.title}<span class="mbc-from"> {w.appName}</span></>}
                     onChange={(on) => void saveMenubar(on ? addMenubarWidget(menubarPrefs.peek(), w) : removeMenubarWidget(menubarPrefs.peek(), w, appById.peek()))} />

@@ -3,7 +3,7 @@
 import type { LauncherAnswer, LauncherItem, WidgetData } from "@mini/types";
 import { currencyOf } from "./currencies";
 import { dayInWords, dayName } from "./days";
-import { balancesOf, confirmed, type Cost, effectsOf, type Entry, forMe, type Group, isPayment, ME, newestFirst, type Person, type Split, tally, worthOf } from "./group";
+import { balancesOf, confirmed, type Cost, effectsOf, type Entry, forMe, type Group, isPayment, ME, newestFirst, type Person, type Share, type Split, tally, worthOf } from "./group";
 import { plainMoney, toDecimal } from "./money";
 import { type Move, settle } from "./split";
 import { called, capital, checkWords, confirmWords, forWords, groupState, needsCode, otherWords, paidWords, payWords, type Say, splitWords, stateWords, titleOf } from "./words";
@@ -23,6 +23,8 @@ export interface EntryOut {
   split?: Split;
   /** `value` is what was given (parts, an exact amount, percent); `part` is what the person's part comes to in the group's currency. */
   shares?: { person: string; value: number; part: number }[];
+  /** The items of a bill split by who had what, in `currency`. */
+  items?: { what: string; amount: number; for: string[] }[];
   rate?: string; rateOtherWay?: boolean;
   from?: string; to?: string;
   /** Whether the teammate who got a payment said that it came. */
@@ -81,7 +83,7 @@ function payOut(m: Move, g: Group, say: Say): PayOut {
 const nameOf = (g: Group, id: string): string => g.people.find((p) => p.id === id)?.name ?? "";
 
 /** The muted line of an entry: "Ana paid, for you and Ben, by parts". */
-const aboutCost = (c: Cost, people: readonly Person[]): string => [paidWords(c.paid, people), forWords(c.of, people), splitWords[c.split]].filter(Boolean).join(", ");
+const aboutCost = (c: Cost, people: readonly Person[]): string => [paidWords(c.paid, people), forWords(c.of, people), splitWords(c)].filter(Boolean).join(", ");
 
 /** "Payment, confirmed by Ana" */
 const sureWords = (sure: boolean | null, to: Person | undefined): string => (sure === null ? "Payment" : sure ? `Payment, confirmed by ${called(to)}` : `Payment, not confirmed by ${called(to)} yet`);
@@ -101,6 +103,7 @@ export function entryOut(e: Entry, g: Group): EntryOut {
     id: e.id, kind: "cost", date: e.date, what: e.what, about: aboutCost(e, g.people), amount: toDecimal(e.amount, code), currency: code, value: home(worthOf(e, g.currency)),
     paid: e.paid.map(([id, n]) => ({ person: nameOf(g, id), amount: toDecimal(n, code) })), split: e.split,
     shares: e.of.map(([id, n]) => ({ person: nameOf(g, id), value: e.split === "amounts" ? toDecimal(n, code) : e.split === "percent" ? n / 100 : n, part: home(effects.find((x) => x.person === id)?.part ?? 0) })),
+    ...(e.items ? { items: e.items.map((i) => ({ what: i.what, amount: toDecimal(i.amount, code), for: i.for.map((id) => nameOf(g, id)) })) } : {}),
     ...(e.other ? { rate: e.other.rate, rateOtherWay: !!e.other.flipped } : {}), ...note, ...(e.monthly ? { monthly: true as const } : {}), ...questionOut(e, g), ...(e.spent ? { inSpending: true as const } : {}),
   };
 }
@@ -140,6 +143,14 @@ export function summary(g: Group, entries: readonly Entry[], withCosts: boolean,
 const FORMULA = /^\s*'*[=+\-@\t\r|]/;
 const cell = (text: string): string => `"${(FORMULA.test(text) ? `'${text}` : text).replaceAll('"', '""')}"`;
 
+/** The last column: how a cost is split, where the columns before it cannot say it. files.ts reads it back. */
+export const KEPT = "Kept by Mini";
+function keptOf(e: Entry, g: Group): string {
+  if (isPayment(e) || (e.split === "equally" && e.paid.length === 1 && !g.people.some((p) => p.name.includes(",")))) return "";
+  const named = (shares: readonly Share[]): [string, number][] => shares.map(([id, n]) => [nameOf(g, id), n]);
+  return cell(JSON.stringify({ paid: named(e.paid), split: e.split, of: named(e.of), ...(e.items ? { items: e.items.map((i) => [i.what, i.amount, i.for.map((id) => nameOf(g, id))]) } : {}) }));
+}
+
 /** Every entry as one row, oldest first, with a column for each person: what it did to their balance. The columns add up to the balances. */
 export function toCsv(g: Group, entries: readonly Entry[]): string {
   const { digits } = currencyOf(g.currency), fixed = (n: number): string => toDecimal(n, g.currency).toFixed(digits);
@@ -150,10 +161,10 @@ export function toCsv(g: Group, entries: readonly Entry[]): string {
       e.date, isPayment(e) ? "Payment" : "Cost", cell(isPayment(e) ? "" : e.what), cell(isPayment(e) ? nameOf(g, e.from) : names(e.paid.map(([id]) => id))), cell(isPayment(e) ? nameOf(g, e.to) : names(e.of.map(([id]) => id))),
       fixed(isPayment(e) ? e.amount : worthOf(e, g.currency)), g.currency,
       ...(other && !isPayment(e) ? [toDecimal(e.amount, other.currency).toFixed(currencyOf(other.currency).digits), other.currency, cell(`1 ${other.flipped ? g.currency : other.currency} = ${other.rate} ${other.flipped ? other.currency : g.currency}`)] : ["", "", ""]),
-      cell(e.note ?? ""), ...g.people.map((p) => { const x = effects.find((y) => y.person === p.id); return fixed(x ? x.paid - x.part : 0); }),
+      cell(e.note ?? ""), ...g.people.map((p) => { const x = effects.find((y) => y.person === p.id); return fixed(x ? x.paid - x.part : 0); }), keptOf(e, g),
     ].join(",");
   });
-  const head = ["Date", "Kind", "What", "Paid by", "For", "Amount", "Currency", "Amount as paid", "Currency as paid", "Rate", "Note", ...g.people.map((p) => cell(p.name))].join(",");
+  const head = ["Date", "Kind", "What", "Paid by", "For", "Amount", "Currency", "Amount as paid", "Currency as paid", "Rate", "Note", ...g.people.map((p) => cell(p.name)), KEPT].join(",");
   // A byte-order mark, so a spreadsheet reads accents and currency signs as they are.
   return `\uFEFF${[head, ...rows].join("\r\n")}\r\n`;
 }
@@ -176,6 +187,19 @@ export function balancesWidget(groups: readonly Group[], app: string): WidgetDat
       return { id: g.id, title: g.name, subtitle: [mineOr(g, row), confirmWords(row.toConfirm), checkWords(row.toCheck)].filter(Boolean).join(". "), icon: "users", open: { app, view: "main", params: { group: g.id } } };
     }),
     ...(more > 0 ? { footer: { text: `${more} more in Shared costs`, open: { app, view: "main" } } } : {}),
+  };
+}
+
+/** A launcher answer holds at most 200 rows. */
+const LAUNCHER_FOUND = 200;
+/** For the launcher's search: a group by its name or by who is in it. Return opens it, and nothing here changes anything. */
+export function findScreen(groups: readonly Group[]): LauncherAnswer {
+  return {
+    screen: "list", placeholder: "Find a group", empty: { title: "No groups yet", text: "Open Shared costs and make a group with the people you share costs with." },
+    items: inOrder(groups).slice(0, LAUNCHER_FOUND).map((g): LauncherItem => ({
+      id: g.id, title: g.name, subtitle: mineOr(g, groupRow(g)), icon: "users", keywords: g.people.filter((p) => !p.me).map((p) => p.name).slice(0, 12),
+      actions: [{ do: "open", title: "Open group", icon: "users", view: "main", params: { group: g.id } }],
+    })),
   };
 }
 

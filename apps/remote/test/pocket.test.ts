@@ -28,7 +28,7 @@ describe("the commands the fan offers", () => {
   it("say which ask first and which need details", () => {
     const cmds = pocketCommands(categorizeActions(NOTES, { [NOTES.id]: ["notes.purge.v1"] }));
     const by = (t: string) => cmds.find((c) => c.title === t);
-    expect(by("Empty trash")).toMatchObject({ asks: true, needsInput: false, icon: "star" });
+    expect(by("Empty trash")).toMatchObject({ asks: true, needsInput: false, icon: "pin" });
     // The top bar's preset fills the required text, so New note needs nothing more.
     expect(by("New note")).toMatchObject({ asks: false, needsInput: false, preset: { text: "" } });
     expect(by("Create a note")).toMatchObject({ needsInput: true, icon: "edit" });
