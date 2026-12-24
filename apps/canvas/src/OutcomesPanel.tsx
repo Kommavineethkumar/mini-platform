@@ -14,7 +14,7 @@ import { when } from "./FrameState";
 import { groupStates, shownIcon, shownWords, type ShownState } from "./frameStands";
 import { GiveTaskDialog, type GiveTo } from "./GiveTask";
 import { LooseEnds, useLooseEnds, type MakeOne } from "./LooseEnds";
-import type { Lead } from "./looseEnds";
+import type { Lead } from "./voteLeads";
 import type { ShapeId } from "./model";
 import { copyText } from "./navigation";
 import { countWords, framesWords, isAgreed, isWaiting, outcomesText, questionWords, taskRows, type MadeTask, type Question, type TaskRow } from "./outcomes";

@@ -189,7 +189,7 @@ export function useBoardTasks(o: {
   shown.current = asking;
   const from = (id: ShapeId) => { const s = doc.get(id); return (s && s.kind in KIND_NAME ? KIND_NAME[s.kind as keyof typeof KIND_NAME] : "shape").toLowerCase(); };
   const make = (id: ShapeId) => { if (canvas) setAsking({ shape: id, from: from(id), canvas, start: kept.current.get(id) ?? { ...taskWords(doc.get(id)), who: "", due: "" } }); };
-  /** `back`: it is a shape, and the task leads back to it. An idea of a workshop (looseEnds.ts) is none. */
+  /** `back`: it is a shape, and the task leads back to it. An idea of a workshop (voteLeads.ts) is none. */
   const makeOne = async (shape: ShapeId, input: NewTask, back: boolean): Promise<Outcome> => (!room || !place ? { is: "gone" } : makeShapeTask({
     room: room as LinkRoom, shape, name: scope?.self?.name ?? "", input,
     read: () => boardNow(place),

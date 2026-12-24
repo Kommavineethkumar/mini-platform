@@ -1,10 +1,10 @@
-// "Nothing came of these yet" in "What came of this board" (looseEnds.ts): what people voted for and nobody took further. Tick some and
+// "Nothing came of these yet" in "What came of this board" (voteLeads.ts): what people voted for and nobody took further. Tick some and
 // one press makes their tasks, for nobody yet; the list then offers to give each to someone. Someone who may only view reads it.
 import { useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { Button, Checkbox } from "@mini/kit";
 import type { NewTask, Outcome } from "./boardTasks";
-import type { Lead } from "./looseEnds";
+import type { Lead } from "./voteLeads";
 import type { ShapeId } from "./model";
 import { votesWords } from "./outcomes";
 

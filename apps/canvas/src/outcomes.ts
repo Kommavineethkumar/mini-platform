@@ -6,7 +6,7 @@ import { askState, type AskState } from "./asks";
 import type { ShapeTask, Standing } from "./boardTasks";
 import type { Author, ThreadId, ThreadView } from "./feedback";
 import { shownWords, type ShownState } from "./frameStands";
-import { ideaSession, workshopName, type Lead } from "./looseEnds";
+import { ideaSession, workshopName, type Lead } from "./voteLeads";
 import type { ShapeId } from "./model";
 import { ownSession, type Stored } from "./workshop";
 

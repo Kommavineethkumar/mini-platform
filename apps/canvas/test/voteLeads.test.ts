@@ -1,12 +1,12 @@
-// What people voted for and nobody took further (looseEnds.ts), giving a task nobody has (giveTask.ts), and when a question may be
+// What people voted for and nobody took further (voteLeads.ts), giving a task nobody has (handToWhom.ts), and when a question may be
 // asked again (asks.ts).
 import { describe, expect, it, vi } from "vitest";
 import { mayAskAgain, workdayAfter } from "../src/asks";
 import { linksOf, readBoard, type BoardRead, type LinkEntry, type Outcome } from "../src/boardTasks";
 import { isAsk, type ThreadView } from "../src/feedback";
-import { giveTask, notGiven } from "../src/giveTask";
+import { giveTask, notGiven } from "../src/handToWhom";
 import { madeWords } from "../src/LooseEnds";
-import { ideaSession, leadsOf, undecided } from "../src/looseEnds";
+import { ideaSession, leadsOf, undecided } from "../src/voteLeads";
 import type { Doc, Shape, ShapeId } from "../src/model";
 import { madeTasks } from "../src/outcomes";
 import { ideaId, sessionId, type Session, type Stored } from "../src/workshop";

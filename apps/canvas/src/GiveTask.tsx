@@ -1,8 +1,8 @@
-// "Give it to…" in "What came of this board": who should have a task that nobody has (giveTask.ts). It says who will be told before the
+// "Give it to…" in "What came of this board": who should have a task that nobody has (handToWhom.ts). It says who will be told before the
 // press, and when somebody took the task while this was open it says so and gives it to nobody.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote, LinkButton, Select } from "@mini/kit";
-import { notGiven, type Given } from "./giveTask";
+import { notGiven, type Given } from "./handToWhom";
 import { whoOptions, type TaskPerson } from "./MakeTask";
 import "./taskMark.css";
 
