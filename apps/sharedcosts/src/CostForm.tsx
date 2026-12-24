@@ -60,7 +60,9 @@ export function CostForm({ desk, group: g, entry, start, groups, onGroup, onSave
     was.current = { id: g.id, home, starts };
     if (id === g.id) return;
     const code = currency === hadStarts ? starts : currency;
-    setPayer(startPayer()); setPaid({}); setSplit("equally"); setAmong(new Set(startAmong())); setShares(startShares()); setItems([newItem()]);
+    setPayer(startPayer()); setPaid({}); setAmong(new Set(startAmong())); setShares(startShares());
+    // What is on the bill stays as well, without who had it.
+    setSplit(split === "items" ? split : "equally"); setItems(items.map((i) => ({ ...i, whose: new Set() })));
     setCurrency(code);
     if (code !== currency || home !== hadHome) { setRate(""); setFlipped(upsideDown(code)); }
     setProblem(null);

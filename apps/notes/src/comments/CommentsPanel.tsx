@@ -7,20 +7,29 @@ import { Change } from "./Change";
 import { SuggestBox } from "./SuggestBox";
 import { WHY, inWords, type Fit } from "./suggest";
 import { WordsBox } from "./WordsBox";
-import { count, countWords, forMe, nameOf, notesOf, piecesOf, shortQuote, wordsOf, type Draft, type Here, type Note, type Thread } from "./model";
+import { count, countWords, forMe, nameOf, notesOf, piecesOf, shortQuote, draftOf, wordsOf, type Draft, type Here, type Note, type Thread } from "./model";
 import { COMMENT_KEY, NEXT_KEY, PREVIOUS_KEY, type TextComments } from "./useTextComments";
 import "./comments.css";
 
-function Said({ c, note, onDelete }: { c: TextComments; note: Note; onDelete: () => void }) {
+function Said({ c, note, why, open, onDelete }: { c: TextComments; note: Note; /** The reason of a suggestion, which may be left out. */ why: boolean; /** Its thread is not resolved. */ open: boolean; onDelete: () => void }) {
+  const own = note.mine && c.canWrite, draft = own ? c.editing(note) : null, row = useRef<HTMLLIElement>(null), was = useRef(false);
+  // The keyboard goes back to where it came from.
+  useEffect(() => { if (was.current && !draft) row.current?.querySelector<HTMLElement>(".nc-own button")?.focus({ preventScroll: true }); was.current = !!draft; }, [!!draft]);
   return (
-    <li class="nc-said">
+    <li ref={row} class="nc-said">
       <div class="nc-by">
         <b>{note.mine ? "You" : nameOf(note.by)}</b>
         <time dateTime={new Date(note.at).toISOString()} title={new Date(note.at).toLocaleString()}>{ago(note.at)}</time>
+        {note.edited && <span title={`Edited ${new Date(note.edited).toLocaleString()}`}>edited</span>}
         {note.pending && <span>Not sent yet</span>}
-        {note.mine && c.canWrite && <span class="nc-own"><IconButton icon="trash" size={13} label="Delete" onClick={onDelete} /></span>}
+        {own && !draft && <span class="nc-own">
+          {open && <IconButton icon="edit" size={13} label={why ? "Edit your reason" : "Edit"} onClick={() => c.edit(note, draftOf(note))} />}
+          <IconButton icon="trash" size={13} label="Delete" onClick={onDelete} />
+        </span>}
       </div>
-      {note.text && <p class="nc-words">{piecesOf(note, c.me).map((p, i) => ("text" in p ? p.text : <span key={i} class="nc-name" data-me={p.me ? "" : undefined}>@{p.name}</span>))}</p>}
+      {draft ? <WordsBox label={why ? "Your reason" : "Your words"} placeholder={why ? "Why (optional)" : "Write something"} verb="Save" rows={2} focus empty={why} draft={draft} people={c.people} busy={c.busy} blocked={false}
+        onDraft={(d) => c.edit(note, d)} onSend={() => void c.saveEdit(note)} onCancel={() => c.edit(note, null)} />
+        : note.text && <p class="nc-words">{piecesOf(note, c.me).map((p, i) => ("text" in p ? p.text : <span key={i} class="nc-name" data-me={p.me ? "" : undefined}>@{p.name}</span>))}</p>}
     </li>
   );
 }
@@ -37,6 +46,8 @@ function ThreadCard({ c, here: { thread: t, at, fit }, onDelete }: { c: TextComm
   const write = (d: Draft) => c.keep(t.id, d);
   const mine = forMe(t, c.me), asks = t.suggest !== undefined;
   const typed = !!reply.text.trim(), settled = t.resolved && settledWords(t.resolved, fit);
+  /** Something of mine here is being changed, and its Save is the main button. */
+  const changing = notesOf(t).some((n) => c.editing(n)), settle = <Button size="sm" icon={t.resolved ? "refresh" : "check"} disabled={c.busy} onClick={() => void c.resolve(t, !t.resolved)}>{t.resolved ? "Reopen" : "Resolve"}</Button>;
   const decide = (accept: boolean) => void c.decide(t, accept, reply);
   return (
     <li class="nc-thread" data-on={on ? "" : undefined} data-thread={t.id}>
@@ -49,18 +60,18 @@ function ThreadCard({ c, here: { thread: t, at, fit }, onDelete }: { c: TextComm
         {at?.changed && !asks && <p class="nc-note">These words were edited after the comment.</p>}
         <ol class="nc-notes">
           {!t.first && <li class="nc-said"><p class="nc-note">{nameOf(t.by)} deleted the first comment.</p></li>}
-          {notesOf(t).map((n) => <Said key={n.key} c={c} note={n} onDelete={() => onDelete(n)} />)}
+          {notesOf(t).map((n) => <Said key={n.key} c={c} note={n} why={asks && n === t.first} open={!t.resolved} onDelete={() => onDelete(n)} />)}
         </ol>
         {settled && <p class="nc-note">{settled}</p>}
         {asks && !t.resolved && c.canWrite && fit && !fit.can && <p class="nc-note">{WHY[fit.why]}</p>}
-        {c.canWrite && !t.resolved && <WordsBox label="Your reply" placeholder="Write a reply, @ to mention" verb="Reply" quiet={asks} rows={2} draft={reply} people={c.people} busy={c.busy} blocked={c.space.full}
+        {c.canWrite && !t.resolved && <WordsBox label="Your reply" placeholder="Write a reply, @ to mention" verb="Reply" quiet={asks || changing} beside={!asks && settle} rows={2} draft={reply} people={c.people} busy={c.busy} blocked={c.space.full}
           onDraft={write} onSend={() => void c.reply(t, reply).then((ok) => { if (ok) write({ text: "", picked: [] }); })} />}
         {c.canWrite && asks && !t.resolved && <div class="nc-acts nc-end">
           <Button size="sm" icon="x" disabled={c.busy} onClick={() => decide(false)}>{typed ? "Reply and decline" : "Decline"}</Button>
           {c.canChange && fit?.can && <Button size="sm" kind="primary" icon="check" disabled={c.busy} title={inWords(t.about.quote, t.suggest ?? "", 90)} onClick={() => decide(true)}>{typed ? "Reply and accept" : "Accept"}</Button>}
         </div>}
         {/* What was accepted is opened again only where the words it was about stand in the note as they did. */}
-        {c.canWrite && (asks ? t.resolved && (!t.resolved.how || t.resolved.how === "declined" || fit?.can) : true) && <div class="nc-acts nc-end"><Button size="sm" icon={t.resolved ? "refresh" : "check"} disabled={c.busy} onClick={() => void c.resolve(t, !t.resolved)}>{t.resolved ? "Reopen" : "Resolve"}</Button></div>}
+        {c.canWrite && t.resolved && (!asks || !t.resolved.how || t.resolved.how === "declined" || fit?.can) && <div class="nc-acts nc-end">{settle}</div>}
       </div>}
     </li>
   );

@@ -439,6 +439,64 @@ describe("suggesting a message", () => {
   });
 });
 
+describe("typing what a teammate already shared a chat about", () => {
+  const box = () => document.querySelector<HTMLTextAreaElement>("#ag-input");
+  const line = () => document.querySelector<HTMLElement>("[aria-label='A chat your team shared']");
+  const benStarts = async () => {
+    await (await amyShares(await agent(team.person("usr_amy", "Amy"), PLAN, RUNS))).hide();
+    const ben = team.person("usr_ben", "Ben");
+    return { ben, ...await agent(ben) };
+  };
+
+  it("shows Ben the chat, tells no one what he typed, and adds it only when he presses", async () => {
+    const { ben, c } = await benStarts();
+    const before = JSON.stringify(team.everything());
+    await type(box() as never, "Hello there");
+    await settle();
+    expect(ben.opened).toEqual([]);
+    await type(box() as never, "What was the launch plan?");
+    await until(line);
+    expect(line()?.textContent).toContain("Amy shared “Launch plan”");
+    expect(c.state.attachments).toEqual([]);
+    expect(ben.opened).toEqual([CHATS_ROOM]);
+    await press("Add to this chat", line());
+    await until(() => c.state.attachments.length === 1 && !line());
+    expect(c.state.attachments[0]).toMatchObject({ kind: "chat", label: "Launch plan", untrusted: true });
+    expect(box()?.value).toBe("What was the launch plan?");
+    expect(c.state.conv).toBeUndefined();
+    expect(JSON.stringify(team.everything())).toBe(before);
+  });
+
+  it("opens it in Shared chats, and what Ben typed is still there when he comes back", async () => {
+    await benStarts();
+    await type(box() as never, "Tell me the launch plan");
+    await until(line);
+    await act(async () => { line()?.querySelector<HTMLElement>(".tc-tipline-text")?.click(); });
+    await until(() => pane()?.querySelectorAll(".tc-turn").length === 4);
+    await pickMore("Shared chats");
+    await until(() => box()?.value === "Tell me the launch plan");
+  });
+
+  it("stays away once Ben puts it away, in a chat that began, and in a personal workspace", async () => {
+    const { ben, c } = await benStarts();
+    const { kind, key } = ben.scope;
+    await act(() => { ben.move({ kind: "personal", key: "personal:ws_1" }); });
+    await type(box() as never, "What was the launch plan?");
+    await settle(70);
+    expect(line()).toBeNull();
+    expect(ben.opened).toEqual([]);
+    await act(() => { ben.move({ kind, key }); });
+    await type(box() as never, "What was the launch plan again?");
+    await until(line);
+    await press("Don't show this chat here", line());
+    expect(line()).toBeNull();
+    await type(box() as never, "So what was the launch plan?");
+    await settle(70);
+    expect(line()).toBeNull();
+    expect(c.state.attachments).toEqual([]);
+  });
+});
+
 describe("team prompts", () => {
   const box = () => document.querySelector<HTMLTextAreaElement>("#ag-input");
   const prompts = () => team.held(PROMPTS_ROOM).map((e) => e.value as TeamPrompt);

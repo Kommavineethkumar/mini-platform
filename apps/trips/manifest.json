@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.trips",
   "name": "Trips",
-  "version": "0.14.0",
+  "version": "0.16.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -80,7 +80,7 @@
     {
       "id": "next",
       "title": "Next trip",
-      "description": "Days to go, what is next on the plan, and in the last days what still has to be packed, to tick off",
+      "description": "Days to go, what is next on the plan and still to do before you go, and in the last days what still has to be packed, to tick off",
       "action": "trips.widget.next.v1",
       "sizes": [
         "s",
@@ -363,6 +363,10 @@
               "toBook": {
                 "type": "integer",
                 "description": "How many things the person still has to book"
+              },
+              "toDo": {
+                "type": "integer",
+                "description": "How many things the person still has to do before the trip"
               }
             },
             "required": [
@@ -407,7 +411,7 @@
     {
       "id": "trips.get.v1",
       "title": "Open a trip",
-      "description": "Gives one trip: its plan day by day, ideas without a day, its bookings, among them what is still to book (“open”), and its packing list; for a trip the person's team shares also who booked or will book what and for whom, who brings what for everyone, who wants which ideas, who sits out what, how each of them gets there or home and, until it has dates, which ones were suggested and whom they suit. Booking codes, phone numbers, addresses and the notes of bookings are left out unless “bookings” is true: ask for them only when the person asks for such a detail.",
+      "description": "Gives one trip: its plan day by day, ideas without a day, its bookings, among them what is still to book (“open”), its packing list, and what to do before it (“todo”); for a trip the person's team shares also who booked or will book what and for whom, who brings what for everyone, who does what before it, who wants which ideas, who sits out what, how each of them gets there or home and, until it has dates, which ones were suggested and whom they suit. Booking codes, phone numbers, addresses and the notes of bookings are left out unless “bookings” is true: ask for them only when the person asks for such a detail.",
       "input": {
         "type": "object",
         "properties": {
@@ -996,6 +1000,62 @@
               "groups"
             ]
           },
+          "todo": {
+            "type": "array",
+            "description": "What has to be done before the trip that is neither a booking nor a thing to pack. Left out when there is nothing",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "day": {
+                  "type": "string",
+                  "description": "Do it by this day, YYYY-MM-DD"
+                },
+                "done": {
+                  "type": "boolean",
+                  "description": "With “everyone”, whether all of them have done it"
+                },
+                "who": {
+                  "type": "string",
+                  "description": "On a shared trip, who does it: an id from “people”. Left out, without “everyone” too: nobody yet"
+                },
+                "everyone": {
+                  "type": "object",
+                  "description": "On a shared trip, when everyone who goes does it for themselves: ids from “people”",
+                  "properties": {
+                    "did": {
+                      "type": "array",
+                      "description": "Who has done it",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "left": {
+                      "type": "array",
+                      "description": "Who has not yet",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "did",
+                    "left"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "text",
+                "done"
+              ]
+            }
+          },
           "people": {
             "type": "array",
             "description": "Only for a shared trip: the person first, then the others on it",
@@ -1304,7 +1364,7 @@
           },
           "text": {
             "type": "string",
-            "description": "Like “Tuscany, in 9 days, 14 to 21 May. 3 of 12 packed.”"
+            "description": "Like “Tuscany, in 9 days, 14 to 21 May. 3 of 12 packed. 1 thing to do before you go.”"
           },
           "plan": {
             "type": "string",
@@ -1684,7 +1744,7 @@
     {
       "id": "trips.duplicate.v1",
       "title": "Duplicate a trip",
-      "description": "Makes another trip with the same plan and packing list, nothing ticked. Of the bookings only what was still to book comes along. Use this for a trip the person makes again.",
+      "description": "Makes another trip with the same plan, packing list and things to do before it, nothing ticked. Of the bookings only what was still to book comes along. Use this for a trip the person makes again.",
       "input": {
         "type": "object",
         "properties": {
@@ -2677,6 +2737,252 @@
       }
     },
     {
+      "id": "trips.todo.add.v1",
+      "title": "Add something to do before a trip",
+      "description": "Notes a small job to do before a trip that is neither a booking nor a thing to pack, like “Get a visa” or “Tell the neighbour”. It only notes it. Use trips.booking.add.v1 for something to book and trips.packing.add.v1 for something to pack.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "trip": {
+            "type": "string",
+            "description": "The trip's id or name, or enough words of the name to fit only one. Left out: the trip that is on, else the next one"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "What to do, in a few words"
+          },
+          "day": {
+            "type": "string",
+            "description": "Do it by this day, YYYY-MM-DD"
+          },
+          "who": {
+            "type": "string",
+            "maxLength": 120,
+            "description": "On a shared trip: who does it, by their name, or “me”; “everyone” when everyone who goes does it for themselves, like getting a visa; empty for nobody yet"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              },
+              "day": {
+                "type": "string",
+                "description": "Do it by this day, YYYY-MM-DD"
+              },
+              "done": {
+                "type": "boolean",
+                "description": "With “everyone”, whether all of them have done it"
+              },
+              "who": {
+                "type": "string",
+                "description": "On a shared trip, who does it: an id from “people”. Left out, without “everyone” too: nobody yet"
+              },
+              "everyone": {
+                "type": "object",
+                "description": "On a shared trip, when everyone who goes does it for themselves: ids from “people”",
+                "properties": {
+                  "did": {
+                    "type": "array",
+                    "description": "Who has done it",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "left": {
+                    "type": "array",
+                    "description": "Who has not yet",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "did",
+                  "left"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "text",
+              "done"
+            ]
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this back: run this action with this input",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "item",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Adds “{text}” to what to do before the trip"
+      }
+    },
+    {
+      "id": "trips.todo.update.v1",
+      "title": "Change or tick off something to do before a trip",
+      "description": "Marks a job before a trip as done, or with “done” false as not done, or changes its words, its day or who does it. What you leave out stays as it is. On a shared trip this only works in Trips itself.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "trip": {
+            "type": "string",
+            "description": "The trip's id or name, or enough words of the name to fit only one. Left out: the trip that is on, else the next one"
+          },
+          "item": {
+            "type": "string",
+            "description": "The job's id, or its words"
+          },
+          "done": {
+            "type": "boolean",
+            "description": "True once it is done"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "day": {
+            "type": "string",
+            "description": "Do it by this day, YYYY-MM-DD, or empty for no day"
+          },
+          "who": {
+            "type": "string",
+            "maxLength": 120,
+            "description": "On a shared trip: who does it, by their name, or “me”; “everyone” when everyone who goes does it for themselves, like getting a visa; empty for nobody yet"
+          },
+          "instead": {
+            "type": "boolean",
+            "description": "True to take it from somebody else who said that they do it"
+          }
+        },
+        "required": [
+          "item"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              },
+              "day": {
+                "type": "string",
+                "description": "Do it by this day, YYYY-MM-DD"
+              },
+              "done": {
+                "type": "boolean",
+                "description": "With “everyone”, whether all of them have done it"
+              },
+              "who": {
+                "type": "string",
+                "description": "On a shared trip, who does it: an id from “people”. Left out, without “everyone” too: nobody yet"
+              },
+              "everyone": {
+                "type": "object",
+                "description": "On a shared trip, when everyone who goes does it for themselves: ids from “people”",
+                "properties": {
+                  "did": {
+                    "type": "array",
+                    "description": "Who has done it",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "left": {
+                    "type": "array",
+                    "description": "Who has not yet",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "did",
+                  "left"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "text",
+              "done"
+            ]
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this back: run this action with this input",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "item"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Changes “{item}” in what to do before the trip"
+      }
+    },
+    {
       "id": "trips.packing.add.v1",
       "title": "Add to a packing list",
       "description": "Adds things to a trip's packing list, each with how many: “3 socks”. What is on the list already is not added twice. Use this when the person says they must not forget something for a trip.",
@@ -3340,7 +3646,7 @@
     {
       "id": "trips.remove.v1",
       "title": "Take things out of a trip",
-      "description": "Takes plan items, bookings or things to pack out of a trip, by their ids from trips.get.v1. The answer says how to bring them back. Taking out a booking cancels nothing.",
+      "description": "Takes plan items, bookings, things to pack or things to do before it out of a trip, by their ids from trips.get.v1. The answer says how to bring them back. Taking out a booking cancels nothing.",
       "input": {
         "type": "object",
         "properties": {
@@ -3547,6 +3853,9 @@
                 },
                 "open": {
                   "type": "object"
+                },
+                "done": {
+                  "type": "object"
                 }
               },
               "required": [
@@ -3568,7 +3877,7 @@
     {
       "id": "trips.remind.v1",
       "title": "Send the morning reminder",
-      "description": "Scheduled once a day while the person has the morning reminder on: the day before a trip it says how much is not packed yet, and on the days of a trip how much is planned. Only Trips itself can run it.",
+      "description": "Scheduled once a day while the person has the morning reminder on: the day before a trip it says how much is not packed or done yet, on the days of a trip how much is planned, and what the person has to do before a trip the day before it is due, on that day and once the day after. Only Trips itself can run it.",
       "input": {
         "type": "object",
         "properties": {}
@@ -3996,7 +4305,7 @@
     },
     {
       "id": "schedule",
-      "reason": "Tell you in the morning when a trip starts tomorrow, and what is planned on its days"
+      "reason": "Tell you in the morning when a trip starts tomorrow, what is due before it, and what is planned on its days"
     },
     {
       "id": "notify",
@@ -4042,7 +4351,7 @@
       "key": "remind",
       "type": "boolean",
       "title": "Remind me in the morning",
-      "description": "Says when a trip starts tomorrow and how much is left to pack, and on its days how much is planned. Only while Mini is open.",
+      "description": "Says when a trip starts tomorrow and how much is left to pack or do, what is due before it, and on its days how much is planned. Only while Mini is open.",
       "default": false
     },
     {

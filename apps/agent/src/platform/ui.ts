@@ -138,13 +138,15 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
       const stain = extra?.stain ? { stain: extra.stain } : {};
       // The retry key goes on every route too, so a call sent twice (a resumed run) runs once.
       const key = { ...(extra?.idempotencyKey ? { idempotencyKey: extra.idempotencyKey } : {}), ...(extra?.mustAsk ? { mustAsk: true } : {}) };
+      // Whether the person is in this chat: the host takes it from an open view only (CONTRACT § 4.2).
+      const here = extra?.attended ? { attended: true } : {};
       // A chat scoped to a project runs its calls in that project's context. Only the HTTP route takes a context.
       if (context?.workspace || context?.project) {
         const r = await fetch(`${host}/api/v1/actions/invoke`, {
           method: "POST",
           signal,
           headers: { Authorization: `Bearer ${o.token}`, "Content-Type": "application/json" },
-          body: JSON.stringify({ action, input: input ?? {}, task, waitMs: 0, ...(mode ? { mode } : {}), ...stain, ...key, context: { workspace: context.workspace ?? workspace, ...(context.project ? { project: context.project } : {}) } }),
+          body: JSON.stringify({ action, input: input ?? {}, task, waitMs: 0, ...(mode ? { mode } : {}), ...stain, ...key, ...here, context: { workspace: context.workspace ?? workspace, ...(context.project ? { project: context.project } : {}) } }),
         });
         const data = (await r.json().catch(() => null)) as Record<string, unknown> | null;
         if (data && (data.status === "ok" || data.status === "pending" || data.status === "denied")) return data as unknown as InvokeResponse;
@@ -152,10 +154,10 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
         throw Object.assign(new Error(err.message ?? `Request failed (${r.status})`), { code: err.code ?? "upstream_error", detail: err.detail });
       }
       // The run's mode goes with the call: the host applies it as a downgrade only (CR A4), which is how a run that a
-      // page pushed to Ask stays in Ask. The SDK's invoke has neither `mode` nor a retry key, so a call with either goes
+      // page pushed to Ask stays in Ask. The SDK's invoke has neither `mode`, a retry key nor `attended`, so a call with one goes
       // through the capability.
-      if (!mode && !extra?.idempotencyKey && !extra?.mustAsk) return mini.invoke(action, input, { task, waitMs: 0, ...stain });
-      return mini.cap<InvokeResponse>("actions.invoke", "invoke", { action, input, task, waitMs: 0, ...(mode ? { mode } : {}), ...stain, ...key });
+      if (!mode && !extra?.idempotencyKey && !extra?.mustAsk && !extra?.attended) return mini.invoke(action, input, { task, waitMs: 0, ...stain });
+      return mini.cap<InvokeResponse>("actions.invoke", "invoke", { action, input, task, waitMs: 0, ...(mode ? { mode } : {}), ...stain, ...key, ...here });
     },
     ask(task, q, onRequest, signal) {
       return askAndWait((args) => mini.cap("actions.invoke", "ask", args), (id, s) => this.waitRequest(id, s), task, q, onRequest, signal);

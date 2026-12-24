@@ -77,7 +77,7 @@ import { compareAsk, compareRules, settleComparison, textsFromHistory, textsOf, 
 import { addSources, attachmentSources, extractSources } from "./sources";
 import { setupOf, withSetup } from "./setups";
 import { refuseOutsideAgent, rehearsalPlatform } from "./rehearsal";
-import { FIRST_CALL_WAIT_MS, NoProgressDetector, QUICK_WAIT_MS, classifyError, patientDelayMs, retryAfterMs, shouldRetryError, sleep, stableKey } from "./resilience";
+import { FIRST_CALL_WAIT_MS, NoProgressDetector, QUICK_WAIT_MS, classifyError, outOfCredit, patientDelayMs, retryAfterMs, shouldRetryError, sleep, stableKey } from "./resilience";
 import { ExecutionCheckpoint, ResumeDecisionRequired, forgetGoalRun, goalForModel, recoveryResult, supportsExecutionCheckpoint } from "./resume";
 import { resolveRole, roleBlock, roleFromBot } from "./roles";
 import { promptSkills, skillsBlock, usable } from "./skills";
@@ -472,7 +472,7 @@ export function virtualApprovalPrompt(name: string, input: unknown): string {
   const str = (v: unknown) => (typeof v === "string" ? v : "");
   if (name === "bash_background") {
     const cmd = [str(i.command), ...(Array.isArray(i.args) ? i.args.map(String) : [])].filter(Boolean).join(" ");
-    const reach = i.access === "internet" ? ", with the internet" : i.access === "computer" ? ", with full access to this computer" : "";
+    const reach = i.access === "internet" ? ", with the internet" : i.access === "computer" ? ", with full access to this computer" : ", in this workspace only";
     return `Run in the background${reach}: ${clip(cmd || "a command")}${str(i.cwd) ? ` (in ${str(i.cwd)})` : ""}?`;
   }
   if (name === "task_kill") return `Stop background task ${str(i.taskId)}?`;
@@ -3554,7 +3554,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         const question = virtualApprovalPrompt(tu.name, input);
         const long = tooLongToAsk(question);
         if (long) return { type: "tool_result", toolUseId: tu.id, content: long, isError: true };
-        const approval = await askPerson({ prompt: question, choices: [{ id: "allow", label: "Allow" }, { id: "deny", label: "Deny" }], allowText: false }, question);
+        const approval = await askPerson({ prompt: question, choices: [{ id: "allow", label: "Allow" }, { id: "deny", label: "Don't allow" }], allowText: false }, question);
         if (approval.res?.status !== "answered" || approval.res.choiceId !== "allow") return { type: "tool_result", toolUseId: tu.id, content: "Virtual action was not approved.", isError: true };
         approvedVirtual.add(tu.id);
       }
@@ -3726,7 +3726,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         return { type: "tool_result", toolUseId: tu.id, content: `Not run: this would ${need.what} on ${need.host}, a different site than where the task began (${guard.firstSite}), and Mini cannot ask the person here. Continue without it or tell the person what you could not do.`, isError: true };
       }
       const q: AskQuestion = {
-        prompt: `The agent wants to ${need.what} on ${need.host}, a different site than where this task began (${guard.firstSite}). Allow sensitive actions on ${need.host} for this task?`,
+        prompt: `Let the agent ${need.what} on ${need.host}? This task started on ${guard.firstSite}. Your yes also covers other steps on ${need.host} that send something or sign in, until this task ends.`,
         choices: [{ id: "allow", label: `Allow on ${need.host}` }, { id: "deny", label: "Don't allow" }],
         allowText: false,
       };
@@ -3750,9 +3750,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     const invokeMode = stain && !hostStain ? stricterMode(callMode, "ask") : callMode;
     // The call's retry key goes with every invoke of it, so one the host already ran is not run again.
     const idempotencyKey = simulated ? undefined : invokeKeys.get(tu.id);
+    // An action that asks the person before every run (CONTRACT § 4.2) hears whether they are in this chat and just asked (asked.ts).
+    // The host refuses it without this word.
+    const attended = !!action.asks && !!conv && !simulated && !dryRun && !ephemeral && askedByPerson(run, conv, opts, { sub: isSub, driven: goalDriven });
     // Orders were found in what this chat read: a permission given for good was not given for somebody else's words.
     const mustAsk = gated.call.mustAsk ?? (guard.wary && action.sideEffect !== "none" ? true : undefined);
-    const extraWith = (key: string | undefined) => hostStain || key || mustAsk ? { ...(hostStain ? { stain: hostStain } : {}), ...(key ? { idempotencyKey: key } : {}), ...(mustAsk ? { mustAsk } : {}) } : undefined;
+    const extraWith = (key: string | undefined) => hostStain || key || mustAsk || attended ? { ...(hostStain ? { stain: hostStain } : {}), ...(key ? { idempotencyKey: key } : {}), ...(mustAsk ? { mustAsk } : {}), ...(attended ? { attended: true } : {}) } : undefined;
     let invokeExtra = extraWith(idempotencyKey);
     const step: Step = { id: newId("step"), kind: "tool", action: action.id, toolUseId: tu.id, title: stepTitle(action, action.id, input), input: storable(input, 4000), cause: stepCause, status: "running", risk, startedAt: now(), ...(simulated ? { simulated: true } : {}), ...(stain ? { stain } : {}) };
     run.steps.push(step);
@@ -4555,7 +4558,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
    */
   const recoverModelCall = async (failure: unknown, sameModelAttempt: number, silent: boolean, outage: { since?: number; waits: number }): Promise<"retry" | "fallback" | undefined> => {
     const cls = classifyError(failure);
-    const decision = shouldRetryError(cls, sameModelAttempt);
+    const decision = outOfCredit(failure) ? { retry: false, delayMs: 0, useFallback: true } : shouldRetryError(cls, sameModelAttempt);
     let remedy: "retry" | "fallback" | undefined;
     let compacted = false;
     if (decision.retry && decision.compactFirst) {

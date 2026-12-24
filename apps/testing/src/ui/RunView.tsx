@@ -41,7 +41,7 @@ function OneRun({ m, set, side, ways }: { m: Tests; set: Collection; side: boole
           <h2 data-tone={over}>{head}</h2>
           <p class="sr-only" role="status">{res ? says : ""}</p>
           {rest && <p class="ts-run-rest">{rest}</p>}
-          <p class="muted">{going ? "They run in turn. A failure does not stop the others." : res ? `Took ${sayMs(res.ms)}` : past ? whenOf(past.at) : `${sayTests(set)} to run, top to bottom.`}</p>
+          <p class="muted">{going ? "They run in turn. A failure does not stop the others." : res ? `Took ${sayMs(res.ms)}` : past ? `${whenOf(past.at)}${past.by ? ", started by the Agent" : ""}` : `${sayTests(set)} to run, top to bottom.`}</p>
         </div>
         <div class="ts-run-do">
           {res && !res.stopped && <Button icon="copy" onClick={() => void copy()}>Copy report</Button>}
@@ -85,7 +85,7 @@ function Past({ runs, said, detail }: { runs: readonly Run[]; said: string; deta
       <h3>{said}</h3>
       <p class="muted">{detail}</p>
       <ol>{runs.map((r) => {
-        const words = `${whenOf(r.at)}${r.set ? `, ${r.set}` : ""}: ${r.passed} of ${r.total} passed${r.skipped ? `, ${r.skipped} not run` : ""}, ${sayMs(r.ms)}`;
+        const words = `${whenOf(r.at)}${r.set ? `, ${r.set}` : ""}: ${r.passed} of ${r.total} passed${r.skipped ? `, ${r.skipped} not run` : ""}, ${sayMs(r.ms)}${r.by ? ", started by the Agent" : ""}`;
         return <li key={r.id} data-ok={runOk(r) || runPart(r) ? "" : undefined} title={words}><span class="sr-only">{words}</span><i style={{ height: `${Math.round(18 + (r.ms / most) * 34)}px` }} aria-hidden="true" />{!runOk(r) && !runPart(r) && <Icon name="x" size={10} stroke={2.6} />}</li>;
       })}</ol>
       <p class="ts-past-key muted">Taller bars took longer. The last {runs.length === 1 ? "run is" : `${runs.length} runs are`} kept, without any answers.</p>

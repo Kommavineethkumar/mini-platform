@@ -184,6 +184,8 @@ export class PdfFile {
       seen.add(at);
       const dict = this.table(at);
       newest ??= dict;
+      // Some programs that add to a file leave out what it is called and who made it: it still holds.
+      if (!newest.has("Info") && dict.has("Info")) newest.set("Info", dict.get("Info") ?? null);
       const also = numberOf(dict.get("XRefStm")), before = numberOf(dict.get("Prev"));
       // A file for old and new readers keeps what old ones cannot read in a second table, which counts before the older one.
       if (also !== undefined) next.push(also);
