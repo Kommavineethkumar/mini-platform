@@ -27,7 +27,7 @@ vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
   return { ...m, api: { ...m.api, actions: async () => listed, coreSettings: async () => ({}), saveCoreSettings: async () => ({}), usage: async () => ({ enabled: true, apps: [] }), usageRecord: async () => ({}), iconUrl: () => "",
     portal: async (_a: string, method: string, path: string) => { portal.push(`${method} ${path}`); return path.includes("conversations") ? { conversations: [{ id: "dm1", kind: "dm", members: ["user:me", "user:sam"], lastAt: Date.now() - 60_000, mine: [{ address: "user:me", unread: 1 }], last: { from: "user:sam", body: "Budget looks fine" } }] } : {}; },
-    invoke: async (r: { action: string; input: Record<string, unknown> }) => { calls.push(r); return { status: "ok", invocation: "i", output: answers[r.action]?.(r.input) ?? {} }; } } };
+    invoke: async (r: { action: string; input: Record<string, unknown> }) => { calls.push(r); return { status: "ok", invocation: "i", output: (await answers[r.action]?.(r.input)) ?? {} }; } } };
 });
 vi.mock("../state/desktopBridge", async (orig) => ({ ...(await orig<typeof import("../state/desktopBridge")>()), dispatchPalettePayload: vi.fn(), closeFloatingPalette: vi.fn() }));
 vi.mock("../state/coreRooms", async (orig) => ({ ...(await orig<typeof import("../state/coreRooms")>()), beatCoreRoom: async () => undefined }));
@@ -210,4 +210,15 @@ describe("where it stays quiet", () => {
     await key("Enter");
     expect(dispatchPalettePayload).toHaveBeenCalledWith({ kind: "view", appId: PORTAL, params: { section: "messages", conversation: "dm1" } });
   });
+});
+
+it("a person who is found late does not come under Return in place of the row that was there", async () => {
+  let answer = () => {}; const slow = new Promise<void>((ok) => { answer = ok; });
+  listed = [...ACTIONS, A("notes.beacon.v1", "dev.mini.notes", "Notes")].map((a) => (a.id === "notes.beacon.v1" ? { ...a, title: "Message beacon" } : a));
+  answers["teamboard.project.people.v1"] = () => slow.then(() => ({ people: [{ id: "bea", name: "Bea Cole" }] }));
+  await open("message bea"); await flush(400);
+  expect(selected()).toBe("Message beacon");
+  answer(); await flush(50);
+  expect(people()).toEqual(["Message Bea Cole"]);
+  expect(selected()).toBe("Message beacon");
 });

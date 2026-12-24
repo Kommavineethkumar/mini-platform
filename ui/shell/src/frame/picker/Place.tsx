@@ -19,6 +19,7 @@ import { findIn } from "./findIn";
 import { FieldInput } from "../PaneField";
 import { lazyComponent } from "../lazy";
 import type { AnswerWays, Exchange } from "../palette/answerOpen";
+import type { SortSession } from "../palette/sortRun";
 import { ActionsMenu, type RowAction } from "./Actions";
 import { idsOf, paged, sameQuestion, useStaysCurrent, type Question } from "./current";
 import { composing, keyIs, moveBy, useLayer } from "./keys";
@@ -32,9 +33,12 @@ export type Place =
   | { kind: "screen"; title: string; icon?: string; appId: string; action: string; input: Record<string, unknown>; query?: string }
   /** A quick answer from the person's model (picker/AnswerPlace.tsx). `left`: told when the view closes. */
   | { kind: "answer"; title: string; icon?: string; appId?: undefined; exchange: Exchange; ways: AnswerWays; left: () => void }
+  /** Where each part of a sorted text went (picker/SortPlace.tsx). `find`: an action the launcher lists, by its id. */
+  | { kind: "sort"; title: string; icon?: string; appId?: undefined; session: SortSession; find: (id: string) => ActionInfo | undefined }
   /** A list an app or an agent sent (picker/shown.ts, picker/ListPlace.tsx). `from`: who, by the host's word. `actions`: of the row whose id is that number. */
   | { kind: "list"; title: string; icon?: string; appId?: undefined; from: string | null; note?: string; screen: LauncherListScreen; actions: (row: number) => RowAction[] };
 const AnswerPlace = lazyComponent(() => import("./AnswerPlace").then((m) => m.AnswerPlace));
+const SortPlace = lazyComponent(() => import("./SortPlace").then((m) => m.SortPlace));
 const ListPlace = lazyComponent(() => import("./ListPlace").then((m) => m.ListPlace));
 
 /** What a place may do outside itself. The palette gives it, for its own window or for the floating one. */
@@ -83,7 +87,7 @@ function PlaceView(props: { place: Place; top: boolean; host: PlaceHost; push: (
       // Nor does ⌘P, the filter of a list that has one: it is never the browser's Print here.
       if (keyIs("Mod+K", e) || keyIs(LAUNCHER_FILTER_KEY, e)) { e.preventDefault(); e.stopPropagation(); }
     }}>
-      {place.kind === "form" ? <FormPlace {...props} place={place} /> : place.kind === "ask" ? <AskPlace {...props} place={place} /> : place.kind === "answer" ? <AnswerPlace {...props} place={place} /> : place.kind === "list" ? <ListPlace {...props} place={place} /> : <ScreenPlace {...props} place={place} />}
+      {place.kind === "form" ? <FormPlace {...props} place={place} /> : place.kind === "ask" ? <AskPlace {...props} place={place} /> : place.kind === "answer" ? <AnswerPlace {...props} place={place} /> : place.kind === "sort" ? <SortPlace {...props} place={place} /> : place.kind === "list" ? <ListPlace {...props} place={place} /> : <ScreenPlace {...props} place={place} />}
     </div>
   );
 }
@@ -107,20 +111,21 @@ function FormPlace({ place, top, pop }: { place: Extract<Place, { kind: "form" }
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [said, setSaid] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // One press can reach the field and the form around it (⌘Return in a date): it is sent once.
+  const sending = useRef(false);
   const box = useRef<HTMLFormElement>(null);
   const focusOn = (key?: string) => box.current?.querySelector<HTMLElement>(key ? `[data-field="${key}"] :is(input,select,textarea,[role="checkbox"])` : "input,select,textarea")?.focus();
   // The first field still empty: a command reached through its alias arrives with the first one filled in.
   useLayoutEffect(() => { if (top) focusOn(place.fields.find((f) => !values[f.key])?.key ?? place.fields[0]?.key); }, [top]);
   const submit = async () => {
-    if (busy) return;
+    if (sending.current) return;
     const { input, errors: bad } = coerceInput(place.fields, values);
     setErrors(bad);
     const first = place.fields.find((f) => bad[f.key]);
     if (first) { focusOn(first.key); return; }
+    sending.current = true;
     setBusy(true);
-    const no = await place.done(input);
-    setBusy(false);
-    setSaid(no ?? null);
+    try { setSaid((await place.done(input)) ?? null); } finally { sending.current = false; setBusy(false); }
   };
   const set = (k: string, v: string | boolean) => { setValues((p) => ({ ...p, [k]: v })); setSaid(null); if (errors[k]) setErrors(({ [k]: _, ...rest }) => rest); };
   const row = inline(place.fields);

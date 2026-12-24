@@ -304,6 +304,8 @@ const liveSeq = (r: { seq: number } | undefined): number => (r && !("tomb" in r)
 const NOT_STORED = "not_stored";
 /** How long an answered write waits for what others wrote just before it. */
 const CAUGHT_UP_MS = 2_000;
+/** How long the portal may take to answer once the host's live feed of it stopped, before the room says it is offline. */
+const FEED_ANSWER_MS = 5_000;
 const num = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
 const validId = (x: unknown): x is string => typeof x === "string" && x.length > 0 && x.length <= 256;
 
@@ -946,7 +948,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
       const op = ops[a.i];
       if (!op) continue;
       const value = op.op === "set" && a.value !== undefined ? a.value : op.op === "del" ? undefined : op.value;
-      done.push({ ...op, ...(op.op === "set" && a.value !== undefined ? { value } : {}), seq: a.seq, by: op.by ?? scope.self?.id } as WireOp);
+      done.push({ ...op, ...(op.op === "set" && a.value !== undefined ? { value } : {}), ...(op.op !== "arr" && num(a.at) ? { at: a.at } : {}), seq: a.seq, by: op.by ?? scope.self?.id } as WireOp);
       // Kept bare (no base, ifSeq or seq): a re-send after a restore is a fresh compare-and-set (`missingWrites`).
       if (num(a.at)) kept.push({ op: op.op === "arr" ? { op: "arr", key: op.key, value } : op.op === "set" ? { op: "set", id: op.id, value } : { op: "del", id: op.id }, at: a.at, kept: Date.now(), ...(r.roomGeneration ? { roomGeneration: r.roomGeneration } : {}) });
     }
@@ -1300,10 +1302,15 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
   };
   // The host's live feed of this org stopped or came back. Stopped may be only the feed, so the portal is asked: a room that
   // looks live while nothing can reach it is the worst of the two.
+  const askNow = async () => {
+    // A connection that hangs open refuses nothing: with the feed gone quiet too, no answer in this time is an answer.
+    const wait = setTimeout(() => { if (!closed && !accessRemoved) goOffline(); }, FEED_ANSWER_MS);
+    try { await catchUp(true); } finally { clearTimeout(wait); }
+  };
   sub("portal.feed", (e) => {
     const d = isRecord(e.data) ? e.data : (e as Record<string, unknown>);
     if (d.account !== scope.account || typeof d.orgId !== "string" || !sameId(d.orgId, scope.orgId)) return;
-    if (d.open === true) backAgain(); else if (visible) void catchUp(true);
+    if (d.open === true) backAgain(); else if (visible) void askNow();
   });
   const network = globalThis as Partial<Pick<Window, "addEventListener" | "removeEventListener">>;
   if (network.addEventListener) {
@@ -2014,6 +2021,8 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
       if (seq !== undefined) {
         op.seq = seq;
         const accepted = res.applied.find(a => a.i === i);
+        // My own entry says when the portal took it, as everybody else's copy of it does, not what this device's clock said.
+        if (op.op !== "arr" && num(accepted?.at)) op.at = accepted.at;
         if (op.op === "set") acked.set(k, { value: op.value, n: ++acks });
         // A removed entry is compared at 0 from then on (`liveSeq`), so a write read over my remove expects 0.
         fate.set(op, accepted?.value !== undefined ? {} : { seq: op.op === "del" ? 0 : seq });

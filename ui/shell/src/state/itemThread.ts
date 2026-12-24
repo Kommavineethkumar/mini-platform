@@ -321,6 +321,7 @@ export async function decide(t: Thread, what: Message | Decision, nameOf: (addre
 /** `back`: the decision this one had taken the place of, which stands again. */
 export async function undecide(t: Thread, id: string, back?: Decision): Promise<string | null> {
   if (!t.conversation) return null;
+  if (back && untracked(() => entryOf(t.item))?.decided?.find((d) => d.id === id)?.was?.id !== back.id) return "Someone changed what is decided here a moment ago.";
   try { await changeEntry(t.item, t.conversation, { kind: "undecide", id, ...(back ? { back } : {}) }); return null; }
   catch (e) { return isReadOnly(e) ? "You can read this discussion but not change it." : explain(e); }
 }

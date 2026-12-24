@@ -82,7 +82,7 @@ type Row = Routine & { history?: RunRecord[]; /** All routines are paused (pause
 const TURN_ON: LauncherItem = { id: "all:on", title: "Turn all routines back on", subtitle: "They are paused now", icon: "play", actions: [{ do: "run", title: "Turn back on", icon: "play", action: TURN_ON_ACTION, input: {}, after: "refresh" }] };
 
 function routineItem(r: Row, titleOf: (recipeId: string) => string | undefined, now: number): LauncherItem {
-  const next = r.enabled ? nextRuns(r.schedule, r.tzOffsetMinutes, runsFrom(r, now), 1)[0] : undefined;
+  const next = r.enabled ? nextRuns(r.schedule, r.tzOffsetMinutes, runsFrom(r, now), 1).find((t) => t < (r.endsAt ?? Infinity)) : undefined;
   const waits = waitingIn(r.history, now);
   const last = lastRan(r.history), failed = last?.status === "error" || last?.status === "partial";
   return {

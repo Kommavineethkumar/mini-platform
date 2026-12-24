@@ -2,6 +2,12 @@
 
 Decisions the owner made that shape the plan. Newest first. Each points to where the work is planned (`docs/PARITY_PLAN.md` § 5) or to the app research file.
 
+## 2026-12-24: Changes across apps, all together or not at all (extends D164; see [agent-together.md](design/agent-together.md))
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D167 | One list, one yes, one Undo | (Builder's call; the owner asked for what the agent can do across apps.) (1) When one request needs several changes, the Agent lists all of them first and Mini asks once. The yes covers exactly those calls, once each, and never more than Full mode would allow; what always asks still asks. (2) What can be put back is made first, the rest last. (3) When one can't be made, Mini puts back the ones before it by itself, as part of what the person said yes to. This is the one use of the Undo path (D164) without a press: a fixed rule, never a choice of the model's, and only a kept copy or the way back the app itself named, never anything that sends data out of Mini. (4) Once something has gone out, nothing before it is taken away. (5) What stays, and what is not known, is said. | `crates/mini-host/src/together.rs`, `apps/agent/src/core/together.ts` and `together-run.ts`. An app that gives an action an undo adds it to `core/way-back.ts`, or the list says it can't be put back. |
+
 ## 2026-12-24: Whose skills the Agent follows (see [apps/agent.md](apps/agent.md))
 
 | # | Topic | Decision | Consequence |
@@ -13,6 +19,12 @@ Decisions the owner made that shape the plan. Newest first. Each points to where
 | # | Topic | Decision | Consequence |
 | --- | --- | --- | --- |
 | D166 | What a person is asked, and how often | (Builder's call; the owner asked for fewer and clearer questions, with risky steps still asked.) (1) A question names the thing: which note, which bill, which button, the whole command. (2) It shows what would be written in plain lines, never the input's own keys. (3) Small changes to the person's own lists can be allowed for the task. (4) A task yes for a command covers that command only. (5) A harmless command that is held in to the workspace can be allowed again for the task, on a computer where the sandbox was seen to hold. | Deleting, sending, paying, sharing and access are asked as often as before. Names and page words change the card's words only, never its buttons. The count is kept in `apps/agent/test/harness-eval/tasks/questions.test.ts`. |
+
+## 2026-12-24: "Done" only when the app shows it
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D172 | "Done" only when the app shows it | (1) Mini compares an app's answer to a change with what was sent, and reads a written file back itself; no model call is spent on it. (2) Only plain contradictions count (a no, another date, number or name, something left out), because a false alarm under a right answer costs more trust than a missed one. (3) The verdict stands on the step, and the plan's check, the ready-made "Check the work", goals, helpers and the notice at the end all read it there. (4) An answer that passes over it, or that reports a change no call made, is written once more, once. Builder's call. | `docs/design/agent-changes-held.md` |
 
 ## 2026-12-24: A plan before a big job
 

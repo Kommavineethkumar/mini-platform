@@ -52,6 +52,15 @@ describe("in the Browser layout", () => {
     expect(row("notes").querySelector(".sb-r")?.getAttribute("aria-current")).toBe("true");
   });
 
+  it("lists an app's other rows over its tabs, so a changed page is not below a long list of them", () => {
+    const tab = (id: string): SbEntry => ({ ...board(id), appId: "notes", kind: "tab" });
+    sidebarEntries.value = [tab("Tab one"), tab("Tab two"), { ...board("Ferry timetable", { state: { unread: true }, subtitle: "Now says 06:20" }), appId: "notes", private: true }];
+    open("notes");
+    act(() => render(h(ArcList, { onMenu: vi.fn() }), root));
+    const names = [...root.querySelectorAll(".sb-item .sb-r")].map((r) => r.getAttribute("aria-label"));
+    expect(names.slice(1)).toEqual(["Ferry timetable, Now says 06:20, unread", "Tab one", "Tab two"]);
+  });
+
   it("opens out the app on screen and folds the others to one line with a count", () => {
     sidebarEntries.value = [board("Roadmap"), board("Ideas"), { ...board("Trip"), appId: "notes" }];
     open("canvas", "notes");
@@ -125,6 +134,15 @@ describe("in the Browser layout", () => {
       click(2); // in front already: two presses, folded and open again
       expect(isOpen("canvas")).toBe(true);
       click(1);
+      expect(isOpen("canvas")).toBe(false);
+    });
+
+    it("hears a press while the app, just started, has no rows for a moment", () => {
+      const all = sidebarEntries.value;
+      press(main("canvas"));
+      act(() => { sidebarEntries.value = all.filter((e) => e.appId !== "canvas"); });
+      press(main("canvas"));
+      act(() => { sidebarEntries.value = all; });
       expect(isOpen("canvas")).toBe(false);
     });
 

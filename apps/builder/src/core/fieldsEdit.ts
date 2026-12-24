@@ -33,7 +33,7 @@ const DRAWS = [
   'fields($("editor-fields"), table,', "// ---- What this app keeps", "\n// ---- Records ", "\n// ---- Views ",
 ];
 /** Words the shared part of the script uses for something else: a choice's word is changed there only beside its field. */
-export const SHARED_WORDS: ReadonlySet<string> = new Set(["Amounts are in", "Back", "Choose a name", "Currency", "Edit", "Friday", "Late", "Later", "New", "Next 7 days", "No date", "No", "Nothing here", "Nothing yet", "Today", "Tomorrow", "Yes", "Yesterday",
+export const SHARED_WORDS: ReadonlySet<string> = new Set(["Amounts are in", "Back", "Choose a name", "Comment", "Currency", "Edit", "Friday", "Late", "Later", "New", "Next 7 days", "No date", "No", "Nothing here", "Nothing yet", "Today", "Tomorrow", "Yes", "Yesterday",
   // The currencies an app with amounts can show (`money`, core/ready/app.txt).
   ..."USD CAD AUD NZD GBP INR JPY CNY KRW BRL MXN ZAR NGN KES CHF SEK NOK DKK PLN TRY IDR PHP SGD AED EUR".split(" ")]);
 

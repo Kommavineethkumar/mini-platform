@@ -33,7 +33,7 @@ afterEach(async () => { await reset(); request.mockImplementation(usual); cap.mo
 
 const gates = async (settings: Record<string, unknown> = {}) => {
   await mount(App, settings);
-  const tab = must([...root.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Release gates"), "Release gates");
+  const tab = must([...root.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Milestones"), "Milestones");
   await act(async () => { tab.click(); });
   await settle();
 };
@@ -334,9 +334,9 @@ it("has a team workspace’s list without a project, and none of it in a persona
   expect(opened).toEqual([]);
 });
 
-it("opens its room only on Release gates, and closes it on leaving them or the project", async () => {
+it("opens its room only on Milestones, and closes it on leaving them or the project", async () => {
   await mount(App);
-  expect(opened).toEqual(["replies", "round", "blockers", "days", "questions"]);
+  expect(opened).toEqual(["replies", "round", "blockers", "days", "questions", "handover"]);
   await gates();
   expect(opened).toContain("signoffs");
   await send("context", { ...LOCAL });

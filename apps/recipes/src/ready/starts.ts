@@ -6,8 +6,8 @@
 // Every action and field is checked against the apps' manifests in test/starts.test.ts. All of them run in Ask mode: nothing
 // here sends anything out or deletes anything, so nothing waits for a yes that nobody is there to give.
 import type { Recipe } from "../core";
-import { missingApps } from "../gallery";
-import type { When } from "../when";
+import { missingApps, plain, searchBy, wordsOf } from "../gallery";
+import { type When, kindWords, whenWords } from "../when";
 import { DOCUMENT_STARTS } from "./documents";
 import { TIDY } from "./tidy";
 
@@ -143,24 +143,21 @@ export const STARTS: readonly Start[] = [
   },
   {
     id: "meeting-brief",
-    title: "Look back before each meeting",
+    title: "Have a short brief before each meeting",
     when: { on: "meeting", before: 30 },
-    eventInputs: { title: "title", people: "people" },
+    eventInputs: { event: "eventId" },
     recipe: {
       id: "meeting-look-back",
-      title: "Look back before a meeting",
-      description: "The agent finds your notes about a meeting and the people in it, and saves one short note: what was said last, what is still open, what to ask.",
+      title: "Prepare for a meeting",
+      description: "The agent gathers who is coming, what was said last time and what is still open with them, and saves one short note for you.",
       icon: "clock",
       category: "notes",
-      inputs: [
-        { name: "title", label: "Meeting", type: "text", required: true },
-        { name: "people", label: "Who is coming", type: "text", placeholder: "Optional" },
-      ],
+      inputs: [{ name: "event", label: "Event", type: "event", required: true }],
       prompt:
-        "I have a meeting soon. Its title: {{title}}. Who is coming: {{people}}. Search my notes with notes.search.v1 for the title's main words and for each person's name, at most eight searches, and read the ones that matter with notes.get.v1. If the title says only that it is private, or nothing in my notes is about this meeting or these people, make no note and say so in one line. Otherwise save one note with notes.create.v1 whose first line is \"Before \" and the title, then at most ten lines in all: what was said last time, what is still open and with whom, and what I may want to ask. Give the title of the note each thing came from. Write only what the notes say.",
+        "I have a meeting soon. Its event is {{event}}. Read it once with schedule.meeting.brief.v1, giving that as id. If it can't be read, or it holds no notes, no open tasks and no agenda, make no note and say so in one line. Otherwise save one note with notes.create.v1 whose first line is \"Before \" and the title, then at most ten short lines in all: who is coming, what was said last time, what is still open and with whom, and what I may want to ask. Give the title of the note a thing came from. Add what its missing says. When two people share a name, say which one is meant. Write only what it says.",
       steps: [],
-      apps: [NOTES],
-      actions: ["notes.search.v1", "notes.get.v1", "notes.create.v1"],
+      apps: [SCHEDULE, NOTES],
+      actions: ["schedule.meeting.brief.v1", "notes.create.v1"],
       mode: "ask",
     },
   },
@@ -211,6 +208,15 @@ export const STARTS: readonly Start[] = [
     },
   },
 ];
+
+/** What starts it, in words: "When a transcript arrives in a folder". */
+export const startWords = ({ when: w, what }: Start): string => (w.on === "file" ? `When ${what ?? kindWords(w.match)} arrives in a folder` : whenWords(w));
+/** What else a person calls it: Schedule's words say "an event", and few say "arrives" of a download. */
+const CALLED: Record<When["on"], string> = { file: "new file", meeting: "meeting", download: "download" };
+
+/** The ones a search of the Recipes tab finds, as it finds recipes: by their name, by what starts them and by what they do. */
+export const searchStarts = (starts: readonly Start[], q: string): Start[] =>
+  searchBy(starts, q, (s) => s.title, (s) => plain([s.title, startWords(s), CALLED[s.when.on], wordsOf(s.recipe)].join(" \n ")));
 
 /** The app that tells what starts it, or that its folder is chosen with. */
 const TOLD_BY: Record<When["on"], string> = { file: FILES, meeting: SCHEDULE, download: BROWSER };

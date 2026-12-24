@@ -110,7 +110,7 @@ export function CostForm({ desk, group: g, entry, start, groups, onGroup, onSave
     setTimeout(() => form.current?.querySelector<HTMLElement>(`[data-at="item.${items.length}"] input`)?.focus(), 0);
   }
   // Said once the name is typed, and only while the cost is split another way.
-  const last = entry ? null : lastSplit(g.entries, what, group.people);
+  const last = entry ? null : lastSplit(g.entries, what, g.people);
   const splitNow: Typed = split === "items" ? {} : split === "equally" ? Object.fromEntries([...among].map((id) => [id, "1"])) : shares[split];
   const another = !!last && (split !== last.split || group.people.some((p) => (Number(splitNow[p.id]) || 0) !== (Number(last.values[p.id]) || 0)));
   function splitLike({ split: way, values }: LastSplit): void {
