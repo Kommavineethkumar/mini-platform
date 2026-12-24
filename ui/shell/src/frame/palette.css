@@ -98,9 +98,9 @@
 }
 
 .pal-fill-preview {
-  padding: var(--sp-2);
-  border-radius: var(--r-sm);
-  background: var(--pill);
+  padding: var(--sp-2) var(--sp-25);
+  border-radius: var(--r-md);
+  background: var(--hover);
 }
 
 .pal-fill-text {
@@ -194,3 +194,11 @@
 .pal-empty-text { overflow-wrap: anywhere; text-wrap: balance; }
 .pal-empty-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); margin-top: var(--sp-2); }
 .pal-empty-acts:empty { display: none; }
+
+/* What an app says about itself or an action (palette/LongText.tsx): the first lines, the rest on a press. */
+.pal-long { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-05); font-size: calc(12.5px * var(--text-scale)); line-height: 1.45; }
+.pal-long-text { overflow-wrap: anywhere; }
+.pal-long-text.cut { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.pal-long-more { appearance: none; border: 0; background: none; margin-inline-start: calc(-1 * var(--sp-1)); padding: var(--sp-05) var(--sp-1); border-radius: var(--r-sm); font: inherit; font-weight: var(--fw-medium); color: var(--accent-text); cursor: default; }
+.pal-long-more:hover { background: var(--hover); }
+.pal-long-more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }

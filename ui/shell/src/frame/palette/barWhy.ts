@@ -63,6 +63,8 @@ export function wordReason(word: string, item: PaletteItem): string | null {
     if (title >= 45) return `Its name has ${q} in it.`;
     return `The letters of ${q} come in order in its name.`;
   }
+  // An action's description is one of its search words: quoting its first letters told nobody anything.
+  if (best === kw && kwHit.trim().split(/\s+/).length > 4) return `${q} is in its description.`;
   if (best === kw) return `${q} matches one of its keywords, ${quote(kwHit)}.`;
   return `${q} matches the line under its name.`;
 }
@@ -138,7 +140,7 @@ export function whyHere(item: PaletteItem, ctx: WhyContext): string[] {
       add("One of your quicklinks starts with what you typed.");
       return out;
     case "web":
-      add("Nothing in Mini matched what you typed, so the web is offered.");
+      add(ctx.groupKey === "address" ? "What you typed is a web address, so opening it leads." : "Nothing in Mini matched what you typed, so the web is offered.");
       return out;
     case "agent":
       add(query ? "Asking the agent is offered whenever you type, after what Mini found." : "Asking the agent is offered with what you selected.");

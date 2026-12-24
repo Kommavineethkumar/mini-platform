@@ -15,5 +15,5 @@ export function linkRow(text: string, installed: ReadonlyMap<string, LinkApp>): 
   const link = parseOpenLink(text, installed);
   if (!link.ok) return { id: LINK_MISS_ID, kind: "view", title: link.reason, sub: "From a link. Nothing opens.", icon: "link", data: {} };
   const place = link.appId === AGENT_LINK_APP && link.params.conversationId ? `Open the linked chat in ${link.appName}` : Object.keys(link.params).length ? `Open ${link.appName} at the linked place` : `Open ${link.appName}`;
-  return { id: LINK_ROW_ID, kind: "view", title: place, sub: link.appId === "core" ? "From a link" : `From a link · ${link.appId}`, icon: "link", data: { url: text.trim() } };
+  return { id: LINK_ROW_ID, kind: "view", title: place, sub: "From a link", icon: "link", data: { url: text.trim() } };
 }
