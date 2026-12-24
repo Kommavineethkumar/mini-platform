@@ -143,6 +143,7 @@ import { NOTE_TURN_ON, checkNoteCaller, keptList, noteIdOf, noteRecipeId, noteRo
 import { type EventFacts, FLOOD_REASON, eventOf, fits, whyWords } from "./when";
 import { AGAIN_ACTION, ONLY_YOU_AGAIN, type MissedWhy, addMissed, againName, checkAgainCaller, eventAgain, keepAgain, ranAgain, thingOf } from "./whenAgain";
 import { type EventAnswers, type Happened, appFacts, askedBy, contextOf, eventAnswers, fileContext, fileFacts, filesRan, happenedOf, hideEvent, onSchedule, oneFile, usesOneFile } from "./whenFire";
+import { PRESS_HELD_MS, checkSince, pressKey, runningAlready } from "./pressedTwice";
 import { whenHost } from "./whenHost";
 import { countOnly, isPrivateRead, personStarted, personsRoutine, saidWho } from "./privateReads";
 import { asAsked, fromTeamIn, teamNote } from "./teamAsks";
@@ -1805,8 +1806,15 @@ export default withWholeText(defineWorker<RecipesActions>({
     if (command) throw new Error(`“${command.label}” goes into a command, so teammates’ answers can’t go in it. Write it yourself instead.`);
     const then: Then | undefined = callerOf(ctx) === "you" && !ctx.task && input?.alone !== true ? { by: "you" } : undefined;
     const part = mayConfirm ? readListPart(input?.list) : undefined;
+    // The same recipe with the same answers, pressed in two places at once, is meant once. One of a list, or the rest of a run, is its own.
+    const press = personStarted(ctx, input?.alone) && !part && !next ? pressKey(recipe.id, values) : undefined;
+    if (press) {
+      const held = await kv.get<number>(ctx, press), now = Date.now();
+      if ((held !== null && within(held, now, PRESS_HELD_MS)) || !(await swap(ctx, press, held, now))) throw runningAlready();
+    }
     if (part) await beginsInList(ctx, recipe.id, part, input?.list?.again === true);
     try {
+      if (press) checkSince(input?.since, await kv.get<RunRecord[]>(ctx, KEY.recent), recipe.id);
       const out = await execute(ctx, recipe, values, { ...(next ? { next } : {}), ...(part ? { inList: true } : {}), headless: input?.headless === true && !agentic, tz: (await tzFor(ctx, input?.tzOffsetMinutes)).tz, allow: [], via: ctx.actor.kind === "agent" ? "agent" : "manual", mine: personStarted(ctx, input?.alone), ...(confirmed ? { confirmed } : {}), ...(then ? { then } : {}), ...(fromTeam.length ? { fromTeam, untrusted: true } : {}) });
       const started = then ? await startNext(nextDeps(ctx), out, recipe, values, then) : [];
       if (started.length) out.started = started;
@@ -1819,6 +1827,7 @@ export default withWholeText(defineWorker<RecipesActions>({
       if (out.status === "waiting" && agentic) return { ...out, note: "Only the person can answer this, in Recipes. The run goes on from there once they do. Don’t answer for them or run it again." };
       return out;
     } finally {
+      if (press) await kv.del(ctx, press).catch(() => undefined);
       // The run's row stops saying Running, and shows how it went once it is remembered.
       await publishSidebar(ctx);
     }
@@ -2314,12 +2323,15 @@ export default withWholeText(defineWorker<RecipesActions>({
 
   /** Run now. The host's scheduler does it, so a run that is still going is skipped and failures are counted like scheduled ones. */
   async "recipes.routine.run.v1"(input, ctx) {
-    const r = await findRoutine(ctx, input?.id);
+    const r = await findRoutine(ctx, input?.id), onCard = typeof input?.since === "number";
+    if (onCard) checkSince(input?.since, await kv.get<RunRecord[]>(ctx, KEY.history + r.id));
     // the host fires the same action as a tick: this marks it as a Run now, and whose
     await kv.set(ctx, KEY.manual + r.id, { at: Date.now(), by: callerOf(ctx), ...(input?.alone === true ? { alone: true } : {}) });
     try {
       const res = await ctx.cap<{ started?: boolean; skipped?: boolean; reason?: string; finished?: boolean }>("schedule", "run", { id: r.id, wait: input?.wait === true });
       if (res?.skipped) await kv.del(ctx, KEY.manual + r.id);
+      // The card would say it started.
+      if (res?.skipped && onCard) throw runningAlready();
       const record = input?.wait === true && res?.finished ? ((await kv.get<RunRecord[]>(ctx, KEY.history + r.id)) ?? [])[0] : undefined;
       return { started: res?.started === true, ...(res?.skipped ? { skipped: true, reason: res.reason ?? "already_running" } : {}), ...(record ? { record } : {}) };
     } catch (e) {

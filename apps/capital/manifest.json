@@ -107,6 +107,10 @@
             "type": "string",
             "description": "The local start time in HH:MM format."
           },
+          "once": {
+            "type": "boolean",
+            "description": "Leave it out when the same intention is planned within that hour already. A widget sends it, so a second press on its card plans nothing."
+          },
           "expectedWorkspace": {
             "type": "string",
             "description": "The workspace that must still be active when saving."

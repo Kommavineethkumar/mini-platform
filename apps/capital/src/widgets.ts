@@ -35,7 +35,7 @@ export function nextHourWidget(hours: Row[], backlog: Row[], now: number): Widge
   const start = nextStart(liveStart, now);
   // The category the form would start with, or the one last used.
   const used = [...hours].sort((a, b) => `${String(b.date)} ${String(b.startTime)}`.localeCompare(`${String(a.date)} ${String(a.startTime)}`)).find((h) => (categories as readonly unknown[]).includes(h.category))?.category;
-  const plan = start && { ...start, category: used ?? categories[0], workMode: "human" };
+  const plan = start && { ...start, category: used ?? categories[0], workMode: "human", once: true };
   // Nothing on the plan: what is on the backlog and fits in an hour is one press away.
   const fits = live || ahead.length || !plan ? [] : filterBacklog(backlog, "60", "All").slice(0, 3);
   // Every hour of today is closed and none is ahead: the day is done, which is not the same as a day with nothing on it.
