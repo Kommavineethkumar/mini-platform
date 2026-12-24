@@ -60,6 +60,15 @@ impl Leave {
     }
 }
 
+/// Have the event loop come round at `at`. On Linux it sleeps until something happens, whatever moment it was asked to wait for
+/// (`ControlFlow::WaitUntil` in tao's GTK loop), and a window that leaves would stay there, faint and not to be pressed.
+fn wake_by(at: Instant) {
+    #[cfg(target_os = "linux")]
+    gtk::glib::timeout_add_local_once(at.saturating_duration_since(Instant::now()) + std::time::Duration::from_millis(1), || {});
+    #[cfg(not(target_os = "linux"))]
+    let _ = at;
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Fade {
     since: Instant,
@@ -748,6 +757,7 @@ impl Native {
                     }
                     f.next = now + Glide::STEP;
                     self.menubar_state.leaving = Some(Leave::Fade(f));
+                    wake_by(f.next);
                 }
                 _ => self.menubar_gone(),
             }
@@ -1065,6 +1075,9 @@ impl Native {
         if self.menubar_state.leaving.is_none() {
             self.menubar_gone();
             return;
+        }
+        if let Some(Leave::Fold(by)) = self.menubar_state.leaving {
+            wake_by(by);
         }
         // What is under it is the person's again; the keyboard goes back as the window goes.
         let _ = m.window.set_ignore_cursor_events(true);
