@@ -119,7 +119,7 @@
     }
   },
   "dev.mini.builder": {
-    "version": "1.16.0",
+    "version": "1.17.0",
     "permissions": {
       "actions.invoke": {},
       "host.fs": {
@@ -161,7 +161,7 @@
     }
   },
   "dev.mini.checkin": {
-    "version": "0.23.0",
+    "version": "0.24.0",
     "permissions": {
       "actions.invoke": {},
       "portal.api": {},
@@ -225,7 +225,7 @@
     }
   },
   "dev.mini.dashboard": {
-    "version": "1.33.0",
+    "version": "1.34.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -561,7 +561,7 @@
     }
   },
   "dev.mini.recipes": {
-    "version": "1.32.0",
+    "version": "1.33.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -659,7 +659,7 @@
     }
   },
   "dev.mini.teamboard": {
-    "version": "1.43.1",
+    "version": "1.44.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
