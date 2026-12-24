@@ -17,6 +17,7 @@ import { AssigneeMark, BlockedPill, RiskPills, focusOnMount } from "./parts";
 import { blockedByServer } from "./triage";
 import { FieldControl, FieldReadout } from "./fields";
 import { BlockedMoveDialog, DependencyPicker } from "./Blocked";
+import { FinishedNote, WaitingOnThis, holderSays } from "./WhoWaits";
 import { DecisionRecordPanel, WorkDecisionsPanel } from "./DecisionPanel";
 import { ReviewedTaskEdits } from "./ReviewedTaskEdits";
 import { ReviewCoverage } from "./ReviewCoverage";
@@ -37,7 +38,7 @@ const oneLine = (value: string): string => value.replace(/\s*[\r\n]+\s*/g, " ");
 export type OpenTaskDraft = { comment?: string; notes?: string };
 export type ReadOpenTaskDraft = { api: BoardApi; boardId: string; taskId: string; read: () => OpenTaskDraft | undefined };
 
-export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "", task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask, blockFollowing, closeSheet, openTaskDraft, confirmedBlockerColumns }: {
+export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "", task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onMoved, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask, blockFollowing, closeSheet, openTaskDraft, confirmedBlockerColumns }: {
   presenceRoom?: CollabRoom<unknown, unknown> | null;
   /** One surface (labs): where else this card lives, with its open buttons and "Make a separate copy". */
   linked?: ComponentChildren;
@@ -51,6 +52,8 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   onClose: () => void; onSaved: (t: Task) => void; onCommented: (id: string) => void;
   /** `was` is the task with its comments, when this board can put it back. */
   onDeleted: (id: string, was?: DeletedTask) => void;
+  /** This person saved another status here: the task as it is now, and the column it left. */
+  onMoved?: (from: string, t: Task) => void;
   onReviewCompletion?: (column: string) => void;
   /** "Run with Agent": hands the task as it is saved to the Agent. */
   onRunWithAgent?: (t: Task) => void;
@@ -473,6 +476,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
         }
       }
       onSaved(t);
+      if (patch.column !== undefined) onMoved?.(columnBase, t);
       // Assigning a bot only queues its work: its owner's device and the work gate decide whether and when it runs.
       if (patch.assignee !== undefined && t.work?.state === "queued") onBotAssigned?.(t);
       onClose();
@@ -820,6 +824,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
         }>
         <div class="sheet-body" onFocusCapture={e => { const el=e.target; if(el instanceof HTMLElement)presenceRoom?.setPresence({editing:`${task.id}:${el.getAttribute("aria-label")??el.id}`,selection:[task.id]}); }} onBlurCapture={()=>presenceRoom?.setPresence({editing:null})}>
           {linked}
+          <FinishedNote task={task} data={data} comments={comments} />
           {unsavedCompletionEdits && <p class="gate-p" role="status">Save your edits in Review before marking this task done. Select the review status to save without closing the task.</p>}
           <CollabAvatarStack peers={presence.peers.filter(p=>p.selection?.includes(task.id))}/>
           <CollabFieldLock peers={presence.peers} field={`${task.id}:ts-notes`} />
@@ -851,7 +856,8 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
               people={data.people} defaultReviewer={data.board.reviewWorkflow?.reviewerId} manage={data.can.levels?.project === true}
               controls={api.reviewCoverage} readTask={api.readTaskReview} receiptStore={coverageReceipt} writable={canEdit && !dirty && !saving} />
           )}
-          <DependencyPicker task={task} doneColumn={boardDoneColumn(data.board)} tasks={data.tasks} api={api} canEdit={canEdit} onChanged={onSaved} confirmedColumns={confirmedBlockerColumns} {...(onOpenTask ? { onOpenTask: openBlocker } : {})} />
+          <DependencyPicker task={task} doneColumn={boardDoneColumn(data.board)} tasks={data.tasks} api={api} canEdit={canEdit} onChanged={onSaved} confirmedColumns={confirmedBlockerColumns} ask={personal ? undefined : { api, people: data.people, meId }} {...(onOpenTask ? { onOpenTask: openBlocker } : {})} />
+          <WaitingOnThis task={task} data={data} meId={meId} onOpen={onOpenTask && openBlocker} />
           <div class="kv">
             <label for="ts-col">Status</label>
             <select id="ts-col" class="inp" value={!personal && !canEdit ? task.column : column} disabled={!canEdit || saving} onChange={(e) => editDraft(() => setColumn(e.currentTarget.value))}>
@@ -1038,7 +1044,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
         onFinishWithoutEdits={() => { setReviewDraft(undefined); retire(); }}
         onSaved={(saved) => { setReviewDraft(undefined); onSaved(saved); onClose(); }} />}
       {held && (
-        <BlockedMoveDialog title={task.title} columnName={data.board.columns.find((c) => c.id === column)?.name ?? column} blockers={held}
+        <BlockedMoveDialog title={task.title} columnName={data.board.columns.find((c) => c.id === column)?.name ?? column} blockers={held} holder={holderSays(data, meId)}
           onCancel={() => setHeld(null)} onConfirm={canForce(data.can) && !forceRefused ? () => void save(true) : undefined} />
       )}
       {deletionHere && (
