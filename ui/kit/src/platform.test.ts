@@ -1,7 +1,7 @@
 // Shortcuts read the way each platform writes them (⌘K on Apple devices, Ctrl+K elsewhere) and the platform is detected
 // from what the browser reports, iPadOS pretending to be a Mac included.
 import { afterEach, describe, expect, it } from "vitest";
-import { applyPlatform, ariaKeyShortcuts, formatShortcut, inShell, isApplePlatform, modKey, modPressed, platformKind, shortcutTitle } from "./platform";
+import { applyPlatform, ariaKeyShortcuts, enterWord, formatShortcut, inShell, isApplePlatform, modKey, modPressed, platformKind, shortcutTitle } from "./platform";
 
 const g = globalThis as any;
 afterEach(() => { delete g.__stubDoc; });
@@ -19,6 +19,12 @@ describe("platformKind", () => {
   });
   it("an iPad that says it is a Mac is told apart by its touch screen", () => {
     expect(platformKind({ platform: "MacIntel", userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", maxTouchPoints: 5 })).toBe("ios");
+  });
+});
+
+describe("enterWord", () => {
+  it("is Return on Apple devices and Enter elsewhere", () => {
+    expect(["mac", "ios", "windows", "linux", "android"].map((p) => enterWord(p as Parameters<typeof enterWord>[0]))).toEqual(["Return", "Return", "Enter", "Enter", "Enter"]);
   });
 });
 

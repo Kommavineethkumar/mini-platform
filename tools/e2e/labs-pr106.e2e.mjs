@@ -310,7 +310,7 @@ try {
       // Words the row's title does not start with: Enter would search for them, so the row wears its count but the footer says "go".
       await typeAddress("ledger");
       assert.deepEqual((await bandNotes.allTextContents()).map((t) => t.replace(/since .*/, "since")), ["2 changes since"]);
-      assert.match(await page.locator(".bb-foot").textContent() ?? "", /↵ go/);
+      assert.match(await page.locator(".bb-foot").textContent() ?? "", /(↵|Enter) go/);
       // The start of its title: Enter opens that row, and the footer says where.
       await typeAddress("tide");
       assert.deepEqual((await bandNotes.allTextContents()).map((t) => t.replace(/since .*/, "since")), ["2 changes since"]);
@@ -355,7 +355,7 @@ try {
       await typeAddress("tide");
       assert.ok(await page.locator(".bb-sug [role=option]").count() >= 1, "the suggestions are open");
       assert.equal(await bandNotes.count(), 0, "no count with the switch off");
-      assert.match(await page.locator(".bb-foot").textContent() ?? "", /↵ go/);
+      assert.match(await page.locator(".bb-foot").textContent() ?? "", /(↵|Enter) go/);
       await snap(page, "labs-pr106-lookagain-off");
       await page.keyboard.press("Escape");
       assert.equal(await reloaded("lookagain"), false, "switch off after reload");
