@@ -44,6 +44,13 @@ export interface KeyActs {
   /** Frame hop (Labs): after a nudge left the selection over another frame, Enter puts it in (or takes it out) and
    * Escape sets the offer aside; true when the key was the hop's. Any other key sets the offer aside and goes on. */
   hopKey?(e: KeyboardEvent): boolean;
+  /** Arrow keys with nothing selected move the view (a step, or further with Shift): the keyboard's pan. */
+  pan?(dir: Dir, far: boolean): void;
+  /** Mod+Shift+arrow makes the one selected shape wider, narrower, taller or shorter by a step. */
+  resize?(dir: Dir): void;
+  /** Enter with a drawing tool picked: puts its shape in the middle of the view, or joins the two selected shapes with
+   * the Connector tool. False when the tool is Select. */
+  place?(): boolean;
   /** The mind map's own keys: true when it took this one. */
   mindKey(e: KeyboardEvent): boolean;
 }
@@ -108,6 +115,7 @@ export function useBoardKeys(host: KeyHost): void {
       if (!onCanvas) return;
       const zk = a.zoom ? zoomKeyFor(e) : null;
       if (zk) { e.preventDefault(); a.zoom!(zk); return; }
+      if (e.key === "Enter" && !mod && !e.altKey && !e.shiftKey && onStage && !roomRef.current?.readOnly && a.place?.()) { e.preventDefault(); return; }
       // A selected mind map node has keys of its own (mindmap.tsx); any other selection keeps the ones below.
       if (a.mindKey(e)) return;
       if (mod && k === "a") { e.preventDefault(); a.setSelection(drawnOrder(store.current.doc, store.current.tree)); return; }
@@ -127,7 +135,9 @@ export function useBoardKeys(host: KeyHost): void {
       if (mod && k === "d" && !e.altKey) { e.preventDefault(); if (writes && selRef.current.length) a.duplicateSelection(); return; }
       const dir = QUICK_DIR[e.key];
       if (e.altKey && !mod && dir && selRef.current.length === 1) { e.preventDefault(); if (writes) a.quickAdd(dir); return; }
+      if (mod && e.shiftKey && !e.altKey && dir && selRef.current.length) { e.preventDefault(); if (writes) a.resize?.(dir); return; }
       if (mod || e.altKey) return;
+      if (dir && onStage && !selRef.current.length && a.pan) { e.preventDefault(); a.pan(dir, e.shiftKey); return; }
       // Enter on one selected sticky or text box types into it, as a double-click does, with the caret after its words.
       if (e.key === "Enter" && !e.shiftKey && onStage && writes && selRef.current.length === 1) {
         const id = selRef.current[0]!, s = store.current.doc.get(id);

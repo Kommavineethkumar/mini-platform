@@ -33,6 +33,8 @@ export function shortcutGroups({ tools, readOnly, comment }: { tools: readonly T
       { label: "Duplicate", keys: ["Mod+D"] },
       { label: "Delete", keys: ["Delete", "Backspace"] },
       { label: "Type in a sticky note or text", keys: ["Enter"] },
+      { label: "Place the picked tool's shape in the middle of the view", keys: ["Enter"] },
+      { label: "Join two selected shapes, with the Connector tool", keys: ["Enter"] },
     ] });
   }
   const selection: KeyRow[] = [
@@ -43,6 +45,7 @@ export function shortcutGroups({ tools, readOnly, comment }: { tools: readonly T
     selection.push(
       { label: "Move a little", keys: [ARROWS] },
       { label: "Move further", keys: [`Shift+${ARROWS}`] },
+      { label: "Make wider, narrower, taller or shorter", keys: [`Mod+Shift+${ARROWS}`] },
       { label: "Add a connected shape", keys: [`Alt+${ARROWS}`] },
       { label: "Bring to front", keys: ["]"] },
       { label: "Send to back", keys: ["["] },
@@ -54,6 +57,7 @@ export function shortcutGroups({ tools, readOnly, comment }: { tools: readonly T
   const view: KeyRow[] = [
     { label: "Command menu", keys: [MENU_SHORTCUT, "/"] },
     { label: "Keyboard shortcuts", keys: [HELP_KEY] },
+    { label: "Move around the board, with nothing selected", keys: [ARROWS] },
     { label: "Drag to move around the board", keys: ["Space"], hold: true },
     { label: "Zoom in", keys: ["Mod+="] },
     { label: "Zoom out", keys: ["Mod+-"] },
