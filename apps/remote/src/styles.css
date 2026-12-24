@@ -571,6 +571,7 @@ textarea { resize: vertical; min-height: 64px; }
 .mt-list li + li .mt-one { border-top: 1px solid var(--line); }
 .mt-one > span:last-child { display: flex; flex-direction: column; min-width: 0; }
 .ms :is(.tb-btn, .btn, .chip) { min-height: 44px; /* style-ok: a thumb's size */ }
+.wc-part { margin: var(--sp-15) 0 0; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); }
 .ci .mini-seg { display: flex; }
 .ci .mini-seg > button { flex: 1; justify-content: center; min-height: 44px; /* style-ok: a thumb's size */ }
 

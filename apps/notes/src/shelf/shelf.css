@@ -11,7 +11,11 @@
 .notes .rail-row .rail-count { flex: none; font-size: var(--fs-meta); font-weight: var(--fw-regular); color: var(--muted); font-variant-numeric: tabular-nums; }
 .notes .rail-row[aria-current="page"] .rail-count { color: var(--ink2); } /* on the selection fill, as the time on the open note's row */
 .notes .rail-wait { display: flex; flex-direction: column; gap: var(--sp-15); padding: 0 var(--sp-2); }
-.notes .rail-foot { margin: auto 0 0; padding: var(--sp-2); font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); }
+.notes .rail-others > summary { padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); font-size: var(--fs-sm); color: var(--muted); cursor: pointer; }
+.notes .rail-others > summary:hover { color: var(--ink); }
+.notes .rail-others > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.notes .rail-others .rail-group { margin-top: var(--sp-2); }
+.notes .rail-foot { margin: var(--sp-2) 0 0; padding: 0 var(--sp-2); font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); }
 .notes .shelf-rail .lock, .notes .shelf-head .lock, .notes .shelf-picker .lock { display: inline-flex; flex: none; color: var(--muted); }
 
 /* Where there is no room for the rail: one button above the list. */

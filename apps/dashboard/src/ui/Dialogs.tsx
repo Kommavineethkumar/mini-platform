@@ -67,7 +67,7 @@ export function ResetDialog() {
   );
 }
 
-/** Layout presets: switch the whole dashboard, or keep it and add the Today briefing and the Bot fleet. */
+/** Layout presets: switch the whole dashboard, or keep it and add the Today briefing and Bots. */
 export function PresetsDialog() {
   const store = useStore();
   const close = () => (modal.value = null);
@@ -85,7 +85,7 @@ export function PresetsDialog() {
       </ul>
       <div class="preset-add">
         <p class="muted">Or keep your dashboard as it is and add the briefing cards to it.</p>
-        <Button icon="plus" onClick={() => { store.addCommandCenter(); close(); }}>Add Today and Bot fleet</Button>
+        <Button icon="plus" onClick={() => { store.addCommandCenter(); close(); }}>Add Today and Bots</Button>
       </div>
     </Dialog>
   );

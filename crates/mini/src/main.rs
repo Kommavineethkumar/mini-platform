@@ -790,6 +790,9 @@ impl Client {
             }
             _ => {
                 let mut r = self.agent.post(&url).header("Authorization", &auth).header("Content-Type", "application/json");
+                if std::env::var_os("MINI_RUN_BY_AGENT").is_some() {
+                    r = r.header("x-mini-run-by-agent", "1");
+                }
                 if let Some(a) = &self.as_agent {
                     r = r.header("x-mini-as-agent", a);
                 }

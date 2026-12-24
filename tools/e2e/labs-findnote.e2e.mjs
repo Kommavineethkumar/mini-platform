@@ -51,7 +51,7 @@ try {
     await frame.click("textarea.body");
     await page.keyboard.press("Control+f");
     await frame.click('.editor-actions button[aria-label="More"]');
-    await frame.waitForSelector('[role=menuitem]:has-text("Copy as Markdown")');
+    await frame.waitForSelector('[role=menuitem]:has-text("Copy with formatting")');
     assert.equal(await frame.locator('.find-bar, .find-layer, [role=menuitem]:has-text("Find in this note")').count(), 0);
     await page.close();
   });

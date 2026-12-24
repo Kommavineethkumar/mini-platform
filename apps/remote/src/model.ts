@@ -1,6 +1,7 @@
 // Pure logic shared by the Remote UI and its worker: which app the Touch Bar follows, how an app's actions are laid
 // out, the forms generated from action schemas, pins, and the status line / widget the worker returns.
 // No SDK imports here: the worker bundle must stay dependency-free.
+import { readAbout, type ReminderAbout } from "@mini/types/reminderAbout";
 import { readDays, readRepeats, repeatSaid, type Repeats } from "@mini/types/reminderDays";
 import {
   REMOTE_APP_ID,
@@ -20,6 +21,7 @@ import { takePadDigest } from "./phonepad";
 import { takeStatusDigest } from "./mystatus";
 import { takeCheckinDigest } from "./checkinpad";
 import { takeMatesDigest } from "./mates";
+import { takeChangesDigest } from "./changes";
 import { takeTeamDigest } from "./teamcard";
 
 export const AGENT_APP_ID = "dev.mini.agent";
@@ -76,18 +78,22 @@ export function timerInput(minutes: number, name: string, now = Date.now()): { t
 
 export const REMINDER_LIST = "platform.reminder.list.v1", REMINDER_REMOVE = "platform.reminder.remove.v1";
 /** A reminder kept on the computer. `repeat`: the computer's words for how it repeats, null for one that comes once. */
-export interface PhoneReminder { id: string; text: string; repeat: string | null; at: number | null; every?: string; daily?: string; days?: number[]; repeats?: Repeats; day?: number; timeZone?: string }
+export interface PhoneReminder { id: string; text: string; repeat: string | null; at: number | null; every?: string; daily?: string; days?: number[]; repeats?: Repeats; day?: number; timeZone?: string; about?: ReminderAbout }
 /** The answer of `platform.reminder.list.v1`, soonest first. */
 export function readReminders(out: unknown): PhoneReminder[] {
   const list = isObj(out) && Array.isArray(out.reminders) ? out.reminders : [];
   return list.flatMap((r: unknown) => (isObj(r) && typeof r.id === "string" && r.id && typeof r.text === "string"
     ? [{ id: r.id, text: r.text, repeat: r.when === "Once" ? null : typeof r.when === "string" && r.when ? r.when : "Repeats", at: typeof r.nextAt === "number" ? r.nextAt : null,
       ...(typeof r.every === "string" ? { every: r.every } : {}), ...(typeof r.daily === "string" ? { daily: r.daily, ...(readDays(r.days) ? { days: readDays(r.days) } : {}) } : {}),
-      ...(readRepeats(r.repeats) ? { repeats: readRepeats(r.repeats), ...(typeof r.day === "number" ? { day: r.day } : {}), ...(typeof r.timeZone === "string" ? { timeZone: r.timeZone } : {}) } : {}) }] : []))
+      ...(readRepeats(r.repeats) ? { repeats: readRepeats(r.repeats), ...(typeof r.day === "number" ? { day: r.day } : {}), ...(typeof r.timeZone === "string" ? { timeZone: r.timeZone } : {}) } : {}), ...(readAbout(r.about) ? { about: readAbout(r.about) } : {}) }] : []))
     .sort((a, b) => (a.at ?? Number.POSITIVE_INFINITY) - (b.at ?? Number.POSITIVE_INFINITY));
 }
 /** What sets a reminder again as it was, or null when it cannot be. A daily one keeps the zone it was set in, wherever the phone is. */
 export function putBackInput(r: PhoneReminder): Record<string, unknown> | null {
+  const input = whenInput(r);
+  return input && r.about ? { ...input, about: r.about } : input;
+}
+function whenInput(r: PhoneReminder): Record<string, unknown> | null {
   if (!r.repeat) return r.at === null ? null : { id: r.id, text: r.text, at: new Date(r.at).toISOString() };
   if (r.every) return { id: r.id, text: r.text, every: r.every };
   if (r.repeats) return r.at === null ? null : { id: r.id, text: r.text, at: new Date(r.at).toISOString(), repeats: r.repeats, ...(r.day ? { day: r.day } : {}), ...(r.timeZone ? { timeZone: r.timeZone } : {}) };
@@ -173,9 +179,10 @@ export function normalizeSnapshot(v: unknown): RemoteSnapshot {
   const mystatus = takeStatusDigest(team.rest);
   const mates = takeMatesDigest(mystatus.rest);
   const checkin = takeCheckinDigest(mates.rest);
-  const held = takeToPhone(checkin.rest);
+  const changes = takeChangesDigest(checkin.rest);
+  const held = takeToPhone(changes.rest);
   const day = takeTodayDigest(held.rest);
-  const status = { rest: day.rest, today: day.digest, tophone: held.digest, digest: hand.digest, sayland: said.digest, runcard: cards.digest, phonepad: pad.digest, team: team.digest, mystatus: mystatus.digest, mates: mates.digest, checkin: checkin.digest };
+  const status = { rest: day.rest, today: day.digest, tophone: held.digest, digest: hand.digest, sayland: said.digest, runcard: cards.digest, phonepad: pad.digest, team: team.digest, mystatus: mystatus.digest, mates: mates.digest, checkin: checkin.digest, changes: changes.digest };
   const relayRaw = isObj(s.relayShell) ? s.relayShell : null;
   const relayShell = relayRaw && typeof relayRaw.relaySession === "string" && relayRaw.relaySession
     ? {
@@ -214,7 +221,7 @@ export function normalizeSnapshot(v: unknown): RemoteSnapshot {
     tophone: status.tophone,
     today: status.today,
     phonepad: status.phonepad,
-    team: status.team, mystatus: status.mystatus, mates: status.mates, checkin: status.checkin,
+    team: status.team, mystatus: status.mystatus, mates: status.mates, checkin: status.checkin, changes: status.changes,
   };
 }
 

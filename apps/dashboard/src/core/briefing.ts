@@ -111,7 +111,7 @@ function runsLine(runs: BriefingRun[] | null, error?: string): BriefSection {
 }
 
 function botsLine(s: AppSource): BriefSection {
-  const base: Base = { id: "bots", label: "Bot fleet", icon: "cpu", open: { app: AGENT_APP, view: "main" } };
+  const base: Base = { id: "bots", label: "Bots", icon: "cpu", open: { app: AGENT_APP, view: "main" } };
   const off = unavailable(base, "Agent", s); if (off) return off;
   const all = listOf(s.data);
   if (!all.length) return line(base, "idle", s.data?.empty?.text ?? "No bots yet", "No bots");

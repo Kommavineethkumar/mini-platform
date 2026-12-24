@@ -343,11 +343,11 @@ try {
     assert.ok((await labels(frame)).length > min.length);
   });
 
-  await check("Add Today and Bot fleet adds the briefing cards to the current arrangement", async () => {
+  await check("Add Today and Bots adds the briefing cards to the current arrangement", async () => {
     const before = await labels(frame);
     await frame.getByRole("button", { name: "Layouts", exact: true }).click();
     const d = dialog(frame, "Choose a layout");
-    await d.getByRole("button", { name: "Add Today and Bot fleet" }).click();
+    await d.getByRole("button", { name: "Add Today and Bots" }).click();
     await d.waitFor({ state: "detached" });
     const after = await labels(frame);
     assert.ok(after.length > before.length, `nothing added: ${after}`);

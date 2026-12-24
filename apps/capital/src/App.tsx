@@ -121,7 +121,9 @@ export function App() {
     for (const undo of [...undos].reverse()) {
       try {
         if (workspace.current !== mini.context?.workspace) throw new Error(WORKSPACE_CHANGED);
-        const done = await mini.call<{ deleted?: boolean; restored?: boolean } | undefined>(undo.action, undo.input);
+        const done = await mini.call<{ deleted?: boolean; restored?: boolean; message?: string } | undefined>(undo.action, undo.input);
+        // An import that is taken back says itself what went and what stayed.
+        if (undos.length === 1 && done?.message) { await refresh(); setUndoable({ at: Date.now(), text: done.message, undos: [] }); return; }
         if (done?.deleted !== false && done?.restored !== false) back++;
       } catch (e) { failed = e; }
     }
@@ -233,7 +235,7 @@ export function App() {
     {tab === "7-day patterns" && weekly && <PatternsView quiet={settingHours} weekly={want && namesFrequent(weekly.recommendation) ? { ...weekly, recommendation: "" } : weekly} sentences={sentences} hours={hours} onToday={toToday} />}
     {tab === "Backlog" && <BacklogView dryMark={dryMark} showRow={shownRow?.list === "Backlog" ? shownRow : null} backlog={backlog} act={act} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} expectedOutput={expectedOutput} setExpected={setExpected} setIntention={setIntention} setTab={setTab} setPromotion={setPromotion} />}
     {tab === "Agent queue" && <AgentQueueView dryMark={dryMark} showRow={shownRow?.list === "Agent queue" ? shownRow : null} tasks={tasks} act={act} onError={setError} />}
-    {tab === "History & backup" && <BackupView onToday={toToday} hours={hours} call={call} act={act} setError={setError} />}
+    {tab === "History & backup" && <BackupView onToday={toToday} hours={hours} call={call} actAll={actAll} onTookBack={async words => { await refresh(); setUndoable({ at: Date.now(), text: words, undos: [] }); }} setError={setError} />}
     </div>
     {dryRun && <BarDryRunView drawn={dryRun} tab={tab} />}
     {undoable && <ToastStack label="Last change" center items={[{ id: `undo-${undoable.at}`, icon: "check", text: undoable.text, duration: 8000,

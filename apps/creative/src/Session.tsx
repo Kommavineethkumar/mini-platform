@@ -1743,6 +1743,7 @@ function TimerLast({ timer, onSaid }: { timer: { startedAt: number; endsAt: numb
 }
 
 const START_ADDS = "Starting adds a timer, raised hands and reactions.";
+const START_ALONE = "Starting keeps the time and adds a timer.";
 
 // Memo: it follows the live session on its own, so a vote or a lane change on the board does not draw it again.
 const LiveHeader = memo(function LiveHeader({ live, opening, onPeople, onStart, onSaid, next, readonly = false, cards = false, alone = false, lobby = null, onScreen = null, waits = false, onLine }: {
@@ -1804,7 +1805,7 @@ const LiveHeader = memo(function LiveHeader({ live, opening, onPeople, onStart, 
               {/* Someone sent a link before the start learns who starts it, and what they can do meanwhile. */}
               {!snap.canStart ? (readonly || line ? "The host starts it." : "The host starts it. You can add cards while you wait.")
                 : snap.phase === "ended" ? `${snap.state?.endedAt ? `It ran ${liveSpan(snap.state.endedAt - snap.state.startedAt)}. ` : ""}The cards and the recap stay here.`
-                : alone ? "Starting keeps the time and adds a timer." : START_ADDS}
+                : alone ? START_ALONE : START_ADDS}
             </span>}
           </div>
           {/* Once it has ended, What next leads on; starting again is there, and quieter. */}
@@ -1812,7 +1813,7 @@ const LiveHeader = memo(function LiveHeader({ live, opening, onPeople, onStart, 
             const idleLabel = snap.phase === "ended" ? "Start again" : "Start session";
             const label = starting ? "Starting…" : idleLabel;
             return (
-              <Button size={line ? "sm" : undefined} title={line ? START_ADDS : undefined} kind={line || (snap.phase === "ended" && next) ? undefined : "primary"} class="start-now" busy={starting} disabled={starting} onClick={begin}>
+              <Button size={line ? "sm" : undefined} title={line ? (alone ? START_ALONE : START_ADDS) : undefined} kind={line || (snap.phase === "ended" && next) ? undefined : "primary"} class="start-now" busy={starting} disabled={starting} onClick={begin}>
                 <span class="start-go-icon" aria-hidden="true">{starting ? <Spinner size={14} color="currentColor" /> : <Icon name="play" size={14} />}</span>
                 <span class="start-go-words" data-alt={starting ? idleLabel : "Starting…"}>
                   <span key={label} class={swapped.current ? "swap" : undefined}>{label}</span>

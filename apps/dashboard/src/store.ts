@@ -590,7 +590,7 @@ export class Store {
     this.replaceDoc(doc);
     this.did(missing.length ? `Switched to ${preset.title}. Left out, because the app is not installed: ${missing.join(", ")}.` : `Switched to ${preset.title}.`);
   }
-  /** Add the Today briefing and the Bot fleet to this dashboard, keeping everything already on it. */
+  /** Add the Today briefing and Bots to this dashboard, keeping everything already on it. */
   addCommandCenter(): void {
     const d = this.doc.value; if (!d) return;
     if (this.fixed.value) { this.say("Your organization sets this dashboard, so it can't be changed here.", "info"); return; }
@@ -599,7 +599,7 @@ export class Store {
     if (r.doc !== d) this.edit(() => r.doc, { said: `${r.added.join(" and ")} taken off again.` });
     const absent = r.missing.length ? ` ${r.missing.join(", ")} was left out: Agent is not installed.` : "";
     if (r.added.length) this.did(`Added ${r.added.join(" and ")}.${absent}`);
-    else this.say(`Today${r.missing.length ? "" : " and Bot fleet"} ${r.missing.length ? "is" : "are"} already on your dashboard.${absent}`, "info");
+    else this.say(`Today${r.missing.length ? "" : " and Bots"} ${r.missing.length ? "is" : "are"} already on your dashboard.${absent}`, "info");
   }
   resetToDefault(): void {
     if (this.fixed.value) return;

@@ -1,6 +1,6 @@
 /* Accessibility that previews (settings.html#access): the sample of the real UI and the preview bar under the rows. */
 .a11y { display: flex; flex-direction: column; }
-.a11y-sample { margin: var(--sp-3) 0 var(--sp-2); padding: var(--sp-3) var(--sp-4); border: var(--bw) solid var(--hair2); border-radius: var(--r-lg); background: var(--ground); display: flex; flex-direction: column; gap: var(--sp-2); }
+.a11y-sample { margin: var(--sp-3) 0 var(--sp-2); padding: var(--sp-3) var(--sp-4); border: var(--bw) solid var(--hair); border-radius: var(--r-lg); background: var(--ground); display: flex; flex-direction: column; gap: var(--sp-2); }
 .a11y-sample-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); }
 .a11y-sample-app { font-size: var(--fs-sm); font-weight: var(--fw-regular); color: var(--muted); }
 .a11y-sample-muted { margin: 0; font-size: var(--fs-sm); color: var(--muted); }

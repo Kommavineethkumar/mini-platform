@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Empty, ErrorNote, Radio, Select, Skeleton, TextArea, ago } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
 import { WORDS_MAX, cleanWords, doneWord, freeTasks, helloSaid, mayTake, pressWord, tasksOf } from "../state/firstDay";
+import { aboutOf, lookAbout } from "../state/aboutStore";
 import { countDone, doneWords } from "../state/firstSteps";
 import { readSteps, type Steps } from "../state/firstStepsStore";
 import { closeHelp, giveFirstDay, helpSheet, joined, readFirstDay, settled, undoFirstDay, type FirstDay } from "../state/firstDayStore";
@@ -35,7 +36,8 @@ function Help({ scope, to }: { scope: CollabScope; to: string }) {
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   useEffect(() => {
     setFailed(false);
-    Promise.all([readFirstDay(scope), readSteps(scope)]).then(([day, steps]) => { if (live.current) setRead({ day, steps, now: Date.now() }); }, () => { if (live.current) setFailed(true); });
+    // The usual hours people wrote are read with it, so the times do not change under the pointer.
+    Promise.all([readFirstDay(scope), readSteps(scope), lookAbout()]).then(([day, steps]) => { if (live.current) setRead({ day, steps, now: Date.now() }); }, () => { if (live.current) setFailed(true); });
   }, [turn]);
 
   // While it was reading, Cancel was the only thing to stand on: the keyboard goes on to the first question.
@@ -48,7 +50,8 @@ function Help({ scope, to }: { scope: CollabScope; to: string }) {
   const them = others.find((m) => m.userId === who) ?? (others.length === 1 ? others[0] : null);
   const news = joined.value?.scope.key === scope.key ? joined.value.who.length : 0;
   const tasks = useMemo(() => (read ? freeTasks(read.day.board) : { shown: [], more: 0 }), [read]);
-  const times = useMemo(() => (read && them && meets ? helloTimes({ events: read.day.events, busy: read.day.busy, me: { id: me, name: scope.self?.name || "A teammate" }, them: { id: them.userId, name: them.name }, now: read.now }) : null), [read, them?.userId, meets]);
+  const myHours = aboutOf(me)?.hours, theirHours = them ? aboutOf(them.userId)?.hours : undefined;
+  const times = useMemo(() => (read && them && meets ? helloTimes({ events: read.day.events, busy: read.day.busy, me: { id: me, name: scope.self?.name || "A teammate", hours: myHours }, them: { id: them.userId, name: them.name, hours: theirHours }, now: read.now }) : null), [read, them?.userId, meets, myHours, theirHours]);
   const has = read && them ? tasksOf(read.day.board, them.userId) : [], taking = !!them && board && mayTake(them);
   const said = read && them ? read.day.hellos.filter((h) => h.to === them.userId).sort((a, b) => b.at - a.at).slice(0, 3) : [];
   const list = read?.steps.list?.steps ?? [], begun = read?.steps.progress.find((p) => p.who.id === them?.userId), n = countDone(list, begun?.done ?? []);
@@ -109,7 +112,7 @@ function Help({ scope, to }: { scope: CollabScope; to: string }) {
               <legend class="lbl">A hello, 30 minutes with you</legend>
               {times.slots.length ? <>
                 <div class="first-day-times">
-                  {times.slots.map((s) => <Radio key={s.start} name="first-day-time" checked={s.start === slot?.start} onChange={() => setStart(s.start)} label={s.label} disabled={busy} />)}
+                  {times.slots.map((s) => <Radio key={s.start} name="first-day-time" checked={s.start === slot?.start} onChange={() => setStart(s.start)} label={s.label} sub={s.theirs} disabled={busy} />)}
                   <Radio name="first-day-time" checked={!slot} onChange={() => setStart(null)} label="No meeting" disabled={busy} />
                 </div>
                 <p>{times.goes}</p>

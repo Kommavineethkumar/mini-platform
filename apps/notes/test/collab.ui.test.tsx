@@ -888,7 +888,7 @@ describe("A note's kind in a team workspace", () => {
   const menuItem = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="Change kind"] [role="menuitem"]')].find((m) => m.textContent === name);
   const pick = async (name: string) => { await click(kindButton()); await click(menuItem(name)); };
   /** A plain note's kind is changed from the toolbar's More menu. */
-  const pickFromMore = async (name: string) => { await click(more()); await click(moreRow("Change kind…")); await click(menuItem(name)); };
+  const pickFromMore = async (name: string) => { await click(more()); await click(moreRow("More…")); await click(moreRow("Change kind…")); await click(menuItem(name)); };
 
   it("changes a shared note's kind for everyone, and a plain note keeps no `kind` key", async () => {
     const asha = await teammate();
@@ -911,6 +911,7 @@ describe("A note's kind in a team workspace", () => {
     // a plain note can be given a kind here too
     await click([...host.querySelectorAll(".item")].find((r) => r.querySelector(".title")?.textContent === "Plain"));
     await click(more());
+    await click(moreRow("More…"));
     expect(must(moreRow("Change kind…")).disabled).toBe(false);
     await click(more());
     await pickFromMore("Recipe");
@@ -1266,6 +1267,39 @@ describe("How your notes connect (labs)", () => {
     expect(mocks.api.update).not.toHaveBeenCalled(); expect(mocks.api.list).not.toHaveBeenCalled();
   });
 
+  /** The card with the note a link of the open note leads to. */
+  const look = async (words: string) => {
+    await click([...host.querySelectorAll(".item")].find((i) => i.textContent?.includes("Plan")));
+    await click([...host.querySelectorAll(".editor button")].find((b) => b.textContent === "Preview"));
+    await until(() => host.querySelector(".preview .md-wiki"));
+    const link = [...host.querySelectorAll<HTMLElement>(".preview .md-wiki")].find((b) => b.textContent === words);
+    if (!link) throw new Error("no link");
+    link.getBoundingClientRect = () => ({ left: 100, top: 100, right: 180, bottom: 120, width: 80, height: 20, x: 100, y: 100, toJSON() {} }) as DOMRect;
+    await until(() => { link.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true })); return document.querySelector(".link-peek"); });
+    return document.querySelector(".link-peek") as HTMLElement;
+  };
+
+  it("a linked note in the card: a member ticks its to-do in the shared note", async () => {
+    const asha = await teammate();
+    await asha.batch([{ op: "set", id: "n_a", value: note("n_a", "Plan\nSee the [[Budget]].") }, { op: "set", id: "n_b", value: note("n_b", "Budget\n- [ ] Ask Maya") }]);
+    await mount(teamScope("member"));
+    const card = await look("Budget");
+    await click(card.querySelector("input[type=checkbox]"));
+    await until(() => asha.get("n_b")?.value.text === "Budget\n- [x] Ask Maya");
+    expect(mocks.api.update).not.toHaveBeenCalled();
+  });
+
+  it("a viewer reads a linked note in the card, and can neither tick nor create", async () => {
+    const asha = await teammate();
+    await asha.batch([{ op: "set", id: "n_a", value: note("n_a", "Plan\nSee the [[Budget]] and [[Coach]].") }, { op: "set", id: "n_b", value: note("n_b", "Budget\n- [ ] Ask Maya") }]);
+    await mount(teamScope("viewer"));
+    const card = await look("Budget");
+    expect(card.textContent).toContain("Ask Maya"); expect(card.querySelector<HTMLInputElement>("input[type=checkbox]")?.disabled).toBe(true);
+    await click(card.querySelector('[aria-label="Close"]'));
+    const none = await look("Coach");
+    expect(none.textContent).toContain("No note has this title yet."); expect(none.textContent).not.toContain("Create it");
+  });
+
   it("a viewer sees how the notes connect, with no count and no fix", async () => {
     const asha = await teammate();
     await asha.batch([{ op: "set", id: "n_a", value: note("n_a", "Plan\nSee the [[Budgte]].") }, { op: "set", id: "n_b", value: note("n_b", "Budget") }]);
@@ -1497,7 +1531,8 @@ describe("Personal isolation", () => {
     expect(c.rooms).toEqual([]);
     expect(mocks.api.list).toHaveBeenCalled();
     expect(titles()).toEqual(["Only mine"]);
-    expect(host.querySelector(".collab-pill")?.textContent).toContain("Personal");
+    // Alone, the bar that would only say "Personal" is not drawn.
+    expect(host.querySelector(".collab-pill")).toBeNull();
     expect(host.querySelector(".presence-stack")).toBeNull();
     expect(host.querySelector('[role="note"]')).toBeNull();
     await asha.update("n_b", note("n_b", "More team", false, 5));
@@ -1743,14 +1778,14 @@ describe("Add to a task… from a team note", () => {
     await click(byText("Switch to my personal copy"));
     await click(host.querySelector(".item"));
     await click(more());
-    expect(moreRow("Copy as Markdown")).toBeTruthy();
+    expect(moreRow("Copy with formatting")).toBeTruthy();
     expect(moreRow(ADD)).toBeUndefined();
-    await click(moreRow("Copy as Markdown"));
+    await click(moreRow("Copy with formatting"));
     await click(host.querySelector(".collab-pill"));
     await click(byText("Back to team"));
     await click(byLabel("New note"));
     await click(more());
-    expect(moreRow("Copy as Markdown")).toBeTruthy();
+    expect(moreRow("Copy with formatting")).toBeTruthy();
     expect(moreRow(ADD)).toBeUndefined();
   });
 

@@ -209,11 +209,11 @@ it("is one slim line with the same button once the session holds cards, and has 
   expect(section()?.querySelector(":scope > div")?.textContent).toBe("This session has not started.");
   const start = section()?.querySelector<HTMLButtonElement>("button.start-now");
   expect(start?.textContent).toBe("Start session");
-  expect(start?.title).toBe("Starting adds a timer, raised hands and reactions.");
+  expect(start?.title).toBe("Starting keeps the time and adds a timer.");
   await act(() => render(null, root));
   await open({ session: "x1", title: "Offsite ideas", kind: "brainstorm" });
   expect(section()?.classList.contains("slim")).toBe(false);
-  expect(section()?.textContent).toContain("Starting adds a timer, raised hands and reactions.");
+  expect(section()?.textContent).toContain("Starting keeps the time and adds a timer.");
 });
 
 it("waits to become slim until nobody is typing, so the field does not move under the first card", async () => {
