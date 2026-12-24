@@ -15,11 +15,14 @@ import type { AppHeader } from "./app/format";
 import { MAX_SOURCE_BYTES, reviveHeader, snapshotSha } from "./app/history";
 import { sanitize } from "./app/sanitize";
 import { readIcon } from "./draw/iconArt";
+import { type RuleValue, readRule, type TeamRules, teamRules } from "./teamRules";
 import { type AskValue, type MakeValue, readAskEntry, type TeamAsks, teamAsks, type WantValue } from "./teamAsks";
 import { readBase, type TeamBase } from "./teamBase";
+import { type HandValue, readHandEntry, type TakeValue, type TeamHands, teamHands } from "./teamHand";
 import { type PickValue, readPick, type TeamPicks, type TeamVersion, teamPicks } from "./teamPicks";
 import { dropTry, openTeamTry, type TeamTry } from "./teamTry";
-import { isRecord, line, newId, ownerOf, words } from "./teamText";
+import { readWork, type TeamWork, type TeamWorks, teamWorks, type WorkValue } from "./teamWork";
+import { isRecord, line, newId, ownerOf, readPart, type TeamPart, words } from "./teamText";
 
 export const APPS_ROOM = "team-apps";
 /** The most that a comment and a question to the team may say, in characters. */
@@ -61,7 +64,7 @@ export interface TeamApp {
   waiting?: true;
 }
 /** The part of the app that a comment is about: its words ("Button: Add habit") and its place in the page. */
-export interface TeamPart { label: string; path: string }
+export type { TeamPart };
 export interface TeamComment {
   id: string;
   app: string;
@@ -75,10 +78,14 @@ export interface TeamComment {
   part?: TeamPart;
   /** The comment that this one answers. */
   to?: string;
+  /** Said about the app that this one carries on from, by whoever made that: the version is one of theirs. */
+  from?: string;
   /** The maker has dealt with it. */
   done: boolean;
   /** The version that it was done in, when the maker said so. */
   doneIn?: number;
+  /** The teammate who does what it asks for, while it is open (core/teamWork.ts). */
+  work?: TeamWork;
   waiting?: true;
 }
 /** Whether a teammate thinks that a version is good as it is. Each person has one answer for each app: a new one takes its place. */
@@ -88,7 +95,7 @@ export interface TeamPage { header: AppHeader; html: string }
 /** An app on its way to the team. */
 export interface Showing { projectId: string; name: string; about: string; number: number; mark?: AppMark; question?: string; changed?: string; of?: TeamBase; page: TeamPage; other?: { number: number; page: TeamPage } }
 
-export interface TeamApps extends TeamAsks, TeamPicks {
+export interface TeamApps extends TeamAsks, TeamPicks, TeamHands, TeamRules, TeamWorks {
   /** The workspace or project, by its name. */
   name: string;
   canWrite(): boolean;
@@ -103,7 +110,7 @@ export interface TeamApps extends TeamAsks, TeamPicks {
   takeBack(key: string): Promise<void>;
   /** The page of an app, or of the other one of the two versions that the team was asked about. */
   page(app: Pick<TeamApp, "key">, other?: boolean): Promise<TeamPage>;
-  /** What was said about one app, oldest first. */
+  /** What was said about one app, oldest first; for one that carries on from another, also what was still open there. */
   comments(key: string): TeamComment[];
   say(app: Pick<TeamApp, "key" | "number" | "version">, text: string, part?: TeamPart): Promise<void>;
   /** Answer a comment on an app. An answer to an answer stands under the same comment. */
@@ -119,6 +126,8 @@ export interface TeamApps extends TeamAsks, TeamPicks {
   suggested(key: string): TeamApp[];
   /** The maker has put a suggested version into their app, as version `number`. */
   setUsed(suggestion: Pick<TeamApp, "key" | "version">, number: number, both?: boolean): Promise<void>;
+  /** The maker went back to before that version: it is there to try and use again. */
+  dropUsed(suggestion: Pick<TeamApp, "key" | "of">): Promise<void>;
   /** What people who try an app together add to it (teamTry.ts). */
   together(key: string): Promise<TeamTry>;
   onChange(f: () => void): () => void;
@@ -131,7 +140,7 @@ interface CommentValue { v: 1; app: string; text: string; by: string; number: nu
 interface DoneValue { v: 1; app: string; number?: number }
 interface AnswerValue { v: 1; app: string; good: boolean; by: string; number: number; version: string }
 interface UsedValue { v: 1; app: string; number: number; version: string; both?: true }
-type Value = CardValue | CommentValue | DoneValue | AnswerValue | UsedValue | AskValue | WantValue | MakeValue | PickValue;
+type Value = CardValue | CommentValue | DoneValue | AnswerValue | UsedValue | AskValue | WantValue | MakeValue | PickValue | HandValue | TakeValue | WorkValue;
 interface Piece { v: 1; t: string }
 
 const SHA = /^[0-9a-f]{64}$/;
@@ -165,11 +174,6 @@ function readMark(raw: unknown): AppMark | undefined {
   const mark = reviveMark(raw), drawn = mark && isRecord(raw) && raw.drawn !== undefined ? readIcon(raw.drawn) : undefined;
   return mark && { ...mark, ...(drawn?.ok ? { drawn: drawn.art } : {}) };
 }
-function readPart(raw: unknown): TeamPart | undefined {
-  if (!isRecord(raw) || typeof raw.path !== "string" || !raw.path || raw.path.length > 600) return undefined;
-  const label = line(raw.label, 80);
-  return label ? { label, path: raw.path } : undefined;
-}
 function readComment(raw: unknown): CommentValue | undefined {
   if (!isRecord(raw) || raw.v !== 1 || typeof raw.app !== "string" || typeof raw.version !== "string" || !SHA.test(raw.version)) return undefined;
   const text = words(raw.text, MAX_COMMENT), part = readPart(raw.part), to = typeof raw.to === "string" && COMMENT_ID.test(raw.to) ? raw.to : undefined;
@@ -182,7 +186,7 @@ const readAnswer = (raw: unknown): AnswerValue | undefined =>
 const readUsed = (raw: unknown): UsedValue | undefined =>
   isRecord(raw) && raw.v === 1 && typeof raw.app === "string" && typeof raw.version === "string" && SHA.test(raw.version) ? { v: 1, app: raw.app, number: readNumber(raw.number), version: raw.version, ...(raw.both === true ? { both: true as const } : {}) } : undefined;
 const readAny = (id: string, raw: unknown): Value | undefined =>
-  id.startsWith("app~") ? readCard(raw) : id.startsWith("say~") ? readComment(raw) : id.startsWith("done~") ? readDone(raw) : id.startsWith("answer~") ? readAnswer(raw) : id.startsWith("used~") ? readUsed(raw) : id.startsWith("pick~") ? readPick(raw) : readAskEntry(id, raw);
+  id.startsWith("app~") ? readCard(raw) : id.startsWith("say~") ? readComment(raw) : id.startsWith("done~") ? readDone(raw) : id.startsWith("answer~") ? readAnswer(raw) : id.startsWith("used~") ? readUsed(raw) : id.startsWith("hand~") || id.startsWith("take~") ? readHandEntry(id, raw) : id.startsWith("pick~") ? readPick(raw) : id.startsWith("rule~") ? readRule(raw) : id.startsWith("work~") ? readWork(raw) : readAskEntry(id, raw);
 
 /** The page as it travels, in pieces small enough for one entry each. No piece ends in the middle of a character: a half one cannot be stored. */
 export function pagePieces(page: TeamPage): string[] {
@@ -253,9 +257,38 @@ export async function openTeamApps(collab: Collab): Promise<TeamApps | null> {
     }];
   }).sort((a, b) => b.at - a.at || a.name.localeCompare(b.name));
 
+  /** What was said about one app itself, as its maker has ticked it off. */
+  const commentsOf = (key: string): TeamComment[] => {
+    const maker = ownerOf(key);
+    return room.entries().flatMap((e): TeamComment[] => {
+      const c = e.id.startsWith("say~") ? own(e, readComment) : undefined;
+      if (!c || c.app !== key) return [];
+      return [{
+        id: e.id, app: key, text: c.text, by: e.by === me ? "You" : c.by || "A teammate", mine: e.by === me, at: e.at, number: c.number, version: c.version,
+        ...(c.part ? { part: c.part } : {}), ...(c.to ? { to: c.to } : {}), ...ticked(e.id, key, maker), ...(e.pending ? { waiting: true as const } : {}),
+      }];
+    });
+  };
+  const ticked = (id: string, key: string, maker: string): Pick<TeamComment, "done" | "doneIn"> => {
+    const tick = room.get(doneId(id, key)), done = tick?.by === maker ? readDone(tick.value) : undefined;
+    return { done: Boolean(done), ...(done?.number ? { doneIn: done.number } : {}) };
+  };
+  /** With what was open about the apps that this one carries on from, which its maker now ticks off. Two apps can't carry on from each other: a loop ends. */
+  const allComments = (key: string, been: readonly string[] = []): TeamComment[] => {
+    const before = hands.handedFrom(key);
+    if (!before || been.includes(before.key)) return commentsOf(key);
+    const old = allComments(before.key, [...been, key]), open = new Set(old.filter((c) => !c.to && !c.done).map((c) => c.id));
+    const kept = old.filter((c) => open.has(c.to ?? c.id)).map((c) => ({ ...c, app: key, from: c.from ?? before.by, ...ticked(c.id, key, ownerOf(key)) }));
+    return [...kept, ...commentsOf(key)];
+  };
+  const hands = teamHands({ room, me, called, keyOf, list, run }), works = teamWorks({ room, me, called, list, run });
+
   return {
+    ...hands,
+    ...works,
     ...teamAsks({ room, me, called, keyOf, list, run }),
     ...teamPicks({ room, me, called, list, run }),
+    ...teamRules({ room, me, called, run }),
     name: scope.label.project || scope.label.workspace,
     canWrite: () => room.capabilities.canWrite && room.status !== "closed" && room.status !== "access-removed",
     ready: () => room.status !== "loading",
@@ -319,23 +352,15 @@ export async function openTeamApps(collab: Collab): Promise<TeamApps | null> {
       } finally { page.close(); }
       throw new Error(room.status === "offline" ? "You're offline, and this app isn't on this device yet." : "This app didn't arrive whole. Try again in a moment.");
     },
-    comments(key) {
-      const maker = ownerOf(key);
-      return room.entries().flatMap((e): TeamComment[] => {
-        const c = e.id.startsWith("say~") ? own(e, readComment) : undefined;
-        if (!c || c.app !== key) return [];
-        const tick = room.get(doneId(e.id, key)), done = tick?.by === maker ? readDone(tick.value) : undefined;
-        return [{
-          id: e.id, app: key, text: c.text, by: e.by === me ? "You" : c.by || "A teammate", mine: e.by === me, at: e.at, number: c.number, version: c.version,
-          ...(c.part ? { part: c.part } : {}), ...(c.to ? { to: c.to } : {}), done: Boolean(done), ...(done?.number ? { doneIn: done.number } : {}), ...(e.pending ? { waiting: true as const } : {}),
-        }];
-      }).sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
-    },
+    comments: (key) => allComments(key).map((c) => { const work = c.to || c.done ? undefined : works.workOn(c.id); return work ? { ...c, work } : c; }).sort((a, b) => a.at - b.at || a.id.localeCompare(b.id)),
     say: (app, text, part) => write(app, text, part ? { part: { label: line(part.label, 80), path: part.path } } : {}),
     reply: (app, to, text) => write(app, text, { to: to.to ?? to.id }),
     async unsay(id) { if (id.startsWith("say~") && ownerOf(id) === me) await run(() => room.remove(id)); },
     async setDone(id, done, number) {
-      const app = own(room.get(id), readComment)?.app;
+      const said = own(room.get(id), readComment)?.app;
+      // One's own app, or the one of one's own that carries on from it.
+      let app = said;
+      for (let i = 0; app && ownerOf(app) !== me && i < 8; i++) app = hands.hand(app)?.next?.key;
       if (!app || ownerOf(app) !== me) return;
       await run(() => (done ? room.update(doneId(id, app), { v: 1, app, ...(number ? { number } : {}) }) : room.remove(doneId(id, app))));
     },
@@ -354,6 +379,10 @@ export async function openTeamApps(collab: Collab): Promise<TeamApps | null> {
       const of = card(suggestion.key)?.of;
       if (!of || ownerOf(of.app) !== me) return;
       await run(() => room.update(usedId(suggestion.key, of), { v: 1, app: suggestion.key, number, version: suggestion.version, ...(both ? { both: true as const } : {}) }));
+    },
+    async dropUsed(suggestion) {
+      const id = suggestion.of && ownerOf(suggestion.of.app) === me ? usedId(suggestion.key, suggestion.of) : undefined;
+      if (id && room.get(id)) await run(() => room.remove(id));
     },
     async together(key) {
       return openTeamTry(collab, key, loaded).catch((e) => { throw said(e); });

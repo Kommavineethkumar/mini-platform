@@ -3,14 +3,14 @@ import { Button, Chip, ChipGroup, Disclosure, EmptyPanel, Icon, ListRow, useList
 import { useRef } from "preact/hooks";
 import { minorOf, type GroupRow, type Lists, sharedBy } from "./shared";
 import { moneyIn } from "./viewMoney";
-import { capital, confirmWords, countWord, stateWords } from "./words";
+import { capital, checkWords, confirmWords, countWord, stateWords } from "./words";
 
 const STARTERS = ["Weekend away", "Shared flat", "Group gift"];
 
 /** "3 payments to settle. You owe ₹250. 1 payment to confirm. Shared by Asha". */
 function rowWords(g: GroupRow): string {
   const mine = minorOf(g.myBalance, g.currency);
-  return [g.state, mine ? capital(`you ${stateWords(mine, true, g.currency, moneyIn(g.currency))}`) : "", confirmWords(g.toConfirm), g.shared ? `Shared by ${sharedBy(g.shared)}` : ""].filter(Boolean).join(". ");
+  return [g.state, mine ? capital(`you ${stateWords(mine, true, g.currency, moneyIn(g.currency))}`) : "", confirmWords(g.toConfirm), checkWords(g.toCheck), g.shared ? `Shared by ${sharedBy(g.shared)}` : ""].filter(Boolean).join(". ");
 }
 
 function Rows({ groups, onOpen }: { groups: GroupRow[]; onOpen: (id: string) => void }) {

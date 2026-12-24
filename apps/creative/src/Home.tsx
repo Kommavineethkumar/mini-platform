@@ -6,8 +6,11 @@ import { hopFrom } from "./hop";
 import { mini, MiniApiError, type MiniCollab } from "@mini/sdk";
 import { copySettings, copyTitle } from "./duplicate";
 import { dateText, defaultTitle, filterSessions, isKind, KIND_HINT, KIND_ICON, KIND_LABEL, KINDS, LIMITS, listSessions, newSessionId, SEARCH_FROM, sessionCount, timeLeft, type Kind, type Listed, type SessionList, type Opening, type SessionInfo } from "./model";
+import { kindFromWords } from "./kindFromWords";
 import { useFlipSettled } from "./flipSettled";
 import { onDevice } from "./kept";
+import { liveRooms } from "./liveNow";
+import { LiveNow } from "./LiveRooms";
 import { KeyboardSheet, SHORTCUTS_TITLE, useHelpKey } from "./KeyboardSheet";
 import { HOME_SHORTCUTS, KEYS } from "./shortcuts";
 import { explain, ME, type Room } from "./rooms";
@@ -20,6 +23,22 @@ import { landOn } from "./landing";
 import { useWaitingFor } from "./WaitingLine";
 import type { Waiting } from "./waitingFor";
 import { TitleForm, type TitleDraft } from "./SessionTitle";
+import { Elsewhere, LookElsewhere, useElsewhere, type WhenWords } from "./ElsewhereList";
+import { LiveTiles, SoonTiles, TemplateDeck, useWelcomeLab, WelcomeHero } from "./WelcomeHome";
+import { freshRows, insideRows, placedCards, soonRows, templateTitle, type Template, type TemplateSeed } from "./welcome";
+import { KudosWallButton } from "./KudosWall";
+import { useKudosSwitch } from "./KudosLayer";
+import { ProfileButton, ProfileSheet, useProfileLab } from "./ProfileSheet";
+import { useRemixLab } from "./RemixLine";
+import { Asks, useAsksLab } from "./OpenAsks";
+import { FollowBell } from "./LiveNotify";
+import { hasTeam, TeamButton, TeamSpace, useTeamSpaceLab } from "./TeamSpace";
+import { LaunchShelf } from "./LaunchShelf";
+import { useLaunchCardLab } from "./LaunchSheet";
+import { useTemplatesLab } from "./TemplateGallery";
+import { MadeGallery } from "./MadeGallery";
+import { startTemplate, TEMPLATES, type TemplateChoice } from "./templates";
+import { SessionDaysLine } from "./OverDaysStrip";
 
 /** A second plain sentence under "Could not start. Try again." for the causes a person can do something about; null
  *  for anything else, so an unknown cause shows only the first sentence. Never a code or the technical message. */
@@ -84,9 +103,21 @@ function KindChoice({ value, onChange, back }: { value: Kind; onChange: (k: Kind
     </div>
   );
 }
+/** Names a person might give a session of each kind, on its start card. Typed as a title, each picks that kind (kindFromWords.ts). */
+export const KIND_EXAMPLES: Record<Kind, string> = {
+  meeting: "Weekly sync, a 1:1, planning",
+  brainstorm: "Offsite ideas, choose a name",
+  build: "Hack day, ship the release",
+  review: "Retro, design review, demo",
+};
 const RENAME_FAILED = "The title was not changed";
 const NONE: ReadonlySet<string> = new Set();
+const NO_SESSIONS: SessionList = { now: [], next: [], earlier: [] };
 const ROW_MENU_WIDTH = 220;
+/** Welcome home (Labs): at most this many sessions on now show as tiles; more stay a list. */
+const TILE_CAP = 6;
+/** A template's name and the cards it places once its session opens. */
+const seedOf = (t: Template): TemplateSeed => ({ name: t.name, cards: placedCards(t) });
 /** A long list shows this many rows a section until the person asks for the rest. */
 const ROW_CAP = 8;
 /** A search that leaves at most this many rows shows them all, whatever the cap. */
@@ -126,15 +157,15 @@ export function plannedText(starts: number, ends: number, now: number): string {
 }
 
 /** When a session without set times was started, in the plainest words that fit: a few minutes ago, today, yesterday,
- *  else the date. */
-export function startedText(at: number, now: number): string {
+ *  else the date. `said` is what it opens with: a session of another project was not started here. */
+export function startedText(at: number, now: number, said = "Started here"): string {
   const ago = now - at;
-  if (ago >= 0 && ago < 60_000) return "Started here just now";
-  if (ago >= 0 && ago < 60 * 60_000) return `Started here ${Math.floor(ago / 60_000)} min ago`;
+  if (ago >= 0 && ago < 60_000) return `${said} just now`;
+  if (ago >= 0 && ago < 60 * 60_000) return `${said} ${Math.floor(ago / 60_000)} min ago`;
   const days = daysAway(at, now);
-  if (days === 0) return `Started here today at ${dateText(at, TIME)}`;
-  if (days === -1) return "Started here yesterday";
-  return `Started here ${dateText(at, DAY)}`;
+  if (days === 0) return `${said} today at ${dateText(at, TIME)}`;
+  if (days === -1) return `${said} yesterday`;
+  return `${said} ${dateText(at, DAY)}`;
 }
 
 function whenText(row: Listed, now: number): string {
@@ -179,7 +210,7 @@ function revealRow(el: HTMLElement) {
 
 /** One session in the list. When the session leaves the list (it was removed, here or by someone else), a still
  *  picture of the row fades where it was; the rows below move up into its place (useFlip in Home). */
-function SessionRow({ row, flip, on, now, arrive, readOnly, marks, remembered, unfinished, waiting, gone, onOpen, onForget, onRename, onDuplicate }: {
+function SessionRow({ row, flip, on, now, arrive, readOnly, marks, remembered, unfinished, waiting, remix, gone, onOpen, onForget, onRename, onDuplicate }: {
   row: Listed; flip: string; on: boolean; now: number; arrive: boolean; readOnly: boolean;
   /** Session marks (Labs): the row leads with the session's mark, as full as it was when this person last looked. */
   marks: boolean;
@@ -189,6 +220,8 @@ function SessionRow({ row, flip, on, now, arrive, readOnly, marks, remembered, u
   unfinished: boolean;
   /** Waiting for you (waitingFor.ts): what is new or waits in the session, when something does. */
   waiting?: Waiting | null;
+  /** Remix (Labs): a remix says which session it came from. */
+  remix: boolean;
   /** The sessions that have just left the list, as Home last rendered it. */
   gone: { current: ReadonlySet<string> };
   onOpen: (row: Listed) => void; onForget: (row: Listed) => void;
@@ -242,10 +275,13 @@ function SessionRow({ row, flip, on, now, arrive, readOnly, marks, remembered, u
       {/* A session on now says so in a word beside its dot, and how long it has left; its times stay in the tooltip. */}
       {on && <span class="live-mark"><span class="live-dot" aria-hidden="true" />Live</span>}
       <span class="kind-chip"><Icon name={KIND_ICON[row.kind]} size={12} />{KIND_LABEL[row.kind]}</span>
+      {remix && row.from && <span class="remix-chip" title={`Remix of ${row.from.title}`}><Icon name="branch" size={12} /><span class="remix-chip-t">{`Remix of ${row.from.title}`}</span></span>}
       {on && row.ends !== undefined && timeLeft(row.ends, now)
         ? <span class="when" title={exactText(row)}>{timeLeft(row.ends, now)}</span>
         : <span class={`when${row.starts !== undefined && startsSoon(row.starts, now) ? " soon" : ""}`} title={exactText(row)}>{whenText(row, now)}</span>}
       {unfinished && <span class="unfinished" title="What you were writing here is kept on this device"><Icon name="edit" size={12} /><span class="ell">Unfinished card</span></span>}
+      {/* Sessions over days (Labs): the part that is on and what comes next, as this device last saw it. */}
+      <SessionDaysLine session={session} now={now} />
     </span>
   );
   return (
@@ -268,8 +304,10 @@ function SessionRow({ row, flip, on, now, arrive, readOnly, marks, remembered, u
           {on && <span class="join">Join</span>}
         </span>
         {meta}
-        {waiting && <span class="session-waiting">{waiting.text}</span>}
+        {waiting && <span class={`session-waiting${waiting.quiet ? " quiet" : ""}`}>{waiting.text}</span>}
       </button>
+      {/* Tell me when it's live (Labs): the session's bell; nothing while the lab is off. */}
+      <FollowBell session={session} title={row.title} kind={row.kind} live={on} />
       {!readOnly && <span class="row-tools">
         <IconButton icon="more" label={`More for ${row.title}`} haspopup="menu" expanded={menu !== null} onClick={openMenu} />
       </span>}
@@ -291,8 +329,15 @@ export interface HomeProps {
   state: CollabRoomState<SessionInfo, unknown>;
   error: string | null;
   now: number;
-  /** `via` "form": started from the form's title field. */
-  onOpen: (o: Opening, via?: "form") => void;
+  /** `via` "form": started from the form's title field. `seed`: a template's cards to place once the session opens. */
+  onOpen: (o: Opening, via?: "form", seed?: TemplateSeed) => void;
+  /**
+   * Welcome home: how many people are inside each session right now (from presence on the sessions list), so a session
+   * people are in joins the live tiles even when its time is not now. Left out, only times and fresh starts count.
+   */
+  inside?: ReadonlyMap<string, number>;
+  /** Welcome home: what each live tile shows of who is inside it (faces, who is writing); nothing by default. */
+  tileHere?: (row: Listed) => ComponentChildren;
   /** Another app sent the person to a session whose link Creative does not understand. */
   refused?: boolean;
   /** A hand-off from another app that could not be used (handoff.ts), in plain words. */
@@ -310,13 +355,42 @@ export interface HomeProps {
   aheadSessions?: ReadonlySet<string>;
   /** The sessions where this person left a card unfinished. */
   unfinished?: ReadonlySet<string>;
+  /** What's happening (Labs): show Live now, the sessions others are in right now. */
+  live?: boolean;
 }
 
-export function Home({ room, state: rs, error, now, onOpen, refused, problem, onDismissProblem, back, backTo, revealCappedReturn, ahead, aheadSessions, unfinished }: HomeProps) {
+export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, refused, problem, onDismissProblem, back, backTo, revealCappedReturn, ahead, aheadSessions, unfinished, live = false }: HomeProps) {
   const [title, setTitle] = useState("");
   const marks = useMarksLab();
+  const welcome = useWelcomeLab();
+  // Your Creative profile (Labs; ProfileSheet.tsx): the avatar on the bar opens it.
+  const profileOn = useProfileLab();
+  const [profileOpen, setProfileOpen] = useState(false);
+  const remix = useRemixLab();
+  // Open asks (Labs, asks.ts): people post what they need help with; others hop in, and the asker starts a session with them.
+  const asks = useAsksLab();
+  // Team space (Labs): the team's own page, opened from the header in a workspace shared with others.
+  const teamLab = useTeamSpaceLab();
+  const teamable = teamLab && !!room && hasTeam(room.scope);
+  const [teamOpen, setTeamOpen] = useState(false);
+  const teamButton = useRef<HTMLElement | null>(null);
+  useEffect(() => { if (!teamable) setTeamOpen(false); }, [teamable, room]);
+  const closeTeam = () => { setTeamOpen(false); requestAnimationFrame(() => teamButton.current?.focus()); };
+  // Launch cards (Labs): the workspace's Launches shelf, under the sessions.
+  const launchOn = useLaunchCardLab();
   const [kind, setKind] = useState<Kind>(rememberedKind);
-  const chooseKind = (k: Kind) => { setKind(k); onDevice.setItem(KIND_KEY, k); };
+  /** The person chose the kind themselves: the words of the title no longer move it, until the title is empty again. */
+  const [kindChosen, setKindChosen] = useState(false);
+  const chooseKind = (k: Kind) => { setKind(k); setKindChosen(true); onDevice.setItem(KIND_KEY, k); };
+  // The kind follows the title as it is typed ("Retro" is a review), and goes back to the person's usual one when the words
+  // no longer name a kind (kindFromWords.ts). What the words picked is not remembered: only a choice is.
+  const nameSession = (v: string) => {
+    const words = v.slice(0, LIMITS.title);
+    setTitle(words); setFailed(false);
+    const chosen = kindChosen && words.trim() !== "";
+    setKindChosen(chosen);
+    if (!chosen) setKind(kindFromWords(words) ?? rememberedKind());
+  };
   /** Goes up when what this device remembers has come in after the list was drawn. */
   const [remembered, setRemembered] = useState(0);
   useEffect(() => onDevice.onArrive(() => { setKind(rememberedKind()); setRemembered((n) => n + 1); }), []);
@@ -338,7 +412,20 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
 
   const all = useMemo(() => listSessions(rs.entries, now), [rs.entries, now]);
   const count = sessionCount(all);
+  // Sessions in your other projects (Labs, ElsewhereList.tsx): once looked at, the search and the chips go over them too.
+  const other = useElsewhere(room?.scope.key ?? null, now);
+  const total = other.groups.reduce((n, g) => n + sessionCount(g.list), count);
   const waiting = useWaitingFor(room, all, now);
+  // Live now (Labs, What's happening): the sessions others are in right now, from their presence on this list.
+  const byId = useMemo(() => new Map([...all.now, ...all.next, ...all.earlier].map((r) => [r.session, r] as const)), [all]);
+  const known = useMemo(() => new Set(byId.keys()), [byId]);
+  const me = room?.scope.self?.id ?? "";
+  // A session a Schedule ticket already shows is not shown again here.
+  const rooms = useMemo(() => (live ? liveRooms(rs.peers, me, known, now).filter((r) => !aheadSessions?.has(r.session)) : []),
+    [live, rs.peers, me, known, now, aheadSessions]);
+  // Kudos (Labs, KudosWall.tsx): your kudos wall, from the header.
+  const kudosOn = useKudosSwitch();
+  const everySession = useMemo(() => [...all.now, ...all.next, ...all.earlier], [all]);
   const [query, setQuery] = useState("");
   /** The one kind the list is narrowed to by its chips, or null for every kind. */
   const [only, setOnly] = useState<Kind | null>(null);
@@ -347,8 +434,11 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
   const mine = !rs.readOnly && unfinished ? unfinished : NONE;
   const unfinishedCount = useMemo(() => sessionCount(onlyUnfinished(all, mine)), [all, mine]);
   // Keep a way to clear either filter even when another person makes the list shorter.
-  const searchable = count > SEARCH_FROM || query !== "" || only !== null || left;
-  const kindCounts = useMemo(() => countKinds(all), [all]);
+  const searchable = total > SEARCH_FROM || query !== "" || only !== null || left;
+  const kindCounts = useMemo(() => {
+    const each = [all, ...other.groups.map((g) => g.list)].map(countKinds);
+    return Object.fromEntries(KINDS.map((k) => [k, each.reduce((n, c) => n + c[k], 0)])) as Record<Kind, number>;
+  }, [all, other.groups]);
   // The chips show beside the search when the list holds more than one kind or an unfinished card, and stay while one is chosen.
   const kinds = KINDS.filter((k) => kindCounts[k] > 0 || only === k);
   const chips = searchable && (kinds.length > 1 || only !== null || unfinishedCount > 0 || left);
@@ -357,6 +447,9 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
     return left ? onlyUnfinished(kept, mine) : kept;
   }, [all, query, only, left, mine]);
   const found = sessionCount(list);
+  // An unfinished card is known only for the sessions here, so that chip leaves the other projects' rows out.
+  const narrowOther = useCallback((l: SessionList) => (left ? NO_SESSIONS : onlyKind(filterSessions(l, query), only)), [query, only, left]);
+  const foundAll = useMemo(() => other.groups.reduce((n, g) => n + sessionCount(narrowOther(g.list)), found), [other.groups, narrowOther, found]);
   const searching = query.trim() !== "" || only !== null || left;
   const searchBox = useRef<HTMLElement>(null);
   const searchInput = () => searchBox.current?.querySelector<HTMLInputElement>("input");
@@ -463,7 +556,8 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
     if (!pane || !doc) return;
     const active = doc.activeElement;
     const idle = !active || active === doc.body || active === doc.documentElement;
-    const row = backTo === "title" ? null : pane.querySelector<HTMLElement>(`[data-session="${CSS.escape(id)}"] .session-open`);
+    const row = backTo === "title" ? null : pane.querySelector<HTMLElement>(`[data-session="${CSS.escape(id)}"] .session-open`)
+      ?? screen.current?.querySelector<HTMLElement>(`:is(.live-tile, .soon-tile)[data-session="${CSS.escape(id)}"] .session-open`) ?? null;
     if (!row && idle && revealCappedReturn && backTo !== "title" && !searching &&
         room?.status === "live" && rs.status === "live" && doc.hasFocus() && !frameHidden(doc)) {
       const entry = room.get(id);
@@ -485,7 +579,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
   });
 
   // The form and the start cards share this one path: one start at a time, the same notice when it fails, the same open.
-  const start = async (named: string, of: Kind, fromForm: boolean, trigger: HTMLButtonElement | null) => {
+  const start = async (named: string, of: Kind, fromForm: boolean, trigger: HTMLButtonElement | null, seed?: TemplateSeed) => {
     if (!room || room.status === "closed" || rs.readOnly || pending.current || named === "") return;
     const field = titleInput();
     const doc = field?.ownerDocument;
@@ -505,13 +599,13 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
       if (pending.current !== request) return;
       if (fromForm) {
         // The field is empty and keeps the keyboard, ready for the next one, should this screen stay.
-        setTitle("");
+        nameSession("");
         const input = form.current?.querySelector<HTMLInputElement>("input");
         if (input && form.current?.contains(document.activeElement)) input.focus();
       }
       reveal.current = session;
       const opening = { session, title: named, kind: of };
-      if (fromForm) onOpen(opening, "form"); else onOpen(opening);
+      if (fromForm && seed) onOpen(opening, "form", seed); else if (fromForm) onOpen(opening, "form"); else if (seed) onOpen(opening, undefined, seed); else onOpen(opening);
     } catch (e) {
       // Say it beside the form and keep the title. Only the same foreground start can return the keyboard there.
       if (pending.current === request) {
@@ -527,6 +621,28 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
         pending.current = undefined;
         setStartingRoom(undefined);
       }
+    }
+  };
+
+  // Session templates (Labs; templates.ts): a gallery of ready-made sessions, opened from the header.
+  const templatesOn = useTemplatesLab();
+  const [gallery, setGallery] = useState(false);
+  const [tplBusy, setTplBusy] = useState(false);
+  const [tplFailed, setTplFailed] = useState<string | null>(null);
+  const tplBlocked = !room || rs.status === "loading" ? "Creative is still opening this workspace's sessions."
+    : rs.readOnly ? "You can only view the sessions here, so a new one cannot be started." : null;
+  const startFrom = async (c: TemplateChoice) => {
+    if (!room || tplBlocked || tplBusy) return;
+    setTplBusy(true); setTplFailed(null);
+    try {
+      const { opening } = await startTemplate(room, mini.collab, c, room.scope.self ?? ME, Date.now(), Math.random(), () => crypto.randomUUID());
+      reveal.current = opening.session;
+      setGallery(false);
+      onOpen(opening);
+    } catch (e) {
+      setTplFailed(`The session could not be started: ${explain(e)}`);
+    } finally {
+      setTplBusy(false);
     }
   };
 
@@ -630,7 +746,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
     nextRow.current = undefined;
     const to = (next ? lists.current?.querySelector<HTMLElement>(`[data-session="${CSS.escape(next)}"] .session-open`) : null)
       ?? lists.current?.querySelector<HTMLElement>(".session-open")
-      ?? screen.current?.querySelector<HTMLElement>(".kind-start:not(:disabled)")
+      ?? screen.current?.querySelector<HTMLElement>(".kind-start:not(:disabled), .tpl-open:not(:disabled)")
       ?? titleInput();
     const pending = undoFocus.current;
     if (pending?.from === lost) pending.fallback = to ?? null;
@@ -671,7 +787,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
         <ul>
           {shown.map((row) => (
             <SessionRow key={row.session} row={row} flip={flipFor(row.session)} on={on} now={now} arrive={arriving(row.session)} readOnly={rs.readOnly}
-              marks={marks} remembered={remembered} unfinished={mine.has(row.session)} waiting={waiting.get(row.session)} gone={gone} onOpen={onOpen} onForget={forget} onRename={renameRow} onDuplicate={duplicate} />
+              marks={marks} remembered={remembered} unfinished={mine.has(row.session)} waiting={waiting.get(row.session)} remix={remix} gone={gone} onOpen={onOpen} onForget={forget} onRename={renameRow} onDuplicate={duplicate} />
           ))}
         </ul>
         {hidden > 0 && <Button kind="ghost" size="sm" class="more-rows" onClick={(e) => showAll(label, e.currentTarget as HTMLElement, rows[shown.length])}>Show {hidden} more</Button>}
@@ -679,18 +795,54 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
     );
   };
 
+  const noMatch = count > 0 && searching && foundAll === 0;
+  const lookInEmpty = noMatch && !left && other.offer && other.look === null;
+  const whenThere: WhenWords = (row, live) => ({
+    text: (live && row.ends !== undefined && timeLeft(row.ends, now)) || (row.starts === undefined ? startedText(row.at, now, "Started") : whenText(row, now)),
+    title: exactText(row),
+  });
+
+  // Welcome home (Labs): the sessions on now leave the list for tiles, unless a search is narrowing the list or there are
+  // more than a screenful of them; who else has Creative open shows in the greeting.
+  // Sessions someone made a few minutes ago join them as "Just started", and the ones starting within 12 hours show as
+  // tiles of their own; each leaves its place in the list while it is a tile.
+  const tiles = welcome && !searching && all.now.length <= TILE_CAP;
+  const fresh = useMemo(() => (tiles ? freshRows(all, now).slice(0, TILE_CAP - all.now.length) : []), [tiles, all, now]);
+  const occupied = useMemo(() => (tiles ? insideRows(all, now, inside).slice(0, Math.max(0, TILE_CAP - all.now.length - fresh.length)) : []), [tiles, all, now, inside, fresh]);
+  const soon = useMemo(() => (welcome && !searching ? soonRows(all, now).filter((r) => !occupied.some((o) => o.session === r.session) && !aheadSessions?.has(r.session)) : []), [welcome, searching, all, now, occupied, aheadSessions]);
+  const tiled = useMemo(() => new Set([...fresh, ...occupied, ...soon].map((r) => r.session)), [fresh, occupied, soon]);
+  // A session shown as a tile leaves its place in the list, in the project's section too.
+  const untiled = (rows: Listed[]): Listed[] => (tiled.size ? rows.filter((r) => !tiled.has(r.session)) : rows);
+  const selfId = room?.scope.self?.id;
+  const here = useMemo(() => (welcome ? rs.peers.filter((p) => p.id !== selfId && p.id !== ME.id) : []), [welcome, rs.peers, selfId]);
+
   return (
-    <main ref={screen} class="creative-app home">
+    <>
+    <main ref={screen} class="creative-app home" inert={teamOpen || undefined}>
       <header class="bar">
         <div class="heading">
           <h1>Creative</h1>
           <p class="muted">{place ? `Live sessions ${place}` : "Live sessions"}</p>
         </div>
         <span class="grow" />
+        {room && kudosOn && <KudosWallButton me={room.scope.self ?? ME} sessions={everySession} now={now} onOpen={onOpen} />}
+        {teamable && <TeamButton going={all.now.length > 0} onClick={(e) => { teamButton.current = e.currentTarget as HTMLElement; setTeamOpen(true); }} />}
+        {templatesOn && room && !rs.readOnly && (
+          <Button size="sm" kind="ghost" icon="layers" haspopup="dialog" onClick={() => { setTplFailed(null); setGallery(true); }}>Templates</Button>
+        )}
         {room && <CollabStatusPill scope={room.scope} peers={rs.peers} status={rs.status} compact />}
+        {profileOn && room && <ProfileButton me={room.scope.self ?? ME} onClick={() => setProfileOpen(true)} />}
         <IconButton icon="keyboard" label={SHORTCUTS_TITLE} haspopup="dialog" onClick={openKeys} />
       </header>
+      {profileOn && profileOpen && room && (
+        <ProfileSheet list={rs.entries} person={room.scope.self ?? ME} me={room.scope.self ?? ME} scopeKey={room.scope.key} now={now}
+          onOpen={(o) => { setProfileOpen(false); onOpen(o); }} onClose={() => setProfileOpen(false)} />
+      )}
       {keysOpen && <KeyboardSheet groups={HOME_SHORTCUTS} readonly={rs.readOnly} onClose={() => setKeysOpen(false)} />}
+      {templatesOn && gallery && (
+        <MadeGallery templates={TEMPLATES} now={now} busy={tplBusy} blocked={tplBlocked} failed={tplFailed}
+          onStart={(c) => { void startFrom(c); }} onClose={() => setGallery(false)} />
+      )}
 
       {/* One message at a time, the most pressing first. */}
       {error ? <ErrorNote error={error} />
@@ -700,13 +852,18 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
         : refused ? <Banner class="creative-notice" tone="danger" role="alert">The session you were sent to could not be opened: its link is not one Creative understands. Ask for a new link.</Banner>
         : null}
 
+      {welcome && room && rs.status !== "loading" && (
+        <WelcomeHero now={now} name={room.scope.self?.name} selfId={selfId} list={all} here={here} personal={room.scope.kind === "personal"} />
+      )}
+      {tiles && <LiveTiles rows={all.now} fresh={fresh} inside={occupied} insideCount={inside} now={now} onOpen={onOpen} here={tileHere} />}
+      {soon.length > 0 && <SoonTiles rows={soon} now={now} onOpen={onOpen} />}
       {room && (rs.readOnly ? (
         <p class="hint">You can join the sessions here. Your role cannot start one.</p>
       ) : (
         <form ref={form} class="new" onSubmit={(e) => { e.preventDefault(); void start(title.trim() || defaultTitle(kind, Date.now()), kind, true, e.currentTarget.querySelector<HTMLButtonElement>(".start-go")); }}>
           {/* The placeholder suggests a title for the chosen kind; Open session with the field empty uses it, as a start
               card does. */}
-          <Field label="New session" value={title} onInput={(v) => { setTitle(v.slice(0, LIMITS.title)); setFailed(false); }} placeholder={defaultTitle(kind, now)}
+          <Field label="New session" value={title} onInput={nameSession} placeholder={defaultTitle(kind, now)}
             invalid={failed} describedBy={failedId}
             trailing={title === "" ? <span class="kbd key-hint new-key" aria-hidden="true" title="Press N to name a new session">N</span> : undefined} />
           {/* While it starts, the button says so with a spinner in the icon's place; both words share one slot, so its width holds. */}
@@ -716,13 +873,19 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
           </Button>
           {failed && <p id={failedId} class="start-failed" role="alert"><Icon name="warn" size={14} />
             <span class="start-failed-words">Could not start. Try again.{failedWhy && <> <span class="start-failed-why">{failedWhy}</span></>}</span></p>}
-          {/* An empty list already offers each kind as a start card below, so the form shows only the title then. */}
-          {!empty && <KindChoice value={kind} onChange={chooseKind} back={() => titleInput()?.focus()} />}
+          {/* An empty list already offers each kind as a start card below, so the kind shows there once the title is typed. */}
+          {(!empty || welcome || title.trim() !== "") && <KindChoice value={kind} onChange={chooseKind} back={() => titleInput()?.focus()} />}
         </form>
       ))}
 
       {!room && !error && <p class="hint"><Spinner /> Opening…</p>}
       {ahead}
+      {welcome && room && !rs.readOnly && (
+        <TemplateDeck disabled={busy || room.status === "closed"} personal={room.scope.kind === "personal"} place={place}
+          onPick={(t, from) => { const typed = title.trim(); void start(typed || templateTitle(t, Date.now()), t.kind, typed !== "", from, seedOf(t)); }} />
+      )}
+      {rooms.length > 0 && <LiveNow rooms={rooms} rows={byId} now={now} onOpen={(row) => onOpen(row)} />}
+      {asks && room && <Asks list={rs.readOnly ? null : room} now={now} onOpen={(o) => onOpen(o)} />}
       {searchable && (
         <search ref={searchBox} class="session-search"
           onKeyDown={(e) => {
@@ -736,7 +899,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
               : <span class="kbd key-hint search-key" aria-hidden="true" title="Press / to search">/</span>} />
           {chips && (
             <div class="kind-filter" role="group" aria-label="Show only some sessions">
-              <button type="button" class="filter-chip" aria-pressed={only === null && !left} onClick={() => { setOnly(null); setLeft(false); }}>All<span class="n">{count}</span></button>
+              <button type="button" class="filter-chip" aria-pressed={only === null && !left} onClick={() => { setOnly(null); setLeft(false); }}>All<span class="n">{total}</span></button>
               {(kinds.length > 1 || only !== null) && kinds.map((k) => (
                 <button key={k} type="button" class={`filter-chip ${k}`} data-kind={k} aria-pressed={only === k} onClick={() => setOnly(only === k ? null : k)}>
                   <Icon name={KIND_ICON[k]} size={12} />{KIND_LABEL[k]}<span class="n">{kindCounts[k]}</span>
@@ -751,27 +914,27 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
           )}
           {/* While a search or a chip narrows the list, how many sessions are left is said under it; with none left, the
               empty note below says so instead. */}
-          <p class={searching && found > 0 ? "search-count muted" : "sr-only"} aria-live="polite">{!searching ? "" : found === 0 ? "No sessions match" : found < count ? `${found} of ${count} sessions match` : found === 1 ? "1 session matches" : `${found} sessions match`}</p>
+          <p class={searching && foundAll > 0 ? "search-count muted" : "sr-only"} aria-live="polite">{!searching ? "" : foundAll === 0 ? "No sessions match" : foundAll < total ? `${foundAll} of ${total} sessions match` : foundAll === 1 ? "1 session matches" : `${foundAll} sessions match`}</p>
         </search>
       )}
       <div ref={lists} class="session-lists">
-        {section("On now", list.now, true)}
-        {project && section(inProjectLabel(project), next.inside.concat(earlier.inside), false, project.color)}
-        {section("Coming up", next.rest)}
-        {section("Earlier", earlier.rest)}
+        {!tiles && section("On now", list.now, true)}
+        {project && section(inProjectLabel(project), untiled(next.inside.concat(earlier.inside)), false, project.color)}
+        {section("Coming up", untiled(next.rest))}
+        {section("Earlier", untiled(earlier.rest))}
       </div>
-      {count > 0 && searching && found === 0 && (
+      {launchOn && room && <LaunchShelf onOpen={(o) => onOpen(o)} />}
+      {noMatch && (
         <div class="no-match">
-          <Empty icon="search" title="No sessions match" sub={query.trim() !== "" ? "No session title has those words." : left ? "No session here has a card you had not finished." : "No session of that kind is on the list."} action={<Button size="sm" onClick={clearSearch}>{query.trim() === "" ? "Show all sessions" : "Clear search"}</Button>} />
+          <Empty icon="search" title="No sessions match" sub={query.trim() !== "" ? "No session title has those words." : left ? "No session here has a card you had not finished." : "No session of that kind is on the list."} action={<><Button size="sm" onClick={clearSearch}>{query.trim() === "" ? "Show all sessions" : "Clear search"}</Button>{lookInEmpty && <LookElsewhere second onLook={other.read} />}</>} />
         </div>
       )}
-      {room && rs.status !== "loading" && count === 0 && (
-        <Empty
-          icon="zap"
-          title="No sessions yet"
-          sub={rs.readOnly ? "Choose Join in Mini on a live event in the Schedule." : "Choose a kind below to open one. To name it, type a title above first."}
-          action={rs.readOnly ? undefined : (
-            // biome-ignore lint/a11y/noRedundantRoles: WebKit drops the list role of a list drawn without markers, so it is given back.
+      {room && rs.status !== "loading" && count === 0 && !(welcome && !rs.readOnly) && (
+        rs.readOnly ? <Empty icon="zap" title="No sessions yet" sub="Choose Join in Mini on a live event in the Schedule." /> : (
+          <section class="first-session" aria-label="No sessions yet">
+            <h2>No sessions yet</h2>
+            <p class="muted">Name one above and its words pick the kind, or open one now.</p>
+            {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops the list role of a list drawn without markers, so it is given back. */}
             <ul class="kinds-guide" role="list" aria-label="Kinds of session">
               {/* One press starts a session of that kind, through the same path as the form: with the title typed above,
                   else a plain default one. */}
@@ -781,14 +944,21 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
                     aria-describedby={`kind-start-hint-${k}`} onClick={(e) => { const typed = title.trim(); void start(typed || defaultTitle(k, Date.now()), k, typed !== "", e.currentTarget); }}>
                     <span class="kind-chip"><Icon name={KIND_ICON[k]} size={12} />{KIND_LABEL[k]}</span>
                     <span id={`kind-start-hint-${k}`} class="kind-hint">{KIND_HINT[k]}</span>
+                    <span class="kind-example">{KIND_EXAMPLES[k]}</span>
                     <span class="kind-start-go" aria-hidden="true">Open<Icon name="right" size={12} /></span>
                   </button>
                 </li>
               ))}
             </ul>
-          )}
-        />
+          </section>
+        )
       )}
+      <Elsewhere st={other} now={now} narrow={narrowOther} narrowed={shownBy} all={searching && foundAll <= SEARCH_ALL} offered={lookInEmpty} when={whenThere} />
     </main>
+    {teamOpen && teamable && room && (
+      <TeamSpace room={room} state={rs} now={now} busy={busy} onClose={closeTeam} onOpen={(o) => onOpen(o)}
+        onStart={(k) => { closeTeam(); void start(defaultTitle(k, Date.now()), k, false, teamButton.current as HTMLButtonElement | null); }} />
+    )}
+    </>
   );
 }

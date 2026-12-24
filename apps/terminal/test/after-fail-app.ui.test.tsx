@@ -246,7 +246,7 @@ it("offers what comes next after a failure, and goes when the next command start
   await feed(ran("make", ERRORS(3), 2));
   await failedBar("Failed in under 1s");
   expect(document.activeElement).toBe(keyboard);
-  const buttons = () => [...(bar()?.querySelectorAll("button") ?? [])];
+  const buttons = () => [...(bar()?.querySelectorAll<HTMLElement>("button:not(.after-said)") ?? [])];
   expect(buttons().map((b) => b.textContent || b.getAttribute("aria-label"))).toEqual(["3 errors", "Ask the Agent", "Run again", "Close"]);
   expect(by("button", /to open/)).toBeUndefined(); // the other lab is off, and stays off
   await press(buttons()[0]);
@@ -279,7 +279,7 @@ it("counts the errors in one place when they can also be opened from a list, and
   await vi.waitFor(() => expect(inTabs()?.textContent).toMatch(/^3 errors/));
   // One error needs no list, and a line without errors says nothing about them.
   await feed(ran("make", ERRORS(1), 2));
-  await vi.waitFor(() => expect(bar()?.querySelector("button")?.textContent).toBe("1 of 3 errors left"));
+  await vi.waitFor(() => expect(bar()?.querySelector("button.btn")?.textContent).toBe("1 of 3 errors left"));
   expect(list()).toBeUndefined();
   await setLabs({ labsAfterFail: true });
   await feed(ran("make", ERRORS(2), 2));
@@ -290,11 +290,11 @@ it("counts the errors in one place when they can also be opened from a list, and
 it("counts the errors down over the runs, and says for a moment that it passes", async () => {
   await boot({ labsAfterFail: true });
   await feed(ran("make", ERRORS(5), 2));
-  await vi.waitFor(() => expect(bar()?.querySelector("button")?.textContent).toBe("5 errors"));
+  await vi.waitFor(() => expect(bar()?.querySelector("button.btn")?.textContent).toBe("5 errors"));
   await feed(ran("git status", "x\r\n"));
   expect(bar()).toBeNull();
   await feed(ran("make", ERRORS(2), 2));
-  await vi.waitFor(() => expect(bar()?.querySelector("button")?.textContent).toBe("2 of 5 errors left"));
+  await vi.waitFor(() => expect(bar()?.querySelector("button.btn")?.textContent).toBe("2 of 5 errors left"));
   const later = setTimeout;
   const clock = vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number) => later(fn, ms === FIXED_MS ? 600 : ms)) as typeof setTimeout);
   await feed(ran("make", "ok\r\n"));
@@ -314,7 +314,7 @@ it("stays away for what was stopped or only looked, for a command from before, a
   for (const [cmd, code] of [["npm run dev", 130], ["grep x a", 1], ["true", 0]] as const) { await feed(ran(cmd, "", code)); await pause(40); expect(bar(), cmd).toBeNull(); }
   await feed(ran("false; npm test", "it broke\r\n", 1));
   await failedBar("Failed in under 1s");
-  expect(bar()?.querySelector("button")?.textContent).toBe("Ask the Agent"); // no error with a place, so none to open
+  expect(bar()?.querySelector("button.btn")?.textContent).toBe("Ask the Agent"); // no error with a place, so none to open
   await press(by(".after-line button", "Close"));
   expect(bar()).toBeNull();
   await feed(ran("npm test", "", 1));
@@ -398,3 +398,29 @@ it("says it passed, and tells the chat only on a press", async () => {
   await press(by(".after-line button", "Tell the Agent it passed"));
   expect(await asked()).toMatchObject({ replyTo: "dev.mini.agent", data: { prompt: "It passes now.", chat: "conv_1" } });
 }, 20_000);
+
+it("says that a command failed once: the bar's pill gives way to the line, and comes back when the line is closed", async () => {
+  await boot({ labsAfterFail: true });
+  const pill = () => root.querySelector(".cmdpill");
+  await feed(ran("make", ERRORS(2), 2));
+  await vi.waitFor(() => expect(bar()?.textContent).toContain("Failed"));
+  expect(pill()).toBeNull();
+  // What a press on the pill did is on the line's own words.
+  expect(by("button", "The last command failed with exit code 2 after under 1s. Show where it started")).toBeTruthy();
+  await press(by(".after-line button", "Close"));
+  expect(pill()?.textContent).toContain("Failed");
+  await feed(ran("make"));
+  await vi.waitFor(() => expect(pill()?.textContent).toContain("Done"));
+});
+
+it("keeps More to ten rows, and everything else one press away in it", async () => {
+  await boot({ labsAfterFail: true, labsScripts: true, labsRepeat: true, labsCommandList: true, labsOutputFilter: true, labsSetups: true, labsSayIt: true });
+  await feed(ran("npm test", "no\r\n", 1));
+  await press(by("button", "More"));
+  const rows = () => [...document.querySelectorAll('[role="menuitem"]')].map((r) => r.textContent ?? "");
+  expect(rows()).toHaveLength(10);
+  expect(rows().at(-1)).toBe("More…");
+  for (const kept of ["Run a script…", "Run the last command again"]) expect(rows().some((r) => r.startsWith(kept))).toBe(true);
+  await press(by('[role="menuitem"]', "More…"));
+  for (const waited of ["Terminal profiles…", "Agent commands…", "Export output…", "Copy last command's output"]) expect(rows().some((r) => r.startsWith(waited))).toBe(true);
+});

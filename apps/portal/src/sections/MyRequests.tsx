@@ -11,6 +11,7 @@ import { canOpenSection } from "../perms";
 import { checkWorkspaceRequest, workspaceAccess } from "../workspaceAccess";
 import { scopeLabel, usePackageNames } from "./common";
 import { RunHandoffs } from "./RunHandoffs";
+import { useWaiting } from "../waiting";
 import { MyAiSpend } from "./MyAiSpend";
 import { Fold } from "../fold";
 import { AGENT_STATUS, SUBMISSION_STATUS, statusChoices, statusPicked, type StatusChoice } from "../submissionfilter";
@@ -24,10 +25,14 @@ export function MyRequests() {
 function ScopedMyRequests() {
   const s = useSession();
   const org = bare(s.org.id);
-  const [tab, setTab] = useState<"all" | "submissions" | "agent" | "handoffs">(s.nav.params.tab === "agent" ? "agent" : "all");
-  useEffect(() => { if (s.nav.params.tab === "agent") setTab("agent"); }, [s.nav]);
+  const [tab, setTab] = useState<"all" | "submissions" | "agent" | "handoffs">(s.nav.params.tab === "agent" || s.nav.params.tab === "handoffs" ? s.nav.params.tab : "all");
+  useEffect(() => { if (s.nav.params.tab === "agent" || s.nav.params.tab === "handoffs") setTab(s.nav.params.tab); }, [s.nav]);
   // One pick for every list here: looking at what still waits stays that way from one kind to the next.
   const [status, setStatus] = useState("");
+  // In a narrow pane the tabs scroll: one opened by a link is brought into sight.
+  const tabs = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (tab === "handoffs") tabs.current?.querySelector('[aria-checked="true"], [aria-pressed="true"], [aria-selected="true"]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" }); }, [tab]);
+  const offered = useWaiting().offers.waiting.length;
   const [withdrawalChecks, setWithdrawalChecks] = useState<Record<string, string>>({});
   const rememberWithdrawal = (key: string, notice: string) => setWithdrawalChecks(current => ({ ...current, [key]: notice }));
   const subs = useResource(async () => (await api.orgListings(org)).filter((l) => l.requestedBy === s.me.user.id).sort((a, b) => b.requestedAt - a.requestedAt), [org]);
@@ -56,7 +61,7 @@ function ScopedMyRequests() {
   return (
     <Page>
       <PageHead title="Requests" sub={waiting ? `${waitingComplete ? "" : "At least "}${waiting} waiting on an admin` : "What you have sent to your organisation, and what came of it."} />
-      <div class="portal-subtabs"><Segmented label="Kind" value={tab} onChange={setTab} items={[{ value: "all", label: "All requests" }, { value: "submissions", label: "My submissions" }, { value: "agent", label: "Agent requests" }, { value: "handoffs", label: "Run handoffs" }]} /></div>
+      <div ref={tabs} class="portal-subtabs"><Segmented label="Kind" value={tab} onChange={setTab} items={[{ value: "all", label: "All requests" }, { value: "submissions", label: "My submissions" }, { value: "agent", label: "Agent requests" }, { value: "handoffs", label: offered ? `Run handoffs (${offered})` : "Run handoffs" }]} /></div>
       <MyAiSpend org={org} />
       <Panel shows={tab}>
       {tab === "all" ? (

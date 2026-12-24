@@ -34,8 +34,9 @@ export function SharedPage({ row, today, shared, onOwn, onTake, onBack, onDay, o
   useListMotion(page, [...others.map((a) => a.key), ...days.map(dayKey), ...past.map(hadKey)]);
   return (
     <div ref={page} class="bl-page">
-      <p class="bl-state" data-first>{stateText(item, me, today)}</p>
-      {item.fault && <p class="bl-state">{faultText(item, me, today)}</p>}
+      <div class="bl-top" data-first>{row.picture && <span class="bl-picked"><img src={row.picture} alt={item.name} /></span>}
+        <div><p class="bl-state" data-first>{stateText(item, me, today)}</p>
+          {item.fault && <p class="bl-state">{faultText(item, me, today)}</p>}</div></div>
       {row.mine?.no ? <p class="bl-state">{`${row.mine.no} said not now. You can ask again.`}</p>
         : asked && !mayTake(item, me, today) && <p class="bl-state">{`You asked for it. ${whom.id === me.id ? "" : `${whom.name} sees that here.`}`}</p>}
       {can && <div class="bl-acts">
@@ -48,7 +49,8 @@ export function SharedPage({ row, today, shared, onOwn, onTake, onBack, onDay, o
       </div>}
       {others.length > 0 && <section>
         <h3 class="bl-group">Asked for by</h3>
-        <ul class="bl-asks">{others.map((a) => <li key={a.key} data-flip-key={a.key} class="bl-asker">
+        {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+        <ul role="list" class="bl-asks">{others.map((a) => <li key={a.key} data-flip-key={a.key} class="bl-asker">
           <span class="bl-ask"><b>{a.name}</b>{a.note && <span>{a.note}</span>}</span>
           {can && decides && <span class="bl-acts"><Button size="sm" label={`Hand it to ${a.name}`} onClick={() => onHand(row, a)}>Hand it over</Button><Button size="sm" kind="ghost" label={`Not now, ${a.name}`} onClick={() => onNotNow(row, a)}>Not now</Button></span>}
         </li>)}</ul>
@@ -56,7 +58,8 @@ export function SharedPage({ row, today, shared, onOwn, onTake, onBack, onDay, o
       </section>}
       {(books || days.length > 0) && <section>
         <h3 class="bl-group">Booked days</h3>
-        {days.length > 0 ? <ul class="bl-past">{days.map((b) => <li key={dayKey(b)} data-flip-key={dayKey(b)} class="bl-booked">
+        {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+        {days.length > 0 ? <ul role="list" class="bl-past">{days.map((b) => <li key={dayKey(b)} data-flip-key={dayKey(b)} class="bl-booked">
           <span class="bl-ask"><b>{spanText(b, today)}</b><span>{b.id === me.id ? "You" : b.name}</span></span>
           {can && mayUnbook(item, b, me) && <IconButton icon="x" label={b.id === me.id ? `I don't need it ${spanText(b, today)}` : `Take away ${b.name}, ${spanText(b, today)}`} onClick={() => onUnbook(row, b)} />}
         </li>)}</ul> : <p class="muted">Nobody has booked it.</p>}
@@ -66,7 +69,8 @@ export function SharedPage({ row, today, shared, onOwn, onTake, onBack, onDay, o
       {item.about && <section><h3 class="bl-group">Good to know</h3><p class="bl-notes">{item.about}</p></section>}
       {past.length > 0 && <section>
         <h3 class="bl-group">Had it before</h3>
-        <ul class="bl-past">{past.map((h, i) => <li key={i} data-flip-key={hadKey(h)} class="bl-loan"><span>{h.id === me.id ? "You" : h.name}</span><span class="muted">{h.since === h.until ? fullDate(h.since) : `${dateText(h.since, h.until)} to ${fullDate(h.until)}`}</span></li>)}</ul>
+        {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+        <ul role="list" class="bl-past">{past.map((h, i) => <li key={i} data-flip-key={hadKey(h)} class="bl-loan"><span>{h.id === me.id ? "You" : h.name}</span><span class="muted">{h.since === h.until ? fullDate(h.since) : `${dateText(h.since, h.until)} to ${fullDate(h.until)}`}</span></li>)}</ul>
       </section>}
       <p class="hint">{`Everyone in ${team} sees this page.`}</p>
       {menu && <Popover x={menu.x} y={menu.y} width={MENU} label={`More for ${item.name}`} onClose={() => setMenu(null)}>

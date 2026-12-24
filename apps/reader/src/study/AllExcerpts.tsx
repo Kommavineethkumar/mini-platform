@@ -1,8 +1,10 @@
 // All PDFs (Labs, `labsStudy`): every excerpt of the workspace in the Study panel, grouped by PDF, with a search over the
 // passages and the person's own words. Pressing one opens its PDF at the passage. Ticking some, or all that were found, sends
 // them on as one set. What it lists and picks is useAllStudies.ts; what it sends, share.ts.
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Field, MenuItem, MenuSep } from "@mini/kit";
+import { SEND_TO } from "@mini/sdk/sendTo";
+import { focusLost } from "../keepFocus";
 import { onRowKey } from "../labs/PanelShell";
 import { pickKey, type PdfExcerpts } from "./library";
 import type { Excerpt } from "./model";
@@ -20,14 +22,23 @@ export function AllExcerpts({ all }: { all: AllApi }) {
   const [shown, setShown] = useState({ query: "", rows: ROWS_SHOWN });
   const most = shown.query === all.query ? shown.rows : ROWS_SHOWN;
   const total = all.found.reduce((n, d) => n + d.excerpts.length, 0);
+  // "Show more" adds its rows above itself: the keyboard goes on at the first of them.
+  const box = useRef<HTMLDivElement>(null);
+  const next = useRef<number>();
+  useLayoutEffect(() => {
+    const at = next.current;
+    next.current = undefined;
+    const row = at === undefined ? undefined : box.current?.querySelectorAll(".study-row")[at];
+    (row?.querySelector<HTMLElement>("[data-row]") ?? row?.querySelector("input"))?.focus();
+  }, [most]);
   let room = most;
   const groups = all.found.map((d) => { const rows = d.excerpts.slice(0, Math.max(0, room)); room -= rows.length; return { d, rows }; }).filter((g) => g.rows.length > 0);
   return (
     <>
       <Field icon="search" ariaLabel="Search your excerpts" placeholder="Search excerpts and your words" value={all.query} onInput={all.setQuery} />
       <p class="study-found" role="status">{all.query.trim() ? (total ? `${excerptWords(total)} found` : "No excerpt has these words.") : ""}</p>
-      {groups.map(({ d, rows }) => <PdfGroup key={d.path} d={d} rows={rows} all={all} />)}
-      {total > most && <Button size="sm" onClick={() => setShown({ query: all.query, rows: most + ROWS_SHOWN })}>Show {Math.min(ROWS_SHOWN, total - most)} more</Button>}
+      <div ref={box} style={{ display: "contents" }}>{groups.map(({ d, rows }) => <PdfGroup key={d.path} d={d} rows={rows} all={all} />)}</div>
+      {total > most && <Button size="sm" onClick={(e) => { if (e.currentTarget === document.activeElement) next.current = most; setShown({ query: all.query, rows: most + ROWS_SHOWN }); }}>Show {Math.min(ROWS_SHOWN, total - most)} more</Button>}
     </>
   );
 }
@@ -62,20 +73,24 @@ function PdfGroup({ d, rows, all }: { d: PdfExcerpts; rows: readonly Excerpt[]; 
 export function AllFoot({ all, share }: { all: AllApi; share: ShareApi }) {
   const found = keysOf(all.found), n = all.chosen.reduce((c, d) => c + d.excerpts.length, 0);
   const docs = () => all.chosen.map((d) => shareDoc(d, d.excerpts));
+  // The foot changes with the first and the last one picked, and takes the button that was pressed with it.
+  const foot = useRef<HTMLDivElement>(null), had = useRef(n > 0), cleared = useRef(false); // from the menu, whose own button goes too
+  useLayoutEffect(() => { if (had.current !== n > 0 && (cleared.current || focusLost())) foot.current?.querySelector("button")?.focus({ preventScroll: true }); had.current = n > 0; cleared.current = false; }, [n > 0]);
   if (!found.length && !n) return null;
   const rest = found.some((k) => !all.picked.has(k));
   const selectAll = `Select all ${found.length}${all.query.trim() ? " found" : ""}`;
   return (
-    <div class="study-foot">
+    <div ref={foot} class="study-foot">
       {n === 0 ? <Button size="sm" onClick={() => all.pick(found, true)}>{selectAll}</Button> : <>
         <Button size="sm" kind="primary" icon="note" onClick={() => share.toNotes(docs())}>Send to Notes</Button>
         <MoreMenu label="More for the selected excerpts" up>{(close) => <>
           <MenuItem icon="agent" onClick={() => { close(); share.ask(docs()); }}>Ask the Agent about these</MenuItem>
           <MenuItem icon="grid" onClick={() => { close(); share.toBoard(docs()); }}>Put on a board</MenuItem>
           <MenuItem icon="copy" onClick={() => { close(); share.copy(docs()); }}>Copy excerpts</MenuItem>
+          <MenuItem icon="send" onClick={() => { close(); share.send(docs()); }}>{SEND_TO}</MenuItem>
           <MenuSep />
           {rest && <MenuItem icon="check" onClick={() => { close(); all.pick(found, true); }}>{selectAll}</MenuItem>}
-          <MenuItem icon="x" onClick={() => { close(); all.pick([...all.picked], false); }}>Clear the selection</MenuItem>
+          <MenuItem icon="x" onClick={() => { cleared.current = true; close(); all.pick([...all.picked], false); }}>Clear the selection</MenuItem>
         </>}</MoreMenu>
         <span class="study-room">{n} selected</span>
       </>}

@@ -168,3 +168,39 @@ describe("the mark-up editor", () => {
     await vi.waitFor(() => expect(send).toHaveBeenCalledWith({ intent: "create.task", data: expect.objectContaining({ title: "Look at Prices" }) }));
   });
 });
+
+describe("the mark-up editor without a mouse", () => {
+  it("has the keyboard once a tool is chosen from its button, so Enter puts a mark down", async () => {
+    await show();
+    named("Box").focus();
+    await press("Box");
+    expect(document.activeElement).toBe(layer());
+    expect(root.querySelector(".mkp-hint")?.textContent).toContain("press Enter");
+    await key("Enter");
+    expect(marks()).toMatchObject([{ kind: "box" }]);
+  });
+
+  it("chooses the part to keep with the arrow keys", async () => {
+    await show();
+    named("Cut").focus();
+    await press("Cut");
+    await key("ArrowRight");
+    expect(root.querySelector(".mkp-hint")?.textContent).toContain("Enter keeps it");
+    await key("ArrowRight"); await key("ArrowDown", { shiftKey: true });
+    await key("Escape"); // lets go of the box, not of the tool
+    expect(named("Cut").getAttribute("aria-pressed")).toBe("true");
+    await key("ArrowRight"); await key("ArrowRight"); await key("Enter");
+    expect(L.markupOf("t1")?.history.now.cut).toEqual({ x: 266, y: 150, w: 500, h: 300 });
+    expect(named("Cut").getAttribute("aria-pressed")).toBe("false");
+    expect(document.activeElement).toBe(layer());
+  });
+
+  it("keeps the keyboard when Undo runs out of steps", async () => {
+    await show();
+    await key("b"); await key("Enter");
+    named("Undo").focus();
+    await press("Undo");
+    expect(marks()).toEqual([]);
+    expect(document.activeElement).toBe(layer());
+  });
+});

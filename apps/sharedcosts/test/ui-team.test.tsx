@@ -12,7 +12,7 @@ import { later, type Person, Team } from "./teamHarness";
 
 const shell = vi.hoisted(() => ({
   call: null as null | ((action: string, input: unknown) => Promise<unknown>), cap: null as null | ((...a: unknown[]) => Promise<unknown>),
-  collab: undefined as unknown, params: {} as Record<string, unknown>, shown: [] as unknown[], apps: [] as { id: string }[], opener: null as null | ((key: string) => void),
+  collab: undefined as unknown, params: {} as Record<string, unknown>, shown: [] as unknown[], did: [] as string[], apps: [] as { id: string }[], opener: null as null | ((key: string) => void),
 }));
 vi.mock("@mini/sdk", async (orig) => {
   const call = (action: string, input: unknown): Promise<unknown> => shell.call?.(action, input) ?? Promise.reject(new Error("No host")), off = () => () => {};
@@ -21,7 +21,7 @@ vi.mock("@mini/sdk", async (orig) => {
     mini: {
       call, typed: () => ({ call }), cap: (...a: unknown[]) => shell.cap?.(...a), request: () => Promise.resolve(shell.apps), ui: { setTitle: () => {}, openView: () => {} }, app: { id: "dev.mini.sharedcosts" }, get view() { return { id: "main", slot: "pane", params: shell.params }; }, get collab() { return shell.collab; },
       on: off, onResync: off, onActive: (f: (v: boolean) => void) => { f(true); return () => {}; }, activeInterval: off,
-      shared: { show: (i: unknown) => { shell.shown.push(i); }, onOpen: (f: (key: string) => void) => { shell.opener = f; return () => {}; } },
+      shared: { show: (i: unknown) => { shell.shown.push(i); }, did: (words: string) => { shell.did.push(words); }, onOpen: (f: (key: string) => void) => { shell.opener = f; return () => {}; } },
     },
   };
 });
@@ -41,6 +41,11 @@ const names = (q = "button, [role=menuitem]"): string[] => [...document.querySel
 const button = (name: string): HTMLElement | undefined => [...document.querySelectorAll<HTMLElement>("button, [role=menuitem]")].find((e) => (e.getAttribute("aria-label") ?? e.textContent ?? "").trim() === name);
 const press = async (name: string): Promise<void> => { const b = await until(`the button ${name}, of ${names().join(" | ")}`, () => button(name)); await act(async () => { b.click(); }); await settle(); };
 
+const fill = async (label: string, value: string): Promise<void> => {
+  const input = await until(`the field ${label}`, () => [...document.querySelectorAll("label")].find((l) => (l.textContent ?? "").trim() === label)?.closest(".field, div")?.querySelector("input"));
+  await act(async () => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); });
+};
+
 /** Opens the app as this person, on a Mini of their own. */
 async function open(person: Person, host = createTestHost({ manifest }), params: Record<string, unknown> = {}): Promise<TestHost> {
   shell.collab = person.collab;
@@ -55,11 +60,11 @@ async function open(person: Person, host = createTestHost({ manifest }), params:
 /** Asha's Mini, with a flat that has one cost, and a group that is nobody else's business. */
 beforeEach(async () => {
   team = new Team();
-  shell.shown = [];
+  shell.shown = []; shell.did = [];
   shell.opener = null;
   shell.apps = [];
   const host = createTestHost({ manifest });
-  asha = { host, groups: new TeamGroups({ cap: host.ctx.cap, invoke: host.ctx.invoke, collab: team.person("u1", "Asha").collab, changed: () => {}, tell: () => {}, onActive: (cb) => { cb(true); return () => {}; } }) };
+  asha = { host, groups: new TeamGroups({ cap: host.ctx.cap, invoke: host.ctx.invoke, collab: team.person("u1", "Asha").collab, changed: () => {}, tell: () => {}, did: () => {}, onActive: (cb) => { cb(true); return () => {}; } }) };
   flat = (await run(host, "group.add", { name: "Flat", people: ["Ben", "Cara"], currency: "INR" })).group.id;
   await run(host, "cost.add", { group: flat, what: "Rent", amount: 900, paidBy: "me" });
   root = document.createElement("div");
@@ -82,6 +87,8 @@ describe("whoever shares", () => {
     expect(document.querySelector(".head .shared")?.textContent).toBe("Shared with Mini HQ by you");
     expect(text()).not.toContain("Which one are you?");
     expect(shell.shown.at(-1)).toEqual({ key: flat, title: "Flat" });
+    // Mini knows that the group is on screen by then, so the others hear that it was shared.
+    expect(shell.did).toEqual(["shared it"]);
     await press("More");
     expect(names("[role=menuitem]")).toEqual(["Record a payment", "People", "Name and currency", "Save as a spreadsheet", "Archive group", "Stop sharing…"]);
     await press("Stop sharing…");
@@ -174,11 +181,15 @@ describe("a teammate", () => {
     await says("Which one are you?");
     expect(names(".who button")).toEqual(["Ben", "Cara", "Add me"]);
     expect(text()).not.toContain("You owe");
+    expect(text()).toContain("spent in all.");
+    expect(text()).not.toContain("Your share");
     await act(async () => { [...document.querySelectorAll<HTMLElement>(".who button")][0]?.click(); });
     await says("You are Ben in Flat.");
     await says("You owe ₹300");
     expect(document.querySelector(".who")).toBeNull();
     expect(text()).toContain("Asha paid");
+    expect(text()).toContain("Your share is ₹300.");
+    expect(document.activeElement?.tagName).toBe("H1");
 
     await press("Add a cost");
     // In a form the person is "Me", whatever the others read.
@@ -201,6 +212,22 @@ describe("a teammate", () => {
     await press("People");
     await press("Not you? Ben");
     await says("Which one are you?");
+  });
+  it("saves nothing they did not change, so a name a teammate changed meanwhile stays", async () => {
+    await run(asha.host, "cost.add", { group: flat, what: "Taxi", amount: 9 });
+    await ashaShares();
+    await open(team.person("u2", "Ben"));
+    if (!document.querySelector("h1[tabindex]")) { await says("Shared by Asha"); const row = document.querySelector<HTMLElement>("[data-group] button"); await act(async () => { row?.click(); }); }
+    await says("Shared with Mini HQ by Asha");
+    await press("More");
+    await press("Name and currency");
+    const room = team.room(`group.${flat}`), row = room.get("g");
+    if (row) room.set("g", { ...row, value: { ...row.value, name: "Loft" }, seq: 1000 });
+    team.tell(`group.${flat}`);
+    await until("the new name", () => document.querySelector("h1")?.textContent?.includes("Loft"));
+    await press("Save");
+    await settle();
+    expect(room.get("g")?.value.name).toBe("Loft");
   });
   it("is told when the group on screen is not shared any more, and is back at the list", async () => {
     await ashaShares();
@@ -258,7 +285,59 @@ describe("a teammate", () => {
     await act(async () => { button("More for Asha paid you")?.click(); });
     await press("Take confirmation back");
     await says("Not confirmed any more: Asha paid you");
+    expect(shell.did).toEqual(["confirmed a payment", "took a change back", "confirmed a payment", "confirmed a payment", "changed a payment"]);
     await says("Did this payment reach you?");
+  });
+  it("asks about a cost that does not look right, and takes that back once it was answered", async () => {
+    await ashaShares();
+    await open(team.person("u2", "Ben"));
+    shell.opener?.(flat);
+    await press("Ben");
+    await act(async () => { button("More for Rent")?.click(); });
+    await press("Ask about this cost…");
+    await says("Asha can change the cost or say that it is right.");
+    await press("I was not part of this");
+    await press("Ask");
+    await says("Asked about Rent, ₹900.");
+    await says("You asked to check this: “I was not part of this”");
+    expect(document.querySelector(".who")).toBeNull();
+    const id = document.querySelector<HTMLElement>("[data-entry]")?.dataset.entry;
+    await act(async () => { await (worker["sharedcosts.cost.answer.v1"] as (i: unknown, c: unknown) => Promise<unknown>)({ id }, asha.groups.ctx()); });
+    await says("Asha said that it is right");
+    await act(async () => { button("More for Rent")?.click(); });
+    await says("Ask about this cost…");
+    await press("Take question back");
+    await says("Took back the question about Rent.");
+    await until("no question", () => !text().includes("You asked to check this"));
+    expect(shell.did).toEqual(["asked about a cost", "took a question back"]);
+  });
+  it("is shown what a teammate asks about, and says that the cost is right or changes it", async () => {
+    await ashaShares();
+    const ashaDoes = (action: string, input: object): Promise<{ entry: { id: string } }> => (worker[action as "sharedcosts.cost.add.v1"] as (i: unknown, c: unknown) => Promise<never>)(input, asha.groups.ctx());
+    await open(team.person("u2", "Ben"));
+    shell.opener?.(flat);
+    await press("Ben");
+    let ids: string[] = [];
+    await act(async () => { for (const what of ["Taxi", "Milk"]) ids = [...ids, (await ashaDoes("sharedcosts.cost.add.v1", { group: flat, what, amount: 30, paidBy: "Ben" })).entry.id]; });
+    await says("Milk");
+    await act(async () => { for (const id of ids) await ashaDoes("sharedcosts.cost.question.v1", { id, text: "Was it 20?" }).catch((e: Error) => expect(e.message).toContain("You wrote this down yourself")); });
+    expect(document.querySelector(".who")).toBeNull();
+    for (const what of ["Bus", "Tea"]) { await press("Add a cost"); await fill("What for", what); await fill("Amount (₹)", "20"); await press("Add cost"); await says(`Added ${what}, ₹20.`); }
+    ids = [...document.querySelectorAll<HTMLElement>("[data-entry]")].filter((e) => /Bus|Tea/.test(e.textContent ?? "")).map((e) => e.dataset.entry ?? "");
+    await until("Asha has them", async () => ((await run(asha.host, "costs.list", { group: flat })) as unknown as { entries: unknown[] }).entries.length === 5);
+    await act(async () => { for (const id of ids) await ashaDoes("sharedcosts.cost.question.v1", { id, text: "Was it 10?" }); });
+    await says("Can you check these costs?");
+    expect(names(".who button").sort()).toEqual(["It is right: Bus ₹20", "It is right: Tea ₹20", "Open: Bus ₹20", "Open: Tea ₹20"]);
+    await press("It is right: Bus ₹20");
+    await says("Kept as it is: Bus, ₹20.");
+    await says("Can you check this cost?");
+    await says("Asha asked to check this: “Was it 10?”. You said that it is right");
+    await press("Open: Tea ₹20");
+    await says("Once you save, that is answered.");
+    await fill("Amount (₹)", "10");
+    await press("Save");
+    await until("no question", () => !document.querySelector(".who"));
+    expect(shell.did).toEqual(["added a cost", "added a cost", "answered a question about a cost", "changed a cost"]);
   });
   it("who may only look reads everything and is offered nothing that would fail", async () => {
     await ashaShares();

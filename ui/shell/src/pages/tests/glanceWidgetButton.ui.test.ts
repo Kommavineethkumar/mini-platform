@@ -53,6 +53,19 @@ it("offers the first button by its label and id alone, so nothing it acts on lea
   expect(JSON.stringify(glanceNow.value)).not.toMatch(/secret-task-id|Pay the rent/);
 });
 
+it("says when the time in a row's words runs out, so the popover counts by itself, and never beside other words or while presenting", () => {
+  const endsAt = Date.now() + 8 * 60_000 - 5000;
+  hold(data({ glance: { text: "12 min left" }, endsAt }));
+  expect(row()).toMatchObject({ text: "8 min left", endsAt });
+  hold(data({ value: 8, subtitle: "min to go", glance: { text: "3 open" }, endsAt }));
+  expect(row()).toMatchObject({ text: "3 open" });
+  expect(row()).not.toHaveProperty("endsAt");
+  hold(data({ glance: { text: "12 min left" }, endsAt }));
+  presenting.value = true;
+  expect(row()).toMatchObject({ text: "8 min left" });
+  expect(row()).not.toHaveProperty("endsAt");
+});
+
 it("offers none where the person could not press it on the widget itself", () => {
   presenting.value = true;
   expect(row()).toMatchObject({ text: "3 open" });

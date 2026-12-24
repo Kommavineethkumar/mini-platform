@@ -63,7 +63,7 @@ describe("confirm if risky", () => {
   });
 
   it("says what such a command does, from its own line, and that it may not be undone", () => {
-    expect(commandAskSentence({ title: "Forget this hour of the tape", sub: "Remove every desk moment from the last 60 minutes on this device" }))
+    expect(commandAskSentence({ title: "Forget this hour of the desk history", sub: "Remove every desk moment from the last 60 minutes on this device" }))
       .toBe("Remove every desk moment from the last 60 minutes on this device. This may not be undone.");
     expect(commandAskSentence({ title: "Clear", sub: "Wipe history; " })).toBe("Wipe history. This may not be undone.");
     expect(commandAskSentence({ title: "Clear Clipboard History" })).toBe("Clear Clipboard History. This may not be undone.");

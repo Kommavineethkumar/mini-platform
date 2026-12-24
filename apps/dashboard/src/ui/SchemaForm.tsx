@@ -16,7 +16,7 @@ export function SchemaForm({ fields, raw, errors, onChange }: { fields: F[]; raw
           case "text": case "stringList": case "json":
             return <TextArea label={label} rows={f.kind === "text" ? 3 : 2} mono={f.kind === "json"} value={String(raw[f.key] ?? "")} placeholder={f.kind === "json" ? '{ "key": "value" }' : f.placeholder} onInput={(v) => set(f.key, v)} />;
           default:
-            return <Field label={label} type={f.kind === "number" || f.kind === "integer" ? "number" : "text"} value={String(raw[f.key] ?? "")} error={err} hint={f.hint ? `${f.hint}${f.min !== undefined || f.max !== undefined ? ` (${f.min ?? "…"} to ${f.max ?? "…"})` : ""}` : undefined} onInput={(v) => set(f.key, v)} />;
+            return <Field label={label} type={f.kind === "number" || f.kind === "integer" ? "number" : f.kind === "date" ? "date" : "text"} value={String(raw[f.key] ?? "")} error={err} hint={f.hint ? `${f.hint}${f.min !== undefined || f.max !== undefined ? ` (${f.min ?? "…"} to ${f.max ?? "…"})` : ""}` : undefined} onInput={(v) => set(f.key, v)} />;
         }
       })}
     </div>

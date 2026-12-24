@@ -104,3 +104,82 @@ it("keeps Tab in the command search over the page", async () => {
     expect(document.activeElement).toBe(must(".pocket-field"));
   } finally { rects.mockRestore(); }
 });
+
+const arrow = (key: string, more: KeyboardEventInit = {}) => { const e = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...more }); act(() => { document.activeElement?.dispatchEvent(e); }); return e; };
+
+it("walks the whole bar with the arrow keys, and leaves a chord with Alt alone", async () => {
+  await open("pane");
+  const items = [...must('[role="toolbar"]').querySelectorAll<HTMLElement>("button:not([disabled])")];
+  act(() => must(".app-pill").focus());
+  arrow("ArrowRight");
+  expect(document.activeElement).toBe(items[1]);
+  expect(arrow("ArrowLeft", { altKey: true }).defaultPrevented).toBe(false);
+  expect(document.activeElement).toBe(items[1]);
+  arrow("End");
+  expect(document.activeElement).toBe(items.at(-1));
+  expect(items.at(-1)?.closest(".tb-right")).not.toBeNull();
+  arrow("Home");
+  expect(document.activeElement).toBe(must(".app-pill"));
+});
+
+it("walks the app picker as one Tab stop, and Show all goes on to the first app it shows", async () => {
+  const snap = m.state.snap as ReturnType<typeof snapshot>;
+  const like = snap.apps[0];
+  m.state.snap = { ...snap, apps: [...snap.apps, ...Array.from({ length: 12 }, (_, i) => ({ ...like, id: `com.example.app${i}`, name: `Extra ${i}` }))] };
+  await open("pane");
+  await press(must(".app-pill"));
+  const chips = () => [...must(".switcher").querySelectorAll<HTMLElement>("button")];
+  expect(chips().filter((c) => c.tabIndex === 0)).toHaveLength(1);
+  act(() => chips()[0]?.focus());
+  arrow("ArrowRight");
+  expect(document.activeElement).toBe(chips()[1]);
+  expect(chips().filter((c) => c.tabIndex === 0)).toEqual([chips()[1]]);
+  const before = chips().length - 1; // the last one is Show all
+  await press(chips()[before] as HTMLElement);
+  expect(chips().length).toBeGreaterThan(before + 1);
+  expect(document.activeElement).toBe(chips()[before]);
+});
+
+const ask = (id: string, over = {}) => ({ id, kind: "question", appId: "dev.mini.agent", summary: `Ask ${id}`, risk: "low", actor: { kind: "agent" }, createdAt: Date.now(), expiresAt: Date.now() + 6e5, ...over });
+for (const slot of ["pane", "dock"]) it(`keeps the keyboard in Needs you after a request is answered (${slot})`, async () => {
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  m.state.snap = { ...snapshot(), requests: [ask("r1", { choices: [{ id: "y", label: "Yes one" }] }), ask("r2", { choices: [{ id: "y", label: "Yes two" }] })] };
+  await open(slot);
+  await press(must(".tb-pill.needs"));
+  const yes = button("Yes one", must(slot === "dock" ? ".tb.sub" : ".panel"));
+  act(() => yes.focus());
+  m.state.snap = { ...(m.state.snap as object), requests: [(m.state.snap as { requests: unknown[] }).requests[1]] };
+  await act(async () => yes.click());
+  await vi.waitFor(() => expect([...document.querySelectorAll("button")].some((b) => b.textContent?.includes("Yes one"))).toBe(false));
+  await flush();
+  expect(document.activeElement).toBe(slot === "dock" ? must(".tb.sub .close") : must(".panel"));
+  vi.restoreAllMocks();
+});
+
+it("keeps the keyboard in the deck's Needs you when a request there is answered, and in the deck after the last one", async () => {
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  const all = [ask("r1", { choices: [{ id: "y", label: "Yes one" }] }), ask("r2", { choices: [{ id: "y", label: "Yes two" }] })];
+  m.state.snap = { ...snapshot(), requests: all };
+  await open("pane");
+  for (const [i, label] of ["Yes one", "Yes two"].entries()) {
+    const yes = button(label, must(".deck"));
+    act(() => yes.focus());
+    m.state.snap = { ...(m.state.snap as object), requests: all.slice(i + 1) };
+    await act(async () => yes.click());
+    await vi.waitFor(() => expect(yes.isConnected).toBe(false));
+    await flush();
+    expect(document.activeElement).toBe(i === 0 ? must(".deck .req").closest("section") : must(".deck"));
+  }
+  vi.restoreAllMocks();
+});
+
+it("lets the arrows move the caret in an answer typed in the strip", async () => {
+  m.state.snap = { ...snapshot(), requests: [ask("r1")] };
+  await open("dock");
+  await press(must(".tb-pill.needs"));
+  const field = must('.tb.sub input[aria-label="Your answer"]');
+  act(() => field.focus());
+  await act(async () => { (field as HTMLInputElement).value = "Main"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(arrow("ArrowLeft").defaultPrevented).toBe(false);
+  expect(document.activeElement).toBe(field);
+});

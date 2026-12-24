@@ -29,7 +29,7 @@ button.tb-presence:focus-visible { outline: 2px solid var(--focus-ring); outline
 .people-me-who { font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
 .people-me-do { display: flex; justify-content: flex-end; gap: var(--sp-15); }
 /* Asking teammates to come here: one button, or whom to ask and why. */
-.people-ask { flex: none; padding: var(--sp-1) var(--sp-3) 0; }
+:is(.people-ask, .people-who) { flex: none; padding: var(--sp-1) var(--sp-3) 0; }
 .people-ask p { margin: 0 0 var(--sp-15); font-size: var(--fs-sm); color: var(--ink2); overflow-wrap: anywhere; }
 .people-ask-do { display: flex; gap: var(--sp-15); }
 .people-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); min-height: var(--hit); margin-top: var(--sp-1); padding: var(--sp-15) var(--sp-3) 0; border-top: var(--bw) solid var(--hair); font-size: var(--fs-sm); color: var(--ink2); }

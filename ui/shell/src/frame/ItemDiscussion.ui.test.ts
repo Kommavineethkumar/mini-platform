@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Item discussions end to end in the shell, against a small stand-in for the Portal: the sheet (read, write, mention, resolve, hand
-// over, what comes of a comment, the list), the count in a pane's header, live changes from teammates, a viewer, a lost connection, and the inbox.
+// over, what comes of a comment, a question with answers, the list), the count in a pane's header, live changes from teammates, a viewer, a lost connection, and the inbox.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -10,6 +10,8 @@ import { discussionSheet, openDiscussion, openDiscussionList, resetDiscussionsFo
 import { inboxItems, openInboxItem } from "../state/inbox";
 import { toItems } from "../state/inboxLogic";
 import { apps, contexts, eventTaps, focusedId, layout, toasts } from "../state/store";
+import { askId, askValue, pickId, pickValue } from "../state/itemQuestionLogic";
+import { resetQuestionsForTests } from "../state/itemQuestions";
 import { resetStatusForTests, wireStatus } from "../state/teamStatus";
 import { DiscussionButton } from "./DiscussionButton";
 import { COPY_LINK, DISCUSS, HAND_OVER, discussionPaletteCommands, runDiscussionCommand } from "./discussionCommands";
@@ -25,6 +27,7 @@ const portal = vi.hoisted(() => ({
   convs: [] as Conv[], room: new Map<string, { value: unknown; seq: number }>(), head: 0, log: [] as string[],
   offline: false, viewer: false, conflict: null as null | (() => void), outsider: "u_out",
   tasks: [] as Record<string, unknown>[], people: [] as unknown[], noTasks: "" as "" | "refused" | "lost", status: {} as Record<string, unknown>,
+  picks: new Map<string, { value: unknown; seq: number; by: string; at: number }>(), picksHead: 0, noPicks: false,
 }));
 /** What must be there, or the test stops here. */
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("not there"); return v; };
@@ -72,6 +75,18 @@ vi.mock("../api/client", async (orig) => {
   const req = async (method: string, path: string, body = NO_BODY) => {
     if (portal.offline) throw new TypeError("Failed to fetch");
     if (path.includes("/status")) return json({ head: 1, entries: portal.status });
+    if (path.includes("/picks")) {
+      if (portal.noPicks) throw new TypeError("Failed to fetch");
+      if (method === "GET") return json({ head: portal.picksHead, entries: Object.fromEntries(portal.picks) });
+      if (portal.viewer) throw readOnly();
+      const out = { applied: [] as unknown[], rejected: [] as unknown[] };
+      for (const [i, op] of (body.ops as { op: string; id: string; value?: unknown; ifSeq?: number }[]).entries()) {
+        if (op.ifSeq !== undefined && op.ifSeq !== (portal.picks.get(op.id)?.seq ?? 0)) { out.rejected.push({ i, code: "conflict" }); continue; }
+        if (op.op === "del") { portal.picks.delete(op.id); portal.picksHead++; } else portal.picks.set(op.id, { value: json(op.value), seq: ++portal.picksHead, by: "u_me", at: Date.now() });
+        out.applied.push({ i, seq: portal.picksHead });
+      }
+      return out;
+    }
     if (!path.includes("/items")) return {};
     if (method === "GET") return json({ head: portal.head, entries: Object.fromEntries([...portal.room].map(([id, e]) => [id, { ...e, by: "u_priya", at: 1 }])) });
     portal.conflict?.(); portal.conflict = null;
@@ -132,7 +147,7 @@ const entry = (key = "launch") => portal.room.get(discussionEntryId(CANVAS, key)
 const count = () => document.querySelector<HTMLButtonElement>(".ph-talk");
 
 beforeEach(() => {
-  Object.assign(portal, { convs: [], room: new Map(), head: 0, log: [], offline: false, viewer: false, conflict: null, status: {}, tasks: [], noTasks: "", people: [{ id: "u_me", name: "Sara" }, { id: "u_priya", name: "Priya" }, { id: "../x", name: "Bad" }, null] });
+  Object.assign(portal, { convs: [], room: new Map(), head: 0, log: [], offline: false, viewer: false, conflict: null, status: {}, picks: new Map(), picksHead: 0, noPicks: false, tasks: [], noTasks: "", people: [{ id: "u_me", name: "Sara" }, { id: "u_priya", name: "Priya" }, { id: "../x", name: "Bad" }, null] });
   localStorage.clear();
   root = document.createElement("div"); document.body.appendChild(root);
   layout.value = { mode: 1, items: [{ id: "p", appId: CANVAS, viewId: "main", slot: "pane" }] } as never;
@@ -142,7 +157,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => { render(null, root); });
   root.remove(); sharedForgot("p"); sharedInfos.value = new Map(); sharedAsked.value = null; inboxItems.value = [];
-  await act(async () => { resetDiscussionsForTests(); resetStatusForTests(); contexts.value = null; });
+  await act(async () => { resetDiscussionsForTests(); resetStatusForTests(); resetQuestionsForTests(); contexts.value = null; });
   // A test's index belongs to its Portal.
   await flush();
 });
@@ -254,6 +269,23 @@ describe("writing", () => {
     await press(box(), "Enter");
     expect(portal.convs[0].messages[0].body).toBe("Over to @{user:u_priya}");
     expect(said()).toEqual(["Over to @Priya"]);
+  });
+
+  it("opened to mention somebody, puts them in the comment being written, once for each time it was asked", async () => {
+    const priya = { id: "u_priya", name: "Priya" };
+    await show(); await open({ mention: priya });
+    expect([box().value, document.activeElement, box().selectionStart]).toEqual(["@Priya ", box(), 7]);
+    await type(box(), "@Priya see page 2,");
+    await open({ mention: priya });
+    expect(box().value).toBe("@Priya see page 2,");
+    await open({ mention: { id: "u_dev", name: "Dev" } });
+    expect([box().value, box().selectionStart]).toEqual(["@Priya see page 2, @Dev ", 24]);
+    await press(box(), "Enter");
+    expect(portal.convs[0].messages[0].body).toBe("@{user:u_priya} see page 2, @{user:u_dev}");
+    expect(box().value).toBe("");
+    // From the hand-over it comes back to writing.
+    await open({ hand: true }); await open({ mention: priya });
+    expect(box().value).toBe("@Priya ");
   });
 
   it("keeps the words when it could not be sent, and sends them once on Try again", async () => {
@@ -494,6 +526,15 @@ const decision = (id: string, seq: number, text: string, at = Date.now(), over =
 const today = () => new Date().toLocaleDateString(undefined, { day: "numeric", month: "short" });
 
 describe("what was decided", () => {
+  it("names the agent that marked it for somebody, and keeps that through Undo", async () => {
+    const c = talk("launch", ["Ship on Friday"]);
+    note("launch", { conversation: c.id, decided: [decision("mcnv_11", 1, "Ship on Friday", Date.now(), { via: "Claude" })] });
+    await show(); await open();
+    expect(lines()).toEqual([`Decided: Ship on Friday Priya via Claude, ${today()}`]);
+    await choose(0, "Not decided any more");
+    toasts.value.at(-1)?.onAction?.(); await flush(10);
+    expect(entry()).toMatchObject({ decided: [{ id: "mcnv_11", by: "u_priya", via: "Claude" }] });
+  });
   it("is marked from a comment's menu, stands at the top for everyone, and leads back to the comment", async () => {
     talk("launch", ["When?", "Ship on Friday, @{user:u_me}.\nReally."]);
     await show(); await open();
@@ -583,6 +624,189 @@ describe("what was decided", () => {
   });
 });
 
+describe("a question with answers", () => {
+  const BODY = "Blue or green?\n1. Blue\n2. Green";
+  const asks = (c: Conv, from = "user:u_priya", body = BODY) => say(c, from, body, { subject: "question" }) as { id: string; seq: number; conversation: string };
+  const answers = () => [...sheet().querySelectorAll<HTMLElement>(".idisc-ans")];
+  const names = () => answers().map((a) => a.getAttribute("aria-label"));
+  const field = (label: string) => must(sheet().querySelector<HTMLInputElement>(`[aria-label="${label}"]`));
+  /** A teammate's Mini writes in the room. */
+  const wrote = async (by: string, id: string, value: unknown) => {
+    const e = { value, seq: ++portal.picksHead, by, at: Date.now() };
+    portal.picks.set(id, e);
+    await act(async () => { emit("portal.collab.ops", { target: { kind: "room", id: "core/picks" }, data: { head: e.seq, ops: [{ op: "set", id, ...e }] } }); }); await flush();
+  };
+  const strip = () => [...sheet().querySelectorAll<HTMLButtonElement>("button.idisc-dec")].map((x) => x.textContent?.trim());
+
+  it("is asked from the composer: what was typed is the question, a third answer appears, and one message is sent", async () => {
+    talk("launch", ["Hi"]);
+    await show(); await open();
+    await type(box(), "Blue or green?");
+    await click(button("Ask with answers", sheet()));
+    expect(document.activeElement).toBe(field("Question"));
+    expect(field("Question").value).toBe("Blue or green?");
+    expect(sheet().textContent).toContain("Everyone in Design sees who picked what.");
+    expect(must(button("Ask", sheet())).disabled).toBe(true);
+    await press(field("Question"), "Enter");
+    expect(document.activeElement).toBe(field("Answer 1"));
+    await type(field("Answer 1"), "Blue"); await type(field("Answer 2"), "blue");
+    expect(sheet().textContent).toContain("Two answers are the same.");
+    await type(field("Answer 2"), "Green");
+    expect(field("Answer 3").value).toBe("");
+    await click(button("Ask", sheet()));
+    expect(portal.convs[0].messages.at(-1)).toMatchObject({ body: BODY, subject: "question", from: "user:u_me" });
+    expect(portal.convs[0].messages).toHaveLength(2);
+    expect(entry()).toMatchObject({ count: 2 });
+    expect(portal.picks.get(askId("mcnv_12"))?.value).toEqual({ v: 1, conversation: "cnv_1", place: 2 });
+    expect(names()).toEqual(["Blue, no one yet", "Green, no one yet"]);
+    expect(box().value).toBe("");
+    // One's own question does not wait for oneself.
+    expect(strip()).toEqual([]);
+  });
+
+  it("keeps the words when it was not sent, sends them once, and gives a question without answers back as a comment", async () => {
+    talk("launch", ["Hi"]);
+    await show(); await open();
+    await type(box(), "Blue?");
+    await click(button("Ask with answers", sheet()));
+    await press(field("Question"), "Escape");
+    expect(box().value).toBe("Blue?");
+    await click(button("Ask with answers", sheet()));
+    await type(field("Answer 1"), "Yes"); await type(field("Answer 2"), "No");
+    await click(button("Several", sheet()));
+    portal.offline = true;
+    await click(button("Ask", sheet()));
+    expect(sheet().querySelector('[role="alert"], .mini-error-note')?.textContent).toContain("Not asked.");
+    portal.offline = false;
+    await click(button("Cancel", sheet()));
+    expect(box().value).toBe("");
+    await click(button("Ask with answers", sheet()));
+    expect(field("Answer 2").value).toBe("No");
+    await click(button("Ask", sheet()));
+    expect(portal.convs[0].messages.map((m) => m.body)).toEqual(["Hi", "Blue?\n1. Yes\n2. No\nPick one or several."]);
+  });
+
+  it("stands first while it waits, is picked with one press, changed, and taken back", async () => {
+    const c = talk("launch", ["Hi"]), q = asks(c);
+    say(c, "user:u_priya", "And another thing");
+    note("launch", { conversation: c.id, count: 3, lastSeq: 3 });
+    await show(); await open();
+    expect(strip()).toEqual(["Priya asks: Blue or green?"]);
+    expect(said()).toEqual(["Hi", "Blue or green?", "And another thing"]);
+    expect(sheet().textContent).toContain("Pick one. Everyone in Design sees who picked what.");
+    await click(must(sheet().querySelector<HTMLButtonElement>("button.idisc-dec")));
+    expect((document.activeElement as HTMLElement).dataset.id).toBe(q.id);
+    await click(answers()[0]);
+    expect(portal.picks.get(pickId(q.id, "u_me"))?.value).toEqual({ v: 1, conversation: c.id, place: 2, picks: [0] });
+    expect(names()).toEqual(["Blue, 1: you", "Green, no one yet"]);
+    expect(answers().map((a) => a.getAttribute("aria-pressed"))).toEqual(["true", "false"]);
+    expect(strip()).toEqual([]);
+    expect(sheet().textContent).not.toContain("sees who picked what");
+    await wrote("u_priya", pickId(q.id, "u_priya"), pickValue(q, [1]));
+    await click(answers()[1]);
+    expect(names()).toEqual(["Blue, no one yet", "Green, 2: you and Priya"]);
+    await click(answers()[1]);
+    expect(names()).toEqual(["Blue, no one yet", "Green, 1: Priya"]);
+    expect(strip()).toEqual(["Priya asks: Blue or green?"]);
+    // It counts as the one comment it is.
+    expect(entry()).toMatchObject({ count: 3 });
+    expect(button("Close the question", sheet())).toBeUndefined();
+  });
+
+  it("ends as the last of several quick presses, and says so when a pick did not go through", async () => {
+    const c = talk("launch", []), q = asks(c);
+    note("launch", { conversation: c.id });
+    await show(); await open();
+    await act(async () => { answers()[0].click(); }); await act(async () => { answers()[1].click(); }); await flush(); await flush();
+    expect(portal.picks.get(pickId(q.id, "u_me"))?.value).toMatchObject({ picks: [1] });
+    portal.noPicks = true;
+    await click(answers()[0]);
+    expect(names()).toEqual(["Blue, no one yet", "Green, 1: you"]);
+    expect(sheet().textContent).toContain("Not changed. Mini cannot reach your team right now.");
+  });
+
+  it("does not believe an entry that says what somebody else picked, nor a closing by somebody else", async () => {
+    const c = talk("launch", []), q = asks(c);
+    note("launch", { conversation: c.id });
+    await show(); await open();
+    await wrote("u_dev", pickId(q.id, "u_priya"), pickValue(q, [0]));
+    await wrote("u_dev", askId(q.id), askValue(q, { people: 0 }));
+    expect(names()).toEqual(["Blue, no one yet", "Green, no one yet"]);
+    await wrote("u_dev", pickId(q.id, "u_dev"), pickValue(q, [0]));
+    expect(names()[0]).toMatch(/^Blue, 1: /);
+  });
+
+  it("is closed by whoever asked, says the result, and is marked as decided with the answer", async () => {
+    const c = talk("launch", ["Hi"]), q = asks(c, "user:u_me");
+    note("launch", { conversation: c.id, count: 2, lastSeq: 2 });
+    await show(); await open();
+    await click(answers()[1]);
+    await wrote("u_priya", pickId(q.id, "u_priya"), pickValue(q, [1]));
+    await wrote("u_dev", pickId(q.id, "u_leo"), pickValue(q, [0]));
+    expect(button("Mark as decided", sheet())).toBeUndefined();
+    await act(async () => { button("Close the question", sheet())?.focus(); });
+    await click(button("Close the question", sheet()));
+    expect(portal.picks.get(askId(q.id))?.value).toMatchObject({ closed: 2 });
+    expect(portal.picks.has(pickId(q.id, "u_leo"))).toBe(false);
+    expect(sheet().textContent).toContain("This question is closed. Green has the most: 2 of 2 people.");
+    expect(answers().map((a) => a.tagName)).toEqual(["DIV", "DIV"]);
+    expect(answers()[1].textContent).toBe("Green2You and Priya");
+    expect(document.activeElement).toBe(button("Mark as decided", sheet()));
+    await click(button("Mark as decided", sheet()));
+    expect(entry()).toMatchObject({ decided: [{ id: q.id, text: "Blue or green? Green" }] });
+    expect(strip()).toEqual([`Decided: Blue or green? Green You, ${today()}`]);
+    expect(button("Mark as decided", sheet())).toBeUndefined();
+    await act(async () => { toasts.value.find((x) => x.text === "The question is closed.")?.onAction?.(); }); await flush(); await flush();
+    expect(names()).toEqual(["Blue, no one yet", "Green, 2: you and Priya"]);
+  });
+
+  it("is found when many comments came after it, and what is left of one that is gone is taken out", async () => {
+    const c = talk("launch", ["Hi"]), q = asks(c);
+    for (let i = 0; i < 80; i++) say(c, "user:u_priya", `c${i}`);
+    note("launch", { conversation: c.id, count: 82, lastSeq: 82 });
+    const put = (id: string, value: unknown) => portal.picks.set(id, { value, seq: ++portal.picksHead, by: "u_priya", at: Date.now() });
+    put(askId(q.id), askValue(q as never));
+    put(askId("gone"), askValue({ ...q, id: "gone", seq: 5 } as never));
+    put(pickId("gone", "u_priya"), pickValue({ ...q, id: "gone", seq: 5 } as never, [0]));
+    await show(); await open(); await flush(); await flush();
+    expect(strip()).toEqual(["Priya asks: Blue or green?"]);
+    expect([...portal.picks.keys()]).toEqual([askId(q.id)]);
+    await click(must(sheet().querySelector<HTMLButtonElement>("button.idisc-dec"))); await flush(); await flush();
+    expect((document.activeElement as HTMLElement).dataset.id).toBe(q.id);
+  });
+
+  it("is read by a viewer, with the names in view and nothing to press", async () => {
+    portal.viewer = true;
+    const c = talk("launch", ["@{user:u_me}"]), q = asks(c);
+    note("launch", { conversation: c.id, count: 2, lastSeq: 2 });
+    portal.picks.set(pickId(q.id, "u_priya"), { value: pickValue(q as never, [0]), seq: ++portal.picksHead, by: "u_priya", at: Date.now() });
+    await show("viewer"); await open();
+    expect(answers().map((a) => a.textContent)).toEqual(["Blue1Priya", "Green0"]);
+    expect(sheet().querySelector("button.idisc-ans")).toBeNull();
+    expect(strip()).toEqual([]);
+    expect(button("Ask with answers", sheet())).toBeUndefined();
+  });
+
+  it("shows the question and says so when the picks cannot be read, and reads them on Try again", async () => {
+    const c = talk("launch", []); asks(c);
+    note("launch", { conversation: c.id });
+    portal.noPicks = true;
+    await show(); await open();
+    expect(answers().map((a) => a.textContent)).toEqual(["Blue", "Green"]);
+    expect(sheet().textContent).toContain("Mini cannot show what people picked right now.");
+    portal.noPicks = false;
+    await click(button("Try again", sheet()));
+    expect(names()).toEqual(["Blue, no one yet", "Green, no one yet"]);
+  });
+
+  it("is plain text when it was not sent as a question", async () => {
+    talk("launch", [BODY]);
+    await show(); await open();
+    expect(said()).toEqual([BODY]);
+    expect(answers()).toEqual([]);
+  });
+});
+
 describe("a task from a comment", () => {
   const board = () => { apps.value = [...apps.value, { id: "dev.mini.teamboard", enabled: true, scope: { kind: "local" }, manifest: { id: "dev.mini.teamboard", name: "Team Board", entry: { ui: "ui/index.html" }, capabilities: [], views: [{ id: "main", title: "Board", slots: ["pane"] }] } }] as never; };
   const title = () => must(sheet().querySelector<HTMLInputElement>('input[aria-label="Task"]'));
@@ -641,6 +865,20 @@ describe("a task from a comment", () => {
     portal.noTasks = "lost";
     await click(button("Make task", sheet()));
     expect(must(sheet().querySelector('[role="alert"]')).textContent).toContain("may have been made");
+  });
+});
+
+describe("an item whose app has its own place to talk", () => {
+  it("offers no button, count, command to talk or hand-over, only the link, also where a discussion was started before", async () => {
+    talk("launch", ["Hi"]);
+    await show();
+    expect(button("Discuss Launch plan") ?? root.querySelector("button")).toBeTruthy();
+    expect(discussionPaletteCommands().length).toBeGreaterThan(0);
+    await act(async () => { sharedSaid("p", { appId: CANVAS, viewId: "main", key: "launch", title: "Launch plan", bound: team as never, discussion: false }); });
+    await flush();
+    expect(sharedInfoOf(view())).toEqual({ available: false, comments: 0, unread: 0, resolved: false });
+    expect(root.querySelector("button")).toBeNull();
+    expect(discussionPaletteCommands().map((c) => c.name)).toEqual(["discuss.copyLink"]);
   });
 });
 

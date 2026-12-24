@@ -1,19 +1,21 @@
-import type { ComponentType } from "preact";
+import type { ComponentChildren, ComponentType } from "preact";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini, sourceView } from "@mini/sdk";
+import { onBroughtFile } from "@mini/sdk/broughtFile";
 import { kinSourceOf } from "@mini/types";
 import { progressLine, readFraction, timeLeft, wordsLeftByPage } from "./readingProgress";
-import { Button, Dialog, EmptyState, Icon, inProjectFirst, inProjectLabel, inShell, Kbd, LinkButton, Sheet, Spinner, Toggle, useProjectHere } from "@mini/kit";
+import { Button, Dialog, EmptyState, Icon, inProjectFirst, inShell, Kbd, LinkButton, Sheet, Spinner, Toggle, useProjectHere, ADD_TO_PROJECT, addToProject, useCanAddToProject } from "@mini/kit";
 import { activeContext, api, explain, sameWorkspace } from "./api";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { Appearance, Bar, Menu, Sidebar } from "./Chrome";
 import { cleanPrefs, DEFAULT_PREFS, effectiveMode, effectiveView, FONT_STEP, nextLineHeight, ZOOM_MAX, ZOOM_MIN, type DocRecord, type Prefs } from "./core";
 import { makeHandlers } from "./handlers";
 import { useKeepFocus } from "./keepFocus";
-import { isPdfPath, openTarget, placeTarget, requirePdfPath } from "./policy";
+import { basename, isPdfPath, openTarget, placeTarget, requirePdfPath } from "./policy";
 import { citeWithWeb, documentCapture, keptAboutView, passageSource, shareText, textWithWeb } from "./notesHandoff";
 import { chapterAt, citation, searchModel, type SearchHit } from "./reading/queries";
 import { RecentList, useRemoveRecent } from "./RecentList";
+import { ProjectShelf } from "./shelf/Shelf";
 import { markCurrent, Reflow, reflowPageAt, useReflowScroll } from "./Reflow";
 import { ariaKeys, matchKey, shownKeys, type CommandId } from "./keys";
 import { CopySourceError, ReaderSession, type DocState } from "./session";
@@ -22,12 +24,14 @@ import { TakenNote } from "./Taken";
 import { blockIdAt, blockOrdinal, DocRefs, placeSeams, readerCite, readerPlace, SEAM_CITE, SEAM_GONE, seamTarget, selectionSpot } from "./seams";
 import { JumpBackButton, useJumpBack } from "./useJumpBack";
 import { usePlaces } from "./usePlaces";
-import { pagesWords, selectedPages, selectionOn } from "./selectionPages";
+import { type SelectedPages, pagesWords, selectedPages, selectionOn } from "./selectionPages";
 import { arrivalQuote, useArrival } from "./useArrival";
 import { dropLeftRow, useOpenPdfs } from "./useOpenPdfs";
 import { bookmarkWords } from "./bookmarks";
 import { BookmarkList, useBookmarks } from "./useBookmarks";
-import { openRowId } from "./openPdfs";
+import { openRowId, shownPath, occupied } from "./openPdfs";
+import { asksForSample, SAMPLE_NAME, SAMPLE_PATH } from "./sample/start";
+import { useFolderPdfs } from "./sample/useFolderPdfs";
 import { gravityLab } from "./placeLight";
 import { useGravityPlace } from "./placePane";
 import type { ActiveReview, EarlierRevisions, ProjectChoice, ReviewPanelProps } from "./ReviewPanel";
@@ -45,7 +49,13 @@ import { selectedParagraphs } from "./view/copySelection";
 import { copyHtml } from "./view/copyText";
 import { usePageFind } from "./view/usePageFind";
 import { lazyPanel } from "./lazyPanel";
+import { AloudRow, ReadAloud, useReadAloud, type AloudApi } from "./aloud/useReadAloud";
+import { chapterTimes } from "./labs/chapterTime";
+import { FieldLight } from "./labs/FieldLight";
 import { useReaderLabs } from "./labs/useReaderLabs";
+import { readable, useFill } from "./fill/useFill";
+import { answerSelection, SEND_TO, sendTo } from "@mini/sdk/sendTo";
+import { passageRequest } from "./sendTo";
 import { useStudy, useStudyLab } from "./study/useStudy";
 import { StudyPanel } from "./study/StudyPanel";
 import { useAllStudies } from "./study/useAllStudies";
@@ -79,6 +89,7 @@ const LabPanels = lazyPanel(() => import("./labs/LabPanels").then((m) => m.LabPa
 const PageTables = lazyPanel(() => import("./labs/PageTables").then((m) => m.PageTables));
 const TableDialog = lazyPanel(() => import("./labs/TableDialog").then((m) => m.TableDialog));
 const PageMarks = lazyPanel(() => import("./reviewMarks/PageMarks").then((m) => m.PageMarks));
+const ReviewsHere = lazyPanel(() => import("./looks/ReviewsHere").then((m) => m.ReviewsHere));
 const TeamMarks = lazyPanel(() => import("./team/TeamMarks").then((m) => m.TeamMarks));
 const TermLayer = lazyPanel(() => import("./labs/TermLayer").then((m) => m.TermLayer));
 const NO_SPOTS: readonly TeamSpot[] = [];
@@ -237,6 +248,7 @@ export function App() {
   const studyRef = useRef<ReturnType<typeof useStudy> | null>(null);
   const arrivalRef = useRef<ReturnType<typeof useArrival> | null>(null);
   const homeRef = useRef<ReturnType<typeof useHome> | null>(null);
+  const aloudRef = useRef<AloudApi | null>(null);
   const setPagesHandle = useCallback((h: PageScrollerHandle | null) => { pagesHandle.current = h; }, []);
   /** One render queue for the app's lifetime: the page view and the thumbnails now, print later. */
   const [queue] = useState(() => new RenderQueue());
@@ -251,7 +263,10 @@ export function App() {
   const prefsRef = useRef(prefs);
   prefsRef.current = prefs;
 
-  const view = effectiveView(prefs.view, width, isScan(s));
+  // Fill in and sign (Labs: the Reader's `labsFillSign`; fill/): a form is filled in on its pages, whatever view is kept.
+  const fill = useFill({ session, pages: pagesHandle, say: (t) => say(t), tell: (t) => mini.ui.toast(t), problem: setNotice, focusPage: () => scroller.current?.focus({ preventScroll: true }),
+    busy: !!notice || findOpen || !!presented }, s);
+  const view = fill.on ? "page" : effectiveView(prefs.view, width, isScan(s));
   const reading = effectiveMode(prefs.mode, miniTheme);
   const model = s.model;
   /** The reading view may show a preview while a long book is still being read; search and the agent wait for the full model. */
@@ -423,6 +438,9 @@ export function App() {
   // Living seams (round seventy-two): on the person's press of "Quote into ..." the shell asks which paper and page a quote
   // from here comes from (`seam.cite { place }`), so it lands as "Deep-sea vents, p. 12" rather than "From Reader". Only
   // the shell sends it, only with the lab on; the answer is read from the PDF open here and nothing changes.
+  // A PDF the person brought into Mini and chose Reader for (the shell's "Bring something in"): the same as picking it here.
+  const takeBrought = useRef<(file: File) => void>(() => {});
+  useEffect(() => onBroughtFile(mini, (file) => takeBrought.current(file)), []);
   useEffect(() => mini.handle(SEAM_CITE, (input: unknown) => readerCite(input, docRefs.current, activeContext(), sameWorkspace, session.state)), []);
   useEffect(() => {
     let live = true;
@@ -456,6 +474,12 @@ export function App() {
     });
     if (rootRef.current) ro.observe(rootRef.current);
     const openParams = (p: unknown) => {
+      if (asksForSample(p)) {
+        const from = (p as { excerpt?: unknown }).excerpt;
+        if (typeof from === "string" && /^x[a-z0-9]{10}$/.test(from)) studyRef.current?.arrive(SAMPLE_PATH, from);
+        void openSample();
+        return;
+      }
       // Living seams (labs): "Go to where it came from" hands back the place a copy here was lifted from, `{ docRef, page }`.
       const back = seamTarget(p, docRefs.current, activeContext(), sameWorkspace);
       if (back === "gone") { mini.ui.toast?.(SEAM_GONE); return; }
@@ -564,7 +588,7 @@ export function App() {
     selectionText,
     gotoBlock: (id: string) => { blockTarget.current = id; return true; },
     leaving: (page: number) => jump.leave(page),
-    view: () => effectiveView(prefsRef.current.view, widthRef.current, isScan(session.state)),
+    view: () => (fill.isOn() ? "page" as const : effectiveView(prefsRef.current.view, widthRef.current, isScan(session.state))),
     mode: () => effectiveMode(prefsRef.current.mode, miniThemeRef.current),
   });
   const widthRef = useRef(width); widthRef.current = width;
@@ -616,7 +640,8 @@ export function App() {
   }, []);
   useEffect(() => {
     // An explicit cue (for example Find or opening a review) outranks the position it led to.
-    if (!ready || announceTimer.current?.actionGeneration === s.generation) return;
+    // Nor is a page announced over the voice that is reading it aloud.
+    if (!ready || announceTimer.current?.actionGeneration === s.generation || aloudRef.current?.quiet.current) return;
     say(`Page ${s.page} of ${s.pages}`, { generation: s.generation, page: s.page, pages: s.pages });
   }, [ready, s.generation, s.page, s.pages, say]);
   useEffect(() => () => clearTimeout(announceTimer.current?.timer), []);
@@ -742,15 +767,16 @@ export function App() {
   // What is known of the PDF apart from its pages: where on the web it came from, and the paths it had before (home/useHome.ts).
   const home = useHome({ session, study: useStudyLab(), tell: (t, action) => (action ? mini.ui.toast(t, action) : mini.ui.toast(t)), left: (from) => void dropLeftRow(from).catch(() => { /* the sidebar is a view */ }), pinsChanged: () => void places.reread() }, s);
   homeRef.current = home;
+  const studied = s.sample ? { ...s, path: SAMPLE_PATH } : s; // the sample has no file, and keeps excerpts all the same
   const study = useStudy({ session, pages: pagesHandle, selectedInText: () => readingExcerpt(session.doc, scroller.current), view: () => ui.current.view(), tell: (t) => mini.ui.toast(t), say: (t) => say(t),
-    seek: (quote, page, path) => void arrivalRef.current?.seek(quote, page, path) }, s, !!teamScope, home.moves);
+    seek: (quote, page, path) => void arrivalRef.current?.seek(quote, page, path) }, studied, !!teamScope, home.moves);
   studyRef.current = study;
   /** A teammate's card is among this PDF's, not in the list of every PDF's. */
   const openCard = (id: string) => { allExcerpts.setScope("this"); study.setOpen(true); study.setFocus(id); };
   const shareExcerpts = useShare({ tell: (t) => mini.ui.toast(t), problem: setNotice, webOf: (path) => home.webOf(path)?.url });
-  const allExcerpts = useAllStudies(study, s, activeContext()?.workspace, {
+  const allExcerpts = useAllStudies(study, studied, activeContext()?.workspace, {
     session, tell: (t) => mini.ui.toast(t),
-    open: (path, e) => { study.arrive(path, e.id); setNotice(""); void session.openPath(path, e.page).catch((x) => setNotice(explain(x))); },
+    open: (path, e) => { study.arrive(path, e.id); setNotice(""); if (path === SAMPLE_PATH) { void openSample(); return; } void session.openPath(path, e.page).catch((x) => setNotice(explain(x))); },
     find: home.find,
   }, home.moves);
   // Recall (Labs: the Reader's `labsRecall`; study/recall.ts): spaced review of the excerpts, each on its own page.
@@ -804,7 +830,7 @@ export function App() {
   const labs = useReaderLabs({
     session, pages: pagesHandle, queue, block: blockTarget, view: () => ui.current.view(), observe: (n) => observePage(n),
     tell: (t) => mini.ui.toast(t), say: (t) => say(t), problem: setNotice, closeFind: () => { if (layers.current.findOpen) closeFind(); },
-    focusPage: () => scroller.current?.focus({ preventScroll: true }),
+    focusPage: () => scroller.current?.focus({ preventScroll: true }), showPages: () => change({ view: "page" }),
   }, s, { open: study.open || !!visibleReviewTools, close: () => { study.setOpen(false); if (visibleReviewTools) closeReviewTools(visibleReviewTools); } });
   // Opened at a passage another app quoted: its words are looked for and lit (useArrival.ts).
   arrivalRef.current = useArrival({ session, view: () => ui.current.view(), light: labs.go, tell: (t) => mini.ui.toast(t), say: (t) => say(t) });
@@ -883,8 +909,13 @@ export function App() {
       else setNoticeEntry({ text: explainReview(e), reviewRetry: { generation, activate: () => { if (current()) void openSharedReview(id); } } });
     }
   }
-  const overPage = (b: PageBox) => session.doc && <PageTables key={`tables-${b.page}`} api={labs} doc={session.doc} box={b} rotation={s.rotation} label={pageLabels?.[b.page - 1] || String(b.page)} />;
+  const overPage = (b: PageBox) => [
+    labs.on.tables && session.doc && <PageTables key={`tables-${b.page}`} api={labs} doc={session.doc} box={b} rotation={s.rotation} label={pageLabels?.[b.page - 1] || String(b.page)} />,
+    labs.blanks.lit?.page === b.page && <FieldLight key={`field-${b.page}`} at={labs.blanks.lit} box={b} rotation={s.rotation} />,
+  ];
   const termIndex = labs.cards;
+  const chapterTime = useMemo(() => (labs.on.chapterTime && model && wordsLeft && s.outlineRead !== "pending" ? chapterTimes(s.outline, model.pages, wordsLeft) : null), [labs.on.chapterTime, model, wordsLeft, s.outline, s.outlineRead]);
+  const chapterLeft = chapterTime?.leftAt(s.page);
   // Remember what was selected in the document, so a comment can quote it after focus moves to the comment box.
   useEffect(() => {
     let t: ReturnType<typeof setTimeout> | undefined;
@@ -982,6 +1013,11 @@ export function App() {
     const here = marks.index.page(d.page);
     return here.length ? <PageMarks key={d.page} drawn={d} marks={here} current={marks.current} onPick={marks.pick} /> : null;
   } : undefined;
+
+  // Read aloud (Labs: the Reader's `labsReadAloud`; aloud/): only with a voice on this device. It stops for a presentation and for a
+  // review of excerpts, whose covered passages it would give away.
+  const aloud = useReadAloud({ on: labs.on.aloud, session, s, stage: scroller, covered: presenting || !!recall.round });
+  aloudRef.current = aloud;
 
   const linkedReviewNote = activeReview?.linkedNote;
   const currentLinkedReviewNote = () => !!linkedReviewNote && commentRefresh?.current() === true &&
@@ -1251,6 +1287,22 @@ export function App() {
     if (!isPdfPath(file.name) && file.type !== "application/pdf") { setNotice(`${file.name} is not a PDF.`); return; }
     setNotice(""); setFindText(""); await session.openFile(file);
   };
+  takeBrought.current = (file) => { void openFromInput(file); };
+  /** The document that comes with the Reader. Shown already, it stays as it is; another PDF here is never put away for it. */
+  const sampleOpening = useRef(false);
+  async function openSample() {
+    if (session.state.sample || sampleOpening.current) return;
+    if (occupied(session.state)) { mini.ui.openView({ view: "main", newInstance: true, params: { startWith: "sample" } }); return; }
+    const generation = session.state.generation;
+    sampleOpening.current = true;
+    try {
+      const { sampleBytes } = await import("./sample/sample");
+      if (session.state.generation !== generation) return;
+      setNotice(""); setFindText("");
+      await session.openSample(sampleBytes(), SAMPLE_NAME);
+    } catch { if (session.state.generation === generation) setNotice("Couldn’t open the sample document. Try again."); }
+    finally { sampleOpening.current = false; }
+  }
   // "Find it" for the PDF that could not be opened: once it is found it opens, at the page that was asked for.
   const finder = { ...home, isHere: async (to: string) => {
     const { generation, path } = session.state, asked = session.fileMissing() && path === home.hunt?.path;
@@ -1340,11 +1392,27 @@ export function App() {
     }
   };
   const [notesHasSelection, setNotesHasSelection] = useState(false);
+  // "Send to…" (sendTo.ts): what is selected on the pages while the More menu is open.
+  const [passage, setPassage] = useState<SelectedPages | null>(null);
+  const passageNow = (at: SelectedPages | null) => {
+    if (!model || !at) return null;
+    const words = (paragraphsOn() && selectedParagraphs(scroller.current, model)) || at.text;
+    return passageRequest({ title: s.title, path: s.path }, { text: words, from: at.from }, citation(s.title, model, at.from, undefined, at.to).label);
+  };
+  const sendPassage = () => {
+    if (!currentMenuPage()) return;
+    const req = passageNow(passage);
+    setPopover("");
+    if (req) void sendTo(mini, req);
+  };
+  // The same, for "Send to…" on the shell's card beside the selection.
+  const selectedPassage = useRef(passageNow); selectedPassage.current = passageNow;
+  useEffect(() => answerSelection(mini, () => selectedPassage.current(selectedPages(scroller.current))), []);
   useLayoutEffect(() => {
     if (popover !== "more") return;
     const doc = scroller.current?.ownerDocument;
     if (!doc) return;
-    const update = () => setNotesHasSelection(!!selectionOn(scroller.current, s.page));
+    const update = () => { setNotesHasSelection(!!selectionOn(scroller.current, s.page)); setPassage(selectedPages(scroller.current)); };
     update();
     doc.addEventListener("selectionchange", update);
     return () => doc.removeEventListener("selectionchange", update);
@@ -1377,6 +1445,13 @@ export function App() {
         if (s.generation === session.state.generation) paintHandoffs(n => n + 1);
       }
     }
+  };
+  // "Add to project…" (labs: Projects): the workspace PDF shown here, by the id of its row in the sidebar. Mini asks which project.
+  const canAddToProject = useCanAddToProject(), projectPath = canAddToProject ? shownPath(s, session.inThisWorkspace()) : "";
+  const askProject = () => {
+    const problem = addToProject([{ id: places.pinned ? projectPath : openRowId(projectPath), title: s.title.trim() || projectPath.slice(projectPath.lastIndexOf("/") + 1) }]);
+    setPopover("");
+    if (problem) setNotice(problem);
   };
   // "Save PDF to Notes" and "Notes about this PDF": Notes' own views, for a workspace PDF (a picked file has no path to name).
   const openInNotes = (target: { app: string; view: string; slot: "pane" | "sidebar-panel"; params: Record<string, unknown> } | null) => {
@@ -1575,21 +1650,26 @@ export function App() {
     (next?.querySelector("button") ?? (next instanceof HTMLElement ? next : null))?.focus();
   }, [allNoticesFor, waitingKey]);
   const side = {
-    tab, onTab: setTab, outline: s.outline, outlineRead: s.outlineRead, textFailed: s.textFailed,
+    tab, onTab: setTab, outline: s.outline, times: chapterTime?.times, outlineRead: s.outlineRead, textFailed: s.textFailed,
     chapter, query, textReady: !!model || s.textless, progress: progress || "Reading the text…",
     onPage: onSidePage, onClose: () => setSidebar(false), onFind: () => ui.current.focusFind(), pagesPanel,
     bookmarks: <BookmarkList current={s.page} onPage={onSidePage} onRemove={(n) => void bookmarks.remove(n)}
       rows={bookmarks.pages.map((page) => ({ page, label: pageLabels?.[page - 1] || String(page), words: bookmarkWords(page, s.outline, model) }))} />,
   };
+  // Nothing to go on reading: PDFs already in the workspace folder are one press away.
+  const folderFinds = useFolderPdfs(s.status === "idle" && currentRecent() && recentRead?.documents?.length === 0 && !session.folder.closed, activeContext()?.workspace);
   const barHidden = !chrome && ready && !popover && !sidebar && !findOpen;
 
   const stageBody = () => {
     if (s.status === "idle") {
       const seed = returnedPath?.generation === s.generation && pathVisitCurrent(returnedPath) ? returnedPath : undefined;
+      const client = reviewClient();
       const focusClosedPath = focusAfterClose?.generation === s.generation && focusAfterClose.visit === commentsContextVisit.current;
       return <Empty key={seed?.generation} initialPath={seed?.text} focusInitialPath={seed?.focus || focusClosedPath} recent={recent} recentLoading={recentLoading}
         onRetryRecent={retryRecent} notice={notice} onRetryReview={retryReview} onPick={() => fileInput.current?.click()}
-        onOpen={(path) => void openByPath(path, true)} onOpenRecent={openRecent} onRemoveRecent={removal.remove} onShortcuts={openShortcuts} />;
+        onOpen={(path) => void openByPath(path, true)} onOpenRecent={openRecent} onRemoveRecent={removal.remove} onShortcuts={openShortcuts}
+        inFolder={folderFinds} onSample={() => void openSample()}
+        reviews={labs.on.reviewMarks && isTeamWorkspace(mini.context) && client ? <ReviewsHere client={client} onOpen={(r) => void openReview(r)} /> : undefined} />;
     }
     if (s.status === "loading") return <div class="center" role="status"><Spinner size={18} /><p>Opening {s.name}…</p></div>;
     if (s.status === "error") return <div class="center err" role="alert">
@@ -1608,14 +1688,15 @@ export function App() {
       if (reflowModel) return <>
         {s.textFailed && shownNotices.includes("partial") && <div class="notice partial"><span role="status">Reader could prepare only part of the text.</span><Button onClick={() => change({ view: "page" })}>Show the pages</Button></div>}
         <Reflow model={reflowModel} title={s.title} query={query} fontPx={prefs.fontPx} lineHeight={prefs.lineHeight} incomplete={s.textFailed} lit={labs.lit} terms={termIndex} onTable={labs.on.tables ? labs.tables.showBlock : undefined} notes={marks} team={teamReading} />
+        {aloud.inFlow}
       </>;
       if (s.textFailed) return <div class="center"><Icon name="doc" size={22} /><p role="status">Reader couldn't prepare the text for this PDF.</p><Button onClick={() => change({ view: "page" })}>Show the pages</Button></div>;
       if (s.textless) return <div class="center"><Icon name="doc" size={22} /><p><b>No text to show.</b> This PDF looks like a scan: each page is a picture.</p><Button onClick={() => change({ view: "page" })}>Show the pages</Button></div>;
       return <div class="center" role="status"><Spinner size={18} /><p>{progress || "Preparing readable text…"}</p></div>;
     }
     if (s.status !== "ready" || !session.doc) return null;
-    const pageView = viewOf(prefs, { page: s.page, pages: s.pages, rotation: s.rotation }, { w: width, h: height }, presenting);
-    const scrollerEl = <PageScroller doc={session.doc} view={pageView} labels={pageLabels} gen={s.generation} queue={queue} onPage={observePage} onZoom={zoomTo} onShownZoom={showZoom} onLink={onLink} find={presenting ? scrollerFind : labs.find ?? scrollerFind} study={presenting ? null : withTeam(recallMarks(study.scroller, recall.recall, recall.now, recallCovered, recall.on), recall.round ? [] : team?.marks ?? [], openCard)} over={labs.on.tables && !presenting ? overPage : undefined} overDrawn={overDrawn} handle={setPagesHandle} />;
+    const pageView = viewOf(readable(fill.on, width, prefs), { page: s.page, pages: s.pages, rotation: s.rotation }, { w: width, h: height }, presenting);
+    const scrollerEl = <PageScroller doc={session.doc} view={pageView} labels={pageLabels} gen={s.generation} queue={queue} onPage={observePage} onZoom={zoomTo} onShownZoom={showZoom} onLink={onLink} find={presenting ? scrollerFind : labs.find ?? scrollerFind} study={presenting ? null : withTeam(recallMarks(study.scroller, recall.recall, recall.now, recallCovered, recall.on), recall.round ? [] : team?.marks ?? [], openCard)} over={presenting ? undefined : fill.over ?? (labs.on.tables || labs.blanks.lit ? overPage : undefined)} forms={fill.on && !presenting} overDrawn={aloud.over(overDrawn)} handle={setPagesHandle} />;
     if (!presenting || !presented) return scrollerEl;
     const current = () => layers.current.presenting && presented.visit === presentVisit.current
       && session.state.status === "ready" && presented.generation === session.state.generation && ui.current.view() === "page";
@@ -1701,8 +1782,12 @@ export function App() {
           <button type="button" role="menuitem" onClick={() => { setPopover(""); fileInput.current?.click(); }}><Icon name="folder" size={14} />Open file…</button>
           <button type="button" role="menuitem" disabled={!model || sendingToAgent} onClick={() => void sendToAgent()}><Icon name="agent" size={14} />Ask the Agent about this {selectionText().trim() ? "selection" : "page"}</button>
           <button type="button" role="menuitem" disabled={!model || savingToNotes} onClick={() => void sendToNotes()}><Icon name="note" size={14} />Save {notesHasSelection ? "selection" : "page"} to Notes</button>
+          {passage && model && <button type="button" role="menuitem" onClick={sendPassage}><Icon name="send" size={14} />{SEND_TO}</button>}
           {bookmarks.can && <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("bookmark")} onClick={() => { setPopover(""); void bookmarks.toggle(); }}><Icon name="bookmark" size={14} />{bookmarked ? "Remove bookmark" : "Bookmark this page"}</button>}
           <button type="button" role="menuitem" disabled={!model} onClick={() => void copyCitation()}><Icon name="copy" size={14} />Copy citation</button>
+          {projectPath && <button type="button" role="menuitem" onClick={askProject}><Icon name="folder" size={14} />{ADD_TO_PROJECT}</button>}
+          {fill.row(() => setPopover(""))}
+          {aloud.on && !recall.round && <AloudRow s={s} selection={notesHasSelection} onStart={() => { setPopover(""); aloud.start(notesHasSelection); }} onProblem={(t) => { setPopover(""); setNotice(t); }} />}
           {study.lab && <button type="button" role="menuitem" onClick={() => {
             setPopover("");
             if (visibleReviewTools) closeReviewTools(visibleReviewTools);
@@ -1710,6 +1795,7 @@ export function App() {
           }}><Icon name="bookmark" size={14} />{study.study.excerpts.length || team?.fresh ? "Study this PDF" : "Start studying this PDF"}{team?.fresh ? ` (${team.fresh} new)` : ""}</button>}
           {team?.row && <button type="button" role="menuitem" onClick={() => { setPopover(""); team.row?.run(); }}><Icon name="users" size={14} />{team.row.label}</button>}
           {labs.on.beside && <button type="button" role="menuitem" onClick={() => { setPopover(""); labs.open("beside"); }}><Icon name="split" size={14} />Keep this page beside</button>}
+          {labs.on.blanks && <button type="button" role="menuitem" onClick={() => { setPopover(""); labs.open("blanks"); }}><Icon name="edit" size={14} />Blanks in this form</button>}
           {labs.on.compare && <button type="button" role="menuitem" onClick={() => { setPopover(""); labs.open("compare"); }}><Icon name="columns" size={14} />Compare with another version…</button>}
           {labs.on.facts && <button type="button" role="menuitem" onClick={() => { setPopover(""); labs.open("facts"); }}><Icon name="list" size={14} />Dates, amounts and duties</button>}
           {labs.on.tables && <button type="button" role="menuitem" onClick={() => { setPopover(""); labs.open("tables"); }}><Icon name="grid" size={14} />Tables in this PDF</button>}
@@ -1718,7 +1804,7 @@ export function App() {
             if (menuVisit.current !== reviewedMenuVisit) return;
             setPopover("");
             openReviewTools("document", () => session.state.generation === s.generation && commentsContextVisit.current === reviewToolbarContextVisit);
-          }}><Icon name="send" size={14} />{activeReview ? `Review comments${live.fresh.size ? ` (${live.fresh.size} new)` : ""}` : "Share for review…"}</button>
+          }}><Icon name={activeReview ? "chat" : "users"} size={14} />{activeReview ? `Review comments${live.fresh.size ? ` (${live.fresh.size} new)` : ""}` : "Share for review…"}</button>
           <button type="button" role="menuitem" disabled={copy.preparing !== null} onClick={() => {
             if (menuVisit.current === reviewedMenuVisit && s.generation === session.state.generation) saveACopy();
           }}><Icon name="download" size={14} />{copy.preparing !== null ? "Preparing copy…" : "Save a copy"}</button>
@@ -1769,7 +1855,7 @@ export function App() {
           active={activeReview} page={s.page} commentRefresh={commentRefresh}
           linkedNote={linkedReviewNote && currentLinkedReviewNote() ? { ref: linkedReviewNote, current: currentLinkedReviewNote } : undefined} earlierRevisions={earlierRevisions} matchingPage={{ forNote: matchingPage, go: gotoMatchingPage }}
           live={{ review: live, follow, pages: s.pages, go: (n) => { blockTarget.current = null; session.goto(n); } }}
-          marks={marks} discussion={discussion}
+          marks={marks} discussion={discussion} looks={labs.on.reviewMarks && !presenting && !live.denied && !!commentRefresh}
           unsent={unsentComment} draftKv={mini.kv} draftWorkspace={mini.context?.workspace ?? undefined}
           isDraftScopeCurrent={(account, workspace) => mini.context?.account === account && mini.context?.workspace === workspace}
           local={ready && !activeReview && earlierPdfGeneration.current !== s.generation ? { name: s.name, bytes: session.wholeBytes(), texts: pageTexts(model, s.pages), title: s.title, textReady } : null}
@@ -1806,9 +1892,13 @@ export function App() {
         onLoadFailed={() => { labs.close(); setNotice("Couldn’t open this panel. Your PDF is still open."); }} />}
       {!presenting && labs.tables.shown && <TableDialog table={labs.tables.shown} name={s.name} label={pageLabels?.[labs.tables.shown.page - 1] || String(labs.tables.shown.page)} tell={(t) => mini.ui.toast(t)} onClose={labs.tables.close}
         onLoadFailed={() => { labs.tables.close(); setNotice("Couldn’t open this table. Your PDF is still open."); }} />}
+      {ready && !presenting && fill.layer}
       {ready && !presenting && termIndex && <TermLayer api={labs} index={termIndex} stage={scroller} root={rootRef} />}
       {ready && !presenting && recall.round && <RecallBar api={recall} />}
       {ready && !presenting && <FollowStrip follow={follow} />}
+      {aloud.run && <ReadAloud key={aloud.run.key} api={aloud} run={aloud.run} session={session} s={s} stage={scroller} pages={pagesHandle} view={view} observe={observePage} tell={(t) => mini.ui.toast(t)}
+        layout={[view, prefs.fit, prefs.zoom, prefs.scroll, prefs.spread, prefs.fontPx, prefs.lineHeight, s.rotation, height].join()}
+        onLoadFailed={() => { aloud.stop(); setNotice("Couldn’t start reading aloud. Your PDF is still open."); }} />}
       {ready && teamScope && <TeamMarks key={teamScope.key} scope={teamScope} session={session} s={s} study={study} quiet={presenting || !!follow.on || !!recall.round}
         openStudy={() => { if (visibleReviewTools) closeReviewTools(visibleReviewTools); allExcerpts.setScope("this"); study.setOpen(true); }} refocus={() => scroller.current?.focus({ preventScroll: true })}
         tell={(t) => mini.ui.toast(t)} say={(t) => say(t)} onApi={setTeam} onLoadFailed={() => setNotice("Couldn’t load team highlights. Your PDF is still open.")} />}
@@ -1860,6 +1950,7 @@ export function App() {
       {ready && !presenting && (bookmarked || (s.pages > 1 && readLine)) && (
         <p class="readleft" data-mini-region="reading-progress" data-mini-region-label="Reading progress">
           {bookmarked && <span class="kept"><Icon name="bookmark" size={12} />Bookmarked</span>}{s.pages > 1 && readLine}
+          {s.pages > 1 && readLine && chapterLeft && <span class="chapter-left"><span class="chapter-dot"> · </span>{chapterLeft}</span>}
         </p>
       )}
       {/* After the stage, so it paints over the pages without a layer of its own. */}
@@ -1905,7 +1996,7 @@ export function readerTitle(ready: boolean, title: string, page: number, pages: 
 }
 
 /** The open-a-PDF screen. Hosted in Mini's shell, which already shows the Reader's icon and name, it drops that banner. */
-export function Empty({ recent, recentLoading, initialPath = "", focusInitialPath = false, notice, onPick, onOpen, onOpenRecent, onRemoveRecent, onShortcuts, onRetryRecent, onRetryReview }: { recent: DocRecord[]; recentLoading?: boolean; initialPath?: string; focusInitialPath?: boolean; notice: string; onPick: () => void; onOpen: (path: string) => void; onOpenRecent?: (path: string) => void; onRemoveRecent?: (doc: DocRecord) => void; onShortcuts?: () => void; onRetryRecent?: () => boolean; onRetryReview?: () => void }) {
+export function Empty({ recent, recentLoading, initialPath = "", focusInitialPath = false, notice, onPick, onOpen, onOpenRecent, onRemoveRecent, onShortcuts, onRetryRecent, onRetryReview, inFolder = [], onSample, reviews }: { /** The project's reviews (Labs), above the PDFs. */ reviews?: ComponentChildren; recent: DocRecord[]; recentLoading?: boolean; initialPath?: string; focusInitialPath?: boolean; notice: string; onPick: () => void; onOpen: (path: string) => void; onOpenRecent?: (path: string) => void; onRemoveRecent?: (doc: DocRecord) => void; onShortcuts?: () => void; onRetryRecent?: () => boolean; onRetryReview?: () => void; inFolder?: string[]; onSample?: () => void }) {
   const [path, setPath] = useState(initialPath);
   const pathField = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => {
@@ -1921,15 +2012,18 @@ export function Empty({ recent, recentLoading, initialPath = "", focusInitialPat
   const moreOpen = useRef(false);
   if (path || notice || focusInitialPath) moreOpen.current = true;
   const shell = inShell();
-  // In a project (labs): its PDFs first. A PDF's row in the sidebar goes by its path when it is pinned, else by `openRowId`.
+  // In a project (labs): all its PDFs first, on a shelf (shelf/). A PDF's row in the sidebar goes by its path when it is pinned, else by `openRowId`.
   const project = useProjectHere();
-  const { inside, rest } = inProjectFirst(recent, project, (d) => (project?.ids.has(d.path) ? d.path : openRowId(d.path)));
+  const { rest } = inProjectFirst(recent, project, (d) => (project?.ids.has(d.path) ? d.path : openRowId(d.path)));
   return (
     <div class={`empty-state${shell ? " in-shell" : ""}`}>
       {shell && <h1 class="sr">Open a PDF</h1>}
       <EmptyState icon="book" title={shell ? "Open a document" : <h1>{APP_NAME}</h1>} sub="Read, search and cite your PDFs."
-        action={<button ref={openPrimary} type="button" class="btn primary" onClick={onPick}><Icon name="folder" size={14} />Open a PDF…</button>} />
+        action={<><button ref={openPrimary} type="button" class="btn primary" onClick={onPick}><Icon name="folder" size={14} />Open a PDF…</button>
+          {/* While there is nothing to go on reading; after that it waits under More options. */}
+          {onSample && !recent.length && !recentLoading && !onRetryRecent && <Button kind="ghost" icon="book" onClick={onSample}>Try the sample document</Button>}</>} />
       {notice && <div class="err-line"><p role="alert">{notice}</p>{onRetryReview && <Button size="sm" onClick={onRetryReview}>Retry opening review</Button>}</div>}
+      {reviews}
       {(recentLoading || onRetryRecent) && <section aria-label="Continue reading">
         <h2>Continue reading</h2>
         {recentLoading ? <p role="status">Checking recent PDFs…</p> : <>
@@ -1942,12 +2036,17 @@ export function Empty({ recent, recentLoading, initialPath = "", focusInitialPat
           }}>Retry recent PDFs</Button>
         </>}
       </section>}
-      {[{ label: project && inProjectLabel(project), docs: inside }, { label: "Continue reading", docs: rest }].map(({ label, docs }) => label && docs.length > 0 && (
-        <section key={label} aria-label={label}>
-          <h2>{docs === inside && <><i class="mini-project-dot" style={{ background: project?.color }} aria-hidden="true" /> </>}{label}</h2>
-          <RecentList docs={docs} onOpen={onOpenRecent ?? onOpen} onRemove={onRemoveRecent} />
+      {project && !recentLoading && <ProjectShelf key={project.name} project={project} recent={recent} onOpen={onOpenRecent ?? onOpen} />}
+      {rest.length > 0 && <section aria-label="Continue reading">
+        <h2>Continue reading</h2>
+        <RecentList docs={rest} onOpen={onOpenRecent ?? onOpen} onRemove={onRemoveRecent} />
+      </section>}
+      {!recent.length && inFolder.length > 0 && (
+        <section aria-label="In your workspace folder">
+          <h2>In your workspace folder</h2>
+          <ul class="recent">{inFolder.map((file) => <li key={file}><button type="button" class="ropen" title={file} onClick={() => onOpen(file)}><span class="doc-badge" aria-hidden="true"><Icon name="doc" size={15} /></span><span class="rbody"><span class="rt">{basename(file).replace(/\.pdf$/i, "")}</span>{file.includes("/") && <span class="rm">{file.slice(0, file.lastIndexOf("/"))}</span>}</span></button></li>)}</ul>
         </section>
-      ))}
+      )}
       <details class="more-opts" open={moreOpen.current || undefined}>
         <summary>More options</summary>
         <div class="more-opts-body">
@@ -1962,6 +2061,7 @@ export function Empty({ recent, recentLoading, initialPath = "", focusInitialPat
               onCompositionStart={() => { composingPath.current = true; }} onCompositionEnd={() => { composingPath.current = false; }}
               placeholder="Workspace path, like notes/a.pdf" aria-label="Workspace PDF path" spellcheck={false} />
           </form>
+          {onSample && recent.length > 0 && <button type="button" class="shortcuts-open" onClick={onSample}>Open the sample document</button>}
           {onShortcuts && <button type="button" class="shortcuts-open" onClick={onShortcuts}>Keyboard shortcuts{shownKeys("shortcuts").map((k) => <Kbd key={k}>{k}</Kbd>)}</button>}
         </div>
       </details>

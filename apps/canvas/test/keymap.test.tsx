@@ -201,6 +201,12 @@ describe("the board's keys", () => {
     expect(did()).toEqual(["duplicateSelection()"]);
   });
 
+  it("Mod+Shift+d is not the board's: it duplicates nothing, picks no tool, and is left for the shell", () => {
+    host.selRef.current = [A];
+    expect(press({ key: "D", code: "KeyD", mod: true, shift: true })).toBe(false);
+    expect(did()).toEqual([]);
+  });
+
   it.each(Object.entries(QUICK_DIR))("Alt+%s adds a connected shape to the %s of the one selected", (key, dir) => {
     host.selRef.current = [A];
     expect(press({ key, alt: true })).toBe(true);

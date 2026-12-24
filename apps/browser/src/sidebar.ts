@@ -47,6 +47,7 @@ import { prompts } from "./live";
 import { startAutoTidy } from "./autoTidy";
 import { startBlankClear } from "./blankClear";
 import { isPlayerAction, playerAnswer, watchPlayerLab } from "./playerGate";
+import { offerTabsNote, tabsNoteOffer } from "./tabsNoteOffer";
 import { setSiteMute, siteMutedFor, siteMutes, startSiteMute, tabTakesSiteMute } from "./siteMute";
 
 export const SIDEBAR_COMMANDS = ["sidebar.activate", "sidebar.close", "sidebar.snooze", "sidebar.move", "sidebar.action"] as const;
@@ -384,6 +385,7 @@ export async function bookmarkOpenTabs(groupId?: string): Promise<void> {
     if (plan.alreadyHad > 0) words += ` ${plan.alreadyHad} ${plan.alreadyHad === 1 ? "was" : "were"} already bookmarked and stayed where ${plan.alreadyHad === 1 ? "it was" : "they were"}.`;
     if (plan.left > 0) words += ` ${pagesWord(plan.left)} ${plan.left === 1 ? "was" : "were"} left out: a folder holds up to 200.`;
     mini.ui.toast(words, BOOKMARK_UNDO);
+    if (!groupId) void offerTabsNote();
   } finally {
     bookmarking = false;
   }
@@ -394,6 +396,7 @@ async function removeSavedFolder(): Promise<void> {
   // Taken before any await: a second press finds nothing to remove.
   const save = lastBookmarkSave;
   lastBookmarkSave = null;
+  tabsNoteOffer.value = null;
   if (!save) return;
   if (save.workspace !== mini.context?.workspace) { mini.ui.toast("Those bookmarks were saved in another workspace, so nothing was removed."); return; }
   try {

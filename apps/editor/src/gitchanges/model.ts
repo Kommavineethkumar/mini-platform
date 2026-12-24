@@ -58,7 +58,7 @@ export function changedFiles(status: GitStatus, diff?: GitDiff): ChangedFile[] {
 
 export const kindWords = (f: ChangedFile): string => {
   if (f.kind === "renamed") return f.from && dirname(f.from) === dirname(f.path) ? `Renamed from ${basename(f.from)}` : f.from ? `Moved from ${f.from}` : "Renamed";
-  return { changed: "Changed", new: "New", deleted: "Deleted", conflict: "Two versions to settle", folder: "New folder" }[f.kind];
+  return { changed: "Changed", new: "New", deleted: "Deleted", conflict: "Conflict", folder: "New folder" }[f.kind];
 };
 /** Whether the Editor can open it as a file. */
 export const opens = (f: ChangedFile): boolean => f.kind !== "deleted" && f.kind !== "folder";

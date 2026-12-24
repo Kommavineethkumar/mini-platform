@@ -7,7 +7,7 @@ import { App } from "../src/App";
 import { SORT_KEY, TRASH_DIR } from "../src/core";
 import worker from "../src/worker";
 import { fakeCtx } from "./fake-ctx";
-import { menuItem, moreRow, openMore, press } from "./menus";
+import { closeMore, menuItem, moreRow, openMore, press } from "./menus";
 
 const disk = vi.hoisted(() => ({ fake: undefined as unknown as ReturnType<typeof import("./fake-ctx").fakeCtx> }));
 const calls = vi.hoisted(() => ({ emptyTrash: 0, trashItem: 0 }));
@@ -41,14 +41,15 @@ vi.mock("../src/api", () => {
     },
   };
 });
-const sdk = vi.hoisted(() => ({ saved: new Map<string, unknown>(), toast: vi.fn(), handlers: new Map<string, () => Promise<unknown>>(), kvSet: vi.fn(), heard: new Map<string, Set<(data: unknown) => void>>() }));
+const sdk = vi.hoisted(() => ({ saved: new Map<string, unknown>(), toast: vi.fn(), handlers: new Map<string, () => Promise<unknown>>(), kvSet: vi.fn(), heard: new Map<string, Set<(data: unknown) => void>>(), send: vi.fn(), toastError: vi.fn() }));
 vi.mock("@mini/sdk", () => ({ mini: {
   context: { workspace: "fixture" },
   cap: (capability: string, op: string, args: unknown) => disk.fake.ctx.cap(capability, op, args),
   view: { params: {}, slot: "full-page" },
   on: (event: string, fn: (data: unknown) => void) => { const all = sdk.heard.get(event) ?? new Set(); sdk.heard.set(event, all.add(fn)); return () => { all.delete(fn); }; },
   handle: (id: string, fn: () => Promise<unknown>) => { sdk.handlers.set(id, fn); return () => { if (sdk.handlers.get(id) === fn) sdk.handlers.delete(id); }; },
-  ui: { setTitle: () => {}, toast: sdk.toast, toastError: () => {} },
+  ui: { setTitle: () => {}, toast: sdk.toast, toastError: sdk.toastError },
+  intents: { send: sdk.send },
   kv: {
     get: async (key: string, workspace?: string) => sdk.saved.get(`${workspace}:${key}`),
     set: async (key: string, value: unknown, workspace?: string) => { sdk.kvSet(key, value, workspace); sdk.saved.set(`${workspace}:${key}`, value); },
@@ -281,6 +282,36 @@ it("sorts by name, date and size, folders first, and remembers the choice", asyn
   await act(() => render(<App />, root));
   await vi.waitFor(() => expect(rows()).toEqual(["alpha", "zeta", "c.md", "b.md", "a.md"]));
   expect(moreRow(root, "Sort by date")?.getAttribute("aria-current")).toBe("true");
+});
+
+it("sends a text file's words with Send to…, prose as written and code as a block, and offers it only for text", async () => {
+  sdk.send.mockReset().mockResolvedValue({ ok: true, handler: "x" });
+  await mount({ "README.md": "# Trip\n\n- [ ] Book", "src.ts": "let a;", "photo.png": "\u0000\u0001", "empty.txt": "" });
+  await enter("README.md");
+  await opened("README.md");
+  expect(moreRow(root, "Send to…")).not.toBeNull();
+  const names = [...document.body.querySelectorAll('[role="menuitem"] .t')].map((el) => el.textContent);
+  expect(names[names.indexOf("Send to…") - 1]).toBe("Ask the Agent about this file");
+  await press(menuItem("Send to…"));
+  await settle();
+  expect(sdk.send).toHaveBeenCalledExactlyOnceWith({ intent: "share.text", choose: true, data: { text: "# Trip\n\n- [ ] Book", title: "README.md", back: { view: "main", params: { path: "README.md" } } } });
+  await enter("src.ts");
+  sdk.send.mockResolvedValueOnce({ ok: false, handler: null, status: "cancelled" });
+  await press(moreRow(root, "Send to…"));
+  await settle();
+  expect(sdk.send.mock.calls[1]?.[0].data.text).toBe("```ts\nlet a;\n```");
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("More for src.ts");
+  expect(sdk.toastError).not.toHaveBeenCalled();
+  for (const name of ["photo.png", "empty.txt"]) {
+    await enter(name);
+    await opened(name);
+    expect(moreRow(root, "Send to…")).toBeNull();
+    expect(menuItem("Duplicate")).not.toBeNull();
+    await closeMore(root);
+  }
+  await enter("src.ts");
+  await press(buttonIn(root, "Edit"));
+  expect(moreRow(root, "Send to…")).toBeNull();
 });
 
 const field = (scope: ParentNode | null, label: string) => scope?.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`) ?? null;

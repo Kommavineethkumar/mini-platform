@@ -24,7 +24,12 @@ export interface Services {
   /** Puts what was typed into Vault and answers the key that stands for it. Mini asks the person first. */
   keepInVault: (s: Pick<SignIn, "as" | "user" | "secret">, site: string, label: string) => Promise<{ id: string; label: string }>;
   title: (title: string, sub?: string) => void;
+  /** This app's switches in Settings, Labs. `heard` is told each time one is turned. */
+  labs: (heard?: (on: LabsOn) => void) => LabsOn;
 }
+/** What is turned on in Labs: a table of values, comparing two servers, running by itself. All off until the person says so. */
+export interface LabsOn { rows: boolean; compare: boolean; watch: boolean }
+export const labsFrom = (s: Record<string, unknown> | undefined): LabsOn => ({ rows: s?.labsRows === true, compare: s?.labsCompare === true, watch: s?.labsWatchTests === true });
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -80,6 +85,7 @@ export function hostServices(): Services {
       return { id: item.id, label: item.name || label };
     },
     title: (title, sub) => mini.ui.setTitle(title, sub),
+    labs: (heard) => { if (heard) mini.on("settings", (s) => heard(labsFrom(s as Record<string, unknown>))); return labsFrom(mini.settings); },
   };
 }
 

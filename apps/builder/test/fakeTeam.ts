@@ -4,11 +4,15 @@ import type { CollabEntry, CollabScope } from "@mini/types";
 import { vi } from "vitest";
 
 type Change = { op: "set"; id: string; value: unknown } | { op: "del"; id: string };
-interface Options { validate?: (id: string, v: unknown) => string | null }
+interface Peer { id: string; name: string; role: string; session: string; hue: number; at: number; live?: Record<string, unknown> }
+interface Options { presenceMs?: number; validate?: (id: string, v: unknown) => string | null }
 
 export function fakeTeam() {
   const rooms = new Map<string, Map<string, CollabEntry<unknown>>>(), hear = new Map<string, Set<() => void>>();
-  let at = 1000;
+  const here = new Map<string, Map<object, Peer>>(), hearHere = new Map<string, Set<() => void>>();
+  const tell = (room: string) => { for (const f of [...hearHere.get(room) ?? []]) f(); };
+  // A little while ago, one second for each change.
+  let at = Date.now() - 30 * 60_000;
   const of = (name: string) => { const r = rooms.get(name) ?? new Map<string, CollabEntry<unknown>>(); rooms.set(name, r); return r; };
   const state = { status: "live", refuse: undefined as string | undefined };
   /** An entry written past Builder, as a changed copy of it could. */
@@ -28,10 +32,15 @@ export function fakeTeam() {
         for (const f of hear.get(room) ?? []) f();
       });
       const seen = (e: CollabEntry<unknown> | undefined) => (e && !o.validate?.(e.id, e.value) ? e : undefined);
+      const me = {}, around = here.get(room) ?? new Map<object, Peer>();
+      here.set(room, around);
+      const say = (live?: Record<string, unknown> | null) => { around.set(me, { id, name, role: "member", session: `s${around.size}`, hue: id.charCodeAt(id.length - 1) % 8, at, ...(live ? { live: structuredClone(live) } : {}) }); tell(room); };
+      if (o.presenceMs !== 0) say();
       return {
+        freshPresence: () => [...around].filter(([k]) => k !== me).map(([, p]) => p), setPresence: (p: { live?: Record<string, unknown> | null }) => say(p.live),
         capabilities: { canWrite }, get status() { return state.status; }, batch, entries: () => [...of(room).values()].filter(seen), get: (key: string) => seen(of(room).get(key)),
         update: (key: string, value: unknown) => batch([{ op: "set", id: key, value }]), remove: (key: string) => batch([{ op: "del", id: key }]),
-        subscribe: (type: string, f: () => void) => { if (type !== "change") return () => {}; const s = hear.get(room) ?? new Set<() => void>(); hear.set(room, s); s.add(f); return () => { s.delete(f); }; }, close: vi.fn(),
+        subscribe: (type: string, f: () => void) => { if (type !== "change" && type !== "presence") return () => {}; const all = type === "change" ? hear : hearHere, s = all.get(room) ?? new Set<() => void>(); all.set(room, s); s.add(f); return () => { s.delete(f); }; }, close: vi.fn(() => { around.delete(me); tell(room); }),
       };
     });
     return { scope: () => scope, room: open } as unknown as Pick<MiniCollab, "scope" | "room"> & { room: typeof open };

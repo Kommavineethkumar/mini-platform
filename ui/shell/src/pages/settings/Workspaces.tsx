@@ -110,7 +110,7 @@ export function WorkspaceEditDialog() {
   if (!e || !ws) return null;
   return e.kind === "remove"
     ? <RemoveWorkspaceDialog ws={ws} only={local.length <= 1 && local[0]?.id === ws.id} onClose={close} toast={shellToast} onRemoved={close} />
-    : <WorkspaceDialog ws={ws} names={local.map((w) => w.name)} onClose={close} onSaved={(msg) => { close(); shellToast(msg); void refreshContexts(); }} />;
+    : <WorkspaceDialog ws={ws} pickFolder={e.kind === "folder"} names={local.map((w) => w.name)} onClose={close} onSaved={(msg) => { close(); shellToast(msg); void refreshContexts(); }} />;
 }
 
 function WorkspaceDialog({ ws, pickFolder, names, onClose, onSaved }: { ws?: Local; pickFolder?: boolean; names: string[]; onClose: () => void; onSaved: (msg: string) => void }) {

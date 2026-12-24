@@ -15,7 +15,12 @@ export type Every = "day" | "days" | "week";
 export interface Plan { from: number; every: Every; days: number[]; times: number; amount: number; unit: string }
 /** `to` is the first day it counts again; a pause that is still on has none. */
 export interface Pause { from: number; to?: number }
-export interface Habit { id: string; name: string; from: number; plans: Plan[]; pauses: Pause[]; stopped?: number; created: number }
+/** The apps a habit can tick itself with: cards answered in Flashcards, or a block finished in Focus. */
+export const TICKERS = ["flashcards", "focus"] as const;
+export type Ticker = (typeof TICKERS)[number];
+/** `name`: only decks or focus blocks that have this in their name. `since`: the day it was set, so nothing before it is counted. */
+export interface TicksWith { app: Ticker; name?: string; since: number }
+export interface Habit { id: string; name: string; from: number; plans: Plan[]; pauses: Pause[]; stopped?: number; ticksWith?: TicksWith; created: number }
 
 // ---------------------------------------------------------------- stored records
 
@@ -34,6 +39,11 @@ function readPlan(v: unknown, fallback: number): Plan | null {
   };
 }
 
+const readTicksWith = (v: unknown, fallback: number): TicksWith | null => {
+  const app = isRecord(v) ? TICKERS.find((t) => t === v.app) : undefined, name = isRecord(v) ? oneLine(v.name, NAME_MAX) : "";
+  return app ? { app, ...(name ? { name } : {}), since: parseDate((v as { since?: unknown }).since) ?? fallback } : null;
+};
+
 /** A stored habit, or null when what is stored cannot be one. */
 export function readHabit(v: unknown): Habit | null {
   if (!isRecord(v)) return null;
@@ -44,10 +54,10 @@ export function readHabit(v: unknown): Habit | null {
     const start = isRecord(p) ? parseDate(p.from) : null, end = isRecord(p) ? parseDate(p.to) : null;
     return start === null ? [] : [end === null ? { from: start } : { from: start, to: end }];
   });
-  const stopped = parseDate(v.stopped);
+  const stopped = parseDate(v.stopped), ticksWith = readTicksWith(v.ticksWith, from);
   return {
     id, name, from, plans: plans.length ? plans : [{ from, every: "day", days: [], times: 0, amount: 1, unit: "" }],
-    pauses, ...(stopped === null ? {} : { stopped }), created: whole(v.created, 0, Number.MAX_SAFE_INTEGER) ?? 0,
+    pauses, ...(stopped === null ? {} : { stopped }), ...(ticksWith ? { ticksWith } : {}), created: whole(v.created, 0, Number.MAX_SAFE_INTEGER) ?? 0,
   };
 }
 
@@ -60,6 +70,7 @@ export function storeHabit(h: Habit): Record<string, unknown> {
     })),
     pauses: h.pauses.map((p) => ({ from: dateText(p.from), ...(p.to === undefined ? {} : { to: dateText(p.to) }) })),
     ...(h.stopped === undefined ? {} : { stopped: dateText(h.stopped) }),
+    ...(h.ticksWith ? { ticksWith: { ...h.ticksWith, since: dateText(h.ticksWith.since) } } : {}),
   };
 }
 
@@ -262,6 +273,12 @@ export function howOften(p: Plan): string {
   return p.amount > 1 || p.unit ? `${often}, ${p.amount} ${p.unit || (p.amount === 1 ? "time" : "times")}` : often;
 }
 
+/** "Ticks itself when you finish a focus block with “Write” in its name." */
+export function ticksText({ app, name }: Pick<TicksWith, "app" | "name">): string {
+  const when = app === "focus" ? `you finish a focus block${name ? ` with “${name}” in its name` : ""}` : `you answer cards in ${name ? `a deck with “${name}” in its name` : "Flashcards"}`;
+  return `Ticks itself when ${when}.`;
+}
+
 /** "Next on Friday", for a habit on chosen weekdays that is not due today. */
 function nextDue(p: Plan, today: number): string {
   if (p.every !== "days") return "";
@@ -298,6 +315,8 @@ export interface HabitView {
   recent: DayView[];
   /** The first day it counts again, for a pause that has an end. */
   pausedUntil?: string;
+  /** The app it ticks itself with, and in words when. */
+  ticksWith?: { app: Ticker; name?: string; text: string };
   /** One line on where it stands today: "5 of 8 glasses · 12 days in a row". */
   note: string;
 }
@@ -329,6 +348,7 @@ export function habitView(h: Habit, marks: Marks, today: number): HabitView {
     run: { ...run, text: runText(run) }, last30: { ...month, text: last30Text(month) },
     recent: Array.from({ length: 7 }, (_, i) => dayView(h, marks, today - 6 + i, today)),
     ...(until === undefined ? {} : { pausedUntil: dateText(until) }),
+    ...(h.ticksWith ? { ticksWith: { app: h.ticksWith.app, ...(h.ticksWith.name ? { name: h.ticksWith.name } : {}), text: ticksText(h.ticksWith) } } : {}),
   };
   return { ...view, note: noteFor(view, h, plan, today) };
 }

@@ -158,6 +158,14 @@ describe("costs", () => {
     await takeBack(moved.undo);
     expect(kept()).toEqual(before);
   });
+  it("is in the group's currency again when the change to another one is taken back", async () => {
+    await goa();
+    const { entry } = await run("sharedcosts.cost.add.v1", { what: "Dinner", amount: 1200 }), before = kept();
+    const changed = await run("sharedcosts.cost.update.v1", { id: entry.id, amount: 40, currency: "EUR", rate: 90 });
+    expect(changed.entry).toMatchObject({ amount: 40, currency: "EUR", value: 3600 });
+    await takeBack(changed.undo);
+    expect(kept()).toEqual(before);
+  });
   it("change field by field, and go back exactly", async () => {
     await goa();
     const { entry } = await run("sharedcosts.cost.add.v1", { what: "Taxi", amount: 40, currency: "EUR", rate: 90.5, paid: [{ person: "Ana", amount: 10 }, { person: "Me", amount: 30 }], split: "percent", shares: [{ person: "Ana", value: 25 }, { person: "Ben", value: 75 }], note: "airport" });
@@ -200,6 +208,42 @@ describe("costs", () => {
   });
 });
 
+describe("a cost that comes every month", () => {
+  it("is added again when the person says so, with a way back, and stops when they say that", async () => {
+    await goa(["Ana"], "Flat");
+    const { entry, undo } = await run("sharedcosts.cost.add.v1", { what: "Rent", amount: 900, date: "2026-10-31", paidBy: "Ana", monthly: true, note: "By bank" });
+    expect(entry.monthly).toBe(true);
+    const list = async () => (await run("sharedcosts.costs.list.v1", {})).entries.map((e) => [e.date, e.next]);
+    expect(await list()).toEqual([["2026-10-31", "2026-11-30"]]);
+    const again = await run("sharedcosts.cost.again.v1", { id: entry.id });
+    expect(again.entry).toMatchObject({ what: "Rent", amount: 900, date: "2026-11-30", monthly: true, note: "By bank", paid: [{ person: "Ana", amount: 900 }] });
+    expect(again.message).toBe("Added Rent, ₹900, 30 November, in Flat.");
+    expect(await list()).toEqual([["2026-11-30", "2026-12-31"], ["2026-10-31", undefined]]);
+    expect(await refusal("sharedcosts.cost.again.v1", { id: entry.id })).toBe("Rent is there already for that month.");
+    await takeBack(again.undo);
+    expect(await list()).toEqual([["2026-10-31", "2026-11-30"]]);
+    // Taken back, it can be added once more.
+    const { entry: november } = await run("sharedcosts.cost.again.v1", { id: entry.id });
+    const changed = await run("sharedcosts.cost.update.v1", { id: november.id, amount: 950 });
+    expect(await list()).toEqual([["2026-11-30", "2026-12-31"], ["2026-10-31", undefined]]);
+    await takeBack(changed.undo);
+    const stopped = await run("sharedcosts.cost.update.v1", { id: november.id, monthly: false });
+    expect(stopped.entry).not.toHaveProperty("monthly");
+    expect(await list()).toEqual([["2026-11-30", undefined], ["2026-10-31", undefined]]);
+    expect(await refusal("sharedcosts.cost.again.v1", { id: november.id })).toBe("That does not come every month.");
+    await takeBack(stopped.undo);
+    expect(await list()).toEqual([["2026-11-30", "2026-12-31"], ["2026-10-31", undefined]]);
+    await takeBack(undo);
+  });
+  it("is no payment, and none is added to a group that is put away", async () => {
+    const group = await goa(["Ana"], "Flat"), { entry } = await run("sharedcosts.cost.add.v1", { what: "Rent", amount: 900, monthly: true });
+    const { entry: paid } = await run("sharedcosts.payment.add.v1", { from: "Me", to: "Ana", amount: 5 });
+    expect(await refusal("sharedcosts.cost.again.v1", { id: paid.id })).toBe("That does not come every month.");
+    await run("sharedcosts.group.update.v1", { group, archived: true });
+    expect(await refusal("sharedcosts.cost.again.v1", { id: entry.id })).toBe("“Flat” is archived. Take it out of the archive first.");
+  });
+});
+
 describe("settling", () => {
   it("records payments until everyone is even", async () => {
     await goa();
@@ -209,6 +253,20 @@ describe("settling", () => {
     for (const { from, to, amount } of payments) await run("sharedcosts.payment.add.v1", { from, to, amount });
     expect(await run("sharedcosts.balances.v1", {})).toMatchObject({ state: "Everyone is even", payments: [] });
     expect((await run("sharedcosts.costs.list.v1", {})).entries[0]).toMatchObject({ kind: "payment", what: "Carla paid Ana", about: "Payment", from: "Carla", to: "Ana" });
+  });
+  it("writes down what is owed once, and nothing when it is not owed any more", async () => {
+    await goa();
+    await run("sharedcosts.cost.add.v1", { what: "Dinner", amount: 100, paidBy: "Ana" });
+    const owed = { from: "Ben", to: "Ana", amount: 25, owed: true }, gone = "That is not owed any more, so nothing was written down. Look at who pays whom again.";
+    const { undo } = await run("sharedcosts.payment.add.v1", owed);
+    expect(await refusal("sharedcosts.payment.add.v1", owed)).toBe(gone);
+    expect(await refusal("sharedcosts.payment.add.v1", { ...owed, from: "Carla", amount: 24 })).toBe(gone);
+    await takeBack(undo);
+    await run("sharedcosts.payment.add.v1", owed);
+    // The same again after another dinner is a payment of its own.
+    await run("sharedcosts.cost.add.v1", { what: "Dinner", amount: 100, paidBy: "Ana" });
+    await run("sharedcosts.payment.add.v1", owed);
+    expect((await run("sharedcosts.costs.list.v1", {})).entries.filter((e) => e.kind === "payment")).toHaveLength(2);
   });
   it("changes a payment, and takes it back", async () => {
     await goa();

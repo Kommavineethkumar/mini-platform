@@ -76,7 +76,6 @@ export function QuestionDialog({ id }: { /** One's own question to change (its e
     <Dialog title={title} width={480} onClose={() => close(true)}
       sub={`Everyone in ${team.place()} sees it at the top of their Dashboard, and who chose what.`}
       footer={<><Button kind="ghost" onClick={() => close(false)}>Cancel</Button><Button kind="primary" busy={busy} disabled={busy} onClick={() => void save()}>{id ? "Save" : "Ask"}</Button></>}>
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: only listens for ⌘↵ in the boxes inside it */}
       <div class="nd" ref={box} onKeyDownCapture={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing && !e.repeat) { e.preventDefault(); e.stopPropagation(); void save(); } }}>
         {kept && live ? (
           <>

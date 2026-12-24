@@ -6,14 +6,18 @@
 // somebody has changed since; what stays is named.
 import type { CollabScope } from "@mini/types";
 import { HostError, api, explain, req } from "../api/client";
-import { teamRoomPath, writeCoreRoom } from "./coreRooms";
+import { readCoreRoom, teamRoomPath, writeCoreRoom } from "./coreRooms";
 import { teamPlace } from "./homeTeamStore";
+import { LIST_ID, doneId, listValue, parseDone, type Step } from "./firstSteps";
+import { lookSteps, newStepId } from "./firstStepsStore";
 import { openItemOf } from "./itemDiscussions";
 import { STARTED_ID, placePath, readStarted, rememberMade, settle } from "./starters";
 import { STARTER_APPS } from "./starterApps";
-import type { PlanItem, StarterSet } from "./starterSets";
+import type { PlanItem, PlanStep, PlanTopic, StarterSet } from "./starterSets";
 import { canvasEntries, eventEntry, linkEntries, noteEntry, randomWord, type CanvasNow, type Entry, type Linkable, type Of } from "./starterValues";
 import { dropQuietly, keepQuietly } from "./teamShelf";
+import { ASK_ID, askValue, type Topic } from "./whoToAsk";
+import { lookAsk, newTopicId } from "./whoToAskStore";
 
 type RoomKind = "note" | "event" | "board" | "link";
 const ROOMS: Record<RoomKind, { app: string; room: string }> = {
@@ -25,10 +29,17 @@ const ROOMS: Record<RoomKind, { app: string; room: string }> = {
 
 interface MadeEntry { kind: RoomKind; id: string; seq: number; title: string; /** A link: its task, and which kind of thing it leads to. */ task?: string; to?: "note" | "board" }
 interface MadeTask { id: string; title: string; updatedAt: number }
+/** One of the two lists for the people of the place, with how many lines it has. */
+interface MadeList { id: typeof LIST_ID | typeof ASK_ID; seq: number; n: number }
+const LIST_NAME: Record<MadeList["id"], string> = { [LIST_ID]: "The list of first steps", [ASK_ID]: "The list of who to ask" };
+/** What goes with the items: the first steps, and each topic with who was chosen for it. */
+export interface Lists { steps: readonly PlanStep[]; topics: readonly (PlanTopic & { who: Topic["who"] })[] }
 /** What was made, as it was made: enough to know later whether somebody has worked on it. */
 export interface Made {
   v: 1; at: number; place: string; set: string; name: string; count: number;
   tasks: MadeTask[]; rooms: MadeEntry[];
+  /** Not there in what was made before sets had them. */
+  lists?: MadeList[];
   /** The first note, when the team shelf keeps it. */
   shelf?: string;
   started?: { seq: number; was: unknown };
@@ -67,9 +78,9 @@ const tasksOf = async (scope: CollabScope): Promise<Map<string, TaskNow>> =>
 // ---------------------------------------------------------------- making
 
 /** Make the items of a plan. Returns what was made; throws `NotMade` with the reason when nothing was. */
-export async function makeStarter(scope: CollabScope, set: Pick<StarterSet, "id" | "name">, name: string, items: readonly PlanItem[]): Promise<Made> {
+export async function makeStarter(scope: CollabScope, set: Pick<StarterSet, "id" | "name">, name: string, items: readonly PlanItem[], lists: Lists = { steps: [], topics: [] }): Promise<Made> {
   const at = Date.now(), me = { id: scope.self?.id ?? "", name: scope.self?.name || "A teammate" };
-  const made: Made = { v: 1, at, place: teamPlace() ?? "", set: set.id, name, count: items.length, tasks: [], rooms: [] };
+  const made: Made = { v: 1, at, place: teamPlace() ?? "", set: set.id, name, count: items.length + lists.steps.length + lists.topics.length, tasks: [], rooms: [], lists: [] };
   const of = <K extends PlanItem["kind"]>(kind: K) => items.filter((p): p is Of<K> => p.kind === kind);
   const write = async (kind: RoomKind, entries: { entry: Entry; title: string; task?: string; to?: "note" | "board" }[], first: Op[] = []) => {
     if (!entries.length) return;
@@ -86,7 +97,7 @@ export async function makeStarter(scope: CollabScope, set: Pick<StarterSet, "id"
     if (!claim?.applied.length) throw taken((await readStarted(scope))?.by.name ?? "A teammate");
     made.started = { seq: claim.applied[0].seq, was: was?.value ?? null };
 
-    const notes = of("note").map((p, i) => ({ entry: noteEntry(p, at - i), title: p.title }));
+    const notes = of("note").map((p, i) => ({ entry: noteEntry(p, at - i), title: p.title, plan: p.id }));
     await write("note", notes);
     const link: Linkable = notes.length ? { note: { id: notes[0].entry.id, title: notes[0].title } } : {};
     const [board] = of("board");
@@ -107,6 +118,7 @@ export async function makeStarter(scope: CollabScope, set: Pick<StarterSet, "id"
       const v = entry.value as { task: string; from: string; title: string };
       return { entry, title: v.title, task: v.task, to: v.from === "notes" ? "note" as const : "board" as const };
     }));
+    await writeLists(scope, lists, notes, made);
   } catch (e) {
     const back = await takeBack(scope, made).catch(() => null), why = e instanceof NotMade ? e.message : whyNot(e);
     if (back && !back.left.length && !back.failed.length) throw new NotMade(made.started ? `${why} Nothing was added.` : why);
@@ -120,6 +132,20 @@ export async function makeStarter(scope: CollabScope, set: Pick<StarterSet, "id"
   rememberMade(made);
   settle(made.place || null);
   return made;
+}
+/** The first steps and who to ask, where the place has none: a list somebody has written is never replaced. */
+async function writeLists(scope: CollabScope, { steps, topics }: Lists, notes: readonly { entry: Entry; title: string; plan: string }[], made: Made): Promise<void> {
+  const me = scope.self?.name || "A teammate";
+  const list: Step[] = steps.map((s) => { const n = notes.find((x) => x.plan === s.note?.id); return { id: newStepId(), text: s.text, ...(n ? { item: { app: ROOMS.note.app, view: "main", key: n.entry.id, title: n.title } } : {}) }; });
+  const asks: Topic[] = topics.map((t) => ({ id: newTopicId(), topic: t.topic, ...(t.covers ? { note: t.covers } : {}), who: t.who }));
+  const all: { id: MadeList["id"]; n: number; value: unknown }[] = [
+    ...(list.length ? [{ id: LIST_ID, n: list.length, value: listValue(list, me) } as const] : []), ...(asks.length ? [{ id: ASK_ID, n: asks.length, value: askValue(asks, me) } as const] : []),
+  ];
+  if (!all.length) return;
+  const r = await writeCoreRoom(scope, "starters", session, all.map(({ id, value }) => ({ op: "set", id, value, ifSeq: 0 })));
+  for (const a of r?.applied ?? []) if (all[a.i]) made.lists?.push({ id: all[a.i].id, n: all[a.i].n, seq: a.seq });
+  if (made.lists?.length !== all.length) throw new NotMade("A teammate has just written who to ask or the first steps here. Look at them first.");
+  void lookSteps(true); void lookAsk(true);
 }
 function whyNot(e: unknown): string {
   if (e instanceof HostError) {
@@ -138,15 +164,16 @@ export function openFirst(made: Made): boolean {
 
 // ---------------------------------------------------------------- taking it back
 
-export interface TakenBack { /** How many items are gone. */ taken: number; /** Names of what stays: somebody worked on it. */ left: string[]; /** Names of what could not be taken out now. */ failed: string[]; rest: Pick<Made, "tasks" | "rooms"> }
+export interface TakenBack { /** How many items are gone. */ taken: number; /** Names of what stays: somebody worked on it. */ left: string[]; /** Names of what could not be taken out now. */ failed: string[]; rest: Pick<Made, "tasks" | "rooms" | "lists"> }
 
 /** Take out what nobody has changed since. Throws only when the team cannot be reached at all. */
 export async function takeBack(scope: CollabScope, made: Made): Promise<TakenBack> {
-  const out: TakenBack = { taken: 0, left: [], failed: [], rest: { tasks: [], rooms: [] } };
+  const out: TakenBack = { taken: 0, left: [], failed: [], rest: { tasks: [], rooms: [], lists: [] } };
   const kept = new Set<string>();
   // Look at everything before the first delete, so a team out of reach loses nothing.
   const kinds = [...new Set(made.rooms.map((r) => r.kind))];
   const rooms = new Map(await Promise.all(kinds.map(async (k) => [k, await read(scope, k)] as const)));
+  const core = made.lists?.length ? (await readCoreRoom(scope, "starters"))?.entries ?? [] : [];
   const board = made.tasks.length ? await tasksOf(scope) : new Map<string, TaskNow>();
   const seqNow = (e: MadeEntry): number | null => { const now = rooms.get(e.kind)?.entries[e.id]; return now && now.tomb !== true ? now.seq : null; };
   const drop = async (kind: RoomKind, entries: MadeEntry[]): Promise<Set<string>> => {
@@ -188,6 +215,16 @@ export async function takeBack(scope: CollabScope, made: Made): Promise<TakenBac
   const notesKept = made.rooms.some((r) => r.kind === "note" && kept.has(r.id));
   await drop("link", made.rooms.filter((r) => r.kind === "link" && seqNow(r) !== null && !(kept.has(r.task ?? "") && (r.to === "note" ? notesKept : kept.has("board")))));
   if (made.shelf && !kept.has(made.shelf)) await dropQuietly(scope, { appId: ROOMS.note.app, key: made.shelf });
+  // Somebody who has ticked a step is walking the list, so it stays.
+  const walked = core.some((e) => e.seq > (made.lists?.find((l) => l.id === LIST_ID)?.seq ?? 0) && e.id === doneId(e.by) && !!parseDone(e)?.done.length);
+  for (const l of made.lists ?? []) {
+    const now = core.find((e) => e.id === l.id);
+    if (!now) continue;
+    if (now.seq !== l.seq || (l.id === LIST_ID && walked)) { out.left.push(LIST_NAME[l.id]); continue; }
+    const r = await writeCoreRoom(scope, "starters", session, [{ op: "del", id: l.id, ifSeq: l.seq }]).catch(() => null);
+    if (r?.applied.length) out.taken += l.n; else { out.failed.push(LIST_NAME[l.id]); out.rest.lists?.push(l); }
+  }
+  if (made.lists?.length) { void lookSteps(true); void lookAsk(true); }
   // The place counts as started for as long as something of it is there.
   const { started } = made;
   if (started && !out.left.length && !out.failed.length) {

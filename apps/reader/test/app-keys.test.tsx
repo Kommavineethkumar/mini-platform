@@ -39,6 +39,8 @@ const h = vi.hoisted(() => ({
   reports: [] as number[],
   /** The page view's `onLink`, as the App last passed it: how a test follows a link. */
   onLink: null as ((t: LinkTarget) => void) | null,
+  /** What the App answers the shell with, by name. */
+  handled: {} as Record<string, (input: unknown) => unknown>,
 }));
 
 vi.mock("@mini/sdk", () => ({
@@ -58,7 +60,7 @@ vi.mock("@mini/sdk", () => ({
       h.lifecycle = cb;
       return () => { h.lifecycle = undefined; };
     },
-    handle: () => () => {},
+    handle: (name: string, fn: (input: unknown) => unknown) => { h.handled[name] = fn; return () => {}; },
     ui: { setTitle: () => {}, toast: (t: string) => { h.toasts.push(t); } },
     intents: { initial: () => null, send: (input: unknown) => h.send(input) },
     typed: () => ({ call: () => new Promise(() => {}) }),
@@ -136,6 +138,17 @@ beforeEach(async () => {
   h.jumps.length = 0; h.points.length = 0;
 });
 afterEach(async () => { await act(async () => { render(null, host); }); });
+
+it("opens a PDF the person brought into Mini as if it was picked here, and says what is not one", async () => {
+  const openFile = vi.spyOn(session(), "openFile").mockResolvedValue(session().state);
+  const pdf = new File(["%PDF-1.4"], "paper.pdf", { type: "application/pdf" });
+  const bring = (id: string, file: File) => act(async () => { expect(h.handled["file.bring"]?.({ id, file })).toEqual({ taken: true }); });
+  await bring("1", pdf);
+  await bring("1", pdf);
+  await bring("2", new File(["a"], "list.csv"));
+  expect(openFile).toHaveBeenCalledExactlyOnceWith(pdf);
+  expect(host.textContent).toContain("list.csv is not a PDF.");
+});
 
 it.each(["current", "exit", "replacement"] as const)(
   "recovers from a held Presentation module failure (%s)",
@@ -1342,6 +1355,36 @@ it.each(["current page", "previous page", "outside stage", "moved outside while 
     }
   },
 );
+
+it("sends the passage selected on the pages with Send to…, which is there only while one is", async () => {
+  const reader = session(), original = reader.state, selection = window.getSelection() as Selection;
+  const page = document.createElement("div");
+  page.className = "page"; page.dataset.page = "2"; page.textContent = "Exact quotation";
+  const select = (node: Element) => { const r = document.createRange(); r.selectNodeContents(node); selection.removeAllRanges(); selection.addRange(r); document.dispatchEvent(new Event("selectionchange")); };
+  const row = () => [...host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent === "Send to…");
+  h.send = vi.fn(async () => ({ ok: false, handler: null, status: "cancelled" }));
+  try {
+    const model = buildModel([1, 2].map((n) => ({ pageNumber: n, width: 612, height: 792, items: [{ str: "PRIVATE rest of the page", width: 90, transform: [12, 0, 0, 12, 20, 700] }] })));
+    await act(() => { reader.state = { ...original, title: "Long", path: "docs/long.pdf", model, pages: 2 }; reader.goto(1); });
+    host.querySelector("main .pages")?.append(page);
+    await act(() => more().click());
+    expect(saveToNotes()).toBeDefined();
+    expect(row()).toBeUndefined();
+    // The page the words are on, not the one being read.
+    await act(() => select(page));
+    await vi.waitFor(() => expect(row()).toBeDefined());
+    // "Send to…" on the shell's card beside the selection gets the same words.
+    expect(await h.handled["selection.words"]?.({})).toEqual({ text: "> Exact quotation\n\n[Long, p. 2]", title: "Long, p. 2", back: { view: "main", params: { path: "docs/long.pdf", page: 2 } } });
+    await act(() => row()?.click());
+    expect(h.send).toHaveBeenCalledExactlyOnceWith({ intent: "share.text", choose: true, data: {
+      text: "> Exact quotation\n\n[Long, p. 2]", title: "Long, p. 2", back: { view: "main", params: { path: "docs/long.pdf", page: 2 } } } });
+    expect(row()).toBeUndefined();
+    expect(document.activeElement).toBe(more());
+  } finally {
+    selection.removeAllRanges(); page.remove();
+    await act(() => { reader.state = original; reader.observe(149); });
+  }
+});
 
 it("sends Save to Notes once and does not close a reopened menu when it finishes", async () => {
   await prepareNotesPage();
