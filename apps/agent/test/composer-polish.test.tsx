@@ -110,7 +110,7 @@ describe("Controller.sendPage", () => {
     expect(inv.mock.calls).toEqual([["browser.read.v1", { tabId: "t1" }]]);
     expect(send).toHaveBeenCalledTimes(1);
     expect(send.mock.calls[0]?.[0]).toBe("Summarize this page");
-    expect(send.mock.calls[0]?.[1]).toEqual({ attachments: [{ kind: "page", label: "Morning news", text: "Body of t1", refId: "t1" }] });
+    expect(send.mock.calls[0]?.[1]).toEqual({ attachments: [{ kind: "page", label: "Morning news", text: "Body of t1", refId: "t1", from: { kind: "page", url: "https://t1.example/a", title: "Morning news" } }] });
     expect(c.state.attaching).toBeUndefined();
     expect(c.state.error).toBeUndefined();
   });
