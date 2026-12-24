@@ -1,5 +1,5 @@
 // Command bar actions for the Browser's tab menus: Close unpinned tabs, Tidy inactive tabs, Mute or unmute this site, Let agents only read this page, Copy page
-// link as Markdown, Point out selected words to the team, Back to the pinned page, New tab in this group, Reopen closed tabs, Switch to your last tab, Bookmark all tabs, Bookmark this group, Read page later, Read this group later, Watch this page, Watched pages, Pause or resume playing tabs, Translate page, Compare pages, Back to where this group came from, Open pages at a set time, Notes on this video. They are
+// link as Markdown, Point out selected words to the team, Back to the pinned page, New tab in this group, Reopen closed tabs, Switch to your last tab, Bookmark all tabs, Bookmark this group, Read page later, Read this group later, Watch this page, Watched pages, Pause or resume playing tabs, Translate page, Compare pages, Back to where this group came from, Open pages at a set time, Have a few pages ready, Notes on this video. They are
 // manifest actions answered by the Browser view (ui/Main.tsx) and run what the menu rows run, so the Undo and Bring back toasts, the
 // planner's refusals for private and agent tabs, and the double-press guards are the same. Nothing here reads or names a page.
 import { MiniApiError, type UiHandlerCtx } from "@mini/sdk";
@@ -18,6 +18,7 @@ import { quietToast } from "./live";
 import { recentTabs } from "./core/recentTabs";
 import { PRIVATE_REFUSED, canReadLater, saveTabForLater } from "./readLater";
 import { askPageSet } from "./pageSetAsk";
+import { laterReadyAsk } from "./laterReady";
 import { readPageAloud } from "./readAloud";
 import { activeTab, settings, tabs } from "./state";
 import { isAway } from "./core/place";
@@ -37,6 +38,7 @@ export const PALETTE_ACTION_IDS = [
   "browser.tabs.newInGroup.v1", "browser.media.control.v1", "browser.page.readLater.v1", "browser.tabs.readGroupLater.v1", "browser.page.translate.v1", "browser.tabs.compare.v1", "browser.tabs.groupBack.v1", "browser.tabs.pageSet.v1", "browser.page.readAloud.v1", "browser.page.use.v1", "browser.page.takeNotes.v1", "browser.page.pointOut.v1",
   "browser.page.watch.v1", "browser.watched.open.v1",
   "browser.video.notes.v1",
+  "browser.readLater.ask.v1",
 ] as const;
 type PaletteActionId = (typeof PALETTE_ACTION_IDS)[number];
 
@@ -167,6 +169,9 @@ export async function runPaletteAction(id: PaletteActionId, ctx?: UiHandlerCtx):
     case "browser.tabs.groupBack.v1":
       if (!openLinksOn.peek()) throw refuse("Turn on Open links together in Settings > Labs first.");
       await goBackFrom(tab?.id);
+      return { ok: true };
+    case "browser.readLater.ask.v1":
+      laterReadyAsk.value = true;
       return { ok: true };
     case "browser.tabs.pageSet.v1":
       askPageSet();
