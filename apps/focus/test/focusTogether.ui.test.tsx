@@ -128,14 +128,16 @@ it("warns in one line of an event or a plan at that time, and asks Schedule once
   const LIST = "schedule.events.list.v1";
   host.state.actions.set(LIST, (i) => ({ events: i.from === "2026-06-03" ? [{ title: "Design review", start: "2026-06-03T14:45", end: "2026-06-03T15:15", yours: true }] : [{ title: "All hands", start: "2026-06-04T15:00", end: "2026-06-04T16:00" }] }));
   await mount();
-  const before = host.callsTo(LIST).length;
+  // The times that suit are asked for apart from this, once for both days (keepFree.ui.test.tsx).
+  const oneDay = () => host.callsTo(LIST).filter((c) => c.input.from === c.input.to), before = oneDay().length;
   await open();
   expect(clash()).toBe(`You have Design review at ${t(at(14, 45))}.`);
   await put(time(), "15:30");
   expect(clash()).toBe("");
   await put(time(), "15:00");
   expect(clash()).toBe(`You have Design review at ${t(at(14, 45))}.`);
-  expect(host.callsTo(LIST)).toHaveLength(before + 1);
+  expect(oneDay()).toHaveLength(before + 1);
+  expect(host.callsTo(LIST)).toHaveLength(before + 2);
   await put(day(), "1");
   expect(clash()).toBe(`All hands is on the team schedule at ${t(at(15, 0, 0, 4))}.`);
   await put(day(), "0");

@@ -8,12 +8,17 @@ import { timeOfDay } from "./BarDryRun";
 import { useMinute } from "./BlockPlanView";
 import { cleanWords, dayInLine, draftTime, justNow, movedWords, newDraft, planKey, planLengths, PLANS_EACH, whenInLine, whenWords, WORDS_MAX, type PlanDraft, type PlanRow, type PlanSeries } from "./focusTogether";
 import { people, peopleWords } from "./inFocus";
+import { eventTitle, type FreeEvent } from "./keepFree";
+import { KeepFreeLine, StillFree } from "./KeepFreeLine";
 import { clashWords } from "./nextEvent";
 import { timeInLine, useClash } from "./NextEventView";
+import { fitWords } from "./planTimes";
 import { newsText, RepeatActs, RepeatNotes } from "./RepeatingPlanView";
 import type { Say } from "./repeatPlans";
 import { dayName, daysWords, EVERY_DAY, repeatFrom, WEEKDAYS, weekdayOf, wallAt, zoneHere, type Repeat } from "./repeating";
 import { UNDO_MS, type Care, type FocusTogether } from "./useFocusTogether";
+import { useKeepFree, type FreeDone } from "./useKeepFree";
+import { usePlanTimes } from "./usePlanTimes";
 
 /** How many plans show before "Show 2 more". */
 const FEW = 3;
@@ -78,7 +83,9 @@ function ProposeForm({ draft, opened, change, lengths, coming, place, onChange, 
   const days = daysOf(draft), when: ReturnType<typeof firstOf> = change ? change.look(draft) : firstOf(draft, now), start = when?.start;
   const others = coming.filter((r) => !change || planId(r) !== planId(change.row)), same = others.find((r) => r.start === start && r.me) ?? others.find((r) => r.start === start);
   const people = change?.row.series?.people ?? [], moving = change && !change.row.series ? change.row : undefined, to = people.find((p) => p.id === draft.to);
-  const clash = useClash(start, (start ?? 0) + draft.minutes * 60_000);
+  const clash = useClash(start, (start ?? 0) + draft.minutes * 60_000, moving && { title: eventTitle(moving.words), start: moving.start });
+  // For one time only: of a plan that repeats, a free day says nothing of the others.
+  const fit = usePlanTimes(!change && !days, draft.minutes, coming.filter((r) => r.me));
   const send = () => {
     if (composing.current) return;
     const { problem: _said, ...rest } = draft, d: Writing = { ...rest, time: time.current?.value ?? draft.time, words: words.current?.value ?? draft.words }, at: ReturnType<typeof firstOf> = change ? change.look(d) : firstOf(d, Date.now());
@@ -119,6 +126,13 @@ function ProposeForm({ draft, opened, change, lengths, coming, place, onChange, 
     {draft.often === "days" && <div ref={picks}><ChipGroup label="Days">
       {EVERY_DAY.map((n) => { const on = !!days?.includes(n); return <Chip key={n} size="sm" pressed={on} label={dayName(n)} onClick={() => onChange({ days: on ? (days ?? []).filter((x) => x !== n) : [...(days ?? []), n].sort((a, b) => a - b) })}>{dayName(n, "short")}</Chip>; })}
     </ChipGroup></div>}
+    {fit && <div class="propose-fit">
+      <p id={`${id}-f`} class="note-line">{fitWords(fit.clear)}</p>
+      <ChipGroup label="Times that suit">
+        {fit.times.map((t) => { const at = new Date(t), tomorrow = dayInLine(t, now) !== "today"; return <Chip key={t} size="sm" pressed={t === start} describedBy={`${id}-f`} label={`Choose ${whenInLine(t, now, timeOfDay)}`}
+          onClick={() => onChange({ time: [at.getHours(), at.getMinutes()].map((n) => String(n).padStart(2, "0")).join(":"), tomorrow })}>{whenWords(t, now, timeOfDay).replace("Tomorrow at", "Tomorrow")}</Chip>; })}
+      </ChipGroup>
+    </div>}
     <div class="intention note-field">
       <input ref={words} aria-label="What for (optional)" placeholder="What for (optional)" dir="auto" autocomplete="off" enterkeyhint="send" maxLength={WORDS_MAX} value={draft.words}
         onInput={(e) => onChange({ words: e.currentTarget.value })}
@@ -162,6 +176,9 @@ export function ComingUp({ together, show, place, usual, lengths }: {
   const [draft, setDraft] = useState<Writing>(), written = useRef(draft);
   written.current = draft;
   const [said, setSaid] = useState(""), [lost, setLost] = useState("");
+  /** What Schedule did not do, and the day to look at there. */
+  const [stuck, setStuck] = useState<{ text: string; open?: number }>();
+  const free = useKeepFree(together.rows.filter((r) => !r.series), !!together.here, show);
   const box = useRef<HTMLDivElement>(null), back = useRef<number | "propose" | "undo" | { plan: string; menu?: true }>();
   /** What the person just did to a plan that repeats, on its line. */
   const [told, setTold] = useState<{ id: string; text: string }>();
@@ -245,12 +262,21 @@ export function ComingUp({ together, show, place, usual, lengths }: {
     begin();
     if (r.start <= Date.now()) { together.look(); return; }
     const alone = r.me && !r.names.length, others = r.names.length === 1 ? `${r.names[0]} still is.` : "The others still are.";
+    const inSchedule = r.me && free.of(r)?.is === "kept" ? " Your Schedule still keeps it free." : "";
     if (alone) back.current = i;
-    if (await (r.me ? together.leave(r) : together.join(r))) setSaid(alone ? `Your plan for ${when(r)} is taken back.` : r.me ? `You are not in for ${when(r)} any more. ${others}` : "");
+    if (await (r.me ? together.leave(r) : together.join(r))) setSaid(alone ? `Your plan for ${when(r)} is taken back.${inSchedule}` : r.me ? `You are not in for ${when(r)} any more. ${others}${inSchedule}` : "");
     else unsaved();
   };
   const unsaved = () => { back.current = undefined; setLost("That was not saved. Try again."); };
-  const begin = () => { setLost(""); setSaid(""); setStopped(undefined); setTold(undefined); };
+  const begin = () => { setLost(""); setStuck(undefined); setSaid(""); setStopped(undefined); setTold(undefined); };
+  /** Says what came of something in the person's own Schedule. */
+  const inSchedule = async (does: () => Promise<FreeDone | undefined>, words: string) => {
+    begin();
+    const came = await does();
+    if (came?.ok) setSaid(words);
+    else if (came?.problem) setStuck({ text: came.problem, ...(came.open === undefined ? {} : { open: came.open }) });
+  };
+  const takeOut = (e: FreeEvent) => inSchedule(() => free.takeOut(e), `${whenInLine(e.start, Date.now(), timeOfDay).replace(/^t/, "T")} is out of your Schedule.`);
   /** Says in sight why something for everyone was not done. Nothing is said of what was. */
   const refused = (r: PlanRow, c: Care): boolean => {
     if (c.did === "done") return false;
@@ -361,6 +387,7 @@ export function ComingUp({ together, show, place, usual, lengths }: {
             <span><WhoIsIn row={r} offline={offline} place={place} /></span>
             {r.moved && r.me && <span class="coming-news"><bdi>{r.moved.name}</bdi> {movedWords(r, r.moved, now, timeInLine)}.{mayWrite && <> <LinkButton size="inline" label={`Change mine too, and be in for ${whenInLine(r.moved.start, now, timeOfDay)}, ${r.moved.minutes} minutes`} onClick={() => void goAlong(r)}>Change mine too</LinkButton></>}</span>}
             {hasSeries(r) && <RepeatNotes row={r} told={told?.id === r.series.id ? told.text : undefined} mayWrite={mayWrite} onOk={() => void ok(r, i)} onPutBack={(date, day) => void skip(r, date, day, false)} />}
+            <KeepFreeLine row={r} free={free} onKeep={() => void inSchedule(() => free.keep(r), `Kept free in your Schedule: ${when(r)}.`)} onMove={(from) => void inSchedule(() => free.move(r, from), `Your Schedule has it for ${when(r)} now.`)} onTakeOut={(e) => void takeOut(e)} />
           </span>
           {/* One button all along, so the keyboard stays on it when somebody else comes or goes. */}
           {mayWrite && (editing && edited?.key === r.key
@@ -382,7 +409,9 @@ export function ComingUp({ together, show, place, usual, lengths }: {
     {stopped && <p class="note-line coming-stopped">{stopped.by === undefined ? "Stopped for everyone: " : <><bdi>{stopped.by}</bdi> stopped </>}{stopped.row.words && <>“<bdi>{stopped.row.words}</bdi>”, </>}{timeInLine(stopped.row.start)}, {daysWords(stopped.row.series?.days ?? [])}. {stopped.undo
       ? <LinkButton size="inline" label="Undo, and bring the plan back for everyone" onClick={() => { if (stopped.undo) void undoStop(stopped.row, stopped.undo); }}>Undo</LinkButton>
       : <LinkButton size="inline" tone="muted" label="Clear this message" onClick={() => { back.current = "propose"; setStopped(undefined); }}>Clear</LinkButton>}</p>}
+    <StillFree free={free} onTakeOut={(e) => { back.current = 0; void takeOut(e); }} onLeave={(e) => { begin(); back.current = 0; free.forget(e); }} />
     {lost && <p role="alert" class="in-focus-note">{lost}</p>}
+    {stuck && <p role="alert" class="in-focus-note">{stuck.text}{stuck.open !== undefined && <> <LinkButton size="inline" onClick={() => { if (stuck.open !== undefined) free.open(stuck.open); }}>Open Schedule</LinkButton></>}</p>}
     {mayWrite && (draft
       ? <ProposeForm draft={draft} opened={opened.current} lengths={planLengths([...lengths, draft.minutes])} coming={coming} place={place} onChange={(patch) => setDraft((d) => { if (!d) return d; const { problem: _said, ...rest } = d; return { ...rest, ...patch }; })} onSend={(start, d, repeat) => void send(start, d, repeat)} onClose={close} />
       : full ? <p class="note-line coming-who">{FULL[full]}</p>
