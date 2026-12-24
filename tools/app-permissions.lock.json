@@ -176,7 +176,7 @@
     }
   },
   "dev.mini.creative": {
-    "version": "0.22.0",
+    "version": "0.23.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -548,7 +548,7 @@
     }
   },
   "dev.mini.terminal": {
-    "version": "1.23.0",
+    "version": "1.24.0",
     "permissions": {
       "host.fs": {
         "mode": "r",
