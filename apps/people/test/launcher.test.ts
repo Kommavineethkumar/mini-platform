@@ -60,3 +60,18 @@ describe("People in the launcher", () => {
     expect((await h.screen()).items).toHaveLength(LAUNCHER_PEOPLE);
   });
 });
+
+describe("Choose from People, in another app", () => {
+  it("gives Mini names and one line to tell them apart, without the person's own card", async () => {
+    const h = fakeHost(worker), run = (query?: string) => h.run("people.pick.v1", query === undefined ? {} : { query }, PERSON) as Promise<{ any: boolean; people: { id: string; name: string; under?: string }[] }>;
+    expect(await run()).toEqual({ any: false, people: [] });
+    const me = (await h.run("people.save.v1", { contact: draft("Vera Lund") })).contact;
+    await h.run("people.me.set.v1", { me: { id: me.id } });
+    expect(await run()).toEqual({ any: false, people: [] });
+    const a = (await h.run("people.save.v1", { contact: draft("Asha Rao", { role: "Designer", company: "Kite", about: "Private words" }) })).contact;
+    const b = (await h.run("people.save.v1", { contact: draft("Ben Okoye", { emails: [{ value: "ben@example.com" }] }) })).contact;
+    expect(await run()).toEqual({ any: true, people: [{ id: a.id, name: "Asha Rao", under: "Designer, Kite" }, { id: b.id, name: "Ben Okoye", under: "ben@example.com" }] });
+    expect((await run("okoye")).people.map((p) => p.name)).toEqual(["Ben Okoye"]);
+    expect(await run("zzz")).toEqual({ any: true, people: [] });
+  });
+});

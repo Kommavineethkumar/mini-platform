@@ -372,7 +372,7 @@
     }
   },
   "dev.mini.people": {
-    "version": "0.7.1",
+    "version": "0.8.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -528,7 +528,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.45.0",
+    "version": "0.46.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -538,7 +538,7 @@
     }
   },
   "dev.mini.sharedcosts": {
-    "version": "0.12.1",
+    "version": "0.13.0",
     "permissions": {
       "actions.invoke": {
         "actions": [

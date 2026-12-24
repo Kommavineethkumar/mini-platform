@@ -30,6 +30,7 @@ import { isSwipeDir, type SwipeDir } from "@mini/types/swipes";
 import { ACTION_DID, parseActionDid, type ActionDid } from "@mini/types/actionDid";
 import { ENV_PROPOSED, envProposalOf, type EnvProposal } from "@mini/types/projectEnv";
 import { NAMES_ASKED, PAIR_ASKED } from "@mini/types/projectNames";
+import { CONTACT_ASKED, type ContactAsk, parseContactAsk } from "@mini/types/contactPick";
 import { CARRY_SAID, PICK_ASKED, parsePick, parsePickItems, type PickAsk, type PickItem } from "@mini/types/projectPick";
 import { GRAVITY_FRONT, parseGravityFront, type GravityFrontMessage } from "./gravityFrontMsg";
 import { GRAVITY_SOON, parseGravitySoon, type GravitySoonMessage } from "./gravitySoonMsg";
@@ -153,6 +154,8 @@ export type AppMessage =
   | { type: "project.ask"; id: string; chat: string; project: string; workspace?: string; allow?: true }
   /** Projects (labs): the person pressed "Add to project…" in an app, on these things of its own (frame/projectPickFrames.ts). */
   | ({ type: "project.pick" } & PickAsk)
+  /** The person pressed "Choose from People" in an app: opens the shell's own list of their contacts (frame/contactPickFrames.ts). */
+  | ({ type: "contact.pick" } & ContactAsk)
   /** Projects (labs): what a drag that started in an app's list stands for; no items when it is over (frame/projectPickFrames.ts). */
   | { type: "project.carry"; items: PickItem[] }
   /** Stain (labs): a press on a mark in a Notes or Editor Preview, the value and site the shell told that frame (frame/stainNotes.ts). */
@@ -554,6 +557,10 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     case PICK_ASKED: { // Projects (labs): read only from the apps that may, with the lab on; only opens the shell's own picker (frame/projectPickFrames.ts)
       const ask = parsePick(d);
       return ask ? { type: PICK_ASKED, ...ask } : null;
+    }
+    case CONTACT_ASKED: { // read only from the apps that may; only opens the shell's own list (frame/contactPickFrames.ts)
+      const ask = parseContactAsk(d);
+      return ask ? { type: CONTACT_ASKED, ...ask } : null;
     }
     case CARRY_SAID: { // Projects (labs): the same apps; adds nothing until the drag is dropped on a project in the sidebar
       const items = parsePickItems(d.items, 0);
