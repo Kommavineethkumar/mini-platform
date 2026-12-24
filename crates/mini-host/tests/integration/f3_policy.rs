@@ -722,6 +722,59 @@ async fn capability_calls_accept_bodies_beyond_2_mb() {
 #[allow(dead_code)]
 fn _unused(_: PathBuf) {}
 
+// ---------------------------------------------------------------- the live entries that are up (CONTRACT § 3.11 "What is up now")
+
+/// What a window that was reloaded reads: the entry as it stands, also when nobody listened. The buttons carry what runs as the person,
+/// so nobody but the shell reads it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_shell_that_starts_reads_what_is_up_and_nobody_else_does() {
+    let t = T::start().await;
+    let caps = || json!([{"id": "notify", "reason": "Show a timer"}]);
+    let timer = t.install(app("dev.test.timer", "Timer", notes_actions(), caps()), &[]).await;
+    let other = t.install(app("dev.test.othertimer", "Other", json!([]), caps()), &[]).await;
+    let up = || async { t.sh("GET", "/api/v1/island/activities", None).await };
+    let (st, r) = up().await;
+    assert_eq!((st, &r["v"], &r["activities"]), (200, &json!(1), &json!([])), "{r}");
+    assert!(r["since"].as_i64().unwrap() > 0);
+
+    let action = json!([{"id": "back", "label": "Restore", "action": "notes.restore.v1", "input": {"id": "n1"}}]);
+    let (st, r) = t.cap(&timer, "notify", "activity", json!({"op": "start", "id": "block", "kind": "timer", "title": "Focus", "actions": action})).await;
+    assert_eq!(st, 200, "{r}");
+    let mut ws = t.events().await;
+    let (st, _) = t.cap(&timer, "notify", "activity", json!({"op": "update", "id": "block", "title": "Focus is paused"})).await;
+    assert_eq!(st, 200);
+    let (st, _) = t.cap(&timer, "notify", "activity", json!({"op": "start", "id": "bad", "kind": "timer", "title": "X", "actions": [{"id": "x", "label": "X", "action": "files.wipe.v1"}]})).await;
+    assert_eq!(st, 403);
+    let (st, _) = t.cap(&other, "notify", "activity", json!({"op": "start", "id": "block", "kind": "timer", "title": "Mine"})).await;
+    assert_eq!(st, 200);
+    let (_, r) = up().await;
+    let list = r["activities"].as_array().unwrap();
+    assert_eq!(list.len(), 2, "a refused start is not kept: {r}");
+    assert_eq!((&list[0]["appId"], &list[0]["activity"]["title"], &list[0]["activity"]["actions"]), (&json!("dev.test.timer"), &json!("Focus is paused"), &action));
+
+    // The time the shell knows an entry by is the one its start event carries.
+    let ev = loop {
+        let ev = next_event(&mut ws, "island.activity").await;
+        if ev["op"] == "start" {
+            break ev;
+        }
+    };
+    assert_eq!((&ev["appId"], &ev["at"]), (&json!("dev.test.othertimer"), &list[1]["at"]));
+
+    for (who, token) in [("the app itself", timer.as_str()), ("another app", other.as_str()), ("the command line", t.host.cli_token.as_str())] {
+        let (st, r) = t.go("GET", "/api/v1/island/activities", token, None).await;
+        assert_eq!(st, 403, "{who}: {r}");
+    }
+    let (st, _) = t.go("GET", "/api/v1/island/activities", "nobody", None).await;
+    assert_eq!(st, 401);
+
+    let (st, _) = t.sh("POST", "/api/v1/apps/dev.test.timer/disable", None).await;
+    assert_eq!(st, 200);
+    let (_, r) = up().await;
+    assert_eq!(r["activities"].as_array().unwrap().iter().map(|e| e["appId"].as_str().unwrap()).collect::<Vec<_>>(), ["dev.test.othertimer"], "an app that is switched off takes its own");
+    t.host.stop().await.unwrap();
+}
+
 // ---------------------------------------------------------------- sessions other than terminals (PL-10)
 
 async fn sessions(t: &T) -> Value {

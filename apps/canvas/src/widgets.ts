@@ -1,6 +1,7 @@
 // The Canvas widget: pure shaping of what the canvas keeps in `storage.kv` into `WidgetData` (CONTRACT § 3.7). No DOM, no ctx.
 // A canvas is a collab room named "canvas" (collab.ts). In a personal workspace its entries live under `collab/v1/p/canvas/e/<id>`;
 // a team canvas keeps a read cache under `collab/v1/t/<scope key>/canvas/e/<id>`. Each entry is `{value, seq, by, at}` or a tombstone.
+import type { LauncherAnswer } from "@mini/types";
 import { linkParams } from "./links";
 
 export const APP_ID = "dev.mini.canvas";
@@ -15,6 +16,8 @@ export interface Board {
   last?: string | null;
   /** One of the person's own boards on this device: its room and the name they gave it. */
   own?: { id: string; title: string };
+  /** One of the team's boards besides its first: its room, its name, and whether a press can go right to it (`here`). */
+  team?: { id: string; title: string; here: boolean };
 }
 
 export interface CanvasWidget {
@@ -45,12 +48,36 @@ export const ownBoardsKey = (workspace: string): string => `mini.canvas.boards.v
 const OWN_BOARD = /^canvas\.copy\.[a-z0-9._-]{1,52}$/;
 
 /** The person's own boards from what `ownBoardsKey` holds, the one opened last first. A deleted one waits under `gone` and is not here. */
-export function ownBoards(raw: unknown): { id: string; title: string; at: number }[] {
+export function ownBoards(raw: unknown, max = OWN_BOARDS): { id: string; title: string; at: number }[] {
   const v = raw as { v?: unknown; boards?: unknown } | null | undefined;
   if (!v || typeof v !== "object" || v.v !== 1 || !Array.isArray(v.boards)) return [];
   return (v.boards as { id?: unknown; title?: unknown; at?: unknown }[])
     .flatMap((b) => (b && typeof b.id === "string" && OWN_BOARD.test(b.id) && typeof b.title === "string" && num(b.at) ? [{ id: b.id, title: b.title.trim().slice(0, 80) || "Board", at: b.at }] : []))
-    .sort((a, b) => b.at - a.at).slice(0, OWN_BOARDS);
+    .sort((a, b) => b.at - a.at).slice(0, max);
+}
+
+/** A launcher answer holds at most 200 rows. */
+const MAX_FOUND = 200;
+/**
+ * The person's own boards for Mini's launcher: names only, nothing that is on a board. Mini keeps those that fit what is typed.
+ * `listed`: the board is on the person's list, so it opens while it is still empty too (App.tsx `boardFound`).
+ */
+export const boardsFound = (raw: unknown): LauncherAnswer => ({
+  screen: "list", placeholder: "Find a board", empty: { title: "No boards of your own yet", text: "Make one with New board in Mini's sidebar." },
+  items: ownBoards(raw, MAX_FOUND).map((b) => ({ id: b.id, title: b.title.replace(/[\s\p{Cc}]+/gu, " "), subtitle: "Board on this device", icon: "lay1", actions: [{ do: "open", title: "Open board", icon: "lay1", view: "main", params: { board: b.id, listed: true } }] })),
+});
+/** Team boards read per refresh, the ones made last. */
+export const TEAM_BOARDS = 4;
+/** The team's list of boards (teamBoards.ts), under a team's prefix. */
+export const teamListKey = (prefix: string): string => `${prefix}/canvas.boards/e/`;
+const TEAM_BOARD = /^canvas\.team\.[a-z0-9][a-z0-9-]{5,39}$/;
+
+/** The team boards in the list's kept entries, the one made last first. One taken off the list is not here. */
+export function teamBoards(ids: readonly string[], entries: readonly unknown[]): { id: string; title: string; at: number }[] {
+  return entries.flatMap((e, i) => {
+    const id = ids[i] ?? "", v = (e as { value?: { title?: unknown; at?: unknown; gone?: unknown } } | null | undefined)?.value;
+    return TEAM_BOARD.test(id) && v && typeof v === "object" && typeof v.title === "string" && v.title.trim() && num(v.at) && !v.gone ? [{ id, title: v.title.trim().slice(0, 80), at: v.at }] : [];
+  }).sort((a, b) => b.at - a.at).slice(0, TEAM_BOARDS);
 }
 
 const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
@@ -72,7 +99,8 @@ export function summarizeBoard(kind: BoardKind, entries: unknown[], keyCount: nu
   return { kind, shapes, frames, texts, capped, editedAt, ...(last ? { last } : {}) };
 }
 
-const LABEL: Record<BoardKind, string> = { personal: "Personal canvas", workspace: "Team canvas", project: "Project canvas" };
+/** What a board nobody named is called, by whose it is. */
+export const BOARD_LABEL: Record<BoardKind, string> = { personal: "Personal canvas", workspace: "Team canvas", project: "Project canvas" };
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** "12 shapes · 2 frames" (counts only: a shape's text is never shown). */
@@ -85,8 +113,10 @@ export function describeBoard(b: Board): string {
 
 /** Opens a board at the shape changed last there. With two shared boards in the list nothing says which one the Canvas is on, so it just opens. */
 function openAt(b: Board, onlyShared: boolean): { app: string; view: string; params?: Record<string, string> } {
-  const link = b.last && (b.own || onlyShared) ? linkParams([b.last as `${string}:${number}`], b.own?.id ?? null) : null;
-  const params = link ?? (b.own ? { board: b.own.id } : null);
+  if (b.team && !b.team.here) return { app: APP_ID, view: "main" };
+  const board = (b.own ?? b.team)?.id ?? null;
+  const link = b.last && (board || onlyShared) ? linkParams([b.last as `${string}:${number}`], board) : null;
+  const params = link ?? (board ? { board } : null);
   return { app: APP_ID, view: "main", ...(params ? { params } : {}) };
 }
 
@@ -96,9 +126,9 @@ export function boardsWidget(boards: Board[], now = Date.now()): CanvasWidget {
   if (!used.length) return { kind: "empty", title: "Canvas", updatedAt: now, private: true, empty: { text: "Nothing on the board yet. Draw a shape and it shows up here." }, footer: { text: "Open Canvas", open }, glance: { text: "Empty", icon: "lay1" } };
   const total = used.reduce((n, b) => n + b.shapes, 0);
   const anyCapped = used.some((b) => b.capped);
-  const onlyShared = used.filter((b) => !b.own).length <= 1;
+  const onlyShared = used.filter((b) => !b.own && !b.team).length <= 1;
   const items = used.slice(0, MAX_ROWS).map((b, i) => ({
-    id: b.own?.id ?? `${b.kind}-${i}`, title: b.own?.title ?? LABEL[b.kind], subtitle: describeBoard(b), ...(b.editedAt ? { time: b.editedAt } : {}),
+    id: b.own?.id ?? b.team?.id ?? `${b.kind}-${i}`, title: b.own?.title ?? b.team?.title ?? BOARD_LABEL[b.kind], subtitle: describeBoard(b), ...(b.editedAt ? { time: b.editedAt } : {}),
     icon: "lay1", private: true as const, open: openAt(b, onlyShared),
   }));
   return {

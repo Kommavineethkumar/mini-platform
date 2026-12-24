@@ -114,7 +114,7 @@ describe("Bot Studio: blueprints", () => {
     const cards = () => [...sheet.querySelectorAll<HTMLElement>('[role="radiogroup"] [role="radio"]')];
     const card = (id: string) => sheet.querySelector<HTMLElement>(`[role="radio"][data-template="${id}"]`)!;
     expect(cards().map((b) => b.querySelector("b")?.textContent)).toEqual(templateChoices().map((t) => t.title));
-    expect(cards().slice(0, 5).map((b) => b.querySelector("b")?.textContent)).toEqual(["Blank", "Morning briefing", "Board triage", "Workspace health check", "Research digest"]);
+    expect(cards().slice(0, 5).map((b) => b.querySelector("b")?.textContent)).toEqual(["Blank", "Morning briefing", "Research digest", "Board triage", "Standup and check-in prep"]);
     expect(cards().find((b) => b.getAttribute("aria-checked") === "true")?.textContent).toContain("Blank");
     await act(() => { card("morning").click(); });
     await step("Identity");
@@ -130,9 +130,9 @@ describe("Bot Studio: blueprints", () => {
     // arrow keys move through the templates like a radio group
     await step("Start");
     await act(() => { card("morning").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); });
-    expect(cards().find((b) => b.getAttribute("aria-checked") === "true")?.textContent).toContain("Board triage");
+    expect(cards().find((b) => b.getAttribute("aria-checked") === "true")?.textContent).toContain("Research digest");
     await step("Behaviour");
-    expect(field("Role").value).toBe("Team Board triager");
+    expect(field("Role").value).toBe("Research analyst");
     await step("Start");
     await act(() => { card("morning").click(); });
     // a model just for this bot
@@ -161,7 +161,7 @@ describe("Bot Studio: blueprints", () => {
     // the template's first responsibility is suggested (not created behind the person's back)
     expect((await appears(".bot-duties")).textContent).toContain("Weekdays at 08:30");
     await act(() => { btn("Not now")!.click(); });
-    expect(root.querySelector(".bot-duties")!.textContent).not.toContain("Weekdays at 08:30");
+    expect(root.querySelector(".bot-duties")).toBeNull();
   });
 
   it("a name is required and Escape closes the sheet", async () => {
@@ -380,15 +380,15 @@ describe("Responsibilities and quiet checks", () => {
     expect(views).toContainEqual(expect.objectContaining({ app: "dev.mini.recipes", params: expect.objectContaining({ tab: "routines", conversationId: id, bot: true }) }));
   });
 
-  it("without Recipes the strip stays calm and still offers to add one", async () => {
+  it("without Recipes and with nothing set, the chat shows no strip; the bot's sheet still offers a schedule", async () => {
     const { c } = await setup({ invoke: (action) => { if (action.startsWith("recipes.")) throw Object.assign(new Error("No such action"), { code: "not_found" }); return { status: "ok", output: {} }; } });
     await act(async () => { await c.createBot("Scout"); });
     await show(c);
     await settle(10);
-    const strip = root.querySelector<HTMLElement>(".bot-duties")!;
-    expect(strip.textContent).toContain("Install Recipes to give Scout a schedule.");
-    expect(btn("Add responsibility")).toBeTruthy();
-    expect(root.querySelector('.bot-duties [role="alert"]')).toBeNull();
+    expect(root.querySelector(".bot-duties")).toBeNull();
+    await act(async () => { await c.loadBotLooks(); });
+    await act(() => { root.querySelector<HTMLButtonElement>(".look-btn")!.click(); });
+    expect(btn("Add a schedule")).toBeTruthy();
   });
 
   it("quiet checks read as one calm line above the composer, and nothing when there were none", async () => {

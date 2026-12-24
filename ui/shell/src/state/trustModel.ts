@@ -280,6 +280,39 @@ export function offersFor(kind: ActionKind, risk: Risk, opts: OfferOpts = {}): O
   return out;
 }
 
+/**
+ * What a choice is called wherever the person sees it (the review dialog and the Requests page): one choice, one name. Only the
+ * words: which choices there are, and which one is the default, stay the host's (`offersFor`). "Always allow…" ends in dots
+ * where a press asks for a place and an end first.
+ */
+export function offerLabel(kind: ActionKind, o: Pick<Offer, "id" | "label" | "maxExpiryMs">): string {
+  if (o.id === "always") return o.maxExpiryMs !== undefined ? "Always allow…" : o.label;
+  if (o.id === "once" && (kind === "install" || kind === "update")) return "Allow";
+  return o.label;
+}
+
+/**
+ * The choices in sight and the ones behind "More ways to allow": the no, the one-time yes and the card's own default show, every
+ * longer or wider yes waits. Splits only: nothing is added, left out or made the default here.
+ */
+export function splitOffers<T extends Pick<Offer, "decision" | "primary">>(offers: readonly T[]): { main: T[]; more: T[] } {
+  const inSight = (o: T) => o.decision === "deny" || o.decision === "allow_once" || Boolean(o.primary) || offers.length <= 2;
+  return { main: offers.filter(inSight), more: offers.filter((o) => !inSight(o)) };
+}
+
+/** Words that mean money may move: deliberately wide, since a cost nobody can see is worth saying when it might be one. */
+const MONEY = /\b(?:pay|pays|paid|paying|payments?|buy|buys|bought|purchas\w*|orders?|ordering|checkout|subscri\w*|donat\w*|invoic\w*|refund\w*|transfer\w*|bill|bills|billing|charg\w*|tips?|rent|rents|book|books|booking|reserv\w*|pric\w*|costs?|fees?|money|cards?|bank\w*|credits?|wallet|sell|sells|trades?|bids?|hire|plans?|upgrad\w*|renew\w*|amount)\b|[€£$¥₹₩]\s?\d|\d\s?(?:EUR|USD|GBP|JPY|INR|KRW|CHF)\b/i;
+
+/**
+ * Whether a card says its Cost. A cost Mini cannot see is worth a line only where money may be involved: a payment, or a request whose
+ * own words speak of money. For the rest "Not stated" told the person nothing. Any cost that is known is always said.
+ */
+export function saysCost(card: { kind?: unknown; title?: unknown; cost?: Partial<CardCell>; what?: Partial<CardCell>; where?: Partial<CardCell>; because?: { text?: unknown }; preview?: { text?: unknown } }): boolean {
+  if (!card.cost?.text) return false;
+  if (!card.cost.unknown || card.cost.text !== "Not stated" || card.kind === "pay") return true;
+  return [card.title, card.what?.text, card.what?.sub, card.where?.text, card.because?.text, card.preview?.text].some((t) => typeof t === "string" && MONEY.test(t));
+}
+
 // ---------------------------------------------------------------- copy helpers (spec 5.5)
 
 /** Middle ellipsis so a path keeps its file name and an address keeps its domain. */
@@ -1090,7 +1123,7 @@ const DECIDE_REFUSALS: Record<DecideRefusalReason, Omit<DecideRefusal, "reason">
   blocked: { text: "Mini won't let anything spend without a stated amount. This can only be declined.", keep: ["deny"] },
   // A stained request acts like `injection`: only Allow once and Don't allow.
   stained: { text: "This has text from other sites, so it can only be allowed once.", keep: ["deny", "once"] },
-  lasting_needs_ledger: { text: "A lasting yes for this is made in Settings, in Agent and access. You can allow it once here.", keep: ["deny", "once", "task"] },
+  lasting_needs_ledger: { text: "A lasting permission for this is added in Settings › Agent. You can allow it once here.", keep: ["deny", "once", "task"] },
   task_yes_not_offered: { text: "This can only be allowed once.", keep: ["deny", "once"] },
   task_yes_needs_place: { text: "Mini can't name the one place this reaches, so it can only be allowed once.", keep: ["deny", "once", "always"] },
   no_place_to_bind: { text: "Mini can't name the one place this reaches, so it can only be allowed once.", keep: ["deny", "once", "always"] },

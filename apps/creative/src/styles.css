@@ -199,6 +199,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .start { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-25); margin: var(--sp-25) var(--sp-3) 0; padding: var(--sp-25) var(--sp-3); border: 1px dashed var(--hair); border-radius: var(--c-card-r, var(--r-md)); }
 .creative-app .start > div { flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
 .creative-app .start .muted { font-size: var(--fs-sm); }
+/* Once the board holds cards: one slim line with the same button, so the cards have the room. */
+.creative-app .start.slim { flex-wrap: nowrap; gap: var(--sp-2); margin-top: var(--sp-1); padding: 0; border: 0; }
+.creative-app .start.slim > div { flex: 1 1 0; flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-2); font-size: var(--fs-sm); }
+.creative-app .start.slim strong { color: var(--muted); font-weight: var(--fw-regular); }
+.creative-app .start.slim > .btn { flex: none; }
 /* Start session: "Starting…" fades into the same slot (it shares the label's width, above), and back if it fails. */
 .creative-app .start-now .start-go-words > span.swap { animation: creative-fade var(--dur-fast) var(--ease); }
 @media (prefers-reduced-motion: reduce) { .creative-app .start-now .start-go-words > span.swap { transition: none; animation: none; } }
@@ -209,11 +214,20 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .session-time-tick { animation: creative-fade var(--dur-base) var(--ease); }
 @media (prefers-reduced-motion: reduce) { .creative-app .start.start-in, .creative-app .session-time-tick { transition: none; animation: none; } }
 :root[data-motion="reduced"] .creative-app .start.start-in, :root[data-motion="reduced"] .creative-app .session-time-tick { transition: none; animation: none; }
+/* The host's timer and the raised hands, to be read from across a room: large figures on a plain ground. The last minute takes a wash
+   of the session's colour and an edge, and Time is up is the one filled pill. Each also says so in words, and nothing blinks. */
+.creative-app .live-bar .live-timer { gap: var(--sp-2); padding: var(--sp-05) var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-pill); background: transparent; color: var(--ink); font-size: var(--fs-sm); line-height: var(--lh-tight); }
+.creative-app .live-bar .live-timer > :last-child { font-size: var(--fs-head); font-weight: var(--fw-semibold); }
+.creative-app .live-bar:has(+ .timer-last[data-last]) .live-timer { border-color: var(--k); background: var(--k-wash); color: var(--k-ink); }
+.creative-app .live-bar .live-timer[data-done="true"] { border-color: var(--ink); background: var(--ink); color: var(--ground); }
+.creative-app .live-bar .live-hands { padding-inline: var(--sp-25); border-radius: var(--r-pill); background: var(--k-wash); color: var(--k-ink); font-size: var(--fs-head); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; line-height: var(--lh-tight); }
+.creative-app .live-bar .live-hands svg { width: 1em; height: 1em; }
+@media (forced-colors: active) { .creative-app .live-bar .live-hands { border: 1px solid CanvasText; } .creative-app .live-bar:has(+ .timer-last[data-last]) .live-timer { border-width: 2px; border-color: Highlight; } .creative-app .live-bar .live-timer[data-done="true"] { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; } }
 /* A scheduled session's time left, under the live bar: the words lead, a slim line echoes them and shrinks with the
    time. Under two minutes both take the warning ink and the words say so; at the end only "Time is up" stays, still. */
-.creative-app .session-time { flex: none; display: flex; flex-direction: column; gap: var(--sp-05); margin: var(--sp-1) var(--sp-3) 0; font-size: var(--fs-sm); color: var(--muted); }
+.creative-app .session-time { flex: none; display: flex; flex-direction: column; gap: var(--sp-05); margin: var(--sp-1) var(--sp-3) 0; font-size: var(--fs-lead); color: var(--muted); }
 .creative-app .session-time-text { display: inline-flex; align-items: center; gap: var(--sp-1); }
-.creative-app .session-time[data-tone="low"], .creative-app .session-time[data-tone="up"] { color: var(--warn-ink); font-weight: var(--fw-semibold); }
+.creative-app .session-time[data-tone="low"], .creative-app .session-time[data-tone="up"] { color: var(--ink); font-weight: var(--fw-semibold); }
 .creative-app .session-time-line { display: block; height: 3px; border-radius: var(--r-pill); background: var(--hair); overflow: hidden; }
 .creative-app .session-time-line > span { display: block; height: 100%; background: var(--k); transform-origin: left center; transition: transform var(--dur-slow) var(--ease, ease-out); }
 .creative-app .session-time[data-tone="low"] .session-time-line > span { background: var(--warn-ink); }
@@ -311,9 +325,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 @media (forced-colors: active) { .creative-app .live-bar .live-hand[aria-pressed="true"] { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; } }
 .creative-app .react-float-line { padding: 1px var(--sp-2); border: 1px solid var(--hair); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--ground); color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
 .creative-app .lane { min-height: 0; display: flex; flex-direction: column; gap: var(--sp-2); padding: calc(var(--sp-25) + 1px); border: 0; border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); transition: background-color var(--dur-fast) var(--ease); }
-/* The session's colour, used sparingly: a small dot before each lane's name (the kind is said in words in the header). */
-.creative-app .lane > h2::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--k); }
-.creative-app .lanes.one > .lane > h2::before { display: none; }
+/* The session's colour, used sparingly: the lane's own mark before its name, the same as in the menus that move cards. */
+.creative-app .lane-ic { display: inline-flex; flex: none; color: var(--k-ink); }
 .creative-app .lane h2, .creative-app .people h2 { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
 /* The lane's count: a small pill in the session's colour, the number itself says it. */
 .creative-app .lane .count { min-width: 20px; padding: 0 var(--sp-15); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--k-wash); color: var(--k-ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
@@ -746,7 +759,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .label-chip[data-label="question"] { --l: var(--progress-ink); --l-wash: var(--progress-wash); }
 .creative-app .label-chip[data-label="risk"] { --l: var(--warn-ink); --l-wash: var(--warn-wash); }
 .creative-app .label-chip[data-label="action"] { --l: var(--ok-ink); --l-wash: var(--ok-wash); }
-.creative-app .card > .label-chip { animation: creative-fade var(--dur-enter) var(--ease, ease-out) both; }
+.creative-app .card > .card-top { animation: creative-fade var(--dur-enter) var(--ease, ease-out) both; }
 
 /* A vote this person cannot give (no votes left): quieter, still pressable so it can say why; never red. */
 .creative-app .vote.spent { border-style: dashed; color: var(--muted); cursor: default; }
@@ -795,16 +808,16 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .recap-votes { font-variant-numeric: tabular-nums; }
 .creative-app .recap-more { font-size: var(--fs-sm); margin-top: var(--sp-1); }
 .creative-app .recap-group { animation: creative-in var(--dur-enter) var(--ease, ease-out) both; animation-delay: calc(var(--i, 0) * var(--t-stagger) * 3); }
-@media (prefers-reduced-motion: reduce) { .creative-app .recap-group, .creative-app .card > .label-chip, .creative-app .vote-meter.nudged .vote-left, .creative-app .card[style*="--ri"] .vote-n > span { transition: none; animation: none; } .creative-app .vote-dot, .creative-app .lane { transition: none; } }
-:root[data-motion="reduced"] .creative-app .recap-group, :root[data-motion="reduced"] .creative-app .card > .label-chip, :root[data-motion="reduced"] .creative-app .vote-meter.nudged .vote-left, :root[data-motion="reduced"] .creative-app .card[style*="--ri"] .vote-n > span { transition: none; animation: none; }
+@media (prefers-reduced-motion: reduce) { .creative-app .recap-group, .creative-app .card > .card-top, .creative-app .vote-meter.nudged .vote-left, .creative-app .card[style*="--ri"] .vote-n > span { transition: none; animation: none; } .creative-app .vote-dot, .creative-app .lane { transition: none; } }
+:root[data-motion="reduced"] .creative-app .recap-group, :root[data-motion="reduced"] .creative-app .card > .card-top, :root[data-motion="reduced"] .creative-app .vote-meter.nudged .vote-left, :root[data-motion="reduced"] .creative-app .card[style*="--ri"] .vote-n > span { transition: none; animation: none; }
 :root[data-motion="reduced"] .creative-app .vote-dot, :root[data-motion="reduced"] .creative-app .lane { transition: none; }
-@media (forced-colors: active) { .creative-app .label-chip { outline: 1px solid CanvasText; outline-offset: -1px; } .creative-app .vote-dot { forced-color-adjust: none; border-color: CanvasText; } .creative-app .vote-dot.on { background: CanvasText; } .creative-app .lane > h2::before { forced-color-adjust: none; background: CanvasText; } }
+@media (forced-colors: active) { .creative-app .label-chip { outline: 1px solid CanvasText; outline-offset: -1px; } .creative-app .vote-dot { forced-color-adjust: none; border-color: CanvasText; } .creative-app .vote-dot.on { background: CanvasText; } }
 @media (prefers-contrast: more) { .creative-app .label-chip { box-shadow: inset 0 0 0 1px currentColor; } }
 @media (pointer: coarse) { .creative-app .vote-meter .btn { min-height: 44px; } }
 
 /* The last minutes of a scheduled session: the clock breathes softly (opacity only, never a flash, never red); the words
    already say "Almost out of time". */
-.creative-app .session-time-clock { display: inline-flex; }
+.creative-app .session-time-clock { display: inline-flex; color: var(--warn-ink); }
 @keyframes creative-breathe { from { opacity: 1; } to { opacity: .45; } }
 .creative-app .session-time[data-tone="low"] .session-time-clock { animation: creative-breathe var(--dur-loop) ease-in-out infinite alternate; }
 @media (prefers-reduced-motion: reduce) { .creative-app .session-time[data-tone="low"] .session-time-clock { animation: none; } }
@@ -825,11 +838,12 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .heading .origin { color: var(--muted); }
 .creative-app .heading .origin-back { margin-left: var(--sp-1); }
 /* The Board tasks it is on (OnTasks.tsx): as quiet as the words beside it and no taller, cut when the line is short. */
-.creative-app .on-tasks { max-width: 100%; }
+.creative-app .on-tasks { max-width: 100%; vertical-align: middle; }
 .creative-app :is(.btn.on-tasks, .on-tasks .btn) { color: var(--muted); font-weight: var(--fw-regular); }
 .creative-app .btn.on-tasks { min-width: 0; justify-content: flex-start; }
 .creative-app .on-tasks-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.creative-app .heading :is(.btn.on-tasks, .on-tasks .btn) { margin: calc(-1 * var(--sp-1)) 0 calc(-1 * var(--sp-1)) var(--sp-1); }
+/* Its first part is an icon, so on the baseline its words would sit above the ones beside it. */
+.creative-app .heading :is(.btn.on-tasks, .on-tasks .btn) { margin: calc(-1 * var(--sp-1)) 0 calc(-1 * var(--sp-1)) var(--sp-1); vertical-align: middle; }
 .creative-app .recap-foot .btn.on-tasks { flex: 0 1 auto; }
 /* Trail (Labs, trail.ts): the path the work came by, one quiet line under the session's title, and the same on the start sheet. */
 .creative-app .heading .session-trail { min-width: 0; max-width: 100%; }
@@ -1028,7 +1042,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
    and turn over one after another when the round ends. The line above the board says the time left in words too. */
 .creative-app .round-bar { position: relative; flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-2) var(--sp-3) var(--sp-25); border-radius: var(--r-md); background: color-mix(in srgb, var(--warn) 10%, var(--raised)); font-size: var(--fs-sm); overflow: hidden; }
 .creative-app .round-lamp { display: inline-grid; place-items: center; color: var(--warn-ink); filter: drop-shadow(0 0 4px color-mix(in srgb, var(--warn) 70%, transparent)); }
-.creative-app .round-clock { font-variant-numeric: tabular-nums; font-weight: var(--fw-semibold); color: var(--warn-ink); }
+.creative-app .round-clock { font-size: var(--fs-head); line-height: var(--lh-tight); font-variant-numeric: tabular-nums; font-weight: var(--fw-semibold); color: var(--warn-ink); }
 .creative-app .round-line { position: absolute; inset: auto 0 0 0; height: 3px; background: var(--warn); transform: scaleX(var(--round-left, 1)); transform-origin: left center; transition: transform 1s linear; /* style-ok: follows the one-second clock */ }
 .creative-app .round-bar.last .round-line { background: var(--warn-ink); }
 .creative-app.round-on .lane:not(:focus-within) > :not(.lane-add, h2, .face-pile) { opacity: .86; transition: opacity var(--dur-slow) var(--ease); }

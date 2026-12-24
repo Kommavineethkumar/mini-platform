@@ -70,7 +70,7 @@ afterEach(() => {
 
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing"); return v; };
 const flush = async () => { for (let i = 0; i < 6; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
-const entry = () => [...root.querySelectorAll<HTMLElement>("[role=menuitem]")].find((b) => b.textContent?.trim() === "Trust ledger for Gallery");
+const entry = () => [...root.querySelectorAll<HTMLElement>("[role=menuitem]")].find((b) => b.textContent?.trim() === "What you've allowed in Gallery");
 const rows = () => [...document.body.querySelectorAll<HTMLElement>("[data-testid=pane-trust] li.tl-row:not(.static)")].map((r) => r.id);
 /** The pane's header (where the lines are asked for) and its View options rows, as the frame draws them. */
 const mount = async (at: ViewItem = item) => {

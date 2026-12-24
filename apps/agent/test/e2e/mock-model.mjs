@@ -14,7 +14,8 @@ function plan(body) {
   const ui = lastUserIndex(msgs);
   const user = String(msgs[ui]?.content ?? "");
   const after = msgs.slice(ui + 1);
-  const toolMsgs = after.filter((m) => m.role === "tool");
+  const lookup = new Set(after.flatMap((m) => m.tool_calls ?? []).filter((c) => c.function?.name === "activate_tools").map((c) => c.id));
+  const toolMsgs = after.filter((m) => m.role === "tool" && !lookup.has(m.tool_call_id));
   const tools = new Set((body.tools ?? []).map((t) => t.function?.name));
   // restart.e2e.mjs: one call to the counting fixture tool, then a short answer (whatever the tool said).
   if (/\bcounter\b/i.test(user) && tools.has("mcp__fixture__bump")) {
@@ -22,6 +23,8 @@ function plan(body) {
   }
   // menubar.e2e.mjs: an answer long enough to be seen while it is written.
   if (/\bslowly\b/i.test(user)) return { text: `First words. ${Array.from({ length: 120 }, (_, i) => `word${i + 1}`).join(" ")} last words.` };
+  // With many actions installed the Agent offers an app's own only once the model has asked for them, as a real model does.
+  if (/\bnote\b/i.test(user) && !tools.has("notes__create__v1") && tools.has("activate_tools") && !lookup.size) return { tool: ["activate_tools", { namespaces: ["notes"] }] };
   const wantsNote = /\bnote\b/i.test(user) && tools.has("notes__create__v1");
   if (wantsNote && toolMsgs.length === 0 && tools.has("notes__list__v1")) return { tool: ["notes__list__v1", {}], text: "Let me check your notes first." };
   if (wantsNote && toolMsgs.length === 1) {
