@@ -17,6 +17,7 @@ import { mini } from "../host";
 import { OpenPartnerShare, PartnerShares, ShareWithPartner } from "./PartnerReview";
 import { PartnerWorkOrders } from "./PartnerWorkOrders";
 import { Fold } from "../fold";
+import { SendTo, maySend } from "./SendTo";
 import { answered, Panel, Rows } from "../moves";
 
 type Tab = "snapshots" | "partners" | "skills";
@@ -251,6 +252,8 @@ function ScopedSnapshotSheet({ id, onOpen, onClose, onDelete }: SnapshotSheetPro
   const close = () => { closing.current = true; onClose(); };
 
   const [sharing, setSharing] = useState(false);
+  const [sending, setSending] = useState(false);
+  const item = snap ? { kind: "shared" as const, id: snap.id, title: snap.title, workspaceId: snap.workspaceId, projectId: snap.projectId } : undefined;
   // Partner review is for project snapshots, by whoever made one or an org admin; the portal checks again.
   const canShare = !!snap?.projectId && canDeleteSnapshot(snap, s.me.user.id, s.org);
   return (
@@ -261,6 +264,8 @@ function ScopedSnapshotSheet({ id, onOpen, onClose, onDelete }: SnapshotSheetPro
         {canShare && <Button icon="link" onClick={() => setSharing(true)}>Share with a partner</Button>}
         {sharing && <ShareWithPartner snap={snap} onClose={() => setSharing(false)} />}
         <CopyButton text={JSON.stringify(snap.body, null, 2)} label="Copy contents" />
+        {item && maySend(s, item) && <Button size="sm" kind="primary" icon="send" onClick={() => setSending(true)}>Send to a teammate…</Button>}
+        {sending && item && <SendTo item={item} onClose={() => setSending(false)} />}
       </> : undefined}>
       {res.error && !snap ? <div ref={readError}
         onClickCapture={event => { retryClick.current = event; }}>

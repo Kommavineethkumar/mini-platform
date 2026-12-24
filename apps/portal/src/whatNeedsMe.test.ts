@@ -119,7 +119,7 @@ describe("whatNeedsMe", () => {
       note("m2", { kind: "message", conversationId: "c1", messageId: "x2", readAt: 3 }),
     ] });
     expect(needFilters(r.items)).toEqual(["all", "mention", "task"]);
-    expect(needCounts(r.items)).toEqual({ all: 3, mention: 1, handoff: 0, review: 0, work: 0, task: 1 });
+    expect(needCounts(r.items)).toEqual({ all: 3, mention: 1, handoff: 0, review: 0, work: 0, talk: 0, task: 1 });
     expect(applyNeedFilter(r.items, "mention").map((x) => x.key)).toEqual(["n:m1", "n:m2"]);
     expect(applyNeedFilter(r.items, "task").map((x) => x.key)).toEqual(["t:late"]);
     expect(applyNeedFilter(r.items, "all")).toHaveLength(4);

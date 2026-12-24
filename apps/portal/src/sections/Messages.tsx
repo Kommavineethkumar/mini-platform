@@ -25,6 +25,9 @@ import {
 import { Rows, useArrive, useShown } from "../moves";
 import { SlashHint, usePageSearch } from "../pageSearch";
 import { messageDesk } from "./messageBots";
+import { asRead, GOT_IT } from "../sendTo";
+import { tellRead } from "../waiting";
+import { SentCard } from "./SendTo";
 
 /** The messages client aimed at the org this Portal shows (it may not be the shell's context org). */
 export function messagesFor(s: Pick<Session, "account" | "org">): MiniMessages {
@@ -322,6 +325,7 @@ export function Messages() {
     const through = Math.max(confirmedReads.get(id) ?? 0, seq);
     confirmedReads.set(id, through);
     setConvs(list => list.map(c => c.id === id ? throughReadMark(c, me, through) : c));
+    tellRead(s, id, through);
   }, [me, confirmedReads]);
 
   const [kind, setKind] = useState<KindFilter>("all");
@@ -587,7 +591,7 @@ export function Messages() {
             const head = Math.max(c.head, observedHeads.get(c.id) ?? 0);
             const mail = c.kind === "mail" && c.last?.seq === c.head ? c.last : undefined;
             const cached = previews[c.id];
-            const message = cached && !cached.pending && cached.seq === c.head && cached.conversation === c.id ? cached : undefined;
+            const message = cached && !cached.pending && cached.seq === c.head && cached.conversation === c.id ? asRead(cached) : undefined;
             const chip = brief ? (!triage.away.has(c.id) && bots.chipOf(c.id)) || triage.chipOf(c) : null;
             const stored = message && !message.pending ? message : undefined;
             const line = c.head !== head ? "" : brief && stored ? lastLine(lastWords(stored), names, me) : mail ? `${whoText(mail.from, names, me)}: ${mail.preview}` : lastLine(message, names, me);
@@ -904,7 +908,11 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, ms
     });
     return true;
   };
-  const shownItems = useMemo(() => (later.held ? [...items, later.held.message] : items), [items, later.held]);
+  const shownItems = useMemo(() => (later.held ? [...items, later.held.message] : items).map(asRead), [items, later.held]);
+  // A shared item or project sent to a teammate: its Open button, and "Got it" for whoever it was sent to.
+  const asSent = useMemo(() => new Map(brief ? items.map(m => [rowKey(m), m] as const) : []), [brief, items]);
+  const sentCard = (m: ChatMessage) => <SentCard m={m} items={items} conv={conv} me={me} names={names}
+    onGotIt={async (to) => { const h = handle.current; return !!h && deliver(h, { body: GOT_IT, replyTo: to }); }} />;
   const b = useBriefThread({ on: brief && status === "ready", items: shownItems, names, log, readSeq: summary ? readSeqOf(summary, me) : readSeq, ready: status === "ready" });
   // Opened by pressing a question, or by a link to one message: it opens there.
   const landed = useRef(!land);
@@ -1004,11 +1012,11 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, ms
         )}
         {status === "ready" && !items.length && <p class="msg-note">No messages yet. {member ? "Write the first one below." : ""}</p>}
         {brief ? <BriefItems b={b} items={shownItems} conv={conv} title={title} me={me} names={names} failed={failed} canAnswer={member} onDm={onDm} onAnswer={answer} keep={keep} bots={botLines} via={viaWords}
-          extra={m => <><ShareRef text={m.body} /><ReceivedPartnerProposal message={m} conversationId={id} kind={kind} me={me} /></>} /> : <ol class="msg-items">
+          extra={m => <>{sentCard(asSent.get(rowKey(m)) ?? m)}<ShareRef text={m.body} /><ReceivedPartnerProposal message={m} conversationId={id} kind={kind} me={me} /></>} /> : <ol class="msg-items">
           {items.map(m => {
             const original = canShowOriginal ? noticeOriginal(m, items, id) : undefined;
             return <Row key={rowKey(m)} m={m} conversationId={id} me={me} names={names} kind={kind} failed={m.pending ? failed[m.clientId] : undefined}
-              highlight={!m.pending && m.id === highlight} onDm={onDm}
+              highlight={!m.pending && m.id === highlight} onDm={onDm} sent={sentCard(m)}
               onShowOriginal={original ? event => showOriginal(event, m, original) : undefined} />;
           })}
         </ol>}
@@ -1047,9 +1055,9 @@ function MessageTime({ at }: { at: number }) {
 /** How old an own message may be to still be the one just sent. */
 const JUST_SENT_MS = 10_000;
 
-function Row({ m, conversationId, me, names, kind, failed, highlight, onDm, onShowOriginal }: {
+function Row({ m, conversationId, me, names, kind, failed, highlight, onDm, sent, onShowOriginal }: {
   m: ChatMessage; conversationId: string; me: Address; names: Names; kind?: ConversationKind; failed?: string; highlight: boolean;
-  onDm: (a: Address) => void; onShowOriginal?: (event: MouseEvent) => void;
+  onDm: (a: Address) => void; sent?: ComponentChildren; onShowOriginal?: (event: MouseEvent) => void;
 }) {
   // The message this person just sent settles into the log; one that comes in by itself does not move.
   const item = useRef<HTMLLIElement>(null);
@@ -1080,7 +1088,8 @@ function Row({ m, conversationId, me, names, kind, failed, highlight, onDm, onSh
           : <MessageTime at={m.at} />}
       </div>
       {kind === "mail" && m.subject && <div class="msg-subject">{m.subject}</div>}
-      <Body text={m.body} names={names} me={me} onDm={onDm} />
+      <Body text={asRead(m).body} names={names} me={me} onDm={onDm} />
+      {sent}
       {!m.pending && <ShareRef text={m.body} />}
       <ReceivedPartnerProposal message={m} conversationId={conversationId} kind={kind} me={me} />
     </li>
