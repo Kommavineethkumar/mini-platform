@@ -8,6 +8,7 @@ import { recentKey } from "./recent";
 import { readWork, workKey } from "./lastWork";
 import { recentScreen } from "./launcherScreen";
 import type { GitStatus, LauncherAnswer, WidgetData } from "@mini/types";
+import { changeInFiles, type WordsAnswer, type WordsAsk } from "./pagewords/change";
 import { readSession, sessionKey } from "./session";
 import { madeKey, readMade, withMade } from "./place";
 import { KIN_SOURCE_FIELD, kinSourceOf } from "@mini/types";
@@ -19,6 +20,7 @@ export type EditorActions = {
   "editor.read.v1": { input: { path: string; maxBytes?: number }; output: { path: string; content: string; size: number; sha256?: string } };
   "editor.write.v1": { input: { path: string; content: string; createDirs?: boolean; kinFrom?: string; expectedSha256?: string }; output: { path: string; bytes: number; undo?: EditorUndo } };
   "editor.write.undo.v1": { input: { id: string; path: string; writtenHash: string }; output: { path: string; bytes: number; restored: true; undo?: EditorUndo } };
+  "editor.words.change.v1": { input: WordsAsk; output: WordsAnswer };
   "editor.files.recent.v1": { input: { path?: string } | undefined; output: { workspace: string; files: RecentFile[] } };
   "editor.widget.project.v1": { input: Record<string, never>; output: ReturnType<typeof projectWidget> };
   "editor.widget.recent.v1": { input: Record<string, never>; output: ReturnType<typeof recentWidget> };
@@ -217,6 +219,21 @@ export default defineWorker<EditorActions>({
     const stored = await changeKept(ctx, (list) => (again ? withKept(withoutKept(list, kept.id), again) : withoutKept(list, kept.id)));
     const undo = again && stored ? undoHint(again, true) : undefined;
     return { path: rel, bytes: new TextEncoder().encode(kept.before).length, restored: true, ...(undo ? { undo } : {}) };
+  },
+
+  /** Words a person changed on a page they are building, in the file that has them (./pagewords/change). */
+  async "editor.words.change.v1"(input, ctx) {
+    let scanned: Promise<string[]> | null = null;
+    // Without the Files app, or when it does not answer, every file of the folder is looked in, up to a point.
+    const scan = () => (scanned ??= scanChanged(async (dir) => (await ctx.cap<{ entries?: FsListEntry[] }>("host.fs", "list", { path: toHostPath(dir) }))?.entries ?? []).then((r) => r.files.map((f) => f.path)));
+    return changeInFiles(input, {
+      search: async (query) => {
+        const r = await ctx.invoke<{ results?: { path?: unknown; kind?: unknown }[] }>("files.search.v1", { query, maxDepth: 8, byteBudget: 5_000_000 }).catch(() => null);
+        return Array.isArray(r?.results) ? r.results.flatMap((x) => (x.kind === "file" && typeof x.path === "string" ? [x.path] : [])) : scan();
+      },
+      read: async (path) => String((await ctx.cap<{ content?: unknown }>("host.fs", "read", { path: toHostPath(path) }))?.content ?? ""),
+      write: async (path, content) => { await ctx.cap("host.fs", "write", { path: toHostPath(path), content }); ctx.log("changed words in", path); },
+    });
   },
 
   /**

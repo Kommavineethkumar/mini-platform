@@ -227,6 +227,7 @@ export type LabId =
   | "exthole"
   | "designpick"
   | "partcode"
+  | "pagewords"
   | "yourpage"
   | "pageafter"
   | "practice"
@@ -3434,6 +3435,13 @@ export const LABS: readonly Lab[] = [
     sentence: "On a page you are building, served from this computer, press the code button beside the address and then any part of the page. The Editor opens beside it at the lines that draw that part, and a small card says where it is styled and where its words come from. Nothing is sent anywhere, and what you typed into the page is not read.",
     where: "Browser, the code button beside the address on a page from this computer",
     switch: { kind: "app", app: BROWSER_APP, key: "labsPartCode" },
+  },
+  {
+    id: "pagewords",
+    name: "Change the words on your page",
+    sentence: "On a page you are building on this computer, right-click words and type others where they stand. The file that has them is changed, with Undo. When it is not clear which file that is, nothing is written and Mini shows you the code.",
+    where: "Browser, right-click on your page or its menu",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsPageWords" },
   },
   // Practice copy: the Browser's own setting too. A page's fields and buttons as an outline the person can use, to build an action
   // for the site and save it as a recipe (apps/browser core/practice.ts, practice.ts, ui/PracticeDialog.tsx). The site is asked

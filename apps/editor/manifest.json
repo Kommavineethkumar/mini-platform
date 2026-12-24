@@ -238,6 +238,36 @@
       "handler": "worker"
     },
     {
+      "id": "editor.words.change.v1",
+      "title": "Change words on a page in its code",
+      "description": "Finds the one place in the workspace's files where words that a page shows are written as a whole piece, and writes other words there. Writes nothing when no file has them or it is not sure which one does.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "was": { "type": "string", "maxLength": 2000, "description": "The words as the page shows them" },
+          "now": { "type": "string", "maxLength": 2000, "description": "The words to put there" },
+          "file": { "type": "string", "maxLength": 1000, "description": "The file the page's build names for the part, when it names one" },
+          "line": { "type": "integer", "minimum": 1, "description": "The line in that file" },
+          "exact": { "type": "boolean", "description": "Only in that file, on that line" }
+        },
+        "required": ["was", "now"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "state": { "type": "string", "enum": ["changed", "several", "none"] },
+          "path": { "type": "string" },
+          "line": { "type": "integer" },
+          "count": { "type": "integer" },
+          "places": { "type": "array", "items": { "type": "object", "properties": { "path": { "type": "string" }, "line": { "type": "integer" } } } }
+        },
+        "required": ["state"]
+      },
+      "preview": { "kind": "text", "template": "Changes “{was}” to “{now}” in the one file that has it" },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
       "id": "editor.files.recent.v1",
       "title": "List the files open in the editor",
       "description": "The workspace files the Editor has open in this workspace (from its remembered tabs; never draft text), the one in front first. With \"path\", only whether that file still exists.",

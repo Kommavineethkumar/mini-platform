@@ -35,6 +35,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   xray: "Lists the other sites a page contacts, and shows what each one added.",
   exthole: "On an extension's store page, see what it does and what Mini can already do.",
   partcode: "Press a part of a page you are building and land on its lines in the Editor.",
+  pagewords: "Type other words on your page, and your code changes.",
   designpick: "Pick part of a page and tell the Agent what to change.",
   pagemarkup: "Picture a page, number what you mean and cover what is private.",
   pageguide: "Do it once on a website and get the steps with pictures.",

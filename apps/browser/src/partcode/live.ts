@@ -10,6 +10,7 @@ import { evalIn } from "../pages";
 import { tabs } from "../state";
 import { type PagePart, readPart } from "./core";
 import { mayOpenPartCode, partCodeOn } from "./door";
+import { pageWordsOn } from "../pagewords/door";
 import source from "./page/part.js?raw";
 import { asData, bodyOf } from "./page/raw";
 import realSource from "./page/real.js?raw";
@@ -22,6 +23,8 @@ export const partScript = (at: At, n: number): string => `${bodyOf(source)}(${as
 /** Take the answer to ask `n`, once. */
 export const takeScript = (n: number): string => `(function(){var s=window.__miniPart;if(!s||s.n!==${n})return null;if(!s.done)return{done:false};delete window.__miniPart;return{done:true,part:s.part}})()`;
 
+/** Its own switch, or the one that changes words, which leads here when it is not sure where they are. */
+const on = (): boolean => partCodeOn.peek() || pageWordsOn.peek();
 const tabOf = (tabId: string) => tabs.peek().tabs.find((t) => t.id === tabId);
 
 export interface PartDeps {
@@ -41,22 +44,7 @@ const defaults: PartDeps = {
 };
 
 let asks = 0;
-export type PartOutcome = "opened" | "cancelled" | "refused" | "unreadable";
-
-/** Open the code of the part at `at` (page px, from a right-click), or of the one the person picks. */
-export async function openPartCode(tabId: string, at?: { x: number; y: number }, deps: Partial<PartDeps> = {}): Promise<PartOutcome> {
-  const d = { ...defaults, ...deps };
-  const tab = tabOf(tabId);
-  if (!partCodeOn.peek() || !tab || !mayOpenPartCode(tab)) return "refused";
-  const url = tab.url, still = () => { const t = tabOf(tabId); return partCodeOn.peek() && mayOpenPartCode(t) && t?.url === url; };
-  let where: At;
-  if (at) where = { x: at.x, y: at.y };
-  else {
-    const pick = await d.pick(tabId, { tip: PART_TIP });
-    if (pick.state === "cancelled" || !still()) return "cancelled";
-    if (pick.state !== "picked" || !validSelector(pick.selector)) { d.toast("This page can't be read here."); return "unreadable"; }
-    where = { selector: pick.selector };
-  }
+async function askPart(tabId: string, where: At, d: Pick<PartDeps, "evalIn" | "sleep">): Promise<unknown> {
   const n = ++asks;
   let answer: unknown = null;
   try {
@@ -67,6 +55,30 @@ export async function openPartCode(tabId: string, at?: { x: number; y: number },
       await d.sleep(POLL_MS);
     }
   } catch { /* the page went away, or its engine runs no scripts */ }
+  return answer;
+}
+/** What the page says about the part at a point. */
+export async function partOf(tabId: string, at: { x: number; y: number }, d: Pick<PartDeps, "evalIn" | "sleep">): Promise<PagePart | null> {
+  const url = tabOf(tabId)?.url;
+  return url ? readPart(await askPart(tabId, at, d), url) : null;
+}
+export type PartOutcome = "opened" | "cancelled" | "refused" | "unreadable";
+
+/** Open the code of the part at `at` (page px, from a right-click), or of the one the person picks. */
+export async function openPartCode(tabId: string, at?: { x: number; y: number }, deps: Partial<PartDeps> = {}): Promise<PartOutcome> {
+  const d = { ...defaults, ...deps };
+  const tab = tabOf(tabId);
+  if (!on() || !tab || !mayOpenPartCode(tab)) return "refused";
+  const url = tab.url, still = () => { const t = tabOf(tabId); return on() && mayOpenPartCode(t) && t?.url === url; };
+  let where: At;
+  if (at) where = { x: at.x, y: at.y };
+  else {
+    const pick = await d.pick(tabId, { tip: PART_TIP });
+    if (pick.state === "cancelled" || !still()) return "cancelled";
+    if (pick.state !== "picked" || !validSelector(pick.selector)) { d.toast("This page can't be read here."); return "unreadable"; }
+    where = { selector: pick.selector };
+  }
+  const answer = await askPart(tabId, where, d);
   if (!still()) return "cancelled";
   const part = readPart(answer, url);
   if (!part) { d.toast("Mini couldn't tell which part that is. Try the words or the button itself."); return "unreadable"; }

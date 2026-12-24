@@ -4107,6 +4107,13 @@
       "default": false
     },
     {
+      "key": "labsPageWords",
+      "type": "boolean",
+      "title": "Labs: Change the words on your page",
+      "description": "On a page you are building, served from this computer, right-click words and choose Change these words, or start it from the page menu. Type where the words stand; Enter writes them into the file that has them, with Undo. When your code has them in several places, or not at all, nothing is written and Mini shows you the code. No model is asked. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsPartCode",
       "type": "boolean",
       "title": "Labs: Open the code for this part",
