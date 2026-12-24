@@ -427,7 +427,7 @@ export type LabId =
   | "picknotes"
   | "tidytags"
   | "noteparts"
-  | "noteformat" | "livemarks" | "bringback" | "movewords" | "notecards" | "keptlists" | "reword"
+  | "noteformat" | "livemarks" | "bringback" | "movewords" | "notecards" | "gothrough" | "keptlists" | "reword"
   | "editpicture"
   | "morekinds"
   | "filefinder" | "fileflags" | "foldersetup" | "newhere"
@@ -2726,6 +2726,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Lay your notes out as cards, with the first lines, open to-dos and picture of each. Group them by day, tag or kind, and see more of them at once. Press one to open it, and go back to where you were.",
     where: "Notes list: the button beside the sort button, \"Show as cards\"",
     switch: { kind: "app", app: NOTES_APP, key: "labsCards" },
+  },
+  {
+    id: "gothrough",
+    name: "Go through a checklist",
+    sentence: "Go through a note's list one step at a time, and say done, skip or what is wrong. Leave and go on later at the same step. The result is written with the date, and the list is ready for next time, when a step that went wrong says so.",
+    where: "Open note with three or more to-dos: More, \"Go through this list…\"",
+    switch: { kind: "app", app: NOTES_APP, key: "labsGoThrough" },
   },
   {
     id: "printnote",

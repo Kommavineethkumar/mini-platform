@@ -3042,6 +3042,13 @@
       "title": "Labs: See your notes as cards",
       "description": "Adds a Cards view to the notes list. It lays your notes out as cards with their first lines, open to-dos and first picture, pinned ones first, grouped by day, tag or kind. Filters and search work as in the list. Press a card to open the note, and Back returns you to the same place. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsGoThrough",
+      "type": "boolean",
+      "title": "Labs: Go through a checklist",
+      "description": "Adds “Go through this list…” to a note with three or more to-dos. The list opens one step at a time, large, with what comes next in view. Press Done, Skip or Something's wrong, with a few words if you like, by mouse or by key. Leave when you want and go on at the same step later. At the end the result is written into a note of its own with the date, or under the list, and the list stays unticked for next time. A step that went wrong says so the next time you come to it. Where you are is kept on this device. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": [
