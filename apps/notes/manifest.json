@@ -2548,7 +2548,7 @@
     },
     {
       "id": "notes.widget.one.v1",
-      "title": "One note widget",
+      "title": "Show one note in a widget",
       "description": "The first lines and the open to-dos of the one note a person chose, as a widget. To read a note, use notes.get.v1.",
       "input": {
         "type": "object",
@@ -2570,7 +2570,7 @@
     },
     {
       "id": "notes.widget.notes.v1",
-      "title": "Notes to keep in view",
+      "title": "List the notes a widget can keep in view",
       "description": "The notes edited last, to choose one from for the One note widget. To find notes, use notes.search.v1.",
       "input": {
         "type": "object",

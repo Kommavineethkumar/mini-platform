@@ -747,7 +747,7 @@
     },
     {
       "id": "focus.widget.lengths.v1",
-      "title": "Lengths a widget can start",
+      "title": "List the lengths a widget can start",
       "description": "The person's own block lengths, to choose one from for the Focus widget. For other uses, use focus.presets.list.v1.",
       "input": {
         "type": "object",
@@ -769,7 +769,7 @@
     },
     {
       "id": "focus.widget.abouts.v1",
-      "title": "What a widget can start a block for",
+      "title": "List what a widget can start a block for",
       "description": "What the person's last blocks were for, to choose one from for the Focus widget.",
       "input": {
         "type": "object",

@@ -1097,7 +1097,7 @@
     },
     {
       "id": "schedule.from.list.v1",
-      "title": "When events made from an app's things are",
+      "title": "Read when events made from an app's things are",
       "description": "The coming events on this workspace's or project's shared schedule that were made from a thing in the asking app, and those over for less than a week: the way back to that thing, the event's id, its day, start and end. Answered only to that app.",
       "input": {
         "type": "object",
@@ -1249,7 +1249,7 @@
     },
     {
       "id": "schedule.dates.morning.v1",
-      "title": "Morning note",
+      "title": "Show a morning note with the dates from your apps",
       "description": "Runs once a day at the time the person chose under Dates from your apps, and shows one note with what the picked apps have on that day. Only that note itself runs it.",
       "input": {
         "type": "object",
@@ -1368,7 +1368,7 @@
     },
     {
       "id": "schedule.with.person.v1",
-      "title": "Private events with someone",
+      "title": "List private events with someone",
       "description": "The events only the person can see that name someone in their title, host or people, for that someone's page in People to show while it is open. Refused to every other app, to assistants and to guests, which read schedule.events.list.v1 instead. No notes or links, and nothing of an event that does not name them.",
       "input": {
         "type": "object",
