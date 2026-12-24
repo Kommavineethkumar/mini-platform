@@ -26,6 +26,7 @@ import { ACTION_DID, parseActionDid, type ActionDid } from "@mini/types/actionDi
 import { GRAVITY_FRONT, parseGravityFront, type GravityFrontMessage } from "./gravityFrontMsg";
 import { GRAVITY_SOON, parseGravitySoon, type GravitySoonMessage } from "./gravitySoonMsg";
 import { GRAVITY_PLACE, parseGravityPlace, type GravityPlaceMessage } from "./gravityPlacePaneMsg";
+import { type ClearRect, parseKeepClear } from "./keepClear";
 import { GRAVITY_SPOTS, parseGravitySpots, type GravitySpotsMessage } from "./gravitySpotsMsg";
 
 export interface FrameCommandReply {
@@ -88,6 +89,7 @@ export type AppMessage =
   | { type: "webview.bounds"; pageId: string; fillWidth?: boolean; bounds: { x: number; y: number; w: number; h: number }; radius?: number }
   | { type: "webview.bounds.clear"; pageId?: string }
   | { type: "occlude"; on: boolean }
+  | { type: "keepClear"; rects: ClearRect[] }
   /** Living seams: something was pasted or dropped into the app from outside it, kinds only (`@mini/types/seam`, CONTRACT § 5). */
   | { type: "seam.crossed"; kind: SeamCrossedKind; via: SeamCrossedVia; landing?: string }
   /** Living seams: this frame copied something or started (or ended) a drag; nothing about what (`@mini/types/seam`, CONTRACT § 5). */
@@ -404,6 +406,10 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
         ? { type: "webview.bounds.clear", pageId: d.pageId } : null;
     case "occlude": // pop-up room over the app's native pages (CONTRACT § 5)
       return typeof d.on === "boolean" ? { type: "occlude", on: d.on } : null;
+    case "keepClear": { // where the person types: the shell's toasts stay off it (state/keepClear.ts)
+      const rects = parseKeepClear(d.rects);
+      return rects ? { type: "keepClear", rects } : null;
+    }
     case "seam.crossed": { // Living seams: the kind of thing that arrived and how, never the thing (CONTRACT § 5, "Seam crossings")
       const c = parseSeamCrossed(d);
       return c ? { type: "seam.crossed", ...c } : null;

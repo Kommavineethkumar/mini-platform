@@ -324,6 +324,8 @@ button { -webkit-tap-highlight-color: transparent; }
 
 /* ---------------------------------------------------------------- toasts, onboarding gate, misc */
 .toasts { display: contents; }
+/* Over an app's message box the stack rests above it instead, so nothing typed and no Send is under a notice (frame/toastLift.ts). */
+.toasts .mini-toasts { bottom: calc(var(--toast-bottom, 16px) + var(--toast-lift, 0px)); }
 /* A plain notice (no Undo, no answer to give) lies over whatever the open app keeps in its bottom corner, often its
    Send button and message box toolbar. Its body lets the pointer through, so a click there reaches the app under it
    instead of being swallowed for the seconds the notice shows; only its Dismiss button takes the pointer. A toast

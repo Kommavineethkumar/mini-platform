@@ -45,6 +45,7 @@ import { SteerAsk } from "./SteerAsk";
 import { followUpChoiceOf, needsHow, runningWords, sendWhileRunning } from "./steerAskModel";
 import { previewRun, usePorthole } from "./Porthole";
 import { BoardStrip } from "./BoardStrip";
+import { useKeepClear } from "./keepClear";
 import { stainFlavourOf } from "./copy";
 import { useCustomsPaste } from "./CustomsPaste";
 import { queuedShown } from "./numbersShown";
@@ -1763,6 +1764,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   // Word, Excel and PowerPoint files: dropped or picked from disk, read in the window.
   const takeDocuments = (files: File[]) => { if (files.length) void c.attachDocumentFiles?.(files); };
   const box = useRef<HTMLDivElement>(null);
+  // Mini's notices stay off the box and what sits on it (queued messages, notes); on the welcome page, off the box alone.
+  useKeepClear(c.mini?.ui, () => (hero ? box.current : box.current?.closest<HTMLElement>(".composer-inner") ?? null));
   const live = useRef({ c, noModels, takeImages, takeDocuments });
   live.current = { c, noModels, takeImages, takeDocuments };
   useEffect(() => {
