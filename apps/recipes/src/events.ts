@@ -13,6 +13,11 @@ export interface EventThing {
   max?: number;
   /** Not every one has it, so an answer that is not required stays empty without it. */
   maybe?: true;
+  /**
+   * The words of somebody outside Mini. A recipe gets them only where the person ticked it in Recipes: never suggested, never filled
+   * in by a link, never turned on by an agent or another app (pageWords.ts).
+   */
+  ticked?: true;
 }
 
 export interface KnownEvent {
@@ -80,7 +85,11 @@ export const EVENTS: Readonly<Record<string, KnownEvent>> = {
   [PAGE_EVENT]: {
     appId: "dev.mini.browser", app: "Browser", label: "A page you watch changes", when: "a page you watch changes", past: "a page you watch changed", cooldown: 600,
     needs: "Runs while Mini is open. What changed while it was closed counts once, at the next look.",
-    things: [{ key: "url", types: ["url", "text"], use: "the page that changed", max: 2000 }, TITLE("what the page is called")],
+    things: [
+      { key: "url", types: ["url", "text"], use: "the page that changed", max: 2000 }, TITLE("what the page is called"),
+      { key: "news", types: ["text"], use: "what is new on the page", maybe: true, ticked: true }, { key: "was", types: ["text"], use: "what it said before", maybe: true, ticked: true },
+      { key: "price", types: ["text"], use: "the new price", maybe: true, ticked: true }, { key: "date", types: ["text"], use: "the day that the news names", maybe: true, ticked: true },
+    ],
     outside: true, each: { key: "watchId", words: "for each page" },
   },
   "focus.session.ended": {
@@ -234,7 +243,7 @@ export function thingsFor(event: EventRef | undefined, input: Pick<RecipeInput, 
 export function suggestedFill(event: EventRef, inputs: readonly Asks[], values: Readonly<Record<string, string>>, gives?: readonly string[]): Record<string, string> {
   const out: Record<string, string> = {};
   for (const i of inputs) {
-    const things = thingsFor(event, i, gives), named = things.find((t) => t.key === i.name), fit = named ?? things[0];
+    const things = thingsFor(event, i, gives).filter((t) => !t.ticked), named = things.find((t) => t.key === i.name), fit = named ?? things[0];
     if (fit && (i.type !== "text" || ((i.required || named) && !values[i.name]?.trim()))) out[i.name] = fit.key;
   }
   return out;

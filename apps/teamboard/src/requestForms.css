@@ -28,3 +28,4 @@
 .rf-sent { gap: var(--sp-2); }
 .rf-sent-t { display: flex; align-items: center; gap: var(--sp-2); }
 .rf-sent-t > svg { flex: none; color: var(--ok-ink); }
+.rf-sent-t.waits > svg { color: var(--muted); }
