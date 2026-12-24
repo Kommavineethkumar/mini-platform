@@ -44,7 +44,7 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | App | Covered | Missing for the agent (most needed first) | State |
 | --- | --- | --- | --- |
 | Notes | Write, find, tick, tags in the text, versions, Trash | Rename or remove a tag everywhere; "Bring back" on a day; own templates | open |
-| Board | Create, change, comment, plan, import, read comments, any project here, milestone, risk | "Waits on" | open |
+| Board | Create, change, comment, plan, import, read comments, any project here, milestone, risk, who has room; list request forms and send one | "Waits on"; make or change a request form | open |
 | Schedule | List, create for one day, type a line, open times | Change and remove (being added with the trip work); repeat; ids of private events; answer an invite; event reminders on | open |
 | People | Look one person up when asked | Everything else is refused on purpose ([the rule](../design/people.md)) | stays |
 | Keep in touch | All of a person's page; the morning reminder on or off | Nothing people need daily | stays |
@@ -100,3 +100,4 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | "Add the pizza to Flat", a group shared with others | `sharedcosts.team.cost.add.v1` | `sharedcosts.cost.add.v1`, for the person's own group |
 | Add a to-do with no note named | `notes.todo.add.v1` | `notes.append.v1`, for text in a named note |
 | Add an event | `schedule.event.create.v1` | `schedule.event.type.v1`, for a line typed by the person |
+| Ask a team with its request form | `teamboard.request.send.v1`, whose task the person follows | `teamboard.task.create.v1`, which skips the team's questions |

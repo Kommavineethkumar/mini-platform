@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.platform",
   "name": "Platform tools",
-  "version": "1.45.0",
+  "version": "1.45.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -9304,6 +9304,26 @@
                 "closed": {
                   "type": "string",
                   "description": "When it closed."
+                },
+                "tasks": {
+                  "type": "array",
+                  "description": "Tasks somebody made of what came out, as the board has them.",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "title": {
+                        "type": "string"
+                      },
+                      "done": {
+                        "type": "boolean",
+                        "description": "Finished on the board. Left out when the task is not there any more, or the board could not be read."
+                      },
+                      "link": {
+                        "type": "string",
+                        "description": "Opens the task in Mini."
+                      }
+                    }
+                  }
                 }
               }
             }

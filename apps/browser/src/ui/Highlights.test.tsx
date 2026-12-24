@@ -106,8 +106,8 @@ describe("reading a selection", () => {
   it("counts characters through marks inside a block", () => {
     const p = document.createElement("p");
     p.innerHTML = "Our <mark>life</mark> is frittered";
-    expect(offsetWithin(p, p.childNodes[2]!, 4)).toBe(12);
-    expect(offsetWithin(p, p.childNodes[1]!.firstChild!, 2)).toBe(6);
+    expect(offsetWithin(p, p.childNodes[2], 4)).toBe(12);
+    expect(offsetWithin(p, p.childNodes[1].firstChild!, 2)).toBe(6);
     expect(offsetWithin(p, p, 2)).toBe(8);
   });
 
@@ -138,11 +138,11 @@ describe("with the switch on", () => {
     expect(mark.className).toContain("hl-blue");
     const cards = root.querySelectorAll(".hl-card");
     expect(cards).toHaveLength(1);
-    expect(cards[0]!.textContent).toContain("Our life is frittered away by detail.");
+    expect(cards[0].textContent).toContain("Our life is frittered away by detail.");
     expect(root.querySelector(".hl-head")!.textContent).toContain("Highlights · 1");
     // Kept on this device, under the page's address.
     const stored = kv.m.get(KV.highlights) as Record<string, { items: unknown[] }>;
-    expect(stored["https://example.com/walden"]!.items).toHaveLength(1);
+    expect(stored["https://example.com/walden"].items).toHaveLength(1);
   });
 
   it("keeps one highlight when colour buttons are clicked before the toolbar closes", async () => {

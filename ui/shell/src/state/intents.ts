@@ -1,6 +1,7 @@
 // Intents (CONTRACT § 3.8), the shell's side: pure helpers for the chooser (frame/IntentChooser.tsx).
 // Which handlers fit the data, the remembered "Always use this" choice (core setting `intents.defaults`,
 // `{ [intent]: handlerId }`), plain-words labels and the one-line summary of what is being sent.
+import * as MINI from "@mini/types/appIds";
 import { headOf } from "./headOf";
 import { WORKSPACE } from "@mini/kit/src/workspacePath";
 import type { IntentHandler } from "@mini/types";
@@ -113,7 +114,7 @@ export const choiceDoing = (intent: string, data: Record<string, unknown>): stri
 const SHOWS_ONE: Readonly<Record<string, string>> = { "show.note": "opens notes", "show.task": "opens tasks", "show.event": "opens events" };
 /** What is said when no app here takes it. */
 export function noAppWords(intent: string, data: Record<string, unknown>): string {
-  const what = Object.hasOwn(SHOWS_ONE, intent) ? SHOWS_ONE[intent] : intent === "open.file" || intent === "open.table" ? `opens ${choiceNoun(intent, data)}` : intent === "show.file" ? "shows files in their folder" : intent === "open.terminal" ? "opens a terminal" : intent === "show.changes" ? "shows what changed in your files" : intent === "open.places" ? "opens the places a text names" : intent === "find.text" ? "finds text in your files" : intent === "open.links" ? "opens links together" : intent === "task.link" ? "keeps links on tasks" : intent === "pick.dates" ? "takes dates from a page" : intent === "make.app" ? "makes apps" : `takes ${choiceNoun(intent, data)}`;
+  const what = Object.hasOwn(SHOWS_ONE, intent) ? SHOWS_ONE[intent] : intent === "open.file" || intent === "open.table" ? `opens ${choiceNoun(intent, data)}` : intent === "show.file" ? "shows files in their folder" : intent === "open.terminal" ? "opens a terminal" : intent === "show.changes" ? "shows what changed in your files" : intent === "open.places" ? "opens the places a text names" : intent === "find.text" ? "finds text in your files" : intent === "open.links" ? "opens links together" : intent === "task.link" ? "keeps links on tasks" : intent === "pick.dates" ? "takes dates from a page" : intent === "create.bill" ? "keeps bills" : intent === "make.app" ? "makes apps" : `takes ${choiceNoun(intent, data)}`;
   return `No app here ${what} yet. Get one in the Library.`;
 }
 
@@ -124,11 +125,11 @@ export function rememberedChoice(defaults: unknown, intent: string, data: Record
 }
 
 /** What only brings something on screen: with one app for it there is nothing to choose, and nothing is done without the person. */
-const OPENS_VIEW: ReadonlySet<string> = new Set(["open.file", "open.table", "show.file", "open.terminal", "show.changes", "open.places", "find.text", "task.link", "open.links", "make.app", "pick.dates"]);
+const OPENS_VIEW: ReadonlySet<string> = new Set(["open.file", "open.table", "show.file", "open.terminal", "show.changes", "open.places", "find.text", "task.link", "open.links", "make.app", "pick.dates", "create.bill"]);
 /**
  * A link with exactly one app that can open it opens there at once, as before: the chooser is only for a real choice. So does a file,
  * a file to show in its folder, a folder for a terminal, the files that changed, the places a text names, a text to find, several links
- * together, a link for a task, a thing to make an app from and the dates of a page, when that one app opens a view for it.
+ * together, a link for a task, a thing to make an app from, the dates of a page and a bill read on one, when that one app opens a view for it.
  */
 export const opensDirectly = (intent: string, handlers: readonly IntentHandler[]) =>
   handlers.length === 1 && (intent === "open.url" || (OPENS_VIEW.has(intent) && handlers[0]?.kind === "view"));
@@ -223,6 +224,7 @@ const LABELS: Readonly<Record<string, IntentWords>> = {
   "create.task": { verb: "New task", noun: "new tasks", one: "a task", doing: "adding a task" },
   "ask.agent": { verb: "Ask", noun: "questions", one: "a question", doing: "asking a question" },
   "create.event": { verb: "New event", noun: "new events", one: "an event", doing: "adding an event" },
+  "create.bill": { verb: "Add to", noun: "bills", one: "a bill", doing: "adding a bill" },
   "focus.start": { verb: "Start a focus block", noun: "focus blocks", one: "a focus block", doing: "starting a focus block" },
   "builder.fanout": { verb: "Make apps from these", noun: "ideas to build", one: "ideas to build", doing: "making apps from ideas" },
   "builder.suggest": { verb: "Suggest a change in", noun: "changes to apps", one: "a change to an app", doing: "suggesting changes to apps" },
@@ -412,9 +414,9 @@ export interface ReadyFacts {
 export type Offered = IntentHandler & { first?: string };
 /** Handlers that need something to be there first, and what the person would do about it. One line each. */
 const NEEDS: readonly { appId: string; intents: readonly string[]; fact: keyof ReadyFacts; first: string }[] = [
-  { appId: "dev.mini.remote", intents: ["share.url", "share.text"], fact: "phonePaired", first: "Pair a phone first" },
-  { appId: "dev.mini.builder", intents: ["make.app"], fact: "makeApp", first: "" },
-  { appId: "dev.mini.files", intents: ["share.text"], fact: "teamFiles", first: "Choose a team first" },
+  { appId: MINI.remote, intents: ["share.url", "share.text"], fact: "phonePaired", first: "Pair a phone first" },
+  { appId: MINI.builder, intents: ["make.app"], fact: "makeApp", first: "" },
+  { appId: MINI.files, intents: ["share.text"], fact: "teamFiles", first: "Choose a team first" },
 ];
 const needOf = (h: IntentHandler) => NEEDS.find((n) => n.appId === h.appId && n.intents.includes(h.intent));
 /** Whether any of `handlers` depends on a fact (or on this one), so the shell only asks when it matters. */

@@ -42,7 +42,7 @@ describe("a watched page that is not open", () => {
   });
   it("shows neither the page nor the change while Mini is locked or Presenting", () => {
     for (const ctx of [{ locked: true }, { presenting: true }]) {
-      const r = redactSidebarEntry(updateEntries([up("a")])[0]!, false, ctx);
+      const r = redactSidebarEntry(updateEntries([up("a")])[0], false, ctx);
       expect(r.level).not.toBe("full");
       expect(JSON.stringify(r)).not.toMatch(/Page a|\$89|example/);
     }

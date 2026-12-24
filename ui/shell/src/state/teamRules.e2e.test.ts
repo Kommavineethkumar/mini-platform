@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Team rules, with real people on one Portal (tools/e2e/two-people.ts): Asha sets a rule, Ben finishes a task and his own Mini does the
-// rest as him, and Vera, who may only look, and a guest see it and change nothing. Opt in with a binary, after
+// rest as him, a task of his that is late is seen to, and Vera, who may only look, and a guest see it and change nothing. Opt in with a binary, after
 // `pnpm build`:
 //   MINI_E2E_BINARY=/path/to/mini pnpm --filter @mini/shell exec vitest run src/state/teamRules.e2e.test.ts
 import { expect, it, vi } from "vitest";
@@ -18,17 +18,20 @@ vi.mock("../api/client", async (orig) => {
   return { ...m, req, api: { ...m.api, portal: (account: string, method: string, path: string, body?: unknown) => req(method, `/api/v1/portal/${account}/${path}`, body) } };
 });
 
+import { coreRoomPath, teamRoomPath } from "./coreRooms";
 import { activeTeamScope } from "./itemDiscussions";
 import { apps, connection, contexts, toasts } from "./store";
-import { heard, resetRulesForTests, undoRun } from "./teamRulesRun";
+import { fitHere, placesNear, rulesNear, takeRules } from "./ruleElsewhere";
+import { lookForLate } from "./teamRulesLate";
+import { happened, heard, resetRulesForTests, undoRun } from "./teamRulesRun";
 import { ruleMayStart } from "./teamRulesOpen";
-import { keepRule, readRules, rulesForMe, turnRule } from "./teamRulesStore";
-import { resetShelfForTests } from "./teamShelf";
+import { dropRule, keepRule, readRules, rulesForMe, turnRule } from "./teamRulesStore";
+import { keepForTeam, resetShelfForTests } from "./teamShelf";
 
 type Board = { board: { columns: { id: string }[] }; tasks: { id: string; title: string; column: string; assignee: string | null }[] };
 
 it.skipIf(!process.env.MINI_E2E_BINARY)("one sets a rule, another's work sets it off as them, and somebody who may only look sees it", async () => {
-  const t = await team({ people: [{ name: "Asha", role: "admin" }, "Ben", { name: "Vera", role: "viewer" }, { name: "Gus", role: "guest" }], apps: ["dev.mini.teamboard"] });
+  const t = await team({ people: [{ name: "Asha", role: "admin" }, "Ben", { name: "Vera", role: "viewer" }, { name: "Gus", role: "guest" }], apps: ["dev.mini.teamboard", "dev.mini.notes", "dev.mini.schedule"] });
   const sockets: WebSocket[] = [];
   try {
     const asha = t.of("Asha"), ben = t.of("Ben"), vera = t.of("Vera"), gus = t.of("Gus");
@@ -76,24 +79,81 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one sets a rule, another's work sets it
     expect(await undoRun(scope, run)).toBe("Taken back, except what was written");
     expect((await board(asha)).tasks.map((x) => x.title)).toEqual(["Launch page"]);
 
-    // Off for Ben, then off for everybody: nothing runs.
+    // A note goes on the shelf: the task for it leads back to it, and a time to talk is on the team's Schedule.
+    apps.value = ["dev.mini.notes", "dev.mini.schedule", "dev.mini.teamboard"].map((id) => ({ id, enabled: true, manifest: { id, name: id } })) as never;
+    await keepRule(scope, { when: { on: "kept" }, does: [{ do: "task", title: "Read it", to: who("Asha") }, { do: "say", text: "Worth a read", to: who("Asha") }, { do: "event", title: "Talk about it", days: 1, at: 600 }] }, null);
+    const note = { scope, appId: "dev.mini.notes", viewId: "main", key: "n-1", title: "Offsite plan" };
+    expect(await keepForTeam(note)).toBe(true);
+    happened(note, { m: "kept" });
+    const kept = await until("the rule about the shelf", async () => (await readRules(scope)).runs.find((r) => r.state === "done" && r.item.key === "n-1"), 20_000);
+    expect(kept.steps.map((s) => s.words)).toEqual(["Added the task “Read it: Offsite plan” for Asha", "Wrote “Worth a read” on it and told Asha", expect.stringMatching(/^Put “Talk about it: Offsite plan” on the Schedule for /)]);
+    const read = (await board(asha)).tasks.find((x) => x.title === "Read it: Offsite plan");
+    expect(JSON.stringify(await asha.call("GET", `/portal/${asha.account}/tasks/${read?.id}`))).toContain("mini://open");
+    const day = async () => JSON.stringify(await asha.call("GET", (teamRoomPath(scope, "dev.mini.schedule", "schedule") ?? "").replace("/api/v1", "").replaceAll(ben.account, asha.account)));
+    expect(await day()).toContain("Talk about it: Offsite plan");
+    expect(await undoRun(scope, kept)).toBe("Taken back, except what was written");
+    expect(await day()).not.toContain("Talk about it");
+    expect((await board(asha)).tasks.map((x) => x.title)).toEqual(["Launch page"]);
+    for (const r of (await readRules(scope)).rules.slice(1)) await dropRule(scope, r);
+
+    // Two days later a task of Ben's is late: his Mini gives it the label the team looks for, once, and the other of his labels stays.
+    await keepRule(scope, { when: { on: "late", label: "Client" }, does: [{ do: "label", label: "Late" }] }, null);
+    const day2 = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const mine = async (title: string, more: object) => ((await asha.call("POST", `${at(asha)}/tasks`, { title, due: day2(new Date()), assignee: `user:${ben.id}`, ...more })) as { task: { id: string } }).task.id;
+    const late = await mine("Send the draft", { labels: ["client"] });
+    await mine("Tidy up", {});
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 2 * 864e5 });
+    try { await lookForLate(); await lookForLate(); } finally { vi.useRealTimers(); }
+    const seenTo = (await readRules(scope)).runs.filter((r) => r.late);
+    expect(seenTo.map((r) => [r.item.title, r.who.id, r.steps.map((x) => x.words)])).toEqual([["Send the draft", ben.id, ["Added the label Late"]]]);
+    expect(JSON.stringify(((await asha.call("GET", `/portal/${asha.account}/tasks/${late}`)) as { task: { labels: string[] } }).task.labels)).toBe('["client","Late"]');
+    for (const r of (await readRules(scope)).rules.slice(1)) await dropRule(scope, r);
+
+    // One rule gives a finished task to Asha, another follows tasks given to her: the first does not set off the second, in anybody's Mini.
+    await keepRule(scope, { when: { on: "added", label: "Pass on" }, does: [{ do: "give", to: who("Asha") }] }, null);
+    await keepRule(scope, { when: { on: "given", to: who("Asha") }, does: [{ do: "say", text: "Yours now" }] }, null);
+    const had = (await readRules(scope)).runs.length, passed = ((await ben.call("POST", `${at(ben)}/tasks`, { title: "Pass it on", labels: ["Pass on"] })) as { task: { id: string } }).task.id;
+    await until("the task to be passed on", async () => (await readRules(scope)).runs.find((r) => r.state === "done" && r.item.key === passed), 20_000);
+    const given = await until("word of it", () => events.find((e) => (e as unknown as Record<string, unknown>).action === "task.assigned" && (e as unknown as Record<string, unknown>).targetId === passed));
+    expect(ruleMayStart(given)).toBe(false);
+    await new Promise((ok) => setTimeout(ok, 4000));
+    expect((await readRules(scope)).runs).toHaveLength(had + 1);
+    await ben.call("DELETE", `/portal/${ben.account}/tasks/${passed}`);
+    for (const r of (await readRules(scope)).rules.slice(1)) await dropRule(scope, r);
+
+    // Off for Ben, which is his to say, then off for everybody: nothing runs.
     await rulesForMe(scope, false);
+    const asAsha = (coreRoomPath(scope, "rules", "/ops") ?? "").replace("/api/v1", "").replaceAll(ben.account, asha.account);
+    expect(await asha.call("POST", asAsha, { session: "a", ops: [{ op: "del", id: `off-${ben.id}` }] })).toMatchObject({ applied: [], rejected: [{ code: "not_yours" }] });
     const second = await made(ben, "Beta");
     await ben.call("PATCH", `/portal/${ben.account}/tasks/${second}`, { column: done });
     await new Promise((ok) => setTimeout(ok, 4000));
-    expect((await readRules(scope)).runs).toHaveLength(1);
+    expect((await readRules(scope)).runs).toHaveLength(had + 1);
     await rulesForMe(scope, true);
     const now = await readRules(scope);
     await turnRule(scope, now.rules[0] as never, false);
     const third = await made(ben, "Gamma");
     await ben.call("PATCH", `/portal/${ben.account}/tasks/${third}`, { column: done });
     await new Promise((ok) => setTimeout(ok, 4000));
-    expect((await readRules(scope)).runs).toHaveLength(1);
+    expect((await readRules(scope)).runs).toHaveLength(had + 1);
+
+    // Asha makes a project and uses the workspace's rule there, on its own board and switched on; the workspace keeps its own.
+    await asha.call("POST", `${at(asha)}/projects`, { name: "Website" });
+    const project = await until("the project", async () => { scope = await be(asha); return placesNear(scope).find((s) => s.kind === "project"); });
+    expect(await rulesNear(scope)).toEqual([]);
+    const [near] = await rulesNear(project), site = await readRules(project);
+    expect(near?.scope.key).toBe(scope.key);
+    const fits = fitHere(near?.rules[0] as never, site.place, site.rules, "project");
+    const { undo } = await takeRules(project, [fits.words as never]);
+    expect((await readRules(project)).rules.map((r) => [r.on, r.by.id, r.does.length])).toEqual([[true, asha.id, 3]]);
+    await expect(takeRules(project, [fits.words as never])).rejects.toThrow(/already/);
+    await undo();
+    expect([(await readRules(project)).rules.length, (await readRules(scope)).rules.length]).toEqual([0, 1]);
 
     // Vera reads the rules and what they did, and changes neither.
     scope = await be(vera);
     const seen = await readRules(scope);
-    expect([seen.rules.length, seen.runs.length, seen.rules[0]?.on]).toEqual([1, 1, false]);
+    expect([seen.rules.length, seen.runs.length, seen.rules[0]?.on]).toEqual([1, had + 1, false]);
     await expect(turnRule(scope, seen.rules[0] as never, true)).rejects.toThrow(/not change it/);
     await expect(rulesForMe(scope, false)).rejects.toThrow(/not change it/);
 

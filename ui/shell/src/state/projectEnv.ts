@@ -1,5 +1,6 @@
 // A project's environment in the shell (labs.projects; docs/design/projects.md): what it starts as for each kind of work, the one line
 // Terminal is given, and what the Agent is asked. The shape and what is refused are shared with the Agent (@mini/types/projectEnv).
+import * as MINI from "@mini/types/appIds";
 import { ENV_FENCE, type EnvKind, type ProjectEnv } from "@mini/types/projectEnv";
 import type { Project } from "./projects";
 
@@ -11,8 +12,8 @@ const GUIDE: Record<EnvKind, string> = {
 };
 /** The apps each kind of work leans on; the ones installed go into the project. */
 export const ENV_APPS: Record<EnvKind, readonly string[]> = {
-  research: ["dev.mini.browser", "dev.mini.notes"],
-  development: ["dev.mini.terminal", "dev.mini.editor", "dev.mini.browser"],
+  research: [MINI.browser, MINI.notes],
+  development: [MINI.terminal, MINI.editor, MINI.browser],
   other: [],
 };
 /** Where a kind of work starts: something to change, not an empty form. */
@@ -20,7 +21,7 @@ export const starterEnv = (kind: EnvKind): ProjectEnv => ({ kind, ...(GUIDE[kind
 /** The words a kind starts with, so changing the kind changes them only while the person has not. */
 export const isStarterGuide = (text: string): boolean => !text.trim() || Object.values(GUIDE).includes(text.trim());
 
-const CODE_APPS = new Set(["dev.mini.terminal", "dev.mini.editor", "dev.mini.builder"]);
+const CODE_APPS = new Set([MINI.terminal, MINI.editor, MINI.builder]);
 const CODE_SITE = /^https?:\/\/(localhost|127\.0\.0\.1|([^/]+\.)?(github\.com|gitlab\.com|bitbucket\.org|stackoverflow\.com|npmjs\.com))([:/]|$)/i;
 /** Which kind the project looks like, to offer first. A guess from what is in it, and never acted on. */
 export function likelyKind(p: Pick<Project, "apps" | "items">): EnvKind {

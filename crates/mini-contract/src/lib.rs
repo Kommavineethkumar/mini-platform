@@ -16,6 +16,7 @@ pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 pub type BoxStream<'a, T> = Pin<Box<dyn futures_core::Stream<Item = T> + Send + 'a>>;
 
 mod kinds;
+pub mod app_ids;
 pub mod schema;
 pub mod data_compat;
 pub use kinds::{kind_of_json, AppKind, Extends, PackBlock, PACK_TYPES};

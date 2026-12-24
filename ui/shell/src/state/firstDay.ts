@@ -5,6 +5,7 @@
 // A hello is one entry of the core room `starters`, `hello-<them>~<who left it>`. The Portal says who wrote an entry, so an entry
 // whose id names somebody else is nobody's word. The rest of the value is read as a teammate's: checked, cut, and drawn as text.
 import type { BoardTask, Member, OnBoard } from "./newHere";
+import { oneLine as line } from "@mini/types/oneLine";
 
 const DAY = 864e5;
 /** A teammate is news for this long after this computer first saw them. */
@@ -21,7 +22,6 @@ export const WORDS_MAX = 240;
 export const OFFERED = 6;
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
-const line = (v: unknown, max: number): string => (typeof v === "string" ? [...v.replace(/[\s\p{Cc}\p{Cf}]+/gu, " ").trim()].slice(0, max).join("").trim() : "");
 export const cleanWords = (v: unknown): string => line(v, WORDS_MAX);
 
 // ------------------------------------------------------------------ who is new

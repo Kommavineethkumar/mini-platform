@@ -8,8 +8,7 @@ import { whyNotKept } from "./firstStepsStore";
 import { overTo, type Over, type Row, type Who } from "./handWork";
 import { activeTeamScope, eventIn, openDiscussion } from "./itemDiscussions";
 import { CORE } from "./layout";
-import { openShared } from "./sharedItems";
-import { STARTER_APPS } from "./starterApps";
+import { openTaskItem } from "./sharedItems";
 import { randomWord } from "./starterValues";
 import { connection, toast } from "./store";
 import { openAsk } from "./whoToAskStore";
@@ -66,7 +65,7 @@ export async function gotOver(scope: CollabScope, o: Over): Promise<boolean> {
 }
 /** Bring up one of the things. True when it opened. */
 export function openHandedRow(scope: CollabScope, r: Row): boolean {
-  if (r.kind === "task") return openShared(STARTER_APPS.task.id, r.id) !== null;
+  if (r.kind === "task") return openTaskItem(r.id) !== null;
   if (r.kind === "talk") openDiscussion({ appId: r.talk.app, key: r.talk.key, title: r.talk.title, scope, ...(r.talk.view ? { viewId: r.talk.view } : {}) });
   else openAsk(scope, r.title);
   return true;

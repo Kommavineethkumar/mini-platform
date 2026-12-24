@@ -3,6 +3,7 @@
 // changes is who has a task, whoever has it now, through the board's own save (Board.tsx `handTask`), with an undo.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, EmptyPanel, IconButton, Listbox, useFieldId, useFocusScope } from "@mini/kit";
+import { mini } from "@mini/sdk";
 import { userAddress, type Address } from "@mini/types";
 import type { ComponentChildren } from "preact";
 import type { Column, Ctx, MyTask, Person, Task } from "./core";
@@ -12,7 +13,7 @@ import { RoomDayOpen, RoomHead, RoomStrip, moveDays } from "./RoomDays";
 import type { BoardApi } from "./portal";
 import { SLICES, loadWords, roomOf, sliceWords } from "./room";
 import type { RoomRow, Slice } from "./room";
-import { awayLine, awayWhenDue, daysShown } from "./roomAhead";
+import { asOfDay, awayLine, awayWhenDue, daysShown } from "./roomAhead";
 import type { Ahead, RoomDay } from "./roomAhead";
 import { elsewhereWords, whereOf } from "./roomElsewhere";
 import { openElsewhere } from "./openElsewhere";
@@ -41,7 +42,7 @@ export function WhoHasRoom(p: WhoHasRoomProps) {
     [p.tasks, p.columns, p.doneColumn, p.people, p.meId, p.today]);
   const columnNames = useMemo(() => new Map(p.columns.map((c) => [c.id, c.name])), [p.columns]);
   const [shown, setShown] = useState<Shown | null>(null);
-  const { ahead, asking } = useRoomAhead(p.people, p.meId, p.today);
+  const { ahead, asking, unopened } = useRoomAhead(p.people, p.meId, p.today);
   const elsewhere = useElsewhere(p.api, p.ctx, p.people, p.tasks);
   const othersOf = (r: RoomRow): readonly MyTask[] => (r.here ? elsewhere?.by.get(r.key.replace(/^user:/, "")) : undefined) ?? NONE;
   const days = useMemo(() => daysShown(p.today, [...room.people.flatMap((r) => r.open), ...[...(elsewhere?.by.values() ?? [])].flat()], ahead), [p.today, room, ahead, elsewhere]);
@@ -90,7 +91,7 @@ export function WhoHasRoom(p: WhoHasRoomProps) {
   const handTo = (t: Task) => {
     const list = p.canWrite ? options.filter((o) => o.value !== t.assignee) : [];
     return list.length === 0 ? null : (
-      <Listbox ariaLabel={`Hand “${t.title}” to`} placeholder="Hand to…" value="" disabled={pending.current.has(t.id)} width={150}
+      <Listbox ariaLabel={`Hand “${t.title}” to`} placeholder="Hand to…" value="" disabled={pending.current.has(t.id)} width={150} menuWidth={380}
         options={list.map((o) => ({ value: o.value, label: o.label, sub: [awayWhenDue(o.id, t.due, ahead, p.today), o.load].filter(Boolean).join(" · ") }))}
         onChange={(v) => { const to = list.find((o) => o.value === v); if (to) void hand(t, to.value as Address, to.label); }} />
     );
@@ -140,7 +141,11 @@ export function WhoHasRoom(p: WhoHasRoomProps) {
             {room.people.length === 0 ? <EmptyPanel size="inline" icon={null} class="tb-flush" title="Nobody is listed on this board." />
               : <>
                 <p class="wb-sec-hint muted">{ahead ? "By name. Days show time away, hours busy and tasks due. A blank day has nothing shared, so ask first."
-                  : asking ? "By name. Days show the tasks due." : "By name. Days show the tasks due. Schedule could not say who is away or busy."}</p>
+                  : asking ? "By name. Days show the tasks due."
+                  : unopened ? "By name. Days show the tasks due. To see who is away or busy too, open this team's Schedule once on this computer."
+                  : "By name. Days show the tasks due. Schedule could not say who is away or busy."}</p>
+                {ahead?.asOf && <p class="wb-sec-hint muted">What people share is from {asOfDay(ahead.asOf)}. Open Schedule to bring it up to date.</p>}
+                {(unopened || ahead?.asOf) && <Button size="sm" onClick={() => mini.ui.openView({ app: "dev.mini.schedule", view: "main" })}>Open Schedule</Button>}
                 {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys of the days inside it */}
                 <div class="whr-people" onKeyDown={(e) => moveDays(e, days.length)}>
                   <RoomHead days={days} />

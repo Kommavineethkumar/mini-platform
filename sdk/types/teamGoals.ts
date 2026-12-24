@@ -7,6 +7,7 @@
 // is checked, cut, and drawn as text.
 import type { CoreEntry } from "./coreRoom";
 import { viaName } from "./discussionIndex";
+import { oneLine } from "./oneLine";
 
 const GOAL = "goal-";
 /** More than a few goals at once is a task list. */
@@ -18,7 +19,7 @@ export const REACHED_MS = 60 * 864e5;
 const KEPT_MS = 365 * 864e5;
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
-export const goalLine = (v: unknown, max: number): string => (typeof v === "string" ? [...v.replace(/[\s\p{Cc}\p{Cf}]+/gu, " ").trim()].slice(0, max).join("").trim() : "");
+export const goalLine = oneLine;
 const ID = /^[a-z0-9][a-z0-9._-]{0,79}$/i;
 
 /** What moves a goal, by id. `shelf`: things to have at hand; they have no "finished", so they do not count. */

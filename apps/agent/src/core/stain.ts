@@ -591,6 +591,6 @@ export function stainForHost(flag: StainFlag): TrustStain | undefined {
   const raw = flag.to.trim();
   // A site comes as a host already; a recipient as one address (several read "a@x and 2 more", and then no single site is right).
   const at = /^[^\s@]+@([^\s@]+)$/.exec(raw);
-  const to = at ? wireHost(at[1]!) : raw === raw.toLowerCase() ? wireHost(raw) : undefined;
+  const to = at ? wireHost(at[1]) : raw === raw.toLowerCase() ? wireHost(raw) : undefined;
   return to ? { from, to } : { from };
 }

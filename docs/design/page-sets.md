@@ -10,7 +10,7 @@ loaded and waiting as one tab group when they sit down.
 - The group can be closed. At the time it is there again, loaded, with one notice: "Morning is ready: 5 pages", and **Show them**. The page
   in front stays in front, and nothing makes a sound. For a person who was away, the new tab page has it under New for you until one of
   the pages is opened.
-- **Opens by itself** in the Browser's More menu lists every set with its next time. A press opens the same dialog, now with **Skip this
+- **Comes back by itself** in the Browser's More menu lists every set with its next time. A press opens the same dialog, now with **Skip this
   time** (a holiday, a day off), **Open now** and **Stop opening these**.
 - **Open pages at a set time** in the command bar, and in More, does the same for the group in front, or for tabs outside any group.
 

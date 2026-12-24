@@ -1278,7 +1278,7 @@ pub fn catalog_entry_allowed(entry: &Value) -> bool {
 
 /// Action ids are global: refuse a package that declares one another installed app declares.
 pub(crate) fn check_action_ids(state: &HostState, manifest: &Manifest) -> MiniResult<()> {
-    for other in state.store.app_list()? {
+    for other in state.cached_apps()?.iter() {
         if other.id == manifest.id {
             continue;
         }
@@ -2223,7 +2223,10 @@ pub fn put_app_settings(state: &HostState, app: &InstalledApp, patch: &Value) ->
             stored[k] = v.clone();
         }
     }
+    let before_rev = state.store.kv_app_settings_revision();
     state.store.kv_set("core:app-settings", &app.id, &stored)?;
+    let after_rev = state.store.kv_app_settings_revision();
+    state.update_cached_app_settings(&app.id, std::sync::Arc::new(stored), before_rev, after_rev);
     crate::stain_origins::settings_changed(state, &app.id);
     let current = app_settings(state, app)?;
     state.emit(Event::new("app.settings", json!({ "appId": app.id, "settings": current })).for_app(&app.id));

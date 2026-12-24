@@ -124,7 +124,7 @@ describe("manifest", () => {
     ] };
     expect(launcherListProblem(sample)).toBeNull();
     expect(Object.keys(list).sort()).toEqual(Object.keys(sample).sort());
-    expect(Object.keys(item).sort()).toEqual(Object.keys(sample.items[0]!).sort());
+    expect(Object.keys(item).sort()).toEqual(Object.keys(sample.items[0]).sort());
     expect(command.do?.enum).toEqual(["ask", "run", "open", "link", "steps", "copy"]);
     expect(Object.keys(command).sort()).toEqual(["action", "app", "do", "input", "params", "prompt", "steps", "text", "url", "view"]);
   });

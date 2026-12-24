@@ -69,16 +69,16 @@ describe("maths an answer often holds", () => {
   });
   it("sets a matrix in rows and columns between its brackets", () => {
     const el = block("$$\nA = \\begin{bmatrix} 1 & 2 \\\\ 3 & 4 \\end{bmatrix}\n$$")!;
-    expect([...el.querySelectorAll(".md-math-cells > span")].map((x) => x.textContent!.trim())).toEqual(["1", "2", "3", "4"]);
+    expect([...el.querySelectorAll(".md-math-cells > span")].map((x) => x.textContent.trim())).toEqual(["1", "2", "3", "4"]);
     expect(el.querySelectorAll(".md-math-side svg")).toHaveLength(2);
-    expect(el.textContent!.replace(/\s+/g, " ")).toBe("A = [1 2 3 4]");
+    expect(el.textContent.replace(/\s+/g, " ")).toBe("A = [1 2 3 4]");
   });
   it("sets cases beside one brace, and lines up lines at their sign, with or without marks around them", () => {
     const cases = block("$$|x| = \\begin{cases} x & \\text{if } x \\ge 0 \\\\ -x & \\text{otherwise} \\end{cases}$$")!;
     expect(cases.querySelectorAll(".md-math-side")).toHaveLength(1);
     expect(cases.querySelectorAll(".md-math-cells > span")).toHaveLength(4);
     for (const text of ["\\begin{align*}\nx &= 1 + 2 \\\\\n  &= 3\n\\end{align*}", "$$\\begin{aligned} x &= 1 + 2 \\\\ &= 3 \\end{aligned}$$"]) {
-      expect([...block(text)!.querySelectorAll(".md-math-cells > span")].map((x) => x.textContent!.trim())).toEqual(["x", "= 1 + 2", "", "= 3"]);
+      expect([...block(text)!.querySelectorAll(".md-math-cells > span")].map((x) => x.textContent.trim())).toEqual(["x", "= 1 + 2", "", "= 3"]);
     }
   });
   it("shows the source while its end has not come", () => {

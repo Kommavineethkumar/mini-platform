@@ -1120,7 +1120,7 @@ it.each(["empty", "duplicate", "appended"] as const)("reports the accepted older
   const row = (n: number) => ({ id: `snap_${n}`, title: `Page snapshot ${n}`, kind: "report", createdAt: 1_760_000_000_000 - n,
     createdBy: { id: "author", name: "Author" } });
   const first = Array.from({ length: 50 }, (_, n) => row(n));
-  const result = outcome === "appended" ? [row(50)] : outcome === "duplicate" ? [first[49]!] : [];
+  const result = outcome === "appended" ? [row(50)] : outcome === "duplicate" ? [first[49]] : [];
   let release!: (reply: { snapshots: ReturnType<typeof row>[] }) => void;
   const held = new Promise<{ snapshots: ReturnType<typeof row>[] }>(resolve => { release = resolve; });
   fx.request.mockImplementation(async (_account: string, method: string, path: string) => {

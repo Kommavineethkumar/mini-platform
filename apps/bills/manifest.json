@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.bills",
   "name": "Bills",
-  "version": "0.29.0",
+  "version": "0.30.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -95,6 +95,13 @@
       "title": "Tell me at once what is for me",
       "description": "A notice when a teammate asks the team to pay for something and you look after the workspace, answers what you asked for, asks if you use a subscription, or decides about one you look after or use. Only while Bills is open behind another app.",
       "default": true
+    }
+  ],
+  "intents": [
+    {
+      "intent": "create.bill",
+      "title": "Add to Bills",
+      "view": "main"
     }
   ],
   "actions": [
@@ -782,6 +789,23 @@
                     "site",
                     "state"
                   ]
+                },
+                "fromPage": {
+                  "type": "object",
+                  "description": "The web page the bill was added from, to open again",
+                  "properties": {
+                    "url": {
+                      "type": "string"
+                    },
+                    "site": {
+                      "type": "string",
+                      "description": "Like “music.example”"
+                    }
+                  },
+                  "required": [
+                    "url",
+                    "site"
+                  ]
                 }
               },
               "required": [
@@ -1226,6 +1250,23 @@
                   "site",
                   "state"
                 ]
+              },
+              "fromPage": {
+                "type": "object",
+                "description": "The web page the bill was added from, to open again",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "site": {
+                    "type": "string",
+                    "description": "Like “music.example”"
+                  }
+                },
+                "required": [
+                  "url",
+                  "site"
+                ]
               }
             },
             "required": [
@@ -1614,6 +1655,12 @@
             "type": "boolean",
             "description": "With a next day that is the last of a short month: every payment is on the last day of its month"
           },
+          "dayOfMonth": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 31,
+            "description": "With a next day that is the last of a short month: the day the other payments are on, like 30 for a bill on the 30th that starts in February"
+          },
           "note": {
             "type": "string",
             "maxLength": 1000
@@ -1629,6 +1676,14 @@
             ],
             "maxLength": 2000,
             "description": "The address of the public page that shows its price, for a bill that comes again with the same amount. Only one the person gave. Bills looks at it and says when the price changes. null takes it away."
+          },
+          "fromPage": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2000,
+            "description": "The address of the web page it was added from, such as an order or a plan page, to open it again. Only one the person gave. null takes it away."
           }
         },
         "required": [
@@ -1995,6 +2050,23 @@
                   "site",
                   "state"
                 ]
+              },
+              "fromPage": {
+                "type": "object",
+                "description": "The web page the bill was added from, to open again",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "site": {
+                    "type": "string",
+                    "description": "Like “music.example”"
+                  }
+                },
+                "required": [
+                  "url",
+                  "site"
+                ]
               }
             },
             "required": [
@@ -2163,6 +2235,14 @@
             ],
             "maxLength": 2000,
             "description": "The address of the public page that shows its price, for a bill that comes again with the same amount. Only one the person gave. Bills looks at it and says when the price changes. null takes it away."
+          },
+          "fromPage": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2000,
+            "description": "The address of the web page it was added from, such as an order or a plan page, to open it again. Only one the person gave. null takes it away."
           }
         },
         "required": [
@@ -2526,6 +2606,23 @@
                   "url",
                   "site",
                   "state"
+                ]
+              },
+              "fromPage": {
+                "type": "object",
+                "description": "The web page the bill was added from, to open again",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "site": {
+                    "type": "string",
+                    "description": "Like “music.example”"
+                  }
+                },
+                "required": [
+                  "url",
+                  "site"
                 ]
               }
             },
@@ -2982,6 +3079,23 @@
                   "site",
                   "state"
                 ]
+              },
+              "fromPage": {
+                "type": "object",
+                "description": "The web page the bill was added from, to open again",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "site": {
+                    "type": "string",
+                    "description": "Like “music.example”"
+                  }
+                },
+                "required": [
+                  "url",
+                  "site"
+                ]
               }
             },
             "required": [
@@ -3010,7 +3124,10 @@
             "description": "What was done, in a sentence"
           },
           "undo": {
-            "type": ["object", "null"],
+            "type": [
+              "object",
+              "null"
+            ],
             "properties": {
               "action": {
                 "type": "string"
@@ -3429,6 +3546,23 @@
                   "url",
                   "site",
                   "state"
+                ]
+              },
+              "fromPage": {
+                "type": "object",
+                "description": "The web page the bill was added from, to open again",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "site": {
+                    "type": "string",
+                    "description": "Like “music.example”"
+                  }
+                },
+                "required": [
+                  "url",
+                  "site"
                 ]
               }
             },
@@ -3869,6 +4003,23 @@
                   "url",
                   "site",
                   "state"
+                ]
+              },
+              "fromPage": {
+                "type": "object",
+                "description": "The web page the bill was added from, to open again",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "site": {
+                    "type": "string",
+                    "description": "Like “music.example”"
+                  }
+                },
+                "required": [
+                  "url",
+                  "site"
                 ]
               }
             },
@@ -4318,6 +4469,23 @@
                   "site",
                   "state"
                 ]
+              },
+              "fromPage": {
+                "type": "object",
+                "description": "The web page the bill was added from, to open again",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "site": {
+                    "type": "string",
+                    "description": "Like “music.example”"
+                  }
+                },
+                "required": [
+                  "url",
+                  "site"
+                ]
               }
             },
             "required": [
@@ -4765,6 +4933,23 @@
                   "site",
                   "state"
                 ]
+              },
+              "fromPage": {
+                "type": "object",
+                "description": "The web page the bill was added from, to open again",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "site": {
+                    "type": "string",
+                    "description": "Like “music.example”"
+                  }
+                },
+                "required": [
+                  "url",
+                  "site"
+                ]
               }
             },
             "required": [
@@ -5211,6 +5396,23 @@
                   "url",
                   "site",
                   "state"
+                ]
+              },
+              "fromPage": {
+                "type": "object",
+                "description": "The web page the bill was added from, to open again",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "site": {
+                    "type": "string",
+                    "description": "Like “music.example”"
+                  }
+                },
+                "required": [
+                  "url",
+                  "site"
                 ]
               }
             },
@@ -5719,6 +5921,23 @@
                   "url",
                   "site",
                   "state"
+                ]
+              },
+              "fromPage": {
+                "type": "object",
+                "description": "The web page the bill was added from, to open again",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "site": {
+                    "type": "string",
+                    "description": "Like “music.example”"
+                  }
+                },
+                "required": [
+                  "url",
+                  "site"
                 ]
               }
             },

@@ -1365,6 +1365,10 @@ const out = await ctx.invoke("platform.team.polls.v1", {});
 | `closed[].people` | integer | How many people picked something. |
 | `closed[].answered` | boolean | The person has picked an answer. |
 | `closed[].closed` | string | When it closed. |
+| `closed[].tasks` | list of objects | Tasks somebody made of what came out, as the board has them. |
+| `closed[].tasks[].title` | string |  |
+| `closed[].tasks[].done` | boolean | Finished on the board. Left out when the task is not there any more, or the board could not be read. |
+| `closed[].tasks[].link` | string | Opens the task in Mini. |
 | `more` | integer | How many more closed ones there are. |
 | `untrusted` | object |  |
 | `untrusted.source` | string |  |
@@ -1670,7 +1674,7 @@ const out = await ctx.invoke("platform.notify.v1", { text: "Call the plumber" })
 
 `platform.reminder.set.v1`
 
-Shows the person a notification with your text on a timer while Mini is open: once at a moment (at) or in a while (inMinutes), every so often (every) or once a day at a time (daily), on every day or only on some days of the week (days). One for a moment can come again every month or year (repeats). Use this when they say “remind me tomorrow”, “in an hour” or “every Monday”. Give one of at, inMinutes, every and daily. Give the same id again to change it. For work an agent should redo on a timer, a bot or a routine fits better.
+Shows the person a notification with your text on a timer while Mini is open: once at a moment (at) or in a while (inMinutes), every so often (every) or once a day at a time (daily), on every day or only on some days of the week (days). One for a moment can come again every month or year (repeats). Give one of at, inMinutes, every and daily. Give the same id again to change it. For work an agent should redo on a timer, a bot or a routine fits better.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 

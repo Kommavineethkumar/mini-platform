@@ -24,6 +24,8 @@ export type FileActions = {
 /** What the actions need of the worker's storage. */
 export interface Store {
   readAll(ctx: WorkerCtx): Promise<{ bills: Bill[]; cash: Cash; decided: boolean }>;
+  /** The same, for adding to it: refused when the currency that is kept cannot be read. */
+  toChange(ctx: WorkerCtx): Promise<{ bills: Bill[]; cash: Cash; decided: boolean }>;
   values(ctx: WorkerCtx, keys: string[]): Promise<Record<string, unknown>>;
   /** Writes only if what was read is still there, all of it or nothing. */
   swap(ctx: WorkerCtx, seen: Record<string, unknown>, checks: string[], entries: Record<string, unknown>, deleteKeys?: string[]): Promise<boolean>;
@@ -98,7 +100,7 @@ export function fileActions(store: Store) {
     async "bills.import.v1"(input: FileInput & { name?: string }, ctx: WorkerCtx) {
       const at = Date.now(), id = store.newId(), name = short(typeof input?.name === "string" ? input.name : "", 80) || "a file";
       for (let i = 0; i < TRIES; i++) {
-        const app = await store.readAll(ctx), file = read(input, app), plan = planBills(file, app.bills);
+        const app = await store.toChange(ctx), file = read(input, app), plan = planBills(file, app.bills);
         const known = plan.known ? ` ${plan.known === 1 ? "1 was" : `${plan.known} were`} here already.` : "";
         if (!plan.adds.length) return { id: "", added: 0, alreadyHere: plan.known, leftOut: plan.left.length, message: `Nothing was added.${known}` };
         const seen = await store.values(ctx, [store.book, IMPORTS]), moved = file.cash.code !== app.cash.code;

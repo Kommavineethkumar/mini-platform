@@ -170,11 +170,14 @@ import { LIST_OUTPUT_MAX, keepListRuns, readListPart } from "./listRuns";
 import { notInList, stopsInside } from "./runsAnother";
 import { LIST_RAN, begins, ended, mayRunAgain, nothingLeft } from "./listRest";
 import type { SidebarEntry, WidgetData } from "@mini/types";
+import { canRead } from "./stored";
 
+/** What is stored under a key, or null when it is not there or cannot be read (stored.ts): one damaged value takes nothing else along. */
+const readable = <T>(key: string, v: T | null | undefined): T | null => (canRead(key, v) ? v ?? null : null);
 const kv = {
   async get<T>(ctx: WorkerCtx, key: string): Promise<T | null> {
     const r = await ctx.cap<{ value?: T | null }>("storage.kv", "get", { key });
-    return r?.value ?? null;
+    return readable(key, r?.value);
   },
   set: (ctx: WorkerCtx, key: string, value: unknown) => ctx.cap("storage.kv", "set", { key, value }),
   del: (ctx: WorkerCtx, key: string) => ctx.cap("storage.kv", "delete", { key }),
@@ -189,7 +192,7 @@ const kv = {
   async values<T>(ctx: WorkerCtx, prefix: string): Promise<T[]> {
     try {
       const entries = (await ctx.cap<{ entries?: { value?: T | null }[] }>("storage.kv", "getPrefix", { prefix, limit: PREFIX_LIMIT }))?.entries;
-      if (Array.isArray(entries) && entries.length < PREFIX_LIMIT) return entries.flatMap((e) => (e?.value ? [e.value] : []));
+      if (Array.isArray(entries) && entries.length < PREFIX_LIMIT) return entries.flatMap((e) => readable(prefix, e?.value) || []);
     } catch { /* list + get */ }
     const out: T[] = [];
     const keys = await kv.keys(ctx, prefix);
@@ -204,7 +207,7 @@ const kv = {
     try {
       for (let i = 0; i < keys.length; i += 500) {
         const values = (await ctx.cap<{ values?: Record<string, T | null> }>("storage.kv", "getMany", { keys: keys.slice(i, i + 500) }))?.values ?? {};
-        for (const key of Object.keys(values)) { const v = values[key]; if (v != null) out.set(key, v); }
+        for (const key of Object.keys(values)) { const v = readable(key, values[key]); if (v !== null) out.set(key, v); }
       }
       return out;
     } catch { out.clear(); }
@@ -216,6 +219,11 @@ const kv = {
 };
 /** The same storage, for the parts that are handed it. */
 const store = (ctx: WorkerCtx) => ({ get: <T>(key: string) => kv.get<T>(ctx, key), set: (key: string, value: unknown) => kv.set(ctx, key, value), del: (key: string) => kv.del(ctx, key) });
+/** A recipe that is there and cannot be read is never written over: it is left as it is, and the person is told. */
+async function notOverUnread(ctx: WorkerCtx, id: string): Promise<void> {
+  const key = KEY.recipe + id, v = (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key }))?.value;
+  if (!canRead(key, v)) throw Object.assign(new Error("There is a recipe here that could not be read. Nothing was changed, and what was kept is still there. An update of Recipes, or a backup, may bring it back. Give this one another name."), { code: "conflict", detail: { recipe: id } });
+}
 /** The most rows the host's `getPrefix` returns (crates/mini-caps/src/kv.rs). */
 const PREFIX_LIMIT = 2000;
 
@@ -1983,6 +1991,7 @@ export default withWholeText(defineWorker<RecipesActions>({
     if (own) delete r.builtin;
     if (isBuiltin && raw?.builtin !== true) r.id = `${r.id}-copy`;
     if (isBuiltin && raw?.builtin === true) r.builtin = true;
+    await notOverUnread(ctx, r.id);
     const now = Date.now();
     const prev = await kv.get<Recipe>(ctx, KEY.recipe + r.id);
     const refused = saveRefused(ctx.actor, ctx.task, r, prev);
@@ -2051,6 +2060,7 @@ export default withWholeText(defineWorker<RecipesActions>({
     const refuse = (p: { code: string; message: string }) => Object.assign(new Error(p.message), { code: p.code, detail: { recipe: id } });
     if (problem) throw refuse(problem);
     if (!kept || typeof keptAt !== "number") throw refuse({ code: "not_found", message: "That recipe is no longer kept, so it can't be put back." });
+    await notOverUnread(ctx, id);
     if (kept.kind === "deleted") {
       if (kept.recipe) await kv.set(ctx, `${KEY.recipe}${id}`, kept.recipe);
       if (builtin) await kv.set(ctx, KEY.hidden, (hidden ?? []).filter((h) => h !== id));
@@ -2464,7 +2474,7 @@ export default withWholeText(defineWorker<RecipesActions>({
     // An IANA zone wins over an offset: the one asked for, else (when no offset was given) the device's the Recipes view recorded.
     // A name that is not a zone is ignored: the offset behaviour applies, nothing throws.
     const device = input.tzOffsetMinutes === undefined || input.tzOffsetMinutes === null ? await kv.get<{ timeZone?: string }>(ctx, KEY.device).catch(() => null) : null;
-    const ianaZone = validZone(input.timeZone) ? input.timeZone : validZone(device?.timeZone) ? device!.timeZone : undefined;
+    const ianaZone = validZone(input.timeZone) ? input.timeZone : validZone(device?.timeZone) ? device.timeZone : undefined;
     const calendar = hasTimeOfDay(form);
     if (ianaZone && calendar) form.timeZone = ianaZone;
     const tz = ianaZone && calendar ? zoneOffsetAt(ianaZone, now) : zone.tz;

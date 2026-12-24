@@ -6,9 +6,9 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Task } from "../src/core";
 
-const h = vi.hoisted(() => ({ request: vi.fn(), toast: vi.fn(), toastError: vi.fn(), openView: vi.fn(), settings: {} as Record<string, unknown>, schedule: null as object | null, call: vi.fn(), on: new Map<string, Set<(v: unknown) => void>>(), sidebar: vi.fn(async () => {}) }));
+const h = vi.hoisted(() => ({ request: vi.fn(), toast: vi.fn(), toastError: vi.fn(), openView: vi.fn(), settings: {} as Record<string, unknown>, params: {} as object, schedule: null as object | null, call: vi.fn(), on: new Map<string, Set<(v: unknown) => void>>(), sidebar: vi.fn(async () => {}) }));
 vi.mock("@mini/sdk", async (original) => ({ ...(await original<object>()), mini: {
-  view: { id: "main" }, context: { account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/prj_1" },
+  view: { id: "main", get params() { return h.params; } }, context: { account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/prj_1" },
   get settings() { return h.settings; },
   kv: { get: async () => undefined, set: async () => {} }, ui: { toast: h.toast, toastError: h.toastError, openView: h.openView },
   on: (type: string, fn: (v: unknown) => void) => { const s = h.on.get(type) ?? new Set(); s.add(fn); h.on.set(type, s); return () => { s.delete(fn); }; },
@@ -35,6 +35,7 @@ const root = document.createElement("div");
 document.body.append(root);
 
 beforeEach(() => {
+  h.params = {};
   h.schedule = null; h.call.mockReset(); h.call.mockImplementation(async () => { if (!h.schedule) throw new Error("refused"); return h.schedule; });
   h.settings = { labsWhoHasRoom: true }; write = true; others = null; patches.length = 0;
   tasks = [task("free", null), task("free2", null, { order: 1 }), task("z1", "zoe", { column: "doing", labels: ["blocked"], due: "2020-01-01" }), task("z2", "zoe")];
@@ -197,7 +198,7 @@ it("shows who is away and busy as they share it, without what it is about, and o
   tasks.push(task("today", "zoe", { due: day(0), order: 9 }));
   await mount(); expect(h.call).not.toHaveBeenCalled(); // nothing is asked until it is opened
   await openView(); await vi.waitFor(() => expect(view()?.querySelector(".whr-away")).toBeTruthy());
-  expect(h.call).toHaveBeenCalledWith("schedule.events.list.v1", { from: day(0), to: day(13), limit: 100 });
+  expect(h.call).toHaveBeenCalledWith("schedule.events.list.v1", { from: day(0), to: day(13), limit: 100, ids: true });
   expect([...(view()?.querySelectorAll(".whr-away") ?? [])].map((x) => x.textContent)).toEqual([expect.stringMatching(/^Away through .+, Zoe covers$/)]);
   const [now] = cells("Zoe");
   expect(now?.getAttribute("aria-label")).toMatch(/, today: busy 3 hr, 1 task due$/);
@@ -229,6 +230,28 @@ it("says that Schedule could not answer, and still shows the tasks due", async (
   expect(cells("Zoe")[0]?.getAttribute("aria-label")).toMatch(/: nothing due$/);
 });
 
+it("says when this team's Schedule was never opened here, opens it in one press, and asks again on coming back", async () => {
+  h.schedule = { events: [], truncated: false, unopened: true };
+  await mount(); await openView();
+  await vi.waitFor(() => expect(view()?.textContent).toContain("To see who is away or busy too, open this team's Schedule once on this computer."));
+  expect(view()?.textContent).not.toMatch(/nothing shared|beside what people share/);
+  await press(byText("Open Schedule", view() ?? undefined));
+  expect(h.openView).toHaveBeenCalledWith({ app: "dev.mini.schedule", view: "main" });
+  h.schedule = { events: [], away: [{ person: "", id: "zoe", from: day(1), to: day(3) }], truncated: false };
+  await act(async () => { await new Promise((r) => setTimeout(r, 520)); window.dispatchEvent(new Event("focus")); });
+  await vi.waitFor(() => expect(view()?.querySelector(".whr-away")).toBeTruthy());
+  expect(view()?.textContent).not.toContain("Open Schedule");
+});
+
+it("says which day an old answer is from, with the way to bring it up to date, and still shows it", async () => {
+  h.schedule = { events: [], away: [{ person: "", id: "zoe", from: day(1), to: day(3) }], truncated: false, asOf: `${day(-3)}T17:05` };
+  await mount(); await openView();
+  await vi.waitFor(() => expect(view()?.textContent).toMatch(/What people share is from \w{3}, \w{3} \d+\. Open Schedule to bring it up to date\./));
+  expect(view()?.querySelector(".whr-away")).toBeTruthy();
+  await press(byText("Open Schedule", view() ?? undefined));
+  expect(h.openView).toHaveBeenCalledWith({ app: "dev.mini.schedule", view: "main" });
+});
+
 it("counts what people have on the other boards the reader can open, on their days too, and opens one there", async () => {
   const far = (id: string, o: object = {}) => ({ ...task(id, "ana", { projectId: "prj_2", boardId: "b2", ...o }), columnName: "Doing", done: false, scope: { workspace: { id: "ws_1", name: "Team" }, project: { id: "prj_2", name: "Website" } } });
   others = () => [far("w1", { due: day(1) }), far("w2"), far("w3", { done: true })].map((t, i) => (i === 2 ? { ...t, done: true } : t));
@@ -242,4 +265,21 @@ it("counts what people have on the other boards the reader can open, on their da
   expect(list?.querySelector(".mini-listbox")).toBeNull(); // it is handed on where it lives
   await press(list?.querySelector("button"));
   expect(h.openView).toHaveBeenCalledWith(expect.objectContaining({ params: { task: "w1" }, context: expect.objectContaining({ project: "prj_2" }), beside: true }));
+});
+
+const asked = async (args: object) => { await act(async () => { for (const fn of h.on.get("command") ?? []) fn({ args }); }); await settle(); };
+it("opens when it is asked for from outside, as the board opens and while it is open, and says why when it cannot", async () => {
+  h.params = { show: "room" };
+  await mount(); await vi.waitFor(() => expect(view()).toBeTruthy());
+  await act(() => render(null, root)); h.params = {};
+  await mount(); expect(view()).toBeNull();
+  await asked({ show: "room" }); await vi.waitFor(() => expect(view()).toBeTruthy());
+  await act(() => render(null, root)); h.settings = { labsWhoHasRoom: false };
+  await mount(); await asked({ show: "room" });
+  expect(view()).toBeNull();
+  expect(root.textContent).toContain("Who has room is off");
+  await press(byText("Open Labs"));
+  expect(h.openView).toHaveBeenCalledWith({ app: "core", view: "settings", params: { section: "labs", row: "lab-whohasroom" } });
+  await setSettings({ labsWhoHasRoom: true }); await vi.waitFor(() => expect(view()).toBeTruthy());
+  expect(root.textContent).not.toContain("Who has room is off");
 });

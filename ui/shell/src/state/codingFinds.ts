@@ -3,8 +3,10 @@
 // are (pages/settings/search.ts). Coding features that have a switch are found by labMoreWords.ts and the older words in search.ts.
 // Pure words and ids. The tour of all of it is docs/apps/coding.md.
 
+import * as MINI from "@mini/types/appIds";
+
 // Written out, since Settings search reads this list without the rest of the shell (labs.ts brings it along). No imports.
-const EDITOR_APP = "dev.mini.editor", TERMINAL_APP = "dev.mini.terminal";
+const EDITOR_APP = MINI.editor, TERMINAL_APP = MINI.terminal;
 
 export interface CodingFind {
   id: string;

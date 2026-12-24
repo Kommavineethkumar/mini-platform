@@ -75,7 +75,7 @@ export function TopbarActions() {
     if (!all?.length) return;
     const i = (to + all.length) % all.length;
     setCur(i === all.length - 1 ? "more" : i);
-    all[i]!.focus();
+    all[i].focus();
   };
   const onKeyDown = (e: KeyboardEvent) => {
     if (isControlCopyKey(e)) {

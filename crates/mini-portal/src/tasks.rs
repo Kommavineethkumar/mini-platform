@@ -3289,7 +3289,7 @@ pub fn update_task(tx: &mut Tx<'_>, user: &User, id: &str, mut p: TaskPatch) -> 
         }
     }
     if let Some(a) = t.assignee.as_ref().filter(|a| before.as_ref() != Some(*a)) {
-        assigned(tx, user, None, &t, a)?;
+        assigned(tx, user, via.as_deref(), &t, a)?;
     }
     // Nobody is asked to do what somebody else has now, or what is done.
     let done = changes_column && cfg.done_column() == Some(t.column_id.as_str());
@@ -3597,7 +3597,7 @@ const LOOKED: [&str; 2] = ["Sent back.", "Looks good."];
 /// How the request itself starts (`readyBody`).
 const ASKED_TO_LOOK: &str = "Ready for review.";
 /// What a rule of the team wrote for whoever set it off (`RULE_VIA` in `sdk/types/teamRules.ts`): not that person's answer to anybody.
-const BY_RULE: &str = "Team rule";
+pub(crate) const BY_RULE: &str = "Team rule";
 
 pub fn add_comment(tx: &mut Tx<'_>, user: &User, id: &str, input: CommentIn) -> MiniResult<Value> {
     add_comment_to(tx, user, id, input, None)
