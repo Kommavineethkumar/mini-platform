@@ -93,6 +93,7 @@ export * from "./parts/listRow";
 export * from "./parts/paneMark";
 export * from "./parts/permissionMark";
 export * from "./parts/toolbar";
+export * from "./parts/wentTo";
 export * from "./gravityPlace";
 export * from "./labSwitch";
 export * from "./projectHere";

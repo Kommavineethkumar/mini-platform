@@ -673,7 +673,7 @@ export const LABS: readonly Lab[] = [
     id: "wentto",
     name: "Remember where you sent things",
     sentence: "When you send a note, a task or an event to another app, Mini remembers on this device which app it went to, so you can open what was made from it. It keeps the apps and which item it was, never a title or any text. Nothing is remembered from a private tab or while you present, and turning this off forgets it all.",
-    where: "The command bar: Actions on a note, task or event you found",
+    where: "Under an open note, task or check-in, and in the command bar: Actions on something you found",
     switch: { kind: "core", key: "labs.wentto" },
     place: "commands",
   },
