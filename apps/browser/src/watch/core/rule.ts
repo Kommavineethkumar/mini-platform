@@ -177,8 +177,10 @@ function shortSwap(before: readonly string[], now: readonly string[], added: rea
   // The same words with another figure are a counter, or a price that its own rule watches.
   const keys = new Set(gone.map(noiseKey)), came = new Set(added.filter((l) => !keys.has(noiseKey(l)))), went = new Set(gone);
   if (!came.size || !went.size) return undefined;
-  const places = new Set(before.flatMap((l, i) => (went.has(l) ? [`${before[i - 1] ?? ""}\n${before[i + 1] ?? ""}`] : [])));
-  return now.find((l, i) => came.has(l) && places.has(`${now[i - 1] ?? ""}\n${now[i + 1] ?? ""}`));
+  // The clock beside it may have moved on: it is the same place.
+  const place = (lines: readonly string[], i: number) => `${noiseKey(lines[i - 1] ?? "")}\n${noiseKey(lines[i + 1] ?? "")}`;
+  const places = new Set(before.flatMap((l, i) => (went.has(l) ? [place(before, i)] : [])));
+  return now.find((l, i) => came.has(l) && places.has(place(now, i)));
 }
 /** A few of them, short, to keep with a check or an event. */
 export const told = (lines: readonly string[]): string[] => lines.slice(0, LINES_TOLD).map((l) => cut(l, QUOTE_MAX));
