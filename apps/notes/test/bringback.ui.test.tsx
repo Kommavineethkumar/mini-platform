@@ -36,7 +36,7 @@ vi.mock("@mini/sdk", () => {
 });
 import { mini } from "@mini/sdk";
 import { App } from "../src/App";
-import { addDays, dayOf, longDay } from "../src/bringback/model";
+import { addDays, longDay } from "../src/bringback/model";
 
 globalThis.ResizeObserver ??= class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
 const host = document.createElement("div");
@@ -135,7 +135,7 @@ describe("Bring back…", () => {
     put("n_rent", "2027-03-12", "The lease");
     await start(); await openNote("Studio rent");
     await press(named("Change", must(strip())));
-    expect((dialog()?.querySelector(".back-other input[type=text]") as HTMLInputElement).value).toContain("2027");
+    expect(dialog()?.querySelector<HTMLInputElement>(".back-other input[type=text]")?.value).toContain("2027");
     expect(primary().textContent).toContain("12");
     await press([...must(dialog()).querySelectorAll<HTMLElement>('[role="radio"]')][2]); await press(primary());
     expect(stored("n_rent")).toMatchObject({ day: "2026-12-31", why: "The lease" });

@@ -57,10 +57,9 @@ export function BackSheet({ title, was, today, onSave, onClose }: {
     <Dialog class="back-sheet" title={ahead ? "Change when it comes back" : "Bring this note back"} sub={<bdi>{title}</bdi>} width={400} onClose={onClose}
       first={read ? '.back-other input[type="text"]' : '[role="radio"][tabindex="0"]'}
       footer={<Button kind="primary" busy={busy} disabled={!day || busy} onClick={() => void save()}>{day ? `Bring back ${onDay(day, today)}` : "Bring back"}</Button>}>
-      {/* biome-ignore lint/a11y/useSemanticElements: the choices are drawn as tiles with two lines, which a native radio cannot be */}
       <div ref={tiles} class="back-tiles" role="radiogroup" aria-label="When" onKeyDown={move}>
         {quick.map((q) => (
-          // biome-ignore lint/a11y/useSemanticElements: as above
+          // biome-ignore lint/a11y/useSemanticElements: the choices are drawn as tiles with two lines, which a native radio cannot be
           <button key={q.id} type="button" role="radio" aria-checked={chosen === q.id} tabIndex={q.id === stop ? 0 : -1} data-day={q.id} class="back-tile" onClick={() => choose(q.id)}>
             <span class="back-name">{q.label}</span><span class="back-date">{quickDate(q, today)}</span>
           </button>

@@ -1,9 +1,8 @@
 // Bring a note back later (labs): the days themselves, a day read from plain words, and what stands where.
 import { describe, expect, it } from "vitest";
-import { addMonths, awayWords, backLine, backOf, backToday, below, cleanWhy, comingBack, daysBetween, onDay, quickDays, shortDay, untilTomorrow, type Back } from "../src/bringback/model";
+import { addMonths, awayWords, backKey, backLine, backOf, backToday, below, cleanWhy, comingBack, daysBetween, onDay, quickDays, shortDay, untilTomorrow, type Back } from "../src/bringback/model";
 import { readWhen } from "../src/bringback/when";
 import type { NoteView } from "../src/core";
-import { backKey } from "../src/bringback/model";
 import worker from "../src/worker";
 import { fakeCtx } from "./fake-ctx";
 

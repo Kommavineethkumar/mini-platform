@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 // Bring a note back later (labs) with a shared note: the day is this person's own, on this device and never in the room, and it
 // works view only. The rooms are the SDK's real ones over a relay standing in for the portal.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { capabilitiesFor, collabScopeKey, personalCollabScope, type CollabRole, type CollabScope, type WireOp, type WirePresence } from "@mini/types";
+import { capabilitiesFor, collabScopeKey, type CollabRole, type CollabScope, type WireOp, type WirePresence } from "@mini/types";
 
 const mocks = vi.hoisted(() => {
   const stored = new Map<string, unknown>();

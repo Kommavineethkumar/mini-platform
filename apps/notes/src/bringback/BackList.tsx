@@ -53,7 +53,6 @@ export function BackToday({ entries, today, openId, pick, onOpen, onDone, onLate
     setTimeout(() => root.current?.querySelector<HTMLElement>(`[data-back="${next}"] button`)?.focus(), 0);
   };
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: arrow keys move between the row buttons inside; those buttons stay the keyboard path
     <section ref={root} class="back-here back-today" aria-label="Back today" data-mini-region="note-list/back-today" data-mini-region-label="Back today" onKeyDown={(e) => walkRows(e, e.currentTarget.closest(".scroll"), byRow)}>
       <h2 class="sec">Back today</h2>
       <ul class="rows" aria-label="Back today">
@@ -94,7 +93,6 @@ export function ComingBack({ entries, today, openId, last, pick, onOpen, onClose
   const shown = entries.slice(0, most), stop = shown.some((e) => e.back.id === last.current) ? last.current : shown[0]?.back.id;
   const days = [...new Set(shown.map((e) => e.back.day))];
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: arrow keys move between the row buttons inside; those buttons stay the keyboard path
     <section class="back-here back-waiting" aria-label="Coming back" data-mini-region="note-list/coming-back" data-mini-region-label="Coming back" onKeyDown={(e) => walkRows(e, e.currentTarget.closest(".scroll"), byRow)}
       onFocusIn={(e) => { const id = (e.target as HTMLElement).dataset.row; if (id && id !== last.current) { last.current = id; redraw((n) => n + 1); } }}>
       {days.map((day) => {
