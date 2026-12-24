@@ -457,7 +457,7 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.44.0",
+    "version": "1.45.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
