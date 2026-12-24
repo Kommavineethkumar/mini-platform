@@ -38,7 +38,7 @@ const HEADER = { id: "note-list/header", label: "Notes list header", section: "s
 const ITEMS = { id: "note-list/items", label: "Notes", section: "settings", row: "sort", rect: { x: 0, y: 40, w: 240, h: 460 } };
 const key = (k: string, shift = false) => act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: k, shiftKey: shift, bubbles: true, cancelable: true })); });
 
-let regs: { unregister(): void }[] = [];
+const regs: { unregister(): void }[] = [];
 let shell: HTMLElement;
 let root: HTMLElement;
 let win: ReturnType<typeof fakeWin>;

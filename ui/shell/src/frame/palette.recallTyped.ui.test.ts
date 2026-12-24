@@ -19,7 +19,7 @@ vi.mock("./sidebar/commands", () => ({ sidebarCommand: vi.fn(), sidebarCreate: v
 vi.mock("../state/desktopBridge", async (orig) => ({ ...(await orig<typeof import("../state/desktopBridge")>()), dispatchPalettePayload: vi.fn(), closeFloatingPalette: vi.fn() }));
 
 const env = usePaletteRecallEnv();
-const { field, option, type, open } = env;
+const { field, option, open } = env;
 describe("Palette · thing not it kept", () => {
   // Half-remembered, Not it on a thing remembered between searches (labs.recall; command.html#recall: "a wrong guess teaches
   // Mini which clue to relax"). Not it on a typed "Open again" row, or on a sketch result, keeps a mark on this device by the

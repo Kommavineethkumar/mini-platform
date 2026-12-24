@@ -31,7 +31,7 @@ const isDigit = (c: string) => c >= "0" && c <= "9";
 const ESCAPES: Record<string, string> = { n: "\n", t: "\t", r: "\r", b: "\b", f: "\f", v: "\v", "0": "\0" };
 
 /** Reads one escape (the backslash is at `i`). Returns the text and the index after it. */
-function escape(src: string, i: number): [string, number] {
+function readEscape(src: string, i: number): [string, number] {
   const c = src[i + 1] ?? "";
   if (c === "x") return [String.fromCharCode(parseInt(src.slice(i + 2, i + 4), 16)), i + 4];
   if (c === "u") {
@@ -96,7 +96,7 @@ export function lex(src: string, base = 0): Tok[] {
       let s = ""; let j = i + 1;
       for (; j < src.length && src[j] !== c; ) {
         if (src[j] === "\n") throw new SyntaxErr("Unterminated string", p);
-        if (src[j] === "\\") { const [t, k] = escape(src, j); s += t; j = k; } else s += src[j++];
+        if (src[j] === "\\") { const [t, k] = readEscape(src, j); s += t; j = k; } else s += src[j++];
       }
       if (j >= src.length) throw new SyntaxErr("Unterminated string", p);
       push({ t: "str", v: s, p, nl }, j + 1);
@@ -108,7 +108,7 @@ export function lex(src: string, base = 0): Tok[] {
       for (;;) {
         if (j >= src.length) throw new SyntaxErr("Unterminated template", p);
         if (src[j] === "`") break;
-        if (src[j] === "\\") { const [t, k] = escape(src, j); s += t; j = k; }
+        if (src[j] === "\\") { const [t, k] = readEscape(src, j); s += t; j = k; }
         else if (src[j] === "$" && src[j + 1] === "{") {
           const e = closeBrace(src, j + 2);
           quasis.push(s); s = "";

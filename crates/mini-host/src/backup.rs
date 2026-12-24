@@ -261,7 +261,7 @@ fn collect(s: &S, include_vault: bool) -> MiniResult<(Value, Vec<&'static str>)>
 fn app_names(s: &S, kv: &[Value]) -> Value {
     let ids: std::collections::BTreeSet<&str> = kv.iter().filter_map(|e| app_of(e["namespace"].as_str()?)).collect();
     let installed = s.store.app_list().unwrap_or_default();
-    Value::Object(installed.into_iter().filter(|a| ids.contains(a.id.as_str())).map(|a| (a.id, Value::String(a.manifest.name))).collect())
+    Value::Object(installed.into_iter().filter(|a| ids.contains(a.id.as_str())).map(|a| (a.id, Value::String(a.manifest.name.clone()))).collect())
 }
 
 /// The app whose data a kv namespace (`app:<id>:<workspace>`) holds.

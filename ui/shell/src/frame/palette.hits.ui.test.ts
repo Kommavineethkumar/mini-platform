@@ -51,7 +51,6 @@ vi.mock("../api/client", async (orig) => {
 vi.mock("./sidebar/commands", async (orig) => ({ ...(await orig<typeof import("./sidebar/commands")>()), sidebarCommand: vi.fn(async (_e: unknown, cmd: string) => (cmd === "close" ? { ok: true, undo: "undoClose" } : { ok: true })) }));
 
 const env = usePaletteRecallEnv();
-const { field } = env;
 beforeEach(() => { resetMockApi(); });
 describe("Palette · hit actions", () => {
   const NOTES = "dev.mini.notes", BOARD = "dev.mini.teamboard", WEB = "dev.mini.browser";
@@ -109,9 +108,6 @@ describe("Palette · hit actions", () => {
       actions: async () => ACTIONS, coreSettings: async () => ({}), saveCoreSettings: async () => ({}), usage: async () => ({ enabled: true, apps: [] }), usageRecord: async () => ({ recorded: true }), iconUrl: () => "",
       invoke: async (r: { action: string; input?: unknown }) => { calls.push({ action: r.action, input: r.input }); return { status: "ok", invocation: "i", output: answers(r) }; },
     });
-  });
-
-  beforeEach(() => {
     vi.stubGlobal("ClipboardItem", undefined);
     copied = []; calls.length = 0; sent.length = 0; toasts.value = []; labBar.value = false;
     note = { id: "n1", text: "# Roadmap\n- one", updatedAt: 7 };
@@ -322,9 +318,6 @@ describe("Palette · picks", () => {
       actions: async () => ACTIONS, coreSettings: async () => ({}), saveCoreSettings: async () => ({}), usage: async () => ({ enabled: true, apps: [] }), usageRecord: async () => ({ recorded: true }), iconUrl: () => "",
       invoke: async (r: { action: string; input?: Record<string, unknown> }) => { calls.push({ action: r.action, input: r.input }); return { status: "ok", invocation: "i", output: answers(r) }; },
     });
-  });
-
-  beforeEach(() => {
     copied = []; calls.length = 0; sent.length = 0; toasts.value = []; labBar.value = false; refuse = null;
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t: string) => { copied.push(t); } } });
     (window as unknown as { ipc?: unknown }).ipc = { postMessage: (m: string) => { sent.push(JSON.parse(m)); } };

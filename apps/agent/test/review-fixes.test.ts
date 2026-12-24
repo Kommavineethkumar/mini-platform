@@ -57,7 +57,7 @@ it("preserves newline-only changes and treats CRLF as lines", () => {
 
 it("marks unseen changes after the line cap and output truncation as partial", () => {
   const prefix = "same\n".repeat(50_000);
-  expect(computeUnifiedDiff("a", prefix + "old\n", prefix + "new\n").complete).toBe(false);
+  expect(computeUnifiedDiff("a", `${prefix}old\n`, `${prefix}new\n`).complete).toBe(false);
   expect(computeUnifiedDiff("a", "", "x\n".repeat(500), { maxChars: 200 }).complete).toBe(false);
 });
 
