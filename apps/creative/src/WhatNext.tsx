@@ -10,6 +10,8 @@ import { Picks } from "./StartOffer";
 import type { NextCard } from "./nextJobs";
 
 export interface NextJobs {
+  /** The session after this one, once it has ended: started from here, or opened when it is there already (nextSession.ts). */
+  nextOne?: { label: string; run: () => void };
   /** Send to…: the whole recap as words. */
   send?: () => void;
   /** Make tasks…: opens the sheet; absent when no card could be one. */
@@ -39,14 +41,15 @@ export function WhatNext({ jobs, foot = false }: { jobs: NextJobs; foot?: boolea
       }}>What next<Icon name="down" size={12} /></Button>
       {at && (
         <Popover x={at.x} y={at.y} width={MENU_W} up={foot} label="What next" onClose={() => setAt(null)}>
+          {jobs.nextOne && row("play", jobs.nextOne.label, jobs.nextOne.run)}
           {row("check", "Make tasks…", jobs.tasks)}
           {row("cal", "Plan a follow-up", jobs.followUp)}
-          {(jobs.tasks || jobs.followUp) && <MenuSep />}
+          {(jobs.tasks || jobs.followUp || jobs.nextOne) && (jobs.note || jobs.board || jobs.app || jobs.link) && <MenuSep />}
           {row("doc", MAKE_A_NOTE, jobs.note)}
           {row("note", "Put on a board", jobs.board)}
           {row("puzzle", "Make an app from this", jobs.app)}
           {row(TASK_ICON, ADD_TO_TASK, jobs.link)}
-          {(jobs.note || jobs.board || jobs.app || jobs.link) && <MenuSep />}
+          {(jobs.note || jobs.board || jobs.app || jobs.link) && (jobs.send || jobs.save) && <MenuSep />}
           {row("send", "Send to…", jobs.send)}
           {row("download", "Save as file", jobs.save)}
         </Popover>
