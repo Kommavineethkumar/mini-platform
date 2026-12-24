@@ -444,6 +444,13 @@ export function rankItems(items: PaletteItem[], query: string, scope: Scope = "a
   return near;
 }
 
+/** 1 for an app's action that its own view answers with nothing to fill in. */
+function opens(i: PaletteItem): number {
+  if (i.kind !== "action") return 0;
+  const d = i.data as { handler?: unknown; input?: { required?: unknown[] } } | undefined;
+  return d?.handler === "ui" && !d.input?.required?.length ? 1 : 0;
+}
+
 function rankTokens(items: readonly PaletteItem[], tokens: PreparedToken[], inScope: (item: PaletteItem) => boolean, usage?: UsageCounts): PaletteItem[] {
   let matches: { item: PaletteItem; s: Scored; k: number }[] = [];
   let best = 0, solid = false;
@@ -457,8 +464,9 @@ function rankTokens(items: readonly PaletteItem[], tokens: PreparedToken[], inSc
     matches.push({ item, s, k: KIND_RANK[item.kind] });
   }
   matches = matches.filter(({ s }) => s.each >= Math.min(best, START) * FLOOR && !(solid && s.loose));
-  // The stable sort preserves source order for equal scores within a kind.
-  matches.sort((a, b) => b.s.total - a.s.total || a.k - b.k);
+  // Of two actions that fit equally, the one that opens something goes before one that only answers or asks what to act on ("trash":
+  // Open Trash, not Move a file to Trash). The stable sort preserves source order for equal scores within a kind.
+  matches.sort((a, b) => b.s.total - a.s.total || a.k - b.k || opens(b.item) - opens(a.item));
   let mentions = 0;
   const listed = matches.filter(({ s }) => !s.loose || ++mentions <= LOOSE_MAX).map((m) => m.item);
   let actions = LIST_MAX - listed.filter((i) => i.kind !== "action").length;
