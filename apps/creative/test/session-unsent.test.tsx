@@ -163,9 +163,9 @@ describe("an edit of a card", () => {
     expect(unfinished()).toEqual([]);
     await enter("Offsite ideas");
     expect(editor()).toBeNull();
-    const el = await startEdit();
-    await type(el, "Something else");
-    await act(() => { el.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    await type(await startEdit(), "Something else");
+    // Cancel lets go of the words. Escape keeps them (session-card-edit.test.tsx).
+    await act(() => { [...root.querySelectorAll<HTMLButtonElement>(".card-edit button")].find((b) => b.textContent?.trim() === "Cancel")?.click(); });
     await leave();
     expect(unfinished()).toEqual([]);
   });
