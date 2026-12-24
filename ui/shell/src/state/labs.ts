@@ -336,6 +336,7 @@ export type LabId =
   | "whatholds"
   | "dayparts"
   | "notetodos"
+  | "restofday"
   | "plannednext"
   | "saidanddone"
   | "nexttotasks"
@@ -2710,6 +2711,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Once a meeting is over, plan a follow-up with the same people in one press. Its notes start with the next steps and what was not reached. You can also send what came of it to Notes or another app you pick.",
     where: "Schedule, in an event that is over: \"Plan a follow-up\"",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsAfterwards" },
+  },
+  {
+    id: "restofday",
+    name: "Move the rest of the day",
+    sentence: "When a block takes longer than planned, see where the rest of today would go, then move it in one press. Only time you set aside moves; meetings stay.",
+    where: "Schedule, More menu: Running late…",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsRestOfDay" },
   },
   {
     id: "during",

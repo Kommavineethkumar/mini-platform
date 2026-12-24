@@ -388,6 +388,16 @@ describe("settling up", () => {
     await press("Undo");
     expect(lines(".pay-who")).toEqual(["You pay Ana ₹50"]);
   });
+  it("writes down two payments pressed right after each other, and each of them once", async () => {
+    const group = await goa();
+    await run("cost.add", { group, what: "Dinner", amount: 400, paidBy: "me" });
+    await open();
+    const [ana, ben] = ["Ana", "Ben"].map((n) => control(`Paid: ${n} pays you ₹100`));
+    await act(async () => { for (const b of [ana, ana, ben, ben]) b?.click(); });
+    await settle();
+    expect(rows().filter((r) => r.includes("paid you") || r.includes("₹100"))).toHaveLength(2);
+    expect(page()).toContain("You get back ₹100");
+  });
   it("writes a payment down once, however often it is pressed", async () => {
     await goa(["Ana"]);
     await run("cost.add", { what: "Dinner", amount: 100, paidBy: "Ana" });
