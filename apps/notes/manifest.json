@@ -1676,7 +1676,7 @@
     },
     {
       "id": "notes.widget.pinned.v1",
-      "title": "Pinned notes widget",
+      "title": "Show pinned notes in a widget",
       "description": "Your pinned notes, as a Dashboard widget.",
       "input": {
         "type": "object",
@@ -1704,7 +1704,7 @@
     },
     {
       "id": "notes.widget.recent.v1",
-      "title": "Recent notes widget",
+      "title": "Show recent notes in a widget",
       "description": "Your most recently edited notes, as a widget.",
       "input": {
         "type": "object",
@@ -1732,7 +1732,7 @@
     },
     {
       "id": "notes.widget.todos.v1",
-      "title": "To-dos in notes widget",
+      "title": "Show to-dos from notes in a widget",
       "description": "The open checkboxes of the notes edited last, today's and overdue first, as a widget.",
       "input": {
         "type": "object",
@@ -1760,7 +1760,7 @@
     },
     {
       "id": "notes.widget.todoNotes.v1",
-      "title": "Notes a widget can show",
+      "title": "List the notes a widget can show",
       "description": "The notes edited last that have open to-dos, to choose one from for the To-dos widget. To find notes, use notes.search.v1.",
       "input": {
         "type": "object",
@@ -1901,7 +1901,7 @@
     },
     {
       "id": "notes.page.links.v1",
-      "title": "Pages your notes link to",
+      "title": "List the pages your notes link to",
       "description": "For the Browser's count of what links to the page in front: the notes that name web pages, and which pages. Answers only the Browser acting for you. Everyone else, agents too, hears nothing. Changes nothing; notes in Trash are left out.",
       "input": {
         "type": "object",

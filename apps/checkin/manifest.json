@@ -81,7 +81,7 @@
     },
     {
       "id": "checkin.widget.latest.v1",
-      "title": "Latest check-ins",
+      "title": "Show the latest check-ins in a widget",
       "description": "Shows recent check-ins and release readiness.",
       "input": {
         "type": "object",

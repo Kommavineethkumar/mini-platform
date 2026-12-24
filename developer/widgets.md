@@ -9,7 +9,7 @@ Use a widget for something worth a glance. Use a [status line](surfaces.md) for 
 ```json
 {
   "actions": [
-    { "id": "notes.widget.recent.v1", "title": "Recent notes widget", "sideEffect": "none", "handler": "worker",
+    { "id": "notes.widget.recent.v1", "title": "Show recent notes in a widget", "sideEffect": "none", "handler": "worker",
       "input": { "type": "object", "properties": { "limit": { "type": "integer", "minimum": 1, "maximum": 20 } } },
       "output": { "type": "object" } }
   ],
