@@ -223,6 +223,23 @@ Rest a finger on a card for about a third of a second. A soft ring gathers round
 - A finger that moves before the hold is a scroll or a lane swipe, as before, and picks nothing up. Holding a button, a field or a card being edited does nothing new, and a second finger lets the press go.
 
 A screen reader hears what was picked up and where it went (`Picked up “Try a shorter standup”…`, `Moved to Shortlist.`, `Shortlist is open.`, `Put back.`). Under reduced motion the copy follows without leaning, the board does not scroll by itself, and it goes when you let go, without flying. In forced colours the target tab and card are outlined in the system highlight.
+### Labs: Draw together
+
+Off by default. Turn it on in Settings › Labs (`Draw together`) or in Creative's own settings.
+
+**Draw on a card.** A card's menu has `Draw on this card` (`Add to the drawing` once it has one); a card with a drawing shows it above its words, and pressing the drawing opens the pad too. The pad flies out of the card and back. Three tools: `Pen`, `Marker` (broad and see-through, drawn under the pen lines) and `Eraser` (takes away whole strokes it passes over, anyone's, as on a shared board), five inks (Pencil, Blue, Orange, Green, Pink, each a theme colour so a sketch reads in light and dark) and three thicknesses. `Undo` takes back your own steps on the pad. Keys: P, M, E for the tools, Ctrl or Cmd+Z to undo.
+
+**The pen.** Points are smoothed as they come in, a pen's pressure sets the width (a mouse or a finger gets a pressure from its speed: slow is full, fast is thin), and both ends of a stroke taper. Once a pen has touched the pad, a hand resting on the screen draws nothing. Each finished stroke is kept straight away; one that just arrived on a card settles for a beat, like ink drying.
+
+**Sketch a card.** While a lane's add field is empty it offers `Sketch`: draw, add an optional caption (`What is it?`, the card says `Sketch` without one) and `Add to <lane>` puts the card and its drawing in the lane in one write.
+
+**Live.** In a live session each stroke travels with the drawer's presence as it is drawn, so everyone watches it arrive on the card, with a dot in the drawer's colour and their first name at the tip of the pen. While someone sketches a new card, their lane shows a faint dashed card filling in with their strokes (`Priya is sketching a card`), which fades when they add it or stop.
+
+**What is kept.** Each person's strokes on a card are one entry, `ink:<card>:<who>` (up to 60 strokes and 2,400 points each, a card shows at most 240 strokes), so two people drawing on one card at once never overwrite each other. Points are whole numbers on a 1000 by 600 sketch, with a pressure from 1 to 9. Deleting a card deletes its drawings, and Undo brings both back. Live strokes are shared under the presence key `creative.ink` and never saved.
+
+Under reduced motion the pad appears in place, nothing dries or breathes, and the nib does not glide. A screen reader hears who drew a card's sketch (`Sketch by Priya and Sam`) and who is drawing on it now.
+
+The idea comes from Vinny's live-building prototype, "Apps made together", where people see each other at work; Creative takes it onto the cards, where a sketch is often quicker than words, and lets a sketch become a card in one move.
 
 ### Labs: Launch cards
 
@@ -452,5 +469,6 @@ Creative's tests hold most of these; keep them when changing it.
 | Parking lot (Labs) | `apps/creative/src/park.ts` (tickets, numbering, words and the summary part), `ParkLot.tsx`, `model.ts` (the stored parking), `Session.tsx`, `styles.css` |
 | Agree together (Labs) | `apps/creative/src/agree.ts` (the call, agreements, segments, words and the summary part), `AgreeBar.tsx`, `model.ts` (the stored call, agreements and decided cards), `Session.tsx`, `styles.css` |
 | Several votes on a card (Labs) | `apps/creative/src/coins.ts` (the setting, what the buttons do and say), `CoinStack.tsx`, `model.ts` (a vote's count, up to 3), `catchUp.ts`, `Session.tsx`, `styles.css` |
+| Draw together (Labs) | `apps/creative/src/ink.ts` (strokes, the pen, live strokes, limits), `InkLayer.tsx` (card sketches, live strokes, ghosts), `InkPad.tsx`, `ink.css`, `model.ts` (the `ink` entry), `Session.tsx` |
 | Styles | `apps/creative/src/styles.css` |
 | Tests | `apps/creative/test/` |
