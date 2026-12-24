@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.62.0",
+    "version": "1.63.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -170,7 +170,7 @@
     }
   },
   "dev.mini.chores": {
-    "version": "0.19.0",
+    "version": "0.20.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
