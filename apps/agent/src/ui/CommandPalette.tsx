@@ -137,7 +137,7 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
   out.push({ id: "inspector.timeline", label: "Show this chat's timeline", group: "Workspace", icon: "history", keys: "mod+shift+l", words: "history events approvals", run: () => c.toggleInspector(true, "timeline") });
   out.push({ id: "chats.import", label: "Import chats from ChatGPT or Claude", group: "Chats", icon: "download", words: "bring history conversations zip openai anthropic", run: () => c.set({ importChats: true }) });
   out.push({ id: "chats.export", label: "Export all chats", group: "Chats", icon: "download", words: "save zip markdown backup download", run: () => c.set({ importChats: true }) });
-  if (c.mini.git) out.push({ id: "chat.worktree", label: "New worktree thread…", group: "Chats", icon: "branch", keys: "mod+shift+x", words: "git branch isolated parallel", run: () => c.set({ worktreeDialog: true }) });
+  if (c.mini.git) out.push({ id: "chat.worktree", label: "New chat with its own branch and folder…", group: "Chats", icon: "branch", keys: "mod+shift+x", words: "git worktree thread branch isolated parallel", run: () => c.set({ worktreeDialog: true }) });
   if (conv?.worktree || c.mini.git) out.push({ id: "terminal.here", label: conv?.worktree ? `Open a terminal in ${conv.worktree.branch}` : "Open a terminal in the workspace", group: "This chat", icon: "term", words: "shell worktree", run: () => c.openTerminalHere() });
   const waitingRequest = c.waitingRequest()?.request;
   if (waitingRequest) out.push({ id: "run.review", label: "Review the request the run is waiting on", group: "Run", icon: "shield", keys: "mod+shift+enter", words: "approve allow permission",
