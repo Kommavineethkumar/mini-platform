@@ -289,6 +289,12 @@ const ADDED_RULES: readonly string[] = [
   // Choosing between kept versions of the same text (versions.tsx).
   ".versions-line{color: var(--ink2);}",
   ".versions{list-style: none;margin: 0;padding: 0;display: grid;gap: var(--sp-35);}",
+  // One of Mini's bot icons in place of the orb, and the orb for someone on the Classic icons.
+  '.mini-bot[data-drawn] .mini-bot-art, :root:not([data-icon-pack="classic"]) .mini-bot[data-icon] .mini-bot-art{background: none;border-radius: 0;overflow: visible;transform: none;}',
+  '.mini-bot-icon{display: block;width: 100%;height: 100%;-webkit-user-drag: none;}',
+  ':root:not([data-icon-pack="classic"]) .mini-bot[data-icon] .mini-bot-ring, :root[data-icon-pack="classic"] .mini-bot-icon{display: none;}',
+  ':root[data-icon-pack="classic"] .mini-bot[data-icon]:not([data-flat]):is([data-badge="think"], [data-badge="work"]) .mini-bot-badge{display: none;}',
+  ':root:not([data-icon-pack="classic"]) .mini-bot[data-icon]:is([data-badge="think"], [data-badge="work"]) .mini-bot-badge, .mini-bot[data-drawn]:is([data-badge="think"], [data-badge="work"]) .mini-bot-badge{color: var(--ink2);}',
   ".versions-head{display: flex;align-items: center;justify-content: space-between;gap: var(--sp-2);margin-bottom: var(--sp-1);color: var(--ink2);font-size: var(--fs-sm);}",
   ".versions-text{margin: 0;padding: var(--sp-2) var(--sp-3);border: 1px solid var(--hair);border-radius: var(--r-md);color: var(--ink);white-space: pre-wrap;overflow-wrap: anywhere;max-height: 12em;overflow: auto;}",
   // Pour's open sheet lies over the app and under its dialogs (pour.css).
