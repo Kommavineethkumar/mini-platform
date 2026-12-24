@@ -25,8 +25,9 @@ import { forgetBarAnswer, recordBarAnswer } from "./palette/barAnswers";
 import { noteBarRename } from "./kinMoves";
 import { noteProjectBarMove } from "./projectMoves";
 import { noteStainBarRename } from "./stainRenames";
-import { barUndo, barUndoAsk, forgetBarUndo, recordBarUndo, undoAction, type BarUndo } from "./palette/barUndo";
+import { barUndo, barUndoAsk, forgetBarUndo, keepUndo, undoAction, type BarUndo } from "./palette/barUndo";
 import { isRisky, riskSentence } from "./palette/barRows";
+import { appUndoOf, forgetChange, keepAppChange, lineOfChange, takesBack } from "../state/launcherUndo";
 import { madeNotice, sayStarts, type QuickMade } from "./palette/quickAddMade";
 import { showForAction } from "./showForAction";
 
@@ -115,20 +116,23 @@ effect(() => {
  *  ended (the host's status), or undefined when the call failed. `viaBar`: the person ran it from the bar (the palette), the only
  *  run that counts as use of labs.bar, and only once the host accepted it (the phone shell and others run actions too).
  *  `said`: what the toast says once it is done, in place of the action's own words; it may name the person's things. `back`: the
- *  toast's Undo when the app's answer names none. `made`: a quick-add row ran it, so the toast says what was made, in the row's words. */
-export async function runAction(a: ActionInfo, input: Record<string, unknown>, opts: { undoId?: string; asked?: boolean; viaBar?: boolean; said?: string | ((output: unknown) => string); back?: () => void; made?: QuickMade } = {}): Promise<string | undefined> {
+ *  toast's Undo when the app's answer names none. `made`: a quick-add row ran it, so the toast says what was made, in the row's words. `takesBack`: this run is itself a way back, so it
+ *  is not one more change to take back. `what`: what was pressed and on which thing, said when the app's answer has no words. */
+export async function runAction(a: ActionInfo, input: Record<string, unknown>, opts: { undoId?: string; asked?: boolean; viaBar?: boolean; said?: string | ((output: unknown) => string); back?: () => unknown; made?: QuickMade; takesBack?: boolean; what?: string } = {}): Promise<string | undefined> {
   const ws = activeWorkspaceId.peek(); // where it was asked: a slow action may answer after the person has changed workspace
+  let undoing = "";
   if (opts.undoId) {
-    // Checked again on the press itself: the row or confirm step may have been up since before the 10 minutes ran out,
-    // the workspace changed, the lab went off or a newer change took the undo's place. A second press while the first
+    // Checked again on the press itself: the row or confirm step may have been up since before the workspace changed, or the
+    // change was taken back another way. A second press while the first
     // is still on its way does nothing, so one undo never runs twice.
     if (undoRunning === opts.undoId) return undefined;
-    const u = barUndo.peek();
-    if (!labBar.peek() || !u || u.id !== opts.undoId || !undoAction(u, [a], ws, Date.now())) {
+    const u = undoById(opts.undoId);
+    if (!u || !undoAction(u, [a], ws, u.at)) {
       toast("That can no longer be undone from here.", { icon: "warn" });
       return undefined;
     }
     undoRunning = opts.undoId;
+    undoing = lineOfChange(opts.undoId) ?? u.from;
   }
   try {
     // Before the call, so the person sees the app at once and its page there is the one that answers.
@@ -137,7 +141,7 @@ export async function runAction(a: ActionInfo, input: Record<string, unknown>, o
     sayStarts(opts.made);
     const r = await api.invoke({ action: a.id, input });
     // An undo the person pressed is used up once it ran or waits for approval: it is never offered twice.
-    if (opts.undoId && (r.status === "ok" || r.status === "pending")) forgetBarUndo(opts.undoId);
+    if (opts.undoId && (r.status === "ok" || r.status === "pending")) { forgetBarUndo(opts.undoId); forgetChange(opts.undoId); }
     if (opts.viaBar && !opts.undoId && (r.status === "ok" || r.status === "pending")) recordLabUse("bar");
     recordAction(a.appId, a.id); // AK10: a count on this device, nothing else
     // Recipes by doing (labs.recdo): kept only while the person is recording, and never a password, card or code field.
@@ -153,17 +157,21 @@ export async function runAction(a: ActionInfo, input: Record<string, unknown>, o
       noteStainBarRename(a, r.output, ws);
       const made = opts.made ? madeNotice(opts.made, r.output) : null;
       const said = typeof opts.said === "function" ? opts.said(r.output) : opts.said;
-      const msg = made ? made.text : said ?? (r.output && typeof r.output === "object" && typeof (r.output as any).message === "string" ? (r.output as any).message : `${a.title} done.`);
-      // One undo (labs.bar): a change the app can take back keeps its undo for 10 minutes, in this window's memory only,
-      // and the toast offers it. Only the person's press runs it.
-      const before = barUndo.peek();
-      if (labBar.peek()) recordBarUndo(a, r.output, ws);
-      const kept = barUndo.peek();
-      const back = kept && kept !== before ? () => void undoFromToast(kept) : opts.back;
-      const told = { icon: "check", ...(opts.said !== undefined || made ? { private: true } : {}) };
-      const open = made?.more.action && made.more.onAction && !made.more.undo ? { second: { label: made.more.action, run: made.more.onAction } } : {};
+      const msg = made ? made.text : said ?? (hasMessage(r.output) ? r.output.message : undoing ? `Taken back: ${undoing}.` : opts.what ? `${opts.what}.` : `${a.title} done.`);
+      // A change the app can take back keeps its undo in this window's memory, for the toast and for "undo" typed in the
+      // launcher (state/launcherUndo.ts); the bar (labs.bar) lists the newest for 10 minutes. Only the person's press runs it.
+      // A way back that came with the press says better what it did, so the app's own stands in for it only in the bar.
+      const wayBack = !!opts.undoId || !!opts.takesBack;
+      const kept = labBar.peek() || (!opts.back && !wayBack) ? keepUndo(null, a, r.output, { workspace: ws, now: Date.now(), id: `app-${++undoSeq}` }) : null;
+      if (kept && labBar.peek()) barUndo.value = kept;
+      const own = made ? made.line ?? made.text : opts.said !== undefined || hasMessage(r.output) ? msg : opts.what ?? a.title;
+      if (kept && !wayBack) keepAppChange(own, kept);
+      const back = kept ? () => void undoFromToast(kept) : opts.back && (wayBack ? () => void opts.back?.() : takesBack(own, opts.back, { appId: a.appId }));
+      const told = { icon: "check", ...(opts.said !== undefined || opts.what || made ? { private: true } : {}) };
+      const open = made?.more.action && made.more.onAction && !made.more.undo ? { second: { label: made.more.action, run: () => void made.more.onAction?.() } } : {};
       if (back) toast(msg, { ...told, action: "Undo", undo: true, onAction: back, ...open });
-      else toast(msg, made ? made.more : told);
+      else if (made?.more.undo && made.more.onAction) toast(msg, { ...made.more, onAction: takesBack(own, made.more.onAction, { appId: a.appId }) });
+      else toast(msg, made ? { ...made.more, onAction: () => void made.more.onAction?.() } : told);
     } else if (r.status === "pending") {
       void refreshRequests().catch(() => {});
       toast(`${a.title} is waiting for approval.`, { icon: "shield", private: true, action: "Review", onAction: () => { reviewRequestId.value = r.request; } });
@@ -179,13 +187,17 @@ export async function runAction(a: ActionInfo, input: Record<string, unknown>, o
   }
   finally { if (opts.undoId && undoRunning === opts.undoId) undoRunning = null; }
 }
-/** The undo whose run has been sent and not yet answered (labs.bar), so a quick second press is not a second run. */
+/** The undo whose run has been sent and not yet answered, so a quick second press is not a second run. */
 let undoRunning: string | null = null;
+let undoSeq = 0;
+/** The undo of that id, while it can still be run: the bar's newest, or one in the launcher's list of changes. */
+const undoById = (id: string): BarUndo | null => { const newest = barUndo.peek(); return newest?.id === id ? newest : appUndoOf(id); };
+const hasMessage = (out: unknown): out is { message: string } => !!out && typeof out === "object" && typeof (out as { message?: unknown }).message === "string";
 
 /** The toast's Undo: an undo that changes only Mini runs on this press; one that deletes opens the bar on its confirm step. */
 export async function undoFromToast(u: BarUndo) {
   try {
-    const a = undoAction(barUndo.peek()?.id === u.id ? u : null, await api.actions(), activeWorkspaceId.peek(), Date.now());
+    const a = undoAction(undoById(u.id), await api.actions(), activeWorkspaceId.peek(), u.at);
     if (!a) { toast("That can no longer be undone from here.", { icon: "warn" }); return; }
     if (isRisky(a)) { barUndoAsk.value = u.id; paletteOpen.value = true; return; }
     await runAction(a, u.input, { undoId: u.id });

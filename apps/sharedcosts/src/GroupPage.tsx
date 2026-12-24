@@ -6,7 +6,7 @@ import { EntryList } from "./EntryList";
 import { andWords } from "./group";
 import { Figures } from "./motion";
 import { CameAgain, DidItCome, IsItRight } from "./Questions";
-import { type Desk, type EntryOut, type GroupFull, minorOf, personCalled, sharedBy, type Sharing } from "./shared";
+import { budgetIn, type Desk, type EntryOut, type GroupFull, minorOf, personCalled, sharedBy, type Sharing } from "./shared";
 import { WhoAreYou } from "./ShareDialog";
 import { capital, stateWords, payWords, settleWords } from "./words";
 
@@ -141,7 +141,7 @@ function Balances({ desk, group: g, onExplain, onBudget }: { desk: Desk; group: 
         ))}
       </ul>
       {g.budget && g.costs > 0 && <span class="budget" aria-hidden="true"><span style={{ "--part": Math.min(1, g.total / g.budget.amount) }} data-over={g.budget.left < 0 ? "" : undefined} /></span>}
-      {g.costs > 0 && <p class="all muted"><Figures text={`${g.budget ? g.budget.text : `${say(minorOf(g.total, g.currency))} spent in all`}.${me ? ` Your share is ${say(mine)}.` : ""}`} /></p>}
+      {g.costs > 0 && <p class="all muted"><Figures text={`${g.budget ? budgetIn(g, desk.say) : `${say(minorOf(g.total, g.currency))} spent in all`}.${me ? ` Your share is ${say(mine)}.` : ""}`} /></p>}
       {g.budget && g.costs > 0 && onBudget && <p class="by"><LinkButton haspopup="dialog" onClick={onBudget}>Change the budget</LinkButton></p>}
     </section>
   );

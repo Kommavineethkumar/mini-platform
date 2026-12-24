@@ -3,7 +3,8 @@
 // what the bar already ranked with (the section the row is in, what was typed, the pane's app, this device's usage
 // count) and never changes the order, runs anything or keeps anything.
 import { enterWord } from "@mini/kit";
-import { KIND_TITLE, isOtherWord, pinCommandTitleMatch, tokenScore, type PaletteItem, type PaletteKind } from "../../state/rank";
+import { isOtherWord, pinCommandTitleMatch, tokenScore, type PaletteItem, type PaletteKind } from "../../state/rank";
+import { SUGGESTED_GROUP_KEY } from "../../state/firstWeekModel";
 import { OWN_GROUP_KEY } from "./bar";
 import { ANSWERS_GROUP_KEY } from "./barAnswers";
 import { SELECTION_GROUP_KEY } from "./barRows";
@@ -15,11 +16,11 @@ import { GET_GROUP_KEY } from "./getApps";
 import { GLANCE_GROUP_KEY } from "./glance";
 import { PICK_UP_GROUP_KEY } from "./pickUp";
 import { PINNED_GROUP_KEY } from "./pins";
-import { ADDRESS_GROUP_KEY, ADDRESS_ID } from "./linkChoices";
 import { MAKE_GROUP_KEY } from "./make";
 import { OPEN_NOW_GROUP_KEY } from "./openNow";
 import { QUICK_GROUP_KEY } from "./quickAdd";
 import { NEXT_GROUP_KEY, REMINDERS_GROUP_KEY } from "./reminders";
+import { ADDRESS_GROUP_KEY } from "./linkChoices";
 import { SETTING_GROUP_KEY } from "./settingWords";
 import { TEXT_GROUP_KEY, textRowOf } from "./textToolRows";
 import { ALIAS_GROUP_KEY } from "../picker/rows";
@@ -36,8 +37,6 @@ export interface WhyContext {
   query: string;
   /** The key of the section the row is listed in (`bar:own`, `bar:pinned` …), if it has one. */
   groupKey?: string;
-  /** The section's title ("Actions", "In Notes"). */
-  groupTitle?: string;
   /** The name of the app whose pane the bar is over ("Notes"), when it is over one. */
   paneApp?: string | null;
   /** How often the row was used on this device (the host's counters), if ever. */
@@ -47,14 +46,11 @@ export interface WhyContext {
 }
 
 const norm = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "");
-const quote = (w: string) => `"${[...w].length > WORD_MAX ? `${[...w].slice(0, WORD_MAX - 1).join("")}…` : w}"`;
+const quote = (w: string) => `“${[...w].length > WORD_MAX ? `${[...w].slice(0, WORD_MAX - 1).join("")}…` : w}”`;
 
-/** Rows that come from searching another app's things (tabs, notes, chats …), worded as where Mini looked. */
-const FOUND_IN: Partial<Record<PaletteKind, string>> = {
-  tab: "your open tabs", bookmark: "your bookmarks", teampage: "the pages your team shares", history: "your history", recent: "the files open in the Editor",
-  chat: "your agent chats", note: "your notes", file: "your files", task: "your board tasks", recipe: "your recipes", bot: "your bots",
-  event: "your schedule", document: "your recent PDFs", notebook: "your Moldable pages", capital: "your Capital lists", session: "your terminal sessions", routine: "your routines", folder: "your folders", shared: "what your team shares here", live: "your Creative sessions",
-};
+/** Rows that need no reason: the answer to what was typed, things found in an app by it, and what any words can be used for. */
+const SELF_EVIDENT: ReadonlySet<PaletteKind> = new Set<PaletteKind>(["calc", "web", "agent", "thing", "verb", "typed",
+  "tab", "bookmark", "teampage", "history", "recent", "chat", "note", "file", "folder", "task", "recipe", "bot", "event", "document", "notebook", "capital", "session", "routine", "shared", "live"]);
 
 /** Why one typed word matches the row: where it matched (its name, a keyword, the line under it) and how well. */
 export function wordReason(word: string, item: PaletteItem): string | null {
@@ -119,7 +115,9 @@ export function whyHere(item: PaletteItem, ctx: WhyContext): string[] {
   const add = (...s: (string | null | undefined | false)[]) => { for (const x of s) if (x && out.length < WHY_MAX) out.push(x); };
 
   switch (ctx.groupKey) {
+    // These say it in their heading and in the row's own detail.
     case PASTED_GROUP_KEY: case GLANCE_GROUP_KEY: case BYTIME_GROUP_KEY: case NEXT_GROUP_KEY: case REMINDERS_GROUP_KEY:
+    case MAKE_GROUP_KEY: case QUICK_GROUP_KEY: case SETTING_GROUP_KEY: case SUGGESTED_GROUP_KEY: case ADDRESS_GROUP_KEY:
       return [];
     case WORDS_GROUP_KEY:
       add(...wordsReasons(item, query, app));
@@ -160,54 +158,17 @@ export function whyHere(item: PaletteItem, ctx: WhyContext): string[] {
     case OPEN_NOW_GROUP_KEY:
       add("It is open already, so going to it comes before opening it again.");
       return out;
-    case MAKE_GROUP_KEY:
-      add("What you typed asks for something new.", "Nothing is made until you press it.");
-      return out;
-    case SETTING_GROUP_KEY:
-      if (query) add("What you typed names this setting. It changes right here, and nothing changes until you press it.");
-      else add("With nothing typed, the settings you can change from here are listed after the Settings pages.");
-      return out;
-    case ADDRESS_GROUP_KEY:
-      add(item.id === ADDRESS_ID ? "What you typed is a web address, so opening it leads." : "What you typed has a web address in it, and this can be done with the page.");
-      return out;
-    case QUICK_GROUP_KEY:
-      add("What you typed says what to make or when it is, so making it comes first.", "Nothing is made until you press it.");
-      return out;
     default:
       break;
   }
 
-  switch (item.kind) {
-    case "calc":
-      add("It is what you typed, worked out.");
-      return out;
-    case "quicklink":
-      add("One of your quicklinks starts with what you typed.");
-      return out;
-    case "web":
-      add("Nothing in Mini matched what you typed, so the web is offered.");
-      return out;
-    case "agent":
-      add(query && ctx.first ? "Nothing in Mini matched what you typed, so asking the agent comes first." : query ? "Asking the agent is offered whenever you type, after what Mini found." : "Asking the agent is offered with what you selected.");
-      return out;
-    case "thing":
-      add(`It came up when Mini looked in ${ctx.groupTitle ?? "your apps"} for what you typed.`);
-      return out;
-    case "verb": case "typed":
-      add("It does something with the words you typed, and is offered after what Mini found.");
-      return out;
-    default:
-      break;
-  }
-
-  const found = FOUND_IN[item.kind];
-  if (found) {
-    add(`It came up when Mini looked through ${found} for what you typed.`);
-    return out;
-  }
+  if (item.kind === "quicklink") return ["One of your quicklinks starts with what you typed."];
+  // Found because it holds what was typed, or offered for any words: the list says so already, and a reason given for every row is
+  // one nobody reads. A reason stays where the person could not have guessed it.
+  if (SELF_EVIDENT.has(item.kind)) return out;
 
   if (!query) {
-    add(used ? "You used it lately on this device, so it comes early." : `With nothing typed, the bar shows a few of each kind; this is under ${ctx.groupTitle ?? KIND_TITLE[item.kind]}.`);
+    if (used) add("You used it lately on this device, so it comes early.");
     return out;
   }
   // (what would be said of its second line or a keyword is beside the point then)

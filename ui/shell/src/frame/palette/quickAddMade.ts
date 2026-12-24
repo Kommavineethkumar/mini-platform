@@ -2,6 +2,7 @@
 // palette in the window and by the main window for a row picked in the floating one, so both say the same.
 import { api, explain } from "../../api/client";
 import { madeParams } from "../../state/madeThing";
+import { timerName } from "../../state/reminderTimersModel";
 import { openView, toast, type ToastItem } from "../../state/store";
 import { focusFrontView } from "../focusReturn";
 import { undoOf } from "./barUndo";
@@ -18,7 +19,8 @@ const REMINDER_REMOVE = "platform.reminder.remove.v1", CLOCK_REMOVE = "platform.
 /** The World clock's row (palette/clockOffer.ts). */
 export const CITY_MADE = "city";
 
-type Notice = { text: string; more: Pick<ToastItem, "action" | "onAction" | "icon" | "private" | "undo"> };
+/** `line`: the same for the launcher's list of changes, where the name comes first and the time is left out. */
+type Notice = { text: string; line?: string; more: Pick<ToastItem, "action" | "icon" | "private" | "undo"> & { /** Of an Undo: `false` when it could not be done (state/launcherUndo.ts). */ onAction?: () => unknown } };
 /** Say that something was begun, when its answer takes a while. */
 export const sayStarts = (q: QuickMade | null | undefined): void => { if (q?.starts) toast(q.starts, { icon: "clock", private: true }); };
 
@@ -31,15 +33,14 @@ function linkNotice(q: QuickMade, output: unknown): Notice {
   if (watch && out.created === false) return { text: "You are watching this page for that already.", more: { icon: "eye", private: true } };
   const back = !watch ? undoOf(output) : id ? { action: WATCH_REMOVE, input: { id } } : null;
   const text = !watch ? q.made : out.alreadyTrue === true ? "That is so on the page already, right now." : out.check?.result === "failed" ? `${q.made} The first look did not work: ${str(out.watch?.problemSays) || "the page could not be read."} Mini tries again.` : q.made;
-  return { text, more: { icon: watch ? "eye" : "clock", private: true, ...(back ? { action: "Undo", undo: true, onAction: () => {
-    void api.invoke({ action: back.action, input: back.input }).then(
-      (r) => {
-        const said = r.status === "ok" ? (r.output as { undone?: unknown; removed?: unknown; message?: unknown } | null) : null, done = said?.undone === true || said?.removed === true;
-        toast(str(said?.message) || (done ? "Mini no longer watches the page." : "Mini could not take that back."), { icon: done ? "check" : "warn" });
-      },
-      (e) => toast(explain(e), { icon: "warn" }),
-    );
-  } } : {}) } };
+  return { text, line: q.made, more: { icon: watch ? "eye" : "clock", private: true, ...(back ? { action: "Undo", undo: true, onAction: () => api.invoke({ action: back.action, input: back.input }).then(
+    (r) => {
+      const said = r.status === "ok" ? (r.output as { undone?: unknown; removed?: unknown; message?: unknown } | null) : null, done = said?.undone === true || said?.removed === true;
+      toast(str(said?.message) || (done ? "Mini no longer watches the page." : "Mini could not take that back."), { icon: done ? "check" : "warn" });
+      return done;
+    },
+    (e) => { toast(explain(e), { icon: "warn" }); return false; },
+  ) } : {}) } };
 }
 
 /** The notice for the action's answer: its text, and `toast`'s own options for it. */
@@ -51,12 +52,10 @@ export function madeNotice(q: QuickMade, output: unknown): Notice {
   if (out.created === false) return { text: str(out.message) || "Nothing was added.", more: { icon: "info", private: true } };
   if (q.kind === "reminder" && str(out.text) && str(out.id)) {
     const id = str(out.id);
-    return { text: q.made, more: { icon: "bell", private: true, action: "Undo", undo: true, onAction: () => {
-      void api.invoke({ action: REMINDER_REMOVE, input: { id } }).then(
-        (r) => { if (r.status === "ok") toast("Took the reminder off.", { icon: "check" }); else toast("Mini could not take the reminder off.", { icon: "warn" }); },
-        (e) => toast(explain(e), { icon: "warn" }),
-      );
-    } } };
+    return { text: q.made, line: / timer is up$/.test(str(out.text)) ? `Started “${timerName(str(out.text))}”` : `Set the reminder “${timerName(str(out.text))}”`, more: { icon: "bell", private: true, action: "Undo", undo: true, onAction: () => api.invoke({ action: REMINDER_REMOVE, input: { id } }).then(
+      (r) => { if (r.status === "ok") { toast("Took the reminder off.", { icon: "check" }); return true; } toast("Mini could not take the reminder off.", { icon: "warn" }); return false; },
+      (e) => { toast(explain(e), { icon: "warn" }); return false; },
+    ) } };
   }
   // The city that was added is the last of the list the World clock answers with.
   const city = q.kind === CITY_MADE && Array.isArray(out.cities) ? (out.cities as { zone?: unknown; label?: unknown }[]).at(-1) : undefined;
@@ -72,5 +71,5 @@ export function madeNotice(q: QuickMade, output: unknown): Notice {
   // What else Schedule has to say: a reminder there needs its setting on, and an event may still be waiting to be saved.
   const said = str(out.message).replace(/^Added\.\s*/, "").split(/(?<=\.)\s+/).filter((s) => s && (q.kind === "reminder" || !/^Turn on\b/.test(s))).join(" ");
   const params = madeParams(q.appId, output);
-  return { text: said && out.created ? `${q.made} ${said}` : q.made, more: { icon: "check", private: true, action: "Open", onAction: () => { openView({ appId: q.appId, ...(params ? { params } : {}) }); focusFrontView(); } } };
+  return { text: said && out.created ? `${q.made} ${said}` : q.made, line: q.made.replace(/^(Added “.+” to your calendar): .*$/, "$1"), more: { icon: "check", private: true, action: "Open", onAction: () => { openView({ appId: q.appId, ...(params ? { params } : {}) }); focusFrontView(); } } };
 }

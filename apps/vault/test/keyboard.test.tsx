@@ -62,7 +62,7 @@ it("makes the item list one Tab stop that arrows, Home and End walk", async () =
 
 it("opens the new item form on its first field and hands focus back when it closes", async () => {
   await press(named("New item"));
-  expect(focused().closest("label")?.textContent).toContain("Name");
+  expect(focused().closest("label")?.textContent).toContain("Site");
   await press(named("Close new item form"));
   expect(focused()).toBe(named("New item"));
 });

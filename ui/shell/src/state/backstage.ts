@@ -1,7 +1,8 @@
 // Actions made for the rest of Mini and not for a person: what a widget draws from, a screen the launcher itself opens, what
 // one app asks another, the steps an agent takes, and anything that wants an id nobody knows by heart. A manifest has no field
 // that says so, so it is read from the action's id and from what it must be given. The launcher keeps every one of them, for
-// whoever types its name, and lists them after everything else for a word they only share (state/rank.ts).
+// whoever types its name, and lists them after everything else for a word they only share (state/rank.ts). The one exception is
+// a way back that must be told which change it takes back (`isWayBack`).
 import type { ActionInfo } from "@mini/types";
 
 const PART = /\.(launcher|kept|dates|stain|agent_storage|liveboard|console|network|snapshot|store|deadletter)(\.|$)/;
@@ -20,3 +21,12 @@ export function backstageOf(a: Pick<ActionInfo, "id" | "sideEffect" | "input"> |
   const needs = (a.input as { required?: unknown } | undefined)?.required;
   return Array.isArray(needs) && needs.some((k) => typeof k === "string" && HANDLE.test(k)) ? 1 : 0;
 }
+
+/**
+ * An app's own way back from one change ("Undo a run"), which must be told which one: only the change itself knows, and offers it in
+ * its notice and under "undo" (launcherUndo.ts). As a row of its own it asks the person for an id.
+ */
+export const isWayBack = (a: Pick<ActionInfo, "id"> & { input?: unknown }): boolean => {
+  const asks = (a.input as { required?: unknown } | undefined)?.required;
+  return /\.undo\.v\d+$/.test(a.id) && Array.isArray(asks) && asks.length > 0;
+};

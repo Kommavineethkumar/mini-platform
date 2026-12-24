@@ -28,6 +28,7 @@ import { pagesScreen, tabsScreen } from "./launcherScreen";
 import { GROUP_COLORS } from "./core/types";
 import { listPageChecks } from "./pagecheck/workerList";
 import { teamAnswer } from "./core/teamAnswer";
+import { teamWidget } from "./core/teamWidget";
 import { TEAM_PAGES_ROOM } from "./core/teamPages";
 import { teamRoomProblem } from "./core/teamRoom";
 import { readTeamCopy } from "./teamCopy";
@@ -482,6 +483,11 @@ export default {
   async "browser.widget.recent.v1"(_input: unknown, ctx: Ctx) {
     const [history, bookmarks] = await Promise.all([get<HistoryEntry[]>(ctx, KV.history), get<BookmarksState>(ctx, KV.bookmarks)]);
     return recentPagesWidget(history, bookmarks);
+  },
+
+  /** The "Team pages" widget: what the person is still to read of the team's pages, from the copy this device keeps. */
+  async "browser.widget.team.v1"(_input: unknown, ctx: Ctx) {
+    return teamWidget(await readTeamCopy(ctx, TEAM_PAGES_ROOM, teamRoomProblem), Date.now());
   },
 
   /** "Switch to a tab" in Mini's launcher: every shared tab, or the main list alone when a part of a long one cannot be read. */

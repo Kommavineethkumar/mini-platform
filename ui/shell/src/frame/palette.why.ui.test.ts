@@ -120,7 +120,8 @@ describe("why a row is where it is: switch on", () => {
     act(() => render(h(Palette, {}), root)); await flush();
     for (let i = 0; i < 10 && !selected()?.textContent?.includes("Open file"); i++) await press("ArrowDown");
     expect(selected()?.textContent).toContain("Open file");
-    expect(why()?.textContent).toContain("With nothing typed, the bar shows a few of each kind; this is under Actions.");
+    // Listed with the rest of its kind: no reason to give.
+    expect(why()).toBeNull();
   });
 
   it("while typing, names the lift and the word that matched", async () => {
@@ -130,10 +131,10 @@ describe("why a row is where it is: switch on", () => {
     await type("find");
     expect(selected()?.textContent).toContain("Find in notes");
     expect(why()?.textContent).toContain("Notes offers it and you are in Notes, so it gets a small lift.");
-    expect(why()?.textContent).toContain('Its name starts with "find".');
+    expect(why()?.textContent).toContain('Its name starts with “find”.');
     await press("ArrowDown");
     expect(selected()?.textContent).toContain("Find file");
-    expect(why()?.textContent).toBe('Why it\'s hereIts name starts with "find".');
+    expect(why()?.textContent).toBe('Why it\'s hereIts name starts with “find”.');
   });
 
   it("never changes the order the bar would show without it", async () => {
