@@ -6,6 +6,8 @@ export { PICTURES } from "./art";
 export { CATALOG, KINDS, picture } from "./catalog";
 export { type CardFace, cardSvg, cardWords, type Cut, type Look, type Measure, stateWords } from "./card";
 export { check, isId } from "./check";
+export { CLOSEUPS, type Closeup, type CloseupLook, drawCloseup, drawCode, type Drawing, noticed, readCloseup, trips } from "./closeup";
+export { compose, FILM_MAX, filmGuide, filmOf, filmOfSteps, fitFilm, mergeScenes, readScenes, type Said, type Scene, sceneSchema, shorten, validFilm } from "./film";
 export { guide } from "./guide";
 export { merge } from "./merge";
 export { CABLES, FACES } from "./palette";

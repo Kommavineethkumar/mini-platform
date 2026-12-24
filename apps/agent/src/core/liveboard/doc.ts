@@ -1,6 +1,7 @@
 // Live board: the doc. Built from the run's plan or checklist, changed by `board_draw`, and rendered for Canvas.
 import type { PlanArtifact, TodoItem } from "../types";
 import { currentStep } from "./current";
+import { filmFor } from "./film";
 import { drawPicture, type Drawer } from "./picture";
 import { MAX_DETAIL_LINES, MAX_NOTES, MAX_SIDE_ITEMS, MAX_STEPS, MAX_TEXT, type LiveBoardDoc, type LiveBoardState, type LiveBoardStep, type StepStatus } from "./types";
 
@@ -227,6 +228,9 @@ export function renderDoc(state: LiveBoardState): LiveBoardDoc {
   const focus = currentStep(doc) ?? doc.steps.find((s) => s.status === "holding")?.id;
   if (focus) doc.focus = focus;
   else delete doc.focus;
+  const film = filmFor(state);
+  if (film.length) doc.film = film;
+  if (state.said?.length) doc.said = structuredClone(state.said);
   for (const key of ["ideas", "noticed", "notes", "links"] as const) if (!doc[key]?.length) delete doc[key];
   return doc;
 }
