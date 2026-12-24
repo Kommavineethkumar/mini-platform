@@ -122,7 +122,7 @@ describe("it goes away", () => {
     expect(hintMemory.value.seen).toEqual(["split", "palette"]);
   });
 
-  it("when a moved key or a Hyper chord runs its command (the shortcuts tap)", async () => {
+  it("when a moved key or a Hyper shortcut runs its command (the shortcuts tap)", async () => {
     expect(keyRunTaps.has(keyRan)).toBe(true);
     mount();
     act(() => { slowUse("sidebar", anchorOf(control)); });
