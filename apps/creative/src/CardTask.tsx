@@ -7,12 +7,14 @@ import { useContext, useEffect, useMemo, useReducer, useRef, useState } from "pr
 import { mini } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
 import { Button, Dialog, ErrorNote, Field, frameHidden, Icon, LinkButton, motionLevel, Select, TextArea } from "@mini/kit";
-import { TASK_ICON } from "./addToTask";
+import { cardWork, TASK_ICON } from "./addToTask";
 import { TASK_TITLE_MAX, type CardTask } from "./cardTaskItems";
 import {
   boardNow, cardTaskWords, CREATE_MS, CREATE_TASK, inPlace, LIST_PEOPLE, makeCardTask, nextFree, NOTES_MAX, openTask, standing, standingSentence, standingWords, taskPlace, tasksOf, useBoardReads,
   type Outcome, type Standing, type TaskEntry, type TaskRoom,
 } from "./cardTasks";
+import type { SessionBack } from "./handoff";
+import { CARD_ID } from "./landing";
 import { oneLine, type Item, type Person } from "./model";
 import type { Room } from "./rooms";
 import "./cardTask.css";
@@ -153,8 +155,8 @@ export interface UseCardTasks {
   room: Room<Item> | null;
   /** Everything the room holds, once `ready`. */
   entries: readonly TaskEntry[]; ready: boolean;
-  /** The session's title, for the notes of a task. */
-  title: string; me: Person; readonly: boolean;
+  /** The session, for the notes of a task and its way back. */
+  back: SessionBack; me: Person; readonly: boolean;
   /** Said to a screen reader; shown as a line at the top; a failure shown there. */
   said(text: string): void; tell(text: string): void; failed(text: string): void;
   /** Gives a card the keyboard. */
@@ -214,12 +216,12 @@ export function useCardTasks(o: UseCardTasks): { value: CardTasks; dialog: preac
     return {
       shown, looked: isLooked, open,
       act(card) {
-        const { room: r, reads: rd, readonly, title } = now.current, has = taskOf(card), c = r?.get(card)?.value;
+        const { room: r, reads: rd, readonly, back } = now.current, has = taskOf(card), c = r?.get(card)?.value;
         if (!r || !rd.installed || !now.current.place) return null;
         if (has?.state === "made") return { label: OPEN_ITS_TASK, run: () => open(has.task) };
         if (readonly || c?.t !== "card") return null;
         return { label: MAKE_A_TASK, run: () => {
-          const { more, ...words } = cardTaskWords(c.text, title), was = kept.current.get(card);
+          const { more, ...words } = cardTaskWords(c.text, back.title), was = kept.current.get(card);
           setAsking({ card, more: more || !!was, room: r, start: was ?? { ...words, who: "", due: "" } });
         } };
       },
@@ -229,13 +231,15 @@ export function useCardTasks(o: UseCardTasks): { value: CardTasks; dialog: preac
   const create = async (fields: TaskFields): Promise<Outcome> => {
     const at = now.current.place;
     if (!asking || !at) return { is: "gone" };
-    const { card, room: r } = asking, notes = fields.notes.trim();
+    const { card, room: r } = asking, notes = fields.notes.trim(), on = r.get(card)?.value;
+    // The way back to this very card, which the task keeps as a link.
+    const work = on?.t === "card" && CARD_ID.test(card) ? cardWork(o.back, card, on.text) : undefined;
     kept.current.set(card, fields);
     const out = await makeCardTask({
       room: r as unknown as TaskRoom, card, by: me,
       input: { title: fields.title, ...(notes ? { notes } : {}), ...(fields.who ? { assignee: `user:${fields.who}` } : {}), ...(fields.due ? { due: fields.due } : {}) },
       read: () => boardNow(at),
-      create: (task) => mini.call(CREATE_TASK, task, { ...inPlace(at), timeoutMs: CREATE_MS }),
+      create: (task) => mini.call(CREATE_TASK, { ...task, ...(work ? { work } : {}) }, { ...inPlace(at), timeoutMs: CREATE_MS }),
       current: () => now.current.room === r,
     });
     if (now.current.room !== r) return out;

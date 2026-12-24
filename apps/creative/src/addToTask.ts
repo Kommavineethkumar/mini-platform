@@ -11,6 +11,8 @@ export const TASK_ICON = "kanban";
 /** What Board takes, under the one key `addWork`. `back` is what `parseParams` reads: Board keeps it and hands it back as it is. */
 export interface AddWork { addWork: { v: 1; id: string; at: number; from: "creative"; title: string; back: SessionBack } }
 
+export interface CardWork { from: "creative"; title: string; back: SessionBack & { card: string } }
+
 // biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/g;
 
@@ -19,4 +21,11 @@ const CONTROL = /[\u0000-\u001f\u007f-\u009f]/g;
 export function toTask(s: SessionBack, at: number, id: string = handoffId()): AddWork {
   const title = oneLine(s.title.replace(CONTROL, " "), LIMITS.title) || "Untitled session";
   return { addWork: { v: 1, id, at, from: "creative", title, back: { session: s.session, title, kind: s.kind } } };
+}
+
+/** The way back from a task to the one card it was made from: what `teamboard.task.create.v1` takes as `work` and keeps on the task as
+ *  a link. The card's words are its title there, cut to one line. */
+export function cardWork(s: SessionBack, card: string, words: string): CardWork {
+  const { back } = toTask(s, 0, "").addWork;
+  return { from: "creative", title: oneLine(words.replace(CONTROL, " "), LIMITS.title) || back.title, back: { ...back, card } };
 }

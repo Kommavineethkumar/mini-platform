@@ -82,7 +82,7 @@ import { OnTasksChip, useOnTasks, type OnBoard } from "./OnTasks";
 import { answerLines } from "./answers";
 import { AnswersProvider, CardAnswers, LaneOpen, startAnswer, useAnswers } from "./CardAnswers";
 import { CardTaskChip, CardTasksProvider, useCardTasks, type CardTasks, type CardTaskStep } from "./CardTask";
-import { takeLanding } from "./landing";
+import { CARD_GONE, takeLanding } from "./landing";
 import { useLanding, useLooked } from "./WaitingLine";
 import { AboutChip, AboutDraftChip, AboutLab } from "./AboutChip";
 import { LanePicture } from "./EmptyPicture";
@@ -2097,6 +2097,9 @@ interface SessionProps {
   unsaved?: Map<string, CardDraft>;
   /** The sessions listed here, to carry on from the last one of this kind (lastTime.ts). */
   sessions?: readonly { id: string; value: SessionInfo }[];
+  /** A link to one card opened the session (landing.ts): that card is shown once, also when this session was open already. */
+  land?: { card: string };
+  onLanded?: () => void;
 }
 const NO_SESSIONS: NonNullable<SessionProps["sessions"]> = [];
 
@@ -2115,7 +2118,7 @@ function untouched(r: Room<Item>, made: readonly { id: string; card: Card }[], m
   return { ops, ids, kept };
 }
 
-export function Session({ opening, onBack, rename, enter = false, origin, onSeeded, trail, unsent, unsaved, sessions = NO_SESSIONS }: SessionProps) {
+export function Session({ opening, onBack, rename, enter = false, origin, onSeeded, trail, unsent, unsaved, sessions = NO_SESSIONS, land, onLanded }: SessionProps) {
   const { room: openRoom, error } = useRoom<Item>(roomOf(opening.session), validItem);
   // The board follows who is here, not where every pointer is: with a crowd, pointer moves would redraw it all the time.
   // The live session and the play layer take `signalRoom`, which also hands on hands, reactions, waves and notes.
@@ -3041,7 +3044,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   });
   // The tasks cards became (cardTasks.ts): given down to the cards, and the dialog that makes one.
   const cardTasks = useCardTasks({
-    room, entries: rs.entries, ready: ready && rs.room === room, title: opening.title, me, readonly: rs.readOnly,
+    room, entries: rs.entries, ready: ready && rs.room === room, back: { session: opening.session, title: opening.title, kind }, me, readonly: rs.readOnly,
     said: setSaid, tell: (text) => setNotice({ tone: "ok", text }), failed: (text) => setNotice({ tone: "error", text }),
     focus: (card) => lanesRef.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(card)}"]`)?.focus(),
   });
@@ -3464,7 +3467,14 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // says something waits, that card or comment is shown first (landing.ts).
   useLooked(ready ? room.scope.key : undefined, opening.session);
   const [landing] = useState(() => takeLanding(opening.session));
-  useLanding({ to: landing, ready, board, narrow, showLane, lanesRef, light: (id) => setPulse((p) => ({ id, n: (p?.n ?? 0) + 1 })) });
+  const light = (id: string) => setPulse((p) => ({ id, n: (p?.n ?? 0) + 1 }));
+  useLanding({ to: landing, ready, board, narrow, showLane, lanesRef, light });
+  // A link to one card, from another app: found again behind a search or in a closed stack, or said to be gone.
+  useLanding({
+    to: land ?? null, ready, board, narrow, showLane, lanesRef, light,
+    before: () => { const top = land && stacks?.under.get(land.card); setFind(NO_FIND); if (top) setOpenStacks((was) => new Set(was).add(top)); },
+    onDone: () => { if (land && room?.get(land.card)?.value.t !== "card") setNotice({ text: CARD_GONE, tone: "ok" }); onLanded?.(); },
+  });
   const catchUpShown = catchUpOn && caught !== null && steps.length > 0;
   // A card this person moves to another lane is followed there, so it does not vanish from sight.
   useEffect(() => {
