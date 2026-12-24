@@ -241,9 +241,11 @@ export async function findPart(p: PagePart, deps: FindDeps, known: (at: Place) =
   const clues = cluesOf(p), searched: { clue: Clue; groups: FileGroup[] }[] = [];
   const built = p.file ? builtFiles(p.file.path, await deps.files()) : [];
   if (built.length === 1 && built[0] && p.file?.line) known({ path: built[0], line: p.file.line, column: p.file.column ?? 1, text: "" });
+  // What a package or a build holds draws nothing that a person here wrote.
+  const search = async (q: string) => { const r = await deps.search(q); return r && { ...r, groups: r.groups.filter((g) => !/(?:^|\/)(?:node_modules|dist|\.next|\.svelte-kit|\.git)\//.test(g.path)) }; };
   // One search after another: each reads the files that hold it, and the host is shared.
   for (const clue of clues) {
-    const r = await deps.search(clue.find);
+    const r = await search(clue.find);
     if (!r) return null;
     searched.push({ clue, groups: r.groups });
   }
@@ -254,7 +256,7 @@ export async function findPart(p: PagePart, deps: FindDeps, known: (at: Place) =
   if (!found.drawn.length && !said) {
     const key = found.words.map((w) => keyOf(w.text)).find(Boolean);
     if (key) {
-      const clue: Clue = { say: "words", find: key, weight: 30 }, r = await deps.search(key);
+      const clue: Clue = { say: "words", find: key, weight: 30 }, r = await search(key);
       if (!r) return null;
       const again = weigh(p, [...searched, { clue, groups: r.groups }]);
       found = { ...again, words: found.words };
