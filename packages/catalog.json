@@ -4700,6 +4700,306 @@
           "handler": "worker"
         },
         {
+          "id": "agent.report.write.v1",
+          "title": "Write a report from facts in several apps",
+          "description": "Writes a trip report, a monthly review, a status update or another summary as a note. Put every figure, date and name from an app in the text as {{name}} and say in facts where it is read. Mini reads it, copies or works it out, and puts its source under the text. Never type or add up such a figure yourself: it is refused. Look at each action's answer first, for its field names, and take a total the app gives over adding up rows. A list or table fact stands on a line of its own.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "description": "What the document is called"
+              },
+              "text": {
+                "type": "string",
+                "description": "Markdown with headings and your own words, and {{name}} where each fact goes"
+              },
+              "facts": {
+                "type": "array",
+                "maxItems": 40,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "description": "Short, like spent. The text says {{spent}}"
+                    },
+                    "action": {
+                      "type": "string",
+                      "description": "Id of an action that only reads, like spending.month.v1"
+                    },
+                    "input": {
+                      "type": "object",
+                      "description": "Its input. Name the month, the trip or the ids, so that it means the same when it is read again"
+                    },
+                    "value": {
+                      "type": "string",
+                      "description": "Path of one value in the answer, like trip.dates"
+                    },
+                    "quote": {
+                      "type": "string",
+                      "description": "Instead of value: exact words of a page, file or note, copied from it"
+                    },
+                    "rows": {
+                      "type": "string",
+                      "description": "Instead of value: path of a list, like entries"
+                    },
+                    "where": {
+                      "type": "array",
+                      "description": "Only rows that pass every test",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "is": {},
+                          "not": {},
+                          "has": {
+                            "type": "string"
+                          },
+                          "from": {},
+                          "to": {}
+                        },
+                        "required": [
+                          "field"
+                        ]
+                      }
+                    },
+                    "calc": {
+                      "type": "string",
+                      "enum": [
+                        "sum",
+                        "count",
+                        "average",
+                        "min",
+                        "max",
+                        "list",
+                        "table",
+                        "difference",
+                        "share",
+                        "change"
+                      ],
+                      "description": "With rows: sum, count, average, min, max, list or table. With of: sum, difference (first minus the rest), average, share (first in % of second), change (% from first to second)"
+                    },
+                    "field": {
+                      "type": "string",
+                      "description": "The number in each row, for sum, average, min and max"
+                    },
+                    "show": {
+                      "type": "array",
+                      "description": "The fields a list or table draws: a name, or {field, title, as}",
+                      "items": {}
+                    },
+                    "sort": {
+                      "type": "string",
+                      "description": "Field to sort by. -field for the highest first"
+                    },
+                    "most": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 100,
+                      "description": "At most this many rows"
+                    },
+                    "of": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Instead of action: names of facts above that it is worked out from"
+                    },
+                    "as": {
+                      "type": "string",
+                      "enum": [
+                        "text",
+                        "number",
+                        "money",
+                        "date",
+                        "time",
+                        "duration",
+                        "percent"
+                      ],
+                      "description": "How it is written. money finds the currency in the answer; duration is minutes"
+                    },
+                    "currency": {
+                      "type": "string",
+                      "description": "Path of the currency, or a code, when the answer has no currency field"
+                    }
+                  },
+                  "required": [
+                    "name"
+                  ]
+                }
+              },
+              "id": {
+                "type": "string",
+                "description": "A note to add this to, instead of a new one"
+              },
+              "heading": {
+                "type": "string",
+                "description": "With id: the heading to add it under"
+              }
+            },
+            "required": [
+              "text",
+              "facts"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The note's id"
+              },
+              "said": {
+                "type": "string",
+                "description": "What was written, with each fact's value"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "timeoutMs": 120000
+        },
+        {
+          "id": "agent.report.refresh.v1",
+          "title": "Update the facts of a report",
+          "description": "Reads the facts of a report made with agent.report.write.v1 again and puts the new values in its note. What the person wrote or changed stays, and the answer names it. Says what changed.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The note's id"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "changed": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "from": {
+                      "type": "string"
+                    },
+                    "to": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "kept": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Facts the person wrote over"
+              },
+              "notRead": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "why": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "said": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "timeoutMs": 120000
+        },
+        {
+          "id": "agent.report.facts.v1",
+          "title": "Facts of the open note",
+          "description": "For Notes: whether the open note is a document with facts, and its text with them read again. Answers only Notes, for the person.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string",
+                "description": "The note's text now. Left out, only says whether it has facts"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "known": {
+                "type": "boolean"
+              },
+              "at": {
+                "type": "number",
+                "description": "ms time they were last read"
+              },
+              "count": {
+                "type": "integer"
+              },
+              "text": {
+                "type": "string"
+              },
+              "changed": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "kept": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "notRead": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              }
+            },
+            "required": [
+              "known"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker",
+          "timeoutMs": 120000
+        },
+        {
           "id": "agent.receipt.review.v1",
           "title": "Review a receipt",
           "description": "Turns a receipt, invoice or order mail (a photo or text the person gave) into suggested entries: the cost for Spending, what was bought to keep for Belongings with its warranty, and a bill that comes again for Bills. Use this in place of adding each one. It saves nothing: the person gets one card in the chat, changes what is wrong and saves. It notices a receipt that is in already. Give only what the receipt says, one call for each receipt, and name in unsure every value that is hard to read or that you worked out. Never a card number, not even its last digits.",
@@ -64738,14 +65038,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.65.2",
+    "version": "1.66.0",
     "sha256": "6fa1891150bea720ffe3f1630c641949b3914963b4e0e7757ade5e9493caf567",
     "size": 1125877,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.65.2",
+      "version": "1.66.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -66202,6 +66502,10 @@
                     },
                     "text": {
                       "type": "string"
+                    },
+                    "said": {
+                      "type": "string",
+                      "description": "The same, with a date at its end in words: Pay the deposit, due 25 Dec"
                     },
                     "line": {
                       "type": "number",
@@ -68990,12 +69294,13 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, and nothing is copied into a note until you press it in Your sources or in the sources list. Ask Reader for the authors and year of the PDFs a note quotes, when you open its reference list. Run a recipe or notebook note in Recipes or Moldable, only when you press Run, and schedule a recipe note in Recipes, only when you press Schedule. Read your board's tasks, people and fields when you open Add to Board from a note, and add its to-dos and decisions there only when you press Add or Make this a task. Ask Board which of its tasks the note you have open is on, to show them under the note and beside its to-dos, and move a task you ticked in the note to the board's last column, or back, only when you press for it. Ask Canvas which of your boards the note is on, to show that under the note too. Publish a note as a page in your organisation, or take it down, only when you press Publish or Take down. Keep a picture you add to a note in your Pictures folder with Files, and show it in the note. Ask Terminal whether it can open a note's commands as steps, to offer it in the note's menu",
+          "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, and nothing is copied into a note until you press it in Your sources or in the sources list. Ask Reader for the authors and year of the PDFs a note quotes, when you open its reference list. Ask the Agent whether the note you have open is a report it wrote, and for its facts as they are now, only when you press Update facts. Run a recipe or notebook note in Recipes or Moldable, only when you press Run, and schedule a recipe note in Recipes, only when you press Schedule. Read your board's tasks, people and fields when you open Add to Board from a note, and add its to-dos and decisions there only when you press Add or Make this a task. Ask Board which of its tasks the note you have open is on, to show them under the note and beside its to-dos, and move a task you ticked in the note to the board's last column, or back, only when you press for it. Ask Canvas which of your boards the note is on, to show that under the note too. Publish a note as a page in your organisation, or take it down, only when you press Publish or Take down. Keep a picture you add to a note in your Pictures folder with Files, and show it in the note. Ask Terminal whether it can open a note's commands as steps, to offer it in the note's menu",
           "actions": [
             "*.kept.list.v1",
             "*.kept.about.v1",
             "*.kept.item.v1",
             "reader.cite.details.v1",
+            "agent.report.facts.v1",
             "recipes.note.run.v1",
             "recipes.note.stop.v1",
             "recipes.note.runs.v1",
