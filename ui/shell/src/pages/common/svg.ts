@@ -9,6 +9,14 @@ export function svgDataUrl(svg: string): string | undefined {
   return `data:image/svg+xml;utf8,${encodeURIComponent(s)}`;
 }
 
+/** True for an icon drawn in `currentColor` and nothing else. As an <img> it has no text colour to take and comes out black, which
+    is lost on a dark card, so it is drawn as a mask instead. Any colour of its own, and it stays a picture. */
+export function isLineIcon(dataUrl: string): boolean {
+  if (!dataUrl.startsWith("data:image/svg+xml;utf8,")) return false;
+  const svg = decodeURIComponent(dataUrl.slice("data:image/svg+xml;utf8,".length));
+  return /currentColor/i.test(svg) && !/#|<(style|image)\b|\b(fill|stroke|color)\s*[=:]\s*["']?(?!["']?(none|currentColor)\b)/i.test(svg);
+}
+
 /** A catalog `icon` is either inline SVG, or a URL/path to one. */
 export function iconSource(icon: string | undefined): { kind: "data" | "url"; url: string } | undefined {
   if (!icon) return undefined;

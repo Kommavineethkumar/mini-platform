@@ -245,7 +245,7 @@ describe("the widget and the launcher", () => {
     await run("belongings.lend.v1", { id: drill.id, to: "Ana", since: "2026-11-03" });
     await add("Boots", { returnUntil: "2026-12-30" });
     const w = await widget();
-    expect(w).toMatchObject({ subtitle: "1 coming up, 1 lent out", items: [{ title: "Boots", subtitle: "Return by 30 Dec" }, { title: "Drill", subtitle: "Lent to Ana since 3 Nov", action: { label: "It's back" } }] });
+    expect(w).toMatchObject({ value: 1, subtitle: "coming up", items: [{ title: "Boots", subtitle: "Return by 30 Dec" }, { title: "Drill", subtitle: "Lent to Ana since 3 Nov", action: { label: "It's back" } }] });
     const action = w.items?.[1]?.action;
     await host.run(worker, action?.id ?? "", action?.input);
     expect((await get(drill.id)).lent).toBeUndefined();
@@ -257,7 +257,7 @@ describe("the widget and the launcher", () => {
   it("says one thing once, and how many more there are", async () => {
     const drill = await add("Drill");
     await run("belongings.lend.v1", { id: drill.id, to: "Ana", since: "2026-11-03", back: "2026-12-20" });
-    expect((await widget()).items).toHaveLength(1);
+    expect((await widget()).items).toMatchObject([{ title: "Drill", subtitle: "Overdue 4 days · Ana has it" }]);
     for (let i = 0; i < 20; i++) await add(`Thing ${i}`, { returnUntil: addDays(TODAY, i % 14) });
     expect(await widget()).toMatchObject({ footer: { text: "9 more" }, glance: { text: "21 coming up" } });
   });

@@ -47,7 +47,7 @@ export function ReviewView({ deck, all, library, team, tell, refresh, onLeave, o
   }, []);
 
   const item: Item | undefined = sitting?.queue[0];
-  const ways = useWays(team, library?.decks.find((d) => d.id === item?.deck)), there = item?.card.shared?.id;
+  const ways = useWays(team, library?.decks.find((d) => d.id === item?.deck)?.team), there = item?.card.shared?.id;
   const left = there && ways ? ways.of(there) : [], own = left.find((w) => w.by === ways?.me)?.text;
   const mayLeave = !!there && !!ways?.mayWrite;
   const done = sitting !== null && !item && sitting.steps.length > 0;
