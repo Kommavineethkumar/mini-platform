@@ -450,7 +450,7 @@ codes from it and nothing it writes reaches the prompt outside a numbered `<pass
 
 | op | args | result |
 | --- | --- | --- |
-| `create` | `{url?, bounds:{x,y,w,h}, visible?, private?, agent?, holdDownloads?, viewInstance}` (bounds in window CSS px, from the app's `rect`; no `url` or an empty one opens `about:blank`; `visible: false` creates the page hidden, default `true`; `holdDownloads: true` asks that the page's downloads wait for `answerDownload`, § 3.1.1, and must be a boolean) | `{id}` |
+| `create` | `{url?, bounds:{x,y,w,h}, visible?, private?, agent?, holdDownloads?, startGround?, viewInstance}` (bounds in window CSS px, from the app's `rect`; no `url` or an empty one opens `about:blank`; `visible: false` creates the page hidden, default `true`; `holdDownloads: true` asks that the page's downloads wait for `answerDownload`, § 3.1.1, and must be a boolean; `startGround: "#rrggbb"` (built-in engine; never with `private` or `agent`) keeps each new document of the page behind that colour while the person's look is dark, until the app calls the page's `__miniDarkStart()` or 0.9 s pass, so a white page does not flash at night) | `{id}` |
 | `navigate` | `{id, url}` | `{}` |
 | `setBounds` | `{id, bounds}` | `{}` |
 | `show` / `hide` | `{id}` | `{}` |
@@ -1814,6 +1814,7 @@ Delivery: Canvas sends an edit once it is read off the board; each edit `id` is 
 An app with its own navigation bar (the Browser) may hand it to the shell: app → shell `{mini:1, type:"toolbar.state", state}` (`state: null` takes it back), one definition in `sdk/types/toolbar.ts` (`ToolbarState`, `parseToolbarState`), checked in `ui/shell/src/state/bridgeMsg.ts`. The shell draws back / forward / reload, a domain pill, the app's page items and one More menu, and sends every press back as a `command` named `toolbar.*` (`toolbar.item {id, anchor}`, `toolbar.suggest`, `toolbar.commit {text, row, alt, meta, shift?, tabId?}`, `toolbar.paste {text, tabId?}`, `toolbar.hosted {on, tabs}`). `shift` is true only when Shift was held: the app then searches the text instead of opening it as an address and ignores the highlighted row. `toolbar.paste` is "Paste and go": the shell reads the clipboard on the person's press (never in the background), sends at most 32768 characters, and the app opens the text the way the same text typed and sent with Return would open; answered `{ok}`. An older app ignores a field it does not know. Titles, icon names, ids and flags only, never code; unknown fields are dropped, lengths and counts capped (`TOOLBAR_LIMITS`), and a malformed optional field is dropped while the rest of the state is kept. Optional fields, each absent in an older app and ignored by an older shell:
 
 * `reload {id, label, title?, dot?}`: what Reload is on this page (the Browser's Look again); the band draws it in Reload's place and a press sends `toolbar.item {id}`.
+* A `menu` row's `check?` (true): the row is on, and the shell draws a tick by it.
 * `changes {id, label, count, open?}`: what changed since the person last looked (Look again's chip); `count` 1 to 9999.
 
 Neither `id` may be one of the band's own presses (`back`, `forward`, `reload`, `stop`). Nothing is stored on the host except the person's choices (`toolbar.items.<appId>`, `toolbar.multipane`).
