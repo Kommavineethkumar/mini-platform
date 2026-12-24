@@ -2141,7 +2141,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
       <SavingFiles onDownloads={() => runCommand("browser.downloads")} />
 
       {/* A job given to Mini in the address field: what it is doing, then the answer and the pages it came from. */}
-      {!onlyElement && <JobStrip onOpen={openAnswerPage} onShowTab={(id) => void activate(id).catch(toastErr)} onAll={() => void openInternal("answers").catch(toastErr)} />}
+      {!onlyElement && <JobStrip onOpen={openAnswerPage} onShowTab={(id) => void activate(id).catch(toastErr)} onAll={() => void openInternal("answers").catch(toastErr)} onAway={focusAddress} />}
 
       {mode.value === "iframe" && web && !standalone && !offscreenTab && !previewNoteDismissed && !visibleNote && !tabsNoteOffer.value && (() => {
         const alt = engineList.value.find((e) => e.available && !e.builtIn);
