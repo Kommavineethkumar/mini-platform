@@ -18,6 +18,7 @@ import { FaceTile } from "./AppFace";
 import { useEnterSend } from "./useEnterSend";
 import { useFolds } from "./motion";
 import { useReplace } from "./useReplace";
+import { StarterPicture } from "./StarterPictures";
 import { KeysDialog, START_KEYS } from "./WorkingSheets";
 
 /** Whether the person has worked on this draft, so Start offers "Continue <name>": a saved project, or a blueprint they changed. */
@@ -169,7 +170,7 @@ export function StartScreen(p: StartScreenProps) {
       <div class="bd-start-col">
         <div class="bd-start-intro">
           <h1 id="bd-start-h" class="bd-start-h">What do you want to make?</h1>
-          <p class="bd-start-sub muted">Describe the tool you need. Builder makes an app you can try, then you change it by chatting.</p>
+          <p class="bd-start-sub muted">Say it in a sentence. You get an app you can try straight away.</p>
         </div>
         {p.problem && (
           <Banner tone="warn" role="status" title={p.problem}
@@ -218,9 +219,11 @@ export function StartScreen(p: StartScreenProps) {
           <ul class="bd-start-cards">
             {WORK_STARTERS.map((ex) => (
               <li key={ex.label}>
-                <button type="button" class="bd-start-card" title={ex.text} onClick={() => fill(ex.text)}>
-                  <span class="bd-start-card-name"><Icon name={ex.icon} size={14} />{ex.label}</span>
-                  <span class="bd-start-card-gives muted small">{ex.gives}</span>
+                <button type="button" class="bd-start-card" data-picture={ex.picture} title={ex.text} onClick={() => fill(ex.text)}
+                  aria-labelledby={`bd-start-${ex.picture}`} aria-describedby={`bd-start-${ex.picture}-gives`}>
+                  <StarterPicture name={ex.picture} />
+                  <span class="bd-start-card-name"><span class="bd-start-card-icon"><Icon name={ex.icon} size={12} /></span><span id={`bd-start-${ex.picture}`}>{ex.label}</span></span>
+                  <span id={`bd-start-${ex.picture}-gives`} class="bd-start-card-gives muted small">{ex.gives}</span>
                 </button>
               </li>
             ))}

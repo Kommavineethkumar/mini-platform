@@ -2,6 +2,9 @@
 // row is not finished instead of dropping it. Pure; the editor is ui/LinksEditor.tsx.
 import type { QuickLink } from "./builtins";
 
+/** The pages of Mini itself that a link may open, by the words a person sees. */
+export const CORE_PAGES = [["library", "Library"], ["requests", "Requests"], ["activity", "Activity"], ["map", "Map"], ["settings", "Settings"], ["vault", "Vault"]] as const;
+
 /** A web address as people type it ("example.com", "localhost:3000/x") made whole; null for anything that is not one. */
 export function webAddress(text: string): string | null {
   const t = text.trim();

@@ -12,7 +12,7 @@ import type { FanoutChild, Mode, Run, Source, Step } from "../core/types";
 import { AskCard, RequestCard, RiskPill } from "./AskCard";
 import { SurfaceCard } from "./SurfaceCard";
 import { pieceState, starterLive, type StartedState } from "./bots/startedWork";
-import { dur, kTokens, openInEditor, openModelSettings, openRun, openView } from "./common";
+import { dur, kTokens, openModelSettings, openRun, openView } from "./common";
 import { plainFailure } from "../core/failureWords";
 import { mcpFailureWords } from "../core/mcpStepWords";
 import type { Controller } from "./controller";
@@ -29,6 +29,8 @@ import { AGENT_STATE_WORD, agentName, agentStateWord, failReason, fanoutChildId,
 import { AgentTime, AgentViewContext, familyRootId } from "./agents/view";
 import { answeredLine, childAskLine, childRequests, heldStep, isApprovedLine, shownRunStatus, stepHeldOnPerson, withoutHeldStep, type ChildRequest } from "./childRequests";
 import { DiffView } from "./DiffView";
+import { FailedPlaces, commandFailed } from "./FailedPlaces";
+import { openFileAt } from "./openPlace";
 import { NumbersMasked, childMasked, linesMasked, shownMasked, stepTitleMasked, titleMasked, valueMasked } from "./numbersShown";
 import { justSent, useActedSettle } from "./motion";
 import { HaltedCard } from "./HaltedCard";
@@ -243,6 +245,7 @@ function TerminalView({ step, masked }: { step: Step; masked?: boolean }) {
         {(command || out) && <IconSwapButton icon="copy" activeIcon="check" label={out ? "Copy command and output" : "Copy command"} activeLabel="Copied" size={13} onClick={() => copyText(out ? [command && `$ ${command}`, out].filter(Boolean).join("\n") : `$ ${written}`)} />}
       </div>
       {out && <Clip text={out} lines={TERM_LINES} more="Show all" term />}
+      {commandFailed(step.status, code) && <FailedPlaces command={written} output={terminalOut(step)} masked={masked} />}
     </div>
   );
 }
@@ -312,7 +315,7 @@ function McpView({ step, masked }: { step: Step; masked?: boolean }) {
 // Round two hundred and twenty-four: a step's diff in the thread once it ran is shown as the request card shows it, with a
 // card or routing number masked (`maskNumbers`); Open in Editor still opens the real path.
 function EditView({ step, c, masked }: { step: Step; c?: Controller; masked?: boolean }) {
-  const open = c ? (path: string, line?: number) => { openInEditor(c, path, line); } : undefined;
+  const open = c ? (path: string, line?: number) => { openFileAt(c, path, line); } : undefined;
   if (step.diff) return <DiffView diff={step.diff} onOpenInEditor={open} maskNumbers />;
   const i = rec(step.input);
   const content = firstStr(i, "content", "text", "body", "markdown");

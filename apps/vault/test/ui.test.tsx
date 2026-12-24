@@ -196,6 +196,8 @@ it("requires inline delete confirmation and removes the item after confirmation"
   expect(mock.remove).not.toHaveBeenCalled();
   await act(async () => button("Delete")!.click());
   await act(async () => button("Confirm delete")!.click()); await flush();
+  expect(mock.remove).not.toHaveBeenCalled();
+  await act(async () => press("Delete now")); await flush();
   expect(mock.remove).toHaveBeenCalledWith("v1");
   expect(host.textContent).toContain("Your vault is ready for its first item");
 });
@@ -217,13 +219,89 @@ it("retires a canceled delete, requests one confirmed deletion, and keeps a late
   expect(mock.remove).not.toHaveBeenCalled();
   await act(() => press("Delete"));
   await act(() => { const confirm = button("Confirm delete") as HTMLButtonElement; confirm.click(); confirm.click(); });
+  await act(() => press("Delete now"));
   expect(mock.remove.mock.calls).toEqual([["v1"]]);
-  await act(() => select(1));
+  await act(() => select(0));
   await act(() => press("Delete"));
   await act(() => finish()); await flush();
   expect(host.querySelector(".detail h3")?.textContent).toBe("Second fixture note");
   expect(button("Confirm delete")).toBeDefined();
   expect(host.querySelectorAll(".item")).toHaveLength(1);
+});
+
+const confirmDelete = async (index = 0) => {
+  await act(async () => found("row", host.querySelectorAll<HTMLButtonElement>(".item")[index]).click());
+  await act(async () => press("Delete"));
+  await act(async () => press("Confirm delete")); await flush();
+};
+const heldLine = () => host.querySelector(".held-delete")?.textContent ?? "";
+const names = () => [...host.querySelectorAll(".item strong")].map(el => el.textContent);
+const three = () => ["Bank", "Mail", "Shop"].map((name, i) => ({ id: `v${i + 1}`, name, kind: "login", site: "example.com", hasTotp: false }));
+
+it("keeps a deleted item when Undo is pressed: Mini is never asked to delete it, and it is open again", async () => {
+  vi.useFakeTimers();
+  mock.items = three();
+  await act(async () => render(<App />, host)); await flush();
+  await confirmDelete(1);
+  expect(names()).toEqual(["Bank", "Shop"]);
+  expect(heldLine()).toContain("Mail is about to be deleted");
+  await act(async () => { await vi.advanceTimersByTimeAsync(9_000); });
+  await act(async () => press("Undo"));
+  await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+  expect(mock.remove).not.toHaveBeenCalled();
+  expect(names()).toEqual(["Bank", "Mail", "Shop"]);
+  expect(host.querySelector(".detail h3")?.textContent).toBe("Mail");
+  expect(heldLine()).toBe("");
+});
+
+it("deletes it after ten seconds, not while the pointer is on Undo, and a second delete does not wait for the first", async () => {
+  vi.useFakeTimers();
+  mock.items = three();
+  await act(async () => render(<App />, host)); await flush();
+  await confirmDelete(0);
+  await act(async () => { found("line", host.querySelector(".held-delete")).dispatchEvent(new Event("focusin", { bubbles: true })); await vi.advanceTimersByTimeAsync(30_000); });
+  expect(mock.remove).not.toHaveBeenCalled();
+  await act(async () => { found("line", host.querySelector(".held-delete")).dispatchEvent(new Event("focusout", { bubbles: true })); await vi.advanceTimersByTimeAsync(9_900); });
+  expect(mock.remove).not.toHaveBeenCalled();
+  await confirmDelete(0);
+  expect(mock.remove.mock.calls).toEqual([["v1"]]);
+  expect(heldLine()).toContain("Mail");
+  await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+  expect(mock.remove.mock.calls).toEqual([["v1"], ["v2"]]);
+  expect(names()).toEqual(["Shop"]);
+});
+
+it("keeps an item with Ctrl+Z, but leaves Ctrl+Z to the text while a person types", async () => {
+  mock.items = three();
+  await act(async () => render(<App />, host)); await flush();
+  await confirmDelete(0);
+  const z = (target: Element) => act(async () => { target.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true })); });
+  await z(found("search", host.querySelector('input[type="search"]')));
+  expect(names()).toEqual(["Mail", "Shop"]);
+  await z(document.body);
+  expect(names()).toEqual(["Bank", "Mail", "Shop"]);
+});
+
+it("deletes at once when Vault is left, so nothing a person deleted stays because they looked away", async () => {
+  mock.items = three();
+  await act(async () => render(<App />, host)); await flush();
+  await confirmDelete(0);
+  await act(async () => mock.handlers.visibility?.(false)); await flush();
+  expect(mock.remove.mock.calls).toEqual([["v1"]]);
+  // The list is read again on the way back, and an answer from before the delete does not show it again.
+  await act(async () => mock.handlers.visibility?.(true)); await flush();
+  expect(names()).toEqual(["Mail", "Shop"]);
+});
+
+it("brings an item back and says so when Mini could not delete it", async () => {
+  mock.items = three();
+  mock.remove.mockRejectedValueOnce(new Error("vault locked: internal"));
+  await act(async () => render(<App />, host)); await flush();
+  await confirmDelete(0);
+  await act(async () => press("Delete now")); await flush();
+  expect(names()).toEqual(["Bank", "Mail", "Shop"]);
+  expect(host.querySelector(".mini-banner")?.textContent).toContain("Bank is still in your vault.");
+  expect(host.textContent).not.toContain("internal");
 });
 
 it("shows locked-vault status without item creation and offers Refresh in the banner", async () => {
@@ -271,9 +349,33 @@ it("leaves look-alikes out, or adds capitals and a number, when asked", async ()
   await act(async () => clickOn('[aria-label="Reveal generated secret"]'));
   expect(shown()).toMatch(/^[^lI1Oo0]{20}$/);
   await act(async () => press("Passphrase"));
+  expect(host.querySelector(".gen-worth")?.textContent).toContain("as hard to guess as 10 random characters");
+  expect(host.querySelector(".strength")?.textContent).toContain("Strong");
   await act(async () => option("Add capitals and a number").click());
   await act(async () => clickOn('[aria-label="Reveal generated secret"]'));
   expect(shown()).toMatch(/^([A-Z][a-z]+-){6}\d$/);
+});
+
+it("suggests a new password for the next login, never the one a saved login has", async () => {
+  await act(async () => render(<App />, host)); await flush();
+  const save = async (name: string) => {
+    await act(async () => press("New item"));
+    await fill("Name", name); await fill("Site", "https://example.com");
+    await act(async () => press("Suggest password"));
+    await act(async () => press("Save item")); await flush();
+  };
+  // A save that was refused keeps the password on offer: the form still holds it.
+  mock.create.mockRejectedValueOnce(new Error("no"));
+  await save("Bank");
+  const refused = input("Password").value;
+  await act(async () => press("Suggest password"));
+  expect(input("Password").value).toBe(refused);
+  await act(async () => press("Save item")); await flush();
+  await save("Mail");
+  const [, first, second] = mock.create.mock.calls.map(([item]) => item.password as string);
+  expect(first).toHaveLength(20);
+  expect(second).toHaveLength(20);
+  expect(second).not.toBe(first);
 });
 
 it("masks the generated secret again after 15 seconds", async () => {

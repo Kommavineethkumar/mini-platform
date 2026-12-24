@@ -90,6 +90,8 @@ import { labOn } from "./labs";
 import { type ListedAction, renderInput } from "./practice";
 import { RETRY_WAITS, RUN_LIMIT_MS, failNote, failRule, missingNotes, refused, roomFor, worthRetry } from "./stepFail";
 import { nextRunOf } from "./skip";
+import { RUN_UNDO, lettingGo, withHints, withoutHint } from "./runHints";
+import { ONLY_YOU, checkUndoCaller, undoRun, undoTarget } from "./runUndo";
 import { type RunningMark, DRAFT_ROW, isLive, recipeEntries } from "./sidebar";
 import { NOTE_TURN_ON, checkNoteCaller, keptList, noteIdOf, noteRecipeId, noteRoutineOf, noteScheduleView, recipeFromNote, runKeyOf, scheduleOfNote } from "./noteRuns";
 import { definitionDigest } from "@mini/sdk/runs";
@@ -802,7 +804,7 @@ async function execute(ctx: WorkerCtx, recipe: Recipe, values: Record<string, st
   try { await kv.set(ctx, KEY.running + mark.runId, mark); marked = true; } catch (e) { ctx.log("running mark not kept", errText(e)); }
   if (marked) await publishSidebar(ctx);
   try {
-    return await runSteps(ctx, recipe, values, o);
+    return await withHints(await runSteps(ctx, recipe, values, o), () => hostActions(ctx));
   } finally {
     if (marked) await kv.del(ctx, KEY.running + mark.runId).catch((e: unknown) => ctx.log("running mark not removed", errText(e)));
   }
@@ -862,6 +864,11 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
     }
     if (!allowed(recipe.actions, step.action) || (o.allow.length && !allowed(o.allow, step.action))) {
       steps.push({ ...base, status: "skipped", error: "it is not on this routine's list of allowed actions", ms: 0 });
+      done.push({ error: "skipped" });
+      continue;
+    }
+    if (step.action === RUN_UNDO) {
+      steps.push({ ...base, status: "skipped", error: ONLY_YOU, ms: 0 }); // the person's own press, never a step (runUndo.ts)
       done.push({ error: "skipped" });
       continue;
     }
@@ -964,9 +971,9 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
 /** Keep a run record: last MAX_HISTORY per key. Step outputs are trimmed so kv stays small. */
 async function remember(ctx: WorkerCtx, key: string, rec: RunRecord) {
   const { handoff: _h, ...plain } = rec as RunOutput;
-  const slim: RunRecord = { ...plain, steps: rec.steps.map((s) => (s.output === undefined ? s : { ...s, output: slimOutput(s.output) })) };
+  const slim: RunRecord = { ...plain, steps: rec.steps.map((s) => (s.output === undefined ? s : { ...s, output: slimOutput(withoutHint(s.output)) })) };
   const list = (await kv.get<RunRecord[]>(ctx, key)) ?? [];
-  await kv.set(ctx, key, [slim, ...list].slice(0, MAX_HISTORY));
+  await kv.set(ctx, key, lettingGo([slim, ...list].slice(0, MAX_HISTORY), Date.now()));
 }
 
 async function notify(ctx: WorkerCtx, how: Routine["notify"], rec: RunRecord, label: string) {
@@ -976,7 +983,9 @@ async function notify(ctx: WorkerCtx, how: Routine["notify"], rec: RunRecord, la
   const finished = ok || (rec.status === "partial" && !runFailed(rec) && rec.steps.some((s) => s.passedOver));
   const text = finished ? `${label}: ${rec.summary}` : `${label} did not finish: ${rec.summary}`;
   try {
-    await ctx.cap("notify", "toast", { text: text.slice(0, 300) });
+    // Its button opens the routine's history at this run ("What this run did", ui/RunDid.tsx).
+    const see = rec.routineId && rec.status !== "skipped" ? { action: "See the run", view: { viewId: "main", params: { tab: "routines", routineId: rec.routineId, runId: rec.id } } } : {};
+    await ctx.cap("notify", "toast", { text: text.slice(0, 300), ...see });
     if (how === "island") await ctx.cap("notify", "island", { state: ok ? "done" : "needs", text: label.slice(0, 80) });
   } catch {
     // a missing notify grant must not fail the run
@@ -1099,6 +1108,19 @@ export default defineWorker<RecipesActions>({
     }
   },
 
+  /** Take back what a run changed, step by step, newest first (runUndo.ts): only for the person, only what the run's own steps said how to undo. */
+  async "recipes.run.undo.v1"(input, ctx) {
+    checkUndoCaller(ctx.actor, ctx.task);
+    const { routineId } = undoTarget(input);
+    // A note routine's run is kept under its note too, so it is marked in both places.
+    const note = routineId ? (await kv.get<Routine>(ctx, KEY.routine + routineId))?.note : undefined;
+    return undoRun(input, ctx, {
+      keys: [routineId ? KEY.history + routineId : KEY.recent, ...(note ? [KEY.noteRuns + note.noteId] : [])],
+      get: (key) => kv.get(ctx, key), set: (key, value) => kv.set(ctx, key, value), del: (key) => kv.del(ctx, key),
+      actions: () => hostActions(ctx),
+    });
+  },
+
   /**
    * A recipe note's text, run as the recipe it defines (noteRuns.ts): the same steps, mode, asks-first steps and agent
    * part as a recipe kept here, and only for the person (from Notes' view or this app's own), never for an agent run. Its
@@ -1113,7 +1135,7 @@ export default defineWorker<RecipesActions>({
     const confirmed = Array.isArray(input?.confirmed) ? new Set(input.confirmed.filter((n): n is number => Number.isInteger(n))) : undefined;
     if (runKey) await kv.set(ctx, KEY.noteRunning + runKey, Date.now()).catch(() => undefined);
     try {
-      const out = await runSteps(ctx, recipe, values, { headless: input?.headless === true, tz: (await tzFor(ctx, input?.tzOffsetMinutes)).tz, allow: [], via: "manual", ...(confirmed ? { confirmed } : {}), ...(runKey ? { stopKey: runKey } : {}) });
+      const out = await withHints(await runSteps(ctx, recipe, values, { headless: input?.headless === true, tz: (await tzFor(ctx, input?.tzOffsetMinutes)).tz, allow: [], via: "manual", ...(confirmed ? { confirmed } : {}), ...(runKey ? { stopKey: runKey } : {}) }), () => hostActions(ctx));
       await remember(ctx, KEY.noteRuns + noteId, out);
       return out;
     } finally {
