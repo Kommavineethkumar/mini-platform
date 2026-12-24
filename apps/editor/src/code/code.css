@@ -117,10 +117,16 @@
 .ed.compact .ed-code-state :is(.ed-code-name, .num) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .ed.compact .status:has(.ed-code-state) .sb:is(.lines, .pick) { display: none; }
 /* The changes are marked in the margin too, and More has the way to them; a run's end is worth more here than the caret's place. */
+/* With the last run in Terminal in it too, the bar is full before the pane is narrow: what the file says for itself gives way. */
+@media (max-width: 1200px) { .ed .status:has(.ed-code-state):has(.ed-lastrun) .sb:is(.lines, .pick, .lang) { display: none; } }
+@media (max-width: 560px) { .ed .status:has(.ed-code-state):has(.ed-lastrun) > :is(.sb.num, .ed-names-back) { display: none; } }
 @media (max-width: 560px) { .ed .status:has(.ed-code-state):has(.ed-problems-count) .ed-changes-count { display: none; } }
 @media (max-width: 400px) {
   .ed .status:has(.ed-code-state) { gap: var(--sp-2); }
   .ed .status:has(.ed-code-state):has(.ed-run[data-phase]) > .sb.num { display: none; }
+  .ed .status:has(.ed-code-state):has(.ed-lastrun) :is(.sb.saved, .ed-lastrun-next > svg) { display: none; }
+  .ed .status:has(.ed-code-state):has(.ed-lastrun) .ed-branch-n { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .ed .status:has(.ed-code-state):has(.ed-lastrun):has(.ed-run[data-phase]) > .ed-problems-count { display: none; }
 }
 
 @media (forced-colors: active) { .ed .cm-problem-warning, .ed .cm-problem.cm-problem-hint { text-decoration-color: CanvasText; } .ed .cm-unused { opacity: 1; color: GrayText; } .ed .cm-tooltip-autocomplete ul li[aria-selected] { outline: 2px solid Highlight; outline-offset: -2px; } }
