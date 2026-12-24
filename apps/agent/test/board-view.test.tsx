@@ -8,7 +8,7 @@ import { APPLY_ACTION, READ_ACTION, boardInboxKey } from "../src/core/liveboard"
 import type { LiveBoardState } from "../src/core/liveboard/types";
 import type { Run } from "../src/core/types";
 import { BoardStrip, stripRun } from "../src/ui/BoardStrip";
-import { CONTINUE_TEXT, BOARD_NOTE, boardControls, boardLabOn, boardLine, boardMode, boardName, boardNotes, boardPane, boardPhase, boardPicks, boardWhy, hasChoice, pickKey, stripShows } from "../src/ui/boardModel";
+import { CONTINUE_TEXT, BOARD_NOTE, boardControls, boardLabOn, boardLine, boardMode, boardName, boardNotes, boardPane, boardPhase, boardPicks, boardWhy, hasChoice, pickKey } from "../src/ui/boardModel";
 import { Controller } from "../src/ui/controller";
 
 const LINK = "mini://open?app=dev.mini.canvas&view=main&go=f1&ws=test";
@@ -22,17 +22,16 @@ describe("Live board: the switch and the setting", () => {
     expect(boardLabOn(undefined)).toBe(false);
     expect(boardLabOn({ labsLiveBoard: "true" })).toBe(false);
     expect(boardLabOn({ labsLiveBoard: true })).toBe(true);
-    expect(boardMode({})).toBe("auto");
+    expect(boardMode({})).toBe("ask");
+    expect(boardMode({ liveBoard: "auto" })).toBe("auto");
     expect(boardMode({ liveBoard: "ask" })).toBe("ask");
   });
 });
 
 describe("Live board: what the strip says", () => {
-  it("has nothing to say about a run without a board, but still shows for a running one", () => {
+  it("has nothing to say about a run without a board", () => {
     expect(boardPhase(run())).toBe("none");
     expect(boardLine(run())).toBe("");
-    expect(stripShows(run())).toBe(true);
-    expect(stripShows(run(undefined, { status: "done" }))).toBe(false);
   });
 
   it("names the board and why it started", () => {
@@ -72,10 +71,10 @@ describe("Live board: what the strip says", () => {
   });
 
   it("offers each control only when it can act", () => {
-    expect(boardControls(run())).toEqual({ open: false, draw: true, close: false, continueFrom: false });
-    expect(boardControls(run(board({ frame: "f1", link: LINK })))).toEqual({ open: true, draw: false, close: true, continueFrom: false });
-    expect(boardControls(run(board({ on: false, closed: true, frame: "f1", link: LINK })))).toEqual({ open: true, draw: true, close: false, continueFrom: false });
-    expect(boardControls(run(board({ frame: "f1", link: LINK }), { status: "done" }))).toEqual({ open: true, draw: false, close: false, continueFrom: true });
+    expect(boardControls(run())).toEqual({ open: false, continueFrom: false });
+    expect(boardControls(run(board({ frame: "f1", link: LINK })))).toEqual({ open: true, continueFrom: false });
+    expect(boardControls(run(board({ on: false, closed: true, frame: "f1", link: LINK })))).toEqual({ open: true, continueFrom: false });
+    expect(boardControls(run(board({ frame: "f1", link: LINK }), { status: "done" }))).toEqual({ open: true, continueFrom: true });
     expect(boardControls(run(undefined, { status: "done" })).continueFrom).toBe(false);
     const unavailable = board({ lastApply: { at: 1, applied: false, reason: "unavailable" } });
     const ended = run(unavailable, { status: "done" });
@@ -201,6 +200,9 @@ const button = (el: HTMLElement, text: string): HTMLButtonElement => {
   if (!b) throw new Error(`No "${text}" button in: ${el.textContent}`);
   return b;
 };
+const pick = (el: HTMLElement, name: "Chat" | "Canvas") => button(el, name);
+/** Which side the Chat | Canvas switch is on. */
+const side = (el: HTMLElement) => ["Chat", "Canvas"].find((n) => { const b = findButton(el, n); return (b?.getAttribute("aria-pressed") ?? b?.getAttribute("aria-checked") ?? b?.getAttribute("aria-selected")) === "true"; });
 const lastRun = (c: Controller): Run => {
   const r = stripRun(c.state);
   if (!r) throw new Error("The strip has no run to show.");
@@ -218,23 +220,57 @@ describe("Live board: the Agent's view", () => {
     expect((await show(c)).innerHTML).toBe("");
   });
 
-  it("under Only when I ask, the composer offers Draw this on a board and passes it to the run", async () => {
-    const { c, calls, hold } = await boot({ labsLiveBoard: true, liveBoard: "ask" });
-    const el = await show(c);
-    const toggle = button(el, "Draw this on a board");
-    expect(toggle.getAttribute("aria-pressed")).toBe("false");
-    await act(async () => { toggle.click(); });
-    expect(c.state.boardChoice).toEqual({ draw: true });
-    expect(button(await show(c), "Draw this on a board").getAttribute("aria-pressed")).toBe("true");
+  it("a chat stays a chat until the person switches it to Canvas, and then stays on Canvas", async () => {
+    const { c, calls, data, views, hold } = await boot({ labsLiveBoard: true });
+    expect(side(await show(c))).toBe("Chat");
+    await c.send("What is the capital of Peru?");
+    await c.session.idle();
+    expect(calls.filter((x) => x.action.startsWith("canvas."))).toEqual([]);
+    expect(views).toEqual([]);
 
+    await act(async () => { pick(await show(c), "Canvas").click(); });
+    expect(side(await show(c))).toBe("Canvas");
     const release = hold();
     await c.send("Plan the launch");
-    await until(() => calls.some((x) => x.action === APPLY_ACTION));
-    expect(c.state.boardChoice).toBeUndefined();
     await until(() => !!stripRun(c.state)?.liveBoard?.frame);
+    expect(c.state.boardChoice).toBeUndefined();
     expect(stripRun(c.state)?.liveBoard).toMatchObject({ on: true, startedBy: "person", frame: "f1", link: LINK });
+    expect(side(await show(c))).toBe("Canvas");
+    expect(data.get(`liveboard:has:${lastRun(c).conversationId}`)).toBe(1); // so that deleting the chat deletes its board
     release();
     await c.session.idle();
+
+    // A short follow-up stays on Canvas without a new, empty drawing of its own.
+    const drawn = calls.filter((x) => x.action === APPLY_ACTION).length;
+    await c.send("Thanks");
+    await c.session.idle();
+    expect(calls.filter((x) => x.action === APPLY_ACTION)).toHaveLength(drawn);
+    expect(side(await show(c))).toBe("Canvas");
+    expect(lastRun(c).canvas).toBe(true);
+
+    await act(async () => { pick(await show(c), "Chat").click(); });
+    await c.send("And the weather there?");
+    await c.session.idle();
+    expect(lastRun(c).canvas).toBe(false);
+    expect(side(await show(c))).toBe("Chat");
+  });
+
+  it("Chat keeps a task off the board even when the setting draws every task", async () => {
+    const { c, calls } = await boot({ labsLiveBoard: true, liveBoard: "always" });
+    expect(side(await show(c))).toBe("Canvas");
+    await act(async () => { pick(await show(c), "Chat").click(); });
+    await c.send("Plan the launch");
+    await c.session.idle();
+    expect(calls.filter((x) => x.action.startsWith("canvas."))).toEqual([]);
+  });
+
+  it("offers Canvas once a task has several steps, and only says so", async () => {
+    const { c, views } = await boot({ labsLiveBoard: true });
+    const r = run(undefined, { conversationId: "x", todo: ["a", "b", "c"].map((id) => ({ id, text: id, status: "pending" })) as never });
+    c.state.runs[r.id] = r;
+    (c.state as { session: unknown }).session = { ...c.state.session, running: true, runId: r.id };
+    expect((await show(c)).textContent).toContain("This task has 3 steps. Canvas can show them.");
+    expect(views).toEqual([]);
   });
 
   it("without the toggle, an Only-when-I-ask run draws nothing", async () => {
@@ -287,15 +323,15 @@ describe("Live board: the Agent's view", () => {
     }
   });
 
-  it("Close board and Draw this on a board ask the running task, at its next step", async () => {
+  it("the switch asks the running task to stop drawing or to draw, at its next step", async () => {
     const { c, data, hold } = await boot({ labsLiveBoard: true, liveBoard: "always" });
     const release = hold();
     await c.send("Plan the launch");
     await until(() => !!stripRun(c.state)?.liveBoard?.frame);
     const id = lastRun(c).id;
     const el = await show(c);
-    expect(findButton(el, "Draw this on a board")).toBeUndefined();
-    await act(async () => { button(el, "Close board").click(); });
+    expect(side(el)).toBe("Canvas");
+    await act(async () => { pick(el, "Chat").click(); });
     await until(() => !!(data.get(boardInboxKey(id)) as { request?: unknown } | undefined)?.request);
     expect((data.get(boardInboxKey(id)) as { request: { cmd: string } }).request).toMatchObject({ cmd: "close" });
     expect(await c.askBoard(id, "draw")).toBe(true);
@@ -306,15 +342,15 @@ describe("Live board: the Agent's view", () => {
     expect(await c.askBoard(id, "close")).toBe(false);
   });
 
-  it("a running task without a board offers Draw this on a board", async () => {
+  it("a running task without a board can be switched to Canvas", async () => {
     const { c, data, hold } = await boot({ labsLiveBoard: true, liveBoard: "ask" });
     const release = hold();
     await c.send("Plan the launch");
     await until(() => !!stripRun(c.state) && c.state.session.running);
     const id = lastRun(c).id;
     const el = await show(c);
-    expect(el.textContent).toContain("This task is not on a board.");
-    await act(async () => { button(el, "Draw this on a board").click(); });
+    expect(side(el)).toBe("Chat");
+    await act(async () => { pick(el, "Canvas").click(); });
     await until(() => !!(data.get(boardInboxKey(id)) as { request?: unknown } | undefined)?.request);
     expect((data.get(boardInboxKey(id)) as { request: { cmd: string } }).request).toMatchObject({ cmd: "draw" });
     release();
@@ -358,7 +394,6 @@ describe("Live board: the Agent's view", () => {
     expect(views).toEqual([]);
     expect(el.textContent).toContain("The board may be out of date.");
     expect(el.textContent).not.toMatch(/tries again|carries on|pane is closed|not installed/);
-    expect(findButton(el, "Draw this on a board")).toBeUndefined();
     await act(async () => { button(el, "Open board").click(); });
     expect(views).toEqual([{ app: "dev.mini.canvas", view: "main", slot: "pane", params: { go: "f1", ws: "test" } }]);
     expect(calls).toHaveLength(before);
@@ -392,6 +427,6 @@ describe("Live board: the Agent's view", () => {
     expect(el.querySelector(".bd-strip")?.className).toContain("paused");
     expect(el.textContent).toContain("Paused on the board: a step is held until an edit made there is answered.");
     expect(el.textContent).toContain("An edit on the board is waiting for your answer.");
-    expect(findButton(el, "Close board")).toBeDefined();
+    expect(side(el)).toBe("Canvas");
   });
 });

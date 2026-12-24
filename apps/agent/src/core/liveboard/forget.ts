@@ -5,6 +5,8 @@ import { FORGET_ACTION, chatTarget } from "./types";
 
 /** Deleted chats whose board Canvas has not confirmed gone. */
 export const FORGET_KEY = "liveboard:forget";
+/** Set when a chat's own board is first drawn: only such a chat has anything for Canvas to forget. */
+export const boardKey = (id: string): string => `liveboard:has:${id}`;
 const KEEP = 200;
 const WAIT_MS = 4000;
 
@@ -34,7 +36,9 @@ export function boardForgetter(kv: KvStore, call: AskCanvas): (id: string) => Pr
   return async (id) => {
     const stored = await kv.get<unknown>(FORGET_KEY);
     const waiting = Array.isArray(stored) ? stored.filter((x): x is string => typeof x === "string" && x !== id) : [];
-    const left = [...waiting, id];
+    const has = (await kv.get<unknown>(boardKey(id))) !== undefined;
+    if (has) await kv.delete?.(boardKey(id));
+    const left = has ? [...waiting, id] : [...waiting];
     // The newest first; the first one Canvas cannot take ends the round.
     while (left.length && (await ask(call, left[left.length - 1] as string)) === "done") left.pop();
     if (left.length !== waiting.length || left.some((x, i) => x !== waiting[i])) await kv.set(FORGET_KEY, left.slice(-KEEP));

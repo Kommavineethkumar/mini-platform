@@ -69,7 +69,7 @@ import { readSettings, type FollowUpChoice } from "../core/settings";
 import { liveBoardOptions, requestBoard } from "../core/liveboard";
 import { boardForgetter } from "../core/liveboard/forget";
 import { boardStatus } from "../core/liveboard/view";
-import { boardPane, CANVAS_APP, CONTINUE_TEXT, hasChoice, runLive, type BoardChoice } from "./boardModel";
+import { boardPane, boardSend, CANVAS_APP, CONTINUE_TEXT, hasChoice, runLive, stripRun, type BoardChoice } from "./boardModel";
 import { nightCrewOn } from "../core/nightcrew";
 import { asSkills, parseSlash, skillAttachment, skillContext, usable as usableSkills } from "../core/skills";
 import { matchesRunSkillRead } from "../core/skillUse";
@@ -4115,7 +4115,7 @@ export class Controller {
     // An `@bot` chip hands this message to that bot (with its instructions and limits).
     const target = attachments.find((a) => a.kind === "bot" && a.refId && a.refId !== convId)?.refId;
     // Labs (Live board): what the person chose for this run (draw it, which board, the task it continues from).
-    const board = this.boardOptions(opts.board ?? this.state.boardChoice);
+    const board = opts.board ? this.boardOptions(opts.board) : this.boardOptions(this.state.boardChoice, stripRun(this.state));
     // `fromDraft` is set only by the composer for its own box, and every other way of sending (templates, retries, recipes,
     // hand-offs from other views) sends `literal` or without it, so a message that is `fromDraft` and not `literal` is what the
     // person typed, sent unchanged: it may count toward a skill offer (`RunOptions.typed`). Not in a bot's chat: its runs
@@ -6557,24 +6557,33 @@ export class Controller {
   // ---- Labs: Live board (core/liveboard/, ui/boardModel.ts, ui/BoardStrip.tsx) ----
 
   /** The run options for a person's board choice, or none: the lab is off, or nothing was chosen (the setting decides). */
-  private boardOptions(choice: BoardChoice | undefined) {
-    if (!hasChoice(choice)) return undefined;
-    return liveBoardOptions(readSettings(this.mini.settings), {
-      ...(choice.draw ? { draw: true } : {}),
-      ...(choice.board ? { board: choice.board } : {}),
-      ...(choice.continueFrom ? { continueFrom: choice.continueFrom } : {}),
+  private boardOptions(choice: BoardChoice | undefined, run?: Run) {
+    const cfg = readSettings(this.mini.settings), { mode, ...how } = boardSend(run, choice, cfg.liveBoard);
+    if (!hasChoice(choice) && how.canvas === undefined) return undefined;
+    return liveBoardOptions({ ...cfg, liveBoard: mode }, {
+      ...how,
+      ...(choice?.board ? { board: choice.board } : {}),
+      ...(choice?.continueFrom ? { continueFrom: choice.continueFrom } : {}),
     });
   }
 
-  /** The composer's "Draw this on a board" and the board picker: kept for the next message, then cleared. */
+  /** The Chat | Canvas switch. A running task is told at its next step; otherwise the next message is sent that way. */
+  async setCanvas(on: boolean): Promise<void> {
+    const run = stripRun(this.state);
+    this.setBoardChoice({ draw: on });
+    if (run && runLive(run)) await this.askBoard(run.id, on ? "draw" : "close");
+    else if (on && run) this.openBoard(run.id);
+  }
+
+  /** The switch and the board picker: kept for the next message, then cleared. */
   setBoardChoice(patch: BoardChoice) {
     const next: BoardChoice = { ...this.state.boardChoice, ...patch };
-    if (!next.draw) delete next.draw;
+    if (next.draw === undefined) delete next.draw;
     if (!next.board?.ws) delete next.board;
     this.set({ boardChoice: hasChoice(next) ? next : undefined });
   }
 
-  /** "Draw this on a board" (`draw`) or "Close board" (`close`) for a task that is going: taken at its next step. */
+  /** Draw a task that is going (`draw`), or stop drawing it (`close`): taken at its next step. */
   async askBoard(runId: string, cmd: "draw" | "close"): Promise<boolean> {
     const run = this.state.runs[runId] ?? (await this.loadRun(runId));
     if (!run || !runLive(run)) { this.note(cmd === "draw" ? "That task has ended, so it cannot start a board." : "That task has ended; its board is no longer drawn."); return false; }

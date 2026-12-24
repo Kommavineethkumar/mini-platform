@@ -142,6 +142,8 @@ export interface LiveBoardState {
 /** `RunOptions.liveBoard`: present only with the Labs switch on. */
 export interface LiveBoardOptions {
   mode: BoardMode;
+  /** Which side the chat's Chat | Canvas switch is on, when the person chose: kept on the run, so the next message starts there. */
+  canvas?: boolean;
   /** The person asked for a board for this task ("Draw this on a board"). */
   draw?: boolean;
   board?: BoardTarget;

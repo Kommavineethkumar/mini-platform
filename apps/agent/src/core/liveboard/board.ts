@@ -6,6 +6,7 @@ import type { AgentPlatform, AskQuestion, KvStore, Mode, PlanArtifact, Run, RunC
 import { BOARD_DRAW_TOOL, BOARD_RESPOND_TOOL } from "../virtual-names";
 import { addNote, applyDraw, currentStep, newDoc, renderDoc, sourceSteps, syncDoc } from "./doc";
 import { boardChangesBlock, holdReason, isRiskyClass, openEdits, ownerEdits, respond, settle, takeEdits } from "./edits";
+import { boardKey } from "./forget";
 import { readInbox } from "./inbox";
 import { applyPicture } from "./picture";
 import { boardSpecs } from "./tools";
@@ -62,6 +63,7 @@ export class LiveBoard {
   /** A call that cannot be undone ran since edits were last taken: the step it belonged to. */
   private riskyRan: { step?: string; title: string } | undefined;
   private background: string | undefined;
+  private noted = false;
   private wordFixes = 0;
   private toldHow = false;
 
@@ -373,6 +375,8 @@ export class LiveBoard {
     if (!state.on && !state.closed) return;
     const sent = [...state.resolves], doc = renderDoc(state);
     const { p, run, mode, context, now, signal } = this.deps;
+    // Kept before the first drawing, so that deleting the chat knows there is a board to delete (forget.ts).
+    if (state.board?.session && !this.noted) try { await this.deps.kv.set(boardKey(run.conversationId), 1); this.noted = true; } catch { /* tried again at the next drawing */ }
     const { result, output } = await applyToCanvas({ p, runId: run.id, mode: mode(), now, ...(context ? { context } : {}), ...(signal ? { signal } : {}) }, { doc, ...(sent.length ? { resolve: sent } : {}), ...(state.board ? { board: boardOnWire(state.board) } : {}) });
     // An older, active drawing may still be in flight when finish queues the final one. A refusal stops the queue.
     if (doc.status === "complete" || result.reason === "denied") delete state.finalApplyPending;

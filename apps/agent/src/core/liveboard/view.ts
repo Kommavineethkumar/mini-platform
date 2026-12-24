@@ -6,13 +6,14 @@ import type { ApplyResult, BoardTarget, LiveBoardOptions, LiveBoardState } from 
 
 /**
  * `RunOptions.liveBoard` for a new run, from the settings: undefined with the Labs switch off (the run is then exactly as
- * it was before the feature). `draw`: the person pressed "Draw this on a board". `continueFrom`: "Continue from this board".
+ * it was before the feature). `draw`: the person switched the chat to Canvas. `canvas`: the side the switch is on. `continueFrom`: "Continue from this board".
  */
-export function liveBoardOptions(settings: Pick<AgentSettings, "labsLiveBoard" | "liveBoard">, o: { draw?: boolean; board?: BoardTarget; continueFrom?: string; owner?: string } = {}): LiveBoardOptions | undefined {
+export function liveBoardOptions(settings: Pick<AgentSettings, "labsLiveBoard" | "liveBoard">, o: { draw?: boolean; canvas?: boolean; board?: BoardTarget; continueFrom?: string; owner?: string } = {}): LiveBoardOptions | undefined {
   if (!settings.labsLiveBoard) return undefined;
   return {
     mode: settings.liveBoard,
     ...(o.draw ? { draw: true } : {}),
+    ...(o.canvas !== undefined ? { canvas: o.canvas } : {}),
     ...(o.board ? { board: o.board } : {}),
     ...(o.continueFrom ? { continueFrom: o.continueFrom } : {}),
     ...(o.owner ? { owner: o.owner } : {}),

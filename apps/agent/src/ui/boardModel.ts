@@ -3,10 +3,10 @@
 // which controls it shows, the boards the picker offers, and how a board's link becomes a pane to open. No UI here; the
 // strip and the picker are in BoardStrip.tsx. Spec: docs/superpowers/specs/2026-12-11-live-board-design.md (sections 2, 3, 8, 10.5).
 import { boardStatus, type BoardStatus } from "../core/liveboard/view";
-import type { BoardMode, BoardTarget } from "../core/liveboard/types";
+import { AUTO_MIN_STEPS, type BoardMode, type BoardTarget } from "../core/liveboard/types";
 import { readSettings } from "../core/settings";
 import type { Run } from "../core/types";
-import type { ProjectChoice } from "./uiState";
+import type { ProjectChoice, UiState } from "./uiState";
 
 /** The Canvas app and the view a board opens in (the same pair the board's own links name, apps/canvas/src/links.ts). */
 export const CANVAS_APP = "dev.mini.canvas";
@@ -19,7 +19,7 @@ export const boardMode = (settings: Record<string, unknown> | null | undefined):
 
 /** What the person chose for the next message's run. All absent: the setting decides. */
 export interface BoardChoice {
-  /** "Draw this on a board": start the board with the run, whatever the setting says. */
+  /** The Chat | Canvas switch, moved since the last message: true draws the next one, false keeps it off the board. */
   draw?: boolean;
   /** The workspace's or project's board to use (the picker). */
   board?: BoardTarget;
@@ -27,10 +27,43 @@ export interface BoardChoice {
   continueFrom?: string;
 }
 
-export const hasChoice = (c: BoardChoice | undefined): c is BoardChoice => !!c && (c.draw === true || !!c.board || !!c.continueFrom);
+export const hasChoice = (c: BoardChoice | undefined): c is BoardChoice => !!c && (c.draw !== undefined || !!c.board || !!c.continueFrom);
 
-/** A run that is still going (so "Draw this on a board" and "Close board" can still be taken at its next step). */
+/** A run that is still going (so the switch can still be taken at its next step). */
 export const runLive = (run: Pick<Run, "status"> | undefined): boolean => run?.status === "running" || run?.status === "waiting";
+
+/** The task the strip is about: the open chat's running one, else its last one (so a finished board can be continued). */
+export function stripRun(s: UiState): Run | undefined {
+  const live = s.session.running && s.session.runId ? s.runs[s.session.runId] : undefined;
+  if (live) return live.parentRunId ? undefined : live;
+  const last = s.conv?.lastRunId ? s.runs[s.conv.lastRunId] : undefined;
+  return last && !last.parentRunId ? last : undefined;
+}
+
+/** The side the person left the switch on: their last move, else what the chat's last run was sent with. */
+const chosen = (run: Pick<Run, "liveBoard" | "canvas"> | undefined, choice: BoardChoice | undefined): boolean | undefined =>
+  choice?.draw ?? (run?.liveBoard?.closed ? false : run?.canvas);
+
+/** Is this chat on Canvas? A chat starts as a plain chat, unless the setting draws every task. */
+export const canvasOn = (run: Pick<Run, "liveBoard" | "canvas"> | undefined, choice: BoardChoice | undefined, mode: BoardMode): boolean =>
+  chosen(run, choice) ?? (run?.liveBoard?.on === true || mode === "always");
+
+/**
+ * How the next message is sent. Switching to Canvas starts the drawing; after that a message is drawn when there is something
+ * to draw, so that a short "thanks" does not leave an empty frame. A chat the person keeps as a chat is never drawn.
+ */
+export function boardSend(run: Pick<Run, "liveBoard" | "canvas"> | undefined, choice: BoardChoice | undefined, mode: BoardMode): { mode: BoardMode; draw?: true; canvas?: boolean } {
+  const side = chosen(run, choice);
+  if (side === false) return { mode: "ask", canvas: false };
+  if (side !== true) return { mode };
+  return { mode: mode === "always" ? mode : "auto", canvas: true, ...(canvasOn(run, undefined, "ask") ? {} : { draw: true as const }) };
+}
+
+/** The steps of a running task that is not on a board, once there are enough of them for a picture to help. */
+export const boardOffer = (run: Pick<Run, "liveBoard" | "status" | "todo"> | undefined): string => {
+  const n = run?.todo?.length ?? 0;
+  return runLive(run) && !run?.liveBoard?.on && n >= AUTO_MIN_STEPS ? `This task has ${n} steps. Canvas can show them.` : "";
+};
 
 export type BoardPhase = "none" | "drawing" | "paused" | "waiting" | "refused" | "missing" | "failed" | "closed" | "done";
 
@@ -115,10 +148,6 @@ export function boardNotes(run: Pick<Run, "liveBoard" | "status"> | undefined): 
 export interface BoardControls {
   /** "Open board": reopen a linked frame, or open the pane when a running task has not drawn its first frame. */
   open: boolean;
-  /** "Draw this on a board": the run is going and has no board (or its board was closed). */
-  draw: boolean;
-  /** "Close board": the run is going and is drawing. */
-  close: boolean;
   /** "Continue from this board": the run ended and left a frame. */
   continueFrom: boolean;
 }
@@ -128,11 +157,8 @@ export function boardControls(run: Pick<Run, "liveBoard" | "status"> | undefined
   const live = runLive(run);
   const drawing = !!b?.on && !b.closed;
   const canRecover = live && drawing && b?.lastApply?.applied === false && b.lastApply.reason === "unavailable";
-  return { open: !!b?.link || canRecover, draw: live && !drawing, close: live && drawing, continueFrom: !live && !!run && !!b?.frame };
+  return { open: !!b?.link || canRecover, continueFrom: !live && !!run && !!b?.frame };
 }
-
-/** The strip shows for a run with a board, or for a running one that could still get one. */
-export const stripShows = (run: Pick<Run, "liveBoard" | "status"> | undefined): boolean => boardPhase(run) !== "none" || runLive(run);
 
 export interface BoardPick {
   key: string;

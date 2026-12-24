@@ -5236,13 +5236,13 @@
           "key": "liveBoard",
           "type": "enum",
           "title": "Live board",
-          "description": "When a task gets a board, with Labs: Live board on. Automatic: tasks with several steps. Always: every task. Only when I ask: when you press Draw this on a board.",
+          "description": "When a task gets a board, with Labs: Live board on. Only when I ask: when you switch the chat to Canvas. Automatic: also tasks with several steps. Always: every task.",
           "options": [
             "auto",
             "always",
             "ask"
           ],
-          "default": "auto"
+          "default": "ask"
         }
       ],
       "retention": [

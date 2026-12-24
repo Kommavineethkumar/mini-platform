@@ -213,12 +213,12 @@ describe("live board writer", () => {
 describe("live board settings", () => {
   it("is off by default, and the Labs switch gates it", () => {
     const off = readSettings({});
-    expect(off).toMatchObject({ labsLiveBoard: false, liveBoard: "auto" });
+    expect(off).toMatchObject({ labsLiveBoard: false, liveBoard: "ask" });
     expect(liveBoardOptions(off)).toBeUndefined();
     expect(liveBoardOptions(readSettings({ liveBoard: "always" }), { draw: true })).toBeUndefined();
-    expect(liveBoardOptions(readSettings({ labsLiveBoard: true }))).toEqual({ mode: "auto" });
+    expect(liveBoardOptions(readSettings({ labsLiveBoard: true }))).toEqual({ mode: "ask" });
     expect(liveBoardOptions(readSettings({ labsLiveBoard: true, liveBoard: "ask" }), { draw: true, owner: "Asha", continueFrom: "run_0", board: { ws: "w1" } })).toEqual({ mode: "ask", draw: true, owner: "Asha", continueFrom: "run_0", board: { ws: "w1" } });
-    expect(readSettings({ labsLiveBoard: true, liveBoard: "sometimes" }).liveBoard).toBe("auto");
+    expect(readSettings({ labsLiveBoard: true, liveBoard: "sometimes" }).liveBoard).toBe("ask");
   });
 
   it("keeps the edit limit the manifest declares", () => {
