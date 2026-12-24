@@ -7,6 +7,7 @@ import { markUnsaved, parked, startFrameLifecycle } from "./frames";
 import { setFrameReuseCheck } from "./frameLru";
 import { CORE } from "./layout";
 import { OTHER_PAGE, innerIdOf } from "./otherWorkspaceModel";
+import { sidebarEntries, sidebarLayoutEntries } from "./sidebar";
 import { apps, boot, closeView, contexts, focusedId, layout, openView, toasts } from "./store";
 
 const NOTES = "dev.mini.notes", CANVAS = "dev.mini.canvas";
@@ -34,6 +35,21 @@ it("an app with changes that aren't saved stays in the list when it is closed, a
   expect(parked.value.map((p) => p.item.id)).toContain(id);
   expect(toasts.value.map((t) => t.text)).toEqual(["Canvas is still open, because your latest changes in it aren't saved."]);
   markUnsaved(id, false);
+});
+
+it("what is open in it stays in the sidebar too, however it was closed", () => {
+  const listed = () => sidebarLayoutEntries.value.map((e) => e.id);
+  sidebarEntries.value = [{ appId: CANVAS, id: "a", kind: "item", title: "a", actions: [{ id: "close", label: "Close" }] }];
+  for (const close of [() => closeOpenApp(CANVAS), () => closeView(layout.value.items.find((i) => i.appId === CANVAS)!.id)]) {
+    openView({ appId: NOTES });
+    openView({ appId: CANVAS });
+    const id = layout.value.items.find((i) => i.appId === CANVAS)!.id;
+    markUnsaved(id, true);
+    close();
+    expect(listed()).toEqual(["a"]);
+    markUnsaved(id, false);
+  }
+  sidebarEntries.value = [];
 });
 
 it("Open brings back the same page, with what was typed in it", () => {
