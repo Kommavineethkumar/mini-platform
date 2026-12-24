@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, Button, Dialog, Icon, Kbd, Toggle, useScrollEdges } from "@mini/kit";
 import type { IntentHandler } from "@mini/types";
 import { api, hostUrl, type ShellApp } from "../api/client";
-import { appById, toast } from "../state/store";
+import { appById, paletteOpen, toast } from "../state/store";
 import { chooserTitle, copyable, filterHandlers, intentPress, linkAddress, linkKind, pickIndex, sentPreview, summarize, type SentPreview } from "../state/intents";
 import type { PreviewLine } from "../state/intentPreview";
 import { MOST_PLACES, togglePlace } from "../state/sendSeveral";
@@ -72,6 +72,8 @@ export function IntentDialog({ ask }: { ask: Ask }) {
   // Let the previous dialog restore its focus before putting the keyboard on this request.
   useEffect(() => { queueMicrotask(() => find.current?.focus()); }, []);
   useEffect(() => () => { if (!settled.current) { settled.current = true; ask.done(null); } }, []);
+  // The launcher opened over it (⌘K) takes the screen: this gives way, as a second dialog under it could not be reached.
+  useEffect(() => { if (paletteOpen.value) finish(null); }, [paletteOpen.value]);
   const shown = filterHandlers(ask.handlers, q);
   const at = Math.min(sel, shown.length - 1);
   const cur = shown[at];
