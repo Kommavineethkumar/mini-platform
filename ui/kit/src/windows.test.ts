@@ -165,6 +165,7 @@ describe("scrollbars on Windows", () => {
       const own = rules(strip(readFileSync(f, "utf8")));
       for (const r of own) {
         if (!/scrollbar-width:\s*none/.test(r.body)) continue;
+        if (r.selector.includes('data-platform="linux"')) continue; // never on Windows
         for (const s of r.selector.split(",").map((x) => x.trim())) {
           if ((s.match(/[.[]/g) ?? []).length > 1 || own.some((o) => o.selector.includes('data-platform="windows"') && o.selector.endsWith(` ${s}`))) continue;
           if (!list.includes(s)) weak.push(`${f.slice(root.length)}: ${s}`);
