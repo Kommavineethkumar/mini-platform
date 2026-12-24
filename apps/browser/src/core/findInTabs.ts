@@ -95,7 +95,7 @@ export function pageText(raw: unknown, max = TAB_TEXT_MAX): PageText | null {
 export const cleanQuery = (raw: string): string => raw.replace(/\s+/g, " ").replace(HIDDEN, "").trim().slice(0, QUERY_MAX);
 
 /** One letter finds everything, except where one character is a word (Chinese, Japanese, Korean and the like). */
-export const worthSearching = (q: string): boolean => q.length >= 2 || /[^\u0000-\u024f]/.test(q);
+export const worthSearching = (q: string): boolean => q.length >= 2 || /[^ -\u024f]/.test(q);
 
 /** A short piece of the page around a match. `marks` are the matches in it; `nth` is which match of the page the first one is, from 1. */
 export interface Passage { text: string; marks: [number, number][]; nth: number; cutStart: boolean; cutEnd: boolean }
