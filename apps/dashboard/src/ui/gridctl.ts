@@ -16,6 +16,8 @@ export function rowHeight(root: HTMLElement = document.documentElement): number 
 }
 /** How long a tile that was just added, put back or looked up stays marked: the ring's --dur-loop in styles.css. */
 export const SHOWN_MS = 1600;
+/** What the day in one line takes in the greeting, at the common text size (ui/DayLine.tsx). */
+const DAY_H = 58;
 const PHANTOM = "\u0000drop";
 /** The Greeting is a hello and one box: across the grid it needs one row, not two, however narrow that is. */
 const isLow = (i: Instance): boolean => i.ref.t === "builtin" && i.ref.id === "greeting";
@@ -65,6 +67,10 @@ export class GridCtl {
   /** How many tiles, from the first, stand in a band of their own above the rest (ui/ProjectTiles.tsx). */
   private band = 0;
   setBand(n: number): void { this.band = n; }
+
+  /** The greeting holds the day in one line too. */
+  private day = false;
+  setDay(on: boolean): void { this.day = on; }
 
   constructor(private store: Store) {}
 
@@ -140,9 +146,13 @@ export class GridCtl {
     if (this.phantom) list.splice(Math.min(this.phantom.index, list.length), 0, { id: PHANTOM, size: this.phantom.size });
     const { placed, rows, from } = packBand(list, this.cols, this.band);
     const lower = from ? BAND_GAP : 0;
+    // The greeting fills its row, so what makes it taller moves every row below it down by as much.
+    const tall = this.day ? placed.find((p) => { const i = by.get(p.id); return !!i && isLow(i) && this.sizeOf(i) === "xl"; }) : undefined;
+    const more = tall ? Math.round((DAY_H * m.rowH) / ROW_H) : 0;
     for (const p of placed) {
       const r = rectOf(p, m);
       if (lower && p.row >= from) r.y += lower;
+      if (tall && p === tall) r.h += more; else if (tall && p.row > tall.row) r.y += more;
       if (p.id === PHANTOM) { this.showSlot(r); continue; }
       this.rects.set(p.id, r);
       if (p.id === skip) continue;
@@ -155,9 +165,9 @@ export class GridCtl {
       el.dataset.size = this.sizeOf(by.get(p.id)!);
       if (fresh) { void el.offsetWidth; el.style.transition = ""; el.dataset.placed = "1"; }
     }
-    box.style.height = `${totalHeight(rows, m) + lower}px`;
+    box.style.height = `${totalHeight(rows, m) + lower + more}px`;
     box.toggleAttribute("data-band", lower > 0);
-    if (lower) box.style.setProperty("--band-y", `${totalHeight(from, m) + (GAP + BAND_GAP) / 2}px`);
+    if (lower) box.style.setProperty("--band-y", `${totalHeight(from, m) + (GAP + BAND_GAP) / 2 + (tall && tall.row < from ? more : 0)}px`);
   }
 
   private rectList(order: string[]): Rect[] { return order.map((id) => this.rects.get(id)!); }

@@ -60,7 +60,7 @@ function InProject(p: { scope: CollabScope; client: ReviewClient; onOpen(ref: Re
         })}
       </ul>
       {list.length > FEW && <LinkButton size="inline" expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${list.length}`}</LinkButton>}
-      {room.state === "away" && <p class="look-away" role="status">Not connected right now. Who has looked may have changed.</p>}
+      {room.state === "away" && <p class="look-away" role="status">You are offline. Who has looked may have changed.</p>}
     </section>
   );
 }
