@@ -699,3 +699,64 @@ fn a_layout_travels_in_a_message_as_it_was_sent() {
     assert_eq!(seen["messages"][0]["body"].as_str().unwrap(), body);
 }
 
+
+/// Searching finds what opening each conversation would show, and nothing else.
+#[test]
+fn a_search_finds_only_messages_its_caller_could_open() {
+    let p = start();
+    let c = crew(&p);
+    let (id, priya) = channel(&p, &c);
+    let say = |t: &str, conv: &str, body: &str| { p.ok(send(&p, &c, t, conv, json!({"body": body}))); };
+    say(&c.rahul, &id, "We decided on Postgres for the Übersicht");
+    say(&c.priya, &id, &format!("@{{user:{}}} SQLite would do", c.rahul_id));
+    say(&c.priya, &id, "so postgres it is, decided");
+    let find = |t: &str, q: &str| p.get(&format!("{}/search?{q}", convs(&c)), t);
+    let found = |t: &str, q: &str| seqs(&json!({"messages": p.ok(find(t, q))["matches"]}));
+
+    // Every word, in any order and case, newest first.
+    assert_eq!(found(&c.rahul, "q=decided%20POSTGRES"), vec![3, 1]);
+    assert_eq!(found(&c.rahul, "q=%C3%BCbersicht"), vec![1]);
+    assert_eq!(found(&c.rahul, "q=postgres%20sqlite"), Vec::<i64>::new());
+    // An id in a mention is not something anyone wrote.
+    assert_eq!(found(&c.rahul, "q=user"), Vec::<i64>::new());
+    assert_eq!(found(&c.rahul, &format!("q=postgres&by={priya}")), vec![3]);
+    let v = p.ok(find(&c.rahul, "q=postgres&limit=1"));
+    assert_eq!((v["matches"].as_array().unwrap().len(), v["more"].as_bool(), v["partial"].as_bool()), (1, Some(true), Some(false)));
+    let m = &v["matches"][0];
+    assert_eq!((m["conversation"].as_str(), m["title"].as_str(), m["text"].as_str()), (Some(id.as_str()), Some("eng"), Some("so postgres it is, decided")));
+    let v = p.ok(find(&c.rahul, "q=sqlite"));
+    assert_eq!((v["names"][format!("user:{priya}")].as_str(), v["names"][format!("user:{}", c.rahul_id)].as_str()), (Some("priya"), Some("rahul")), "{v}");
+
+    // One scope alone, and one kind.
+    let wide = p.ok(p.post(&convs(&c), &c.rahul, json!({"kind": "dm", "members": [format!("user:{priya}")]})))["conversation"]["id"].as_str().unwrap().to_string();
+    say(&c.rahul, &wide, "postgres, between us");
+    assert_eq!(found(&c.rahul, "q=postgres").len(), 3);
+    assert_eq!(found(&c.rahul, &format!("q=postgres&workspace={}", c.w.eng)), vec![3, 1]);
+    assert_eq!(found(&c.rahul, "q=postgres&project=prj_nowhere"), Vec::<i64>::new());
+    assert_eq!(found(&c.rahul, "q=postgres&kind=channel"), vec![3, 1]);
+
+    // Lena sees Engineering but is not in the channel, olga does not see Engineering at all. Neither is told that anything is there.
+    for t in [&c.lena, &c.outsider] {
+        let v = p.ok(find(t, "q=postgres"));
+        assert_eq!((&v["matches"], v["partial"].as_bool()), (&json!([]), Some(false)));
+    }
+    // Added to mail later, she finds what was said from then on.
+    let olga = me(&p, &c.outsider);
+    let mail = p.ok(p.post(&convs(&c), &c.rahul, json!({"kind": "mail", "title": "Plan", "members": [format!("user:{priya}")]})))["conversation"]["id"].as_str().unwrap().to_string();
+    say(&c.rahul, &mail, "the budget before olga");
+    p.ok(p.post(&format!("{}/{mail}/members", convs(&c)), &c.rahul, json!({"add": [format!("user:{olga}")]})));
+    say(&c.rahul, &mail, "the budget after olga");
+    assert_eq!(found(&c.outsider, "q=budget"), vec![2]);
+    assert_eq!(found(&c.priya, "q=budget"), vec![2, 1]);
+
+    let long = "a".repeat(201);
+    for q in ["", "q=", "q=%20%20", &format!("q={long}"), "q=a%00b"] {
+        assert_eq!(find(&c.rahul, q).0, 400, "{q}");
+    }
+    // Looking moved nobody's read mark.
+    let unread: Vec<i64> = p.ok(p.get(&convs(&c), &c.priya))["conversations"].as_array().unwrap().iter().map(|c| c["unread"].as_i64().unwrap()).collect();
+    assert!(unread.iter().sum::<i64>() > 0, "{unread:?}");
+    // It goes with the workspace.
+    p.ok(p.delete(&format!("/workspaces/{}", c.w.eng), &c.w.op));
+    assert_eq!(found(&c.rahul, "q=postgres"), vec![1], "only the direct message is left");
+}

@@ -49,6 +49,10 @@ export function taskCards(kind: Kind, board: Board, veiled: boolean): NextCard[]
   return [...rows(own, true), ...rows(others.filter(asks), true), ...rows(others.filter((c) => !asks(c)), false)].slice(0, NEXT_LIMITS.tasks);
 }
 
+/** The same for the cards selected on the board (PickedBar.tsx): only those, from any lane, all ticked. */
+export const pickedTaskCards = (board: Board, ids: ReadonlySet<string>, veiled: boolean): NextCard[] =>
+  board.lanes.flatMap((l) => ordered(l.cards.filter((c) => ids.has(c.id)), veiled)).map((c) => ({ id: c.id, text: words(c), on: true }));
+
 /**
  * Make tasks: one card is one task (`create.task`). Several go together as a list of tasks in one send, since every send asks
  * where it goes: Board makes a task of each line, and any app that takes words keeps the list.
