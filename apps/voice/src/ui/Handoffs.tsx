@@ -151,7 +151,11 @@ export function HandoffPage({ v, listen, speech, at, handoff: h, point, answer, 
   const handOver = useHandOver(names.length > 0 && v.canWrite);
   // Read here is heard: it is not offered again under "Listen to what is new".
   useEffect(() => { if (h && !h.mine && !h.waiting) v.heard(h.key); }, [key, h?.waiting, !!team]);
-  useEffect(() => team?.onBeaten((b) => { if (b.handoff === key) setNote({ row: b.task, text: b.onBoard ? `${b.by} put this on the Board first.` : `${b.by} took this first.` }); }), [team, key]);
+  useEffect(() => team?.onBeaten((b) => {
+    if (b.handoff !== key) return;
+    // The line itself says that it is on the Board: it is only said aloud here.
+    if (b.onBoard) setSaid(`${b.by} put this on the Board first.`); else setNote({ row: b.task, text: `${b.by} took this first.` });
+  }), [team, key]);
   const act: Act = async (row, run, done = "") => {
     setNote(null); setSaid("");
     try { await run(); setSaid(done && team?.status() === "offline" ? LATER : done); return true; } catch (e) { setNote({ row, text: problem(e) }); return false; }

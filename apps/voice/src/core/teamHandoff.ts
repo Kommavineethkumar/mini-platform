@@ -229,8 +229,12 @@ const counted = (h: Omit<TeamHandoff, "open" | "left" | "finished">): TeamHandof
 // ------------------------------------------------------------------ on the team's Board
 
 export const isDone = (t: HandoffTask): boolean => t.taken?.doneAt !== undefined || !!t.taken?.onBoard?.done;
+/** This person took it, here. */
+const isMine = (t: HandoffTask): boolean => !!t.taken?.mine && !t.taken.onBoard;
+/** Whose a task is once it is on the Board: whoever took it, else the person it was meant for by id, else nobody. */
+export const ownerOf = (t: HandoffTask, me: string): string | undefined => (isMine(t) ? me : t.forId);
 /** What this person may put on the Board: what nobody has, and what they took themselves. */
-export const forBoard = (h: TeamHandoff): HandoffTask[] => h.tasks.filter((t) => (!t.taken || (t.taken.mine && !t.taken.waiting && !t.taken.onBoard) || !!t.taken.onBoard?.stuck) && !isDone(t));
+export const forBoard = (h: TeamHandoff): HandoffTask[] => h.tasks.filter((t) => !isDone(t) && (!t.taken || (isMine(t) && !t.taken.waiting) || !!t.taken.onBoard?.stuck));
 /** The tasks of the Board these handoffs name. */
 export const boardIds = (list: readonly TeamHandoff[]): string[] => list.flatMap((h) => h.tasks.flatMap((t) => t.taken?.onBoard?.id || []));
 
@@ -252,7 +256,7 @@ export const BOARD_TITLE = 200;
 export interface BoardTask { title: string; notes: string; /** Whose it is there: the person's id at the portal. */ forId?: string }
 /** What goes to the Board for one task, and all of it. The way back comes first in the notes: the Board's list cuts long ones, and a task is found again by it. */
 export function boardTask(h: Pick<TeamHandoff, "title">, t: HandoffTask, me: string, link: string | null): BoardTask {
-  const cut = t.text.length > BOARD_TITLE, forId = t.taken?.mine ? me : t.forId;
+  const cut = t.text.length > BOARD_TITLE, forId = ownerOf(t, me);
   return {
     title: cut ? `${plain(t.text, BOARD_TITLE - 1)}…` : t.text,
     notes: [`From the handoff “${h.title}”.`, link && `Open the handoff: ${link}`, !forId && t.for && `For ${t.for}.`, cut && t.text].filter(Boolean).join("\n\n"),

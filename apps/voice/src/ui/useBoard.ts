@@ -13,7 +13,7 @@ export interface BoardView { board: Board | null; missing: boolean; says: BoardS
 
 export function useBoard(team: HandoffTeam | null, list: readonly TeamHandoff[]): BoardView {
   const [view, setView] = useState<BoardView & { of: HandoffTeam | null }>({ of: null, board: null, missing: false, says: null, turn: 0 });
-  const ids = useMemo(() => [...new Set(boardIds(list))].sort().join(" "), [list]);
+  const ids = useMemo(() => [...new Set(boardIds(list))].sort().join(" "), [list]), follow = list.some((h) => h.tasks.some((t) => t.taken?.onBoard));
   useEffect(() => {
     if (!team) return;
     let live = true, asking = false;
@@ -33,8 +33,8 @@ export function useBoard(team: HandoffTeam | null, list: readonly TeamHandoff[])
         return { of: team, board, missing: !here, says: read ? { done: new Map([...read.tasks].map(([id, t]) => [id, t.done])), whole: read.whole, asked: new Set(ids.split(" ")) } : board ? mine?.says ?? null : null, turn: was.turn + 1 };
       });
     };
-    const stop = mini.activeInterval(() => void ask().catch(() => { asking = false; }), ids ? EACH_MS : SELDOM_MS, { immediate: true, resume: "always" });
+    const stop = mini.activeInterval(() => void ask().catch(() => { asking = false; }), follow ? EACH_MS : SELDOM_MS, { immediate: true, resume: "always" });
     return () => { live = false; stop(); };
-  }, [team, ids]);
+  }, [team, ids, follow]);
   return view.of === team ? view : { board: null, missing: false, says: null, turn: view.turn };
 }

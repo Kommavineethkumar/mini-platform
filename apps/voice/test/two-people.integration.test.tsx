@@ -191,7 +191,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a handoff's tasks go to the real Board 
     await from.share("d1", { title: "Friday notes", summary: ["The vendor call was tense."], questions: [], tasks: [{ id: "t1", text: "Write the runbook", for: "Kim", forId: t.of("Kim").id }, { id: "t2", text: "Book the room" }] });
     from.close();
     const [sam, kim, lee] = [await open("Sam"), await open("Kim"), await open("Lee")];
-    for (const p of [sam, kim, lee]) { (await p.tab()).click(); await p.says("Friday notes"); await p.press("Friday notes"); await p.says("Book the room"); }
+    for (const p of [sam, kim, lee]) { (await p.tab()).click(); await p.says("Friday notes"); await p.press(/Friday notes/); await p.says("Book the room"); }
     const onBoard = async (): Promise<{ id: string; title: string; notes: string; assignee: string | null }[]> => (await t.of("Sam").action("teamboard.tasks.list.v1", {})).tasks;
 
     // Sam and Kim have both chosen the same two, and press at once.
@@ -206,10 +206,11 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a handoff's tasks go to the real Board 
     expect(lee.named("Take")).toBeUndefined(); expect(kim.named("Put on the Board…")).toBeUndefined();
     expect(lee.named("Open “Book the room” on the Board")).toBeDefined();
 
-    // Kim finishes hers on the Board. Voice says so when it looks again, to someone who only reads as well.
+    // It is finished on the Board, by a person at the Portal: an app may not. Voice says so when it looks again, to someone who only reads as well.
     const { board } = await t.of("Kim").action("teamboard.tasks.list.v1", {}), hers = tasks.find((x) => x.assignee === "Kim");
-    await t.of("Kim").action("teamboard.task.update.v1", { id: hers?.id, column: board.columns.at(-1).id });
-    for (const p of [sam, lee]) { expect(p.text()).not.toContain("Done on the Board"); await p.says("Done on the Board", 75000); }
+    for (const p of [sam, lee]) expect(p.text()).not.toContain("Done on the Board");
+    await t.admin("PATCH", `/tasks/${hers?.id}`, { column: board.columns.at(-1).id });
+    for (const p of [sam, lee]) await p.says("Done on the Board", 75000);
   } finally { for (const p of pages) p.close(); vi.doUnmock("@mini/sdk"); vi.doUnmock("../src/ui/useVoice"); await t.end(); }
 }, 240_000);
 

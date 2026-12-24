@@ -5,11 +5,11 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { CollabScope } from "@mini/types";
 import type { DebriefPlatform } from "../src/session/debrief";
-import { portal, scopeOf } from "./teamRoom";
+import { PERSONAL, portal, scopeOf } from "./teamRoom";
 
 const h = vi.hoisted(() => ({
   collab: undefined as unknown, here: true, fail: "", tasks: [] as { id: string; title: string; notes: string; assignee?: string; columnId: string }[],
-  hold: null as null | Promise<void>, opened: [] as unknown[], did: [] as unknown[], look: () => {}, denied: 0,
+  hold: null as null | Promise<void>, opened: [] as unknown[], did: [] as unknown[], toasts: [] as string[], look: () => {},
 }));
 vi.mock("@mini/sdk", async (original) => {
   const real = await original<typeof import("@mini/sdk")>();
@@ -25,7 +25,7 @@ vi.mock("@mini/sdk", async (original) => {
       return { task };
     },
     activeInterval: (f: () => void) => { h.look = f; f(); return () => {}; },
-    ui: { openView: (v: unknown) => { h.opened.push(v); }, toastError: () => {} },
+    ui: { openView: (v: unknown) => { h.opened.push(v); }, toastError: (t: string) => { h.toasts.push(t); } },
     shared: { did: (...a: unknown[]) => { h.did.push(a); }, show: () => {}, onInfo: () => () => {} },
   };
   return { ...real, mini: new Proxy(real.mini, { get: (t, k) => (k === "collab" ? h.collab : typeof k === "string" && k in over ? over[k] : Reflect.get(t, k)) }) };
@@ -51,7 +51,7 @@ const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
 const lines = () => [...root.querySelectorAll(".ho-items > .ho-item")].map((li) => li.textContent);
 const said = () => root.textContent ?? "";
 
-beforeEach(async () => { root = document.createElement("div"); document.body.append(root); net = portal(); Object.assign(h, { here: true, fail: "", tasks: [], hold: null, opened: [], did: [] }); await (await kim()).share("k1", CONTENT); });
+beforeEach(async () => { root = document.createElement("div"); document.body.append(root); net = portal(); Object.assign(h, { here: true, fail: "", tasks: [], hold: null, opened: [], did: [], toasts: [] }); await (await kim()).share("k1", CONTENT); });
 afterEach(async () => { await act(() => render(null, root)); document.body.textContent = ""; });
 
 it("shows the words, for whom and where, sends nothing before the press, and then only what is ticked", async () => {
@@ -118,6 +118,29 @@ it("a teammate's press takes the task from an open dialog, and closing it in the
   await act(async () => { go(); }); await settled();
   expect(h.tasks.map((t) => t.title)).toEqual(["Book the room", "Write the runbook"]);
   expect(lines()[0]).toContain("You put this on the Board"); expect(lines()[1]).toContain("Kim put this on the Board");
+});
+
+it("says why also when the dialog was closed before the answer", async () => {
+  await show(); await press("Put on the Board…");
+  let go = () => {}; h.hold = new Promise((r) => { go = r; }); h.fail = "request_denied";
+  await press("Put 3 on the Board"); await press("Close");
+  await act(async () => { go(); }); await settled();
+  expect(h.toasts).toEqual(["That was not allowed, so it is not on the Board."]);
+  expect(lines()[0]).toContain("Take this");
+});
+
+it("begins nothing more once Voice is in another workspace, and the next person goes on from there without a second task", async () => {
+  await show(); const c = h.collab as ReturnType<typeof net.collab>;
+  await press("Put on the Board…");
+  let go = () => {}; h.hold = new Promise((r) => { go = r; });
+  await press("Put 3 on the Board");
+  await act(() => c.setScope(PERSONAL)); await act(async () => { go(); }); await settled();
+  expect(h.tasks.map((t) => t.title)).toEqual(["Write the runbook"]);
+  expect(h.toasts).toEqual([expect.stringContaining("It is on the Board, but the handoff could not keep that.")]);
+  const other = must(await openHandoffTeam(net.collab(scopeOf("Kim")), () => Date.now() + 1)), [theirs] = other.list();
+  expect(theirs.tasks[0].taken?.onBoard).toEqual({ id: "", stuck: true });
+  expect(await other.toBoard(theirs, theirs.tasks[0], boardOf(mini, scopeOf("Kim")))).toEqual({ is: "made", id: "tsk_1" });
+  expect(h.tasks).toHaveLength(1);
 });
 
 it("offers it only where it can go: not without Board, offline, or to someone who only reads", async () => {

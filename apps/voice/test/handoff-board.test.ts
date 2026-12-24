@@ -82,13 +82,15 @@ describe("made once", () => {
     expect(b.tasks).toHaveLength(1);
   });
   it("after somebody's Mini closed in the middle: the next one finds that task", async () => {
-    const { net, clock, sam, key, at, task, put } = await shared(), b = theBoard();
+    const { net, clock, sam, kim, key, at, task, put } = await shared(), b = theBoard();
     net.write("usr_kim", takeKey(key, "t1"), { v: 1, by: "Kim", board: "" });
     b.tasks.push({ id: "tsk_9", title: "Write the runbook", notes: boardTask(at(sam), task(sam), "x", b.for("Kim").link(key)).notes, columnId: "todo" });
     expect(forBoard(at(sam)).map((t) => t.id)).toEqual(["t2"]);
     expect(await put(sam, b.for("Sam"))).toEqual({ is: "taken" });
     clock.now += MAKING_MS;
     expect(task(sam).taken?.onBoard).toEqual({ id: "", stuck: true });
+    // Whoever was in the middle of it had not taken it: it stays the person's it is for.
+    expect(boardTask(at(kim), task(kim), "usr_kim", null).forId).toBe("usr_priya");
     expect(await put(sam, b.for("Sam"))).toEqual({ is: "made", id: "tsk_9" });
     expect(b.made).toBe(0);
   });
