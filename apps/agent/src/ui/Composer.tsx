@@ -33,7 +33,7 @@ import { TodoList, checklistOverBox, chipIcon, kTokens, openModelSettings, openV
 import { FILE_SEARCH_WAIT_MS, NO_FILE_FOUND, PAGE_SUMMARY_PROMPT, SLASH_FILTERS, VIDEO_SUMMARY_PROMPT, attachedLine, fileSearchQuery, hasTeamSkills, lastRunTitle, savableLastRun, saveRunMessage, skillSource, slashSkillFilter, suggestPages, type FileMatch, type OpenTab, type PagePick, type SlashFilter } from "./composerAdd";
 import { TOKEN_NOTE } from "./contextSummary";
 import { MemoryPop } from "./ChatMemory";
-import { besideRows, type BesideRow } from "./besideChips";
+import { besideHeld, besideRows, type BesideRow } from "./besideChips";
 import type { AttachSource, BotCancelState, Controller, ForeignRun, SkillOfferUi, UiState } from "./controller";
 import type { SkillAsk } from "./uiState";
 import { foreignRunWords, viewKind, type RecoveredDraft } from "./uiState";
@@ -940,7 +940,8 @@ function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, 
     c.besideViews().then((v) => { if (!stale) setBeside(besideRows(v, s.attachments)); }, () => {});
     return () => { stale = true; };
   }, [open, c]);
-  const besideNew = beside.filter((r) => !s.attachments.some((a) => a.refId === r.id));
+  const besideNew = beside.filter((r) => !besideHeld(r.id, s.attachments));
+  const besideFiles = new Set(besideNew.flatMap((r) => (r.view.kind === "item" && r.view.item.kind === "file" ? [r.view.item.path] : [])));
   const fileSrc = sources.find((x) => x.needsPath);
   const shots = sources.filter((x) => x.kind === "image" && !x.needsPath);
   const context = sources.filter((x) => x !== fileSrc && !shots.includes(x));
@@ -989,13 +990,13 @@ function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, 
               <>
                 {fileSrc && row("file", "Attach files…", "A file by name or path, or a Word, Excel or PowerPoint file", () => setView("files"))}
                 {(context.length > 0 || onInsert) && row("doc", "Add context", contextSub.charAt(0).toUpperCase() + contextSub.slice(1), () => setView("context"))}
-                {besideNew.length > 0 && row("doc", "What's beside this", besideNew.slice(0, 3).map((r) => r.label).join(", ") + (besideNew.length > 3 ? ` and ${besideNew.length - 3} more` : ""), () => { close(); void c.attachAllBeside(); })}
+                {besideNew.length > 0 && row("doc", "What's beside this", besideNew.slice(0, 3).map((r) => `${r.what}: ${r.label}`).join(", ") + (besideNew.length > 3 ? ` and ${besideNew.length - 3} more` : ""), () => { close(); void c.attachAllBeside(); })}
                 {row("upload", "Add an image", shots.length ? "From disk or a Browser screenshot; or paste or drop one" : "PNG, JPEG, HEIC, WebP or GIF; or paste or drop one", () => {
                   if (shots.length) setView("image");
                   else { close(); onPickImages(); }
                 })}
                 {onCompare && row("grid", "Compare sources…", "A table of what each one says, with its own words", () => { close(); onCompare(); })}
-                {typeof c.attachRead === "function" && <LazyFromYourWork c={c} onDone={close} />}
+                {typeof c.attachRead === "function" && <LazyFromYourWork c={c} onDone={close} beside={besideFiles} />}
               </>
             )}
             {view === "files" && fileSrc && (

@@ -2,19 +2,18 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
 import type { Controller } from "../controller";
-import { WorkLook, type WorkRow } from "./look";
+import { type Work, WorkLook } from "./look";
 
-export function FromYourWork({ c, onDone }: { c: Controller; onDone: () => void }) {
+export function FromYourWork({ c, onDone, beside }: { c: Controller; onDone: () => void; beside?: ReadonlySet<string> }) {
   const look = useRef<WorkLook | null>(null);
-  const [rows, setRows] = useState<WorkRow[]>([]);
+  const [, setWork] = useState<Work>();
   useEffect(() => {
-    let mine: WorkLook | null = null;
-    const show = () => { if (mine) setRows(mine.rows()); };
-    mine = new WorkLook(c, show);
+    const mine = new WorkLook(c, setWork);
     look.current = mine;
-    show();
-    return () => { look.current = null; mine?.close(); };
+    setWork(mine.work);
+    return () => { look.current = null; mine.close(); };
   }, [c]);
+  const rows = look.current?.rows(beside) ?? [];
   if (!rows.length) return null;
   return (
     // biome-ignore lint/a11y/useSemanticElements: a group of a menu's rows; a fieldset is for a form

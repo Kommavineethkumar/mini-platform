@@ -44,6 +44,18 @@ A proposed change reviewed in the Editor before it is applied is a separate hand
 | an app in Builder | `builder.apps.list.v1` with `{ find? }` | name, about, version, and that its code was not read. `from` is `{ kind: "app", id, title, place }`, `id` the `draftId`; the tag has `app-id` |
 | a file | as above | the file as before, now with `from` `{ kind: "file", path }`, so its chip opens in the Editor |
 
+What is open beside the chat, by its name (`beside.item`, CONTRACT § 5; `Add › What's beside this`, `apps/agent/src/ui/besideItems.ts`): an app says which one thing its view has open, the shell tells the Agent alone while that view is on screen, and nothing is read before the person's press.
+
+| Exit | What the app says | What the press asks | What does not go |
+|---|---|---|---|
+| Board `apps/teamboard/src/Board.tsx`, the open task | `{ kind: "task", id, title }` | `teamboard.task.get.v1` with `{ id }` | its notes, people and dates, until the press |
+| Schedule `apps/schedule/src/App.tsx`, the open event | `{ kind: "event", id, day, title }`, the day of the occurrence that is open | `schedule.event.get.v1` with `{ id: "<id>@<day>" }` | an Only me event, and any event of a personal workspace: nothing is said |
+| Reader `apps/reader/src/App.tsx`, the open PDF | `{ kind: "document", path, title }` | `reader.text.v1` with `{ path, maxChars }` | a PDF from outside the workspace folder; the page and the selection |
+| Editor `apps/editor/src/App.tsx`, the file in front | `{ kind: "file", path, title }` | the read action `Attach files…` uses, with `{ path }` | a draft, a file from elsewhere, one that is not text or may hold passwords or keys (`frontNow`); edits not saved |
+| Builder `apps/builder/src/ui/App.tsx`, the open app | `{ kind: "app", id, title }`, nothing on Start | `builder.apps.list.v1` with `{}`, and the one with that id | its code |
+
+The chip is the one the "@" pick of the same thing gives, so a thing is on a message once however it was found. Tests: `apps/agent/test/beside-chips.test.tsx`, `ui/shell/src/state/besideViews.test.ts`, one in each app.
+
 Tests: `apps/agent/test/app-mentions.test.tsx`, which reads the answers those apps' own code gives.
 
 **The same chat again** (the fix still fails). Every field is optional and additive:

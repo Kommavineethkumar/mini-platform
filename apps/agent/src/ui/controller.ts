@@ -30,6 +30,7 @@ const taskGraphs = () => import("../core/task-graph");
 // controllerBots.ts; images, rewinding a turn and bot schedules have pure helpers of their own.
 import { indexedSearchKeys, isMiniError, parseSource, type BesideView, type InitInfo, type Mini, type SourceRef } from "@mini/sdk";
 import { besideChipId, besideRows, noteChip } from "./besideChips";
+import { attachBesideItem } from "./besideItems";
 import { findNotes, noteChipId } from "./noteMentions";
 import { clearSelection, readSelection, writeSelection } from "./restore";
 import { estimateTokens, shouldCompact } from "../core/compact";
@@ -1999,19 +2000,20 @@ export class Controller {
     }
   }
 
-  /** What sits beside this view (a Browser page, a Notes note), as the shell tells it. An older shell, or none, gives nothing. */
+  /** What sits beside this view (a page, a note, a task, a file…), as the shell tells it. An older shell, or none, gives nothing. */
   async besideViews(): Promise<BesideView[]> {
     try { return (await this.mini.ui.besideViews?.()) ?? []; } catch { return []; }
   }
 
   /**
    * One view from beside this chat as a chip. A note is read by its id (`notes.get.v1`) and holds its text and when it last
-   * changed; a page is read by its tab like the "@" pick reads it. Picking the same view again replaces its chip; a message that
+   * changed; a page is read by its tab like the "@" pick reads it; any other thing as its own pick is (besideItems.ts). Picking the same view again replaces its chip; a message that
    * is full says so and keeps its chips. A view that cannot be read is told in plain words and leaves the message as it was.
    */
   async attachBeside(v: BesideView): Promise<void> {
     const id = besideChipId(v);
     if (v.kind === "note") return this.attachBesideNote(v, id);
+    if (v.kind === "item") return attachBesideItem(this, v);
     const pages = this.state.attachments.filter((a) => a.kind === "page");
     if (pages.length >= MAX_ATTACHMENTS && !pages.some((a) => a.refId === id)) {
       this.set({ error: `A message can carry up to ${MAX_ATTACHMENTS} pages.` });
@@ -2072,8 +2074,7 @@ export class Controller {
 
   /** Every view beside this chat that is not already a chip, each read as `attachBeside` reads one. */
   async attachAllBeside(): Promise<void> {
-    const have = new Set(this.state.attachments.map((a) => a.refId));
-    const rows = besideRows(await this.besideViews(), []).filter((r) => !have.has(r.id));
+    const rows = besideRows(await this.besideViews(), this.state.attachments).filter((r) => !r.added);
     await Promise.all(rows.map((r) => this.attachBeside(r.view)));
   }
 

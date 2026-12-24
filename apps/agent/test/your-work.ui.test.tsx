@@ -87,6 +87,21 @@ describe("From your work", () => {
     expect(c.state.attachments).toEqual([]);
   });
 
+  it("does not name the Editor's file a second time when it is open beside the chat, unless it says more of it", async () => {
+    const { c, links } = start({ git: false });
+    c.besideViews = async () => [{ kind: "item", itemId: "i1", title: "cart.ts", item: { kind: "file", path: "src/cart.ts", title: "cart.ts" } }];
+    await draw(c); await press("Add");
+    await act(async () => { await vi.waitFor(() => expect(links.size).toBe(2), { timeout: 5000 }); });
+    expect(root.textContent).toContain("File: cart.ts");
+    const front = { path: "src/cart.ts", name: "cart.ts", line: 2 };
+    await say(links.get("editor.front"), { v: 1, file: front });
+    expect(rows()).toEqual([]);
+    await say(links.get("editor.front"), { v: 1, file: { ...front, selection: { from: 2, to: 3 } } });
+    expect(rows()).toHaveLength(1);
+    await say(links.get("editor.front"), { v: 1, file: { ...front, path: "src/price.ts", name: "price.ts" } });
+    expect(rows()).toHaveLength(1);
+  });
+
   it("adds one chip for a press, as Terminal hands the run over, and the link stays until it is read", async () => {
     const { c, links, calls } = start();
     await draw(c); await press("Add");

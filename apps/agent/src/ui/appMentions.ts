@@ -181,9 +181,10 @@ export const isAppMention = (kind: string | undefined): kind is PickedKind => ki
 
 /** The newest version of the action that lists a kind. It must come from that app and only read: any app can declare an id of that shape. */
 export function pickAction(actions: readonly Pick<ActionInfo, "id" | "appId" | "sideEffect">[] | undefined, kind: PickedKind): string | undefined {
-  const k = KINDS[kind];
-  return (actions ?? []).filter((a) => a.appId === k.app && k.action.test(a.id) && a.sideEffect === "none").sort((a, b) => b.id.localeCompare(a.id))[0]?.id;
+  return readOnly(actions, KINDS[kind].app, KINDS[kind].action);
 }
+const readOnly = (actions: readonly Pick<ActionInfo, "id" | "appId" | "sideEffect">[] | undefined, app: string, action: RegExp): string | undefined =>
+  (actions ?? []).filter((a) => a.appId === app && action.test(a.id) && a.sideEffect === "none").sort((a, b) => b.id.localeCompare(a.id))[0]?.id;
 
 /** Whether a kind can be offered here: its app is there, and has something of that kind to offer in this workspace. */
 export const canPick = (c: Pick<Controller, "mini" | "state">, kind: PickedKind): boolean => !!pickAction(c.state?.actions, kind) && (!KINDS[kind].shared || !!c.mini?.context?.org);
@@ -240,10 +241,39 @@ async function readPick(c: Pick<Controller, "mini" | "state">, p: AppPick): Prom
   return pickChip(again, context);
 }
 
+/** Whether the message has room for it; says so when it has not. */
+function roomFor(c: Controller, from: PickedSource): boolean {
+  const id = pickedRefId(from), have = c.state.attachments.filter((a) => isPickedRef(a.refId));
+  if (have.length < MAX_ATTACHMENTS || have.some((a) => a.refId === id)) return true;
+  c.set({ error: `A message can carry up to ${MAX_ATTACHMENTS} tasks, events and apps.` });
+  return false;
+}
+
 export async function attachPick(c: Controller, p: AppPick): Promise<void> {
-  const id = pickedRefId(p.from), have = c.state.attachments.filter((a) => isPickedRef(a.refId));
-  if (have.length >= MAX_ATTACHMENTS && !have.some((a) => a.refId === id)) { c.set({ error: `A message can carry up to ${MAX_ATTACHMENTS} tasks, events and apps.` }); return; }
+  if (!roomFor(c, p.from)) return;
   await c.attachRead("doc", () => readPick(c, p));
+}
+
+/** How one thing is read when only its id is known: what another app says it has open beside the chat (besideItems.ts). */
+const ONE: Record<PickedKind, { action: RegExp; input: (from: PickedSource) => Rec; read: (raw: unknown, now: Date) => AppPick[] | undefined }> = {
+  task: { action: /^teamboard\.task\.get\.v\d+$/, input: (f) => ({ id: f.id }), read: (raw, now) => { const t = rec(raw); return tasksFrom({ tasks: [t], board: { doneColumn: t.done === true ? t.columnId : "" } }, now); } },
+  // It answers with the id as a recipe names it, the day at its end (`e1@2026-12-28`).
+  event: { action: /^schedule\.event\.get\.v\d+$/, input: (f) => ({ id: f.kind === "event" ? `${f.id}@${f.day}` : f.id }), read: (raw, now) => { const e = rec(raw); return eventsFrom({ events: [{ ...e, id: String(e.id).replace(/@\d{4}-\d\d-\d\d$/, "") }] }, now); } },
+  app: { action: KINDS.app.action, input: () => ({}), read: appsFrom },
+};
+
+/** A thing known by its id and title, on the message as if it had been picked: read now, and said in one sentence when it can't be. */
+export async function attachOpen(c: Controller, from: PickedSource): Promise<void> {
+  const { action: named, input, read } = ONE[from.kind], { app, name } = KINDS[from.kind], title = tabText(from.title, MAX_TITLE);
+  if (!roomFor(c, from)) return;
+  await c.attachRead("doc", async () => {
+    const action = readOnly(c.state.actions, app, named), res = action ? await c.mini.invoke(action, input(from)).catch(() => null) : null;
+    if (res?.status === "pending") throw new Error(`Waiting for an answer to read “${title}”.`);
+    if (res?.status === "denied") throw new Error(`Could not read “${title}”: ${res.error.message}`);
+    const pick = (res?.status === "ok" ? read(res.output, new Date()) : undefined)?.find((x) => x.from.id === from.id);
+    if (!pick) throw new Error(action ? `Could not read “${title}”. It may be gone, or ${name} did not answer.` : `Could not read “${title}”: ${name} is not here.`);
+    return pickChip(pick, c.mini.context);
+  });
 }
 
 // ---------------------------------------------------------------- while the list is open
