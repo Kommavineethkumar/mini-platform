@@ -36,6 +36,17 @@ describe("the manifest", () => {
   });
 });
 
+it("leaves people and pages it cannot read as they are, and says so", async () => {
+  const { id } = await add("Ravi", { note: "Children: Meera" }), page = [...host.kv.keys()].find((k) => k.endsWith(id)) ?? "", kept = { v: 2, lines: ["Children: Meera"] };
+  host.kv.set(page, structuredClone(kept));
+  await expect(run("keepintouch.talked.v1", { id })).rejects.toThrow("could not be read. Nothing was changed");
+  expect(host.kv.get(page)).toEqual(kept);
+  const all = { v: 2, byId: { a: { name: "Priya" } } };
+  for (const c of "0123456789abcdef") host.kv.set(`cards:${c}`, structuredClone(all));
+  await expect(add("Tomas")).rejects.toThrow("Some of your people could not be read. Nothing was changed, and what was kept is still there. An update of Keep in touch, or a backup, may bring them back.");
+  for (const c of "0123456789abcdef") expect(host.kv.get(`cards:${c}`)).toEqual(all);
+});
+
 describe("people", () => {
   it("are added with what is known, and removed again", async () => {
     const r = await run("keepintouch.person.add.v1", { name: "Ravi", birthday: "1987-01-02", circles: ["friends"], every: "month", note: "Children: Meera", lastTalked: "2026-11-17", dates: [{ title: "Anniversary", date: "2014-01-11" }] });

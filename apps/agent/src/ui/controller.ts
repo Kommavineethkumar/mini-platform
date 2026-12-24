@@ -136,7 +136,7 @@ import { scheduleSuggestion } from "./bot";
 import type { PlaybookActions, SharedPlaybookSelection } from "./controllerPlaybooks";
 import { readGathered } from "./askSetReads";
 import { IMAGE_ERRORS, MAX_IMAGES, blobOf, imageAttachment, imageFromOutput, imageLabel, readImage, uniqueLabel } from "./images";
-import { OFFICE_ATTACH, officeLabel, officeReadError, readOfficeFile } from "./officeText";
+import { OFFICE_ATTACH, isPdfFile, pdfFile, officeLabel, officeReadError, readOfficeFile } from "./officeText";
 import { botOwned, settledToast } from "./attention";
 import { sendReviewToEditor, toastOpenRun } from "./common";
 import { LIVE_POLL_MS, WAKE_DEBOUNCE_MS, foreignRunProgressed, needsLivePoll, nextPollDelay, viewVisible, type LiveInputs } from "./livesync";
@@ -926,6 +926,7 @@ export class Controller {
       suggestSkills: cfg.suggestSkills,
       autoCompact: cfg.autoCompact,
       tzOffsetMinutes: -new Date().getTimezoneOffset(),
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       // Customs (labs): the shell names the window's Room only while the lab is on; with it off this adds nothing.
       context: { workspace: this.mini.context?.workspace, project: this.mini.context?.project, workspaceName: this.state.workspaceName, org: this.mini.context?.org, ...this.customsRoom(), ...this.customsCrossed(conversationId) },
       origin: "ui" as const,
@@ -2403,7 +2404,7 @@ export class Controller {
   }
 
   /**
-   * Word, Excel and PowerPoint files the person dropped or picked: the words are read here, in the window, and each file
+   * PDF, Word, Excel and PowerPoint files the person dropped or picked: the words are read here, in the window, and each file
    * is added as a chip of untrusted text. What cannot be read (empty, too big, protected, damaged, too many) is said in
    * the composer by file name; the rest are still attached.
    */
@@ -2424,7 +2425,7 @@ export class Controller {
           break;
         }
         try {
-          const doc = await readOfficeFile(f, ATTACH_MAX_CHARS);
+          const doc = isPdfFile(f) ? { label: officeLabel(f.name), cutFrom: undefined, ...(await (await import("./pdfWords")).readPdfWords(f, ATTACH_MAX_CHARS)) } : await readOfficeFile(f, ATTACH_MAX_CHARS);
           if (!read.current()) break;
           if (full(doc.label)) {
             errors.push(OFFICE_ATTACH.tooMany);
@@ -2435,7 +2436,7 @@ export class Controller {
           this.set({ attachments: [...this.state.attachments.filter((x) => !(x.kind === "file" && x.label === doc.label)), a] });
           added++;
         } catch (e) {
-          errors.push(`${officeLabel(f.name)}: ${officeReadError(e)}`);
+          errors.push(`${officeLabel(f.name)}: ${isPdfFile(f) ? errMessage(e) : officeReadError(e)}`);
         }
       }
     } finally {
@@ -2470,6 +2471,7 @@ export class Controller {
     const send = l.send && !this.state.models.length && !this.state.modelsError;
     this.set({ attachments, ...(l.prefill ? { prefill: { text: l.prefill, n: (this.state.prefill?.n ?? 0) + 1, ...(send ? { send } : {}) } } : {}) });
     if (l.askedIn) void readGathered(this);
+    if (l.pdfs) void this.attachDocumentFiles(l.pdfs.map(pdfFile));
   }
 
   /** The chat a hand-off names (`Launch.chat`), when it is on this device and still in use; else undefined, and it starts a new one. */
