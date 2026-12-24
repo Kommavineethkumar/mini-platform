@@ -75,7 +75,7 @@ import { notShared } from "./signoffs";
 import { useOwnChoice } from "./ownChoice";
 import { checkReceipt, postReceipt, probeReceipt, receiptScope, type ReceiptScope } from "./checkinReceipt";
 import { checkinJournal, type PendingCheckin } from "./checkinJournal";
-import { addLocalMilestone, board, gather, guardedInvoke, isUnlistedAction, key, makeDraft, type Gathered, milestones, post, snapshot, updates, type Client, signedIn } from "./service";
+import { addLocalMilestone, board, gather, guardedInvoke, isUnlistedAction, key, makeDraft, type Gathered, milestones, post, readSigns, snapshot, updates, type Client, signedIn } from "./service";
 
 function clientFor(account?: string): Client {
   return {
@@ -356,7 +356,7 @@ export function App() {
     setChecklist([]);
     setLoadingSigns(true);
     const k = key(ctx, `signoffs:${selected}`);
-    void client.get<Signoff[]>(k).then(snapshot => {
+    void client.get<unknown>(k).then(readSigns).then(snapshot => {
       if (!active) return;
       const entries = snapshot ?? [];
       loadedSigns.current = { key: k, snapshot, entries };
@@ -469,7 +469,7 @@ export function App() {
       if (!isCurrent()) return;
       if (result.swapped === false) {
         setSignsLoaded(false);
-        const snapshot = await client.get<Signoff[]>(k).catch(error => {
+        const snapshot = await client.get<unknown>(k).then(readSigns).catch(error => {
           if (isCurrent()) setSignReadError(explain(error));
           return undefined;
         });
