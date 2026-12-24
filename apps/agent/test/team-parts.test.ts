@@ -104,6 +104,8 @@ it("tells which line of the owner's own checklist someone is on, by the words th
   expect(helpersOf(list, [], at).size).toBe(0);
   expect(asked.join()).not.toContain(key);
   expect(leaveIt(HALL, "Ben")).toBe("Ben is doing “Book the hall” on the checklist. Leave that part to Ben and go on with the rest.");
+  expect(leaveIt(HALL, "Ben", "plan")).toBe("Ben is doing “Book the hall” in the plan. Leave that part to Ben and go on with the rest.");
+  expect(leaveIt(HALL, "Ben", "draft")).toBe("Ben is doing “Book the hall”. Take that step out of the plan and show me the plan again. Don't start it yet.");
 });
 
 it("goes with the chat, from the owner's device and from their own", async () => {

@@ -23,10 +23,10 @@ export const endDay = (at: number, now = Date.now()): string => new Date(at).toL
 type Ready = { title: string; choices: Extract<Choices, { ok: true }>; before?: { chat: SharedChat; mine: Mine }; from?: SharedChat };
 
 /** What is folded away, as the start of a sentence. */
-function staysWords(turns: number, list: boolean): string {
-  if (!turns) return "The checklist stays";
+function staysWords(turns: number, list?: "checklist" | "plan"): string {
+  if (!turns) return `The ${list} stays`;
   const n = `${turns.toLocaleString("en-US")} other ${turns === 1 ? "message" : "messages"}`;
-  return list ? `${n} and the checklist stay` : `${n} ${turns === 1 ? "stays" : "stay"}`;
+  return list ? `${n} and the ${list} stay` : `${n} ${turns === 1 ? "stays" : "stay"}`;
 }
 
 /** One answer with what was asked for it: every message of the person's own right before it. */
@@ -66,7 +66,9 @@ export function ShareChat({ host, chatId, answer, onDone, onClose }: { host: Tea
       setTerm(before?.chat.until ? "as" : "open");
       const one = answer === undefined ? [] : withQuestion(choices.turns, answer), sent = new Set(before?.mine.sent);
       if (answer !== undefined && !one.length) { setFound("There is nothing in this answer that can be shared."); return; }
-      const start = new Set([...choices.turns.map((t) => t.id), STANDS].filter((id) => one.length ? sent.has(id) || one.includes(id) : !kept.has(id)));
+      // An answer that is a plan says little without its steps.
+      const planAt = choices.stands?.plan?.from;
+      const start = new Set([...choices.turns.map((t) => t.id), STANDS].filter((id) => one.length ? sent.has(id) || one.includes(id) || (id === STANDS && !!planAt && one.includes(planAt)) : !kept.has(id)));
       setTicked(start);
       if (one.length && (choices.turns.some((t) => !start.has(t.id)) || (choices.stands && !start.has(STANDS)))) setFew(start);
       setFound({ title: next.title, choices, ...(before ? { before } : {}), ...(from ? { from } : {}) });
@@ -130,7 +132,7 @@ export function ShareChat({ host, chatId, answer, onDone, onClose }: { host: Tea
             <div class="tc-words"><p class="tc-plain">People who read either chat can open the other.</p></div>
           </section>}
           {stands && !bare && <section class={along ? "tc-choice" : "tc-choice out"} aria-label="Where it stands">
-            <Checkbox checked={!!along} disabled={sending} onChange={(v) => tick(STANDS, v)} label={<span class="tc-who"><strong>Where it stands</strong><small>The checklist in this chat</small></span>} />
+            <Checkbox checked={!!along} disabled={sending} onChange={(v) => tick(STANDS, v)} label={<span class="tc-who"><strong>Where it stands</strong><small>{stands.plan ? "The plan in this chat" : "The checklist in this chat"}</small></span>} />
             <div class="tc-words"><Stands items={stands.items} /></div>
           </section>}
           <section class="tc-pick" aria-label="Messages to share">
@@ -139,7 +141,7 @@ export function ShareChat({ host, chatId, answer, onDone, onClose }: { host: Tea
               {!few && <Button size="sm" kind="ghost" disabled={sending} onClick={() => setTicked((now) => new Set([...(all ? [] : turns.map((t) => t.id)), ...(now.has(STANDS) ? [STANDS] : [])]))}>{all ? "Untick all" : "Tick all"}</Button>}
             </div>
             <ul ref={list} class="tc-choices">{listed.map((t) => <Message key={t.id} turn={t} on={ticked.has(t.id)} fresh={!!known && !known.has(t.id)} disabled={sending} onTick={tick} />)}</ul>
-            {(folded > 0 || bare) && <p class="tc-note"><span>{staysWords(folded, bare)} with you. <LinkButton size="sm" onClick={() => { setFew(undefined); requestAnimationFrame(() => list.current?.querySelector<HTMLElement>("input")?.focus({ preventScroll: true })); }}>{folded + (bare ? 1 : 0) === 1 ? "Show it" : "Show them"}</LinkButton></span></p>}
+            {(folded > 0 || bare) && <p class="tc-note"><span>{staysWords(folded, bare ? stands?.plan ? "plan" : "checklist" : undefined)} with you. <LinkButton size="sm" onClick={() => { setFew(undefined); requestAnimationFrame(() => list.current?.querySelector<HTMLElement>("input")?.focus({ preventScroll: true })); }}>{folded + (bare ? 1 : 0) === 1 ? "Show it" : "Show them"}</LinkButton></span></p>}
           </section>
           {ready?.choices.writing && <p class="tc-note"><Icon name="info" size={14} /><span>The answer being written now isn't included. Update the shared chat when it is done.</span></p>}
           {hidden > 0 && <p class="tc-note"><Icon name="shield" size={14} /><span>{hidden === 1 ? "Something that looks like a password or key is" : `${hidden} things that look like passwords or keys are`} replaced with [redacted]. Read the messages for anything else that is private.</span></p>}
