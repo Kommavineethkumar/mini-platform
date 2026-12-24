@@ -2,11 +2,11 @@
 // view at once, and turning it on again does not bring that view back.
 import { useEffect, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { WALK_LAB, boardLab } from "./labs";
+import { ROOM_LAB, WALK_LAB, boardLab } from "./labs";
 
-export type LabView = "walk";
-interface Switches { walk: boolean }
-const switches = (settings: unknown): Switches => ({ walk: boardLab(settings, WALK_LAB) });
+export type LabView = "walk" | "room";
+interface Switches { walk: boolean; room: boolean }
+const switches = (settings: unknown): Switches => ({ walk: boardLab(settings, WALK_LAB), room: boardLab(settings, ROOM_LAB) });
 
 export interface BoardLabs extends Switches {
   /** The Labs view covering the board, or null. Never one whose switch is off. */

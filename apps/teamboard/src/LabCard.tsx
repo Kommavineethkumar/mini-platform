@@ -6,7 +6,9 @@ import { BlockedPill, WorkPill } from "./parts";
 import { blockedByServer, isBlocked } from "./triage";
 
 /** A task inside a Labs view: a plain button that opens its sheet. It is not a board card, so it is not dragged or stepped through with J and K. */
-export function LabCard({ task, columnName, today, finished = false, onOpen }: { task: Task; columnName: string; today: string; finished?: boolean; onOpen: (t: Task) => void }) {
+export function LabCard({ task, columnName, today, finished = false, plain = false, onOpen }: { task: Task; columnName: string; today: string; finished?: boolean;
+  /** Say due and blocked in plain ink, without the board's warning colours: for a list that is about a person. */
+  plain?: boolean; onOpen: (t: Task) => void }) {
   const due = finished ? null : dueInfo(task.due, today);
   return (
     <button type="button" class="lab-card" data-lab-task={task.id} onClick={() => onOpen(task)}>
@@ -14,8 +16,8 @@ export function LabCard({ task, columnName, today, finished = false, onOpen }: {
       <span class="lab-card-m">
         <span>{columnName}</span>
         {isDecision(task) && <span>Decision</span>}
-        {!finished && (blockedByServer(task) ? <BlockedPill task={task} /> : isBlocked(task) && <Pill kind="danger">Blocked</Pill>)}
-        {due && <span class={`lab-due ${due.tone}`}>{due.label}</span>}
+        {!finished && isBlocked(task) && (plain ? <span>Blocked</span> : blockedByServer(task) ? <BlockedPill task={task} /> : <Pill kind="danger">Blocked</Pill>)}
+        {due && <span class={plain ? undefined : `lab-due ${due.tone}`}>{due.label}</span>}
         {task.work && <WorkPill work={task.work} />}
         {task.commentCount > 0 && <span class="lab-cc"><Icon name="note" size={12} /> {task.commentCount} {task.commentCount === 1 ? "comment" : "comments"}</span>}
       </span>
