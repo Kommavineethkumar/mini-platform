@@ -38,6 +38,7 @@ import { App } from "../src/App";
 import { BRIEF_ROOM, validSection, type BriefArrangement, type Section } from "../src/brief";
 import { NOTE_ENTRY_BYTES, type NotesArrangement, type NotesRoom } from "../src/collab";
 import { titleOf, type Note } from "../src/core";
+import { enter, leave } from "./focus";
 
 /** The value, or the test fails here saying it was missing. */
 function must<T>(v: T | null | undefined): T {
@@ -183,8 +184,8 @@ const titles = () => [...host.querySelectorAll(".item .title")].map((e) => e.tex
 const textarea = () => must(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Note text"]'));
 const type = async (text: string) => {
   const ta = textarea();
-  await act(async () => { ta.dispatchEvent(new Event("focus")); ta.value = text; ta.dispatchEvent(new Event("input", { bubbles: true })); });
-  await act(async () => { ta.dispatchEvent(new Event("blur")); });
+  await act(async () => { enter(ta); ta.value = text; ta.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(async () => { leave(ta); });
   await tick();
 };
 const click = async (b: Element | null | undefined) => { expect(b).toBeTruthy(); await act(async () => { (b as HTMLElement).click(); }); await tick(); };
@@ -387,7 +388,7 @@ describe("Notes in a team workspace", () => {
       ta.dispatchEvent(new Event("compositionstart", { bubbles: true }));
       ta.value = "確";
       ta.dispatchEvent(new Event("input", { bubbles: true }));
-      ta.dispatchEvent(new Event("blur"));
+      leave(ta);
     });
     await tick(750);
     expect(asha.get("n_a")?.value.text).toBe("Base note");
@@ -395,7 +396,7 @@ describe("Notes in a team workspace", () => {
     await act(() => {
       ta.value = "確認しました。";
       ta.dispatchEvent(new Event("compositionend", { bubbles: true }));
-      ta.dispatchEvent(new Event("blur"));
+      leave(ta);
     });
     await vi.waitFor(() => expect(asha.get("n_a")?.value.text).toBe("確認しました。"));
     expect(net.log).toHaveLength(writes + 1);
@@ -453,7 +454,7 @@ describe("Notes in a team workspace", () => {
     await act(() => {
       ta.value = "確認しました。";
       ta.dispatchEvent(new Event("compositionend", { bubbles: true }));
-      ta.dispatchEvent(new Event("blur"));
+      leave(ta);
       preview.click();
     });
     expect(host.querySelector('textarea[aria-label="Note text"]')).toBeNull();
@@ -835,11 +836,11 @@ describe("Notes in a team workspace", () => {
     await click(host.querySelector(".item"));
     expect(host.querySelector(".peer-editing")?.textContent).toBe("Editing: Asha");
 
-    await act(async () => { textarea().dispatchEvent(new Event("focus")); });
+    await act(async () => { enter(textarea()); });
     await tick(150);
     const me = asha.presence().find((p) => p.id === "usr_me");
     expect(me).toMatchObject({ name: "Me", selection: ["n_a"], editing: "n_a" });
-    await act(async () => { textarea().dispatchEvent(new Event("blur")); });
+    await act(async () => { leave(textarea()); });
     await tick(150);
     expect(asha.presence().find((p) => p.id === "usr_me")?.editing).toBeUndefined();
   });
@@ -897,7 +898,7 @@ describe("A note's kind in a team workspace", () => {
     expect(must(kindButton()).textContent).toBe("Transcript");
 
     // my save is made on their version: my text, their kind
-    await act(async () => { textarea().dispatchEvent(new Event("blur")); });
+    await act(async () => { leave(textarea()); });
     await vi.waitFor(() => expect(asha.get("n_a")?.value.text).toBe("Base note\nmy edit"));
     expect(asha.get("n_a")?.value.kind).toBe("transcript");
     expect(byText("Keep mine")).toBeUndefined();
