@@ -5,7 +5,7 @@ import type { ToolbarItem, ToolbarMenuEntry, ToolbarState, ToolbarSuggestion } f
 import type { Suggestion } from "./suggest";
 import { completion } from "./suggest";
 import { fieldText, securityOf } from "./url";
-import { SAVE_LATER_KEY } from "./tabMenuKeys";
+import { SAVE_LATER_KEY, SEND_PAGE_KEY } from "./tabMenuKeys";
 import { LOOK_AGAIN_LABEL, lookAgainTitle } from "./lookAgain";
 
 /** The `toolbar.item` id the band sends when its Reload is Look again (the same as the Browser's own button: reload, then show changes). */
@@ -149,8 +149,6 @@ const MENU_BOOKMARKS: ToolbarMenuEntry = { id: "menu:bookmarks", label: "Bookmar
 const MENU_READ_LATER: ToolbarMenuEntry = { id: "menu:readLater", label: "Read later", icon: "book" };
 const MENU_SEP_2: ToolbarMenuEntry = { id: "s2", kind: "sep" };
 const MENU_COPY_LINK: ToolbarMenuEntry = { id: "menu:copyLink", label: "Copy link", icon: "link" };
-const MENU_SHARE_ON: ToolbarMenuEntry = { id: "menu:share", label: "Send to…", icon: "send" };
-const MENU_SHARE_OFF: ToolbarMenuEntry = { id: "menu:share", label: "Send to…", icon: "send", disabled: true };
 const MENU_TEAM_PAGE: ToolbarMenuEntry = { id: "menu:teamPage", label: "Add to team reading list…", icon: "book" };
 const MENU_SEND_PAGE: ToolbarMenuEntry = { id: "menu:sendPage", label: "Send to a teammate…", icon: "users" };
 const MENU_WT_ON: ToolbarMenuEntry = { id: "menu:walkthrough", label: "Live walkthrough…", icon: "users" };
@@ -236,6 +234,8 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
   if (i.waitsToBeRead) delete later.shortcut;
   if (!i.web || i.isPrivate) later.disabled = true;
   list.push(later);
+  // The page to any app: a page item too, so it is one press away in More and can stand in the bar.
+  if (!i.standalone && i.canShare) list.push({ id: "menu:share", name: "Send to…", title: "Send to…", icon: "send", default: "menu", shortcut: SEND_PAGE_KEY });
   const downloads: ToolbarItem = { id: "downloads", name: "Downloads", title: i.downloadsBusy ? `Downloads, ${i.downloadsBusy} in progress` : "Downloads", icon: "download", default: i.downloadsBusy || i.downloadsUnseen ? "band" : "menu" };
   if (i.downloadsBusy) downloads.dot = "busy"; else if (i.downloadsUnseen) downloads.dot = "new";
   list.push(downloads);
@@ -287,7 +287,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   if (!i.standalone) {
     if (i.teamPage) m.push(MENU_TEAM_PAGE, MENU_SEND_PAGE);
     if (i.pick) m.push({ id: "menu:pickPage", label: i.pick, icon: "star" });
-    m.push(i.canShare ? MENU_SHARE_ON : MENU_SHARE_OFF, i.walkthroughOn ? MENU_WT_OFF : MENU_WT_ON);
+    m.push(i.walkthroughOn ? MENU_WT_OFF : MENU_WT_ON);
   }
   if (i.web) m.push(MENU_OPEN_SYSTEM);
   if (i.web && i.print) m.push({ id: "menu:print", label: i.print, icon: "doc", shortcut: "Mod+P" });

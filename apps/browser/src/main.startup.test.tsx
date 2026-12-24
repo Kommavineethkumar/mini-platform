@@ -45,6 +45,7 @@ vi.mock("./highlightsLive", () => ({ startHighlightsLive: vi.fn() }));
 vi.mock("./duplicate", () => ({ startDuplicate: vi.fn() }));
 vi.mock("./windowMemory", () => ({ startWindowMemory: vi.fn() }));
 vi.mock("./pdfLinks", () => ({ startPdfLinks: vi.fn() }));
+vi.mock("./tellRecipes", () => ({ startTellingRecipes: vi.fn() }));
 vi.mock("./loginOffer", () => ({ startLoginOffer: vi.fn() }));
 vi.mock("./loginSave", () => ({ startLoginSave: vi.fn() }));
 vi.mock("./articles", () => ({ startArticles: vi.fn() }));

@@ -3,6 +3,7 @@ import { readWorkspaceRules, withWorkspaceRules } from "./workspace-rules";
 import { parseAddress } from "@mini/types";
 import { bringUpdateSpec } from "./bot-updates";
 import { execWakeTool, WAKE_CANCEL, WAKE_LIST, WAKE_SET, WAKE_TOOLS, wakeToolSpecs } from "./bot-wakes";
+import { noteEasy, pickEasyModel, type EasyModel } from "./easy-steps";
 import { costPlatform, CostLimit, addCost, priceKnown, prices, validateCostOptions, type AbandonReason, type MeteredIterator } from "./pricing";
 import { GoalNotices, toolCause, type StepCause } from "./observability";
 // The agent loop: model turn → tool calls through Mini's dispatcher → results back to the model, until the model
@@ -1700,6 +1701,16 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       conv!.goalRevision = saved.goalRevision;
     }
   };
+  // The cheaper model for steps that start from a request of their own (core/easy-steps.ts), looked up when the first one comes.
+  // A reviewed run goes only where the person saw it would go, so its steps stay on its model.
+  const easyPicks = new Map<string, Promise<EasyModel | undefined>>();
+  const easyModel = async (): Promise<EasyModel | undefined> => {
+    if (!opts.easySteps || input.contextReview) return undefined;
+    const key = `${activeProvider ?? ""}::${activeModel ?? ""}`;
+    const pick = easyPicks.get(key) ?? pickEasyModel(p, { easySteps: opts.easySteps, modelPrices: opts.modelPrices, provider: activeProvider, model: activeModel });
+    easyPicks.set(key, pick);
+    return pick;
+  };
   const paidBefore = run.cost?.usd ?? 0;
   const pricedPlatform = costPlatform(p, run, opts, isSub ? undefined : conv.goal);
   const ledgerBefore = opts.costLedger?.spent ?? 0;
@@ -2001,7 +2012,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       // The day's tidy of memory (the Dream pass) rides on a finished task of the person's own chat (memory is never
       // active in a helper's run). It starts once the answer is out and is not waited for; it runs at most once a day,
       // stays within this run's cost limit, and `runDream` never rejects.
-      if (status === "done") void runDream(memory, (req, s) => pricedPlatform.complete(req, s), memCtx, { provider: activeProvider, model: activeModel, now });
+      if (status === "done") void runDream(memory, (req, s) => pricedPlatform.complete(req, s), memCtx, { provider: activeProvider, model: activeModel, easy: easyModel, now });
     }
     const skillOffer = status === "done" ? await noteSkillHint() : undefined;
     island("done", status === "done" ? `${run.title} · done` : status === "stopped" ? `${run.title} · stopped` : `${run.title} · failed`);
@@ -2651,7 +2662,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       if (lifetime?.signal.aborted) return { type: "tool_result", toolUseId: tu.id, content: "Child settled.", isError: true };
       step.endedAt = now();
       step.tokens = sub.run.tokens;
+      if (sub.run.model !== run.model) step.model = sub.run.model;
       absorbChild(sub.run);
+      noteEasyChild(spec, sub.run);
       if (sub.run.status === "error") {
         step.status = "error";
         step.error = sub.run.error ?? spec.failure;
@@ -2727,6 +2740,19 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     }
   };
 
+  /**
+   * A look-up (`explore`) that names no model runs on the cheaper one: it finds where things are and reports what it saw. Every
+   * other helper has to judge, so it stays on the run's model. A helper has a request of its own, so nothing cached is lost.
+   */
+  const onEasyModel = async (inp: { model?: string; thinking?: RunOptions["thinking"] }, roleSpec: RoleSpec | undefined, mode: Mode): Promise<Pick<SubAgentSpec, "model" | "easy"> | undefined> => {
+    if (roleSpec?.id !== "explore" || mode !== "read" || inp.model || roleSpec.model || (inp.thinking && inp.thinking !== "off")) return undefined;
+    const back = { provider: activeProvider, model: activeModel }, easy = await easyModel();
+    return easy && { model: { provider: easy.provider, model: easy.model }, easy: { contextWindow: easy.contextWindow, back } };
+  };
+  const noteEasyChild = (spec: Pick<SubAgentSpec, "easy" | "model">, child: Run) => {
+    if (spec.easy && child.model && child.model === spec.model.model) noteEasy(run, { model: child.model, chatModel: spec.easy.back.model, usage: child.tokens, usd: child.cost?.usd, modelPrices: opts.modelPrices });
+  };
+
   const execDelegate = async (tu: ToolUse): Promise<ContentBlock> => {
     const err = (content: string): ContentBlock => ({ type: "tool_result", toolUseId: tu.id, content, isError: true });
     const inp = parseDelegate(tu.input);
@@ -2760,7 +2786,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       noteSkill(run, body, "read");
       childTask = `${inp.task}\n\nFollow this skill guidance (${body.name}):\n${body.body.slice(0, 60_000)}`;
     }
-    const { mode: childMode, maxSteps: childMaxSteps, model, thinking } = childSettings(inp, roleSpec);
+    const { mode: childMode, maxSteps: childMaxSteps, model: ownModel, thinking } = childSettings(inp, roleSpec);
     const botBudget = target?.botTokenBudget && target.botTokenBudget > 0 ? target.botTokenBudget : undefined;
     const requestedBudget = botBudget === undefined ? inp.tokenBudget : inp.tokenBudget && inp.tokenBudget > 0 ? Math.min(botBudget, inp.tokenBudget) : botBudget;
     if ((opts.childDepth ?? (isSub ? 1 : 0)) >= 2) return err("Child delegation depth limit is 2.");
@@ -2783,6 +2809,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     if (isSub && !inp.botId && !hasOwnToolWork(run.steps)) {
       return err("Not delegated: you have not tried anything yourself yet. Use your own tools on this task first; hand on a part only once you know what part needs it.");
     }
+    const { model, easy } = (await onEasyModel(inp, roleSpec, childMode)) ?? { model: ownModel, easy: undefined };
     const start =(bind?: (id: string) => void, lifetime?: ChildLifetime) => together.run(() => withBudget(tu, requestedBudget, (tokenBudget) => runSubAgent(tu, {
       isolation: inp.isolation,
       base: inp.base,
@@ -2792,7 +2819,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       text: childTask,
       stepInput: {
         task: inp.task.slice(0, 2000),
-        ...(inp.model ? { model: inp.model } : {}),
+        ...(inp.model ? { model: inp.model } : easy ? { model: model.model } : {}),
         mode: childMode,
         maxSteps: childMaxSteps,
         ...(inp.skill ? { skill: inp.skill } : {}),
@@ -2806,6 +2833,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       mode: childMode,
       maxSteps: childMaxSteps,
       model,
+      easy,
       thinking,
       research: roleSpec?.research === true,
       roleSpec,
@@ -2918,7 +2946,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     for (const t of parsed.tasks) {
       const roleSpec = t.role && t.role !== "custom" ? resolveRole(t.role, fileAgents.roles) : undefined;
       if (t.role && t.role !== "custom" && !roleSpec) return err(`Unknown role ${t.role} for task ${t.id}. Use a built-in role or a file-defined role listed in your system prompt.`);
-      const c = childSettings(t, roleSpec);
+      const own = childSettings(t, roleSpec), c = { ...own, easy: undefined, ...(await onEasyModel(t, roleSpec, own.mode)) };
       prepared.push({
         id: t.id,
         requested: t.tokenBudget,
@@ -2931,6 +2959,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         mode: c.mode,
         maxSteps: c.maxSteps,
         model: c.model,
+        easy: c.easy,
         thinking: c.thinking,
         research: roleSpec?.research === true,
         roleSpec,
@@ -3006,6 +3035,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           },
         });
         absorbChild(sub.run);
+        noteEasyChild(spec, sub.run);
+        if (sub.run.model) child.model = sub.run.model;
         const stopped = sub.run.status === "stopped" && signal?.aborted;
         const status: RunStatus = sub.run.status === "error" ? "error" : stopped ? "stopped" : sub.run.status;
         const report = status === "error" ? `Failed: ${sub.run.error ?? "the sub-agent failed"}` : (sub.text || "(The sub-agent ended without a report.)").slice(0, MAX_REPORT_CHARS);
@@ -3837,13 +3868,17 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       const files = [...new Set([...(run.files ?? []).map((f) => f.path ?? f.title ?? f.id ?? ""), ...recorder.list.map((f) => f.path ?? f.title ?? f.id ?? "")].filter(Boolean))];
       // The summary is written by the model the run uses now (after an escalation or a fallback, not the one it began with).
       await eventHook("PreCompact", { reason, conversationId: conv!.id });
-      const r = await compactConversation(pricedPlatform, conv!, { provider: activeProvider, model: activeModel, window: windowNow(), overhead, focus, auto: true, reason, keep: old?.keep, turn: turnStart, ...(within ? { within, byMark, said: run.segments.flatMap((s) => (s.type === "steer" ? [s.text] : [])) } : {}), ...(tunes && conv!.tune?.own?.length ? { own: conv!.tune.own } : {}), hooks: opts.hooks, files, parts: breakdownParts(), signal, now: now(), newId });
+      const r = await compactConversation(pricedPlatform, conv!, { writer: await easyModel(), provider: activeProvider, model: activeModel, window: windowNow(), overhead, focus, auto: true, reason, keep: old?.keep, turn: turnStart, ...(within ? { within, byMark, said: run.segments.flatMap((s) => (s.type === "steer" ? [s.text] : [])) } : {}), ...(tunes && conv!.tune?.own?.length ? { own: conv!.tune.own } : {}), hooks: opts.hooks, files, parts: breakdownParts(), signal, now: now(), newId });
       changed = !!r;
       if (r) noteKept();
       mStep.status = "ok";
-      mStep.summary = r ? (r.summarized ? `${r.replaced} messages summarized` : `${r.shrunk} old results shortened`) : "Nothing to summarize";
+      mStep.summary = r ? (r.summarized ? `${r.replaced} messages summarized${r.writer ? ` by ${r.writer}` : ""}` : `${r.shrunk} old results shortened`) : "Nothing to summarize";
       if (r) {
         mStep.tokens = r.usage;
+        if (r.writer) {
+          mStep.model = r.writer;
+          noteEasy(run, { model: r.writer, chatModel: activeModel, usage: r.usage, modelPrices: opts.modelPrices });
+        }
         run.tokens = addUsage(run.tokens, r.usage);
       }
     } catch (e) {
@@ -5152,6 +5187,9 @@ export interface CompactChatInput {
   provider?: string;
   model?: string;
   contextWindow?: number;
+  /** Let a cheaper model write the summary (`RunOptions.easySteps`). */
+  easySteps?: RunOptions["easySteps"];
+  modelPrices?: unknown;
   focus?: string;
   signal?: AbortSignal;
   /** `beforeCompact` may skip the compaction or add to its focus. */
@@ -5159,7 +5197,7 @@ export interface CompactChatInput {
 }
 
 /** `/compact`: summarise a conversation's older messages now (not while it is running). Returns what changed. */
-export async function compactChat(p: AgentPlatform, input: CompactChatInput): Promise<{ replaced: number; shrunk: number; tokens: number } | undefined> {
+export async function compactChat(p: AgentPlatform, input: CompactChatInput): Promise<{ replaced: number; shrunk: number; tokens: number; writer?: string } | undefined> {
   const store = new AgentStore(p.store);
   const conv = await store.getConversation(input.conversationId);
   if (!conv) return undefined;
@@ -5171,6 +5209,7 @@ export async function compactChat(p: AgentPlatform, input: CompactChatInput): Pr
     // PreCompact observes; a broken or slow hook never blocks /compact
   }
   const r = await compactConversation(p, conv, {
+    writer: await pickEasyModel(p, input),
     provider: input.provider,
     model: input.model,
     window: input.contextWindow,
@@ -5185,7 +5224,7 @@ export async function compactChat(p: AgentPlatform, input: CompactChatInput): Pr
   conv.updatedAt = t;
   await store.saveConversation(conv);
   p.emit({ type: "conversation", conversation: structuredCopy(conv) });
-  return { replaced: r.replaced, shrunk: r.shrunk, tokens: r.tokens };
+  return { replaced: r.replaced, shrunk: r.shrunk, tokens: r.tokens, ...(r.writer ? { writer: r.writer } : {}) };
 }
 
 provideEngine({ compactChat, runTurn });
