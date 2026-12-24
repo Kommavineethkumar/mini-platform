@@ -126,7 +126,8 @@ fn linked_title(tx: &mut dyn Tx, user: &User, org_id: &str, kind: DecisionLinkKi
             Ok(ok.then_some(t.title))
         }
         DecisionLinkKind::Snapshot => {
-            let Some(s) = tx.snapshot_by_id(id)? else { return Ok(None) };
+            // An organisation page can change after it was read, so it is no evidence of what was known when this was decided.
+            let Some(s) = tx.snapshot_by_id(id)?.filter(|s| s.kind != super::snapshots::PAGE_KIND) else { return Ok(None) };
             Ok(snapshot_readable(tx, user, org_id, &s, now_ms()).then_some(s.title))
         }
     }

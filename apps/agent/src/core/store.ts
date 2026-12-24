@@ -727,6 +727,7 @@ export function convSummary(c: Conversation): ConversationSummary {
     ...(c.memoryOff ? { memoryOff: true } : {}),
     ...(isUnread(c) ? { unread: true } : {}),
     ...(c.interactionMode && c.interactionMode !== "act" ? { interactionMode: c.interactionMode } : {}),
+    ...(c.permission ? { permission: c.permission } : {}),
     ...(c.forkOf ? { forkOf: { conversationId: c.forkOf.conversationId, title: c.forkOf.title } } : {}),
     ...(c.branches?.length ? { branchCount: c.branches.length } : {}),
     ...(c.worktree ? { worktree: { ...c.worktree } } : {}),

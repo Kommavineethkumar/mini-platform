@@ -8,6 +8,7 @@ import { besideOrder, frontEntryOf, kinGraph, kinName, kinThreadListed, type Kin
 import { currentRoom, hiddenKinKeys, hideKin, kinSeenNames, kinShowsAll, kinShown, leaveRoom, roomEntries, roomLayoutEntries, rooms, roomsFlat, roomsState, saveAsRoom, setKinAll, setRoomsFlat, stepRoom, toggleKin } from "../state/roomsStore";
 import { setSidebarLayout, sidebarLayout } from "../state/sidebar";
 import { keyOf, type SbEntry } from "../state/sidebarModel";
+import { canShareRoom, shareRoom } from "./sidebar/roomShare";
 import { looseOfferLabels, looseOffersNow, notNowLoose } from "./sidebar/kinLoose";
 import { kinStackTitle, stackPlanFor, stackTabs } from "./sidebar/kinStack";
 import { awayWindowName, awayWords, kinBesideOthers, kinBesideWords, kinWindowWords, kinBesidePlan, openKinBeside, openKinBesidePlan, showTabWindow, stayWords, tabAwayOf, type KinBesidePlan } from "./sidebar/kinBeside";
@@ -629,6 +630,7 @@ export const ROOMS_COMMANDS: Record<string, () => void> = {
   "rooms.next": () => { close(); stepRoom(1); },
   "rooms.previous": () => { close(); stepRoom(-1); },
   "rooms.leave": () => { close(); leaveRoom(); },
+  "rooms.share": () => { close(); const r = currentRoom.peek(); if (r) shareRoom(r.id); },
   "rooms.use": () => { close(); setSidebarLayout("rooms", "window"); },
   "rooms.classic": () => { close(); setSidebarLayout("thread", "window"); },
   "rooms.kin": showKinForFront,
@@ -652,6 +654,7 @@ export const ROOMS_PALETTE_COMMANDS: PaletteRow[] = [
   { name: "rooms.next", title: "Next room", sub: "Put the next room's panes on screen", keywords: ["room", "rooms", "next", "switch", "go"], icon: "columns", available: () => rooms.value.length > 1 || (rooms.value.length === 1 && !currentRoom.value) },
   { name: "rooms.previous", title: "Previous room", sub: "Put the previous room's panes on screen", keywords: ["room", "rooms", "previous", "back", "switch", "go"], icon: "columns", available: () => rooms.value.length > 1 || (rooms.value.length === 1 && !currentRoom.value) },
   { name: "rooms.leave", title: "Leave this room", sub: "Keep the panes on screen without a room", keywords: ["room", "rooms", "leave", "loose"], icon: "columns", available: () => !!currentRoom.value },
+  { name: "rooms.share", title: "Share this room…", sub: "Send how its panes are set out to someone. Its tabs, chats and files stay here", keywords: ["room", "rooms", "share", "send", "layout", "team"], icon: "send", available: () => !!currentRoom.value && canShareRoom() },
   { name: "rooms.use", title: "Show Rooms in the sidebar", sub: "Your pane arrangements as tiny screens", keywords: ["room", "rooms", "sidebar", "layout", "spaces"], icon: "columns", available: () => sidebarLayout.value !== "rooms" },
   { name: "rooms.classic", title: "Back to Classic sidebar", sub: "Thread + Lens: today's stacks on a timeline", keywords: ["classic", "thread", "lens", "sidebar", "layout", "rooms"], icon: "branch", available: () => sidebarLayout.value === "rooms" },
   // Round two hundred and seventy-three: "Kin" is our name for the lab, so the titles say what they do; it stays a search word.

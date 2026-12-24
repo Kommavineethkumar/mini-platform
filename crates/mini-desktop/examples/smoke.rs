@@ -393,6 +393,27 @@ async fn drive(ready: Ready, ready_file: Option<std::path::PathBuf>, hold: u64) 
     }
     tokio::time::sleep(Duration::from_millis(hold)).await;
 
+    #[cfg(target_os = "linux")]
+    {
+        step!("print: the page as a landscape A4 PDF", call(&ready, app, "print", json!({"id": id, "toPdf": {"pageSize": "a4", "margins": 0.5, "landscape": true}})).await.and_then(|v| {
+            use base64::Engine as _;
+            let bytes = base64::engine::general_purpose::STANDARD.decode(v["data"].as_str().unwrap_or("")).map_err(|e| e.to_string())?;
+            if v["mime"] != "application/pdf" || !bytes.starts_with(b"%PDF-") {
+                return Err(format!("not a PDF: {} bytes of {}", bytes.len(), v["mime"]));
+            }
+            let kept = ready.env.profile_dir().join("smoke-print.pdf");
+            std::fs::write(&kept, &bytes).map_err(|e| e.to_string())?;
+            Ok(json!({"bytes": bytes.len(), "kept": kept}))
+        }));
+        step!("print: the dialog opens", call(&ready, app, "print", json!({"id": id})).await);
+        // Mini keeps answering while the dialog waits for the person, and the uninstall below closes it with its page.
+        step!("print: the page still answers under the dialog", call(&ready, app, "eval", json!({"id": id, "script": "1 + 1"})).await);
+        if let Some(f) = &ready_file {
+            let _ = std::fs::write(f.with_extension("print"), b"open");
+        }
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+    }
+
     step!("hide", call(&ready, app, "hide", json!({"id": id})).await);
     step!("show", call(&ready, app, "show", json!({"id": id})).await);
     // The app goes away: its pages must close within a few seconds (the janitor asks the host every 5 s).

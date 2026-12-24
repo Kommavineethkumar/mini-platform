@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { fitTogetherState, parseTogetherState } from "@mini/sdk";
 import {
-  claimLine, claimsLine, creditFor, CREDITS_KEPT, PUBLISH_GAP_MS, publishGate, readTogetherCredits, readTogetherProject, togetherAsk, togetherOn, togetherPhase,
-  togetherRecord, togetherState, withCredit, type TogetherRun,
+  claimLine, claimsLine, creditFor, CREDITS_KEPT, cutShort, projectForSession, projectForTurn, PUBLISH_GAP_MS, publishGate, readTogether, readTogetherCredits, SESSIONS_KEPT, STILL_MS,
+  togetherAsk, togetherOn, togetherPhase, togetherState, withBeat, withCredit, withEnd, withProject, withTurn, type TogetherRun,
 } from "../src/core/together";
 import { readSteps } from "../src/core/planSteps";
 import type { Tracked } from "../src/core/watchWork";
@@ -174,14 +174,55 @@ describe("publishGate", () => {
   });
 });
 
-describe("the app the session builds", () => {
-  it("is kept as a small record and read back only when it can be trusted", () => {
-    expect(readTogetherProject(togetherRecord("p_abc123"))).toBe("p_abc123");
-    expect(readTogetherProject({ v: 2, project: "p_abc" })).toBeNull();
-    expect(readTogetherProject({ v: 1, project: "../x" })).toBeNull();
-    expect(readTogetherProject({ v: 1, project: 3 })).toBeNull();
-    expect(readTogetherProject(null)).toBeNull();
-    expect(readTogetherProject(["p"])).toBeNull();
+describe("which app each session builds", () => {
+  const T1 = "turnAAAA2222bbbb", T2 = "turnCCCC3333dddd";
+  const empty = readTogether(null);
+  const built = (session: string, turn: string, project: string, at: number, k = empty) => withEnd(withProject(withTurn(k, { session, turn, at }), turn, project), turn, "done");
+  const two = built("Autumn", T2, "p_two", 20, built("Spring", T1, "p_one", 10));
+
+  it("keeps each session's own app, and never hands one session's app to another", () => {
+    expect(projectForSession(two, " Spring ")).toBe("p_one");
+    expect(projectForSession(two, "Autumn")).toBe("p_two");
+    expect(projectForSession(two, "Winter")).toBeNull();
+    expect(projectForSession(empty, "Spring")).toBeNull();
+  });
+
+  it("credits the app of the turn that is named, also after a later turn was stopped", () => {
+    const later = withEnd(withTurn(two, { session: "Spring", turn: "turnEEEE4444ffff", project: "p_one", at: 30 }), "turnEEEE4444ffff", "stopped");
+    expect(projectForTurn(later, T1)).toBe("p_one");
+    expect(projectForTurn(later, T2)).toBe("p_two");
+    expect(projectForTurn(later, "turnZZZZ9999zzzz")).toBeNull();
+  });
+
+  it("reads what an older Builder kept, and leaves it what it reads", () => {
+    const old = readTogether({ v: 1, project: "p_abc123" });
+    expect(projectForSession(old, "Any")).toBe("p_abc123");
+    expect(projectForTurn(old, T1)).toBe("p_abc123");
+    expect(two).toMatchObject({ v: 1, project: "p_two" });
+  });
+
+  it("leaves out what can't be trusted, and the oldest past the limit", () => {
+    for (const bad of [{ v: 2, project: "p" }, { v: 1, project: "../x" }, { v: 1, project: 3 }, ["p"], "p", { v: 1, sessions: [{ session: "A", turn: "no", at: 1 }, null, 3] }]) expect(readTogether(bad)).toEqual({ v: 1, sessions: [] });
+    const many = Array.from({ length: 20 }, (_, i) => i).reduce((k, i) => withTurn(k, { session: `S${i}`, turn: T1, at: i }), empty);
+    expect(readTogether(JSON.parse(JSON.stringify(many))).sessions.map((s) => s.session)).toEqual(Array.from({ length: SESSIONS_KEPT }, (_, i) => `S${19 - i}`));
+  });
+
+  it("finds the turn that was going when Builder went away, once nobody says it is still going", () => {
+    const going = withTurn(two, { session: "Spring", turn: "turnEEEE4444ffff", project: "p_one", at: 1_000 });
+    expect(cutShort(going, 2_000)).toEqual({ waitMs: STILL_MS - 1_000 });
+    expect(cutShort(withBeat(going, "turnEEEE4444ffff", 9_000), 1_000 + STILL_MS)).toEqual({ waitMs: 8_000 });
+    expect(cutShort(going, 1_000 + STILL_MS)).toEqual({ turn: "turnEEEE4444ffff" });
+    expect(cutShort(two, 1e9)).toEqual({});
+    expect(cutShort(empty, 1)).toEqual({});
+  });
+});
+
+describe("a turn that waits for a yes", () => {
+  it("says so instead of a step that does not move", () => {
+    const r: TogetherRun = { turn: "turnAAAA2222bbbb", fresh: false, step: "writing", waiting: true };
+    expect(togetherState(r, true, 1).doing).toBe("Waiting for a yes in Builder");
+    expect(togetherState({ ...r, waiting: false }, true, 1).doing).toBe("Writing the change");
+    expect(togetherState({ ...r, end: "done" }, true, 1).doing).toBeUndefined();
   });
 });
 
