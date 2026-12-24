@@ -169,6 +169,9 @@ export const labEngineSites = signal(false);
 export const labClosedTabs = signal(false);
 /** Roll back a new version (labs.librollback, flow LIB-10): an app on probation shows Roll back in the Library (pages/library/ProbationNotes.tsx). Off: the note only. */
 export const labLibRollBack = signal(false);
+/** Where things went (labs.wentto): which app a note, a task or an event was sent to, on this device, so what was made can be opened from it (state/wentTo.ts). */
+export const labWentTo = signal(false);
+
 /** Typed fields in app settings (labs.typedfields, flow SET-34): an app setting of type json is edited as JSON with its parse error, and a number with min and max shows its range ("2 to 60") and is checked against it (pages/library/AppSettings.tsx). Off: a number is a plain field (the host still checks its range), and a json setting is named but not edited. */
 export const labTypedFields = signal(false);
 
