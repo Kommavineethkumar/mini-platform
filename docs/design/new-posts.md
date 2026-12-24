@@ -24,6 +24,8 @@ Articles is for reading the posts. This is for knowing that there are some, with
   as for any watch, and even then one look is one notice.
 * **Page updates** has one row a site, with the newest six posts under it, each a press away. Opening one leaves the others.
 * A single new post opens at its own page, from everywhere. Several open the page that lists them, at the newest one.
+* **Follow this site** in the page menu opens that form with "When there are new posts" filled in, on a page whose address looks like a blog
+  or news. With Articles installed the row still opens Articles, which keeps the posts to read.
 
 ## Where the posts are read
 
