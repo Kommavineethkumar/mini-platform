@@ -1368,7 +1368,7 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
     <>
       {onClose && <div class="mini-menu-backdrop" data-mini-backdrop="" data-ready={ready ? "1" : "0"} aria-hidden="true" onContextMenu={(e) => e.preventDefault()} />}
       {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: the role is "menu", "listbox" or "dialog" and each takes a label; the check cannot read a role held in a variable */}
-      <div ref={ref} role={role} aria-label={label} class={`mini-menu${up ? " up" : ""}`} data-ready={ready ? "1" : "0"} style={{ left: pos.left, top: pos.top, width, transformOrigin: `${Math.round(x - pos.left)}px ${Math.round(y - pos.top)}px` }}
+      <div ref={ref} role={role} tabIndex={role === "dialog" ? -1 : undefined} aria-label={label} class={`mini-menu${up ? " up" : ""}`} data-ready={ready ? "1" : "0"} style={{ left: pos.left, top: pos.top, width, transformOrigin: `${Math.round(x - pos.left)}px ${Math.round(y - pos.top)}px` }}
         onKeyDown={keysLead} onPointerMove={pointerLeads}>
         {/* The rows scroll in a box of their own, so the fade that says "more below" masks the rows and not the menu's shadow. */}
         <div ref={rows} class="mini-menu-rows mini-scroll-fade">{children}</div>
