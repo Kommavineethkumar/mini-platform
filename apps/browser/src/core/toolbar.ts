@@ -120,6 +120,8 @@ export interface ToolbarInput {
   designPick?: boolean;
   /** Labs, Live cards for websites: this page can have a card (siteCards.ts `mayHaveCard`). */
   liveCard?: boolean;
+  /** Labs, Live pieces: the row that takes a part of the page offers every place for it, not only a window. */
+  pieces?: boolean;
   /** Labs, Translate a page: this tab's words may be translated (src/translateLab.ts): the menu offers Translate page. */
   translate?: boolean;
   /** Labs, Dark websites: whether this page is shown dark (ui/DarkPageItem.tsx `darkOffer`). Absent: nothing to offer. */
@@ -216,6 +218,7 @@ const MENU_WT_ON: ToolbarMenuEntry = { id: "menu:walkthrough", label: "Live walk
 const MENU_WT_OFF: ToolbarMenuEntry = { id: "menu:walkthrough", label: "Live walkthrough…", icon: "users", disabled: true };
 const MENU_OPEN_SYSTEM: ToolbarMenuEntry = { id: "menu:openSystem", label: "Open in system browser", icon: "popout" };
 const MENU_POP_ELEMENT: ToolbarMenuEntry = { id: "menu:popElement", label: "Pop out part of page…", icon: "pip" };
+const MENU_USE_PART: ToolbarMenuEntry = { ...MENU_POP_ELEMENT, label: "Use part of this page…" };
 const MENU_COMPARE: ToolbarMenuEntry = { id: "menu:compare", label: "Compare pages…", icon: "columns" };
 const MENU_CARD_PARTS: ToolbarMenuEntry = { id: "menu:cardParts", label: "Make a live card from parts of this page…", icon: "plus" };
 const MENU_LIVE_CARD: ToolbarMenuEntry = { id: "menu:liveCard", label: "Live card for this site…", icon: "eye" };
@@ -374,7 +377,7 @@ function groupRows(i: ToolbarInput): Record<MenuGroupKey, ToolbarMenuEntry[]> {
       ...when(!i.standalone, i.walkthroughOn ? MENU_WT_OFF : MENU_WT_ON, MENU_PACK, MENU_PACK_CHECKS),
     ],
     page: [
-      ...when(i.web, MENU_OPEN_SYSTEM), ...when(own, MENU_POP_ELEMENT),
+      ...when(i.web, MENU_OPEN_SYSTEM), ...when(own, i.pieces ? MENU_USE_PART : MENU_POP_ELEMENT),
       ...when(i.detailsRow, { id: DETAILS_ROW, label: i.detailsRow, icon: "user" }),
       ...when(i.web && i.siteSearch, { id: SITE_SEARCH_ITEM, label: i.siteSearch, icon: "search" }),
       ...when(i.web && i.followSite, MENU_FOLLOW_SITE), ...when(own && i.liveCard, MENU_CARD_PARTS, MENU_LIVE_CARD),
