@@ -156,7 +156,7 @@ export function BlockPlanList(props: { lab: BlockPlanLab; breakUntil: number | u
       })}
     </ol>}
     <p class="plan-note">{!lab.begun && need > 0
-      ? `${rest.length ? "Add one more" : `Add ${PLAN_MIN} to ${PLAN_MAX} blocks`}: set an intention and a length above, then press Add to plan.`
+      ? `${rest.length ? "Add one more" : `Add ${PLAN_MIN} to ${PLAN_MAX} blocks`}: say what each is for and pick a length above, then press Add to plan.`
       : <>Times if you start {breakUntil === undefined ? "now" : "when your break ends"}{rest.length > 1 && `, with ${breakMin} min breaks between`}. Nothing starts by itself.</>}
       {rest.length > 0 && <Notes times={times} now={now} />}
       {lab.full && props.composing && ` ${PLAN_MAX} blocks is the most a plan holds.`}</p>

@@ -27,7 +27,7 @@ const validPresets = (value: unknown): value is Preset[] => Array.isArray(value)
   p && typeof p.title === "string" && Number.isInteger(p.minutes) && p.minutes >= 15 && p.minutes <= 180);
 const presetConflict = () => Object.assign(new Error("Saved presets changed. Check them before trying again."), { code: "conflict" });
 // Shortest first, so the lengths read in order; 25 minutes is still the one picked when nothing is chosen.
-const defaults = [{minutes:15,title:"Quick finish"},{minutes:25,title:"Deep block"},{minutes:50,title:"Maker hour"},{minutes:60,title:"Capital hour"}];
+const defaults = [{minutes:15,title:"Short block"},{minutes:25,title:"Deep block"},{minutes:50,title:"Long block"},{minutes:60,title:"Full hour"}];
 function guard(i: Input, c: WorkerCtx) { if (i.expectedWorkspace !== undefined && i.expectedWorkspace !== c.context.workspace) throw new Error("Workspace changed; reopen Focus."); }
 // The host answers a key that was never written with `value: null`, so null is read as "nothing stored".
 async function get<T>(c: WorkerCtx, key: string): Promise<T | undefined> { return (await c.cap<{value?: T | null}>("storage.kv", "get", {key}))?.value ?? undefined; }
