@@ -165,6 +165,15 @@ it("keeps room for the views: a narrow sidebar leaves quick actions to the top b
   } finally { css.remove(); act(() => { sidebarWidth.value = was; }); }
 });
 
+it("marks a page of Mini in the pane map with the page's own icon", () => {
+  act(() => render(h(Both, {}), root));
+  const pageMark = (viewId: string) => { act(() => { layout.value = { mode: 2, items: [{ ...two[0]!, id: "page", appId: "core", viewId }, two[1]!] }; }); return root.querySelector(".th-cell svg")?.innerHTML; };
+  const bell = pageMark("reminders"), gear = pageMark("settings");
+  expect(bell).toBeTruthy();
+  expect(gear).not.toBe(bell);
+  act(() => { layout.value = { mode: 1, items: [...one] }; });
+});
+
 it("draws the pane map only with two or more panes, and a cell focuses its pane", () => {
   act(() => render(h(Both, {}), root));
   expect(root.querySelector(".th-map")).toBeNull();
