@@ -1,8 +1,9 @@
 // What the team shares: what waits for this person, what they have now, and everything there is. A row opens its thing; where one press
 // is all it needs, the press is in the row.
-import { Button, EmptyPanel, Field, IconButton, ListRow, Skeleton, useAutoChunk, useListMotion } from "@mini/kit";
+import { Button, EmptyPanel, Field, IconButton, ListRow, ProgressLine, Skeleton, useAutoChunk, useListMotion } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useMemo, useRef, useState } from "preact/hooks";
+import { type Check, checkText, lookText, lostText, tally, tallyText } from "./check";
 import { faultText, has, needsMe, type AskRow, type Row, rowText, search, stateText, sumText, wants } from "./equipment";
 import { useOpensRest } from "./motion";
 import { Dots, Rows } from "./ThingList";
@@ -13,7 +14,7 @@ const SHOWN = 4;
 
 export interface SharedActions {
   onOpen: (row: Row, keyboard: boolean) => void; onAdd: () => void;
-  onTake: (row: Row) => void; onBack: (row: Row) => void; onHand: (row: Row, to: AskRow) => void; onWorks: (row: Row) => void; onRemind: () => void;
+  onTake: (row: Row) => void; onBack: (row: Row) => void; onHand: (row: Row, to: AskRow) => void; onWorks: (row: Row) => void; onRemind: () => void; onLooked: (row: Row, there: boolean) => void; onCheck: () => void; onEndCheck: () => void;
 }
 const keyboard = (e: Event) => (e as MouseEvent).detail === 0;
 
@@ -28,13 +29,28 @@ export function TeamNote({ shared }: { shared: Equipment }) {
   return <p class="hint bl-note" role="status">{words}</p>;
 }
 
-export function SharedList({ shared, today, openKey, onOpen, onAdd, onTake, onBack, onHand, onWorks, onRemind }: SharedActions & { shared: Equipment; today: string; openKey: string | null }) {
+/** How far everyone is with looking for the team's things. */
+function CheckNote({ check, rows, shared: { me, can }, today, left, onLeft, onEnd }: { check: Check; rows: readonly Row[]; shared: Equipment; today: string; left: boolean; onLeft: (on: boolean) => void; onEnd: () => void }) {
+  const t = tally(rows), open = t.left + t.lost;
+  return <section class="bl-look" aria-label="Check what is where">
+    <p>{`${checkText(check, me, today)} `}<span role="status">{tallyText(t)}</span></p>
+    <ProgressLine value={t.all ? (t.all - t.left) / t.all : 1} label="Looked for" color="var(--accent)" />
+    <div class="bl-acts">
+      {(open > 0 || left) && <Button size="sm" onClick={() => onLeft(!left)}>{left ? "Show all things" : `Show the ${open === 1 ? "one" : open} still to find`}</Button>}
+      {can && (me.manages || check.id === me.id) && <Button size="sm" kind={t.left ? "ghost" : undefined} onClick={onEnd}>{t.left ? "End the check" : "Done"}</Button>}
+    </div>
+  </section>;
+}
+
+export function SharedList({ shared, today, openKey, onOpen, onAdd, onTake, onBack, onHand, onWorks, onRemind, onLooked, onCheck, onEndCheck }: SharedActions & { shared: Equipment; today: string; openKey: string | null }) {
   const { rows, me, can, state, team } = shared;
-  const [query, setQuery] = useState(""), [allWaiting, setAllWaiting] = useState(false);
+  const [query, setQuery] = useState(""), [allWaiting, setAllWaiting] = useState(false), [left, setLeft] = useState(false);
   const groups = useRef<HTMLDivElement>(null);
-  const shown = useMemo(() => search(rows, query), [rows, query]);
-  const chunk = useAutoChunk(shown.length, { resetKey: query });
-  const looking = !!query.trim();
+  // Only what nobody has looked for yet, or looked for in vain.
+  const onlyLeft = left && !!shared.check;
+  const shown = useMemo(() => search(onlyLeft ? rows.filter((r) => r.look || r.last?.not) : rows, query), [rows, query, onlyLeft]);
+  const chunk = useAutoChunk(shown.length, { resetKey: `${onlyLeft} ${query}` });
+  const looking = !!query.trim() || onlyLeft;
   const waiting = looking ? [] : rows.filter((r) => needsMe(r, me, today));
   const withMe = looking ? [] : rows.filter((r) => has(r.item, me) && !waiting.includes(r));
   // What was taken or handed over is seen to go from one group to the other.
@@ -55,6 +71,8 @@ export function SharedList({ shared, today, openKey, onOpen, onAdd, onTake, onBa
     if (why === "asks") { const [a, ...more] = row.asks.filter((x) => x.id !== me.id); return `${a?.name} asks for it${a?.note ? `: ${a.note}` : ""}${more.length ? ` · ${more.length} more` : ""}`; }
     if (why === "next") { const b = wants(row.item, today); return b ? `${b.name} has booked it from ${b.from <= today ? "today" : "tomorrow"}` : ""; }
     if (why === "fault") return `Does not work. ${faultText(row.item, me, today)}`;
+    if (why === "lost") return lostText(row, me, today);
+    if (why === "look") return [lookText(row.item), row.item.holder ? "" : row.item.place].filter(Boolean).join(" · ");
     if (why === "free") return "Free now. You asked for it.";
     return section === "all" ? rowText(row, me, today) : stateText(row.item, me, today);
   };
@@ -65,6 +83,8 @@ export function SharedList({ shared, today, openKey, onOpen, onAdd, onTake, onBa
       // Handing over what someone else has would say it changed hands when it did not.
       ? (!row.item.holder || has(row.item, me)) && <Button size="sm" label={`Hand ${row.item.name} to ${first.name}`} onClick={() => onHand(row, first)}>Hand it over</Button>
       : why === "fault" ? <Button size="sm" label={`${row.item.name} works again`} onClick={() => onWorks(row)}>It works again</Button>
+      : why === "lost" ? <Button size="sm" label={`I found ${row.item.name}`} onClick={() => onLooked(row, true)}>I found it</Button>
+      : why === "look" ? <Button size="sm" label={has(row.item, me) ? `I still have ${row.item.name}` : `${row.item.name} is there`} onClick={() => onLooked(row, true)}>{has(row.item, me) ? "I have it" : "It is there"}</Button>
       : why === "free" || why === "booked" ? <Button size="sm" label={`Take ${row.item.name}`} onClick={() => onTake(row)}>Take it</Button>
       : <Button size="sm" label={`${row.item.name} is back`} onClick={() => onBack(row)}>It's back</Button>}</span>;
   };
@@ -77,12 +97,14 @@ export function SharedList({ shared, today, openKey, onOpen, onAdd, onTake, onBa
 
   return <>
     <header class="bl-head"><p class="bl-sum">{sumText(rows)}</p>{can && <Button kind="primary" icon="plus" haspopup="dialog" onClick={onAdd}>{add.label}</Button>}
+      {can && me.manages && !shared.check && <IconButton icon="eye" label="Check what is where" haspopup="dialog" onClick={onCheck} />}
       <IconButton icon="bell" label="Remind me in the morning" haspopup="dialog" onClick={onRemind} /></header>
     <TeamNote shared={shared} />
+    {shared.check && <CheckNote check={shared.check} rows={rows} shared={shared} today={today} left={onlyLeft} onLeft={setLeft} onEnd={onEndCheck} />}
     {(rows.length >= SEARCH_FROM || looking) && <div class="bl-filters"><Field ariaLabel={`Search what ${team} shares`} type="search" icon="search" placeholder="Search" value={query} onInput={setQuery} /></div>}
     {/* Nothing found is said by the panel below. */}
     <p class="sr-only" role="status">{looking && shown.length > 0 ? `${shown.length} ${shown.length === 1 ? "thing" : "things"} found` : ""}</p>
-    {shown.length === 0 ? <EmptyPanel size="compact" icon="search" announce title="Nothing fits" action={{ label: "Show all things", onClick: () => setQuery("") }} />
+    {shown.length === 0 ? <EmptyPanel size="compact" icon="search" announce title={onlyLeft && !query.trim() ? "All of it was found" : "Nothing fits"} action={{ label: "Show all things", onClick: () => { setQuery(""); setLeft(false); } }} />
       : <Rows box={groups}>
         {waiting.length > 0 && <section aria-labelledby="bl-s-wait"><h2 id="bl-s-wait" class="bl-group" data-first>For you</h2>{list(allWaiting ? waiting : waiting.slice(0, SHOWN), "waiting")}
           {!allWaiting && waiting.length > SHOWN && <Button size="sm" kind="ghost" class="bl-more" onClick={() => setAllWaiting(true)}>{`Show all ${waiting.length}`}</Button>}</section>}

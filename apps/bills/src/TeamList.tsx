@@ -2,18 +2,21 @@
 import { Button, Disclosure, EmptyPanel, Field, IconButton, ListRow, Skeleton, useListMotion } from "@mini/kit";
 import { useMemo, useRef, useState } from "preact/hooks";
 import { Rows } from "./BillList";
-import { dateText, spokenDates, whenText } from "./days";
+import { dateText, rhythmText, spokenDates, whenText } from "./days";
 import { Figures } from "./motion";
 import { capital } from "./outlook";
 import { Price, sayPrice, sayYear } from "./Price";
-import { byText, changeText, countText, howOften, keeperText, looksAfter, newPrice, type Row, search, stateText, usersText, yearly } from "./teamSubs";
+import { byText, changeText, countText, holds, howOften, keeperText, looksAfter, newPrice, type Row, search, stateText, usersText, yearly } from "./teamSubs";
 import type { TeamSubs } from "./useTeamSubs";
+import { type WishRow, wishText, wouldText } from "./wishes";
 
 /** Below this the whole list is in sight, and a search box is one more thing to read. */
 const SEARCH_FROM = 8;
 
 export interface TeamActs {
   onOpen: (key: string) => void; onAdd: () => void; onKeep: (row: Row) => void; onPlan: (row: Row) => void; onCancelled: (row: Row) => void;
+  /** I would use what somebody asks for. */
+  onWould: (row: WishRow) => void;
 }
 
 /** One sentence in place of the list, or above it, about what cannot be done now. */
@@ -29,8 +32,8 @@ export function TeamNote({ subs }: { subs: TeamSubs }) {
 
 /** What it all costs in a year, in place of the person's own sums. */
 export function TeamHead({ subs, onAdd, onRemind }: { subs: TeamSubs; onAdd: () => void; onRemind: () => void }) {
-  const { rows, can, state } = subs, sums = yearly(rows);
-  if (state !== "ready" || !rows.length) return null;
+  const { rows, wishes, can, state } = subs, sums = yearly(rows);
+  if (state !== "ready" || (!rows.length && !wishes.length)) return null;
   return (
     <header class="bi-head">
       <div class="bi-sum">
@@ -43,19 +46,20 @@ export function TeamHead({ subs, onAdd, onRemind }: { subs: TeamSubs; onAdd: () 
   );
 }
 
-export function TeamList({ subs, today, openKey, onOpen, onAdd, onKeep, onPlan, onCancelled }: TeamActs & { subs: TeamSubs; today: string; openKey: string | null }) {
-  const { rows, me, can, state, team } = subs, list = useRef<HTMLDivElement>(null);
+export function TeamList({ subs, today, openKey, onOpen, onAdd, onKeep, onPlan, onCancelled, onWould }: TeamActs & { subs: TeamSubs; today: string; openKey: string | null }) {
+  const { rows, wishes, me, can, state, team } = subs, list = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState(""), looking = !!query.trim(), shown = useMemo(() => search(rows, query), [rows, query]);
+  const wanted = useMemo(() => wishes.filter(({ wish, users }) => holds(query, [wish.name, wish.about, wish.by.name, ...users.map((u) => u.name)])), [wishes, query]);
   const of = (where: Row["where"]) => shown.filter((r) => r.where === where);
   const decide = of("decide"), cancel = of("cancel"), running = of("running"), over = of("over");
   // A subscription is seen to go where it was sent. Those that are over may be folded away, so there it is another row.
-  useListMotion(list, [["decide", decide], ["cancel", cancel], ["running", running]].flatMap(([title, all]) => (all?.length ? [title as string, ...(all as Row[]).map((r) => r.key)] : [])).concat(over.map((r) => `over ${r.key}`)), { view: query, ready: state === "ready" });
+  useListMotion(list, [["decide", decide], ["cancel", cancel], ["wanted", wanted], ["running", running]].flatMap(([title, all]) => (all?.length ? [title as string, ...(all as { key: string }[]).map((r) => r.key)] : [])).concat(over.map((r) => `over ${r.key}`)), { view: query, ready: state === "ready" });
   if (state === "opening") return <div class="bi-team" aria-hidden="true"><Skeleton height={34} /><Skeleton height={48} /><Skeleton height={48} /></div>;
   if (state !== "ready") return <TeamNote subs={subs} />;
 
   const add = { label: "Add a subscription", onClick: onAdd, haspopup: "dialog" as const };
-  if (rows.length === 0) return <>
-    <EmptyPanel fill level={2} icon="users" title={`What does ${team} pay for?`} body="The design tool, the hosting, the shared mailbox. Everyone sees what each one costs, who looks after it, and when to keep or cancel it. Bills never pays or cancels anything itself." {...(can ? { action: add } : {})} />
+  if (rows.length === 0 && wishes.length === 0) return <>
+    <EmptyPanel fill level={2} icon="users" title={`What does ${team} pay for?`} body="The design tool, the hosting, the shared mailbox. Everyone sees what each one costs, who looks after it, and when to keep or cancel it, and can ask for a new one. Bills never pays or cancels anything itself." {...(can ? { action: add } : {})} />
     <TeamNote subs={subs} />
   </>;
 
@@ -86,7 +90,18 @@ export function TeamList({ subs, today, openKey, onOpen, onAdd, onKeep, onPlan, 
       </li>
     );
   };
-  const group = (key: Row["where"], title: string, all: readonly Row[], row: (r: Row) => preact.JSX.Element, now?: boolean) => all.length > 0 && (
+  const wants = (r: WishRow) => {
+    const { wish } = r, words = [wishText(r, me, today), wouldText(r.users)], silent = !wish.no && can && !r.users.some((u) => u.id === me.id);
+    return (
+      <li key={r.key} class="bi-decide" data-id={r.key} data-flip-key={r.key}>
+        <ListRow size="lg" wrap selected={r.key === openKey} data-col="open" onClick={() => onOpen(r.key)} title={wish.name}
+          aria-label={spokenDates([wish.name, `${sayPrice(wish.amount, wish.currency)} ${rhythmText(wish.every, wish.unit)}`, ...words].filter(Boolean).join(", "))} sub={line([...words, rhythmText(wish.every, wish.unit)])}
+          actions={<span class="bi-cost" aria-hidden="true"><Price amount={wish.amount} currency={wish.currency} /></span>} />
+        {silent && <span class="bi-decide-acts" data-col="act"><Button size="sm" label={`I would use ${wish.name}`} onClick={() => onWould(r)}>I would use it</Button></span>}
+      </li>
+    );
+  };
+  const group = <R,>(key: string, title: string, all: readonly R[], row: (r: R) => preact.JSX.Element, now?: boolean) => all.length > 0 && (
     <section aria-labelledby={`bi-t-${key}`}><h2 id={`bi-t-${key}`} class="bi-group" data-flip-key={key} data-now={now ? "" : undefined}>{title}</h2>
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
       <ul class="bi-card" role="list">{all.map(row)}</ul></section>
@@ -95,10 +110,11 @@ export function TeamList({ subs, today, openKey, onOpen, onAdd, onKeep, onPlan, 
     <div class="bi-team">
       <TeamNote subs={subs} />
       {(rows.length >= SEARCH_FROM || looking) && <Field ariaLabel={`Search what ${team} pays for`} type="search" icon="search" placeholder="Search" value={query} onInput={setQuery} />}
-      {shown.length === 0 && <EmptyPanel size="compact" icon="search" announce title="Nothing fits" action={{ label: "Show all subscriptions", onClick: () => setQuery("") }} />}
+      {shown.length === 0 && wanted.length === 0 && <EmptyPanel size="compact" icon="search" announce title="Nothing fits" action={{ label: "Show all subscriptions", onClick: () => setQuery("") }} />}
       <Rows box={list}>
         {group("decide", "Decide soon", decide, asks, true)}
         {group("cancel", "To be cancelled", cancel, asks, true)}
+        {group("wanted", "Asked for", wanted, wants)}
         {group("running", "Running", running, plain)}
         {looking ? group("over", "Cancelled", over, plain) : over.length > 0 && <Disclosure class="bi-over" title={`Cancelled (${over.length})`} sub={`${team} no longer pays ${sayYear(yearly(over.map((r) => ({ ...r, where: "running" }))))}`}>
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}

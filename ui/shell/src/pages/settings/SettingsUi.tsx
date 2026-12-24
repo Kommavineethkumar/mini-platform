@@ -360,6 +360,25 @@ export function focusSetting(id: string, root: ParentNode = document, { ms = 180
 export const SETTING_WANTED = "mini-setting-wanted";
 
 /**
+ * True once a search or a link has asked for one of these rows (`ids`, or a row whose id starts with one ending in "-"). For a row
+ * that is left out while there is nothing for it to control: asked for, it shows, so nothing Settings search names is a dead end.
+ */
+export function useWanted(...ids: readonly string[]): boolean {
+  const [wanted, setWanted] = useState(false);
+  // Before paint: the jump looks for its row as soon as the section is drawn, and asks only once.
+  useLayoutEffect(() => {
+    if (wanted) return;
+    const on = (e: Event) => {
+      const id = String((e as CustomEvent<unknown>).detail);
+      if (ids.some((x) => x === id || (x.endsWith("-") && id.startsWith(x)))) setWanted(true);
+    };
+    document.addEventListener(SETTING_WANTED, on);
+    return () => document.removeEventListener(SETTING_WANTED, on);
+  }, [wanted]);
+  return wanted;
+}
+
+/**
  * `focusSetting` for a row that is not on the page yet (the section is still loading): look again every `every` ms, up to `tries`
  * times. With `focus`, a row whose switch is still off limits (its value is being read) gets the keyboard once it can be used,
  * unless the person has moved on. Returns the cancel.

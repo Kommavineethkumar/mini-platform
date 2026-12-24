@@ -110,6 +110,7 @@ async fn start_with(dev: bool, seed: impl FnOnce(&Path)) -> T {
         .capability(Arc::new(StubKv))
         .capability(Arc::new(StubVault))
         .capability(Arc::new(mini_caps::net::NetCap))
+        .capability(Arc::new(mini_caps::web_pdf::WebPdfCap))
         .worker(Arc::new(EchoWorker))
         .ui_dir(None)
         .write_runtime_file(false)
@@ -1574,6 +1575,34 @@ async fn translating_needs_the_condense_capability() {
     let none = t.app_token("dev.test.tools").await;
     let (st, e) = t.post("/api/v1/cap/condense/translate", &none, json!({ "texts": ["Bonjour"], "to": "en" })).await;
     assert_eq!((st, code(&e)), (403, "capability_not_declared"), "{e}");
+    t.host.stop().await.unwrap();
+}
+
+/// `web.pdf` (CONTRACT § 3.0.5): an app that did not declare it saves nothing from the web or from Downloads; one that asked but was not
+/// allowed neither; and with the person's yes it still reaches no address on their own network and no file outside Downloads.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn saving_a_pdf_needs_its_capability_and_reaches_no_other_file_or_network() {
+    let t = start().await;
+    t.install(&tools_pkg(&t.pkgs), &[]).await;
+    let none = t.app_token("dev.test.tools").await;
+    let calls = |t: &str| [("get", json!({ "url": t })), ("keep", json!({ "path": "/etc/hosts" }))];
+    for (op, args) in calls("https://example.com/a.pdf") {
+        let (st, e) = t.post(&format!("/api/v1/cap/web.pdf/{op}"), &none, args).await;
+        assert_eq!((st, code(&e)), (403, "capability_not_declared"), "{op}: {e}");
+    }
+    let caps = json!([{ "id": "web.pdf", "reason": "Saves PDFs" }]);
+    t.install(&pkg(&t.pkgs, "asks", manifest("dev.test.asks", "test", json!([]), caps.clone())), &[]).await;
+    let asks = t.app_token("dev.test.asks").await;
+    let (st, e) = t.post("/api/v1/cap/web.pdf/get", &asks, json!({ "url": "https://example.com/a.pdf" })).await;
+    assert_eq!((st, code(&e)), (403, "capability_not_granted"), "{e}");
+    t.install(&pkg(&t.pkgs, "pdfs", manifest("dev.test.pdfs", "test", json!([]), caps)), &["web.pdf"]).await;
+    let app = t.app_token("dev.test.pdfs").await;
+    for url in ["http://127.0.0.1:1/a.pdf", "http://localhost/a.pdf", "http://169.254.169.254/latest", "http://[::1]/a.pdf"] {
+        let (st, e) = t.post("/api/v1/cap/web.pdf/get", &app, json!({ "url": url })).await;
+        assert_eq!((st, code(&e)), (403, "forbidden"), "{url}: {e}");
+    }
+    let (st, e) = t.post("/api/v1/cap/web.pdf/keep", &app, json!({ "path": "/etc/hosts" })).await;
+    assert_eq!((st, code(&e)), (403, "forbidden"), "{e}");
     t.host.stop().await.unwrap();
 }
 

@@ -2161,7 +2161,7 @@ describe("the hero card of a new chat", () => {
     expect(root.querySelector(".composer-id")!.textContent).toBe("Agent: works through 1 app");
     expect(root.querySelector(".composer-id .hero-orb canvas")).not.toBeNull();
     expect(root.querySelector(".hero-skills-h")?.textContent).toBe("Try one of these, or type your own");
-    expect(chipTexts()).toEqual(["/standup", "/review-pr", "Sum up my notes", "Make a note", "What's going on here?", "Make a plan"]);
+    expect(chipTexts()).toEqual(["/standup", "/review-pr", "Sum up my notes", "Make a note", "Make a plan", "What's going on here?"]);
     // Only skill chips carry the skill mark, and nothing is written under them.
     const chips = [...root.querySelectorAll<HTMLButtonElement>(".hero-chip")];
     expect(chips.filter((b) => b.querySelector("svg")).map((b) => b.dataset.slug)).toEqual(["standup", "review-pr"]);
@@ -2175,7 +2175,7 @@ describe("the hero card of a new chat", () => {
     const { c } = await setup();
     await show(c);
     expect(root.querySelector(".hero-skills-h")?.textContent).toBe("Try one of these, or type your own");
-    expect(chipTexts()).toEqual(["What's going on here?", "Make a plan"]);
+    expect(chipTexts()).toEqual(["Make a plan", "What's going on here?"]);
     await act(() => c.set({ skills: Array.from({ length: 12 }, (_, i) => skill(`skill-${i}`)) }));
     expect(chipTexts()).toHaveLength(6);
     expect(chipTexts().every((t) => t!.startsWith("/skill-"))).toBe(true);

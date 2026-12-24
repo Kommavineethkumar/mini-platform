@@ -76,7 +76,7 @@ export function ProviderModelsDialog({ provider: p, providers, routing, onClose,
           {offered.slice(0, OFFERED).map((m) => <Button key={m} size="sm" icon="plus" label={`Add ${m}`} onClick={() => setModels([...models, m])}>{m}</Button>)}
           {offered.length > OFFERED && <span class="muted">and {offered.length - OFFERED} more. Type to find one.</span>}
         </fieldset> : <div class="muted pm-note">{typed.trim() ? "No other model has that in its name." : `Every model ${name} has is in the list.`}</div>)}
-        {lostNames.length > 0 && <div class="pm-note" role="status">{lostNames.join(", ")} {lostNames.length === 1 ? "uses" : "use"} a model you took out. {lostNames.length === 1 ? "It goes" : "They go"} back to the provider default.</div>}
+        {lostNames.length > 0 && <div class="pm-note" role="status">{lostNames.join(", ")} {lostNames.length === 1 ? "uses" : "use"} a model you took out. {lostNames.length === 1 ? "It goes" : "They go"} back to the default model.</div>}
         <ErrorNote error={save.error ?? look.error} />
       </div>
     </Dialog>

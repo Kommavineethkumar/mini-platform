@@ -144,7 +144,7 @@ export function forgetTapeSpan(kind: "hour" | "today", now = Date.now()): number
   if (standing) standing.sig = null;
   tapePreview.value = null;
   const gone = before - deskTape.peek().moments.length;
-  toast(gone ? `Forgot ${gone === 1 ? "one moment" : `${gone} moments`} from ${kind === "hour" ? "the last hour" : "today"}.` : `Nothing kept from ${kind === "hour" ? "the last hour" : "today"}.`, { icon: "check" });
+  toast(gone ? `Deleted ${gone === 1 ? "one moment" : `${gone} moments`} from ${kind === "hour" ? "the last hour" : "today"}.` : `Nothing kept from ${kind === "hour" ? "the last hour" : "today"}.`, { icon: "check" });
   return gone;
 }
 

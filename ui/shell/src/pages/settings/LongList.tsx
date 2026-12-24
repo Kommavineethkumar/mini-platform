@@ -24,11 +24,13 @@ export interface LongListProps<T> {
   bulk?: (kept: readonly T[]) => ComponentChildren;
   /** Offer `bulk` for the whole list too, also a short one, not only for what a search or a chip keeps. */
   bulkAll?: boolean;
+  /** False where the page has a find field of its own: a long list is then only folded, with no second field. */
+  find?: boolean;
   /** One row: exactly one element, so the rows sit in the card as they would without the list. */
   children: (row: T) => ComponentChildren;
 }
 
-export function LongList<T>({ rows, idOf, words, noun, stays, busy, filters = [], bulk, bulkAll, children }: LongListProps<T>) {
+export function LongList<T>({ rows, idOf, words, noun, stays, busy, filters = [], bulk, bulkAll, find: finds = true, children }: LongListProps<T>) {
   const [query, setQuery] = useState("");
   const [all, setAll] = useState(false);
   const [only, setOnly] = useState<string | undefined>();
@@ -40,7 +42,7 @@ export function LongList<T>({ rows, idOf, words, noun, stays, busy, filters = []
   first.current ??= new Set(rows.map(idOf));
   const box = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const many = rows.length >= FIND_FROM;
+  const many = finds && rows.length >= FIND_FROM;
   const find = many ? query : "";
   const pick = many ? filters.find((f) => f.id === only) : undefined;
   const worked = useRef<Set<string>>();

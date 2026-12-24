@@ -330,3 +330,64 @@ describe("the team's list with the keyboard alone", () => {
     vi.restoreAllMocks();
   });
 });
+
+describe("asking the team to pay for one", () => {
+  const wish = { kind: "wish", name: "Figma", amount: 120000, currency: "INR", every: 1, unit: "month", by: asha, on: "2026-12-20" };
+  it("asks before anyone pays, says who would use it, and takes it back", async () => {
+    await mount();
+    await press("Studio");
+    await press("Add a subscription");
+    await does(() => { [...document.querySelectorAll<HTMLElement>("[role=radio]")].find((r) => nameOf(r) === "Ask for it first")?.click(); });
+    expect(text()).not.toContain("Renews next");
+    await type("Name", "Figma");
+    await type("Amount (₹)", "1,200");
+    await type("What it is for (optional)", "For the new site");
+    await press("Ask Studio");
+    const [key = ""] = Object.keys(values()).filter((k) => k.startsWith("s:"));
+    expect(values()).toEqual({ [key]: { ...wish, by: me, on: "2026-12-24", about: "For the new site" }, [`u:${key.slice(2)}~me`]: { kind: "use", name: "Ben", uses: true } });
+    expect(group("Asked for")).toContain("You asked for it today");
+    expect(text()).toContain("No subscriptions are running now");
+    expect(shell.did).toEqual(["Figma: asked for it"]);
+    await press("Undo");
+    expect(values()).toEqual({});
+  });
+  it("becomes the team's subscription, with who would use it", async () => {
+    team.put("u1", "s:1", wish); team.put("u1", "u:1~u1", { kind: "use", name: "Asha", uses: true });
+    await mount();
+    await press("Studio");
+    await press("I would use Figma");
+    expect(group("Asked for")).toContain("2 would use it");
+    await press("Figma, ");
+    expect(shell.shown.at(-1)).toEqual({ key: "s:1", title: "Figma" });
+    expect(has("Not now")).toBe(false);
+    await press("We pay for it now");
+    expect(text()).toContain("Studio pays for Figma");
+    await press("Add it");
+    expect(text()).toContain("Choose the day it renews next.");
+    await type("Renews next", "2027-01-24");
+    await press("Add it");
+    expect(values()["s:1"]).toEqual({ kind: "sub", name: "Figma", amount: 120000, currency: "INR", every: 1, unit: "month", start: "2027-01-24", owner: me });
+    expect(group("Running")).toContain("2 use it");
+    expect(text()).toContain("Looked after byYou");
+    await press("Undo");
+    expect(values()["s:1"]).toEqual(wish);
+  });
+  it("is turned down by who looks after the workspace, and stays to be asked again", async () => {
+    team.put("u1", "s:1", wish); team.put("me", "s:2", { ...wish, name: "Miro", by: me, no: { ...asha, on: "2026-12-22" } });
+    await mount(team.scope("admin"));
+    expect(nameOf(button("Studio"))).toBe("Studio1 for you");
+    await press("Studio");
+    await press("Figma, ");
+    await press("Not now");
+    expect(values()["s:1"]).toEqual({ ...wish, no: { ...me, on: "2026-12-24" } });
+    expect(group("Asked for")).toContain("You said not now today");
+    await press("Miro, ");
+    await press("Ask again");
+    expect(values()["s:2"]).toEqual({ ...wish, name: "Miro", by: me, on: "2026-12-24" });
+    await press("More for Miro");
+    await press("Change what I asked for");
+    await type("Amount (₹)", "900");
+    await press("Save changes");
+    expect(values()["s:2"]).toMatchObject({ kind: "wish", amount: 90000 });
+  });
+});
