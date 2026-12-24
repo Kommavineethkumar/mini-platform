@@ -32,6 +32,7 @@ import { NO_WATCH, parseAgent, readPatterns, tabAgent, unseenIds, watchAgents, t
 import { syncKeepShells } from "./keepShells";
 import { fontStack, osOf, readSettings, zoomFont, type TermSettings } from "./settings";
 import { resolvePath, type FileLink } from "./shellint";
+import { useSayIt, type SayIt } from "./sayit/useSayIt";
 import { useSetups, type PaneStart, type Setups } from "./setupsLab";
 import { terminalAsks } from "./openTerminal";
 import { SCHEME_IDS, followPackGround, type SchemeId } from "./theme";
@@ -445,6 +446,8 @@ export function App() {
   const commandLabs = useRef<CommandLabs | null>(null);
   /** Labs: Project set-ups (setupsLab.tsx). */
   const setups = useRef<Setups | null>(null);
+  /** Labs: Say what you want done, and What went wrong (sayit/). */
+  const sayIt = useRef<SayIt | null>(null);
   /** Goes up when a list sends commands to the snippet form, so an open one starts again with them; nothing else restarts it. */
   const snipForm = useRef(0);
 
@@ -1098,6 +1101,7 @@ export function App() {
       case "leave": focusTab(activeTabRef.current); break;
       case "commands": commandLabs.current?.toggleCommands(); break;
       case "runAgain": void runAgain(); break;
+      case "sayIt": sayIt.current?.toggle(); break;
       default:
         if (sc.startsWith("tab")) { const k = tabsRef.current[Number(sc.slice(3)) - 1]; if (k) setTabs(tabsRef.current, k.key); }
         break;
@@ -1358,6 +1362,7 @@ export function App() {
       live.current.forEach((s) => { s.apply(next); });
       commandLabs.current?.refresh();
       setups.current?.refresh();
+      sayIt.current?.refresh();
       if (next.fontFamily !== prev.fontFamily) void fontsReady(fontStack(next.fontFamily, OS), next.fontSize).then(() => live.current.forEach((s) => { s.apply(next); }));
       if (prev.persistHistory && !next.persistHistory) void kvDelete(HISTORY_KEY);
       if (!prev.persistHistory && next.persistHistory) void kvSet(HISTORY_KEY, history.toJSON());
@@ -1493,7 +1498,7 @@ export function App() {
     });
     const key = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
-      const sc = shortcutFor(e, OS, false, settingsRef.current.labsCommandList);
+      const sc = shortcutFor(e, OS, false, settingsRef.current.labsCommandList, settingsRef.current.labsSayIt);
       // In a field (a snippet, a chat message, a tab's name) this chord is not about the terminal; held down, it is not another press.
       if (sc === "runAgain" && (e.repeat || (e.target instanceof Element && e.target.closest("input, textarea, [contenteditable]")))) return;
       if (sc && sc !== "copy" && sc !== "paste") { e.preventDefault(); shortcut(sc); }
@@ -1651,6 +1656,13 @@ export function App() {
     start: (setup) => newSession({ cwd: setup.cwd, name: setup.name, setup }), focus: () => activeLive()?.focus(),
   });
   setups.current = setupsLab;
+  const say = useSayIt({
+    os: OS, settings: () => settingsRef.current, activeId, run, short: compact, aside: find.open || !!histOpen || !!snipOpen, history: () => history.list(), snippets, focusPane,
+    session: (id) => live.current.get(id), view: (id) => sessionsRef.current.find((s) => s.id === id), rect: (id) => (tab && !chatPanes.has(id) ? rects(tab.layout).get(id) : undefined),
+    showTerminal: (id) => { if (chatPanesRef.current.has(id)) setChat(id, false); },
+    closeOthers: () => { if (findRef.current.open) closeFind(); setHistOpen(null); setSnipOpen(null); },
+  });
+  sayIt.current = say;
   const actions = (
     <>
       {pill && (
@@ -1659,6 +1671,7 @@ export function App() {
           <Pill kind={pill.kind} dot={pill.kind === "progress"}>{pill.text}</Pill>
         </button>
       )}
+      {say.button}
       {lists.button}
       {tab?.broadcast && <span class="bcast" title="Typing goes to every pane of this tab">Broadcast</span>}
       {copyCall && selCall && <IconButton icon="term" label="Open in Mini's bar" title="Nothing runs until you confirm there" onClick={openSelectedCall} />}
@@ -1800,6 +1813,7 @@ export function App() {
             {histOpen && activeId && <HistoryPicker search={searchHistory} ended={!!active?.ended} onPick={(command) => pickHistory(histOpen, command)} onClose={closeHistory} />}
             {snipOpen && activeId && <SnippetPicker key={snipForm.current} snippets={snippets} ended={!!active?.ended} draft={snipOpen.draft} onPick={(text, run) => pickSnippet(snipOpen, text, run)} onSave={saveSnippets} onClose={() => { setSnipOpen(null); activeLive()?.focus(); }} />}
             {activeId && tab && lists.filter(rects(onScreen(tab)).get(activeId))}
+            {say.panel}
             {sessions === null && !error && <div class="overlay"><Spinner size={16} /></div>}
             {dryRun && <BarDryRunView run={dryRun} gap={GAP} />}
             {sessions !== null && tab && [...rects(onScreen(tab))].filter(([id]) => ended.has(id)).map(([id, r]) => (
@@ -1911,6 +1925,7 @@ export function App() {
             <MenuItem icon={chatPanes.has(activeId) ? "term" : "chat"} onClick={() => { setMoreMenu(null); setChat(activeId, !chatPanes.has(activeId)); }} shortcut={sk("chatView")}>{chatPanes.has(activeId) ? "Show as terminal" : "Show as chat"}</MenuItem>
             <MenuItem icon="history" onClick={() => { setMoreMenu(null); openHistory(); }} shortcut="Ctrl+Alt+R">Command history…</MenuItem>
             <MenuItem icon="zap" onClick={() => { setMoreMenu(null); openSnippets(); }} shortcut={sk("snippets")}>Snippets…</MenuItem>
+            {say.on && <MenuItem icon="agent" onClick={() => { setMoreMenu(null); say.toggle(); }} shortcut={sk("sayIt")}>Say what you want done…</MenuItem>}
             {lists.list && <MenuItem icon="list" onClick={() => { setMoreMenu(null); lists.toggleCommands(); }} shortcut={sk("commands")}>Commands in this session</MenuItem>}
             {cmdRuns[activeId]?.took !== undefined && <MenuItem icon="copy" onClick={() => { setMoreMenu(null); void copyLastOutput(); }}>Copy last command's output</MenuItem>}
             {cmdRuns[activeId]?.took !== undefined && <MenuItem icon="refresh" onClick={() => { setMoreMenu(null); void runAgain(); }} shortcut={sk("runAgain")}>Run the last command again</MenuItem>}

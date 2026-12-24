@@ -167,7 +167,7 @@
     }
   },
   "dev.mini.editor": {
-    "version": "1.7.0",
+    "version": "1.8.0",
     "permissions": {
       "actions.invoke": {},
       "host.fs": {
@@ -177,7 +177,7 @@
         ]
       },
       "host.git": {
-        "mode": "r",
+        "mode": "rw",
         "roots": [
           "${workspace}"
         ]
@@ -430,9 +430,10 @@
     }
   },
   "dev.mini.terminal": {
-    "version": "1.13.0",
+    "version": "1.14.0",
     "permissions": {
       "host.pty": {},
+      "model": {},
       "shell.sidebar": {
         "create": "New session",
         "privacy": "private"
