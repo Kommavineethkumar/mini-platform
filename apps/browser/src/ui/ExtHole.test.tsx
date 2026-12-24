@@ -99,10 +99,10 @@ describe("the panel", () => {
     expect(holeFor(tab)?.filled).toBeUndefined();
   });
 
-  it("a Labs idea that is off: says so and opens Settings › Labs, never turning it on", async () => {
+  it("a Labs idea that is off: says so and opens Settings › Advanced › Labs, never turning it on", async () => {
     await panel(answer("uBlock Origin", "Finally, an efficient blocker."));
     expect(text()).toContain("X-ray is a Labs idea, and it is off");
-    await press("Open Settings › Labs");
+    await press("Open Labs");
     expect(openView).toHaveBeenCalledWith({ app: "core", view: "settings", params: { section: "labs", row: "lab-xray" } });
     expect(saveSettings).not.toHaveBeenCalled();
     expect(settings.value.labsXray).toBe(false);

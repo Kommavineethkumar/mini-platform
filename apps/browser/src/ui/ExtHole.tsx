@@ -115,11 +115,11 @@ export function HolePanel({ tab, run, onMenu, onReadLater, onDone }: HolePanelPr
           <div key={o.name} class="xh-alt" data-testid="ext-hole-offer">
             <b class="xh-alt-t">{VIA[o.via]}: {o.name}</b>
             <span class="xh-alt-s">{o.how}</span>
-            {off && o.target.kind === "lab" && <span class="xh-alt-s xh-off">{o.target.lab.name} is a Labs idea, and it is off. Turn it on in Settings › Labs if you want it.</span>}
+            {off && o.target.kind === "lab" && <span class="xh-alt-s xh-off">{o.target.lab.name} is a Labs idea, and it is off. Turn it on in Settings › Advanced › Labs if you want it.</span>}
             <div class="xh-row">
               {filled
                 ? <><Chip tone="ok" size="sm">{o.name} fills the hole</Chip><Button size="sm" kind="ghost" onClick={() => { if (currentListing()) emptyHole(tab.id); }}>Take it out</Button></>
-                : <Button size="sm" kind={i === 0 ? "primary" : ""} onClick={() => use(o)}>{off ? "Open Settings › Labs" : "Use this"}</Button>}
+                : <Button size="sm" kind={i === 0 ? "primary" : ""} onClick={() => use(o)}>{off ? "Open Labs" : "Use this"}</Button>}
             </div>
           </div>
         );

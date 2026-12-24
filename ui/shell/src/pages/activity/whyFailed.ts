@@ -90,7 +90,7 @@ export function whyFailed(e: ActivityEvent): WhyFailed | undefined {
       ...base, tone: "blocked",
       happened: own ?? "A rule in Agent and access blocked this.",
       safe: "Mini did not let it through.",
-      todo: "You can see the rule in Settings, in Agent and access.",
+      todo: "You can see the rule in Settings › Agent › Access.",
       fix: { label: "Open Agent and access", page: "settings", params: { section: "agent" } },
     };
     case "forbidden": return { ...base, tone: "blocked", happened: own ?? "This was not allowed here.", safe: "Mini did not let it through.", todo: "Ask whoever manages this Mini or your organisation." };
@@ -110,12 +110,12 @@ export function whyFailed(e: ActivityEvent): WhyFailed | undefined {
       ...base, tone: "error",
       happened: "No model was connected, so the agent had nothing to answer with.",
       safe: "Nothing was sent to a model.",
-      todo: "Connect one in Settings, in Models.", fix: MODELS,
+      todo: "Connect one in Settings › Agent › Models.", fix: MODELS,
     };
     case "key": return {
       ...base, tone: "error",
       happened: "The model provider refused Mini’s key, or there was no key for it.",
-      todo: "Check the provider’s key in Settings, in Models.", fix: MODELS,
+      todo: "Check the provider’s key in Settings › Agent › Models.", fix: MODELS,
     };
     case "upstream": return { ...base, tone: "error", happened: "The service on the other end did not answer properly." };
     case "app": return {

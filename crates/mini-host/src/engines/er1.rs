@@ -153,7 +153,7 @@ pub fn codesign_failure(out: &CheckOut) -> String {
         "its signature could not be verified"
     };
     let detail = out.stderr.lines().map(str::trim).rfind(|l| !l.is_empty()).map(|l| format!(" ({})", l.chars().take(160).collect::<String>())).unwrap_or_default();
-    format!("Mini will not start the engine: {why}{detail}. Download it again in Settings › Browser engine, or use Built-in.")
+    format!("Mini will not start the engine: {why}{detail}. Download it again in Settings › Advanced › Browser engine, or use Built-in.")
 }
 
 fn run_codesign(args: &[std::ffi::OsString]) -> std::io::Result<CheckOut> {

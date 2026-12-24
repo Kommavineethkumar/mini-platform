@@ -372,16 +372,16 @@ function SetupCard({ host, onDownload }: { host: Pick<Host, "packs">; onDownload
   const [canDownload, setCanDownload] = useState(false);
   useEffect(() => {
     let live = true;
-    void host.packs().then((p) => { if (live) setCanDownload(installable(p)); }, () => { /* only Settings › Models is offered then */ });
+    void host.packs().then((p) => { if (live) setCanDownload(installable(p)); }, () => { /* only Settings › Agent › Models is offered then */ });
     return () => { live = false; };
   }, []);
   return (
     <section class="vcard setup">
       <Empty icon="mic" title={<h2 style={{ font: "inherit", margin: 0 }}>{NEEDS_MODEL}</h2>}
-        sub={canDownload ? "Say what you need, and your words go to the Agent. To understand you, Voice needs a speech model. Download one and your voice never leaves this computer, or use an AI service you already have." : "Say what you need, and your words go to the Agent. To understand you, Voice needs a speech model. Add one in Settings › Models, such as OpenAI or Whisper on this computer."}
+        sub={canDownload ? "Say what you need, and your words go to the Agent. To understand you, Voice needs a speech model. Download one and your voice never leaves this computer, or use an AI service you already have." : "Say what you need, and your words go to the Agent. To understand you, Voice needs a speech model. Add one in Settings › Agent › Models, such as OpenAI or Whisper on this computer."}
         action={canDownload
-          ? <div class="btns"><Button kind="primary" icon="download" onClick={onDownload}>Download a speech model</Button><Button icon="gear" onClick={openModels}>Open Settings › Models</Button></div>
-          : <Button kind="primary" icon="gear" onClick={openModels}>Open Settings › Models</Button>} />
+          ? <div class="btns"><Button kind="primary" icon="download" onClick={onDownload}>Download a speech model</Button><Button icon="gear" onClick={openModels}>Open Models</Button></div>
+          : <Button kind="primary" icon="gear" onClick={openModels}>Open Models</Button>} />
     </section>
   );
 }
@@ -702,11 +702,11 @@ function SettingsView({ v, host, cfg, save, err, focus, onDone }: { v: VoiceView
         </div>
         <div class="vwide" data-voice-row="provider">
           <SettingRow title="Speech recognition"
-            sub={!looked ? "Audio goes only to the service you pick." : providers.length === 0 ? <>No voice model yet. <LinkButton size="inline" onClick={openModels}>Set one up in Settings › Models</LinkButton>{packs && installable(packs) ? " or download one under More voice options." : ""}</> : <>Currently using {chooseEngine(cfg, providers, !!host.platform.webSpeech).label}. Audio goes only to the service you pick.</>}
+            sub={!looked ? "Audio goes only to the service you pick." : providers.length === 0 ? <>No voice model yet. <LinkButton size="inline" onClick={openModels}>Set one up in Settings › Agent › Models</LinkButton>{packs && installable(packs) ? " or download one under More voice options." : ""}</> : <>Currently using {chooseEngine(cfg, providers, !!host.platform.webSpeech).label}. Audio goes only to the service you pick.</>}
             control={<Select label="Speech recognition" width={textPx(210)} value={cfg.provider} options={providerOptions} onChange={(x) => save({ provider: x })} />} />
         </div>
         <div class="vwide"><SettingRow title="Language" sub="Used for recognition and replies. Automatic lets the model detect it." control={<Select label="Language" width={textPx(210)} value={cfg.language} options={LANGUAGES} onChange={(x) => save({ language: x })} />} /></div>
-        <SettingRow title="Speak replies" sub={canSpeak || !looked ? "Read Mini's answers and confirmations aloud." : <>This device has no voice of its own. <LinkButton size="inline" onClick={openModels}>Add one in Settings › Models</LinkButton></>} control={<Toggle on={canSpeak && cfg.speakReplies} label="Speak replies" disabled={!canSpeak} onChange={(x) => save({ speakReplies: x })} />} />
+        <SettingRow title="Speak replies" sub={canSpeak || !looked ? "Read Mini's answers and confirmations aloud." : <>This device has no voice of its own. <LinkButton size="inline" onClick={openModels}>Add one in Settings › Agent › Models</LinkButton></>} control={<Toggle on={canSpeak && cfg.speakReplies} label="Speak replies" disabled={!canSpeak} onChange={(x) => save({ speakReplies: x })} />} />
         <SettingRow title={`Keep my last ${cfg.keepCount} transcripts`} sub={`The words of your last ${cfg.keepCount} requests, when you said them and which bot they went to, for Recent and the Voice widget. They stay in Mini and no recording is kept. Turning this off deletes them.`} control={<Toggle on={cfg.keepRecent} label={`Keep my last ${cfg.keepCount} transcripts`} onChange={(x) => save({ keepRecent: x })} />} />
         <Disclosure class="vmore" title="More voice options" sub="Listening, speaking and speech on this device" open={moreOpen} onToggle={setMoreOpen}>
           <h3 class="packs-h vgroup-h">Listening</h3>
@@ -744,7 +744,7 @@ function SettingsView({ v, host, cfg, save, err, focus, onDone }: { v: VoiceView
             <section class="packs" aria-label="Speech on this device" data-voice-row="packs">
               <h3 class="packs-h">Speech on this device</h3>
               {packs.items.every((p) => p.state === "unsupported")
-                ? <p class="sub packs-sub">Speech models cannot be downloaded to this kind of computer yet. An AI service or a local server in Settings › Models works.</p>
+                ? <p class="sub packs-sub">Speech models cannot be downloaded to this kind of computer yet. An AI service or a local server in Settings › Agent › Models works.</p>
                 : <>
                   <p class="sub packs-sub">Download a model and your voice never leaves this computer. Nothing else to set up.</p>
                   {packErr && <Banner tone="warn" role="alert">{packErr}</Banner>}

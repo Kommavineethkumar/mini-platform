@@ -223,7 +223,7 @@ export function Labs(props: PageProps) {
         label: "Undo",
         run: () => void saveTogether(new Map(done.map((l) => [l, was.get(l) ?? null])), before).then(({ failed: stuck }) => {
           if (to) { wasOn.current = new Set(); setSeen((n) => n + 1); }
-          props.toast(stuck.length ? `${one(stuck.length)} could not be changed back. Look in Settings › Labs.` : "Your switches are as you had them.");
+          props.toast(stuck.length ? `${one(stuck.length)} could not be changed back. Look in Settings › Advanced › Labs.` : "Your switches are as you had them.");
         }).catch((e) => props.toast(`Nothing was changed back. ${humanError(e)}`)),
       } : undefined);
     } catch (e) { props.toast(`Nothing was changed. ${humanError(e)}`); }
@@ -259,7 +259,7 @@ export function Labs(props: PageProps) {
       const now = off ? "off" : `back to how ${done.length === 1 ? "it" : "they"} came`;
       props.toast([`${done.length === 1 ? done[0]?.name : `${done.length} switches`} ${done.length === 1 ? "is" : "are"} ${now}.`, not].filter(Boolean).join(" "),
         { label: "Undo", run: () => flipAll(done, (l) => was.get(l.id) === true, (undone, stuck) => {
-          if (stuck.length) props.toast(`${switches(stuck.length)} could not be changed back. Look in Settings › Labs.`);
+          if (stuck.length) props.toast(`${switches(stuck.length)} could not be changed back. Look in Settings › Advanced › Labs.`);
           else if (undone.length) props.toast("Your switches are as you had them.");
         }) });
     }));

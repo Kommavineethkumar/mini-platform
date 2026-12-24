@@ -118,7 +118,7 @@ const sameSessions = (a: SessionView[], b: SessionView[]) =>
 function explain(e: unknown): string {
   const code = (e as { code?: string })?.code;
   const msg = (e as { message?: string })?.message ?? String(e);
-  if (code === "capability_not_granted" || code === "capability_not_declared") return "Terminal is not allowed to run shells. Allow “Run shell sessions” for Terminal in Settings › Apps.";
+  if (code === "capability_not_granted" || code === "capability_not_declared") return "Terminal is not allowed to run shells. Allow “Run shell sessions” for Terminal in Library › Installed.";
   if (code === "unsupported_role") return "This Mini host cannot run terminals (it needs to run on your computer).";
   if (code === "network_error") return "Can't reach Mini right now. Is it still running?";
   return msg;

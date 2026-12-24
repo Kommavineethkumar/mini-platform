@@ -54,7 +54,7 @@ describe("reading a failure", () => {
 });
 
 describe("the sentences", () => {
-  it("a full disk: what happened, no promise about what was kept, and Settings › Diagnostics to see what uses space", () => {
+  it("a full disk: what happened, no promise about what was kept, and Settings › Advanced › Diagnostics to see what uses space", () => {
     const f = kindFailure(host("internal", "No space left on device (os error 28)", undefined, 500));
     expect(f.happened).toBe("This computer’s disk is full, so Mini could not write what it needed to.");
     expect(f.safe).toBeUndefined();

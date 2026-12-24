@@ -62,7 +62,7 @@ const DECLINED_SAID = /^The request was declined\.$/;
 const EXPIRED_SAID = /^(?:The request expired before anyone (?:answered it|answered|decided)|That request expired|Nobody answered the (?:approval )?request in time)\b/;
 const NOTE_SAID = /^(?:The person denied it|Denied): (.+)$/;
 const MODE_SAID = /^Agents are in read-only mode, so (\S+) was not run\.$/;
-const PRIVATE_SAID = /^Mini does not hand your private content to (.+?) \(Settings, Privacy and data\)\.$/;
+const PRIVATE_SAID = /^Mini does not hand your private content to (.+?) \(Settings(?:, | › Privacy and security › )Privacy and data\)\.$/;
 const ORG_OWN_SAID = /^Your organi[sz]ation\b/;
 
 /** The refusal in `e` (a HostError, an `{ code, message, detail }` such as an activity event's `detail.error`, or the

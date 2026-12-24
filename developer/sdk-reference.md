@@ -273,7 +273,7 @@ Needs the `condense` capability. Shortens text for display only (developer/capab
 | `level` | `CondenseLevel` | `short` (about a fifth of the words) or `line` (one sentence). |
 | `kind?` | `CondenseKind` | What the text is (`reply`, `article`, `mail`, `message`, `trace`, `text`), so the shortening fits it. |
 | `keep?` | `string[]` | Passages a `short` answer keeps word for word: the reader's highlights, a code block, a date to act on. Each must appear in `text` (others are ignored); the host puts back any the model dropped. At most `CONDENSE_LIMITS.keep`, each at most `CONDENSE_LIMITS.keepChars` characters. `line` has no room for them and ignores them. |
-| `provider?` | `string` | A provider and model from Settings › Models; omit both for the person's default. |
+| `provider?` | `string` | A provider and model from Settings › Agent › Models; omit both for the person's default. |
 | `model?` | `string` | With `provider`: the model to use. |
 <!-- sdk:end -->
 
@@ -348,7 +348,7 @@ await chat.send({ body: `@{user:${teammate}} the build is green` });
 
 ## mini.channels
 
-Send the owner a message through the chat channels they connected in Settings › Channels, and see which are connected. Five are built (Telegram, Discord, Slack, WhatsApp and iMessage), and none has yet been run against the real platform. Calls go to the host's `/api/v1/channels` routes. Declare what you use:
+Send the owner a message through the chat channels they connected in Settings › Devices and remote access › Channels, and see which are connected. Five are built (Telegram, Discord, Slack, WhatsApp and iMessage), and none has yet been run against the real platform. Calls go to the host's `/api/v1/channels` routes. Declare what you use:
 
 ```jsonc
 "capabilities": [
@@ -372,7 +372,7 @@ Send the owner a message through the chat channels they connected in Settings �
 
 ```ts
 const { sent } = await mini.channels.send("Your export is ready");
-if (sent === 0) showHint("Connect a chat in Settings › Channels to get this on your phone.");
+if (sent === 0) showHint("Connect a chat in Settings › Devices and remote access › Channels to get this on your phone.");
 ```
 
 ## mini.pty

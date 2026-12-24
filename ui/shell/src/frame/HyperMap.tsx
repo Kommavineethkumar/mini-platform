@@ -79,7 +79,7 @@ export function HyperMap() {
           </div>
         </div>
       ))}
-      {!labels.length && <div class="hm-empty" aria-hidden="true">No Hyper shortcuts yet. Record one in Settings › Shortcuts.</div>}
+      {!labels.length && <div class="hm-empty" aria-hidden="true">No Hyper shortcuts yet. Record one in Settings › General › Shortcuts.</div>}
     </div>
   );
 }

@@ -620,7 +620,7 @@ describe("Compare pages (Labs)", () => {
 
   it("is refused while the switch is off, for anyone but the person, and with fewer than two pages to compare", async () => {
     await fresh(() => open("a"), () => open("b"));
-    expect((await refusal(IDS.compare, ctxOf(user))).message).toBe("Turn on Compare pages in Settings > Labs first.");
+    expect((await refusal(IDS.compare, ctxOf(user))).message).toBe("Turn on Compare pages in Settings › Advanced › Labs first.");
     await lab(true);
     await refusal(IDS.compare, ctxOf({ kind: "agent", id: "x" }));
     await fresh(() => open("a"), () => open("p", { private: true }), () => open("g", { agent: true }));

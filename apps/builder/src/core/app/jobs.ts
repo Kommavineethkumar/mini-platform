@@ -1058,7 +1058,7 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
       }
       box.append(list);
       if (preview || waiting) {
-        box.append(make("p", "sub", preview ? "It runs at its times once the app is added to Mini." : "Mini is not running this while the app is closed. Turn on this app's background work, or resume it, in Mini's Settings, under Background tasks."));
+        box.append(make("p", "sub", preview ? "It runs at its times once the app is added to Mini." : "Mini is not running this while the app is closed. Turn on this app's background work, or resume it, in Mini's Settings › Advanced › Background tasks."));
       }
       panel.replaceChildren(box);
     }

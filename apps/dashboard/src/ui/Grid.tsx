@@ -208,7 +208,7 @@ function StateLines({ st, retry, diagnose }: { st: WState; retry: () => void; di
   return (
     <>
       {st.host?.status === "stale" && st.status !== "error" && <WidgetStateLine icon="clock" text={st.host.updatedAt ? `Out of date. Last updated ${ago(st.host.updatedAt)}.` : "Out of date."} action={{ label: "Refresh", onClick: retry }} />}
-      {st.host?.status === "paused" && <WidgetStateLine icon="pause" tone="muted" text={`${st.host.reason ?? "Paused: used too much"}. Resume it in Settings, Diagnostics.`} action={{ label: "Open Diagnostics", onClick: diagnose }} />}
+      {st.host?.status === "paused" && <WidgetStateLine icon="pause" tone="muted" text={`${st.host.reason ?? "Paused: used too much"}. Resume it in Settings › Advanced › Diagnostics.`} action={{ label: "Open Diagnostics", onClick: diagnose }} />}
       {st.status === "error" && st.data !== undefined && <WidgetStateLine icon="warn" tone="danger" role="alert" text={`Couldn't refresh: ${st.error}`} action={{ label: "Retry", onClick: retry }} />}
     </>
   );

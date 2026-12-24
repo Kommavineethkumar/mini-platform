@@ -195,7 +195,7 @@ function pickedItem({ task: t, minutes, done, todo }: TodayTask, data: BoardData
 /** What the person picked for today, in their order (Labs: Plan today), to-dos from notes with the tasks. What is done stays, and says so. `data` is null when nothing is picked. */
 export function todayWidget({ list: tasks, data, canTick }: { list: TodayTask[]; data: BoardData | null; canTick: boolean }, on: boolean, now = Date.now()): TaskWidget {
   const base = { title: "Today's tasks", updatedAt: now };
-  if (!on) return { ...base, kind: "empty", empty: { text: "Plan today is off. Turn it on in Settings, under Labs.", icon: "sun" }, footer: { text: "Open Labs", open: { app: "core", view: "settings", params: { section: "labs" } } } };
+  if (!on) return { ...base, kind: "empty", empty: { text: "Plan today is off. Turn it on in Settings › Advanced › Labs.", icon: "sun" }, footer: { text: "Open Labs", open: { app: "core", view: "settings", params: { section: "labs" } } } };
   if (!data || !tasks.length) return { ...base, kind: "empty", empty: { text: "Nothing is picked for today. On the board, open More, then Plan today.", icon: "sun" } };
   const done = tasks.filter((t) => t.done).length;
   return {

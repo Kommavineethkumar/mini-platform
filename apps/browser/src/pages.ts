@@ -1316,7 +1316,7 @@ export function ensurePage(tab: Tab): Promise<void> {
   return p;
 }
 
-const GRANT_HINT = "Mini hasn't allowed the Browser to show web pages. Open Settings, then Apps, then Browser, and allow “Show web pages”.";
+const GRANT_HINT = "Mini hasn't allowed the Browser to show web pages. Open Library › Installed › Browser and allow “Show web pages”.";
 
 async function createNative(tab: Tab, target: Target = targetFor(tab), replacing?: PageInfo, optsEngine?: string | null): Promise<CreateOutcome> {
   const epoch = epochOf(tab.id);

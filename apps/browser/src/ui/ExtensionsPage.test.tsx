@@ -52,11 +52,11 @@ describe("insteadRows", () => {
 });
 
 describe("ExtensionsPage", () => {
-  it("says Mini runs no extensions, and with the lab off offers Settings › Labs without turning anything on", () => {
+  it("says Mini runs no extensions, and with the lab off offers Settings › Advanced › Labs without turning anything on", () => {
     show();
     expect(root.querySelector('[data-testid="extensions-one"]')?.textContent).toBe("Mini doesn't run browser extensions.");
     expect(root.querySelector('[data-testid="extensions-lab"]')?.textContent).toBe("On an extension’s page in the Chrome or Firefox store, Mini can also show what it does instead. Turn this on in Labs.");
-    const open = [...root.querySelectorAll("button")].find((b) => b.textContent === "Open Settings › Labs");
+    const open = [...root.querySelectorAll("button")].find((b) => b.textContent === "Open Labs");
     act(() => open?.click());
     expect(openView).toHaveBeenCalledWith({ app: "core", view: "settings", params: { section: "labs", row: "lab-exthole" } });
     expect(settings.value.labsExtHole).not.toBe(true);
@@ -65,7 +65,7 @@ describe("ExtensionsPage", () => {
     settings.value = { ...DEFAULT_SETTINGS, labsExtHole: true };
     show();
     expect(root.querySelector('[data-testid="extensions-lab"]')?.textContent).toBe("On an extension’s page in the Chrome or Firefox store, choose Extension in the toolbar to see what Mini does instead.");
-    expect([...root.querySelectorAll("button")].some((b) => b.textContent === "Open Settings › Labs")).toBe(false);
+    expect([...root.querySelectorAll("button")].some((b) => b.textContent === "Open Labs")).toBe(false);
   });
   it("lists what Mini does instead, naming built-ins and Labs ideas, and says plainly when nothing does", () => {
     show();

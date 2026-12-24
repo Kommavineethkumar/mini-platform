@@ -40,9 +40,9 @@ describe("readDenial", () => {
     expect(readDenial({ code: "denied_by_rule", message: "Your organisation has turned app updates off." })).toEqual({ kind: "policy", said: "Your organisation has turned app updates off." });
     expect(readDenial(host("denied_by_rule", "Agents are in read-only mode, so notes.delete.v1 was not run."))).toEqual({ kind: "mode", action: "notes.delete.v1" });
     expect(readDenial("Agents are in read-only mode, so notes.delete.v1 was not run.")).toEqual({ kind: "mode", action: "notes.delete.v1" });
-    expect(readDenial(host("denied_by_rule", "Mini does not hand your private content to the CLI (Settings, Privacy and data).", { policy: "privacy.release.cli", via: "cli" })))
+    expect(readDenial(host("denied_by_rule", "Mini does not hand your private content to the CLI (Settings › Privacy and security › Privacy and data).", { policy: "privacy.release.cli", via: "cli" })))
       .toMatchObject({ kind: "setting", policy: "privacy.release.cli", via: "cli" });
-    expect(readDenial(host("denied_by_rule", "Mini does not hand your private content to this channel (Settings, Privacy and data).", { via: "mcp" })))
+    expect(readDenial(host("denied_by_rule", "Mini does not hand your private content to this channel (Settings › Privacy and security › Privacy and data).", { via: "mcp" })))
       .toMatchObject({ kind: "setting", policy: "privacy.release.mcp", via: "mcp" });
   });
 

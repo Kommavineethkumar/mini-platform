@@ -121,7 +121,7 @@ describe("the settings-page slot", () => {
   });
 });
 
-describe("Settings › Diagnostics with an app's page", () => {
+describe("Settings › Advanced › Diagnostics with an app's page", () => {
   it("draws the page of the app that replaces the section, with the logs below", async () => {
     await act(() => { render(h(Diagnostics, props()), root); });
     await settle();

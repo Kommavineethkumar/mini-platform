@@ -767,7 +767,7 @@ function CatalogCard({ list, entry: e, engine, all, sources, tree, installedApp,
             : e.updateAvailable ? <Button size="sm" kind="primary" label={`Update ${e.name}`} tabIndex={tabIndex} onClick={onUpdate}>Update</Button>
             : status?.kind === "ok" && openButton ? openButton
             : status ? <Pill kind={status.kind} dot={status.kind === "ok"}>{status.text}</Pill>
-            : engine ? <Button size="sm" label={`Set up ${engine.label} in Settings, Browser engine`} tabIndex={tabIndex} onClick={onGet}>Set up</Button>
+            : engine ? <Button size="sm" label={`Set up ${engine.label} in Settings › Advanced › Browser engine`} tabIndex={tabIndex} onClick={onGet}>Set up</Button>
             : e.savedAt ? <Pill kind="warn">Offline</Pill>
             : <Button size="sm" label={`Install ${e.name}`} tabIndex={tabIndex} onClick={onGet}>Install</Button>}
         </>}

@@ -228,7 +228,7 @@ function PublishDialog({ area, version, changes, first, members, onClose, onPubl
       footer={<><Button disabled={busy} onClick={close}>Cancel</Button><Button kind="primary" disabled={busy} onClick={() => void publish()}>Publish v{version}</Button></>}>
       <div>
         <div class="cap" style={{ marginBottom: "var(--sp-15)" }}>Impact</div>
-        <div style={{ fontSize: "var(--fs-body)" }}>Applies to {members > 0 ? plural(members, "member") : "all members"} on their next sync. Members see the change in the island and under Settings › Organisation. Agent work already running keeps the rules it started with.</div>
+        <div style={{ fontSize: "var(--fs-body)" }}>Applies to {members > 0 ? plural(members, "member") : "all members"} on their next sync. Members see the change in the island and under Settings › Accounts. Agent work already running keeps the rules it started with.</div>
       </div>
       <div>
         <div class="cap" style={{ marginBottom: "var(--sp-15)" }}>{changes.length ? plural(changes.length, "change") : "Changes"}</div>

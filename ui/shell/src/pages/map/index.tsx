@@ -54,7 +54,7 @@ export function MapPage(props: PageProps) {
         <div class="map-board dotbg">
           <div style={{ padding: "22px var(--sp-6) var(--sp-8)", display: "flex", flexDirection: "column", gap: 22 }}>
             <PageHead icon="map" title="Map" sub="Every workspace at once. Click one to open it." />
-            {frames.length === 0 ? <Empty icon="layers" title="No workspaces" sub="Create a workspace in Settings, Workspaces." /> : groups.map((g) => (
+            {frames.length === 0 ? <Empty icon="layers" title="No workspaces" sub="Create a workspace in Settings › Accounts › Workspaces." /> : groups.map((g) => (
               <div>
                 <h2 class="cap" style={{ margin: "0 0 var(--sp-2)" }}>{g}</h2>
                 <div class="map-frames">

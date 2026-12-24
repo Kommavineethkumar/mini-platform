@@ -53,7 +53,7 @@ pub fn off_error(state: &HostState, ctx: &Context) -> MiniError {
 
 fn refusal(allowed: bool) -> MiniError {
     if allowed {
-        MiniError::forbidden("Inspect Element needs developer mode. Turn it on in Settings > Developer, then try again.")
+        MiniError::forbidden("Inspect Element needs developer mode. Turn it on in Settings › Advanced › Developer, then try again.")
             .with_detail(json!({ "reason": REASON_OFF, "code": "forbidden" }))
     } else {
         MiniError::forbidden("Your organization has turned developer mode off, so pages cannot be inspected.")

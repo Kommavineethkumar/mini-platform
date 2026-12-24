@@ -170,7 +170,7 @@ describe("Open side by side from the palette", () => {
     await off(nothing);
   });
 
-  it("can be found by search and given a key in Settings › Shortcuts", () => {
+  it("can be found by search and given a key in Settings › General › Shortcuts", () => {
     const catalog = buildCatalog(ROOMS_PALETTE_COMMANDS, (n) => n in ROOMS_COMMANDS, []);
     const row = must(catalog.find((e) => e.cmd === "rooms.kinBeside"), "catalog row");
     expect(row.title).toBe("Open 3 side by side from this thread");

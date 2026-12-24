@@ -2134,7 +2134,7 @@
       "key": "labsShort",
       "type": "boolean",
       "title": "Labs: The short version",
-      "description": "Adds The short version to New when three or more posts are waiting: one line for each, by site, and posts about the same thing from several sites in one line. Press a line to read the post. The lines are written with your model when you press, one post at a time, and can miss things; without a model you see each post's own first sentence. Off by default; also in Settings › Labs.",
+      "description": "Adds The short version to New when three or more posts are waiting: one line for each, by site, and posts about the same thing from several sites in one line. Press a line to read the post. The lines are written with your model when you press, one post at a time, and can miss things; without a model you see each post's own first sentence. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {

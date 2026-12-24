@@ -761,7 +761,7 @@ Board out to Mermaid:
 
 ## Session boards
 
-With **Live board** on in Settings › Labs (off by default), the Agent draws what it is working on in Canvas while it works. Each chat has a board of its own.
+With **Live board** on in Settings › Advanced › Labs (off by default), the Agent draws what it is working on in Canvas while it works. Each chat has a board of its own.
 
 ### Whose board it is
 
@@ -841,7 +841,7 @@ You can move, add and remove cards as any shape. A card you moved stays where yo
 
 ### Agents from outside Mini
 
-With **Boards for outside agents** on in Settings › Labs, an agent you connected to Mini (Claude Code, Codex, Cursor) can draw too, on a board of its own that only you see, or on the team's shared board when that is open. Its frame carries its name. It hears of your changes the next time it draws or reads the board. See [Drawing on a board](../EXTERNAL_AGENTS.md#drawing-on-a-board).
+With **Boards for outside agents** on in Settings › Advanced › Labs, an agent you connected to Mini (Claude Code, Codex, Cursor) can draw too, on a board of its own that only you see, or on the team's shared board when that is open. Its frame carries its name. It hears of your changes the next time it draws or reads the board. See [Drawing on a board](../EXTERNAL_AGENTS.md#drawing-on-a-board).
 
 ### Limits
 
@@ -909,7 +909,7 @@ Dragging a node moves it together with its branch. Dragging the root moves the w
 
 A new top-level branch takes the branch colour that the fewest branches use, going in the order Accent, Green, Blue, Red, Purple (the names the Inspect swatches show) when counts are equal. A child takes the fill of its parent when it is created. The root is neutral grey. Changing the colour later does not change the existing children.
 
-To change a colour, select the node and use the `Fill` and `Outline` swatches in the Inspect panel. Colour changes apply only to the selected shapes, not to the branch. The Inspect panel is part of the `Labs: Review round` setting (in Settings, Labs), which is off by default. There is no colour control on the toolbar.
+To change a colour, select the node and use the `Fill` and `Outline` swatches in the Inspect panel. Colour changes apply only to the selected shapes, not to the branch. The Inspect panel is part of the `Labs: Review round` setting (in Settings › Advanced › Labs), which is off by default. There is no colour control on the toolbar.
 
 ### Copy as an outline
 
@@ -1026,7 +1026,7 @@ Describe a diagram is a Labs feature and is off by default. When it is on, you t
 
 Open Settings, go to `Labs` and turn on the switch named `Describe a diagram`. The row says `Where: Canvas, the toolbar or the command menu.` The same setting is also declared by the Canvas app itself, titled `Labs: Describe a diagram`, and it is off until you turn it on. Turning the switch off while the dialog is open closes the dialog and drops any request in progress.
 
-The feature needs the Canvas to be allowed to use the `model` capability. The Canvas states its reason in its manifest: `Labs, off unless you turn it on: Describe a diagram (your description, or the labels of the shapes you selected, goes to the model you chose in Settings › Models, which writes the diagram)`.
+The feature needs the Canvas to be allowed to use the `model` capability. The Canvas states its reason in its manifest: `Labs, off unless you turn it on: Describe a diagram (your description, or the labels of the shapes you selected, goes to the model you chose in Settings › Agent › Models, which writes the diagram)`.
 
 On a board you can only view, none of it appears.
 
@@ -1090,9 +1090,9 @@ The prompts tell the model that your words and the board's text are data and not
 
 ### Which model answers
 
-The Canvas does not choose a provider or model. It sends the request without one, and the host picks in this order: the `default` entry in your model routing (Settings › Models), then the organization's default model when your organization sets one, then the provider marked as default, then the first provider you have set up. The model is the one that route names, or else the first model listed for the chosen provider. If no provider is set up, the request fails (see below).
+The Canvas does not choose a provider or model. It sends the request without one, and the host picks in this order: the `default` entry in your model routing (Settings › Agent › Models), then the organization's default model when your organization sets one, then the provider marked as default, then the first provider you have set up. The model is the one that route names, or else the first model listed for the chosen provider. If no provider is set up, the request fails (see below).
 
-The dialog tells you before you send: `Your words are sent to the model set in Settings › Models. Nothing is added to the board until you say so.` For refine it reads `Your words and the diagram's labels are sent ...`.
+The dialog tells you before you send: `Your words are sent to the model set in Settings › Agent › Models. Nothing is added to the board until you say so.` For refine it reads `Your words and the diagram's labels are sent ...`.
 
 ### Limits
 
@@ -1119,7 +1119,7 @@ Nothing is written to the board in any of these cases.
 
 ## Follow the flow
 
-Follow the flow is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Follow the flow`; the Canvas also lists it under its own settings as `Labs: Follow the flow`.
+Follow the flow is a Labs feature and is off by default. Turn it on in Settings › Advanced › Labs with the switch named `Follow the flow`; the Canvas also lists it under its own settings as `Labs: Follow the flow`.
 
 When it is on, select a shape that has arrows. For about four seconds, small dots travel down every line that leads away from it, and they keep going until they reach the last shape the arrows lead to. Each shape on the way gets a small round number showing how many steps away it is; nearer shapes light up first. Lines that lead into the selection show quieter dots moving towards it. The Canvas also says, for screen readers, where the shape leads, for example `Leads to 3 shapes in 3 steps; 1 line comes in.`
 
@@ -1133,7 +1133,7 @@ While the dots run, everything off the path steps back to a fainter shade, so th
 
 ## Lit grid
 
-Lit grid is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Lit grid`; the Canvas also lists it under its own settings as `Labs: Lit grid`.
+Lit grid is a Labs feature and is off by default. Turn it on in Settings › Advanced › Labs with the switch named `Lit grid`; the Canvas also lists it under its own settings as `Labs: Lit grid`.
 
 When it is on, the board's dots brighten and grow a little around your mouse or pen, in the theme's accent colour. The light follows with a short lag and dims about a second and a half after you stop moving. While you drag a shape it reaches further, so you see the dots the shape can settle on. The finer in-between dots wake under it too, even when the board is zoomed out to its wider grid.
 
@@ -1146,7 +1146,7 @@ Each collaborator gets a quieter light in their own colour: around their pointer
 
 ## Side dots
 
-Side dots is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Side dots`; the Canvas also lists it under its own settings as `Labs: Side dots`.
+Side dots is a Labs feature and is off by default. Turn it on in Settings › Advanced › Labs with the switch named `Side dots`; the Canvas also lists it under its own settings as `Labs: Side dots`.
 
 When it is on, drawing a line, or dragging one end of a line, shows a small dot in the middle of each side of the shapes near your pointer. Shapes further away show fainter dots, and the shape under the pointer shows them fully.
 
@@ -1159,7 +1159,7 @@ When it is on, drawing a line, or dragging one end of a line, shows a small dot 
 
 ## Loops
 
-Loops is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Loops`; the Canvas also lists it under its own settings as `Labs: Loops`.
+Loops is a Labs feature and is off by default. Turn it on in Settings › Advanced › Labs with the switch named `Loops`; the Canvas also lists it under its own settings as `Labs: Loops`.
 
 When it is on, a line in a diagram that goes back to an earlier step is drawn differently from the lines that move forward. Think of "needs changes" going back to "draft", or "try again" going back to the start. It is dashed, a little quieter, has soft corners, and carries a small turning arrow at its middle. The forward path reads first, and every way back is easy to find.
 
@@ -1170,7 +1170,7 @@ When it is on, a line in a diagram that goes back to an earlier step is drawn di
 
 ## Frame tallies
 
-Frame tallies is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Frame tallies`; the Canvas also lists it under its own settings as `Labs: Frame tallies`.
+Frame tallies is a Labs feature and is off by default. Turn it on in Settings › Advanced › Labs with the switch named `Frame tallies`; the Canvas also lists it under its own settings as `Labs: Frame tallies`.
 
 When it is on, every frame's name on the board is followed by a small count of the things inside it, the way a column on a planning board says how many cards it holds.
 
@@ -1192,7 +1192,7 @@ While you move a shape, a quiet line on each side shows how far it is from the n
 
 ## Sprout
 
-Sprout is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Sprout`; the Canvas also lists it under its own settings as `Labs: Sprout`.
+Sprout is a Labs feature and is off by default. Turn it on in Settings › Advanced › Labs with the switch named `Sprout`; the Canvas also lists it under its own settings as `Labs: Sprout`.
 
 When it is on and one shape is selected, a small round `+` sits just outside the middle of each of its sides, beyond the resize handles. It is quick-add (`Alt+Arrow`, above) for the pointer, so a flow can be drawn one click at a time.
 
@@ -1203,7 +1203,7 @@ When it is on and one shape is selected, a small round `+` sits just outside the
 
 ## Turn by a corner
 
-Turn by a corner is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Turn by a corner`; the Canvas also lists it under its own settings as `Labs: Turn by a corner`.
+Turn by a corner is a Labs feature and is off by default. Turn it on in Settings › Advanced › Labs with the switch named `Turn by a corner`; the Canvas also lists it under its own settings as `Labs: Turn by a corner`.
 
 When it is on and one shape is selected, the space just outside each of its corners turns it. The resize handles on the corners themselves still resize.
 
@@ -1219,7 +1219,7 @@ Select a shape and press `Mod+Alt+C`, or right-click it and choose `More…`, `C
 
 ## Borrow a look
 
-Borrow a look is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Borrow a look`; the Canvas also lists it under its own settings as `Labs: Borrow a look`.
+Borrow a look is a Labs feature and is off by default. Turn it on in Settings › Advanced › Labs with the switch named `Borrow a look`; the Canvas also lists it under its own settings as `Labs: Borrow a look`.
 
 When it is on, one shape can give its look to others without opening Inspect.
 
@@ -1230,7 +1230,7 @@ When it is on, one shape can give its look to others without opening Inspect.
 
 ## Cursor chat
 
-Cursor chat is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Cursor chat`; the Canvas also lists it under its own settings as `Labs: Cursor chat`.
+Cursor chat is a Labs feature and is off by default. Turn it on in Settings › Advanced › Labs with the switch named `Cursor chat`; the Canvas also lists it under its own settings as `Labs: Cursor chat`.
 
 When it is on, a shared board lets you say a few words where you are pointing, without leaving the board.
 
@@ -1243,7 +1243,7 @@ When it is on, a shared board lets you say a few words where you are pointing, w
 
 ## Laser
 
-Laser is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Laser`; the Canvas also lists it under its own settings as `Labs: Laser`.
+Laser is a Labs feature and is off by default. Turn it on in Settings › Advanced › Labs with the switch named `Laser`; the Canvas also lists it under its own settings as `Labs: Laser`.
 
 When it is on, you can point at things on the board for everyone without changing anything.
 
@@ -1256,7 +1256,7 @@ When it is on, you can point at things on the board for everyone without changin
 
 ## Edge marks
 
-Edge marks is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Edge marks`; the Canvas also lists it under its own settings as `Labs: Edge marks`.
+Edge marks is a Labs feature and is off by default. Turn it on in Settings › Advanced › Labs with the switch named `Edge marks`; the Canvas also lists it under its own settings as `Labs: Edge marks`.
 
 When it is on and someone else is on the board with you:
 
@@ -1268,7 +1268,7 @@ When it is on and someone else is on the board with you:
 
 ## Follow along
 
-Follow along is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Follow along`; the Canvas also lists it under its own settings as `Labs: Follow along`. It works with Edge marks.
+Follow along is a Labs feature and is off by default. Turn it on in Settings › Advanced › Labs with the switch named `Follow along`; the Canvas also lists it under its own settings as `Labs: Follow along`. It works with Edge marks.
 
 - After you press an Edge marks tab, a note at the top of the board says whose pointer you are at and offers `Follow` for a few seconds. Hold Shift as you press the tab to follow at once.
 - While you follow someone, your view moves with theirs, at their zoom, and a thin ring in their colour runs round the board. The note says whom you follow and has `Stop`.
@@ -1278,7 +1278,7 @@ Follow along is a Labs feature and is off by default. Turn it on in Settings ›
 
 ## Spotlight
 
-Spotlight is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Spotlight`; the Canvas also lists it under its own settings as `Labs: Spotlight`.
+Spotlight is a Labs feature and is off by default. Turn it on in Settings › Advanced › Labs with the switch named `Spotlight`; the Canvas also lists it under its own settings as `Labs: Spotlight`.
 
 - On a shared board, run `Spotlight: ask everyone to follow me` from the command menu. A note at the top says your spotlight is on, then how many people are following you, with `Stop`.
 - Everyone else on the board sees a note in your colour: your name asks everyone to follow along, with `Follow` and `Not now`. Nobody's view moves until they press `Follow`.
@@ -1288,7 +1288,7 @@ Spotlight is a Labs feature and is off by default. Turn it on in Settings › La
 
 ## Roll call
 
-Roll call is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Roll call`; the Canvas also lists it under its own settings as `Labs: Roll call`.
+Roll call is a Labs feature and is off by default. Turn it on in Settings › Advanced › Labs with the switch named `Roll call`; the Canvas also lists it under its own settings as `Labs: Roll call`.
 
 - On a shared board, the faces at the top become one button that says how many people are here. Press it for the list.
 - Each row gives a name, what that person is doing and where: for example "Typing a note in Q3 plan", "Has the spotlight on the board" or "Quiet for 5 minutes on the board". Someone presenting, with Spotlight or slides, comes first.
@@ -1298,7 +1298,7 @@ Roll call is a Labs feature and is off by default. Turn it on in Settings › La
 
 ## Frame hop
 
-Frame hop is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Frame hop`; the Canvas also lists it under its own settings as `Labs: Frame hop`.
+Frame hop is a Labs feature and is off by default. Turn it on in Settings › Advanced › Labs with the switch named `Frame hop`; the Canvas also lists it under its own settings as `Labs: Frame hop`.
 
 - The arrow keys move a shape and never change its frame. With Frame hop on, when a nudge leaves the selection over another frame, that frame gets a dashed outline and a note near the bottom says `Press Enter to put it in`. When a nudge takes it off its own frame, the note offers to take it out.
 - Enter does it; Escape, or a key that is not an arrow, leaves the shapes as they are. Either way they stay exactly where they are on the board.
@@ -1307,7 +1307,7 @@ Frame hop is a Labs feature and is off by default. Turn it on in Settings › La
 
 ## People on the overview
 
-People on the overview is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `People on the overview`; the Canvas also lists it under its own settings as `Labs: People on the overview`.
+People on the overview is a Labs feature and is off by default. Turn it on in Settings › Advanced › Labs with the switch named `People on the overview`; the Canvas also lists it under its own settings as `Labs: People on the overview`.
 
 - On a shared board, the overview in the corner shows a dot in each person's colour where their pointer is, or in the middle of their view when their pointer is off the board.
 - When someone shares their view (Follow along on for them), a thin dashed outline shows roughly what they see. It is drawn the size of your own screen at their zoom, because only the middle of their view and their zoom travel.
@@ -1318,7 +1318,7 @@ People on the overview is a Labs feature and is off by default. Turn it on in Se
 
 ## Quick reactions
 
-Quick reactions is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Quick reactions`; the Canvas also lists it under its own settings as `Labs: Quick reactions`.
+Quick reactions is a Labs feature and is off by default. Turn it on in Settings › Advanced › Labs with the switch named `Quick reactions`; the Canvas also lists it under its own settings as `Labs: Quick reactions`.
 
 - On a shared board, press `E` (or choose `React on the board` in the command menu). A row of six reactions opens at your pointer: Agree, Love it, Celebrate, Looking, Done and Question.
 - Press `1` to `6`, or click one, to send it. It rises from your pointer for everyone on the board and fades. The arrow keys move along the row; `Escape` or a press elsewhere closes it.
@@ -1328,7 +1328,7 @@ Quick reactions is a Labs feature and is off by default. Turn it on in Settings 
 
 ## Board peek
 
-Board peek is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Board peek`; the Canvas also lists it under its own settings as `Labs: Board peek`.
+Board peek is a Labs feature and is off by default. Turn it on in Settings › Advanced › Labs with the switch named `Board peek`; the Canvas also lists it under its own settings as `Labs: Board peek`.
 
 - Hold `Z` with the focus on the board. The view draws back to show the whole board, and a box the size of your screen follows your pointer to show where you would land.
 - Over a frame, the box takes the frame's shape and its name, and landing fits that frame to your screen.
@@ -1338,7 +1338,7 @@ Board peek is a Labs feature and is off by default. Turn it on in Settings › L
 
 ## Board timer
 
-Board timer is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Board timer`; the Canvas also lists it under its own settings as `Labs: Board timer`.
+Board timer is a Labs feature and is off by default. Turn it on in Settings › Advanced › Labs with the switch named `Board timer`; the Canvas also lists it under its own settings as `Labs: Board timer`.
 
 - Open the command menu (`/`) and choose `Start a 3 minute timer`, `Start a 5 minute timer` or `Start a 10 minute timer`. A small clock counts down in the board's top right corner, with a ring that empties as the time runs.
 - On a shared board everyone with the switch on sees it, with the name of whoever started it. If several people run one, the clock shows the one that ends first.
@@ -1348,16 +1348,16 @@ Board timer is a Labs feature and is off by default. Turn it on in Settings › 
 
 ## Talk to the board
 
-Talk to the board is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Talk to the board`; the Canvas also lists it under its own settings as `Labs: Talk to the board`.
+Talk to the board is a Labs feature and is off by default. Turn it on in Settings › Advanced › Labs with the switch named `Talk to the board`; the Canvas also lists it under its own settings as `Labs: Talk to the board`.
 
 - A small face stands at the foot of the board, and opens into a box when you hover over it or tab to it. Ask about your notes, or say what to do with them, such as `group these`, `make a plan` or `add three ideas`.
-- What you type goes to the model you chose in Settings › Models, with the words of the notes you selected, or of up to 120 notes on the board when nothing is selected.
+- What you type goes to the model you chose in Settings › Agent › Models, with the words of the notes you selected, or of up to 120 notes on the board when nothing is selected.
 - It can sort notes into columns under headings, reword a note, add notes, and draw a flowchart or mind map. It never deletes a note, and it does not take one out of its frame. `Undo` in the box, or the usual Undo, takes a change back.
 - A board the Agent explains (see Session boards) has its own box, which goes to the Agent instead.
 
 ## Measure spacing
 
-Measure spacing is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Measure spacing`; the Canvas also lists it under its own settings as `Labs: Measure spacing`.
+Measure spacing is a Labs feature and is off by default. Turn it on in Settings › Advanced › Labs with the switch named `Measure spacing`; the Canvas also lists it under its own settings as `Labs: Measure spacing`.
 
 - Select one or more shapes in the same frame (or on the open board) and hold `Alt` (`Option` on a Mac). A line on each side shows the space to the nearest shape beside it, with its size in the middle. Where nothing is beside it, the line goes to the inside edge of the frame it is in.
 - Keep holding `Alt` and point at another shape to measure to that one instead, or at the frame to see the space to each of its edges.
@@ -1368,7 +1368,7 @@ Measure spacing is a Labs feature and is off by default. Turn it on in Settings 
 
 ## Focus a frame
 
-Focus a frame is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Focus a frame`; the Canvas also lists it under its own settings as `Labs: Focus a frame`.
+Focus a frame is a Labs feature and is off by default. Turn it on in Settings › Advanced › Labs with the switch named `Focus a frame`; the Canvas also lists it under its own settings as `Labs: Focus a frame`.
 
 - Select a frame, or anything in one, and press `Shift+F`, or open the command menu (`/`) and choose `Focus on this frame`. With nothing selected, it focuses on the frame in the middle of your view.
 - The view settles on the frame, and everything outside it fades back, so the frame reads as a page of its own. A note at the top names the frame, by its title when it has one, and who else has their pointer in it. With the frame selected and Selection drops on, the note waits at the foot of the board instead, clear of the drops.
@@ -1377,7 +1377,7 @@ Focus a frame is a Labs feature and is off by default. Turn it on in Settings �
 
 ## Dot vote
 
-Dot vote is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Dot vote`; the Canvas also lists it under its own settings as `Labs: Dot vote`.
+Dot vote is a Labs feature and is off by default. Turn it on in Settings › Advanced › Labs with the switch named `Dot vote`; the Canvas also lists it under its own settings as `Labs: Dot vote`.
 
 - Open the command menu (`/`) and choose `Start a dot vote`. A note at the top of the board says the vote is on, for you and, on a shared board, for everyone in the room with the switch on.
 - Everyone has three dots. While the vote is on, click a sticky note or shape to give it one of your dots, in your colour, and click it again to take the dot back. You can give each shape one dot. Frames, connectors and the empty board still select and pan as usual.
@@ -1388,7 +1388,7 @@ Dot vote is a Labs feature and is off by default. Turn it on in Settings › Lab
 
 ## Line up
 
-Line up is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Line up`; the Canvas also lists it under its own settings as `Labs: Line up`.
+Line up is a Labs feature and is off by default. Turn it on in Settings › Advanced › Labs with the switch named `Line up`; the Canvas also lists it under its own settings as `Labs: Line up`.
 
 When it is on, `Tidy up` (above) offers other ways to order a loose pile of notes once it has put them in rows.
 
@@ -1400,7 +1400,7 @@ When it is on, `Tidy up` (above) offers other ways to order a loose pile of note
 
 ## Find on the board
 
-Find on the board is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Find on the board`; the Canvas also lists it under its own settings as `Labs: Find on the board`.
+Find on the board is a Labs feature and is off by default. Turn it on in Settings › Advanced › Labs with the switch named `Find on the board`; the Canvas also lists it under its own settings as `Labs: Find on the board`.
 
 When it is on, you can find any words on a big board without hunting for them.
 
@@ -1413,7 +1413,7 @@ When it is on, you can find any words on a big board without hunting for them.
 
 ## Notes from a list
 
-Notes from a list is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Notes from a list`; the Canvas also lists it under its own settings as `Labs: Notes from a list`.
+Notes from a list is a Labs feature and is off by default. Turn it on in Settings › Advanced › Labs with the switch named `Notes from a list`; the Canvas also lists it under its own settings as `Labs: Notes from a list`.
 
 When it is on, notes written somewhere else (a chat, a doc, a spreadsheet) come onto the board without retyping, and go back out the same way.
 
@@ -1427,7 +1427,7 @@ When it is on, notes written somewhere else (a chat, a doc, a spreadsheet) come 
 
 ## Speaker notes
 
-Speaker notes is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Speaker notes`; the Canvas also lists it under its own settings as `Labs: Speaker notes`.
+Speaker notes is a Labs feature and is off by default. Turn it on in Settings › Advanced › Labs with the switch named `Speaker notes`; the Canvas also lists it under its own settings as `Labs: Speaker notes`.
 
 When it is on, each slide (a top-level frame, as presenting uses them) can carry what you mean to say over it.
 
@@ -1440,7 +1440,7 @@ When it is on, each slide (a top-level frame, as presenting uses them) can carry
 
 ## Boards as notes, tables and files
 
-Boards as notes, tables and files is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Boards as notes, tables and files`; the Canvas also lists it under its own settings as `Labs: Boards as notes, tables and files`.
+Boards as notes, tables and files is a Labs feature and is off by default. Turn it on in Settings › Advanced › Labs with the switch named `Boards as notes, tables and files`; the Canvas also lists it under its own settings as `Labs: Boards as notes, tables and files`.
 
 When it is on, a frame or a whole board can become a note in Notes, a table in your files, or both, and stay in step with them both ways. It can also be kept as a picture or slides.
 
@@ -1476,7 +1476,7 @@ You can also start from the other side.
 With the switch on the `Export` menu is shorter. `Download SVG`, `Copy as PNG`, `Copy as text`, `Copy as Mermaid` and `Transparent background` are behind `More…`, shown in the same menu. `Transparent background` stays in sight while it is on.
 ## Cards from your other apps
 
-Cards from your other apps is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Cards from your other apps`; the Canvas also lists it under its own settings as `Labs: Cards from your other apps`.
+Cards from your other apps is a Labs feature and is off by default. Turn it on in Settings › Advanced › Labs with the switch named `Cards from your other apps`; the Canvas also lists it under its own settings as `Labs: Cards from your other apps`.
 
 When it is on, a task from Board, a note, an event from Schedule or a file can stand on a board as a card that shows how it is now.
 

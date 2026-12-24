@@ -2831,7 +2831,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           {!fanOutLab && fanStart && pane === "compose" && (
             <Banner class="note" tone="info" role="status" title={`${fanStart.start.lines.length === 1 ? "A line" : `${fanStart.start.lines.length} lines`} to make, from ${fanStart.start.from?.title || "another app"}`}
               action={<Button size="sm" onClick={() => setFanStart(null)}>Not now</Button>}>
-              Fan out makes an app for each line, side by side. It's in Labs and off: turn on Fan out in Settings › Labs and they'll be made here.
+              Fan out makes an app for each line, side by side. It's in Labs and off: turn on Fan out in Settings › Advanced › Labs and they'll be made here.
             </Banner>
           )}
           {picked && pane === "compose" && !rapiding && (

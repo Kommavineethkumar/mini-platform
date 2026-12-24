@@ -319,11 +319,11 @@
   "capabilities": [
     {
       "id": "model",
-      "reason": "Turn your speech into text, and read replies and texts aloud when you pick a provider for that, with the voice models you chose in Settings › Models. Audio and the text to speak go only to that provider."
+      "reason": "Turn your speech into text, and read replies and texts aloud when you pick a provider for that, with the voice models you chose in Settings › Agent › Models. Audio and the text to speak go only to that provider."
     },
     {
       "id": "shell.views",
-      "reason": "Hand what you said to the Agent and open Settings › Models."
+      "reason": "Hand what you said to the Agent and open Settings › Agent › Models."
     },
     {
       "id": "speech",
@@ -401,14 +401,14 @@
       "key": "provider",
       "type": "string",
       "title": "Speech recognition",
-      "description": "A provider id from Settings › Models, \"browser\" for the browser's speech recognition, or empty for automatic.",
+      "description": "A provider id from Settings › Agent › Models, \"browser\" for the browser's speech recognition, or empty for automatic.",
       "default": ""
     },
     {
       "key": "speakProvider",
       "type": "string",
       "title": "Speak with",
-      "description": "A provider id from Settings › Models that speaks the answers, or empty for this computer's own voice.",
+      "description": "A provider id from Settings › Agent › Models that speaks the answers, or empty for this computer's own voice.",
       "default": ""
     },
     {
@@ -454,7 +454,7 @@
       "key": "labsNarrateSteps",
       "type": "boolean",
       "title": "Labs: Narrate each step",
-      "description": "While the Agent works on what you said, Voice says the title of each step it takes, short and at most one line every few seconds. The titles go to the voice you speak with, so a speech provider receives them as text. Off by default; also in Settings › Labs.",
+      "description": "While the Agent works on what you said, Voice says the title of each step it takes, short and at most one line every few seconds. The titles go to the voice you speak with, so a speech provider receives them as text. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {

@@ -29,7 +29,7 @@ export const MAIL_OFF_TEXT: Record<MailOffReason, string> = {
   personal: "Bots have no mail address here yet. In a personal workspace they get one while Mini's own message service is running; your personal copy of a team workspace has none.",
   signed_out: "Sign in to this team's portal to give bots a mail address.",
   unavailable: "Mail needs a newer Mini: this one cannot reach team messages.",
-  not_granted: "The Agent is not allowed to use team messages. Allow \"Team messages\" for the Agent in Settings › Apps to give bots an address.",
+  not_granted: "The Agent is not allowed to use team messages. Allow \"Team messages\" for the Agent in Library › Installed to give bots an address.",
 };
 
 /** The scope fields an address depends on (`CollabScope`). */

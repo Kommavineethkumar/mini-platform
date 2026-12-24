@@ -109,7 +109,7 @@ describe("Typed fields in an app's settings (SET-34)", () => {
     act(() => render(h(SettingField, { def: json, value: "{}", onChange: () => {} }), root));
     expect(root.querySelector("textarea")).toBeNull();
     expect(root.querySelector("input")).toBeNull();
-    expect(root.querySelector('[data-testid="json-lab-off"]')?.textContent).toContain("Settings › Labs");
+    expect(root.querySelector('[data-testid="json-lab-off"]')?.textContent).toContain("Settings › Advanced › Labs");
   });
 });
 

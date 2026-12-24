@@ -1455,7 +1455,7 @@ export class Controller {
 
   private unavailableModelMessage(): string {
     if (!this.state.modelsLoaded) return "Mini is still checking available models.";
-    return this.state.modelsError ? "Could not check available models. Retry the model check." : "Add a model in Settings › Models first.";
+    return this.state.modelsError ? "Could not check available models. Retry the model check." : "Add a model in Settings › Agent › Models first.";
   }
 
   private windowsLearning = false;

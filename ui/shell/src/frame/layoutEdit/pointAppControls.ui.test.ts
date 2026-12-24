@@ -371,7 +371,7 @@ describe("held settings in the panel", () => {
     const panel = await openAppPart(CANVAS);
     expect(panel.querySelector("[role='switch']")).toBeNull();
     expect(settingsMock).not.toHaveBeenCalled();
-    expect(must(panel.querySelector('[data-point-held="labs"]')).textContent).toBe("A Labs switch changes only in Canvas settings or Settings › Labs, where it says what it does.");
+    expect(must(panel.querySelector('[data-point-held="labs"]')).textContent).toBe("A Labs switch changes only in Canvas settings or Settings › Advanced › Labs, where it says what it does.");
     act(() => { must(panel.querySelector<HTMLButtonElement>('button[data-point-setting="labsTagBots"]')).click(); });
     expect(route.value).toBe(`library/app/${CANVAS}`);
     expect(saveMock).not.toHaveBeenCalled();

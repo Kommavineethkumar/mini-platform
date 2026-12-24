@@ -97,7 +97,7 @@ export const canKeep = (d: Download, workspace: string | undefined): boolean =>
   d.state === "completed" && !d.blocked && !d.private && !!d.path && (!!d.keepId || (!!d.kept && d.kept.workspace === workspace));
 
 const REASON: Record<string, string> = {
-  no_workspace_folder: "This workspace has no folder on this computer. Choose one in Settings, under Workspaces.",
+  no_workspace_folder: "This workspace has no folder on this computer. Choose one in Settings › Accounts › Workspaces.",
   not_known: "Mini doesn’t know this download any more, as it is from before Mini was started again. The file is still where it was saved.",
   workspace_changed: "You switched to another workspace, so no copy was made.",
   source_gone: "The file is not where it was saved any more. Download it again.",

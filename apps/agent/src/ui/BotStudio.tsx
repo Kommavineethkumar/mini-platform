@@ -103,7 +103,7 @@ function ModelSelect({ label, saved, options, hint, onChange }: { label: string;
 function ModelField({ s, cfg, onChange }: FieldProps) {
   return (
     <ModelSelect label="Model" saved={cfg.model} options={botModelOptions(s)} onChange={(v) => onChange({ model: v })}
-      hint={s.models.length ? "A model for this bot only; your chats keep theirs." : "No models yet: add one in Settings › Models."} />
+      hint={s.models.length ? "A model for this bot only; your chats keep theirs." : "No models yet: add one in Settings › Agent › Models."} />
   );
 }
 

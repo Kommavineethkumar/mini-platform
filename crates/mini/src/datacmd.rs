@@ -162,7 +162,7 @@ fn automatic_text(r: &Value, now: i64) -> String {
         return "Mini is locked. Unlock it to see its automatic backups.".into();
     }
     if r["on"] != true {
-        return "Automatic backups are off. Turn them on in Settings, Privacy and data.".into();
+        return "Automatic backups are off. Turn them on in Settings › Privacy and security › Privacy and data.".into();
     }
     let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
     let mut lines = vec![format!("Automatic backups are on, every {}, in {}.", text(&r["every"]), text(&r["folder"]))];

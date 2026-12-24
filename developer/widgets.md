@@ -193,7 +193,7 @@ What the person sees is the Suggested shelf at the top of the Widget Gallery and
 
 A dropped suggestion answers `{accepted: false, reason}` in words. Suggestions are shown at glance level: only your reason, the app's name and the widget's title.
 
-Mini also makes its own suggestions from how often an app is opened or an action is pressed. It keeps only those counts, on the person's computer: never a title, a page or a document, and nothing leaves the device. A person can switch this off under Settings, Privacy and data, which also deletes the counts. When your app has no widget for something people do all the time, Mini offers "Build one", which opens the Builder with your app and the action filled in.
+Mini also makes its own suggestions from how often an app is opened or an action is pressed. It keeps only those counts, on the person's computer: never a title, a page or a document, and nothing leaves the device. A person can switch this off under Settings › Privacy and security › Privacy and data, which also deletes the counts. When your app has no widget for something people do all the time, Mini offers "Build one", which opens the Builder with your app and the action filled in.
 
 ## Output is redacted by Mini, not by you
 
@@ -211,7 +211,7 @@ The host runs widgets under budgets so one widget cannot slow Mini down. They ar
 | Worker memory | 16 MB |
 | All of one app's widgets | 2 % of a processor core, over a minute |
 
-The first overrun slows the widget to one refresh every 5 minutes. The third in a row **pauses** it: the person sees "Paused: used too much" and a Resume button, and Settings, Diagnostics lists every running widget with its measured cost. A clean run lifts the slowing. Pulls are made only while the widget is on screen.
+The first overrun slows the widget to one refresh every 5 minutes. The third in a row **pauses** it: the person sees "Paused: used too much" and a Resume button, and Settings › Advanced › Diagnostics lists every running widget with its measured cost. A clean run lifts the slowing. Pulls are made only while the widget is on screen.
 
 **A large worker costs a widget more than its own work does.** Every call loads the whole of `worker.js` before your action runs: 1 ms or more for each 100 KB, and several times that on a busy machine. Keep heavy code out of its top level. When the worker is far larger than its widgets need (several hundred KB), give them one of their own: put their actions in `src/widget-worker.ts` (a default export like the worker's, importing only what a widget reads), spread it into the worker's own table (`...widgetActions`), and add `"widgetWorker": "widget-worker.js"` to the manifest's `entry`. Mini then runs your widgets' actions from that file; an older Mini goes on with `worker.js`, which has them too.
 

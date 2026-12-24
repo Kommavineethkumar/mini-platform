@@ -514,7 +514,7 @@ export function ScopeSheet({ card, offer, action, place, isSite, busy, onConfirm
       {external && card.who.name && card.who.name !== "external agents" && (
         <div class="muted ac-who-note" style={{ fontSize: "var(--fs-sm)" }}>This covers every connected agent, not only {card.who.name}.</div>
       )}
-      <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>It ends by itself and never renews. You can take it back any time in Settings, Agent and access.</div>
+      <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>It ends by itself and never renews. You can take it back any time in Settings › Agent › Access.</div>
       <div class="ac-sheet-row">
         <Button onClick={onCancel} disabled={busy}>Back</Button>
         <Button kind="primary" disabled={busy} onClick={() => onConfirm(ms, parent)}>Always allow</Button>

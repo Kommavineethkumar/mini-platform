@@ -114,7 +114,7 @@ describe("the step", () => {
     await press("work");
     expect(turn).toHaveBeenLastCalledWith(ID, "enable");
     expect(isOn("work")).toBe(true);
-    expect(row("work")?.textContent).toContain("Settings › Background tasks");
+    expect(row("work")?.textContent).toContain("Settings › Advanced › Background tasks");
     await press("work");
     expect(turn).toHaveBeenLastCalledWith(ID, "disable");
     expect(isOn("work")).toBe(false);

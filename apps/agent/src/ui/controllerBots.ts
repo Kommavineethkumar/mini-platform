@@ -792,7 +792,7 @@ export class BotActions {
     if (!text) return fail("Enter a message to test the bot with.");
     if (h.state.playgroundRunning) return fail("A test run is already going.");
     if (h.state.sessions[convId]?.running) return fail("Wait for the bot to finish its run first.");
-    if (!h.state.models.length) return fail("Add a model in Settings › Models first.");
+    if (!h.state.models.length) return fail("Add a model in Settings › Agent › Models first.");
     if (opts.payloadJson?.trim()) {
       const p = parseTriggerPayload(opts.payloadJson);
       if (!p.ok) return fail(`The test payload can't be used: ${p.error}`);

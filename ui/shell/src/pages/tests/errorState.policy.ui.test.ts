@@ -32,7 +32,7 @@ const policyInfo = (p: Partial<OrgPolicyInfo> = {}): OrgPolicyInfo => ({ org: "o
 const SITES = "Your organization's policy only lets the agent work on certain sites, and shop.example is not one of them.";
 const sites = new HostError(403, { code: "denied_by_rule", message: SITES, detail: { policy: "agent.domains", site: "shop.example" } } as never);
 const readOnly = new HostError(403, { code: "denied_by_rule", message: "Agents are in read-only mode, so notes.delete.v1 was not run." } as never);
-const noCli = new HostError(403, { code: "denied_by_rule", message: "Mini does not hand your private content to the command line (Settings, Privacy and data).", detail: { policy: "privacy.release.cli", via: "cli" } } as never);
+const noCli = new HostError(403, { code: "denied_by_rule", message: "Mini does not hand your private content to the command line (Settings › Privacy and security › Privacy and data).", detail: { policy: "privacy.release.cli", via: "cli" } } as never);
 
 describe("the error card", () => {
   it("with Pre-mended off, nothing changes and the policy is not read", async () => {

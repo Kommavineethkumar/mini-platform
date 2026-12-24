@@ -271,7 +271,7 @@
       "key": "askModel",
       "type": "boolean",
       "title": "Use my model when a question is not clear",
-      "description": "Tables reads the questions you type here on this device. When it is not sure what one means, the question goes to the model you chose in Settings › Models, with the column names, how far numbers and dates run, and a few values that come up often, but never your rows. The model only works out the question: the figures are always counted from the table.",
+      "description": "Tables reads the questions you type here on this device. When it is not sure what one means, the question goes to the model you chose in Settings › Agent › Models, with the column names, how far numbers and dates run, and a few values that come up often, but never your rows. The model only works out the question: the figures are always counted from the table.",
       "default": true
     },
     {

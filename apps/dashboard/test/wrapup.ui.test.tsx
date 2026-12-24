@@ -54,7 +54,7 @@ const saved = async (mem: Map<string, unknown>, f: (v: unknown) => void) => vi.w
 it("is declared as a switch that starts off", () => {
   const s = manifest.settings.find((x) => x.key === "labsWrapup");
   expect(s).toMatchObject({ type: "boolean", default: false, title: "Labs: Wrap up the day" });
-  expect(s?.description).toContain("Off by default; also in Settings › Labs.");
+  expect(s?.description).toContain("Off by default; also in Settings › Advanced › Labs.");
 });
 
 it("off: nothing shows, nothing is read or asked for", async () => {

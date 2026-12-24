@@ -737,7 +737,7 @@ impl Chromium {
                 let _ = child.kill().await;
                 let issue = launchcheck::StartIssue {
                     reason: "connect",
-                    message: format!("Mini started the engine but could not connect to it ({}). You can try again, or use Built-in in Settings › Browser engine.", e.message),
+                    message: format!("Mini started the engine but could not connect to it ({}). You can try again, or use Built-in in Settings › Advanced › Browser engine.", e.message),
                 };
                 return Err(launchcheck::start_error(&issue, None, None, &e.message, os));
             }

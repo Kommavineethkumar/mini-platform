@@ -197,7 +197,7 @@ Mini keeps your data on your computer, in one folder, and its logs in another:
 | Windows | `%APPDATA%\Mini` | `%LOCALAPPDATA%\Mini\logs\` |
 | Linux | `$XDG_DATA_HOME/mini` or `~/.local/share/mini` | `$XDG_STATE_HOME/mini/logs/` or `~/.local/state/mini/logs/` |
 
-Set `MINI_HOME` to use another data folder. The host listens only on `127.0.0.1`. Secrets stay in the vault and never reach apps or models. In the app, Settings › Diagnostics has the log actions.
+Set `MINI_HOME` to use another data folder. The host listens only on `127.0.0.1`. Secrets stay in the vault and never reach apps or models. In the app, Settings › Advanced › Diagnostics has the log actions.
 
 ## Layout
 

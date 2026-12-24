@@ -366,7 +366,7 @@ export function Detail({ recipe, note, presetInputs, picked: handed, onOther, na
       installed.size === 0 ? " No actions are listed here." : ""}</div>
     <MayDo recipe={recipe} actions={actions} values={values} />
     {onOwn && recipe.builtin && <div class="rc-own"><Button size="sm" icon="edit" title="Opens a copy you can change. This one stays as it is" disabled={busy !== null || review !== null} onClick={() => { retireBoardUpdate(); onOwn(); }}>Make it my own</Button></div>}
-    {byHand && <div class="rc-sub rc-mode">Press Run when you want to check the page. Checking it by itself, at set times, is still being tried out: turn on “Check a web page by itself” in Settings › Labs.</div>}
+    {byHand && <div class="rc-sub rc-mode">Press Run when you want to check the page. Checking it by itself, at set times, is still being tried out: turn on “Check a web page by itself” in Settings › Advanced › Labs.</div>}
   </>;
   const tiles = <AppTiles recipe={recipe} installed={installed} catalogue={catalogue} size={20} />;
   const close = () => { if (visible.current) { visible.current = false; closeReview(); onClose(); } };

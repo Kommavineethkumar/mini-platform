@@ -1211,7 +1211,7 @@ pub fn app_blocked(_method: &str, path: &str) -> bool {
 
 /// The refusal for [`app_blocked`], the same from the proxy and from `portal.api`.
 pub fn app_blocked_error() -> MiniError {
-    MiniError::forbidden("Apps cannot sign you out elsewhere. Do that in Settings, under Accounts.")
+    MiniError::forbidden("Apps cannot sign you out elsewhere. Do that in Settings › Accounts.")
         .with_detail(json!({ "reason": "portal_account_route" }))
 }
 

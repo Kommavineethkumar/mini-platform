@@ -997,7 +997,7 @@ pub async fn run_now(state: &S, app_id: &str, trigger: Option<&str>, wait: bool)
     let w = parts(state, app_id)?;
     let on = w.saved.enabled.unwrap_or_else(|| default_enabled(&w.app, &w.block));
     if !w.app.enabled || blocked_by_org(state, &w) || !on {
-        return Err(MiniError::new(ErrorCode::Conflict, format!("{} is not turned on. Turn it on in Settings, Running first.", w.app.manifest.name)).with_detail(json!({ "reason": "service_off" })));
+        return Err(MiniError::new(ErrorCode::Conflict, format!("{} is not turned on. Turn it on in Settings › Advanced › Background tasks first.", w.app.manifest.name)).with_detail(json!({ "reason": "service_off" })));
     }
     if crate::background::paused(state) {
         return Err(MiniError::new(ErrorCode::Conflict, "Background work is paused. Resume it first.").with_detail(json!({ "reason": "background_paused" })));

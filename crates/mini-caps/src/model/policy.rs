@@ -25,7 +25,7 @@ pub fn check_provider(policy: &Value, kind: &str, has_key: bool) -> MiniResult<(
     let models = &policy["models"];
     if let Some(list) = models["allowedProviders"].as_array().filter(|l| !l.is_empty()) {
         if !list.iter().any(|k| k.as_str() == Some(kind)) {
-            return Err(denied(format!("Your organization doesn't allow {kind} models here. Pick another provider in Settings > Models."), "models.allowedProviders"));
+            return Err(denied(format!("Your organization doesn't allow {kind} models here. Pick another provider in Settings › Agent › Models."), "models.allowedProviders"));
         }
     }
     if models["allowOwnKeys"].as_bool() == Some(false) && has_key {
@@ -48,7 +48,7 @@ pub fn check_use(policy: &Value, p: &Provider, model: &str) -> MiniResult<()> {
         if let Some(list) = policy["gatewayAllowedModels"].as_array().filter(|l| !l.is_empty()) {
             let bare = model.split_once('/').map(|(_, m)| m).unwrap_or(model);
             if !list.iter().any(|m| m.as_str().is_some_and(|m| m == model || m == bare)) {
-                return Err(denied(format!("Your organization's gateway doesn't offer {model}. Pick one of its models in Settings > Models."), "models.gatewayAllowedModels"));
+                return Err(denied(format!("Your organization's gateway doesn't offer {model}. Pick one of its models in Settings › Agent › Models."), "models.gatewayAllowedModels"));
             }
         }
     }

@@ -73,7 +73,7 @@ export function ExtensionsPage() {
           ? <span class="xh-alt-s xh-off" data-testid="extensions-lab">On an extension’s page in the Chrome or Firefox store, choose Extension in the toolbar to see what Mini does instead.</span>
           : <>
               <span class="xh-alt-s xh-off" data-testid="extensions-lab">On an extension’s page in the Chrome or Firefox store, Mini can also show what it does instead. Turn this on in Labs.</span>
-              <div class="xh-row"><Button size="sm" onClick={openLabs}>Open Settings › Labs</Button></div>
+              <div class="xh-row"><Button size="sm" onClick={openLabs}>Open Labs</Button></div>
             </>}
       </div>
       <div class="sec-title">What Mini does instead</div>

@@ -8,7 +8,7 @@ Keys are written for a Mac first, then for Windows and Linux. `Keyboard shortcut
 
 ## The ten steps
 
-1. **Open the project.** Choose the folder in Settings > Workspaces. In the Editor, `⌘P` or `Ctrl+P` opens a file by name, and `⌘⇧F` or `Ctrl+Shift+F` finds text in all of them.
+1. **Open the project.** Choose the folder in Settings › Accounts › Workspaces. In the Editor, `⌘P` or `Ctrl+P` opens a file by name, and `⌘⇧F` or `Ctrl+Shift+F` finds text in all of them.
 2. **See what it can run.** In a test file, `package.json` or a Makefile, a mark stands beside each test and script. Press it to put that one in Terminal. **Coding set:** `Run…` in the Editor's status bar (`⇧F9` or `Shift+F9`) and `Run a script…` in Terminal (`⌘⇧J` or `Ctrl+Shift+J`) list everything the project can run.
 3. **Look at your site.** While a server runs, Terminal's bar says `Running at localhost:5173` with `Open` beside it. In the Editor, `See your site beside` in More opens it next to the code. If a port is already in use, the bar says so and takes you to the session that has it.
 4. **See what failed.** Right-click in Terminal to ask the Agent about the last command. **Coding set:** after a failure, a line at the foot of the terminal opens the errors, asks the Agent or runs it again.

@@ -206,7 +206,7 @@ await check("a portal that is stopped mid-setup and started again: an offline ca
   if (JSON.stringify(s) !== JSON.stringify([{ org: "Acme Labs", role: "owner", workspaces: ["Core"] }])) throw new Error(JSON.stringify(s));
   await page.close(); host.kill(); again.kill();
 });
-await check("a member with no workspace who opens Settings > Workspaces is told to ask an owner or admin, with no form", async () => {
+await check("a member with no workspace who opens Settings › Accounts › Workspaces is told to ask an owner or admin, with no form", async () => {
   const { host, page } = await joinByInvite("settings", "settings@acme.test");
   await page.evaluate(() => { localStorage.setItem("mini.onboarded", "true"); localStorage.removeItem("mini.onboarding.progress"); });
   await page.reload();

@@ -45,7 +45,7 @@ describe("Kind failures off", () => {
 describe("Kind failures on", () => {
   beforeEach(() => { labKind.value = true; });
 
-  it("a full disk: plain words, the system's words behind Details, and See what uses space opens Settings › Diagnostics", () => {
+  it("a full disk: plain words, the system's words behind Details, and See what uses space opens Settings › Advanced › Diagnostics", () => {
     const run = vi.fn();
     setKindFixRunner(run);
     const retry = vi.fn();
