@@ -5,6 +5,7 @@ import { Button, Chip, ChipGroup, EmptyPanel, ErrorNote, Field, Kbd, Toggle, tex
 import { api, hostUrl, normalizeEngines, type EngineInfo } from "../../api/client";
 import { status as statusSignal } from "../../state";
 import { useAction, useLoad } from "../common/hooks";
+import { STOPS_FROM, useRowStops } from "../common/rowStops";
 import { Loading } from "../common/ui";
 import { MoreOptions, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { useSlashFind } from "./slashFind";
@@ -105,11 +106,13 @@ export function Licences({ data }: { data: Licenses }) {
   const [lic, setLic] = useState<string | null>(null);
   const findBox = useRef<HTMLDivElement>(null);
   useSlashFind(findBox);
+  const rowsBox = useRef<HTMLDivElement>(null);
   const found = filterComponents(data.components, q);
   const hits = lic ? found.filter((c) => licenceWords(c.declaredLicense) === lic) : found;
   const chips = topLicences(data.components);
   const chunk = useAutoChunk(hits.length, { initial: PAGE, step: PAGE, resetKey: `${q}\u0000${lic ?? ""}` });
   const visible = chunk.shown < hits.length ? hits.slice(0, chunk.shown) : hits;
+  useRowStops(() => rowsBox.current, ".lic-row", visible.length > STOPS_FROM);
   return (
     <>
       <SettingGroup id="third-party" title="Third-party software" sub={`${data.components.length} packages ship inside Mini. Select one for its copyright and licence text.`}>
@@ -128,7 +131,7 @@ export function Licences({ data }: { data: Licenses }) {
             </ChipGroup>
           )}
           <div class="muted" style={{ fontSize: "var(--fs-sm)" }} role="status">{hits.length === data.components.length ? `${hits.length} packages` : `${hits.length} of ${data.components.length} packages`}</div>
-          <div>{visible.map((c) => <Row key={`${c.kind}:${c.name}@${c.version}`} c={c} texts={data.texts} />)}</div>
+          <div ref={rowsBox}>{visible.map((c) => <Row key={`${c.kind}:${c.name}@${c.version}`} c={c} texts={data.texts} />)}</div>
           {chunk.hasMore && (
             <>
               <div ref={chunk.sentinelRef} aria-hidden="true" data-auto-chunk-sentinel="" style={{ height: 1, width: "100%", pointerEvents: "none" }} />

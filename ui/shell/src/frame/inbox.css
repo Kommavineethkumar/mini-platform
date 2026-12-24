@@ -85,4 +85,6 @@
 .inbox-aside .mini-lr-actions { opacity: 1; }
 /* Waiting on others: a date that is past is said in the row's words, and stands out. */
 .inbox-late { color: var(--warn-ink); }
+/* As wide as the avatars above it, so the words line up. */
+.inbox-ask-mark { display: grid; place-items: center; inline-size: 24px; color: var(--muted); }
 .inbox-aside .inbox-say { margin: 0 var(--sp-2) var(--sp-2); }

@@ -196,3 +196,35 @@ it("lets someone who can only view the board keep links of their own, a page too
   expect(room()).toEqual([]);
   expect(mine()).toHaveLength(1);
 });
+
+it("names what is linked in the person's own unsent prompt for the Agent, and in nothing the team gets", async () => {
+  await open();
+  await until(() => expect(rows().length).toBe(2));
+  await press(row("My own thoughts"));
+  await until(() => expect(mine()).toHaveLength(1));
+  await press(row("The spec"));
+  await until(() => expect(room()).toHaveLength(1));
+  await press(button("Run with Agent"));
+  await until(() => expect(h.openView).toHaveBeenCalledTimes(1));
+  expect(h.openView.mock.calls[0]?.[0]).toMatchObject({ app: "dev.mini.agent", params: { send: false } });
+  const prompt = String(h.openView.mock.calls[0]?.[0]?.params?.prompt);
+  expect(prompt).toContain('- "My own thoughts" (Notes, only I see this link): read it with notes.get.v1 {"id":"n_1"}');
+  expect(prompt).toContain('- "The spec" (Browser): address "https://example.com/spec"');
+  expect(JSON.stringify([h.request.mock.calls, net.stored("board.work")])).not.toContain("My own thoughts");
+});
+
+it("sends no link along when the task is assigned and the Agent reads it from the Portal", async () => {
+  const assigned = { ...TASK, assignee: "user:ana", assigneeLabel: "Ana" }, portal = h.request.getMockImplementation() as (...a: unknown[]) => Promise<Record<string, unknown>>;
+  h.request.mockImplementation(async (a: string, method: string, path: string) => {
+    const r = await portal(a, method, path);
+    return r.tasks ? { ...r, tasks: [assigned] } : r.task ? { ...r, task: assigned, reviewedRevision: "a".repeat(64) } : r;
+  });
+  await open();
+  await until(() => expect(rows().length).toBe(2));
+  await press(row("My own thoughts"));
+  await until(() => expect(mine()).toHaveLength(1));
+  await press(button("Plan with Agent"));
+  await until(() => expect(h.openView).toHaveBeenCalledTimes(1));
+  expect(h.openView.mock.calls[0]?.[0]).toMatchObject({ view: "assigned-task-plan" });
+  expect(JSON.stringify(h.openView.mock.calls)).not.toMatch(/My own thoughts|n_1|prompt/);
+});

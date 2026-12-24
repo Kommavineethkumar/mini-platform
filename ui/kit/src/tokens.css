@@ -1348,6 +1348,14 @@ button.collab-pill[data-compact][data-state="edit"]:not([data-offline]):hover { 
 .mini-bot[data-badge="dot"] .mini-bot-badge { color: var(--agent); }
 .mini-bot[data-badge="alert"] .mini-bot-badge { color: var(--danger); }
 .mini-bot[data-badge="pause"] .mini-bot-badge { color: var(--muted); }
+/* One of Mini's bot icons, or an icon drawn for this bot: its own outline with nothing behind it and no ring; the badge says the state at
+   every size. Someone who chose the Classic icons keeps the orb and its ring for a bot that has no drawing of its own. */
+.mini-bot[data-drawn] .mini-bot-art, :root:not([data-icon-pack="classic"]) .mini-bot[data-icon] .mini-bot-art { background: none; border-radius: 0; overflow: visible; transform: none; }
+.mini-bot-icon { display: block; width: 100%; height: 100%; -webkit-user-drag: none; }
+:root:not([data-icon-pack="classic"]) .mini-bot[data-icon] .mini-bot-ring, :root[data-icon-pack="classic"] .mini-bot-icon { display: none; }
+:root[data-icon-pack="classic"] .mini-bot[data-icon]:not([data-flat]):is([data-badge="think"], [data-badge="work"]) .mini-bot-badge { display: none; }
+/* The orb's hue is not the icon's, so a mark at work is plain ink beside one. */
+:root:not([data-icon-pack="classic"]) .mini-bot[data-icon]:is([data-badge="think"], [data-badge="work"]) .mini-bot-badge, .mini-bot[data-drawn]:is([data-badge="think"], [data-badge="work"]) .mini-bot-badge { color: var(--ink2); }
 @keyframes mini-bot-sweep { to { transform: rotate(360deg); } }
 @keyframes mini-bot-pulse { 50% { opacity: .55; } }
 @keyframes mini-bot-breathe { 50% { transform: scale(1.035); } }
