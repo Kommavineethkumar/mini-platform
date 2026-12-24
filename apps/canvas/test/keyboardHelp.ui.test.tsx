@@ -23,9 +23,9 @@ const A = "a:1" as ShapeId, B = "a:2" as ShapeId, N = "a:3" as ShapeId;
  * pointer reads during a draw or a resize (tools.ts `step`, checked below), Alt, which it reads during a drag
  * (leaveCopy.test.ts), copy, cut and paste, which arrive as the
  * browser's clipboard events (boardClipboard.ui.test.tsx), the menu key (BoardView.tsx, contextMenu.ui.test.tsx)
- * and F2 in the Layers list (LayerRename.tsx, layersList.ui.test.tsx).
+ * and F2 and the keys that move a row in the Layers list (LayerRename.tsx, layerMove.ts, layersList.ui.test.tsx).
  */
-const ELSEWHERE = new Set([MENU_SHORTCUT, "/", HELP_KEY, SHIFT, ALT, "Mod+C", "Mod+X", "Mod+V", "Shift+F10", "F2"]);
+const ELSEWHERE = new Set([MENU_SHORTCUT, "/", HELP_KEY, SHIFT, ALT, "Mod+C", "Mod+X", "Mod+V", "Shift+F10", "F2", "Alt+Up", "Alt+Down"]);
 
 interface Chord { key: string; code: string; mod: boolean; shift: boolean; alt: boolean }
 /** A row's key in the platform's spelling, as the key presses it stands for. */

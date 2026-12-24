@@ -62,6 +62,8 @@ import { VERSIONS_LINE, VERSIONS_PRESS, VERSIONS_SUB, alsoOnLine, longLine, surf
 import { CANVAS_APP, NOTES_APP, openLabel } from "./surface";
 import { NO_FOLDS, foldableFrames, insideKey, keepFolds, layerRows, openAround, recallFolds, type Folds } from "./layerFolds";
 import { rowStep } from "./layerKeys";
+import { carriedRows, landingOps, stepLanding, type Landing } from "./layerMove";
+import { rowIndent, useLayerDrag } from "./useLayerDrag";
 import { revealLayerRow } from "./deleteNotice";
 import { useSettleBoard } from "./settlePicked";
 import { NOTICE_EXIT_MS, PANE_EXIT_MS, leavingProps, useLeaving, useLeavingValue } from "./useLeaving";
@@ -255,6 +257,8 @@ export interface BoardViewProps {
   pointAt?: (id: ShapeId | null) => void;
   /** Words typed in a row of Layers, which said `was` when the typing began. */
   renameShape?: (id: ShapeId, was: string, text: string) => void;
+  /** Puts rows of Layers somewhere else in the list. */
+  moveLayers?: (ids: readonly ShapeId[], at: Landing) => void;
   /** The words of the notice after a delete, while it shows. */
   deleted?: string | null;
   undoDelete?: () => void;
@@ -1087,7 +1091,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
             <header class="layers-head chat-head"><h2 class="chat-title">Layers{order.length > 0 && <span class="layers-total"><span class="sr-only">, </span><Badge><RollingTally value={order.length} /></Badge></span>}</h2><IconButton icon="x" label="Close layers" onClick={closeLayers} /></header>
             {order.length === 0 && <div class="panel-empty"><EmptyState icon="layers" title="No shapes yet" sub="Every shape you add is listed here, front first." /></div>}
             <LayersList room={room} boardKey={room ? JSON.stringify([room.scope.key, room.name]) : ""} layersRef={layersRef} order={order} selection={selection} store={store} kv={kv} selectLayer={p.selectLayer} pointAt={p.pointAt}
-              renaming={renaming} setRenaming={setRenaming} startRename={readOnly || !p.renameShape ? null : startRename} rename={p.renameShape} openMenu={openLayerMenu} />
+              renaming={renaming} setRenaming={setRenaming} startRename={readOnly || !p.renameShape ? null : startRename} rename={p.renameShape} move={readOnly ? undefined : p.moveLayers} openMenu={openLayerMenu} />
           </div>
         )}
         {chatOpen && chat.status !== "off" && chatMod && <chatMod.ChatPanel key={JSON.stringify([chat.identity, chatDraftKey, draftWorkspace])} chat={chat} peers={rs.peers} readingVisible={!nav.presenting && !past.open && shown}
@@ -1180,6 +1184,7 @@ function LayersList({
   setRenaming,
   startRename,
   rename,
+  move,
   openMenu,
 }: {
   room: CanvasRoom | null;
@@ -1196,6 +1201,8 @@ function LayersList({
   /** Null on a board that can only be read. */
   startRename: ((id: ShapeId) => void) | null;
   rename?: (id: ShapeId, was: string, text: string) => void;
+  /** Absent on a board that can only be read. */
+  move?: ((ids: readonly ShapeId[], at: Landing) => void) | undefined;
   openMenu: (id: ShapeId, x: number, y: number) => void;
 }) {
   const [query, setQuery] = useState("");
@@ -1292,9 +1299,32 @@ function LayersList({
   const rowOf = (t: EventTarget | null) => (t instanceof Element ? t.closest<HTMLElement>("li[data-flip-key]")?.dataset.flipKey as ShapeId | undefined : undefined) ?? null;
   useEffect(() => () => pointRef.current?.(null), []);
   const rowButton = (id: ShapeId) => [...(layersRef.current?.querySelectorAll<HTMLButtonElement>("button[data-layer-id]") ?? [])].find((b) => b.dataset.layerId === id);
+  /** Move rows and keep the keyboard on the one it was on: the browser drops the focus of a row that changes place. */
+  const moveRows = (ids: readonly ShapeId[], to: Landing, at: ShapeId) => {
+    if (!move || !landingOps(store.current, ids, to).length) return;
+    picked.current = at;
+    backTo.current = at;
+    move(ids, to);
+  };
+  const drag = useLayerDrag({
+    list: layersRef, on: !!move && !query && renaming === null, tree: () => store.current.tree,
+    carry: (id) => carriedRows(store.current.tree, selection, id), depth: (id) => depth(store.current.tree, id),
+    frame: (id) => store.current.doc.get(id)?.kind === "frame", open: (id) => foldable.includes(id) && !folded.has(id),
+    lands: (ids, to) => landingOps(store.current, ids, to).length > 0, drop: moveRows,
+  });
   const onRowKey = (e: KeyboardEvent) => {
     const at = rowOf(e.target);
-    if (!at || e.isComposing || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (!at || e.isComposing || e.defaultPrevented || e.ctrlKey || e.metaKey) return;
+    if (e.altKey) {
+      // Alt with Up or Down takes the row along (layerMove.ts); while searching, the rows beside it are not all in sight.
+      if (e.shiftKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!move || query) return;
+      const ids = carriedRows(tree, selection, at), to = stepLanding({ tree, folded: (id) => folded.has(id), frame: (id) => store.current.doc.get(id)?.kind === "frame" }, store.current, ids, e.key === "ArrowUp" ? "up" : "down");
+      if (to) moveRows(ids, to, at);
+      return;
+    }
     // Enter and Space press the row they are on: they pick it, and nothing on the board behind.
     if (e.key === "Enter") { e.stopPropagation(); return; }
     const step = rowStep(e.key, at, { rows: visible, holds: (id) => foldable.includes(id), folded: (id) => folded.has(id), frameOf: (id) => { const p = tree.parents.get(id); return p && p !== "root" ? p : undefined; } });
@@ -1361,12 +1391,12 @@ function LayersList({
     {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops the list role of a list drawn without markers, so it is given back. */}
     <ul ref={layersRef} class="layers" role="list" aria-label="Layers" data-mini-region="layers" data-mini-region-label="Layers"
       onPointerOver={(e) => { if (e.pointerType !== "touch") mark({ over: rowOf(e.target) }); }} onPointerLeave={() => mark({ over: null })}
-      onKeyDown={onRowKey}
+      onKeyDown={onRowKey} {...drag}
       onFocusIn={(e) => { const at = rowOf(e.target); if (at) setStop(at); mark({ focus: e.target instanceof Element && e.target.matches(":focus-visible") ? at : null }); }} onFocusOut={() => mark({ focus: null })}>
       {visible.map((id) => {
         const s = store.current.doc.get(id);
         if (!s) return null;
-        if (id === renaming) return <li key={id} data-flip-key={id} style={{ paddingLeft: 8 + depth(store.current.tree, id) * 12 }}><LayerRename shape={s} onDone={doneRow(id)} /></li>;
+        if (id === renaming) return <li key={id} data-flip-key={id} style={{ paddingLeft: rowIndent(depth(store.current.tree, id)) }}><LayerRename shape={s} onDone={doneRow(id)} /></li>;
         return <LayerRow key={id} id={id} shape={s} name={nameOf(id)} on={selectedSet.has(id)} depth={depth(store.current.tree, id)} where={where(id, s)} pick={pick} start={startRow} menu={menuRow} holds={holds(id)} folded={folded.has(id)} fold={fold} tab={id === stopAt} />;
       })}
       {chunk.hasMore && <li aria-hidden="true" style={{ listStyle: "none", padding: 0, margin: 0 }}><AutoChunkSentinel enabled={chunk.hasMore} onReach={chunk.loadMore} /></li>}
@@ -1417,7 +1447,7 @@ class LayerRow extends Component<LayerRowProps> {
     const tabIndex = tab ? 0 : -1;
     const inside = `${holds} ${holds === 1 ? "layer" : "layers"} inside`;
     return (
-      <li data-flip-key={id} data-holds={holds ? "" : undefined} style={{ paddingLeft: 8 + depth * 12 }}>
+      <li data-flip-key={id} data-holds={holds ? "" : undefined} style={{ paddingLeft: rowIndent(depth) }}>
         <button type="button" tabIndex={tabIndex} data-layer-id={id} aria-pressed={on} title={name.includes(": ") ? name.slice(name.indexOf(": ") + 2) : undefined} onClick={(e) => this.props.pick(id, e.shiftKey)}
           onDblClick={() => this.props.start(id)} onContextMenu={(e) => { e.preventDefault(); this.props.menu(id, e.clientX, e.clientY); }}
           onKeyDown={(e) => {

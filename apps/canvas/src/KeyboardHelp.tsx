@@ -41,6 +41,7 @@ export function shortcutGroups({ tools, readOnly, comment }: { tools: readonly T
       { label: "Delete", keys: ["Delete", "Backspace"] },
       { label: "Type in a sticky note or text, or name a frame", keys: ["Enter"] },
       { label: "Rename a row in Layers", keys: ["F2"] },
+      { label: "Move a row up or down in Layers", keys: ["Alt+Up", "Alt+Down"] },
       { label: "Place the picked tool's shape in the middle of the view", keys: ["Enter"] },
       { label: "Join two selected shapes, with the Connector tool", keys: ["Enter"] },
     ] });

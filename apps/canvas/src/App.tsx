@@ -14,7 +14,7 @@ import { collabScopeKey, type CollabScope } from "@mini/types";
 import { useBoardBots, useTagBotsSwitch } from "./useBoardBots";
 import { frameBoard } from "./boardBots";
 import { frameOf, layerName, pinTally, shapeName, } from "./review";
-import { deletedWords, movedWords, orderedOut, orderWords, travelWords } from "./boardSay";
+import { deletedWords, landedWords, movedWords, orderedOut, orderWords, travelWords } from "./boardSay";
 import { COMMENT_GLIDE_MS, viewToShow } from "./commentMotion";
 import { useReviewRoundSwitch } from "./useReview";
 import { byFrame, compareProposal, compareVersion, frameLabel, lineage, roundComments, roundOf, versionBrief, type Version } from "./nextVersion";
@@ -94,6 +94,7 @@ import { FOLLOW_EASE_MS, FOLLOW_OFFER_MS, followLab, followTarget, sameView as s
 import { rollLab, rollOf, type RollRow } from "./rollcall";
 import { facesLab, facesOf } from "./mapFaces";
 import { hopLab, hopOps, hopTarget, outOf } from "./framehop";
+import { landingOps, type Landing } from "./layerMove";
 import { invite as spotInvite, liveSpot, spotKey, spotlightLab, type LiveSpot } from "./spotlight";
 import type { LaserHandle } from "./LaserLayer";
 import { turnOf } from "./transform";
@@ -1065,6 +1066,17 @@ export function App() {
     const layout = store.current, ops = orderOps(layout, selRef.current, side), names = namesNow(topLevel(layout.tree, selRef.current));
     if (!readOnly && names.length && !ops.length && (side === "forward" || side === "backward")) sayEdit(orderedOut(names, side));
     else if (commit(ops)) sayEdit(orderWords(names, side));
+  };
+  /** Rows of Layers put somewhere else in the list (layerMove.ts): in front or behind, or into or out of a frame. */
+  const moveLayers = (ids: readonly ShapeId[], at: Landing) => {
+    if (readOnly || mode.current.kind !== "idle") return;
+    const { doc, tree } = store.current, ops = landingOps(store.current, ids, at), going = ops.map((op) => op.id).filter((id) => ids.includes(id));
+    if (!ops.length) return;
+    const names = namesNow(going), stays = going.every((id) => tree.parents.get(id) === at.into);
+    const words = stays ? landedWords(names, at.above === null ? {} : { behind: nameIn(at.above, doc) }) : landedWords(names, at.into === "root" ? { out: true } : { frame: hopName(at.into) });
+    if (!commit(ops)) return;
+    if (selRef.current.length !== ids.length || ids.some((id) => !selRef.current.includes(id))) setSelection([...ids]);
+    sayEdit(words);
   };
   // A nudge moves and nothing else: only letting go of a drag puts a shape in the frame under it or takes it out.
   // Where it came to rest is told once the arrow keys stop, not on every press.
@@ -2649,7 +2661,7 @@ export function App() {
     layer: taskPinsRef, stage: stageRef, vp, bounds: (id) => (store.current.hidden.has(id) ? undefined : store.current.bounds(id)), place: () => placePins(moved()), say: sayDone,
   });
   return (<>
-    <BoardView tasks={tasks} renameShape={rename} pointAt={pointAt} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
+    <BoardView tasks={tasks} renameShape={rename} moveLayers={moveLayers} pointAt={pointAt} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
       edges={edgeOn ? { go: (at, who, shift) => {
         const st = stageRef.current, w = st?.clientWidth ?? 0, h = st?.clientHeight ?? 0;
         if (w && h) easeTo(centredOn(at, vpRef.current, w, h), { ms: COMMENT_GLIDE_MS });

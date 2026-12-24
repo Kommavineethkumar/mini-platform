@@ -28,7 +28,7 @@ After the tools, the toolbar holds the following controls, left to right. It sta
 
 On a pane up to 1080 pixels wide the tool tabs show only their drawings (the name stays in the tooltip and for screen readers), so selecting a shape does not fold the bar onto a second row. On a narrow pane (560 pixels wide or less) the bar keeps one row: `Comments` moves into `More` (with the number of open threads beside it), `Zoom to fit`, `Zoom in` and `Zoom out` move into `More…`, and `Delete`, `Arrange`, `Comment` and `Copy link` float in a small bar at the foot of the board while something is selected. Every one of them is still in the command menu and keeps its key.
 
-The side panels (`Layers`, `Comments`, `Chat`) share one header: the title and a close button. A row in Layers shows the shape's drawing and its own words; a shape with no words is named by its kind, and a connector with none by what it joins (`Start to First step`). Double-click a row, or press `F2` on it, to type its name in place: a frame's name, or the words of a shape or a connector. `Enter` or a press elsewhere keeps it, `Escape` leaves it as it was, and it is one undo step. A text box left empty keeps its words, and words over several lines, like the cards of a session board, open on the board instead. A right-click on a row (or `Shift+F10`) opens the same menu as on the board. A frame stands above what it holds, and at each level the front shape is first. The arrow at the end of a frame's row folds what is inside away and leaves how many rows that is (`Show 3 layers inside`); this device remembers which frames are folded on each board. A folded frame opens by itself when you pick something in it, and a search looks inside every frame. Pointing at a row, or moving to it with `Tab`, outlines its shape on the board, so you can see which one it is before you pick it. A panel with nothing in it yet says so in one line with what to do next: `No shapes yet` in Layers, `No comments yet` (or `No comments on this frame yet`) in Comments and `No messages yet` in Chat. On a narrow pane Layers and Comments open as a sheet from the bottom and Chat covers the board.
+The side panels (`Layers`, `Comments`, `Chat`) share one header: the title and a close button. A row in Layers shows the shape's drawing and its own words; a shape with no words is named by its kind, and a connector with none by what it joins (`Start to First step`). Double-click a row, or press `F2` on it, to type its name in place: a frame's name, or the words of a shape or a connector. `Enter` or a press elsewhere keeps it, `Escape` leaves it as it was, and it is one undo step. A text box left empty keeps its words, and words over several lines, like the cards of a session board, open on the board instead. A right-click on a row (or `Shift+F10`) opens the same menu as on the board. A frame stands above what it holds, and at each level the front shape is first. The arrow at the end of a frame's row folds what is inside away and leaves how many rows that is (`Show 3 layers inside`); this device remembers which frames are folded on each board. A folded frame opens by itself when you pick something in it, and a search looks inside every frame. The menu beside the search has `Fold all` and `Open all`, once a frame on the board holds something. Drag a row to put its shape in front of or behind another, or into or out of a frame: a line shows where it will land, and a frame it goes into is ringed. `Alt+Up` and `Alt+Down` do the same one place at a time. The shape keeps its place on the board, and each move is one undo step. Pointing at a row, or moving to it with the keyboard, outlines its shape on the board, so you can see which one it is before you pick it. A panel with nothing in it yet says so in one line with what to do next: `No shapes yet` in Layers, `No comments yet` (or `No comments on this frame yet`) in Comments and `No messages yet` in Chat. On a narrow pane Layers and Comments open as a sheet from the bottom and Chat covers the board.
 
 ### Starting a board
 
@@ -1081,17 +1081,16 @@ When it is on, every frame's name on the board is followed by a small count of t
 - When the count changes, by you or by someone else on the board, it gives one small pulse in the accent colour, so a change made far away is still noticed. With reduced motion it does not pulse.
 - It changes only how the frame's name is drawn. Nothing is written to the board, and it is never printed or exported.
 
-## Even gaps
+## Distances while moving
 
-Even gaps is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Even gaps`; the Canvas also lists it under its own settings as `Labs: Even gaps`.
+While you move a shape, a quiet line on each side shows how far it is from the nearest shape there. Among others in a row or a column it also settles where the space beside it matches a space already there, so you can lay out a row of cards evenly by hand, without opening Distribute.
 
-When it is on, a shape you move among others in a row or a column also snaps to where the space beside it matches a space already there. You can lay out a row of cards evenly by hand, without opening Distribute.
-
-- It snaps halfway between two neighbours, or one more step along a row whose shapes are already evenly spaced, before or after them.
-- While you hold the shape, each equal space is marked end to end in the accent colour with its size, so two spaces read as the same at a glance.
-- Only shapes level with the one you move count: those that overlap it across the row or column.
+- It settles halfway between two neighbours, or one more step along a row whose shapes are already evenly spaced, before or after them.
+- Equal spaces are marked end to end in the accent colour with their size, all along the row, so they read as the same at a glance.
+- Only shapes level with the one you move count: those that overlap it across the row or column, and are near it on the screen.
 - A neighbour's edge or centre that is nearer still wins, and holding the keys that turn snapping off or to the grid turns this off too.
 - It works when the shapes you move are in one frame, or all on the board itself.
+- To turn it off, use `Distances while moving` in the Canvas's own settings, or `Even gaps` in Settings › Labs.
 
 ## Sprout
 
@@ -1561,8 +1560,16 @@ These keys apply while the focus is in the text box of the panel or dialog. In e
 | `Enter` in the comment box of `Inspect` | Send the comment. |
 | `Shift+Enter` in the comment box of `Inspect` | New line. |
 | Click or `Shift`+click a name in `Layers` | Select that shape, or add it to or remove it from the selection. |
+| `Up` / `Down` on a row of `Layers` | Go to the row above or below. With `Shift`, select the rows on the way. |
+| `Home` / `End` on a row of `Layers` | Go to the first or the last row. |
+| `Right` on a row of `Layers` | Open a folded frame, or go to the first row in an open one. |
+| `Left` on a row of `Layers` | Fold an open frame, or go to the frame the row is in. |
+| `Enter` or `Space` on a row of `Layers` | Select that shape. |
+| `F2` on a row of `Layers` | Type its name. |
+| `Alt+Up` / `Alt+Down` on a row of `Layers` | Move the shape one place, into a frame it comes to and out at its end. With several selected, all of them. |
+| Drag a row of `Layers` | Move the shape there. `Escape` leaves it where it was. |
 
-The board keys in the Board table above also work while the focus is in the `Layers` list. `Inspect` is behind the Labs setting `Labs: Review round`.
+`Tab` stops once in the `Layers` list, on the row you were last on. The other board keys in the Board table above also work while the focus is there; its arrow keys go from row to row and move no shape. `Inspect` is behind the Labs setting `Labs: Review round`.
 
 
 #### Comment for the Agent (the composer)

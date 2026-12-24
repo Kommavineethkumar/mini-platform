@@ -303,6 +303,89 @@ describe("a frame's fold", () => {
     expect(stops()).toEqual(["me1:7"]);
   });
 
+  it("moves a row with Alt+Up and Alt+Down, into a frame and out again, keeps the keyboard on it, and says where it went", async () => {
+    await layers();
+    const alt = (k: string, to = document.activeElement as HTMLElement) => key(k, { altKey: true }, to);
+    const parents = async () => (await shapes()).get("me1:4")?.parent.id;
+    expect(listed().slice(2, 6)).toEqual(["me1:4", "me1:3", "me1:8", "me1:7"]);
+    await act(async () => { need(row("me1:4"), "row").focus(); });
+    expect(await alt("ArrowDown")).toBe(true);
+    expect(listed().slice(2, 6)).toEqual(["me1:3", "me1:4", "me1:8", "me1:7"]);
+    expect(await parents()).toBe("me1:3");
+    expect((document.activeElement as HTMLElement).dataset.layerId).toBe("me1:4");
+    expect(row("me1:4")?.getAttribute("aria-pressed")).toBe("true");
+    expect(el.textContent).toContain("put in Frame 1.");
+    await alt("ArrowUp");
+    expect(listed().slice(2, 6)).toEqual(["me1:4", "me1:3", "me1:8", "me1:7"]);
+    expect(await parents()).toBe("root");
+    expect((document.activeElement as HTMLElement).dataset.layerId).toBe("me1:4");
+    // One undo step each.
+    await key("z", { metaKey: true });
+    expect(await parents()).toBe("me1:3");
+  });
+
+  describe("dragging a row", () => {
+    const list = () => need(el.querySelector<HTMLElement>("ul.layers"), "list");
+    const H = 30;
+    let was: typeof HTMLElement.prototype.getBoundingClientRect;
+    beforeEach(() => {
+      was = HTMLElement.prototype.getBoundingClientRect;
+      HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+        if (this.matches("ul.layers")) return new DOMRect(0, 0, 220, 600);
+        const li = this.closest("li[data-flip-key]");
+        return li ? new DOMRect(0, [...list().querySelectorAll("li[data-flip-key]")].indexOf(li) * H, 220, H) : was.call(this);
+      };
+    });
+    afterEach(() => { HTMLElement.prototype.getBoundingClientRect = was; });
+    const send = (type: string, on: Element, y: number, o: PointerEventInit = {}) => act(async () => { on.dispatchEvent(new PointerEvent(type, { clientX: 80, clientY: y, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 7, pointerType: "mouse", bubbles: true, cancelable: true, ...o })); });
+    const yOf = (id: string, part = 0.5) => (listed().indexOf(id) + part) * H;
+    const marked = () => [...list().querySelectorAll<HTMLElement>("li[data-drop]")].map((li) => `${li.dataset.flipKey} ${li.dataset.drop}`);
+
+    it("shows a line where it will land, lands there, and the release picks nothing else", async () => {
+      await layers();
+      const from = need(row("me1:5"), "row");
+      await send("pointerdown", from, yOf("me1:5"));
+      await send("pointermove", list(), yOf("me1:5") + 2);
+      expect(list().hasAttribute("data-dragging")).toBe(false);
+      await send("pointermove", list(), yOf("me1:2", 0.8));
+      expect(marked()).toEqual(["me1:2 below"]);
+      expect(from.closest("li")?.hasAttribute("data-held")).toBe(true);
+      await send("pointerup", list(), yOf("me1:2", 0.8));
+      await act(async () => { need(row("me1:2"), "row").click(); });
+      await tick();
+      expect(marked()).toEqual([]);
+      expect(list().querySelector("[data-held]")).toBeNull();
+      expect(listed().indexOf("me1:5")).toBe(listed().indexOf("me1:2") + 1);
+      expect(row("me1:5")?.getAttribute("aria-pressed")).toBe("true");
+      expect(row("me1:2")?.getAttribute("aria-pressed")).toBe("false");
+    });
+
+    it("goes into a frame in the middle of its row, and Escape leaves everything as it was", async () => {
+      await layers();
+      const before = listed();
+      await send("pointerdown", need(row("me1:5"), "row"), yOf("me1:5"));
+      await send("pointermove", list(), yOf("me1:3"));
+      expect(marked()).toEqual(["me1:3 in"]);
+      await key("Escape", {}, list());
+      expect(marked()).toEqual([]);
+      await send("pointerup", list(), yOf("me1:3"));
+      expect(listed()).toEqual(before);
+      await tick();
+      await send("pointerdown", need(row("me1:5"), "row"), yOf("me1:5"));
+      await send("pointermove", list(), yOf("me1:3"));
+      await send("pointerup", list(), yOf("me1:3"));
+      await tick();
+      expect((await shapes()).get("me1:5")?.parent.id).toBe("me1:3");
+    });
+
+    it("leaves a finger to scroll the list", async () => {
+      await layers();
+      await send("pointerdown", need(row("me1:5"), "row"), yOf("me1:5"), { pointerType: "touch" });
+      await send("pointermove", list(), yOf("me1:2"), { pointerType: "touch" });
+      expect(marked()).toEqual([]);
+    });
+  });
+
   it("is reached from the search with Down", async () => {
     await layers();
     const find = need(el.querySelector<HTMLInputElement>(".layers-find input"), "search");
