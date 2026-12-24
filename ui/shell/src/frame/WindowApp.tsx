@@ -24,6 +24,7 @@ import { wireGlance } from "../state/glanceBoot";
 import { wireMenubarKey } from "../state/menubarKey";
 import { shortcutOs } from "../state/shortcuts";
 import { isDesktop, postDesktop } from "../state/popWindows";
+import { watchUsedViews } from "../state/viewRows";
 import { whenIdle } from "../state/idle";
 
 const RuntimeWindow = lazyComponent(() => import("./PopWindow").then((m) => m.RuntimeWindow));
@@ -38,6 +39,7 @@ export function installWindow() {
   installUiInvoke();
   installIntents();
   installAddOns();
+  watchUsedViews(); // which of several panes of a view an open goes to
   hooks.afterApps = (ids) => { void pushAllSettings(ids); };
   hooks.pushSettings = pushSettingsNow;
 }

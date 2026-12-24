@@ -13,7 +13,6 @@ import { connectOtherWorkspace, otherFrames, type OtherFrame } from "./otherWork
 import { innerIdOf, isOtherItem } from "./otherWorkspaceModel";
 import { postDesktop } from "./occlusion";
 import { setUnsaved, unsavedViews } from "./unsaved";
-import { watchUsedViews } from "./viewRows";
 import { bandDock, bandDockItem, type BandDock } from "./bandDock";
 
 /** Views that left the layout but whose frames stay alive, hidden. */
@@ -237,7 +236,6 @@ export function startFrameLifecycle() {
   if (started) return;
   started = true;
   connectOtherWorkspace();
-  watchUsedViews();
   hooks.framesClosed = (items, appId) => {
     for (const i of items) {
       const id = isOtherItem(i) ? innerIdOf(i.id) : i.id;
