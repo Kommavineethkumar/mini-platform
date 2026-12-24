@@ -104,7 +104,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a note that can't wait reaches someone 
     await asha.press("Done");
     await ben.press("Cancel");
     await asha.press("Start");
-    await until("Asha on the others' lists", () => ben.lines()[0] && cara.lines()[0] && vic.lines()[0]);
+    // Ben's own block of a moment ago may still be on a list: it is Asha's line that counts, and hers alone.
+    await until("Asha on the others' lists", () => [ben, cara, vic].every((p) => /^Asha until /.test(p.lines().join())));
     const spots = await ben.mini.collab.room("in-focus", { presenceMs: 0 });
     expect((spots.get(t.of("Asha").id)?.value as { reach?: string[] } | undefined)?.reach).toEqual([t.of("Ben").id]);
 
