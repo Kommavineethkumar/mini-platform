@@ -103,6 +103,30 @@ describe("person sheet", () => {
     expect(calls.patch).toEqual([]);
   });
 
+  it("opens a message to exactly this person, and copies their address", async () => {
+    const go = vi.fn();
+    const copied = vi.fn(async (_text: string) => {});
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: copied } });
+    try {
+      await mount({ ...session("dee", "member"), go } as unknown as Session, { ...people[1]!, email: "bea@acme.test" });
+      await act(async () => { button(/^Copy email address/).click(); });
+      expect(copied).toHaveBeenCalledExactlyOnceWith("bea@acme.test");
+      act(() => button(/^Message/).click());
+      // The address, not the name: two people can be called Bea.
+      expect(go).toHaveBeenCalledExactlyOnceWith("messages", { to: "bea@acme.test" });
+    } finally {
+      if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    }
+  });
+
+  it("offers no message to yourself, and no copy where the portal gave no address", async () => {
+    await mount(session("bea", "member"), people[1]!);
+    expect(button(/^Message/)).toBeUndefined();
+    expect(button(/^Copy email address/)).toBeUndefined();
+  });
+
   it("lets an admin pick a manager from everyone not below the person, and shows a loop the portal refuses", async () => {
     await mount(session("dee", "admin"), people[0] as Person);
     expect(root.textContent).toContain("Reports toNobody");
@@ -509,5 +533,41 @@ it.each(["empty", "unsupported"] as const)("does not present cached Network %s d
     calls.directory.mockClear();
     calls.members.mockReset();
     calls.network.mockReset();
+  }
+});
+
+it("narrows People to one team, says how many match, and copies the addresses shown", async () => {
+  const { SessionProvider } = await import("./session");
+  const { People } = await import("./sections/People");
+  const session = {
+    account: "team-people", role: "member", isAdmin: false,
+    org: { id: "acct/org1", name: "Acme", role: "member", workspaces: [] },
+    me: { user: { id: "reader", name: "Reader", email: "reader@acme.test" }, orgs: [] },
+    people: [], nav: { section: "people", params: {} }, nameOf: (id: string) => id,
+  } as unknown as Session;
+  const member = (userId: string, name: string) => ({ userId, name, email: `${userId}@acme.test`, role: "member", status: "active", joinedAt: 1 });
+  calls.members.mockReset().mockResolvedValue([member("amy", "Amy"), member("bea", "Bea"), member("cal", "Cal"), member("dee", "Dee")]);
+  calls.directory.mockReset().mockResolvedValue([...people.slice(0, 3), { userId: "dee", name: "Dee", title: null, managerUserId: null, teams: [{ workspaceId: "ws2", name: "Support", role: "member", lead: false }] }]);
+  const copied = vi.fn(async (_text: string) => {});
+  const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: copied } });
+  const rows = () => [...root.querySelectorAll('table[aria-label="People"] tbody tr')].map((r) => r.textContent ?? "");
+  try {
+    await act(async () => { render(h(SessionProvider, { session }, h(People, {})), root); });
+    await vi.waitFor(() => expect(rows()).toHaveLength(4));
+    const team = () => root.querySelector('select[aria-label="Team"]') as HTMLSelectElement;
+    await vi.waitFor(() => expect([...team().options].map((o) => o.textContent)).toEqual(["All teams", "Design", "Support"]));
+    await act(async () => { team().value = "ws1"; team().dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(rows()).toHaveLength(2);
+    expect(root.textContent).toContain("2 matching people shown");
+    // Picking a team asks the portal nothing: the directory already says who is in it.
+    expect(calls.members).toHaveBeenCalledTimes(1);
+    await act(async () => { button(/^More actions/).click(); });
+    const row = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent?.trim() === "Copy 2 email addresses");
+    await act(async () => { row?.click(); });
+    expect(copied).toHaveBeenCalledExactlyOnceWith("bea@acme.test, cal@acme.test");
+  } finally {
+    if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
+    else Reflect.deleteProperty(navigator, "clipboard");
   }
 });
