@@ -911,6 +911,8 @@ export type BridgeMessage =
   // Whether this document now has a handoff completion consumer (`mini.onViewParams`), when that changed after `hello`.
   | { mini: 1; type: "handoff.mode"; complete: boolean }
   | { mini: 1; type: "setTitle"; title: string; subtitle?: string }
+  /** The sidebar row this view shows now, or null (CONTRACT § 5): two views of one app publish one list, so its `active` cannot say which. */
+  | { mini: 1; type: "sidebar.shows"; id: string | null }
   | { mini: 1; type: "island"; state: string; text: string; progress?: number }
   // `context` opens the view in another workspace the person has (the shell switches to it first; CONTRACT § 5).
   // `undoName` (this app's own views and Mini's pages): the shell says "Opened “name” in a pane", with Undo while the panes

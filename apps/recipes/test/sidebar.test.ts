@@ -62,17 +62,21 @@ describe("recipe rows (pure)", () => {
   });
 });
 
-/** A fake worker ctx that answers `shell.sidebar` and keeps what was published. */
-function withSidebar(opts: Parameters<typeof fakeCtx>[0] = {}) {
+/** A fake worker ctx that answers `shell.sidebar` over `rows` and keeps the worker's rows after each publish. */
+function withSidebar(opts: Parameters<typeof fakeCtx>[0] = {}, rows: SidebarEntry[] = []) {
   const f = fakeCtx(opts);
   const published: SidebarEntry[][] = [];
   const base = f.ctx.cap.bind(f.ctx);
   f.ctx.cap = (async (capability: string, op: string, args?: unknown) => {
     if (capability === "shell.sidebar") {
-      if (op !== "set") throw new Error(`unexpected ${op}`);
-      const { entries } = args as { entries: SidebarEntry[] };
-      published.push(structuredClone(entries));
-      return { count: entries.length };
+      const { entries = [], ids = [] } = (args ?? {}) as { entries?: SidebarEntry[]; ids?: string[] };
+      // Each publish starts with a list, and changes only the rows as they are from there.
+      if (op === "list") published.push([...(published.at(-1) ?? rows)]);
+      const now = published.at(-1);
+      if (!now || !["list", "remove", "upsert"].includes(op)) throw new Error(`unexpected ${op}`);
+      const out = new Set([...ids, ...entries.map((e) => e.id)]);
+      if (op !== "list") now.splice(0, now.length, ...now.filter((r) => !out.has(r.id)), ...structuredClone(entries));
+      return { entries: structuredClone(now) };
     }
     return base(capability, op, args);
   }) as WorkerCtx["cap"];
@@ -99,6 +103,16 @@ describe("the worker publishes recipe rows", () => {
     expect(c.published.at(-1)?.map((x) => x.title)).toEqual(["Capture fast"]);
     await worker["recipes.delete.v1"]({ id: "quick-capture" }, c.ctx);
     expect(c.published.at(-1)).toEqual([]);
+  });
+
+  it("leaves the rows of recipes not saved yet, which the views publish", async () => {
+    const draft: SidebarEntry = { id: "draft:new:d_1", kind: "item", title: "Weekly menu", subtitle: "Not saved yet", ownerInstance: "v1" };
+    const old: SidebarEntry = { id: "recipe:gone", kind: "item", title: "Gone", subtitle: "Ran" };
+    const c = withSidebar({ actions: NOTES, invoke: () => ({ id: "n_1" }) }, [draft, old]);
+    await worker["recipes.save.v1"]({ recipe: CAPTURE as never }, c.ctx);
+    expect(c.published.at(-1)).toEqual([draft]);
+    await worker["recipes.run.v1"]({ id: "quick-capture", inputs: { text: "x" } }, c.ctx);
+    expect(c.published.at(-1)?.map((r) => r.id)).toEqual(["draft:new:d_1", "recipe:quick-capture"]);
   });
 
   it("a run that throws mid-way still clears its Running row", async () => {
@@ -149,6 +163,7 @@ describe("the worker publishes recipe rows", () => {
     const { readFileSync } = await import("node:fs");
     const m = JSON.parse(readFileSync("manifest.json", "utf8")) as { capabilities: { id: string; privacy?: string }[]; actions: { id: string }[] };
     expect(m.capabilities.find((x) => x.id === "shell.sidebar")?.privacy).toBe("private");
+    expect(m.capabilities.find((x) => x.id === "shell.sidebar")).toMatchObject({ create: "New recipe" }); // the plus on Recipes' row
   });
 });
 

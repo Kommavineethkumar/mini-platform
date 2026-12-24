@@ -280,6 +280,11 @@ impl Native {
         self.glance.mark()
     }
 
+    /// Whether the latest glance model says something is at work, for the tray icon's face.
+    pub fn glance_working(&self) -> bool {
+        self.glance.working()
+    }
+
     /// Whether `win` is a window that presents the glance model and may ask the main shell to act on it.
     pub fn is_glance_presenter(&self, win: &str) -> bool {
         win == MENUBAR_WINDOW || win == ISLAND_WINDOW

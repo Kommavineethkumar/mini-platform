@@ -599,7 +599,8 @@
     },
     {
       "id": "shell.sidebar",
-      "reason": "Show the PDFs you pin in Mini's sidebar",
+      "create": "Open a PDF",
+      "reason": "Show the PDFs you have open and the ones you pin in Mini's sidebar",
       "privacy": "private"
     }
   ]
