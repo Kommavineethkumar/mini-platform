@@ -10,7 +10,7 @@ import type { Asked } from "../core/askabout";
 import { planForPeople } from "../core/app/planread";
 import { holdLine, type LineHold, type LinedUp, MAX_LINED_UP } from "../core/lineUp";
 import type { CapDraft, Turn } from "../core/types";
-import type { BuildStep } from "./BuildProgress";
+import { type BuildStep, plainFailure } from "./BuildProgress";
 import { pressLine, pressRows, type StepsRead } from "../core/planSteps";
 import { useEnterSend } from "./useEnterSend";
 
@@ -108,6 +108,16 @@ export interface ThreadProps {
   lineUp?: ThreadLineUp;
   /** Plan first: a question Builder asked in place of making the app. Shown as the newest thing in the chat until it is answered. */
   question?: ThreadQuestion;
+  /** The last ask came to nothing. It stays in the chat, with why and a way on, until something else is sent. */
+  unsent?: ThreadUnsent;
+}
+
+/** An ask that changed nothing: what was asked, and why in plain words. */
+export interface ThreadUnsent {
+  ask: string;
+  message: string;
+  /** Send it again. Absent when the stage already offers that (no app was made at all). */
+  onRetry?: () => void;
 }
 
 /** Line up changes (Labs) as the chat shows it (core/lineUp.ts). */
@@ -253,17 +263,17 @@ function LineView({ line, running }: { line: ThreadLineUp; running: boolean }) {
   );
 }
 
-function TurnView({ turn, last, current, undone, problem, running, onUndo, onShowChanges, onGoTo, onFix, onAnother, onReuse, where }: {
-  turn: Turn; last: boolean; current: boolean; undone: boolean; problem?: string; running: boolean; onReuse?: () => void;
+function TurnView({ turn, version, last, current, undone, problem, running, onUndo, onShowChanges, onGoTo, onFix, onAnother, onReuse, where }: {
+  turn: Turn; version: number; last: boolean; current: boolean; undone: boolean; problem?: string; running: boolean; onReuse?: () => void;
   onUndo?: () => void; onShowChanges?: (turn: Turn) => void; onGoTo?: () => void; onFix?: () => void; onAnother?: () => void;
   where?: ThreadWhere;
 }) {
   const reply = turn.say || (turn.status === "stopped" ? "Stopped." : "Updated your app.");
   const failed = last && current && turn.status === "failed";
   const asked = splitPointed(turn.ask);
+  const changed = turn.parent !== turn.sha;
   return (
-    <article class="bd-turn" aria-current={current ? "step" : undefined}>
-      {(current || undone) && <p class="muted small">{current ? "Current draft" : "Undone"}</p>}
+    <article class={`bd-turn${undone ? " bd-turn-undone" : ""}`} aria-current={current ? "step" : undefined}>
       <div class="bd-turn-askrow">
         {onReuse && asked.said.trim() && <span class="bd-turn-reuse"><IconButton icon="rotate-left" size={12} label="Put this ask back in the box" onClick={onReuse} /></span>}
         <p class="bd-turn-ask">{asked.said}</p>
@@ -277,23 +287,28 @@ function TurnView({ turn, last, current, undone, problem, running, onUndo, onSho
         </p>
       )}
       <PlanView plan={turn.plan} />
-      {turn.at > 0 && (
-        <time class="bd-turn-when muted" dateTime={new Date(turn.at).toISOString()} title={new Date(turn.at).toLocaleString()}>{ago(turn.at)}</time>
-      )}
       {failed && (
         <div class="bd-turn-problem">
           <p class="bd-turn-line"><span class="bd-turn-mark warn" aria-hidden="true"><Icon name="warn" size={14} /></span><span>{problem ? `Something's still wrong: ${problem}` : "Something's still wrong."}</span></p>
-          {onFix && <Button size="sm" onClick={onFix} disabled={running}>Try to fix it</Button>}
+          <div class="bd-turn-foot">
+            {onFix && <Button size="sm" onClick={onFix} disabled={running}>Try to fix it</Button>}
+            {onUndo && <Button kind="ghost" size="sm" onClick={onUndo} disabled={running}>Undo this</Button>}
+          </div>
         </div>
       )}
-      {((last && current && onUndo) || onShowChanges || onGoTo || onAnother) && (
-        <div class="bd-turn-foot">
-          {last && current && onUndo && <Button size="sm" onClick={onUndo} disabled={running}>Undo this</Button>}
-          {onGoTo && <Button size="sm" onClick={onGoTo} disabled={running}>Go back to this version</Button>}
-          {onShowChanges && turn.parent !== turn.sha && <Button kind="ghost" size="sm" onClick={() => onShowChanges(turn)}>Show changes</Button>}
-          {onAnother && <Button kind="ghost" size="sm" onClick={onAnother} disabled={running}>Try another way</Button>}
-        </div>
-      )}
+      {/* One quiet line per change: which version it made, when, and what only the chat can do with it. Undo is the header's. */}
+      <div class="bd-turn-meta">
+        <span class="bd-turn-version num">Version {version}</span>
+        {(current || undone) && <span class="bd-turn-state">{current ? "On screen" : "Undone"}</span>}
+        {turn.at > 0 && (
+          <time class="bd-turn-when" dateTime={new Date(turn.at).toISOString()} title={new Date(turn.at).toLocaleString()}>{ago(turn.at)}</time>
+        )}
+        <span class="bd-turn-acts">
+          {onShowChanges && changed && <button type="button" class="bd-turn-act" onClick={() => onShowChanges(turn)}>Show changes</button>}
+          {onGoTo && <button type="button" class="bd-turn-act" aria-label="Go back to this version" title={`Go back to version ${version}. Later versions stay, undone.`} onClick={onGoTo} disabled={running}>Go back</button>}
+          {onAnother && <button type="button" class="bd-turn-act" onClick={onAnother} disabled={running}>Try another way</button>}
+        </span>
+      </div>
     </article>
   );
 }
@@ -322,21 +337,22 @@ export function lastAsk(turns: readonly Pick<Turn, "ask">[]): string | undefined
   return undefined;
 }
 
-export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onAnother, notes, fill: fillAsk, top, ask, lineUp, question: planQuestion, where }: ThreadProps) {
+export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onAnother, notes, fill: fillAsk, top, ask, lineUp, question: planQuestion, where, unsent }: ThreadProps) {
   const [text, setText] = useState("");
   const lineFull = (lineUp?.waiting.length ?? 0) >= MAX_LINED_UP;
+  // Nothing more can be asked for until the change that runs is done, or one of those in line has started.
+  const waits = running !== undefined && (!lineUp || lineFull);
+  const sendNow = (ask: string) => {
+    if (waits) return;
+    // Line up changes (Labs): while a change runs, the next one waits in line under it.
+    if (running) lineUp?.onLineUp(ask);
+    else onSend(ask);
+  };
   const send = () => {
     const ask = text.trim();
-    if (!ask) return;
-    // Line up changes (Labs): while a change runs, Enter puts the words in line under it instead of waiting for nothing.
-    if (running) {
-      if (!lineUp || lineFull) return;
-      setText("");
-      lineUp.onLineUp(ask);
-      return;
-    }
+    if (!ask || waits) return;
     setText("");
-    onSend(ask);
+    sendNow(ask);
   };
   // Ask without changing (Labs): the words go as a question; nothing in the app changes.
   const question = () => {
@@ -381,13 +397,13 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
   useEffect(() => {
     const log = logRef.current;
     if (log) log.scrollTop = log.scrollHeight;
-  }, [turns.length, running?.progress, running?.approval, running?.uses, problem, lineUp?.waiting.length, lineUp?.hold, planQuestion?.question]);
+  }, [turns.length, running?.progress, running?.approval, running?.uses, problem, lineUp?.waiting.length, lineUp?.hold, planQuestion?.question, unsent?.message]);
 
   const lastIndex = turns.length - 1;
   const last = turns[lastIndex];
   // Follow-ups only after a change that worked and is the one on show, and only while the box is empty; never one the person
-  // has already asked for here (ideas from the app leave those out themselves).
-  const offerNow = !running && last !== undefined && head === lastIndex && last.status === "done" && !text.trim();
+  // has already asked for here (ideas from the app leave those out themselves). A selected part has quick changes of its own.
+  const offerNow = !running && last !== undefined && head === lastIndex && last.status === "done" && !text.trim() && pinned.length === 0;
   const offer: readonly Idea[] = offerNow
     ? (ideas ?? freshFollowUps(suggestions, turns.map((t) => splitPointed(t.ask).said)).map((ask) => ({ id: "follow-up", ask, why: "" })))
     : [];
@@ -416,7 +432,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
       {top}
       <div class="bd-thread-log" role="log" aria-live="polite" ref={logRef}>
         {turns.map((turn, i) => [
-          <TurnView key={turn.id} turn={turn} last={i === lastIndex} current={i === head} undone={i > head} problem={problem}
+          <TurnView key={turn.id} turn={turn} version={i + 1} last={i === lastIndex} current={i === head} undone={i > head} problem={problem}
             running={running !== undefined} onUndo={onUndo} onShowChanges={onShowChanges} onFix={onFix}
             onGoTo={onGoTo && canGoTo?.(i) ? () => onGoTo(i) : undefined}
             onReuse={() => fill({ id: "follow-up", ask: splitPointed(turn.ask).said, why: "" })}
@@ -436,7 +452,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
           </article>
         )}
         {ask?.problem && !ask.answering && <p class="bd-asked-problem" role="status">{ask.problem}</p>}
-        {offer.length > 0 && (
+        {offer.length > 0 && !unsent && (
           <ChipGroup class="bd-turn-next" label={ideas ? "Ideas from your app" : "Ideas for a next change"}>
             {offer.map((idea) => (
               <Chip key={idea.ask} size="sm" {...(idea.why ? { title: idea.why, icon: "wand" } : {})} onClick={() => fill(idea)}>{idea.ask}</Chip>
@@ -490,28 +506,23 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
             </div>
           </article>
         )}
+        {unsent && !running && !planQuestion && (
+          <article class="bd-turn bd-turn-unsent" role="status">
+            <p class="bd-turn-ask">{splitPointed(unsent.ask).said}</p>
+            <PointedLine names={splitPointed(unsent.ask).pointed} />
+            {unsent.onRetry ? (
+              <div class="bd-turn-problem">
+                <p class="bd-turn-line"><span class="bd-turn-mark warn" aria-hidden="true"><Icon name="warn" size={14} /></span><span><b>That change didn't go through.</b> {plainFailure(unsent.message)}</span></p>
+                <div class="bd-turn-foot">
+                  <Button size="sm" onClick={unsent.onRetry}>Try again</Button>
+                  <Button kind="ghost" size="sm" onClick={() => fill({ id: "follow-up", ask: splitPointed(unsent.ask).said, why: "" })}>Change what I asked</Button>
+                </div>
+              </div>
+            ) : <p class="bd-turn-line muted"><span class="bd-turn-mark warn" aria-hidden="true"><Icon name="warn" size={14} /></span><span>This didn't work, so there is no app yet.</span></p>}
+          </article>
+        )}
         {lineUp && <LineView line={lineUp} running={running !== undefined} />}
       </div>
-      {pinned.length > 0 && (
-        <div class="bd-pins">
-          <ul class="bd-pin-list" aria-label="What you pointed at">
-            {pinned.map((p, i) => (
-              <li key={p.path} class="bd-pin">
-                <span class="bd-pin-n" aria-hidden="true">{i + 1}</span>
-                <span class="ell">{pinLabel(p)}</span>
-                {onUnpin && <IconButton icon="x" size={12} label={`Stop pointing at ${pinLabel(p)}`} onClick={() => onUnpin(p.path)} />}
-              </li>
-            ))}
-          </ul>
-          <fieldset class="bd-tweaks">
-            <legend class="sr-only">Quick changes</legend>
-            {tweaksForPins(pinned).map((t) => (
-              <button key={t.label} type="button" class="bd-tweak" disabled={Boolean(running)} title={t.ask}
-                onClick={() => { if (!running) onSend(t.ask); }}>{t.label}</button>
-            ))}
-          </fieldset>
-        </div>
-      )}
       {why && <p class="bd-idea-why"><Icon name="wand" size={12} />{why}</p>}
       {notes?.offer && (
         <div class="bd-notes-offer" role="status">
@@ -529,15 +540,37 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
         </button>
       )}
       <div class="bd-thread-composer" ref={boxRef} aria-busy={running ? "true" : undefined} onKeyDown={recallLast}>
-        <TextArea ariaLabel={planQuestion && !running ? "Your answer" : "Ask for a change"} placeholder={running ? (lineUp ? (lineFull ? "Five changes are lined up; wait for one to start" : "Type your next change and press Enter to line it up") : "Type your next change while this one finishes") : planQuestion ? "Type your answer" : pinned.length > 0 ? (pinned.length === 1 ? "What should change about it?" : "What should change about them?") : "Ask for a change"}
+        {/* What was pointed at and its quick changes sit in the box's own frame: the next words are about them. */}
+        {pinned.length > 0 && (
+          <div class="bd-pins">
+            <ul class="bd-pin-list" aria-label="What you pointed at">
+              {pinned.map((p, i) => (
+                <li key={p.path} class="bd-pin">
+                  <span class="bd-pin-n" aria-hidden="true">{i + 1}</span>
+                  <span class="ell">{pinLabel(p)}</span>
+                  {onUnpin && <IconButton icon="x" size={12} label={`Stop pointing at ${pinLabel(p)}`} onClick={() => onUnpin(p.path)} />}
+                </li>
+              ))}
+            </ul>
+            <fieldset class="bd-tweaks">
+              <legend class="sr-only">Quick changes</legend>
+              {tweaksForPins(pinned).map((t) => (
+                <button key={t.label} type="button" class="bd-tweak" disabled={waits} title={t.ask}
+                  onClick={() => sendNow(t.ask)}>{t.label}</button>
+              ))}
+            </fieldset>
+          </div>
+        )}
+        <TextArea ariaLabel={planQuestion && !running ? "Your answer" : "Ask for a change"} placeholder={running ? (lineUp ? (lineFull ? "Five changes are lined up; wait for one to start" : "Type the next change to line up") : "Type your next change while this one finishes") : planQuestion ? "Type your answer" : pinned.length > 0 ? (pinned.length === 1 ? "What should change about it?" : "What should change about them?") : "Ask for a change"}
           rows={2} value={text} onInput={setText} />
         <div class="bd-thread-send">
           {text.trim() && (
             <Button kind="ghost" size="sm" class="bd-ask-btn" title="Clear what you typed"
               onClick={() => { setText(""); boxRef.current?.querySelector("textarea")?.focus(); }}>Clear</Button>
           )}
-          {ask && !running && (
-            <Button kind="ghost" size="sm" class="bd-ask-btn" onClick={question} disabled={!text.trim() || Boolean(ask.answering)}
+          <span class="grow" />
+          {ask && !ask.answering && !running && text.trim() && (
+            <Button kind="ghost" size="sm" class="bd-ask-btn" onClick={question}
               title="Ask about your app without changing it">Ask</Button>
           )}
           {running && lineUp && text.trim() && (

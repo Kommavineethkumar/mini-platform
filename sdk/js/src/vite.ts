@@ -25,6 +25,7 @@ import { satisfies, validRange } from "./semver.ts";
 import { widgetProblems } from "@mini/types/widgets.ts";
 import { needsComputerProblem } from "@mini/types/needsComputer.ts";
 import { requiresProblem } from "@mini/types/requires.ts";
+import { launcherProblem } from "@mini/types/launcher.ts";
 import { LOOK_PROPS } from "./themeLook.ts";
 
 export interface MiniAppOptions {
@@ -223,6 +224,9 @@ export function checkManifest(m: any): string[] {
   // Requires (CONTRACT § 2): optional, only capabilities the manifest declares, once each.
   const rq = requiresProblem(m);
   if (rq) p.push(rq);
+  // Launcher commands (CONTRACT § 2): the host's rules and words, from the same fixture.
+  const lp = launcherProblem(m);
+  if (lp) p.push(lp);
   return p;
 }
 

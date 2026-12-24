@@ -6,6 +6,8 @@
 // Pure: no DOM, no Preact.
 import type { AppPermission } from "./format";
 import { CROSS_APP_PLATFORM_ROW } from "./crossApp";
+import { JOB_LIMITS, JOB_TYPE } from "./jobs";
+import { RECORDS_PLAN_TEXT, TABLE_USE } from "./records";
 import { INBOX_USE, REMINDERS_KEY, REMINDERS_KEY_USE, SURFACE_LIMITS, WIDGET_KEY } from "./surfaces";
 
 export interface PlatformCapability {
@@ -23,8 +25,8 @@ export interface PlatformCapability {
 export const PLATFORM: readonly PlatformCapability[] = [
   {
     id: "storage.kv",
-    // `mini.inbox` reads the lines waiting for the app from its own storage (surfaces.ts).
-    use: new RegExp(`(?<![\\w$])(?:localStorage|sessionStorage)(?![\\w$])|${INBOX_USE.source}`),
+    // `mini.inbox` reads the lines waiting for the app from its own storage (surfaces.ts); `mini.table` keeps records there.
+    use: new RegExp(`(?<![\\w$])(?:localStorage|sessionStorage)(?![\\w$])|${INBOX_USE.source}|${TABLE_USE.source}`),
     autoGranted: true,
     prompt: {
       label: "Saving",
@@ -38,7 +40,7 @@ export const PLATFORM: readonly PlatformCapability[] = [
     autoGranted: true,
     prompt: {
       label: "Notifications",
-      text: 'mini.notify("short text") shows a Mini notification (permission "notify"). Call it as: if (typeof mini !== "undefined" && mini.notify) mini.notify(text). It works only while the app is open, so a timer uses setTimeout/setInterval; for something due at a set time use Reminders below.',
+      text: 'mini.notify("short text") shows a Mini notification (permission "notify"). Call it as: if (typeof mini !== "undefined" && mini.notify) mini.notify(text). It works only while the app is open, so a timer uses setTimeout/setInterval; for something due at a set time use Reminders or Scheduled jobs below.',
     },
   },
   // The internet and the AI model (reach.ts). Neither is auto-granted: the person is asked before the app is kept.
@@ -68,9 +70,14 @@ export const PLATFORM: readonly PlatformCapability[] = [
  * only when the script uses it. The planner reads these lines after the capabilities.
  */
 export const BUILT_IN: readonly PlatformCapability["prompt"][] = [
+  { label: "Records", text: RECORDS_PLAN_TEXT },
   {
     label: "Reminders",
     text: `for anything due at a set time, keep the list in localStorage "${REMINDERS_KEY}" as JSON [{"at": <time in ms, date.getTime()>, "text": "short text"}] and save it again after every change. Mini shows each one once as a notification when it is due, also while the app is closed (then up to ${SURFACE_LIMITS.remindersEverySec / 60} minutes late; the person switches that on once in Settings, Running). Do not call mini.notify for these as well. Leave a due reminder in the list until the person marks it done or deletes it. Permissions "storage.kv" and "notify".`,
+  },
+  {
+    label: "Scheduled jobs",
+    text: `for work the app does by itself at set times, also while it is closed (a daily summary, a price check, a weekly tidy-up). Each job is its own block before the main script: <script type="${JOB_TYPE}" id="daily-summary" data-title="Write the daily summary" data-daily="08:30">code</script>. Times: data-daily="08:30" (add data-days="mon wed", "weekdays" or "weekend"), or data-every="2h" (at least ${JOB_LIMITS.everyMin}m, ${JOB_LIMITS.everyMinAi}m with mini.ask); at most ${JOB_LIMITS.max} jobs. The code is plain JavaScript with await and no page: it reads and saves with localStorage and mini.table (all, get, add, update, remove), may call mini.fetch, mini.ask, mini.use and mini.notify("short text"), ends with return "one short sentence about what it did", and lets an error through so the person sees that it did not work. A job that calls mini.use runs only while the app is open, or the next time it is opened. It shares no variable or function with the page. Save what it makes in a table, or under a localStorage key only the job writes, and remove the oldest past a limit. In the page's script: mini.runJob("daily-summary") runs it now and resolves to { ok, text } (a button for it is welcome), and mini.onJobRun(function (run) { load the saved data again; redraw; }) hears after each run (a table tells its own onChange too). Mini adds a "Runs by itself" panel at the foot of the page with the times, the last run, Run now and a switch, so do not draw those. The person turns background work on once, right after adding the app.`,
   },
   {
     label: "Home widget",
@@ -78,7 +85,7 @@ export const BUILT_IN: readonly PlatformCapability["prompt"][] = [
   },
   {
     label: "Added from Mini",
-    text: `mini.inbox(function (text) { ... }) lets the Agent, search and shortcuts hand the app one line of text ("Add to" the app). Mini calls the function once for each waiting line when the app starts and each time it is opened again. Handle the text exactly like something the person typed: make a new item from it, save, redraw, and put it on the page with textContent. Call it once, after the app has loaded its data: if (typeof mini !== "undefined" && mini.inbox) mini.inbox(addFromMini).`,
+    text: `mini.inbox(function (text) { ... }) lets the Agent, search and shortcuts hand the app one line of text ("Add to" the app). Mini calls the function once for each waiting line when the app starts and each time it is opened again. Only for free text the app has to make sense of itself, since the Agent already adds records with their fields. Handle the text exactly like something the person typed: make a new item from it, save, redraw, and put it on the page with textContent. Call it once, after the app has loaded its data: if (typeof mini !== "undefined" && mini.inbox) mini.inbox(addFromMini).`,
   },
   // Reading from other apps (crossApp.ts): the ids in the code become the manifest's `actions.invoke` list, and the person is asked.
   { label: "Other apps", text: CROSS_APP_PLATFORM_ROW.prompt.replace(/^Other apps' data: /, "") },
