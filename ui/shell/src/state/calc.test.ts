@@ -197,6 +197,42 @@ describe("calculate: questions about days", () => {
     expect(at("what day was it 3 weeks ago")?.display).toBe("Tuesday, February 17, 2026");
     expect(at("what date will it be in 100 days")?.display).toBe("Thursday, June 18, 2026");
   });
+  // 10 March 2026 is a Tuesday.
+  it("counts to and from a day of the week", () => {
+    expect(at("days until Friday")).toMatchObject({ kind: "date", value: 3, display: "3 days", copy: "3", detail: "until Fri, Mar 13, 2026" });
+    expect(at("how long until monday?")).toMatchObject({ value: 6, detail: "until Mon, Mar 16, 2026" });
+    expect(at("how many days until next Sunday")).toMatchObject({ value: 5, detail: "until Sun, Mar 15, 2026" });
+    expect(at("days until thurs")?.value).toBe(2);
+    expect(at("days since friday")).toMatchObject({ value: 4, detail: "since Fri, Mar 6, 2026" });
+    expect(at("days since last monday")).toMatchObject({ value: 1, detail: "since Mon, Mar 9, 2026" });
+    expect(at("2 weeks from friday")).toMatchObject({ copy: "2026-03-27", detail: "2026-03-27 · in 17 days" });
+    expect(at("3 days before next monday")?.copy).toBe("2026-03-13");
+  });
+  it("gives the date of a day of the week", () => {
+    expect(at("what day is next Friday")).toMatchObject({ display: "Friday, March 13, 2026", copy: "Friday, March 13, 2026", detail: "in 3 days" });
+    expect(at("what date is wednesday?")).toMatchObject({ display: "Wednesday, March 11, 2026", detail: "in 1 day" });
+    expect(at("what date was last saturday")).toMatchObject({ display: "Saturday, March 7, 2026", detail: "3 days ago" });
+    expect(at("what day was monday")?.display).toBe("Monday, March 9, 2026");
+  });
+  it("takes the weekday it is today as today, and next or last as the one a week away", () => {
+    expect(at("days until tuesday")).toMatchObject({ value: 0, detail: "until Tue, Mar 10, 2026" });
+    expect(at("days until next tuesday")).toMatchObject({ value: 7, detail: "until Tue, Mar 17, 2026" });
+    expect(at("days since tuesday")).toMatchObject({ display: "0 days", copy: "0" });
+    expect(at("days since last tuesday")).toMatchObject({ value: 7, detail: "since Tue, Mar 3, 2026" });
+  });
+  it("counts between two days of the week, the second after the first", () => {
+    expect(at("days between monday and friday")).toMatchObject({ value: 4, detail: "Mon, Mar 16, 2026 to Fri, Mar 20, 2026" });
+    expect(at("days between today and friday")?.value).toBe(3);
+    expect(at("days between friday and next friday")?.value).toBe(7);
+    for (const q of ["days between friday and 3 april", "days between 1 june and friday", "days between friday and last monday", "days between friday and today"]) expect(at(q), q).toBeNull();
+  });
+  it("leaves words that only name a day of the week to the search", () => {
+    for (const q of [
+      "friday", "next friday", "last monday", "friday demo", "days until friday demo", "days until friday 3pm", "days until fridays", "days until every friday", "days until good friday", "days until black friday",
+      "days until next", "days until sat", "how long until sun", "days until wedding", "days until money", "what day is friday demo", "what day is next week", "what day is the friday demo", "days between monday and launch",
+      "3 notes from friday", "2 weeks from friday demo", "notes from friday", "friday in 3 weeks",
+    ]) expect(at(q), q).toBeNull();
+  });
   it("writes a day the way the person does", () => {
     expect(at("3 weeks from today", "en-GB")?.display).toBe("Tue, 31 Mar 2026");
     expect(at("what day is 25 december", "de-DE")?.display).toBe("Freitag, 25. Dezember 2026");

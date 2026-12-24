@@ -3,7 +3,8 @@
 // constants. Units: "5 km to mi", "10kg in lb", "72 f to c", "512 mb to gib", "90 min to h"; a bare "5 km" converts
 // to the usual counterpart. Number bases: "0xff", "0b101010", "255 in hex", "0xff to dec". Time zones (Intl only):
 // "3pm pst in ist", "14:30 utc to tokyo", "now in london". Dates: "today + 45d", "days until dec 25",
-// "days between 1 June and 15 August", "3 weeks from today", "what day is 25 December".
+// "days between 1 June and 15 August", "3 weeks from today", "what day is 25 December", "days until Friday",
+// "what day is next Friday".
 // Shares: "18% tip on 64", "64 split 3 ways", "20% off 80", "what percent is 12 of 80".
 // Lengths of time: "2h 45m + 1h 30m", "from 9:40 to 17:15", "9:40 + 1h 30m".
 import { canonicalZone, resolveZone, type Zone } from "@mini/types/zones";
@@ -343,12 +344,28 @@ function numericDay(t: string, locale?: string): { mo: number; d: number; y?: nu
   return mo < 1 || mo > 12 ? null : { mo: mo - 1, d, y: m[4] ? Number(m[4]) : undefined };
 }
 
-/** A day a person names: "2027-01-01", "dec 25", "25 december 2027", "25/12", "christmas". Without a year: the next one (or the last, looking back). */
+const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+/** "friday", "next fri", "last monday". "sun" and "sat" are words of their own (an exam, for one), so those two are read only in full. */
+const WEEKDAY_RE = /^(?:(this|next|coming|last|past)\s+)?(mon|tues?|wed|thu(?:rs?)?|fri|(?:sun|mon|tues|wednes|thurs|fri|satur)day)$/;
+
+/** The day a weekday's name means, as the rest of the bar reads it (kit quickAdd): "friday" may be today, "next friday" is the first after today, "last friday" the one before. */
+function weekday(t: string, today: Date, back: boolean): Date | null {
+  const m = WEEKDAY_RE.exec(t);
+  if (!m) return null;
+  const last = m[1] === "last" || m[1] === "past", from = m[1] === "next" ? 1 : last ? -1 : 0;
+  const start = today.getUTCDay() + from, want = WEEKDAYS.findIndex((d) => d.startsWith(m[2]!.slice(0, 3)));
+  const ahead = (want - start + 7) % 7, by = last || (back && !from) ? (ahead ? ahead - 7 : 0) : ahead;
+  return new Date(today.getTime() + (from + by) * DAY_MS);
+}
+
+/** A day a person names: "2027-01-01", "dec 25", "25 december 2027", "25/12", "christmas", "next friday". Without a year: the next one (or the last, looking back). */
 function parseDay(text: string, today: Date, back: boolean, locale?: string): Date | null {
   const t = text.trim().toLowerCase().replace(/^the\s+/, "");
   if (t === "today") return today;
   if (t === "tomorrow") return new Date(today.getTime() + DAY_MS);
   if (t === "yesterday") return new Date(today.getTime() - DAY_MS);
+  const week = weekday(t, today, back);
+  if (week) return week;
   const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(t);
   if (iso) return day(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
   let mo = -1, d = 0, y: number | undefined;
@@ -396,6 +413,13 @@ function awayDay(s: string, today: Date, locale?: string): Date | null {
 
 /** The two days of "between A and B". A year said for one of them places the other; with none, A is in this year and B comes after it. */
 function twoDays(a: string, b: string, today: Date, locale?: string): [Date, Date] | null {
+  // "Between Monday and Friday" is the Monday ahead and the Friday after it. Beside a date, which Friday is meant is a guess.
+  const [wa, wb] = [a, b].map((t) => weekday(t.trim().toLowerCase(), today, false));
+  if (wa || wb) {
+    const from = wa ?? (/^(?:today|tomorrow|yesterday)$/i.test(a.trim()) ? parseDay(a, today, false) : null);
+    const to = from && wb && !/^(?:last|past)\s/i.test(b.trim()) ? parseDay(b, from, false) : null;
+    return from && to ? [from, to] : null;
+  }
   // A day that reads the same looking ahead and back is one day, whatever today is.
   const sure = (t: string): Date | null => { const x = parseDay(t, today, false, locale); return x && x.getTime() === parseDay(t, today, true, locale)?.getTime() ? x : null; };
   const sa = sure(a), sb = sure(b);
