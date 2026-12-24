@@ -140,6 +140,7 @@ import { placeQuickAdd, quickAddItems, quickForm, quickFromForm, quickOf, quickR
 import { QuickAddDetail } from "./palette/QuickAddDetail";
 import { nowNewActions, nowNewVerb, runNowNew, useNowNew } from "./palette/nowNew";
 import { foundOf } from "./palette/openNow";
+import { usePathWalk } from "./palette/usePathWalk";
 import { GO_TO_WORDS } from "./openAppsCommands";
 import { placeSettings, settingOf } from "./palette/settingWords";
 import { SettingDetail } from "./palette/SettingDetail";
@@ -188,7 +189,7 @@ const SCOPES_SHOWN = 5;
 export function settingsSectionItems(flags: NavFlags): PaletteItem[] {
   return sectionEntries(flags).map((e) => ({ id: `page:settings/${e.section}`, kind: "setting", title: `Settings · ${e.path}`, keywords: [...e.names, ...e.keywords, e.section], icon: e.icon, data: { route: `settings/${e.section}` } }));
 }
-const CROSS_ICON: Record<CrossKind, string> = { ...MORE_ICON, tab: "globe", bookmark: "bookmark", history: "history", recent: "code", chat: "agent", note: "note", file: "file", task: "kanban", recipe: "wand", bot: "cpu" };
+const CROSS_ICON: Record<CrossKind, string> = { ...MORE_ICON, tab: "globe", bookmark: "bookmark", history: "history", recent: "code", chat: "agent", note: "note", file: "file", task: "kanban", recipe: "wand", bot: "cpu", folder: "folder" };
 /** Kinds whose app did the searching (body text, file contents): its answer for the current query is shown as it is. */
 const APP_SEARCHED: ReadonlySet<CrossKind> = new Set<CrossKind>(["note", "file", "task", "notebook"]);
 /** Rows that are a web page. */
@@ -200,7 +201,7 @@ const CALC_ICON: Record<CalcResult["kind"], string> = { math: "plus", unit: "ref
 const SETTLED_MS = 700;
 /** Rows for when nothing is found: something found takes their place whenever it comes. */
 const LAST_RESORT: ReadonlySet<string> = new Set(["verb", "agent", "web"]);
-const OPEN_KINDS: ReadonlySet<string> = new Set(["quicklink", "web", "tab", "bookmark", "history", "recent", "chat", "note", "file", "task", "recipe", "bot", ...MORE_KINDS]);
+const OPEN_KINDS: ReadonlySet<string> = new Set(["quicklink", "web", "tab", "bookmark", "history", "recent", "chat", "note", "file", "folder", "task", "recipe", "bot", ...MORE_KINDS]);
 const NOTE_CREATE = "notes.create.v1", TASK_CREATE = "teamboard.task.create.v1", RECIPE_RUN = "recipes.run.v1", BOT_TRIGGER = "agent.bot.trigger.v1";
 /** How long a key bound to a row waits for the launcher to list it (its own set-up and the apps are read as it opens). */
 const PRESS_WAIT_MS = 3000;
@@ -1024,8 +1025,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     return { items: r, own, found: shownCross.length, pinned, suggested, sel: query ? [] : withOffers(selRows, tools.offers), noMatch, answers, undo, skills, words, again, instead };
   }, [all, q, scope, agent, calc, linkHits, cross, ws, usage, actions, snippets, locked, clipEntries, tilingItems, osApps, systemItems, ownLead, reelFocus, source, stops, pinIds, seedSel, barOn, recallOn, recallRev, barApp, answerList, undoNow, scopedOn, paneSkills, skillPane, only, opened, offers, installedApps, quick, glance.items, here.items, tools.found, tools.offers]);
 
+  // "/", "plans/", "docs/no": that folder's own list in place of the search (palette/pathWalk.ts).
+  const walk = usePathWalk({ on: scope === "all" && !only && !locked && !scopedOn && !reelFocus && !calc && !pasted, q, actions, workspace: ws, context: contexts.value?.active, opening: session.seq, setQ });
   // What the rows were found by, when a slip was forgiven: the title rules below go by it too.
-  const instead = "instead" in ranked ? ranked.instead ?? null : null;
+  const instead = !walk.shown && "instead" in ranked ? ranked.instead ?? null : null;
   // Its apps have answered for these words, and there was nothing: the one way on is to look everywhere.
   const placeMiss = !!only && q.trim().length >= CROSS_MIN_CHARS && cross.q === q.trim() && cross.place === only.word && !ranked.found;
   const listed = useMemo(() => {
@@ -1097,13 +1100,13 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const askedFor = standalone || locked || only ? null : paletteRow.value;
   // What is open already, by its name, and what "new" can make here (palette/nowNew.ts).
   const nowNew = useNowNew({ on: (scope === "all" || scope === "views") && !locked && !scopedOn && !only && !reelFocus && !calc && !pasted, standalone, q, actions, all, usage, quick });
-  const groups = useMemo((): PaletteGroup[] => nowNew(((): PaletteGroup[] => {
+  const groups = useMemo((): PaletteGroup[] => walk.place(nowNew(((): PaletteGroup[] => {
     const set = { keep: alias ? 1 : 0, all: scope === "all" };
     if (alias) return placeGlance(placeSettings(placeQuickAdd(leadRow(listed, alias.item, ALIAS_GROUP_KEY, "Alias"), quick, q, 1), q, set), glance.glance, glance.items, 1);
     if (tools.found.rows.length) return placeTextTools(placeQuickAdd(listed, quick, q), tools.found, q);
     const row = askedFor && !q.trim() ? every.find((i) => i.id === askedFor) : undefined;
     return row ? leadRow(listed, row, ASKED_GROUP_KEY, "Shown to you") : placeGlance(placeSettings(placeQuickAdd(listed, quick, q), q, set), glance.glance, glance.items);
-  })()), [listed, alias, askedFor, every, q, quick, glance, nowNew, scope, tools.found]);
+  })())), [listed, alias, askedFor, every, q, quick, glance, nowNew, scope, tools.found, walk.place]);
   useEffect(() => { if (askedFor) follow.current = askedFor; }, [askedFor]);
 
   // Where the bar opens (lab on): over the focused pane, read from its box on screen; window-centred (null) without a
@@ -1255,6 +1258,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     follow.current = null;
     if (i >= 0 && i !== sel) setSel(i);
   });
+  useEffect(() => walk.near(cur), [walk.shown, cur?.id]);
   escape.current = () => {
     // The Actions menu, then each place stepped into, one at a time.
     const layer = layers.current[layers.current.length - 1];
@@ -1306,7 +1310,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const paneShownLine = paneShown && appPreview ? `${appPreview.appName} shows it in its pane${paneShown.label ? `: ${paneShown.label}` : ""}.` : null;
   const undoShown = paneShownNow && undoRow && undoPaneAsk && paneAsk === undoPaneAsk && paneShownNow.itemId === anchoredTo && paneShownNow.actionId === undoPaneAsk.actionId ? paneShownNow : null;
   const undoShownLine = undoShown && undoRow ? `${undoRow.undo.appName} shows what it would put back in its pane${undoShown.label ? `: ${undoShown.label}` : ""}. Nothing changes until you press Undo.` : null;
-  useEffect(() => { setSel(0); setClue(false); setFilling(null); }, [q, scope, source, placeFilter.place]);
+  useEffect(() => { setSel(walk.start(flat)); setClue(false); setFilling(null); }, [q, scope, source, placeFilter.place]);
   // Half-remembered switched off under an open clue form or sketch (Settings in another window): it goes with its rows.
   useEffect(() => { if (!recallOn) setClue(false); }, [recallOn]);
   const roll = (dir: 1 | -1) => { setRollDir(dir); setReel(rollReel(stops, source, dir)); };
@@ -1851,7 +1855,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         }
         return;
       }
-      case "note": case "file": case "task": case "recipe": case "bot": {
+      case "note": case "file": case "folder": case "task": case "recipe": case "bot": {
         const h = item.data as CrossHit;
         const t = hitTarget(h, installed);
         close();
@@ -2010,6 +2014,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       const row = flat.find((x) => x.id.startsWith(UNDO_PREFIX));
       if (row) { e.preventDefault(); e.stopPropagation(); runUndo(row); return; }
     }
+    if (walk.key(e, field, cur)) return;
     // Backspace before the first letter takes the place off: Mini looks everywhere for what is still typed.
     if (placeFilter.place && e.key === "Backspace" && !fieldSel && !field?.selectionStart) { e.preventDefault(); placeFilter.off(q); return; }
     // Backspace in an empty field takes the selected text off.
@@ -2089,6 +2094,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     tabTo?.next && !q
       ? <span class="pal-tip"><Kbd>{formatShortcut("Tab")}</Kbd> {wholeWindow ? "onto the pane" : "next pane"}</span>
       : fields.length > 0 && <span class="pal-tip"><Kbd>{formatShortcut("Tab")}</Kbd> {fields.length === 1 ? "fill it in" : "fill in details"}</span>,
+    walk.into(cur) && <span class="pal-tip"><Kbd>{formatShortcut("Tab")}</Kbd> look inside</span>,
     quickCur && !quickCur.ask && <span class="pal-tip"><Kbd>{formatShortcut("Tab")}</Kbd> change it first</span>,
     reelOn && <span class="pal-tip"><Kbd>{`${formatShortcut("Alt+Up")}↓`}</Kbd> where to look</span>,
     agent && q.trim() && cur?.kind !== "agent" && <span class="pal-tip"><Kbd>{formatShortcut("Mod+Enter")}</Kbd> ask the agent</span>,
@@ -2232,6 +2238,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       {cur.kind === "chat" && <div class="muted" style={{ fontSize: textPx(12.5) }}>Opens this conversation in the agent.</div>}
       {cur.kind === "recent" && <><div class="muted mono" style={{ fontSize: textPx(11.5), wordBreak: "break-all" }}>{(cur.data as CrossHit).ref}</div><div class="muted" style={{ fontSize: textPx(12.5) }}>Brings this file to the front in the Editor.</div></>}
       {cur.kind === "note" && <div class="muted" style={{ fontSize: textPx(12.5) }}>Opens this note in Notes.</div>}
+      {cur.kind === "folder" && <div class="muted mono" style={{ fontSize: textPx(11.5), wordBreak: "break-all" }}>{(cur.data as CrossHit).ref}/</div>}
       {cur.kind === "file" && (() => {
         const h = cur.data as CrossHit;
         return (
@@ -2354,9 +2361,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // polite region at the foot reads the same sentence, so nothing is announced twice.
   // Until the apps have answered for these words, nothing is said to be missing.
   const looking = !locked && actions.length > 0 && source !== "themes" && q.trim().length >= CROSS_MIN_CHARS && (cross.q !== q.trim() || cross.place !== only?.word);
-  const noMatchText = only ? (placeMiss && !cross.failed.length ? placeSays(only, q, false) : null) : "noMatch" in ranked && ranked.noMatch && flat[0]?.id !== ADDRESS_ID ? (looking ? `Looking for "${quoted(q)}" in your apps…` : `Nothing in Mini matches "${quoted(q)}".`) : null;
+  const noMatchText = walk.says ? null : only ? (placeMiss && !cross.failed.length ? placeSays(only, q, false) : null) : "noMatch" in ranked && ranked.noMatch && flat[0]?.id !== ADDRESS_ID ? (looking ? `Looking for "${quoted(q)}" in your apps…` : `Nothing in Mini matches "${quoted(q)}".`) : null;
   const scopeName = scope === "all" ? "" : SCOPES.find((s) => s.value === scope)?.label ?? "";
-  const emptyText = only ? placeSays(only, q, looking)
+  const emptyText = walk.waiting ? "Looking in that folder…" : only ? placeSays(only, q, looking)
     : scopedOn
     ? (q.trim().length >= CROSS_MIN_CHARS && cross.q !== q.trim() ? `Searching ${wsName || "this workspace"}…` : scopedEmpty(q, CROSS_MIN_CHARS, wsName))
     : q.trim() ? `Nothing${scopeName ? ` in ${scopeName}` : ""} matches "${quoted(q)}".`

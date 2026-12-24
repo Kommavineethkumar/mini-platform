@@ -7,7 +7,7 @@ const WORD: Record<PaletteKind, string> = {
   clipboard: "Copied text", tiling: "Window", sysapp: "App", system: "Command",
   tab: "Tab", bookmark: "Bookmark", history: "Visited page", recent: "File", chat: "Chat", note: "Note", file: "File",
   task: "Task", recipe: "Recipe", bot: "Bot", verb: "Action", agent: "Agent", web: "Web",
-  event: "Event", document: "Document", notebook: "Page", capital: "Capital", session: "Session", routine: "Routine",
+  event: "Event", document: "Document", notebook: "Page", capital: "Capital", session: "Session", routine: "Routine", folder: "Folder",
 };
 /** Rows of the wide "view" kind that are something plainer, by how their id starts. */
 const BY_ID: readonly (readonly [string, string])[] = [["snippet:", "Snippet"], ["text:", "Text tool"], ["symbol:", "Symbol"], ["command:", "Command"], ["page:", "Page"], ["theme:", "Theme"], ["view:", "View"], ["glance:reminder:", "Reminder"]];
