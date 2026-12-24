@@ -71,7 +71,7 @@ function FailedLine({ detail, code }: { detail?: string; code?: boolean }) {
       <div style={{ maxWidth: 420 }}>
         <div>{w.happened}</div>
         {w.details && (
-          <details class="muted" style={{ marginTop: "var(--sp-2)" }}>
+          <details class="muted tech-disc" style={{ marginTop: "var(--sp-2)" }}>
             <summary>Technical details</summary>
             <div class="mono" style={{ overflowWrap: "anywhere" }}>{w.details}</div>
           </details>

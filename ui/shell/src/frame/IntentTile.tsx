@@ -8,6 +8,7 @@ import type { Mode } from "../state/layout";
 import { TILE_FIELD_ID, type PanesPlan, type TilePlan } from "../state/intentTile";
 import { arrangeIntent, previewIntent, tileWhy, undoIntent, undoOffered } from "../state/intentTileStore";
 import { labIntentTile } from "../state/labs";
+import "../pages/common/techDetails.css";
 import "./intentTile.css";
 
 type Glyph = ComponentType<{ mode: Mode; weights: readonly number[]; dock?: boolean; span?: "first" | "all"; w?: number; h?: number }>;
@@ -19,7 +20,7 @@ const shape = (p: PanesPlan) => ({ mode: Math.max(1, Math.min(3, p.cols.length))
 
 function Why({ lines, id }: { lines: readonly string[]; id: string }) {
   return (
-    <details class="it-why">
+    <details class="it-why tech-disc">
       <summary>Why, line by line</summary>
       <ul id={id}>{lines.map((l, k) => <li key={k}>{l}</li>)}</ul>
     </details>
