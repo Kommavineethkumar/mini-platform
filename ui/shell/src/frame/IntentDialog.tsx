@@ -136,7 +136,7 @@ export function IntentDialog({ ask }: { ask: Ask }) {
             role="combobox" aria-label="Find an app" aria-expanded="true" aria-controls="ic-list" aria-autocomplete="list" aria-activedescendant={cur ? `ic-${at}` : undefined} aria-describedby="ic-sent"
             onInput={(e) => search(e.currentTarget.value)} />
         </div>
-        <div class="ic-list mini-scroll-fade" id="ic-list" ref={list} role="listbox" aria-label="Apps" aria-multiselectable={picked ? "true" : undefined}>
+        <div class={`ic-list mini-scroll-fade${shown.length > 2 ? " long" : ""}`} id="ic-list" ref={list} role="listbox" aria-label="Apps" aria-multiselectable={picked ? "true" : undefined}>
           {shown.map((h, i) => [
             !!apart && i === apart && <div key="apart" class="ic-sep" role="presentation" />,
             <button key={h.id} id={`ic-${i}`} type="button" role="option" aria-selected={picked ? picked.includes(h.id) : i === at} aria-disabled={picked && full && !picked.includes(h.id) ? "true" : undefined} tabIndex={-1} class={`ic-row${i === at ? " sel" : ""}`}
