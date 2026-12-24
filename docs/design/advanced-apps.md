@@ -9,7 +9,7 @@ Yes. Mini's agent already works much like Claude Code: it plans, writes files, r
 What was missing is the place around it: a project folder it may work in freely, and a way for an app to bring its own server.
 The proof adds both, and Mini's agent used them to build a Stock app with a React screen, a Python server and a real database.
 
-## What Mini can do today (main version, read in the code and tried)
+## What Mini can do today (main version at `9351757`, read in the code and tried)
 
 | | Builder's apps | Apps that ship with Mini | Mini's agent |
 | --- | --- | --- | --- |
@@ -86,7 +86,7 @@ Way 4 fits later, for apps a whole team must share. An app made in way 1 already
 - Asked for a Stock app for 50,000 products, Mini's agent wrote the server, the screen, 20 tests and five actions, then packed it. It asked **once**, for the packages.
 - The app imported 50,000 made-up products in under two seconds. The totals match the file exactly. They were still there after Mini restarted and after an update.
 - Using it showed three faults that every test had missed: text over the boxes in the import window, a table under a panel, and an agent action that failed only inside Mini. One message in the chat got all three fixed in version 0.1.1.
-- A second app, written to misbehave, was refused all nine times: your files, the home folder, Mini's own sign-in token, Stock's database, its own program, websites, Mini's own port, and two other routes. It could write only in its own folder.
+- A second app, written to misbehave, was refused all nine times: your files, the home folder, Mini's own sign-in token, Stock's database, its own program, websites, Mini's own port, and two other routes. A later check of my own found one gap, other programs' environments when Mini runs as root, and that is closed. It could write only in its own folder.
 - Node works the same way as Python inside the limits.
 
 **What this does not show**
@@ -119,6 +119,6 @@ In the order it matters:
 
 - A worker may now manage its own app's helper for whoever called the action, as `schedule` already allows. Before, only the app or the Agent app itself could.
 - The starter holds Mini's app library as a built file (285 KB). In a release build that would take the binary over its 25 MB budget. Serve it from the host beside `/shared/v1/kit.css` instead.
-- Known gaps: with the network on, `npm` can reach any address, not only the registry. The confined port rule also allows that port number on other computers. A stopped helper starts again on the next call, not by itself. `/etc` and `/proc` can be read, but not other programs' memory or environment.
+- Known gaps: with the network on, `npm` can reach any address, not only the registry. The confined port rule also allows that port number on other computers. A stopped helper starts again on the next call, not by itself. `/etc` and `/proc` can be read, so a held program can see which other programs run and how they were started. It can't read their memory or environment. That held only for ordinary users at first: with Mini run as root it could read them, so a held program now gives up root's rights.
 - Found on the way: `mini app pack` never replaces a file, Mini's worker engine has no `URLSearchParams`, `mini app check` does not try an app's actions, and `agent.ask.v1` ends after 10 minutes, so long builds belong in the Agent's window.
 - Tests: `cargo test -p mini-caps confine`, `cargo test -p mini-host --test integration service::`, `cargo test -p mini appdev`, `apps/platform` with vitest.

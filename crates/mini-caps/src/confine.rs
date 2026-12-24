@@ -277,6 +277,11 @@ mod linux {
         // SAFETY: only async-signal-safe calls between fork and exec; `set` and `filter` were built before the fork.
         unsafe {
             cmd.pre_exec(move || {
+                // When Mini runs as root, the program starts with none of root's rights: they would let it read other
+                // programs' environments past Landlock. For anyone else this changes nothing (the calls are refused).
+                for right in 0..64 {
+                    libc::prctl(libc::PR_CAPBSET_DROP, right, 0, 0, 0);
+                }
                 if libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0 || libc::syscall(RESTRICT_SELF, set.as_raw_fd(), 0u32) != 0 {
                     return Err(std::io::Error::last_os_error());
                 }
@@ -324,6 +329,18 @@ mod tests {
             let py = on_path("python3").expect("python3 for this test");
             let out = command(&py, limits).unwrap().args(["-c", code]).stdin(Stdio::null()).output().await.unwrap();
             (out.status.success(), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
+        }
+
+        #[tokio::test]
+        async fn other_programs_keys_and_memory_are_out_of_reach() {
+            let dir = tempfile::tempdir().unwrap();
+            let c = Confine { write: vec![dir.path().to_path_buf()], ..Confine::default() };
+            for file in ["environ", "maps", "mem"] {
+                let (ok, out) = python(&format!("open('/proc/{}/{file}','rb').read(1);print('read it')", std::process::id()), &c).await;
+                assert!(!ok && out.contains("Permission denied"), "{file}: {out}");
+            }
+            let (ok, out) = python("open('/proc/self/stat').read(1);print('read it')", &c).await;
+            assert!(ok && out.contains("read it"), "{out}");
         }
 
         #[tokio::test]
