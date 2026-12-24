@@ -190,7 +190,7 @@ function SaveRecipe({ c, run, live }: { c: Controller; run: Run; live: boolean }
   );
 }
 
-const USE_LABEL: Record<RunSkill["uses"][number], string> = { invoked: "invoked", read: "read", listed: "offered" };
+const USE_LABEL: Record<RunSkill["uses"][number], string> = { invoked: "invoked", read: "read", listed: "available" };
 const STATUS_PILL: Partial<Record<RunSkillStatus, { kind: "warn" | "danger" | "neutral"; label: string }>> = {
   superseded: { kind: "warn", label: "Superseded" },
   retracted: { kind: "danger", label: "Retracted" },
@@ -238,7 +238,8 @@ function RunSkills({ c, run }: { c: Controller; run: Run }) {
   }, [c, scope, workspace, project, canCheck]);
   return (
     <>
-      <div class="cap">Skills used</div>
+      {/* A skill the run was only offered was not used: say which of the two this list is. */}
+      <div class="cap">{list.some((sk) => sk.uses.some((u) => u !== "listed")) ? "Skills" : "Skills it could use"}</div>
       {canCheck && current === undefined && <div>
         <span class="muted" role="status">{result?.retrying ? "Checking saved skill versions…" : "Could not read the saved skill list. The recorded versions are unchanged."}</span>{" "}
         <Button size="sm" busy={result?.retrying} onClick={() => retryRead.current()}>Retry skill versions</Button>
@@ -250,7 +251,7 @@ function RunSkills({ c, run }: { c: Controller; run: Run }) {
           return (
             <li class="touch" data-skill={sk.id}>
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div class="id">/{sk.name}{sk.version !== undefined ? <span class="muted num"> v{sk.version}</span> : null}</div>
+                <div class="nm">/{sk.name}{sk.version !== undefined ? <span class="muted num"> v{sk.version}</span> : null}</div>
                 <div class="s">{[sourceLabel(sk.source, sk.scope), sk.uses.map((u) => USE_LABEL[u]).join(", ")].join(" · ")}</div>
               </div>
               {pill && <Pill kind={pill.kind}>{pill.label}</Pill>}

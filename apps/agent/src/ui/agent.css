@@ -358,6 +358,7 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .touch { display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-25) 0; border-bottom: 1px solid var(--hair); }
 .touch .id { font-family: var(--mono); font-size: calc(12.5px * var(--text-scale)); }
 .touch .s { font-size: calc(11.5px * var(--text-scale)); color: var(--muted); }
+.touch .nm { font-size: var(--fs-sm); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
 
 .ag-panel .ag-head { height: 38px; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
