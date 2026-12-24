@@ -112,17 +112,21 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
           {canKind && <MenuItem icon={KIND_ICON.note} disabled={deleting !== null} onClick={() => { close(); setFollow("kind"); }}>Change kind…</MenuItem>}
           {/* The menu gives the keyboard back to its button as it closes; the bar takes it after that. */}
           {find && <MenuItem icon="search" shortcut={formatShortcut("Mod+F")} onClick={() => { close(); setTimeout(find, 0); }}>Find in this note</MenuItem>}
-          <MenuItem icon="copy" disabled={!draft.trim()} onClick={() => { close(); void copyFormatted(draft).then((ok) => { if (ok) void mini.ui.toast("Copied with its formatting"); else void mini.ui.toastError("Could not copy"); }); }}>Copy with formatting</MenuItem>
           {onSources && <MenuItem icon="book" onClick={() => { close(); onSources(); }}>Sources in this note</MenuItem>}
-          <MenuItem icon="copy" disabled={!draft} onClick={() => { close(); void copy().then((ok) => { if (ok) void mini.ui.toast("Copied"); }); }}>Copy as Markdown</MenuItem>
+          {(canKind || find || onSources) && <MenuSep />}
+          {/* On to somewhere else, then a copy or a file of it, then who else has it. */}
           <MenuItem icon="send" disabled={!draft.trim() || deleting !== null} sub={selection.trim() ? "The selected text" : undefined} onClick={() => { close(); sendTo(selection); }}>Send to…</MenuItem>
-          <MenuItem icon="download" disabled={!draft.trim()} onClick={() => { close(); files.exportAs("markdown"); }}>Export as Markdown</MenuItem>
-          {!long && fileRows}
+          {!long && boardRow}
           {onFollowUp && <MenuItem icon="mail" disabled={!draft.trim()} onClick={() => { close(); onFollowUp(); }}>Write a follow-up…</MenuItem>}
           {onRunRecipe && <MenuItem icon="play" disabled={!draft.trim()} onClick={() => { close(); onRunRecipe(); }}>Run a recipe on this…</MenuItem>}
-          {!long && placeRows}
           {onPublish && current && <MenuItem icon="org" disabled={!draft.trim()} onClick={() => { close(); onPublish(); }}>Publish to your organisation…</MenuItem>}
-          {!long && boardRow}
+          <MenuSep />
+          <MenuItem icon="copy" disabled={!draft.trim()} onClick={() => { close(); void copyFormatted(draft).then((ok) => { if (ok) void mini.ui.toast("Copied with its formatting"); else void mini.ui.toastError("Could not copy"); }); }}>Copy with formatting</MenuItem>
+          <MenuItem icon="copy" disabled={!draft} onClick={() => { close(); void copy().then((ok) => { if (ok) void mini.ui.toast("Copied"); }); }}>Copy as Markdown</MenuItem>
+          <MenuItem icon="download" disabled={!draft.trim()} onClick={() => { close(); files.exportAs("markdown"); }}>Export as Markdown</MenuItem>
+          {!long && fileRows}
+          {(long || canAlso || canShare || (setAgentAccess && current)) && <MenuSep />}
+          {!long && placeRows}
           {setAgentAccess && current && <MenuItem icon="lock" check={agentsOnlyRead(current)} disabled={deleting !== null}
             onClick={() => { close(); void setAgentAccess(agentsOnlyRead(current) ? "change" : "read"); }}>Agents can only read</MenuItem>}
           {long && (all ? <div ref={revealed} style={{ display: "contents" }}>{fileRows}{placeRows}{boardRow}</div> : <MenuItem icon="more" onClick={() => setAll(true)}>More…</MenuItem>)}

@@ -44,14 +44,14 @@ describe("the note editor's More menu", () => {
     expect(host.querySelector(".collaboration")).toBeNull();
   });
 
-  it("lists Change kind…, the two ways to copy, the note as a file and, after a separator, Delete note", async () => {
+  it("lists Change kind…, where to send it, the ways to copy and export it, what agents may do and Delete note, in groups", async () => {
     await mount();
     await open();
     expect(more().getAttribute("aria-expanded")).toBe("true");
-    expect(rows().map((b) => b.querySelector(".t")?.firstChild?.textContent)).toEqual(["Change kind…", "Copy with formatting", "Copy as Markdown", "Send to…", "Export as Markdown", "Export as web page", "Import Markdown files…", "Agents can only read", "Delete note"]);
+    expect(rows().map((b) => b.querySelector(".t")?.firstChild?.textContent)).toEqual(["Change kind…", "Send to…", "Copy with formatting", "Copy as Markdown", "Export as Markdown", "Export as web page", "Import Markdown files…", "Agents can only read", "Delete note"]);
     const menu = must(document.querySelector('[role="menu"][aria-label="More"]'));
     const kids = [...menu.querySelectorAll('[role="menuitem"], [role="separator"]')].map((e) => e.getAttribute("role"));
-    expect(kids).toEqual(["menuitem", "menuitem", "menuitem", "menuitem", "menuitem", "menuitem", "menuitem", "menuitem", "separator", "menuitem"]);
+    expect(kids.map((r) => (r === "separator" ? "-" : "o")).join("")).toBe("o-o-ooooo-o-o");
     // Simple first: a menu stays within about ten rows.
     expect(rows().length).toBeLessThanOrEqual(10);
   });

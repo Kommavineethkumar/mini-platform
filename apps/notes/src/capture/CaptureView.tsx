@@ -1,9 +1,9 @@
 // "Save to Notes": the capture sheet (manifest view `capture`). Another app hands over a page or some text; the person
 // chooses what is kept and where, and nothing is saved until they press Save. Logic in capture.ts and store.ts.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { mini } from "@mini/sdk";
+import { mini, parseIntentBack } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
-import { Button, Field, Icon, ListRow, Radio, Select, Spinner, ago, formatShortcut } from "@mini/kit";
+import { Button, Field, Icon, LinkButton, ListRow, Radio, Select, Spinner, ago, formatShortcut } from "@mini/kit";
 import { explain } from "../api";
 import { NOTES_ROOM, scopeName, type NotesArrangement, type NotesRoom } from "../collab";
 import type { Note } from "../core";
@@ -58,7 +58,7 @@ type CaptureHandoff = {
 };
 
 export function CaptureView() {
-  const [held, setHeld] = useState<HeldCapture>(() => ({ capture: parseCapture(mini.view?.params), n: 0 }));
+  const [held, setHeld] = useState<HeldCapture>(() => ({ capture: parseCapture(mini.view?.params, parseIntentBack), n: 0 }));
   const latest = useRef(held);
   const mounted = useRef(false);
   const busy = useRef(false);
@@ -97,7 +97,7 @@ export function CaptureView() {
     mounted.current = true;
     const off = mini.on("command", ({ name, args }) => {
       if (name !== "view.params" || !mounted.current || busy.current) return;
-      const next = parseCapture(args);
+      const next = parseCapture(args, parseIntentBack);
       if (!next) return;
       if (typed.current || latest.current.offer) show({ ...latest.current, offer: { capture: next, key: ++nextOffer.current } });
       else replace(next);
@@ -206,7 +206,7 @@ function Sheet({ capture, busy, handoff, setHeading }: {
 
   const modes = captureModes(capture);
   const preview = previewOf(capture, mode);
-  const from = sourceLine(capture);
+  const from = sourceLine(capture), { back } = capture;
   const needsMore = line !== "" || place !== "mine" || existing;
   const previewBox = preview.text
     ? <blockquote class="capture-preview">{preview.text}{preview.cut && <span class="muted capture-count">{count(preview.length)}</span>}</blockquote>
@@ -280,7 +280,8 @@ function Sheet({ capture, busy, handoff, setHeading }: {
     <div class="capture mini-root" ref={rootRef}>
       <header class="capture-head">
         <h1 ref={capture.title ? undefined : setHeading} tabIndex={capture.title ? undefined : -1}>Save to Notes</h1>
-        {from && <div class="muted capture-sm capture-from">{from}</div>}
+        {from && <div class="muted capture-sm capture-from">{back && capture.fromApp
+          ? <LinkButton size="inline" tone="muted" underline="always" onClick={() => { mini.ui.openView({ app: capture.fromApp ?? "", view: back.view, params: back.params }); }}>{from}</LinkButton> : from}</div>}
         {capture.title && <h2 ref={setHeading} class="capture-title" tabIndex={-1}>{capture.title}</h2>}
       </header>
 
