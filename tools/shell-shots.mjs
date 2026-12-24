@@ -296,10 +296,9 @@ try {
   await page.waitForTimeout(500);
   // Other packages mention agents too: each card's Get button is named after its app ("Get Agent").
   await page.getByRole("button", { name: "Get Agent", exact: true }).click();
-  await page.getByRole("button", { name: "Continue" }).click();
   await page.getByText("Review install").waitFor({ timeout: 8000 });
   const reviewText = await page.locator('[role="dialog"]').innerText().catch(() => "");
-  check(/Agent/.test(reviewText) && /permissions/i.test(reviewText), "the install review names the app and lists its permissions", reviewText.slice(0, 300));
+  check(/Agent/.test(reviewText) && /permissions|What it can reach/i.test(reviewText), "the install review names the app and lists its permissions", reviewText.slice(0, 300));
   await snap("05b-install-review");
   await page.getByRole("button", { name: /^Install( and allow)?$/ }).click();
   let agentInstalled = false;

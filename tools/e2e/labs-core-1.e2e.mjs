@@ -266,8 +266,7 @@ try {
     const review = async () => {
       await openLibrary(page);
       await page.getByRole("button", { name: "Get Browser", exact: true }).click();
-      await page.getByRole("button", { name: "Continue", exact: true }).click();
-      await page.getByRole("dialog", { name: "Confirm", exact: true }).getByRole("button", { name: /^(Continue|Install for Just me)$/ }).click();
+      // Alone on this computer there is nobody else to add it for: the review is the first dialog.
       await dialog.waitFor();
       await settle(600);
     };
@@ -280,12 +279,13 @@ try {
       await review();
       const map = dialog.locator("section.cmap");
       assert.equal(await map.count(), 1, "the map");
+      // The sentences lead, in sight; the whole map is one press away.
+      assert.ok(await map.locator(".cmap-says-notes", { hasText: "Sensitive" }).first().isVisible(), "a sensitive reach is named as one, unopened");
+      await map.locator("summary").click();
       assert.equal(await map.locator(".cmap-title").textContent(), "What it can touch");
       const legend = await map.locator(".cmap-legend").textContent() ?? "";
       for (const word of ["Can reach", "Sensitive", "Out of reach"]) assert.ok(legend.includes(word), `legend says ${word}`);
       assert.ok(await map.locator("button.cmap-tile[aria-pressed]").count() > 0, "tiles for what it asks for");
-      // Sensitive is said in words under the map, not by colour alone.
-      assert.ok(await map.locator(".cmap-says-notes", { hasText: "Sensitive" }).count() > 0, "a sensitive reach is named as one");
       await snap(page, "labs-core-1-touch-on");
       await cancel();
     });

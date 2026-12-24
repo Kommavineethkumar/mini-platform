@@ -18,18 +18,16 @@ export function needsConsent(asks: readonly Pick<CapabilityRequest, "id">[] | un
   return asks.some((c) => !AUTO_GRANTED.has(c.id));
 }
 
-/** Who an install is for, inside a sentence: "Just me" loses its capital, a workspace's or organisation's name keeps its own. */
-export const forWhom = (where: string): string => (where === "Just me" ? "just me" : where);
+/** Who an install is for, inside a sentence: "Just me" reads "just you", a workspace's or organisation's name keeps its own. */
+export const forWhom = (where: string): string => (where === "Just me" ? "just you" : where);
 
-/** The Confirm step's words (LIB-03): the app, its version and who it is for, and what the press does next. */
-export interface ConfirmCopy { line: string; next: string; button: string }
-export function confirmCopy(o: { name: string; version: string; where: string; asks?: readonly Pick<CapabilityRequest, "id">[] }): ConfirmCopy {
-  const consent = needsConsent(o.asks);
-  const where = forWhom(o.where);
-  const line = `Install ${o.name} ${o.version} for ${where}.`;
-  if (consent) return { line, next: "Next you see what it can reach and choose what to allow. Nothing installs until you accept.", button: "Continue" };
-  if (consent === false) return { line, next: "It asks for nothing you need to allow, so it installs when you press Install.", button: `Install for ${where}` };
-  return { line, next: "If it asks for any permission, you choose what to allow before anything installs.", button: `Install for ${where}` };
+/** The words of the one dialog before an install (LIB-03): what the press does next, and what the button says. */
+export interface ConfirmCopy { next: string; button: "Install" | "Continue" }
+export function confirmCopy(asks?: readonly Pick<CapabilityRequest, "id">[]): ConfirmCopy {
+  const consent = needsConsent(asks);
+  if (consent) return { next: "Next you see what it can reach. Nothing installs until you accept.", button: "Continue" };
+  if (consent === false) return { next: "It asks for nothing outside itself.", button: "Install" };
+  return { next: "If it asks for anything, you choose what to allow first.", button: "Install" };
 }
 
 /** What an install added to Mini, from the installed manifest: screens, actions, a background worker, settings, widgets. */

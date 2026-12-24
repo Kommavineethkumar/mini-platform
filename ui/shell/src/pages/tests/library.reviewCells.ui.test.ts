@@ -31,7 +31,7 @@ const cell = (name: string) => document.body.querySelector<HTMLElement>(`[data-t
 async function openReview() {
   vi.spyOn(api, "install").mockResolvedValue({ status: "review", review });
   act(() => render(h(InstallFlow, { target: { source: { catalog: "dev.test.term" }, name: "Terminal Buddy" }, tree: undefined, onDone: () => {}, onClose: () => {}, toast: () => {} }), root));
-  const cont = must([...document.body.querySelectorAll("button")].find((b) => b.textContent === "Continue"), "Continue button");
+  const cont = must([...document.body.querySelectorAll("button")].find((b) => b.textContent === "Install"), "Install button");
   await act(async () => { cont.click(); });
   await flush();
 }

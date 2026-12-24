@@ -20,6 +20,7 @@ import { shellToast } from "../common/shell";
 import { AppIcon } from "../common/ui";
 import { InstallFlow, type InstallTarget } from "../library/InstallFlow";
 import { installSource, type RichEntry } from "../library/logic";
+import { askedOf } from "../library/installSteps";
 
 /** Whether Schedule's River lab is on, which turns its Up next widget into the next two islands. Off when Schedule is not here. */
 async function riverOn(): Promise<boolean> {
@@ -167,7 +168,7 @@ export function GalleryGrid({ widgets, tree, toast, onPlaced, empty, quiet, leve
     const pre = prerequisite(w);
     if (pre.kind === "install" && w.catalog) {
       const e = w.catalog as RichEntry;
-      setFlow({ target: { source: installSource(e), name: e.name, icon: e.icon, category: e.category }, then: () => place(w, t, size) });
+      setFlow({ target: { source: installSource(e), name: e.name, icon: e.icon, category: e.category, version: e.version, asks: askedOf(e) }, then: () => place(w, t, size) });
     } else if (pre.kind === "enable") {
       try { await api.enable(w.appId, true); } catch (e) { toast(explain(e), undefined, "error"); return; }
       await place(w, t, size);

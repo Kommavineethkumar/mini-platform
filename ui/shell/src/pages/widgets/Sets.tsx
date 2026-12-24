@@ -10,6 +10,7 @@ import type { GalleryWidget } from "../../state/widgetsModel";
 import type { PageProps } from "../common/shell";
 import { InstallFlow, type InstallTarget } from "../library/InstallFlow";
 import { installSource, type RichEntry } from "../library/logic";
+import { askedOf } from "../library/installSteps";
 import { PreviewCard } from "./Gallery";
 import "./sets.css";
 
@@ -83,7 +84,7 @@ export function WidgetSets({ widgets, tree, toast, onPlaced, q = "" }: { widgets
     }
     if (!w.catalog) return;
     const e = w.catalog as CatalogEntry & RichEntry;
-    setFlow({ target: { source: installSource(e), name: e.name, icon: e.icon, category: e.category }, after: () => place([w]) });
+    setFlow({ target: { source: installSource(e), name: e.name, icon: e.icon, category: e.category, version: e.version, asks: askedOf(e) }, after: () => place([w]) });
   };
   return (
     <section class="wsets" aria-labelledby="wsets-h" data-testid="widget-sets">

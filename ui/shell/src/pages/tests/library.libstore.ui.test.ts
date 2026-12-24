@@ -45,15 +45,14 @@ const mountFlow = (asks?: { id: string }[], toast = vi.fn(), onDone = vi.fn()) =
 };
 
 describe("Install: Confirm, Installing, installed (LIB-03)", () => {
-  it("confirms app, version and scope before the host is asked, then shows Installing and the installed screen", async () => {
+  it("names app, version and scope before the host is asked, then shows Installing and the installed screen", async () => {
     labTouch.value = true;
     let resolve!: (v: { status: "installed"; app: InstalledApp }) => void;
     const install = vi.spyOn(api, "install").mockImplementation(() => new Promise((r) => { resolve = r; }));
     const { toast } = mountFlow([{ id: "notify" }]);
-    await press("Continue");
     expect(install).not.toHaveBeenCalled();
-    expect(document.body.querySelector('[data-testid="install-confirm"]')?.textContent).toBe("Install Terminal Buddy 0.9.2 for just me.");
-    await act(async () => { button("Install for just me")?.click(); });
+    for (const said of ["Install Terminal Buddy?", "Version 0.9.2", "Installs for just you"]) expect(document.body.textContent).toContain(said);
+    await act(async () => { button("Install")?.click(); });
     expect(install).toHaveBeenCalledTimes(1);
     expect(document.body.textContent).toContain("Installing Terminal Buddy");
     expect(document.body.querySelector('[data-testid="install-progress"] [role="progressbar"]')).not.toBeNull();
@@ -66,15 +65,6 @@ describe("Install: Confirm, Installing, installed (LIB-03)", () => {
     expect(button("Open Terminal Buddy")).toBeDefined();
   });
 
-  it("goes Back to the scope without asking the host", async () => {
-    const install = vi.spyOn(api, "install");
-    mountFlow([]);
-    await press("Continue");
-    await press("Back");
-    expect(document.body.textContent).toContain("Who is this for?");
-    expect(install).not.toHaveBeenCalled();
-  });
-
   it("keeps the permission review when it asks for more, and shows Installing only after its Install", async () => {
     labTouch.value = true;
     const review: InstallReview = { reviewId: "r1", app: { id: "dev.test.term", name: "Terminal Buddy", version: "0.9.2", publisher: "Lumen" }, scope: { kind: "user" },
@@ -83,12 +73,10 @@ describe("Install: Confirm, Installing, installed (LIB-03)", () => {
     let resolve!: (v: { status: "installed"; app: InstalledApp }) => void;
     const confirm = vi.spyOn(api, "confirmInstall").mockImplementation(() => new Promise((r) => { resolve = r; }));
     mountFlow([{ id: "host.pty" }]);
-    await press("Continue");
-    expect(document.body.textContent).toContain("Next you see what it can reach");
-    await press("Continue");
+    await flush();
     expect(document.body.textContent).toContain("Review install");
     expect(document.body.textContent).not.toContain("Installing Terminal Buddy");
-    await act(async () => { button("Install for just me")?.click(); });
+    await act(async () => { button("Install and allow")?.click(); });
     expect(confirm).toHaveBeenCalledWith("r1", ["host.pty"]);
     expect(document.body.textContent).toContain("Installing Terminal Buddy");
     await act(async () => { resolve({ status: "installed", app: installed() }); });
@@ -96,11 +84,10 @@ describe("Install: Confirm, Installing, installed (LIB-03)", () => {
     expect(document.body.textContent).toContain("Terminal Buddy is ready");
   });
 
-  it("returns to the Confirm step with the error when the install fails", async () => {
+  it("returns to the first dialog with the error when the install fails", async () => {
     vi.spyOn(api, "install").mockRejectedValue(new HostError(500, { code: "internal", message: "The package could not be read." }));
     mountFlow([]);
-    await press("Continue");
-    await press("Install for just me");
+    await press("Install");
     expect(document.body.querySelector('[data-testid="install-confirm"]')).not.toBeNull();
     expect(document.body.textContent).toContain("could not be read");
   });

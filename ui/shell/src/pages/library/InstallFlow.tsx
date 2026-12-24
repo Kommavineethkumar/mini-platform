@@ -1,5 +1,7 @@
-// Install flow (LIB-03): pick a scope, confirm the app, version and scope, call api.install, show the review (L2) when
-// permissions need consent, then an Installing step while the host works and the installed screen.
+// Install flow (LIB-03): one question at most, then api.install, the review (L2) when permissions need consent, an Installing
+// step while the host works and the installed screen. Someone with one sensible answer to "Who is this for?" is not asked it: the
+// app is added for them alone, and "Change" beside "Installs for just you" opens the choice. When the catalogue says a permission
+// review follows, that review is the only dialog; when nothing needs allowing, one dialog with Install is.
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { CapabilityRequest, ContextsTree, InstalledApp, Scope } from "@mini/types";
 import { Badge, Banner, Button, Checkbox, Dialog, ErrorNote, Icon, Pill, ProgressLine, Radio, SETTLE_SM, settle, textPx } from "@mini/kit";
@@ -37,9 +39,9 @@ export interface InstallTarget {
   /** Set when updating: the install keeps its scope and new permissions are marked. */
   updating?: ShellApp;
   updateOffer?: { version: string; expectedSource?: string; expectedSha256?: string };
-  /** The catalogue's version of a fresh install: with it, a Confirm step names the app, version and scope first (LIB-03). */
+  /** The catalogue's version of a fresh install, named in the one dialog before Install (LIB-03). */
   version?: string;
-  /** What the listing asks for, when the catalogue says: the Confirm step says whether a permission review follows. */
+  /** What the listing asks for, when the catalogue says: it decides whether a permission review follows. */
   asks?: CapabilityRequest[];
   /** BLD-10: a build the Builder made on this computer. It installs for you alone, the review says "Local build · just you", and
    *  it ends on the "Installed locally · Not signed" note. */
@@ -70,35 +72,40 @@ export function InstallFlow(props: {
 }) {
   const { target, tree } = props;
   const opts = installScopes(tree);
-  // An app from a file, where the person is alone or may add it for nobody else: there is nothing to choose.
+  const free = opts.filter((o) => !o.disabled);
   const fromFile = target.source.kind === "file" || target.source.kind === "bytes";
-  const solo = fromFile && !target.updating && (findActive(tree)?.local === true || opts.filter((o) => !o.disabled).length < 2);
-  const fixed: Scope | undefined = target.updating?.scope ?? (target.local || target.shared || solo ? { kind: "user" } : undefined);
+  const fixed: Scope | undefined = target.updating?.scope ?? (target.local || target.shared ? { kind: "user" } : undefined);
+  // On their own computer, or with nobody else they may add it for, there is one sensible answer to who it is for: them. It is used,
+  // and "Change" (when there is another place at all) opens the choice.
+  const alone = !fixed && !target.updating && (findActive(tree)?.local === true || free.length < 2);
+  const consent = needsConsent(target.asks);
+  // What is asked first is the review itself: a file is read at once, and so is a listing that says it needs something allowed.
+  const reviewFirst = alone && (fromFile || consent === true);
   // A shared app that asks for something goes straight to its review, which has the Install press. One that asks for nothing would
   // install at once, so it waits for a press here.
-  const pressFirst = Boolean(target.shared) && needsConsent(target.asks) !== true;
+  const pressFirst = Boolean(target.shared) && consent !== true;
   const [pick, setPick] = useState(firstEnabled(opts)?.value ?? "user");
+  /** The choice of who it is for is open: always for whoever has a real choice, else after "Change". */
+  const [choosing, setChoosing] = useState(false);
   const [review, setReview] = useState<{ r: InstallReview; lines: ReviewLine[]; had?: ShellApp } | undefined>();
   /** Set when the host refused because the package's app id belongs to an app from someone else (SEC1). */
   const [taken, setTaken] = useState<ExistingApp | undefined>();
   /** "What it can touch" lab: a fresh install ends on a ready screen (LIB-03) with what it can reach, until Done or Open. */
   const [ready, setReady] = useState<{ app: InstalledApp; reach: string[] } | undefined>();
-  /** LIB-03: the Confirm step, after the scope and before anything is asked of the host (a fresh catalogue install only). */
-  const [confirming, setConfirming] = useState(false);
   /** BLD-10: a local build that installed: the note says where it lives and that it is not signed. */
   const [local, setLocal] = useState<InstalledApp | undefined>();
   /** The press that started the host call installs (no review expected), so the Installing step shows while it runs. */
   const [installing, setInstalling] = useState(false);
   const act = useAction();
-  // "Who is this for?" and Confirm share one dialog, which stays: the step inside it settles, forward and back.
+  // "Change" opens the choice in the dialog that is already there: the step inside it settles.
   const step = useRef<HTMLDivElement>(null);
-  const stepAt = useRef(confirming);
+  const stepAt = useRef(choosing);
   useLayoutEffect(() => {
-    if (stepAt.current === confirming) return;
-    stepAt.current = confirming;
+    if (stepAt.current === choosing) return;
+    stepAt.current = choosing;
     const body = step.current?.parentElement;
     if (body) settle(body, SETTLE_SM);
-  }, [confirming]);
+  }, [choosing]);
 
   const finish = (app: InstalledApp, reach?: string[], had?: ShellApp) => {
     // A new name or icon for an app that is here is said in one line; there is nothing to open or to turn on.
@@ -125,7 +132,6 @@ export function InstallFlow(props: {
     const had = mine(res.review.app.id);
     const lines = reviewLines(res.review, target.updating?.manifest);
     const grants = had ? (await api.grants(had.id)).filter((g) => g.scope.kind === "user") : [];
-    setConfirming(false);
     setReview({ r: res.review, lines: had ? keptLines(lines, had.manifest, grants) : lines, ...(had ? { had } : {}) });
   }).finally(() => setInstalling(false)); };
 
@@ -135,8 +141,10 @@ export function InstallFlow(props: {
     props.onClose();
   };
 
-  // Updates keep their scope, so go straight to the permission review.
-  useEffect(() => { if (fixed && !pressFirst) void start(); }, []);
+  // Updates keep their scope, so go straight to the permission review; so does an app for the person alone that needs something allowed.
+  useEffect(() => { if ((fixed && !pressFirst) || reviewFirst) void start(); }, []);
+  // Another answer to who it is for makes a new review: this one is for one place. Nothing was installed by it.
+  const changeScope = !fixed && free.length > 1 ? () => { setReview(undefined); setChoosing(true); } : undefined;
 
   if (local) return <LocalDoneDialog app={local} name={target.name} onDone={() => props.onDone(local)} />;
   if (ready) return <ReadyDialog app={ready.app} reach={ready.reach} plain={Boolean(target.shared)} name={target.name} tree={tree} onDone={() => props.onDone(ready.app)} />;
@@ -164,7 +172,7 @@ export function InstallFlow(props: {
   if (review) {
     return <ReviewDialog target={target} review={review.r} lines={review.lines} tree={tree} busy={confirmation.busy} error={confirmation.error}
       updating={Boolean(target.updating)} had={review.had} onChange={(lines) => setReview({ ...review, lines })} onConfirm={confirmation.confirm}
-      previous={target.updating?.manifest?.capabilities?.map((c) => c.id)} onKeep={target.updating ? keep : undefined}
+      onChangeScope={changeScope} previous={target.updating?.manifest?.capabilities?.map((c) => c.id)} onKeep={target.updating ? keep : undefined}
       onCheckUpdates={confirmation.stale ? props.onCheckUpdates ?? props.onClose : undefined} onClose={props.onClose} />;
   }
 
@@ -186,47 +194,60 @@ export function InstallFlow(props: {
     );
   }
 
-  const confirmable = !fixed && !target.updating && Boolean(target.version);
-  if (confirming && confirmable && target.version) {
-    const copy = confirmCopy({ name: target.name, version: target.version, where, asks: target.asks });
-    const final = copy.button !== "Continue";
+  // Reading what it asks for, with nothing to choose first. An error here offers Try again.
+  if (fixed || target.updating || (reviewFirst && !choosing)) {
     return (
-      <Dialog title={`Install ${target.name}?`} sub={`Version ${target.version}`} width={480} onClose={props.onClose}
+      <Dialog title={`${target.updating ? "Update" : "Install"} ${target.name}`} sub={target.local && !target.updating ? LOCAL_BUILD.sub : target.shared ? `Shared by ${target.shared.by}` : target.updating ? `Stays installed for ${forWhom(where)}.` : `For ${forWhom(where)}.`} width={480} onClose={props.onClose}
         footer={<>
-          <Button onClick={() => setConfirming(false)} disabled={act.busy}>Back</Button>
-          <Button kind="primary" onClick={() => start(false, final)} disabled={act.busy}>{act.busy ? "Checking…" : copy.button}</Button>
+          <Button onClick={props.onClose}>Cancel</Button>
+          {act.error && <Button kind="primary" onClick={() => start()}>Try again</Button>}
         </>}>
-        <div ref={step} data-testid="install-confirm" style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)" }}>
-          <AppIcon icon={target.icon} name={target.name} category={target.category} size={44} />
-          <div style={{ flex: 1, minWidth: 0, fontSize: textPx(13.5) }}>{copy.line}</div>
-        </div>
-        {target.asks && target.asks.length > 0 && <p style={{ margin: 0, fontSize: textPx(12.5) }}>{capabilitySummary(target.asks)}</p>}
-        <MissingNote line={target.missing} />
-        <p class="muted" style={{ margin: 0, fontSize: textPx(12.5) }}>{copy.next}</p>
+        {!act.error && <div class="muted" role="status" style={{ fontSize: "var(--fs-body)" }}>{target.updating ? "Checking what changed in this version…" : "Checking what it asks for…"}</div>}
+        {!target.updating && <MissingNote line={target.missing} />}
+        {!target.updating && <NeedsNote names={target.needs} />}
         <ErrorNote error={act.error} />
       </Dialog>
     );
   }
 
+  // The one dialog before the host is asked. Whoever has a choice makes it here; the press installs when nothing needs allowing.
+  const copy = confirmCopy(target.asks);
+  const named = target.version ? `${target.name} ${target.version}` : target.name;
+  const choice = choosing || !alone;
   return (
-    <Dialog title={fixed || target.updating ? `${target.updating ? "Update" : "Install"} ${target.name}` : "Who is this for?"} sub={target.local && !target.updating ? LOCAL_BUILD.sub : target.shared ? `Shared by ${target.shared.by}` : solo ? "For you only." : fixed ? `Stays installed for ${scopeLabel(fixed, tree)}.` : target.updating ? "Choose who gets it. You see its permissions next." : `Pick where ${target.name} lives. You see its permissions next.`} width={480} onClose={props.onClose}
+    <Dialog title={choice ? "Who is this for?" : `Install ${target.name}?`} sub={choice ? `Pick who gets ${named}.` : target.version ? `Version ${target.version}` : undefined} width={480} onClose={props.onClose}
       footer={<>
-        <Button onClick={props.onClose} disabled={act.busy && !fixed}>Cancel</Button>
-        {fixed ? act.error && <Button kind="primary" onClick={() => start()}>Try again</Button>
-          : <Button kind="primary" onClick={() => (confirmable ? setConfirming(true) : void start())} disabled={act.busy}>{act.busy ? "Checking…" : "Continue"}</Button>}
+        {!choice && <ScopeNote where={where} onChange={changeScope} disabled={act.busy} />}
+        <Button onClick={props.onClose} disabled={act.busy}>Cancel</Button>
+        <Button kind="primary" onClick={() => start(false, copy.button === "Install")} disabled={act.busy}>{act.busy ? "Checking…" : copy.button}</Button>
       </>}>
-      {fixed && !act.error && <div class="muted" role="status" style={{ fontSize: "var(--fs-body)" }}>{!target.updating ? "Checking what it asks for…" : "Checking what changed in this version…"}</div>}
-      {!fixed && (
+      {choice ? (
         <div ref={step} role="radiogroup" aria-label="Install for" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
           {opts.map((o) => (
             <Radio name="scope" checked={pick === o.value} disabled={Boolean(o.disabled)} onChange={() => setPick(o.value)} label={<b style={{ fontWeight: "var(--fw-semibold)" }}>{o.label}</b>} sub={o.disabled ?? o.hint} />
           ))}
         </div>
+      ) : (
+        <div ref={step} data-testid="install-confirm" style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)" }}>
+          <AppIcon icon={target.icon} name={target.name} category={target.category} size={44} />
+          <div style={{ flex: 1, minWidth: 0, fontSize: textPx(13.5) }}>{copy.next}</div>
+        </div>
       )}
-      {!target.updating && <MissingNote line={target.missing} />}
-      {!target.updating && <NeedsNote names={target.needs} />}
+      {choice && <p class="muted" style={{ margin: 0, fontSize: textPx(12.5) }}>{copy.next}</p>}
+      <MissingNote line={target.missing} />
+      <NeedsNote names={target.needs} />
       <ErrorNote error={act.error} />
     </Dialog>
+  );
+}
+
+/** "Installs for just you · Change", at the start of the footer: who gets it, always in sight, and the way to the choice when there is one. */
+function ScopeNote(props: { where: string; onChange?: () => void; disabled?: boolean }) {
+  return (
+    <span class="muted" data-testid="install-scope" style={{ marginRight: "auto", fontSize: "var(--fs-sm)" }}>
+      Installs for {forWhom(props.where)}
+      {props.onChange && <>{" · "}<Button size="sm" kind="ghost" label="Change who it is for" onClick={props.onChange} disabled={props.disabled}>Change</Button></>}
+    </span>
   );
 }
 
@@ -362,6 +383,8 @@ export function ReviewDialog(props: {
   previous?: readonly string[];
   /** An update that asks for more: "Keep current" (the caller says what that leaves). Without it, Keep current just closes. */
   onKeep?: () => void;
+  /** A fresh install that could go somewhere else: open the choice of who it is for. */
+  onChangeScope?: () => void;
   /** Raised outside this window (`mini app install`, flow LIB-06): the heading says so, and what, from where and for whom. */
   elsewhere?: boolean;
   /** A local build of an app that is here: the app as it is now. */
@@ -399,16 +422,16 @@ export function ReviewDialog(props: {
     : props.updating && hasNew ? "New permissions are marked. Nothing changes until you accept." : "Nothing changes until you accept.";
   // Flow LIB-06: a review raised outside this window names that in its heading, unless a replace or added access is the headline.
   const away = props.elsewhere && !replaces && !needsMore && !localBuild
-    ? elsewhereHeading({ name: review.app.name, version: review.app.version, source: review.source, updating: props.updating, where }) : undefined;
+    ? elsewhereHeading({ name: review.app.name, version: review.app.version, source: review.source, updating: props.updating, where: forWhom(where) }) : undefined;
   const sub = away?.sub ?? plainSub;
   const working = lab ? (props.updating ? "Updating…" : "Installing…") : "Working…";
   const permsHead = `perms-${useId()}`;
   const primary = props.busy ? working : replaces ? "Replace and install" : props.updating ? (needsMore ? "Accept and update" : "Update and allow")
-    : had ? (renaming ? (had.manifest.name === review.app.name ? "Change icon" : "Rename") : "Update") : localBuild ? "Install" : fromFile ? "Install anyway" : lab ? `Install for ${forWhom(where)}` : n ? "Install and allow" : "Install";
+    : had ? (renaming ? (had.manifest.name === review.app.name ? "Change icon" : "Rename") : "Update") : localBuild ? "Install" : fromFile ? "Install anyway" : n ? "Install and allow" : "Install";
   return (
     <Dialog title={away?.title ?? title} sub={sub} width={600} onClose={props.onClose}
       footer={<>
-        {(!lab || props.updating || replaces || fromFile) && <span class="muted" style={{ marginRight: "auto", fontSize: "var(--fs-sm)" }}>Installs for {forWhom(where)}</span>}
+        <ScopeNote where={where} onChange={props.busy ? undefined : props.onChangeScope} />
         <Button onClick={needsMore ? props.onKeep ?? props.onClose : props.onClose} disabled={props.busy}>{needsMore ? "Keep current" : "Not now"}</Button>
         {needsMore && <Button onClick={() => props.onConfirm(newOff)} disabled={props.busy || stale}>Update without new access</Button>}
         {/* A stale offer cannot be accepted: its button stays, plain and disabled, so "Check for updates" is the one default. */}
@@ -442,18 +465,25 @@ export function ReviewDialog(props: {
           {capabilitySummary(lines.map((l) => ({ ...(l.constraints as object), id: l.id, reason: l.reason ?? "" })))}
         </p>
       )}
-      <NeedsNote names={props.target.needs} />
+      <MissingNote line={props.updating ? undefined : target.missing} />
+      <NeedsNote names={target.needs} />
       {/* Without the lab, the permission rows are a <fieldset> (a group) named by the heading above them, with no fieldset frame. */}
-      {lab ? <div class="lib-touch"><CapabilityMap lines={mapLines} appName={review.app.name} onToggle={stale ? undefined : toggle} busy={props.busy} /></div> : (
+      {/* With it, each access is a sentence with its own Allow, sensitive ones first; the whole map and the four cells are one press away. */}
+      {lab ? (
+        <div class="lib-touch">
+          <CapabilityMap lines={mapLines} appName={review.app.name} onToggle={stale ? undefined : toggle} busy={props.busy} wordsFirst>
+            <FourCells cells={reviewCells({
+              lines: mapLines, name: review.app.name, version: review.app.version, where, scopeKind: scope.kind,
+              updating: props.updating ? { from, keptReady: Boolean(target.updating) && target.updating?.source !== "dev", rollBack: labLibRollBack.value } : undefined, replaces: replaces ? { name: replaces.name } : undefined,
+            })} />
+          </CapabilityMap>
+        </div>
+      ) : (
         <fieldset aria-labelledby={permsHead} style={{ border: 0, margin: 0, padding: 0, minInlineSize: 0 }}>
           <h3 class="cap" style={CAP_HEADING} id={permsHead}>Permissions</h3>
           {lines.length ? <PermissionLines lines={lines} onToggle={stale ? undefined : toggle} /> : <div class="muted" style={{ padding: "var(--sp-25) 0", fontSize: textPx(12.5) }}>It asks for no permissions.</div>}
         </fieldset>
       )}
-      {lab && <FourCells cells={reviewCells({
-        lines: mapLines, name: review.app.name, version: review.app.version, where, scopeKind: scope.kind,
-        updating: props.updating ? { from, keptReady: Boolean(props.target.updating) && props.target.updating?.source !== "dev", rollBack: labLibRollBack.value } : undefined, replaces: replaces ? { name: replaces.name } : undefined,
-      })} />}
       {review.background && (
         <div data-testid="background-review">
           <h3 class="cap" style={CAP_HEADING}>Works in the background</h3>
@@ -471,7 +501,7 @@ export function ReviewDialog(props: {
 }
 
 /**
- * The review's four cells under the map (lab "What it can touch"): What, Where, Cost and Undo, in the approval card's order
+ * The review's four cells in the fold with the map (lab "What it can touch"): What, Where, Cost and Undo, in the approval card's order
  * and look, so an install asks the way every other request does. They follow the tiles as the person switches them off.
  * An installed app's Library page draws the same cells under its map (installedCells), with its own test id and label.
  */

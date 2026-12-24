@@ -449,7 +449,6 @@
 
 /* The details sheet's "What it can touch": the sentences lead, and the areas an app cannot reach drop their boxes, so the ones
    it can reach are what the eye finds. */
-[data-testid="listing-touch"] .cmap-says { order: -1; }
 [data-testid="listing-touch"] .cmap-tile[data-state="dim"] { background: transparent; box-shadow: none; }
 [data-testid="listing-touch"] .cmap-says-text { font-size: var(--fs-body); }
 [data-testid="listing-touch"] .cmap-says-why, [data-testid="listing-touch"] .cmap-says-notes { font-size: var(--fs-sm); }
@@ -477,9 +476,8 @@
 .lib-act-t .mono { font-size: var(--fs-meta); }
 .lib-act-free { color: var(--warn-ink); }
 .lib-act-r { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: var(--sp-1); font-size: var(--fs-meta); }
-/* Its key: a ring that can be seen, as an area out of reach has no fill. The four cells keep their distance from the line above. */
+/* Its key: a ring that can be seen, as an area out of reach has no fill. */
 .lib-touch .cmap-key[data-k="dim"], [data-testid="listing-touch"] .cmap-key[data-k="dim"] { background: none; box-shadow: inset 0 0 0 var(--bw) var(--muted); }
-.lib-touch > .ac-cells { margin-top: var(--sp-3); }
 
 /* The details sheet starts with what the app does, beside its icon, then what it helps with. */
 .lib-lead { display: flex; gap: var(--sp-3); align-items: flex-start; }

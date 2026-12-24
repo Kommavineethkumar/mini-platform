@@ -15,15 +15,16 @@
 // was taken back and whether the app heard it at once (touchTaken.ts), long after the toast is gone. It only shows.
 // Round one hundred and three: across your apps too. A tile says which apps it was taken back from and when, and a tile no
 // app reaches any more, which says so, can still be pressed to pick it, so the page can list what each app heard. It only shows.
+import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Icon, useRovingGrid } from "@mini/kit";
+import { Checkbox, Icon, useRovingGrid } from "@mini/kit";
 import type { Grant } from "@mini/types";
 import { useAction } from "./hooks";
 import { OWN_FOCUS, focusIsLost } from "./keepPlace";
 import {
   TOUCH_UNDO_MS, USE_WINDOW_DAYS, andList, putBackText, lastUsedText, opsText, plainWords, revokeFromMap, switchedOff, tileName, tileStatus, touchAreas,
   holdersText, useStateOf, useSummary, useText,
-  type AgentUse, type MapMode, type MapRevoke, type PlainLine, type RevokeApi, type TouchLine, type TouchTile, type UseState,
+  type AgentUse, type MapMode, type MapRevoke, type PlainLine, type RevokeApi, type TouchArea, type TouchLine, type TouchTile, type UseState,
 } from "./touchMap";
 import { keepPutBack, putBack, putBacksFor } from "./touchPutBack";
 import { noteTaken, takenFor, takenText } from "./touchTaken";
@@ -70,7 +71,16 @@ export interface CapabilityMapProps {
   onPick?: (id: string) => void;
   picked?: string;
   holders?: Readonly<Record<string, readonly string[]>>;
+  /**
+   * The sentences lead (an install or update review, a listing): one for each access first, the sensitive ones on top, each with its own
+   * Allow when the person can switch it. The map and `children` wait in a fold, "Everything it can and can't reach".
+   */
+  wordsFirst?: boolean;
+  children?: ComponentChildren;
 }
+
+/** What the fold that holds the map is called wherever the sentences lead. */
+export const REACH_FOLD = "Everything it can and can't reach";
 
 /**
  * A tile revoked a moment ago. `onUndo` absent: the host cannot put it back, and `note` says why. `until`: when its
@@ -112,8 +122,7 @@ export function CapabilityMap(props: CapabilityMapProps) {
   const since = props.heldSince ?? {};
   const usage = use ? useSummary(areas, use, since, props.appName) : undefined;
   let i = -1;
-  return (
-    <section class="cmap" aria-labelledby={`${uid}-h`} data-mode={mode} data-form={props.compact ? "compact" : undefined} data-testid="capability-map">
+  const head = (
       <div class="cmap-head">
         <span class="cmap-title" id={`${uid}-h`}>{props.title ?? "What it can touch"}</span>
         <span class="cmap-legend" aria-hidden="true">
@@ -126,6 +135,8 @@ export function CapabilityMap(props: CapabilityMapProps) {
           <span><i class="cmap-key" data-k="dim" />Out of reach</span>
         </span>
       </div>
+  );
+  const body = (
       <div class="cmap-body" onPointerOver={(e) => setHover(capOf(e))} onPointerLeave={() => setHover(undefined)}>
         {/* biome-ignore lint/a11y/noStaticElementInteractions: only follows which tile has the keyboard; every action is on the tiles */}
         <div class="cmap-mapcol"
@@ -160,8 +171,29 @@ export function CapabilityMap(props: CapabilityMapProps) {
             ))}
           </div>
         </div>
-        {(says.length > 0 || off.length > 0) && <PlainWords uid={uid} says={says} off={off} current={current} />}
+        {!props.wordsFirst && (says.length > 0 || off.length > 0) && <PlainWords uid={uid} says={says} off={off} current={current} />}
       </div>
+  );
+  if (props.wordsFirst) {
+    return (
+      <section class="cmap" aria-labelledby={`${uid}-says`} data-mode={mode} data-form={props.compact ? "compact" : undefined} data-lead="words" data-testid="capability-map">
+        <PlainWords uid={uid} title="What it can reach" says={sensitiveFirst(areas, mode, props.appName)} off={[]} current={undefined} onToggle={props.onToggle} busy={props.busy} />
+        <details class="set-disc cmap-fold" data-testid="cmap-fold">
+          <summary>{REACH_FOLD}</summary>
+          <div class="cmap-fold-in">
+            {head}
+            {body}
+            <div class="cmap-foot muted">{anyLit ? "Nothing else is lit: it cannot reach anything else." : "Nothing is lit: it reaches nothing outside itself."}</div>
+            {props.children}
+          </div>
+        </details>
+      </section>
+    );
+  }
+  return (
+    <section class="cmap" aria-labelledby={`${uid}-h`} data-mode={mode} data-form={props.compact ? "compact" : undefined} data-testid="capability-map">
+      {head}
+      {body}
       {usage && usage.sentences.length > 0 && (
         <section class="cmap-use" aria-labelledby={`${uid}-use`} data-testid="cmap-use">
           <div class="cmap-says-h" id={`${uid}-use`}>Used versus allowed</div>
@@ -295,25 +327,44 @@ function Tile({ t, mode, current, tabIndex, busy, onToggle, onRevoke, onPick, pi
   return <li class="cmap-cell" data-grid-cell><div ref={plainRef} {...attrs} data-grid-focus tabIndex={tabIndex}>{body}</div>{after}</li>;
 }
 
+/** A line that leads the review, and the access it stands for: what its Allow is called, and whether it can be switched. */
+interface LeadLine extends PlainLine { name: string; on: boolean; fixed: boolean }
+
+/** Every access asked for, one sentence each: sensitive first, then what is new, then the rest, and what every app gets last. */
+function sensitiveFirst(areas: readonly TouchArea[], mode: MapMode, who?: string): LeadLine[] {
+  const asked = areas.map((a) => ({ ...a, tiles: a.tiles.filter((t) => t.state !== "dim") }));
+  const byId = new Map(asked.flatMap((a) => a.tiles).map((t) => [t.id, t]));
+  // Switched off, an access keeps its place and its sentence: only its Allow changes.
+  const all = asked.map((a) => ({ ...a, tiles: a.tiles.map((t) => (t.state === "off" ? { ...t, state: "lit" as const, amber: Boolean(t.info.sensitive) } : t)) }));
+  const rank = (l: LeadLine) => (l.amber ? 0 : l.isNew ? 1 : l.fixed ? 3 : 2);
+  return plainWords(all, mode, who).map((l): LeadLine => {
+    const t = byId.get(l.id);
+    return { ...l, name: t?.info.title ?? l.id, on: t?.state === "lit", fixed: Boolean(t?.autoGranted) };
+  }).sort((a, b) => rank(a) - rank(b));
+}
+
 /**
  * "In plain words" (screen 14): beside the map, or under it when there is no room, one sentence for each lit tile with
  * the app's own reason, and what was switched off in a review. The line for the tile in focus or under the pointer is
- * lit with it. A plain list: every action stays on the tiles.
+ * lit with it. A plain list there: every action stays on the tiles. Where the sentences lead (`wordsFirst`) and the person can
+ * switch access, each line has its own Allow, so nothing they decide is behind the fold.
  */
-function PlainWords({ uid, says, off, current }: { uid: string; says: readonly PlainLine[]; off: readonly string[]; current?: string }) {
+function PlainWords({ uid, title = "In plain words", says, off, current, onToggle, busy }: { uid: string; title?: string; says: readonly (PlainLine | LeadLine)[]; off: readonly string[]; current?: string; onToggle?: (id: string, on: boolean) => void; busy?: boolean }) {
   return (
     <section class="cmap-says" aria-labelledby={`${uid}-says`} data-testid="cmap-says">
-      <div class="cmap-says-h" id={`${uid}-says`}>In plain words</div>
+      <div class="cmap-says-h" id={`${uid}-says`}>{title}</div>
+      {!says.length && !off.length && <p class="cmap-says-none">It asks for nothing outside itself.</p>}
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a ul styled list-style: none */}
       <ul role="list">
         {says.map((l) => (
-          <li key={l.id} data-says={l.id} data-current={current === l.id ? "" : undefined}>
+          <li key={l.id} data-says={l.id} data-current={current === l.id ? "" : undefined} data-off={"on" in l && !l.on ? "" : undefined}>
             <span class="cmap-dot" data-amber={l.amber ? "" : undefined} data-new={l.isNew ? "" : undefined} aria-hidden="true" />
             <span class="cmap-says-text">
               <span>{hereWords(l.text)}</span>
               {l.reason && <span class="cmap-says-why">Its reason: {l.reason}</span>}
               {l.notes.length > 0 && <span class="cmap-says-notes">{l.notes.join(" · ")}</span>}
             </span>
+            {onToggle && "on" in l && !l.fixed && <Checkbox checked={l.on} disabled={busy} onChange={(v) => onToggle(l.id, v)} label={<span class="muted" style={{ fontSize: "var(--fs-sm)" }}><span class="sr-only">{l.name}: </span>Allow</span>} />}
           </li>
         ))}
         {off.length > 0 && (

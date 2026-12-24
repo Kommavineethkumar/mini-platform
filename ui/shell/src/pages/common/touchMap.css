@@ -80,6 +80,13 @@ button.cmap-tile[aria-disabled="true"] { cursor: default; }
 .cmap-says li[data-current] { background: var(--sel); }
 .cmap-says-text { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; overflow-wrap: anywhere; }
 .cmap-says-why, .cmap-says-notes { font-size: var(--fs-meta); color: var(--muted); }
+/* Where the sentences lead (a review, a listing): each line keeps its Allow at the right, and the map waits in a fold. */
+.cmap[data-lead="words"] .cmap-says-text { flex: 1; }
+.cmap[data-lead="words"] .cmap-says .mini-check { flex: none; }
+.cmap-says li[data-off] .cmap-says-text { color: var(--muted); }
+.cmap-says li[data-off] .cmap-dot { background: none; box-shadow: inset 0 0 0 1px var(--line); }
+.cmap-says-none { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.cmap-fold-in { display: flex; flex-direction: column; gap: var(--sp-3); padding-top: var(--sp-2); }
 .cmap-dot { width: 8px; height: 8px; flex: none; margin-top: var(--sp-15); border-radius: var(--r-round); background: var(--sys-accent); }
 .cmap-dot[data-amber] { background: var(--warn-ink); border-radius: var(--r-2xs); transform: rotate(45deg); }
 .cmap-dot[data-new] { outline: 2px solid color-mix(in srgb, var(--sys-accent) 35%, transparent); outline-offset: 1px; }

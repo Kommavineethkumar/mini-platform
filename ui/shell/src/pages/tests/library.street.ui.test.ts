@@ -217,7 +217,7 @@ describe("Library › Apps with the street", () => {
     const install = await show();
     act(() => shop("Team board").click());
     act(() => must(button("Add…", door())).click());
-    expect(document.body.textContent).toContain("Who is this for?");
+    expect(document.body.textContent).toContain("Install Team board?");
     expect(install).not.toHaveBeenCalled();
   });
 });
