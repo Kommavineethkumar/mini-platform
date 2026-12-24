@@ -212,7 +212,8 @@
                 "host": {"type": "string"},
                 "notes": {"type": "string"},
                 "link": {"type": "string"},
-                "busy": {"type": "boolean", "description": "true for a private event"}
+                "busy": {"type": "boolean", "description": "true for a private event"},
+                "yours": { "type": "boolean", "description": "whether the person hosts it or was asked to it; left out when Schedule does not know" }
               }
             }
           },

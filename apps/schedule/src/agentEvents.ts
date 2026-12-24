@@ -42,6 +42,8 @@ export interface AgentEvent {
   link?: string;
   live?: true;
   busy?: true;
+  /** Whether the person hosts it or was asked to it. Left out when Schedule has not been told who the person is here. */
+  yours?: boolean;
 }
 
 export interface EventList {
@@ -61,6 +63,8 @@ export interface EventList {
 export interface ListOptions {
   includePrivate: boolean;
   incomplete: boolean;
+  /** The person's own ids here, as reminders remember them. None: whose a shared event is stays unsaid. */
+  me?: readonly string[];
 }
 
 const pad = (n: number): string => String(n).padStart(2, "0");
@@ -96,7 +100,7 @@ function busy(o: Occurrence): AgentEvent {
   return { title: PRIVATE_TITLE, start: localStamp(o.value.start), end: localStamp(o.value.end), day: o.day, busy: true };
 }
 
-function detail(o: Occurrence): AgentEvent {
+function detail(o: Occurrence, me: readonly string[] = []): AgentEvent {
   const e = o.value;
   const people = e.attendees.map((p) => clean(p.name, NAME_MAX)).filter(Boolean);
   const host = clean(e.host.name, NAME_MAX);
@@ -111,6 +115,7 @@ function detail(o: Occurrence): AgentEvent {
     ...(notes ? { notes } : {}),
     ...(isJoinLink(e.link) ? { link: e.link } : {}),
     ...(!o.private && e.live ? { live: true as const } : {}),
+    ...(o.private ? { yours: true } : me.length ? { yours: [e.host, ...e.attendees].some((p) => me.includes(p.id)) } : {}),
   };
 }
 
@@ -125,7 +130,7 @@ export function listEvents(stored: Stored[], input: unknown, now: number, opts: 
   const all = expandEvents(stored, { start: range.first, end: addDays(range.last, 1) }).sort(byStart);
   const limit = limitOf(given.limit);
   const shown = all.slice(0, limit);
-  const events = shown.map((o) => (o.private && !opts.includePrivate ? busy(o) : detail(o)));
+  const events = shown.map((o) => (o.private && !opts.includePrivate ? busy(o) : detail(o, opts.me)));
   const withDetail = events.some((e) => !e.busy);
   const sharesPrivate = opts.includePrivate && shown.some((o) => o.private);
   return {
