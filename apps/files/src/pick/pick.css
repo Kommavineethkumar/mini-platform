@@ -22,6 +22,10 @@
 
 /* Under the list: what is picked, a job, or how it ended. */
 .pick-bar { flex: none; container-type: inline-size; min-width: 0; margin: 0; border: 0; border-top: 1px solid var(--hair); padding: var(--sp-15) var(--sp-2) var(--sp-2) var(--sp-3); font-size: var(--fs-sm); }
+/* The first pick brings the bar, and a job or its end takes its place: it rises in the last few pixels, as a Banner does. */
+.pick-bar { animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
+:root[data-motion="reduced"] .pick-bar { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .pick-bar { animation-name: mini-fade; } }
 .pick-head { display: flex; align-items: center; gap: var(--sp-15); min-height: 28px; min-width: 0; }
 .pick-head > strong { font-weight: var(--fw-semibold); }
 .pick-head .muted { font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }

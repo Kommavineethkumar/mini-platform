@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Fragment, type ComponentChildren } from "preact";
 import { mini } from "@mini/sdk";
-import { Badge, Banner, Button, Chip, Dialog, EmptyPanel, ErrorCard, Icon, IconButton, IconSwapButton, inShell, Kbd, RewindScrubber, Sheet, Spinner, formatShortcut, fileNameProblem, keepLineEndings, platformKind, listStep, useScrollEdges, useListMotion, useSettle, SETTLE_SM } from "@mini/kit";
+import { Badge, Banner, Button, Chip, Dialog, EmptyPanel, ErrorCard, Icon, IconButton, IconSwapButton, inShell, Kbd, RewindScrubber, Sheet, Spinner, formatShortcut, fileNameProblem, keepLineEndings, platformKind, listStep, useScrollEdges, personActed, useListMotion, useSettle, SETTLE_SM } from "@mini/kit";
 import type { RewindItem } from "@mini/kit";
 import { api, explain } from "./api";
 import { contentHash, fileIcon, fileTone, formatBytes, handOffPdf, isImage, isSortBy, previewOf, folderSummary, matchSummary, relativeTime, SORT_CHOICES, SORT_KEY, sortEntries, unifiedDiff, type Checkpoint, type FileEntry, type Preview, type RestoreReview, type SortBy } from "./core";
@@ -46,6 +46,7 @@ import { tidyAsked } from "./tidy/link";
 import { useTidy } from "./tidy/useTidy";
 import { useTree } from "./tree/useTree";
 import { UNDO, useUndoLast } from "./useUndoLast";
+import { useEditFade } from "./motion";
 
 // Keep path labels and actions in one small local helper set.
 const parent = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
@@ -336,10 +337,11 @@ export function App() {
   const rootRef = useRef<HTMLDivElement>(null);
   const previewPane = useRef<HTMLElement>(null);
   const previewBody = useRef<HTMLDivElement>(null);
-  // Another file opened in place of the one previewed: the preview settles into place (not the first preview, a retry or
-  // a rename, which keep the same file in view).
+  // Another file opened in place of the one previewed, or the first one the person chose: the preview settles into place (not
+  // the file Files opens by itself, a retry or a rename, which keep the same file in view).
   const openedVisit = useRef(0);
   useSettle(previewBody, openedVisit.current, SETTLE_SM);
+  useEditFade(previewBody, edit, openedVisit.current);
   const checkpointAction = useRef<() => Promise<void>>(async () => {});
   const placesNow = useRef<Pick<ReturnType<typeof useOpenPlaces>, "keep">>({ keep: () => {} });
   const resumeLinkedDraft = useRef<(file: string) => boolean>(() => false);
@@ -487,7 +489,7 @@ export function App() {
     unconfirmedPreview.current = { request, workspace };
     closeDiskReview();
     setPreviewError(undefined);
-    if (selectionRef.current && selectionRef.current !== file) openedVisit.current++;
+    if (selectionRef.current ? selectionRef.current !== file : personActed()) openedVisit.current++;
     setSelection(file); setPreview(null); setOpenedRevision(undefined); setSaveError(""); showFilePreview(focus === "preview"); setEdit(false); setError("");
     try {
       const value = await api.read(file);
