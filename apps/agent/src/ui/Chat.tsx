@@ -102,6 +102,8 @@ const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: 
     if (el) {
       el.focus();
       el.setSelectionRange(el.value.length, el.value.length);
+      // The box is taller than the bubble it replaces: its buttons come into view with it.
+      el.form?.scrollIntoView?.({ block: "nearest" });
     }
   }, [editing]);
   // The box opens as tall as the message (agent.css caps it), so a long one is not edited through three lines.
