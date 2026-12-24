@@ -51,7 +51,7 @@ import { noteTrailSaved, startProjectTrail } from "../projectTrail";
 import { startWatchesPages, watchesPages } from "../watchesPages";
 import { laterReadyAsk, startLaterReady } from "../laterReady";
 import { laterReading, learnArticle, markTabRead, saveTabForLater, startReadLater, waitingRow } from "../readLater";
-import { WATCHED_LABEL, canWatch, openWatched, startWatched, watchAsk, watchLabel, watchTab, watchesAny } from "../watchPages";
+import { WATCHED_LABEL, canWatch, openWatched, startWatched, tableAsk, watchAsk, watchLabel, watchTab, watchesAny } from "../watchPages";
 import { signedAsk, startSigned } from "../signedWatch";
 import { closeRewrite, openRewrite, rewriteFor } from "../rewrite";
 import { cancelDownload, downloads, downloadsUnseen, dismissToast, forgetAnswer, forgetSiteAnswers, prompts, queuePrompt, permissionSiteKey, sitePerms, toasts } from "../live";
@@ -169,6 +169,7 @@ const LazyPageSetDialog = lazyModule(() => import("./PageSetDialog").then((m) =>
 const LazyTeamGroupDialog = lazyModule(() => import("./TeamGroupDialog").then((m) => m.TeamGroupDialog));
 const LazyTeamLinkDialog = lazyModule(() => import("./TeamLinkDialog").then((m) => m.TeamLinkDialog));
 const LazyTeamSiteNote = lazyModule(() => import("./TeamSiteNote").then((m) => m.TeamSiteNote));
+const LazyWatchTable = lazyModule(() => import("./WatchTable").then((m) => m.WatchTable));
 const LazyTeamWatchDialog = lazyModule(() => import("./TeamWatchDialog").then((m) => m.TeamWatchDialog));
 const LazyTeamSiteDialog = lazyModule(() => import("./TeamSiteDialog").then((m) => m.TeamSiteDialog));
 const LazyTeamOldNote = lazyModule(() => import("./TeamOldNote").then((m) => m.TeamOldNote));
@@ -2213,6 +2214,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
       {bookmarkAsk && <BookmarkDialog title={bookmarkAsk.title} url={bookmarkAsk.url} folders={bookmarks.value.folders} onSave={(c) => saveBookmark(bookmarkAsk, c)} onClose={() => setBookmarkAsk(null)}
         editing={bookmarkAsk.edit ? { folder: bookmarkAsk.edit.bookmark.folder, onRemove: () => removeBookmarkAsked(bookmarkAsk) } : undefined} />}
       {watchAsk.value && <LazyWatchDialog />}
+      {tableAsk.value && <LazyWatchTable />}
       {signedAsk.value && <LazySignedDialog />}
       {teamAsk.value && <LazyTeamPageDialog />}
       {teamLinkAsk.value && <LazyTeamLinkDialog />}

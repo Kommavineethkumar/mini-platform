@@ -336,6 +336,7 @@ const out = await ctx.invoke("tables.page.start.v1", { id: "<its id>", url: "htt
 | `table.header` | boolean |  |
 | `table.rows` | list of list of stringss | At most 2000. |
 | `table.part` | boolean |  |
+| `take` | list of integers | Which of its columns, by place. All when left out. |
 | `expectedWorkspace` | string | Reject the write if the active workspace has changed. |
 
 **What comes back**
