@@ -1,5 +1,9 @@
 /* Settings › Shortcuts (Shortcuts.tsx). The card gives the side inset, so the search, group titles and notes add none. */
-.sc-find { padding: var(--sp-2) 0; }
+.sc-find { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) 0; }
+.sc-find-f { flex: 1; min-width: 0; }
+.sc-find-f > .sc-rec-box { width: 100%; box-sizing: border-box; }
+/* Find by key: the chord that was pressed, and what it does. */
+.sc-look { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-height: var(--row); font-size: var(--fs-body); }
 .sc-pad { padding: var(--sp-2) 0; font-size: var(--fs-body); }
 .sc-group { display: flex; flex-direction: column; }
 .sc-gt { margin: 0; padding: var(--sp-25) 0 var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }

@@ -87,6 +87,10 @@ describe("searchSettings", () => {
     expect(searchSettings(SECTIONS, "routing")[0]).toMatchObject({ value: "models", row: "routing" });
     expect(searchSettings(SECTIONS, "passwords")[0]).toMatchObject({ value: "vault", row: "vault-items" });
   });
+  it("finds Find by key in Shortcuts", () => {
+    const keys = [{ value: "shortcuts", label: "General › Shortcuts", icon: "gear" }];
+    for (const w of ["find by key", "what a key does"]) expect(searchSettings(keys, w)[0], w).toMatchObject({ value: "shortcuts", row: "find-action" });
+  });
   it("finds the Add server row from Slack and Figma", () => {
     const tools = [{ value: "mcp-servers", label: "Tools for the agent", icon: "server" }];
     for (const w of ["slack", "figma", "connect slack", "connect figma"]) expect(searchSettings(tools, w)[0], w).toMatchObject({ value: "mcp-servers", row: "add-server" });
