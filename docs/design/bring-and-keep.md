@@ -78,6 +78,7 @@ Highlights, saved pages and references come in through the same sheet; which fil
 | Bytes and text with a size limit, old encodings | `readBytes`, `readText`, `decodeText` |
 | Why a file was refused, in words | `FileRefusal`, `refusalWords` |
 | CSV in and out | `readTable`, `parseCsv`, `toCsv`, `unguard` |
+| A table from a CSV file, an .xlsx workbook, or the web page some banks call .xls | `readTableText`, `TABLE_ACCEPT`, `readWorkbook` (`sheet.ts`) |
 | Words out of a piece of HTML, nothing run | `htmlText`, `unescapeHtml` |
 | Days as other tools write them, and which number is the day | `readDay`, `dayOrder` |
 | What an import shows first, and the way back later | `BringPreview`, `LastImport` (`preview.tsx`) |

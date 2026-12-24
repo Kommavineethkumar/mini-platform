@@ -11,7 +11,7 @@ export const APPS = {
   notes: "dev.mini.notes", board: "dev.mini.teamboard", vault: "dev.mini.vault", schedule: "dev.mini.schedule", spending: "dev.mini.spending",
   people: "dev.mini.keepintouch", browser: "dev.mini.browser", flashcards: "dev.mini.flashcards", cookbook: "dev.mini.cookbook",
   belongings: "dev.mini.belongings", bills: "dev.mini.bills", trips: "dev.mini.trips", sharedcosts: "dev.mini.sharedcosts", habits: "dev.mini.habits",
-  chores: "dev.mini.chores", reader: "dev.mini.reader", workouts: "dev.mini.workouts", watchread: "dev.mini.watchread", vehicles: "dev.mini.vehicles", files: "dev.mini.files", agent: "dev.mini.agent",
+  chores: "dev.mini.chores", reader: "dev.mini.reader", workouts: "dev.mini.workouts", watchread: "dev.mini.watchread", vehicles: "dev.mini.vehicles", files: "dev.mini.files", contacts: "dev.mini.people", articles: "dev.mini.articles", agent: "dev.mini.agent",
 } as const;
 /** An app by its short name here, or "restore": a backup of Mini itself, which Settings opens. */
 export type Taker = keyof typeof APPS | "restore";
@@ -206,7 +206,7 @@ function kindOfTable(rows: string[][]): Kind | null {
 
   // An address book: a person's name, and a way to reach them or their birthday.
   const reach = starts("email", "phone", "mobile", "homephone", "businessphone", "telephone", "tel", "birthday", "birthdate", "dateofbirth", "geburtstag");
-  if (reach && any("firstname", "givenname", "lastname", "familyname", "fullname", "displayname", "name", "vorname", "nachname") && !any(...MONEY)) return kind("Contacts", "people", rowsOf("person", "people"));
+  if (reach && any("firstname", "givenname", "lastname", "familyname", "fullname", "displayname", "name", "vorname", "nachname") && !any(...MONEY)) return kind("Contacts", ["people", "contacts"], rowsOf("person", "people"));
 
   if (any("serialnumber", "serial", "warranty", "warrantyuntil", "warrantyexpires", "purchasedate", "purchaseprice", "boughton", "datepurchased") && any("name", "itemname", "item", "product", "productname", "assetname", "description")) return kind("List of belongings", "belongings", rowsOf("thing"));
   if (any("front", "term", "question", "vocabulary", "side1") && any("back", "definition", "answer", "translation", "meaning", "side2")) return kind("Flashcards", "flashcards", rowsOf("card"));
@@ -246,10 +246,11 @@ export function kindOfText(path: string, text: string, whole = true): Kind {
     if (!events && /^BEGIN:VTODO/im.test(text)) return stuck("Reminders from a calendar", TASKS_ONLY, ["files"]);
     return kind("Calendar", ["schedule", "trips"], { ...(whole ? { amount: word(events, "event") } : {}), together: CALENDARS_TOGETHER });
   }
-  if (start.startsWith("begin:vcard")) return kind("Contacts", "people", many(/^BEGIN:VCARD\s*$/gim, "person", "people"));
+  if (start.startsWith("begin:vcard")) return kind("Contacts", ["people", "contacts"], many(/^BEGIN:VCARD\s*$/gim, "person", "people"));
   if (start.includes("<!doctype netscape-bookmark-file")) return kind("Browser bookmarks", "browser", many(/<a\s[^>]*href/gi, "bookmark"));
   if (/<en-export[\s>]/.test(start) || (ends(name, "enex") && start.startsWith("<"))) return kind("Evernote notebook", "notes", { ...many(/<note>/g, "note"), together: NOTES_TOGETHER });
 
+  if (/^(?:<\?xml[^>]{0,200}\?>\s*)?(?:<!--[\s\S]{0,1000}?-->\s*)?<opml[\s>]/i.test(head)) return kind("Sites from another reader", "articles", many(/<outline\b[^<>]*\bxmlUrl\s*=/gi, "site"));
   const bank = kindOfBankFile(head, (re) => many(re, "payment"));
   if (bank) return bank;
   if (isClippings(head)) return kind("Highlights from Kindle", "notes", { ...(whole ? { amount: word(clippingsIn(text), "entry", "entries") } : {}), together: HIGHLIGHTS_TOGETHER });

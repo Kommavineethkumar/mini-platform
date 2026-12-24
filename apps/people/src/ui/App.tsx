@@ -2,13 +2,16 @@
 // the days that come next). In a narrow pane they take turns. What is where, and every write, is decided here.
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useBrought, windowOpen } from "@mini/bring/brought";
 import { mini } from "@mini/sdk";
+import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { startWithOf } from "@mini/sdk/startWith";
 import { Button, Chip, ChipGroup, EmptyPanel, ErrorNote, Field, Icon, IconButton, Kbd, MenuItem, MenuSep, openedFrom, Popover, Skeleton, type StackToast, ToastStack } from "@mini/kit";
 import { call, explain } from "../client";
 import { anyoneThere, readEveryone } from "../keepintouch-client";
 import { coming } from "../core/days";
 import { readContactsFile } from "../core/file";
+import { readWorkbook } from "@mini/bring/sheet";
 import { findPeople } from "../core/find";
 import { fits, type Lack, lacks, lacksOf, type Only } from "../core/lacks";
 import { byPerson, type Connection, connectionsOf } from "../core/links";
@@ -58,6 +61,13 @@ type Place =
 const hasFiles = (e: DragEvent) => !!e.dataTransfer && [...e.dataTransfer.types].includes("Files");
 /** Only pictures are held. A window that does not say what is held before it is dropped answers no. */
 const holdsPicture = (e: DragEvent) => { const held = [...(e.dataTransfer?.items ?? [])]; return held.length > 0 && held.every((i) => i.type.startsWith("image/")); };
+
+/** A table in a spreadsheet is read like a CSV file with the same rows. */
+async function readChosen(f: File): Promise<FileRead> {
+  const bytes = new Uint8Array(await f.arrayBuffer());
+  const book = /\.xlsx$/i.test(f.name) ? await readWorkbook(bytes).catch(() => null) : null;
+  return readContactsFile(book ? new TextEncoder().encode(book.text) : bytes, f.name);
+}
 
 export function App() {
   const [people, setPeople] = useState<Contact[] | null>(null);
@@ -422,7 +432,7 @@ export function App() {
     const fileName = files.length === 1 ? (files[0] as File).name : `${files.length} files`;
     let read: FileRead;
     try {
-      const each = await Promise.all(files.map(async (f) => readContactsFile(new Uint8Array(await f.arrayBuffer()), f.name)));
+      const each = await Promise.all(files.map(async (f) => readChosen(f)));
       const leftOut: Record<string, number> = {};
       for (const r of each) for (const [k, n] of Object.entries(r.left)) leftOut[k] = (leftOut[k] ?? 0) + n;
       const sum = (k: "empty" | "shortened") => each.reduce((n, r) => n + r[k], 0), drafts = each.flatMap((r) => r.drafts);
@@ -469,6 +479,12 @@ export function App() {
   const fileOf = (c: Contact) => `${shownName(c).replace(/[\\/:*?"<>|]+/g, " ").trim() || "contact"}.vcf`;
   const saveOne = (c: Contact) => saveAs([c], fileOf(c));
   const choose = () => file.current?.click();
+  useBrought((take) => onBroughtFiles(mini, take), (given) => {
+    if (!people) return false;
+    if (windowOpen()) return "Finish what is open in People first.";
+    void readFiles(given.map((f) => f.file));
+    return undefined;
+  });
 
   // Files dropped anywhere on the app. Leaving is counted, since every element on the way says it too.
   const over = useRef(0);
@@ -550,7 +566,7 @@ export function App() {
 
   return (
     <div class="pp mini-root" ref={root} data-narrow={narrow ? "" : undefined} {...drag}>
-      <input ref={file} type="file" hidden multiple accept=".vcf,.vcard,.csv,text/vcard,text/csv" aria-hidden="true" tabIndex={-1} onChange={(e) => { const el = e.currentTarget, files = [...(el.files ?? [])]; el.value = ""; void readFiles(files); }} />
+      <input ref={file} type="file" hidden multiple accept=".vcf,.vcard,.csv,.xlsx,text/vcard,text/csv" aria-hidden="true" tabIndex={-1} onChange={(e) => { const el = e.currentTarget, files = [...(el.files ?? [])]; el.value = ""; void readFiles(files); }} />
       {empty && (
         <div class="pp-center">
           <EmptyPanel level={1} icon="user" title="Add your own card first" body="Type your name and how to reach you. It stays on this device, and you choose what a code shows."

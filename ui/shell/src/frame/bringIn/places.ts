@@ -16,6 +16,7 @@ export const APP = {
   tables: { id: MINI.tables, name: "Tables" }, trips: { id: MINI.trips, name: "Trips" }, sharedcosts: { id: MINI.sharedcosts, name: "Shared costs" },
   habits: { id: MINI.habits, name: "Habits" }, chores: { id: MINI.chores, name: "Chores" },
   workouts: { id: MINI.workouts, name: "Workouts" }, watchread: { id: MINI.watchread, name: "Watch and read" }, vehicles: { id: MINI.vehicles, name: "Car and bike" },
+  contacts: { id: MINI.people, name: "People" }, articles: { id: MINI.articles, name: "Articles" },
   agent: { id: MINI.agent, name: "Agent" },
 } as const;
 export type AppKey = keyof typeof APP;
