@@ -230,6 +230,9 @@ describe("modes and disabled controls", () => {
     setTooltipMode("native");
     mount();
     expect(btn("Add").getAttribute("title")).toBe(shortcutTitle("Add", "Mod+K"));
+    // A tip that is only the name is there under the pointer, not as a second name for a screen reader.
+    expect(btn("Close").hasAttribute("title")).toBe(false);
+    act(() => { btn("Close").dispatchEvent(new PointerEvent("pointermove", { pointerType: "mouse", bubbles: true })); });
     expect(btn("Close").getAttribute("title")).toBe("Close");
     enter(btn("Add"));
     wait(TOOLTIP_REST_MS * 2);
