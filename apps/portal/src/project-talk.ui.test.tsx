@@ -107,7 +107,7 @@ describe("Conversations on a project's Home", () => {
     expect(fx.history).not.toHaveBeenCalled();
     await changed("a", 2);
     expect(fx.history.mock.calls).toEqual([["a", 1]]);
-    expect(rows().map((r) => r?.split(". ")[1])).toEqual(["Ben: This message was taken back", "Ben: Last of b"]);
+    expect(rows().map((r) => r?.split(". ")[1])).toEqual(["Ben: This message was taken back.", "Ben: Last of b"]);
   });
 
   it("says when it could not be checked, and tries again", async () => {
