@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.25.0",
+    "version": "1.26.0",
     "sha256": "61aaf5c7d588b40934e77535496bf6df22bda316171b2068b1df52ecb6ef625a",
     "size": 2171082,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.25.0",
+      "version": "1.26.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -5496,14 +5496,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.21.0",
+    "version": "1.22.0",
     "sha256": "68e7c3206eac4f708ecd0a50eb3985a76bfbd0b06bd7bf20770e4a36f7fe4bb7",
     "size": 1283693,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.21.0",
+      "version": "1.22.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -9638,14 +9638,14 @@
   },
   {
     "packageId": "dev.mini.builder",
-    "version": "1.3.1",
+    "version": "1.4.0",
     "sha256": "3d3e1f409ce1f571242804655ca117867df339f2887790ac8ab92b01a1f7d25d",
     "size": 1087961,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
       "name": "Builder",
-      "version": "1.3.1",
+      "version": "1.4.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -11958,14 +11958,14 @@
   },
   {
     "packageId": "dev.mini.capital",
-    "version": "0.1.1",
+    "version": "0.2.0",
     "sha256": "fdf4a7efd5f549fc340d67195977dd2c66d3ad85abfa9f4bdfaf37a1bab7994b",
     "size": 184272,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
       "name": "Capital",
-      "version": "0.1.1",
+      "version": "0.2.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
