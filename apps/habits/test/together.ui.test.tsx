@@ -225,14 +225,14 @@ describe("two people at the same moment", () => {
   const start = async () => { asha(); await run("habits.add.v1", { name: "Read" }); await open(); await press("Keep Read too"); await press("Keep it too"); await press("Read, "); };
 
   it("set a goal: the first one stands, and the second person is told", async () => {
-    await start(); await press("Set a goal for the week"); await typed("3");
+    await start(); await press("More"); await press("Set a goal for the week"); await typed("3");
     team.state.first = () => team.put("asha", "g:r1", { times: 5 });
     await press("Save goal");
     expect(value("g:r1")).toEqual({ times: 5 }); expect(dialog()).toContain("Your goal was not saved. Try again.");
     await typed("3"); await press("Save goal"); expect(value("g:r1")).toEqual({ times: 3 });
   });
   it("set a last day: the first one stands, also over an Undo of going on", async () => {
-    await start(); await press("Set a last day"); await typed("2026-12-31");
+    await start(); await press("More"); await press("Set a last day"); await typed("2026-12-31");
     team.state.first = () => team.put("asha", "u:r1", { from: TODAY, until: "2027-01-02" });
     await press("Save last day");
     expect(value("u:r1")).toEqual({ from: TODAY, until: "2027-01-02" }); expect(dialog()).toContain("It was not saved. Try again.");
