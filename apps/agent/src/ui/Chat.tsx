@@ -1171,7 +1171,7 @@ export function Chat({ c }: { c: Controller }) {
 
   return (
     <div class={`ag-shell ag-workspace${drawer ? " list-drawer" : ""}`}>
-      {listOpen && <ConvList c={c} s={s} onTasks={() => { setPage(page === "tasks" ? "chat" : "tasks"); closeDrawer(); }} tasksOpen={page === "tasks"} onNewBot={() => { setStudio({ make: undefined }); closeDrawer(); }} onPicked={closeDrawer} onNewWorktree={() => { setWorktreeOpen(true); closeDrawer(); }} />}
+      {listOpen && <ConvList c={c} s={s} onTasks={() => { setPage(page === "tasks" ? "chat" : "tasks"); closeDrawer(); }} tasksOpen={page === "tasks"} onNewBot={() => { setStudio({ make: undefined }); closeDrawer(); }} onPicked={() => { setPage("chat"); closeDrawer(); }} onNewWorktree={() => { setWorktreeOpen(true); closeDrawer(); }} />}
       {listOpen && !drawer && <ColumnResizer mini={c.mini} col="list" />}
       {drawer && <div class="ag-list-scrim" aria-hidden="true" onClick={() => setShowList(false)} />}
       <main ref={mainRef} class={`ag-main${hero ? (art ? " ag-hero" : " ag-hero ag-plain") : page === "chat" && art ? " ag-art-thread" : ""}`} data-mini-region="main" data-mini-region-label="Chat area">

@@ -766,6 +766,8 @@ button.bot-working-open:hover { background: var(--wash); }
 .bd-text { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: var(--sp-2); }
 .bd-t { min-width: 0; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bd-s { flex: none; max-width: 55%; color: var(--muted); font-size: calc(11.5px * var(--text-scale)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+/* Nothing to list yet: the line starts under the title's words, past the clock (13px and the head's gap). */
+.bot-duties > .mini-empty-panel { padding-inline-start: calc(13px + var(--sp-15)); } /* style-ok: the icon's own size */
 .bd-note { font-size: var(--fs-sm); color: var(--muted); }
 .bd-note.err { color: var(--danger-ink); }
 .bd-more { align-self: flex-start; }
@@ -1694,6 +1696,14 @@ button.todo-strip:hover { background: var(--hover); }
 /* What stands between the thread and the message box, on the box's own column: the sub-agents strip, notes and schedules. */
 .ag-art-thread .ag-strip { box-sizing: border-box; padding: var(--sp-1) var(--sp-25); border-radius: var(--r-xl); background: var(--cushion-msg); box-shadow: 0 0 0 1px var(--cushion-rim); }
 .ag-art-thread .composer-wrap :is(.queue:not(.ag-queue-chip), .ag-queue-tray, .ag-sched) { background: var(--cushion-msg); }
+/* A note's wash is see-through, so the canopy greyed it and its words: here each wash is mixed into the ground instead. */
+.ag-art-thread :is(.mini-banner, .mini-error-note, .ensemble-badge) {
+  --info-wash: color-mix(in srgb, var(--info) 10%, var(--ground));
+  --ok-wash: color-mix(in srgb, var(--ok) 10%, var(--ground));
+  --warn-wash: color-mix(in srgb, var(--warn) 14%, var(--ground));
+  --danger-wash: color-mix(in srgb, var(--danger) 10%, var(--ground));
+  --agent-wash: color-mix(in srgb, var(--agent) 12%, var(--ground));
+}
 .ag-art-thread .note-line > span { padding: var(--sp-05) var(--sp-25); border-radius: var(--r-pill); background: var(--cushion-msg); }
 .ag-art-thread .think summary { background: var(--cushion-msg); }
 .ag-art-thread .think summary:hover { background: color-mix(in srgb, var(--ground) 70%, var(--ink) 8%); }
