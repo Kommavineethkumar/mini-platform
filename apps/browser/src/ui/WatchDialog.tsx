@@ -5,10 +5,11 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Chip, ChipGroup, Dialog, Disclosure, ErrorNote, Field, Icon, Segmented, Select, Spinner, TextArea, TimeField, useDelayed } from "@mini/kit";
 import { displayHost, normalizeWebUrl } from "../core/url";
 import { useOcclusion } from "../tabActions";
-import { ANY_CHANGE, SAYS_START, hintFor, starters, type Hint, type PageNow } from "../watch/core/ask";
+import { ANY_CHANGE, SAYS_START, hintFor, starters, type Hint, type PageNow, type PostsNow } from "../watch/core/ask";
 import { everyWords } from "../watch/core/cadence";
 import { problemWords } from "../watch/core/trouble";
 import { checkWords, dayWords, partName, sentence } from "../watch/core/list";
+import { NEW_POSTS } from "../watch/posts/words";
 import { amountIn } from "../watch/core/priceChoice";
 import { goesOn, ruleOf } from "../watch/core/rule";
 import { isShopRule } from "../watch/core/shop";
@@ -62,6 +63,18 @@ function usePageNow(url: string, tabId: string | undefined): Page {
   return now;
 }
 
+/** A page that lists no posts by itself may name a feed, or draw its list with a script: looked for once, when the person asks for new posts. */
+function usePostsNow(url: string, wanted: boolean, now: PageNow | null, tabId: string | undefined): { page: PageNow | null; looking: boolean; none?: string } {
+  const [found, setFound] = useState<{ url: string; posts?: PostsNow; none?: string } | null>(null), look = wanted && !!url && !!now && !now.posts, mine = found?.url === url ? found : null;
+  useEffect(() => {
+    if (!look || mine) return;
+    let live = true;
+    tryWatch({ url, ask: NEW_POSTS, ...(tabId ? { tabId } : {}) }).then((t) => { if (live) setFound({ url, ...(t.posts ? { posts: t.posts } : t.problem?.code === "no_posts" ? { none: t.problem.says } : {}) }); }, () => { if (live) setFound({ url }); });
+    return () => { live = false; };
+  }, [look, url]);
+  return { page: now && mine?.posts ? { ...now, posts: mine.posts } : now, looking: look && !mine, ...(look && mine?.none ? { none: mine.none } : {}) };
+}
+
 function Form({ url: given, title, tabId, ask: startAsk, watch }: WatchAsk) {
   useOcclusion(true, "watch-page");
   const [address, setAddress] = useState(given ? "" : watch?.url ?? "");
@@ -86,8 +99,9 @@ function Form({ url: given, title, tabId, ask: startAsk, watch }: WatchAsk) {
   useFocusBack(busy);
 
   // Of one part of a page the form does not say how it is now: a line elsewhere on the page would answer for it.
-  const page = usePageNow(watch?.part ? "" : url, given ? tabId : undefined), now = page.state === "read" ? page.page : null;
-  const rule = ruleOf(ask), hint = hintFor(ask, now, rule, held), said = useSettled(ask, SAY_MS), shown = hintFor(said, now, undefined, held);
+  const page = usePageNow(watch?.part ? "" : url, given ? tabId : undefined), rule = ruleOf(ask);
+  const posts = usePostsNow(url, rule.kind === "posts" && !watch, page.state === "read" ? page.page : null, given ? tabId : undefined), now = posts.page;
+  const hint = posts.none ? noPosts(posts.none) : hintFor(ask, now, rule, held), said = useSettled(ask, SAY_MS), shown = posts.none ? hint : hintFor(said, now, undefined, held);
   const reader = hint.kind === "reader", tellOnce = once ?? !goesOn(rule), rightAway = heard ?? !goesOn(rule), slow = Number(every) >= 1440;
   // A tab that never got a name is called by its address: the page's own name says more.
   const name = watch?.title || (title && title !== displayHost(given) ? title : "") || now?.title || "";
@@ -120,7 +134,7 @@ function Form({ url: given, title, tabId, ask: startAsk, watch }: WatchAsk) {
     setBusy(true); setError("");
     const choice: WatchChoice = { ask: ask.trim(), every: Number(every), at: at || null, once: tellOnce, rightAway, allowModel: allow, ...(days ? { days: Number(days) } : {}), ...(isShopRule(rule) && (picked || watch?.shop?.size || watch?.shop?.pick) ? { shop: picked ? held : null } : {}) };
     try {
-      await (watch ? changeWatch(watch, choice, to) : startWatch({ url: to, title: to === url ? name : "", tabId }, choice));
+      await (watch ? changeWatch(watch, choice, to) : startWatch({ url: to, title: to === url && rule.kind !== "posts" ? name : "", ...(to === url && rule.kind === "posts" ? { name } : {}), tabId }, choice)); // new posts go by the name the site has itself: the page may be one post of it
       watchAsk.value = null;
     } catch (e) {
       setError((e as Error).message || "Mini couldn’t save that. Try again.");
@@ -160,7 +174,7 @@ function Form({ url: given, title, tabId, ask: startAsk, watch }: WatchAsk) {
         </div>
 
         {watch?.lastOkAt !== undefined && isShopRule(watch.rule) && <PriceHistory watch={watch} />}
-        <Now page={page} onSigned={signed} hint={shown} onChoose={(s) => { setHeld(s); setError(""); refocus("textarea"); }} onAgain={picked && isShopRule(rule) ? () => { setHeld({}); refocus(".wd-choices button"); } : undefined} stale={said !== ask} editing={!!watch} model={model} onPick={put}
+        <Now page={page} onSigned={signed} busy={posts.looking ? "Looking for the posts of this site…" : ""} hint={shown} onChoose={(s) => { setHeld(s); setError(""); refocus("textarea"); }} onAgain={picked && isShopRule(rule) ? () => { setHeld({}); refocus(".wd-choices button"); } : undefined} stale={said !== ask} editing={!!watch} model={model} onPick={put}
           reader={<ReaderNow allow={allow} onAllow={(v) => { setAllow(v); setNeedsYes(false); if (v && url) void askReader(); else setRead(null); }} needsYes={needsYes} ask={ask} read={read} onAsk={() => void askReader()} better={shown.better} onPick={put} />} />
 
         <div class="wd-pace">
@@ -195,9 +209,11 @@ function Form({ url: given, title, tabId, ask: startAsk, watch }: WatchAsk) {
 
 const MARK: Record<Hint["kind"], string> = { new: "check", there: "eye", away: "clock", already: "info", reader: "eye", cannot: "warn", unfinished: "edit", choose: "list" };
 
+const noPosts = (says: string): Hint => ({ kind: "cannot", text: says, better: [ANY_CHANGE] });
+
 /** What is so on the page now, and better words where these won't do. One place that a screen reader hears change. */
-function Now({ page, onSigned, hint, stale, editing, model, onPick, onChoose, onAgain, reader }: { page: Page; onSigned?: (() => void) | undefined; hint: Hint; onChoose(s: ShopState): void; onAgain?: () => void; stale: boolean; editing: boolean; model: boolean | null; onPick(s: string): void; reader: preact.ComponentChildren }) {
-  const slow = useDelayed(page.state === "reading");
+function Now({ page, onSigned, busy, hint, stale, editing, model, onPick, onChoose, onAgain, reader }: { page: Page; onSigned?: (() => void) | undefined; /** What Mini is still looking for. */ busy: string; hint: Hint; onChoose(s: ShopState): void; onAgain?: () => void; stale: boolean; editing: boolean; model: boolean | null; onPick(s: string): void; reader: preact.ComponentChildren }) {
+  const slow = useDelayed(page.state === "reading" || !!busy);
   const trouble = page.state === "trouble" ? page : null;
   if (trouble && (trouble.stops || hint.kind === "new")) return <div class="wd-now" data-tone={trouble.stops && !editing ? "warn" : undefined} role="status"><Icon name="warn" size={15} /><div><p>{trouble.text}</p>{trouble.signIn && onSigned && <><p>Mini can read it in your own tab instead, while it’s open.</p><div><Button size="sm" onClick={onSigned}>Use my sign-in…</Button></div></>}</div></div>;
   if (hint.kind === "reader" && model) return <div class="wd-now"><Icon name="eye" size={15} /><div>{reader}</div></div>;
@@ -206,12 +222,13 @@ function Now({ page, onSigned, hint, stale, editing, model, onPick, onChoose, on
     : hint.text;
   return (
     <div class="wd-now" data-tone={hint.kind === "cannot" || (hint.kind === "reader" && model === false) ? "warn" : undefined} data-stale={stale ? "" : undefined}>
-      {page.state === "reading" && slow ? <Spinner size={13} color="var(--muted)" label="" /> : <Icon name={MARK[hint.kind]} size={15} />}
+      {(page.state === "reading" || busy) && slow ? <Spinner size={13} color="var(--muted)" label="" /> : <Icon name={MARK[hint.kind]} size={15} />}
       <div>
         <div role="status">
           <p>{text}</p>
           {hint.quote && <q class="wd-q" dir="auto">{hint.quote}</q>}
           {page.state === "reading" && slow && <p class="muted">Reading the page to see how it is now…</p>}
+          {busy && slow && <p class="muted">{busy}</p>}
         </div>
         {hint.choices && <PriceChoices choices={hint.choices} onPick={onChoose} />}
         {onAgain && <div><Button size="sm" kind="ghost" onClick={onAgain}>Choose another price</Button></div>}

@@ -42,12 +42,13 @@ export function oneLine(v: unknown, max: number): string {
 }
 
 /** The watcher's news of a page (watch/updates.ts), as much of it as a row needs. */
-export interface PageNews { id: string; url: string; title: string; at: number; quote?: string; added?: readonly string[]; gone?: readonly string[]; /** Of a price or stock, in Mini's words. */ now?: string }
+export interface PageNews { id: string; url: string; title: string; at: number; quote?: string; added?: readonly string[]; gone?: readonly string[]; /** Of a price, stock or new posts, in Mini's words. */ now?: string; posts?: { n: number } }
 /** That news as an update: the words that are new, else the line that is gone. The page's own words stand in quotes, so they never read as Mini's. */
 export function updateOfNews(n: PageNews): PageUpdate {
   const quoted = (line: string) => `“${line.replace(/[“”]/g, '"')}”`;
   const now = n.quote || n.added?.[0], gone = n.gone?.[0], what = n.now ? n.now : now ? quoted(now) : gone ? `No longer says ${quoted(gone)}` : "";
-  const quote = now?.replace(/^…|…$/g, "").trim();
+  // A single new post opens at its own page, which has nothing to look for.
+  const quote = n.posts?.n === 1 ? undefined : now?.replace(/^…|…$/g, "").trim();
   return { id: n.id, url: n.url, title: n.title, at: n.at, ...(what ? { what } : {}), ...(quote ? { quote } : {}) };
 }
 
