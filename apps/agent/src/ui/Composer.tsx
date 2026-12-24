@@ -30,6 +30,7 @@ import { besideRows, type BesideRow } from "./besideChips";
 import type { AttachSource, BotCancelState, Controller, ForeignRun, SkillOfferUi, UiState } from "./controller";
 import type { SkillAsk } from "./uiState";
 import { foreignRunWords, viewKind, type RecoveredDraft } from "./uiState";
+import { CompareChip, CompareSheet, comparedCount } from "./CompareOffer";
 import { ProjectDraftChoice } from "./ProjectDraftChoice";
 import { ScheduleRows } from "./ScheduleRows";
 import { HeroOrb } from "./DitherBackdrop";
@@ -128,7 +129,7 @@ const RESEARCH_SUB = "Read more sources, cite them, allow more steps";
 export const HERO_ACT_PLACEHOLDER = "What should Mini do?";
 
 export const IMODE_INFO: Record<InteractionMode, { label: string; sub: string; icon: string; placeholder: string }> = {
-  act: { label: "Act", sub: "Carries out the request", icon: "play", placeholder: "Ask the agent to do something" },
+  act: { label: "Work", sub: "Carries out the request", icon: "play", placeholder: "Ask the agent to do something" },
   plan: { label: "Plan", sub: "Investigates read-only and proposes a plan for you to approve", icon: "list", placeholder: "Describe what to plan; nothing changes until you approve" },
   review: { label: "Review", sub: "Reads and reports findings; changes nothing", icon: "eye", placeholder: "Say what to review; nothing is changed" },
 };
@@ -811,7 +812,7 @@ type AddView = "main" | "files" | "context" | "image";
  * - Add context: what the installed apps can read now (this page, the terminal), and a mention or a "/" command.
  * - Add an image: from disk (or paste or drop one), or a Browser screenshot when Browser can take one.
  */
-function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, hero }: { c: Controller; s: UiState; sources: AttachSource[]; onPickImages: () => void; onPickDocuments: () => void; onInsert?: (text: string) => void; hero?: boolean }) {
+function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, onCompare, hero }: { c: Controller; s: UiState; sources: AttachSource[]; onPickImages: () => void; onPickDocuments: () => void; onInsert?: (text: string) => void; /** Labs (Compare sources): set while the message holds sources that can be compared. */ onCompare?: () => void; hero?: boolean }) {
   const [open, setOpen] = useState(false);
   const [path, setPath] = useState("");
   const [view, setView] = useState<AddView>("main");
@@ -887,6 +888,7 @@ function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, 
                   if (shots.length) setView("image");
                   else { close(); onPickImages(); }
                 })}
+                {onCompare && row("grid", "Compare sources…", "A table of what each one says, with its own words", () => { close(); onCompare(); })}
               </>
             )}
             {view === "files" && fileSrc && (
@@ -1284,6 +1286,10 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     bumpDraftRetry(n => n + 1);
   };
   const noModels = s.modelsLoaded && !s.models.length;
+  // Labs (Compare sources): the sheet for the questions, opened by the chip beside the attachments or from Add.
+  const [comparing, setComparing] = useState(false);
+  const canCompare = !noModels && !s.failedSend && comparedCount(c, s) > 0;
+  const openCompare = () => setComparing(true);
   const dictationTarget = mic && !noModels && !draftLocked ? draftTarget : undefined;
   // Where the person's caret stays while words are added at the end of the box: only when it is not already at the end.
   const keepCaret = useRef<number>();
@@ -2020,7 +2026,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         {hero ? <div class="hero-notes">{notes}</div> : notes}
         {hero && (
           <div class="hero-tools">
-            <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} onPickDocuments={pickDocuments} onInsert={insert} hero />
+            <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} onPickDocuments={pickDocuments} onInsert={insert} {...(canCompare ? { onCompare: openCompare } : {})} hero />
             <button type="button" class="pick hero-ib" aria-pressed={s.research} aria-label="Research" onClick={() => c.setResearch(!s.research)} title="Research: read more sources, cite them, allow more steps">
               <Icon name="book" size={19} stroke={1.3} /><span class="visually-hidden">Research</span>
             </button>
@@ -2040,8 +2046,9 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
           {(s.attachments.length > 0 || compact || (shades && (s.research || !!s.ensemble))) && (
             <div class="chips">
               <AttachmentChips c={c} s={s} />
+              <CompareChip c={c} s={s} disabled={noModels || !!s.failedSend} onOpen={openCompare} />
               {shades && <ToolChips c={c} s={s} />}
-              {compact && <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} onPickDocuments={pickDocuments} onInsert={insert} />}
+              {compact && <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} onPickDocuments={pickDocuments} onInsert={insert} {...(canCompare ? { onCompare: openCompare } : {})} />}
               {compact && !hero && canReview && (
                 <Button size="sm" kind="ghost" class="composer-review chips-end" title={REVIEW_TITLE} disabled={noModels || !!s.failedSend} onClick={() => void c.reviewContext(text)}>Review context</Button>
               )}
@@ -2172,7 +2179,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
               takeDocuments(chosen.filter((f) => !pics.includes(f)));
             }} />
           <div class="bar" style={{ rowGap: "var(--sp-1)" }} data-mini-region="composer/toolbar" data-mini-region-label="Message box toolbar">
-            {!compact && !hero && <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} onPickDocuments={pickDocuments} onInsert={insert} />}
+            {!compact && !hero && <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} onPickDocuments={pickDocuments} onInsert={insert} {...(canCompare ? { onCompare: openCompare } : {})} />}
             {mic && dict.listening ? <Listening d={dict} /> : <>
             <ModePicker c={c} s={s} hero={!!hero} />
             <ModelPicker c={c} s={s} hero={!!hero} />
@@ -2218,6 +2225,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         )}
         {hero?.below}
       </div>
+      {comparing && <CompareSheet c={c} s={s} onClose={() => setComparing(false)} />}
     </div>
   );
 }

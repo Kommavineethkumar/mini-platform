@@ -42,10 +42,12 @@ export function scopeFor(tree: ContextsTree | null | undefined, mode?: CollabMod
   const role = effectiveRole({ org: org?.role, workspace: ws?.role, project: prj?.role }, kind);
   const ids = { account: act.account, orgId: act.org, workspaceId: act.workspace, projectId: act.project };
   const name = acct?.user.name || acct?.user.email || "";
+  // Taken out of it: an account that is online lists every place its person is in. What an open view shows from there goes too.
+  const gone = acct?.status === "online" && (!ws || (kind === "project" && !prj));
   return {
     kind, key: collabScopeKey(kind, ids), account: act.account, ...(act.org ? { orgId: act.org } : {}), workspaceId: act.workspace,
     ...(act.project ? { projectId: act.project } : {}),
-    label, role, capabilities: capabilitiesFor(role, kind),
+    label, role, capabilities: { ...capabilitiesFor(role, kind), ...(gone ? { canRead: false } : {}) },
     ...(acct?.user.id ? { self: { id: acct.user.id, name } } : {}),
   };
 }

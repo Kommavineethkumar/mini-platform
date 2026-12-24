@@ -302,6 +302,10 @@ export const closeMenubarPopover = () => postDesktop({ type: "menubar.close" });
 export const dragMenubarWindow = () => { postDesktop({ type: "menubar.drag" }); postWindowOp("startDrag"); };
 /** Something waits in the box that only this window has: closed, it is not let go meanwhile. */
 export const holdMenubarWindow = (on: boolean) => postDesktop({ type: "menubar.hold", on });
+/** The system may ask the person about the microphone now: that takes the keyboard, and must not close the window. */
+export const menubarAsking = (on: boolean) => postDesktop({ type: "menubar.asking", on });
+/** Where this computer lets Mini use the microphone. */
+export const openMicSettings = () => postDesktop({ type: "menubar.mic.settings" });
 export const keepMenubarWindow = () => postDesktop({ type: "menubar.keep" });
 /** The first frames of the opening are drawn: the desktop lets the window be seen. */
 export const menubarUnfolding = () => { postDesktop({ type: "menubar.unfolding" }); };

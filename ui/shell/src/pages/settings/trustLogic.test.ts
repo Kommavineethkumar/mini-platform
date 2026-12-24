@@ -119,6 +119,8 @@ describe("lines from the host's read model", () => {
     expect(endText(far, NOW)).toMatch(/^Until .* \(40 days\)$/);
     expect([endText(soon, NOW), endTone(soon)]).toEqual(["Ends in 2 days", "expiring"]);
     expect([endText(task, NOW), endTone(task), showsNoEnd(task)]).toEqual(["Ends with the task", "active", false]);
+    const kept = { ...legacy, legacy: undefined, endsWith: "revoke" as const };
+    expect([endText(kept, NOW), endTone(kept), showsNoEnd(kept)]).toEqual(["Until you take it back", "active", false]);
     expect([endText(legacy, NOW), endTone(legacy), showsNoEnd(legacy)]).toEqual(["Made before yeses had an end date", "never", true]);
     expect([endText(org, NOW), showsNoEnd(org), org.locked?.orgName]).toEqual(["Until your organisation changes it", false, "Halden Studio"]);
   });

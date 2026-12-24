@@ -6,7 +6,7 @@
 // by a remote shell paired through the relay, so closed tabs' titles and addresses go out only once the person turned it on.
 import { computed, effect } from "@preact/signals";
 import { MiniApiError } from "@mini/sdk";
-import { buildEntries, closedEntries, CommandError, groupNameLine, MAX_ENTRIES, PIN_GROUP_NOTICE, REOPEN_ACTION, diffEntries, KIN_KEPT_ACTION, KIN_REOPEN_ACTION, planCommand, type Effect, type ReopenGroupOffer, type SentEntry, type SidebarEntry } from "./core/sidebar";
+import { buildEntries, CLOSE_GROUP_ACTION, closedEntries, COMPARE_ACTION, CommandError, groupNameLine, MAX_ENTRIES, PIN_GROUP_NOTICE, REOPEN_ACTION, diffEntries, KIN_KEPT_ACTION, KIN_REOPEN_ACTION, planCommand, type Effect, type ReopenGroupOffer, type SentEntry, type SidebarEntry } from "./core/sidebar";
 import { KV } from "./core/types";
 import { defaultFolderName, planTabBookmarks, undoTabBookmarks, type TabBookmarkPlan } from "./core/bookmarks";
 import { shareableTabs } from "./core/tabLinks";
@@ -14,6 +14,7 @@ import { canPlace, OWNER_TTL, type Owners } from "./core/ownership";
 import { tidyList } from "./core/tidy";
 import { snoozeLabel } from "./core/snooze";
 import { pageTitle } from "./core/url";
+import { sendToBoard, tabGroupBoard } from "./boardSend";
 import { markdownLink } from "./core/tabsMarkdown";
 import { capturePageActionSource, isCurrentPageActionSource } from "./integrations";
 import { mediaPaused } from "./pageAudio";
@@ -29,7 +30,8 @@ import { activeTab, dispatch, mutateBookmarks, noteSnoozed, refreshTabs, setting
 import { closableGroups, closedList, closeGroupTabs, closeTab, copyAndToast, duplicateTab, groupToClose, keptKinTabs, loadClosed, reopenClosed, reopenKinTab, reopenOrNavigate, reopenSessionClosed, reopenSessionGroup, sleepNow, splitTab, tidyTabs, trackSidebarClose, UNDO_CLOSE_ACTION, undoCloseTab, windowTab } from "./tabActions";
 import { CLOSED_CAP, closedGroups, closedToday, isClosedId } from "./core/closed";
 import { closedTabsOn } from "./closedTabsLab";
-import { saveTabForLater } from "./readLater";
+import { compareOn, openCompare } from "./compareOpen";
+import { saveGroupForLater, saveTabForLater } from "./readLater";
 import { isOfferAction, type OfferAnswer } from "./core/cardOffer";
 import { EDIT_CARD_ACTION, SITE_CARD_ACTION, type CardAnswer } from "./core/siteCards";
 import { noteCardInSight } from "./cardInSight";
@@ -43,6 +45,7 @@ import { askingLines } from "./askPulse";
 import { prompts } from "./live";
 import { startAutoTidy } from "./autoTidy";
 import { startBlankClear } from "./blankClear";
+import { isPlayerAction, playerAnswer, watchPlayerLab } from "./playerGate";
 import { setSiteMute, siteMutedFor, siteMutes, startSiteMute, tabTakesSiteMute } from "./siteMute";
 
 export const SIDEBAR_COMMANDS = ["sidebar.activate", "sidebar.close", "sidebar.snooze", "sidebar.move", "sidebar.action"] as const;
@@ -205,6 +208,7 @@ const liveEntries = (now: number): SidebarEntry[] => {
     closedCount: closedReopenCount(now),
     tidyReady: tidyCandidates(now).ids.length > 0,
     closeGroups: closableGroups(),
+    compare: compareOn.value,
     reopenGroup: reopenGroupOffer(now),
     siteMuted: (t) => (tabTakesSiteMute(t) ? siteMutedFor(siteMutes.value, t.url) : undefined),
   });
@@ -272,9 +276,11 @@ export function startSidebarPublisher(): () => void {
   const stopSiteMute = startSiteMute();
   // The daily automatic tidy starts here for the same reason: it runs wherever the sidebar is published, and stops with it.
   const stopAutoTidy = startAutoTidy({ runTidy });
+  // Controls for what's playing (Labs) loads with its switch, wherever the sidebar is published.
+  const stopPlayer = watchPlayerLab();
   // So does clearing the blank New Tab page you just left.
   const stopBlankClear = startBlankClear();
-  return () => { stop(); offCtx(); stopSiteMute(); stopAutoTidy(); stopBlankClear(); if (timer) { clearTimeout(timer); timer = null; } };
+  return () => { stop(); offCtx(); stopSiteMute(); stopAutoTidy(); stopPlayer(); stopBlankClear(); if (timer) { clearTimeout(timer); timer = null; } };
 }
 
 /** Standalone previews with a dev host (`?host=&token=`) can publish; a bare localStorage preview cannot. */
@@ -485,7 +491,18 @@ async function perform(e: Effect): Promise<{ undo?: string } | undefined> {
       break;
     }
     case "bookmarkTabs": await bookmarkOpenTabs(e.groupId); break;
+    case "boardGroup": await sendToBoard(tabGroupBoard(tabs.peek(), e.groupId)); break;
     case "readLater": await saveTabForLater(e.id); break;
+    case "readGroupLater": {
+      const { groupId } = e;
+      await saveGroupForLater(groupId, () => {
+        // As "Close group" in the menu, from a tab the group still has: what is pinned stays, and "Bring back" undoes it.
+        const member = tabs.peek().tabs.find((t) => t.group === groupId && !t.private && !t.agent);
+        if (!member) { mini.ui.toast("Nothing to close in this group."); return; }
+        void handleSidebarCommand("sidebar.action", { id: member.id, action: CLOSE_GROUP_ACTION }).catch((err) => mini.ui.toastError((err as Error).message));
+      });
+      break;
+    }
     case "sleep": await sleepNow(e.id); break;
     case "takeover": await takeOver(e.id); break;
     case "pause": await pauseAgent(e.id); break;
@@ -535,7 +552,7 @@ export function handleSidebarCommand(name: string, args: unknown) {
   return name === "sidebar.close" ? trackSidebarClose(command) : command;
 }
 
-async function runSidebarCommand(name: string, args: unknown): Promise<{ ok: true; groupId?: string; ids?: string[]; undo?: string; kept?: string[]; card?: CardAnswer | null; offer?: OfferAnswer | null; done?: boolean }> {
+async function runSidebarCommand(name: string, args: unknown): Promise<{ ok: true; groupId?: string; ids?: string[]; undo?: string; kept?: string[]; card?: CardAnswer | null; offer?: OfferAnswer | null; done?: boolean; players?: unknown; note?: unknown }> {
   const a = args && typeof args === "object" ? (args as Record<string, unknown>) : {};
   // Live cards (Labs): the sidebar asks what the card of the tab under the pointer says. Reads only, and first, so that resting
   // on a row costs no read of the stored tabs.
@@ -545,6 +562,8 @@ async function runSidebarCommand(name: string, args: unknown): Promise<{ ok: tru
     if (card && a.inSight === true) noteCardInSight(a.id as string);
     return { ok: true, card };
   }
+  // Controls for what's playing (Labs): the top bar asks what plays here, or passes on a press. No read of the stored tabs either.
+  if (name === "sidebar.action" && isPlayerAction(a.action)) return { ok: true, ...(await playerAnswer(a)) };
   // Mini suggests a card by itself (Labs): the sidebar says when the person left a tab, and what they answered.
   if (name === "sidebar.action" && isOfferAction(a.action)) {
     if (typeof a.id !== "string" || !siteCardsOn.value) return { ok: true, offer: null };
@@ -579,6 +598,14 @@ async function runSidebarCommand(name: string, args: unknown): Promise<{ ok: tru
     const tab = tabs.value.tabs.find((t) => t.id === a.id);
     if (!siteCardsOn.value || !tab || !mayHaveCard(tab)) throw new MiniApiError("conflict", "This page can't have a live card.");
     cardEditAsked.value = { tabId: tab.id };
+    return { ok: true };
+  }
+  // Compare pages (Labs): a group's tabs, or the ones picked in the sidebar. They are named by id and checked again here.
+  if (name === "sidebar.action" && a.action === COMPARE_ACTION) {
+    if (!compareOn.value) throw new MiniApiError("conflict", "Turn on Compare pages in Settings > Labs first.");
+    const ids = (Array.isArray(a.ids) ? a.ids : [a.id]).filter((id): id is string => typeof id === "string").slice(0, 200);
+    await openCompare(ids);
+    schedulePublish(0);
     return { ok: true };
   }
   let plan;

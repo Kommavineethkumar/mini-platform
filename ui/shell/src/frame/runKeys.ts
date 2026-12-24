@@ -15,7 +15,7 @@ import { f11IsFullScreen, fullScreen, fullScreenAvailable } from "../state/fullS
 import { launcherOpen } from "../state/launcher";
 import { phase as layoutEditPhase } from "../state/layoutEdit";
 import { activeBindings, recordingChord, shortcutOs, tapKeyRun } from "../state/shortcuts";
-import { LAST_APP, NEXT_APP, PREV_APP, SIDEBAR_GO, WORKSPACE_JUMPS, canonical, dispatchFor, platformKeys, runChordOf, workspaceGoCommand } from "../state/shortcutsModel";
+import { LAST_APP, NEXT_APP, PREV_APP, SIDEBAR_GO, WIDGET_GLANCE, WORKSPACE_JUMPS, canonical, dispatchFor, platformKeys, runChordOf, workspaceGoCommand } from "../state/shortcutsModel";
 import { shellStageMode } from "../state/stageMode";
 import { visibleFrames } from "../state/frames";
 import { postDesktop } from "../state/occlusion";
@@ -61,12 +61,12 @@ export const runKeysOn = computed<RunKey[]>(() => {
 });
 
 /**
- * Moving between the open apps and into the sidebar: to an app frame they always travel as a chord, on their default key too. An app built with an
+ * Moving between the open apps and into the sidebar, and Widgets at a glance: to an app frame they always travel as a chord, on their default key too. An app built with an
  * older SDK knows no name for them, and a chord needs none.
  */
-const CHORD_COMMANDS: readonly string[] = [LAST_APP, NEXT_APP, PREV_APP, SIDEBAR_GO];
+const CHORD_COMMANDS: readonly string[] = [LAST_APP, NEXT_APP, PREV_APP, SIDEBAR_GO, WIDGET_GLANCE];
 
-/** The commands a run key may run: the jumps to workspace 1..9, Make a stack, the open apps and the sidebar (F11 is not a binding). */
+/** The commands a run key may run: the jumps to workspace 1..9, Make a stack, the open apps, the sidebar and Widgets at a glance (F11 is not a binding). */
 const RUN_COMMANDS: ReadonlySet<string> = new Set(["makeStack", ...CHORD_COMMANDS, ...Array.from({ length: WORKSPACE_JUMPS }, (_, i) => workspaceGoCommand(i + 1))]);
 
 /**

@@ -47,6 +47,7 @@ Each app is a Vite project with `manifest.json`, `icon.svg`, `src/`, optional `s
 | App | Id | What it is | Owner area |
 | --- | --- | --- | --- |
 | `agent` | `dev.mini.agent` | Mini's built-in agent | agent-app |
+| `articles` | `dev.mini.articles` | New posts from the sites a person follows, and pages saved to read later, with their pictures ([design](../design/articles.md)) | unassigned |
 | `browser` | `dev.mini.browser` | Tabs in the sidebar, groups, private browsing, reader, find | browser-app |
 | `browser-chromium` | `dev.mini.engine.chromium` | The Chromium engine pack (downloads Chrome for Testing on demand) | browser-app |
 | `dashboard` | `dev.mini.dashboard` | The start page with widgets from apps | unassigned |

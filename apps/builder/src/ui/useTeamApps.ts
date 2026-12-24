@@ -3,6 +3,7 @@
 // one of the team's shared items (CONTRACT § 5), so Mini can show who else has it open and hand it on.
 import { useCallback, useEffect, useState } from "preact/hooks";
 import type { MiniShared } from "@mini/sdk";
+import { TEAM_KEY } from "../core/teamBase";
 import type { TeamAnswer, TeamApp, TeamApps, TeamComment } from "../core/teamApps";
 
 export interface TeamHost {
@@ -17,11 +18,22 @@ export interface TeamHost {
 const readSeen = (v: unknown): Record<string, number> =>
   v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).filter((e): e is [string, number] => typeof e[1] === "number")) : {};
 
-/** What is new for the maker, in one line: comments first, since each may need something done; undefined when nothing is. */
-export function teamNews(comments: readonly TeamComment[], answers: readonly TeamAnswer[], since = 0): string | undefined {
+/** What is new for the maker, in one line: a version to try first, then comments, since each may need something done; undefined when nothing is. */
+export function teamNews(comments: readonly TeamComment[], answers: readonly TeamAnswer[], since = 0, suggested: readonly TeamApp[] = [], usedBy?: string): string | undefined {
+  const versions = suggested.filter((a) => !a.mine && !a.used && a.at > since);
+  if (versions.length) return versions.length === 1 ? `${versions[0].by} suggests a version of this app.` : `Your team suggests ${versions.length} versions of this app.`;
+  if (usedBy) return `${usedBy} used the version you suggested.`;
   const said = newComments(comments, since), latest = answers.filter((a) => !a.mine && a.at > since).at(-1);
   if (said) return said === 1 ? "There is a new comment on this app from your team." : `There are ${said} new comments on this app from your team.`;
   return latest && (latest.good ? `${latest.by} says version ${latest.number} looks good.` : `${latest.by} wants changes in version ${latest.number}.`);
+}
+
+export interface Since { replies: number; version: boolean }
+/** Nothing is new about an app that was never opened: all of it is. `seen` is when it was last opened. */
+export function sinceSeen(app: Pick<TeamApp, "at" | "mine">, comments: readonly TeamComment[], seen: number | undefined): Since {
+  if (app.mine || !seen) return { replies: 0, version: false };
+  const mine = new Set(comments.filter((c) => c.mine).map((c) => c.to ?? c.id));
+  return { replies: comments.filter((c) => !c.mine && c.to && mine.has(c.to) && c.at > seen).length, version: app.at > seen };
 }
 
 /** What teammates said since `since`, that the maker has not dealt with. */
@@ -34,10 +46,16 @@ export interface TeamAppsUi {
   card?: TeamApp;
   comments: TeamComment[];
   answers: TeamAnswer[];
+  /** The versions of it that teammates suggest. */
+  suggested: TeamApp[];
   /** What is new about the open app since the maker last read, in one line. */
   news?: string;
   /** How many comments on one of the person's apps they have not read. */
   fresh: (key: string) => number;
+  /** What happened to a teammate's app since the person last opened it: answers to their comments, and another version. */
+  since: (key: string) => Since;
+  /** The person has not opened this version of a teammate's app on this device. */
+  unopened: (app: TeamApp) => boolean;
   read: (key: string) => void;
 }
 
@@ -68,14 +86,16 @@ export function useTeamApps(host: TeamHost, open: string | undefined, viewing: s
   const key = team && open ? team.keyOf(open) : undefined;
   const card = team && key ? team.list().find((a) => a.key === key) : undefined;
   const comments = team && card ? team.comments(card.key) : [], answers = team && card ? team.answers(card.key) : [];
-  const news = card && teamNews(comments, answers, seen[card.key]);
+  const suggested = team && card ? team.suggested(card.key) : [];
+  const usedNow = card?.used && card.used.at > (seen[card.key] ?? 0) ? (team?.list().find((a) => a.key === card.of?.app)?.by ?? "The maker") : undefined;
+  const news = card && teamNews(comments, answers, seen[card.key], suggested, usedNow);
 
   // Only an app that the team has is named to them.
   const item = viewing ? team?.list().find((a) => a.key === viewing) : card;
   const itemKey = item?.key, title = item?.name;
   useEffect(() => { host.shared?.show(itemKey && title ? { key: itemKey, title } : null); }, [host, itemKey, title]);
   // A key is a teammate's word: the view looks it up in the list, and says so when the app is not there.
-  useEffect(() => host.shared?.onOpen((k) => { if (/^app~[a-z0-9-]{1,60}~[^~]{1,80}$/i.test(k)) view(k); }), [host]);
+  useEffect(() => host.shared?.onOpen((k) => { if (TEAM_KEY.test(k)) view(k); }), [host]);
   // One's own app is opened to be worked on, not to be looked at, wherever it was pressed.
   const mine = Boolean(viewing && item?.mine);
   useEffect(() => {
@@ -86,12 +106,17 @@ export function useTeamApps(host: TeamHost, open: string | undefined, viewing: s
   }, [mine, team, viewing]);
 
   const fresh = useCallback((k: string) => (team ? newComments(team.comments(k), seen[k]) : 0), [team, seen]);
+  const since = useCallback((k: string): Since => {
+    const app = team?.list().find((a) => a.key === k);
+    return team && app ? sinceSeen(app, team.comments(k), seen[k]) : { replies: 0, version: false };
+  }, [team, seen]);
   const read = useCallback((k: string) => {
-    const last = Math.max(0, ...(team ? [...team.comments(k), ...team.answers(k)] : []).map((c) => c.at));
+    const app = team?.list().find((a) => a.key === k);
+    const last = Math.max(app?.at ?? 0, app?.used?.at ?? 0, ...(team ? [...team.comments(k), ...team.answers(k), ...team.suggested(k)] : []).map((c) => c.at));
     if (!last || last <= (seen[k] ?? 0)) return;
     const next = { ...seen, [k]: last };
     setSeen(next);
     void host.teamSeen?.set(next).catch(() => { /* shown as new once more the next time */ });
   }, [host, team, seen]);
-  return { team, ...(card ? { card } : {}), comments, answers, ...(news ? { news } : {}), fresh, read };
+  return { team, ...(card ? { card } : {}), comments, answers, suggested, ...(news ? { news } : {}), fresh, since, unopened: (a) => a.at > (seen[a.key] ?? 0), read };
 }
