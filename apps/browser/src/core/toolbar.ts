@@ -205,6 +205,8 @@ export interface ToolbarInput {
   canCloseUnpinned?: boolean;
   /** At least one tab on a page another tab already shows could close (tabActions.ts `canCloseDuplicateTabs`): the menu offers Close duplicate tabs. */
   canCloseDuplicates?: boolean;
+  /** The person gave Mini a job from the address field at least once, and kept it: the menu has its page. */
+  answers?: boolean;
   /** The shell carries this view's bar (and tab strip): reported back so the shell can tell whether it was heard. */
   hosted: boolean;
   hostedTabs: boolean;
@@ -241,6 +243,8 @@ const MENU_HISTORY: ToolbarMenuEntry = { id: "menu:history", label: "History", i
 const MENU_BOOKMARKS: ToolbarMenuEntry = { id: "menu:bookmarks", label: "Bookmarks", icon: "bookmark" };
 const MENU_READ_LATER: ToolbarMenuEntry = { id: "menu:readLater", label: "Read later", icon: "book" };
 const MENU_WATCHED: ToolbarMenuEntry = { id: WATCHED_ITEM, label: "Watched pages", icon: "eye" };
+/** What the person asked Mini to do from the address field (core/jobs.ts). Only once there is one. */
+const MENU_ANSWERS: ToolbarMenuEntry = { id: "menu:answers", label: "Answers", icon: "agent" };
 /** Only while a page is watched (docs/design/page-updates.md). */
 const MENU_UPDATES: ToolbarMenuEntry = { id: "menu:updates", label: "Page updates", icon: "eye" };
 const MENU_SEP_2: ToolbarMenuEntry = { id: "s2", kind: "sep" };
@@ -255,7 +259,7 @@ const MENU_PACK_CHECKS: ToolbarMenuEntry = { id: PACK_CHECKS_ITEM, label: "Check
 const MENU_WT_ON: ToolbarMenuEntry = { id: "menu:walkthrough", label: "Live walkthrough…", icon: "users" };
 const MENU_WT_OFF: ToolbarMenuEntry = { id: "menu:walkthrough", label: "Live walkthrough…", icon: "users", disabled: true };
 const MENU_OPEN_SYSTEM: ToolbarMenuEntry = { id: "menu:openSystem", label: "Open in system browser", icon: "popout" };
-const MENU_POP_ELEMENT: ToolbarMenuEntry = { id: "menu:popElement", label: "Pop out part of page…", icon: "pip" };
+const MENU_POP_ELEMENT: ToolbarMenuEntry = { id: "menu:popElement", label: "Open part of the page in a window…", icon: "pip" };
 const MENU_USE_PART: ToolbarMenuEntry = { ...MENU_POP_ELEMENT, label: "Use part of this page…" };
 const MENU_COMPARE: ToolbarMenuEntry = { id: "menu:compare", label: "Compare pages…", icon: "columns" };
 const MENU_WATCH_PART: ToolbarMenuEntry = { id: "menu:watchPart", label: "Watch a part of this page…", icon: "eye" };
@@ -453,7 +457,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   if (i.web) m.push({ id: "zoom", kind: "zoom", label: "Zoom", sub: `${Math.round(i.zoom * 100)}%` });
   m.push(MENU_FIND);
   if (i.web && i.openPdf) m.push(MENU_OPEN_PDF);
-  m.push(MENU_SEP_4, MENU_READ_LATER, MENU_COLLECTIONS, ...(i.watchesPages ? [MENU_UPDATES] : []));
+  m.push(MENU_SEP_4, MENU_READ_LATER, MENU_COLLECTIONS, ...(i.answers ? [MENU_ANSWERS] : []), ...(i.watchesPages ? [MENU_UPDATES] : []));
   if (i.watchedPages) m.push(MENU_WATCHED);
   // A blank tab or a built-in page has no address to copy.
   if (i.web && i.watchPage) m.push({ id: WATCH_PAGE_ITEM, label: i.watchPage, icon: "eye" });
