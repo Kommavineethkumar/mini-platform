@@ -1450,11 +1450,14 @@ Cards from your other apps is a Labs feature and is off by default. Turn it on i
 When it is on, a task from Board, a note, an event from Schedule or a file can stand on a board as a card that shows how it is now.
 
 - `Add from your apps…` is in the shapes menu (`Pick a shape`), in the menu a right-click opens on the empty board and in the command menu. It lists your open tasks, recent notes, the events of the next seven days and recent files, each under its app's name, and a search looks in all of them. Up and Down move, `Enter` adds, and several can be added one after another; each is its own step of Undo. An app that is not installed is left out.
+- Drag a note, an open task, a file or folder, a PDF, a table, a chat or another board from Mini's sidebar onto the board and let go on `Add to this board`: its card stands where you let go. The row's menu has the same as `Add to the open board`, which finds a free place. A private row is never offered. A chat, a board, a folder or a session is a card that opens it, without how it is now.
+- Paste a link that Mini copied to a team's task, note or board (`Copy link` in a pane's menu) and it becomes the card. A link from another workspace is pasted as text.
+- `Put on a board` in Notes puts the note itself down as one card, and `Use sticky notes` in the notice takes its points instead. On a board other people can open its points land as sticky notes, as before.
 - A card shows the title, one line (who has a task and when it is due, a note's first words, an event's day and time, a file's folder and size) and its state: a task's column or `Done`, how far off an event is, when a note or a file was edited. It is read again when you come back to the board and once a minute while you look at it.
 - Double-click a card, press `Enter` on it, or press the button under it (`Open in Board`) to open the real thing. This works on a board you can only view. The words on a card belong to its app, so they are not edited on the board and the card is not turned into another shape. It can be moved, resized, coloured, copied and deleted like any shape; deleting a card never touches the thing itself.
 - When the thing was deleted the card's edge is dashed and it says so, for example `No longer in Notes`. When its app cannot be asked it says `Notes can't be read now` and keeps the last title.
 - Only the card's title is kept on the board. How the thing is now stays on your screen: it is not saved, and the Agent is not told. A picture you export shows the cards as you see them.
-- On a board other people can open, only tasks from that board's own Board can be added, and a note, event or file pasted there becomes a plain box with its title.
+- On a board other people can open, only tasks from that board's own Board can be added, and anything else pasted there becomes a plain box with its title.
 - With the switch off, cards already on a board show their title and still open, and no other app is asked anything.
 
 ## Keyboard

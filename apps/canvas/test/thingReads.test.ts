@@ -6,7 +6,7 @@ import { dueInfo } from "../../teamboard/src/core";
 import { formatBytes } from "../../files/src/core";
 import { LIST_MAX } from "../src/boardTasks";
 import { clockRange, eventNow, EVENTS_PRIVATE, findThings, noteNow, offeredKinds, READS, readEvents, readThings, sizeWords, type ReadAt } from "../src/thingReads";
-import { THING_KINDS, thingKey, type KnownThing, type Thing, type ThingState } from "../src/things";
+import { THING_KINDS, thingKey, type KnownThing, type Thing, type ThingKind, type ThingState } from "../src/things";
 
 const NOW = new Date(2026, 11, 24, 12, 0).getTime(), HOUR = 3_600_000;
 const EVERY = new Set([...Object.values(READS), "notes.list.v1", "notes.search.v1", "files.search.v1", "files.widget.recent.v1"]);
@@ -188,7 +188,7 @@ describe("where an app or a place is another", () => {
 });
 
 describe("what can be added", () => {
-  const titles = async (kind: Thing["kind"], query = "", o: Partial<ReadAt> = {}) => (await findThings(kind, query, at(o))).rows.map((f) => f.thing.title);
+  const titles = async (kind: ThingKind, query = "", o: Partial<ReadAt> = {}) => (await findThings(kind, query, at(o))).rows.map((f) => f.thing.title);
   it("lists only the apps that are here, and tasks alone on a shared board", () => {
     expect(offeredKinds(EVERY, false)).toEqual(["task", "note", "event", "file"]);
     expect(offeredKinds(new Set([READS.note]), false)).toEqual(["note"]);

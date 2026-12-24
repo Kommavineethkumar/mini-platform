@@ -22,7 +22,7 @@ import { runRowAction } from "./placeUndo";
 import { canCloseRow, closeRow } from "./closeUndo";
 import { actOnRows, closeRows, compareRows, pickedWith, sharedActs, snoozeRows } from "./pickedActs";
 import { Spark } from "./Spark";
-import { handPages, pageOfRow, takersFor } from "../../state/pageTakers";
+import { carriedBy, handOver, takersFor, takesCarried } from "../../state/pageTakers";
 import { askAgentAbout, askSource, askWords, canOpenBeside, openRowBeside } from "./tabActions";
 import { cancelKeyLift, dropOnRow, endDrag, keyLift, keyLiftBlur, keyLiftUp, keyMove, leave, liftDrop, overRow, pairMenuTabs, pairTabs, restoreRowFocus, sbDrag, sbDragAll, sbDrop, sbKeyLift, startDrag } from "./dnd";
 import { mayHaveLiveCard } from "../../state/siteCard";
@@ -526,9 +526,9 @@ function OneEntryMenu({ m, onClose, onSnooze, snooze }: EntryMenuProps) {
   const hasDanger = canClose || dangerActs.length + runDangerActs.length > 0;
   const takerRows = takers.map((t) => <MenuItem key={t.into} icon={t.icon} onClick={() => {
     // The row as it is now: one that turned private, closed or went elsewhere while the menu was open is not handed over.
-    const now = entries.peek().find((x) => keyOf(x) === keyOf(e)), sent = now && now.url === e.url ? pageOfRow(now) : null;
+    const now = entries.peek().find((x) => keyOf(x) === keyOf(e)), sent = now && now.kind === e.kind && now.url === e.url ? carriedBy(null, [now]) : null;
     onClose();
-    if (sent) void handPages(t.item, [sent], { source: e.ownerInstance });
+    if (sent && takesCarried(t.item.id, sent)) void handOver(t.item, sent, { source: e.ownerInstance });
   }}>{t.words}</MenuItem>);
   return (
     <Popover x={m.x} y={m.y} width={220} onClose={onClose} label={e.title}>

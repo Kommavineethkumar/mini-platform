@@ -343,7 +343,8 @@ handoff: {
   groups: {          // 1 to 8; a group with no items draws nothing
     title: string,   // 80 characters
     items: (string | { text: string, from?: SourceRef })[]   // at most 40 a group and 150 in all, 600 characters each
-  }[]
+  }[],
+  thing?: { kind: "note" | "task", id, title } | { kind: "event", id, day, title } | { kind: "file", path, title }
 }
 ```
 
@@ -353,6 +354,11 @@ these limits, lets a long group go on in the next, puts what is past eight group
 (`boardMarkdown.ts`) takes Markdown apart for Notes and the Agent, and `putOnBoard` asks for the installed apps first, as Creative
 does, and says in words when Canvas is missing or turned off. In these apps the action has the `grid` icon: `note` already names
 Notes there.
+
+`thing` (added 2026-12-24, additive) says that what is sent is one whole thing. With Canvas's `labsThings` on, and on the person's own
+board, it lands as one live card in place of the groups ([canvas-things](canvas-things.md)), and the notice's "Use sticky notes" puts
+the groups there instead. The groups are always sent, so anywhere else, and in an older Canvas, nothing changes; without any,
+`boardHandoff` makes one of the title. Both sides read it with `boardThing`: one that does not read is no thing, never a refusal.
 
 `from` is read with `parseSource`: one that does not read is no source, never a refusal. An item that is neither a string nor
 `{ text }` refuses the whole hand-off, as before. It lands as Creative's does: a heading, a frame per group and a sticky per item, one
@@ -365,7 +371,7 @@ private tabs out before it builds anything.
 | `apps/browser/src/boardSend.ts` `highlightsBoard`, `ui/Highlights.tsx` `toBoard` | the Highlights rail's head: "Put on a board" (this page), "Put these on a board" (what All reading found) | the hand-off above, `from: "browser"`: a group for each page, titled by it; an item for each highlight, its words in quotation marks and the person's thought under them, `from { kind: "page", url, title, quote }` | Canvas | a private page is refused before anything is read; colours, times and where a page was opened from stay | `apps/browser/src/boardSend.test.ts`, `ui/Highlights.test.tsx` |
 | `apps/browser/src/boardSend.ts` `tabGroupBoard`, `sidebar.ts` (`board:group`), `ui/shell/src/state/groupMenu.ts` | a tab group's menu in the sidebar, "Put on a board"; a tab's menu in the Browser's own strip, More, "Put this group on a board"; both from two pages on | one group named as the tab group; an item for each page, its title and site, `from { kind: "page", url, title }` | Canvas | private, agent, snoozed and peeked tabs are never in it (`shareableTabs`) | `boardSend.test.ts`, `sidebar.ungroup.test.ts`, `ui/shell/src/state/groupMenu.test.ts` |
 | `apps/reader/src/study/share.ts` `boardInput`, `useShare.ts` `toBoard` | Study's More (This PDF; the excerpts selected in All PDFs), "Put on a board" | `from: "reader"`: a group for each chapter, or for each PDF when there are several; an item for each excerpt, the person's own words first, `from { kind: "document", path, page, title, quote }` | Canvas; on a shared board the path stays on this device | colours, positions, how cards hang under one another, excerpts not chosen | `study-share.test.ts`, `passages.ui.test.tsx` |
-| `apps/notes/src/sources/board.ts` `noteBoard`, `ui/EditorMenus.tsx` | More, "Put on a board" ("Its points as stickies in Canvas"); not for a note with only a title. "Also on…" (Labs) is another thing: it keeps the whole note the same in two places | `from: "notes"`: a group for each heading; an item for each quote, list item, table row and paragraph; a quote's `from` is its page or PDF, the rest name the note `{ kind: "note", id, title }` (not a note a team shares) | Canvas | source lines, colour marks and a line of tags alone | `apps/notes/test/board.test.ts`, `editorMore.ui.test.tsx` |
+| `apps/notes/src/sources/board.ts` `noteBoard`, `ui/EditorMenus.tsx` | More, "Put on a board" ("Its points as stickies in Canvas"); not for a note with only a title. "Also on…" (Labs) is another thing: it keeps the whole note the same in two places | `from: "notes"`: a group for each heading; an item for each quote, list item, table row and paragraph; a quote's `from` is its page or PDF, the rest name the note `{ kind: "note", id, title }` (not a note a team shares); `thing`, the note itself, under the same rule | Canvas | source lines, colour marks and a line of tags alone | `apps/notes/test/board.test.ts`, `editorMore.ui.test.tsx` |
 | `apps/agent/src/ui/boardFromAnswer.ts` `answerBoard`, `MessageMenu.tsx` | an answer's ⋯ menu, "Put on a board", from three points on | `from: "agent"`: a group for each heading, an item for each point, `from` the page it links to when the run read it, else `{ kind: "chat", id, title }`; then "Sources", an item for each page, PDF or note read (`keptSources`) | Canvas | not offered for a run that used a private tab, ran Incognito or is walled in a Room (`runMayShare`); the question, steps and what was only found or linked stay | `apps/agent/test/answer-sources.test.tsx` |
 | `apps/canvas/src/useShapeSources.tsx`, `App.tsx` (`sourceView`) | the button under a selected shape; command menu, "Open where this came from" | the SDK's `sourceView`: `{ url, quote? }`, `{ path, page?, quote? }`, `{ noteId }` or `{ conversationId }` | the Browser, Reader, Notes or Agent | a shared board's non-page source is never offered (`sourceOf`) | `apps/canvas/test/shapeSource.test.ts`, `shapeSource.ui.test.tsx` |
 | `apps/canvas/src/boardWords.ts` `notesParams`, `App.tsx` `sendWords` | Export, "Save to Notes" (selection, frame or whole board); command menu | `{ capture: { title, text, app: "Canvas", prefer: "page" } }`, `text` Markdown of at most 90,000 characters with a source line under what has one | Notes' `capture` view, saved only when the person presses Save there | who wrote what, comments, votes a session hides, shapes' and the board's ids, a note's or chat's id | `apps/canvas/test/boardWords.test.ts`, `shapeSource.ui.test.tsx` |
@@ -410,10 +416,12 @@ and to show the cards on the open board, only while the board is in sight, and i
 | Notes, `notes.list.v1`, `notes.search.v1`, `notes.get.v1` | the picker; a note's card | its id and title, on your own boards only | the note's text; its first words are shown and not kept | the same |
 | Schedule, `schedule.events.list.v1` | the picker; an event's card | its id, day and title, on your own boards only | events marked private and busy times; who is invited, notes and links | the same |
 | Files, `files.widget.recent.v1`, `files.search.v1`, `files.list.v1` | the picker; a file's card | its path and name, on your own boards only | the file's contents, which are never read; blocked files | the same |
+| shell `state/pageTakers.ts` `handOver` (`pages.take` with `rows`) | a row of the sidebar let go on "Add to this board", or "Add to the open board" in its menu; only while the switch is on | its app, id and title (`thingOfRow`), on your own boards only, but for a task of the shared board's own Board | private and hidden rows, runs, and rows that repeat a link are never offered; a subtitle, an address, a state and a time are never sent | `ui/shell/src/frame/pageDrop.ui.test.ts`, `sdk/js/test/pages.test.ts`, `apps/canvas/test/thingRows.test.ts` |
+| a link to an item (`mini://open?…&item=…`), pasted | the person's paste, of links alone | the item's app and key, or the task | a link of another workspace, which stays text; on a shared board every link but one to its own Board's task | `apps/canvas/test/thingRows.test.ts`, `things.ui.test.tsx` |
 
 | Exit (file) | Entry points | What is sent | To | Left out | Tests |
 |---|---|---|---|---|---|
-| `apps/canvas/src/things.ts` `openThing`, `useThings.tsx` | the button under a selected card, a double-click, Enter, the right-click menu and the command menu | `{ task }`, `{ noteId }`, `{ eventId, day }` or `{ path }`; nothing for a thing that is gone | Board, Notes, Schedule, and Files, Tables or Reader | the title, and anything read | `apps/canvas/test/things.test.ts`, `things.ui.test.tsx` |
+| `apps/canvas/src/things.ts` `openThing`, `useThings.tsx` | the button under a selected card, a double-click, Enter, the right-click menu and the command menu | `{ task }`, `{ noteId }`, `{ eventId, day }` or `{ path }`; for an item what its app reads for its own row (`APP_ROWS`), a shared item's key, or nothing; nothing for a thing that is gone | Board, Notes, Schedule, Files, Tables or Reader, and an item's own app | the title, and anything read | `apps/canvas/test/things.test.ts`, `things.ui.test.tsx` |
 
 ### Run a recipe on this
 
