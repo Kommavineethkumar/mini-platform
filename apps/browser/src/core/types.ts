@@ -176,6 +176,8 @@ export interface Settings {
   translateTo: string;
   /** Labs, Compare pages (core/compare.ts, comparePages.ts): what several open pages state, side by side, every value a way back to its place. Off by default. */
   labsComparePages: boolean;
+  /** Labs, Use what's on a page (core/pageOffers.ts, pageOffers.ts): a page's event, recipe, contact, address or table, handed to the app that keeps it. Off by default. */
+  labsPageOffers: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -215,6 +217,7 @@ export const DEFAULT_SETTINGS: Settings = {
   labsTranslate: false,
   translateTo: "",
   labsComparePages: false,
+  labsPageOffers: false,
 };
 
 export const KV = {
