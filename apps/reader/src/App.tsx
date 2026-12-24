@@ -78,6 +78,7 @@ import { toTask } from "./toTask";
 import { useStudy, useStudyLab } from "./study/useStudy";
 import { StudyPanel } from "./study/StudyPanel";
 import { useAllStudies } from "./study/useAllStudies";
+import { useStudyReading } from "./study/ReadingMarks";
 import { readingExcerpt } from "./study/readingExcerpt";
 import { arrivedFrom } from "./home/home";
 import { FindPdf } from "./home/FindPdf";
@@ -902,6 +903,8 @@ export function App() {
   const recall = useRecall(study, s, { tell: (t) => mini.ui.toast(t), say: (t) => say(t) }, home.moves);
   const recallCovered = recall.round && !recall.round.shown ? recall.current?.id ?? null : null;
   const teamReading = useTeamReading(team?.marks ?? NO_SPOTS, view === "reflow" ? model : null, openCard);
+  // While an excerpt is being recalled the reading view does not give it away.
+  const ownReading = useStudyReading(recall.round ? null : study.scroller, study.study.excerpts, view === "reflow" ? model : null);
   // Gravity, Pins as places (placePane.ts): tell the shell which pinned PDF this pane shows, so going back to it opens here.
   useGravityPlace(places.pinned ? places.rowNow() ?? null : null, gravityLab);
 
@@ -1959,7 +1962,7 @@ export function App() {
       if (reflowModel) return <>
         {s.textFailed && shownNotices.includes("partial") && <div class="notice partial"><span role="status">Reader could prepare only part of the text.</span><Button onClick={() => change({ view: "page" })}>Show the pages</Button></div>}
         {paper.reading}
-        <Reflow model={reflowModel} title={s.title} query={query} fontPx={prefs.fontPx} lineHeight={prefs.lineHeight} incomplete={s.textFailed} lit={labs.lit} terms={termIndex} onTable={labs.on.tables ? labs.tables.showBlock : undefined} notes={marks} team={teamReading} pass={presenting ? null : pass} stop={sitting?.stop} beside={echoes?.reading} />
+        <Reflow model={reflowModel} title={s.title} query={query} fontPx={prefs.fontPx} lineHeight={prefs.lineHeight} incomplete={s.textFailed} lit={labs.lit} terms={termIndex} onTable={labs.on.tables ? labs.tables.showBlock : undefined} notes={marks} team={teamReading} own={ownReading} pass={presenting ? null : pass} stop={sitting?.stop} beside={echoes?.reading} />
         {aloud.inFlow}
       </>;
       if (s.textFailed) return <div class="center"><Icon name="doc" size={22} /><p role="status">Reader couldn't prepare the text for this PDF.</p><Button onClick={() => change({ view: "page" })}>Show the pages</Button></div>;
