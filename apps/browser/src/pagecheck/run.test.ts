@@ -21,8 +21,8 @@ vi.mock("../linkWarn", () => ({ warnedTabs: signal({}) }));
 vi.mock("../profileState", () => ({ heldTabs: signal({}) }));
 vi.mock("../orgPolicy", () => ({ blockFor: () => null }));
 vi.mock("./core/replay", () => ({ runSteps: () => new Promise((ok) => { h.runs.push(ok); }) }));
-const { maskFrom, offers, runAll, runCheck, sameMask, stopRun, takeRepair } = await import("./run");
-const { checkById, checks, runView } = await import("./checks");
+const { loadedPicture, maskFrom, offers, runAll, runCheck, sameMask, stopRun, takeRepair } = await import("./run");
+const { checkById, checks, loadChecks, runView } = await import("./checks");
 const { recording } = await import("./record");
 
 const target = (name: string): Target => ({ role: "button", tag: "button", name, locators: [{ by: "role", role: "button", value: name, of: 1, n: 0 }] });
@@ -81,5 +81,32 @@ describe("what a picture must cover", () => {
     expect(m && sameMask(m, maskFrom(mask))).toBe(true);
     expect(m && sameMask(m, maskFrom({ ...mask, boxes: [{ x: 10, y: 60, w: 80, h: 20 }] }))).toBe(false);
     expect(m && sameMask(m, null)).toBe(false);
+  });
+});
+
+describe("what a run started from another app leans on", () => {
+  it("a picture that never loads ends the wait", async () => {
+    const img = { onload: null, onerror: null, src: "" } as unknown as HTMLImageElement;
+    expect(await loadedPicture(img, "data:image/jpeg;base64,", 5)).toBe(false);
+    const soon = loadedPicture(img, "data:image/jpeg;base64,x", 1_000);
+    img.onload?.(new Event("load"));
+    expect(await soon).toBe(true);
+  });
+  it("a read that a newer one overtook ends with the newer one's checks", async () => {
+    checks.value = [];
+    const waits: (() => void)[] = [], rows = { "a": check("a") };
+    const { mini } = await import("../mini");
+    const kv = mini.kv as unknown as { getPrefix?: (p: string) => Promise<{ key: string; value: unknown }[]> };
+    kv.getPrefix = (p) => new Promise((ok) => waits.push(() => ok(p.includes("run") ? [] : [{ key: `${p}a`, value: rows.a }])));
+    const first = loadChecks(), second = loadChecks();
+    for (const go of waits.slice(0, 2)) go();
+    let ended = false;
+    void first.then(() => { ended = true; });
+    await new Promise((r) => setTimeout(r, 5));
+    expect(ended).toBe(false);
+    for (const go of waits) go();
+    await Promise.all([first, second]);
+    delete kv.getPrefix;
+    expect(checks.peek().map((c) => c.id)).toEqual(["a"]);
   });
 });

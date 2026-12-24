@@ -140,6 +140,15 @@ export const sameMask = (a: Mask, b: Mask | null): boolean => !!b && JSON.string
  * The page as it is, small enough to keep, with every private field and every part from another site covered. When the page can't
  * say where those are, no picture is kept.
  */
+/** The picture read into `img`, or false when it cannot be or takes longer than any picture does. */
+export const loadedPicture = (img: HTMLImageElement, src: string, limitMs = 5_000): Promise<boolean> => new Promise((done) => {
+  const end = (ok: boolean) => { clearTimeout(timer); img.onload = img.onerror = null; done(ok); };
+  const timer = setTimeout(() => end(false), limitMs);
+  img.onload = () => end(true);
+  img.onerror = () => end(false);
+  img.src = src;
+});
+
 async function takePicture(wvId: string, masksOf: () => Promise<unknown>): Promise<Picture | null> {
   const m = maskFrom(await masksOf());
   if (!m) return null;
@@ -148,8 +157,8 @@ async function takePicture(wvId: string, masksOf: () => Promise<unknown>): Promi
   // The page may have scrolled, moved or filled a field while the picture was taken: covers that no longer fit cover nothing.
   if (!src || !sameMask(m, maskFrom(await masksOf()))) return null;
   const img = new Image();
-  img.src = src;
-  await img.decode();
+  // Not `img.decode()`: it never settles while the Browser is out of sight, and a check started from another app would hang on it.
+  if (!(await loadedPicture(img, src))) return null;
   const k = Math.min(1, PICTURE_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
   const cv = document.createElement("canvas");
   cv.width = Math.max(1, Math.round(img.naturalWidth * k)); cv.height = Math.max(1, Math.round(img.naturalHeight * k));

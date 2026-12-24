@@ -37,13 +37,16 @@ async function read(prefix: string): Promise<{ key: string; value: unknown }[]> 
 let reading = 0, flying = 0;
 /** A read under way began before the change just made and would put the old state back: read once more instead. */
 const again = (): void => { if (flying) void loadChecks(); };
-/** Read every check and its results. A read that a newer one overtook, or that ends in another workspace, changes nothing. */
-export async function loadChecks(): Promise<void> {
+/** Read every check and its results. A read that ends in another workspace changes nothing; one that a newer read overtook ends with that one, so whoever waits finds the checks. */
+export const loadChecks = (): Promise<void> => (latest = readChecks());
+let latest: Promise<void> = Promise.resolve();
+async function readChecks(): Promise<void> {
   const mine = ++reading, ws = workspace();
   flying++;
   try {
     const [items, facts] = await Promise.all([read(CHECK_PREFIX), read(RUNS_PREFIX)]);
-    if (mine !== reading || ws !== workspace()) return;
+    if (mine !== reading) return await latest;
+    if (ws !== workspace()) return;
     checks.value = items.map((r) => parseCheck(r.value, r.key.slice(CHECK_PREFIX.length))).filter((c): c is PageCheck => !!c).sort(byAge);
     runs.value = Object.fromEntries(facts.map((r) => [r.key.slice(RUNS_PREFIX.length), parseRuns(r.value)]));
     loaded.value = "ready";
