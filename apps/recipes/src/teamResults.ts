@@ -58,7 +58,7 @@ export function madeBy(run: RunRecord): Made | null {
 
 /** A text with nothing in it that can't be seen. */
 export const cleanText = (v: unknown): string => (typeof v === "string" ? seen(v).trim() : "");
-export const cleanLine = (v: unknown): string => (typeof v === "string" ? [...seen(v.slice(0, RESULT_TITLE_MOST * 4)).replace(/\s+/g, " ").trim()].slice(0, RESULT_TITLE_MOST).join("") : "");
+export const cleanLine = (v: unknown, most = RESULT_TITLE_MOST): string => (typeof v === "string" ? [...seen(v.slice(0, most * 4)).replace(/\s+/g, " ").trim()].slice(0, most).join("") : "");
 
 /** The line that holds what looks like a password or key, with that hidden; null when there is none. */
 export function secretIn(text: string): string | null {

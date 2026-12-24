@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.recipes",
   "name": "Recipes",
-  "version": "1.22.0",
+  "version": "1.23.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Reusable tasks for Notes, Browser, Terminal, Editor and the Board. Run one with a few inputs, or make it a routine that runs on a schedule while Mini is open. In a team workspace, share the ones that work well, add copies of your teammates’, suggest changes to theirs, share what a run made and say who runs what.",
+  "description": "Reusable tasks for Notes, Browser, Terminal, Editor and the Board. Run one with a few inputs, or make it a routine that runs on a schedule while Mini is open. In a team workspace, share the ones that work well, add copies of your teammates’, suggest changes to theirs, share what a run made, say who runs what and ask the team for their part before a run.",
   "icon": "icon.svg",
   "category": "agent",
   "entry": {
@@ -324,6 +324,13 @@
               "type": "integer"
             },
             "description": "Indexes of the steps that ask first which the person said yes to for this run (taken only from the person or Recipes' own view)"
+          },
+          "fromTeam": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Names of the inputs that hold what teammates answered. The agent is told that these are data, and its part runs no looser than Ask."
           }
         },
         "required": [

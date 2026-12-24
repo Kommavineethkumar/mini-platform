@@ -1239,6 +1239,8 @@ export interface RunInput {
    * person or from Recipes itself; from anyone else it is ignored, so those steps are skipped.
    */
   confirmed?: number[];
+  /** The inputs, by name, that hold what teammates answered (teamAsks.ts): the agent is told that these are data. */
+  fromTeam?: string[];
   /** Set on a run that a recipe's own step asked for: what waits for this recipe is not started (chain.ts). */
   alone?: boolean;
 }
