@@ -8,7 +8,7 @@ import { rowsIn, without } from "./runs";
 import type { Work } from "./work";
 
 /** A typed cell as the file will hold it, so it reads now as it will read when the file is opened again. */
-export interface Made { text: string; tally(t: Tally, way: 1 | -1): void; key(how: How): number | null }
+export interface Made { text: string; tally(t: Tally, way: 1 | -1): void; key(how: How): number | null; /** Kept as text by a workbook (FileSheet.asWords). */ words?: boolean }
 
 /** Cells as a file keeps them. Rows count from 0 under the heading. */
 export interface Source {
@@ -22,6 +22,7 @@ export interface Source {
   formula(row: number, col: number): string | null;
   hasFormula(col: number): boolean;
   made(row: number, col: number, text: string, t: Tally): Made;
+  asWords?(row: number, col: number): boolean;
   /** A table that is only being made: its columns stay when there is nothing in them, and say so when they have no name. */
   readonly fresh?: boolean;
 }
@@ -57,10 +58,12 @@ export class OpenSheet implements FileSheet {
   readonly columns: readonly Column[];
   readonly rows: number;
   readonly formulas: boolean;
+  readonly asWords?: (row: number, col: number) => boolean;
   constructor(readonly source: Source, readonly name: string, readonly parts: readonly Part[], readonly habits: Habits, readonly notes: readonly string[], readonly whole: boolean) {
     this.columns = parts.map((p) => p.column);
     this.rows = source.rows;
     this.formulas = parts.some((p) => source.hasFormula(p.col));
+    if (source.asWords) this.asWords = (row, col) => { const p = parts[col]; return !!p && row >= 0 && row < this.rows && !!source.asWords?.(row, p.col); };
   }
   text(row: number, col: number): string { const p = this.parts[col]; return p && row >= 0 && row < this.rows ? this.source.text(row, p.col) : ""; }
   key(row: number, col: number): number | null { const p = this.parts[col]; return p && row >= 0 && row < this.rows ? p.keys.at(row) : null; }
@@ -135,13 +138,15 @@ class TypedSheet implements FileSheet {
   private readonly parts: readonly (Part & { typed?: Map<number, Made> })[];
   /** The row of the file, or the new one, behind each row shown. Null: they are the same. */
   private readonly order: Int32Array | null;
+  readonly asWords?: (row: number, col: number) => boolean;
   constructor(readonly base: OpenSheet, readonly changed: Changed) {
     const typed = new Map<number, Map<number, string>>(), { source } = base;
     this.order = changed.rows ? rowsIn(changed.rows) : null;
     const there = this.order ? new Set<number>() : null;
     if (there && this.order) for (const r of this.order) if (r >= base.rows) there.add(r);
-    const gone = changed.rows ? without(changed.rows, base.rows) : [];
-    const stands = (row: number): boolean => !there || (row >= base.rows ? there.has(row) : !gone.some(([first, count]) => row >= first && row < first + count));
+    const gone = there ? new Uint8Array(base.rows) : null;
+    if (gone && changed.rows) for (const [first, count] of without(changed.rows, base.rows)) gone.fill(1, first, first + count);
+    const stands = (row: number): boolean => !there || (row >= base.rows ? there.has(row) : !gone?.[row]);
     let rows = base.rows;
     for (const [at, text] of changed.cells) {
       const cut = at.indexOf(":"), row = Number(at.slice(0, cut)), col = Number(at.slice(cut + 1));
@@ -173,6 +178,7 @@ class TypedSheet implements FileSheet {
       return { ...part, column: unnamed ? { ...column, unnamed: true } : column, tally, typed: made, keys: sameHow(how, part.keys.how) ? part.keys : new Keys(source, part.col, how) };
     });
     this.columns = this.parts.map((p) => p.column);
+    if (source.asWords) this.asWords = (row, col) => { const p = this.parts[col], r = this.at(row), m = p?.typed?.get(r); return m ? !!m.words : !!p && r >= 0 && r < base.rows && !!source.asWords?.(r, p.col); };
   }
   get name(): string { return this.base.name; }
   get formulas(): boolean { return this.base.formulas; }

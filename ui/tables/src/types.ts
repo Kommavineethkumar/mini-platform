@@ -57,6 +57,8 @@ export interface FileSheet extends Sheet {
   readonly notes: readonly string[];
   /** False when `notes` says that rows or columns were left out: totals then cover only what is open. */
   readonly whole: boolean;
+  /** Whether a workbook keeps this cell as text though it could keep a number there: "1200" that nothing adds up. Left out for a file that keeps everything as text. */
+  asWords?(row: number, col: number): boolean;
 }
 
 export interface TableFile {
