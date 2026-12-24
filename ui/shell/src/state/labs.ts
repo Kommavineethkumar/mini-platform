@@ -1827,7 +1827,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "database",
     name: "Look inside a database file",
-    sentence: "SQLite files open as their tables. Find and sort rows, and press a value to open the row it points to. Press Start, use your program, press Stop: every row it added, changed or removed is listed. It only reads the file, and your program can stay open.",
+    sentence: "SQLite files open as their tables. Find and sort rows, and press a value to open the row it points to. Press Start, use your program, press Stop, and every row it added, changed or removed is listed. It only reads the file, and agents can't use it.",
     where: "Editor, a .db or .sqlite file: the tables, and \"What changed\"",
     switch: { kind: "app", app: EDITOR_APP, key: "labsDatabase" },
   },
