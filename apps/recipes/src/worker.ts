@@ -217,7 +217,7 @@ const PREFIX_LIMIT = 2000;
  * A recipe the person made themselves. One can have the id of a ready-made recipe that Mini only got later ("Daily log"): it stays
  * theirs and shows in its place. Changes saved over a ready-made one always say `builtin`.
  */
-const isOwn = (stored: Recipe | null | undefined): stored is Recipe => !!stored && stored.builtin !== true;
+const isOwn = (stored: Recipe | null | undefined): boolean => !!stored && stored.builtin !== true;
 
 async function allRecipes(ctx: WorkerCtx): Promise<Recipe[]> {
   const [hiddenIds, stored] = await Promise.all([kv.get<string[]>(ctx, KEY.hidden), kv.values<Recipe>(ctx, KEY.recipe)]);
@@ -1300,7 +1300,7 @@ async function findRecipe(ctx: WorkerCtx, id: string): Promise<Recipe | undefine
       kv.get<Recipe>(ctx, KEY.recipe + id),
       kv.get<string[]>(ctx, KEY.hidden),
     ]);
-    if (isOwn(stored)) return stored;
+    if (stored && isOwn(stored)) return stored;
     if (hidden?.includes(id)) return undefined;
     return { ...builtin, ...(stored ?? {}), builtin: true };
   }
