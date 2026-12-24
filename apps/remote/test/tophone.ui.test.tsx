@@ -148,7 +148,7 @@ describe("on the computer, with a phone paired", () => {
     expect(words()).not.toContain("On its way");
     a.w.pairing = paired("read_only");
     await a.w.publish();
-    expect(words()).toContain("A phone that can only read does not report back.");
+    expect(words()).toContain("A phone that can only read does not say when it was seen.");
   });
 
   it("in the bar, takes its place with the same words, and Close gives the bar back", async () => {
@@ -173,14 +173,14 @@ describe("on the computer, with no phone paired", () => {
     expect(button("Pair a phone")?.textContent).toBe("Pair a phone");
     await w.share(FERRY);
     expect(w.held.items).toHaveLength(1);
-    expect(words()).toContain("No phone is paired yet. What you sent is kept here, and goes to your phone once you pair it.");
+    expect(words()).toContain("No phone is paired now. What you sent stays on this computer for up to three days, and goes to the next phone you pair.");
     expect(words()).not.toContain("On its way");
     // The next step has the keyboard.
     if (document.hasFocus()) expect(document.activeElement).toBe(root.querySelector(".tp-pair button"));
     await act(async () => { root.querySelector<HTMLButtonElement>(".tp-pair button")?.click(); });
     await tick(5);
     const modal = root.querySelector(".pairing");
-    expect(modal?.textContent).toContain("“Ferry times” goes to your phone as soon as it is paired.");
+    expect(modal?.textContent).toContain("“Ferry times” is kept here and goes to the phone you pair now.");
     // Nothing to list before there is a code or a phone.
     expect(modal?.querySelector(".devices")).toBeNull();
     w.pairing = paired();
@@ -189,6 +189,47 @@ describe("on the computer, with no phone paired", () => {
     await press("Done");
     expect(root.querySelector(".pairing")).toBeNull();
     expect(root.querySelector(".tp-row.new [role=status]")?.textContent).toBe("On its way. It shows when your phone opens Mini.");
+  });
+});
+
+describe("a phone stays paired for a while only", () => {
+  const HOUR = 3_600_000;
+  const for4h = (agoMs: number): PairingStatus => ({ ...paired(), deviceTtlMinutes: 240, devices: [{ ...phoneRow, pairedAt: Date.now() - agoMs }] });
+
+  it("says until when, and once that has passed that what was not seen waits for the next phone, though the host still lists the old one", async () => {
+    const { w, show } = computer({ pairing: for4h(3 * HOUR) });
+    await show();
+    await w.share(FERRY);
+    expect(words()).toMatch(/Your phone is paired until \S.*\. What it has not shown by then waits here for the next phone you pair\./);
+    await tick(HOUR + 100);
+    expect(words()).toContain("No phone is paired now.");
+    expect(words()).not.toContain("On its way");
+    expect(button("Pair a phone")).toBeDefined();
+    await w.publish();
+    expect(words()).not.toContain("On its way");
+    expect(w.held.items).toHaveLength(1);
+  });
+  it("in the bar, in one line", async () => {
+    const { w, show } = computer({ pairing: for4h(0), slot: "dock" });
+    await show();
+    await w.share(FERRY);
+    expect(words()).toMatch(/On its way\. Open Mini on your phone by \S.* to see it\./);
+    expect(words()).toContain("From Notes");
+    await tick(4 * HOUR + 100);
+    expect(words()).toContain("No phone is paired now. Kept here for the next one you pair.");
+  });
+  it("the pairing dialog counts what waits, and says when the access picked would not show it", async () => {
+    const { w, show } = computer();
+    await show();
+    await w.share(FERRY);
+    await w.share({ text: "- [ ] Socks", title: "Packing list" }, "share.text");
+    await act(async () => { root.querySelector<HTMLButtonElement>(".tp-pair button")?.click(); });
+    await tick(5);
+    const says = () => root.querySelector(".pair-waiting")?.textContent;
+    expect(says()).toBe("“Packing list” and 1 more are kept here and go to the phone you pair now.");
+    const scope = root.querySelector<HTMLSelectElement>('[aria-label="What this phone may do"]');
+    await act(async () => { if (scope) { scope.value = "approvals_only"; scope.dispatchEvent(new Event("change", { bubbles: true })); } });
+    expect(says()).toBe("“Packing list” and 1 more stay here: a phone with this access does not show what you send to it. Choose Full access or Read only for that.");
   });
 });
 
@@ -259,6 +300,9 @@ describe("on the phone", () => {
     await act(async () => { boxes()[0]?.click(); });
     await tick(5);
     expect(boxes().map((b) => b.checked)).toEqual([true, true]);
+    // Every box ticked: Done steps forward, and nobody is left thinking the note on the computer changed.
+    expect(button("Done with “Packing list”")?.classList.contains("on")).toBe(true);
+    expect(words()).toContain("Ticks stay on this phone.");
     expect(sent.map((w) => w.kind)).toEqual(["seen"]);
     await press("Copy");
     expect(writeText).toHaveBeenCalledWith("For Friday\n- [x] Socks\n- [x] Tent\n<img src=x onerror=alert(1)>");

@@ -3,12 +3,14 @@
 // pairing with the thing kept. The words and limits are ../tophone.ts; the shell holds the items (state/toPhoneStore.ts).
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Banner, Button, Icon } from "@mini/kit";
-import type { IntentDelivery, Mini } from "@mini/sdk";
-import type { RemoteCommandResult } from "../protocol";
+import { parseIntentBack, type IntentDelivery, type Mini } from "@mini/sdk";
+import type { RemoteAppDescriptor, RemoteCommandResult } from "../protocol";
 import {
-  newItemId, readBack, readShare, reachOf, siteOf, toPhoneCommand, whereItIs,
-  type Back, type PhoneItem, type PhoneReach, type SendItem, type ToPhoneWire,
+  newItemId, readShare, reachOf, siteOf, toPhoneCommand, whereItIs,
+  type PhoneItem, type PhoneReach, type SendItem, type ToPhoneWire,
 } from "../tophone";
+import { phonesEnd, untilWords } from "../phones";
+import { AppGlyph } from "./bits";
 import type { RemoteCtl } from "./state";
 
 /** With no word from the shell for this long after a send, it is an older Mini that does not know how to hold it. */
@@ -19,7 +21,7 @@ export interface Arrival {
   id: string;
   item: SendItem | null;
   from: string;
-  back: Back | null;
+  back: ReturnType<typeof parseIntentBack>;
   state: "sending" | "sent" | "failed" | "refused";
   reason?: string;
 }
@@ -30,7 +32,11 @@ export interface SentToPhoneApi {
   /** The arrival, once the phone's Done took it away: the phone's name. */
   doneOn: string | null;
   reach: PhoneReach;
+  /** Until when the phones paired now stay paired, in words; undefined when nothing says so. */
+  until?: string;
   nameOf(appId: string): string;
+  /** The app of that name, when it has a mark to show (what is held says the name only). */
+  appNamed(name: string): RemoteAppDescriptor | undefined;
   retry(): void;
   takeBack(id: string): void;
   dismiss(): void;
@@ -67,7 +73,7 @@ export function useSentToPhone(ctl: RemoteCtl, mini?: SentMini): SentToPhoneApi 
       if (i.intent !== "share.url" && i.intent !== "share.text") return;
       const id = newItemId();
       const from = typeof i.from === "string" ? i.from : "";
-      const back = readBack((i.data as { back?: unknown } | null)?.back);
+      const back = parseIntentBack((i.data as { back?: unknown } | null)?.back);
       const read = readShare(i.intent, i.data, from, id);
       if (!read.ok) { clearTimeout(timer.current); setArrival({ id, item: null, from, back, state: "refused", reason: read.reason }); return; }
       setArrival({ id, item: read.item, from, back, state: "sending" });
@@ -92,13 +98,15 @@ export function useSentToPhone(ctl: RemoteCtl, mini?: SentMini): SentToPhoneApi 
   }, [ctl.haptic, ctl.say, send]);
 
   const goBack = arrival?.back && arrival.from && mini?.ui
-    ? () => { const b = arrival.back; if (b) mini.ui?.openView({ app: arrival.from, view: b.view, ...(b.params ? { params: b.params } : {}) }); }
+    ? () => { const b = arrival.back; if (b) mini.ui?.openView({ app: arrival.from, view: b.view, params: b.params }); }
     : undefined;
 
+  const end = phonesEnd(ctl.pairing, true);
   return {
-    arrival, items, reach: reachOf(ctl.pairing),
+    arrival, items, reach: reachOf(ctl.pairing), ...(end === null ? {} : { until: untilWords(end, Date.now()) }),
     doneOn: arrival ? (digest?.done.find((x) => x.id === arrival.id)?.phone ?? null) : null,
     nameOf: (appId) => ctl.snapshot.apps.find((a) => a.id === appId)?.name ?? "",
+    appNamed: (name) => ctl.snapshot.apps.find((a) => a.name === name && (a.iconSvg || a.iconUrl)),
     retry: () => { const a = arrivalRef.current; if (a?.item) { patch(a.id, { state: "sending", reason: undefined }); start(a.item); } },
     takeBack, dismiss: () => setArrival(null), ...(goBack ? { goBack } : {}),
   };
@@ -112,11 +120,15 @@ export function arrivalLine(s: SentToPhoneApi): string {
   if (a.state === "sending") return "Sending…";
   if (s.doneOn) return `Done on ${s.doneOn}.`;
   const x = s.items.find((i) => i.id === a.id);
-  return x ? whereItIs(x, s.reach) : "It is no longer kept for your phone.";
+  return x ? whereItIs(x, s.reach, s.until) : "It is no longer kept for your phone.";
 }
 
 const cutLine = "Only the first part fits, so the rest stays here.";
-const what = (x: { kind: string }) => (x.kind === "link" ? "globe" : "doc");
+/** The mark of the app it came from, else what kind of thing it is. */
+function Mark({ s, app, kind }: { s: SentToPhoneApi; app?: string; kind: string }) {
+  const from = app ? s.appNamed(app) : undefined;
+  return <span class="tp-ic">{from ? <AppGlyph app={from} size={20} via="mini" /> : <Icon name={kind === "link" ? "globe" : "doc"} size={15} />}</span>;
+}
 
 function FromLine({ s, from, name }: { s: SentToPhoneApi; from: string; name?: string }) {
   const app = name || s.nameOf(from);
@@ -158,10 +170,10 @@ export function SentStrip({ s, onPair }: { s: SentToPhoneApi; onPair?: () => voi
   return (
     <section ref={ref} class="tb sub tp-strip" tabIndex={-1} aria-label="Send to my phone" onKeyDown={(e) => { if (e.key === "Escape") s.dismiss(); }}>
       <button type="button" class="tb-btn icon close" aria-label="Close" onClick={s.dismiss}><Icon name="x" size={14} /></button>
-      <span class="tp-ic"><Icon name={a.state === "refused" || a.state === "failed" ? "warn" : "send"} size={15} /></span>
+      <span class="tp-ic"><Icon name={a.state === "refused" || a.state === "failed" ? "warn" : s.doneOn ? "check" : "send"} size={15} /></span>
       <span class="tp-words">
         <strong title={a.item?.title}>{a.item?.title ?? "Not sent"}</strong>
-        <span class="tp-sub" role="status">{arrivalLine(s)}{a.item?.kind === "text" && a.item.cut && a.state === "sent" ? ` ${cutLine}` : ""}</span>
+        <span class="tp-sub"><span role="status">{arrivalLine(s)}{a.item?.kind === "text" && a.item.cut && a.state === "sent" ? ` ${cutLine}` : ""}</span> <FromLine s={s} from={a.from} /></span>
       </span>
       <span class="tp-next">
         {a.state === "sent" && here && <PairStep reach={s.reach} onPair={onPair} size="strip" />}
@@ -190,7 +202,7 @@ export function SentToPhone({ s, onPair }: { s: SentToPhoneApi; onPair?: () => v
       )}
       {s.items.length > 0 && s.reach === "none" && (
         <div class="tp-pair tp-next">
-          <span class="tp-say">No phone is paired yet. What you sent is kept here, and goes to your phone once you pair it.</span>
+          <span class="tp-say">No phone is paired now. What you sent stays on this computer for up to three days, and goes to the next phone you pair.</span>
           <PairStep reach={s.reach} onPair={onPair} />
         </div>
       )}
@@ -200,9 +212,12 @@ export function SentToPhone({ s, onPair }: { s: SentToPhoneApi; onPair?: () => v
           <PairStep reach={s.reach} onPair={onPair} />
         </div>
       )}
+      {s.reach === "yes" && s.until && s.items.some((x) => !x.seen) && (
+        <p>Your phone is paired until {s.until}. What it has not shown by then waits here for the next phone you pair.</p>
+      )}
       <ul class="tp-list">
         {sending?.item && (
-          <li key={sending.id} class="tp-row new"><span class="tp-ic"><Icon name={what(sending.item)} size={15} /></span>
+          <li key={sending.id} class="tp-row new"><Mark s={s} app={s.nameOf(sending.from)} kind={sending.item.kind} />
             <span class="tp-words"><strong>{sending.item.title}</strong><span class="tp-sub" role="status">Sending…</span></span></li>
         )}
         {done?.item && (
@@ -213,11 +228,11 @@ export function SentToPhone({ s, onPair }: { s: SentToPhoneApi; onPair?: () => v
           const mine = a?.id === x.id;
           return (
             <li key={x.id} class={`tp-row${mine ? " new" : ""}`}>
-              <span class="tp-ic"><Icon name={what(x)} size={15} /></span>
+              <Mark s={s} app={x.from} kind={x.kind} />
               <span class="tp-words">
                 <strong title={x.title}>{x.title}</strong>
                 <span class="tp-sub" role={mine ? "status" : undefined}>{s.reach === "none" || s.reach === "cannot" ? (x.seen ? `Seen on ${x.seen.phone}.` : "Kept here.") : whereItIs(x, s.reach)}{x.kind === "text" && x.cut ? ` ${cutLine}` : ""}</span>
-                <span class="tp-meta">{mine && a ? <FromLine s={s} from={a.from} name={x.from} /> : x.from ? <span class="tp-from muted">From {x.from}</span> : null}{x.kind === "link" && siteOf(x.url) !== x.title && <span class="tp-sub">{siteOf(x.url)}</span>}</span>
+                <span class="tp-meta">{mine && a ? <FromLine s={s} from={a.from} name={x.from} /> : x.from ? <span class="tp-from muted">From {x.from}</span> : null}{x.kind === "link" && siteOf(x.url) !== x.title && <span class="tp-sub">{x.from ? "· " : ""}{siteOf(x.url)}</span>}</span>
               </span>
               <button type="button" class="tb-btn sm" aria-label={`Take back “${x.title}”`} onClick={() => s.takeBack(x.id)}>Take it back</button>
             </li>

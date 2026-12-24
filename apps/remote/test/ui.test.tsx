@@ -372,8 +372,8 @@ describe("desktop Touch Bar and Control Deck", () => {
     const modal = await openPairing();
     expect(modal.querySelector("h3")?.textContent).toContain("On the same network");
     expect(modal.textContent).not.toContain("Built-in Relay");
-    await select("Access scope", "selected_apps");
-    await select("Session duration", "30");
+    await select("What this phone may do", "selected_apps");
+    await select("Stays paired for", "30");
     const notes = [...modal.querySelectorAll("fieldset label")].find(label => label.textContent === "Notes")!;
     await click(notes.querySelector("input")!);
     await click(btn("Pair on this network"));

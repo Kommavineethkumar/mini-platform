@@ -5,8 +5,9 @@
 // two things and no more: that it showed an item, and that the person is done with it.
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { Checkbox, Icon, ago } from "@mini/kit";
-import type { RemoteCommandResult } from "../protocol";
+import type { RemoteAppDescriptor, RemoteCommandResult } from "../protocol";
 import { linesOf, phoneWord, siteOf, withTicks, type PhoneItem, type ToPhone, type ToPhoneWire } from "../tophone";
+import { AppGlyph } from "./bits";
 import { copyText } from "./copyText";
 
 /** Done can be undone for this long; only then is the computer told. */
@@ -126,9 +127,10 @@ export function useFromComputer({ sessionId, digest, online, send, phone }: From
   };
 }
 
-export interface FromComputerProps { from: FromComputerApi; say(text: string, kind?: "ok" | "err" | "info"): void; haptic?(): void }
+/** `apps`: the computer's apps, for the mark of the one a card came from (a card carries its name only). */
+export interface FromComputerProps { from: FromComputerApi; apps?: readonly RemoteAppDescriptor[]; say(text: string, kind?: "ok" | "err" | "info"): void; haptic?(): void }
 
-export function FromComputer({ from, say, haptic }: FromComputerProps) {
+export function FromComputer({ from, apps, say, haptic }: FromComputerProps) {
   const { items, undoable, shown } = from;
   const [all, setAll] = useState(false);
   useEffect(() => {
@@ -144,13 +146,13 @@ export function FromComputer({ from, say, haptic }: FromComputerProps) {
         <p class="fc-undo" role="status"><span class="fc-undo-text">Done with “{undoable.title}”.</span>
           <button type="button" class="tb-btn sm" onClick={() => { haptic?.(); from.undo(); }}>Undo</button></p>
       )}
-      {first.map((x) => <Card key={x.id} x={x} from={from} say={say} haptic={haptic} />)}
+      {first.map((x) => <Card key={x.id} x={x} from={from} apps={apps} say={say} haptic={haptic} />)}
       {items.length > first.length && <button type="button" class="tb-btn fc-more" onClick={() => setAll(true)}>Show {items.length - first.length} more</button>}
     </section>
   );
 }
 
-function Card({ x, from, say, haptic }: { x: PhoneItem } & FromComputerProps) {
+function Card({ x, from, apps, say, haptic }: { x: PhoneItem } & FromComputerProps) {
   const [whole, setWhole] = useState(false);
   const ticks = from.ticksOf(x.id);
   const share = typeof globalThis.navigator?.share === "function";
@@ -167,7 +169,10 @@ function Card({ x, from, say, haptic }: { x: PhoneItem } & FromComputerProps) {
       .catch((e: unknown) => { if ((e as { name?: string })?.name !== "AbortError") say("This phone could not share it.", "err"); });
   };
   const site = x.kind === "link" ? siteOf(x.url) : "";
+  const app = x.from ? apps?.find((a) => a.name === x.from && a.iconSvg) : undefined;
   const lines = x.kind === "text" ? linesOf(x.text, ticks) : [];
+  // A list is for ticking, so Copy stands back in it, and Done steps forward once every box is ticked.
+  const boxes = lines.filter((l) => l.box), allTicked = boxes.length > 0 && boxes.every((l) => l.box?.done);
   let count = 0, chars = 0;
   while (count < lines.length && count < LINES_FIRST && chars < CHARS_FIRST) chars += lines[count++]?.text.length ?? 0;
   const long = count < lines.length || chars > CHARS_FIRST * 2;
@@ -175,7 +180,7 @@ function Card({ x, from, say, haptic }: { x: PhoneItem } & FromComputerProps) {
   return (
     <article class="deck-sec fc-card" aria-label={`From your computer: ${x.title}`}>
       <div class="fc-head">
-        <Icon name={x.kind === "link" ? "globe" : "doc"} size={14} />
+        {app ? <AppGlyph app={app} size={16} via="direct" /> : <Icon name={x.kind === "link" ? "globe" : "doc"} size={14} />}
         <span class="fc-from">{x.from ? `From ${x.from} on your computer` : "From your computer"}</span>
         {x.at > 0 && <span class="num">{ago(x.at)}</span>}
       </div>
@@ -191,14 +196,15 @@ function Card({ x, from, say, haptic }: { x: PhoneItem } & FromComputerProps) {
         </div>
       )}
       {long && <button type="button" class="tb-btn sm fc-all" aria-expanded={whole} onClick={() => setWhole(!whole)}>{whole ? "Show less" : "Show all"}</button>}
+      {ticks.length > 0 && <p class="fc-note">Ticks stay on this phone.</p>}
       {x.kind === "text" && x.cut && <p class="fc-note">Only the first part was sent. The rest is on your computer.</p>}
       <div class="fc-acts">
         {x.kind === "link"
           ? <a class="tb-btn on fc-open" href={x.url} target="_blank" rel="noopener noreferrer" onClick={() => haptic?.()}><Icon name="popout" size={14} />Open</a>
-          : <button type="button" class="tb-btn on" onClick={() => void copy()}><Icon name="copy" size={14} />Copy</button>}
+          : <button type="button" class={`tb-btn${boxes.length ? "" : " on"}`} onClick={() => void copy()}><Icon name="copy" size={14} />Copy</button>}
         {x.kind === "link" && <button type="button" class="tb-btn" onClick={() => void copy()}><Icon name="copy" size={14} />Copy</button>}
         {share && <button type="button" class="tb-btn" onClick={shareIt}>Share</button>}
-        <button type="button" class="tb-btn fc-done" aria-label={`Done with “${x.title}”`} onClick={() => { haptic?.(); from.done(x); }}><Icon name="check" size={14} />Done</button>
+        <button type="button" class={`tb-btn fc-done${allTicked ? " on" : ""}`} aria-label={`Done with “${x.title}”`} onClick={() => { haptic?.(); from.done(x); }}><Icon name="check" size={14} />Done</button>
       </div>
     </article>
   );

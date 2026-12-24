@@ -381,6 +381,8 @@ export interface PairingStatus {
   devices: PairedDeviceInfo[];
   /** What the paired phones may do (absent while nothing is shared, and on an older host). */
   scope?: string;
+  /** How long a phone stays paired from when it paired (absent while nothing is shared). */
+  deviceTtlMinutes?: number;
 }
 
 export interface StartPairingRequest {

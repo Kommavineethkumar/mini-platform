@@ -178,7 +178,7 @@ export function RemoteApp({ source, store, mini, slot, settings }: RemoteAppProp
       )}
       {layout !== "mobile" && ctl.conn !== "live" && ctl.conn !== "unpaired" && <ConnBanner conn={ctl.conn} detail={ctl.connError} onRetry={() => void source.refresh()} />}
       {sheetModal}
-      {pairOpen && <PairingModal ctl={ctl} waiting={inMini ? sent.items[0]?.title : undefined} onClose={() => setPairOpen(false)} />}
+      {pairOpen && <PairingModal ctl={ctl} waiting={inMini ? sent.items.map((x) => x.title) : undefined} onClose={() => setPairOpen(false)} />}
       <div class={`notice${ctl.notice ? ` show ${ctl.notice.kind}` : ""}`} role="status" aria-live="polite">{ctl.notice?.text}</div>
     </Root>
   );

@@ -529,17 +529,19 @@ textarea { resize: vertical; min-height: 64px; }
 .tp-say { flex: 1 1 220px; }
 .tp-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
 .tp-row { display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-2); border-radius: var(--c-row-r, var(--r-md)); min-height: 40px; }
-.tp-ic { display: inline-flex; flex: none; color: var(--muted); }
+.tp-ic { display: inline-flex; flex: none; align-items: center; justify-content: center; min-width: 20px; color: var(--muted); }
 .tp-row.new { background: var(--sel); animation: remote-in var(--dur-enter) var(--ease); }
 .tp-words { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .tp-words > strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tp-sub { font-size: var(--fs-sm); color: var(--muted); }
-.tp-meta { display: flex; flex-wrap: wrap; gap: 0 var(--sp-25); font-size: var(--fs-sm); }
+.tp-meta { display: flex; flex-wrap: wrap; gap: 0 var(--sp-1); font-size: var(--fs-sm); }
 .tp-meta:empty { display: none; }
+.tp-strip .tp-from { margin-inline-start: var(--sp-1); }
 button.tp-from { border: 0; background: none; padding: 0; color: var(--accent-text); font-size: var(--fs-sm); text-decoration: underline; text-underline-offset: 2px; }
 button.tp-from:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-xs); }
 .tp-strip { animation: remote-in var(--dur-enter) var(--ease); }
 .tp-strip .tp-words > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.25; }
+@media (max-width: 620px) { .tp-strip .tp-words > .tp-sub { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; } }
 .tp-next { display: inline-flex; align-items: center; gap: var(--sp-15); flex: none; }
 .tp-pair.tp-next { display: flex; flex: initial; }
 .pair-joined { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-25); border-radius: var(--c-row-r, var(--r-lg)); background: var(--ok-wash); color: var(--ok-ink); }
@@ -560,7 +562,7 @@ button.tp-from:focus-visible { outline: 2px solid var(--focus-ring); outline-off
 .fc-off { color: var(--muted); text-decoration: line-through; }
 .fc-all { align-self: flex-start; }
 .fc-note { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
-.fc-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.fc-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin-top: var(--sp-1); }
 .fc-open { text-decoration: none; }
 .fc-acts > .tb-btn.on { flex: 1 1 96px; justify-content: center; }
 .fc-more { align-self: center; }

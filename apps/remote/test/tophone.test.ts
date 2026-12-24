@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   DONE_KEEP_MS, KEEP_MS, MAX_ITEMS, NAME_MAX, TEXT_MAX, TITLE_MAX, URL_MAX,
   checkLink, cleanText, emptyToPhone, heldItem, hold, linesOf, markDone, markSeen, newItemId, nextExpiry, parseToPhone, parseToPhoneWire,
-  phoneWord, reachOf, readBack, readShare, siteOf, takeBack, takeToPhone, toPhoneCommand, toPhoneItem, unexpired, webLink, whereItIs, withTicks,
+  phoneWord, reachOf, readShare, siteOf, takeBack, takeToPhone, toPhoneCommand, toPhoneItem, unexpired, webLink, whereItIs, withTicks,
   type PhoneItem, type SendItem, type ToPhone,
 } from "../src/tophone";
 import { normalizeSnapshot } from "../src/model";
@@ -74,13 +74,6 @@ describe("what an app sent, read as untrusted", () => {
       if (!r.ok) expect(r.reason).toMatch(/not sent|nothing was sent/);
     }
     expect(readShare("share.url", { url: "https://a.example" }, "<script>", "tp_1")).toMatchObject({ item: { app: "" } });
-  });
-  it("reads the way back strictly: a view id and small params", () => {
-    expect(readBack({ view: "main", params: { noteId: "n_1" } })).toEqual({ view: "main", params: { noteId: "n_1" } });
-    expect(readBack({ view: "main" })).toEqual({ view: "main" });
-    for (const bad of [null, "main", { view: "" }, { view: "a/b" }, { view: "main", params: [] }, { view: "main", params: { x: "y".repeat(5000) } }]) expect(readBack(bad)).toBeNull();
-    const loop: Record<string, unknown> = {}; loop.me = loop;
-    expect(readBack({ view: "main", params: loop })).toBeNull();
   });
 });
 
@@ -187,7 +180,8 @@ describe("what the computer says", () => {
   it("in one plain sentence", () => {
     expect(whereItIs({}, "yes")).toBe("On its way. It shows when your phone opens Mini.");
     expect(whereItIs({ seen: { phone: "iPhone", at: 1 } }, "yes")).toBe("Seen on iPhone.");
-    expect(whereItIs({}, "none")).toBe("Kept here until a phone is paired.");
+    expect(whereItIs({}, "yes", "15:57")).toBe("On its way. Open Mini on your phone by 15:57 to see it.");
+    expect(whereItIs({}, "none")).toBe("No phone is paired now. Kept here for the next one you pair.");
     expect(phoneWord("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)")).toBe("iPhone");
     expect(phoneWord("Mozilla/5.0 (Linux; Android 15; Pixel 9) Mobile Safari")).toBe("Android phone");
     expect(phoneWord("")).toBe("your phone");

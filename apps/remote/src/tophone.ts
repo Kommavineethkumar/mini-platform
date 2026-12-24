@@ -144,16 +144,6 @@ export function readShare(intent: string, data: unknown, app: string | undefined
   return { ok: true, item: { ...base, kind: "text", title: title || titleFrom(text) || "Text", text, ...(cut ? { cut: true as const } : {}) } };
 }
 
-export interface Back { view: string; params?: Record<string, unknown> }
-/** The way back into the sending app (`back` of a hand-off): a view id and at most 4 KB of params, or null. */
-export function readBack(raw: unknown): Back | null {
-  if (!isObj(raw) || typeof raw.view !== "string" || !/^[A-Za-z0-9._-]{1,64}$/.test(raw.view)) return null;
-  if (raw.params === undefined) return { view: raw.view };
-  if (!isObj(raw.params)) return null;
-  try { if (JSON.stringify(raw.params).length > 4096) return null; } catch { return null; }
-  return { view: raw.view, params: raw.params };
-}
-
 // ---------------------------------------------------------------- what the shell holds and publishes
 
 export const emptyToPhone = (): ToPhone => ({ v: 1, items: [], done: [] });
@@ -254,7 +244,7 @@ export const toPhoneCommand = (params: ToPhoneWire): Extract<RemoteCommand, { op
 
 // ---------------------------------------------------------------- what the computer says
 
-/** Which phones can show it: `none` paired; `cannot`: paired only for approvals or some apps, which never get it; `quiet`: read only, so it cannot say it was seen. */
+/** Which phones can show it: `none` paired now (none yet, or the time one was paired for is over); `cannot`: paired only for approvals or some apps, which never get it; `quiet`: read only, so it cannot say it was seen. */
 export type PhoneReach = "unknown" | "none" | "cannot" | "quiet" | "yes";
 export function reachOf(p: { devices?: readonly unknown[]; scope?: string } | null): PhoneReach {
   if (!p) return "unknown";
@@ -263,14 +253,14 @@ export function reachOf(p: { devices?: readonly unknown[]; scope?: string } | nu
   return p.scope === "read_only" ? "quiet" : "yes";
 }
 
-/** Where one held item is, in a sentence. */
-export function whereItIs(x: Pick<PhoneItem, "seen">, reach: PhoneReach): string {
+/** Where one held item is, in a sentence. `until`: when the last paired phone loses its access, in words (phones.ts). */
+export function whereItIs(x: Pick<PhoneItem, "seen">, reach: PhoneReach, until?: string): string {
   if (x.seen) return `Seen on ${x.seen.phone}.`;
   switch (reach) {
-    case "none": return "Kept here until a phone is paired.";
+    case "none": return "No phone is paired now. Kept here for the next one you pair.";
     case "cannot": return "Your phone was paired for less than full access, so it does not show this.";
-    case "quiet": return "On its way. It shows when your phone opens Mini. A phone that can only read does not report back.";
-    default: return "On its way. It shows when your phone opens Mini.";
+    case "quiet": return "On its way. A phone that can only read does not say when it was seen.";
+    default: return until ? `On its way. Open Mini on your phone by ${until} to see it.` : "On its way. It shows when your phone opens Mini.";
   }
 }
 
