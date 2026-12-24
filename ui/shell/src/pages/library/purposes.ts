@@ -18,6 +18,7 @@ export const PURPOSES: readonly { value: Purpose; label: string }[] = [
 const OWN: Readonly<Record<string, readonly Purpose[]>> = {
   belongings: ["life"], chores: ["life"], cookbook: ["life"], flashcards: ["life"], habits: ["life"], keepintouch: ["life"], trips: ["life"],
   bills: ["money", "life"], sharedcosts: ["money", "life"], spending: ["money", "life"],
+  articles: ["life"], people: ["life", "work"],
   browser: ["work", "life"], canvas: ["work"], capital: ["work"], checkin: ["work"], creative: ["work"], files: ["work"], focus: ["work", "life"], notes: ["work", "life"],
   portal: ["work"], reader: ["work", "life"], schedule: ["work"], tables: ["work"], teamboard: ["work"], vault: ["work", "life"],
   builder: ["build"], editor: ["build"], moldable: ["build"], terminal: ["build"],

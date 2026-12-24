@@ -1,50 +1,15 @@
 // Finding an app by what it does. A person types what they need ("rent", "words to learn", "birthday"), not an app's name, so the
 // search reads an app's name, its description, everyday words for what it helps with, and the titles of the things it can do. Best
 // match first, and a card whose name does not show the match says why it is there. Pure; nothing typed here is stored or sent.
+import { everydayWords, meantFirst, meets, plainer, queryWords, wordsOf } from "../../state/appWords";
+import { meantWord, variantsOf } from "../../state/words";
 import type { RichEntry } from "./logic";
 
-/** Everyday words for Mini's own apps that their descriptions do not use, by the last part of the id. Another maker's come from `keywords`. */
-const HELPS: Readonly<Record<string, readonly string[]>> = {
-  agent: ["ai assistant", "chatbot", "questions", "help"],
-  belongings: ["inventory", "receipts", "guarantee", "lost things", "insurance", "home"],
-  bills: ["rent", "subscriptions", "electricity", "insurance", "loans", "phone bill", "due dates", "money"],
-  browser: ["internet", "websites", "bookmarks", "google"],
-  builder: ["make an app", "create an app", "no code"],
-  canvas: ["drawing", "whiteboard", "diagrams"],
-  capital: ["time tracking", "planner", "hours", "focus"],
-  checkin: ["standup", "status updates", "team"],
-  chores: ["cleaning", "laundry", "housework", "maintenance", "reminders", "home"],
-  cookbook: ["recipes", "food", "meals", "groceries", "cooking", "dinner"],
-  creative: ["brainstorming", "ideas", "voting", "workshop"],
-  dashboard: ["home screen", "widgets", "overview"],
-  editor: ["programming", "source code", "text files"],
-  files: ["documents", "folders", "photos", "backup"],
-  flashcards: ["words to learn", "vocabulary", "languages", "studying", "exams", "memory", "school"],
-  focus: ["pomodoro", "concentration", "timer", "breaks"],
-  habits: ["exercise", "routines", "streaks", "health", "water", "goals"],
-  keepintouch: ["birthdays", "friends", "family", "contacts", "gifts", "anniversaries"],
-  notes: ["writing", "to-do list", "journal", "diary", "lists"],
-  reader: ["books", "documents", "ebooks", "articles"],
-  recipes: ["automation", "routines", "shortcuts"],
-  remote: ["phone", "mobile", "remote control"],
-  schedule: ["calendar", "appointments", "events", "meetings"],
-  sharedcosts: ["splitting bills", "roommates", "flatmates", "group trips", "debts", "money"],
-  spending: ["budget", "expenses", "money", "groceries", "savings"],
-  sysmon: ["performance", "slow computer", "battery"],
-  tables: ["spreadsheet", "excel", "csv", "figures", "totals"],
-  teamboard: ["to-do list", "projects", "kanban", "tickets"],
-  terminal: ["command line", "shell", "ssh"],
-  trips: ["travel", "flights", "hotels", "holiday", "vacation", "packing list", "itinerary"],
-  vault: ["passwords", "logins", "two-step codes", "security"],
-  voice: ["dictation", "speaking", "microphone", "read aloud"],
-};
+export { queryWords };
 
-/** The everyday words for what an app helps with: its maker's keywords, then Mini's own list. */
-export const helpsWith = (e: Pick<Findable, "packageId" | "id" | "keywords">): string[] =>
-  [...(e.keywords ?? []), ...(HELPS[/^dev\.mini\.([a-z0-9-]+)$/.exec(e.packageId ?? e.id ?? "")?.[1] ?? ""] ?? [])];
+/** The everyday words for what an app helps with (state/appWords.ts). */
+export const helpsWith = (e: Pick<Findable, "packageId" | "id" | "keywords">): string[] => everydayWords(e.packageId ?? e.id, e.keywords);
 
-/** Words that carry nothing to look for; a search made only of these is taken as it is. */
-const SMALL = new Set("a an and app apps are at by can do find for from get how i in is it me my of on or something that the thing things to track what when where which who with".split(" "));
 /** What an app says about the things it can do is written for the agent too: past this many characters a card no longer shows the match. */
 const CARD_CHARS = 110;
 
@@ -55,13 +20,6 @@ export interface Findable {
 export interface Found { rank: number; why?: string }
 
 const lower = (s: string | null | undefined) => s?.toLowerCase() ?? "";
-/** "To-do", "to do" and "todos" are one word here: apart, both halves say nothing. */
-const wordsOf = (s: string) => lower(s).replace(/\bto[- ]?dos?\b/g, "todo").split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-/** The words of a search worth looking for. */
-export const queryWords = (q: string): string[] => { const all = wordsOf(q); const kept = all.filter((w) => !SMALL.has(w)); return kept.length ? kept : all; };
-
-/** A typed word meets a written one when either begins the other, so "birthday" finds "birthdays" and "cooking" finds "cook". */
-const meets = (typed: string, written: string) => written.startsWith(typed) || (written.length >= 4 && typed.startsWith(written) && typed.length - written.length <= 3);
 const holds = (text: string, typed: string) => wordsOf(text).some((w) => meets(typed, w));
 
 const actionTitles = (e: Findable): string[] => {
@@ -77,7 +35,8 @@ function around(text: string, words: readonly string[]): string {
   return `${from > 0 ? "…" : ""}${parts.slice(from, to).join(" ").replace(/[,.;:]$/, "")}${to < parts.length ? "…" : ""}`;
 }
 
-/** How well an app answers a search (0 is best), or undefined when some word of it is nowhere. */
+/** How well an app answers a search (0 is best), or undefined when some word of it is nowhere. Words that are nowhere as typed
+ *  are looked for in plainer ones ("bday", "expense tracker"), just behind an app that has them as typed. */
 export function findIn(e: Findable, query: string): Found | undefined {
   const q = lower(query.trim());
   if (!q) return { rank: 0 };
@@ -86,6 +45,26 @@ export function findIn(e: Findable, query: string): Found | undefined {
   if (name.includes(q)) return { rank: 1 };
   const words = queryWords(q);
   if (!words.length) return undefined;
+  const lead = meantFirst(e.packageId ?? e.id, words);
+  const typed = findWords(e, q, words);
+  if (typed && typed.rank < 3) return lead ? { ...typed, rank: 0 } : typed;
+  const other = plainer(words);
+  const plain = other ? findWords(e, other.join(" "), other) : undefined;
+  const found = plain && (!typed || plain.rank + 0.5 < typed.rank) ? { ...plain, rank: plain.rank + 0.5 } : typed;
+  return found && lead ? { ...found, rank: 0 } : found;
+}
+
+/** What was meant when no app answers a search and a slip explains it ("recipie", "warrenty"), or null. */
+export function meantSearch(entries: readonly Findable[], query: string): string | null {
+  const typed = queryWords(query);
+  if (!typed.length || entries.some((e) => findIn(e, query))) return null;
+  const known = new Map<string, number>();
+  for (const e of entries) for (const text of [e.name, ...helpsWith(e)]) for (const w of wordsOf(text)) for (const x of w.endsWith("s") ? [w, ...variantsOf(w)] : [w]) known.set(x, 1); // one of it too: "recipe"
+  const meant = typed.map((w) => (entries.some((e) => findIn(e, w)) ? w : meantWord(w, known) ?? w)).join(" ");
+  return meant !== typed.join(" ") && entries.some((e) => findIn(e, meant)) ? meant : null;
+}
+
+function findWords(e: Findable, q: string, words: readonly string[]): Found | undefined {
   const says = e.summary || e.description || "";
   const id = lower(e.packageId ?? e.id);
   const helps = helpsWith(e);
@@ -97,8 +76,12 @@ export function findIn(e: Findable, query: string): Found | undefined {
     const shown = all(says.slice(0, CARD_CHARS));
     return { rank: 2, ...(shown ? {} : { why: `“${around(says, words)}”` }) };
   }
-  const help = helps.find(all);
-  if (help) return { rank: 2, why: `Helps with ${help}` };
+  // The words and nothing more ("expenses") before a longer way to say something else ("shared expenses").
+  const help = helps.find((h) => all(h) && queryWords(h).length <= words.length) ?? helps.find(all);
+  if (help) return { rank: queryWords(help).length <= words.length ? 2 : 2.2, why: `Helps with ${help}` };
+  // Each word names something it helps with ("subscription renewal").
+  const each = words.map((w) => helps.find((h) => holds(h, w)));
+  if (each.every((h) => h)) return { rank: 2.4, why: `Helps with ${[...new Set(each)].slice(0, 2).join(" and ")}` };
   const title = titles.find(all);
   if (title) return { rank: 3, why: `Can do: ${title}` };
   if (e.description && e.description !== says && all(e.description)) return { rank: 3, why: `“${around(e.description, words)}”` };
