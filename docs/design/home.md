@@ -37,6 +37,9 @@ for them has a card for it above all of these, and no suggestion waits for that 
   before it starts until it ends, in any app, also while that app is closed: "Creative · Brainstorm · 12 min left" and "Join"
   while it is on, "In 5 min" before. It comes and goes by Mini's own half-minute clock. What is on stands before what is about to
   start, then the one that ends or starts first. A snoozed one is not shown, nor is the one open beside the page.
+* **What is over counts from its end.** In Pick up a row with a time sorts by when it ended ("1 h ago"), however long ago it was made,
+  and one that has not started is left out. The menu bar's list goes by the same rule (`leftOffAt`, `state/rowTime.ts`): one live
+  session at most, first while it is on ("On now · 12 min left").
 * **News is what was not seen here.** With your team keeps a mark for each workspace or project on this computer. A row is seen
   once it was in view for two seconds and the person still moved, typed or pressed after that; the mark is written when the page
   is left (something opens in its pane, the window is hidden or locked, another workspace), so nothing goes while it is being

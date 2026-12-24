@@ -58,7 +58,7 @@ export function useHeldMessage({ edit, ready, send }: { edit: number; ready: boo
 export function HeldMessage({ c, onDrop }: { c: Controller; onDrop: () => void }) {
   return (
     <div class="ag-held" role="status">
-      <Icon name="clock" size={13} />
+      <Icon name="clock" size={14} />
       <span>Waiting for a model. This goes as soon as one is connected.</span>
       <Button size="sm" kind="ghost" onClick={() => connectModel(c)}>Connect a model</Button>
       <Button size="sm" kind="ghost" onClick={onDrop}>Don't send</Button>

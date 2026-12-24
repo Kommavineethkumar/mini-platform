@@ -76,7 +76,7 @@ export function PickedBar({ count, lanes, readonly, sessions = [], voted, left, 
       {!readonly && <Button size="sm" kind="ghost" icon="up" pressed={voted} title={voted ? `Take back your votes from ${cardsText(count)}` : left === null ? `Vote for ${cardsText(count)}` : `Vote for the selected cards. ${votesLeftText(left)}`} onClick={onVote}>{voted ? "Voted" : "Vote"}</Button>}
       <Button size="sm" kind="ghost" icon={copied ? "check" : "copy"} onClick={copy}>{copied ? "Copied" : "Copy"}</Button>
       {/* Someone who can only look has no Move to, whose menu holds this otherwise. */}
-      {readonly && onTake && <Button size="sm" kind="ghost" icon="external" haspopup="dialog" onClick={onTake}>{TAKE_CARDS}</Button>}
+      {readonly && onTake && <Button size="sm" kind="ghost" icon="popout" haspopup="dialog" onClick={onTake}>{TAKE_CARDS}</Button>}
       {!readonly && <Button size="sm" kind="ghost" icon="trash" title={`Delete ${cardsText(count)}`} onClick={onDelete}>Delete</Button>}
       <IconButton icon="x" size={14} label="Clear the selection" onClick={onClear} />
       {menu && (
@@ -86,7 +86,7 @@ export function PickedBar({ count, lanes, readonly, sessions = [], voted, left, 
               {lanes.map((l) => <MenuItem key={l.value} icon={LANE_ICON[l.value] ?? "move"} onClick={pick(() => onMove(l.value))}>{l.label}</MenuItem>)}
               {((sessions.length > 0 && onCopyTo) || onTake) && <MenuSep />}
               {sessions.length > 0 && onCopyTo && <MenuItem icon="copy" onClick={showSessions(true)}><span ref={copyRow}>{COPY_TO}</span></MenuItem>}
-              {onTake && <MenuItem icon="external" onClick={pick(onTake)}>{TAKE_CARDS}</MenuItem>}
+              {onTake && <MenuItem icon="popout" onClick={pick(onTake)}>{TAKE_CARDS}</MenuItem>}
             </> : menu.of === "sessions" ? <>
               <MenuItem icon="left" onClick={showSessions(false)}><span ref={first}>Back</span></MenuItem>
               <MenuSep />

@@ -278,7 +278,7 @@ function StepOutput({ store, outputRef, title, totalChars, onClose, masked }: Ou
       </>}>
       <div class="out-viewer" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0 }}>
         <div class="out-search" role="search" style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)" }}>
-          <Icon name="search" size={13} color="var(--muted)" />
+          <Icon name="search" size={14} color="var(--muted)" />
           <input ref={searchInput} class="inp" type="search" aria-label="Search the full output" placeholder="Search the full output" value={query} disabled={page === null} spellcheck={false} autoComplete="off" style={{ flex: 1, minWidth: 0 }}
             onInput={(e) => updateQuery(e.currentTarget.value)}
             onCompositionStart={() => { queryRevision.current++; composing.current = true; setComposingText(true); setFailedJump(undefined); }}
@@ -291,8 +291,8 @@ function StepOutput({ store, outputRef, title, totalChars, onClose, masked }: Ou
           <span class="muted" role="status" style={{ fontSize: "var(--fs-meta)", flex: "none" }}>{searchStatus}</span>
           {currentFound && currentFound.matches.length > 1 && (
             <>
-              <IconButton icon="up" size={13} label="Previous match" onClick={() => step(-1)} />
-              <IconButton icon="down" size={13} label="Next match" onClick={() => step(1)} />
+              <IconButton icon="up" size={14} label="Previous match" onClick={() => step(-1)} />
+              <IconButton icon="down" size={14} label="Next match" onClick={() => step(1)} />
             </>
           )}
         </div>

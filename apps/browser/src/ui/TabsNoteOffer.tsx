@@ -11,7 +11,7 @@ export function TabsNoteOffer() {
   useEffect(() => { if (offer && !here) tabsNoteOffer.value = null; }, [offer, here]);
   if (!here) return null;
   return (
-    <OfferLine icon="bookmark" onAct={setUpTabsNote} onNotNow={() => { tabsNoteOffer.value = null; }}>
+    <OfferLine icon="note" onAct={setUpTabsNote} onNotNow={() => { tabsNoteOffer.value = null; }}>
       Save your open tabs in a note every week?
     </OfferLine>
   );

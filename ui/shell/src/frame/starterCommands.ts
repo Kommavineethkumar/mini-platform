@@ -62,7 +62,7 @@ export function starterPaletteCommands(): Row[] {
   return [...asks.value.filter((t) => t.who.id !== scope.self?.id).map((t): Row => ({ name: `${ASK}${t.id}`, title: `Ask ${t.who.name} about ${t.topic}`, sub: t.note ?? `Who to ask in ${placeName(scope)}`, keywords: ["ask", "who", "help", ...topicWords(t)], icon: "users", available: () => true })),
     // Each word the team has explained: what it means is read in the row itself.
     ...explained(teamWords.value ?? []).map((w): Row => ({ name: `${WORD}${w.id}`, title: w.word, sub: (w.means ?? "").replace(/\s+/g, " "), keywords: [], icon: "book", available: () => true })),
-    ...(undoable.value ? [{ name: TAKE_OUT, title: "Take out the first items", sub: `What you added to the ${placeWord(scope)} ${placeName(scope)}, except what someone has worked on`, keywords: ["undo", "remove", "starter", "set", "take out"], icon: "history", available: () => !!undoable.value }] : [])];
+    ...(undoable.value ? [{ name: TAKE_OUT, title: "Take out the first items", sub: `What you added to the ${placeWord(scope)} ${placeName(scope)}, except what someone has worked on`, keywords: ["undo", "remove", "starter", "set", "take out"], icon: "undo", available: () => !!undoable.value }] : [])];
 }
 /** Run a `starter.` row. True when it did something. */
 export function runStarterCommand(name: string): boolean {
