@@ -364,6 +364,34 @@ describe("a right-click on the board", () => {
     expect(rows.find((r) => rowLabel(r) === "Hide")?.querySelector(".mi-k")?.textContent).toMatch(/H$/);
   });
 
+  it("finds words on the board from the menu and with Mod+F, goes from one to the next, and Escape goes back to where it was", async () => {
+    const shared = await room("canvas");
+    await shared.batch([{ op: "set", id: "me1:3", value: rect({ x: 5000, y: 4000, text: "Second to last" }) }]);
+    shared.close();
+    await mount();
+    await rightClick(50, 300);
+    await choose("Board", "Find on the board");
+    const field = () => el.querySelector<HTMLInputElement>(".find-field"), count = () => el.querySelector(".find-count")?.textContent;
+    await vi.waitFor(() => expect(document.activeElement).toBe(field()));
+    const press = async (k: string, o: KeyboardEventInit = {}) => { await act(async () => { field()?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...o })); }); };
+    await act(async () => { const f = field(); if (f) { f.value = "second"; f.dispatchEvent(new Event("input", { bubbles: true })); } });
+    await vi.waitFor(() => expect(count()).toBe("1 of 2"));
+    await press("Enter");
+    await vi.waitFor(() => expect(count()).toBe("2 of 2"));
+    await press("Enter");
+    await vi.waitFor(() => expect(count()).toBe("1 of 2"));
+    await press("Enter", { shiftKey: true });
+    await vi.waitFor(() => expect(count()).toBe("2 of 2"));
+    // Mod+F while it is open is the same search, and Escape brings the first view back: a press there picks what stood there.
+    await key("f", { code: "KeyF", ctrlKey: true });
+    expect(field()?.value).toBe("second");
+    await press("Escape");
+    await vi.waitFor(() => expect(field()).toBeNull());
+    expect(document.activeElement).toBe(stage());
+    await vi.waitFor(async () => { await rightClick(250, 50); expect(labels("Selected shapes").length).toBeGreaterThan(0); });
+    await closeMenus();
+  });
+
   it("goes back from the kinds to More… and from there to the first rows, with the focus on the row that was pressed", async () => {
     await mount();
     await rightClick(250, 50);

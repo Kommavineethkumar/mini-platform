@@ -256,7 +256,7 @@ export function useLineUpKey(onKey: () => void, accepts: (target: HTMLElement | 
   }, []);
 }
 
-/** Find on the board (Labs): Mod+F, by its physical key, opens the find bar (or, while it is open, puts the focus back in its field). */
+/** Find on the board: Mod+F, by its physical key, opens the find bar (or, while it is open, puts the focus back in its field). */
 export function useFindKey(onKey: () => void, accepts: (target: HTMLElement | null) => boolean): void {
   const live = useRef({ onKey, accepts });
   live.current = { onKey, accepts };

@@ -148,7 +148,9 @@ export interface BoardViewProps {
   voteNote?: import("preact").ComponentChild;
   /** Whether that vote takes dots now. */
   voting?: boolean;
-  /** Find on the board (Labs): the bar at the top while finding; the board's other top notes sit below it. */
+  /** Opens Find on the board; absent when it is turned off. */
+  openFind?: (() => void) | undefined;
+  /** Find on the board: the bar at the top while finding; the board's other top notes sit below it. */
   findNote?: import("preact").ComponentChild;
   /** Speaker notes (Labs): the panel that writes a slide's notes, docked at the board's bottom right. */
   notesPanel?: import("preact").ComponentChild;
@@ -897,7 +899,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     ...(p.addToTask ? { addToTask: () => p.addToTask?.("selection") } : {}),
     copyLink: () => (focus ? nav.copyLink([focus], "frame") : nav.copyLink(selection, "selection")),
     zoomToSelection: () => nav.goTo(selection), add: (kind) => p.pressMenu?.add(kind, menuUp.at),
-    selectAll: () => setSelection(selectable(store.current)), selectAlike: (by) => setSelection(alike(store.current.doc, selectable(store.current), selection, by)), fit, layouts: () => p.setLayoutPicker(true), apps: () => p.things?.add?.(), commandMenu: nav.openMenu,
+    selectAll: () => setSelection(selectable(store.current)), selectAlike: (by) => setSelection(alike(store.current.doc, selectable(store.current), selection, by)), fit, layouts: () => p.setLayoutPicker(true), apps: () => p.things?.add?.(), commandMenu: nav.openMenu, find: p.openFind,
     // A shape unlocked where it was pressed is picked, as a press on it now does.
     flag: (flag, on) => { const { locked } = menuUp; p.flagLayer?.(locked ? [locked] : selection, flag, on); if (locked) setSelection([locked]); },
   } : null;
@@ -1260,7 +1262,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       {past.overlay}
       {diagram.overlay}
       {p.layoutPicker && !readOnly && <StarterDialog timeline={p.timelines?.starter} onPick={p.startLayout} onClose={() => p.setLayoutPicker(false)} />}
-      {keysHelp.open && <KeyboardHelpSheet groups={shortcutGroups({ tools: TOOLS, readOnly, comment: canAnnotate, vote: voting, dates: anyTimeline(store.current.doc) })} onClose={keysHelp.close} />}
+      {keysHelp.open && <KeyboardHelpSheet groups={shortcutGroups({ tools: TOOLS, find: !!p.openFind, readOnly, comment: canAnnotate, vote: voting, dates: anyTimeline(store.current.doc) })} onClose={keysHelp.close} />}
     </div>
   );
 }

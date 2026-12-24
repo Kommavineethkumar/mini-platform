@@ -70,6 +70,8 @@ export interface ContextActs {
   layouts(): void;
   /** Open the picker of things from other apps. */
   apps?(): void;
+  /** Find words on the board; absent, it is turned off. */
+  find?: (() => void) | undefined;
   commandMenu(): void;
   /** Lock or hide what the menu is for, or undo that (layerFlags.ts). */
   flag(flag: LayerFlag, on: boolean): void;
@@ -180,11 +182,12 @@ export function boardRows(o: { count: number; readOnly: boolean; apps?: boolean 
   const all: ContextRow[] = o.count > 0 ? [{ label: "Select all", keys: "Mod+A", run: a.selectAll }] : [];
   const fit: ContextRow[] = o.count > 0 ? [{ label: "Zoom to fit", icon: "map", keys: "Shift+1", run: a.fit }] : [];
   const menu: ContextRow = { label: "Command menu", icon: "search", keys: "Mod+J", run: a.commandMenu };
-  if (o.readOnly) return { groups: [[...all, ...fit], [menu]], more: [] };
+  const find: ContextRow[] = o.count > 0 && a.find ? [{ label: "Find on the board", keys: "Mod+F", run: a.find }] : [];
+  if (o.readOnly) return { groups: [[...all, ...fit], [...find, menu]], more: [] };
   return { more: [], groups: [
     [{ label: "Add a sticky note", icon: "note", run: () => a.add("sticky") }, { label: "Add text", icon: "edit", run: () => a.add("text") }, ...(o.apps ? [{ label: "Add from your apps…", icon: "plus", run: () => a.apps?.() }] : [])],
     [{ label: "Paste here", keys: "Mod+V", run: a.paste }, ...all],
-    [...fit, { label: "Start from a layout…", icon: "grid", run: a.layouts }, menu],
+    [...fit, { label: "Start from a layout…", icon: "grid", run: a.layouts }, ...find, menu],
   ] };
 }
 

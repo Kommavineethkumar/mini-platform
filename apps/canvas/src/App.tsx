@@ -143,7 +143,7 @@ import { diagramOn } from "./diagramAsk";
 import { useMindMap } from "./mindmap";
 import { boardOnDevice } from "./linkBoard";
 import { encodeLink, linkOfParams, placeOf } from "./links";
-import { useNavigation } from "./navigation";
+import { isTyping, useNavigation } from "./navigation";
 import { boardDid, frameDid, useSharedBoard } from "./sharedBoard";
 import { useBoardHistory, type BoardHistory } from "./useBoardHistory";
 import { WayBar } from "./WayBar";
@@ -490,13 +490,13 @@ export function App() {
   const linedRef = useRef(lined);
   linedRef.current = lined;
   const lineUpAct = useRef({ run: (_way: LineUpWay) => {}, can: (_way: LineUpWay): boolean => false });
-  // Find on the board (Labs, find.ts): what is typed, the match in view, and how often the bar was asked for.
+  // Find on the board (find.ts): what is typed, the match in view, how often the bar was asked for, and what was in view before.
   const [findOn, setFindOn] = useState(() => { try { return findLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   const [listNotesOn, setListNotesOn] = useState(() => { try { return listNotesLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   const [speakerNotesOn, setSpeakerNotesOn] = useState(() => { try { return speakerNotesLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   const findOnRef = useRef(findOn);
   findOnRef.current = findOn;
-  const [finding, setFinding] = useState<{ query: string; at: ShapeId | null; ask: number } | null>(null);
+  const [finding, setFinding] = useState<{ query: string; at: ShapeId | null; ask: number; from: Viewport } | null>(null);
   const findingRef = useRef(finding);
   findingRef.current = finding;
   const findLook = useRef<FindLook | null>(null);
@@ -1748,7 +1748,7 @@ export function App() {
     words: lineUpNoteWords(lined.plan, lined.way), way: lined.way, ways: lineUpWays(lined.plan),
     onWay: (w) => lineUp(w), onBack: () => lineUp("back"), onDismiss: () => setLined(null),
   } : null;
-  // Find on the board (Labs): the matches for what is typed, worked out afresh each render so a teammate's edit counts.
+  // Find on the board: the matches for what is typed, worked out afresh each render so a teammate's edit counts.
   const findHits: FindMatch[] = finding && findOn ? findMatches(store.current, finding.query) : [];
   const findIndex = finding?.at ? findHits.findIndex((m) => m.id === finding.at) : -1;
   const findView = () => {
@@ -1784,9 +1784,10 @@ export function App() {
     setFinding({ ...was, at: m.id });
     findLand(findHits, i, was.query);
   };
-  const findClose = (how: "select" | "keep") => {
-    const at = findingRef.current?.at;
+  const findClose = (how: "back" | "select" | "keep") => {
+    const { at, from } = findingRef.current ?? {};
     setFinding(null);
+    if (how === "back" && from) easeTo(from);
     if (how === "select" && at && store.current.doc.has(at)) setSelection([at]);
     canvasRef.current?.focus();
   };
@@ -1798,10 +1799,10 @@ export function App() {
     canvasRef.current?.focus();
   };
   findAct.current.open = () => {
-    if (!findOnRef.current) return;
-    setFinding((was) => (was ? { ...was, ask: was.ask + 1 } : { query: "", at: null, ask: 0 }));
+    if (!findOnRef.current || nav.presenting || past.open) return;
+    setFinding((was) => (was ? { ...was, ask: was.ask + 1 } : { query: "", at: null, ask: 0, from: vpRef.current }));
   };
-  useFindKey(() => findAct.current.open(), (t) => findOnRef.current && (!t || t === document.body || t === canvasRef.current || !!layersRef.current?.contains(t) || !!t.closest?.(".find-bar")));
+  useFindKey(() => findAct.current.open(), (t) => findOnRef.current && !nav.presenting && !past.open && (!!t?.closest?.(".find-bar") || !isTyping(t) && !t?.closest?.('[role="dialog"], [role="menu"]')));
   // What the board draws while finding: the matches lit, the rest stepped back, easing in and (once closed, or
   // when nothing matches: there is no match to stand out, so the board stays as it is) back out.
   useEffect(() => {
@@ -1814,7 +1815,8 @@ export function App() {
     else return;
     invalidate();
   });
-  useEffect(() => { if (!findOn) setFinding(null); }, [findOn]);
+  // Turned off, or another board opened: what was found was on the board before.
+  useEffect(() => { setFinding(null); }, [findOn, room?.scope.key, room?.name]);
   const findWhere = (() => { const id = findHits[findIndex]?.id, f = id ? matchFrame(store.current, id) : null; return f ? hopName(f) : null; })();
   const findNote = finding && findOn ? (
     <FindBar
@@ -3228,7 +3230,7 @@ export function App() {
       cheer={cheerOn && room && room.scope.kind !== "personal" ? <><CheerBursts peers={rs.peers} vp={vp} handle={burstHandle} /><CheerPicker handle={cheerHandle} canvasRef={canvasRef} send={cheerSend} /></> : null}
       focusNote={focusOn && focused ? <FocusPill name={hopName(focused.id)} people={(() => { const b = store.current.bounds(focused.id); return b && room && room.scope.kind !== "personal" ? peopleIn(rs.peers, b) : []; })()} onDone={finishFocus} /> : null}
       lineUpNote={lineUpNote}
-      findNote={nav.presenting ? null : findNote}
+      findNote={nav.presenting ? null : findNote} openFind={findOn ? () => findAct.current.open() : undefined}
       notesPanel={nav.presenting ? null : speakerNotes.panel}
       lineUp={readOnly ? null : () => lineUp("grid")}
       voting={!!running && !running.shown} voteNote={running ? <VotePill run={running} mine={myDots.length} voted={votedCount(votedBy)} onShow={() => voteAct.current.show()} onEnd={() => voteAct.current.end()} onClear={() => voteAct.current.clear()} /> : null}
