@@ -21,7 +21,7 @@ export const COVERED = "<covered>";
 /** How a command ended: `exit` null means it was stopped, `took` null that the time is not known. */
 export interface Run { exit: number | null; took: number | null; running?: true }
 export interface SharedCommand { v: 1; kind: "command"; by: string; at: number; command: string; output: string; /** Earlier lines that were left out. */ left: number; run: Run | null; note: string }
-export interface SharedReply { v: 1; kind: "reply"; by: string; at: number; /** The share it is under. */ to: string; text: string }
+export interface SharedReply { v: 1; kind: "reply"; by: string; at: number; /** The share it is under (`shareIdOf`). */ to: string; text: string }
 export type Shared = SharedCommand | SharedReply;
 
 // ---- text
@@ -154,7 +154,7 @@ export function readShared(v: unknown): Shared | null {
   const by = plainName(v.by), at = typeof v.at === "number" && v.at > 0 && v.at < 1e14 ? v.at : 0;
   if (v.kind === "reply") {
     const text = typeof v.text === "string" ? plainWords(v.text.slice(0, REPLY_MAX * 4), REPLY_MAX) : "";
-    return text && typeof v.to === "string" && ID.test(v.to) ? { v: 1, kind: "reply", by, at, to: v.to, text } : null;
+    return text && typeof v.to === "string" && SHARE_ID.test(v.to) ? { v: 1, kind: "reply", by, at, to: v.to, text } : null;
   }
   if (v.kind !== "command" || typeof v.command !== "string" || typeof v.output !== "string") return null;
   const command = plainText(v.command).trim();
@@ -170,19 +170,19 @@ export function readShared(v: unknown): Shared | null {
 
 // ---- keys. The last part is who wrote it, so nobody can write under a teammate's name (shareRoom.ts checks it against the server's word).
 
-export const ID = /^[a-z0-9]{8,20}$/;
-export const newId = (): string => crypto.randomUUID().replaceAll("-", "").slice(0, 16);
-export const shareKey = (id: string, me: string) => `s~${id}~${me}`;
-export const replyKey = (to: string, me: string) => `r~${to}~${newId()}~${me}`;
-/** The id of a share's key, or null when the key is something else or names another person than `by`. */
+const SHARE_ID = /^[a-z0-9]{8,20}~[\s\S]{1,200}$/;
+const newId = (): string => crypto.randomUUID().replaceAll("-", "").slice(0, 16);
+export const shareKey = (me: string) => `s~${newId()}~${me}`;
+export const replyKey = (me: string) => `r~${newId()}~${me}`;
+/**
+ * What a share's replies name it by, or null when the key is something else or names another person than `by`. The sharer is part
+ * of it, so a second share made with a copied id does not take the replies of the first.
+ */
 export function shareIdOf(key: string, by: string): string | null {
-  const m = /^s~([a-z0-9]{8,20})~([\s\S]+)$/.exec(key);
+  const m = /^s~([a-z0-9]{8,20}~([\s\S]+))$/.exec(key);
   return m && m[2] === by ? m[1] ?? null : null;
 }
-export const isReplyKey = (key: string, to: string, by: string): boolean => {
-  const m = /^r~([a-z0-9]{8,20})~[a-z0-9]{8,20}~([\s\S]+)$/.exec(key);
-  return !!m && m[1] === to && m[2] === by;
-};
+export const isReplyKey = (key: string, by: string): boolean => /^r~[a-z0-9]{8,20}~([\s\S]+)$/.exec(key)?.[1] === by;
 
 // ---- words
 

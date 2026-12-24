@@ -3,7 +3,7 @@
 // type into one: it holds texts that were finished when they were sent.
 import type { CollabRoomOptions, CollabStatus, MiniCollab } from "@mini/sdk";
 import type { CollabEntry } from "@mini/types";
-import { isReplyKey, newId, plainName, plainText, plainWords, readShared, replyKey, shareIdOf, shareKey, stored, NOTE_MAX, REPLY_MAX, type Shared, type SharedCommand, type SharedReply } from "./commandShare";
+import { isReplyKey, plainName, plainText, plainWords, readShared, replyKey, shareIdOf, shareKey, stored, NOTE_MAX, REPLY_MAX, type Shared, type SharedCommand, type SharedReply } from "./commandShare";
 
 export const SHARES_ROOM = "shared-commands";
 /** The most that one entry of a room may hold. */
@@ -37,6 +37,8 @@ export interface TeamShare extends Pick<SharedCommand, "command" | "output" | "l
 export type Outgoing = Pick<SharedCommand, "command" | "output" | "left" | "run" | "note">;
 
 export interface ShareRoom {
+  /** The workspace or project it belongs to (`CollabScope.key`). */
+  readonly scope: string;
   readonly status: CollabStatus;
   canWrite(): boolean;
   /** Newest first. */
@@ -48,7 +50,8 @@ export interface ShareRoom {
   /** Stop sharing one of mine; the answer puts it back. */
   stop(key: string): Promise<() => Promise<void>>;
   reply(to: string, text: string): Promise<void>;
-  unreply(key: string): Promise<void>;
+  /** Take one of my replies away; the answer puts it back. */
+  unreply(key: string): Promise<() => Promise<void>>;
   onChange(f: () => void): () => void;
   /** Something I sent while away was refused later; `f` gets the words for it. */
   onRefused(f: (message: string) => void): () => void;
@@ -70,6 +73,9 @@ export async function openShareRoom(collab: Pick<MiniCollab, "scope" | "room">):
     return s;
   };
 
+  /** Whose an entry is comes from the workspace (`by`), never from what stands in it. The name in it is only what to call them. */
+  const called = (id: string, name: string) => (id === me ? "You" : /^you$/i.test(name) || !name ? "A teammate" : name);
+
   const list = (most = LIST_MOST): TeamShare[] => {
     const shares: TeamShare[] = [], replies: (SharedReply & { key: string; seq: number; writer: string; waiting: boolean })[] = [];
     for (const e of room.entries()) {
@@ -79,16 +85,25 @@ export async function openShareRoom(collab: Pick<MiniCollab, "scope" | "room">):
       const id = s?.kind === "command" ? shareIdOf(e.id, e.by) : null;
       if (s?.kind !== "command" || !id) continue;
       const mine = e.by === me;
-      shares.push({ key: e.id, id, by: mine ? "You" : s.by || "A teammate", mine, at, got: e.at, seq: e.seq, waiting: !!e.pending, command: s.command, output: s.output, left: s.left, run: s.run, note: s.note, replies: [] });
+      shares.push({ key: e.id, id, by: called(e.by, s.by), mine, at, got: e.at, seq: e.seq, waiting: !!e.pending, command: s.command, output: s.output, left: s.left, run: s.run, note: s.note, replies: [] });
     }
     shares.sort((a, b) => b.at - a.at || b.seq - a.seq);
-    shares.length = Math.min(shares.length, most);
-    const byId = new Map(shares.map((s) => [s.id, s]));
-    for (const r of replies.sort((a, b) => a.at - b.at || a.seq - b.seq)) {
-      const s = byId.get(r.to);
-      if (!s || s.replies.length >= REPLIES_MOST || !isReplyKey(r.key, s.id, r.writer)) continue;
-      s.replies.push({ key: r.key, by: r.writer === me ? "You" : r.by || "A teammate", mine: r.writer === me, at: r.at, text: r.text, waiting: r.waiting });
+    if (most < Number.POSITIVE_INFINITY) {
+      // The same for shares: Terminal keeps no more than these for one person, so anything past them is not from Terminal.
+      const kept = new Map<string, number>();
+      const fair = shares.filter((s) => { const w = s.id.slice(s.id.indexOf("~") + 1), n = (kept.get(w) ?? 0) + 1; kept.set(w, n); return n <= MINE_MOST; });
+      shares.splice(0, shares.length, ...fair.slice(0, most));
     }
+    const byId = new Map(shares.map((s) => [s.id, s]));
+    // Newest first, so that one person who writes more than Terminal lets them keeps nobody else's out of sight.
+    const written = new Map<string, number>();
+    for (const r of replies.sort((a, b) => b.at - a.at || b.seq - a.seq)) {
+      const s = byId.get(r.to), n = written.get(`${r.to} ${r.writer}`) ?? 0;
+      if (!s || s.replies.length >= REPLIES_MOST || n >= MY_REPLIES_MOST || !isReplyKey(r.key, r.writer)) continue;
+      written.set(`${r.to} ${r.writer}`, n + 1);
+      s.replies.push({ key: r.key, by: called(r.writer, r.by), mine: r.writer === me, at: r.at, text: r.text, waiting: r.waiting });
+    }
+    for (const s of shares) s.replies.reverse();
     return shares;
   };
 
@@ -112,7 +127,13 @@ export async function openShareRoom(collab: Pick<MiniCollab, "scope" | "room">):
   };
 
   const does = async <T>(f: () => Promise<T>): Promise<T> => { try { return await f(); } catch (e) { throw said(e); } };
+  const takeAway = (key: string) => does(async () => {
+    const was = room.get(key)?.value;
+    await room.remove(key);
+    return () => does(async () => { if (was) await room.update(key, was); });
+  });
   return {
+    scope: scope.key,
     get status() { return room.status; },
     canWrite: () => room.capabilities.canWrite && room.status !== "closed" && room.status !== "access-removed",
     list: () => list(),
@@ -123,15 +144,11 @@ export async function openShareRoom(collab: Pick<MiniCollab, "scope" | "room">):
       const go = [...makesWay(stored(value)).map((s) => s.key), ...orphans(now)];
       // The old ones go first, so the room has the space when the new one comes.
       if (go.length) await room.batch(go.map((id) => ({ op: "del" as const, id })));
-      return !!(await room.update(shareKey(newId(), me), value)).pending;
+      return !!(await room.update(shareKey(me), value)).pending;
     }),
-    stop: (key) => does(async () => {
-      const was = room.get(key)?.value;
-      await room.remove(key);
-      return () => does(async () => { if (was) await room.update(key, was); });
-    }),
-    reply: (to, text) => does(async () => { await room.update(replyKey(to, me), { v: 1, kind: "reply", by: name, at: Date.now(), to, text: plainWords(text, REPLY_MAX) }); }),
-    unreply: (key) => does(() => room.remove(key)),
+    stop: takeAway,
+    reply: (to, text) => does(async () => { await room.update(replyKey(me), { v: 1, kind: "reply", by: name, at: Date.now(), to, text: plainWords(text, REPLY_MAX) }); }),
+    unreply: takeAway,
     onChange(f) { const off = (["change", "access", "status", "replaced"] as const).map((t) => room.subscribe(t, () => f())); return () => { for (const o of off) o(); }; },
     onRefused: (f) => room.subscribe("unsent", (e) => f(e.message)),
     close: () => room.close(),
