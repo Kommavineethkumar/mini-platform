@@ -122,5 +122,8 @@ describe("the messages", () => {
     for (const item of [undefined, "b1", { key: "", title: "x" }, { key: "b1" }]) expect(read({ type: "shared.show", item })).toBeNull();
     expect(read({ type: "shared.ask", act: "discuss" })).toEqual({ type: "shared.ask", act: "discuss" });
     expect(read({ type: "shared.ask", act: "delete" })).toBeNull();
+    // Whom to hand it to is one person by id and name, or nobody.
+    expect(read({ type: "shared.ask", act: "handOver", to: { id: "usr_b", name: " Ben  Ode ", role: "owner" } })).toEqual({ type: "shared.ask", act: "handOver", to: { id: "usr_b", name: "Ben Ode" } });
+    for (const to of ["usr_b", { id: "usr_b" }, { id: "", name: "Ben" }, { id: "usr_b", name: "\u200b" }]) expect(read({ type: "shared.ask", act: "handOver", to })).toEqual({ type: "shared.ask", act: "handOver" });
   });
 });

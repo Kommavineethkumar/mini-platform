@@ -5,9 +5,10 @@
 import { effect } from "@preact/signals";
 import { onNativePagePress } from "../state/menusCore";
 import { desktopHeld, occlusionReasons, postDesktop } from "../state/occlusion";
-import { focused } from "../state/store";
+import { desktopWindowId } from "../state/popWindows";
+import { focused, windowMode } from "../state/store";
 import { toolbarCall, toolbarStates } from "../state/toolbar";
-import { returnFocus } from "./focusReturn";
+import { focusFrontView, returnFocus } from "./focusReturn";
 
 /** What of the shell's own the keyboard comes back from. The address field and the sidebar over the page see to it themselves. */
 const OURS: ReadonlySet<string> = new Set(["menu", "menu-backdrop", "dialog", "dialog-backdrop", "sheet", "palette"]);
@@ -24,6 +25,13 @@ let button: HTMLElement | null = null;
 
 /** A key pressed in a native page came to the shell. */
 export function pageKeyed(): void { presses++; by = "page"; button = null; }
+
+/** A native page has the keyboard and something of Mini's opens over it: this window's shell takes it, and the view in front in it. */
+export function leavePage(): void {
+  const win = windowMode.kind === "main" ? "main" : desktopWindowId();
+  if (win) postDesktop({ type: "runtime.focus", windowId: win });
+  focusFrontView();
+}
 
 /** One of the band's buttons was pressed: whether by a key, so what it opens gives the keyboard back to that button. */
 export function bandPressed(el: Element | null | undefined): boolean {
@@ -50,7 +58,8 @@ function settled(then: () => void, at = presses, until = Date.now() + WAIT_MS): 
 const SHOWN_MS = 300;
 
 /** The Browser view `view` asks: the page it shows gets the keyboard, or the band's button that opened what closed. */
-export function pageBack(view: string, op: "focus" | "button" | "shown"): void {
+export function pageBack(view: string, op: "focus" | "button" | "shown" | "leave"): void {
+  if (op === "leave") { if (focused.peek()?.id === view && !editable(document.activeElement)) { pageKeyed(); leavePage(); } return; }
   const free = () => {
     const a = document.activeElement;
     if (focused.peek()?.id !== view || editable(a)) return false;
