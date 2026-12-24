@@ -13,6 +13,7 @@ import { StainHint } from "../pages/common/StainHint";
 import { useRowMotion } from "../pages/common/hooks";
 import { agentInbox, denyRequest, dismissFinished, openAgent, requestedInboxTab, wireAgentAttention } from "../state/agentAttention";
 import { connectToTeam, inboxError, inboxHeard, inboxLoading, inboxOpen, inboxTeam, inboxUnread, markInboxRead, openInboxItem, refreshInbox, wireInbox } from "../state/inbox";
+import { wireCatchUp } from "../state/inboxCatchUp";
 import { noteWords } from "../state/itemDiscussions";
 import { contexts, reviewRequestId } from "../state/store";
 import { openAnswer } from "../state/inboxAnswer";
@@ -125,9 +126,9 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
   };
   const triage = (key: string) => { const next = follow(key); void markInboxRead(key); next(); };
   const canReply = (key: string) => { const v = flatten(groups).find((x) => x.item.key === key); return !!v && v.unread && answerable(v.item).reply; };
-  /** Everything under New at once; focus stays in the panel, on the first row. */
+  /** Everything under New at once, and never what waits on the person; focus stays in the panel, on the first row. */
   const readAll = () => {
-    for (const v of flatten(groups)) if (v.unread) void markInboxRead(v.item.key);
+    for (const v of flatten(groups)) if (v.unread && !v.yours) void markInboxRead(v.item.key);
     requestAnimationFrame(() => rowEls()[0]?.focus());
   };
   /** A press anywhere on a row does what its button does; a press on a button in the row, or around what it offers there, is its own. */
@@ -281,7 +282,7 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
 /** The inbox under a theme frame, which has no top bar: it keeps the inbox fed, and when the frame shows no inbox button of
  *  its own, "Open inbox" (palette) opens the panel at the window's top right. */
 export function FrameInbox() {
-  useEffect(() => { wireInbox(); wireAgentAttention(); }, []);
+  useEffect(() => { wireInbox(); wireCatchUp(); wireAgentAttention(); }, []);
   return <><FramePeopleHere />{buttons.value === 0 && inboxOpen.value && <LoneInbox />}</>;
 }
 
@@ -294,6 +295,6 @@ function LoneInbox() {
 
 /** The one mount point in the top bar. */
 export function TopbarInbox() {
-  useEffect(() => { wireInbox(); wireAgentAttention(); wirePeopleHere(); wireJoinMe(); }, []);
+  useEffect(() => { wireInbox(); wireCatchUp(); wireAgentAttention(); wirePeopleHere(); wireJoinMe(); }, []);
   return <span class="tb-inbox-wrap nodrag" data-rest-scope=""><PresenceStack /><InboxButton quiet /></span>;
 }

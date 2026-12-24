@@ -71,6 +71,7 @@ it("shows what was said, and sends a reply that names whoever said it", async ()
 
 it("writing in a row is only writing: letters, arrows and presses in the box do nothing else, and Shift+Enter is a new line", async () => {
   await show(said("n1", "hi", 20), given("n2", 10));
+  row("n1").focus(); // the row given to them leads
   await press(row("n1"), "r");
   const field = must(row("n1").querySelector("textarea"));
   for (const key of ["m", "j", "ArrowDown", "Home"]) await press(field, key);

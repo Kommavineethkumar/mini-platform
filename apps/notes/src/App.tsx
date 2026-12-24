@@ -567,11 +567,13 @@ export function App() {
     });
   };
 
+  // region autosave
   const flush = useCallback(async () => {
     window.clearTimeout(timer.current);
     do { if (!await runSave()) return false; } while (pending.current !== null);
     return true;
   }, [runSave]);
+  // endregion
   /** Typing puts away what changed since the note was read (since/). */
   const sinceTyped = useRef(() => {});
   const onInput = (text: string) => {
@@ -651,7 +653,9 @@ export function App() {
       setNotes(null); setListError(null); setError(null); setTrash(null); setTrashError(null); setViewScope("notes"); setTag(null); setKind(null); setConfirmPurge(null); setCreateLink(null); lastTrashed.current = null;
       selRef.current = { kind: "none" }; setSel({ kind: "none" }); setDraft(""); setQuery(""); setHits(null); setConfirmDelete(null); void load(); void loadTrash();
     });
+    // region visibility
     const offVis = mini.on("visibility", (v) => { if (v) refreshOnReturn(); else { returning.current = null; void flush(); } });
+    // endregion
     // A note made or changed elsewhere (by the Agent, or in another Notes view) joins the list while it is on screen too. The one
     // open here is read by itself: most of its changes are this view's own saves, and then it reads as it does on screen.
     let follow = 0, followOpen = 0;

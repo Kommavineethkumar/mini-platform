@@ -82,6 +82,13 @@ export function AddSection({ title, aside, add, placeholder, onAdd, open = false
   );
 }
 
+/** Enter in a number, date or time box saves, as it does in a text box. */
+export const enterSaves = (save: () => void) => (e: KeyboardEvent): void => {
+  if (e.key !== "Enter" || e.repeat || !(e.target instanceof HTMLInputElement) || !/^(number|date|time)$/.test(e.target.type)) return;
+  e.preventDefault();
+  save();
+};
+
 /**
  * Escape and a press beside a form come by accident, so they ask before what was typed is lost; Cancel is meant. A dialog keeps the
  * first way out it is given, so `leave` looks at how things are when it is called.
