@@ -415,6 +415,8 @@ h1, h2, h3, p { margin: 0; }
 .field input[type="password"] { font-family: var(--mono); letter-spacing: 0.04em; }
 .field textarea { resize: vertical; line-height: 1.45; }
 .field small { display: block; margin-top: var(--sp-1); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-regular); }
+.field select.inp { display: block; width: 100%; margin-top: 5px; font-size: calc(12.5px * var(--text-scale)); font-weight: inherit; }
+.note-start .mini-chips { margin-top: var(--sp-15); }
 .input-action { display: flex; align-items: center; gap: var(--sp-15); }
 .input-action input { flex: 1; min-width: 0; }
 .use-generated {
