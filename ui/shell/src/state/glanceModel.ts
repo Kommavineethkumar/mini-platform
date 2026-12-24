@@ -2,6 +2,7 @@
 // state, see islandActivities.ts) and handed to the surfaces that live outside the main window: the menu bar popover and the notch
 // island. Those surfaces only draw it and say what the person pressed (`GlanceAct`); the main shell checks each press against the
 // model it last published (`glanceAllows`) before doing anything. Pure: no signals, no host calls.
+import * as MINI from "@mini/types/appIds";
 import { glanceOf, type ApprovalRequest, type RequestKind, type Risk } from "@mini/types";
 import { readLength, readWidgetWhen, type WidgetWhen } from "@mini/types/widgetWhen";
 import type { PresentedActivity } from "@mini/sdk/island";
@@ -348,7 +349,7 @@ function unnamed(a: GlanceActivity): GlanceActivity {
 }
 
 /** The Agent's old-style island entry: the menu bar lists its runs themselves (`work`), so this would say the same run twice. */
-const AGENT_ENTRY = "dev.mini.agent/@island";
+const AGENT_ENTRY = `${MINI.agent}/@island`;
 /** What the menu bar lists as at work beside the runs, and how many are really going (a finished one is shown for a moment, not counted). */
 export function menubarActivities(m: GlanceModel): { shown: GlanceActivity[]; going: number } {
   const shown = m.activities.filter((a) => a.key !== AGENT_ENTRY);

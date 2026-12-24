@@ -3,6 +3,7 @@
 //
 // The room is Mini's own `core/people` (state/coreRooms.ts). What comes from it was written by a teammate's computer: every field is
 // checked here, and the app it names must be one of this workspace's before anything but "Online" is said.
+import * as MINI from "@mini/types/appIds";
 import type { Context } from "@mini/types";
 import { parseSharedItem, type SharedItem } from "@mini/types/sharedItem";
 import { PRESENCE_TTL_MS, bare, type PresenceEvent, type Teammate } from "./inboxLogic";
@@ -37,7 +38,7 @@ export interface Live {
 export const ALONE_MAX = 24;
 
 /** Apps that are never named: which passwords, personal hours, money or people somebody looks at is theirs alone. */
-const UNNAMED: ReadonlySet<string> = new Set([CORE, "dev.mini.vault", "dev.mini.capital", "dev.mini.spending", "dev.mini.keepintouch", "dev.mini.sysmon"]);
+const UNNAMED: ReadonlySet<string> = new Set([CORE, MINI.vault, MINI.capital, MINI.spending, MINI.keepintouch, MINI.sysmon]);
 
 /** An app teammates may hear about: one that comes with Mini, or that the team installed. An app the person added for themselves is not. */
 export function mayName(app: { id: string; scope?: { kind: string } } | undefined): boolean {

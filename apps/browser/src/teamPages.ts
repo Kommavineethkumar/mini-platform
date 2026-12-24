@@ -13,6 +13,7 @@ import type { CollabEntry } from "@mini/types";
 import { laterKey } from "./core/readLater";
 import { TEAM_PAGES_MAX, TEAM_PAGES_ROOM, cleanWhy, findTeamPage, isNew, markedReads, teamOffer, teamPageName, teamRows, type Offer, type Person, type Refusal, type TeamEntry, type TeamPage, type TeamReads, type TeamRow } from "./core/teamPages";
 import { teamGroupRows, type TeamGroup, type TeamGroupPage, type TeamGroupRow } from "./core/teamGroups";
+import { teamOldRows, type TeamOld, type TeamOldRow } from "./core/teamOld";
 import { teamPassageRows, type TeamPassage, type TeamPassages } from "./core/teamPassages";
 import { teamSiteRows, type TeamSiteNote, type TeamSiteRow } from "./core/teamSites";
 import { teamTakeRows, type TeamTake, type TeamTakes } from "./core/teamTakes";
@@ -46,6 +47,8 @@ export const teamPicks = signal<TeamPicks>({});
 export const teamSites = signal<readonly TeamSiteRow[]>([]);
 /** The short names the team gave to pages (teamLinks.ts), also from that room. */
 export const teamLinks = signal<readonly TeamLinkRow[]>([]);
+/** The pages teammates say are out of date (teamOld.ts), also from that room. */
+export const teamOld = signal<readonly TeamOldRow[]>([]);
 /** The live walkthroughs teammates have open to everybody (walkthroughCall.ts), also from that room. */
 export const teamWalks = signal<readonly WalkCallRow[]>([]);
 /** The workspace or project whose list it is, by name, and whether the person may only look. */
@@ -62,7 +65,7 @@ const hidden = signal<ReadonlySet<string>>(new Set());
 /** The page being discussed, in the tab it is in. */
 const discussed = signal<{ key: string; tab: string; url: string } | null>(null);
 
-type Held = TeamEntry | TeamGroup | TeamGroupPage | TeamPassage | TeamPicked | TeamChoice | TeamSiteNote | TeamTake | TeamWant | TeamFind | TeamLink | WalkCall;
+type Held = TeamEntry | TeamGroup | TeamGroupPage | TeamPassage | TeamPicked | TeamChoice | TeamSiteNote | TeamTake | TeamWant | TeamFind | TeamLink | TeamOld | WalkCall;
 type Room = CollabRoom<Held, never>;
 const listEntries = (r: Room) => r.entries().filter((e): e is CollabEntry<TeamEntry> => /^[pr]:/.test(e.id));
 let room: Room | null = null;
@@ -106,11 +109,13 @@ function look() {
   if (JSON.stringify(picks) !== JSON.stringify(teamPicks.peek())) teamPicks.value = picks;
   if (JSON.stringify(sites) !== JSON.stringify(teamSites.peek())) teamSites.value = sites;
   if (JSON.stringify(links) !== JSON.stringify(teamLinks.peek())) teamLinks.value = links;
+  const old = teamOldRows(room.entries(), me()?.id);
+  if (JSON.stringify(old) !== JSON.stringify(teamOld.peek())) teamOld.value = old;
   const walks = walkCallRows(room.entries(), me()?.id);
   if (JSON.stringify(walks) !== JSON.stringify(teamWalks.peek())) teamWalks.value = walks;
   const { label, projectId } = room.scope;
-  const place = { name: label.project ?? label.workspace, project: !!projectId, readOnly: room.readOnly }, old = teamPlace.peek();
-  if (place.name !== old.name || place.project !== old.project || place.readOnly !== old.readOnly) teamPlace.value = place;
+  const place = { name: label.project ?? label.workspace, project: !!projectId, readOnly: room.readOnly }, before = teamPlace.peek();
+  if (place.name !== before.name || place.project !== before.project || place.readOnly !== before.readOnly) teamPlace.value = place;
   if (teamPagesStatus.peek() !== "ready") teamPagesStatus.value = "ready";
   if (wanted) { const key = wanted; wanted = null; void openShared(key); }
 }
@@ -126,6 +131,7 @@ function leave() {
   teamPicks.value = {};
   teamSites.value = [];
   teamLinks.value = [];
+  teamOld.value = [];
   teamWalks.value = [];
   for (const ask of asks) ask.value = null;
   discussed.value = null;
@@ -307,7 +313,7 @@ export async function askMini(act: "discuss" | "handOver", still: () => boolean)
 }
 
 /** The page in the tab in front, in one that has it already, or in a new one: the tab, or undefined when it is not in front after all. */
-export async function frontTeamPage(row: TeamRow): Promise<Tab | undefined> {
+export async function frontTeamPage(row: { url: string }): Promise<Tab | undefined> {
   const has = (t: Tab | null | undefined) => theirs(t) && findTeamPage([row], t.url) !== undefined;
   const front = activeTab.peek();
   let id = has(front) ? front?.id : undefined;

@@ -1,6 +1,7 @@
 // The contents of a project (labs.projects; docs/design/projects.md, "Contents"): everything in it on one page, like the contents page
 // of a book. Chapters by kind, a line for each thing, dots, and one plain fact at the end. The dots of a PDF are filled in as far as it
 // was read. The pure part is state/projectContents.ts; a press and a menu do what the sidebar's own rows do.
+import * as MINI from "@mini/types/appIds";
 import "./contents.css";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, Button, Empty, Field, Icon, IconButton, MenuItem, MenuSep, PageHead, Popover } from "@mini/kit";
@@ -208,7 +209,7 @@ function ChapterOf({ c, facts, now, stop, onStop, onOpen, onMenu, onTakeOut }: {
 
 /** Nothing in it yet: a few things to begin with. What they make goes in the project. */
 function Starters({ p }: { p: Project }) {
-  const begin = [NOTES_APP, "dev.mini.browser", AGENT_APP].flatMap((id) => {
+  const begin = [NOTES_APP, MINI.browser, AGENT_APP].flatMap((id) => {
     const app = appById.value.get(id), words = app?.enabled ? sidebarCreateLabel(app.manifest) : null;
     return words ? [{ id, words }] : [];
   });
