@@ -537,7 +537,10 @@ export function jobWorkerTable(cfg: JobWorkerConfig, kit: ReturnType<typeof jobK
           body = typeof init.body === "string" ? init.body : JSON.stringify(init.body);
           if (typeof init.body !== "string" && !Object.keys(headers).some((k) => k.toLowerCase() === "content-type")) headers["Content-Type"] = "application/json";
         }
-        const res = (await ctx.cap("net.fetch", "request", { method: String(init?.method ?? "GET").toUpperCase(), url, headers, ...(body === undefined ? {} : { body }) })) as { status?: unknown; headers?: unknown; body?: unknown } | null;
+        const res = (await ctx.cap("net.fetch", "request", { method: String(init?.method ?? "GET").toUpperCase(), url, headers, ...(body === undefined ? {} : { body }) }).catch((err: unknown) => {
+          // The person reads this on the panel and in Settings, so not the network library's own words.
+          throw /could not reach|timed? ?out|connect/i.test(String(err instanceof Error ? err.message : err)) ? new Error(`Could not reach ${site}. It tries again at its next time.`) : err;
+        })) as { status?: unknown; headers?: unknown; body?: unknown } | null;
         const status = typeof res?.status === "number" ? res.status : 0;
         const text = typeof res?.body === "string" ? res.body : "";
         const got: Record<string, string> = {};

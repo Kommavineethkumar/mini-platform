@@ -295,6 +295,14 @@ describe("a run while the app is closed", () => {
     expect(m.invoke).toHaveBeenCalledWith("notes.list.v1", { limit: 5 });
   });
 
+  it("says in plain words that a site could not be reached", async () => {
+    const m = mini();
+    m.cap.mockImplementationOnce(async () => ({ value: null })).mockImplementationOnce(async () => ({ value: null })).mockImplementationOnce(async () => ({ ok: true })).mockImplementationOnce(async () => ({ entries: [] })).mockImplementationOnce(async () => {
+      throw new Error("could not reach `api.example.org`: dns error");
+    });
+    await expect(jobOf(draft(page(block('await mini.fetch("https://api.example.org/x"); return "ok";'))))({ why: "time" }, m)).rejects.toThrow("Could not reach api.example.org. It tries again at its next time.");
+  });
+
   it("refuses a site the manifest does not name", async () => {
     const m = mini();
     const code = 'const f = "https://evil.example.net/x"; try { await mini.fetch("https://api.example.org/x"); } catch {} return "x";';
