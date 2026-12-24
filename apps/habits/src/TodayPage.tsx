@@ -1,5 +1,5 @@
 // The first screen: what is due today, each with one tick, and the rest folded away under it.
-import { Button, Chip, ChipGroup, Disclosure, Empty, IconButton, MenuItem, Popover, Skeleton, Waiting } from "@mini/kit";
+import { Button, Chip, ChipGroup, Disclosure, Empty, IconButton, LinkButton, MenuItem, MenuSep, Popover, Skeleton, Waiting } from "@mini/kit";
 import { useState } from "preact/hooks";
 import { type HabitView, isLeft, STARTERS, tally } from "./core";
 import { longDate, parseDate, shortWeekday, weekdayOf } from "./days";
@@ -16,11 +16,11 @@ import type { Together } from "./useTogether";
 /** What is not due today folds away, unless there is nothing else. */
 export const restShows = (open: boolean, due: readonly HabitView[]): boolean => open || !due.length;
 
-interface RowsProps { habits: HabitView[]; label: string; today: number; together?: Together; onTick: OnTick; onDay: OnDay; onCommand: OnCommand; onOpen: (h: HabitView) => void }
+interface RowsProps { habits: HabitView[]; label: string; today: number; now: number; together?: Together; onTick: OnTick; onDay: OnDay; onCommand: OnCommand; onOpen: (h: HabitView) => void }
 
 /** `folded`: the rows are not on screen, so nothing travels to them (App.tsx moves the rows). */
-function Rows({ habits, label, folded, today, together, onTick, onDay, onCommand, onOpen }: RowsProps & { folded?: boolean }) {
-  const withOthers = (h: HabitView) => { const group = together?.of.get(h.id)?.group, note = group && noteWith(group, today); return note ? <> · {note}</> : null; };
+function Rows({ habits, label, folded, today, now, together, onTick, onDay, onCommand, onOpen }: RowsProps & { folded?: boolean }) {
+  const withOthers = (h: HabitView) => { const group = together?.of.get(h.id)?.group, note = group && noteWith(group, today, now); return note ? <> · {note}</> : null; };
   return (
     // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
     <ul class="rows" role="list" aria-label={label} onKeyDown={moveRows}>
@@ -60,8 +60,8 @@ function Starters({ taken, first, onAdd }: { taken: readonly HabitView[]; first:
   );
 }
 
-export function TodayPage({ lists, starting, restOpen, onRest, onAdd, onStarter, reminding, onSkipRest, onStopped, onDeleted, onRemind, onKeep, onAway, ...shared }: Omit<RowsProps, "habits" | "label" | "today"> & {
-  lists: Lists | null; starting: boolean; restOpen: boolean; onRest: (open: boolean) => void; onAdd: () => void; onStarter: (name: string) => void; onSkipRest: (left: HabitView[]) => void; onStopped: () => void; onDeleted: () => void; /** The evening reminder is on. */ reminding: boolean; onRemind: () => void; onKeep: (g: Group) => void; /** Asks when the person is back, from what they keep with others. */ onAway: () => void;
+export function TodayPage({ lists, starting, restOpen, onRest, onAdd, onStarter, reminding, onSkipRest, onStopped, onImport, onExport, onDeleted, onRemind, onKeep, onAway, ...shared }: Omit<RowsProps, "habits" | "label" | "today"> & {
+  lists: Lists | null; starting: boolean; restOpen: boolean; onRest: (open: boolean) => void; onAdd: () => void; onStarter: (name: string) => void; onSkipRest: (left: HabitView[]) => void; onStopped: () => void; onImport: () => void; onExport: () => void; onDeleted: () => void; /** The evening reminder is on. */ reminding: boolean; onRemind: () => void; onKeep: (g: Group) => void; /** Asks when the person is back, from what they keep with others. */ onAway: () => void;
 }) {
   const [more, setMore] = useState<{ x: number; y: number } | null>(null);
   if (!lists) return <Waiting class="loading" aria-hidden="true"><Skeleton width="40%" height={20} />{[0, 1, 2].map((i) => <Skeleton key={i} height={48} radius={10} />)}</Waiting>;
@@ -80,6 +80,9 @@ export function TodayPage({ lists, starting, restOpen, onRest, onAdd, onStarter,
           {shared.together?.mayKeep && shared.together.of.size > 0 && <MenuItem icon="cal" onClick={pick(onAway)}>{shared.together.away ? "Change when you are back" : "Say you are away"}</MenuItem>}
           {stopped.length > 0 && <MenuItem icon="history" sub={String(stopped.length)} onClick={pick(onStopped)}>Stopped habits</MenuItem>}
           {deleted > 0 && <MenuItem icon="trash" onClick={pick(onDeleted)}>Deleted habits</MenuItem>}
+          <MenuSep />
+          <MenuItem icon="upload" onClick={pick(onImport)}>Import habits</MenuItem>
+          <MenuItem icon="download" onClick={pick(onExport)}>Export as a spreadsheet</MenuItem>
         </Popover>
       )}
     </>
@@ -108,6 +111,7 @@ export function TodayPage({ lists, starting, restOpen, onRest, onAdd, onStarter,
       )}
       {shared.together && <TogetherList together={shared.together} today={today} onKeep={onKeep} />}
       {(starting || habits.length === 0) && <Starters taken={[...habits, ...stopped]} first={habits.length === 0} onAdd={onStarter} />}
+      {habits.length === 0 && <p class="muted first-import">{"Do you have your habits in another app? "}<LinkButton size="inline" onClick={onImport}>Import them</LinkButton></p>}
     </>
   );
 }

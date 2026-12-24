@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.trips",
   "name": "Trips",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -3524,6 +3524,349 @@
         "kind": "text",
         "template": "Tells you that a trip is near and what is left to do"
       }
+    },
+    {
+      "id": "trips.export.v1",
+      "title": "Export a trip",
+      "description": "Returns one trip as a file: ics for a calendar, with everything that has a day, which trips.import.v1 reads back; or md, a text with the plan, ideas, bookings and packing list. Booking codes, phone numbers and the notes of bookings are left out unless “bookings” is true: ask for them only when the person asks for such a detail. Saves nothing by itself.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "trip": {
+            "type": "string",
+            "description": "The trip's id or name, or enough words of the name to fit only one. Left out: the trip that is on, else the next one"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "ics",
+              "md"
+            ],
+            "description": "ics without it"
+          },
+          "bookings": {
+            "type": "boolean",
+            "description": "True to include booking codes, phone numbers and booking notes"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The trip's name"
+          },
+          "text": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer",
+            "description": "Plan items and bookings in the file"
+          },
+          "ideas": {
+            "type": "integer",
+            "description": "Things without a day, which a calendar file cannot hold"
+          }
+        },
+        "required": [
+          "name",
+          "text",
+          "count",
+          "ideas"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "trips.import.preview.v1",
+      "title": "Check a calendar file before importing",
+      "description": "Says what importing a calendar file (.ics) from an airline, a hotel, a travel planner or a calendar would add to a trip, what is already there and what is left out and why. Changes nothing.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "The content of the .ics file. Several files can stand one after the other.",
+            "maxLength": 1000000
+          },
+          "target": {
+            "type": "string",
+            "description": "Where it goes: a trip's id, “new”, or “new:0” for the first trip the file names. Left out: the trip whose days hold most of it, else a new one.",
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "adds": {
+            "type": "integer"
+          },
+          "message": {
+            "type": "string"
+          },
+          "sample": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "description": "The first of what would be added"
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What is already here and what does not come along"
+          },
+          "leftOut": {
+            "type": "integer"
+          },
+          "leftReasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "leftRows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "line": {
+                  "type": "integer"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "text",
+                "reason"
+              ]
+            }
+          },
+          "targets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "value",
+                "label"
+              ]
+            },
+            "description": "The trips it can go to"
+          },
+          "target": {
+            "type": "string",
+            "description": "The one it was checked for"
+          }
+        },
+        "required": [
+          "adds",
+          "message",
+          "sample",
+          "notes",
+          "leftOut",
+          "leftReasons",
+          "leftRows",
+          "targets",
+          "target"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "trips.import.v1",
+      "title": "Import a calendar file",
+      "description": "Adds the events of a calendar file (.ics) to a trip as bookings and plan items, or makes a new trip from them. Events that are already there are not added again. Check it first with trips.import.preview.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "The content of the .ics file. Several files can stand one after the other.",
+            "maxLength": 1000000
+          },
+          "target": {
+            "type": "string",
+            "description": "Where it goes: a trip's id, “new”, or “new:0” for the first trip the file names. Left out: the trip whose days hold most of it, else a new one.",
+            "maxLength": 80
+          },
+          "name": {
+            "type": "string",
+            "description": "The file's name, to show the person.",
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "added": {
+            "type": "integer"
+          },
+          "trip": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Trips's own actions and its input, with what it does. Mini's bar offers it on the person's press."
+          }
+        },
+        "required": [
+          "id",
+          "added",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Adds the events in {name} that are not there yet; Undo takes them back"
+      }
+    },
+    {
+      "id": "trips.import.undo.v1",
+      "title": "Take back an import",
+      "description": "Removes what one import added, and the trip it made. What the person changed since then stays.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The import's id, from trips.import.v1 or trips.import.last.v1."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "removed": {
+            "type": "integer"
+          },
+          "deletedTrip": {
+            "type": "string",
+            "description": "The id of a trip that went away with it"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "removed",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Removes what that import added, except what was changed since"
+      }
+    },
+    {
+      "id": "trips.import.last.v1",
+      "title": "See the last import",
+      "description": "The last file that was imported and can still be taken back, or null.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "last": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "trip": {
+                "type": "string"
+              },
+              "what": {
+                "type": "string"
+              },
+              "at": {
+                "type": "integer"
+              }
+            }
+          }
+        },
+        "required": [
+          "last"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     },
     {
       "id": "trips.widget.next.v1",
