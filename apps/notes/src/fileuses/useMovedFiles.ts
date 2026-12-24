@@ -3,12 +3,12 @@
 // nowhere else, and the next save would write the old path back. So the view makes the same moves in its own text, wherever
 // the person is in it, and saves it only when it holds more than what is stored. Nothing typed is ever replaced.
 //
-// It listens for one key (`MOVES_KEY`), which is written only when Files says that something moved: with Files' switch off,
+// App passes it the keys that changed; it acts on one (`MOVES_KEY`), which is written only when Files says that something moved: with Files' switch off,
 // nothing here runs.
 import { useEffect, useRef } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { api } from "../api";
-import { APP_ID, type NoteView } from "../core";
+import type { NoteView } from "../core";
 import { swapText } from "../placeView";
 import type { NotesRefs } from "../ui/types";
 import { followMoves } from "./refs";
@@ -26,7 +26,7 @@ export function useMovedFiles(
     /** The editor shows what is stored, as after a save. */
     saved: (id: string, text: string) => void;
   },
-): void {
+): (key: string) => void {
   const { selRef, draftRef, taRef, workspace, store, readOnlyRef, pending, saving, timer } = refs;
   const hooks = useRef({ composing, setDraft, upsert, runSave, saved });
   hooks.current = { composing, setDraft, upsert, runSave, saved };
@@ -63,11 +63,7 @@ export function useMovedFiles(
     }
   };
 
-  useEffect(() => {
-    const off = mini.on("storage.changed", (e) => {
-      if (e.key !== MOVES_KEY || (e.appId !== undefined && e.appId !== APP_ID) || (e.workspace !== undefined && e.workspace !== workspace.current)) return;
-      void check.current();
-    });
-    return () => { off(); window.clearTimeout(later.current); };
-  }, []);
+  useEffect(() => () => window.clearTimeout(later.current), []);
+  // For App's one listener to `storage.changed`, which passes on every key of its own app and workspace.
+  return useRef((key: string) => { if (key === MOVES_KEY) void check.current(); }).current;
 }

@@ -217,6 +217,8 @@ export function App() {
   const draftRef = useRef(draft); draftRef.current = draft;
   /** "Undo" on the toast after a page was added (sources/usePageDrop.ts); false when there is none to take back. */
   const pageDropRef = useRef<ReturnType<typeof usePageDrop>>({ undo: () => false, forget: () => {} });
+  /** Files moved something: the open note's own text follows (fileuses/). */
+  const movedFiles = useRef<(key: string) => void>(() => {});
   /** The note the "Undo" in the last delete toast brings back. */
   const lastTrashed = useRef<{ id: string; ws: string | undefined } | null>(null);
 
@@ -643,6 +645,7 @@ export function App() {
     let follow = 0;
     const offStored = mini.on("storage.changed", (e) => {
       const { workspace: ws, key } = (e ?? {}) as { workspace?: string; key?: string }, s = selRef.current;
+      if (typeof key === "string" && (!ws || ws === workspace.current)) movedFiles.current(key);
       if (roomRef.current || typeof key !== "string" || !key.startsWith(KEY_PREFIX) || (ws && ws !== workspace.current)) return;
       if ("id" in s && key === KEY_PREFIX + s.id) return;
       window.clearTimeout(follow);
@@ -1059,7 +1062,7 @@ export function App() {
   const { quoteCaret } = useSeamLandings(refs, { viewScope, onInput, announce, sources });
   pageDropRef.current = usePageDrop(refs, sel.kind, { onInput, announce, quoteCaret, undoLabel: UNDO, onAdd: () => listAgainRef.current.forget() });
   const baton = useBaton(batonS, refs, { sel, draft, team, readOnly, runSave, flush, onInput, upsert, setDraft, announce });
-  useMovedFiles(refs, { composing: composingNote, setDraft, upsert, runSave, saved: batonSaved }); // Files moved: the open note's own text follows (fileuses/)
+  movedFiles.current = useMovedFiles(refs, { composing: composingNote, setDraft, upsert, runSave, saved: batonSaved });
   useDuplicate(refs, { flush, upsert, removeFromList: (id) => setNotes((c) => (c ?? []).filter((n) => n.id !== id)), loadTrash, unlinkTrashed: surface.unlinkTrashed, stillOn: surface.stillOn });
   /** The rows' one click handler: stable, so memoised rows are not re-rendered by it, and always the latest `select` / `openTrashed`. */
   const pickRow = useCallback((n: NoteView, trash: boolean) => void (trash ? acts.current.openTrashed(n) : acts.current.select(n)), []);
