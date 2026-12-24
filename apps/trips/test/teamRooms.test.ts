@@ -200,6 +200,17 @@ describe("sitting something out", () => {
     const copy = await ben.run("trips.duplicate.v1", { trip: lisbon, name: "Again", from: "2031-09-12" });
     expect(JSON.stringify(await ben.full(copy.trip.id))).not.toMatch(/sitOut/i);
   });
+  it("comes back also when the person said it of something else in between", async () => {
+    await ben.trips.sitOut(lisbon, boat, true);
+    await fresh();
+    const gone = await asha.here("trips.remove.v1", { trip: lisbon, items: [boat] });
+    await fresh();
+    await ben.trips.sitOut(lisbon, tram, true);
+    await fresh();
+    await asha.undo(gone.undo);
+    await fresh();
+    expect(await plan(asha)).toEqual([["Tram 28", false, ["Ben"]], ["Boat trip", false, ["Ben"]]]);
+  });
   it("is not said of who does not go any more, and only who goes can say it", async () => {
     await ben.trips.sitOut(lisbon, boat, true);
     await ben.trips.going(lisbon, false);
@@ -373,6 +384,165 @@ describe("sharing", () => {
     const outside = createTestHost({ manifest });
     for (const { key, value } of (await ben.host.ctx.cap<{ entries: { key: string; value: unknown }[] }>("storage.kv", "getPrefix", { prefix: "", limit: 100 })).entries) await outside.ctx.cap("storage.kv", "set", { key, value });
     expect((await outside.run<{ trips: unknown[] }>(worker, "trips.list.v1", {})).trips).toEqual([]);
+  });
+});
+
+describe("what to do before going", () => {
+  const fresh = async (...all: Mini[]): Promise<void> => { for (const who of all.length ? all : [asha, ben]) await who.trips.writer().fresh(lisbon); };
+  const todo = async (who: Mini, trip = lisbon) => (await who.full(trip)).todo ?? [];
+  const one = async (who: Mini, text: string) => { const t = (await todo(who)).find((x) => x.text === text); if (!t) throw new Error(`No ${text}`); return t; };
+  const add = async (who: Mini, text: string, more: object = {}) => (await who.here("trips.todo.add.v1", { trip: lisbon, text, ...more })).item.id;
+  const change = (who: Mini, item: string, more: object, made?: Made) => who.here("trips.todo.update.v1", { trip: lisbon, item, ...more }, made);
+  const room = () => team.room(`trip.${lisbon}`);
+  let visa: string, money: string;
+  beforeEach(async () => {
+    await bothHave();
+    await ben.trips.going(lisbon, true);
+    visa = await add(asha, "Get a visa", { who: "everyone" });
+    money = await add(asha, "Change money");
+    await fresh();
+  });
+
+  it("is ticked by each for themselves, also when both press at once, and by one person's two windows", async () => {
+    await Promise.all([asha.trips.finish(lisbon, visa, true), ben.trips.finish(lisbon, visa, true)]);
+    await fresh();
+    for (const who of [asha, ben]) { const t = await one(who, "Get a visa"); expect([t.done, t.everyone?.left, [...(t.everyone?.did ?? [])].sort()]).toEqual([true, [], ["u1", "u2"]]); }
+    await ben.trips.finish(lisbon, visa, false);
+    const keys = await add(asha, "Pack early", { who: "everyone" }), other = mini("u2", "Ben");
+    await until(async () => (await other.rows()).some((t) => t.id === lisbon && !t.shared?.unread));
+    await fresh(asha, ben, other);
+    await Promise.all([ben.trips.finish(lisbon, visa, true), other.trips.finish(lisbon, keys, true)]);
+    await fresh();
+    expect((await todo(asha)).map((t) => [t.text, t.everyone?.did.includes("u2")])).toEqual([["Get a visa", true], ["Change money", undefined], ["Pack early", true]]);
+    // A tick is a row of that person's own; the thing's own row is as Asha made it.
+    expect(room().get(`j.${visa}`)?.by).toBe("u1");
+    expect(room().get("e.u2")?.value).toMatchObject({ name: "Ben" });
+  });
+  it("goes to one of two people who say at once that they do it, and the other is told", async () => {
+    const both = await Promise.all([said(change(asha, money, { who: "me" })), said(change(ben, money, { who: "me" }))]);
+    await fresh();
+    const { who } = await one(asha, "Change money"), won = who === "u1" ? 0 : 1;
+    expect(both[won]).toBe("it went through");
+    expect(both[1 - won]).not.toBe("it went through");
+    expect(await one(ben, "Change money")).toMatchObject({ who, done: false });
+    const loser = won ? asha : ben;
+    expect(await said(change(loser, money, { who: "me" }))).toBe(`${won ? "Ben" : "Asha"} does it already.`);
+    await change(loser, money, { who: "me", instead: true });
+    await fresh();
+    expect(await one(asha, "Change money")).toMatchObject({ who: won ? "u1" : "u2" });
+  });
+  it("keeps what two people change at the same moment, in one thing or in two", async () => {
+    await Promise.all([change(asha, money, { day: "2030-09-01" }), change(ben, money, { text: "Get euros" }), change(ben, visa, { day: "2030-08-01" })]);
+    await fresh();
+    expect(await one(asha, "Get euros")).toMatchObject({ day: "2030-09-01" });
+    expect(await one(asha, "Get a visa")).toMatchObject({ day: "2030-08-01", everyone: { did: [] } });
+  });
+  it("tells a form that a teammate has changed what it shows", async () => {
+    const was = await one(asha, "Change money"), reading: Made = { read: { id: `j.${money}`, was: shownOf(`j.${money}`, was) } };
+    await change(ben, money, { text: "Get euros" });
+    await fresh();
+    expect(await said(change(asha, money, { text: "Change money today" }, reading))).toContain("changed");
+    expect((await one(asha, "Get euros")).id).toBe(money);
+  });
+  it("leaves alone what a newer Trips wrote and this one does not know", async () => {
+    const put = (id: string, more: object): void => { const r = room().get(id); if (r) r.value = { ...r.value, ...more }; };
+    await ben.trips.finish(lisbon, visa, true);
+    put(`j.${money}`, { link: "x", v: 2 }); put(`j.${visa}`, { link: "y" }); put("e.u2", { at: { [visa]: 5 } });
+    room().set("z.later", { id: "z.later", value: { a: 1 }, seq: 900, by: "u1", at: 0 });
+    team.tell(`trip.${lisbon}`);
+    await fresh();
+    const taken = await change(ben, money, { who: "me" });
+    await change(asha, visa, { text: "Get the visa" });
+    await ben.trips.finish(lisbon, visa, false);
+    await fresh();
+    if (taken.undo) await ben.undo(taken.undo);
+    expect([room().get(`j.${money}`)?.value, room().get(`j.${visa}`)?.value, room().get("e.u2")?.value]).toMatchObject([{ link: "x", doing: [] }, { link: "y", text: "Get the visa" }, { at: { [visa]: 5 }, ids: [] }]);
+    expect(room().get("z.later")?.value).toEqual({ a: 1 });
+  });
+  it("is not touched by a change to anything else, as an older Trips makes it", async () => {
+    const before = JSON.stringify([room().get(`j.${visa}`), room().get(`j.${money}`)]);
+    await ben.here("trips.plan.add.v1", { trip: lisbon, text: "Fado" });
+    await ben.here("trips.update.v1", { trip: lisbon, note: "Hi" });
+    expect(JSON.stringify([room().get(`j.${visa}`), room().get(`j.${money}`)])).toBe(before);
+  });
+  it("is only to look at for a viewer", async () => {
+    const vic = mini("u3", "Vic", "viewer");
+    await until(async () => (await vic.rows()).some((t) => t.id === lisbon && !t.shared?.unread));
+    expect((await todo(vic)).map((t) => t.text)).toEqual(["Get a visa", "Change money"]);
+    const before = JSON.stringify([...room()]);
+    for (const p of [() => vic.trips.finish(lisbon, visa, true), () => change(vic, money, { who: "me" }), () => change(vic, money, { done: true }), () => add(vic, "X"), () => vic.here("trips.remove.v1", { trip: lisbon, items: [money] })]) expect(await said(p())).not.toBe("it went through");
+    expect(JSON.stringify([...room()])).toBe(before);
+  });
+  it("is taken back unless a teammate went on with it", async () => {
+    const took = await change(ben, money, { who: "me" });
+    await fresh();
+    await change(asha, money, { who: "me", instead: true });
+    await fresh();
+    if (took.undo) expect(await said(ben.undo(took.undo))).not.toBe("it went through");
+    expect(await one(asha, "Change money")).toMatchObject({ who: "u1" });
+    await ben.trips.finish(lisbon, visa, true);
+    await fresh();
+    const gone = await asha.here("trips.remove.v1", { trip: lisbon, items: [visa] });
+    await fresh();
+    expect(await said(ben.trips.finish(lisbon, visa, true))).toBe("A teammate deleted this.");
+    await asha.undo(gone.undo);
+    await fresh();
+    expect((await one(asha, "Get a visa")).everyone).toEqual({ did: ["u2"], left: ["u1"] });
+  });
+  it("counts who goes, and is ticked by nobody else", async () => {
+    await ben.trips.going(lisbon, false);
+    await fresh();
+    expect((await one(asha, "Get a visa")).everyone).toEqual({ did: [], left: ["u1"] });
+    expect(await said(ben.trips.finish(lisbon, visa, true))).toBe("Say that you are going first.");
+    await change(asha, visa, { who: "me" });
+    await ben.trips.going(lisbon, true);
+    await fresh();
+    expect(await said(ben.trips.finish(lisbon, visa, true))).toBe("A teammate changed who does this. Look at it again.");
+  });
+  it("waits for the connection", async () => {
+    ben.trips.show(lisbon);
+    await fresh(ben);
+    ben.person.now({ online: false });
+    await ben.trips.finish(lisbon, visa, true);
+    await fresh();
+    expect((await one(asha, "Get a visa")).everyone?.did).toEqual([]);
+    ben.person.now({ online: true });
+    await until(async () => { await fresh(asha); return (await one(asha, "Get a visa")).everyone?.did.includes("u2"); });
+  });
+  it("is not changed from outside the app, which says where to", async () => {
+    expect(await said(ben.run("trips.todo.update.v1", { trip: lisbon, item: money, done: true }))).toBe("“Lisbon” is shared with Mini HQ. Open Trips to change it.");
+    expect(await said(ben.run("trips.todo.update.v1", { trip: lisbon, item: visa, done: true }))).toMatch(/Open Trips to (change it|tick your own)\.$/);
+  });
+  it("is in Schedule for whoever does it, for as long as they have not, without a tick there", async () => {
+    const dates = async (who: Mini) => (await who.run("trips.dates.list.v1", { from: "2030-08-01", to: "2030-09-11" })).dates;
+    await change(asha, visa, { day: "2030-08-01" });
+    await change(asha, money, { day: "2030-08-02" });
+    await fresh();
+    for (const who of [asha, ben]) expect((await dates(who)).map((d) => d.title)).toEqual(["Get a visa"]);
+    await change(ben, money, { who: "me" });
+    await ben.trips.finish(lisbon, visa, true);
+    await fresh();
+    expect((await dates(asha)).map((d) => d.title)).toEqual(["Get a visa"]);
+    expect(await dates(ben)).toMatchObject([{ title: "Change money", detail: "To do before Lisbon" }]);
+    expect((await dates(ben))[0]).not.toHaveProperty("done");
+  });
+  it("is told to the team without what it is or who does it", async () => {
+    await change(ben, money, { who: "me" });
+    await change(ben, money, { done: true });
+    await ben.trips.finish(lisbon, visa, true);
+    await ben.trips.finish(lisbon, visa, false);
+    expect(ben.did.map((d) => d.replace(`${lisbon} `, ""))).toEqual(["is going", "changed who does what", "finished something to do", "finished something to do"]);
+    expect([...asha.did, ...ben.did].join()).not.toMatch(/visa|money|Asha|Ben/i);
+  });
+  it("stays whole with who shared it when the sharing stops, and the others keep what they do", async () => {
+    await change(ben, money, { who: "me" });
+    await add(asha, "Tell the neighbour", { who: "me" });
+    await asha.trips.finish(lisbon, visa, true);
+    await fresh();
+    await asha.trips.stop(lisbon);
+    expect((await todo(asha)).map((t) => [t.text, t.done, t.who ?? null, t.everyone ?? null])).toEqual([["Get a visa", true, null, null], ["Change money", false, null, null], ["Tell the neighbour", false, null, null]]);
+    const left = await until(async () => { const r = await ben.rows(); return r.length === 1 && r[0]?.id !== lisbon ? r[0] : null; });
+    expect((await todo(ben, left.id)).map((t) => t.text)).toEqual(["Change money"]);
   });
 });
 
