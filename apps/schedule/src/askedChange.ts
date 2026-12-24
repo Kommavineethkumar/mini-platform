@@ -8,11 +8,12 @@
 import { CollabConflictError, type CollabEntry, type CollabRoom } from "@mini/sdk";
 import type { Asker } from "./about";
 import { localStamp } from "./agentEvents";
-import { UNDO_ACTION, cleanNotes, daysAsked, isPerson, timeAsked, type UndoAnswer } from "./askedEvent";
+import { UNDO_ACTION, addedNow, cleanNotes, daysAsked, isPerson, timeAsked, type CreateAnswer, type UndoAnswer } from "./askedEvent";
 import { waitForScreen } from "./joinAction";
 import { LIMITS, MINUTE, addDays, dayFromKey, dayKey, eventProblem, type ScheduleEvent } from "./model";
 import { readOrigin } from "./origin";
 import { clean } from "./reminders";
+import { AGENT_APP } from "./useAgentOn";
 import { daysOf, isWholeDays, lastDayOf } from "./wholeDays";
 
 export const CHANGE_ACTION = "schedule.event.change.v1", REMOVE_ACTION = "schedule.event.remove.v1";
@@ -67,13 +68,17 @@ function whenAsked(e: ScheduleEvent, input: Record<string, unknown>, now: number
 
 // ------------------------------------------------------------------ the way back
 
-/** What an ask changed or took off, as it was. `version`: what the change left behind, or for one taken off, the version that went. */
-export interface Before { id: string; version: number; value: ScheduleEvent; gone?: true }
+/** What an ask changed or took off, as it was. `version`: what the change left behind, or for one taken off, the version that went.
+ *  `added`: an ask put it there, so there is no before, and the way back takes it off again. */
+export interface Before { id: string; version: number; value: ScheduleEvent; gone?: true; added?: true }
 /** Kept on this device, the last few, so that a way back holds an id and never an event's words. */
 export interface BeforeStore { read(): Promise<Before[]>; write(all: Before[]): Promise<unknown> }
 export const BEFORE_KEY = "schedule.asked.before.v1", BEFORE_MAX = 20;
 export const readBefore = (v: unknown): Before[] => (Array.isArray(v) ? v : []).filter((b): b is Before =>
   isRecord(b) && typeof b.id === "string" && typeof b.version === "number" && eventProblem(b.value) === null).slice(-BEFORE_MAX);
+
+export const beforeStore = (kv: { get(key: string): Promise<unknown>; set(key: string, value: unknown): Promise<unknown> }): BeforeStore =>
+  ({ read: async () => readBefore(await kv.get(BEFORE_KEY)), write: (all) => kv.set(BEFORE_KEY, all) });
 
 /** Keeps how it was. When that fails there is no way back to offer, and the change stands. */
 async function wayBack(store: BeforeStore, before: Before, title: string): Promise<{ undo?: WayBack }> {
@@ -82,15 +87,22 @@ async function wayBack(store: BeforeStore, before: Before, title: string): Promi
   return { undo: { action: UNDO_ACTION, input: { id: before.id, version: before.version }, title } };
 }
 
-/** Puts an event back as it was before an ask changed it or took it off, only while nothing changed it since. Null when no such ask is known. */
+/** The answer of an event an assistant added, with how to take it off again, only while it is as it was added. */
+export async function addedWayBack(answer: CreateAnswer, store: BeforeStore): Promise<CreateAnswer> {
+  const it = addedNow(answer);
+  return it ? { ...answer, ...await wayBack(store, { ...it, added: true }, "Take it off your schedule") } : answer;
+}
+
+/** Puts an event back as it was before an ask changed it or took it off, only while nothing changed it since. Null when no such ask
+ *  is known. The Agent's app asks for the person's Undo in a chat, for what the assistant did there. */
 export async function putBackAsked(input: unknown, app: string | null, room: ChangeRoom | null, store: BeforeStore): Promise<UndoAnswer | null> {
   const { id, version } = isRecord(input) ? input : { id: undefined, version: undefined };
-  const all = await store.read(), before = all.find((b) => b.id === id && b.version === version && (app === null || itsOwn(b.value, app)));
+  const all = await store.read(), before = all.find((b) => b.id === id && b.version === version && (app === null || app === AGENT_APP || itsOwn(b.value, app)));
   if (!before) return null;
   if (!room) return { removed: false, message: NO_ROOM };
   const now = room.entries().find((e) => e.id === before.id);
   if (before.gone ? now : !now || now.pending || now.seq !== before.version) return { removed: false, message: SINCE };
-  try { await room.update(before.id, before.value, { ifSeq: before.gone ? 0 : before.version }); }
+  try { await (before.added ? room.remove(before.id, { ifSeq: before.version }) : room.update(before.id, before.value, { ifSeq: before.gone ? 0 : before.version })); }
   catch (e) { if (e instanceof CollabConflictError) return { removed: false, message: SINCE }; throw e; }
   await store.write(all.filter((b) => b !== before)).catch(() => {});
   return { removed: true };

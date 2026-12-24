@@ -30,6 +30,12 @@ describe("AGT-09 · Halted safely: what finished and what was left", () => {
     expect(h.unsure).toEqual([]);
   });
 
+  it("says it stopped part way through its answer when some of it is there, and before doing anything when none is", () => {
+    expect(haltedSummary(run()).lead).toBe("It stopped before doing anything.");
+    expect(haltedSummary(run({ segments: [{ type: "text", text: "Spring makes each bean" }] })).lead).toBe("It stopped part way through its answer.");
+    expect(haltedSummary(run({ segments: [{ type: "text", text: " " }] })).lead).toBe("It stopped before doing anything.");
+  });
+
   it("counts an approved plan before the checklist, and never a plan-mode run's plan (that plan is its answer)", () => {
     const plan = { id: "p", title: "Tidy", summary: "", status: "executing" as const, createdAt: 1, steps: [{ id: "a", text: "Sort PDFs", status: "done" as const }, { id: "b", text: "Sort images", status: "in_progress" as const }, { id: "c", text: "Delete empties", status: "pending" as const }] };
     expect(haltedSummary(run({ steps: moves(2), plan, todo: todo(1, 1) })).counts).toBe("1 of 3 plan steps is done; 2 are left.");

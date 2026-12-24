@@ -168,6 +168,7 @@ export const KINDS: readonly Kind[] = [
     does: "tells you when a web page changes",
     words: ["page monitor", "website monitor", "change detection", "page changes", "website changes", "distill", "visualping", "monitor changes", "watch a page"],
     offers: [
+      { via: "builtin", name: "Watch this page", how: "Mini looks at the page for you, also with the Browser closed, and tells you when it says what you wait for or anything new.", target: { kind: "menu", label: "Watch this page is in More." } },
       { via: "lab", name: "What changed", how: "Mini keeps the text of pages you visit on this device and shows what changed since you last looked.", target: { kind: "lab", lab: LAB.lookagain } },
       { via: "recipe", name: "Watch a web page", how: "A recipe that compares a page's text on a schedule while the Browser is open.", target: { kind: "recipe", id: "watch-page" } },
     ],
