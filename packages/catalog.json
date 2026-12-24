@@ -47662,6 +47662,56 @@
           "handler": "worker"
         },
         {
+          "id": "notes.todo.remove.v1",
+          "title": "Take a to-do out of a note",
+          "description": "Takes one open checkbox line out of a note, as the way back for one just added. The line is found by its words, nearest to the line number given; if the note no longer has it, nothing is changed. The rest of the note stays.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The note's id"
+              },
+              "line": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The line the to-do was on, 0 for the first"
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The words after the box, exactly as written"
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "Reject the write if the active workspace has changed"
+              }
+            },
+            "required": [
+              "id",
+              "line",
+              "text"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "removed": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "removed"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Takes the to-do “{text}” out of note {id}"
+          }
+        },
+        {
           "id": "notes.todo.reword.v1",
           "title": "Change the words of a to-do in a note",
           "description": "Changes what one open checkbox line of a note says, such as its date. The line is found by its words, nearest to the line number given; if the note no longer has it, nothing is changed.",
@@ -49810,6 +49860,119 @@
           },
           "sideEffect": "none",
           "handler": "worker"
+        },
+        {
+          "id": "notes.widget.one.v1",
+          "title": "One note widget",
+          "description": "The first lines and the open to-dos of the one note a person chose, as a widget. To read a note, use notes.get.v1.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "notes.widget.notes.v1",
+          "title": "Notes to keep in view",
+          "description": "The notes edited last, to choose one from for the One note widget. To find notes, use notes.search.v1.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "choices": {
+                "type": "array"
+              }
+            },
+            "required": [
+              "choices"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "notes.line.add.v1",
+          "title": "Add a line to a note",
+          "description": "Adds one line at the end of a note, written as the line before it: a to-do after a to-do, a list item after a list item. To add longer text, or to name the note by its title, use notes.append.v1.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The note's id"
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000,
+                "description": "The line, without a bullet or box"
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "Reject the write if the active workspace has changed"
+              }
+            },
+            "required": [
+              "id",
+              "text"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The note's id"
+              },
+              "created": {
+                "type": "boolean",
+                "description": "true when there was no such note and one was made"
+              },
+              "note": {
+                "type": "object"
+              },
+              "undo": {
+                "type": "object",
+                "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press. Left out when no earlier version was kept, as after another change to the note in the same minute.",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "required": [
+              "id",
+              "created"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Adds the line “{text}” to a note"
+          }
         }
       ],
       "widgets": [
@@ -50184,8 +50347,171 @@
               "id": "notes.todo.add.v1",
               "label": "Add a to-do",
               "field": "text",
+              "day": "day",
               "placeholder": "Add a to-do",
               "done": "Added to your To-dos note"
+            }
+          }
+        },
+        {
+          "id": "one",
+          "title": "One note",
+          "description": "A note you choose, always in view: its first lines, its to-dos to tick, and a line to add to it",
+          "action": "notes.widget.one.v1",
+          "sizes": [
+            "s",
+            "m",
+            "l"
+          ],
+          "defaultSize": "m",
+          "refreshSec": 120,
+          "placements": [
+            "sidebar",
+            "topbar"
+          ],
+          "privacy": "private",
+          "options": [
+            {
+              "id": "note",
+              "label": "Note",
+              "kind": "choice",
+              "choices": [
+                {
+                  "value": "",
+                  "label": "None yet"
+                }
+              ],
+              "from": "notes.widget.notes.v1"
+            }
+          ],
+          "preview": {
+            "kind": "list",
+            "title": "One note",
+            "value": "",
+            "subtitle": "3 open to-dos",
+            "chosen": {
+              "text": "Moving house"
+            },
+            "glance": {
+              "text": "3 open to-dos",
+              "icon": "check"
+            },
+            "items": [
+              {
+                "id": "line-0",
+                "title": "Keys on Monday, van from nine",
+                "private": true,
+                "open": {
+                  "app": "dev.mini.notes",
+                  "view": "main",
+                  "params": {
+                    "noteId": "n_a"
+                  }
+                }
+              },
+              {
+                "id": "n_a:3",
+                "title": "Label the boxes",
+                "subtitle": "Due today",
+                "icon": "note",
+                "private": true,
+                "tint": "warn",
+                "action": {
+                  "id": "notes.todo.set.v1",
+                  "label": "Mark done",
+                  "icon": "check",
+                  "input": {
+                    "id": "n_a",
+                    "line": 3,
+                    "text": "Label the boxes",
+                    "done": true
+                  },
+                  "done": "Marked done",
+                  "undo": {
+                    "id": "notes.todo.set.v1",
+                    "input": {
+                      "id": "n_a",
+                      "line": 3,
+                      "text": "Label the boxes",
+                      "done": false
+                    }
+                  }
+                }
+              },
+              {
+                "id": "n_a:4",
+                "title": "Return the old keys",
+                "icon": "note",
+                "private": true,
+                "action": {
+                  "id": "notes.todo.set.v1",
+                  "label": "Mark done",
+                  "icon": "check",
+                  "input": {
+                    "id": "n_a",
+                    "line": 4,
+                    "text": "Return the old keys",
+                    "done": true
+                  },
+                  "done": "Marked done",
+                  "undo": {
+                    "id": "notes.todo.set.v1",
+                    "input": {
+                      "id": "n_a",
+                      "line": 4,
+                      "text": "Return the old keys",
+                      "done": false
+                    }
+                  }
+                }
+              },
+              {
+                "id": "n_a:5",
+                "title": "Tell the bank the new address",
+                "icon": "note",
+                "private": true,
+                "action": {
+                  "id": "notes.todo.set.v1",
+                  "label": "Mark done",
+                  "icon": "check",
+                  "input": {
+                    "id": "n_a",
+                    "line": 5,
+                    "text": "Tell the bank the new address",
+                    "done": true
+                  },
+                  "done": "Marked done",
+                  "undo": {
+                    "id": "notes.todo.set.v1",
+                    "input": {
+                      "id": "n_a",
+                      "line": 5,
+                      "text": "Tell the bank the new address",
+                      "done": false
+                    }
+                  }
+                }
+              }
+            ],
+            "add": {
+              "id": "notes.line.add.v1",
+              "label": "Add a line",
+              "field": "text",
+              "placeholder": "Add a line",
+              "input": {
+                "id": "n_a"
+              },
+              "done": "Added to the note"
+            },
+            "footer": {
+              "text": "Open the note",
+              "open": {
+                "app": "dev.mini.notes",
+                "view": "main",
+                "params": {
+                  "noteId": "n_a"
+                }
+              }
             }
           }
         }
