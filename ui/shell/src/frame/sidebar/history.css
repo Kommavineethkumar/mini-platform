@@ -2,7 +2,7 @@
 .sb-closed .sb-r .t { color: var(--sb-label2); }
 .sb-closed .sb-meta { color: var(--sb-label3); font-size: var(--fs-meta); }
 .sb-closed-list .sb-sechead { padding-left: var(--sp-2); }
-.sb-hist-act { flex: none; margin-left: var(--sp-1); padding: 0 var(--sp-2); border-radius: var(--r-pill); font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--sb-accent); background: color-mix(in srgb, var(--sb-accent) 12%, transparent); }
+.sb-hist-act { flex: none; margin-left: var(--sp-1); padding: 0 var(--sp-2); border-radius: var(--r-pill); font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--accent-text); background: color-mix(in srgb, var(--sb-accent) 12%, transparent); }
 .sb-closed .sb-r:hover .sb-hist-act, .sb-closed .sb-r:focus-visible .sb-hist-act { background: color-mix(in srgb, var(--sb-accent) 20%, transparent); }
 /* A closed group (ClosedTabs.tsx ClosedGroupRow): one row for the whole group, an arrow beside it that lists its tabs. */
 .sb-gdot { flex: none; width: 8px; height: 8px; margin: 0 var(--sp-1); border-radius: var(--r-pill); }

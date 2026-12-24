@@ -13,7 +13,9 @@
 .tp-legend b { color: var(--sb-label); font-weight: var(--fw-semibold); }
 .tp-acts { display: flex; flex-wrap: wrap; gap: var(--sp-1); padding: 0 var(--sp-1); }
 .tp-chip, .tp-step { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: 22px; padding: 0 var(--sp-2); border: 0; border-radius: var(--c-chip-r, var(--r-pill)); background: var(--sb-fill2); box-shadow: inset 0 0 0 1px var(--sb-sep); color: var(--sb-label); font-size: var(--fs-meta); }
+.tp-chip:hover { background: var(--sb-fill3); }
 .tp-step { justify-self: start; margin-left: var(--sp-1); background: color-mix(in srgb, var(--sb-accent) 18%, var(--sb-fill2)); box-shadow: inset 0 0 0 1px var(--sb-accent); }
+.tp-step:hover { background: color-mix(in srgb, var(--sb-accent) 26%, var(--sb-fill2)); }
 .tp-help { margin: 0; padding: 0 var(--sp-1); color: var(--sb-label3); font-size: var(--fs-micro); line-height: 1.4; }
 .tp-empty, .tp-note { margin: 0; padding: var(--sp-1); color: var(--sb-label3); font-size: var(--fs-meta); line-height: 1.4; }
 
