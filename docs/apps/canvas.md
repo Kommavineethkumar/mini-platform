@@ -259,7 +259,7 @@ Below the scope is `Transparent background`, a check item. Off (the default), th
 | `Download PNG` | Saves a PNG file. |
 | `Download SVG` | Saves an SVG file. |
 | `Copy as PNG` | Puts the PNG on the clipboard so it can be pasted into another app. |
-| `Download slides` | Saves the frames as a PowerPoint file (`.pptx`) that PowerPoint, Keynote, Google Slides and LibreOffice open. It is listed only when what you chose holds a frame, and its second line says how many slides you get. |
+| `Download PowerPoint` | Saves the frames as a PowerPoint file (`.pptx`) that PowerPoint, Keynote, Google Slides and LibreOffice open. It is listed only when what you chose holds a frame, and says how many slides you get. |
 
 The three picture items are greyed out when the chosen scope holds nothing to draw. While a PNG is being made, the item you pressed reads `Exporting…` with a small spinner (it stands still when the system asks for less motion), every export item is greyed out so one press makes one file, and the menu keeps its size; the menu closes when the picture is ready. An SVG is written at once, so the menu simply closes. Then a notice at the bottom of the board says how it went, without taking the focus: `Saved as canvas-board.png` (the real file name, see below) or `Copied as PNG.`. It is read out once, politely, and leaves by itself after 5 seconds or with its `Dismiss` button; a problem or the note after a delete takes its place. When nothing could be exported the warning says `Nothing to export. Choose what to export and try again.` (`Nothing to copy. Choose what to copy and try again.` for the clipboard), `Could not export. Try again.`, or for the clipboard `Could not copy the picture here. Download the PNG instead.`
 
