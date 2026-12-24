@@ -1,13 +1,13 @@
 // A trip a team shares, as its rooms hold it, and as the rest of the app knows it. One room lists the shared trips; each trip has a
 // room of its own, with an entry for its head (`t`), one for each plan item (`p.<id>`), booking (`b.<id>`) and thing that one of them
-// brings for everyone (`k.<id>`), one for each suggestion of dates (`d.<id>`), one for each person who is going (`g.<user>`), and two
-// with the ideas that a person wants (`w.<user>`) and the dates that suit them (`c.<user>`), so two people who write at the same moment do not touch the same entry. A person's own packing list never goes there.
+// brings for everyone (`k.<id>`), one for each suggestion of dates (`d.<id>`), one for each person who is going (`g.<user>`), and three
+// with the ideas that a person wants (`w.<user>`), the dates that suit them (`c.<user>`) and what they sit out (`s.<user>`), so two people who write at the same moment do not touch the same entry. A person's own packing list never goes there.
 // What a teammate's Mini wrote is read here as carefully as what was stored: anything may be missing, too long or made up. Pure.
 import {
   AMOUNT_MAX, BOOKINGS_MAX, BRING_MAX, DATES_MAX, FOR_MAX, keptOf, LINE_MAX, NAME_MAX, NOTE_MAX, PACKING_MAX, PLAN_MAX, readContents, readTeammate, readTrip,
   type Booking, type Bring, type Contents, type DateIdea, type PackItem, type PlanItem, type Teammate, type Trip, type TripTeam,
 } from "./core";
-import { localDay } from "./days";
+import { isDay, localDay } from "./days";
 
 export const LIST_ROOM = "trips";
 export const roomOf = (trip: string): string => `trip.${trip}`;
@@ -90,8 +90,10 @@ export const listedFrom = (t: Trip, by: Teammate, at: number): Obj => ({ ...head
 
 /** Whether a room should take a value: a reason when it cannot be read at all. */
 export const listProblem = (id: string, v: unknown): string | null => (readListed(id, v) ? null : "It is not a shared trip.");
+/** An entry about one person, which only they write. A Trips before 0.14 does not know `s.` and passes it over. */
+export const isPersons = (row: string): boolean => /^[gwcs]\./.test(row);
 export function tripProblem(id: string, v: unknown): string | null {
-  const ok = id === "t" ? readHead(id, v) : /^[gwc]\./.test(id) ? isObj(v) : readRow(id, v);
+  const ok = id === "t" ? readHead(id, v) : isPersons(id) ? isObj(v) : readRow(id, v);
   return ok ? null : "It is not part of a shared trip.";
 }
 
@@ -100,8 +102,8 @@ export function tripProblem(id: string, v: unknown): string | null {
 const byName = (a: Teammate, b: Teammate): number => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1);
 export const goingIn = (rows: readonly Row[]): Teammate[] => rows.flatMap((r) => (r.id.startsWith("g.") && isObj(r.value) ? [{ id: r.id.slice(2), name: line(r.value.name, NAME_MAX) || "Someone" }] : []))
   .sort(byName);
-/** What a person says of many things at once, in one entry that only they write: which ideas they want, or which dates suit them. */
-export type Vote = "w" | "c";
+/** What a person says of many things at once, in one entry that only they write: which ideas they want, which dates suit them, or what they sit out. */
+export type Vote = "w" | "c" | "s";
 /** Who said so of what, by the thing's id. */
 export function votesIn(rows: readonly Row[], vote: Vote): Map<string, Teammate[]> {
   const out = new Map<string, Teammate[]>();
@@ -116,6 +118,8 @@ export function votesIn(rows: readonly Row[], vote: Vote): Map<string, Teammate[
 /** The things that a person's entry names. */
 export const votesOf = (v: unknown): string[] => (isObj(v) ? [...new Set(list(v.ids).filter((id): id is string => typeof id === "string" && isId(id)))].slice(0, PLAN_MAX) : []);
 export const votesRow = (vote: Vote, who: Teammate, ids: readonly string[]): { id: string; value: Obj } => ({ id: `${vote}.${who.id}`, value: { v: 1, name: who.name, ids } });
+/** Whether an entry of the plan is on a day: what is only an idea is not there to be sat out. */
+export const onDay = (v: unknown): boolean => isObj(v) && isDay(list(v.at)[0]);
 export const goingRow = (who: Teammate): { id: string; value: Obj } => ({ id: `g.${who.id}`, value: { v: 1, name: who.name } });
 
 /** A booking as the team has it, with what only this person knows: a code they did not share, until a teammate shares one. The same for the phone number. */
@@ -133,18 +137,22 @@ const byId = (a: { id: string }, b: { id: string }): number => (a.id < b.id ? -1
 export function fromRoom(id: string, rows: readonly Row[], team: Omit<TripTeam, "going" | "unread">, own: Contents, today = localDay(Date.now())): Whole | null {
   const head = readHead(id, rows.find((r) => r.id === "t")?.value);
   if (!head) return null;
-  const plan: PlanItem[] = [], bookings: Booking[] = [], bring: Bring[] = [], dates: DateIdea[] = [], old = leftIn(own), had = new Map([...(old?.bookings ?? []), ...own.bookings].map((b) => [b.id, b])), wanted = votesIn(rows, "w"), suited = votesIn(rows, "c");
+  const plan: PlanItem[] = [], bookings: Booking[] = [], bring: Bring[] = [], dates: DateIdea[] = [], old = leftIn(own), had = new Map([...(old?.bookings ?? []), ...own.bookings].map((b) => [b.id, b])), wanted = votesIn(rows, "w"), suited = votesIn(rows, "c"), out = votesIn(rows, "s"), going = goingIn(rows);
   for (const r of rows) {
     const x = readRow(r.id, r.value);
     if (!x) continue;
-    if (r.id.startsWith("p.")) { const wants = wanted.get(x.id); plan.push({ ...(x as PlanItem), ...(wants ? { wants } : {}) }); } else if (r.id.startsWith("b.")) bookings.push(withOwn(x as Booking, (k) => ownOf(had.get(x.id), k))); else if (r.id.startsWith("d.")) { const can = suited.get(x.id); dates.push({ ...(x as DateIdea), ...(can ? { can } : {}) }); } else bring.push(x as Bring);
+    if (r.id.startsWith("p.")) {
+      // Who does not go has nothing to sit out. What they said waits, for when they go after all.
+      const wants = wanted.get(x.id), sit = out.get(x.id)?.filter((w) => going.some((g) => g.id === w.id));
+      plan.push({ ...(x as PlanItem), ...(wants ? { wants } : {}), ...(sit?.length ? { out: sit } : {}) });
+    } else if (r.id.startsWith("b.")) bookings.push(withOwn(x as Booking, (k) => ownOf(had.get(x.id), k))); else if (r.id.startsWith("d.")) { const can = suited.get(x.id); dates.push({ ...(x as DateIdea), ...(can ? { can } : {}) }); } else bring.push(x as Bring);
   }
   // A thing the person put on the list for everyone is not on their own one too.
   const all = new Set(bring.map((b) => b.id)), packing = own.packing.some((p) => all.has(p.id)) ? own.packing.filter((p) => !all.has(p.id)) : own.packing;
   const here = new Set(bookings.map((b) => b.id)), gone = own.bookings.filter((b) => b.mine && !here.has(b.id)), left = [...(old?.bookings ?? []).filter((b) => !here.has(b.id) && !gone.some((g) => g.id === b.id)), ...gone];
   const removed = old || gone.length ? [...(left.length ? [{ key: LEFT, on: old && !gone.length ? old.on : today, plan: [], bookings: left, packing: [], bring: [], dates: [] }] : []), ...own.removed.filter((r) => r !== old)] : own.removed;
   return {
-    trip: { ...head, team: { ...team, going: goingIn(rows) } },
+    trip: { ...head, team: { ...team, going } },
     contents: { ...own, removed, plan: plan.sort(byId).slice(0, PLAN_MAX), bookings: bookings.sort(byId).slice(0, BOOKINGS_MAX), packing, bring: bring.sort(byId).slice(0, BRING_MAX), dates: dates.sort(byId).slice(0, DATES_MAX) },
   };
 }
@@ -169,7 +177,7 @@ export const rowsFor = ({ trip, contents }: Whole): { id: string; value: Obj }[]
  *  goes on their own packing list. Suggested dates were for the others to answer, so they go. */
 export function toOwn({ trip, contents }: Whole): Whole {
   const { team, ...head } = trip;
-  const own = <T extends PlanItem | Booking>(x: T): T => { const { by: _by, keeper: _keeper, mine: _mine, who: _who, taker: _taker, for: _for, wants: _wants, ...rest } = x as Booking & PlanItem; return rest as unknown as T; };
+  const own = <T extends PlanItem | Booking>(x: T): T => { const { by: _by, keeper: _keeper, mine: _mine, who: _who, taker: _taker, for: _for, wants: _wants, out: _out, ...rest } = x as Booking & PlanItem; return rest as unknown as T; };
   const pack = (c: Pick<Contents, "packing" | "bring">): PackItem[] => { const kept = keptOf(c.bring, team?.self.id), has = new Set(kept.map((k) => k.id)); return [...c.packing.filter((p) => !has.has(p.id)), ...kept].slice(0, PACKING_MAX); };
   return { trip: head, contents: { ...contents, plan: contents.plan.map(own), bookings: contents.bookings.map(own), packing: pack(contents), bring: [], dates: [], removed: contents.removed.map((r) => ({ ...r, plan: r.plan.map(own), bookings: r.bookings.map(own), packing: pack(r), bring: [], dates: [] })) } };
 }

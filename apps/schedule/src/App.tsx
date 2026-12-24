@@ -121,7 +121,8 @@ import { pickedSaid, rangeAround, undoOf } from "./appDates";
 import { AppDatesDialog } from "./AppDatesDialog";
 import { useAppDates } from "./useAppDates";
 import { whenSaid } from "./taskBlocks";
-import { DateMenu, DATE_MENU_WIDTH } from "./DateMenu";
+import { awayDraft, duringSaid, eventsDuring } from "./duringDate";
+import { DateMenu, DATE_MENU_WIDTH, DuringLine } from "./DateMenu";
 import { asideBlock, asideDraft, asideFor, asideTimes, aboutDate, dateAsked, dateGone, daySaid, isAhead, movedDateSaid, movedDates, withDate, type MovedDate } from "./dateTime";
 import { AlsoThen, AwayCard, AwayRow, ClashMark } from "./AwayEvents";
 import { PlacesLine } from "./PlacesLine";
@@ -1166,10 +1167,12 @@ export function App() {
     to?.focus({ preventScroll: true });
   };
   /** The line under the time in the event dialog. An event of a shared schedule this person is not on takes none of their time. */
-  const alsoThen = (own: boolean): EventDialogProps["alsoThen"] => (others.on ? (value, at) => ((own || scope.kind === "personal" || [value.host, ...value.attendees].some((p) => samePerson(p, me))) && (
-    <AlsoThen span={{ ...at, title: value.title }} items={others.shown} hour12={hour12} days={labs.findTime ? LOOK_DAYS : 1}
-      onLook={(day, n) => { const from = day === null ? null : dayFromKey(day); setLooking(from === null ? null : { start: from, end: addDays(from, n) }); }} />
-  )) : undefined);
+  const alsoThen = (own: boolean): EventDialogProps["alsoThen"] => (others.on || appDates.items.length > 0 ? (value, at) => ((own || scope.kind === "personal" || [value.host, ...value.attendees].some((p) => samePerson(p, me))) && (<>
+    {/* A trip on that day, or a flight then, of the apps picked in Schedule (duringDate.ts). */}
+    {appDates.items.length > 0 && <DuringLine words={duringSaid(at, appDates.items, hour12, value.about?.title)} />}
+    {others.on && <AlsoThen span={{ ...at, title: value.title }} items={others.shown} hour12={hour12} days={labs.findTime ? LOOK_DAYS : 1}
+      onLook={(day, n) => { const from = day === null ? null : dayFromKey(day); setLooking(from === null ? null : { start: from, end: addDays(from, n) }); }} />}
+  </>)) : undefined);
   const everyone = scope.kind === "personal" ? "Only you, on this device" : `Everyone in ${place}`;
   /** This computer shares when they are busy: said wherever Only me is explained. */
   const busyShown = busy.on && !busy.readOnly;
@@ -1868,7 +1871,8 @@ export function App() {
     } catch (e) { if (scheduleContext() === place) setNotice(`${overlayApp(it)} could not do that: ${explain(e)}`); }
     finally { finishing.current = false; }
   };
-  const mineBusy = (span: Span): Span[] => expandEvents(stored, span).filter((o) => dateWhose.allMine || o.private || takesTimeOf(o, me, me)).map((o) => o.value);
+  const mineIn = (span: Span) => expandEvents(stored, span).filter((o) => dateWhose.allMine || o.private || takesTimeOf(o, me, me));
+  const mineBusy = (span: Span): Span[] => mineIn(span).map((o) => o.value);
   const menuItem = dateMenu && (labs.dateTime || labs.dateDone) ? appDates.items.find((i) => i.id === dateMenu.id) : undefined;
   const timesFor = (it: OverlayItem) => asideTimes(it, mineBusy({ start: todayStart, end: addDays(Math.max(todayStart, dayFromKey(it.day) ?? todayStart), 1) }), now, hours ?? undefined);
   const menuTimes = menuItem && offersTime(menuItem) ? timesFor(menuItem) : null;
@@ -1901,6 +1905,13 @@ export function App() {
     const o = expandEvents([s], { start: s.value.start, end: s.value.end })[0];
     if (o) { setAnchor(startOfDay(s.value.start)); openOccurrence(o); }
   };
+  /** "Away" on a trip's days, for a schedule others see: the form is filled in, and the person creates it or not. */
+  const sayAway = (it: OverlayItem) => {
+    const draft = scope.kind === "personal" || rs.readOnly ? null
+      : awayDraft(it, stored.filter((s) => !s.private && samePerson(s.value.host, me)).map((s) => s.value), now);
+    return draft ? () => { setAnchor(dayFromKey(draft.date) ?? todayStart); openNew(draft, true); } : undefined;
+  };
+  const openDuring = (o: Occurrence) => { setAnchor(dayFromKey(o.day) ?? startOfDay(o.value.start)); openOccurrence(o); };
   const moved = labs.dateTime && blocksRead ? movedDates(dateWhose, appDates.items, now)[0] : undefined;
   const movedClash = moved?.to ? expandEvents(stored.filter((s) => s !== moved.event), moved.to).find((o) => dateWhose.allMine || o.private || takesTimeOf(o, me, me)) : undefined;
   const settleMoved = async (m: MovedDate, to: Span | null) => {
@@ -2750,7 +2761,9 @@ export function App() {
           shown={startOfWeek(view === "month" && showsToday ? now : anchor, weekStart)} weekStart={weekStart} now={now} hour12={hour12}
           shared={sharedCopies} own={ownCopies} audience={everyone} offline={rs.status === "offline"} onAdd={addCopies} onClose={() => setRepeating(false)} />
       )}
-      {dateMenu && menuItem && <DateMenu key={menuItem.id} item={menuItem} at={dateMenu} now={now} hour12={hour12} kept={asideFor(dateWhose, menuItem, now)} times={menuTimes} onDone={canFinish(menuItem) ? () => void finish(menuItem) : undefined}
+      {dateMenu && menuItem && <DateMenu key={menuItem.id} item={menuItem} at={dateMenu} now={now} hour12={hour12} kept={asideFor(dateWhose, menuItem, now)} times={menuTimes}
+        during={eventsDuring(menuItem, mineIn, now)} onOpenEvent={openDuring} onAway={sayAway(menuItem)} onShowDays={() => setAnchor(Math.max(todayStart, dayFromKey(menuItem.day) ?? todayStart))}
+        onDone={canFinish(menuItem) ? () => void finish(menuItem) : undefined}
         onOpenApp={() => openItem(menuItem)} onOpenKept={openKept} onKeep={(at) => void keepHour(menuItem, at)} onOther={() => otherHour(menuItem)} onClose={() => setDateMenu(null)} />}
       {pickingApps && labs.appDates && <AppDatesDialog dates={appDates} now={now} onClose={() => setPickingApps(false)} />}
       {catching && catchShown && (

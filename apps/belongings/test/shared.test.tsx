@@ -408,6 +408,18 @@ describe("looking for what everyone has", () => {
     await press("Take it");
     expect(rows("For you")).toEqual([]);
     expect(team.values()).not.toHaveProperty("s:2");
+    // Taken by mistake: what Cleo said is said again.
+    await press("Undo");
+    expect(team.values()["i:2"]).not.toHaveProperty("holder"); expect(team.values()["s:2"]).toEqual({ kind: "seen", ...cleo, on: "2026-12-23", not: true });
+  });
+  it("counts the answer of someone where it is still the day before", async () => {
+    team.put("me", "i:2", tent);
+    team.put("u1", "c:now", { ...check, on: "2026-12-25" });
+    await mount();
+    await press("Studio");
+    expect(text()).toContain("since today");
+    await press("Tent is there");
+    expect(text()).toContain("It was found.");
   });
 });
 

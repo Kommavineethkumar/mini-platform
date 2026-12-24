@@ -158,8 +158,13 @@ export function useEquipment(workspace: string | undefined, today: string, onLos
   });
   /** The thing as it is by now. What is being typed about it does not have to be typed again because it changed hands meanwhile. */
   const now = (row: Row): Row => { const e = room?.get(row.key); return e?.value.kind === "item" ? { ...row, item: e.value, seq: e.seq } : row; };
-  /** It is in somebody's hands, so an earlier "not found" is over. */
-  const found = async (back: Back, row: Row): Promise<Back> => { if (row.last?.not) await room?.remove(seenKey(row.key)).catch(() => { /* the later day counts */ }); return back; };
+  /** It is in somebody's hands, so an earlier "not found" is over; taken back, it is said again, unless somebody looked since. */
+  const found = async (back: Back, row: Row): Promise<Back> => {
+    const id = seenKey(row.key), was = row.last?.not ? room?.get(id)?.value : undefined;
+    if (!was) return back;
+    await room?.remove(id).catch(() => { /* the later day counts */ });
+    return async () => { await back(); if (!room?.get(id)) await room?.update(id, was, { ifSeq: 0 }).catch(() => { /* somebody just looked */ }); };
+  };
   const care = (row: Row, change: (was: Care | undefined) => Care | null, words: string): Promise<Back> => run(async (r) => {
     const id = careKey(row.key), e = r.get(id), was = e?.value.kind === "care" ? e.value : undefined, ifSeq = e?.seq ?? 0;
     if (JSON.stringify(inOrder(was)) !== JSON.stringify(inOrder(row.care))) throw Object.assign(new Error(), { collabCode: "collab_conflict" });
@@ -167,7 +172,7 @@ export function useEquipment(workspace: string | undefined, today: string, onLos
     let seq = 0;
     if (next) seq = (await r.update(id, next, { ifSeq })).seq; else if (was) await r.remove(id, { ifSeq });
     did(row.key, row.item, words);
-    return () => run(async (q) => { if (was) await q.update(id, was, { ifSeq: next ? seq : q.get(id)?.seq ?? 0 }); else await q.remove(id, { ifSeq: seq }); did(row.key, row.item, UNDID); });
+    return () => run(async (q) => { if (was) await q.update(id, was, { ifSeq: seq }); else await q.remove(id, { ifSeq: seq }); did(row.key, row.item, UNDID); });
   });
   const mine = (row: Row) => row.mine ?? row.asks.find((a) => a.id === me.id);
 
@@ -244,7 +249,8 @@ export function useEquipment(workspace: string | undefined, today: string, onLos
     }),
     // That a thing is where it should be is no news, and thirty of them would hide what is.
     looked: (row, there) => run(async (r) => {
-      const id = seenKey(row.key), was = r.get(id)?.value, value: Seen = { kind: "seen", id: me.id, name: me.name, on: today, ...(there ? {} : { not: true }) };
+      // Where it is still the day before, looking now answers whoever asked where it is tomorrow already.
+      const id = seenKey(row.key), was = r.get(id)?.value, value: Seen = { kind: "seen", id: me.id, name: me.name, on: check && check.on > today ? check.on : today, ...(there ? {} : { not: true }) };
       const { seq } = await r.update(id, value);
       if (!there) did(row.key, row.item, "did not find it");
       return () => run(async (q) => { if (was) await q.update(id, was, { ifSeq: seq }); else await q.remove(id, { ifSeq: seq }); });
