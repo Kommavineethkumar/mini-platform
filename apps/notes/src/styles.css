@@ -77,7 +77,7 @@ body { overflow: hidden; background: var(--ground); }
 .notes .foot .err { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; padding: var(--sp-1) 0; color: var(--danger-ink); }
 .notes .foot .err .btn { flex: none; }
 .notes .foot .agents-read { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); white-space: nowrap; }
-.notes .foot .when { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notes .foot .edited { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Where the three do not fit on one line, the mark is its lock alone, as on the note's row in the list. The width follows the text size. */
 .notes .foot { container-type: inline-size; }
 @container (max-width: 33em) { .notes .foot .agents-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
