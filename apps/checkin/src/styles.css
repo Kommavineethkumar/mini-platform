@@ -127,7 +127,7 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 /* How it is going sits at the end of the row; the hidden buttons before it leave no gap there. */
 .entry > .entry-head > strong + span:not(.sr-only) { order: 1; }
 .entry-copy { display: inline-flex; opacity: 0; transition: opacity var(--t-swap, 0ms); }
-.entry:hover .entry-copy, .entry:focus-within .entry-copy { opacity: 1; }
+.entry:hover .entry-copy, .entry:focus-within .entry-copy, .entry-copy:has([data-open]) { opacity: 1; }
 @media (hover: none) { .entry-copy { opacity: 1; } }
 @media (forced-colors: active) { .entry-copy { opacity: 1; } }
 

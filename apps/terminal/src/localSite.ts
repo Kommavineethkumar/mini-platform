@@ -15,7 +15,7 @@ export interface Site {
   readonly url: string;
 }
 
-const HOST = String.raw`localhost|(?:[a-z0-9-]+\.)+localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]`;
+const HOST = String.raw`localhost|(?:[a-z0-9-]+\.)+localhost|127(?:\.\d{1,3}){3}|0\.0\.0\.0|\[::1?\]`;
 // After the port comes a path, query or fragment, or the address is over. "localhost:3000@evil.example" and "localhost:3000.example" are somewhere else.
 const ADDRESS = new RegExp(String.raw`(?<![\w.@/-])(https?)://(${HOST}):(\d{1,5})(?![\w@:-]|\.\w)([/?#][^\s"'<>\x60|^{}]*)?`, "gi");
 const CLOSERS: Record<string, string> = { ")": "(", "]": "[" };
@@ -55,6 +55,8 @@ export function findSites(line: string): (Site & { end: number })[] {
 const LOOPBACK = /^(?:localhost|127\.0\.0\.1|\[::1\]):/;
 /** localhost, 127.0.0.1 and [::1] on one port are the same server, however many ways it says so. */
 const server = (s: Site): string => s.label.replace(LOOPBACK, "localhost:");
+/** One server, however each address says its name. */
+export const sameServer = (a: Site, b: Site): boolean => server(a) === server(b);
 const carriesKey = (s: Site): boolean => /[?&#][^=]*(?:token|key|secret|password|auth)[^=]*=/i.test(s.url);
 
 /** The list after `found` was printed; the same array when nothing changed. */

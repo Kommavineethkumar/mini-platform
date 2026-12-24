@@ -1,6 +1,6 @@
 // A cost, new or to change. While the person types, the line at the bottom says what it comes to: the form runs the same
 // function as the worker, so what it says is what will be kept.
-import { BusyButton, Button, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, LinkButton, Segmented, Select, TextArea, useKeepFocus } from "@mini/kit";
+import { BusyButton, Button, Checkbox, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, LinkButton, Segmented, Select, TextArea, useKeepFocus } from "@mini/kit";
 import { useMemo, useRef, useState } from "preact/hooks";
 import { type CostFields, costFrom, personIn, type Place, shareRest } from "./costs";
 import { CURRENCIES, currencyOf } from "./currencies";
@@ -39,7 +39,7 @@ export function CostForm({ desk, group: g, entry, start, onSave, onDelete, onClo
     return !entry?.split || entry.split === "equally" ? none : { ...none, [entry.split]: entry.split === "amounts" ? typedOf(kept.map((s) => ({ person: s.person, amount: s.value }))) : Object.fromEntries(kept.map((s) => [idOf(s.person) ?? "", String(s.value)])) };
   });
   const [currency, setCurrency] = useState(entry?.currency ?? home), [rate, setRate] = useState(entry?.rate ?? ""), [flipped, setFlipped] = useState(entry?.rateOtherWay ?? false);
-  const [note, setNote] = useState(entry?.note ?? "");
+  const [note, setNote] = useState(entry?.note ?? ""), [monthly, setMonthly] = useState(!!entry?.monthly);
   const [problem, setProblem] = useState<{ at: Place | "all"; help: string } | null>(null), [busy, setBusy] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   // "Everyone" and "Share the rest equally" go once they are pressed.
@@ -47,7 +47,7 @@ export function CostForm({ desk, group: g, entry, start, onSave, onDelete, onClo
 
   const listed = (t: Typed): { person: string; value: string }[] => group.people.map((p) => ({ person: p.id, value: t[p.id] ?? "" }));
   const fields: CostFields = {
-    what, amount, date, note, currency, ...(currency === home ? {} : { rate, rateOtherWay: flipped }),
+    what, amount, date, note, monthly, currency, ...(currency === home ? {} : { rate, rateOtherWay: flipped }),
     ...(payer === SEVERAL ? { paid: listed(paid).map((s) => ({ person: s.person, amount: s.value })) } : { paidBy: payer }),
     ...(split === "equally" ? { split, for: [...among] } : { split, shares: listed(shares[split]) }),
   };
@@ -132,7 +132,7 @@ export function CostForm({ desk, group: g, entry, start, onSave, onDelete, onClo
             </div>
           )}</Reveal>
         </fieldset>
-        <Disclosure title="More details" defaultOpen={!!entry?.note || currency !== home}>
+        <Disclosure title="More details" defaultOpen={!!entry?.note || !!entry?.monthly || currency !== home}>
           <div class="fields">
             <Select label="Currency it was paid in" value={currency} options={currencyOptions} onChange={(v) => change(() => { setCurrency(v); setRate(""); setFlipped(digitsOf(v) === 0 && digitsOf(home) > 0); })} />
             {currency !== home && (
@@ -140,6 +140,7 @@ export function CostForm({ desk, group: g, entry, start, onSave, onDelete, onClo
                 hint={<LinkButton size="inline" onClick={() => change(() => { setFlipped(!flipped); setRate(""); })}>{flipped ? `Type it as 1 ${currency} in ${home}` : `Type it as 1 ${home} in ${currency}`}</LinkButton>} /></div>
             )}
             <TextArea label="Note" value={note} onInput={setNote} rows={2} maxLength={NOTE_MAX} />
+            <Checkbox label="Comes every month" sub="When the day comes again, one press adds the next one. Nothing is added by itself." checked={monthly} onChange={setMonthly} />
           </div>
         </Disclosure>
         <button type="submit" hidden>Save</button>

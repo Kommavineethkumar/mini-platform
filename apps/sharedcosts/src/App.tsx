@@ -139,6 +139,7 @@ export function App() {
   }
   const unask = (g: GroupFull, e: EntryOut): Promise<void> => run(async () => { const r = await costs.call("sharedcosts.cost.question.v1", { id: e.id, open: false }); return { text: `Took back the question about ${wordsOf(g, e)}.`, undo: r.undo }; });
   const right = (g: GroupFull, e: EntryOut): Promise<void> => run(async () => { const r = await costs.call("sharedcosts.cost.answer.v1", { id: e.id }); return { text: `Kept as it is: ${wordsOf(g, e)}, ${amountOf(e)}.`, undo: r.undo }; });
+  const again = (g: GroupFull, e: EntryOut): Promise<void> => run(async () => { const r = await costs.call("sharedcosts.cost.again.v1", { id: e.id }); setNewest(r.entry.id); return { text: `Added ${wordsOf(g, r.entry)}, ${amountOf(r.entry)}.`, undo: r.undo, sub: r.spending }; });
   /** With the switch on, shares that waited are written when the group opens: Spending may have been away. */
   async function writeWaiting(id: string): Promise<void> {
     try {
@@ -197,7 +198,7 @@ export function App() {
           <>
             <ErrorNote error={error} />
             {group ? (
-              <GroupPage key={group.id} desk={desk} group={group} sharing={sharing} onWho={(p) => iAm(group, p)} newest={newest} onBack={() => back()} onAsk={(a) => ask(group, a)} onEntry={(entry) => { const was = group.shared ? team?.readsNow(group.id, entry.id) : undefined; setDialog({ kind: "entry", entry, ...(was === undefined ? {} : { read: { id: entry.id, was } }) }); }} onRemove={(e) => void remove(group, e)} onSpend={(e) => void toSpending(e)} onConfirm={(e, came) => void confirm(group, e, came)} onQuestion={(entry, on) => { if (on) setDialog({ kind: "question", entry }); else void unask(group, entry); }} onRight={(e) => void right(group, e)} onExplain={(person) => setDialog({ kind: "explain", person })}
+              <GroupPage key={group.id} desk={desk} group={group} sharing={sharing} onWho={(p) => iAm(group, p)} newest={newest} onBack={() => back()} onAsk={(a) => ask(group, a)} onEntry={(entry) => { const was = group.shared ? team?.readsNow(group.id, entry.id) : undefined; setDialog({ kind: "entry", entry, ...(was === undefined ? {} : { read: { id: entry.id, was } }) }); }} onRemove={(e) => void remove(group, e)} onSpend={(e) => void toSpending(e)} onConfirm={(e, came) => void confirm(group, e, came)} onQuestion={(entry, on) => { if (on) setDialog({ kind: "question", entry }); else void unask(group, entry); }} onRight={(e) => void right(group, e)} onAgain={(e) => void again(group, e)} onExplain={(person) => setDialog({ kind: "explain", person })}
                 onPaid={(p) => void run(async () => {
                   const r = await costs.call("sharedcosts.payment.add.v1", { group: group.id, ...p });
                   return { text: `Wrote down: ${wordsOf(group, r.entry)}, ${amountOf(r.entry)}.`, undo: r.undo };

@@ -73,6 +73,8 @@ export function NotebookPage({ page, pages, services, inspect, edits, onOpenTitl
   const [telling, setTelling] = useState<PageRun>();
   const lastRun = useRef(0);
   const [dialog, setDialog] = useState<"delete" | "import">();
+  // What a teammate left here, while who looks after the team is asked whether it can go.
+  const [clearing, setClearing] = useState<Pin | TeamRun>();
   const [note, setNote] = useState("");
   // The snippet deleted last and where it stood, until it is put back or something else is said.
   const [gone, setGone] = useState<{ snippet: Snippet; at: number; after?: string }>();
@@ -143,6 +145,7 @@ export function NotebookPage({ page, pages, services, inspect, edits, onOpenTitl
     say("Pinned the result.");
   };
   const unpin = async (p: Pin) => {
+    if (!p.mine) return setClearing(p);
     focusAfter(() => part(p.part));
     await pinned?.remove(p);
     say("Removed your pin.");
@@ -163,9 +166,17 @@ export function NotebookPage({ page, pages, services, inspect, edits, onOpenTitl
     say("Shared how it ran.");
   };
   const unshareRun = async (run: TeamRun) => {
+    if (!run.mine) return setClearing(run);
     focusAfter(() => onPage(".sf-ran button") ?? onPage(".sf-run-page"));
     await pinned?.remove(run);
     say("Removed how it ran for you.");
+  };
+  const clear = () => {
+    const what = clearing;
+    setClearing(undefined);
+    if (!what) return;
+    focusAfter(() => ("part" in what ? part(what.part) : onPage(".sf-ran button") ?? onPage(".sf-run-page")));
+    pinned?.remove(what).then(() => say("part" in what ? `Removed ${what.by}’s pin.` : `Removed how it ran for ${what.by}.`), (e: Error) => say(e.message));
   };
   const goTo = (id: string) => {
     const at = part(id);
@@ -216,7 +227,7 @@ export function NotebookPage({ page, pages, services, inspect, edits, onOpenTitl
           {page.snippets.some((s) => s.kind !== "text") && " Scripts run only when you press Run."}
         </p>
       )}
-      {runsHere.length > 0 && <PageRuns runs={runsHere} snippets={page.snippets} onGo={goTo} onRemove={pinned?.canWrite ? unshareRun : undefined} />}
+      {runsHere.length > 0 && <PageRuns runs={runsHere} snippets={page.snippets} onGo={goTo} onRemove={pinned?.canWrite ? unshareRun : undefined} all={pinned?.manages} />}
       {/* Not for a page whose scripts have changed since: running it again gives the one to tell of. */}
       {ran && ran.scripts > 0 && pinned?.canWrite && ran.mark === mark && (
         <div class="sf-note sf-ran-mine"><p class="sf-muted">For you, {countsSaid(ran)}.</p><Button size="sm" onClick={() => setTelling(ran)}>Share how it ran…</Button></div>
@@ -235,7 +246,7 @@ export function NotebookPage({ page, pages, services, inspect, edits, onOpenTitl
             shared={book && {
               start: landing.current?.id === s.id && !!landing.current.write, writer: book.writer(page.id, s.id), note: book.notes.get(s.id), problem: book.problem(page.id, s.id),
               onWriting: (on) => book.at(page.id, on ? s.id : undefined),
-              pins: pinned?.of(page.id, s.id) ?? [], onPin: pinned?.canWrite ? () => startPin(s.id) : undefined, onUnpin: unpin,
+              pins: pinned?.of(page.id, s.id) ?? [], onPin: pinned?.canWrite ? () => startPin(s.id) : undefined, onUnpin: unpin, manages: pinned?.manages,
             }} />
         ))}
         {shared && !page.snippets.length && <p class="sf-muted">{edits ? "This page is empty. Add a snippet to start." : "This page is empty."}</p>}
@@ -258,6 +269,10 @@ export function NotebookPage({ page, pages, services, inspect, edits, onOpenTitl
       {dialog === "delete" && shared && (
         <ConfirmDialog title="Remove this page for everyone?" message={`“${title}” will be gone for everyone in ${shared.team}. Anyone who has it open can keep a copy.`}
           confirm="Remove for everyone" onConfirm={() => { setDialog(undefined); shared.onRemove(); }} onCancel={() => setDialog(undefined)} />
+      )}
+      {clearing && shared && (
+        <ConfirmDialog title={"part" in clearing ? "Remove this pin?" : "Remove how it ran?"} message={`What ${clearing.by} shared here goes for everyone in ${shared.team}. Only ${clearing.by} can share it again.`}
+          confirm="Remove for everyone" onConfirm={clear} onCancel={() => setClearing(undefined)} />
       )}
       {dialog === "import" && own && (
         <Dialog title="Import markdown" onClose={() => setDialog(undefined)}

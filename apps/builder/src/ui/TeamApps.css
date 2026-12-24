@@ -85,3 +85,7 @@ button.bd-say-part:focus-visible { outline: 2px solid var(--focus-ring); outline
   .bd-team-frame { flex: none; height: 60vh; }
   .bd-team-list { overflow: visible; }
 }
+/* A teammate has an app like the one being described. The words take the room; on a narrow screen the buttons go under them. */
+.bd-team-same { display: none; }
+.bd-team-same[data-on] { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); border-radius: var(--r-panel); background: var(--wash); color: var(--muted); font-size: var(--fs-sm); }
+.bd-team-same-text { flex: 1 1 14em; min-width: 0; color: var(--ink); overflow-wrap: anywhere; }
