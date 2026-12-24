@@ -74,7 +74,7 @@ export function inTheWay(tasks: readonly Task[], signoffs: readonly Signoff[], d
     by[found.why].push(row);
   }
   by.overdue.sort((a, b) => (late.get(b) ?? 0) - (late.get(a) ?? 0));
-  for (const s of signoffs) if (!s.reviewedAt) by.signoff.push({ key: `sign:${s.id}`, why: "signoff", title: text(s.title) || "Untitled sign-off", reasons: ["Sign-off still open"] });
+  for (const s of signoffs) if (!s.reviewedAt) by.signoff.push({ key: `sign:${s.id}`, why: "signoff", title: text(s.title) || "Untitled sign-off", reasons: [text(s.waits) || "Sign-off still open"] });
   return { ready: readiness([...tasks], [...signoffs], doneColumn, today).ready, total: tasks.length,
     main: [...by.blocked, ...by.overdue, ...by.unapproved, ...by.signoff], unfinished: by.unfinished };
 }
