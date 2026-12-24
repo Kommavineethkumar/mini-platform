@@ -26,6 +26,9 @@ const midnight = (now: number, days = 0) => { const d = new Date(now); return ne
 /** Today and tomorrow, as Schedule wants them. */
 export const daysToAsk = (now: number): { from: string; to: string; limit: number } => ({ ...askFor(now), to: askFor(midnight(now, 1)).from });
 
+/** From today until the day of the last plan, a month ahead at most: only who is away is read of the answer, so the events are left out. */
+export const daysToLook = (now: number, last: number): { from: string; to: string; limit: number } => ({ from: askFor(now).from, to: askFor(Math.max(now, Math.min(last, midnight(now, 30)))).from, limit: 1 });
+
 function spanOf(o: Record<string, unknown>): Span[] {
   const start = localTime(o.start), end = localTime(o.end);
   return start === null ? [] : [{ start, end: Math.max(end ?? start, start + MIN) }];
@@ -51,6 +54,11 @@ export function takenOf(answer: unknown): Taken | null {
 export interface AwaySpan extends Span { me: boolean; name: string }
 export function awayOf(answer: unknown): AwaySpan[] {
   return list(rec(answer)?.away).flatMap((a) => (typeof a.person === "string" && a.person.trim() ? daysOf(a).map((d) => ({ ...d, me: a.yours === true, name: cleanName(a.person as string) })) : []));
+}
+/** Of the people in a plan, those who are away then. Two of them with one name cannot be told apart, so nothing is said of either. `most`: half of them or more. */
+export function awayFrom(plan: { me: boolean; names: readonly string[] }, away: { me: boolean; names: readonly string[] } | null): { me: boolean; names: string[]; most: boolean } | null {
+  const me = plan.me && !!away?.me, names = plan.names.filter((n) => away?.names.includes(n) && plan.names.filter((x) => x === n).length === 1), gone = names.length + Number(me);
+  return gone ? { me, names, most: gone * 2 >= plan.names.length + Number(plan.me) } : null;
 }
 /** Those who are away on the day of `at`, as a line names people; null for nobody. */
 export function awayOn(away: readonly AwaySpan[], at: number): { me: boolean; names: string[] } | null {

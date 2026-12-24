@@ -221,6 +221,9 @@ pub fn normalize(v: &Value) -> MiniResult<Value> {
             out.insert(k.into(), json!(t));
         }
     }
+    if let Some(r) = snooze_repeat(o.get("snoozeRepeat")).map_err(|m| bad(format!("entry {id}: {m}")))? {
+        out.insert("snoozeRepeat".into(), r);
+    }
     // `time` (additive): when what the row stands for takes place. The shell says it in words, so it stays true while the app is closed.
     match o.get("time") {
         None | Some(Value::Null) => {}
@@ -320,6 +323,43 @@ pub fn normalize(v: &Value) -> MiniResult<Value> {
         Some(_) => return Err(bad(format!("entry {id}: actions must be a list"))),
     }
     Ok(Value::Object(out))
+}
+
+/// `snoozeRepeat` (additive): the row comes back again and again at a time of the day, on some days of the week (0 is Sunday; none:
+/// every day) or once a month. Read as `readRepeat` in sdk/types/snoozeRepeat.ts reads it. Unknown fields are dropped.
+fn snooze_repeat(v: Option<&Value>) -> Result<Option<Value>, &'static str> {
+    let r = match v {
+        None | Some(Value::Null) => return Ok(None),
+        Some(Value::Object(r)) => r,
+        Some(_) => return Err("snoozeRepeat must be an object"),
+    };
+    let time = |s: &str| -> bool {
+        let b = s.as_bytes();
+        b.len() == 5
+            && b[2] == b':'
+            && [0, 1, 3, 4].iter().all(|i| b[*i].is_ascii_digit())
+            && s[..2].parse::<u8>().is_ok_and(|h| h < 24)
+            && s[3..].parse::<u8>().is_ok_and(|m| m < 60)
+    };
+    let at = r.get("at").and_then(Value::as_str).filter(|s| time(s)).ok_or("snoozeRepeat.at must be a time such as 09:00")?;
+    let days = r.get("days").filter(|d| !d.is_null());
+    let month_day = r.get("monthDay").filter(|d| !d.is_null());
+    match (days, month_day) {
+        (Some(_), Some(_)) => Err("snoozeRepeat takes days or monthDay, not both"),
+        (None, None) => Ok(Some(json!({ "at": at }))),
+        (None, Some(d)) => match d.as_u64() {
+            Some(d @ 1..=31) => Ok(Some(json!({ "at": at, "monthDay": d }))),
+            _ => Err("snoozeRepeat.monthDay must be 1 to 31"),
+        },
+        (Some(list), None) => {
+            const WRONG: &str = "snoozeRepeat.days must be a list of days, 0 (Sunday) to 6";
+            let list = list.as_array().filter(|l| !l.is_empty()).ok_or(WRONG)?;
+            let mut days = list.iter().map(|d| d.as_u64().filter(|d| *d < 7).ok_or(WRONG)).collect::<Result<Vec<_>, _>>()?;
+            days.sort_unstable();
+            days.dedup();
+            Ok(Some(if days.len() == 7 { json!({ "at": at }) } else { json!({ "at": at, "days": days }) }))
+        }
+    }
 }
 
 // ---------------------------------------------------------------- Kin (ROOMS-SPEC.md 3.8)
@@ -965,6 +1005,34 @@ mod kin_tests {
             (json!({"start": -1, "end": 2}), "start must be a time"),
             (json!({"start": 1, "end": "2"}), "end must be a time"),
             (json!({"start": 1, "end": 1e15}), "end must be a time"),
+        ] {
+            let e = with(bad.clone()).unwrap_err();
+            assert_eq!(e.code, mini_contract::ErrorCode::InvalidInput, "{bad}");
+            assert!(e.message.contains(says), "{bad}: {}", e.message);
+        }
+    }
+
+    #[test]
+    fn a_repeating_snooze_is_a_time_on_some_days_or_once_a_month() {
+        let with = |r: Value| normalize(&json!({"id":"t", "kind":"tab", "title":"News", "snoozeRepeat":r}));
+        let kept = |r: Value| with(r).unwrap().get("snoozeRepeat").cloned();
+        assert_eq!(kept(json!({"at": "09:00", "by": "Ben"})), Some(json!({"at": "09:00"})));
+        assert_eq!(kept(json!({"at": "23:59", "days": [5, 1, 1]})), Some(json!({"at": "23:59", "days": [1, 5]})));
+        assert_eq!(kept(json!({"at": "09:00", "days": [0, 1, 2, 3, 4, 5, 6]})), Some(json!({"at": "09:00"})), "all seven is every day");
+        assert_eq!(kept(json!({"at": "09:00", "days": null, "monthDay": 31})), Some(json!({"at": "09:00", "monthDay": 31})));
+        assert_eq!(kept(json!(null)), None);
+        for (bad, says) in [
+            (json!("09:00"), "must be an object"),
+            (json!({}), "at must be a time"),
+            (json!({"at": "9:00"}), "at must be a time"),
+            (json!({"at": "24:00"}), "at must be a time"),
+            (json!({"at": "09:60"}), "at must be a time"),
+            (json!({"at": "0é:0"}), "at must be a time"),
+            (json!({"at": "09:00", "days": []}), "days must be a list"),
+            (json!({"at": "09:00", "days": [7]}), "days must be a list"),
+            (json!({"at": "09:00", "days": 1}), "days must be a list"),
+            (json!({"at": "09:00", "monthDay": 0}), "monthDay must be 1 to 31"),
+            (json!({"at": "09:00", "days": [1], "monthDay": 1}), "not both"),
         ] {
             let e = with(bad.clone()).unwrap_err();
             assert_eq!(e.code, mini_contract::ErrorCode::InvalidInput, "{bad}");
