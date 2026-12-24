@@ -280,6 +280,13 @@ describe("who gets what", () => {
     await press("Clear ticked");
     expect(ids()).toEqual([boughtKey("Leeks")]);
   });
+  it("comes back with Undo when I take my thing off, unless someone else said it meanwhile", async () => {
+    await put(lineKey("a1"), thing("Leeks")); await put(getsKey("a1"), { name: "Ben" }, "me1"); await put(lineKey("a2"), thing("Limes", { at: 2 })); await put(getsKey("a2"), { name: "Asha" });
+    await open(); await more("Leeks"); await press("Remove"); expect(items()).toEqual(["Limes, Asha gets it"]);
+    await press("Undo"); expect(items()).toEqual(["Leeks, You get it", "Limes, Asha gets it"]);
+    // Whose word it was is theirs to say again.
+    await more("Limes"); await press("Remove"); await press("Undo"); expect(items()).toEqual(["Leeks, You get it", "Limes"]);
+  });
   it("is not offered on one's own list, nor to someone who may only look", async () => {
     await run("cookbook.shopping.add.v1", { text: "2 leeks, onions" });
     await open("Yours");
