@@ -181,6 +181,8 @@ export async function changeEntry(item: DiscussedItem, conversation: string, cha
 const infos = computed<ReadonlyMap<string, SharedInfo>>(() => {
   const out = new Map<string, SharedInfo>();
   for (const v of sharedViews.value.values()) {
+    // The app has its own place to talk about this item. Nothing on offer here: no button, count, menu row or hand-over.
+    if (v.discussion === false) continue;
     const e = entryOf(v);
     out.set(sharedRef(v.scope.key, v.appId, v.key), infoFor(e, v.scope.capabilities.canWrite, e ? readSeq(v.scope, e.conversation) : 0, v.scope.self?.id));
   }
