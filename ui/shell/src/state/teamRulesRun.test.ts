@@ -28,6 +28,7 @@ vi.mock("../api/client", async (orig) => {
     if (method !== "GET") { portal.calls.push(`${what} ${path}`); portal.bodies.push(body ?? {}); }
     const no = portal.refuse[what];
     if (no) throw new m.HostError(no, { code: no === 502 ? "upstream_error" : no === 403 ? "forbidden" : "blocked_by_dependencies", message: "This task waits for another one." } as never);
+    if (path.startsWith("orgs/")) return { tasks: Object.values(portal.tasks).filter((t) => t.assignee === "user:u_ben").map((t) => ({ ...t, done: t.column === "done", scope: { workspace: { id: "ws" }, project: null } })) };
     if (!id) { const t = { commentCount: 0, assignee: null, column: "todo", ...body, id: `new${++portal.seq}`, updatedAt: portal.seq, createdAt: Date.now() } as Task; portal.tasks[t.id] = t; return { task: t }; }
     const t = portal.tasks[id];
     if (!t) throw new m.HostError(404, { code: "not_found", message: "gone" } as never);
@@ -52,6 +53,7 @@ import { activeTeamScope } from "./itemDiscussions";
 import { apps, contexts, status, toasts } from "./store";
 import { rulesSheet } from "./teamRulesOpen";
 import { happened, heard, resetRulesForTests } from "./teamRulesRun";
+import { lookForLate } from "./teamRulesLate";
 import { forgetRules } from "./teamRulesStore";
 import { ruleMayStart } from "./teamRulesOpen";
 import { resetShelfForTests } from "./teamShelf";
@@ -133,6 +135,13 @@ describe("when it runs", () => {
 
 describe("when it does not", () => {
   const DONE: RuleWords = { when: { on: "done" }, does: [{ do: "shelf" }] };
+  it("does not have the check of a task checked, and that one again", async () => {
+    rule("r", { when: { on: "done" }, does: [{ do: "task", title: "Check it", to: "none" }] }); task("t1", { title: "Launch page" });
+    await move("t1", "done");
+    const [made] = Object.values(portal.tasks).filter((t) => t.title === "Check it: Launch page");
+    await move(made?.id ?? "", "done");
+    expect([Object.keys(portal.tasks).length, runs().length]).toEqual([2, 1]);
+  });
   it("does nothing while it is off, for what was done before it was on, or for somebody who does not want it", async () => {
     rule("off", DONE, false); rule("later", DONE, true, Date.now() + 60_000);
     task("t1");
@@ -201,6 +210,60 @@ describe("when a step does not go through", () => {
     portal.refuse = { PATCH: 409 }; task("t2");
     await move("t2", "review");
     expect(did()[0]?.[0]).toBe("Not given to Priya: This task waits for another one");
+  });
+});
+
+describe("labels", () => {
+  it("runs only for a task that has the label, and adds one beside those it has", async () => {
+    rule("r", { when: { on: "moved", column: REVIEW, label: "Design" }, does: [{ do: "label", label: "Look" }] }); task("t1", { labels: ["web"] }); task("t2", { labels: ["design", "web"] });
+    await move("t1", "review");
+    expect(runs()).toEqual([]);
+    await move("t2", "review");
+    expect([portal.tasks.t2?.labels, did()]).toEqual([["design", "web", "Look"], [["Added the label Look"]]]);
+    (portal.tasks.t2 as Task).labels = ["design", "look", "new"];
+    const t = toasts.value.find((x) => x.action === "Undo"); t?.onAction?.(); await wait(200);
+    expect(portal.tasks.t2?.labels).toEqual(["design", "new"]);
+  });
+});
+
+describe("a task that is late", () => {
+  const LATE: RuleWords = { when: { on: "late" }, does: [{ do: "say", text: "What does it need?", to: PRIYA }] };
+  const look = async () => { await lookForLate(); await wait(1200); };
+  const before = new Date("2027-02-20T09:00:00").getTime();
+  it("is seen to once by the Mini of whoever has it, and again for another day", async () => {
+    rule("r", LATE, true, before); task("t1", { due: "2027-02-28", assignee: "user:u_ben" }); task("priyas", { due: "2027-02-28", assignee: "user:u_priya" }); task("nobodys", { due: "2027-02-28" }); task("today", { due: "2027-03-01", assignee: "user:u_ben" });
+    await look(); await look();
+    expect(portal.calls).toEqual(["COMMENT tasks/t1/comments"]);
+    expect(runs()[0]).toMatchObject({ late: true, who: { id: "u_ben" }, item: { title: "Task t1" } });
+    // Undone or not, that day is seen to. A new day is another one.
+    vi.setSystemTime(new Date("2027-03-04T09:00:00")); (portal.tasks.t1 as Task).due = "2027-03-03";
+    await look();
+    expect(portal.calls.filter((c) => c.includes("t1/"))).toHaveLength(2);
+  });
+  it("leaves what was late before the rule, for weeks, or has another label", async () => {
+    rule("new", LATE, true, new Date("2027-03-01T08:00:00").getTime()); task("t1", { due: "2027-02-28", assignee: "user:u_ben" });
+    await look();
+    rule("r", { ...LATE, when: { on: "late", label: "Design" } }, true, 0); task("old", { due: "2027-02-10", labels: ["Design"], assignee: "user:u_ben" });
+    await look();
+    expect(portal.calls).toEqual([]);
+    (portal.tasks.t1 as Task).labels = ["design"];
+    await look();
+    expect(portal.calls).toEqual(["COMMENT tasks/t1/comments"]);
+  });
+  it("does nothing for somebody who may only look, or who wants no rules", async () => {
+    rule("r", LATE, true, before); task("t1", { due: "2027-02-28", assignee: "user:u_ben" });
+    contexts.value = tree("viewer"); await look();
+    contexts.value = tree(); if (portal.rooms.rules) portal.rooms.rules["off-u_ben"] = { value: { v: 1, off: true }, seq: ++portal.seq, by: "u_ben", at: 1 }; forgetRules();
+    await look();
+    expect(portal.calls).toEqual([]);
+  });
+  it("takes many a few at a time", async () => {
+    rule("r", LATE, true, before);
+    for (let i = 0; i < 14; i++) task(`t${i}`, { due: "2027-02-28", assignee: "user:u_ben" });
+    await look();
+    expect(portal.calls).toHaveLength(10);
+    await wait(61_000); await look();
+    expect(portal.calls).toHaveLength(14);
   });
 });
 

@@ -4,7 +4,7 @@ import { addDays, dueText, isDay, overdueText } from "../src/days";
 import { byUrgency, readInvoice, readRows, type Row, stateOf, waitingOf } from "../src/invoice";
 import { after, freeFrom, inYear, nextAfter } from "../src/numbers";
 import { breakRows, paperHtml, paperName, paperPage } from "../src/paper";
-import { invoiceText, overdueSum, plainWriter, type Sheet, standsText, waitingText } from "../src/words";
+import { invoiceText, overdueSum, plainWriter, reminderText, type Sheet, standsText, waitingText } from "../src/words";
 import { entriesOf, yearCsv, yearsOf, yearSums } from "../src/year";
 
 const TODAY = "2026-12-20";
@@ -92,6 +92,14 @@ describe("getting it out", () => {
   it("says the whole invoice as text", () => {
     expect(invoiceText(sheet, plainWriter)).toBe(["Invoice 2026-004\nDate: 1 December 2026\nDue: 15 December 2026\nReplaces 2026-003", "From: Rowan <Reed>\n1 Lane\nCork\nVAT number: IE1", "To: Tern / Films", "Poster: €10.00\nHours: 1.5 × €20.00 = €30.00",
       "Subtotal: €40.00\nDiscount 10%: -€4.00\nVAT 23%: €8.28\nTotal: €44.28\nPaid 5 December 2026: -€10.00\nStill to pay: €34.28".replace("-€10.00", "€10.00"), "How to pay:\nBank", "Thanks"].join("\n\n"));
+  });
+  it("writes a reminder that says what is late, how much is left and how to pay", () => {
+    expect(reminderText(sheet, plainWriter)).toBe(["Hello Tern / Films,", "A reminder about invoice 2026-004 for €44.28. It was due on 15 December 2026, and €34.28 of it is still to be paid.", "How to pay:\nBank",
+      "If you have paid it in the meantime, thank you, and please ignore this.", "Rowan <Reed>"].join("\n\n"));
+    const bare = reminderText({ ...sheet, payments: [], from: { ...sheet.from, name: "", howToPay: "" }, client: { ...sheet.client, name: "" } }, plainWriter);
+    expect(bare).toContain("Hello,\n\n");
+    expect(bare).toContain("and it has not been paid yet.");
+    expect(bare).not.toContain("How to pay");
   });
   it("says which tax is in prices that have it, and asks for nothing once all is paid", () => {
     const text = invoiceText({ ...sheet, inclusive: true, discount: 0, total: 4000, beforeTax: 3252, taxes: [{ name: "VAT", rate: 23_000, amount: 748 }], payments: [{ date: "2026-12-05", amount: 4000 }] }, plainWriter);
