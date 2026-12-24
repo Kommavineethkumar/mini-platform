@@ -25,8 +25,8 @@
 .ed .diff.ed-lk-diff .tx { flex: 1; min-width: 0; padding-right: var(--sp-2); overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .ed .diff.ed-lk-diff .ed-lk-none { background: var(--fill2); }
 .ed .ed-lk-no { display: flex; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
-.ed .ed-lk-row:hover .ed-lk-no .ln { color: var(--ink); }
 .ed .ed-lk-no:hover .ln { color: var(--ink); text-decoration: underline; }
+.ed .ed-lk-row:hover .ed-lk-no .ln { color: var(--ink); }
 .ed .ed-lk-no:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: var(--r-xs); }
 .ed .ed-lk-notes { grid-column: 1 / -1; min-width: 0; margin: var(--sp-1) var(--sp-2) var(--sp-2); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--raised); box-shadow: var(--card-shadow); font-family: var(--sans); font-size: var(--fs-sm); white-space: normal; }
 @media (forced-colors: active) { .ed .ed-lk-notes { border: 1px solid CanvasText; } }
