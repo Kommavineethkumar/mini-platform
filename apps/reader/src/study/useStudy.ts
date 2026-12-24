@@ -62,6 +62,8 @@ export interface StudyDeps {
   tell(text: string): void;
   /** Say it to a screen reader too. */
   say(text: string): void;
+  /** Find these words from this page and light them: where the kept boxes do not apply, as in the reading view. */
+  seek?(quote: string, page: number, path: string): void;
 }
 
 export interface StudyApi {
@@ -69,6 +71,8 @@ export interface StudyApi {
   /** This PDF can keep excerpts: it has a workspace path, and the workspace is known. */
   keeps: boolean;
   study: Study;
+  /** What is kept for this PDF has been read (`study` is empty until then). */
+  loaded: boolean;
   map: MapBranch[];
   open: boolean;
   setOpen(open: boolean): void;
@@ -118,7 +122,7 @@ export function useStudy(deps: StudyDeps, s: { path: string; pages: number; gene
     const d = depsRef.current, handle = d.pages.current;
     if (!e) return;
     setFocus(id);
-    if (d.view() !== "page" || !handle) { d.session.goto(e.page); return; }
+    if (d.view() !== "page" || !handle) { d.session.goto(e.page); d.seek?.(e.quote, e.page, sRef.current.path); return; }
     const lit = excerptLight(e, sRef.current.rotation);
     handle.scrollToPage(e.page, lit ? { y: Math.max(0, lit.y - 0.08) } : undefined);
     if (lit && handle.light) {
@@ -157,12 +161,13 @@ export function useStudy(deps: StudyDeps, s: { path: string; pages: number; gene
   const change = useCallback((fn: (st: Study) => Study) => {
     const k = kvApi(), at = keyRef.current, ws = workspaceNow();
     if (!k || !at || !ws) return;
+    const title = sRef.current.title || sRef.current.name;
     // Show it at once; write it on top of what is stored now, one write after another.
     setLoaded((l) => (l && l.key === at ? { key: at, study: fn(l.study) } : l));
     writes.current = writes.current.then(async () => {
       const stored = readStudy(await k.get(at, ws), sRef.current.pages);
       const next = fn(stored);
-      if (next !== stored) await k.set(at, writeStudy(next), ws);
+      if (next !== stored) await k.set(at, writeStudy(next, title), ws);
       if (keyRef.current === at) setLoaded({ key: at, study: next });
     }).catch(() => { depsRef.current.tell("Couldn't save this change to the study. Try again."); });
   }, []);
@@ -224,6 +229,6 @@ export function useStudy(deps: StudyDeps, s: { path: string; pages: number; gene
   }, [key, study, rot, focus]);
 
   return {
-    on, keeps: !!key, study, map, open: on && open, setOpen, focus, setFocus, fresh, excerpt, change, go, mapInCanvas, arrive, scroller,
+    on, keeps: !!key, study, loaded: ready, map, open: on && open, setOpen, focus, setFocus, fresh, excerpt, change, go, mapInCanvas, arrive, scroller,
   };
 }

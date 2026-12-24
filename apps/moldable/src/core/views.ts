@@ -99,7 +99,7 @@ export function table(rows: Iterable<unknown>, columns?: string[] | Record<strin
   const cols: [string, Fn<unknown>][] = Array.isArray(columns)
     ? columns.map((c) => [c, (r: any) => r?.[c]])
     : columns ? Object.entries(columns)
-    : [...new Set(all.slice(0, 50).flatMap((r) => (isPlain(r) ? Object.keys(r) : [])))].slice(0, 8).map((c) => [c, (r: any) => r?.[c]]);
+    : [...new Set(all.slice(0, 50).flatMap((r) => (isPlain(r) ? Object.keys(r) : [])))].slice(0, 24).map((c) => [c, (r: any) => r?.[c]]);
   return { kind: "table", columns: cols.map(([c]) => c), rows: all.map((r) => ({ cells: cols.map(([, f]) => str(f(r))), value: r })) };
 }
 

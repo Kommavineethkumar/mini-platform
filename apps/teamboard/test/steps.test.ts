@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NOTES_MAX, beside, changeSteps, cleanStep, countSteps, keepBreaks, keyOf, onlySteps, listLines, pastedSteps, quoteStep, rowKey, stepsOf } from "../src/steps";
+import { NOTES_MAX, beside, changeSteps, cleanStep, countSteps, keepBreaks, keyOf, onlySteps, openSteps, listLines, pastedSteps, quoteStep, rowKey, stepsOf } from "../src/steps";
 import type { StepChange, StepKey } from "../src/steps";
 
 const words = (notes: string) => stepsOf(notes).map((s) => `${"  ".repeat(s.depth)}${s.done ? "x" : "-"} ${s.text}`);
@@ -127,6 +127,10 @@ it("reads pasted lines as steps, without their marks", () => {
 
 it("knows notes that are nothing but steps", () => {
   expect(["- [ ] a\r\n\r\n  - [x] b\n", "- [ ] a\nWords", "- [ ] a\n  more on a", "- a", "", "```\n- [ ] a\n```"].map(onlySteps)).toEqual([true, false, false, false, false, false]);
+});
+
+it("opens every step again for a copy, and changes nothing else", () => {
+  expect(openSteps("For the open day.\r\n\n- [ ] Book the hall\n* [x] Ask Priya\n  1. [X] twice [x]\n- not a step\n```\n- [x] in code\n```\nThe end")).toBe("For the open day.\r\n\n- [ ] Book the hall\n* [ ] Ask Priya\n  1. [ ] twice [x]\n- not a step\n```\n- [x] in code\n```\nThe end");
 });
 
 it("keeps rows, breaks and names steady", () => {

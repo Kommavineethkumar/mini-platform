@@ -4,7 +4,7 @@ import { RAIL_W } from "./sidebarSlide";
 import { effect, signal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { stampKinSource, type Context, type Slot } from "@mini/types";
-import { AppIcon, Button, ErrorCard, Icon, Spinner, StatePanel, getMotion } from "@mini/kit";
+import { AppIcon, Button, ErrorCard, Icon, Spinner, StatePanel, getMotion, useExit } from "@mini/kit";
 import { api, entryUrlMissing, expectsEntryUrl, explain, hostUrl, type ShellApp } from "../api/client";
 import { useIconLayers } from "./launcher/tileIcon";
 import type { AppMessage, MenuSpec } from "../state/bridgeMsg";
@@ -1133,13 +1133,21 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
   );
 }
 
-/** While a frame boots: the ground at once, then the app's icon and a spinner (frame/layer/layer.css). */
+/** While a frame boots: the ground at once, then the app's icon and a spinner (frame/layer/layer.css). Both fade off the
+ *  app's first picture (kit exit.ts), each from as much of it as had come in, so a quick start shows no icon at all. */
 function BootNote({ app }: { app: ShellApp }) {
   const layers = useIconLayers(app);
+  const ground = useRef<HTMLDivElement>(null);
+  const mark = useRef<HTMLDivElement>(null);
+  useExit(ground);
+  useExit(mark);
   return (
-    <div class="fl-boot" role="status" aria-label={`Opening ${app.manifest.name}`}>
-      <AppIcon src={api.iconUrl(app.id)} size={28} fallback="box" layers={layers} play="open" />
-      <Spinner size={14} color="var(--muted)" />
-    </div>
+    <>
+      <div ref={ground} class="fl-boot" role="status" aria-label={`Opening ${app.manifest.name}`} />
+      <div ref={mark} class="fl-boot-mark" aria-hidden="true">
+        <AppIcon src={api.iconUrl(app.id)} size={28} fallback="box" layers={layers} play="open" />
+        <Spinner size={14} color="var(--muted)" />
+      </div>
+    </>
   );
 }

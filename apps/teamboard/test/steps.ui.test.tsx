@@ -87,11 +87,11 @@ const now = () => tasks[0]?.notes ?? "";
 
 it("says how many steps are done on the card and in the table, and nothing on a task without steps", async () => {
   await mount();
-  expect(card("a")?.querySelector(".steps-badge")?.textContent).toBe(" 1 of 3 steps done");
+  expect(card("a")?.querySelector(".steps-badge")?.textContent).toBe(" 1/31 of 3 steps done");
   expect(card("b")?.querySelector(".steps-badge")).toBeNull();
   await key("v", {}, document.body);
   await vi.waitFor(() => expect(root.querySelector(".tv")).toBeTruthy());
-  expect([...root.querySelectorAll(".tv .steps-badge")].map((x) => x.textContent?.trim())).toEqual(["1 of 3 steps done"]);
+  expect([...root.querySelectorAll(".tv .steps-badge")].map((x) => x.textContent?.trim())).toEqual(["1/31 of 3 steps done"]);
   await open("b");
   expect([root.querySelector(".steps"), byText("Add steps") !== undefined, byText("Turn the list into steps")]).toEqual([null, true, undefined]);
 });

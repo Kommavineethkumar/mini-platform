@@ -100,6 +100,20 @@ describe("Tidy opens a review card", () => {
     expect(root.querySelector(".tidy-agent")).not.toBeNull();
   });
 
+  it("is not offered for one tab, which has nothing to be grouped with", () => {
+    for (const layout of ["thread", "stacks"] as const) {
+      setSidebarLayout(layout, "window");
+      const list = () => act(() => render(h(layout === "thread" ? ThreadList : StacksList, { onMenu: vi.fn() }), root));
+      sidebarEntries.value = [tab("a", "One", "https://a.dev/", { state: { active: true } })];
+      list();
+      expect(root.querySelector(".sb-tidy"), `${layout}, one tab`).toBeNull();
+      sidebarEntries.value = [tab("a", "One", "https://a.dev/", { state: { active: true } }), tab("b", "Two", "https://b.dev/")];
+      list();
+      expect(root.querySelector(".sb-tidy"), `${layout}, two tabs`).not.toBeNull();
+      act(() => render(null, root));
+    }
+  });
+
   it("closes on Cancel and on Escape, with nothing moved", () => {
     openCard();
     act(() => q<HTMLButtonElement>(".tidy-cancel").click());

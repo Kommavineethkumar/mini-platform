@@ -1,4 +1,4 @@
-// "2 of 5" on a card and in the table: how many of a task's steps are done. Nothing for a task without steps.
+// "2/5" on a card and in the table: how many of a task's steps are done. Nothing for a task without steps.
 import { Icon } from "@mini/kit";
 import type { Task } from "./core";
 import { countSteps, countWords } from "./steps";
@@ -19,7 +19,7 @@ export function StepsBadge({ task }: { task: Task }) {
   const all = c.done === c.total;
   return (
     <span class="steps-badge num" data-done={all ? "" : undefined} title={all ? `All ${c.total} steps done` : `${countWords(c)} steps done`}>
-      <Icon name={all ? "check" : "list"} size={12} /> {countWords(c)}<span class="sr-only"> steps done</span>
+      <Icon name={all ? "check" : "list"} size={12} /> <span aria-hidden="true">{c.done}/{c.total}</span><span class="sr-only">{countWords(c)} steps done</span>
     </span>
   );
 }

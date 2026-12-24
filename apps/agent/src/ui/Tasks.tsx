@@ -78,6 +78,12 @@ function Usage({ c, s, onOpenChat }: { c: Controller; s: UiState; onOpenChat: ()
   const { days, totals, readError } = s.tasks;
   const today = days.length - 1;
   const most = Math.max(1, ...days.map((d) => d.runs));
+  // A week with no runs has nothing to draw: a line says so, not an empty chart. A failed read is not a quiet week.
+  if (!readError && totals.runs === 0 && totals.input + totals.output === 0 && days.every((d) => d.runs === 0 && d.tokens === 0)) return (
+    <Group title="Last 7 days" label="tasks-last-7">
+      <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>No runs in this time. Each day's runs and tokens show here.</div>
+    </Group>
+  );
   return (
     <Group title={readError ? "Last loaded 7-day usage" : "Last 7 days"} label="tasks-last-7" sub={`${totals.runs} run${totals.runs === 1 ? "" : "s"} · ${kTokens(totals.input + totals.output)} tokens (${kTokens(totals.input)} in, ${kTokens(totals.output)} out)`}>
     <Card style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>

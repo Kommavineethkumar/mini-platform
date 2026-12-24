@@ -2,8 +2,10 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, ErrorNote, Icon, IconButton, MenuItem, SETTLE_SM, Skeleton, useSettle } from "@mini/kit";
 import { RAW_ID, TABLE_ID, typeName, type ViewDef, type ViewSpec } from "../core/views";
+import { tableText } from "../core/tableText";
 import type { Services } from "../services";
 import type { Inspect } from "./BasicViews";
+import { toTable } from "./ChartViews";
 import { MenuButton } from "./MenuButton";
 import type { PaneState } from "./panes";
 import { ViewHost } from "./ViewHost";
@@ -85,6 +87,18 @@ export function Pane({ pane, index, count, services, rev, onInspect, onPin, onCl
     requestAnimationFrame(() => document.getElementById(tabId(view))?.focus());
   };
 
+  // What the view holds as a table, in the order and with the search the person has on it.
+  const shownRows = useRef<Extract<ViewSpec, { kind: "table" }>["rows"]>();
+  const spec = built && "spec" in built ? built.spec : undefined;
+  const asTable = !spec ? undefined : spec.kind === "table" ? spec : spec.kind === "bars" || spec.kind === "treemap" || spec.kind === "graph" ? toTable(spec) : undefined;
+  const [said, setSaid] = useState("");
+  useEffect(() => { if (!said) return; const t = setTimeout(() => setSaid(""), 4000); return () => clearTimeout(t); }, [said]);
+  const copyTable = async () => {
+    if (!asTable) return;
+    const rows = shownRows.current ?? asTable.rows;
+    setSaid((await services.copy(tableText(asTable.columns, rows))) ? `Copied ${rows.length} ${rows.length === 1 ? "row" : "rows"}.` : "Could not copy the table.");
+  };
+
   // Past MAX_TABS: the first four, plus the shown view when it sits further along; the rest fold under "More views".
   const folds = views.length > MAX_TABS;
   const tabs = folds ? views.filter((_, i) => i < MAX_TABS - 1 || i === shownAt) : views;
@@ -96,11 +110,13 @@ export function Pane({ pane, index, count, services, rev, onInspect, onPin, onCl
         <span class="mo-pane-type">{type}</span>
         {pane.pinned && <span class="mo-pane-pinned"><Icon name="pin" size={12} /><span class="mo-sr">Kept open</span></span>}
         <span class="mo-spacer" />
+        <span class="mo-pane-said" role="status">{said}</span>
         <span class="mo-pane-more">
-          <MenuButton iconOnly icon="more" label="More">
+          <MenuButton iconOnly icon="more" label="More" width={240}>
             {(close) => (
               <>
                 <MenuItem icon="pin" shortcut="Alt+P" onClick={() => { close(); onPin(); }}>{pane.pinned ? "Unpin this pane" : "Keep this pane open"}</MenuItem>
+                {asTable && <MenuItem icon="copy" onClick={() => { close(); void copyTable(); }}>Copy as a table</MenuItem>}
                 {count > 1 && <MenuItem icon="columns" onClick={() => { close(); onCloseOthers(); }}>Close other panes</MenuItem>}
               </>
             )}
@@ -124,7 +140,7 @@ export function Pane({ pane, index, count, services, rev, onInspect, onPin, onCl
       <div ref={panel} class="mo-panel" role="tabpanel" id={`mo-${pane.id}-panel`} aria-labelledby={shown && tabId(shown)} aria-busy={!built}>
         {notice && <Banner tone="warn" role="alert">This view failed. Showing Raw instead.</Banner>}
         {!built ? <Skeleton height={48} /> : "error" in built ? <ErrorNote error={built.error} />
-          : <ViewHost key={shown?.id} spec={built.spec} onInspect={onInspect} raw={shown?.id === RAW_ID} />}
+          : <ViewHost key={shown?.id} spec={built.spec} onInspect={onInspect} raw={shown?.id === RAW_ID} shownRows={shownRows} />}
       </div>
     </section>
   );

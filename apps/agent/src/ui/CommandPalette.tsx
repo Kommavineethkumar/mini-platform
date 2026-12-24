@@ -64,6 +64,11 @@ export const SHORTCUTS: readonly { keys: string; label: string; group: string }[
   { keys: "/", label: "Find in this chat (outside the message box)", group: "This chat" },
   { keys: "end", label: "Jump to the latest message (outside the message box)", group: "This chat" },
   { keys: "home", label: "Go to the top of the chat (outside the message box)", group: "This chat" },
+  { keys: "enter", label: "Next match", group: "Find in this chat" },
+  { keys: "shift+enter", label: "Previous match", group: "Find in this chat" },
+  { keys: "escape", label: "Close find", group: "Find in this chat" },
+  { keys: "enter", label: "Open the first match", group: "Search chats" },
+  { keys: "down", label: "Go to the list (up from its first row: back to search)", group: "Search chats" },
   { keys: "@", label: "Mention a bot, skill, memory or file", group: "Composer" },
 ];
 

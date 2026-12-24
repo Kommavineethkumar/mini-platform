@@ -87,7 +87,7 @@ export function useFirstLook(ref: RefObject<HTMLElement | null>): void {
         // Letting go early is meant: the promise for its end says "cancelled", which is no error.
         held.finished?.catch(() => {});
         frame.parentElement?.animate([{ backgroundColor: ground }, { backgroundColor: ground }], { duration: 2 * FIRST_LOOK_MS });
-        frame.addEventListener("load", () => { if (held.playState === "running") { held.cancel(); arrive(frame); } }, { once: true });
+        frame.addEventListener("load", () => { if (held.playState === "running") { held.finish(); arrive(frame); } }, { once: true });
       });
     };
   }, []);

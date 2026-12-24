@@ -6,6 +6,8 @@ import { KEPT_ABOUT_LABEL, openKeptAbout } from "../keptAbout";
 import { tabs } from "../state";
 import { siteKey, tabGetsLayout } from "../siteLayout";
 import { editSite, revertSite, siteEditCount } from "../siteLayoutLive";
+import { copyPassage, type PassageCopy } from "../copyPassage";
+import { readerSelectedText } from "../readerSelection";
 import { SELECTION_SHORTCUTS, offersShortcuts, runSelectionShortcut } from "../selectionLasso";
 
 /**
@@ -35,8 +37,11 @@ export function PageLayoutItems({ tabId, onDone }: { tabId: string; onDone(): bo
  * `part`: the right-click menu shows the daily rows at rest (asking the agent) and the rest behind its "More…"; "all" (the
  * default) is every row at once, as the Browser's own menu shows them.
  */
-export function PageActions({ tabId, selection, source, at, part = "all", onDone }: { tabId: string; selection?: string; source?: PageActionSource; at?: { x: number; y: number }; part?: "daily" | "rest" | "all"; onDone(): boolean | void }) {
+export function PageActions({ tabId, selection: given, source, at, part = "all", onDone }: { tabId: string; selection?: string; source?: PageActionSource; at?: { x: number; y: number }; part?: "daily" | "rest" | "all"; onDone(): boolean | void }) {
   const used = useRef(false);
+  // With Reader open the words are the ones selected there, not in the page behind it; read once, as the menu opens.
+  const inReader = useRef(given === undefined ? readerSelectedText() : undefined);
+  const selection = given ?? inReader.current;
   const toolbarSource = useRef(source ? undefined : capturePageActionSource(tabId));
   const reviewed = source ?? toolbarSource.current;
   const claim = () => {
@@ -53,6 +58,7 @@ export function PageActions({ tabId, selection, source, at, part = "all", onDone
     return true;
   };
   const run = (action: PageAction) => { if (claim()) void sharePageAction(tabId, action, selection, reviewed); };
+  const copyWords = (what: PassageCopy) => { if (claim()) void copyPassage(tabId, what, selection, reviewed); };
   const askPage = <MenuItem icon="agent" onClick={() => run("askPage")}>Ask the agent about this page</MenuItem>;
   const askSelection = <MenuItem icon="agent" onClick={() => run("askSelection")}>Ask the agent about the selection</MenuItem>;
   if (part === "daily") return <>{askPage}{!!selection && askSelection}</>;
@@ -69,6 +75,8 @@ export function PageActions({ tabId, selection, source, at, part = "all", onDone
         <MenuItem key={sc.action} icon={sc.icon} onClick={() => { if (claim()) runSelectionShortcut(sc.action, selection, tabs.value.tabs.find((t) => t.id === tabId), at); }}>{sc.label}</MenuItem>
       ))}
       <MenuItem icon="file" onClick={() => run("noteSelection")}>Save selection to Notes</MenuItem>
+      <MenuItem icon="copy" onClick={() => copyWords("source")}>Copy with source</MenuItem>
+      <MenuItem icon="link" onClick={() => copyWords("link")}>Copy link to this passage</MenuItem>
       <MenuItem icon="code" onClick={() => run("editor")}>Open selection in Editor</MenuItem>
       {(!selection || selection.length <= 2000) && <MenuItem icon="speaker" onClick={() => run("speak")}>Read selection aloud</MenuItem>}
     </>}

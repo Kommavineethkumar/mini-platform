@@ -79,7 +79,7 @@ const passed: SmokeResult = { run: { fixture: "Smoke run", passed: true, steps: 
 async function show(over: Partial<AppDetailsProps> = {}) {
   const p: AppDetailsProps = {
     name: "Deals", version: "Version 2", description: "Deals by stage.", app: rich, check: async () => passed,
-    onAsk: vi.fn(), onDownload: vi.fn(async () => {}), onClose: vi.fn(), ...over,
+    onAsk: vi.fn(), onDownload: vi.fn(), onClose: vi.fn(), ...over,
   };
   await act(async () => { render(<AppDetails {...p} />, root); });
   return p;
@@ -129,9 +129,13 @@ describe("what the sheet does", () => {
     expect(p.onAsk).toHaveBeenCalledWith("Fix this: count is not defined");
   });
 
-  it("says why a copy could not be saved", async () => {
-    await show({ onDownload: async () => { throw new Error("The app is too large to save."); } });
+  it("a screen reader hears from the sheet itself how the download went, and one press is one file", async () => {
+    const p = await show({ downloaded: { at: 1, ok: true, text: "Downloaded deals.minipkg", sub: "Look for it in your Downloads folder." } });
+    expect([...root.querySelectorAll('[role="status"]')].map((n) => n.textContent)).toContain("Downloaded deals.minipkg. Look for it in your Downloads folder.");
     await press("Download");
-    expect(root.querySelector('[role="alert"]')?.textContent).toBe("The app is too large to save.");
+    expect(p.onDownload).toHaveBeenCalledOnce();
+    const waiting = await show({ downloading: true });
+    await press("Download");
+    expect(waiting.onDownload).not.toHaveBeenCalled();
   });
 });

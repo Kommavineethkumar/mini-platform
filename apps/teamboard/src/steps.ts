@@ -122,6 +122,13 @@ export function onlySteps(notes: string): boolean {
   return at.size > 0 && linesOf(notes).every((l, i) => at.has(i) || blank(l.text));
 }
 
+/** The notes with every step open again, for a copy of the task. */
+export function openSteps(notes: string): string {
+  let out = notes;
+  for (const f of read(notes).reverse()) if (f.step.done) out = splice(out, f.step.start + f.head.lastIndexOf("[") + 1, f.step.start + f.head.lastIndexOf("[") + 2, " ");
+  return out;
+}
+
 export interface StepCount { done: number; total: number }
 /** How many steps are done, or null when the notes hold none. */
 export function countSteps(notes: string): StepCount | null {
