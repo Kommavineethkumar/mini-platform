@@ -98,6 +98,8 @@ export interface DrawLoopHost {
 }
 
 export interface DrawLoopApi {
+  /** Retire the old Lantern pointer and fading presence when the switch goes off. */
+  retireLantern(): void;
   /** Something changed: paint at the next frame. */
   invalidate(): void;
   /** A shape I just placed: it settles in over the next few frames (not with reduced motion). */
@@ -563,6 +565,11 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
   const lamps = useRef(new Map<string, { x: number; y: number; r: number; strength: number; colour: string }>());
   const lampsAt = useRef(0);
   const lampBoard = useRef<{ room: CanvasRoom | null; epoch: number } | null>(null);
+  const retireLantern = () => {
+    aim.current = null;
+    lamps.current.clear();
+    lampBoard.current = null;
+  };
   // Loops (Labs): which lines go back, worked out once for each doc (the walk reads every connector).
   const loopsSeen = useRef<{ doc: Doc; backs: ReadonlySet<ShapeId> } | null>(null);
   const loopsNow = (layout: Layout): ReadonlySet<ShapeId> | null => {
@@ -830,5 +837,5 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     };
   }, []);
 
-  return { invalidate, arrive, leave, rejoin, glide, grow, light, moved, peers, localRect, pinsRef, placePins };
+  return { invalidate, arrive, leave, rejoin, glide, grow, light, moved, peers, localRect, pinsRef, placePins, retireLantern };
 }

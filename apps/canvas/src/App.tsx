@@ -440,7 +440,7 @@ export function App() {
   }, [dupActs]);
 
   // Drawing (useDrawLoop.ts): at most once per animation frame, and only when something changed.
-  const { invalidate, arrive, leave, rejoin, glide, grow, light, moved, localRect, pinsRef, placePins } = useDrawLoop({
+  const { invalidate, arrive, leave, rejoin, glide, grow, light, moved, localRect, pinsRef, placePins, retireLantern } = useDrawLoop({
     roomRef, store, mode, vpRef, shownRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, palette, canvasRect, frameReq, dirty,
     // Declared further down; only called from a paint, long after this render.
     mindOver: (ids, at) => mind.over(ids, at), afterPaint: () => overview.paint(), deps: [pins, vp, rs.entries],
@@ -449,7 +449,7 @@ export function App() {
     lanternRef, portsRef, loopsRef, talliesRef, boardEpoch, gapsRef, sproutOn: () => sproutRef.current && toolRef.current === "select", sproutHot, turnRef, turnHot, borrowRef, borrowHot,
   });
   useEffect(() => mini.on("settings", (s) => { const on = flowLab(s); if (on !== flowRef.current) { flowRef.current = on; invalidate(); } }), []);
-  useEffect(() => mini.on("settings", (s) => { const on = lanternLab(s); if (on !== lanternRef.current) { lanternRef.current = on; invalidate(); } }), []);
+  useEffect(() => mini.on("settings", (s) => { const on = lanternLab(s); if (on !== lanternRef.current) { lanternRef.current = on; if (!on) retireLantern(); invalidate(); } }), []);
   useEffect(() => mini.on("settings", (s) => { const on = loopsLab(s); if (on !== loopsRef.current) { loopsRef.current = on; invalidate(); } }), []);
   useEffect(() => mini.on("settings", (s) => { const on = talliesLab(s); if (on !== talliesRef.current) { talliesRef.current = on; invalidate(); } }), []);
   useEffect(() => mini.on("settings", (s) => { const on = gapsLab(s); if (on !== gapsRef.current) { gapsRef.current = on; invalidate(); } }), []);
