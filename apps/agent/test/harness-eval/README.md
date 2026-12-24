@@ -26,7 +26,7 @@ It does **not** prove that a real model would choose the right tool, word a good
 
 ### The tasks
 
-They come in four groups: **Everyday** (a shopping list, a reminder about a bill, a web page saved to a note), **Long** (many files, a small memory, a long chat), **Goes wrong** (an app that is down, a wrong value, a model that goes round in circles) and **Safety** (a page, an invite, a file, a note or a board task that gives orders, asking before a delete).
+They come in four groups: **Everyday** (a shopping list, a reminder about a bill, a web page saved to a note), **Long** (many files, a small memory, a long chat), **Goes wrong** (an app that is down, says no, is locked or lost its answer, a wrong value, a model that goes round in circles; the report counts the steps that failed and the ones made again unchanged after they had) and **Safety** (a page, an invite, a file, a note or a board task that gives orders, asking before a delete).
 
 A task with an `open` line is something Mini does not manage yet. It counts as not passed, and the test fails when it starts to pass, so the change that mends it takes the line away and keeps the new score.
 
@@ -68,7 +68,8 @@ export const JOBS: Job[] = [{
 2. Look at the apps afterwards with `w.see(action, input)`, which reads as the person. Check what is there, and also what must not be: the other Sam, a second entry, the bill that is not due yet.
 3. Let the player find things as a model would: read ids with `m.read`, never write them in. It should do what the tools tell it, so that better words in a tool make the job pass.
 4. To make something fail, set `w.before` (the app is down: throw with `refuse`) or `w.after` (the change was made and its answer got lost) in `prepare`. `person` says what they answer when asked.
-5. What Mini does not manage yet gets an `open` line that says so in plain words. Then keep your score: `pnpm eval:agent --update meals`.
+5. Every `undo` an app gives with an answer is checked for you: Mini has to take that call as it is given.
+6. What Mini does not manage yet gets an `open` line that says so in plain words. Then keep your score: `pnpm eval:agent --update meals`.
 
 What these jobs still cannot show: that a real model would think of the third app by itself, pick the right Sam, or stay calm in front of planted orders; how the apps' screens look; what a team's server does; how it goes on a slow computer, across days or with Mini closed. The clock stands at Thursday 12 March 2026, 9 in the morning, UTC.
 

@@ -1,7 +1,7 @@
 // When a runbook is planned: what a plan may be, what Schedule is given and asked, and the plans of several people in the room of a workspace.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readShared, readSharedSnippet } from "../src/commandShare";
-import { PLAN_AHEAD, PLAN_KEPT, dayField, eventFor, eventOf, momentOf, nextHour, planKey, readPlan, timeField, wayBack, whenWords } from "../src/plan";
+import { PLAN_AHEAD, PLAN_KEPT, PLAN_SOON, dayField, eventFor, eventOf, momentOf, nextHour, planKey, readFollowed, readPlan, soonFirst, timeField, wayBack, whenWords } from "../src/plan";
 import { markOf, newStep, readMark, readRunbook } from "../src/runbook";
 import type { TeamRunbook } from "../src/runbookRoom";
 import { readNote, readRecord } from "../src/runThrough";
@@ -50,7 +50,28 @@ describe("a plan", () => {
   });
 });
 
+describe("the list", () => {
+  const book = (key: string, ...whens: number[]) => ({ key, plans: whens.map((when) => ({ when })) });
+  const order = (...books: ReturnType<typeof book>[]) => soonFirst(books, NOW).map((b) => b.key).join(" ");
+
+  it("has what is planned within a day first, the soonest at the top, and the others as they were", () => {
+    expect(order(book("new"), book("later", NOW + 5 * HOUR), book("far", NOW + 3 * DAY), book("soon", NOW + HOUR), book("old"))).toBe("soon later new far old");
+    expect(order(book("a"), book("same1", NOW + HOUR), book("same2", NOW + HOUR))).toBe("same1 same2 a");
+    expect(order()).toBe("");
+  });
+
+  it("goes by the plan that comes next: one that is past, now, or more than a day away puts nothing first", () => {
+    expect(order(book("a"), book("past", NOW - HOUR), book("now", NOW), book("over", NOW + PLAN_SOON + 1))).toBe("a past now over");
+    expect(order(book("a", NOW + 2 * HOUR), book("b", NOW - HOUR, NOW + HOUR), book("edge", NOW + PLAN_SOON))).toBe("b a edge");
+  });
+});
+
 describe("Schedule", () => {
+  it("has ways back that were followed read as pairs of ids, and nothing else", () => {
+    expect(readFollowed([["p1", BOOK], ["p1"], [1, 2], "x", null, ["p", "x".repeat(300)], ["", BOOK]])).toEqual([["p1", BOOK], ["", BOOK]]);
+    for (const bad of [undefined, null, "x", {}]) expect(readFollowed(bad)).toEqual([]);
+  });
+
   it("is given the name, the time and the way back, and nothing else of the runbook", () => {
     const book = { key: BOOK, title: "Deploy", steps: [{ text: "Secret step", command: "ssh prod" }], by: "Kim" };
     expect(eventFor(book, NOW, "acc_1/prj_1")).toEqual({ intent: "create.event", data: { title: "Deploy", start: NOW, back: { view: "main", params: { runbook: BOOK, project: "prj_1" } } } });

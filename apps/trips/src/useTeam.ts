@@ -9,7 +9,7 @@ export function useTeam(changed: () => void, tell: (text: string) => void): Team
   now.current = { changed, tell };
   const [team] = useState(() => {
     const collab = (mini as { collab?: MiniCollab }).collab;
-    return collab ? new TeamTrips({ cap: mini.cap, collab, onActive: (cb) => mini.onActive(cb), changed: () => { draw(0); now.current.changed(); }, tell: (text) => now.current.tell(text), did }) : null;
+    return collab ? new TeamTrips({ cap: mini.cap, collab, invoke: (action, input) => mini.call(action, input), onActive: (cb) => mini.onActive(cb), changed: () => { draw(0); now.current.changed(); }, tell: (text) => now.current.tell(text), did }) : null;
   });
   useEffect(() => {
     if (!team) return;
