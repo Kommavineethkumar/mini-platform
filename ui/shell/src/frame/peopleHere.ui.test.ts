@@ -25,6 +25,7 @@ vi.mock("../state/joinMe", async () => {
     askToJoin: vi.fn((ids: string[]) => canAsk.value.filter((p) => ids.includes(p.id))), acceptAsk: vi.fn(() => true), declineAsk: vi.fn(),
   };
 });
+vi.mock("../state/itemWord", () => ({ wireItemWord: vi.fn() }));
 vi.mock("../state/inbox", async (orig) => ({ ...(await orig<typeof import("../state/inbox")>()), wireInbox: vi.fn(), refreshInbox: vi.fn(async () => {}) }));
 vi.mock("../state/agentAttention", async (orig) => ({ ...(await orig<typeof import("../state/agentAttention")>()), wireAgentAttention: vi.fn() }));
 
