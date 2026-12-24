@@ -1,5 +1,5 @@
 // The editor's quieter menus. `EditorMore`: the one "More" button at the end of the note toolbar, holding what used to be a
-// row of buttons (change kind, copy, Also on…, share as a brief, the Team board, delete), the note as a file: export as
+// row of buttons (change kind, copy with its formatting or as Markdown, Also on…, share as a brief, the Team board, delete), the note as a file: export as
 // Markdown, as a web page or as slides, import Markdown files (NoteFiles.tsx), and what agents may do with it. `StartFromMenu`: the empty editor's
 // "Start from a template…", holding the starters that used to be a row of buttons. Both are kit menus (Popover + MenuItem).
 import { deckWorthy } from "@mini/deck/markdown";
@@ -11,6 +11,7 @@ import { KIND_ICON } from "../kinds";
 import type { Surface } from "../labs/useSurface";
 import { RUN_STARTERS } from "../runs/starters";
 import { KindPicker } from "./KindMenu";
+import { copyFormatted } from "./copyFormatted";
 import type { NoteFiles } from "./NoteFiles";
 import type { Sel } from "./types";
 
@@ -75,6 +76,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
           {canKind && <MenuItem icon={KIND_ICON.note} disabled={deleting !== null} onClick={() => { close(); setFollow("kind"); }}>Change kind…</MenuItem>}
           {/* The menu gives the keyboard back to its button as it closes; the bar takes it after that. */}
           {find && <MenuItem icon="search" shortcut={formatShortcut("Mod+F")} onClick={() => { close(); setTimeout(find, 0); }}>Find in this note</MenuItem>}
+          <MenuItem icon="copy" disabled={!draft.trim()} onClick={() => { close(); void copyFormatted(draft).then((ok) => { if (ok) void mini.ui.toast("Copied with its formatting"); else void mini.ui.toastError("Could not copy"); }); }}>Copy with formatting</MenuItem>
           <MenuItem icon="copy" disabled={!draft} onClick={() => { close(); void copy().then((ok) => { if (ok) void mini.ui.toast("Copied"); }); }}>Copy as Markdown</MenuItem>
           <MenuItem icon="download" disabled={!draft.trim()} onClick={() => { close(); files.exportAs("markdown"); }}>Export as Markdown</MenuItem>
           <MenuItem icon="globe" disabled={!draft.trim()} onClick={() => { close(); files.exportAs("html"); }}>Export as web page</MenuItem>
