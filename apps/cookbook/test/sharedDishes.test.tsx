@@ -186,7 +186,7 @@ describe("saying what one would like", () => {
     await open("Shared");
     expect(document.querySelector("[data-dish=a1]")?.textContent).toMatch(/From Asha · ,? ?Last planned yesterday/);
     await press("Dal"); expect(text()).toContain("Shared by Asha. Last planned yesterday");
-    await press("This week"); await press("Plan something for tomorrow");
+    await press("The shared dishes"); await press("This week"); await press("Flat 4"); await press("Plan something for tomorrow");
     const options = [...document.querySelectorAll("[role=option]")].map((e) => e.textContent ?? "");
     // Someone who would like it counts for more.
     expect(options.map((o) => o.includes("Last planned yesterday"))).toEqual([false, true]); expect(options[0]).toContain("Asha would like this");
