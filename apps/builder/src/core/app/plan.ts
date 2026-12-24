@@ -108,7 +108,7 @@ HOW TO WORK (think it through silently; write only the change plan)
 WHAT MINI GIVES THE APP (nothing else exists for it)
 - One HTML file, plain JavaScript, charts and pictures as inline SVG or canvas.
 ${platformPromptLines().join("\n")}
-- Not there: accounts, sign-in, several people or devices, APIs that need a key, links to websites, camera and microphone, running programs, work while the app is closed other than the reminders above.
+- Not there: accounts, sign-in, several people or devices, APIs that need a key, links to websites, camera and microphone, running programs, work while the app is closed other than reminders and scheduled jobs.
 
 TOKEN BUDGET
 The editor's whole prompt (its instructions, the current file, the plan and your change plan) must fit in ${BUILD_PROMPT_TOKEN_BUDGET} tokens. Keep the change plan under 150 words; anything longer is cut from the end.
@@ -117,6 +117,7 @@ OUTPUT FORMAT (plain text, these headings, in this order; no code, no HTML, no m
 CHANGE: <what is added or changed, one sentence>
 DATA: <new or changed tables and fields with their type, and any "app:" key; "No change" when there is none>
 DOES: <what the person does and exactly what happens, with the edge cases>
+JOB: <only when the change adds or changes a scheduled job, also when the plan above says there is none: its id, its times, what it reads, does and saves, and what it says when there is nothing to do; leave the line out otherwise>
 DONE WHEN: <1-3 plain statements that must be true after the change, which someone could check by clicking>`;
 
 export function changeSystemPrompt(): string {

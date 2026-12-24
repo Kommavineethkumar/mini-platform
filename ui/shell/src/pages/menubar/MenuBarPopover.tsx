@@ -13,7 +13,7 @@ import { glance, sendGlanceAct } from "../../state/glancePresenter";
 import { formatChord, osOf } from "../../state/shortcutsModel";
 import { AskBox } from "./AskBox";
 import { ControlPanel } from "./ControlPanel";
-import { Conversation } from "./Conversation";
+import { Conversation, lastAsked } from "./Conversation";
 import { glanceIsQuiet, NeedsYou, PickUp, QuickActions, rowIcon, StatusRow, WorkingNow } from "./GlanceSections";
 import { MiniFace, type MiniMood } from "./MiniFace";
 import "./menubar.css";
@@ -242,7 +242,10 @@ export function MenuBarPopover() {
   const waiting = model ? model.counts.requests : snap.pendingApprovals;
   const running = model ? runningOf(model) : 0;
   const state = headLine({ locked, pausedUntil: snap.pausedUntil, now: Date.now(), waiting, running });
-  const line = inChat && state === QUIET_LINE ? "Your conversation" : state;
+  // In the conversation, what this run is doing and what it waits for is said once, under the words that started it. The head only
+  // adds what is not on this screen: a pause, and other work.
+  const others = running - (chat?.busy ? 1 : 0);
+  const line = !inChat || pauseLeft(snap.pausedUntil, Date.now()) ? state : others > 0 ? `${others} more running` : "Your conversation";
   const face: MiniMood = locked || paused ? "paused" : waiting > 0 ? "needs-you" : chat?.busy ? "thinking" : running > 0 ? "working" : "idle";
   const box = { modes, text, onText: setText, inputRef: input, voice: !!model?.voice, onVoice: () => sendMenubarAction("voice") };
   const fresh = !!model && glanceIsQuiet(model) && !model.recent?.length && !model.made && !chat && !model.widgets.length && !model.status.length;
@@ -298,7 +301,7 @@ export function MenuBarPopover() {
             <Conversation chat={chat} />
             <NeedsYou model={model} />
           </Body>
-          <AskBox {...box} modes={["agent"]} mode="agent" busy={!!chat.busy} hint={chat.busy ? "Mini is working…" : "Send a message"} />
+          <AskBox {...box} modes={["agent"]} mode="agent" busy={!!chat.busy} hint={chat.busy ? "Write your next message" : "Send a message"} recall={lastAsked(chat)} hold={chat.busy ? "going" : chat.turns[chat.turns.length - 1]?.state === "done" ? "done" : "stopped"} />
         </>
       ) : inPanel ? (
         <Body>
@@ -326,7 +329,7 @@ export function MenuBarPopover() {
                     <Icon name="right" size={14} />
                   </button>
                 )}
-                <PickUp model={model} />
+                <PickUp model={model} onHere={() => { setView("chat"); requestAnimationFrame(() => input.current?.focus()); }} />
                 {fresh && modes.length > 0 && (
                   <section class="mb-sec" aria-label="Try one of these">
                     <h2 class="mb-h">Try one of these</h2>
