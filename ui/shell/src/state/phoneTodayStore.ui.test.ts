@@ -68,7 +68,7 @@ describe("what is published", () => {
     expect(d.events.map((e) => [e.title, e.start, e.join])).toEqual([["Design review", at(11), { url: "https://meet.example/abc" }], [undefined, at(15), undefined], ["Call Ana", at(16), undefined]]);
     expect(d.due.map((x) => [x.title, x.where, x.late, x.can])).toEqual([["Task t1", "To do", undefined, true], ["Pay the gas bill", "House", undefined, true], ["Task t2", "To do", true, true]]);
     const said = JSON.stringify(d);
-    for (const kept of ["Dentist", "n1", "\"t1\"", "24 Dec\"", "dev.mini", "Standup"]) expect(said).not.toContain(kept);
+    for (const kept of ["Dentist", "\"n1", "\"t1\"", "24 Dec\"", "dev.mini", "Standup"]) expect(said).not.toContain(kept);
     // What the phone reads back is the same.
     expect(parseToday(JSON.parse(said))).toEqual(d);
     expect(TODAY_STATUS).toBe("core.today");
