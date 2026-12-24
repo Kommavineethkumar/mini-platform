@@ -1,10 +1,10 @@
-// "Working hours" against the real built packages and host: a person sets a week of their own in Schedule, and Schedule, the Board
-// and Capital go by it, in this workspace and in another one.
+// "Working hours" against the real built packages and host: a person sets a week of their own in Schedule, and its views and
+// its actions go by it, in this workspace and in another one.
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { check, done, setup, snap } from "./lib.mjs";
 
-const APP = "dev.mini.schedule", BOARD = "dev.mini.teamboard", CAPITAL = "dev.mini.capital";
+const APP = "dev.mini.schedule";
 const t = await setup();
 const call = async (method, path, body) => { const r = await fetch(t.host.url + path, { method, headers: { Authorization: `Bearer ${t.host.shellToken}`, "content-type": "application/json" }, body: body && JSON.stringify(body) }); return r.json(); };
 const act = async (action, input) => { const r = await call("POST", "/api/v1/actions/invoke", { action, input }); assert.equal(r.status, "ok", JSON.stringify(r)); return r.output; };
@@ -28,7 +28,6 @@ const openHours = async (frame) => { await frame.getByRole("button", { name: /^M
 const said = (frame) => frame.locator(".hours-sum").textContent();
 
 try {
-  for (const app of [BOARD, CAPITAL]) await t.host.install(app);
   const { page, frame } = await open({ settings: LABS });
   await frame.locator(".day-head").first().waitFor();
   for (const [i, e] of [["Weekly planning", 0, "11:00", 60], ["Design review", 0, "14:30", 90], ["Workshop", 1, "10:00", 180], ["Budget check", 2, "09:30", 60]].entries()) await event(page, `e${i}`, ...e);
@@ -84,29 +83,6 @@ try {
     assert.match(await frame.locator(".agenda-free").textContent(), /free until 7 PM/);
   });
   await page.close();
-
-  await check("the Board's Plan today counts to 7 PM without the break", async () => {
-    await act("teamboard.task.create.v1", { title: "Write the launch announcement", column: "To do", due: iso(wed) });
-    const b = await open({ settings: { labsPlanToday: true } }, BOARD);
-    await b.frame.locator("[data-task]").first().waitFor();
-    await b.frame.locator(".tb-personal").first().click(); // the keyboard goes to the board
-    await b.page.keyboard.press("t");
-    await until("the sentence", async () => /before 7 PM/.test(await b.frame.locator(".pt-fit").textContent().catch(() => "")));
-    assert.match(await b.frame.locator(".pt-fit").textContent(), /You have 5 hr 30 min free before 7 PM/); // 8 hr less an hour and an hour and a half
-    await snap(b.page, "board-light");
-    await b.page.close();
-  });
-  await check("Capital's Plan the day lays hours around the break", async () => {
-    await act("capital.backlog.add.v1", { title: "Draft the offsite agenda", minutes: 60 }).catch(() => null);
-    const c = await open({ settings: { labsPlanDayHours: true } }, CAPITAL);
-    await c.frame.getByRole("button", { name: "Plan the day" }).click();
-    await c.frame.locator(".plan-day .pd-source label").first().click();
-    await c.frame.locator(".pd-time").waitFor();
-    const starts = await c.frame.locator(".pd-time option").allTextContents();
-    assert.deepEqual(starts.map((s) => s.replace(/\s/g, " ")), ["10:00 AM", "11:00 AM", "12:00 PM", "2:00 PM", "3:00 PM", "4:00 PM", "5:00 PM", "6:00 PM"]);
-    await snap(c.page, "capital-light");
-    await c.page.close();
-  });
 
   await check("each day its own hours, by keyboard alone, in the dark", async () => {
     const d = await open({ settings: { ...LABS, ...(await kept()) }, theme: "dark" });

@@ -189,6 +189,7 @@ export const sdkMock = (real: object) => ({
     cap: lab.cap,
     updateSettings: (patch: Record<string, unknown>) => lab.save(patch),
     call: (action: string, input: unknown) => lab.call(action, input),
+    invoke: async (action: string, input: unknown) => { try { return { status: "ok", output: await lab.call(action, input) }; } catch (error) { return { status: "error", error }; } },
     request: async () => lab.apps,
   },
 });

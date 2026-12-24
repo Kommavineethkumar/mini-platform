@@ -218,23 +218,6 @@ describe("on a personal board", () => {
   };
   const facts = () => [...(plan()?.querySelectorAll(".pt-pick .pt-m") ?? [])].map((x) => x.textContent);
 
-  it("counts free time in the working hours set in Schedule, and none on a day off", async () => {
-    const events: { id: string; start: string; end: string }[] = [];
-    let off = false;
-    schedule(events);
-    h.actions = [...h.actions, "schedule.hours.read.v1"];
-    const before = h.call.getMockImplementation();
-    h.call.mockImplementation(async (id: string, input: unknown) => (id === "schedule.hours.read.v1" ? { own: true, days: [{ day: DAY, off, hours: [{ start: `${DAY}T10:00`, end: `${DAY}T15:00` }, { start: `${DAY}T16:00`, end: `${DAY}T19:00` }] }] } : before?.(id, input)));
-    h.kv.set(KEY, { v: 1, days: { [DAY]: { picks: [{ id: "now", minutes: 30 }] } } });
-    await mount(); await open();
-    expect(h.call).toHaveBeenCalledWith("schedule.hours.read.v1", { from: DAY, to: DAY });
-    // Half past two: half an hour before the break, three hours after it.
-    expect(sentence()).toBe("1 task, 30 min. You have 3 hr 30 min free before 7 PM.");
-    off = true;
-    await act(async () => { for (const fn of h.on.get("visibility") ?? []) fn(true); }); await settle();
-    expect(sentence()).toBe("1 task, 30 min.");
-  });
-
   it("with Schedule here, says whether it fits, gives each task an open time, and takes them all back at once", async () => {
     const events = schedule([{ id: "lunch", title: "Secret lunch", start: `${DAY}T15:00`, end: `${DAY}T16:00` }, { id: "had", task: "now", start: `${DAY}T17:00`, end: `${DAY}T17:30` }]);
     h.kv.set(KEY, { v: 1, days: { [DAY]: { picks: [{ id: "now", minutes: 30 }, { id: "week", minutes: 60 }, { id: "late", minutes: 90 }] } } });

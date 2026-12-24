@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { categories, type Row } from "../src/core";
-import { toMinutes, USUAL_WORK } from "../src/dayTime";
-import { readWorkday } from "../src/workday";
+import { toMinutes } from "../src/dayTime";
 import { actionIds, backlogIdeas, dueNote, dueTasks, hoursToPlan, type Idea, inOrder, lastCategory, layOut, notYetToday, openStarts, pickedTasks, type Placed, planDayOn, sameAs, shift, shiftChoices } from "../src/planDay";
 
 const today = "2026-12-24"; // a Thursday
@@ -79,20 +78,6 @@ describe("laying the day out", () => {
     const list = layOut(put(idea("a"), idea("b")), [], today, m("08:50"));
     expect(day(layOut(list, [], today, m("09:10")))).toEqual(["b 10", "a 11"]);
     expect(day(layOut(list, [hour("x", "09:00")], today, m("08:50")))).toEqual(["b 10", "a 11"]);
-  });
-  it("goes by the working hours set in Schedule: the break is left out, and nothing before or after", () => {
-    const stamp = (from: string, to: string) => ({ start: `${today}T${from}`, end: `${today}T${to}` });
-    const { work } = readWorkday({ own: true, days: [{ day: today, off: false, hours: [stamp("10:30", "13:00"), stamp("14:00", "19:00")] }] }, today);
-    expect(openStarts([], today, m("08:00"), work)).toEqual(["10:30", "11:30", "14:00", "15:00", "16:00", "17:00", "18:00"].map(m));
-    expect(day(layOut(put(idea("a", { prefer: m("09:00") }), idea("b", { prefer: m("18:00") })), [], today, m("12:10"), work))).toEqual(["a 14", "b 18"]);
-    // One that has its place already is laid out again when the hours turn out to be others.
-    expect(day(layOut(layOut(put(idea("a")), [], today, m("08:00")), [], today, m("08:00"), work))).toEqual(["a 10.5"]);
-  });
-  it("counts 8 to 6 when Schedule does not say, and knows a day off they set", () => {
-    const usual = { work: USUAL_WORK, dayOff: false };
-    for (const bad of [null, "x", {}, { days: [] }, { days: [{ day: "2020-01-01", hours: [] }] }, { days: [{ day: today, hours: [{ start: `${today}T12:00`, end: `${today}T11:00` }] }] }]) expect(readWorkday(bad, today)).toEqual(usual);
-    const off = (own: boolean) => readWorkday({ own, days: [{ day: today, off: true, hours: [{ start: `${today}T09:00`, end: `${today}T17:00` }] }] }, today);
-    expect([off(true).dayOff, off(false).dayOff, off(true).work]).toEqual([true, false, [{ start: 540, end: 1020 }]]);
   });
   it("saves one hour each, in clock order", () => {
     const list = layOut([{ idea: idea("a", { expectedOutput: "Note", workMode: "agent" }), category: "Learning", start: null }], [], today, m("08:00"));

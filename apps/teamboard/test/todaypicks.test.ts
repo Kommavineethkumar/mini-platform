@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { BoardData, Task } from "../src/core";
-import { DAY_ENDS, MAX_PICKS, addPicks, boardLine, busyOn, clockWords, dropPicks, fitWords, freeMinutes, leftOver, leftOverWords, lengthWords, listToday, movedWords, parseKept, picksOn, placePick, planGroups, planParam, plannedNext, quickDays, readWorkday, setLength, settleDay, spansOn, todayKey, todayTasks, whenDue } from "../src/todayPicks";
+import { DAY_ENDS, MAX_PICKS, addPicks, boardLine, busyOn, clockWords, dropPicks, fitWords, freeMinutes, leftOver, leftOverWords, lengthWords, listToday, movedWords, parseKept, picksOn, placePick, planGroups, planParam, plannedNext, quickDays, setLength, settleDay, spansOn, todayKey, todayTasks, whenDue } from "../src/todayPicks";
 import type { Kept } from "../src/todayPicks";
 import { moveDates, putBack } from "../src/planDates";
 
@@ -109,25 +109,6 @@ describe("the time", () => {
     expect(freeMinutes([], at(19))).toBe(0);
     // the block for a task in the plan is that task's own time
     expect(freeMinutes([{ from: at(15), to: at(16) }], at(14), [{ from: at(15), to: at(16) }])).toBe(240);
-  });
-  it("goes by the working hours set in Schedule, and by the usual ones when it does not say", () => {
-    const stamp = (from: string, to: string) => ({ start: `${DAY}T${from}`, end: `${DAY}T${to}` });
-    const said = (off: boolean, ...hours: object[]) => ({ days: [{ day: DAY, off, hours }], own: true });
-    const own = readWorkday(said(false, stamp("10:00", "13:00"), stamp("14:00", "19:00")), DAY);
-    expect(own).toEqual({ off: false, hours: [{ from: 600, to: 780 }, { from: 840, to: 1140 }] });
-    // The break is not free time, and a meeting across it takes what it covers on either side.
-    expect(freeMinutes([], 540, [], own.hours)).toBe(480);
-    expect(freeMinutes([{ from: 720, to: 900 }], 540, [], own.hours)).toBe(360);
-    expect(freeMinutes([], 850, [], own.hours)).toBe(290);
-    expect(readWorkday(said(false, { start: `${DAY}T20:00`, end: "2026-12-25T00:00" }), DAY).hours).toEqual([{ from: 1200, to: 1440 }]);
-    expect(readWorkday(said(true, stamp("09:00", "17:00")), DAY).off).toBe(true);
-    const usual = { off: false, hours: [{ from: 480, to: DAY_ENDS }] };
-    for (const bad of [null, "x", {}, { days: [] }, { days: [null] }, { days: [{ day: "2026-12-25", off: false, hours: [stamp("09:00", "10:00")] }] }, said(false), said(false, stamp("12:00", "11:00"))]) expect(readWorkday(bad, DAY)).toEqual(usual);
-    expect(readWorkday(null, "2026-12-26").off).toBe(true); // a Saturday
-    const list = todayTasks([pick("a", 60)], [task("a")], "done");
-    expect(fitWords(list, { kind: "free", minutes: 90, now: 600, end: 1140 }, "en-US")).toBe("1 task, 1 hr. You have 1 hr 30 min free before 7 PM.");
-    expect(fitWords(list, { kind: "free", minutes: 0, now: 1140, end: 1140 }, "en-US")).toContain("It is past 7 PM");
-    expect(fitWords(list, { kind: "free", minutes: 90, now: 600, end: 1440 }, "en-US")).toContain("before midnight");
   });
   it("finds the time a task already has, and what of it is today", () => {
     const events = [{ task: "a", eventId: "2", start: "2026-12-25T09:00", end: "2026-12-25T10:00" }, { task: "a", eventId: "1", start: `${DAY}T14:00`, end: `${DAY}T15:00` }, { task: "b", eventId: "3", start: "2026-12-28T09:00", end: "2026-12-28T09:30" }, null, { task: "c", eventId: "4", start: "x" }];
