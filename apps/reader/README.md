@@ -155,6 +155,19 @@ do not matter, and `MarksLayer` draws it where Find's marks go.
   name one certain date (`facts.ts`). `switch.ts` is all that is loaded with the switch off. View params `{ task: "pass:<id>" }`,
   which Schedule sends from such an event, open the PDF at the words; `openTask` there takes one entry for each kind of id.
 
+* **Keep a PDF's dates** (`labsKeepDates`, `src/dates/`). It brings Dates, amounts and duties along (`labs/settings.ts`) and puts a leaf of a
+  tear-off calendar beside each date in the list that is one certain day, today or ahead (`Fact.day`; never a month, a stretch of time or
+  `03/04/2026`). The leaf is the control: a press draws the pen's ring round its number, and the same ring round the date's words on the
+  page (`Pen.bare`, drawn by `passon/`). Under a date that is kept: the person's words for it, taken from its sentence without amounts
+  or contacts (`label.ts`) and changed in place, *Also a week before*, and *Done*, which adds the pen's tick.
+  * **Where it shows.** On Reader's start screen, one line for the next date of the week ahead that is not done. In Schedule through
+    `dates.items` (`reader.dates.list.v1`), once the person picks Reader there; said once, after the first date kept. Schedule gets the
+    words, the PDF's title, the day and an id; a press opens `{ task: "date:<id>" }`. *Mark done* there runs `reader.dates.done.v1`.
+    Both answer Schedule and the person only, and nothing with the switch off. There are no reminders: the Reader cannot notify.
+  * **Kept** on this device, one record a workspace (`model.ts`), 200 dates; when it is full the longest past goes first. A passed date stays in the list.
+  * **Make it a task**, under each duty, opens passon's slip by the row and leaves passon's mark. It works with this switch alone:
+    `PassOn` is loaded for either, and its pill comes only with its own (`words`).
+
 ### Together
 
 * **Buttons on messages.** Mini hands back only the label that was pressed, and shows several messages at once, so every message with
@@ -235,7 +248,7 @@ fingerprint of the file (its size and a hash of its first and last 64 KiB) and t
 * The address shows in Properties, where it can be opened, copied or removed; *Open the web page* is in More only when there is
   one. *Copy citation*, *Save to Notes* and *Ask the Agent* take it along.
 * What the Reader keeps is keyed by path. When a file opens with a known fingerprint, nothing kept at its path and nothing at the
-  old one, `carry.ts` brings the excerpts, reviews, pin and page over, with Undo, and so do the details a person wrote for its citation (`cite/kept.ts`). Two copies are never put together, and nothing
+  old one, `carry.ts` brings the excerpts, reviews, pin and page over, with Undo, and so do the details a person wrote for its citation (`cite/kept.ts`), and what the Labs tools that are on keep: the marks of what words became, the ribbon, the stamp of the paper tag and the kept dates (`carryMarks.ts`; for a tool that was off, the next time the PDF opens with it on). Two copies are never put together, and nothing
   kept at the new path is replaced.
 * Links to the old path (Notes, Canvas, the Agent) open the file where it is now (`session.renamedTo`), and a line says so. A file
   that is at the old path again is the one that opens.
@@ -279,6 +292,7 @@ clipboard (`study/share.ts`), are listed across every PDF of the workspace (`stu
 | `reader.selection.v1` | none | current page text, chapter, the person's selection |
 | `reader.cite.v1` `{page, quote?}` | none | `[Title, p. 12] “quote”` + a deep link back |
 | `reader.goto.v1` `{page \| blockId}` | none | scroll the person to what the agent refers to |
+| `reader.dates.list.v1` `{from, to}`, `reader.dates.done.v1` `{id, done?}` | none / local | the dates kept from PDFs, for Schedule and the person only; an agent or another app is refused |
 | `reader.library.list.v1`, `reader.progress.save.v1`, `reader.forget.v1`, `reader.prefs.*`, `reader.widget.continue.v1` | none / local | recents, resume position, preferences, "Continue reading" widget |
 
 **Reviewing with teammates (Prompt 32, optional, needs `portal.api`).** *More → Share for review…* lists what leaves this

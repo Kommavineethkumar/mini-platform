@@ -229,6 +229,11 @@ text, has no source to open, and keeps no excerpts.
 | `passon/PassOn.tsx` Undo on the message after adding an event: `schedule.event.undo.v1` | `{ id, version }` from Schedule's own answer, for the event just made | Schedule. Board and Flashcards take things back only by deleting them, which the Reader never asks for: their message has Open instead | everything else | as above |
 | `passon/apps.ts` `openThere` ("Open in Board", "Open in Schedule", "Open Flashcards" on a mark's card, and Open on the message after adding) | `{ task }`, with the project it was put on when that is another one; `{ day, at }`; `{ deck }` | Board, Schedule, Flashcards | everything else | as above |
 
+| `dates/KeptDates.tsx` through the same slip, `teamboard.task.create.v1` (Labs `labsKeepDates`: "Make it a task" under a duty, then "Add to your board" or "Add to the team board") | `{ title, notes, due? }` as above, of the duty's sentence | Board | as above | `dates.ui.test.tsx` |
+| `worker.ts` `reader.dates.list.v1` (`dates/model.ts` `dateItems`; Labs `labsKeepDates`), when Schedule asks and the person picked Reader there | each kept date from today on that is not done: `{ id, title, day, detail, open: { view, params: { task: "date:<id>" } }, done }`, `title` the person's own words, `detail` the PDF's title; one more a week before where they asked for it | Schedule, for the person; another app or an agent run is refused | the file and its path, the page, the sentence, dates that passed; everything with the switch off | `dates.test.ts` |
+| `worker.ts` `reader.dates.done.v1`, run by Schedule when the person marks one done there | `{ done, undo: { action, input: { id, done } } }` | the same callers | as above | `dates.test.ts` |
+| `dates/KeptDates.tsx` "Open Schedule", on the message after the first date kept | no params | Schedule | everything | `dates.ui.test.tsx` |
+
 What came of the words is kept on this device (`mini.reader.passon.v1:…`, one key for a workspace and PDF, at most 200 marks each).
 Coming back: Schedule opens the Reader with `{ task: "pass:<mark id>" }` from the event's "For words in Reader" line
 (`apps/schedule/src/about.ts`); the Reader looks the mark up in that storage and opens the PDF at the words. The id names nothing
