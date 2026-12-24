@@ -1,4 +1,4 @@
-// Settings, Privacy and data: what teammates see of this window in "Who is here" (state/peopleHere.ts). Shown only with a team account
+// Settings, Privacy and data: what teammates see of this window in "Here now" (state/peopleHere.ts). Shown only with a team account
 // connected, since nobody else is ever told. The same choice stands at the foot of the list in the top bar.
 import { useEffect } from "preact/hooks";
 import { Toggle } from "@mini/kit";
