@@ -2,9 +2,11 @@
 // an app that asks about its own item (`mini.links`, CONTRACT § 3.8 "Went to"). An app gets names, a kind and a handle: never the ids or the
 // address of what another app made. The handle opens it in the shell, only right after the person pressed something in that app.
 import type { LinkAnswer } from "@mini/types/links";
+import type { Made } from "@mini/types/made";
 import type { CrossHit } from "../state/crossSearch";
 import { createCrossingGate } from "../state/seamsCrossed";
 import { activeWorkspaceId, appById, openView } from "../state/store";
+import { madeWords } from "../state/sentMade";
 import { wentFrom, type Went } from "../state/wentTo";
 import { type FrameCtx, post } from "./bridge";
 import type { RowAction } from "./picker/Actions";
@@ -16,8 +18,9 @@ function open(w: Went): void { if (here(w)) openView({ appId: w.to, ...(w.view ?
 
 /** Kinds of rows that name one thing an app holds, by an id. */
 const NAMED: ReadonlySet<string> = new Set(["note", "task", "event", "chat"]);
+const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 /** What a row says: "Open the task in Board" for a thing that was made there, "Open Flashcards, where this went" for the app alone. */
-const says = (w: Went) => (w.kind && w.view ? `Open the ${w.kind} in ${nameOf(w)}` : `Open ${nameOf(w)}, where this went`);
+const says = (w: Went) => (w.kind && (w.count || w.when !== undefined) ? `Open the ${lower(madeWords({ kind: w.kind as Made["kind"], count: w.count, at: w.when }))} in ${nameOf(w)}` : w.kind && w.view ? `Open the ${w.kind} in ${nameOf(w)}` : `Open ${nameOf(w)}, where this went`);
 /** The rows for a found thing, the latest first. */
 export function wentRows(h: CrossHit | null | undefined, close: () => void): RowAction[] {
   if (!h?.ref || !NAMED.has(h.kind)) return [];

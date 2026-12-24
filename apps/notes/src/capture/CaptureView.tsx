@@ -73,10 +73,14 @@ type CaptureHandoff = {
 /** Several sent one right after another are each shown in turn; one that comes later than this takes the place of a sheet nobody touched. */
 const BURST_MS = 5000;
 
+/** The view params a capture was read from, to say what was made of it (`mini.intents.made`). */
+const gotIn = new WeakMap<Capture, unknown>();
+const readIn = (params: unknown): Capture | null => { const c = parseCapture(params, readBack); if (c) gotIn.set(c, params); return c; };
+
 const readBack = (value: unknown) => (value === undefined ? null : parseIntentBack(value));
 
 export function CaptureView() {
-  const [held, setHeld] = useState<HeldCapture>(() => ({ capture: parseCapture(mini.view?.params, readBack), n: 0 }));
+  const [held, setHeld] = useState<HeldCapture>(() => ({ capture: readIn(mini.view?.params), n: 0 }));
   const latest = useRef(held);
   const mounted = useRef(false);
   const busy = useRef(false);
@@ -127,7 +131,7 @@ export function CaptureView() {
     // `params`, not `command`: what came while this page was starting is kept for this listener (`mini.on("params")`).
     const off = mini.on("params", (params) => {
       if (!mounted.current) return;
-      const next = parseCapture(params, readBack);
+      const next = readIn(params);
       if (!next) return;
       const now = Date.now(), burst = now - cameAt.current < BURST_MS;
       cameAt.current = now;
@@ -283,6 +287,8 @@ function Sheet({ capture, ended, busy, handoff, setHeading }: {
       const result = existing && target ? await store.append(target, capture, mode, line, heading?.at) : await store.create(capture, mode, line);
       handoff.finish();
       setSaved({ result, place }); setPhase("saved");
+      // This sheet says so itself, with Open note, so Mini only remembers it.
+      mini.intents?.made?.(gotIn.get(capture), { kind: "note", shown: true, ...(opensHere(place) ? { open: { view: "main", params: { noteId: result.id } } } : {}) });
       await way(result.id, true);
       void setEnded(key, { was: "saved", note: result.id, added: result.appended, opens: opensHere(place) });
       requestAnimationFrame(() => openRef.current?.querySelector<HTMLElement>("button")?.focus());

@@ -51,6 +51,7 @@ import { appMotion, createMotionSync } from "./motion";
 import { crossfade } from "./crossfade";
 import { syncAppearance } from "./appearance";
 import { withoutHandoff } from "./agentHandoff";
+import { handOver } from "./sentMade";
 import { isSent, notTaken, tooMany, ViewQueue } from "./viewQueue";
 import { applyThemePack, packNarrowRule, setInstalledPacks, themePackPref } from "./themePack";
 import { drawnPack } from "./packStrength";
@@ -1115,7 +1116,7 @@ const viewQueue = new ViewQueue({
   give: async (id, params, ms) => {
     const ctx = frameById(id);
     if (!ctx) return "closed";
-    const r = await callFrame(ctx, "view.params", viewParamsCommand(params).args, ms);
+    const r = await callFrame(ctx, "view.params", viewParamsCommand(params).args, ms, undefined, { sent: handOver(id, ctx.appId, params) });
     return r.error?.code === "internal" ? "closed" : r.error?.code === "timeout" ? "silent" : "taken";
   },
   given: (id, params) => handoffTaken(id, params),

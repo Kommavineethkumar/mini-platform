@@ -55,7 +55,7 @@ import { useBoardLabs } from "./useBoardLabs";
 import { parseList } from "./listTasks";
 import { appIconAt, originWords } from "./arrive";
 import type { Origin } from "./arrive";
-import { useArrivals, useTaskOrigins } from "./useArrivals";
+import { useArrivals, useTaskOrigins, tellMade } from "./useArrivals";
 import { handOver } from "./room";
 import { QuietChip, QuietChoice, QuietLine, useQuietCards } from "./QuietCards";
 import { applyQuiet } from "./quiet";
@@ -2140,7 +2140,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           shared={personal ? "" : subtitle || "this board"} tasks={tasks} onTouch={arrivals.touch} onAdd={addListed} onRead={async () => (await api.board()).tasks}
           onMade={(t) => {
             addCard(t); origins.keep(t.id, arrived.arrival.from); arrivals.finish(arrived);
-            madeNow.current = [t]; listAdded(1, t.column); showCard(t.id);
+            madeNow.current = [t]; listAdded(1, t.column); showCard(t.id); tellMade(arrived, [t.id], t.title);
             if (filtering) mini.ui.toast("The board is filtered, so the new task may not show.");
           }}
           list={arrivedLines > 1 ? { count: arrivedLines, open: () => setArrivedMany({ id: arrived.id, many: true }) } : null}
@@ -2155,7 +2155,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           filtering={filtering} required={requiredDefs} tasks={tasks} draft={sentList.draft} unsure={sentList.unsure} onRead={async () => (await api.board()).tasks}
           onAdd={async (item) => { const t = await addForList(item); sentList.made.push(t.id); origins.keep(t.id, arrived.arrival.from); return t; }}
           onFound={(t) => { addCard(t); madeNow.current.push(t); sentList.made.push(t.id); origins.keep(t.id, arrived.arrival.from); }}
-          onAdded={(n, column) => { listAdded(n, column); if (sentList.made[0]) showCard(sentList.made[0]); }} onClose={() => arrivals.finish(arrived)} />
+          onAdded={(n, column) => { listAdded(n, column); if (sentList.made[0]) showCard(sentList.made[0]); tellMade(arrived, sentList.made); }} onClose={() => arrivals.finish(arrived)} />
       )}
       {data && can.write && (
         <BringTasks open={bringOpen} onOpen={() => setBringOpen(true)} onClose={() => setBringOpen(false)} data={data} api={api} change={local?.change ?? null} workspace={ctx.workspace} today={today} meId={meId}

@@ -13,7 +13,7 @@ const FINISHED = "teamboard.arrived";
 const FINISHED_MAX = 20;
 const ORIGINS_MAX = 200;
 
-export interface Waiting { id: number; arrival: Arrival }
+export interface Waiting { id: number; arrival: Arrival; /** What came, to say what was made of it (`mini.intents.made`). */ got: unknown }
 let waiting: readonly Waiting[] = [];
 let count = 0;
 /** The first one holds something the person changed: the next waits behind it instead of going before it. */
@@ -34,8 +34,8 @@ async function markFinished(key: string): Promise<void> {
   catch { /* the form may be offered once more after a restart */ }
 }
 
-function take(arrival: Arrival): void {
-  const next = { id: ++count, arrival }, now = Date.now(), burst = now - cameAt < BURST_MS;
+function take(arrival: Arrival, got: unknown): void {
+  const next = { id: ++count, arrival, got }, now = Date.now(), burst = now - cameAt < BURST_MS;
   cameAt = now;
   // The same thing sent again is not asked about twice. Nothing else makes way: what was sent before waits its turn.
   const others = waiting.filter((w, i) => w.arrival.key !== arrival.key || (i === 0 && touched));
@@ -59,9 +59,9 @@ export function useArrivals(): Arrivals {
         return;
       }
       // What came right behind the first waits until that one was looked up, so they keep their order.
-      if (d.data === opened) looking = finishedHere(arrival.key).then((was) => { looking = null; if (!was) take(arrival); });
-      else if (looking) void looking.then(() => take(arrival));
-      else take(arrival);
+      if (d.data === opened) looking = finishedHere(arrival.key).then((was) => { looking = null; if (!was) take(arrival, d); });
+      else if (looking) void looking.then(() => take(arrival, d));
+      else take(arrival, d);
     });
     return () => { drawn.delete(draw); off(); };
   }, []);
@@ -70,6 +70,12 @@ export function useArrivals(): Arrivals {
     touch: () => { touched = true; },
     finish: (w) => { touched = false; show(waiting.filter((x) => x !== w)); void markFinished(w.arrival.key); },
   };
+}
+
+/** Mini says what was made of it, with Open and the way back to where it came from. `made`: all of them so far, the first one to show. */
+export function tellMade(w: Waiting, made: readonly string[], title?: string): void {
+  if (!made[0]) return;
+  mini.intents?.made?.(w.got, { kind: "task", ...(made.length > 1 ? { count: made.length } : title ? { title } : {}), open: { view: "main", params: { task: made[0] } } });
 }
 
 /** A personal board remembers, on this device and never on the task, where a task came from, so its sheet can lead back. */

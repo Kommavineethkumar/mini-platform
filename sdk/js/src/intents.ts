@@ -16,6 +16,7 @@
 // The listener gets the intent the view was opened with (`init.view.params`) and every later hand-off
 // (`command view.params`). Action handlers need nothing: the intent's data is the action's input.
 import type { IntentBack, IntentDataMap, IntentResult, MiniError, StandardIntent } from "@mini/types";
+import { isSentId, type Made, parseMade } from "@mini/types/made";
 import { parseSeamPlace, type SeamPlace } from "@mini/types/seam";
 import { MiniApiError } from "./errors";
 import { isRecord } from "./protocol";
@@ -45,6 +46,13 @@ export interface MiniIntents {
   send<K extends StandardIntent | (string & {})>(req: IntentRequest<K>): Promise<IntentResult>;
   /** The intent this view was opened with, if any (also delivered to `mini.on("intent")`). */
   initial(): IntentDelivery | null;
+  /**
+   * Say what the person made of something this view was given, once it is made. `received` is what the view got: the delivery of
+   * `mini.on("intent")`, its `data`, or the view params that held it. Mini shows the person "Event on Mon 28 Dec, 10:00" with Open and
+   * remembers it on this device; the app it came from is not told. Say it again with the new `count` when more are made of the same
+   * thing. Never throws, and does nothing in an older Mini or for something that was not sent.
+   */
+  made(received: unknown, what: Made): void;
 }
 
 /** How long the SDK waits for the person to pick (the chooser stays up until they do). */
@@ -87,8 +95,20 @@ const placeOf = (placeNow?: () => SeamPlace | null | undefined): SeamPlace | nul
   try { return parseSeamPlace(placeNow()); } catch { return null; }
 };
 
-export function makeIntents(request: Requester, initialParams: () => unknown, placeNow?: () => SeamPlace | null | undefined): MiniIntents {
+/** Which hand-off the params, their data and the delivery made of them belong to, by the object itself: nothing in them changes. */
+export interface SentIds { note(sent: unknown, ...received: unknown[]): void; of(received: unknown): string | undefined }
+export function makeSentIds(): SentIds {
+  const ids = new WeakMap<object, string>();
+  const of = (v: unknown): string | undefined => (isRecord(v) ? ids.get(v) ?? (isRecord(v.data) ? ids.get(v.data) : undefined) : undefined);
+  return { of, note(sent, ...received) { if (isSentId(sent)) for (const v of received) if (isRecord(v)) { ids.set(v, sent); if (isRecord(v.data)) ids.set(v.data, sent); } } };
+}
+
+export function makeIntents(request: Requester, initialParams: () => unknown, placeNow?: () => SeamPlace | null | undefined, tell?: (made: Record<string, unknown>) => void, sentIds?: SentIds): MiniIntents {
   return {
+    made(received, what) {
+      const m = parseMade({ ...what, sent: sentIds?.of(received) });
+      if (m) tell?.({ sent: m.sent, ...m.made });
+    },
     async send(req) {
       if (!req || typeof req.intent !== "string" || !NAME.test(req.intent) || !req.intent.includes(".")) {
         throw new MiniApiError("invalid_input", "intent must look like share.url");

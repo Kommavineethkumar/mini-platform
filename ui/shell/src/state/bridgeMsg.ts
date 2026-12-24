@@ -14,6 +14,7 @@ import { isChromeAct, isDismissBy, isGlideAct, isHyperCode, isShellKey, type Chr
 import { LAYOUT_EDIT_APP_TYPES, LAYOUT_EDIT_KEYS, LIMITS as EDIT_LIMITS, isAutoRegion, isRegionId, sanitizeOverride, type LayoutEditFromApp, type RegionInfo, type Sides } from "@mini/types/layoutEdit";
 import { isSiteKey, type SiteLayoutFromBrowser } from "./layoutEditSites";
 import { parseSurfaceMessage, type SurfaceMessage } from "@mini/types/oneSurface";
+import { type Made, parseMade } from "@mini/types/made";
 import { parseLinkOpen, parseLinksOf } from "@mini/types/links";
 import { parseSeamChanged, parseSeamCrossed, parseSeamLifted, parseSeamPlace, type SeamCrossedKind, type SeamCrossedVia, type SeamLiftedVia, type SeamPlace } from "@mini/types/seam";
 import { parsePointFocusedMessage, parsePointHoldMessage, parsePointPartMessage, parsePointPartsMessage, parseShellKeyPoint, type PointFocusedMessage, type PointHoldMessage, type PointPartMessage, type PointPartsMessage, type ShellKeyPoint } from "@mini/types/pointParts";
@@ -178,6 +179,7 @@ export type AppMessage =
   /** Where this app's own item went (`mini.links`, labs; CONTRACT § 3.8 "Went to"): by the item's ids, and one opened by its handle. */
   | { type: "links.of"; id: string; ids: string[] }
   | { type: "links.open"; handle: string }
+  | { type: "intent.made"; sent: string; made: Made }
   | { type: "intent.send"; id: string; intent: string; data: Record<string, unknown>; choose: boolean; /** The app it answers (`answers`, state/intents.ts); "" when what was named is no app id. */ replyTo?: string; place?: SeamPlace }
   // The Island app (CONTRACT § 5 "Island takeover"). Only that app's frames are acted on: frame/voice/IslandHost.tsx checks the sender.
   | { type: "island.mode"; id?: string; mode: TakeoverMode }
@@ -705,6 +707,10 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     case "links.open": {
       const handle = parseLinkOpen(d);
       return handle ? { type: "links.open", handle } : null;
+    }
+    case "intent.made": { // CONTRACT § 3.8 "What came of it"
+      const m = parseMade(d);
+      return m && { type: "intent.made", ...m };
     }
     case "addons.menu": { // needs an id (the answer is `addons.menu.result {re}`)
       const point = str(d.point, 64);

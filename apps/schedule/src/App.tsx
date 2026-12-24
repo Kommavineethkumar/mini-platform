@@ -93,6 +93,7 @@ import { eventBack, eventText, eventToTask, onDay } from "./sendOut";
 import { SeveralEvents } from "./SeveralEvents";
 import { findMany, isMany, type Many } from "./sentMany";
 import { DONE_KEY, handoffKey, readDone, readSent, sentDraft, withDone, type Sent } from "./sentIn";
+import { tellMade } from "./tellMade";
 import { liveDraft, readLivePlan, type LivePlan } from "./planLive";
 import {
   KIND_ICON, KIND_LABEL, MINUTE, PRIVATE_ROOM, SCHEDULE_ROOM, addDays, addMonths, clock, dayFromKey, dayKey, daysBetween, eventProblem, expandEvents, ignoresDayChange, rangeLabel,
@@ -140,15 +141,15 @@ import { localeHour12, localeWeekStart } from "./locale";
 type Room = CollabRoom<ScheduleEvent, never>;
 type View = "week" | "day" | "month" | "agenda" | "river";
 /** An edit names the stored event (and the room it is in) and the day that was opened, since a series has many. */
-type NewEvent = { mode: "new"; id: string; draft: Draft; /** "End a little early" (Labs) shortened the draft by this. */ early?: EndEarly; /** What the form would hold had nothing been typed in the line ("Type an event", Labs). */ blank?: Draft; /** Made from another event, on a day that may not be on screen: the view goes to it once it is there. */ copied?: boolean; /** The task another app asked to plan time for. */ about?: EventAbout; /** The meeting it is a follow-up of (Labs): what was ready for that one is ready for this one too. */ follows?: BringTo; /** The hand-off it was opened for, and what was read from its words. */ sent?: { key: string; said: string; /** The days its words name, when there are several. */ many?: Many; from: Sent } };
+type NewEvent = { mode: "new"; id: string; draft: Draft; /** "End a little early" (Labs) shortened the draft by this. */ early?: EndEarly; /** What the form would hold had nothing been typed in the line ("Type an event", Labs). */ blank?: Draft; /** Made from another event, on a day that may not be on screen: the view goes to it once it is there. */ copied?: boolean; /** The task another app asked to plan time for. */ about?: EventAbout; /** The meeting it is a follow-up of (Labs): what was ready for that one is ready for this one too. */ follows?: BringTo; /** The hand-off it was opened for, and what was read from its words. */ sent?: { key: string; said: string; /** The days its words name, when there are several. */ many?: Many; from: Sent; got: unknown } };
 /** What another app sent, until the New event form can show it: one form at a time, in the order they came. */
-interface Arrival { key: string; sent: Sent }
+interface Arrival { key: string; sent: Sent; /** The view params it came in, to say what was made of it (`mini.intents.made`). */ got: unknown }
 /** More than this many at once are not looked at one by one. */
 const ARRIVALS_MAX = 10;
 type TimingReview = { id: string; scope: string; occurrence?: Span };
 /** `line`: "Type an event" (Labs), before there is a form. `ask`: asking which time suits, from the form it goes back to; `which`: such a question.
  *  `ready`: which meeting something sent here is for (Labs), from the form it came in. */
-type Open = NewEvent | { mode: "many"; key: string; sent: Sent; many: Many } | { mode: "line" } | { mode: "ask"; from: NewEvent; chosen: Span } | { mode: "which"; id: string } | { mode: "ready"; from: NewEvent; thing: ReadyThing } | { mode: "edit"; reviewed: Stored; day: string; at: Span; seq: number; timing?: TimingReview };
+type Open = NewEvent | { mode: "many"; key: string; sent: Sent; many: Many; got: unknown } | { mode: "line" } | { mode: "ask"; from: NewEvent; chosen: Span } | { mode: "which"; id: string } | { mode: "ready"; from: NewEvent; thing: ReadyThing } | { mode: "edit"; reviewed: Stored; day: string; at: Span; seq: number; timing?: TimingReview };
 /** A series was just moved by dragging one of its dates (or not moved at all: it is there every day anyway). Until something else
  *  happens it can still be that one date alone that goes to `to`. `value` is the series as it was, `seq` its version now. */
 type OnlyThis = { room: Room; private: boolean; id: string; value: ScheduleEvent; before: number; seq: number; from: number; to: ScheduleEvent; undo?: Undoable<Room> };
@@ -1066,7 +1067,7 @@ export function App() {
           const done = await mini.cap<{ value?: unknown }>("storage.kv", "get", { key: DONE_KEY }).then((r) => readDone(r?.value), (): string[] => []);
           if (done.includes(key)) return;
         }
-        setArrivals((list) => [...list, { key, sent }].slice(-ARRIVALS_MAX));
+        setArrivals((list) => [...list, { key, sent, got: p }].slice(-ARRIVALS_MAX));
       });
     } catch { return undefined; }
   }, []);
@@ -1237,16 +1238,16 @@ export function App() {
     const many = findMany(arrival.sent, { now: t, weekStart, stored });
     taken();
     setNotice(null);
-    if (!many.list) { openSent(arrival.key, arrival.sent, many); return; }
+    if (!many.list) { openSent(arrival, many); return; }
     setAnchor(dayFromKey(many.rows[0]?.date ?? "") ?? startOfDay(t));
-    setOpen({ mode: "many", key: arrival.key, sent: arrival.sent, many });
+    setOpen({ mode: "many", key: arrival.key, sent: arrival.sent, many, got: arrival.got });
   };
   /** The New event form for what was sent. With `whole`, all of it is one event, named as it was sent. */
-  const openSent = (key: string, sent: Sent, many: Many, whole = false) => {
+  const openSent = ({ key, sent, got }: Arrival, many: Many, whole = false) => {
     const t = Date.now(), filled = sentDraft(whole ? { ...sent, words: false } : sent, { base: newDraft(t, undefined, defaultVisibility), now: t, weekStart });
     // The week behind the form is the one the event would land in.
     setAnchor(dayFromKey(filled.draft.date) ?? startOfDay(t));
-    setOpen({ mode: "new", id: crypto.randomUUID(), ...early(filled.draft, filled.exact), sent: { key, said: filled.said, from: sent, ...(isMany(many) ? { many } : {}) } });
+    setOpen({ mode: "new", id: crypto.randomUUID(), ...early(filled.draft, filled.exact), sent: { key, said: filled.said, from: sent, got, ...(isMany(many) ? { many } : {}) } });
   };
   /** "Have it ready there" (Labs, readyFor.ts): what was sent goes beside a meeting that is there already, and no event is made. */
   const readyThere = (request: NewEvent) => {
@@ -1392,16 +1393,17 @@ export function App() {
   };
 
   /** Several events from what another app sent (SeveralEvents.tsx). Where they came from is kept as for one. */
-  const addSent = async (asks: CopyAsk[]): Promise<CopyAnswer> => {
+  const addSent = async (asks: CopyAsk[], got: unknown): Promise<CopyAnswer> => {
     const answer = await addAll(asks, "what you sent", (n) => `Added ${eventsWord(n)}`);
     const there = new Set([...answer.added, ...answer.queued]);
     if (scope.kind !== "personal") keepOrigins(asks.filter((a) => !a.own && there.has(a.id)).map((a) => [a.id, a.value.from]));
+    tellMade(got, asks.filter((a) => there.has(a.id)).map((a) => ({ id: a.id, value: a.value, own: !!a.own })));
     return answer;
   };
   /** Offered in the New event form while its words name several days. */
   const several = (request: NewEvent): EventDialogProps["several"] => {
     const { sent } = request, many = sent?.many;
-    return sent && many ? { days: many.rows.length, open: () => setOpen({ mode: "many", key: sent.key, sent: sent.from, many }) } : undefined;
+    return sent && many ? { days: many.rows.length, open: () => setOpen({ mode: "many", key: sent.key, sent: sent.from, many, got: sent.got }) } : undefined;
   };
 
   /** An occurrence was moved or resized: a single event takes the change, a series shifts by the same amount. */
@@ -1536,6 +1538,7 @@ export function App() {
     if (target.scope.kind !== "personal") keepOrigin(request.id, made.from);
     if (saved?.pending) throw new Error(awaitingSync);
     setSpoken(`Added “${value.title}”, ${spokenSpan(value, hour12)}.`);
+    if (request.sent) tellMade(request.sent.got, [{ id: request.id, value, own: visibility === "me" }]);
     if (request.follows && labs.bring) await bringAlong(request.follows, bringTo(request.id, visibility === "me" && chooseVisibility, false, "").event);
     if (request.copied) { portfolio.close(); setAnchor(startOfDay(value.start)); }
   };
@@ -2601,8 +2604,8 @@ export function App() {
       )}
       {open?.mode === "many" && (
         <SeveralEvents key={open.key} many={open.many} title={open.sent.title} from={open.sent.origin ?? undefined} me={me} apps={apps}
-          visibility={defaultVisibility} chooseVisibility={chooseVisibility} audienceOf={audienceOf} onOpenOrigin={openOrigin} onAdd={addSent}
-          onOne={() => openSent(open.key, open.sent, open.many, true)} onClose={() => { settleArrival(open.key); setOpen(null); }} />
+          visibility={defaultVisibility} chooseVisibility={chooseVisibility} audienceOf={audienceOf} onOpenOrigin={openOrigin} onAdd={(asks) => addSent(asks, open.got)}
+          onOne={() => openSent(open, open.many, true)} onClose={() => { settleArrival(open.key); setOpen(null); }} />
       )}
       {open?.mode === "ask" && (
         <AskTimesDialog draft={open.from.draft} chosen={open.chosen} me={me} known={known} audience={everyone} stored={stored} shared={busy.shared} now={now} hour12={hour12} busyThen={busyThen}

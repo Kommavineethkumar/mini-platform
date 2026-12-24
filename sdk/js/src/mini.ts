@@ -32,7 +32,7 @@ import { type FrameRect, frameRect, makeWebview } from "./webview";
 import { makeSidebar, sidebarCommandOf } from "./sidebar";
 import { makeAddOns } from "./addOns";
 import { makeLinks } from "./links";
-import { intentOf, makeIntents, type IntentDelivery } from "./intents";
+import { intentOf, makeIntents, makeSentIds, type IntentDelivery } from "./intents";
 import { makeStatus } from "./status";
 import { makeActivities } from "./activities";
 import { makeLink } from "./link";
@@ -277,6 +277,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   let initialIntentSeen = false;
   /** `init.view.params` as the shell sent them (`mini.view.params` moves on with each hand-off, even a held one). */
   let initParams: unknown;
+  /** Which hand-off a view's params came with (`mini.intents.made`). */
+  const sentIds = makeSentIds();
 
   const notReady = () => new MiniApiError("not_ready", "mini is not ready yet: `await mini.ready()` before using it.");
   const need = (): InitInfo => { if (!state) throw notReady(); return state; };
@@ -869,6 +871,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       return;
     }
     const seq = name === "view.params" ? ++paramsArrived : 0;
+    if (name === "view.params") sentIds.note(m.sent, m.args, paramsOf(m));
     if (name === "view.params" && (heldParams.length || !consumesParams(m))) {
       const params = paramsOf(m), untold = !hearsCommands() || heldParams.some((h) => h.untold);
       // `mini.view.params` is the latest params at once, as before this hold existed (apps that read the property after
@@ -1021,6 +1024,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       const sharedKey = sharedKeyOf(init.view.params);
       if (sharedKey !== null) { shared.open(sharedKey); init.view.params = undefined; }
       initParams = init.view.params;
+      sentIds.note(init.view.sent, initParams);
       claimedInstance = opts.standalone ? opts.standalone.view?.instance : init.view?.instance;
       client = new HostClient(init.hostUrl, init.token, e.fetch, claimedInstance);
       if (init.eventMux === true && bridge && !opts.standalone) {
@@ -1199,7 +1203,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     const b = bridge ?? (() => { throw notReady(); })();
     return (await b.request(type, payload, timeoutMs)) as Record<string, unknown>;
   };
-  const intents = makeIntents(requestShell, () => initParams, () => seam.placeNow());
+  const intents = makeIntents(requestShell, () => initParams, () => seam.placeNow(), (made) => bridge?.post("intent.made", made), sentIds);
   const links = makeLinks(requestShell, (payload) => bridge?.post("links.open", payload));
   const addOns = makeAddOns(requestShell);
   const places = makePlaces(requestShell);

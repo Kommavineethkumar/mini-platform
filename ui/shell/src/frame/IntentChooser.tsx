@@ -29,6 +29,7 @@ import { handleCentrally, post, type FrameCtx } from "./bridge";
 import { focusAppView } from "./focusReturn";
 import { type Choice, intentAsk, queueFull, showAsk } from "./intentAsk";
 import { IntentDialog } from "./IntentDialog";
+import { onIntentMade } from "./madeNotice";
 import { undoOf } from "./palette/barUndo";
 import { onLinkOpen, onLinksOf } from "./wentToOpen";
 import "./intents.css";
@@ -254,6 +255,7 @@ export function installIntents() {
   handleCentrally("intent.send", (ctx, msg) => { void onIntentSend(ctx, msg); });
   handleCentrally("links.of", onLinksOf);
   handleCentrally("links.open", (ctx, msg) => onLinkOpen(ctx, msg.handle, pressedIn(ctx.itemId)));
+  handleCentrally("intent.made", onIntentMade);
   wireWentTo(() => labsKnown.peek());
 }
 

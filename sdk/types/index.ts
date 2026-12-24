@@ -6,6 +6,7 @@ export const MANIFEST_SCHEMA = "mini.app/v1";
 export * from "./agent-rehearsal";
 // Browser engines (CONTRACT § 3.6): the manifest `engine` block, off-screen page ops and events, `GET /api/v1/engines` rows.
 import type { LinkAnswer } from "./links";
+import type { Made } from "./made";
 import type { EngineBlock, EngineChangedEvent, EngineProgressEvent, WebviewFrameEvent } from "./engines";
 export * from "./engines";
 
@@ -1270,6 +1271,9 @@ export type BridgeMessage =
   // the app the send was made, read from `mini.seam.place` (ids only, `./seam` `parseSeamPlace`), for the seam's ledger to lead back to.
   | { mini: 1; type: "intent.send"; id: string; intent: string; data: unknown; choose?: boolean; place?: Record<string, string | number | boolean> }
   | { mini: 1; type: "intent.result"; re: string; ok: boolean; handler: string | null; output?: unknown; error?: MiniError; status?: string }
+  // What came of a hand-off (CONTRACT § 3.8, `./made` `parseMade`): `sent` is the id the shell gave beside the params (`init.view.sent`,
+  // or `sent` of the `view.params` command). Nothing is answered.
+  | ({ mini: 1; type: "intent.made"; sent: string } & Made)
   // Add-ons (CONTRACT § 5 "Add-ons in an app's menu"): the rows add-ons add to one of the app's own points, and running one of them.
   | { mini: 1; type: "links.of"; id: string; ids: string[] }
   | { mini: 1; type: "links.result"; re: string; links: LinkAnswer[] }

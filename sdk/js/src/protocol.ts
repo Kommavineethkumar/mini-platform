@@ -1,5 +1,6 @@
 import type { CollabScope, Context, Slot } from "@mini/types";
 import { parseCollabScope } from "@mini/types";
+import { isSentId } from "@mini/types/made";
 import { LOOK_PROPS } from "./themeLook";
 
 /** Everything crossing window.postMessage carries `mini: 1`. */
@@ -60,7 +61,7 @@ export interface InitInfo {
    * no document has completed yet; apply it idempotently by that id (`mini.onViewParams` reports it done). Both absent
    * from older shells.
    */
-  view: { id: string; instance: string; slot: Slot; params?: unknown; resume?: boolean; handoff?: string };
+  view: { id: string; instance: string; slot: Slot; params?: unknown; resume?: boolean; handoff?: string; /** Names the hand-off in `params` for `mini.intents.made`. */ sent?: string };
   context: Context;
   theme: Theme;
   /** `"liquid"` while the shell shows Liquid Glass; absent under Classic and from older shells. */
@@ -279,7 +280,7 @@ export function parseInit(m: Envelope): { ok: true; init: InitInfo } | { ok: fal
       hostUrl: m.hostUrl.replace(/\/+$/, ""),
       token: m.token,
       app: { id: app.id, version: app.version },
-      view: { id: view.id, instance: view.instance, slot: view.slot as Slot, params: view.params, ...(view.resume === true ? { resume: true } : {}), ...(typeof view.handoff === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(view.handoff) ? { handoff: view.handoff } : {}) },
+      view: { id: view.id, instance: view.instance, slot: view.slot as Slot, params: view.params, ...(view.resume === true ? { resume: true } : {}), ...(typeof view.handoff === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(view.handoff) ? { handoff: view.handoff } : {}), ...(isSentId(view.sent) ? { sent: view.sent } : {}) },
       context: m.context as unknown as Context,
       theme: m.theme,
       ...(m.material === "liquid" ? { material: "liquid" as const } : {}),

@@ -9,6 +9,7 @@
 // send (docs/design/cross-app-flow.md).
 import type { IntentHandler } from "@mini/types";
 import { backIds } from "@mini/types/links";
+import type { Made } from "@mini/types/made";
 import { audienceContext } from "./audience";
 import { labWentTo } from "./labSignals";
 import { eventTaps } from "./store";
@@ -22,6 +23,8 @@ export interface Went {
   kind?: string;
   /** What opens the thing that was made, when the receiver's answer said so in plain ids; without it only its app is opened. */
   view?: string; params?: Record<string, string | number | boolean>;
+  /** How many, and when an event is, as its app said when it was made: for the person only, an app is never told either. */
+  count?: number; when?: number | string;
   at: number;
   /** Sent from the launcher: the app the item is in did not send it and is not told. */
   own?: true;
@@ -62,7 +65,7 @@ const str = (v: unknown, n = 200): v is string => typeof v === "string" && v.len
 function valid(v: unknown): v is Went {
   const w = v as Partial<Went> | null;
   return !!w && typeof w === "object" && str(w.from) && str(w.to) && str(w.ws) && Array.isArray(w.ids) && w.ids.length > 0 && w.ids.every((i) => str(i, 60)) && Number.isFinite(w.at)
-    && (w.kind === undefined || str(w.kind, 20)) && (w.view === undefined || str(w.view, 64)) && (w.params === undefined || (typeof w.params === "object" && !!plainParams(w.params)));
+    && (w.kind === undefined || str(w.kind, 20)) && (w.count === undefined || (Number.isInteger(w.count) && w.count > 1)) && (w.when === undefined || typeof w.when === "number" || str(w.when, 20)) && (w.view === undefined || str(w.view, 64)) && (w.params === undefined || (typeof w.params === "object" && !!plainParams(w.params)));
 }
 function read(): Went[] {
   try { const raw = JSON.parse(localStorage.getItem(KEY) ?? "[]") as unknown; return Array.isArray(raw) ? raw.filter(valid).slice(-MOST) : []; } catch { return []; }
@@ -89,6 +92,23 @@ export function recordWent(s: Sent, at = Date.now()): boolean {
   const same = (w: Went) => !params && !w.params && w.from === went.from && w.to === went.to && w.ws === went.ws && w.ids.join() === ids.join();
   write([...read().filter((w) => !same(w)), went]);
   return true;
+}
+
+/**
+ * The view it went to said what the person made of it (state/sentMade.ts): the line of that send says it from here on. `line`: the one it
+ * said so of before, when more was made of the same thing. The line's time, or undefined when there is none: a send that was not remembered stays so.
+ */
+export function recordMade(s: { from: string; ws: string | undefined; to: string; back: unknown; made: Made }, line?: number): number | undefined {
+  const ids = backIds(s.back).map(idHash).join();
+  if (off() || !ids || !s.ws) return undefined;
+  const all = read(), mine = all.filter((w) => w.from === s.from && w.to === s.to && w.ws === s.ws && w.ids.join() === ids);
+  const was = line === undefined ? mine.filter((w) => !w.kind).pop() : mine.find((w) => w.at === line);
+  if (!was) return undefined;
+  const { kind, count, at, open } = s.made, params = plainParams(open?.params), { view: _view, params: _params, count: _count, when: _when, ...rest } = was;
+  const now: Went = { ...rest, kind, ...(count ? { count } : {}), ...(at !== undefined && !count ? { when: at } : {}), ...(open && params ? { view: open.view, params } : {}) };
+  if (!valid(now)) return undefined;
+  write(all.map((w) => (w === was ? now : w)));
+  return now.at;
 }
 
 /** Where the item of `from` that `ids` name went, the latest first. `own`: the launcher asks, so what was sent from it counts too. */
