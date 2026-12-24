@@ -13,7 +13,7 @@ import { sanitizeToolName } from "./tools";
 import { AGENT_APP_ID } from "./types";
 import type { ActionInfo, ContentBlock, ErrorClass, ModelMessage, Run, Step, StepStatus, Usage } from "./types";
 import { VIRTUAL_TOOLS } from "./virtual";
-import { DELEGATE_PARALLEL_TOOL, SEARCH_APPS } from "./virtual-names";
+import { DELEGATE_PARALLEL_TOOL, FIND_TOOLS, SEARCH_APPS } from "./virtual-names";
 
 export const RECORDING_KIND = "mini.agent-run";
 export const RECORDING_VERSION = 1;
@@ -222,6 +222,7 @@ async function recordOne(run: Run, src: RecordingSource, history: readonly Model
     }
     turns.push({ text: t.text, uses, ...(call?.tokens ? { usage: call.tokens } : {}), ...(call?.endedAt ? { ms: call.endedAt - call.startedAt } : {}) });
   }
+  if (turns.some((t) => t.uses.some((u) => !u.result && u.name === FIND_TOOLS))) gaps.add("Its looks for more tools are not repeated: only the tools it used are there. A run that kept failing can end a step sooner.");
   if (turns.some((t, i) => i < turns.length - 1 && !t.uses.length && t.text.trim())) gaps.add(SENT_BACK);
   const last = run.steps.filter(isTurn).at(-1);
   const failed = run.status === "error" && last?.status === "error" ? { message: run.error ?? last.error ?? "The model call failed.", ...(run.attempts?.at(-1)?.errorClass ? { errorClass: run.attempts.at(-1)?.errorClass } : {}) } : undefined;

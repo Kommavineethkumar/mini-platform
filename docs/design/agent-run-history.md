@@ -39,7 +39,9 @@ and "what does the model see at turn 7 now?". Change the loop, run it again, and
 
 **What it leaves out.** A saved run holds that run, not the chat around it, the person's memory or their settings. A model
 would answer a changed prompt in other words, and a replay can't know them. What a file lacks is listed in it and printed in
-the report, for example a long result that was kept only in part, or a message sent while the run was going.
+the report, for example a long result that was kept only in part, or a message sent while the run was going. An
+automatic check that sent the agent back to work is a setting, so a replay ends at the answer before it. Only the tools the run
+used are there: a look for more is refused, and a run that kept failing can end a step sooner.
 
 "Replay" in Labs is another thing: it steps back through a chat on the screen.
 
@@ -58,7 +60,7 @@ the report, for example a long result that was kept only in part, or a message s
 `src/ui/run/history.ts` (the lines), `src/ui/RunHistory.tsx` (the page and its three buttons), `src/core/run-recording.ts` (the
 file), `src/core/redact-run.ts`, `AgentStore.clearRunRecord` in `src/core/store.ts`, `test/harness-eval/replay-run.ts` (the
 replay), `tools/replay-agent.mjs`. `test/harness-eval/replay-run.test.ts` does every task and job of `pnpm eval:agent` once,
-saves each run and replays it: each has to come out the same.
+saves each run and replays it: all but a few have to come out the same.
 
 To read a run from another feature, use the run itself (`AgentStore.getRun`) or `historyOf(run, …)`. `run.cleared` says when
 the person deleted its details: its `steps` are then empty on purpose.
