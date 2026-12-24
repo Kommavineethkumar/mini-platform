@@ -598,8 +598,11 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
   const composingNow = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout>>();
   const chatRows = useRovingRows(".row, .hit, .list-head.toggle");
+  // Enter in the search box opens the first match. Pressed before the matches are in, it waits for them (the search it
+  // was pressed for); more typing, or leaving the box, takes it back.
+  const enterFor = useRef<string>();
   const [project, setProject] = useState("");
-  const onSearch = (v: string) => { setQ(v); clearTimeout(timer.current); };
+  const onSearch = (v: string) => { enterFor.current = undefined; setQ(v); clearTimeout(timer.current); };
   const projectKey = (x: ConversationSummary) => x.projectId && x.projectWorkspace ? JSON.stringify([x.projectWorkspace, x.projectId]) : x.project || x.projectId || "";
   const filter: ChatFilter = s.chatFilter ?? "all";
   const canFilter = typeof c.setChatFilter === "function";
@@ -671,6 +674,34 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
     // The button goes as the search starts again: the keyboard goes on in the search box.
     searchInput.current?.focus();
   };
+  const openHit = (id: string) => { void c.open(id); onPicked?.(); };
+  useEffect(() => {
+    const top = enterFor.current === query && currentSearch() ? search?.hits : undefined;
+    if (!top) return;
+    enterFor.current = undefined;
+    if (top[0] && document.activeElement === searchInput.current) openHit(top[0].id);
+  }, [search]);
+  const searchKey = (e: KeyboardEvent) => {
+    if (e.defaultPrevented || composingNow.current || e.isComposing || e.keyCode === 229 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if (e.key === "ArrowDown") {
+      const first = chatRows.current?.querySelector<HTMLElement>(".conv-open, .hit, .list-head.toggle");
+      if (!first) return;
+      e.preventDefault();
+      first.focus();
+    } else if (e.key === "Enter" && query) {
+      e.preventDefault();
+      const top = currentSearch() ? search?.hits : undefined;
+      if (top?.[0]) openHit(top[0].id);
+      else if (!top) enterFor.current = query;
+    }
+  };
+  /** Up from the first row goes back to the search box; everywhere else in the list it is the row above (`useRovingRows`). */
+  const backToSearch = (e: KeyboardEvent) => {
+    if (e.key !== "ArrowUp" || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if (!chatRows.current?.querySelector(".row, .hit, .list-head.toggle")?.contains(e.target as Node) || (e.target as Element).closest("input")) return;
+    e.preventDefault();
+    searchInput.current?.focus();
+  };
   const retrySearch = () => {
     if (!search?.failed || !currentSearch()) return;
     clearTimeout(timer.current);
@@ -698,7 +729,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
       </div>
       <div style={{ padding: "0 var(--sp-2) var(--sp-15)" }}>
         <input ref={searchInput} class="inp" type="search" aria-label="Search chats" placeholder="Search chats" value={q} style={{ width: "100%", height: 26 }}
-          onInput={(e) => onSearch(e.currentTarget.value)}
+          onInput={(e) => onSearch(e.currentTarget.value)} onKeyDown={searchKey}
           onCompositionStart={() => { composingNow.current = true; clearTimeout(timer.current); setComposing(true); }}
           onCompositionEnd={(e) => { composingNow.current = false; onSearch(e.currentTarget.value); setComposing(false); }} />
         {(projects.length > 0 || missingProject) && (
@@ -721,7 +752,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
           </div>
         )}
       </div>
-      <div ref={chatRows} style={{ flex: 1, overflow: "auto", display: "flex", flexDirection: "column", gap: 1, paddingBottom: "var(--sp-2)" }}>
+      <div ref={chatRows} onKeyDownCapture={backToSearch} style={{ flex: 1, overflow: "auto", display: "flex", flexDirection: "column", gap: 1, paddingBottom: "var(--sp-2)" }}>
         {listRead ? (
           <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--sp-1)", padding: "var(--sp-15) var(--sp-35)" }}>
             {listRead.phase === "checking" ? <span role="status">Reading saved chats…</span> : <>
@@ -746,7 +777,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
             </div>
           ) : (
             search.hits.filter((h) => eligible.includes(h.id)).map((h) => (
-              <button key={h.id} type="button" class="hit" onClick={() => { if (currentSearch()) { void c.open(h.id); onPicked?.(); } }}>
+              <button key={h.id} type="button" class="hit" onClick={() => { if (currentSearch()) openHit(h.id); }}>
                 <span class="t">{byId.get(h.id)?.title ?? h.title}</span>
                 {h.excerpt && <span class="s">{h.excerpt}</span>}
               </button>
