@@ -68,7 +68,7 @@ export function SharedDecks({ team, tell, focus, onFocused, onAdd }: { team: Tea
         {team.others.map((d) => (
           <li key={d.id} data-shared={d.id}>
             <ListRow size="lg" title={<Words>{d.name}</Words>} tip={d.name} sub={<Dots facts={[counted(d.cards, "card"), <>Shared by <bdi>{d.who}</bdi></>, laterRound(team, d.id), ((by) => by && `Know it by ${dayWords(by.day, dayOf(Date.now()))}`)(team.dayFor(d.id))].filter(Boolean)} />}
-              actions={<span data-col="add"><BusyButton size="sm" busy={adding === d.id} label={`Add ${d.name} to my decks`} onClick={() => void add(d)}>Add to my decks</BusyButton><LaterRoundMenu team={team} id={d.id} tell={tell} /></span>} />
+              actions={<span class="do" data-col="add"><BusyButton size="sm" busy={adding === d.id} label={`Add ${d.name} to my decks`} onClick={() => void add(d)}>Add to my decks</BusyButton><LaterRoundMenu team={team} id={d.id} tell={tell} /></span>} />
           </li>
         ))}
       </ul>

@@ -63,7 +63,7 @@ function usePlanActs(team: TeamDecks, tell: Tell) {
 /** In the row of a deck the person does not have, which has no page of theirs: what they can do about its later round. */
 export function LaterRoundMenu({ team, id, tell }: { team: TeamDecks; id: string; tell: Tell }) {
   const { calendar, added, add, more, dialog } = usePlanActs(team, tell), p = laterRound(team, id) ? team.plans.find((x) => x.id === id) : undefined;
-  const items = p ? [...(calendar && !added.has(keyOf(p)) ? [{ label: "Add it to my Schedule", icon: "calendar" as const, onSelect: () => add(p) }] : []), ...(team.mayWrite ? more(p) : [])] : [];
+  const items = p ? [...(calendar && !added.has(keyOf(p)) ? [{ label: "Add it to my Schedule", icon: "cal" as const, onSelect: () => add(p) }] : []), ...(team.mayWrite ? more(p) : [])] : [];
   return <>{p && items.length > 0 && <More label={`More for the live round of ${p.name}`} items={items} />}{dialog}</>;
 }
 
