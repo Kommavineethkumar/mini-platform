@@ -69,7 +69,7 @@ export function TalkLine({ item, onOpen }: { item: Extract<NeedItem, { type: "ta
         {t.line && <p>{t.line}</p>}
       </div>
       <Button size="sm" onClick={onOpen} label={`Open messages from ${t.name}`}>Open</Button>
-      <span role="img" aria-label="Unread" class="pt-need-dot">●</span>
+      <span role="img" aria-label="Unread" class="pt-need-dot" />
     </li>
   );
 }

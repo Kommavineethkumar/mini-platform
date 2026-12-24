@@ -339,7 +339,7 @@ function Detail({ r, now, onDecided, getCheck, setCheck, box }: {
       </div>
 
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap", fontSize: "var(--pt-fs-sm)" }}>
-        <Who name={who} sub="Member" /><Icon name="right" size={13} color="var(--muted)" />
+        <Who name={who} sub="Member" /><Icon name="right" size={14} color="var(--muted)" />
         <Pill icon="agent" kind="agent">Agent</Pill>
         <span style={{ flex: 1 }} /><RiskPill risk={r.risk} />
       </div>

@@ -76,7 +76,7 @@ span.floor-fixture { cursor: default; }
 /* A draft rule is a chip you carry: a grip and a dashed edge say "drag me". */
 .floor-chip { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: var(--sp-1); max-width: 100%; min-height: var(--hit-sm); padding: 0 var(--sp-2); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--wash); border: var(--bw) dashed var(--hair3); font-size: var(--fs-sm); cursor: grab; touch-action: none; user-select: none; }
 .floor-chip:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: var(--bw-md); }
-.floor-chipgrip { color: var(--muted); letter-spacing: calc(-1 * var(--bw-md)); }
+.floor-chipgrip { display: inline-flex; flex: none; color: var(--muted); }
 .floor-chip-dragging { position: relative; cursor: grabbing; pointer-events: none; background: var(--raised); box-shadow: 0 0 0 var(--bw-md) var(--accent); }
 .floor-dropover { outline: var(--bw-heavy) dashed var(--accent); outline-offset: var(--bw-md); }
 

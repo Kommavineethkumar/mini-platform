@@ -277,14 +277,14 @@ function ScopedSnapshotSheet({ id, onOpen, onClose, onDelete }: SnapshotSheetPro
       footer={snap ? <>
         {/* With somebody to send it to, that is the main thing here, and the rarer two sit under More. */}
         {maySendIt && <MoreMenu label={`More for ${snap.title}`} up items={[
-          ...(canShare ? [{ label: "Share with a partner", icon: "link", onClick: () => setSharing(true) }] : []),
+          ...(canShare ? [{ label: "Share with a partner", icon: "share", onClick: () => setSharing(true) }] : []),
           { label: "Copy contents", icon: "copy", onClick: () => void copyContents() },
         ]} />}
         {canDeleteSnapshot(snap, s.me.user.id, s.org) && <Button kind="danger" icon="trash" onClick={() => void onDelete(snap)}>{snap.kind === "page" ? "Take down" : "Delete"}</Button>}
         <span style={{ flex: 1 }} />
         {sharing && <ShareWithPartner snap={snap} onClose={() => setSharing(false)} />}
         {maySendIt ? <Button kind="primary" icon="send" onClick={() => setSending(true)}>Send to a teammate…</Button> : <>
-          {canShare && <Button icon="link" onClick={() => setSharing(true)}>Share with a partner</Button>}
+          {canShare && <Button icon="share" onClick={() => setSharing(true)}>Share with a partner</Button>}
           <CopyButton text={bodyText} label="Copy contents" />
         </>}
         {sending && item && <SendTo item={item} onClose={() => setSending(false)} />}
