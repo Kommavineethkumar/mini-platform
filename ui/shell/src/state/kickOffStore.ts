@@ -9,7 +9,7 @@ import { readTeamRoom, startersIn, writeCoreRoom } from "./coreRooms";
 import { NotDone, dropEvent, peopleOf, putEvent, readTimes } from "./firstDayStore";
 import { NotKept, whyNotKept } from "./firstStepsStore";
 import { activeTeamScope, eventIn } from "./itemDiscussions";
-import { KICK_ID, aboutProject, isBare, isNews, kickIn, kickValue, type About, type Kick } from "./kickOff";
+import { KICK_ID, aboutProject, cleanAim, isBare, isNews, kickIn, kickValue, type About, type Kick } from "./kickOff";
 import { CORE } from "./layout";
 import type { Member } from "./newHere";
 import { STARTER_APPS } from "./starterApps";
@@ -26,6 +26,8 @@ const about = async (scope: CollabScope): Promise<About> => {
   return p;
 };
 const entries = startersIn;
+const seqOf = (all: Awaited<ReturnType<typeof entries>>): number => all.find((e) => e.id === KICK_ID)?.seq ?? 0;
+const FASTER = "A teammate kicked it off a moment ago. Look at it again.";
 
 // ------------------------------------------------------------------ the dialog
 
@@ -35,12 +37,12 @@ export const canKick = computed(() => mayWrap(activeTeamScope.value));
 export function openKick(scope = activeTeamScope.peek()): void { if (mayWrap(scope)) kickSheet.value = scope; }
 export const closeKick = (): void => { kickSheet.value = null; };
 
-export interface KickRead { about: About; kick: Kick | null; /** The others in it. */ people: Member[]; times: Awaited<ReturnType<typeof readTimes>> | null }
+export interface KickRead { about: About; kick: Kick | null; /** What stood in its place, 0 for nothing. */ seq: number; /** The others in it. */ people: Member[]; times: Awaited<ReturnType<typeof readTimes>> | null }
 export async function readKick(scope: CollabScope): Promise<KickRead> {
   const me = scope.self?.id ?? "", meets = starterAppHere(STARTER_APPS.event.id);
   // The usual hours people wrote are read with it, so the times do not change under the pointer.
   const [p, all, people, times] = await Promise.all([about(scope), entries(scope), peopleOf(scope, me), meets ? readTimes(scope) : null, lookAbout()]);
-  return { about: p, kick: kickIn(all), people: people.filter((m) => m.userId !== me && m.name.trim()).sort((a, b) => a.name.localeCompare(b.name)), times };
+  return { about: p, kick: kickIn(all), seq: seqOf(all), people: people.filter((m) => m.userId !== me && m.name.trim()).sort((a, b) => a.name.localeCompare(b.name)), times };
 }
 
 type Facts = { aim: string; due: string | null };
@@ -48,24 +50,36 @@ const patch = (scope: CollabScope, was: Facts, next: Facts) => api.portal<unknow
 const differ = (a: Facts, b: Facts): boolean => a.aim !== b.aim || a.due !== b.due;
 
 export interface Kicked { was: Facts; next: Facts; event: { id: string; seq: number } | null; seq: number; old: unknown }
+/** Take back what was said of the project, where it is still these words. A teammate who was faster may have said theirs in between: those are put there then, not what was before both. */
+async function sayBack(scope: CollabScope, seq: number, was: Facts, said: Facts): Promise<void> {
+  const [now, all] = await Promise.all([about(scope), entries(scope)]), k = kickIn(all), theirs = k && k.seq !== seq ? k : null;
+  const to: Facts = {
+    // A long description is cut in what is kept of a kick-off: one that they left alone is put back whole.
+    aim: now.aim !== said.aim ? now.aim : theirs && theirs.aim !== cleanAim(was.aim) ? theirs.aim : was.aim,
+    due: now.due !== said.due ? now.due : theirs ? theirs.due : was.due,
+  };
+  if (differ(now, to)) await patch(scope, now, to);
+}
 /** `read`: what the person was looking at. Throws `NotKept` with the reason, and then nothing is left of it. */
 export async function kickOff(scope: CollabScope, read: KickRead, next: Facts, event: unknown | null): Promise<Kicked> {
   const was: Facts = { aim: read.about.aim, due: read.about.due }, done: Partial<Kicked> = {};
   try {
     if (differ(await about(scope), was)) throw new NotKept("A teammate changed what this project is for, or its date, while this was open. Look at it again.");
+    // Somebody kicked it off since: what they said, and the meeting they made, are not taken over by one who has not seen it.
+    const old = (await entries(scope)).find((e) => e.id === KICK_ID);
+    if ((old?.seq ?? 0) !== read.seq) throw new NotKept(FASTER);
     if (differ(was, next)) { await patch(scope, was, next); done.was = was; }
     if (event) done.event = await putEvent(scope, event);
-    const old = (await entries(scope)).find((e) => e.id === KICK_ID);
-    const r = await writeCoreRoom(scope, "starters", session, [{ op: "set", id: KICK_ID, value: kickValue({ byName: scope.self?.name || "A teammate", ...next, event: done.event?.id ?? null }), ifSeq: old?.seq ?? 0 }]);
+    const r = await writeCoreRoom(scope, "starters", session, [{ op: "set", id: KICK_ID, value: kickValue({ byName: scope.self?.name || "A teammate", ...next, event: done.event?.id ?? null }), ifSeq: read.seq }]);
     const mine = r?.applied[0];
-    if (!mine) throw new NotKept("A teammate kicked it off a moment ago.");
+    if (!mine) throw new NotKept(FASTER);
     void lookKick(true);
     return { was, next, event: done.event ?? null, seq: mine.seq, old: old?.value ?? null };
   } catch (e) {
     const why = e instanceof NotKept || e instanceof NotDone ? new NotKept(e.message) : whyNotKept(e, scope);
     let left = false;
     if (done.event) await dropEvent(scope, done.event).catch(() => { left = true; });
-    if (done.was) await patch(scope, next, done.was).catch(() => { left = true; });
+    if (done.was) await sayBack(scope, read.seq, done.was, next).catch(() => { left = true; });
     throw left ? new NotKept(`${why.message} Part of it was done and could not be taken back. Look at the project in Portal and at Schedule.`) : why;
   }
 }
