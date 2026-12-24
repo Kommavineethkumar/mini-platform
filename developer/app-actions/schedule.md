@@ -126,7 +126,7 @@ const out = await ctx.invoke("schedule.event.get.v1", { id: "2026-12-28" });
 
 `schedule.time.open.v1`
 
-The next open times of a length in the person's working hours (weekdays, 8 AM to 6 PM, local time), soonest first, at most one before noon and one after it each day. For a time that is not work, such as a call with a friend, give after and before, and weekends for Saturday and Sunday too. For a call with one person, the calltimes field of people.lookup.v1 also minds what time it is where they are. Goes by the events they are on and their Only me events. Answers with start and end times only: no titles, no people and no reason a time is left out.
+The next open times of a length in the person's working hours (weekdays, 8 AM to 6 PM, local time), soonest first, at most one before noon and one after it each day. Goes by the events they are on and their Only me events. Answers with start and end times only: no titles, no people and no reason a time is left out.
 
 **Changes nothing. Nobody is asked.**
 
@@ -143,9 +143,6 @@ const out = await ctx.invoke("schedule.time.open.v1", { minutes: 1 });
 | `until` | string | Optional. Last day, YYYY-MM-DD, local, included. |
 | `days` | number | Optional. How many days to look through when until is left out. Default 28, at most 62. |
 | `limit` | number | Optional. Most times to return. Default 4, at most 20. |
-| `after` | string | Optional. Not before this time of day, HH:mm, in place of 08:00. |
-| `before` | string | Optional. Over by this time of day, HH:mm, in place of 18:00. |
-| `weekends` | boolean | Optional. True: Saturday and Sunday count too. |
 
 **What comes back**
 

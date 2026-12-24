@@ -11,6 +11,7 @@ import { SELECTION_GROUP_KEY } from "./barRows";
 import { UNDO_GROUP_KEY } from "./barUndo";
 import { WORDS_GROUP_KEY, wordsReasons } from "./barWords";
 import { PASTED_GROUP_KEY } from "./pasteCall";
+import { BYTEAM_GROUP_KEY } from "./byTeam";
 import { BYTIME_GROUP_KEY } from "./byTime";
 import { GET_GROUP_KEY } from "./getApps";
 import { GLANCE_GROUP_KEY } from "./glance";
@@ -116,7 +117,7 @@ export function whyHere(item: PaletteItem, ctx: WhyContext): string[] {
 
   switch (ctx.groupKey) {
     // These say it in their heading and in the row's own detail.
-    case PASTED_GROUP_KEY: case GLANCE_GROUP_KEY: case BYTIME_GROUP_KEY: case NEXT_GROUP_KEY: case REMINDERS_GROUP_KEY:
+    case PASTED_GROUP_KEY: case GLANCE_GROUP_KEY: case BYTIME_GROUP_KEY: case BYTEAM_GROUP_KEY: case NEXT_GROUP_KEY: case REMINDERS_GROUP_KEY:
     case MAKE_GROUP_KEY: case QUICK_GROUP_KEY: case SETTING_GROUP_KEY: case SUGGESTED_GROUP_KEY: case ADDRESS_GROUP_KEY:
       return [];
     case WORDS_GROUP_KEY:

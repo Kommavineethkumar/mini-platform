@@ -90,7 +90,7 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.64.0",
+    "version": "1.65.0",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
@@ -118,7 +118,7 @@
     }
   },
   "dev.mini.builder": {
-    "version": "1.14.0",
+    "version": "1.15.0",
     "permissions": {
       "actions.invoke": {},
       "host.fs": {
@@ -335,7 +335,7 @@
     "permissions": {}
   },
   "dev.mini.keepintouch": {
-    "version": "0.9.0",
+    "version": "0.8.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -348,7 +348,7 @@
     }
   },
   "dev.mini.moldable": {
-    "version": "0.23.0",
+    "version": "0.24.0",
     "permissions": {
       "host.fs": {
         "mode": "r",
@@ -364,7 +364,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.58.0",
+    "version": "1.58.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -405,12 +405,11 @@
     }
   },
   "dev.mini.people": {
-    "version": "0.10.0",
+    "version": "0.9.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
           "schedule.events.list.v1",
-          "schedule.time.open.v1",
           "schedule.with.person.v1",
           "notes.search.v1",
           "notes.get.v1",
@@ -477,7 +476,7 @@
     }
   },
   "dev.mini.portal": {
-    "version": "0.25.0",
+    "version": "0.26.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -636,7 +635,7 @@
     }
   },
   "dev.mini.teamboard": {
-    "version": "1.39.0",
+    "version": "1.39.1",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -651,7 +650,7 @@
     }
   },
   "dev.mini.terminal": {
-    "version": "1.31.0",
+    "version": "1.32.0",
     "permissions": {
       "actions.invoke": {
         "actions": [

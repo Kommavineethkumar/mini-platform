@@ -59,7 +59,7 @@ try {
 | [Belongings](app-actions/belongings.md) | Remembers what you own: where it is, its serial number and warranty, and who borrowed it. | 23 |
 | [Bills](app-actions/bills.md) | See which subscriptions and bills come out next, what they cost in a year, and when to cancel before they renew. | 26 |
 | [Board](app-actions/teamboard.md) | Your organisation's shared task board. | 18 |
-| [Browser](app-actions/browser.md) | Tabs in Mini's sidebar, snooze, groups, private browsing, reader mode and find. | 43 |
+| [Browser](app-actions/browser.md) | Tabs in Mini's sidebar, snooze, groups, private browsing, reader mode and find. | 44 |
 | [Canvas](app-actions/canvas.md) | A shared board for sketching with your team: rectangles, ellipses, text and frames, with everyone's cursors, selections and drags live. | 9 |
 | [Capital](app-actions/capital.md) | Plan and review your hours privately. | 22 |
 | [Check-ins](app-actions/checkin.md) | Agree on check-in days and on questions of your team’s own, share project check-ins, reply to them, see what is in the way and who is helping, ask a teammate about a blocker and get a one-press answer, turn a blocker into a task, go round them together, and sign off a release. | 10 |
@@ -71,7 +71,7 @@ try {
 | [Flashcards](app-actions/flashcards.md) | Learn words, names and facts with cards that come back when it is time. | 18 |
 | [Focus](app-actions/focus.md) | A calm focus timer. | 17 |
 | [Habits](app-actions/habits.md) | Keep a few things you want to do regularly, tick them when they are done, and see how it is going. | 17 |
-| [Keep in touch](app-actions/keepintouch.md) | Remembers the people who matter to you: their birthdays, when you last talked, and the small things worth remembering. | 20 |
+| [Keep in touch](app-actions/keepintouch.md) | Remembers the people who matter to you: their birthdays, when you last talked, and the small things worth remembering. | 18 |
 | [Moldable](app-actions/moldable.md) | For people who write a little code: run a small script, look at what comes out as tables, lists and charts, add views of your own, keep findings in linked notebook pages, and check them with examples. | 6 |
 | [Notes](app-actions/notes.md) | Markdown notes for each workspace, with checklists, #tags and [[links]]. | 37 |
 | [People](app-actions/people.md) | Your own contacts, kept on this device. | 1 |

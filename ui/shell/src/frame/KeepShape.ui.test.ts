@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
+import { STARTER_SETS } from "../state/starterSets";
 import { apps, contexts, layout, status, toasts } from "../state/store";
 import { closeShape, closeStarters, openStarters, resetStartersForTests, shapeSheet, starterSheet } from "../state/starters";
 import { resetShelfForTests } from "../state/teamShelf";
@@ -205,7 +206,7 @@ describe("starting from it", () => {
     await type(input("What is it about?"), "Orion");
     expect(checks().map((c) => c?.split(/Due|No day|Who/)[0])).toEqual(["Try Orion", "Launch Orion", "Look back", "Hidden thing", "Orion brief"]);
     await click("Take out this set");
-    expect(radios().length).toBe(3);
+    expect(radios().length).toBe(STARTER_SETS.length);
     expect(sets()).toEqual([]);
     expect(document.activeElement).toBe(radios()[0].querySelector("input"));
     await act(async () => { toasts.value.at(-1)?.onAction?.(); }); await flush(10);
