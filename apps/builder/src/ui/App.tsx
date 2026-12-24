@@ -56,6 +56,7 @@ import { useNaming } from "./useNaming";
 import { type PrefsStore, useStartPrefs } from "./useStartPrefs";
 import { THREAD_WIDTH } from "../core/chatWidth";
 import { type ChatWidthStore, useChatWidth } from "./useChatWidth";
+import { DownloadToast, useDownload } from "./useDownload";
 import { useSideRows, type SideHost } from "./useSideRows";
 import { Thread, type ThreadRun } from "./Thread";
 import { useFeedbackHome, type FeedbackHost } from "./FeedbackHome";
@@ -340,6 +341,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [keysOpen, setKeysOpen] = useState(false);
   // More › About this app.
   const [aboutOpen, setAboutOpen] = useState(false);
+  // Its Download a copy: how it went is said over the screen, so it is still said when the sheet is closed meanwhile.
+  const copyFile = useDownload();
   // Everything laid over the working screen is about one app: opening another (a row in the sidebar, Start) closes it.
   useEffect(() => { setAboutOpen(false); setChangesAt(null); setAnotherAt(null); setNotesOpen(false); }, [draft.projectId, atStart]);
   // A prompt another app sent (Make an app from this, core/handoff.ts): it fills Start's box with a note of where it came
@@ -1950,14 +1953,11 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         {aboutOpen && draft.app && (
           <AppDetails name={activeTitle} face={faceOf(draft)} onName={() => { void naming.open(); }} version={`Version ${versionNow}`} description={draft.app.header.description || draft.description} app={draft.app} check={smokeOnce}
             onAsk={(ask) => { setSide("chat"); fillBox(ask); }}
-            onDownload={async () => {
-              const d = currentDraft.current;
-              if (!d) return;
-              const [{ download }, { installPackage }] = await Promise.all([loadShip(), import("../core/package")]);
-              download(`${slugify(d.name)}.minipkg`, installPackage(d));
-            }}
+            onDownload={() => { const d = currentDraft.current; if (d) void copyFile.start(`${slugify(d.name)}.minipkg`, async () => (await import("../core/package")).installPackage(d)); }}
+            downloading={copyFile.busy} downloaded={copyFile.said}
             onClose={() => setAboutOpen(false)} />
         )}
+        <DownloadToast said={copyFile.said} quiet={aboutOpen} onGone={copyFile.clear} />
         {naming.view}
         {/* Leave as one motion (Labs, Trail; ui/trailArrive.ts): a way back arrives at the app's screen, saying where it came from. */}
         <TrailArrive arrival={trailLab ? backArrival : null} target={workScreen} edge />
