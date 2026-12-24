@@ -9,6 +9,7 @@ import { askedNews, askedRoom, readAskedAgain, writeAsked, type AskedRoom } from
 import { audienceContext, lockedNow } from "./audience";
 import { NotKept, whyNotKept } from "./firstStepsStore";
 import { activeTeamScope } from "./itemDiscussions";
+import { seenEnds } from "./seenEnds";
 import { now } from "./sidebar";
 import { randomWord } from "./starterValues";
 import { toast } from "./store";
@@ -37,25 +38,17 @@ export const waitsForMe = (c: Counted, scope: CollabScope): boolean => mayAnswer
 
 /** What came of a poll stays on Home this long, or until "Got it". */
 const TOLD_MS = 3 * 86_400_000;
-const KEY = "mini.polls.v1", KEPT = 40;
-const ls = typeof localStorage === "undefined" ? undefined : localStorage;
-const readBook = (): string[] | null => { try { const v: unknown = JSON.parse(ls?.getItem(KEY) ?? "null"); return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : null; } catch { return null; } };
 /** Polls whose end this person has seen, on this computer. A poll that was opened again and closed again is news again. */
-const book = signal<string[]>(readBook() ?? []);
+const seen = seenEnds("mini.polls.v1");
 const mark = (scope: CollabScope, c: Counted): string => JSON.stringify([scope.account, scope.self?.id, scope.key, c.poll.key, c.poll.closed ? c.poll.seq : c.tally.until ?? 0]);
-export function sawPolls(scope: CollabScope, list: readonly Counted[]): void {
-  const have = readBook() ?? book.peek(), more = list.filter((c) => !c.tally.open).map((c) => mark(scope, c)).filter((k) => !have.includes(k));
-  if (!more.length) return;
-  book.value = [...have, ...more].slice(-KEPT);
-  try { ls?.setItem(KEY, JSON.stringify(book.peek())); } catch { /* kept for this window */ }
-}
+export const sawPolls = (scope: CollabScope, list: readonly Counted[]): void => seen.add(list.filter((c) => !c.tally.open).map((c) => mark(scope, c)));
 export interface Shown { scope: CollabScope; /** Open, those that wait for this person first. */ open: Counted[]; told: Counted[] }
 export const shownPolls = computed<Shown | null>(() => {
   const scope = activeTeamScope.value, p = pollsHere(scope), t = Date.now();
   if (!scope || !p) return null;
   const open = [...p.open].sort((a, b) => Number(waitsForMe(b, scope)) - Number(waitsForMe(a, scope)));
   // One nobody answered is news only for whoever asked.
-  const told = p.over.filter((c) => t - (c.ended ?? 0) < TOLD_MS && !c.tally.lost && (c.tally.people > 0 || c.poll.by === scope.self?.id) && !book.value.includes(mark(scope, c)));
+  const told = p.over.filter((c) => t - (c.ended ?? 0) < TOLD_MS && !c.tally.lost && (c.tally.people > 0 || c.poll.by === scope.self?.id) && !seen.has(mark(scope, c)));
   return open.length || told.length ? { scope, open, told } : null;
 });
 
@@ -169,4 +162,4 @@ let wired = false;
 export function wirePolls(): void { if (!wired) { wired = true; askedNews.add(tell); } }
 
 /** For tests: forget everything this window holds. */
-export function resetPollsForTests(): void { making.value = new Map(); sending.clear(); homesUp.n = 0; wanted.clear(); drafts.clear(); pollsSheet.value = null; book.value = readBook() ?? []; }
+export function resetPollsForTests(): void { making.value = new Map(); sending.clear(); homesUp.n = 0; wanted.clear(); drafts.clear(); pollsSheet.value = null; seen.again(); }
