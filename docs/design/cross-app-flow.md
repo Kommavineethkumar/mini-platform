@@ -412,6 +412,11 @@ team's board only a person there finishes a task, so the task is opened. Tests: 
 **Check-ins** (`apps/checkin/src/EntryMore.tsx`, a past check-in's More, "Send to…"): `share.text` with the check-in as it reads, its author and day as
 the title, and `back: { view: "main", params: { update } }`, which opens it again. Replies, who read it and every other id stay.
 
+**Into Files** (`share.text` "Share with your team", `apps/files/src/shelf/sent.ts` `readWords`, Labs' Shared files): opens the share dialog with the
+words as a Markdown file, and shares nothing until the person presses **Share file**. Only `text`, `title` and `back` are read; the words stay whole and are
+shown as text. Which app they came from stays on this device. With the switch off, in a personal workspace, or for someone who may only look, it says why
+and offers to save the words as a file. See [Shared files](shared-files.md), "Words from other apps".
+
 ### Send a contacts file
 
 | Exit (file) | What is sent | To whom | What is left out | Test |

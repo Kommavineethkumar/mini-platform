@@ -379,18 +379,24 @@ export function pickIndex(e: { key: string; metaKey?: boolean; ctrlKey?: boolean
 /** Whether something a handler depends on is there: `not-yet` when the person can still make it so, `no` when it cannot be here at all. */
 export type Fact = "yes" | "not-yet" | "no";
 /** What the shell knows about this computer that a handler can depend on. */
-export interface ReadyFacts { /** A phone is paired in Remote. */ phonePaired: Fact }
+export interface ReadyFacts {
+  /** A phone is paired in Remote. */
+  phonePaired: Fact;
+  /** Files can share with a team: one is in front and Shared files (Labs) is on. */
+  teamFiles?: Fact;
+}
 /** A handler as it is offered. `first`: the one step it still needs, which its own view leads to with what was sent kept. */
 export type Offered = IntentHandler & { first?: string };
 /** Handlers that need something to be there first, and what the person would do about it. One line each. */
 const NEEDS: readonly { appId: string; intents: readonly string[]; fact: keyof ReadyFacts; first: string }[] = [
   { appId: "dev.mini.remote", intents: ["share.url", "share.text"], fact: "phonePaired", first: "Pair a phone first" },
+  { appId: "dev.mini.files", intents: ["share.text"], fact: "teamFiles", first: "Choose a team first" },
 ];
 const needOf = (h: IntentHandler) => NEEDS.find((n) => n.appId === h.appId && n.intents.includes(h.intent));
-/** Whether any of `handlers` depends on a fact, so the shell only asks when it matters. */
-export const needsFacts = (handlers: readonly IntentHandler[]) => handlers.some((h) => needOf(h) !== undefined);
+/** Whether any of `handlers` depends on a fact (or on this one), so the shell only asks when it matters. */
+export const needsFacts = (handlers: readonly IntentHandler[], fact?: keyof ReadyFacts) => handlers.some((h) => { const n = needOf(h); return !!n && (!fact || n.fact === fact); });
 /** `handlers` as they can be offered now: one whose need can still be met says what comes first, one whose need cannot be is left out. */
 export const offered = (handlers: readonly IntentHandler[], facts: ReadyFacts): Offered[] => handlers.flatMap((h) => {
-  const n = needOf(h), fact = n ? facts[n.fact] : "yes";
+  const n = needOf(h), fact = (n && facts[n.fact]) || "yes";
   return fact === "no" ? [] : [n && fact === "not-yet" ? { ...h, first: n.first } : h];
 });
