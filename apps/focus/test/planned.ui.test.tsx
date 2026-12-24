@@ -239,7 +239,7 @@ describe("after a block for to-dos in Notes", () => {
     });
   };
   const todosBlock = (title: string, texts: string[]) => ({ id: "q", title, start: at(10), end: at(10, 45), day: DAY, todos: texts.map((text) => ({ noteId: "n1", text })) });
-  const after = () => root.querySelector(".task-after");
+  const saidAfter = () => root.querySelector(".task-after");
   beforeEach(() => {
     provide(); notes();
     lines = [{ noteId: "n1", line: 3, text: "Call the florist" }, { noteId: "n1", line: 4, text: "Pay the deposit" }];
@@ -263,7 +263,7 @@ describe("after a block for to-dos in Notes", () => {
     expect(host.state.opened.at(-1)).toEqual({ app: "dev.mini.notes", view: "main", params: { noteId: "n1", todo: "10:Call the florist 3 Jun" } });
     await press("Tick it off");
     expect(host.callsTo(SET).map((c) => c.input)).toEqual([{ id: "n1", line: 10, text: "Call the florist 3 Jun", done: true, expectedWorkspace: "local:one" }]);
-    expect(after()?.textContent).toContain("Ticked in its note.");
+    expect(saidAfter()?.textContent).toContain("Ticked in its note.");
     expect(button("Tick it off")).toBeUndefined();
     expect(card()).toMatch(/Review the budget$/);
     await press("Undo");
@@ -294,10 +294,10 @@ describe("after a block for to-dos in Notes", () => {
     await mount(); await press("Start 35 min"); await press("Finish early");
     if (lines[0]) lines[0].text = "Call another florist";
     await press("Tick it off");
-    expect(after()?.querySelector("[role=alert]")?.textContent).toBe("It was not ticked. That to-do changed in its note since.");
+    expect(saidAfter()?.querySelector("[role=alert]")?.textContent).toBe("It was not ticked. That to-do changed in its note since.");
     vi.setSystemTime(at(11));
     await press("Start another"); await press("Finish early");
-    expect(after()).toBeNull();
+    expect(saidAfter()).toBeNull();
     expect(host.store().get("focus.noteTodos")).toBeUndefined();
   });
 
@@ -308,8 +308,8 @@ describe("after a block for to-dos in Notes", () => {
     expect(button("Tick it off")).toBeUndefined();
     // Mini refuses to open an app that is not there, so its note is not offered either.
     expect(button("Open note")).toBeUndefined();
-    expect(after()?.textContent).toContain("Notes is not installed or is turned off");
+    expect(saidAfter()?.textContent).toContain("Notes is not installed or is turned off");
     await act(async () => host.setLab("labsPlannedNext", false)); await flush();
-    expect(after()).toBeNull();
+    expect(saidAfter()).toBeNull();
   });
 });

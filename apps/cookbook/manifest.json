@@ -1631,6 +1631,7 @@
       "output": {
         "type": "object",
         "properties": {
+          "already": {"type": "boolean", "description": "It was there already, so nothing was added. undo is null then."},
           "meal": {
             "type": "object",
             "properties": {
@@ -1686,7 +1687,7 @@
             "description": "What was done, as a sentence."
           },
           "undo": {
-            "type": "object",
+            "type": ["object", "null"],
             "properties": {
               "action": {
                 "type": "string"

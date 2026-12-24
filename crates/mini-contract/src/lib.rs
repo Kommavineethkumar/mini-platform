@@ -1568,7 +1568,8 @@ impl Actor {
 pub struct InstalledApp {
     pub id: String,
     pub version: String,
-    pub manifest: Manifest,
+    /// Shared, not copied: a manifest is large (every action's schema), and most requests go through a copy of the whole app list.
+    pub manifest: Arc<Manifest>,
     pub scope: Scope,
     pub enabled: bool,
     /// Installed because an org/workspace template requires it.

@@ -186,8 +186,8 @@ describe("risk classes, permission rules and dry runs", () => {
 
 describe("unified diff", () => {
   it("diffs lines with hunks, counts and context", () => {
-    const before = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"].join("\n") + "\n";
-    const after = ["a", "b", "c", "D", "e", "f", "g", "h", "i", "j", "k"].join("\n") + "\n";
+    const before = `${["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"].join("\n")}\n`;
+    const after = `${["a", "b", "c", "D", "e", "f", "g", "h", "i", "j", "k"].join("\n")}\n`;
     const d = computeUnifiedDiff("docs/x.md", before, after, { contextLines: 1 });
     expect(d).toMatchObject({ path: "docs/x.md", additions: 2, deletions: 1 });
     expect(d.unified.split("\n")).toEqual(["--- a/docs/x.md", "+++ b/docs/x.md", "@@ -3,3 +3,3 @@", " c", "-d", "+D", " e", "@@ -10,1 +10,2 @@", " j", "+k"]);

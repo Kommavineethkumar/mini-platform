@@ -8,6 +8,7 @@ import type { CollabScope, MiniEvent } from "@mini/types";
 import type { CoreEntry } from "@mini/types/coreRoom";
 import { looksOf, type Looked } from "@mini/types/lookBacks";
 import { pollsOf, type Counted } from "@mini/types/teamPolls";
+import { RULE_VIA } from "@mini/types/teamRules";
 import { askedRoom, entriesNow, nameIn, needNames } from "./askedRoom";
 import { audienceContext, lockedNow } from "./audience";
 import { scopeFor } from "./collabScope";
@@ -22,7 +23,7 @@ import { now } from "./sidebar";
 import { contexts, eventTaps, switchContext, toast } from "./store";
 
 type What = { kind: "poll"; poll: Counted } | { kind: "look"; look: Looked };
-export type EveryoneAsk = What & { key: string; scope: CollabScope; /** Who asks, by the name the place has for them. */ by: string; via?: string | undefined; asked: number; until?: number | undefined };
+export type EveryoneAsk = What & { key: string; scope: CollabScope; /** Who asks, by the name the place has for them. */ by: string; /** A team rule asks: nobody chose to, so whoever set it off is asked too. */ rule: boolean; via?: string | undefined; asked: number; until?: number | undefined };
 
 // ------------------------------------------------------------------ what every place holds
 
@@ -83,11 +84,11 @@ export const askState = (key: string): { sending?: readonly number[] | undefined
 
 function asksIn(scope: CollabScope, entries: Entries, t: number): EveryoneAsk[] {
   const me = scope.self?.id, all = [...entries.values()];
-  const row = (x: { key: string; by: string; byName: string; asked: number; until?: number; via?: string }) => ({ key: `everyone ${scope.key} ${x.key}`, scope, by: nameIn(scope, x.by, x.byName), via: x.via, asked: x.asked, until: x.until });
+  const row = (x: { key: string; by: string; byName: string; asked: number; until?: number; via?: string }) => ({ key: `everyone ${scope.key} ${x.key}`, scope, by: nameIn(scope, x.by, x.byName), rule: x.via === RULE_VIA, via: x.via, asked: x.asked, until: x.until });
   return [
     ...pollsOf(all, t).open.map((poll): EveryoneAsk => ({ kind: "poll", poll, ...row(poll.poll) })).filter((a) => a.kind === "poll" && (waitsForMe(a.poll, scope) || sending.value.has(a.key))),
     ...looksOf(all, t).open.filter((l) => waitsForWords(l, scope)).map((look): EveryoneAsk => ({ kind: "look", look, ...row(look.look) })),
-  ].filter((a) => (a.kind === "poll" ? a.poll.poll.by : a.look.look.by) !== me && !sent.value.has(a.key) && !skipped.has(markOf(a)));
+  ].filter((a) => (a.rule || (a.kind === "poll" ? a.poll.poll.by : a.look.look.by) !== me) && !sent.value.has(a.key) && !skipped.has(markOf(a)));
 }
 /** The newest first. Nothing while Mini is locked or shown to others: the words are a teammate's. */
 export const everyoneAsks = computed<EveryoneAsk[]>(() => {

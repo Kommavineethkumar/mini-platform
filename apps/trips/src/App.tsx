@@ -177,12 +177,12 @@ export function App() {
     if (kept.current.n !== n) kept.current = { n, done: new Map() };
     const k = kept.current;
     if ("id" in to) k.trip = { id: to.id, name: list?.trips.find((t) => t.id === to.id)?.name ?? "" };
-    else if (!k.made) { const r = await trips.call("trips.add.v1", to); k.trip = r.trip; k.made = r.undo; }
+    else if (!k.made) { const r = await trips.call("trips.add.v1", to); k.trip = r.trip; k.made = r.undo ?? undefined; }
     const at = k.trip as { id: string; name: string };
     for (const { key, values, item } of items) {
       if (k.done.has(key)) continue;
       const r = item ? await trips.call("trips.booking.update.v1", { trip: at.id, item, ...values }) : await trips.call("trips.booking.add.v1", { trip: at.id, title: "", ...values });
-      k.done.set(key, { id: r.booking.id, title: r.booking.title, undo: r.undo });
+      k.done.set(key, { id: r.booking.id, title: r.booking.title, undo: r.undo as Undo });
     }
     const done = [...k.done.values()], [one] = done, changed = items.length === 1 && !!items[0]?.item;
     // The bookings are kept whatever comes of this.
@@ -199,7 +199,7 @@ export function App() {
     // The trip is there either way: a list that did not come is said, and can be made on its tab.
     const list = pack && await trips.call("trips.packing.start.v1", { trip: r.trip.id, from: "questions", ...pack }).catch((e) => { fail(e); return null; });
     open(r.trip.id);
-    desk.tell(`Added: ${r.trip.name}`, r.undo, list ? `With ${plural(list.added, "thing")} to pack, on the Packing tab.` : undefined);
+    desk.tell(`Added: ${r.trip.name}`, r.undo ?? undefined, list ? `With ${plural(list.added, "thing")} to pack, on the Packing tab.` : undefined);
   }
   if (!waiting) drawn.current = place && trip ? <TripPage key={place.trip} data={trip} tab={place.tab} desk={desk} sharing={sharing} onImport={() => setImporting({ trip: place.trip })} onTab={(tab) => setPlace({ ...place, tab })} onBack={() => setPlace(null)} onOpen={open} />
     : <><ErrorNote error={error} /><TripsPage list={list} column={column} onOpen={open} first={first} onFirst={makeFirst} onAdd={() => setAdding(true)} onImport={() => setImporting({})} onMore={(e) => setMenu(under(e, MENU))} /></>;
@@ -220,7 +220,7 @@ export function App() {
         const r = await trips.call("trips.add.v1", v);
         setAdding(false);
         open(r.trip.id);
-        desk.tell(`Added: ${r.trip.name}`, r.undo);
+        desk.tell(`Added: ${r.trip.name}`, r.undo ?? undefined);
       }} />}
       {importing && <ImportTrip brought={importing.brought} trip={importing.trip} desk={desk} onTakenBack={() => drop(imported.current)} onOpen={(id) => { if (id !== place?.trip) open(id); }} onClose={() => setImporting(null)} />}
       {reminding && <RemindDialog was={reminder} onClose={() => setReminding(false)} onSave={async (next) => { await setReminder(next); setReminding(false); say({ text: next.on ? `Reminder on, at ${clock(next.at)}` : "Reminder off" }); }} />}
@@ -232,7 +232,7 @@ export function App() {
           settled({ trip: to.id, tab: "bookings" });
           open(to.id, "bookings");
           await reload();
-          desk.tell(`Added to ${to.name}: ${r.booking.title}`, r.undo, r.booking.when);
+          desk.tell(`Added to ${to.name}: ${r.booking.title}`, r.undo ?? undefined, r.booking.when);
         }} />
         : <TripForm key={arrived.n} today={list.today} sub="No trip is coming up. Add the one this text is for, and the text comes next." onClose={() => settled({})} onSave={async (v) => { const { trip: to } = await trips.call("trips.add.v1", v); await reload(); setArrived({ ...arrived, to }); }} />)}
       {deleted && list && <DeletedTrips deleted={list.deleted} onClose={() => setDeleted(false)} onRestore={(id) => attempt(desk, async () => {

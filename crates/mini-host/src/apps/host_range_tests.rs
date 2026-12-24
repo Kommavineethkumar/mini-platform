@@ -193,7 +193,7 @@ fn a_preexisting_out_of_range_install_is_temporarily_blocked_without_changing_it
         state.store.kv_set("app:dev.test.ranged:user", "item", &json!({"keep": 7})).unwrap();
         let original_dir = app.dir.clone();
         let ranged = parse_package(pkg("1.0.0", range)).unwrap().manifest;
-        app.manifest = ranged;
+        app.manifest = ranged.into();
         state.store.app_upsert(&app).unwrap();
         let ctx = state.current_context().unwrap();
         let blocked = visible_app(state, &ctx, ID).unwrap().unwrap();
@@ -214,7 +214,7 @@ fn a_preexisting_out_of_range_install_is_temporarily_blocked_without_changing_it
         assert_eq!(state.store.kv_get("app:dev.test.ranged:user", "item").unwrap(), Some(json!({"keep": 7})));
 
         // Simulate switching back to a compatible host without changing the stored flag.
-        app.manifest = parse_package(pkg("1.0.0", json!({"minHost": HOST, "maxHost": HOST}))).unwrap().manifest;
+        app.manifest = parse_package(pkg("1.0.0", json!({"minHost": HOST, "maxHost": HOST}))).unwrap().manifest.into();
         state.store.app_upsert(&app).unwrap();
         assert!(visible_app(state, &ctx, ID).unwrap().unwrap().enabled, "compatible copy resumes");
         app.enabled = false;
@@ -231,7 +231,7 @@ fn host_compatibility_respects_existing_scope_winner_rules() {
     let ctx = state.current_context().unwrap();
     let mut scoped = personal.clone();
     scoped.scope = Scope { kind: ScopeKind::Workspace, id: Some(ctx.workspace.clone()) };
-    scoped.manifest = parse_package(pkg("2.0.0", json!({"minHost": "99.0.0"}))).unwrap().manifest;
+    scoped.manifest = parse_package(pkg("2.0.0", json!({"minHost": "99.0.0"}))).unwrap().manifest.into();
     scoped.version = "2.0.0".into();
     state.store.app_upsert(&scoped).unwrap();
 

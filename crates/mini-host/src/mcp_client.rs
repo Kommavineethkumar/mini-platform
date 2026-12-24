@@ -1380,7 +1380,7 @@ impl McpHub {
         InstalledApp {
             id: APP_ID.into(),
             version: "0.0.0".into(),
-            manifest,
+            manifest: manifest.into(),
             scope: Scope { kind: ScopeKind::User, id: None },
             enabled: true,
             required: false,

@@ -35,7 +35,6 @@ function memKv(init: [string, unknown][] = []) {
 }
 const settle = async () => { for (let i = 0; i < 6; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 const btn = (text: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
-const card = () => root.querySelector<HTMLElement>("section.mk-setup");
 
 async function mount(h: HostApi, kv: ReturnType<typeof memKv>["kv"], doc?: Doc, inOrg = false) {
   if (doc) await kv.set(DOC_KEY, doc);

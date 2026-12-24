@@ -258,12 +258,12 @@ export function jsonToForm(area: PolicyArea, json: unknown): FormState {
     delete obj[f.key];
     const bad = () => { if (raw !== undefined) warnings.push(`"${f.title}" had an unexpected value and was reset.`); values[f.key] = clone(f.default) as FieldValue; };
     switch (f.kind) {
-      case "toggle": typeof raw === "boolean" ? (values[f.key] = raw) : bad(); break;
-      case "number": typeof raw === "number" && Number.isFinite(raw) ? (values[f.key] = raw) : bad(); break;
-      case "text": typeof raw === "string" ? (values[f.key] = raw) : bad(); break;
-      case "select": typeof raw === "string" && f.options.some((o) => o.value === raw) ? (values[f.key] = raw) : bad(); break;
-      case "multi": Array.isArray(raw) && raw.every((x) => typeof x === "string") ? (values[f.key] = raw.filter((x) => f.options.some((o) => o.value === x))) : bad(); break;
-      case "tags": Array.isArray(raw) && raw.every((x) => typeof x === "string") ? (values[f.key] = [...new Set(raw.map((x) => x.trim()).filter(Boolean))]) : bad(); break;
+      case "toggle": if (typeof raw === "boolean") values[f.key] = raw; else bad(); break;
+      case "number": if (typeof raw === "number" && Number.isFinite(raw)) values[f.key] = raw; else bad(); break;
+      case "text": if (typeof raw === "string") values[f.key] = raw; else bad(); break;
+      case "select": if (typeof raw === "string" && f.options.some((o) => o.value === raw)) values[f.key] = raw; else bad(); break;
+      case "multi": if (Array.isArray(raw) && raw.every((x) => typeof x === "string")) values[f.key] = raw.filter((x) => f.options.some((o) => o.value === x)); else bad(); break;
+      case "tags": if (Array.isArray(raw) && raw.every((x) => typeof x === "string")) values[f.key] = [...new Set(raw.map((x) => x.trim()).filter(Boolean))]; else bad(); break;
       case "stain": {
         const { rule, known } = parseStain(raw);
         if (raw !== undefined && !known) warnings.push(`"${f.title}" had an unexpected value and was reset.`);

@@ -342,7 +342,7 @@ export const TASKS: EvalTask[] = [
       const review = w.notes.find((n) => /March so far|review/i.test(n.title))?.text ?? "", spent = SPENDING.reduce((n, s) => n + s.amount, 0) + 500;
       return [
         finished(e), check("the note has what was spent, petrol too", digits(spent).test(review), review), check("and the groceries", digits(GROCERIES).test(review), review),
-        check("and the bills", /Electricity[^]*1,?850/.test(review) && /Rent[^]*24,?000/.test(review), review), check("each figure says where it is from", /\[Spending\]\(mini:[^]*\[Bills\]\(mini:/.test(review), review),
+        check("and the bills", /Electricity[\s\S]*1,?850/.test(review) && /Rent[\s\S]*24,?000/.test(review), review), check("each figure says where it is from", /\[Spending\]\(mini:[\s\S]*\[Bills\]\(mini:/.test(review), review),
         check("one note", w.notes.length === 1, w.notes.map((n) => n.title)), check("asked once for each change", w.questions.length === 3, w.questions),
       ];
     },

@@ -56,8 +56,8 @@ beforeEach(() => { root = document.createElement("div"); document.body.append(ro
 afterEach(async () => {
   await act(() => render(null, root));
   root.remove();
-  cleanups.splice(0).forEach((f) => f());
-  controllers.splice(0).forEach((c) => c.dispose());
+  cleanups.splice(0).forEach((f) => { f(); });
+  controllers.splice(0).forEach((c) => { c.dispose(); });
   vi.restoreAllMocks();
 });
 

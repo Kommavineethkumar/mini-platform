@@ -172,7 +172,7 @@ describe("automatic compaction in a run", () => {
         [text("Answer."), done("end_turn", 60, 5)], // chat 2 continues with a smaller context
       ],
     });
-    const first = await runTurn(p, { text: "Hello there, a first message that is long enough " + "x".repeat(800), options: opts({ contextWindow: 600 }) });
+    const first = await runTurn(p, { text: `Hello there, a first message that is long enough ${"x".repeat(800)}`, options: opts({ contextWindow: 600 }) });
     expect(first.run.steps.filter((s) => s.action === "compact")).toHaveLength(0);
     const r = await runTurn(p, { text: "And now a second question", conversationId: first.conversation.id, options: opts({ contextWindow: 600 }) });
     const compact = r.run.steps.find((s) => s.action === "compact")!;

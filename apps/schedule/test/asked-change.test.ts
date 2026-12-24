@@ -136,6 +136,29 @@ describe("the way back", () => {
     await r.update("goa", { ...goa, title: "Goa with Sam" });
     expect(await putBackAsked(undo?.input, null, r, s)).toMatchObject({ removed: false, message: expect.stringContaining("changed just now") });
   });
+  it("several changes to one event are taken back one after the other, the last one first, and none of them twice", async () => {
+    const r = room({ goa }), s = store(), undos = [];
+    undos.push((await change(r, { id: "goa", date: "2024-02-19" }, person, s)).undo);
+    undos.push((await change(r, { id: "goa", title: "Goa with Sam" }, person, s)).undo);
+    undos.push((await removeAsked({ id: "goa" }, null, r, s)).undo);
+    const [moved, named, gone] = undos.map((u) => u?.input), put = (input: unknown) => putBackAsked(input, null, r, s);
+    expect(await put(named)).toMatchObject({ removed: false });
+    expect(await put(gone)).toEqual({ removed: true });
+    expect(await put(gone)).toBeNull();
+    expect(r.value("goa")).toMatchObject({ title: "Goa with Sam", start: at(19) });
+    expect(await put(moved)).toMatchObject({ removed: false });
+    expect(await put(named)).toEqual({ removed: true });
+    expect(await put(moved)).toEqual({ removed: true });
+    expect(r.value("goa")).toEqual(goa);
+    expect(s.all).toEqual([]);
+  });
+  it("a change made in between keeps the ones before it from being put back", async () => {
+    const r = room({ goa }), s = store(), first = await change(r, { id: "goa", date: "2024-02-19" }, person, s), second = await change(r, { id: "goa", title: "Goa with Sam" }, person, s);
+    await putBackAsked(second.undo?.input, null, r, s);
+    await r.update("goa", { ...goa, title: "Mine" });
+    expect(await putBackAsked(first.undo?.input, null, r, s)).toMatchObject({ removed: false });
+    expect(r.value("goa")?.title).toBe("Mine");
+  });
   it("a device that cannot keep it offers none, and the change stands", async () => {
     const r = room({ goa });
     const said = await change(r, { id: "goa", date: "2024-02-19" }, person, { read: async () => { throw new Error("locked"); }, write: async () => {} });
@@ -181,6 +204,12 @@ describe("taking back what an assistant added", () => {
     expect(await putBackAsked(made.undo!.input, "dev.mini.notes", r, s)).toBeNull();
     expect(await putBackAsked(made.undo!.input, "dev.mini.agent", r, s)).toEqual({ removed: true });
     expect(r.value("new1")).toBeUndefined();
+  });
+  it("takes it off after a change to it was taken back", async () => {
+    const r = room({}), s = store(), made = await add(r, s), moved = await change(r, { id: "new1", date: "2024-02-13" }, person, s);
+    expect(await putBackAsked(moved.undo?.input, null, r, s)).toEqual({ removed: true });
+    expect(await putBackAsked(made.undo!.input, null, r, s)).toEqual({ removed: true });
+    expect(r.entries()).toEqual([]);
   });
   it("leaves it once the person has changed it", async () => {
     const r = room({}), s = store(), made = await add(r, s);

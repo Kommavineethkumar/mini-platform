@@ -108,7 +108,7 @@ async fn start(policies: Value) -> T {
         s.app_upsert(&mini_contract::InstalledApp {
             id: m.id.clone(),
             version: m.version.clone(),
-            manifest: m,
+            manifest: m.into(),
             scope: mini_contract::Scope { kind: mini_contract::ScopeKind::User, id: None },
             enabled: true,
             required: false,

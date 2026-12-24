@@ -2908,7 +2908,7 @@ mod tests {
         InstalledApp {
             id: id.into(),
             version: "1.0.0".into(),
-            manifest,
+            manifest: manifest.into(),
             scope,
             enabled,
             required: false,

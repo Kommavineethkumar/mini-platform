@@ -528,6 +528,7 @@ const out = await ctx.invoke("trips.add.v1", { name: "Trip" });
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `already` | boolean | It was there already, so nothing was added. undo is null then. |
 | `trip` | object |  |
 | `trip.id` | string |  |
 | `trip.name` | string |  |
@@ -555,7 +556,7 @@ const out = await ctx.invoke("trips.add.v1", { name: "Trip" });
 | `also[].why` | string | What it is, and when to make the call. |
 | `also[].action` | string |  |
 | `also[].input` | object |  |
-| `undo` | object | How to take this back: run this action with this input. |
+| `undo` | object or null | How to take this back: run this action with this input. |
 
 ## Change a trip
 
@@ -730,6 +731,7 @@ const out = await ctx.invoke("trips.plan.add.v1", { text: "Call the plumber" });
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `already` | boolean | It was there already, so nothing was added. undo is null then. |
 | `item` | object |  |
 | `item.id` | string |  |
 | `item.text` | string |  |
@@ -737,7 +739,7 @@ const out = await ctx.invoke("trips.plan.add.v1", { text: "Call the plumber" });
 | `item.time` | string |  |
 | `item.note` | string |  |
 | `where` | string | Where it went, like “Fri 14 May” or “Ideas”. |
-| `undo` | object | How to take this back: run this action with this input. |
+| `undo` | object or null | How to take this back: run this action with this input. |
 
 ## Change something on a plan
 
@@ -812,6 +814,7 @@ const out = await ctx.invoke("trips.booking.add.v1", { title: "Call the plumber"
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `already` | boolean | It was there already, so nothing was added. undo is null then. |
 | `booking` | object |  |
 | `booking.id` | string |  |
 | `booking.type` | "flight", "train", "bus", "car", "stay", "ticket", "other" |  |
@@ -832,7 +835,7 @@ const out = await ctx.invoke("trips.booking.add.v1", { title: "Call the plumber"
 | `booking.taker` | string | On a shared trip, who will book it while nobody did: an id from “people”. |
 | `booking.for` | list of strings | On a shared trip, whom it is for: ids from “people”. Left out when it is for everyone who goes. |
 | `booking.freeSeats` | integer | On a shared trip, for a car whose driver offers seats: how many are left. |
-| `undo` | object | How to take this back: run this action with this input. |
+| `undo` | object or null | How to take this back: run this action with this input. |
 
 ## Change a booking
 
@@ -921,6 +924,7 @@ const out = await ctx.invoke("trips.todo.add.v1", { text: "Call the plumber" });
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `already` | boolean | It was there already, so nothing was added. undo is null then. |
 | `item` | object |  |
 | `item.id` | string |  |
 | `item.text` | string |  |
@@ -930,7 +934,7 @@ const out = await ctx.invoke("trips.todo.add.v1", { text: "Call the plumber" });
 | `item.everyone` | object | On a shared trip, when everyone who goes does it for themselves: ids from “people”. |
 | `item.everyone.did` | list of strings | Who has done it. |
 | `item.everyone.left` | list of strings | Who has not yet. |
-| `undo` | object | How to take this back: run this action with this input. |
+| `undo` | object or null | How to take this back: run this action with this input. |
 
 ## Change or tick off something to do before a trip
 

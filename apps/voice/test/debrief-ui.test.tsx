@@ -275,7 +275,7 @@ describe("the end of a debrief of one's own", () => {
     await act(() => must([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((x) => x.textContent?.includes("Move to Summary"))).click()); await flush();
     expect([...root.querySelectorAll('[data-group="summary"] textarea')].map((t) => (t as HTMLTextAreaElement).value)).toEqual(["We met the supplier.", "The first delivery will be big"]);
     await act(() => must(button(root, "Keep a note and one task")).click()); await flush();
-    expect(made).toEqual([expect.stringMatching(/^Debrief /), "I will send the contract"]);
+    expect(made).toEqual([expect.stringMatching(/^Debrief /), "Send the contract"]);
     expect(root.textContent).toContain("Kept as a note and one task."); expect(button(root, "Open the note")).toBeDefined(); expect(button(root, "Keep a note")).toBeUndefined();
     // Closed and had back: what was made is still known.
     await act(() => must(button(root, "Close draft")).click()); await act(() => must(button(root, "Undo")).click()); await flush();

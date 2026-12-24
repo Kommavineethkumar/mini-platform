@@ -89,7 +89,6 @@ describe("Palette · omni", () => {
     el.value = text;
     await act(async () => { el.dispatchEvent(new Event("input", { bubbles: true })); });
   }
-  const key = (k: string) => act(() => { field().dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
   const hover = (el: HTMLElement) => act(() => { el.dispatchEvent(new MouseEvent("mousemove", { bubbles: true })); });
   const opened = (appId: string) => layout.value.items.find((i) => i.appId === appId);
   async function open(query?: string) {
@@ -108,9 +107,6 @@ describe("Palette · omni", () => {
         usageRecord: async () => ({ recorded: true }),
         iconUrl: () => "",
     });
-  });
-
-  beforeEach(() => {
     apps.value = INSTALLED; layout.value = { mode: 1, items: [] }; layoutMode.value = "shell";
     usage = { enabled: true, proactive: true, windowDays: 30, apps: [] }; usageInfo.value = null;
     pictureAnswer = async () => ({ picture: PNG });
@@ -360,9 +356,6 @@ describe("Palette · named", () => {
     Object.assign(mockApi, {
       actions: async () => [A("browser.tabs.list.v1", "dev.mini.browser", "Browser", "List tabs"), ...SOURCES.map(([id, a, n]) => A(id, `dev.mini.${a}`, n)), ...extra, ...MANY], coreSettings: async () => ({}), invoke: (r: InvokeRequest) => invoke(r), usage: async () => ({ enabled: false, apps: [] }), usageRecord: async () => ({}), iconUrl: () => "",
     });
-  });
-
-  beforeEach(() => {
     extra = []; tabs = []; found = {}; late = null;
     apps.value = [app("dev.mini.browser", "Browser"), app("dev.mini.tools", "Tools")];
     contexts.value = { local: [{ id: "ws-a", name: "A" }], accounts: [], active: { workspace: "ws-a" } } as never;
@@ -514,9 +507,6 @@ describe("Palette · peek", () => {
     Object.assign(mockApi, {
       actions: async () => ACTIONS, coreSettings: async () => ({}), saveCoreSettings: async () => ({}), invoke: (r: { action: string; input?: unknown }) => invoke(r), usage: async () => ({ enabled: true, proactive: true, windowDays: 30, apps: [] }), usageRecord: async () => ({ recorded: true }), iconUrl: () => "",
     });
-  });
-
-  beforeEach(() => {
     ACTIONS = ALL;
     noteAnswer = async (id) => ({ note: { id, text: id === "n1" ? NOTE : "# Second roadmap\nother words" } });
     apps.value = [app("dev.mini.notes", "Notes"), app("dev.mini.files", "Files")]; layout.value = { mode: 1, items: [] }; usageInfo.value = null; protection.value = null;
@@ -667,9 +657,6 @@ describe("Palette · send to", () => {
     Object.assign(mockApi, {
       actions: async () => ACTIONS, coreSettings: async () => ({}), saveCoreSettings: async () => ({}), invoke: (r: { action: string; input?: unknown }) => invoke(r), usage: async () => ({ enabled: true, proactive: true, windowDays: 30, apps: [] }), usageRecord: async () => ({ recorded: true }), iconUrl: () => "",
     });
-  });
-
-  beforeEach(() => {
     delivered.length = 0; asked.length = 0; localStorage.clear();
     vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
       if (url.includes("/api/v1/intents?")) { asked.push(url); return { ok: true, json: async () => ({ handlers: [handler] }) }; }
@@ -804,13 +791,10 @@ describe("Palette · slips", () => {
     await flush(240);
   }
 
-  beforeEach(() => {
+  beforeEach(async () => {
     Object.assign(mockApi, {
       actions: async () => ACTIONS, coreSettings: async () => ({}), saveCoreSettings: async () => ({}), invoke: async (r: { action: string }) => ({ status: "ok", invocation: "i", output: OUT[r.action]?.() ?? {} }), usage: async () => ({ enabled: false, apps: [] }), usageRecord: async () => ({}), iconUrl: () => "",
     });
-  });
-
-  beforeEach(async () => {
     vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
     notes = [];
     apps.value = [app("dev.mini.browser", "Browser"), app("dev.mini.notes", "Notes"), app("dev.mini.schedule", "Schedule")];
@@ -890,9 +874,6 @@ describe("Palette · typed place", () => {
     Object.assign(mockApi, {
       actions: async () => ACTIONS, coreSettings: async () => ({}), saveCoreSettings: async () => ({}), invoke: (r: InvokeRequest) => invoke(r), usage: async () => ({ enabled: false, apps: [] }), usageRecord: async () => ({}), iconUrl: () => "",
     });
-  });
-
-  beforeEach(() => {
     out = {
       "notes.search.v1": { notes: Array.from({ length: 12 }, (_, i) => ({ id: `n${i}`, title: `Budget ${i}`, text: "private words" })) },
       "files.search.v1": { results: [{ path: "docs/budget.md", kind: "file" }] },
@@ -1069,9 +1050,6 @@ describe("Palette · workspace", () => {
     Object.assign(mockApi, {
       actions: async () => ACTIONS, coreSettings: async () => ({}), invoke: (r: InvokeRequest) => invoke(r), usage: async () => ({ enabled: false, apps: [] }), usageRecord: async () => ({}), iconUrl: () => "",
     });
-  });
-
-  beforeEach(() => {
     data = { "ws-a": SAME_NAMES("ws-a"), "ws-b": SAME_NAMES("ws-b") };
     hold = null;
     apps.value = [app("dev.mini.browser", "Browser", "browser"), app("dev.mini.editor", "Editor", "developer"), app("dev.mini.agent", "Agent", "agent")];
