@@ -16,7 +16,7 @@ const shell = vi.hoisted(() => ({
 vi.mock("@mini/sdk", () => {
   const call = (action: string, input: unknown) => shell.call(action, input);
   return { mini: {
-    app: { id: "dev.mini.bills" }, context: { workspace: "local:ws_1" }, view: shell.view, ui: { setTitle: shell.setTitle },
+    app: { id: "dev.mini.bills" }, context: { workspace: "local:ws_1" }, view: shell.view, ui: { setTitle: shell.setTitle, selectionFrom: () => () => {} },
     typed: () => ({ call }), call, request: () => Promise.resolve(shell.apps),
     get settings() { return shell.settings; }, cap: (c: string, op: string, args: unknown) => shell.cap(c, op, args),
     updateSettings: async (patch: object) => { shell.settings = { ...shell.settings, ...patch }; return shell.settings; },
@@ -322,8 +322,10 @@ describe("with Spending beside it", () => {
     await flip("In Spending"); await press("Save");
     expect(toast()).toContain("Added to Spending: Music, the payment of 20 Dec.");
     expect(dialog()?.textContent).toContain("20 December 2026In Spending₹119");
-    // Deleted there: the switch says how it is now.
+    // Deleted there: the payment says how it is now, once the person is back here.
     await spending.run("spending.delete.v1", { id: (await spending.entries())[0]?.id });
+    await act(async () => send("visibility", true)); await settle(80);
+    expect(dialog()?.textContent).not.toContain("In Spending");
     await press("Change the payment of 20 December 2026");
     expect(document.querySelector('[role="switch"][aria-label="In Spending"]')?.getAttribute("aria-checked")).toBe("false");
     await flip("In Spending"); await press("Save");

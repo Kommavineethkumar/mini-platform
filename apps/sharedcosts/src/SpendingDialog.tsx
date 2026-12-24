@@ -18,7 +18,7 @@ export function SpendingDialog({ desk, group: g, onSave, onClose }: { desk: Desk
       <div class="fields">
         <ErrorNote error={error} />
         {blocked && <p>{why}</p>}
-        {(!blocked || was) && <SettingRow first title="Write my shares into Spending" sub={g.intoSpending ? `For costs since ${dayInWords(g.intoSpending, today)}, whoever paid` : "For costs from today, whoever paid"} control={<Toggle on={on} onChange={setOn} label="Write my shares into Spending" />} />}
+        {(!blocked || was) && <SettingRow first title="Write my shares into Spending" sub={g.intoSpending && g.intoSpending !== today ? `For costs since ${dayInWords(g.intoSpending, today)}, whoever paid` : "For costs from today, whoever paid"} control={<Toggle on={on} onChange={setOn} label="Write my shares into Spending" />} />}
         {!blocked && <p class="muted">An earlier cost can be added from its own menu. Payments to settle are not written, since your shares are counted already.</p>}
       </div>
     </Dialog>

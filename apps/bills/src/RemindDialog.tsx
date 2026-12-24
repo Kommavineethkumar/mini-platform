@@ -43,7 +43,7 @@ export function RemindDialog({ was, onSave, onClose }: { was: Reminder; onSave: 
   return (
     <Dialog title="Remind me in the morning" width={400} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>Save</BusyButton></>}>
-      <form class="bi-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+      <form class="bi-form" onSubmit={(e) => e.preventDefault()} onKeyDown={(e) => { if (e.key === "Enter" && e.target instanceof HTMLInputElement) { e.preventDefault(); void save(); } }}>
         <div>
           <SettingRow first title="Morning reminder" sub="Says how many bills are to pay, and when a free trial or a last day to cancel is near. Nothing on other days. Only while Mini is open." control={<Toggle on={on} onChange={setOn} label="Morning reminder" />} />
           {on && <SettingRow title="Time" control={<TimeField ariaLabel="Time" value={at} onInput={setAt} width={130} />} />}

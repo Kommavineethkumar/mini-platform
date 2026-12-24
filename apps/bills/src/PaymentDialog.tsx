@@ -1,5 +1,6 @@
 // One payment: what it came to, and for a bill paid by hand whether it is paid. “Paid” on a bill that changes each time opens it
 // too, with the amount ready to be typed over.
+import { mini } from "@mini/sdk";
 import { BusyButton, Button, Dialog, ErrorNote, Field, SettingRow, Toggle } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { sayAmount, typedAmount, useMoney } from "./amounts";
@@ -7,27 +8,27 @@ import { currencyOf } from "./currencies";
 import { fullDate } from "./days";
 import { readMoney, toDecimal } from "./money";
 import type { BillOut, PastPayment } from "./outlook";
-import { bills, explain } from "./useBills";
+import { explain } from "./useBills";
 import type { Spending } from "./useSpending";
 
 export interface PaymentChange { date: string; amount?: number; paid?: boolean; /** Put into Spending, or take out of it. */ inSpending?: boolean }
 
-export function PaymentDialog({ bill, payment, paying, today, spending, onSave, onClose }: { bill: Pick<BillOut, "id" | "name">; today: string; spending: Spending; payment: PastPayment; /** Opened by “Paid”: saving marks it. */ paying?: boolean; onSave: (v: PaymentChange) => Promise<void>; onClose: () => void }) {
+export function PaymentDialog({ bill, payment, paying, today, spending, onSave, onClose }: { bill: Pick<BillOut, "name">; today: string; spending: Spending; payment: PastPayment; /** Opened by “Paid”: saving marks it. */ paying?: boolean; onSave: (v: PaymentChange) => Promise<void>; onClose: () => void }) {
   const m = useMoney(), was = typedAmount(m, payment.amount), box = useRef<HTMLDivElement>(null);
   const [amount, setAmount] = useState(was);
   const [paid, setPaid] = useState(paying || payment.paid || false);
-  // What Bills remembers shows at once; Spending is asked too, since the entry may have been deleted there.
-  const [there, setThere] = useState(!!payment.inSpending), [into, setInto] = useState(there);
+  const there = !!payment.inSpending, [into, setInto] = useState(there);
   const [wrong, setWrong] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  useEffect(() => { const input = box.current?.querySelector("input"); input?.focus(); input?.select(); }, []);
+  useEffect(() => {
+    // The amount is selected to be typed over, not to be asked about: Mini's card for selected words would cover this dialog.
+    const stop = mini.ui.selectionFrom(() => ({ private: true })), input = box.current?.querySelector("input");
+    input?.focus(); input?.select();
+    return stop;
+  }, []);
 
   const canWrite = !paying && spending.there && (payment.paid === undefined ? payment.date <= today : paid);
-  useEffect(() => {
-    if (!there || !canWrite) return;
-    bills.call("bills.spending.state.v1", { id: bill.id }).then((s) => { if (s.ready && !s.dates.includes(payment.date)) { setThere(false); setInto(false); } }, () => {});
-  }, []);
 
   const read = amount === was ? null : readMoney(amount, m.cash);
   async function save() {

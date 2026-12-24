@@ -21,11 +21,22 @@ export function BillPage({ bill, today, version, spending, onPaid, onEdit, onRes
   const [page, setPage] = useState<Page | null>(null);
   const [all, setAll] = useState(false);
   const [error, setError] = useState("");
+  const beside = spending.there && spending.ready;
   useEffect(() => {
     let live = true;
-    bills.call("bills.bill.v1", { id: bill.id }).then((r) => { if (live) { setPage(r); setError(""); } }, (e) => { if (live) setError(explain(e)); });
+    const show = (p: Page) => { if (live) { setPage(p); setError(""); } };
+    void (async () => {
+      try {
+        const p = await bills.call("bills.bill.v1", { id: bill.id });
+        show(p);
+        if (!beside || !p.payments.some((x) => x.inSpending)) return;
+        // Bills remembers what it wrote; what was deleted there since does not count as being there.
+        const there = await bills.call("bills.spending.state.v1", { id: bill.id });
+        if (there.ready) show({ ...p, payments: p.payments.map(({ inSpending, ...x }) => (inSpending && there.dates.includes(x.date) ? { ...x, inSpending } : x)) });
+      } catch (e) { if (live) setError(explain(e)); }
+    })();
     return () => { live = false; };
-  }, [bill.id, version]);
+  }, [bill.id, version, beside]);
   const box = useRef<HTMLDivElement>(null);
   useKeepFocus(box);
 
@@ -39,7 +50,7 @@ export function BillPage({ bill, today, version, spending, onPaid, onEdit, onRes
     ["Free trial", bill.freeTrial && `Until ${dateText(bill.next ?? today, today)}`],
     ["Cancel by", bill.cancelBy && `${dateText(bill.cancelBy, today)}${bill.cancelDaysBefore === undefined ? "" : bill.cancelDaysBefore === 0 ? ", the day of a payment" : bill.cancelDaysBefore === 1 ? ", a day before a payment" : `, ${bill.cancelDaysBefore} days before a payment`}`],
     ["Ends", bill.ends && `${dateText(bill.ends, today)}${bill.paymentsLeft ? `, ${paymentsWord(bill.paymentsLeft)} left` : ""}`],
-    ["Spending", bill.intoSpending && (!spending.there ? "Payments wait: Spending is not here now" : spending.ready ? `Each payment since ${dateText(bill.intoSpending, today)}` : spending.why)],
+    ["In Spending", bill.intoSpending && (!spending.there ? "Payments wait: Spending is not here now" : spending.ready ? `Each payment since ${dateText(bill.intoSpending, today)}` : spending.why)],
   ] as const).filter(([, v]) => v);
   const payments = page?.payments ?? [], shown = all ? payments : payments.slice(0, SHOWN);
 
