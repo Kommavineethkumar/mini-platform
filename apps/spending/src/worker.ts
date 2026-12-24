@@ -1,5 +1,6 @@
 // Spending's actions. The one place that writes: the view, the launcher and the Agent all come through here, so they follow
 // the same rules. The rules themselves are in the pure modules beside this file; storage is in store.ts.
+import { type LinkedItem, linkedItems, mineKey, parseLinkedAsk, whoAsksLinked } from "@mini/sdk/linked";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import {
@@ -10,7 +11,7 @@ import {
 } from "./book";
 import { type FileRead, readFile, toCsv } from "./csv";
 import { currencyOf, isCurrency } from "./currencies";
-import { dayOf, isDay, isMonth, monthOf, monthTitle } from "./days";
+import { dayOf, dayTitle, isDay, isMonth, monthOf, monthTitle } from "./days";
 import { oneLine, readEntry, WHAT_MAX } from "./entryText";
 import { chosenBefore, guessCategory, type Learned, learn } from "./guess";
 import { addWords, entriesWord, knownWords, leftWords, markOf, monthsOf, planImport } from "./importPlan";
@@ -77,6 +78,7 @@ export type Actions = {
   "spending.import.preview.v1": { input: FileInput; output: PreviewOut };
   "spending.import.v1": { input: FileInput & { name?: string }; output: { id: string; added: number; alreadyHere: number; leftOut: number; months: string[]; message: string; undo?: Undo } };
   "spending.import.undo.v1": { input: { id: string }; output: { removed: number; message: string } };
+  "spending.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
   "spending.launcher.month.v1": { input: Record<string, never>; output: LauncherAnswer };
   "spending.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
   "spending.widget.month.v1": { input: Record<string, never>; output: WidgetData };
@@ -440,6 +442,16 @@ export default defineWorker<Actions>({
     }
     const stayed = file.count - removed;
     return { removed, message: `Took back ${entriesWord(removed)} from ${file.name}.${stayed > 0 ? ` ${stayed === 1 ? "1 you changed or deleted since was" : `${stayed} you changed or deleted since were`} left as ${stayed === 1 ? "it is" : "they are"}.` : ""}` };
+  },
+
+  async "spending.linked.items.v1"(input, ctx) {
+    whoAsksLinked(ctx.actor, ctx.task);
+    const ask = parseLinkedAsk(input), most = "keys" in ask ? ask.keys.length : ask.limit, now = today(), { book } = await read(ctx), found: LinkedItem[] = [];
+    await eachMonth(ctx, (_month, entries) => {
+      found.push(...linkedItems(input, entries.map((e) => { const category = categoryName(book, e.cat); return { key: mineKey(e.id), title: e.what || category, kind: e.back ? "Refund" : "Payment", detail: `${dayTitle(e.date, now)}, ${category}` }; })).items);
+      return found.length >= most;
+    });
+    return { items: found.slice(0, most) };
   },
 
   async "spending.launcher.month.v1"(_input, ctx) {

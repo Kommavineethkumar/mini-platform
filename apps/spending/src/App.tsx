@@ -1,9 +1,10 @@
 // The app's one screen: the entry line, a month (its numbers and its entries), and search in place of the month. App holds
 // what is on screen; every change goes through the worker's actions, and what the worker answers is what is shown.
-import { useBrought } from "@mini/bring/brought";
+import { useBrought, windowOpen } from "@mini/bring/brought";
 import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
+import { mineKey } from "@mini/sdk/linked";
 import { asksFirstStep, Button, Chip, EmptyPanel, ErrorNote, IconButton, LinkButton, MenuItem, MenuSep, pickReceipt, Popover, Skeleton, ToastStack, useFirstField, useKeepFocus, RollingFigures } from "@mini/kit";
 import type { ComponentChildren, RefObject } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -147,6 +148,23 @@ export function App() {
     const entry = data?.entries.find((e) => e.id === asked);
     if (entry) { setEditing(entry); setAsked(null); }
   }, [data, asked]);
+  // One that is linked to something in another app. It can be of any month, so they are looked through, the latest first.
+  const [linked, setLinked] = useState<string | null>(null), typed = useRef(false);
+  useEffect(() => mini.shared?.onOpen(setLinked), []);
+  useEffect(() => {
+    if (linked === null || !setup) return;
+    setLinked(null);
+    const problem = (text: string): void => setTold({ id: ++messages.current, text, bad: true });
+    if (editing ? typed.current : windowOpen()) { problem("Finish or close what is open in Spending first."); return; }
+    void (async () => {
+      for (const m of setup.months) {
+        const entry = (await spending.call("spending.month.v1", { month: m, limit: MONTH_MAX })).entries.find((e) => mineKey(e.id) === linked);
+        if (entry) { setEditing(entry); return; }
+      }
+      problem("That entry is not there any more.");
+    })().catch((e) => problem(messageOf(e)));
+  }, [linked, setup]);
+  useEffect(() => { mini.shared?.linkable?.(editing ? { key: mineKey(editing.id), title: nameOf(editing) } : null); }, [editing?.id]);
 
   useEffect(() => {
     if (!newest) return;
@@ -276,7 +294,7 @@ export function App() {
       {panel === "categories" && <CategoriesDialog desk={desk} onClose={() => setPanel(null)} />}
       {panel === "currency" && <CurrencyDialog desk={desk} onClose={() => setPanel(null)} />}
       {panel === "import" && <ImportDialog desk={desk} brought={brought} onClose={() => { setPanel(null); setBrought(undefined); }} />}
-      {editing && <EntryForm key={editing.id} desk={desk} entry={editing} onClose={() => setEditing(null)} />}
+      {editing && <EntryForm key={editing.id} desk={desk} entry={editing} onTyped={(on) => { typed.current = on; }} onClose={() => setEditing(null)} />}
       <ToastStack label="Messages" center pauseOnHover pauseWhenHidden onDismiss={() => setTold(null)} items={told ? [{
         id: told.id, text: told.text, duration: TOAST_MS, ...(told.bad ? { kind: "warn" as const, icon: "warn" } : {}),
         actions: [...(told.show ? [{ label: told.show.label, run: told.show.run }] : []), ...(told.undo ? [{ label: "Undo", run: () => takeBack(told.undo as Undo | Undo[]) }] : [])],

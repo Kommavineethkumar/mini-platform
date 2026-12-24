@@ -11,11 +11,13 @@ type Listener = (v: unknown) => void;
 const shell = vi.hoisted(() => ({
   call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(),
   listeners: new Map<string, Set<Listener>>(), ticks: [] as (() => void)[], setTitle: vi.fn(), view: { params: {} as Record<string, unknown> },
+  linkable: [] as unknown[], open: undefined as ((key: string) => void) | undefined,
 }));
 vi.mock("@mini/sdk", () => {
   const call = (action: string, input: unknown) => shell.call(action, input);
   return { mini: {
     app: { id: "dev.mini.countdowns" }, context: { workspace: "local:ws_1" }, view: shell.view, ui: { setTitle: shell.setTitle }, typed: () => ({ call }), call,
+    shared: { linkable: (i: unknown) => { shell.linkable.push(i); }, onOpen: (f: (key: string) => void) => { shell.open = f; return () => {}; } },
     on: (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); },
     activeInterval: (fn: () => void) => { shell.ticks.push(fn); return () => {}; },
   } };
@@ -49,7 +51,7 @@ beforeEach(() => {
   host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10) });
   restore = host.clock.install();
   shell.call = (action, input) => host.run(worker, action, input);
-  shell.listeners.clear(); shell.ticks.length = 0; shell.setTitle.mockClear(); shell.view.params = {};
+  shell.listeners.clear(); shell.ticks.length = 0; shell.setTitle.mockClear(); shell.view.params = {}; shell.linkable.length = 0;
   root = document.createElement("div"); document.body.append(root);
 });
 afterEach(async () => { await act(async () => { render(null, root); }); root.remove(); document.body.replaceChildren(); restore(); });
@@ -118,4 +120,23 @@ it("shows what something else added, and opens the one it is asked for", async (
   await act(async () => { for (const fn of shell.listeners.get("params") ?? []) fn({ countdown: countdown.id }); }); await settle();
   expect(dialog()?.textContent).toContain("Change countdown");
   expect(shell.setTitle).toHaveBeenLastCalledWith("Countdowns", "1 coming up");
+});
+it("opens one from what it is linked to, tells Mini which one is open, and never loses what was typed", async () => {
+  const { countdown: a } = await add("Exam 14 March"), { countdown: b } = await add("Wedding 6 June 2027"), name = () => document.querySelector<HTMLInputElement>('[role="dialog"] input')?.value;
+  await mount();
+  expect(shell.linkable).toEqual([null]);
+  const go = async (key: string) => { await act(async () => { shell.open?.(key); }); await settle(); };
+  await go(`mine:${a.id}`);
+  expect(name()).toBe("Exam");
+  expect(shell.linkable.at(-1)).toEqual({ key: `mine:${a.id}`, title: "Exam" });
+  await go(`mine:${b.id}`);
+  expect(name()).toBe("Wedding");
+  await type("Name", "Our wedding");
+  await go(`mine:${a.id}`);
+  expect(name()).toBe("Our wedding");
+  expect(document.body.textContent).toContain("Finish or close what is open in Countdowns first.");
+  await press("Cancel");
+  expect(shell.linkable.at(-1)).toBeNull();
+  for (const key of ["mine:gone", a.id]) { await go(key); expect(dialog()).toBeNull(); }
+  expect(document.body.textContent).toContain("That countdown is not there any more.");
 });

@@ -1,13 +1,13 @@
 // One entry in plain fields. The refund switch and the note wait under "More details", open when one of them is in use.
 import { BusyButton, Button, DateField, Dialog, Disclosure, ErrorNote, Field, Select, SettingRow, TextArea, Toggle } from "@mini/kit";
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import type { EntryOut } from "./answers";
 import { NOTE_MAX } from "./book";
 import { readMoney } from "./entryText";
 import { decimalsToShow, toDecimal } from "./money";
 import { type Desk, messageOf, minorOf, spending } from "./shared";
 
-export function EntryForm({ desk, entry, onClose }: { desk: Desk; entry: EntryOut; onClose: () => void }) {
+export function EntryForm({ desk, entry, onTyped, onClose }: { desk: Desk; entry: EntryOut; /** Whether it holds something that is not saved. */ onTyped?: (on: boolean) => void; onClose: () => void }) {
   const { setup, money } = desk;
   const was = minorOf(entry.amount, money);
   const written = toDecimal(was, money.cash).toFixed(decimalsToShow(was, money.cash, true));
@@ -19,6 +19,9 @@ export function EntryForm({ desk, entry, onClose }: { desk: Desk; entry: EntryOu
   const [note, setNote] = useState(entry.note ?? "");
   const [problem, setProblem] = useState<{ amount?: string; date?: string; other?: string }>({});
   const [busy, setBusy] = useState(false);
+
+  const fields = [amount, what, category, date, back, note], holds = JSON.stringify(fields), [first] = useState(holds);
+  useEffect(() => { onTyped?.(holds !== first); return () => onTyped?.(false); }, [holds !== first]);
 
   async function save(): Promise<void> {
     // An amount left as it was is not read again: it may have more decimals than the currency has now.
@@ -42,7 +45,7 @@ export function EntryForm({ desk, entry, onClose }: { desk: Desk; entry: EntryOu
   const typed = amount === written ? null : readMoney(amount, money.cash);
   const categories = setup.categories.filter((c) => !c.hidden || c.name === entry.category);
   return (
-    <Dialog title="Edit entry" width={420} typed={[amount, what, category, date, back, note]} onClose={onClose} footer={
+    <Dialog title="Edit entry" width={420} typed={fields} onClose={onClose} footer={
       <>
         <Button kind="ghost" class="to-start" icon="trash" onClick={() => { onClose(); desk.remove(entry); }}>Delete</Button>
         <Button onClick={onClose}>Cancel</Button>

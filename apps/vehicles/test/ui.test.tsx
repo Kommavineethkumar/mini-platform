@@ -8,11 +8,12 @@ import manifest from "../manifest.json";
 import worker from "../src/worker";
 
 type Listener = (v: unknown) => void;
-const shell = vi.hoisted(() => ({ call: (_a: string, _i: unknown): Promise<unknown> => Promise.resolve(), listeners: new Map<string, Set<Listener>>(), setTitle: vi.fn(), view: { params: {} as Record<string, unknown> } }));
+const shell = vi.hoisted(() => ({ call: (_a: string, _i: unknown): Promise<unknown> => Promise.resolve(), listeners: new Map<string, Set<Listener>>(), setTitle: vi.fn(), view: { params: {} as Record<string, unknown> }, linkable: [] as unknown[], open: undefined as ((key: string) => void) | undefined }));
 vi.mock("@mini/sdk", () => {
   const call = (action: string, input: unknown) => shell.call(action, input);
   return { mini: {
     app: { id: "dev.mini.vehicles" }, context: { workspace: "local:ws_1" }, view: shell.view, ui: { setTitle: shell.setTitle }, onActive: () => () => {}, typed: () => ({ call }), call,
+    shared: { linkable: (i: unknown) => { shell.linkable.push(i); }, onOpen: (f: (key: string) => void) => { shell.open = f; return () => {}; } },
     on: (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); }, activeInterval: () => () => {},
   } };
 });
@@ -42,7 +43,7 @@ const mount = async (params = {}) => { shell.view.params = params; await act(asy
 
 beforeEach(() => {
   host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10) }); restore = host.clock.install();
-  shell.call = (a, i) => host.run(worker, a, i); shell.listeners.clear(); shell.setTitle.mockClear();
+  shell.call = (a, i) => host.run(worker, a, i); shell.listeners.clear(); shell.setTitle.mockClear(); shell.linkable.length = 0;
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   root = document.createElement("div"); document.body.append(root);
 });
@@ -142,5 +143,21 @@ describe("with a car", () => {
     expect(text()).toContain("What do you drive or ride?");
     await press("Undo");
     expect(rows()).toHaveLength(1);
+  });
+});
+
+describe("linked to something in another app", () => {
+  it("opens a vehicle from its link, tells Mini which one is on screen, and says so when it is gone", async () => {
+    const { id } = await run("vehicles.vehicle.v1", { name: "Swift", currency: "INR" }), { id: other } = await run("vehicles.vehicle.v1", { name: "Activa", currency: "INR" });
+    await mount();
+    expect(shell.linkable.at(-1)).toEqual({ key: `mine:${id}`, title: "Swift" });
+    const go = async (key: string) => { await act(async () => { shell.open?.(key); }); await settle(); };
+    await go(`mine:${other}`);
+    expect(shell.linkable.at(-1)).toEqual({ key: `mine:${other}`, title: "Activa" });
+    await go(id); await go("mine:car:gone");
+    expect(text()).toContain("That vehicle is not there any more.");
+    await press("Add fill-up"); await go(`mine:${id}`);
+    expect(text()).toContain("Finish or close what is open in Car and bike first.");
+    expect(shell.linkable.at(-1)).toEqual({ key: `mine:${other}`, title: "Activa" });
   });
 });

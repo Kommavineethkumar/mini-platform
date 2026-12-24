@@ -3,9 +3,9 @@
 import { mini } from "@mini/sdk";
 import { useEffect } from "preact/hooks";
 
-/** While a page shows one of the team's tables. */
+/** While a page shows one of the team's tables. "Linked items" on it are this person's alone, so they can be there for one who may only look. */
 export function useOnShow(key: string, title: string): void {
-  useEffect(() => { mini.shared?.show({ key, title }); return () => mini.shared?.show(null); }, [key, title]);
+  useEffect(() => { mini.shared?.show({ key, title }); mini.shared?.linkable?.({ key, title }); return () => { mini.shared?.show(null); mini.shared?.linkable?.(null); }; }, [key, title]);
 }
 /** After a change by hand got to the team. `item`: when it is about a table that is not on screen. */
 export const told = (words: string, item?: { key: string; title: string }): void => { mini.shared?.did?.(words, item); };

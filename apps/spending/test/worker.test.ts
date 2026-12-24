@@ -498,3 +498,18 @@ describe("the launcher and the widget", () => {
 it("uses the computer's own day", () => {
   expect(dayOf(new Date(Date.now()))).toBe("2026-12-20");
 });
+
+describe("spending.linked.items.v1", () => {
+  const PERSON = { kind: "app", appId: "dev.mini.platform" }, AGENT = { kind: "agent", appId: "dev.mini.agent" };
+  const ask = (input: Actions["spending.linked.items.v1"]["input"], actor: object = PERSON) => host.run<Actions["spending.linked.items.v1"]["output"]>(worker, "spending.linked.items.v1", input, { actor: actor as never });
+  it("names one of any month by its key or by words, with its day and category, and never how much", async () => {
+    const { entry } = await run("spending.add.v1", { amount: 499, what: "Shoes", category: "Shopping", date: "2025-03-04" });
+    const { entry: plain } = await run("spending.add.v1", { amount: 50, category: "Food", moneyBack: true });
+    const shoes = { key: `mine:${entry.id}`, title: "Shoes", kind: "Payment", detail: "Tuesday 4 March 2025, Shopping" };
+    expect(await ask({ keys: [`mine:${entry.id}`, entry.id, "mine:gone", `mine:${plain.id}`] })).toEqual({ items: [{ key: `mine:${plain.id}`, title: "Food", kind: "Refund", detail: "Today, Food" }, shoes] });
+    expect(await ask({ query: "shoes" }, AGENT)).toEqual({ items: [shoes] });
+    await run("spending.delete.v1", { id: entry.id });
+    expect(await ask({ keys: [`mine:${entry.id}`] })).toEqual({ items: [] });
+  });
+  it("refuses another app", async () => { await expect(ask({ query: "shoes" }, { kind: "app", appId: "dev.acme.spy" })).rejects.toMatchObject({ code: "forbidden" }); });
+});

@@ -86,6 +86,9 @@ export class Store {
   /** Another window of Articles may have changed them. */
   async renewMarked(): Promise<void> { if (this.state.ready) this.set({ marked: await this.marked() }); }
 
+  /** The Browser may have saved one since. The ones on screen stay when they cannot be read. */
+  async renewSaved(): Promise<void> { if (this.state.ready) await call("articles.saved.list.v1", {}).then(({ pages }) => this.set({ saved: pages }), () => {}); }
+
   async load(): Promise<void> {
     try {
       const [{ sites }, news, { pages }, { words }, marked] = await Promise.all([call("articles.sites.list.v1", {}), this.latest(), call("articles.saved.list.v1", {}), call("articles.words.list.v1", {}), this.marked()]);

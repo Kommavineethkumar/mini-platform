@@ -11,6 +11,7 @@ import { spendingBeside } from "./neighbour";
 import { later, type Person, Team } from "./teamHarness";
 
 const shell = vi.hoisted(() => ({
+  linkable: [] as unknown[],
   call: null as null | ((action: string, input: unknown) => Promise<unknown>), cap: null as null | ((...a: unknown[]) => Promise<unknown>),
   collab: undefined as unknown, params: {} as Record<string, unknown>, shown: [] as unknown[], did: [] as string[], apps: [] as { id: string }[], opener: null as null | ((key: string) => void), sent: null as null | ((i: unknown) => void),
 }));
@@ -21,7 +22,7 @@ vi.mock("@mini/sdk", async (orig) => {
     mini: {
       call, typed: () => ({ call }), cap: (...a: unknown[]) => shell.cap?.(...a), request: () => Promise.resolve(shell.apps), ui: { setTitle: () => {}, openView: () => {} }, app: { id: "dev.mini.sharedcosts" }, get view() { return { id: "main", slot: "pane", params: shell.params }; }, get collab() { return shell.collab; },
       on: (name: string, f: (v: unknown) => void) => { if (name === "intent") shell.sent = f; return () => {}; }, onResync: off, onActive: (f: (v: boolean) => void) => { f(true); return () => {}; }, activeInterval: off,
-      shared: { show: (i: unknown) => { shell.shown.push(i); }, did: (words: string) => { shell.did.push(words); }, onOpen: (f: (key: string) => void) => { shell.opener = f; return () => {}; } },
+      shared: { show: (i: unknown) => { shell.shown.push(i); }, did: (words: string) => { shell.did.push(words); }, linkable: (i: unknown) => { shell.linkable.push(i); }, onOpen: (f: (key: string) => void) => { shell.opener = f; return () => {}; } },
     },
   };
 });
@@ -418,6 +419,7 @@ describe("a teammate", () => {
     await open(ben);
     shell.opener?.(flat);
     await says("Shared with Mini HQ by Asha");
+    expect(shell.linkable.at(-1)).toEqual({ key: flat, title: "Flat" });
     await act(async () => { ben.now({ online: false }); });
     await says("You are offline, so changes go out later");
     await act(async () => { ben.now({ online: true }); });

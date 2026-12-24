@@ -2,6 +2,7 @@ import { useBrought } from "@mini/bring/brought";
 import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
+import { mineId, mineKey } from "@mini/sdk/linked";
 import { onStartWith } from "@mini/sdk/startWith";
 import { Avatar, Button, Chip, ChipGroup, EmptyPanel, ErrorNote, Field, IconButton, MenuItem, MenuSep, Popover, SETTLE_SM, Sheet, Skeleton, ToastStack, useKeepFocus, useListMotion, useSettle, type StackToast } from "@mini/kit";
 import type { ComponentChildren } from "preact";
@@ -99,6 +100,16 @@ export function App() {
   const passed = useMemo(() => { const ids = new Set(inCircle.map((r) => r.id)); return (home?.passed ?? []).filter((p) => ids.has(p.id)); }, [home, inCircle]);
   const promises = useMemo(() => { const ids = new Set(inCircle.map((r) => r.id)); return (home?.promises ?? []).filter((o) => ids.has(o.id)); }, [home, inCircle]);
   const open = people.find((r) => r.id === openId);
+  useEffect(() => { mini.shared?.linkable?.(open ? { key: mineKey(open.id), title: open.name } : null); }, [open?.id, open?.name]);
+  /** Someone asked for by what they are linked to in another app. */
+  const [wanted, setWanted] = useState("");
+  useEffect(() => mini.shared?.onOpen((key) => setWanted(key)), []);
+  useEffect(() => {
+    if (!wanted || !home) return;
+    setWanted("");
+    const id = mineId(wanted);
+    if (id && people.some((r) => r.id === id)) setOpenId(id); else failed(new Error("That person is not there any more."));
+  }, [wanted, home]);
   // The page opens after the whole list, so a person opened with the keyboard takes it along; Escape brings it back.
   const beside = useRef<HTMLElement>(null), along = useRef(false);
   useEffect(() => { if (along.current) beside.current?.focus(); along.current = false; }, [openId]);

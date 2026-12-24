@@ -2,12 +2,13 @@ import { type BroughtFile, useBrought } from "@mini/bring";
 import { Button, Dialog, ErrorNote, type StackToast, ToastStack, UNDO_WINDOW_MS } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
+import { mineId, mineKey } from "@mini/sdk/linked";
 import { startWithOf } from "@mini/sdk/startWith";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { AddView, type Draft, EMPTY_DRAFT } from "./AddView";
 import { call, takeBack, words } from "./api";
 import { counted } from "./days";
-import { type DeckRow, perDay } from "./decks";
+import { DECK_GONE, type DeckRow, perDay } from "./decks";
 import { DecksView } from "./DecksView";
 import { DeckView } from "./DeckView";
 import { NewPerDay } from "./dialogs";
@@ -163,7 +164,14 @@ export function App() {
   }, [tell, refresh]));
   /** A shared deck that a teammate's link asks for, and then the row of the list to go to. */
   const [wanted, setWanted] = useState(""), [toRow, setToRow] = useState("");
-  useEffect(() => mini.shared?.onOpen((key) => setWanted(key)), []);
+  useEffect(() => mini.shared?.onOpen((key) => { const id = mineId(key); if (id) setLinked(id); else setWanted(key); }), []);
+  /** One of the person's own, from what it is linked to in another app. */
+  const [linked, setLinked] = useState("");
+  useEffect(() => {
+    if (!linked || !library) return;
+    setLinked("");
+    if (library.decks.some((d) => d.id === linked)) go({ at: "deck", id: linked }); else tell(DECK_GONE);
+  }, [linked, library]);
   useEffect(() => {
     if (!wanted || !team) return;
     const inRound = deckOfRound(wanted), inOwn = deckOfOwn(wanted), key = inRound ?? inOwn ?? wanted, own = team.deckOf(key);
@@ -186,6 +194,7 @@ export function App() {
   // Only a shared deck and a round of it are others' to hear of, by the name they already see. Never what a person reviews.
   const item = seen && open ? { key: seen, title: open.name } : team && page.at === "round" ? { key: roundKey(page.id), title: `Live round of ${page.name}` } : team && page.at === "own" ? { key: ownKey(page.id), title: `Round of ${page.name}` } : null;
   useEffect(() => { mini.shared?.show(item); }, [item?.key, item?.title]);
+  useEffect(() => { mini.shared?.linkable?.(open ? { key: mineKey(open.id), title: open.name } : null); }, [open?.id, open?.name]);
   const toRound = (id: string, name: string, from?: string) => go({ at: "round", id, name, from });
   const toOwn = (id: string, name: string, from?: string) => go({ at: "own", id, name, from });
   /** A round takes its cards from the person's own copy, which is the workspace's while they are there. */

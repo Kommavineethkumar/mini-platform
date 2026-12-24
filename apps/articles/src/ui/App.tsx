@@ -1,6 +1,7 @@
 // Articles: the list and the article, side by side when there is room and one over the other when there is not.
 import { Button, ErrorNote, IconButton, MenuItem, MenuSep, Tabs, ToastStack, UNDO_WINDOW_MS } from "@mini/kit";
 import { mini } from "@mini/sdk";
+import { mineId } from "@mini/sdk/linked";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { call, keepTextSize, openAddress, readTextSize } from "../api";
 import { articleId, type Highlight, type MarkedArticle } from "../core/highlights";
@@ -33,7 +34,7 @@ import { RowSkeletons } from "./Skeletons";
 import { type State, Store, useStore } from "./store";
 import { takeSites } from "./takeSites";
 import { TeamLink, TeamPage, teamRow } from "./TeamReading";
-import { LIST, useOnShow, useTeamReading } from "./useTeamReading";
+import { LIST, useLinkable, useOnShow, useTeamReading } from "./useTeamReading";
 import { mine } from "./words";
 import { useSize } from "./useSize";
 import { LeftPage, WordsPage } from "./WordsPage";
@@ -125,7 +126,14 @@ export function App() {
   }, []);
   /** What a teammate's link names, as soon as the list is known. */
   const [askedTeam, setAskedTeam] = useState<string | null>(null), toArticle = useRef(false);
-  useEffect(() => mini.shared?.onOpen?.((key) => setAskedTeam(key)), []);
+  /** One of the person's own saved pages, from what it is linked to in another app. */
+  const [linked, setLinked] = useState<string | null>(null);
+  useEffect(() => mini.shared?.onOpen?.((key) => { const id = mineId(key); if (id) setLinked(id); else setAskedTeam(key); }), []);
+  useEffect(() => {
+    if (!linked || !state.ready) return;
+    setLinked(null);
+    void store.renewSaved().then(() => { if (store.state.saved.some((p) => p.id === linked && !p.auto)) go({ saved: linked }); else if (!store.state.error) store.toast({ text: "This article is not here any more." }); });
+  }, [linked, state.ready]);
   useEffect(() => {
     if (!askedTeam || !state.ready || !team?.articles) return;
     setAskedTeam(null);
@@ -260,6 +268,9 @@ export function App() {
   // Only what the whole team can open is named to it: an article on the list while it is on screen, or the list itself.
   const openId = articleId(post?.url ?? page?.url ?? (reading?.kind === "shared" ? reading.url : undefined)), openShared = reading ? team?.find(openId) : undefined;
   useOnShow(openShared ? { key: articleKey(openShared.id), title: openShared.title } : !reading && inTeam ? LIST : null);
+
+  const own = state.saved.find((p) => !p.auto && p.id === (reading?.kind === "post" ? post?.savedId : reading?.id));
+  useLinkable(own?.id, own?.title);
 
   const resize = useCallback((by: number) => setTextStep((s) => { const to = Math.max(-1, Math.min(3, s + by)); if (to !== s) keepTextSize(to); return to; }), []);
 

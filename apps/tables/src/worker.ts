@@ -3,6 +3,7 @@
 // view, on the person's own press. The one thing written from here is a log the person set up in another app of Mini: rows at the end
 // of the CSV file they chose (append.ts), never by an agent.
 import type { LauncherAnswer, WidgetData } from "@mini/types";
+import { linkedItems, type LinkedItem, whoAsksLinked } from "@mini/sdk/linked";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { type AnswerInput, type Answered, answerFor, type Looked, type LookInput, look, type Unclear } from "./agentAnswers";
 import { type Added, appendRows, appendWords, createTable, type Known, namesOf, readRows } from "./append";
@@ -10,6 +11,8 @@ import { diskOver, plainBase64 } from "./diskOver";
 import { Keep, pathKey, type Recent, readRecent, type Store } from "./keep";
 import { tablesScreen } from "./launcherScreen";
 import { basename, folderOf, hostPath, requireTable } from "./policy";
+import { entriesHere } from "./teamCopy";
+import { badTable, idOf, LIST_ROOM, type TeamTable } from "./teamTables";
 import { findTables, type Listed } from "./walk";
 import { recentTables } from "./widget";
 
@@ -26,6 +29,7 @@ export type TablesActions = {
   /** The tables a log can go into, by name, for that same app's own list. */
   "tables.files.v1": { input: Record<string, never> | undefined; output: { files: { path: string; name: string; folder: string }[] } };
   "tables.widget.recent.v1": { input: Record<string, never> | undefined; output: WidgetData };
+  "tables.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
   "tables.look.v1": { input: LookInput; output: Looked };
   "tables.answer.v1": { input: AnswerInput; output: Answered | Unclear };
 };
@@ -120,6 +124,14 @@ export default defineWorker<TablesActions>({
 
   async "tables.widget.recent.v1"(_input, ctx) {
     return recentTables(isPerson(ctx) ? await new Keep(storeOf(ctx)).recents(false) : [], Date.now());
+  },
+
+  // The tables the team shares here, by the key their page gives Mini. A file of the person's own has no name but its path, so it can't be
+  // linked. An assistant hears of none, as of the person's list.
+  async "tables.linked.items.v1"(input, ctx) {
+    const who = whoAsksLinked(ctx.actor, ctx.task), entries = who === "person" ? await entriesHere(ctx, LIST_ROOM) : [];
+    const tables = entries.filter((e) => badTable(e.id, e.value) === null).map((e) => ({ id: idOf(e.id), ...(e.value as TeamTable) })).sort((a, b) => b.at - a.at);
+    return linkedItems(input, tables.map((t) => ({ key: t.id, title: t.name, kind: "Table", detail: "Shared with your team" })));
   },
 
   "tables.look.v1": (input, ctx) => look(ctx, input, (path) => new Keep(storeOf(ctx)).recent(path)),

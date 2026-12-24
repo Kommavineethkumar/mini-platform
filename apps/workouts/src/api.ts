@@ -34,6 +34,8 @@ export interface Desk {
   /** Says what went wrong. */
   fail: (e: unknown) => void;
   refresh: () => Promise<void>;
+  /** Whether a form holds something that is not saved. */
+  typing: (on: boolean) => void;
   start: (from: StartFrom) => void;
   openWorkout: (id: string) => void;
   openExercise: (id: string) => void;

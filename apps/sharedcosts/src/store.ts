@@ -5,9 +5,10 @@
 // only the open app changes it, there first (`TeamWriter`), and everything that reads groups finds the copy here. What a person's own
 // group says about Spending stands apart for a shared one, in `mine:<id>`, and is put back in when the group is read.
 import type { WorkerCtx } from "@mini/sdk/worker";
+import { collabScopeKey } from "@mini/types";
 import { isDay, monthOf } from "./days";
 import { andWords, type Cost, ENTRIES_MAX, type Entry, find, type Group, isPayment, newestFirst, readEntry, readGroup, readMonth, readSpent, sumsOf } from "./group";
-import { changesFrom, same, TEAM_ENTRIES_MAX, type Whole } from "./team";
+import { changesFrom, LIST_ROOM, roomOf, same, TEAM_ENTRIES_MAX, type Whole } from "./team";
 
 const GROUP = "group:";
 const groupKey = (id: string): string => GROUP + id;
@@ -50,6 +51,17 @@ export async function listGroups(ctx: WorkerCtx): Promise<Group[]> {
   const all = (await allGroups(ctx)).filter((g) => !g.deleted && (!g.team || g.team.project === (ctx.context?.project ?? ""))), shared = all.filter((g) => g.team).map((g) => mineKey(g.id));
   const mine = shared.length ? await getMany(ctx, shared) : {};
   return all.map((g) => (g.team ? withMine({ group: g, entries: [] }, readMine(mine[mineKey(g.id)])).group : g));
+}
+
+/** Of `groups`, those that the workspace or project in front shares with the person still: a copy may stay here for a moment after that ended. */
+export async function teamHere(ctx: WorkerCtx, groups: readonly Group[]): Promise<Group[]> {
+  const { account, org, workspace, project } = ctx.context;
+  if (!account) return [];
+  const scope = collabScopeKey(project ? "project" : "workspace", { account, ...(org ? { orgId: org } : {}), workspaceId: workspace, ...(project ? { projectId: project } : {}) });
+  const its = groups.filter((g) => g.team?.scope === scope), shut = (room: string): string => `collab/v1/t/${scope}/${room}/access-removed`;
+  if (!its.length) return [];
+  const values = await getMany(ctx, [shut(LIST_ROOM), ...its.map((g) => shut(roomOf(g.id)))]);
+  return values[shut(LIST_ROOM)] === true ? [] : its.filter((g) => values[shut(roomOf(g.id))] !== true);
 }
 
 export async function allGroups(ctx: WorkerCtx): Promise<Group[]> {

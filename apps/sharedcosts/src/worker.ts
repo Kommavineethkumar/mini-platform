@@ -2,11 +2,12 @@
 // follow the same rules. The rules are in the pure modules beside this file; storage is in store.ts.
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { datesInRange, type DatesInput, type DatesList, datesRefused, mayReadDates, parseDatesInput } from "@mini/sdk/dates";
+import { type LinkedItem, linkedItems, mineKey, parseLinkedAsk, whoAsksLinked } from "@mini/sdk/linked";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { balancesScreen, balancesWidget, entryOut, type EntryOut, explain, type ExplainOut, findScreen, type GroupFull, type GroupOut, groupOut, type GroupRow, groupRow, inOrder, sayIn, summary, toCsv } from "./answers";
 import { changedFields, type CostFields, costFrom, fieldsOf, paymentFrom, type PaymentFields, personIn, type Problem } from "./costs";
 import { guessCurrency, isCurrency } from "./currencies";
-import { addDays, dayCount, dayInWords, dayOf, isDay, monthOf } from "./days";
+import { addDays, dayCount, dayInWords, dayOf, dayTitle, isDay, monthOf } from "./days";
 import { type FileActions, fileActions } from "./fileActions";
 import { type Cost, type Entry, forMe, type Group, GROUP_NAME_MAX, isPayment, isTripId, ME, nameProblem, NO_SUMS, oneLine, type Payment, PEOPLE_MAX, QUESTION_MAX, type Person, sumsOf, tally } from "./group";
 import { type Ahead, costDates, costsAhead } from "./forSchedule";
@@ -15,7 +16,7 @@ import { mineIn, type MineOut, whyNot } from "./mine";
 import { comingUp, nextOf } from "./monthly";
 import { owed, type OwedOut } from "./owed";
 import { follow, putThere, type SpendingState, stateOf, takeAway, takeOut } from "./spending";
-import { change, create, type Draft, keepMyName, listGroups, myName, notRead, open, refuse, sweep, whichGroup } from "./store";
+import { change, create, type Draft, keepMyName, listGroups, teamHere, myName, notRead, open, refuse, sweep, whichGroup } from "./store";
 import { settle } from "./split";
 import { countWord, NO_BUDGET, wentOver } from "./words";
 
@@ -57,6 +58,7 @@ export type Actions = FileActions & {
   "sharedcosts.myname.set.v1": { input: { name: string }; output: { name: string } };
   "sharedcosts.dates.list.v1": { input: DatesInput; output: DatesList };
   "sharedcosts.coming.v1": { input: { to?: string }; output: { today: string; coming: Ahead[] } };
+  "sharedcosts.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
   "sharedcosts.launcher.balances.v1": { input: Record<string, never>; output: LauncherAnswer };
   "sharedcosts.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
   "sharedcosts.widget.balances.v1": { input: Record<string, never>; output: WidgetData };
@@ -522,6 +524,17 @@ export default defineWorker<Actions>({
     if (dayCount(to) - dayCount(day) > MINE_DAYS) throw refuse(`Ask for at most ${MINE_DAYS} days ahead.`);
     for (const g of await listGroups(ctx)) if (!g.archived) groups.push(await open(ctx, g.id));
     return { today: day, coming: costsAhead(groups, to, day).filter((c) => c.date <= to).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)) };
+  },
+
+  // By name and day, never an amount or who pays. Of what a team shares only the groups: a cost there has no key that the team knows.
+  async "sharedcosts.linked.items.v1"(input, ctx) {
+    whoAsksLinked(ctx.actor, ctx.task);
+    const ask = parseLinkedAsk(input), now = today(), groups = await listGroups(ctx), own = groups.filter((g) => !g.team), shared = await teamHere(ctx, groups), costs: LinkedItem[] = [];
+    for (const g of own) {
+      if ("keys" in ask && !ask.keys.some((k) => k.startsWith(mineKey(`${g.id}.`)))) continue;
+      for (const e of (await open(ctx, g.id)).entries) if (!isPayment(e)) costs.push({ key: mineKey(e.id), title: e.what, kind: "Cost", detail: `${dayTitle(e.date, now)}, ${g.name}` });
+    }
+    return linkedItems(input, [...own.map((g) => ({ key: mineKey(g.id), title: g.name, kind: "Group" })), ...shared.map((g) => ({ key: g.id, title: g.name, kind: "Group", detail: `Shared with ${g.team?.place}` })), ...costs]);
   },
 
   async "sharedcosts.launcher.balances.v1"(_input, ctx) {

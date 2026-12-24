@@ -2,6 +2,7 @@
 // All of it from the copy on this device (teamCopy.ts), so each says which day that was read. A worker can not write in the team's list,
 // so a shared chore opens in Chores to be marked done. Pure.
 import type { DateItem } from "@mini/sdk/dates";
+import type { LinkedItem } from "@mini/sdk/linked";
 import type { LauncherItem, LauncherSection, WidgetItem } from "@mini/types";
 import { turnsAhead } from "./ahead";
 import { summaryText } from "./core";
@@ -33,6 +34,9 @@ const asOf = (c: TeamCopy, today: string): string => (c.day === today ? "" : `as
 /** Under the person's own chores in the launcher. */
 export const teamSection = (c: TeamCopy, today: string): LauncherSection =>
   ({ title: [`Shared in ${c.name}`, asOf(c, today)].filter(Boolean).join(", ").slice(0, 60), items: listOf(c, today).map((x) => item(x, c.me, today)) });
+
+/** For links from other apps. */
+export const teamLinks = (c: TeamCopy, today: string): LinkedItem[] => listOf(c, today).map(({ row }) => ({ key: row.id, title: row.name, kind: "Chore", detail: `Shared in ${c.name}` }));
 
 /** The shared chores that are due and wait for this person, then those someone asks for a hand with. */
 export const teamWaiting = (c: TeamCopy, today: string): WidgetItem[] => ((all) => [...all.filter((x) => isMine(x, c.me)), ...all.filter((x) => asked(x, c.me))])(listOf(c, today)).map(({ row, ...x }) => ({

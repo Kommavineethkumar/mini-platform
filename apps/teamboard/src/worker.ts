@@ -3,6 +3,7 @@
 // signed-in person, so the portal's permissions apply: guests can read but not change, and so on.
 import { defineWorker } from "@mini/sdk/worker";
 import type { Actor, WorkerCtx } from "@mini/sdk/worker";
+import { whoAsksLinked, type LinkedItem } from "@mini/sdk/linked";
 import { isPageLinksActor, type PageLinks } from "@mini/sdk/page-links";
 import { tellRoutines } from "@mini/sdk/routineEvents";
 import { eventsOf } from "./tellRoutines";
@@ -22,6 +23,7 @@ import { dueSoonWidget, labelChoices, myOpenWidget, todayWidget, notInOrganisati
 import type { Chosen, TaskWidget } from "./widgets";
 import { tasksScreen } from "./launcherScreen";
 import { boardPageLinks } from "./pageLinks";
+import { linkedTasks } from "./linkedTasks";
 import { boardReport, type BoardReport } from "./report";
 import { keepWork, linkedAsked, linkedWork, madeAsked, privateLinks, roomEntries, sharedLinks, tasksOfWork, workAsked, workGiven, type LinkedWork, type LinkStore, type WorkTasks } from "./workTasks";
 import { changePrivate, privateKey, readPrivate } from "./privateWork";
@@ -48,6 +50,7 @@ export type Actions = {
   "teamboard.work.tasks.v1": { input: { from?: string; back: Record<string, unknown>; tasks?: string[] }; output: WorkTasks };
   "teamboard.work.linked.v1": { input: { from: string; board?: string }; output: LinkedWork };
   "teamboard.page.links.v1": { input: Record<string, never> | undefined; output: PageLinks };
+  "teamboard.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
   "teamboard.portfolio.schedule.v1": { input: PortfolioScheduleInput; output: PortfolioScheduleView };
   "teamboard.fields.list.v1": {
     input: { project?: string } | undefined;
@@ -558,6 +561,12 @@ export default defineWorker<Actions>({
   async "teamboard.page.links.v1"(_input, ctx) {
     if (!isPageLinksActor(ctx.actor, ctx.task)) return { items: [] };
     return boardPageLinks((await (await readOnly(ctx, undefined))?.board()) ?? null);
+  },
+
+  /** `linked.items` v1 (linkedTasks.ts): what a task is called, for the person and their assistants, who may read the whole board. One read of the board. */
+  async "teamboard.linked.items.v1"(input, ctx) {
+    whoAsksLinked(ctx.actor, ctx.task);
+    return linkedTasks(input, isPersonal(ctx), dayString(new Date()), async () => (await (await readOnly(ctx, undefined))?.board()) ?? null);
   },
 
   async "teamboard.portfolio.schedule.v1"(input, ctx) {
