@@ -797,7 +797,7 @@ function StainWrittenWorkspace({ c, scope }: { c: Controller; scope: string }) {
       {rows.length > 0 && (
         <>
           <div class="mem-sub">
-            Kept on this device for 7 days for Stain (Labs). When a later chat reads one back from a note, a file, memory or a paste, it is marked
+            Kept on this device for 7 days for “Warn before web text is sent” (Labs). When a later chat reads one back from a note, a file, memory or a paste, it is marked
             again with its site. Forget one and it is read back unmarked, and its marks leave the notes and files open in this window.
           </div>
           {finding && (

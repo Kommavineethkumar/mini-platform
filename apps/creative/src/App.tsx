@@ -276,7 +276,10 @@ export function App() {
 
   // A session offered by another app is offered over the list (Home), never over whichever session happens to be open: the
   // open one stays as it is, listed there, and comes back on Cancel.
-  const home = !open || !!offer;
+  // Words and pages from any app are the exception: they are most often about the open session, so they are offered over it (`into`).
+  const [bring, setBring] = useState<{ id: string; session: string; from: string; lane: string; cards: string[] } | null>(null);
+  const over = !!open && !!offer?.sent;
+  const home = !open || (!!offer && !over);
 
   // The list sorts by what is on now, so it needs the time; a minute is fine for that.
   useEffect(() => {
@@ -451,8 +454,15 @@ export function App() {
   const liveWindowOn = useLiveWindowLab();
   useServeSessionGlance(liveWindowOn, () => ({ collab: mini.collab, listed: (s) => index.room?.get(s)?.value }));
   const offerHere = useStopsHere(offerTrail, trailOn);
+  // The title the list holds now, so a rename shows on the session screen as soon as it is written.
+  const listed = open ? list.entries.find((e) => e.id === open.opening.session)?.value : undefined;
+  const title = listed?.title ?? open?.opening.title;
+  const opening = useMemo(() => open && title !== undefined ? { ...open.opening, title } : null, [open, title]);
   const offerSheet = offer && (!offer.talk || offer.talk.checked) && (!offer.sketchKey || !!offer.talk || offer.reviewChecked) && (
-    <StartOffer key={offer.id} offer={offer} sketched={!!offer.sketch} seeds={offer.seeds} trail={offerTrail ? trailView(offerTrail, offer.title, offerHere) : undefined} blocked={offerBlocked} failed={offerFailed} returnProblem={offerReturnProblem?.offer === offer.id ? offerReturnProblem.message : undefined} busy={offerBusy} onStart={(o) => { void startOffered(o); }}
+    <StartOffer key={offer.id} offer={offer} sketched={!!offer.sketch} seeds={offer.seeds}
+      into={over && open && opening && !list.readOnly ? { title: opening.title, kind: opening.kind } : undefined}
+      onAdd={over && open ? ({ lane, cards }) => { setBring({ id: offer.id, session: open.opening.session, from: offeredBy(offer), lane, cards }); setOffer(null); } : undefined}
+      trail={offerTrail ? trailView(offerTrail, offer.title, offerHere) : undefined} blocked={offerBlocked} failed={offerFailed} returnProblem={offerReturnProblem?.offer === offer.id ? offerReturnProblem.message : undefined} busy={offerBusy} onStart={(o) => { void startOffered(o); }}
       onBack={offer.back || offer.sent ? () => { const b = offer.back, s = offer.sent; if (s) void openSent(s); else if (b) void openBack(b); } : undefined} onCancel={() => setOffer(null)} />
   );
 
@@ -476,14 +486,11 @@ export function App() {
   const listReady = !!index.room && list.status !== "loading" && list.status !== "closed";
   const sideList = useMemo(() => (listReady ? listSessions(list.entries, now) : null), [listReady, list.entries, now]);
   useSideSessions({
-    list: sideList, open: open && !offer ? open.opening.session : null,
+    list: sideList, open: open && !offer ? open.opening.session : null, elsewhere: offer ?? linked,
     onOpen: (opening) => { const scope = index.room?.scope.key; if (scope && scope === mini.collab.scope().key) { setOffer(null); setOpen({ opening, scope, from: "home", listVisit }); } },
     onHome: () => { setOffer(null); setOpen(null); setBack({ session: "", to: "title" }); },
   });
 
-  // The title the list holds now, so a rename shows on the session screen as soon as it is written.
-  const listed = open ? list.entries.find((e) => e.id === open.opening.session)?.value : undefined;
-  const title = listed?.title ?? open?.opening.title;
   // Mini's own discussion, faces and hand-over for the session on this screen; a teammate's opens as an invite link does.
   const listScope = index.room?.scope;
   useSharedSession(!home && listScope?.key === open?.scope ? list.entries.find((e) => e.id === open?.opening.session) : undefined,
@@ -491,7 +498,6 @@ export function App() {
       if (session === null) { setOpen(null); setHandoffProblem(SHARED_GONE); return; }
       setSent(null); setRefused(false); setLinked({ session, scope: mini.collab.scope().key, shared: true });
     });
-  const opening = useMemo(() => open && title !== undefined ? { ...open.opening, title } : null, [open, title]);
   const canRename = !!open && !!index.room && !list.readOnly && list.status !== "loading" && index.room.scope.key === open.scope;
   const rename = useCallback(async (next: string, base: string) => {
     const room = index.room;
@@ -555,19 +561,20 @@ export function App() {
     setOpen(null); setLand(null);
   };
   // Tell me when it's live (Labs, LiveNotify.tsx): the same element on every screen, so it keeps listening as the person moves.
-  const liveNotify = <LiveNotify here={open && !offer ? open.opening.session : null} listed={(s) => index.room?.get(s)?.value}
+  const liveNotify = <LiveNotify here={open && !home ? open.opening.session : null} listed={(s) => index.room?.get(s)?.value}
     onHop={(o) => { const scope = index.room?.scope.key; setOffer(null); if (scope && scope === mini.collab.scope().key) setOpen({ opening: o, scope, from: "home", listVisit }); }} />;
-  if (open && opening && !offer && !mine.ready) return liveNotify;
-  if (open && opening && !offer && away?.session === open.opening.session) {
+  if (open && opening && !home && !mine.ready) return liveNotify;
+  if (open && opening && !home && away?.session === open.opening.session) {
     return <>{liveNotify}<CalmAway why={away.why} title={opening.title} onBack={() => { setAway(null); leave(); }} onRetry={() => setAway(null)} /></>;
   }
-  if (open && opening && !offer) return <>{liveNotify}{startingNow}<SessionScope.Provider value={open.scope}>
+  if (open && opening && !home) return <>{liveNotify}{offerSheet}{startingNow}<SessionScope.Provider value={open.scope}>
     <Session key={JSON.stringify([mine.person, open.opening.session])} onAway={(why) => setAway({ session: open.opening.session, why })} opening={opening} enter={open.from === "home"} rename={canRename ? rename : undefined}
       origin={origin && {
         from: origin.from, text: `From ${origin.from}: ${origin.title}`, cards: origin.cards, ...(origin.seeds?.length ? { seeds: origin.seeds } : {}),
         ...(origin.back ? { back: origin.back } : {}), ...(origin.sent ? { sent: origin.sent } : {}),
       }}
       land={land?.session === open.opening.session ? land : undefined} onLanded={() => setLand(null)}
+      bring={bring?.session === open.opening.session ? bring : undefined} onBrought={() => setBring(null)}
       trail={kept.length ? kept : undefined} sessions={list.entries} unsent={cards.unsent} unsaved={cards.unsaved}
       note={open.note} onward={next ? "open" : canRename ? "start" : undefined} onNext={goNext}
       template={templated.get(open.opening.session)}

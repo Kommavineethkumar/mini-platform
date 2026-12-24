@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { useKeepFocus } from "./keepFocus";
 import type { ComponentChildren, RefObject } from "preact";
-import { Banner, Button, Chip, ChipGroup, Dialog, Icon, IconButton, MenuItem, Popover, Segmented, Skeleton, TextArea, ago, inProjectFirst, inProjectLabel, motionLevel, useListMotion, useProjectHere, ToastStack, shortcutTitle, gridStep } from "@mini/kit";
+import { Banner, Button, Chip, ChipGroup, Dialog, Icon, IconButton, LinkButton, MenuItem, Popover, Segmented, Skeleton, TextArea, ago, inProjectFirst, inProjectLabel, motionLevel, useListMotion, useProjectHere, ToastStack, shortcutTitle, gridStep } from "@mini/kit";
 import { draftOf } from "../core/blueprints";
 import { MAX_NAME } from "../core/draftCreate";
-import { HOME_STARTERS, SURPRISES, WORK_STARTERS, surprise } from "../core/examples";
+import { HOME_STARTERS, SURPRISES, type StarterPictureName, WORK_STARTERS, surprise } from "../core/examples";
+import { neverMade } from "../core/neverMade";
 import type { ProjectInfo } from "../core/persist";
 import { type AppMark, faceFrom } from "../core/appIcon";
 import { type AppsOrder, NO_PREFS, type StartPrefs, withOrder, withPin } from "../core/startPrefs";
@@ -27,8 +28,8 @@ export function hasRecentWork(d: Draft): boolean {
   return JSON.stringify(d) !== JSON.stringify(draftOf(d.blueprint));
 }
 
-/** The name a kept app is shown with: its own, or "Untitled app" when the first change never named it. */
-export const appName = (p: Pick<ProjectInfo, "name">): string => p.name.trim() || "Untitled app";
+/** The name a kept app is shown with: its own, or what was asked for while there is no app yet. */
+export const appName = (p: Pick<ProjectInfo, "name" | "ask">): string => p.name.trim() || p.ask || "Untitled app";
 
 /** "Edited 5 min ago", "Edited yesterday", "Edited Dec 3", from the kit's `ago`. */
 export function editedAgo(at: number, now = Date.now()): string {
@@ -84,7 +85,9 @@ export interface StartScreenProps {
   model: ModelStatus | null;
   onSend: (ask: string) => void;
   onContinue: () => void;
-  /** Settings › Models. Absent outside Mini, where the banner has no action. */
+  /** Makes the app in one of the pictures as it comes (core/readyMade.ts) and opens it: the first thing offered while there is no model. */
+  onReady?: (which: StarterPictureName) => void;
+  /** Mini's "Connect a model" sheet (Settings › Models in an older Mini). Absent outside Mini, where the line has no action. */
   onChooseModel?: () => void;
   /** Builder's page in the Library, where its model grant lives. Absent outside Mini. */
   onOpenPermissions?: () => void;
@@ -106,6 +109,8 @@ export interface StartScreenProps {
   /** Keeps a copy of the app as a new app of its own; the one it came from does not change. */
   onDuplicateApp?: (id: string) => void;
   onDeleteApp?: (id: string) => void;
+  /** Clears the apps whose first version never came, all at once. */
+  onClearNeverMade?: () => void;
   /** The order of "Your apps" and the apps pinned to its top, and a way to change them. Absent: they last while Start is open. */
   prefs?: StartPrefs;
   onPrefs?: (change: (now: StartPrefs) => StartPrefs) => void;
@@ -129,9 +134,28 @@ export interface StartScreenProps {
   onDismissProblem?: () => void;
 }
 
+/** The pictures of what you can make, each a button. `titled`: pressing one puts its words in the box, and the title says which. */
+function StarterCards({ onPick, titled }: { onPick: (ex: (typeof WORK_STARTERS)[number]) => void; titled?: boolean }) {
+  return (
+    <ul class="bd-start-cards">
+      {WORK_STARTERS.map((ex) => (
+        <li key={ex.label}>
+          <button type="button" class="bd-start-card" data-picture={ex.picture} title={titled ? ex.text : undefined} onClick={() => onPick(ex)}
+            aria-labelledby={`bd-start-${ex.picture}`} aria-describedby={`bd-start-${ex.picture}-gives`}>
+            <StarterPicture name={ex.picture} />
+            <span class="bd-start-card-name"><span class="bd-start-card-icon"><Icon name={ex.icon} size={12} /></span><span id={`bd-start-${ex.picture}`}>{ex.label}</span></span>
+            <span id={`bd-start-${ex.picture}-gives`} class="bd-start-card-gives muted small">{ex.gives}</span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** The first screen (build plan §2 Start): one question, one box, starters for work, and the apps the person already made. */
 export function StartScreen(p: StartScreenProps) {
   const { initial = "", recent, model, onSend, onContinue, onChooseModel, onOpenPermissions } = p;
+  const noModel = model?.access === "none";
   const [text, setText] = useState(() => p.words?.get() ?? initial);
   const words = useRef(p.words);
   words.current = p.words;
@@ -182,11 +206,11 @@ export function StartScreen(p: StartScreenProps) {
         )}
         {/* One of these at a time, the one that can cost the person their work first. */}
         {p.trouble}
-        {!p.trouble && model?.access === "none" && (
-          <Banner tone="info" role="status" title="Builder needs a model to write apps."
-            action={onChooseModel && <Button size="sm" onClick={onChooseModel}>Choose a model</Button>}>
-            Pick one in Settings, then come back here.
-          </Banner>
+        {noModel && p.onReady && (
+          <section class="bd-start-ideas" aria-labelledby="bd-start-ready-h">
+            <div class="bd-start-ideas-head"><h2 id="bd-start-ready-h" class="bd-start-cap muted small">Start with one that is ready to use</h2></div>
+            <StarterCards onPick={(ex) => p.onReady?.(ex.picture)} />
+          </section>
         )}
         {!p.trouble && model?.access === "denied" && (
           <Banner tone="warn" role="status" title="Builder isn't allowed to use a model yet."
@@ -206,34 +230,25 @@ export function StartScreen(p: StartScreenProps) {
           </div>
         )}
         {p.origin && p.sketch}
+        {noModel && <p class="bd-start-model muted small">{p.onReady ? "Or describe your own. " : ""}Builder needs a model to write it.{onChooseModel && <>{" "}<LinkButton size="inline" onClick={onChooseModel}>Connect a model</LinkButton></>}</p>}
         <div class="bd-start-box" ref={boxRef}>
           <TextArea ariaLabel="Describe your app" placeholder="For example, an equipment log that shows who has what and when it is due back" rows={3}
             value={text} onInput={setText} />
           <div class="bd-start-foot">
-            <span class="muted small bd-start-hint" aria-live="polite">{model?.access === "none" && text.trim() ? "Choose a model first. Your words stay here." : startHint(text)}</span>
+            <span class="muted small bd-start-hint" aria-live="polite">{noModel && text.trim() ? "Connect a model first. Your words stay here." : startHint(text)}</span>
             {putBack ? <Button kind="ghost" size="sm" title={shortcutTitle("Put back what you typed", "Mod+Z")} onClick={putBack}>Put back</Button>
               : text && <Button kind="ghost" size="sm" onClick={() => fill("")}>Clear</Button>}
-            <Button kind="primary" size="sm" icon="send" onClick={send} disabled={!text.trim()}>Make it</Button>
+            <Button kind={noModel ? "" : "primary"} size="sm" icon="send" onClick={send} disabled={!text.trim()}>Make it</Button>
           </div>
         </div>
-        <section class="bd-start-ideas" aria-labelledby="bd-start-ideas-h">
+        {/* An idea only fills the box, which needs a model: until there is one, its picture makes the ready-made app, above. */}
+        {!noModel && <section class="bd-start-ideas" aria-labelledby="bd-start-ideas-h" data-more={moreIdeas ? "" : undefined}>
           <div class="bd-start-ideas-head">
             <h2 id="bd-start-ideas-h" class="bd-start-cap muted small">Or start from an idea</h2>
             <Button kind="ghost" size="sm" icon="wand" title="Put a random idea in the box" onClick={() => fill(surprise(text))}>Surprise me</Button>
             <Button kind="ghost" size="sm" expanded={moreIdeas} onClick={(e) => { fold((e.currentTarget as HTMLElement).closest<HTMLElement>(".bd-start-ideas"), moreIdeas, ".bd-start-chips"); setMoreIdeas(!moreIdeas); }}>{moreIdeas ? "Fewer ideas" : "More ideas"}</Button>
           </div>
-          <ul class="bd-start-cards">
-            {WORK_STARTERS.map((ex) => (
-              <li key={ex.label}>
-                <button type="button" class="bd-start-card" data-picture={ex.picture} title={ex.text} onClick={() => fill(ex.text)}
-                  aria-labelledby={`bd-start-${ex.picture}`} aria-describedby={`bd-start-${ex.picture}-gives`}>
-                  <StarterPicture name={ex.picture} />
-                  <span class="bd-start-card-name"><span class="bd-start-card-icon"><Icon name={ex.icon} size={12} /></span><span id={`bd-start-${ex.picture}`}>{ex.label}</span></span>
-                  <span id={`bd-start-${ex.picture}-gives`} class="bd-start-card-gives muted small">{ex.gives}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
+          <StarterCards titled onPick={(ex) => fill(ex.text)} />
           {moreIdeas && (
             <ChipGroup class="bd-start-chips" label="Ideas for home">
               {HOME_STARTERS.map((ex) => (
@@ -241,7 +256,7 @@ export function StartScreen(p: StartScreenProps) {
               ))}
             </ChipGroup>
           )}
-        </section>
+        </section>}
         {resume && <Button class="bd-start-continue" onClick={onContinue}>Continue {recent}</Button>}
         {p.apps !== undefined && <YourApps {...p} onMakeFrom={(words) => {
           fill(words);
@@ -377,7 +392,7 @@ function AppsSearch({ value, onInput, onPick, count }: { value: string; onInput:
 }
 
 /** "Your apps": each kept app with its name and when it was last changed. Open it by pressing it; Name and icon and Delete are in its menu. */
-function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onNameApp, onDuplicateApp, onDeleteApp, notice, trouble, marks, inMini, onOpenInMini, pictures, ways, prefs, onPrefs }: StartScreenProps & { onMakeFrom?: (words: string) => void }) {
+function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onNameApp, onDuplicateApp, onDeleteApp, onClearNeverMade, notice, trouble, marks, inMini, onOpenInMini, pictures, ways, prefs, onPrefs }: StartScreenProps & { onMakeFrom?: (words: string) => void }) {
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   // Other ways kept together (Labs): which app's copies are shown under it. One family at a time keeps the grid calm.
   // Until the person picks, the family that holds the open app is the one shown, so its card is in sight.
@@ -390,6 +405,8 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onN
   // The open app goes by the name it has on the working screen, which may be ahead of the kept list by a moment.
   const all = apps?.map((a) => (a.id === openId && recent ? { ...a, name: recent } : a)) ?? null;
   const open = (id: string) => { if (id === openId) onContinue(); else onOpenApp?.(id); };
+  const unmade = (a: ProjectInfo) => neverMade(a) && !marks?.[a.id];
+  const leftOver = all?.filter(unmade).length ?? 0;
   const searchable = (all?.length ?? 0) >= APPS_SEARCH_FROM;
   // The order and the pins are kept by whoever shows Start (ui/useStartPrefs.ts); on its own, Start holds them itself.
   const [own, setOwn] = useState<StartPrefs>(NO_PREFS);
@@ -422,7 +439,7 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onN
             {pins.includes(a.id) && <span class="bd-app-pin" title="Pinned to top. Unpin it from More" aria-label="Pinned"><Icon name="pin" size={11} /></span>}
           </span>
           <span class="bd-app-meta muted small">
-            {a.id === openId ? <><span class="bd-app-now">Open now</span>{" "}</> : !inMini?.has(a.id) && isNewApp(a) && <><span class="bd-app-new">New</span>{" "}</>}
+            {a.id === openId ? <><span class="bd-app-now">Open now</span>{" "}</> : unmade(a) ? <><span class="bd-app-unmade">Not made yet</span>{" "}</> : !inMini?.has(a.id) && isNewApp(a) && <><span class="bd-app-new">New</span>{" "}</>}
             {inMini?.has(a.id) && <><span class="bd-app-in" title="Installed. Open it from its menu.">In your Mini</span>{" "}</>}
             <span class="bd-app-when" title={editedOn(a.updatedAt)}>{editedAgo(a.updatedAt)}</span>
           </span>
@@ -457,6 +474,9 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onN
             </span>
           )}
         </h2>
+        {leftOver > 0 && onClearNeverMade && (
+          <Button kind="ghost" size="sm" title="Remove what never became an app. You can undo it." onClick={onClearNeverMade}>Clear {leftOver} not made</Button>
+        )}
         {searchable && (
           <>
             <Segmented label="Sort apps" value={order} onChange={setOrder}
@@ -516,7 +536,7 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onN
           {onNameApp && <MenuItem icon="edit" onClick={() => { const id = menu.id; setMenu(null); onNameApp(id); }}>Name and icon…</MenuItem>}
           <MenuItem icon="doc" onClick={() => { const a = all?.find((x) => x.id === menu.id); setMenu(null); if (a) void copyName(a); }}>Copy name</MenuItem>
           <MenuItem icon="pin" onClick={() => { togglePin(menu.id); setMenu(null); }}>{pins.includes(menu.id) ? "Unpin" : "Pin to top"}</MenuItem>
-          {onDuplicateApp && <MenuItem icon="copy" onClick={() => { const id = menu.id; setMenu(null); setCopied(null); onDuplicateApp(id); }}>Duplicate</MenuItem>}
+          {onDuplicateApp && !all?.some((a) => a.id === menu.id && unmade(a)) && <MenuItem icon="copy" onClick={() => { const id = menu.id; setMenu(null); setCopied(null); onDuplicateApp(id); }}>Duplicate</MenuItem>}
           {onDeleteApp && (
             <MenuItem icon="trash" danger onClick={() => { setDeleting(all?.find((a) => a.id === menu.id) ?? null); setMenu(null); }}>Delete…</MenuItem>
           )}

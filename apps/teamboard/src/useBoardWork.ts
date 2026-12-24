@@ -7,12 +7,9 @@ import { bare } from "./core";
 import type { Ctx } from "./core";
 import { FULL_BOARD, FULL_TASK, NO_LINKS, VIEW_ONLY, WORK_PER_BOARD, WORK_PER_TASK, WORK_ROOM, linkOf, linksByTask, readLink, stored } from "./linkedWork";
 import type { LinksByTask, Work, WorkLink } from "./linkedWork";
+import { useTidyWork } from "./useTidyWork";
 
 type WorkRoom = CollabRoom<unknown, unknown>;
-/** A link left by a deleted task is looked at again after this long, a few each time the board opens. */
-const LEFT_OVER_MS = 86_400_000;
-const LEFT_OVER_EACH = 10;
-const TIDY_WAIT_MS = 3000;
 /** Where the SDK's personal rooms keep this room's entries. */
 const STORED = `collab/v1/p/${WORK_ROOM}/e/`;
 
@@ -111,8 +108,6 @@ export function useBoardWork({ enabled, personal, ctx, tasks, canWrite, isGone }
     return "added";
   }, [ready]);
 
-  const gone = useRef(isGone); gone.current = isGone;
-  const known = useRef(tasks); known.current = tasks;
   const board = useMemo<Omit<BoardWork, "links" | "writable">>(() => ({
     add: async (task, work) => {
       const link = linkOf(task, work, Date.now());
@@ -129,27 +124,11 @@ export function useBoardWork({ enabled, personal, ctx, tasks, canWrite, isGone }
     },
   }), [put, ready]);
 
-  // Links whose task is no longer there are never shown. Someone who can write also takes away old ones, once the board's own
-  // store has said that the task is gone: a board that was only read badly must not cost anyone a link.
-  const tidied = useRef(false);
-  const mayTidy = canWrite && writable;
-  useEffect(() => {
-    if (!mayTidy || tidied.current) return;
-    let live = true;
-    const timer = setTimeout(() => { void (async () => {
-      tidied.current = true;
-      const room = here.current;
-      if (!room) return;
-      const on = new Set(known.current.map((t) => t.id)), old = Date.now() - LEFT_OVER_MS;
-      const left = [...linksByTask(room.entries())].filter(([task, list]) => !on.has(task) && list.every((l) => l.at < old)).slice(0, LEFT_OVER_EACH);
-      for (const [task] of left) {
-        const isGoneNow = await gone.current(task).catch(() => false);
-        if (!live || here.current !== room) return;
-        if (isGoneNow) board.forget(task);
-      }
-    })(); }, TIDY_WAIT_MS);
-    return () => { live = false; clearTimeout(timer); };
-  }, [mayTidy, board]);
+  // Someone who can write also takes away the old links of tasks that are gone.
+  useTidyWork({
+    on: canWrite && writable, tasks, isGone, forget: board.forget,
+    read: () => { const room = here.current; return room && { links: linksByTask(room.entries()), same: () => here.current === room }; },
+  });
 
   return { links, writable, ...board };
 }

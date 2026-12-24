@@ -74,7 +74,7 @@ describe("sentences", () => {
   it("why Alt alone cannot start an action: Windows opens menus with it, a Mac types with it", () => {
     const why = (os: "windows" | "mac") => checkChord("Alt+J", "closeView", "key", {}, { os, hyper: true });
     expect(why("windows")).toEqual({ kind: "invalid", reason: "Alt with a key opens menus. Add Ctrl or Hyper." });
-    expect(why("mac")).toEqual({ kind: "invalid", reason: "⌥ on its own types characters, and holding it is kept for Copy as call. Add ⌘ or ⌃ or Hyper." });
+    expect(why("mac")).toEqual({ kind: "invalid", reason: "⌥ on its own types characters, and holding it shows the command behind an action. Add ⌘ or ⌃ or Hyper." });
   });
 });
 

@@ -13,5 +13,6 @@ const OPENS: Partial<Record<PaletteKind, string>> = {
   capital: "Shows this item in Capital.",
   session: "Goes to this terminal session.",
   routine: "Shows this routine in Recipes.",
-} satisfies Record<MoreKind, string>;
+  folder: "Opens this folder in Files.",
+} satisfies Record<MoreKind | "folder", string>;
 export const opensWords = (kind: PaletteKind): string | undefined => OPENS[kind];

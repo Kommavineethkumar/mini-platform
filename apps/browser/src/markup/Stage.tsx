@@ -16,7 +16,7 @@ export interface StageHandle {
   show(m: Mark): void;
 }
 interface Props {
-  shot: Shot; doc: Doc; area: Rect; tool: Tool; picked: string | null; hint: string; still: boolean; narrow: boolean;
+  shot: Shot; doc: Doc; area: Rect; tool: Tool; picked: string | null; /** The part to keep, while the arrow keys choose it. */ part?: Rect | null; hint: string; still: boolean; narrow: boolean;
   /** Without them a box is only a ring (guide/). */
   numbers?: boolean;
   newId(): string;
@@ -31,7 +31,7 @@ let drags = 0;
 /** The least a cut keeps, on each side, in screen pixels. */
 const MIN_CUT = 24;
 
-export const Stage = forwardRef<StageHandle, Props>(function Stage({ shot, doc, area, tool, picked, hint, still, narrow, numbers = true, newId, onPick, onChange, onMade, onRemove, onCut }, ref) {
+export const Stage = forwardRef<StageHandle, Props>(function Stage({ shot, doc, area, tool, picked, part, hint, still, narrow, numbers = true, newId, onPick, onChange, onMade, onRemove, onCut }, ref) {
   const box = useRef<HTMLDivElement>(null), svg = useRef<SVGSVGElement>(null);
   const [room, setRoom] = useState({ w: 0, h: 0 });
   const drag = useRef<Drag | null>(null);
@@ -110,7 +110,7 @@ export const Stage = forwardRef<StageHandle, Props>(function Stage({ shot, doc, 
   const list = numbered(doc, area), places = badgePlaces(list, area, u), chosen = doc.marks.find((m) => m.id === picked && tool !== "cut");
   const hidden = covers(doc).flatMap((c) => { const r = meet(c.rect, view); return r ? [{ c, r }] : []; });
   const drawn = draft && tool !== "none" && tool !== "cut" ? markFrom(tool, "draft", draft.a, draft.b, area, u) : null;
-  const cutting = tool === "cut" ? (draft ? rectOf(draft.a, draft.b) : doc.cut ? meet(doc.cut, view) : null) : null;
+  const cutting = tool === "cut" ? (draft ? rectOf(draft.a, draft.b) : part ? meet(part, view) : doc.cut ? meet(doc.cut, view) : null) : null;
   const W = view.w * s, H = view.h * s;
   const line = (m: Mark, key: string) => {
     if (m.kind === "cover") return <g key={key}><rect class="mkp-cover" x={x(m.rect.x)} y={y(m.rect.y)} width={m.rect.w * s} height={m.rect.h * s} /><rect class="mkp-cover-edge" x={x(m.rect.x) + .5} y={y(m.rect.y) + .5} width={Math.max(0, m.rect.w * s - 1)} height={Math.max(0, m.rect.h * s - 1)} /></g>;

@@ -143,6 +143,17 @@ export function RemoteApp({ source, store, mini, slot, settings }: RemoteAppProp
     } catch { /* older host */ }
   }, [mini, devices]);
 
+  // Sent to the phone with none paired: pairing one is what the person came for, so it opens by itself once the thing is kept here
+  // (the dialog names it). Once for each thing sent; closed, the notice still offers it.
+  const pairFor = sent.arrival?.state === "sent" && sent.reach === "none" && !sent.doneOn ? sent.arrival.id : null;
+  const paired = useRef<string | null>(null);
+  const onPairRef = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => {
+    if (!pairFor || paired.current === pairFor) return;
+    paired.current = pairFor;
+    onPairRef.current?.();
+  }, [pairFor]);
+
   if (link && ctl.conn === "unpaired") return <PairEntry source={source as LinkSource} error={ctl.connError} />;
 
   const inMini = !!mini && !link;
@@ -152,6 +163,7 @@ export function RemoteApp({ source, store, mini, slot, settings }: RemoteAppProp
     if (layout === "strip" && window.innerHeight < PAIR_MIN_H) mini?.ui.openView({ view: "main", slot: "full-page", params: { [PAIR_PARAM]: Date.now() } });
     else setPairOpen(true);
   };
+  onPairRef.current = onPair;
   let onExpand: (() => void) | undefined, expandLabel: string | undefined, onDetach: (() => void) | undefined;
   if (inMini && layout === "strip") {
     if (stripPref && ctl.slot !== "dock") { onExpand = () => setStripPref(false); expandLabel = "Show control deck"; }

@@ -1,7 +1,6 @@
 // One of the dishes the team keeps together: read, cooked from, planned for the shared week and, on a press, kept among one's own.
-import { mini } from "@mini/sdk";
 import { Button, EmptyPanel, Skeleton, Waiting } from "@mini/kit";
-import { useEffect, useState } from "preact/hooks";
+import { useState } from "preact/hooks";
 import type { DishOut } from "./answers";
 import type { Desk } from "./api";
 import { type TeamActs, teamMenu, Wished, WishButton } from "./DishesTab";
@@ -9,6 +8,7 @@ import { About, copying, textOfDish } from "./DishPage";
 import { More, Top, useEscape } from "./parts";
 import { DishBody, servingsAsked } from "./SharedDish";
 import type { TeamRow } from "./teamDishes";
+import { useOnShow } from "./told";
 import type { TeamDishes } from "./useTeamDishes";
 
 export function TeamDishPage({ id, servings, shared, row, acts, desk, onCook, onBack }: {
@@ -18,7 +18,7 @@ export function TeamDishPage({ id, servings, shared, row, acts, desk, onCook, on
   const [asked, setAsked] = useState<number | null>(servings ?? null);
   const there = shared?.dish(id) ?? null, name = there?.name;
   useEscape(onBack);
-  useEffect(() => { mini.shared?.show(name ? { key: `dish:${id}`, title: name } : null); return () => mini.shared?.show(null); }, [id, name]);
+  useOnShow(`dish:${id}`, name);
 
   const back = { label: "The shared dishes", go: onBack };
   if (!there || !row || !shared) {
