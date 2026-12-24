@@ -3,7 +3,8 @@
 import { nextAfterFail, nextCheck } from "./cadence";
 import { lasting, muchLess, readingProblem } from "./health";
 import { cut, hostName } from "./page";
-import { diffLines, judge, told, type Diff, type Verdict } from "./rule";
+import { diffDetails } from "./details";
+import { diffLines, goesOn, judge, told, type Diff, type Verdict } from "./rule";
 import { AGAIN_MS, DAY, RESTLESS, TITLE_MAX, TROUBLE_AFTER, type Check, type Memory, type ProblemCode, type Reading, type Watch, type WatchEvent } from "./types";
 
 export type EventDraft = Omit<WatchEvent, "seq">;
@@ -47,7 +48,7 @@ export function look(w: Watch, memory: Memory | undefined, now: Reading): Look {
   if (problem) return { problem };
   const less = muchLess(memory, now);
   if (less && w.confirm?.why !== "less") return { less: true };
-  const diff = memory && memory.via === now.via ? diffLines(memory.lines, now.lines) : undefined;
+  const diff = memory && memory.via === now.via ? (w.rule.kind === "details" ? diffDetails : diffLines)(memory.lines, now.lines) : undefined;
   if (w.rule.kind !== "meaning") return { ...(diff ? { diff } : {}), verdict: judge(w.rule, now, diff) };
   // Nothing to ask about when nothing is different: the last answer still holds.
   if (w.met !== undefined && diff && !diff.added.length && !diff.gone.length) return { diff, verdict: { met: w.met } };
@@ -65,7 +66,7 @@ export function settle(w: Watch, seen: Look, now: Reading, verdict: Verdict | nu
   };
   if (seen.less) return again("less", o.now + AGAIN_MS);
   if (!verdict) return again(null, o.tomorrow ?? o.now + DAY);
-  const first = w.met === undefined, change = w.rule.kind === "change";
+  const first = w.met === undefined, change = goesOn(w.rule);
   // "No longer says" is also what half a page looks like: it counts when a second look agrees.
   if (w.rule.kind === "says" && w.rule.not && verdict.met && w.met === false && w.confirm?.why !== "gone") return again("gone", o.now + AGAIN_MS);
 

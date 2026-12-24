@@ -7,6 +7,8 @@ import { BACKGROUND_LIMITS } from "../../core/backgroundLimits";
 export type Rule =
   /** Anything worth showing changed. Dates, counters and a paragraph that only moved do not count. */
   | { kind: "change" }
+  /** A time, a place such as a gate, or how things stand changed: what "change" leaves out, for a flight, a train or a venue (core/details.ts). */
+  | { kind: "details" }
   /** The page says these words; with `not`, it no longer does. */
   | { kind: "says"; words: string; not?: true }
   /** Only a reader can tell: the person's own words go to their model, with the page's lines as data (core/meaning.ts). */

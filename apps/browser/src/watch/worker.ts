@@ -7,7 +7,7 @@ import { atOf, everyOf, everyWords, tickMinutes } from "./core/cadence";
 import { problemWords } from "./core/health";
 import { answerOf, question, SYSTEM } from "./core/meaning";
 import { clean, hostName, watchUrl } from "./core/page";
-import { ruleOf, ruleWords, type Verdict } from "./core/rule";
+import { goesOn, ruleOf, ruleWords, type Verdict } from "./core/rule";
 import { ended, failed, look, settle, type Settled } from "./core/step";
 import { ASK_MAX, ASKS_A_DAY, DAY, DAYS_MAX, DEFAULT_DAYS, REF_MAX, TITLE_MAX, WATCHES_MAX, type Check, type Watch, type WatchEvent, type WatchOwner } from "./core/types";
 import { loadPage } from "./load";
@@ -210,7 +210,7 @@ export const watchActions = {
     }
     const watch: Watch = {
       id: newId(), url, title: given.title ?? "", ask, rule, every, ...(given.at && every >= 1440 ? { at: given.at } : {}),
-      once: given.once ?? rule.kind !== "change", tell: given.tell ?? "notice", allowModel: given.allowModel ?? false,
+      once: given.once ?? !goesOn(rule), tell: given.tell ?? "notice", allowModel: given.allowModel ?? false,
       owner: who, ...(given.ref ? { ref: given.ref } : {}), ...(call ? { call } : {}),
       status: "on", createdAt: now, updatedAt: now, until: now + (given.days ?? DEFAULT_DAYS) * DAY, nextAt: now, fails: 0, matches: 0,
     };
@@ -228,7 +228,7 @@ export const watchActions = {
     const first = made.created && flag(input?.check, "check") !== false ? await checkOne(ctx, made.watch, true).catch(() => null) : null;
     const ran = first && "ran" in first ? first.ran : null;
     const latest = ran?.watch ?? made.watch;
-    return { watch: shown(latest), created: made.created, ...(ran ? { check: ran.check } : {}), alreadyTrue: latest.rule.kind !== "change" && latest.met === true };
+    return { watch: shown(latest), created: made.created, ...(ran ? { check: ran.check } : {}), alreadyTrue: !goesOn(latest.rule) && latest.met === true };
   },
 
   async "browser.watch.edit.v1"(input: (WatchInput & { id?: unknown }) | undefined, ctx: Ctx) {
@@ -244,7 +244,7 @@ export const watchActions = {
         // Another question starts from a first look again: what held for the old one says nothing about it.
         const { met: _m, confirm: _c, problem: _p, streak: _s, quietUntil: _q, lastMatch: _l, ...fresh } = next;
         next = { ...fresh, rule, fails: 0, ...(other && rest.title === undefined ? { title: "" } : {}) };
-        if (rest.once === undefined && rule.kind !== was.rule.kind) next.once = rule.kind !== "change";
+        if (rest.once === undefined && rule.kind !== was.rule.kind) next.once = !goesOn(rule);
       }
       needYes(next);
       if (was.status === "done" || was.status === "ended") next = { ...next, status: "on", until: Math.max(next.until, now + (days ?? DEFAULT_DAYS) * DAY) };
