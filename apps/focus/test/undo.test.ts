@@ -94,6 +94,27 @@ describe("each change answers with its undo", () => {
     expect(await status(c)).toMatchObject({ status: "paused", remainingSeconds: 15 * 60 });
   });
 
+  it("more time: Undo takes the minutes back, running or paused, and never ends the block", async () => {
+    const c = fake();
+    await run(c, "focus.session.start.v1", { title: "Pricing copy", minutes: 25 });
+    vi.advanceTimersByTime(20 * 60_000);
+    const more = await run(c, "focus.session.extend.v1");
+    expect(more.session).toMatchObject({ durationMin: 30, status: "active" });
+    expect(await status(c)).toMatchObject({ remainingSeconds: 10 * 60 });
+    expect(c.notifications.at(-1)).toEqual({ state: "working", text: "Focus · 10m left" });
+    expect(more.undo).toMatchObject({ action: "focus.session.extend.v1", title: "Take back the 5 min added to “Pricing copy”", input: { minutes: -5 } });
+    const back = await undo(c, more.undo);
+    expect(back.undo?.title).toBe("Give “Pricing copy” its 5 min back");
+    expect(await status(c)).toMatchObject({ remainingSeconds: 5 * 60 });
+
+    await run(c, "focus.session.pause.v1");
+    await run(c, "focus.session.extend.v1", { minutes: 10 });
+    expect(await status(c)).toMatchObject({ status: "paused", remainingSeconds: 15 * 60 });
+    await run(c, "focus.session.resume.v1");
+    vi.advanceTimersByTime(14 * 60_000);
+    await expect(run(c, "focus.session.extend.v1", { minutes: -5 })).rejects.toThrow("Those minutes are already used, so the block stays as it is.");
+  });
+
   it("finish offers none: the minutes are already kept", async () => {
     const c = fake();
     await run(c, "focus.session.start.v1", { minutes: 25 });
@@ -157,7 +178,7 @@ describe("an undo touches only what the change left", () => {
 describe("the hint itself", () => {
   it("names only Focus's own local actions, stays small and keeps its line under the shell's 80 characters", () => {
     const ids = new Map(manifest.actions.map((a) => [a.id, a]));
-    for (const id of ["focus.session.cancel.v1", "focus.session.resume.v1", "focus.session.pause.v1", "focus.session.restore.v1"]) {
+    for (const id of ["focus.session.cancel.v1", "focus.session.resume.v1", "focus.session.pause.v1", "focus.session.restore.v1", "focus.session.extend.v1"]) {
       expect(ids.get(id)?.sideEffect).toBe("local");
       expect(Object.keys(ids.get(id)?.input.properties ?? {})).toContain("expectedTimer");
     }

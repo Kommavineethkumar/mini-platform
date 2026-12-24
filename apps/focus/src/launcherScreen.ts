@@ -1,6 +1,7 @@
 // "Show my focus timer" in Mini's launcher (`launcher.commands` in the manifest, CONTRACT § 5 "Launcher screens"): the block that
 // is on, with pause and finish, or the lengths to start one with. Data only: Mini draws it. Pure.
 import type { LauncherAction, LauncherAnswer } from "@mini/types";
+import { extendProblem, MORE_MIN } from "./moreTime";
 
 export interface FocusNow { status: "active" | "paused" | "idle"; title: string; minutesLeft: number; plannedMinutes: number; todayCount: number }
 
@@ -28,6 +29,7 @@ export function focusScreen(now: FocusNow, presets: readonly { title: string; mi
       paused
         ? { do: "run", title: "Resume focus block", icon: "play", action: "focus.session.resume.v1", after: "refresh" }
         : { do: "run", title: "Pause focus block", icon: "pause", action: "focus.session.pause.v1", after: "refresh" },
+      ...(extendProblem(MORE_MIN, now.plannedMinutes, now.minutesLeft * 60_000) ? [] : [{ do: "run", title: `Add ${MORE_MIN} minutes`, icon: "plus", action: "focus.session.extend.v1", input: { minutes: MORE_MIN }, after: "refresh" } satisfies LauncherAction]),
       { do: "run", title: "Finish now", icon: "check", key: "Mod+Shift+F", action: "focus.session.complete.v1", after: "refresh" },
       OPEN,
       { do: "run", title: "Stop without keeping it", icon: "stop", tone: "danger", action: "focus.session.cancel.v1", after: "refresh" },

@@ -105,6 +105,43 @@ describe("Focus chrome", () => {
     expect(mocks.setTitle).toHaveBeenLastCalledWith("Block complete", "Focus");
   });
 
+  it("offers a longer break too, drawn over its own length", async () => {
+    hostInShell(false);
+    mocks.status = { status: "idle", remainingSeconds: 0, progress: 1, todayCount: 4, session: { title: "Test", status: "completed" } };
+    await mount();
+    await act(async () => { need(host.querySelector<HTMLButtonElement>("button[aria-label='Take a 15 min break']"), "long break").click(); });
+    expect(host.querySelector(".dial .time")?.textContent).toBe("15:00");
+    expect(Number(host.querySelector(".arc")?.getAttribute("stroke-dashoffset"))).toBeCloseTo(0, 3);
+  });
+
+  it("adds 5 minutes to the block that is on, while it may still grow", async () => {
+    hostInShell(false);
+    const session = { title: "Write spec", status: "active", durationMin: 25, startedAt: "2026-12-11T10:00:00.000Z", endsAt: "2026-12-11T10:25:00.000Z" };
+    mocks.status = { status: "active", remainingSeconds: 600, progress: .6, todayCount: 0, session };
+    await mount();
+    const add = () => [...host.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === "Add 5 min");
+    await act(async () => { need(add(), "add button").click(); await Promise.resolve(); });
+    expect(mocks.inputs.find(c => c.name === "focus.session.extend.v1")?.input).toMatchObject({ minutes: 5, expectedWorkspace: "local:one", expectedTimer: { startedAt: session.startedAt, endsAt: session.endsAt, status: "active" } });
+    mocks.status = { ...mocks.status, session: { ...session, durationMin: 180 } };
+    render(null, host);
+    await mount();
+    expect(add()).toBeUndefined();
+  });
+
+  it("draws the last 7 days once two of them hold focus, each day said in words", async () => {
+    hostInShell(false);
+    mocks.days = [{ date: "2026-12-21", completed: 0, focusedMinutes: 0 }, { date: "2026-12-22", completed: 1, focusedMinutes: 30 }, { date: "2026-12-23", completed: 0, focusedMinutes: 0 }];
+    await mount();
+    expect(host.querySelector(".week")).toBeNull();
+    mocks.days = [...mocks.days, { date: "2026-12-24", completed: 2, focusedMinutes: 60 }];
+    render(null, host);
+    await mount();
+    expect(host.querySelector(".week h2")?.textContent).toBe("Last 7 days 1 h 30 min");
+    const days = [...host.querySelectorAll(".week li")];
+    expect(days.map(d => d.querySelector(".sr-only")?.textContent)).toEqual(["Monday: no focus", "Tuesday: 30 min", "Wednesday: no focus", "Today: 1 h"]);
+    expect(days.map(d => d.querySelector("i")?.style.height)).toEqual(["0%", "50%", "0%", "100%"]);
+  });
+
   it("sets a recent block up again: its title as the intention and a preset of the same length", async () => {
     hostInShell(false);
     mocks.presets = [{ title: "Short", minutes: 25 }, { title: "Deep work", minutes: 50 }];

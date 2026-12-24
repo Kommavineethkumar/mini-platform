@@ -231,6 +231,10 @@ body {
   align-items: center;
   gap: var(--sp-15);
 }
+/* When the block ends and the button that moves it, on one quiet line under the dial. */
+.ends-row { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; column-gap: var(--sp-1); }
+.ends-row:empty { display: none; }
+.more-time { min-height: var(--hit-sm); padding: 0 var(--sp-2); font-size: var(--fs-sm); }
 /* When a running block ends, quiet under the dial. */
 .ends {
   margin: 0;
@@ -315,6 +319,7 @@ body {
 /* Quiet inline stats */
 .stats {
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
   align-items: center;
   gap: var(--sp-2);
@@ -322,6 +327,7 @@ body {
   font-size: var(--fs-sm);
   color: var(--muted);
 }
+.stat { white-space: nowrap; }
 .stat + .stat::before {
   content: "·";
   margin-inline-end: var(--sp-2);
@@ -332,6 +338,30 @@ body {
   font-weight: var(--fw-medium);
   color: var(--ink2);
   font-variant-numeric: tabular-nums;
+}
+
+/* The last 7 days: a thin column a day, today in full ink (WeekBars.tsx). */
+.week { display: grid; justify-items: center; gap: var(--sp-15); }
+.week h2 {
+  margin: 0;
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-semibold);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+.week-total { margin-inline-start: var(--sp-1); letter-spacing: normal; text-transform: none; font-variant-numeric: tabular-nums; color: var(--ink2); }
+.week ul { display: flex; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
+.week li { display: grid; justify-items: center; gap: var(--sp-05); width: 24px; border-radius: var(--r-xs); }
+.week li:hover { background: var(--hover); }
+.week-bar { display: flex; align-items: flex-end; width: 10px; height: 36px; }
+.week-bar i { width: 100%; min-height: 2px; border-radius: var(--r-2xs) var(--r-2xs) 0 0; background: var(--faint); }
+.week .today .week-bar i { background: var(--ink); }
+.week-day { font-size: var(--fs-micro); color: var(--muted); }
+.week .today .week-day { color: var(--ink); font-weight: var(--fw-semibold); }
+@media (forced-colors: active) {
+  .week-bar i { background: CanvasText; forced-color-adjust: none; }
+  .week .today .week-bar i { background: Highlight; }
 }
 
 .recent {
