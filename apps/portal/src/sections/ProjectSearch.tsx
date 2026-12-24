@@ -199,8 +199,8 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
   const results = data?.results ?? [];
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
-      <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-end" }}>
-        <div style={{ flex: 1 }}>
+      <div class="pt-field-go">
+        <div>
           <Field ariaLabel={`Search ${projectName}`} icon="search" placeholder="Task titles, notes, research packets" value={q} onInput={setQuery}
             onCompositionStart={() => { composingQuery.current = true; }}
             onCompositionEnd={text => { setQuery(text); composingQuery.current = false; }}
