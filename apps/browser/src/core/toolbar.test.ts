@@ -204,6 +204,10 @@ describe("toolbarMenu", () => {
     expect(ids({ ...base, standalone: true })).not.toContain("menu:share");
     expect(ids({ ...base, standalone: true })).not.toContain("menu:walkthrough");
     expect(ids({ ...base, inspectable: false })).not.toContain("menu:inspect");
+    // Print: in the words its engine calls for, and only where the engine can print the page.
+    expect(ids(base)).not.toContain("menu:print");
+    expect(toolbarMenu({ ...base, print: "Print…" }).find((e) => e.id === "menu:print")).toMatchObject({ label: "Print…", shortcut: "Mod+P" });
+    expect(ids({ ...base, print: "Print…", web: false })).not.toContain("menu:print");
     expect(ids({ ...base, canSnooze: false })).not.toContain("snooze:tonight");
     expect(ids({ ...base, web: false })).not.toContain("zoom");
     expect(ids({ ...base, web: false }).some((x) => x.startsWith("page:"))).toBe(false);
