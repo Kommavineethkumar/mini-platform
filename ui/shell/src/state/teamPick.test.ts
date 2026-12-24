@@ -1,17 +1,17 @@
 // Naming one of the team's items in plain text: which names fit what was typed, and what is sent for the ones picked.
 import { describe, expect, it } from "vitest";
 import { notePick, withLinks } from "./itemThreadLogic";
-import { fit } from "./teamFind";
+import { nameFits } from "./teamFind";
 
 const A = "mini://open?app=dev.mini.canvas&item=a&ws=ws", B = "mini://open?app=dev.mini.canvas&item=b&ws=ws";
 
 describe("a name and the letters typed", () => {
   it("fits from its start, or when each typed word starts one of its words", () => {
-    expect(fit("Launch plan", "lau")).toBe(0);
-    expect(fit("Launch plan", "")).toBe(0);
-    expect(fit("Spring: launch plan", "plan lau")).toBe(1);
-    expect(fit("Déjà vu", "dé")).toBe(0);
-    for (const q of ["aunch", "launch x", "plans"]) expect(fit("Launch plan", q)).toBeNull();
+    expect(nameFits("Launch plan", "lau")).toBe(0);
+    expect(nameFits("Launch plan", "")).toBe(0);
+    expect(nameFits("Spring: launch plan", "plan lau")).toBe(1);
+    expect(nameFits("Déjà vu", "dé")).toBe(0);
+    for (const q of ["aunch", "launch x", "plans"]) expect(nameFits("Launch plan", q)).toBeNull();
   });
 });
 

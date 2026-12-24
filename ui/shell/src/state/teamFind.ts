@@ -177,7 +177,7 @@ export const teamOf = (it: PaletteItem | undefined): TeamRowData | null => (it?.
 // ---------------------------------------------------------------- choosing one, to put in words (teamPick.ts)
 
 /** How well a name fits what was typed: from its start (0), from the start of its words (1), or not at all. Every typed word must start one. */
-export function fit(title: string, query: string): 0 | 1 | null {
+export function nameFits(title: string, query: string): 0 | 1 | null {
   const t = title.toLocaleLowerCase(), q = query.trim().toLocaleLowerCase();
   if (t.startsWith(q)) return 0;
   const words = t.split(/[^\p{L}\p{N}]+/u);

@@ -9,7 +9,7 @@ import { linkOf } from "./itemLinks";
 import { peopleHere } from "./peopleHere";
 import { sharedViews, viewsOnShow } from "./sharedItems";
 import { appById } from "./store";
-import { NO_TEAM, fit, teamIndex, teamSub, type TeamItem } from "./teamFind";
+import { NO_TEAM, nameFits, teamIndex, teamSub, type TeamItem } from "./teamFind";
 import { blockedWords, loadShelf, shelfOf } from "./teamShelf";
 import { shelfOrder } from "./teamShelfLogic";
 
@@ -46,7 +46,7 @@ function itemsIn(scope: CollabScope): TeamItem[] {
 /** Up to `limit` items of `scope` whose name fits `query`; all kinds for none. `except`: the item that is written about. Reads signals. */
 export function teamPicks(scope: CollabScope, query: string, limit: number, except?: { appId: string; key: string }): TeamPick[] {
   const not = except && discussionEntryId(except.appId, except.key), now = Date.now();
-  const ranked = itemsIn(scope).flatMap((i) => { const at = i.id === not ? null : fit(i.title, query); return at === null ? [] : [{ i, at }]; }).sort((a, b) => a.at - b.at);
+  const ranked = itemsIn(scope).flatMap((i) => { const at = i.id === not ? null : nameFits(i.title, query); return at === null ? [] : [{ i, at }]; }).sort((a, b) => a.at - b.at);
   const out: TeamPick[] = [];
   for (const { i } of ranked) {
     if (out.length >= limit) break;
