@@ -2,7 +2,7 @@
 // with one press, with a way back. A team's task is finished on the board itself, so there it is only opened. The board is read when this shows and again at every press, so nothing is decided on an old answer, and the task
 // is moved back only while it still stands where the press put it.
 import { mini } from "@mini/sdk";
-import { Icon, LinkButton } from "@mini/kit";
+import { Icon, LinkButton, useMakesRoom } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { actionIds, samePlace, TASKS_ACTION, type BoardColumn, type TaskLink } from "./focusTasks";
 import { here, openTask } from "./FocusTasksView";
@@ -102,6 +102,8 @@ export function TaskAfterBlock({ link, disabled, onKeep, onMoved }: {
   const busy = step.is === "moving", marking = busy && !step.from, canMark = marking || (step.is === "open" && !step.onBoard);
   const said = busy ? (step.asking ? "Waiting for your answer in Requests." : marking ? "" : "Moving the task back…")
     : step.is === "moved" ? `Moved to ${step.done.name} on Board.` : (step.note ?? "");
+  // What the press did is said over the buttons, which make room for it.
+  useMakesRoom(box, problem ?? said, ":scope > p");
   return <div class="task-after" ref={box}>
     {!problem && (said || step.is === "moved") && <p>
       <span role="status">{said}</span>

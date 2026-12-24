@@ -25,7 +25,7 @@ export function NowCard({ hours, onClose }: { hours: Row[]; onClose?: (hour: Row
   const live = currentHour(hours, now);
   if (!live) return null;
   const left = `${minutes(live.remaining)} left`;
-  return <section class="now-card" aria-label="Current hour">
+  return <section class="now-card" data-flip-key="now" aria-label="Current hour">
     <p class="now-head"><span class="now-label">Now</span><strong>{String(live.hour.intention)}</strong>
       {onClose && <button type="button" class="now-close" aria-label={`Close out ${String(live.hour.intention)} now`} onClick={() => onClose(live.hour)}>Close out</button>}</p>
     <progress max={60} value={live.elapsed} aria-label="Time used this hour" aria-valuetext={`${minutes(live.elapsed)} in, ${left}`} />

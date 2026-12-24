@@ -40,7 +40,7 @@ function rowOf(p: ProjectRow, raw: unknown, waiting: string): AppRow {
   const d = keptOf(raw);
   const turns = Array.isArray(d.app?.turns) ? d.app.turns : [];
   const head = typeof d.app?.head === "number" ? d.app.head : turns.length - 1;
-  const live = (Array.isArray(d.sent) ? d.sent : []).find((x: SentVersion | null) => Array.isArray(x?.out) && x.out.length > 0);
+  const live = (Array.isArray(d.sent) ? d.sent : []).find((x: SentVersion | null) => Array.isArray(x?.out) && x.out.some((to) => to !== "asked"));
   const now = turns[head];
   const about = oneLine(d.app?.header?.description ?? d.description, 200);
   return {

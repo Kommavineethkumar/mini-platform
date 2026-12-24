@@ -35,12 +35,21 @@ import { micActive, micBridge } from "./micRuntime";
 import { startVoice, voiceAvailable } from "./voice/start";
 import { dock, pillW, takeover } from "./voice/hostState";
 import { routeEnv } from "./voice/routeEnv";
-import { tailShown } from "../state/pointerTailStore";
+import { islandTailed } from "../state/pointerTailStore";
 import { runEnding } from "../state/agentAttentionLogic";
 import { labIslandControls } from "../state/labSignals";
 import { CC_HINT } from "../state/islandControls";
 import { ccOpen, ccPress, openControls, openEntry, pressAbort, pressCancel, pressEnd, pressMove, pressStart } from "../state/islandControlsStore";
 import { IslandControls } from "./IslandControls";
+
+/** The way into Voice where the island's own pill is not in the bar: its mic and its word, always both. */
+function VoiceRest({ style }: { style?: JSX.CSSProperties }) {
+  return (
+    <button type="button" class="island rest" data-testid="island-rest" data-glass="" data-glass-id="island-rest" data-glass-depth="1" aria-label="Start voice" title="Start voice" onClick={() => startVoice("button")} style={style}>
+      <Icon name="mic" size={13} /><span class="rest-label">Voice</span>
+    </button>
+  );
+}
 
 const legacyState = (a: PresentedActivity) => a.legacy?.state ?? "";
 const label = (a: PresentedActivity) => (a.legacy ? ISLAND_LABEL[(legacyState(a) as keyof typeof ISLAND_LABEL)] ?? "Working" : ({ progress: "Working", timer: "Timer", recording: "Recording", media: "Playing", agent: "Agent", download: "Downloading", call: "On a call", generic: "Activity" } as const)[a.kind]);
@@ -275,17 +284,19 @@ export function IslandView() {
   const byApp = presenter.value === "app";
   const now = activityNow.value;
   // Pointer tail (labs.pointertail): while the window is focused (and not on touch) the tail is the status, so the island's
-  // pill steps aside; Voice, "Mic in use" and the live region below stay. Unfocused, the island is the status again.
+  // pill steps aside; Voice, "Mic in use" and the live region below stay. Unfocused, the island is the status again, unless
+  // there is none to give: then the bar has Voice alone, as before.
   // One island as a controller (labs.islandcc): while the island is pressed or its control centre is open, it stays where it
   // is (a press on an unfocused window focuses it, which would otherwise hand the status to the Pointer tail mid-press).
   const cc = labIslandControls.value;
   const ccUp = cc && ccOpen.value;
   const press = cc ? ccPress.value : "idle";
-  const tail = !byApp && tailShown.value && !ccUp && press === "idle";
+  const tail = !byApp && islandTailed.value && !ccUp && press === "idle";
   // With the Island app presenting, its docked pill steps aside the same way (frame/voice/IslandHost.tsx); the shell's quiet
   // Voice pill stands in for it, so Voice is still one press away.
-  const appTailed = byApp && tailShown.value && press === "idle" && takeover.value === "rest" && dock.value.h <= 48;
-  const bare = !ccUp && (byApp || (tail && !voice && !mic));
+  const appTailed = byApp && islandTailed.value && press === "idle" && takeover.value === "rest" && dock.value.h <= 48;
+  // The resting Voice pill has an edge of its own, so nothing is drawn round it: a pill round a button that waits for the pointer was an empty pill.
+  const bare = !ccUp && (byApp || (tail && !mic));
   const swallow = useRef(false);
   const holdProps: JSX.HTMLAttributes<HTMLButtonElement> = cc ? {
     // The press keeps the pointer: the hint appearing re-centres the wrap and moves the island under a still pointer, so
@@ -329,12 +340,9 @@ export function IslandView() {
           ? (
             <>
               <div class="island-slot" aria-hidden="true" style={{ width: Math.max(pillW.value, 120), height: "var(--isl-h, 30px)" }} />
-              {/* The app has nothing on show (it docks no box): the shell keeps a quiet pill here, the way into Voice. */}
+              {/* The app has nothing on show (it docks no box, or steps aside): the shell keeps a quiet pill here, the way into Voice. */}
               {(dock.value.w === 0 || appTailed) && voice && !mic && (
-                <button type="button" class="island rest" data-testid="island-rest" data-glass="" data-glass-id="island-rest" data-glass-depth="1" aria-label="Start voice" title="Start voice" onClick={() => startVoice("button")}
-                  style={{ position: "absolute", left: "50%", top: "50%", transform: "translate(-50%, -50%)" }}>
-                  <Icon name="mic" size={13} /><span class="rest-label">Voice</span>
-                </button>
+                <VoiceRest style={{ position: "absolute", left: "50%", top: "50%", transform: "translate(-50%, -50%)" }} />
               )}
             </>
           )
@@ -351,8 +359,9 @@ export function IslandView() {
                 )}
               </button>}
               {cc && !tail && <span id="isl-cc-hint" class="isl-cc-hint">{CC_HINT}</span>}
-              {/* Voice rests hidden until hover or focus reaches the island; while the mic is live it stays shown. */}
-              {voice && <button type="button" class="voice" data-rest={mic ? undefined : "hover"} aria-label="Start voice" title="Start voice" onClick={() => startVoice("button")}><Icon name="mic" size={13} />{!e && <span>Voice</span>}</button>}
+              {/* Beside the island's own dot Voice rests hidden until hover or focus reaches it; while the mic is live it stays shown. */}
+              {voice && tail && !mic && <VoiceRest />}
+              {voice && !(tail && !mic) && <button type="button" class="voice" data-rest={mic ? undefined : "hover"} aria-label="Start voice" title="Start voice" onClick={() => startVoice("button")}><Icon name="mic" size={13} />{!e && <span>Voice</span>}</button>}
             </>
           )}
         {mic && (

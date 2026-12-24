@@ -1,7 +1,7 @@
 // "What this run did" with "Undo this run" (../runDid.ts for every word, ../runUndo.ts for the undo): after a run, in a
 // recipe's earlier runs and in a routine's history. The steps that changed something by name, each with Open where its answer
 // says what to open; the ones that only read are folded. One button, only when something can be undone, beside what it will do.
-import { Button, Icon } from "@mini/kit";
+import { Button, Icon, useMakesRoom } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -68,8 +68,10 @@ export function RunDid({ run: given, actions, onUndone, reads = true, after }: R
   const did = didOf(run, actions, Date.now());
   // Another undo of it: at work in another window, or cut off when Mini closed.
   const other = useUndoState(run.id, !busy && !!did && canUndo(did).length > 0, () => onUndone?.());
+  const back = did ? canUndo(did) : [];
+  // The button, its question and nothing at all take one another's place; what is under them makes room.
+  useMakesRoom(box, asking ? "ask" : back.length ? "undo" : "", ":scope > :is(.rdid-undo, .rc-ask)");
   if (!did || (!did.changed.length && !did.read.length)) return null;
-  const back = canUndo(did);
   const deleting = undoDeleting(did);
   const stays = undoStays(did);
   const some = !!run.undone?.steps.length || run.steps.some((s) => s.takenBack);

@@ -21,7 +21,7 @@ function setup(rows: RecordRow[] = [], did?: Did) {
     subscribe: (cb) => { subs.add(cb); return () => subs.delete(cb); },
   };
   const state = { using: "mine" as TeamState["using"], offline: false }, say = vi.fn();
-  const team = { state: () => state, store: () => store, say, checked: Promise.resolve(), people: () => [], now: async (_t: string, id: string, value: unknown) => { calls.push({ op: value ? "now" : "now-del", id, value }); if (refuse) throw new Error(refuse); }, me: () => ({ id: "usr_sam", name: "Sam" }) } as unknown as TeamRecords;
+  const team = { state: () => state, store: () => store, say, checked: Promise.resolve(), people: () => [], sent: () => !state.offline, now: async (_t: string, id: string, value: unknown) => { calls.push({ op: value ? "now" : "now-del", id, value }); if (refuse) throw new Error(refuse); }, me: () => ({ id: "usr_sam", name: "Sam" }) } as unknown as TeamRecords;
   return { page: pageStore(own, team, ["leads"], did), kept, before, shared, calls, say, own: () => ownTell, change: () => subs.forEach((cb) => { cb(); }), use: (u: TeamState["using"], offline = false) => { state.using = u; state.offline = offline; }, refuse: (m: string) => { refuse = m; } };
 }
 
@@ -141,6 +141,9 @@ describe("the page's store", () => {
     vi.stubGlobal("navigator", { userActivation: { isActive: false, hasBeenActive: true } });
     s.page.put("leads", lead("d", "By a timer")); await tick();
     vi.unstubAllGlobals();
+    expect(said).toHaveLength(3);
+    // It waits on this device: nobody has it yet, and the Portal may still refuse it.
+    s.use("team", true); s.page.put("leads", lead("e", "Offline")); s.page.drop("leads", "d"); await tick();
     expect(said).toHaveLength(3);
   });
 });
