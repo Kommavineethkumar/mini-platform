@@ -284,6 +284,8 @@ export async function openTeamApps(collab: Collab): Promise<TeamApps | null> {
       });
     },
     async takeBack(key) {
+      // The page has a room of its own, open only while this runs: what waits on this device would never leave it.
+      if (room.status !== "live") throw new Error("You're offline. Stop showing the app once you're connected.");
       await run(async () => {
         const page = await openPage(key);
         try {
@@ -366,7 +368,7 @@ function loaded(room: Pick<CollabRoom<Piece, never>, "status" | "subscribe">): P
 
 /** Why the team did not get it, for the screen. */
 const said = (e: unknown): Error => {
-  const code = String((e as { code?: unknown } | null)?.code ?? "");
+  const code = String((e as { collabCode?: unknown } | null)?.collabCode ?? "");
   if (code === "collab_forbidden") return new Error("You can try this team's apps, but not add to them. Ask someone who manages it.");
   if (code === "collab_too_large") return new Error("This team is showing as many apps as fit. Stop showing one you're done with, then try again.");
   return new Error("Your team didn't get this. Check your connection and try again.");
