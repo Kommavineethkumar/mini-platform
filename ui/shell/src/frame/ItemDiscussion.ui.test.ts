@@ -589,6 +589,35 @@ describe("what was decided", () => {
     expect(entry()).toMatchObject({ decided: [{ id: "mcnv_11", by: "u_priya", at: 1000 }] });
   });
 
+  it("is replaced by a later comment, says what it was before, and Undo gives it its place back", async () => {
+    const c = talk("launch", ["Ship on Friday", "Friday is a holiday. Ship on Monday."]);
+    note("launch", { conversation: c.id, decided: [decision("mcnv_11", 1, "Ship on Friday")] });
+    await show(); await open();
+    await choose(1, "Replace the decision");
+    expect(entry()).toMatchObject({ decided: [{ id: "mcnv_12", by: "u_me", was: { id: "mcnv_11", text: "Ship on Friday", by: "u_priya" } }] });
+    expect(lines()).toEqual([`Decided: Friday is a holiday. Ship on Monday. You, ${today()}Before: Ship on Friday (Priya, ${today()})`]);
+    expect([messages()[0].textContent?.includes("Replaced by a newer decision"), messages()[1].textContent?.includes("Decided")]).toEqual([true, true]);
+    expect(toasts.value.at(-1)).toMatchObject({ text: "Decision replaced.", action: "Undo", undo: true });
+    await act(async () => { toasts.value.at(-1)?.onAction?.(); }); await flush(10);
+    expect((must(entry()) as { decided?: object[] }).decided).toEqual([expect.objectContaining({ id: "mcnv_11", by: "u_priya" })]);
+    expect(lines()).toEqual([`Decided: Ship on Friday Priya, ${today()}`]);
+  });
+
+  it("asks which one, when there are several, and offers none to replace where nothing is decided", async () => {
+    const c = talk("launch", ["Friday", "Blue", "Green"]);
+    await show(); await open();
+    await click(must(messages()[2].querySelector<HTMLButtonElement>(".idisc-more")));
+    expect([...document.querySelectorAll('[role="menuitem"]')].some((x) => x.textContent?.includes("Replace"))).toBe(false);
+    await press(must(document.activeElement), "Escape");
+    await act(async () => { emit("portal.collab.ops", { target: { kind: "collab", id: "core/items" }, data: note("launch", { conversation: c.id, count: 3, lastSeq: 3, decided: [decision("mcnv_11", 1, "Friday", 1000), decision("mcnv_12", 2, "Blue", 2000)] }) }); }); await flush();
+    await choose(2, "Replace a decision…");
+    const which = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
+    expect(which().map((x) => x.querySelector(".t")?.textContent)).toEqual([expect.stringMatching(/^Blue/), expect.stringMatching(/^Friday/)]);
+    expect(document.activeElement).toBe(which()[0]);
+    await click(which()[1]); await flush(10);
+    expect(entry()).toMatchObject({ decided: [{ id: "mcnv_13", was: { id: "mcnv_11" } }, { id: "mcnv_12" }] });
+  });
+
   it("goes on top of a teammate's change that came first, and a full list takes no more", async () => {
     const c = talk("launch", ["1", "2", "3", "4", "5", "6"]);
     await show(); await open();
@@ -598,7 +627,7 @@ describe("what was decided", () => {
     for (const n of [2, 3, 4]) await choose(n, "Mark as decided");
     await choose(5, "Mark as decided");
     expect((must(entry()) as { decided?: unknown[] }).decided).toHaveLength(5);
-    expect(toasts.value.at(-1)?.text).toBe("Not changed. This item has 5 decisions already. Take one off first.");
+    expect(toasts.value.at(-1)?.text).toBe("Not changed. This item has 5 decisions already. Replace one, or take one off first.");
     // Two in view, the rest a press away.
     expect(lines()).toHaveLength(2);
     await click(button("Show all 5 decisions", sheet()));
