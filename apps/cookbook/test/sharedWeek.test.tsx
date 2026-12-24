@@ -263,7 +263,7 @@ describe("when the week cannot be changed or reached", () => {
   it("says so when it is offline, cannot be reached, or a change is refused", async () => {
     await dinner("a1", "Dal");
     await open();
-    team.state.refuse = Object.assign(new Error("conflict on d:a1"), { code: "collab_conflict" });
+    team.state.refuse = Object.assign(new Error("conflict on d:a1"), { code: "x", collabCode: "collab_conflict" });
     await press("I’ll cook Dal");
     expect(text()).toContain("Someone else just changed this. Look at it again, then try once more.");
     await act(async () => { team.setStatus("offline"); }); await settle();
