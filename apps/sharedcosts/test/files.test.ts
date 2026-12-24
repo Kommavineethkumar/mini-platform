@@ -157,6 +157,26 @@ describe("its own file", () => {
     expect(await dinner()).toMatchObject({ split: "amounts", amount: 1100 });
     expect((await dinner())?.items).toBeUndefined();
   });
+  it("keeps that a cost comes every month, once, whichever months are in the file", async () => {
+    await run("sharedcosts.group.add.v1", { name: "Flat", people: ["Ben"], currency: "INR" });
+    const rent = await run("sharedcosts.cost.add.v1", { group: "Flat", what: "Rent", amount: 900, date: "2026-10-31", monthly: true });
+    await run("sharedcosts.cost.again.v1", { id: rent.entry.id });
+    const f = await run("sharedcosts.export.v1", {}), next = async () => (await full()).entries.map((e) => [e.what, e.date, !!e.monthly]);
+    expect(await next()).toEqual([["Rent", "2026-11-30", true], ["Rent", "2026-10-31", true]]);
+    restore(); start();
+    await bring(f.csv);
+    expect(await next()).toEqual([["Rent", "2026-11-30", true], ["Rent", "2026-10-31", false]]);
+    await run("sharedcosts.cost.again.v1", { id: (await full()).entries[0]?.id ?? "" });
+    expect((await next())[0]).toEqual(["Rent", "2026-12-31", true]);
+  });
+  it("knows the longest names again", async () => {
+    const long = "Anastasia Maria Konstantinopoulou-Smiths";
+    expect(long).toHaveLength(40);
+    await run("sharedcosts.group.add.v1", { name: "Flat", people: [long], currency: "INR" });
+    await run("sharedcosts.cost.add.v1", { group: "Flat", what: "Rent", amount: 900, split: "parts", shares: [{ person: "Me", value: 2 }, { person: long, value: 1 }] });
+    const f = await run("sharedcosts.export.v1", {});
+    expect(await look(f.csv)).toMatchObject({ adds: 0, people: ["Me", long], notes: ["1 is already here, so it is not added again."] });
+  });
   it("reads files saved before the last column was there, with the same balances", async () => {
     await flat();
     const f = await run("sharedcosts.export.v1", {}), sums = await balances();

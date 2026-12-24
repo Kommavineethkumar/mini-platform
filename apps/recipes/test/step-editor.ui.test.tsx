@@ -106,12 +106,12 @@ describe("filling in a step", () => {
     const standup = BUILTIN.find((r) => r.id === "daily-standup") as Recipe;
     await open(standup);
     expect(field<HTMLSelectElement>(1, "Which day").selectedOptions[0]?.textContent).toBe("Use “Activity from”");
-    const note = field(2, "Text (required)");
-    expect(note.value).toBe("Standup [Today’s date]\n\nDone ([Activity from]):\n[Result of step 1: Collect activity]\n\nToday:\n[Today I'll focus on]");
+    const note = field(3, "Text (required)");
+    expect(note.value).toBe("Standup, [Today’s date in words]\n\n[Result of step 2: Put it together]");
     note.focus();
-    await type(note, note.value.replace("Today:", "Next:"));
+    await type(note, note.value.replace("Standup,", "Morning,"));
     await press("Save");
-    expect(saved()?.steps[1]?.input).toEqual({ text: String(standup.steps[1]?.input?.text).replace("Today:", "Next:") });
+    expect(saved()?.steps[2]?.input).toEqual({ text: String(standup.steps[2]?.input?.text).replace("Standup,", "Morning,") });
   });
 
   it("takes every kind of value, shows it in the text, and reads a change made there", async () => {

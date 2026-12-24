@@ -33,7 +33,9 @@ describe("notes.backup.v1", () => {
     const got = await worker["notes.backup.v1"](undefined, ctx);
     expect(got).toMatchObject({ count: 4, text: "4 notes as Markdown files." });
     expect(got).not.toHaveProperty("cursor");
-    expect(got.files[0]).toEqual({ name: `Plan ab ${a.slice(2)}.md`, content: (await worker["notes.export.v1"]({ id: a }, ctx)).text });
+    expect(got.files[0]).toEqual({ name: "Plan ab.md", content: (await worker["notes.export.v1"]({ id: a }, ctx)).text });
+    // Named as the person named them: a number, never an id, tells two of one name apart.
+    expect(got.files.map((f) => f.name.toLowerCase()).filter((n) => n.startsWith("plan ab"))).toEqual(["plan ab.md", "plan ab 2.md", "plan ab 3.md"]);
     expect(new Set(got.files.map((f) => f.name.toLowerCase())).size).toBe(4);
     for (const f of got.files) expect(f.name).toMatch(/^[^\\/:*?"<>|]+\.md$/);
     expect(readMarkdownFile({ name: got.files[0]?.name, text: got.files[0]?.content })).toMatchObject({ ok: true, text: "# Plan: a/b?\n\nOne #work" });
@@ -46,7 +48,7 @@ describe("notes.backup.v1", () => {
     for (let i = 0; i < 70; i++) ids.push(await make(`Note ${i}`, ctx));
     const { files, calls } = await every(ctx, { limit: 30 });
     expect(calls).toBe(3);
-    expect(files.map((f) => f.name.split(" ").pop()?.replace(".md", ""))).toEqual([...ids].sort().map((id) => id.slice(2)));
+    expect(files.map((f) => f.name).sort()).toEqual(ids.map((_, i) => `Note ${i}.md`).sort());
     const first = await worker["notes.backup.v1"]({ limit: 30 }, ctx);
     expect(first.text).toBe("30 notes as Markdown files. There are more: ask again with the cursor.");
     await worker["notes.update.v1"]({ id: ids[0] ?? "", text: "Note 0 changed" }, ctx);
@@ -71,7 +73,7 @@ describe("notes.backup.v1", () => {
     await make("Older", ctx);
     vi.setSystemTime(5_000_000);
     await worker["notes.update.v1"]({ id: old, text: "Old, changed" }, ctx);
-    expect((await worker["notes.backup.v1"]({ sinceMs: 4_000_000 }, ctx)).files.map((f) => f.name)).toEqual([`Old, changed ${old.slice(2)}.md`]);
+    expect((await worker["notes.backup.v1"]({ sinceMs: 4_000_000 }, ctx)).files.map((f) => f.name)).toEqual(["Old, changed.md"]);
     expect(await worker["notes.backup.v1"]({ sinceMs: 6_000_000 }, ctx)).toEqual({ files: [], count: 0, text: "No notes changed since then." });
     expect((await worker["notes.backup.v1"]({}, fakeCtx().ctx)).text).toBe("There are no notes to back up.");
   });

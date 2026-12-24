@@ -202,6 +202,24 @@ describe("one table, several people", () => {
     expect([row("rice").c0, host.toasts.at(-1)?.text]).toEqual(["Wild rice", "It was changed again since, so it was left as it is."]);
   });
 
+  it("takes back what was done last, also when Undo is pressed before the Portal has answered", async () => {
+    lunch(); await mount(); await open();
+    await act(async () => { grid().focus(); });
+    await key("Enter"); await words("Red rice"); await key("Enter", field());
+    const first = rows()[0];
+    let answer = () => { /* set below */ };
+    team.state.answer = new Promise<void>((done) => { answer = done; });
+    await press("Add a row");
+    expect(rows()).toHaveLength(4);
+    await key("z", grid(), { ctrlKey: true });
+    // Not the cell from before: the row is still on its way, and it is what goes.
+    expect([rows()[0], rows().length]).toEqual([first, 4]);
+    await act(async () => { team.state.answer = undefined; answer(); }); await wait();
+    expect([rows()[0], rows().length]).toEqual([first, 3]);
+    await key("z", grid(), { ctrlKey: true });
+    expect(rows()).toEqual(["Dal Asha", "Rice ", "Cake Vic"]);
+  });
+
   it("keeps rows that anybody removed, and brings them back for everyone", async () => {
     lunch(); await mount(); await open();
     await act(async () => { document.querySelector(".tb-row .tb-cell")?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); }); await wait();
@@ -259,6 +277,18 @@ describe("one table, several people", () => {
     await press("Save a copy…"); await press("Save table");
     expect(host.text("Lunch.csv")).toBe("Dish,Who\r\nDal,Asha\r\nRice,\r\nCake,Vic\r\n");
     expect([host.title, host.onShow]).toEqual(["Lunch.csv", null]);
+  });
+
+  it("gets another name for everyone from whoever may change it, and never comes back by it", async () => {
+    lunch(); await mount(); await open();
+    const field = () => document.querySelector("[role=dialog] input") as HTMLInputElement;
+    await press("More"); await press("Rename…");
+    expect([dialog().includes("Everyone in Flat 4 sees the new name."), field().value]).toEqual([true, "Lunch"]);
+    await words("  ", field()); await press("Rename");
+    expect(dialog()).toContain("Give the table a name.");
+    await words(" Lunch  on Friday ", field()); await press("Rename"); await wait(40);
+    expect(team.all("tables").map((e) => e.value)).toEqual([{ ...LUNCH, name: "Lunch on Friday" }]);
+    expect([dialog(), host.onShow, host.did.at(-1), rows().length]).toEqual(["", { key: "lunch", title: "Lunch on Friday" }, { words: "renamed it", key: "lunch", title: "Lunch on Friday" }, 3]);
   });
 
   it("goes back to the team's table when the copy is not wanted", async () => {
