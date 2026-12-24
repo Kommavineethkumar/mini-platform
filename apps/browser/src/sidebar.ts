@@ -6,7 +6,7 @@
 // by a remote shell paired through the relay, so closed tabs' titles and addresses go out only once the person turned it on.
 import { computed, effect } from "@preact/signals";
 import { MiniApiError } from "@mini/sdk";
-import { buildEntries, closedEntries, COMPARE_ACTION, CommandError, groupNameLine, MAX_ENTRIES, PIN_GROUP_NOTICE, REOPEN_ACTION, diffEntries, KIN_KEPT_ACTION, KIN_REOPEN_ACTION, planCommand, type Effect, type ReopenGroupOffer, type SentEntry, type SidebarEntry } from "./core/sidebar";
+import { buildEntries, CLOSE_GROUP_ACTION, closedEntries, COMPARE_ACTION, CommandError, groupNameLine, MAX_ENTRIES, PIN_GROUP_NOTICE, REOPEN_ACTION, diffEntries, KIN_KEPT_ACTION, KIN_REOPEN_ACTION, planCommand, type Effect, type ReopenGroupOffer, type SentEntry, type SidebarEntry } from "./core/sidebar";
 import { KV } from "./core/types";
 import { defaultFolderName, planTabBookmarks, undoTabBookmarks, type TabBookmarkPlan } from "./core/bookmarks";
 import { shareableTabs } from "./core/tabLinks";
@@ -14,6 +14,7 @@ import { canPlace, OWNER_TTL, type Owners } from "./core/ownership";
 import { tidyList } from "./core/tidy";
 import { snoozeLabel } from "./core/snooze";
 import { pageTitle } from "./core/url";
+import { sendToBoard, tabGroupBoard } from "./boardSend";
 import { markdownLink } from "./core/tabsMarkdown";
 import { capturePageActionSource, isCurrentPageActionSource } from "./integrations";
 import { mediaPaused } from "./pageAudio";
@@ -30,7 +31,7 @@ import { closableGroups, closedList, closeGroupTabs, closeTab, copyAndToast, dup
 import { CLOSED_CAP, closedGroups, closedToday, isClosedId } from "./core/closed";
 import { closedTabsOn } from "./closedTabsLab";
 import { compareOn, openCompare } from "./compareOpen";
-import { saveTabForLater } from "./readLater";
+import { saveGroupForLater, saveTabForLater } from "./readLater";
 import { isOfferAction, type OfferAnswer } from "./core/cardOffer";
 import { EDIT_CARD_ACTION, SITE_CARD_ACTION, type CardAnswer } from "./core/siteCards";
 import { noteCardInSight } from "./cardInSight";
@@ -490,7 +491,18 @@ async function perform(e: Effect): Promise<{ undo?: string } | undefined> {
       break;
     }
     case "bookmarkTabs": await bookmarkOpenTabs(e.groupId); break;
+    case "boardGroup": await sendToBoard(tabGroupBoard(tabs.peek(), e.groupId)); break;
     case "readLater": await saveTabForLater(e.id); break;
+    case "readGroupLater": {
+      const { groupId } = e;
+      await saveGroupForLater(groupId, () => {
+        // As "Close group" in the menu, from a tab the group still has: what is pinned stays, and "Bring back" undoes it.
+        const member = tabs.peek().tabs.find((t) => t.group === groupId && !t.private && !t.agent);
+        if (!member) { mini.ui.toast("Nothing to close in this group."); return; }
+        void handleSidebarCommand("sidebar.action", { id: member.id, action: CLOSE_GROUP_ACTION }).catch((err) => mini.ui.toastError((err as Error).message));
+      });
+      break;
+    }
     case "sleep": await sleepNow(e.id); break;
     case "takeover": await takeOver(e.id); break;
     case "pause": await pauseAgent(e.id); break;

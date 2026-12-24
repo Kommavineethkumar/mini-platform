@@ -19,6 +19,23 @@ const PRIVATE_KEY = "chatReadsPrivate";
 export const chatReadsPrivate = (settings: unknown): boolean =>
   typeof settings === "object" && settings !== null && (settings as Record<string, unknown>)[PRIVATE_KEY] === true;
 
+/**
+ * The same for recipes and routines, and for the Agent when it works with nobody there: a yes to Chat is not a yes to them,
+ * as they run by themselves and may write what they read somewhere else. Off by default.
+ */
+const RECIPES_KEY = "recipesReadPrivate";
+export const recipesReadPrivate = (settings: unknown): boolean =>
+  typeof settings === "object" && settings !== null && (settings as Record<string, unknown>)[RECIPES_KEY] === true;
+
+const RECIPES_APP = "dev.mini.recipes";
+interface Asking { actor?: { kind?: string; appId?: string } | undefined; task?: unknown; settings?: unknown }
+/** Is a recipe or a routine asking: Recipes itself, or a run of the Agent that nobody is in (`unattended`, which the Agent fills in)? */
+export const byRecipes = (ctx: Asking, input?: unknown): boolean =>
+  (ctx.actor?.kind === "app" && ctx.actor.appId === RECIPES_APP) || (typeof input === "object" && input !== null && (input as { unattended?: unknown }).unattended === true);
+/** Whether this caller is told what an event only the person can see is about: the person always, anybody else by the setting that is theirs. */
+export const mayReadPrivate = (ctx: Asking, input?: unknown): boolean =>
+  (ctx.actor?.kind === "user" && !ctx.task && !byRecipes(ctx, input)) || (byRecipes(ctx, input) ? recipesReadPrivate(ctx.settings) : chatReadsPrivate(ctx.settings));
+
 const DEFAULT_DAYS = 7;
 const MAX_DAYS = 31;
 const DEFAULT_LIMIT = 40;
@@ -69,6 +86,8 @@ export interface EventList {
   private?: true;
   /** Only events the person asked about hosts or is asked to. */
   own?: true;
+  /** Told to Recipes only: whether it is told what events only the person can see are about, so that it can ask when a routine is set up. */
+  onlyMe?: "shown" | "hidden";
   untrusted?: { source: string; notice: string };
   problem?: string;
 }

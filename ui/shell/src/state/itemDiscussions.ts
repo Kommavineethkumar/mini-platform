@@ -11,9 +11,9 @@ import { discussionEntryId, discussionTitle, parseDiscussionTitle } from "@mini/
 import { SHARED_PARAM, type SharedInfo } from "@mini/types/sharedItem";
 import { api } from "../api/client";
 import { scopeFor } from "./collabScope";
-import { parseCoreDoc, readCoreRoom, writeCoreRoom } from "./coreRooms";
+import { parseCoreDoc, readCoreRoom, roomClosed, writeCoreRoom } from "./coreRooms";
 import {
-  DECISIONS_MAX, applyChange, decisionsFull, entryValue, infoFor, keepInfos, markSeq, marksKey, missedOps, parseEntry, parseMarks, patchIndex,
+  DECISIONS_MAX, applyChange, decisionsFull, entryValue, infoFor, keepInfos, markSeq, marksKey, missedOps, parseEntry, parseMarks, patchIndex, afterRead,
   type DiscussedItem, type DiscussionChange, type DiscussionEntry, type Marks,
 } from "./itemDiscussionsLogic";
 import type { InboxItem, NoteWords } from "./inboxLogic";
@@ -98,15 +98,15 @@ export function loadIndex(scope: CollabScope): Promise<void> {
   if (first) putIndex(scope, { status: "loading" });
   const read = (async () => {
     try {
-      const doc = await readCoreRoom(scope, "items", first ? 0 : have.head);
+      const since = first ? 0 : have.head, doc = await readCoreRoom(scope, "items", since);
       const cur = indexes.peek().get(scope.key);
       if (!doc || !cur) return;
-      putIndex(scope, { status: "ready", head: Math.max(cur.head, doc.head), entries: patchIndex(cur.entries, doc) });
+      putIndex(scope, { status: "ready", ...afterRead(cur, since, doc, parseEntry) });
       if (first && doc.entries.length) void learnMarks(scope);
-    } catch {
-      // Offline, or a Portal without the room: what is known stays, and the next resync reads again.
-      const cur = indexes.peek().get(scope.key);
-      if (cur && first) putIndex(scope, { status: "failed" });
+    } catch (e) {
+      // Offline: what is known stays, and the next resync reads again. No longer this person's to see, or a Portal without the room: nothing.
+      const cur = indexes.peek().get(scope.key), closed = roomClosed(e);
+      if (cur && (first || closed)) putIndex(scope, { status: "failed", ...(closed ? { head: 0, entries: new Map() } : {}) });
     } finally { reads.delete(scope.key); }
   })();
   reads.set(scope.key, read);
@@ -133,7 +133,7 @@ const session = `items-${selfWindowId()}`.replace(/[^A-Za-z0-9_-]/g, "-").slice(
 /** An entry of ours the Portal took. The index's head stays: a change between ours and the last one read has still to arrive. */
 function putWritten(scope: CollabScope, e: DiscussionEntry, seq: number): void {
   const cur = indexes.peek().get(scope.key);
-  if (cur && (cur.entries.get(e.id)?.seq ?? 0) < seq) putIndex(scope, { entries: new Map(cur.entries).set(e.id, { ...e, seq }) });
+  if (cur && seq > cur.head && (cur.entries.get(e.id)?.seq ?? 0) < seq) putIndex(scope, { entries: new Map(cur.entries).set(e.id, { ...e, seq }) });
 }
 /**
  * The item was renamed: its new title in the index, if that still says `from`. One try: whoever changed the entry at the same
