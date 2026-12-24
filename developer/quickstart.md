@@ -11,6 +11,8 @@ pnpm install
 
 `create-app` copies `tools/templates/app` into `apps/hello` and fills in the names. The app id must be reverse-DNS (`[a-z0-9.-]`, 3 to 100 characters); the folder name becomes the action prefix, so `hello` gives you `hello.greet.v1`. It refuses to overwrite an existing folder.
 
+To start from something nearer to a real app, add `--start list`: a list with typed storage, search, edit, delete with undo, an empty state, a widget, launcher commands and tests, to change into yours. This page follows the small one.
+
 You now have a working app:
 
 | File | What it is |
@@ -57,20 +59,20 @@ The build produces `apps/hello/dist/`, which is exactly what a package contains:
 
 ## 3. Try it in the dev host
 
-The dev host is a small stand-in for Mini's host that serves your package inside a fake shell, so you can see the view and click through it without installing anything.
+The dev host is a small stand-in for Mini, so you can see your app and click through it without installing anything.
 
 ```sh
-node tools/pack-apps.mjs --apps hello          # writes packages/.local/dev.acme.hello.minipkg
-node tools/dev-host/server.mjs                 # http://127.0.0.1:7411
+node tools/dev-host/server.mjs --app apps/hello --build "pnpm watch"
 ```
 
-Open `http://127.0.0.1:7411/shell?app=dev.acme.hello&theme=dark&slot=pane`. The query accepts `app`, `view`, `slot`, `theme`, `w`, `h` and `params` (JSON). The dev host implements storage, files, terminals, action calls and events; it does **not** do approvals, the vault, models, `net.fetch`, accounts or portals. It is for the inner loop, and the real host is the product.
+Open `http://127.0.0.1:7411`. Save a file and the page shows it a moment later. The page also has your widgets, your launcher commands, a switch for every permission and what is stored: see [Testing](testing.md#3-the-dev-host). The dev host implements storage, files, terminals, action calls and events; it does **not** do approvals, the vault, models, `net.fetch`, accounts or portals. It is for the inner loop, and the real host is the product.
 
 ## 4. Install it into Mini
 
 Start a host (the desktop app, or headless with `mini serve`), then install the package:
 
 ```sh
+node tools/pack-apps.mjs --apps hello          # writes packages/.local/dev.acme.hello.minipkg
 target/debug/mini serve --port 7410 &          # or just open the Mini desktop app
 target/debug/mini app install packages/.local/dev.acme.hello.minipkg --yes
 ```
