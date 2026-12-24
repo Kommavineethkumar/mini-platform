@@ -19,14 +19,17 @@ One line in the app, drawn by Mini and not by the app, says who can see the reco
   Stopping can keep a copy for oneself: where a
   record is there twice, the newer one stays. An owner or admin can also delete the shared records, then or later from Share.
 - Once shared records are open, the line also says who else has the app open ("Asha has it open too."), and, when teammates
-  changed something since the person was last here, **3 new changes**. That opens a list of up to eight, newest first: "Asha added
-  Acme", "Ben changed Print the flyers", with the time, and under a change what is different now ("Status: Done, Due date: 4 Jan
+  changed something since the person was last here, **3 new changes**. That opens a list, newest first, eight at a time with **Show 12 more**
+  under them: "Asha added Acme", "Asha added Beta, Ben changed it", "Ben and Lee changed Print the flyers", with the time, and under a change what is different now ("Status: Done, Due date: 4 Jan
   2027", two fields at most). A press on one opens that record in the app. **Got it** clears the list.
 - A change that put the person's own name in a field ("Owner: you") stands first, and the line says so before it is opened: **3 new
   changes, 1 with your name**. The name is the one `mini.people()` gives the app, compared as it is written. The field that names
   the record does not count, so a contact called Kim is not work for Kim.
 - When someone removed a record, the list says so ("Ben removed Acme") with **Put it back** beside it. That brings it back for
-  everyone, as it was, and the others read who did. A guest or viewer sees what was removed and has no button.
+  everyone, as it was, and the others read who did, also whoever had removed it. A guest or viewer sees what was removed and has no button.
+
+- The line is drawn again when a teammate comes or goes. The keyboard stays on the button it was on; where that button is gone it
+  goes to the last one, which only closes.
 
 The line is not shown in a personal workspace, or to someone who may neither share nor see anything shared.
 
@@ -67,11 +70,17 @@ ones Team board uses, always in the scope of the workspace, also when the app is
 - What is new comes from the room itself: each entry says who changed it last, and when. The app keeps, on this device, up to
   when the person has seen the records; what is on screen for three seconds counts as seen. The list grows until **Got it**, or
   until they come back after more than half an hour away: then it starts from what they had seen when they left. One's own
-  changes are never in it, and joining does not make every old record new.
+  changes are never in it, and joining does not make every old record new. That is kept under a key of its own
+  (`team/v1/<key>/<scope>/visit`), written when something came and otherwise every ten minutes, never together with what the
+  person chose: the app may be open twice, and one that only looks must not put an older choice back. **Got it** in one window
+  reaches the other.
+- Someone else's record is **added** when it was made since, or when this device never had it (made on a device that was
+  offline, or brought along when its maker shared). One's own that a teammate changed is **changed**. The room keeps only who
+  changed a record last, so everyone who changed it is named only for what came while the app was open.
 - What a changed record was, and what a removed one held, the room does not say. Each device knows how it last had a record: from
   what is open, or, for what happened while the app was closed, from its own copy before the Portal's answer replaces it. That is
   kept beside the rest (`team/v1/<key>/<scope>/was`: the newest 100, 512 KB together) until it is read, and goes when sharing
-  stops. `room.removedBy(id)` says who removed a record. A record is put back only while it is gone, so it never goes over one
+  stops. A record that this person removed is kept there for a week, so they hear when someone puts it back. `room.removedBy(id)` says who removed a record. A record is put back only while it is gone, so it never goes over one
   that someone else brought back first.
 - Who has the app open is the room's presence, sent for one table only. Someone whose app is hidden or closed is gone from it.
 

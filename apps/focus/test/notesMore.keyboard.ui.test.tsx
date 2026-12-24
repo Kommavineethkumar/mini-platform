@@ -9,7 +9,7 @@ it("Show more goes on to the first note it showed, not to Done", async () => {
   const root = document.body.appendChild(document.createElement("div"));
   const got = Array.from({ length: 7 }, (_, i) => ({ id: `n${i}`, who: "Asha", text: `Note ${i}`, at: 1_700_000_000_000 + i }));
   const remove = vi.fn(async () => true), notes = { got, left: [], mayWrite: true, offline: false, full: null, remove };
-  await act(() => render(<NotesForMe notes={notes as never} show place="Team" whenOf={() => "9:00"} onLost={() => {}} />, root));
+  await act(() => render(<NotesForMe notes={notes as never} show place="Team" whenOf={() => "9:00"} onNext={() => {}} onKeep={async () => undefined} onLost={() => {}} />, root));
   const more = [...root.querySelectorAll("button")].find((b) => b.textContent === "Show 2 more");
   if (!more) throw new Error("no Show more");
   await act(async () => { more.focus(); more.click(); });

@@ -35,6 +35,9 @@ export const READ_ALOUD_ITEM = "menu:readAloud";
 /** Get a table from this page (pageTables.ts): the same row in the band's menu and the Browser's own. */
 export const TABLES_ITEM = "menu:tables";
 export const TABLES_LABEL = "Get a table from this page…";
+/** Save files from this page (pageFiles.ts), in both menus as well. */
+export const FILES_ITEM = "menu:files";
+export const FILES_LABEL = "Save files from this page…";
 /** Over the rows that need words selected on the page first: the same in the band's menu and the Browser's own. */
 export const SELECTED_TITLE = "Text you selected";
 /** Labs, Add from a page (offersOpen.ts): the same row in the band's menu, the Browser's own and the page's. */
@@ -125,6 +128,8 @@ export interface ToolbarInput {
   tables?: boolean;
   /** Labs, Add from a page: the tab's page can be read for it (offersOpen.ts `mayUsePage`). */
   offers?: boolean;
+  /** Its files can be listed and saved together (pageFiles.ts `canTakeFiles`). */
+  files?: boolean;
   /** This page's site can be searched from the address field, or already is (siteSearches.ts `siteMenuLabel`): the words of the menu row. */
   siteSearch?: string;
   /** Snooze: offered for a tab the person owns. */
@@ -199,6 +204,7 @@ const MENU_MAKE_GUIDE: ToolbarMenuEntry = { id: "menu:makeGuide", label: "Make a
 const MENU_COLLECT: ToolbarMenuEntry = { id: "menu:collect", label: "Save what’s on this page…", icon: "folder" };
 const MENU_TABLES: ToolbarMenuEntry = { id: TABLES_ITEM, label: TABLES_LABEL, icon: "grid" };
 const MENU_OFFERS: ToolbarMenuEntry = { id: OFFERS_ITEM, label: OFFERS_LABEL, icon: "box" };
+const MENU_FILES: ToolbarMenuEntry = { id: FILES_ITEM, label: FILES_LABEL, icon: "download" };
 const MENU_FIND: ToolbarMenuEntry = { id: "menu:find", label: "Find in page", icon: "search", shortcut: "Mod+F" };
 const MENU_FIND_TABS: ToolbarMenuEntry = { id: "menu:findInTabs", label: "Find in all tabs…", icon: "search", shortcut: "Mod+Alt+F" };
 /** The one row of src/refreshOnSave.ts, here and in the Browser's own More menu. */
@@ -371,6 +377,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   if (i.web && !i.standalone && i.collect) m.push(MENU_COLLECT);
   if (i.web && i.offers) m.push(MENU_OFFERS);
   if (i.web && i.tables) m.push(MENU_TABLES);
+  if (i.web && i.files) m.push(MENU_FILES);
   if (i.web && i.siteSearch) m.push({ id: SITE_SEARCH_ITEM, label: i.siteSearch, icon: "search" });
   if (i.web) {
     for (const entry of MENU_PAGE_ENTRIES) {

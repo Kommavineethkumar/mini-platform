@@ -276,3 +276,8 @@ canvas-plan-time.e2e.mjs
 # back, a new name, last time's frame, Undo, narrow and dark, and nothing with it off. 9 of 9 checks, three runs in a row. Needs
 # packed apps. About 80 seconds.
 canvas-meeting-board.e2e.mjs
+
+# Added 2026-12-24 with an event for everyone from the board ("Time on the board", Labs): two people at two hosts on one real Portal.
+# Alice makes it from a frame, Bob sees when it is, goes to it and back, it moves and goes; three marks on one note, narrow and dark, and
+# nothing with it off. 8 of 8 checks. Needs packed apps. About 45 seconds.
+canvas-team-event.e2e.mjs

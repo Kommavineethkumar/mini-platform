@@ -10,7 +10,7 @@ import type { PresentedActivity } from "@mini/sdk/island";
 import { topbarActivities as ta, type AudienceContext } from "@mini/types";
 import { runEnding } from "./agentAttentionLogic";
 import type { IslandEntry } from "./island";
-import { applyKept, forgetClosed, parseKept, rememberClosed, wasClosed } from "./islandKept";
+import { applyKept, forgetClosed, parseClosed, parseKept, rememberClosed, wasClosed } from "./islandKept";
 
 export const activityState = signal<ActivityState>(emptyActivities());
 /**
@@ -85,6 +85,16 @@ export async function catchUp(read: () => Promise<unknown>, clock: () => number 
     });
     return true;
   } catch { return false; } finally { if (heard === mine) heard = null; }
+}
+
+/**
+ * The person closed an entry in another window of Mini (`raw`: the list that window wrote): it closes here too, when it is the same life
+ * of it. That window has told the app already. An entry kept closed there is not opened by the list getting shorter.
+ */
+export function closedElsewhere(raw: string | null): void {
+  const st = activityState.peek();
+  const next = Object.entries(parseClosed(raw)).reduce((s, [key, at]) => (s.items[key] && known.get(key) === at ? dismissActivity(s, key) : s), st);
+  if (next !== st) activityState.value = next;
 }
 
 /** Who is looking when nothing says otherwise (tests, and a presenter that was not told). */

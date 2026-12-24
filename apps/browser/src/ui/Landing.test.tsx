@@ -183,8 +183,10 @@ describe("Downloads land", () => {
     await act(() => { vi.advanceTimersByTime(SETTLE_MS + 10); });
     expect(btn("Put b.pdf on the shelf")).toBeDefined();
 
+    // The kit moves the keyboard on a moment after the card has gone, once what is inside has had its turn (kit focusPlace.ts).
     await act(() => { remove.click(); });
     expect(remove.isConnected).toBe(false);
+    await act(() => { vi.advanceTimersByTime(1); });
     // The keyboard goes on to the card beside it, which holds like any focus on the strip, until it leaves.
     expect(document.activeElement?.closest("[data-download]")?.textContent).toContain("b.pdf");
     await act(() => { (document.activeElement as HTMLElement).blur(); });

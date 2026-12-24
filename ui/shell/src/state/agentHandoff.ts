@@ -23,8 +23,9 @@ const ONCE: ReadonlySet<string> = new Set(["prefill", "prompt", "text", "page", 
  * open another (the Terminal keeps its own tabs), and nor may a table handed to Tables, which keeps it itself. The changes, the places and the search the Editor was asked to show are the same: a list from yesterday must
  * not open over the person's files again, and a commit message used once must not go in the box again. Links another app had the Browser open together are the same: the Browser keeps its tabs. So is a link to put on a task: whichever app takes it asks which task, once. One found in
  * something saved is dropped: nobody is asking for it now, and a link may name a file or a chat that has no place in a saved layout.
+ * Nor does Builder ask again what should change in an app after the suggestion was sent.
  */
-const ONCE_INTENTS: ReadonlySet<string> = new Set(["open.terminal", "show.changes", "open.places", "find.text", "commit.message", "open.table", "task.link", "open.links"]);
+const ONCE_INTENTS: ReadonlySet<string> = new Set(["open.terminal", "show.changes", "open.places", "find.text", "commit.message", "open.table", "task.link", "open.links", "builder.suggest"]);
 /**
  * Someone's details, or a contacts file, sent to People: its Add box and its import hold them from there. Kept with the pane, an old
  * signature would open the Add box again at every start, and the words would stay in the saved layout.
