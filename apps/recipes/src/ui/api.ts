@@ -14,6 +14,7 @@ import {
   FIRE_ACTION,
   KEY,
   PAUSE_AFTER_FAILURES,
+  type PausedNow,
   type RecipesActions,
   type Recipe,
   type Routine,
@@ -44,7 +45,7 @@ export interface ActionInfo { id: string; appId: string; appName?: string; title
 /** Host view of a schedule (schedule/list). */
 export interface HostSchedule { id: string; nextAt: number | null; lastAt?: number | null; lastStatus?: string | null; lastError?: string | null; runs: number; describe: string; enabled: boolean; consecutiveFailures?: number; pausedReason?: string | null }
 
-export type RoutineRow = Routine & { history: RunRecord[]; host?: HostSchedule };
+export type RoutineRow = Routine & { history: RunRecord[]; host?: HostSchedule; /** It is on, and waits while all routines are paused (../pauseAll.ts). */ held?: { until?: number } };
 
 /** A routine deleted from its row, held for the toast's Undo. */
 export interface DeletedRoutine { routine: Routine; history: RunRecord[] }
@@ -176,6 +177,10 @@ export const api = {
     return routines as RoutineRow[];
   },
 
+  /** Pause every routine at once, or turn them back on (../pauseAll.ts). No routine is changed by either. */
+  pauseAll: (until?: number) => mini.call<{ paused: PausedNow; on: number }>("recipes.routines.pause.v1", until === undefined ? {} : { until }),
+  turnAllOn: () => mini.call<{ on: number }>("recipes.routines.resume.v1", {}),
+
   /**
    * (Re)schedule the routine with the host, then keep it in kv. The host fires recipes.routine.fire.v1. Scheduling goes
    * first, so a schedule the host refuses (or a Mini that cannot run routines) leaves no routine behind; if keeping it
@@ -188,7 +193,7 @@ export const api = {
     savingRoutines.add(id);
     try {
       // Rows carry their history and host entry for display; only the routine itself is stored.
-      const { history: _h, host: _s, ...r } = row as Routine & { history?: unknown; host?: unknown };
+      const { history: _h, host: _s, held: _p, ...r } = row as Routine & { history?: unknown; host?: unknown; held?: unknown };
       if (r.enabled) { delete r.pausedReason; delete r.ranOnce; }
       // A deleted one-time routine put back after its day has nothing to run for: it comes back off, and says so.
       if (r.enabled && onceOver(r, Date.now())) { r.enabled = false; r.pausedReason = onceMissedWords(r, Date.now()); }
@@ -255,7 +260,7 @@ export const api = {
    * list shows only the latest runs). Nothing is kept if the delete fails.
    */
   deleteRoutine: async (row: RoutineRow): Promise<DeletedRoutine> => {
-    const { history: _h, host: _s, ...shown } = row;
+    const { history: _h, host: _s, held: _p, ...shown } = row;
     const [stored, history] = await Promise.all([
       mini.kv.get<Routine>(KEY.routine + row.id),
       mini.kv.get<RunRecord[]>(KEY.history + row.id),

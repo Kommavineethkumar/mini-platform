@@ -30,7 +30,7 @@ import { isCutOff, keepCutOff, keepNotStarted } from "./cutOff";
 import { safeOutput, safeWords } from "./keepSafe";
 import { changeKv } from "./kvChange";
 import { EVENT_KEY, type SentEvent, eventStarts, isFresh, takeEvent, waitingEvent } from "./eventStart";
-import { DOWNLOAD_EVENT, FINISHED, eventCooldown, fillFor, knownEvent, needsEvent, startsItself } from "./events";
+import { DOWNLOAD_EVENT, FILE_EVENT, FINISHED, eventCooldown, fillFor, knownEvent, needsEvent, startsItself } from "./events";
 import {
   BOT_TRIGGER,
   BUILTIN,
@@ -115,7 +115,7 @@ import { hereScreen, recipesScreen, routinesScreen } from "./launcherScreen";
 import { labOn } from "./labs";
 import type { ListedAction } from "./practice";
 import { NOT_HERE, RETRY_WAITS, RUN_LIMIT_MS, failNote, failRule, goesOn, missingNotes, refused, roomFor, worthRetry } from "./stepFail";
-import { SKIP_MAX_DAYS, nextRunOf, skipping } from "./skip";
+import { type Clock, SKIP_MAX_DAYS, nextRunOf, skipping } from "./skip";
 import { todayWords } from "./away";
 import { CHAT_BUSY, RAN_ALREADY, WHEN_NEEDED, tellAsked, tellAtFirst, tells } from "./tellWhen";
 import { isOnce, onceDone, onceMissedWords, onceOver, overProblem } from "./once";
@@ -148,6 +148,7 @@ import { recipePageLinks } from "./pageLinks";
 import { isPageLinksActor } from "@mini/sdk/page-links";
 import { definitionDigest } from "@mini/sdk/runs";
 import { setRest } from "@mini/sdk/openItems";
+import { HELD_NOTE, PAUSE_KEY, addHeld, heldOf, holds, isPaused, onceHeldWords, type PauseAll, pausedAs, pausedWidget, readPause, undoPauseAll, undoTurnOn, untilProblem, waitsToo, withHeld } from "./pauseAll";
 import { withWholeText } from "@mini/sdk/wholeText";
 import { LIST_OUTPUT_MAX, keepListRuns, readListPart } from "./listRuns";
 import type { SidebarEntry } from "@mini/types";
@@ -215,12 +216,12 @@ async function listRoutinesOnly(ctx: WorkerCtx): Promise<Routine[]> {
   return routines;
 }
 
-async function listRoutines(ctx: WorkerCtx, swept = false): Promise<(Routine & { history: RunRecord[] })[]> {
+async function listRoutines(ctx: WorkerCtx, swept = false): Promise<{ rows: (Routine & { history: RunRecord[] })[]; pause: PauseAll | null }> {
   const routines = await listRoutinesOnly(ctx);
-  const history = await kv.many<RunRecord[]>(ctx, [...routines.map((r) => KEY.history + r.id), KEY.waitingRuns]);
+  const history = await kv.many<RunRecord[]>(ctx, [...routines.map((r) => KEY.history + r.id), KEY.waitingRuns, PAUSE_KEY]);
   // The runs nobody answered in a day end here (waitingRuns.ts), and are read once more as they ended.
   if (!swept && dueToEnd(history.get(KEY.waitingRuns), Date.now())) { await sweepWaiting(store(ctx), Date.now()); return listRoutines(ctx, true); }
-  return routines.map((r) => ({ ...r, history: latestRuns(history.get(KEY.history + r.id) ?? [], 10).map(againName) }));
+  return { rows: routines.map((r) => ({ ...r, history: latestRuns(history.get(KEY.history + r.id) ?? [], 10).map(againName) })), pause: readPause(history.get(PAUSE_KEY)) };
 }
 
 // ---------------------------------------------------------------- routines and the host's scheduler
@@ -436,6 +437,8 @@ async function calendarRefresh(ctx: WorkerCtx, routine: Routine): Promise<void> 
   if (!onceOver(routine, now)) { await hostSet(ctx, routine); return; }
   const held = await kv.get<Deferral>(ctx, KEY.deferral + routine.id);
   if (held && now - held.retryAt < 18 * 3_600_000) return;
+  // Its day came while all routines were paused: that is what the person asked for, so it is only said in its row.
+  if (holds(await pauseAll(ctx), now, prevRun(routine.schedule, routine.tzOffsetMinutes, now))) { await keepHeld(ctx, routine); await pauseWithReason(ctx, routine, onceHeldWords(routine, now)); return; }
   const why = onceMissedWords(routine, now);
   await pauseWithReason(ctx, routine, why);
   if (routine.notify === "none") return;
@@ -475,6 +478,37 @@ async function deferFiring(ctx: WorkerCtx, routine: Routine, started: number, sl
   return { id: newId("run"), recipeId: routine.recipeId, routineId: routine.id, at: started, durationMs: Date.now() - started, via: "schedule", status: "skipped", summary: DEFERRED_NOTE, note: DEFERRED_NOTE, steps: [], ...(pending ? { retryAt } : {}) };
 }
 
+// ---------------------------------------------------------------- all routines paused (pauseAll.ts)
+
+const pauseAll = async (ctx: WorkerCtx): Promise<PauseAll | null> => readPause(await kv.get<unknown>(ctx, PAUSE_KEY));
+
+/** One line in its history says that the pause kept it from starting, and nothing else is said. */
+async function keepHeld(ctx: WorkerCtx, r: Pick<Routine, "id" | "recipeId">, o: Partial<RunRecord> = {}): Promise<RunRecord> {
+  const line: RunRecord = { id: newId("run"), recipeId: r.recipeId, routineId: r.id, at: Date.now(), durationMs: 0, via: "schedule", status: "skipped", summary: HELD_NOTE, note: HELD_NOTE, steps: [], ...o };
+  await changeKv<RunRecord[]>(ctx, KEY.history + r.id, (past) => addHeld(past ?? [], line, MAX_HISTORY));
+  return line;
+}
+
+/**
+ * A start the pause keeps back: one on its schedule (`due`: the time it was for), or for something that happened. Undefined when
+ * nothing does. A one-time routine whose day this was has no other: it is off then and says why, so nobody waits for it.
+ */
+async function heldBack(ctx: WorkerCtx, r: Routine, o: { due?: number; /** Not on its schedule: what happened, or an agent's Run now. */ asked?: { event?: string }; reregister?: boolean }): Promise<RunRecord | undefined> {
+  const pause = await pauseAll(ctx), now = Date.now();
+  if (!holds(pause, now, o.due)) return undefined;
+  if (o.asked) return keepHeld(ctx, r, { via: "manual", ...o.asked });
+  await clearDeferral(ctx, r.id);
+  const rec = await keepHeld(ctx, r);
+  if (isOnce(r)) await pauseWithReason(ctx, r, onceHeldWords(r, now));
+  else await afterScheduledFire(ctx, r.id, rec, { reregister: o.reregister !== false, held: true, ...(o.due !== undefined ? { slot: o.due } : {}) });
+  return rec;
+}
+
+/** The change an undo takes back is still the last one, or nothing is changed. */
+function samePause(expected: unknown, p: PauseAll | null) {
+  if (expected !== undefined && (!p || expected !== pausedAs(p))) throw Object.assign(new Error("Pausing the routines changed since, so it was left as it is."), { code: "conflict" });
+}
+
 // ---------------------------------------------------------------- note routines
 
 /**
@@ -493,7 +527,8 @@ async function noteSchedule(ctx: WorkerCtx, noteId: string) {
   if (!routine) return null;
   const host = routine.enabled ? (await hostEntries(ctx)).get(routine.id) : undefined;
   const now = Date.now();
-  const next = nextRunOf({ ...routine, host }, now) ?? nextRuns(routine.schedule, routine.tzOffsetMinutes, runsFrom(routine, now), 1)[0];
+  const seen = withHeld({ ...routine, host }, heldOf(await pauseAll(ctx), now));
+  const next = nextRunOf(seen, now) ?? nextRuns(routine.schedule, routine.tzOffsetMinutes, runsFrom(seen, now), 1)[0];
   return noteScheduleView(routine, next);
 }
 
@@ -576,7 +611,7 @@ async function claimStart(ctx: WorkerCtx, routine: Routine): Promise<boolean> {
 }
 
 const nextDeps = (ctx: WorkerCtx) => ({
-  routines: () => listRoutinesOnly(ctx), recipe: (id: string) => findRecipe(ctx, id), claim: (r: Routine) => claimStart(ctx, r),
+  routines: async () => (isPaused(await pauseAll(ctx), Date.now()) ? [] : listRoutinesOnly(ctx)), recipe: (id: string) => findRecipe(ctx, id), claim: (r: Routine) => claimStart(ctx, r),
   start: (id: string, sent: SentEvent) => startForEvent(ctx, id, sent), keep: (id: string, run: RunRecord) => remember(ctx, KEY.history + id, run), log: ctx.log,
 });
 
@@ -703,6 +738,13 @@ async function fireRoutine(ctx: WorkerCtx, id: string, f: Firing = {}): Promise<
   }
   // An entry the host kept from when it ran at a time: it waits for something now, and nothing happened.
   if (routine.when && !manual) return skip("Nothing happened for it to start from.");
+  // All routines are paused: only the person's own press runs one. What a time gone by belongs to is known from its window or
+  // its calendar; an interval has no time of its own, so it goes by now.
+  if (!f.again && !(manual && !event && firer === "you")) {
+    const due = manual ? undefined : deferredRetry ? (await kv.get<Deferral>(ctx, KEY.deferral + id))?.slot : window ?? prevRun(routine.schedule, routine.tzOffsetMinutes, Date.now() + 1000);
+    const kept = await heldBack(ctx, routine, manual ? { asked: event ? { event: event.context.event } : {} } : { ...(due !== undefined ? { due } : {}), reregister: !deferredRetry });
+    if (kept) return kept;
+  }
   const started = Date.now();
   // One that waits for the person's answer goes first (waitingRuns.ts): this one does not start, and says why. Several in a row
   // keep one line. A wait that is over, or whose recipe has changed since, ends here and this run goes ahead.
@@ -931,14 +973,19 @@ async function tidyCutOff(ctx: WorkerCtx): Promise<void> {
 }
 
 /** The routines with the host's view merged in: a routine the host switched off (repeated failures) shows as paused with why. */
-async function reconciledRoutines(ctx: WorkerCtx): Promise<(Routine & { history: RunRecord[]; host?: HostEntry })[]> {
-  const [listed, host] = await Promise.all([listRoutines(ctx), hostEntries(ctx)]);
+async function reconciledRoutines(ctx: WorkerCtx): Promise<{ routines: (Routine & { history: RunRecord[]; host?: HostEntry; held?: { until?: number } })[]; pause: PauseAll | null }> {
+  const [{ rows: listed, pause }, host] = await Promise.all([listRoutines(ctx), hostEntries(ctx)]);
+  const held = heldOf(pause, Date.now());
   const routines = await namedFirsts(ctx, listed);
   const out: (Routine & { history: RunRecord[]; host?: HostEntry })[] = [];
   for (const r of routines) {
     const h = host.get(r.id);
     let cur = r;
-    if (h && !h.enabled && r.enabled && h.pausedReason) {
+    if (h && !h.enabled && r.enabled && h.pausedReason === FLOOD_REASON && holds(pause, h.lastAt ?? Date.now(), h.lastAt ?? undefined)) {
+      // The host counted the files that came during the pause. None of them started anything, so it goes on waiting for the next.
+      const { history: _h3, ...plain } = r;
+      await hostSet(ctx, plain).catch(() => undefined);
+    } else if (h && !h.enabled && r.enabled && h.pausedReason) {
       cur = { ...r, enabled: false, pausedReason: h.pausedReason };
       // The host stopped it for starting too often: the history says so too, once.
       if (r.when && h.pausedReason === FLOOD_REASON && !r.history[0]?.missed) {
@@ -963,9 +1010,29 @@ async function reconciledRoutines(ctx: WorkerCtx): Promise<(Routine & { history:
         }
       }
     }
-    out.push({ ...cur, ...(entry ? { host: entry } : {}) });
+    out.push(withHeld({ ...cur, ...(entry ? { host: entry } : {}) }, held));
   }
-  return out;
+  return { routines: out, pause };
+}
+
+const pausedNow = (p: PauseAll) => ({ since: p.from, ...(p.until !== undefined ? { until: p.until } : {}) });
+
+async function listedNow(ctx: WorkerCtx) {
+  const { routines, pause } = await reconciledRoutines(ctx);
+  return { routines, ...(isPaused(pause, Date.now()) ? { paused: pausedNow(pause) } : {}) };
+}
+
+/** The clock of the device the Recipes view was last open on, for days said in words. */
+async function deviceClock(ctx: WorkerCtx): Promise<Clock> {
+  const d = await kv.get<{ timeZone?: string; tzOffsetMinutes?: number }>(ctx, KEY.device).catch(() => null);
+  return { ...(validZone(d?.timeZone) ? { zone: d.timeZone } : {}), tz: resolveTz(undefined, d).tz };
+}
+
+const countOn = async (ctx: WorkerCtx): Promise<number> => (await listRoutinesOnly(ctx)).filter((r) => r.enabled).length;
+
+/** What the person paused stays paused until they say otherwise, as with one routine (`recipes.routine.resume.v1`). */
+function mayEndPause(p: PauseAll, by: Creator) {
+  if (by !== "you" && p.by !== by) throw Object.assign(new Error("Only the person can change this pause (Recipes, Routines)."), { code: "forbidden" });
 }
 
 /** This app's id: the host's scheduler and Recipes' own view call its actions as it. */
@@ -1848,7 +1915,8 @@ export default withWholeText(defineWorker<RecipesActions>({
       }
       throw errCode(e) === "not_found" ? Object.assign(new Error("This version of Mini cannot run routines."), { code: "not_found" }) : e;
     }
-    return { schedule: noteScheduleView((await kv.get<Routine>(ctx, KEY.routine + routine.id)) ?? routine, next) };
+    const kept = (await kv.get<Routine>(ctx, KEY.routine + routine.id)) ?? routine, held = heldOf(await pauseAll(ctx), now);
+    return { schedule: noteScheduleView(kept, held ? nextRunOf({ ...withHeld(kept, held), host: { nextAt: next ?? null } }, now) : next) };
   },
 
   /** kept.items v1: the recipes Recipes keeps, as rows for Notes' shelf (noteRuns.ts `keptList`). Read-only. */
@@ -1881,6 +1949,7 @@ export default withWholeText(defineWorker<RecipesActions>({
         if ((routine.when || lab) && routine.pausedReason) await noteMissed(ctx, routine.id, "paused", facts);
         continue;
       }
+      if (await heldBack(ctx, routine, { asked: { event } })) continue;
       const now = Date.now();
       if (routine.when) {
         // A download. Each is a file of its own, and three saved at once are three to look after, so it runs for every one.
@@ -1953,9 +2022,13 @@ export default withWholeText(defineWorker<RecipesActions>({
           return none("It no longer waits for a file.");
         }
         if (!routine.enabled && routine.pausedReason) await noteMissed(ctx, id, "paused", facts);
+        const kept = routine.enabled && (await heldBack(ctx, routine, { asked: { event: FILE_EVENT } }));
+        if (kept) return kept;
         return fireForFiles(ctx, routine, facts);
       } else if (routine.when?.on === "meeting") {
-        return (await waiting.wake(ctx, routine, input.calendarRefresh === true)) ?? none("No event is about to start.");
+        // During a pause it only looks at the coming ones again, so that it knows them when the pause is over.
+        const quiet = isPaused(await pauseAll(ctx), Date.now());
+        return (await waiting.wake(ctx, routine, quiet || input.calendarRefresh === true)) ?? none("No event is about to start.");
       }
     }
     return fireRoutine(ctx, id, { manual: input?.manual === true, deferred: host && input?.deferred === true, ...(window !== undefined ? { window } : {}), by: callerOf(ctx), alone: input?.alone === true });
@@ -1963,12 +2036,39 @@ export default withWholeText(defineWorker<RecipesActions>({
 
   async "recipes.routines.list.v1"(_input, ctx) {
     await tidyCutOff(ctx);
-    return { routines: await reconciledRoutines(ctx) };
+    return listedNow(ctx);
   },
 
   async "recipes.routine.list.v1"(_input, ctx) {
     await tidyCutOff(ctx);
-    return { routines: await reconciledRoutines(ctx) };
+    return listedNow(ctx);
+  },
+
+  /**
+   * Pause every routine at once, until the person turns them back on or until a time (pauseAll.ts). Paused already: only its end
+   * changes. A pause the person made is theirs: an app or an agent can neither change nor end it.
+   */
+  async "recipes.routines.pause.v1"(input, ctx) {
+    const now = Date.now(), was = await pauseAll(ctx), by = callerOf(ctx), problem = untilProblem(input?.until, now);
+    if (problem) throw Object.assign(new Error(problem), { code: "invalid_input" });
+    samePause(input?.expected, was);
+    const on = isPaused(was, now);
+    if (on) mayEndPause(was, by);
+    const next: PauseAll = { from: on ? was.from : now, by: on ? was.by : by, ...(input?.until !== undefined ? { until: input.until } : {}) };
+    await kv.set(ctx, PAUSE_KEY, next);
+    return { paused: pausedNow(next), on: await countOn(ctx), undo: undoPauseAll(next, was, now) };
+  },
+
+  /** End that pause now. Only the ones that were on run again: no routine was changed, so none is switched on here. What came meanwhile is not made up for. */
+  async "recipes.routines.resume.v1"(input, ctx) {
+    const now = Date.now(), was = await pauseAll(ctx);
+    samePause(input?.expected, was);
+    if (!isPaused(was, now)) return { on: await countOn(ctx) };
+    mayEndPause(was, callerOf(ctx));
+    const next: PauseAll = { ...was, ended: now };
+    await kv.set(ctx, PAUSE_KEY, next);
+    await reconciledRoutines(ctx).catch((e: unknown) => ctx.log("routines not looked at after the pause", errText(e)));
+    return { on: await countOn(ctx), undo: undoTurnOn(next) };
   },
 
   /** A routine from a recipe, or a heartbeat that continues a chat, on a schedule. What an agent makes starts in Ask and is marked as the agent's. */
@@ -2042,12 +2142,17 @@ export default withWholeText(defineWorker<RecipesActions>({
     await saveRoutine(ctx, routine);
     try {
       const schedule = await hostSet(ctx, routine);
+      const pause = routine.enabled ? await pauseAll(ctx) : null;
+      const told = [
+        zone.source === "assumed-utc" && !form.timeZone ? "No time zone was given and none is recorded, so the times use UTC. Tell the person, and recreate the routine with tzOffsetMinutes (minutes east of UTC) if that is wrong." : "",
+        isPaused(pause, now) ? waitsToo(pause, await deviceClock(ctx), now) : "",
+      ].filter(Boolean);
       return {
         routine,
         schedule,
         undo: undoCreate(routine),
         timeZone: { offsetMinutes: tz, source: form.timeZone ? (validZone(input.timeZone) ? "given" : "device") : zone.source, ...(form.timeZone ? { zone: form.timeZone } : {}) },
-        ...(zone.source === "assumed-utc" && !form.timeZone ? { note: "No time zone was given and none is recorded, so the times use UTC. Tell the person, and recreate the routine with tzOffsetMinutes (minutes east of UTC) if that is wrong." } : {}),
+        ...(told.length ? { note: told.join(" ") } : {}),
       };
     } catch (e) {
       await kv.del(ctx, KEY.routine + routine.id);
@@ -2210,10 +2315,11 @@ export default withWholeText(defineWorker<RecipesActions>({
   },
 
   async "recipes.widget.next.v1"(input, ctx) {
-    const [routines, recipes] = await Promise.all([reconciledRoutines(ctx), allRecipes(ctx)]);
+    const [{ routines, pause }, recipes] = await Promise.all([reconciledRoutines(ctx), allRecipes(ctx)]);
     const titles = new Map(recipes.map((r) => [r.id, r.title]));
     const now = Date.now(), w = nextRoutinesWidget(routines, (id) => titles.get(id), input, now), ran = todayWords(routines, now);
-    return ran && w.footer ? { ...w, footer: { ...w.footer, text: ran } } : w;
+    const shown = ran && w.footer ? { ...w, footer: { ...w.footer, text: ran } } : w;
+    return isPaused(pause, now) ? pausedWidget(shown, pausedNow(pause), await deviceClock(ctx), now) : shown;
   },
 
   async "recipes.launcher.recipes.v1"(input, ctx) {
@@ -2224,9 +2330,9 @@ export default withWholeText(defineWorker<RecipesActions>({
   },
 
   async "recipes.launcher.routines.v1"(_input, ctx) {
-    const [routines, recipes] = await Promise.all([reconciledRoutines(ctx), allRecipes(ctx)]);
+    const [{ routines, pause }, recipes] = await Promise.all([reconciledRoutines(ctx), allRecipes(ctx)]);
     const titles = new Map(recipes.map((r) => [r.id, r.title]));
-    return routinesScreen(routines, (id) => titles.get(id));
+    return routinesScreen(routines, (id) => titles.get(id), Date.now(), isPaused(pause, Date.now()));
   },
 
   /** `page.links` v1: which recipes and routines name a web page, for the Browser acting for the person and nobody else (pageLinks.ts). */

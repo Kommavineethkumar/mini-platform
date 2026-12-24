@@ -20,6 +20,7 @@ import { BurstLine, EventInputs, type WhenKind } from "./EventWhen";
 import { AskToRead } from "./AskToRead";
 import { OnlyMe } from "./OnlyMe";
 import { EventTrigger } from "./parts";
+import { PausedNote, usePaused } from "./PauseAll";
 import { ScheduleFields, useScheduleFields } from "./scheduleFields";
 import { type On, WhenFields, useWhenFields, whenNote } from "./When";
 import { useLab } from "./useLab";
@@ -94,7 +95,8 @@ export function useRoutineForm({ recipe, routine, presetInputs, start, ready, ke
   };
   const pickKind = (on: On) => { setFill(suggestedFill(eventFor(on, trigger), recipe.inputs, currentValues.current)); setError(null); };
   const formError = sheetProblem(routine, form, tz, Date.now());
-  const preview = useMemo(() => nextRuns(form, tz, runsFrom({ skipUntil: routine?.skipUntil }, Date.now()), 3), [JSON.stringify(form), tz]);
+  const paused = usePaused(); // all of them: this one waits too
+  const preview = useMemo(() => nextRuns(form, tz, runsFrom({ skipUntil: routine?.skipUntil, ...(paused ? { held: paused } : {}) }, Date.now()), 3), [JSON.stringify(form), tz, paused]);
 
   /**
    * The routine as it is chosen now, for `made` (the recipe as it is saved), or what is in the way, in words. Nothing is saved.
@@ -153,7 +155,7 @@ export function useRoutineForm({ recipe, routine, presetInputs, start, ready, ke
 
   return {
     recipe, routine, ready, recipes, routines, sched, form, tz, canWait, from, wait, own, events, event, onEvent, when, pickWhen, pickKind, trigger, pickEvent, after, pickAfter, cooldown, setCooldown,
-    catchUp, setCatchUp, respectFocus, setRespectFocus, notify, setNotify, setting, fill, setFill, givesOfNow, values, setValues, currentValues, composing, error, setError, formError, preview, routineFor, keptNow,
+    catchUp, setCatchUp, respectFocus, setRespectFocus, notify, setNotify, setting, fill, setFill, givesOfNow, values, setValues, currentValues, composing, error, setError, formError, preview, paused, routineFor, keptNow,
   };
 }
 export type RoutineForm = ReturnType<typeof useRoutineForm>;
@@ -185,7 +187,8 @@ export function WhenGiven({ f, title }: { f: RoutineForm; title: string }) {
       <AskToRead recipe={recipe} />
       {asks.length > 0 && <div class="rc-sub">Run by itself, it leaves out {asks.join(" and ")}, because {asks.length === 1 ? "that asks" : "those ask"} you first.</div>}
       {recipe.steps.some(isQuestion) && <div class="rc-sub">This recipe asks you a question. A run stops there and waits up to a day for your answer; other runs are skipped until then.</div>}
-      {f.onEvent ? null : f.formError ? <div class="rc-err">{f.formError}</div> : isCalendarKind(f.form.kind) ? null : (
+      <PausedNote />
+      {f.onEvent || (f.paused && !f.preview.length && !f.formError) ? null : f.formError ? <div class="rc-err">{f.formError}</div> : isCalendarKind(f.form.kind) ? null : (
         <div class="rc-sub">{f.preview.length ? `Next runs: ${f.preview.map((p) => formatWhen(p, f.tz, Date.now(), f.form.timeZone)).join(", ")}` : f.routine?.host?.nextAt ? `Next run: ${formatWhen(f.routine.host.nextAt, f.tz, Date.now(), f.form.timeZone)}` : "Mini works out the next run when you save."}</div>
       )}
     </>
