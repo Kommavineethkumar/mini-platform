@@ -5,55 +5,12 @@
 //   node tools/pack-apps.mjs --apps canvas,notes   (after building both)
 //   node tools/e2e/canvas-copies.api.e2e.mjs --binary target/debug/mini
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
-import { check, done, startRealHost } from "./lib.mjs";
+import { box, canvasOnHost } from "./canvas-copies.lib.mjs";
+import { check, done } from "./lib.mjs";
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "../.."), CANVAS = "dev.mini.canvas", NOTES = "dev.mini.notes";
-const at = process.argv.indexOf("--binary"), binary = at > 0 ? process.argv[at + 1] : process.env.MINI_E2E_BINARY;
-if (!binary) throw new Error("canvas-copies.api.e2e.mjs needs the real host: pass --binary <path> or MINI_E2E_BINARY");
-
-/** Canvas's modules in one bundle; `mini` in them is `globalThis.__mini`, which speaks to the host as Canvas. */
-async function load(dir) {
-  const esbuild = createRequire(createRequire(join(root, "package.json")).resolve("vite"))("esbuild");
-  const entry = `export * from "./src/notesLink.ts"; export * from "./src/copyNote.ts"; export { readBoardWords, boardOps, holdsBesides } from "./src/copyBoard.ts"; export * from "./src/inStep.ts"; export { Layout } from "./src/spatial.ts"; export { transact } from "./src/model.ts";`;
-  const built = await esbuild.build({
-    stdin: { contents: entry, resolveDir: join(root, "apps/canvas"), loader: "ts" }, bundle: true, format: "esm", platform: "node", write: false, jsx: "automatic", jsxImportSource: "preact", loader: { ".css": "empty" }, logLevel: "error",
-    plugins: [{ name: "host", setup(b) {
-      b.onResolve({ filter: /^@mini\/sdk$/ }, (a) => (a.pluginData === "real" ? undefined : { path: "sdk", namespace: "host" }));
-      b.onLoad({ filter: /.*/, namespace: "host" }, () => ({ contents: `export * from ${JSON.stringify(join(root, "sdk/js/src/source.ts"))}; export const readWorkScreen = () => null, WORK_SCREEN_KINDS = []; export const mini = new Proxy({}, { get: (_, k) => globalThis.__mini[k] });`, resolveDir: root, loader: "ts" }));
-    } }],
-  });
-  const file = join(dir, "canvas.mjs");
-  writeFileSync(file, built.outputFiles[0].text);
-  return import(pathToFileURL(file).href);
-}
-
-const dir = mkdtempSync(join(tmpdir(), "mini-copies-")), host = await startRealHost(binary);
+const NOTES = "dev.mini.notes";
+const { host, ws, call, pending, close, c } = await canvasOnHost("canvas-copies.api.e2e.mjs", `export * from "./src/notesLink.ts"; export * from "./src/copyNote.ts"; export { readBoardWords, boardOps, holdsBesides } from "./src/copyBoard.ts"; export * from "./src/inStep.ts"; export { Layout } from "./src/spatial.ts"; export { transact } from "./src/model.ts";`);
 try {
-  const http = async (method, path, body, token = host.shellToken) => {
-    const r = await fetch(host.url + path, { method, headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
-    const text = await r.text();
-    return { status: r.status, data: text ? JSON.parse(text) : null };
-  };
-  await host.install(CANVAS);
-  const ws = host.workspaceId, minted = await http("POST", `/api/v1/apps/${CANVAS}/token`, {}), token = minted.data.token;
-  assert.ok(token, JSON.stringify(minted));
-  const pending = [];
-  /** As the SDK's `mini.call`: an answer, or an error with the host's sentence. */
-  const call = async (action, input, as) => {
-    const { data } = await http("POST", "/api/v1/actions/invoke", { action, input }, as ?? token);
-    if (data?.status === "ok") return data.output;
-    if (data?.status === "pending") pending.push(action);
-    throw new Error(data?.error?.message ?? `${action}: ${JSON.stringify(data)}`);
-  };
-  globalThis.__mini = { call: (action, input) => call(action, input), request: async (m, p, b) => (await http(m, p, b, token)).data };
-  const c = await load(dir);
-
-  const box = (kind, x, y, text, parent = "root", n = 0) => ({ kind, parent: { id: parent, pos: `V${n}V` }, x, y, w: kind === "frame" ? 500 : 200, h: kind === "frame" ? 420 : 120, rot: 0, fill: "accent", stroke: "accent", text });
   let doc = new Map(Object.entries({ "f:1": box("frame", 0, 0, "Launch plan"), "a:1": box("sticky", 24, 32, "Book the venue", "f:1", 1), "a:2": box("sticky", 248, 32, "Call the caterer", "f:1", 2), "a:3": box("sticky", 24, 200, "Print the badges", "f:1", 3) }));
   const board = (was) => { const l = new c.Layout(doc); return { l, read: c.readBoardWords({ doc, tree: l.tree, bounds: (id) => l.bounds(id), sourceOf: () => null, frameName: () => "Frame 1" }, "f:1", was) }; };
   let n = 0, base, noteId;
@@ -112,8 +69,5 @@ try {
     assert.deepEqual(await c.lookAtNote(noteId, ws), { is: "gone", trash: false });
   });
   assert.deepEqual(pending, []);
-} finally {
-  await host.close();
-  rmSync(dir, { recursive: true, force: true });
-}
+} finally { await close(); }
 done([]);
