@@ -11,7 +11,7 @@ type Body = Record<string, unknown> & { base?: Task; notes?: string; column?: st
 const h = vi.hoisted(() => ({ request: vi.fn(), toast: vi.fn(), toastError: vi.fn(), on: new Map<string, Set<(v: unknown) => void>>(), kv: new Map<string, unknown>() }));
 vi.mock("@mini/sdk", async (original) => ({ ...(await original<object>()), mini: {
   view: { id: "main" }, context: { account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/prj_1" }, settings: {},
-  kv: { get: async (k: string) => structuredClone(h.kv.get(k)), set: async (k: string, v: unknown) => { h.kv.set(k, structuredClone(v)); }, delete: async () => {} }, call: async () => ({}), ui: { toast: h.toast, toastError: h.toastError, openView() {} },
+  kv: { get: async (k: string) => structuredClone(h.kv.get(k)), set: async (k: string, v: unknown) => { if (k.startsWith("teamboard.offline.")) throw new Error("no room"); h.kv.set(k, structuredClone(v)); }, delete: async () => {} }, call: async () => ({}), ui: { toast: h.toast, toastError: h.toastError, openView() {} },
   on: (type: string, fn: (v: unknown) => void) => { const s = h.on.get(type) ?? new Set(); s.add(fn); h.on.set(type, s); return () => { s.delete(fn); }; },
   onActive: () => () => {}, activeInterval: () => () => {}, portal: { request: h.request }, request: async (_m: string, path: string) => h.request("acct", "GET", path.replace("/api/v1/portal/acct", "")),
 } }));

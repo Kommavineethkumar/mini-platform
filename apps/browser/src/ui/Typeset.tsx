@@ -442,7 +442,7 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
   };
 
   const body = rows(article.blocks).map(({ from, to }) => {
-    const b = article.blocks[from]!;
+    const b = article.blocks[from];
     const prev = article.blocks[from - 1];
     const el = b.t === "li"
       ? (() => { const Tag = b.ordered ? "ol" : "ul"; return <Tag>{article.blocks.slice(from, to + 1).map((x, k) => <Fragment key={k}>{one(x, from + k, false)}</Fragment>)}</Tag>; })()

@@ -109,7 +109,7 @@ export function usePageFind(input: PageFindInput): PageFind {
       if (index < 0) { const i = firstFrom(hits, mine.page); index = i >= 0 ? i : hits.length - 1; }
     }
   }
-  const current = index >= 0 ? hits[index]! : null;
+  const current = index >= 0 ? hits[index] : null;
   // More than one navigation can arrive before the next render.
   const cursor = useRef(index);
   cursor.current = index;
@@ -130,7 +130,7 @@ export function usePageFind(input: PageFindInput): PageFind {
   }, [key, current, mine, chosen]);
 
   const choose = (i: number): FindStep => {
-    const hit = hits[i]!;
+    const hit = hits[i];
     cursor.current = i;
     setChosen({ key, page: hit.page, ordinal: hit.ordinal });
     setGo({ page: hit.page, ordinal: hit.ordinal, seq: ++seq.current });

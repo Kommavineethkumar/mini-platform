@@ -97,7 +97,7 @@ describe("If a model is down", () => {
     expect(backupLine("work::gpt-6", all)).toContain("The chat is then sent to OpenAI.");
     expect(backupLine("gpt-6", all)).toContain("The chat is then sent to OpenAI.");
     expect(backupLine("ollama::qwen4", all)).toContain("It runs on your own computer.");
-    expect(backupLine("ollama::qwen4", backupChoices([{ ...SERVICES[2]!, baseUrl: "https://ollama.example.com" }]))).toContain("The chat is then sent to ollama.example.com.");
+    expect(backupLine("ollama::qwen4", backupChoices([{ ...SERVICES[2], baseUrl: "https://ollama.example.com" }]))).toContain("The chat is then sent to ollama.example.com.");
   });
 });
 

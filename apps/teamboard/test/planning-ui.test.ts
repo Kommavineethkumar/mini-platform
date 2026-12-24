@@ -480,7 +480,7 @@ describe("milestones", () => {
     expect(draftInput("Doing")).toBeNull();
     expect(must(draftInput("Review")).value).toBe("");
     expect(seen()).toHaveLength(requests);
-    expect(sdk.mini.kv.set.mock.calls.filter(([key]) => !key.startsWith("teamboard.read."))).toEqual([]);
+    expect(sdk.mini.kv.set.mock.calls.filter(([key]) => !key.match(/^teamboard\.(read|offline)\./))).toEqual([]);
   });
 
   it("does not click Add task through an unfinished Quick Add title", async () => {

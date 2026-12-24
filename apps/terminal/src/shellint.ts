@@ -28,9 +28,9 @@ export function parseOsc133(data: string): Mark | null {
 export function parseOsc7(data: string, localHost = ""): string | null {
   const m = /^file:\/\/([^/]*)(\/.*)$/.exec(data.trim());
   if (!m) return null;
-  const host = m[1]!.toLowerCase();
+  const host = m[1].toLowerCase();
   if (host && host !== "localhost" && localHost && host !== localHost.toLowerCase()) return null;
-  try { return tidyPath(decodeURIComponent(m[2]!)); } catch { return null; }
+  try { return tidyPath(decodeURIComponent(m[2])); } catch { return null; }
 }
 
 /** One finished command, as the view tracks it for "jump to previous prompt" and failure markers. */
@@ -67,7 +67,7 @@ export class CommandMarks {
   /** The prompt line before (`-1`) or after (`1`) `line`, for jumping between commands. */
   jump(line: number, dir: 1 | -1, current: number | null = this.promptLine): number | null {
     const lines = [...this.commands.map((c) => c.line), ...(current !== null ? [current] : [])].sort((a, b) => a - b);
-    if (dir === -1) { for (let i = lines.length - 1; i >= 0; i--) if (lines[i]! < line) return lines[i]!; return null; }
+    if (dir === -1) { for (let i = lines.length - 1; i >= 0; i--) if (lines[i] < line) return lines[i]; return null; }
     for (const l of lines) if (l > line) return l;
     return null;
   }
@@ -76,7 +76,7 @@ export class CommandMarks {
 /** The prompt line to jump to from `from` (the top of the viewport) in a direction, or null at the end. */
 export function jumpTarget(lines: number[], from: number, dir: 1 | -1): number | null {
   const sorted = [...lines].sort((a, b) => a - b);
-  if (dir === -1) { for (let i = sorted.length - 1; i >= 0; i--) if (sorted[i]! < from) return sorted[i]!; return null; }
+  if (dir === -1) { for (let i = sorted.length - 1; i >= 0; i--) if (sorted[i] < from) return sorted[i]; return null; }
   for (const l of sorted) if (l > from) return l;
   return null;
 }
@@ -98,7 +98,7 @@ export function findFileLinks(text: string, opts: { requireLine?: boolean; windo
   re.lastIndex = 0;
   let m: RegExpExecArray | null;
   while ((m = re.exec(text))) {
-    const path = m[1]!;
+    const path = m[1];
     const before = text.slice(Math.max(0, m.index - 3), m.index);
     if (/:\/\/?$/.test(before) || /^\w+:\/\//.test(text.slice(m.index))) continue; // part of a URL
     const lineS = m[2] ?? m[4];

@@ -1,10 +1,12 @@
-import { expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { CatalogEntry } from "@mini/types";
 import type { InstallReview } from "../../api/client";
-import { installQueue, type QueueResult } from "../onboarding/installQueue";
+import { installQueue, OPENING_MS, type QueueResult } from "../onboarding/installQueue";
 
 const e = (id: string) => ({ packageId: id, name: id }) as CatalogEntry;
-const tick = () => new Promise((r) => setTimeout(r, 0));
+const tick = () => vi.advanceTimersByTimeAsync(0);
+beforeEach(() => { vi.useFakeTimers(); });
+afterEach(() => { vi.useRealTimers(); });
 
 function setup(size = 1) {
   const order: string[] = [];
@@ -25,7 +27,10 @@ it("installs in order, and what a goal needs goes ahead of what still waits, onc
   t.q.add(["a", "b", "c"].map(e));
   t.q.add(["reader", "c"].map(e), true);
   expect(t.order).toEqual(["a"]);
-  await t.end("a"); await t.end("reader"); await t.end("c"); await t.end("b");
+  await t.end("a"); await t.end("reader"); await t.end("c");
+  // The goal opens now: the rest wait until it has.
+  expect(t.order).toEqual(["a", "reader", "c"]);
+  await vi.advanceTimersByTimeAsync(OPENING_MS); await t.end("b");
   expect(t.order).toEqual(["a", "reader", "c", "b"]);
   expect(t.idle).toEqual([{ reviews: [], failed: [] }]);
   t.q.add([e("a")], true);

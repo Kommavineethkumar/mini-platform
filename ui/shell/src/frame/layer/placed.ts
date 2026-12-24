@@ -14,7 +14,7 @@ export function onPlaced(itemId: string, cb: (info?: PlacedInfo) => void): () =>
   let set = listeners.get(itemId);
   if (!set) listeners.set(itemId, (set = new Set()));
   set.add(cb);
-  return () => { set!.delete(cb); if (!set!.size) listeners.delete(itemId); };
+  return () => { set.delete(cb); if (!set.size) listeners.delete(itemId); };
 }
 
 export function notifyPlaced(itemId: string, info?: PlacedInfo) {

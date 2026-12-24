@@ -71,7 +71,7 @@ export const SURPRISES: readonly string[] = [
 /** A surprise idea that is not the one already in the box; `random` is in [0, 1). */
 export function surprise(current: string, random: number = Math.random()): string {
   const pool = SURPRISES.filter((s) => s !== current.trim());
-  return pool[Math.min(pool.length - 1, Math.floor(random * pool.length))]!;
+  return pool[Math.min(pool.length - 1, Math.floor(random * pool.length))];
 }
 
 /** Follow-up asks offered under a finished turn. They only fill the chat box; nothing is sent until the person sends it. */

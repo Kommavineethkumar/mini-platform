@@ -141,7 +141,7 @@ describe("person sheet", () => {
   });
 
   it("lets a person set their own title but not their manager", async () => {
-    const onSaved = await mount(session("cal", "member"), people[2]!);
+    const onSaved = await mount(session("cal", "member"), people[2]);
     expect(root.textContent).toContain("Reports toBea › Amy");
     expect([...root.querySelectorAll("label")].some((l) => l.textContent === "Manager")).toBe(false);
     act(() => { const i = input("Title"); i.value = "Senior designer"; i.dispatchEvent(new Event("input", { bubbles: true })); });
@@ -176,7 +176,7 @@ describe("person sheet", () => {
 
   it.each(["title", "manager"] as const)("retains the edited %s without reverting a teammate's other update", async field => {
     const s = session("amy", "admin");
-    const cal = people[2]!;
+    const cal = people[2];
     const onSaved = vi.fn(async () => {});
     await mount(s, cal, onSaved);
     if (field === "title") {
@@ -236,7 +236,7 @@ describe("person sheet", () => {
   });
 
   it("is read-only for someone else", async () => {
-    await mount(session("dee", "member"), people[1]!);
+    await mount(session("dee", "member"), people[1]);
     expect(root.querySelector("input")).toBeNull();
     expect(button(/^Save/)).toBeUndefined();
     expect(root.textContent).toContain("Lead");

@@ -15,6 +15,7 @@ import { TEAM_PAGES_MAX, TEAM_PAGES_ROOM, cleanWhy, findTeamPage, isNew, markedR
 import { teamGroupRows, type TeamGroup, type TeamGroupPage, type TeamGroupRow } from "./core/teamGroups";
 import { teamOldRows, type TeamOld, type TeamOldRow } from "./core/teamOld";
 import { teamPassageRows, type TeamPassage, type TeamPassages } from "./core/teamPassages";
+import { teamReplyRows, type TeamReplies, type TeamReply } from "./core/teamReplies";
 import { teamSiteRows, type TeamSiteNote, type TeamSiteRow } from "./core/teamSites";
 import { teamTakeRows, type TeamTake, type TeamTakes } from "./core/teamTakes";
 import { teamWantRows, type TeamFind, type TeamWant, type TeamWantRow } from "./core/teamWants";
@@ -37,6 +38,8 @@ export const teamPages = signal<readonly TeamRow[]>([]);
 export const teamGroups = signal<readonly TeamGroupRow[]>([]);
 /** The passages teammates point each other to on the pages of the list, by page (teamPassages.ts), also from that room. */
 export const teamPassages = signal<TeamPassages>({});
+/** The replies to those passages, by passage (teamReplies.ts), also from that room. */
+export const teamReplies = signal<TeamReplies>({});
 /** What people took from the pages of the list, by page (teamTakes.ts), also from that room. */
 export const teamTakes = signal<TeamTakes>({});
 /** What teammates look for, and the pages given for it (teamWants.ts), also from that room. */
@@ -65,7 +68,7 @@ const hidden = signal<ReadonlySet<string>>(new Set());
 /** The page being discussed, in the tab it is in. */
 const discussed = signal<{ key: string; tab: string; url: string } | null>(null);
 
-type Held = TeamEntry | TeamGroup | TeamGroupPage | TeamPassage | TeamPicked | TeamChoice | TeamSiteNote | TeamTake | TeamWant | TeamFind | TeamLink | TeamOld | WalkCall;
+type Held = TeamEntry | TeamGroup | TeamGroupPage | TeamPassage | TeamReply | TeamPicked | TeamChoice | TeamSiteNote | TeamTake | TeamWant | TeamFind | TeamLink | TeamOld | WalkCall;
 type Room = CollabRoom<Held, never>;
 const listEntries = (r: Room) => r.entries().filter((e): e is CollabEntry<TeamEntry> => /^[pr]:/.test(e.id));
 let room: Room | null = null;
@@ -102,6 +105,8 @@ function look() {
   if (JSON.stringify(rows) !== JSON.stringify(was)) teamPages.value = rows;
   if (JSON.stringify(groups) !== JSON.stringify(teamGroups.peek())) teamGroups.value = groups;
   if (JSON.stringify(passages) !== JSON.stringify(teamPassages.peek())) teamPassages.value = passages;
+  const replies = teamReplyRows(room.entries(), passages, me()?.id);
+  if (JSON.stringify(replies) !== JSON.stringify(teamReplies.peek())) teamReplies.value = replies;
   const takes = teamTakeRows(room.entries(), rows, me()?.id);
   if (JSON.stringify(takes) !== JSON.stringify(teamTakes.peek())) teamTakes.value = takes;
   const wants = teamWantRows(room.entries(), me()?.id);
@@ -126,6 +131,7 @@ function leave() {
   teamPages.value = [];
   teamGroups.value = [];
   teamPassages.value = {};
+  teamReplies.value = {};
   teamTakes.value = {};
   teamWants.value = [];
   teamPicks.value = {};
