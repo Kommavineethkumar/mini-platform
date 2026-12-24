@@ -103,12 +103,12 @@ const READS: ReadonlySet<string> = new Set([
   "files.bookmark.list.v1", "files.checkpoint.diff.v1", "files.checkpoint.list.v1", "files.large.v1", "files.list.v1", "files.read.v1", "files.search.v1", "files.tidy.plan.v1", "files.trash.list.v1",
   "focus.presets.list.v1", "focus.session.digest.v1", "focus.widget.active.v1",
   "moldable.page.read.v1", "moldable.pages.list.v1", "moldable.search.v1",
-  "notes.about.v1", "notes.backup.v1", "notes.export.v1", "notes.get.v1", "notes.list.v1", "notes.revisions.list.v1", "notes.search.v1", "notes.todos.dated.v1", "notes.todos.open.v1", "notes.todos.ticked.v1", "notes.trash.list.v1", "notes.unchanged.v1",
+  "notes.about.v1", "notes.backup.v1", "notes.export.v1", "notes.get.v1", "notes.list.v1", "notes.meeting.find.v1", "notes.revisions.list.v1", "notes.search.v1", "notes.todos.dated.v1", "notes.todos.open.v1", "notes.todos.ticked.v1", "notes.trash.list.v1", "notes.unchanged.v1",
   "platform.activity.recent.v1", "platform.git.diff.v1", "platform.git.log.v1", "platform.git.status.v1", "platform.guide.v1", "platform.reminder.list.v1", "platform.store.get.v1", "platform.store.list.v1",
   "recipes.activity.v1", "recipes.kept.list.v1", "recipes.list.v1", "recipes.text.join.v1", "recipes.text.lines.v1", "recipes.text.list.v1",
-  "schedule.events.list.v1",
+  "schedule.event.get.v1", "schedule.events.list.v1",
   "sysmon.check.v1", "sysmon.report.v1", "sysmon.snapshot.v1",
-  "teamboard.report.v1",
+  "teamboard.report.v1", "teamboard.task.get.v1",
   "terminal.sessions.v1",
 ]);
 /**

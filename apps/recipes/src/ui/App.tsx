@@ -356,7 +356,7 @@ export function App() {
       {panel.kind === "pick" && (
         <PickRecipe thing={panel.thing} recipes={d.recipes} installed={d.installed} catalogue={d.catalogue} onClose={close}
           onPick={(r) => setPanel(onThing(r, panel.thing))}
-          onMake={() => { const draft = starterFor(panel.thing); if (draft) setPanel({ kind: "edit", key: newDraftKey(), draft, thing: panel.thing }); }} />
+          onMake={() => setPanel({ kind: "edit", key: newDraftKey(), draft: starterFor(panel.thing), thing: panel.thing })} />
       )}
       {panel.kind === "edit" && (!panel.id || d.recipes) && (
         <Editor key={`${panel.key}${panel.draft ? " kept" : ""}`} recipe={panel.id ? find(panel.id) : undefined} draft={panel.draft} idea={panel.idea} starter={!!panel.thing} actions={d.actions} routines={d.routines ?? []}

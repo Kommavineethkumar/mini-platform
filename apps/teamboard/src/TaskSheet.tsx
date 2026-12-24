@@ -26,6 +26,7 @@ import { onTaskChanges } from "./taskRefresh";
 import { StepsList, StepsStart, useSteps } from "./StepsList";
 import { keepBreaks, onlySteps } from "./steps";
 import { CommentWriters, TaskPeople, useSayWriting } from "./presence";
+import { onThisBoard, openRecipesFor, useRecipesHere } from "./recipeThis";
 import { TaskProposals } from "./TaskProposals";
 import { usePlanTime } from "./PlanTime";
 import { proposalPending } from "./proposalPending";
@@ -294,6 +295,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, linkedWork = nul
   const decisionDraftDirty = useRef(false);
   const setDiscard = (review?: typeof discard) => { currentDiscard.current = review; renderDiscard(review); };
   const [showProposals, setShowProposals] = useState(false);
+  const recipesHere = useRecipesHere();
   const [sheetMenu, setSheetMenu] = useState<{ x: number; y: number } | null>(null);
   const [reviewDraft, setReviewDraft] = useState<Pick<TaskPatch, "title" | "notes">>();
   useEffect(() => { if (!canEdit) setReviewDraft(undefined); }, [canEdit]);
@@ -886,6 +888,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, linkedWork = nul
           }}>Draft proposal with Agent</MenuItem>}
           {compareProposals && <MenuItem icon="layers" disabled={dirty || saving} onClick={() => { closeSheetMenu(); setShowProposals(true); }}>Compare proposals</MenuItem>}
           {canEdit && onDuplicate && <MenuItem icon="plus" disabled={dirty || saving || steps.busy()} onClick={() => { closeSheetMenu(); requestLeave(() => onDuplicate(task)); }}>Duplicate task</MenuItem>}
+          {recipesHere && onThisBoard(task, !!data.board.personal, project) && <MenuItem icon="play" disabled={dirty || saving} onClick={() => { closeSheetMenu(); openRecipesFor(task); }}>Run a recipe on this…</MenuItem>}
           <MenuItem icon="copy" onClick={copyTitle}>Copy title</MenuItem>
         </Popover>
       )}

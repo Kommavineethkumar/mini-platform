@@ -17,6 +17,7 @@ import { RunListEntry, RunListFooter, RunListPanel, useRunList } from "./RunList
 import { bringIntoView, focusFell } from "./focus";
 import { useRecipeFileMore } from "./RecipeFile";
 import { PracticeButton, PracticePanel, usePractice } from "./Practice";
+import { EventField, TaskField } from "./PlanField";
 import { FolderField, NoteField } from "./ThingField";
 
 const MENU_WIDTH = 220;
@@ -32,7 +33,7 @@ export function initialValues(recipe: Recipe, given?: Record<string, string>): R
 }
 
 export function InputsForm({ recipe, values, onChange, onComposition, names }: {
-  recipe: Recipe; /** What a note or folder handed over by another app is called, by its value. */ names?: Readonly<Record<string, string>>; values: Record<string, string>; onChange: (v: Record<string, string>) => void;
+  recipe: Recipe; /** What a thing handed over by another app is called, by its value. */ names?: Readonly<Record<string, string>>; values: Record<string, string>; onChange: (v: Record<string, string>) => void;
   onComposition?: (name: string, composing: boolean) => void;
 }) {
   const draft = useRef(values);
@@ -46,6 +47,10 @@ export function InputsForm({ recipe, values, onChange, onComposition, names }: {
         if (i.type === "choice") return <Select key={i.name} label={label} value={values[i.name] ?? ""} options={[...(i.required ? [] : [{ value: "", label: "—" }]), ...(i.options ?? []).map((o) => ({ value: o, label: o }))]} onChange={set} />;
         if (i.type === "note") return <NoteField key={i.name} label={label} value={values[i.name] ?? ""} required={i.required} onChange={set} names={names} />;
         if (i.type === "folder") return <FolderField key={i.name} label={label} value={values[i.name] ?? ""} required={i.required} onChange={set} />;
+        if (i.type === "task" || i.type === "event") {
+          const Pick = i.type === "task" ? TaskField : EventField;
+          return <Pick key={i.name} label={label} value={values[i.name] ?? ""} required={i.required} onChange={set} names={names} />;
+        }
         if (i.multiline) return (
           <div key={i.name} class="rc-lines" onCompositionStart={onComposition && (() => onComposition(i.name, true))}
             onCompositionEnd={onComposition && ((e) => { if (e.target instanceof HTMLTextAreaElement) set(e.target.value); onComposition(i.name, false); })}>
@@ -328,7 +333,7 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, ac
         <fieldset ref={ask} tabIndex={-1} class="rc-ask">
           <legend class="lbl">{asking.length === 1 ? "This step asks you first" : "These steps ask you first"}</legend>
           <ul>{asking.map((i) => <li key={i}>Step {i + 1}: {recipe.steps[i]?.label ?? recipe.steps[i]?.action}</li>)}</ul>
-          <div class="rc-sub">You confirmed {asking.length === 1 ? "it" : "them"} when you did {asking.length === 1 ? "it" : "them"}, so the recipe asks again each run. Run without {asking.length === 1 ? "it" : "them"} and {asking.length === 1 ? "it is" : "they are"} skipped.</div>
+          <div class="rc-sub">{recipe.builtin ? "Mini asks at every run." : `You confirmed ${asking.length === 1 ? "it" : "them"} when you did ${asking.length === 1 ? "it" : "them"}, so the recipe asks again each run.`} Run without {asking.length === 1 ? "it" : "them"} and {asking.length === 1 ? "it is" : "they are"} skipped.</div>
           <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
             <Button kind="primary" onClick={() => void run(asking, review)}>{asking.length === 1 ? "Run it too" : "Run them too"}</Button>
             <Button onClick={() => void run([], review)}>{asking.length === 1 ? "Run without it" : "Run without them"}</Button>
