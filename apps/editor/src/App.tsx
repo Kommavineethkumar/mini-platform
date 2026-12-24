@@ -2748,7 +2748,7 @@ export function App() {
             showEditor && code.off && <MenuItem icon="code" onClick={() => { setMoreMenu(null); void code.engine?.askAgain(); }}>Turn on code help</MenuItem>,
             git.offered && <MenuItem icon="history" shortcut={formatShortcut("Shift+Alt+G")} onClick={git.show}>Changed files</MenuItem>,
             names.on && <MenuItem icon="code" shortcut={formatShortcut("Mod+T")} onClick={() => names.find()}>Find a name</MenuItem>,
-            names.on && !!renameHost.state().end?.canUndo && <MenuItem icon="undo" onClick={() => { setMoreMenu(null); void renameHost.undo().then(() => { const { end } = renameHost.state(); if (end) mini.ui.toast(end.line); }); }}>Undo the last rename</MenuItem>,
+            names.on && !!renameHost.state().end?.canUndo && <MenuItem icon="rotate-left" onClick={() => { setMoreMenu(null); void renameHost.undo().then(() => { const { end } = renameHost.state(); if (end) mini.ui.toast(end.line); }); }}>Undo the last rename</MenuItem>,
             partsLab && isText && shown !== "preview" && shown !== "diff" && <MenuItem icon="list" shortcut={formatShortcut("Mod+Shift+O")} onClick={() => { openParts(); }}>Go to a part</MenuItem>,
             showEditor && changes.on && changes.count.now() > 0 && <MenuItem shortcut={formatShortcut("Alt+F5")} onClick={() => { setMoreMenu(null); changes.step(1); }}>Next change</MenuItem>,
             showEditor && changes.on && changes.count.now() > 0 && <MenuItem shortcut={formatShortcut("Shift+Alt+F5")} onClick={() => { setMoreMenu(null); changes.step(-1); }}>Previous change</MenuItem>,

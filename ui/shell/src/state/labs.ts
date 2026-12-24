@@ -1577,7 +1577,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "codehelp",
     name: "Code help",
-    sentence: "TypeScript, JavaScript, Rust, Python and Go files show mistakes as you type, in plain words with repairs. Rest on a name to see what it is, and suggestions bring their import along. It asks before it starts a language program you have installed.",
+    sentence: "TypeScript, JavaScript, Rust, Python and Go files show mistakes as you type, in plain words with repairs. Rest on a name to see what it is, press F12 to go to where it is defined, or F2 to rename it in every file. It asks before it starts a language program you have installed.",
     where: "Editor, a code file: the question above the text, then \"Code help\" in the status bar",
     switch: { kind: "app", app: EDITOR_APP, key: "labsCode" },
   },
@@ -1619,7 +1619,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "findnames",
     name: "Go to where a name is defined",
-    get sentence() { return `Press F12, or ${keyClick("Mod")} a name in your code, to go to where it is defined, in this file or another one. Back in the status bar returns you. You can also see everywhere a name is used, give it a new name in the file, and find any function, type or heading of the folder by name.`; },
+    get sentence() { return `Press F12, or ${keyClick("Mod")} a name in your code, to go to where it is defined, in this file or another one. Back in the status bar returns you. You can also see everywhere a name is used, give it a new name, and find any function, type or heading of the folder by name. Code help turns this on too, and makes its answers exact.`; },
     get where() { return `Editor: F12 on a name; Quick open (${formatShortcut("Mod+P")}), then "@" and a name`; },
     switch: { kind: "app", app: EDITOR_APP, key: "labsNames" },
   },

@@ -216,8 +216,9 @@ export function useNames(parts: NamesParts) {
           const { usesBy, within } = await load();
           if (mine !== asked) return;
           shown.set({ ...shown.now(), asking: x.program });
+          let besides: Uses["beside"];
           type All = Awaited<ReturnType<typeof usesBy>>;
-          const show = async (all: NonNullable<All>, page: () => Promise<Uses>): Promise<void> => { const u = await page(); if (mine === asked) shown.set({ ...u, ...(u.left ? { more: () => void show(all, all.more) } : {}) }); };
+          const show = async (all: NonNullable<All>, page: () => Promise<Uses>): Promise<void> => { const u = await page(); if (mine === asked) shown.set({ ...u, ...(besides ? { beside: besides } : {}), ...(u.left ? { more: () => void show(all, all.more) } : {}) }); };
           const all = await within<All>(usesBy(x, posIn(q.view, q.spot.pos), q.name, e.folder.read), undefined, (got) => {
             // It came after all: what is on screen stays until the person asks for the exact list.
             if (!got || mine !== asked) return;
@@ -225,7 +226,14 @@ export function useNames(parts: NamesParts) {
             shown.set({ ...shown.now(), late });
           });
           if (mine !== asked) return;
-          if (all) { await show(all, all.first); return; }
+          if (all) {
+            await show(all, all.first);
+            // A test or a script that no project includes is not read by the program: those that bring the name in are listed after it.
+            const { def } = all, own = () => mine === asked, found = def ? await e.mentions(q.name, q.path, new Set(), own) : null, { linesOf } = await load();
+            const beside = def && found ? await e.broughtIn(found.files.filter((f) => !all.paths.has(f.path)), q.name, def, treeIn, own) : [];
+            if (own() && beside.length) { besides = beside.map((f) => ({ path: f.path, lines: linesOf(f.text, f.changes, q.name.length).lines })); shown.set({ ...shown.now(), beside: besides }); }
+            return;
+          }
           by = silent(x, true);
           shown.set({ ...shown.now(), asking: undefined });
         }
@@ -261,15 +269,17 @@ export function useNames(parts: NamesParts) {
     };
 
     /** The sheet with every place, and then what else in the folder has the old name. */
-    const sheet = (q: { path: string }, e: Engine, first: Omit<NewName, "looking" | "cut">, exact: boolean): void => {
+    const sheet = (q: { path: string }, e: Engine, first: Omit<NewName, "looking" | "cut">, def: Promise<Pick<Place, "path" | "line"> | null> | null): void => {
       const mine = ++asked, [sure] = first.groups, shown = live<NewName>({ ...first, looking: true, cut: false });
       p().clearWay();
       setPanel({ kind: "rename", live: shown });
       void (async () => {
-        const { elsewhere, lineStarts } = await load(), known = new Set([q.path, ...(sure?.files.map((f) => f.path) ?? [])]);
+        const { elsewhere, lineStarts, rowsOf } = await load(), exact = !!def, known = new Set([q.path, ...(sure?.files.map((f) => f.path) ?? [])]);
         const skip = new Set(sure?.files.flatMap((f) => { const starts = lineStarts(f.text); return f.matches.map((m) => `${f.path}:${(starts[m.line - 1] ?? 0) + m.from}`); }));
         const got = await e.mentions(first.name, q.path, skip, () => mine === asked).catch(() => ({ files: [], more: false }));
-        if (mine === asked) shown.set({ ...shown.now(), looking: false, cut: got.more, groups: [...(sure ? [sure] : []), ...elsewhere(got.files, first.name, first.next, known, exact)] });
+        const at = await def, beside = at ? await e.broughtIn(got.files.filter((f) => !known.has(f.path) && f.places.some((s) => !s.said)), first.name, at, treeIn, () => mine === asked, first.next).catch(() => []) : [];
+        const more = beside.flatMap((f) => rowsOf(f.path, f.text, f.changes) ?? []), by = first.by && "program" in first.by ? first.by.program : "";
+        if (mine === asked) shown.set({ ...shown.now(), looking: false, cut: got.more, groups: [...(sure ? [sure] : []), ...elsewhere(got.files, first.name, first.next, known, exact, more, by)] });
       })();
     };
     /** Change the open text at once, as one step to undo. */
@@ -297,7 +307,7 @@ export function useNames(parts: NamesParts) {
             rename: async (next) => {
               const text = doc.toString();
               try {
-                const got = await names.acrossBy(x, at, can.name, next, e.folder.read, treeIn);
+                const got = await names.acrossBy(x, at, can.name, next, e.folder.read, async (path, t) => { const tree = await treeIn(path, t); return tree && names.scopesOf(t, tree); });
                 if (!fits() || view.state.doc !== doc) return null;
                 const [only] = got.files;
                 if (!only) return got.left.length ? "Every place is outside this folder, so nothing can be changed here." : `${x.program} found nothing to change here.`;
@@ -305,7 +315,7 @@ export function useNames(parts: NamesParts) {
                 if (got.files.length === 1 && only.path === q.path && !got.left.length && !names.placesOf(q.path, text, next).length && !names.placesOf(q.path, text, can.name).some((s) => s.said)) {
                   here(view, core, only.matches.map((m) => { const l = doc.line(m.line).from; return { from: l + m.from, to: l + m.to, insert: m.next ?? next }; }), can.name, next);
                   close();
-                } else { card(view, q, null); sheet(q, e, { name: can.name, next, by: { program: x.program }, groups: [{ id: "sure", files: got.files }], left: got.left }, true); }
+                } else { card(view, q, null); sheet(q, e, { name: can.name, next, by: { program: x.program }, groups: [{ id: "sure", files: got.files }], left: got.left }, names.definitionBy(x, at, e.folder.read).then((d) => (d.kind === "at" || d.kind === "here" ? d.place : null), () => null)); }
                 return null;
               } catch (err) { return `${x.program} can’t do this here. ${explain(err)}`; }
             },
@@ -334,15 +344,14 @@ export function useNames(parts: NamesParts) {
         every: plan.certain && !plan.shared ? null : { label: "Look in other files", run: (next) => {
           const file: PlanFile | null = names.rowsOf(q.path, q.spot.text, plan.changes(next));
           card(view, q, null);
-          if (file) sheet(q, e, { name: plan.name, next, by, groups: [{ id: "sure", title: "In this file", files: [file] }], left: [] }, false);
+          if (file) sheet(q, e, { name: plan.name, next, by, groups: [{ id: "sure", title: "In this file", files: [file] }], left: [] }, null);
         } },
       }).dom);
     };
-    /** What each name of a JavaScript or TypeScript file means, for one that may not be open. */
+    /** The syntax tree of a JavaScript or TypeScript file that may not be open. */
     const treeIn = async (path: string, text: string) => {
-      const core = loadedEditorCore(), { scopesOf } = await load(), lang = core ? await loadLang(langOf(near(path))) : null;
-      const tree = core && lang ? core.treeOf(core.EditorState.create({ doc: text, extensions: lang })) : null;
-      return tree ? scopesOf(text, tree) : null;
+      const core = loadedEditorCore(), lang = core ? await loadLang(langOf(near(path))) : null;
+      return core && lang ? core.treeOf(core.EditorState.create({ doc: text, extensions: lang })) : null;
     };
     /** Try the ticked changes out in the program's own copies. Null when it can't say. */
     const tryNew = async (now: NewName, files: readonly PlanFile[], whole: boolean, signal: AbortSignal): Promise<Report | null> => {
@@ -386,6 +395,9 @@ export function useNames(parts: NamesParts) {
     } : null);
   }, [on, front, me]);
   useEffect(() => (on ? () => me.clear() : undefined), [on, me]);
+  // The old name stands selected in the field for the new one, to be typed over, and what is selected in the text is behind the
+  // lists: Mini's own card for selected text stays away from both.
+  useEffect(() => (on ? mini.ui.selectionFrom?.(() => (document.activeElement?.closest(".ed-name-card, .qo") ? { private: true } : null)) : undefined), [on]);
 
   // The keys, heard before the text's own (Alt with an arrow moves by syntax there) and wherever the keyboard is in the Editor.
   useEffect(() => {

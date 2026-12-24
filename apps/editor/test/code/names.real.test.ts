@@ -10,7 +10,7 @@ const ts = programAt("typescript-language-server");
 describe.skipIf(!ts)("TypeScript", () => {
   const files = {
     "tsconfig.json": TSCONFIG,
-    "src/prices.ts": "/** The total. */\r\nexport function total(n: number) { return n; }\r\nexport const all = { total };\r\nexport interface Item { price: number }\r\nexport const make = (price: number): Item => ({ price });\r\n",
+    "src/prices.ts": "/** The total. */\r\nexport function total(n: number) { return n; }\r\nexport const all = { total };\r\nexport interface Item { price: number }\r\nexport const make = (price: number): Item => ({ price });\r\nexport const both = (price: number): Item[] => [{ price }, { price }];\r\n",
     "src/orders.ts": "import { total, make, type Item } from './prices';\nexport { total as again } from './prices';\nconst sum = 1;\nexport const x = total(sum) + make(2).price;\nconst { price } = make(3);\nconst item: Item = { price };\nconsole.log(price, { total }, item);\nlet count = 0;\ncount = total(count);\n",
     "src/more.ts": "import * as P from './prices';\nexport const f = (sum: number) => P.total(sum) + P.all.total(2);\n",
     "test/prices.test.ts": "import { total } from '../src/prices';\ntotal(3);\n",
@@ -34,7 +34,7 @@ describe.skipIf(!ts)("TypeScript", () => {
     const r = await realProgram("typescript", "typescript-language-server", ts ?? "", files, "src/orders.ts");
     try {
       const a = await across(r, "price;", "price", "cost"), out = made(r, a, "cost");
-      expect(out["src/prices.ts"]).toContain("interface Item { cost: number }\r\nexport const make = (price: number): Item => ({ cost: price });");
+      expect(out["src/prices.ts"]).toContain("interface Item { cost: number }\r\nexport const make = (price: number): Item => ({ cost: price });\r\nexport const both = (price: number): Item[] => [{ cost: price }, { cost: price }];");
       expect(out["src/orders.ts"]).toContain("const { cost } = make(3);\nconst item: Item = { cost };\nconsole.log(cost, { total }, item);");
       expect(await tried(r, a, "price", "cost")).toEqual({ errors: [], mixed: [], part: false });
     } finally { await r.end(); }

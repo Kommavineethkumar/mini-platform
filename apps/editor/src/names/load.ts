@@ -7,6 +7,6 @@ export { scopesOf } from "./jsScope";
 export { familyOf } from "./model";
 export { notAName } from "./rename";
 export { tryOut } from "./trial";
-export { placesOf } from "./uses";
+export { linesOf, placesOf } from "./uses";
 export { type Engine, type Uses, makeEngine } from "./engine";
 export { lineNow } from "./trail";

@@ -735,7 +735,7 @@
       "key": "labsCode",
       "type": "boolean",
       "title": "Labs: Code help",
-      "description": "TypeScript, JavaScript, Rust, Python and Go files show mistakes as you type, in plain words with repairs. Rest on a name, or press F1, to see what it is, and get suggestions that bring their import along. The Editor asks before it starts a language program in a folder, and uses only one that is already on this computer. Off by default; also in Settings › Labs.",
+      "description": "TypeScript, JavaScript, Rust, Python and Go files show mistakes as you type, in plain words with repairs. Rest on a name, or press F1, to see what it is, and get suggestions that bring their import along. F12 goes to where a name is defined, Shift+F12 lists its uses, and F2 renames it in every file, after showing each place and what would break. The Editor asks before it starts a language program in a folder, and uses only one that is already on this computer. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -770,7 +770,7 @@
       "key": "labsNames",
       "type": "boolean",
       "title": "Labs: Go to where a name is defined",
-      "description": "Press F12, or hold ⌘ or Ctrl and press a name in the code, to go to where it is defined, in this file or another. Shift+F12 lists everywhere it is used, F2 gives it a new name in this file, and @ in Quick open finds any function, type or heading of the folder. Off by default; also in Settings › Labs.",
+      "description": "Press F12, or hold ⌘ or Ctrl and press a name in the code, to go to where it is defined, in this file or another. Shift+F12 lists everywhere it is used, F2 gives it a new name in this file, and in other files where you tick it, and @ in Quick open finds any function, type or heading of the folder. While Code help is on this works too, also with this switch off, and its answers are exact. Off by default; also in Settings › Labs.",
       "default": false
     }
   ],

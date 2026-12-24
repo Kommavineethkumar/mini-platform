@@ -35,7 +35,7 @@ async function keepOther(x: Exact, path: string, text: string, changes: Change[]
   for (const c of changes) {
     const own = text.slice(c.from, c.to) === name ? usesOf(scopes, name, c.from) : null, taken = own?.uses.find((u) => u.from === c.from)?.short === "key";
     if (!short.has(c.from) && !taken) { out.push(c); continue; }
-    const others = own?.uses.filter((u) => u.from !== c.from) ?? [], valueToo = others.some((u) => at.has(u.from));
+    const others = own?.uses.filter((u) => u.from !== c.from) ?? [], valueToo = others.some((u) => u.short !== "both" && at.has(u.from)); // another shorthand of the same value proves nothing
     if (taken) { out.push(!others.length || valueToo ? c : { ...c, insert: `${c.insert}: ${name}` }); continue; }
     if (!valueToo) { out.push({ ...c, insert: `${c.insert}: ${name}` }); continue; }
     // The value has the new name. The key too only when it is a key of something that is renamed with it.
@@ -80,12 +80,14 @@ const count = (n: number, one: string, many: string): string => `${n.toLocaleStr
  * The same word elsewhere, as groups nobody has ticked. `known`: the files whose code is already understood, so another `name`
  * in one of them is another thing.
  */
-export function elsewhere(found: readonly Mention[], name: string, next: string, known: ReadonlySet<string>, exact: boolean): SheetGroup[] {
+export function elsewhere(found: readonly Mention[], name: string, next: string, known: ReadonlySet<string>, exact: boolean, beside: readonly PlanFile[] = [], program = ""): SheetGroup[] {
   const pick = (said: boolean): PlanFile[] => found.flatMap((f) => {
     const places = f.places.filter((p) => p.said === said && (said || !known.has(f.path)));
     return places.length ? rowsOf(f.path, f.text, places.map((p) => ({ from: p.from, to: p.from + name.length, insert: next }))) ?? [] : [];
   });
-  const words = pick(true), code = pick(false), n = words.reduce((sum, f) => sum + f.matches.length, 0), out: SheetGroup[] = [];
+  const words = pick(true), code = pick(false).filter((f) => !beside.some((b) => b.path === f.path)), n = words.reduce((sum, f) => sum + f.matches.length, 0);
+  // These bring the name in by an import that was followed, so they are as sure as can be without the program, and ticked.
+  const out: SheetGroup[] = beside.length ? [{ id: "beside", files: [...beside], title: `Also used in ${count(beside.length, "file", "files")} that ${program} does not read` }] : [];
   const texts: SheetGroup = { id: "words", off: true, files: words, title: `Also written in ${n === 1 ? "1 comment or text" : `${n.toLocaleString("en-US")} comments and texts`}` };
   const others: SheetGroup = { id: "code", off: true, files: code, title: exact ? `The same word in ${count(code.length, "other file", "other files")}. It may mean something else there` : `In ${count(code.length, "other file", "other files")}, found by name` };
   // Found by name alone, the other files are what was asked for; beside an exact answer they are the odd ones out.

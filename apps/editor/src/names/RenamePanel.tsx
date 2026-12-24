@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Icon, Spinner, useFocusScope } from "@mini/kit";
 import { useGiveBack } from "../keyboard";
 import { basename } from "../paths";
-import { SheetFoot, SheetList, SheetSummary, useSheet } from "../replace/Sheet";
+import { SheetFoot, type SheetGroup, SheetList, SheetSummary, useSheet } from "../replace/Sheet";
 import { filesWord } from "../replace/model";
 import { placesIn } from "./across";
 import { askRenamed } from "./askPlaces";
@@ -32,14 +32,15 @@ export function RenamePanel({ panel, names }: { panel: Extract<Panel, { kind: "r
   const [now, setNow] = useState(panel.live.now);
   useEffect(() => { setNow(panel.live.now()); return panel.live.subscribe(setNow); }, [panel]);
   const { name, next, by, left } = now, exact = !!by && "program" in by, host = names.host();
-  const sheet = useSheet(host, now.groups, panel), { busy, ending, ticked, total } = sheet;
+  const sheet = useSheet(host, now.groups, panel), { busy, ending, ticked } = sheet;
   const root = useRef<HTMLDivElement>(null);
   useFocusScope(root, { trap: true, autofocus: false, restore: false });
   useGiveBack(root);
   useEffect(() => { sheet.focusMain(); }, []);
 
   // The places the program named: with one of them left out, the old name stays behind there.
-  const sure = now.groups.find((g) => g.id === "sure"), kept = sure ? sure.files.reduce((sum, f) => sum + f.matches.filter((m) => !sheet.isOn(sure, m)).length, 0) : 0, whole = kept === 0;
+  const sure = now.groups.find((g) => g.id === "sure"), leftOut = (g: SheetGroup | undefined) => (g ? g.files.reduce((sum, f) => sum + f.matches.filter((m) => !sheet.isOn(g, m)).length, 0) : 0);
+  const whole = leftOut(sure) === 0, kept = now.groups.reduce((sum, g) => sum + (g.off ? 0 : leftOut(g)), 0);
   const [tried, setTried] = useState<Tried>({ state: exact ? "looking" : "off" }), trial = useRef<{ stop(): Promise<void> } | null>(null);
   const looking = !busy && !ending, ticks = ticked.map((f) => f.matches.map((m) => m.id).join("|")).join("|");
   useEffect(() => {
@@ -79,8 +80,10 @@ export function RenamePanel({ panel, names }: { panel: Extract<Panel, { kind: "r
   const go = (f: Found) => names.goTo({ path: f.path, line: f.line, col: f.col });
 
   const wrong = tried.state === "done" ? wrongWords(tried.report, next) : null, bad = tried.state === "done" ? [...tried.report.errors, ...tried.report.mixed] : [];
-  const files = useMemo(() => new Set(sure?.files.map((f) => f.path)).size, [sure]), places = sure ? placesIn(sure.files) : 0;
-  const summary = `${n(places, "place", "places")} in ${filesWord(files)}${sheet.n < total && (kept || sheet.n > places) ? `, ${sheet.n.toLocaleString("en-US")} ticked` : ""}. ${byWords(by)}${/[.…]$/.test(byWords(by)) ? "" : "."}`;
+  // What is said to change is what is ticked at first; the comments and look-alikes under it count once they are.
+  const own = useMemo(() => now.groups.filter((g) => !g.off).flatMap((g) => g.files), [now.groups]), places = placesIn(own), beside = own.length - (sure?.files.length ?? 0);
+  const from = beside ? `${byWords(by)}, except in ${filesWord(beside)}` : byWords(by);
+  const summary = `${n(places, "place", "places")} in ${filesWord(own.length)}${sheet.n !== places ? `, ${sheet.n.toLocaleString("en-US")} ticked` : ""}. ${from}${/[.…]$/.test(from) ? "" : "."}`;
   const outside = left.map((p) => { const { whose, file } = outsideWords(p); return p.startsWith("/") ? `${file}${whose ? ` in ${whose}` : ""}` : p; });
   return (
     <>
@@ -97,7 +100,7 @@ export function RenamePanel({ panel, names }: { panel: Extract<Panel, { kind: "r
           <div class="ren-tried" data-bad={wrong ? "" : undefined} role="status" aria-live="polite">
             <p>{tried.state === "looking" ? <><Spinner size={12} color="var(--muted)" />Checking for new errors…</>
               : wrong ? <><Icon name="warn" size={13} />{wrong}</>
-              : tried.state === "done" && !tried.report.part ? <><Icon name="check" size={13} />{whole ? "No new errors." : `No new errors found, but ${n(kept, "place keeps", "places keep")} the old name.`}</>
+              : tried.state === "done" && !tried.report.part ? <><Icon name="check" size={13} />{!kept ? "No new errors." : `No new errors found, but ${n(kept, "place keeps", "places keep")} the old name.`}</>
               : tried.state === "done" ? <><Icon name="check" size={13} />Every place still means the same. New errors could not be checked for.</>
               : <><Icon name="info" size={13} />New errors could not be checked for.</>}</p>
             {bad.length > 0 && <ul>

@@ -44,10 +44,11 @@ export const byWords = (by: Uses["by"]): string => (!by ? "Found by name" : "pro
 export function outsideCard(core: EditorCore, state: EditorState, name: string, at: { abs: string; line: number; hover: Hover | null }, by: string): HTMLElement {
   const c = card("Where it is defined"), { whose, file } = outsideWords(at.abs);
   c.append(el("p", "", `“${name}” is defined in ${whose || "a file"}, outside this folder, so it can’t be opened here.`));
-  const code = at.hover?.parts.find((p) => p.kind === "code"), words = at.hover?.parts.find((p) => p.kind !== "code");
-  if (code) core.colored(state, code.text, c.appendChild(el("pre")));
+  // Of the code before the first words, the last says what it is; one before that, where it belongs.
+  const parts = at.hover?.parts ?? [], talk = parts.findIndex((p) => p.kind !== "code"), words = parts[talk], code = (talk < 0 ? parts : parts.slice(0, talk)).at(-1);
+  if (code) core.colored(state, code.text, c.appendChild(el("pre", "wrap")));
   // The first paragraph only: F1 has the rest, with its links.
-  const first = words?.text.replace(/\r/g, "").split(/\n\s*\n/).find((s) => /\w/.test(s))?.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[`*_#]/g, "").replace(/\s+/g, " ").trim();
+  const first = words?.text.replace(/\r/g, "").split(/\n\s*\n/).find((s) => /\w/.test(s.replace(/\[[^\]]*\]\([^)]*\)/g, "")))?.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[`*_#]/g, "").replace(/\s+/g, " ").trim();
   if (first) c.append(el("p", "ed-name-more", first.length > 240 ? `${first.slice(0, 240)}…` : first));
   const from = c.appendChild(el("p", "ed-name-by", `${file}, line ${at.line.toLocaleString()}. ${by}.`));
   from.title = at.abs;

@@ -5,7 +5,7 @@
 // button that says what it will do, how far it is, and then how it went, with Undo. Replace in every file (./ReplacePane) and a
 // new name across files (../names/RenamePanel) are both this list with their own words around it.
 import type { ComponentChild } from "preact";
-import { useEffect, useId, useMemo, useReducer, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import { Button, Icon, Kbd, ProgressLine } from "@mini/kit";
 import { fileIcon } from "../fileIcon";
 import { basename, dirname } from "../paths";
@@ -93,6 +93,17 @@ export function SheetSummary({ sheet, all, doing, children }: { sheet: Sheet; al
 /** The places, or how far the job is, or what became of each file. `next`: what a place without words of its own becomes. */
 export function SheetList({ sheet, next, doing, label, onPick }: { sheet: Sheet; next: string; doing: string; label: string; onPick(target: ResultTarget): void }) {
   const { host, groups, busy, ending, rows, here, setAt, flip, isOn, list, id } = sheet;
+  // How many letters of a line fit, so what changes is in sight in a narrow pane too: the words before it give way.
+  const [letters, setLetters] = useState(Infinity), shown = !busy && !ending && rows.length > 0;
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (!el || !shown || typeof ResizeObserver === "undefined") return;
+    const fit = () => { const row = el.querySelector<HTMLElement>(".rep-hit .tx"), size = row && parseFloat(getComputedStyle(row).fontSize) * 0.61; if (row && size) setLetters(Math.floor((el.getBoundingClientRect().right - row.getBoundingClientRect().left) / size) - 3); };
+    const seen = new ResizeObserver(fit);
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, [shown]);
+  const before = (m: Match, words: string) => { const room = Math.max(4, letters - m.old.length - words.length - 2); return m.pre.length > room ? `…${m.pre.slice(1 - room)}` : m.pre; };
   const open = (r: Row | undefined) => { const f = r?.f, m = r?.m ?? f?.matches[0]; if (f && m) onPick({ path: f.path, line: m.line, column: m.from + 1 }); };
   const all = (r: Row): readonly Match[] => (r.m ? [r.m] : r.f ? r.f.matches : r.g.files.flatMap((f) => f.matches));
   const keys = (e: KeyboardEvent) => {
@@ -142,7 +153,7 @@ export function SheetList({ sheet, next, doing, label, onPick }: { sheet: Sheet;
                     return (
                       <div key={m.id} id={`${id}-${r}`} class={`fif-hit rep-hit${yes ? "" : " off"}`} role="option" aria-selected={r === here} aria-checked={yes} aria-label={said(m, words)} onClick={() => { setAt(r); flip(g, [m]); }} onDblClick={() => onPick({ path: f.path, line: m.line, column: m.from + 1 })}>
                         <Tick on={yes} /><span class="ln">{m.line}</span>
-                        <span class="tx">{m.pre}{m.old && <del>{m.old}</del>}{yes && words && <ins>{words}</ins>}{m.post}</span>
+                        <span class="tx">{before(m, words)}{m.old && <del>{m.old}</del>}{yes && words && <ins>{words}</ins>}{m.post}</span>
                       </div>
                     );
                   })}

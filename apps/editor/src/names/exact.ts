@@ -54,7 +54,7 @@ export async function definitionBy(x: Exact, pos: Pos, read: Read): Promise<Exac
 }
 
 /** What is known of one name's uses, read out a page at a time. */
-export interface ExactUses { total: number; first(): Promise<Uses>; more(): Promise<Uses> }
+export interface ExactUses { total: number; paths: ReadonlySet<string>; def: Place | undefined; first(): Promise<Uses>; more(): Promise<Uses> }
 export async function usesBy(x: Exact, pos: Pos, name: string, read: Read): Promise<ExactUses | null> {
   const [got, defs] = await Promise.all([x.client.references(x.path, pos), x.client.definition(x.path, pos).catch(() => [])]);
   if (!got.length) return null;
@@ -89,5 +89,5 @@ export async function usesBy(x: Exact, pos: Pos, name: string, read: Read): Prom
       note: outside ? `Also used in ${outside === 1 ? "1 file" : `${outside.toLocaleString()} files`} outside this folder.` : null,
     };
   };
-  return { total: inside.length, first: page, more: page };
+  return { total: inside.length, paths: new Set(paths), def: at[0], first: page, more: page };
 }

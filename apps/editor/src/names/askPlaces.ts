@@ -26,9 +26,15 @@ export function askUses(u: Uses): PlacesAsk {
 
 type Changed = { path: string; matches: readonly Match[] };
 const rowsOf = (files: readonly Changed[], next: string | null): Row[] => files.flatMap((f) => {
-  const byLine = new Map<number, Row>();
-  for (const m of f.matches) if (!byLine.has(m.line)) byLine.set(m.line, { path: f.path, line: m.line, text: `${m.pre}${next === null ? m.old : m.next ?? next}${m.post}` });
-  return [...byLine.values()];
+  const byLine = new Map<number, Match[]>(), words = (m: Match) => (next === null ? m.old : m.next ?? next);
+  for (const m of f.matches) byLine.set(m.line, [...(byLine.get(m.line) ?? []), m]);
+  return [...byLine].map(([line, [first, ...more]]) => {
+    if (!first) return { path: f.path, line, text: "" };
+    // The rest of the line stands after the first place: the other places in it are put in there, from the last one back.
+    let rest = first.post;
+    for (const m of more.reverse()) if (m.to - first.to <= rest.length) rest = rest.slice(0, m.from - first.to) + words(m) + rest.slice(m.to - first.to);
+    return { path: f.path, line, text: `${first.pre}${words(first)}${rest}` };
+  });
 });
 /** After a new name was given. `still`: the comments and texts that say the old one and were left. */
 export function askRenamed(old: string, next: string, done: readonly Changed[], still: readonly Changed[]): PlacesAsk {

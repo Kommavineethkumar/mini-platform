@@ -25,11 +25,13 @@ vi.mock("@mini/sdk", () => ({ mini: {
 document.addEventListener("selectionchange", (e) => e.stopImmediatePropagation(), true);
 
 const FILES = {
-  "tsconfig.json": "{\"compilerOptions\":{\"strict\":true,\"target\":\"es2022\",\"module\":\"esnext\",\"moduleResolution\":\"bundler\"}}",
+  "tsconfig.json": "{\"compilerOptions\":{\"strict\":true,\"target\":\"es2022\",\"module\":\"esnext\",\"moduleResolution\":\"bundler\"},\"exclude\":[\"script.ts\"]}",
   "prices.ts": "/** The total of it. */\r\nexport function total(n: number) { return n; }\r\nexport const all = { total };\r\n",
   "orders.ts": "import { total } from \"./prices\";\nconst sum = 1;\nexport const x = total(sum);\nconst local = 2; // told\nconsole.log(local, x);\n",
   "more.ts": "import * as P from \"./prices\";\nexport const f = (sum: number) => P.total(sum) + P.all.total(2);\n",
   "prices.test.ts": "import { total } from \"./prices\";\ntotal(3); // total of three\n",
+  // The program does not read this one: its project leaves it out.
+  "script.ts": "import { total } from \"./prices\";\nconsole.log({ total }, total(4));\n",
   "notes.md": "# How\n\nCall `total` with a number.\n",
 };
 let root: HTMLDivElement, host: FakeHost, project: Project, late: (() => void)[] = [];
@@ -89,9 +91,10 @@ it.skipIf(!ts)("F12, the peek and the uses are the program's, with where they ar
   await until(() => expect(card()?.textContent).toContain("Exact, from typescript-language-server."));
   await key("F12", { shiftKey: true });
   await until(() => expect(q(".names-by")?.textContent).toBe("Exact, from typescript-language-server."));
+  await until(() => expect([...root.querySelectorAll(".names-tests")].at(-1)?.textContent).toBe("Found by its import, in a file that typescript-language-server does not read"));
   expect(rows(".names")).toEqual(["prices.ts line 2: export function total(n: number) { return n; }", "orders.ts line 1: import { total } from \"./prices\";", "orders.ts line 3: export const x = total(sum);",
-    "more.ts line 2: export const f = (sum: number) => P.total(sum) + P.all.total(2);", "prices.ts line 3: export const all = { total };", "prices.test.ts line 1: import { total } from \"./prices\";", "prices.test.ts line 2: total(3); // total of three"]);
-  expect(q(".names-tests")?.nextElementSibling?.textContent).toContain("prices.test.ts");
+    "more.ts line 2: export const f = (sum: number) => P.total(sum) + P.all.total(2);", "prices.ts line 3: export const all = { total };", "prices.test.ts line 1: import { total } from \"./prices\";", "prices.test.ts line 2: total(3); // total of three", "script.ts line 1: import { total } from \"./prices\";", "script.ts line 2: console.log({ total }, total(4));"]);
+  expect([...root.querySelectorAll(".names-tests")].find((t) => t.textContent === "In tests")?.nextElementSibling?.textContent).toContain("prices.test.ts");
   await press("Ask the Agent");
   const asked = mocks.send.mock.calls.at(-1)?.[0] as { intent: string; data: { prompt: string; attachments: { text: string }[] } };
   expect(asked.intent).toBe("ask.agent");
@@ -110,7 +113,7 @@ it.skipIf(!ts)("a new name across files: said what it breaks, made in one press,
   await act(async () => { field.value = "sum"; field.dispatchEvent(new Event("input", { bubbles: true })); });
   await until(() => expect(card()?.textContent).toContain("7 places in 4 files. You see each one before it changes."));
   await enter(field);
-  await until(() => expect(main()?.textContent).toBe("Rename 7 in 4 files"));
+  await until(() => expect(main()?.textContent).toBe("Rename 10 in 5 files"));
   await until(() => expect(tried()).toMatch(/This would cause \d+ new errors?\./));
   expect(sheet()?.querySelector(".ren-tried li")?.textContent).toMatch(/^orders\.ts line 1 /);
   expect(mocks.write).not.toHaveBeenCalled();
@@ -121,35 +124,36 @@ it.skipIf(!ts)("a new name across files: said what it breaks, made in one press,
   await enter(again);
   await until(() => expect(tried()).toBe("No new errors."));
   // What only says the word, listed apart and not ticked.
-  await until(() => expect(sheet()?.querySelector(".rep-title")?.getAttribute("aria-label")).toBe("Also written in 3 comments and texts, 0 of 3 ticked"));
+  await until(() => expect([...(sheet()?.querySelectorAll(".rep-title") ?? [])].map((t) => t.getAttribute("aria-label"))).toEqual(["Also used in 1 file that typescript-language-server does not read, 3 of 3 ticked", "Also written in 3 comments and texts, 0 of 3 ticked"]));
   const said = rows(".rename");
   expect(said).toContain("Line 3: total becomes total: addUp, in export const all = { total };");
   // One place left out would break: said, with the place. Ticked again, it is not.
   const row = [...root.querySelectorAll<HTMLElement>(".rename .fif-hit")].find((r) => r.getAttribute("aria-label")?.includes("total(3)"));
   await act(async () => { row?.click(); });
-  expect(main()?.textContent).toBe("Rename 6 in 4 files");
+  expect(main()?.textContent).toBe("Rename 9 in 5 files");
   await until(() => expect(tried()).toMatch(/^This would cause 1 new error\.prices\.test\.ts line 2/));
   await act(async () => { row?.click(); });
   await until(() => expect(tried()).toBe("No new errors."));
   await act(async () => { main()?.click(); });
-  await until(() => expect(sheet()?.querySelector(".rep-sum")?.textContent).toBe("Renamed 7 in 4 files."));
+  await until(() => expect(sheet()?.querySelector(".rep-sum")?.textContent).toBe("Renamed 10 in 5 files."));
   expect(disk("prices.ts")).toBe(FILES["prices.ts"].replace("function total", "function addUp").replace("{ total }", "{ total: addUp }"));
   expect(disk("more.ts")).toBe(FILES["more.ts"].replace("P.total", "P.addUp"));
   expect(disk("orders.ts")).toBe(FILES["orders.ts"].replaceAll("total", "addUp"));
+  expect(disk("script.ts")).toBe("import { addUp } from \"./prices\";\nconsole.log({ total: addUp }, addUp(4));\n");
   expect(disk("notes.md")).toBe(FILES["notes.md"]);
   await press("Ask the Agent");
-  const { data } = mocks.send.mock.calls.at(-1)?.[0] as { data: { prompt: string; attachments: { title: string; text: string }[] } };
-  expect(data.prompt).toContain("I renamed `total` to `addUp` in 7 places in 4 files.");
-  expect(data.attachments[1]?.title).toBe("Still say total");
-  expect(data.attachments[1]?.text).toContain("notes.md:3: Call `total` with a number.");
+  const data = (mocks.send.mock.calls.at(-1)?.[0] as { data: { prompt: string; attachments: { title: string; text: string }[] } } | undefined)?.data;
+  expect(data?.prompt).toContain("I renamed `total` to `addUp` in 10 places in 5 files.");
+  expect(data?.attachments[1]?.title).toBe("Still say total");
+  expect(data?.attachments[1]?.text).toContain("notes.md:3: Call `total` with a number.");
   // The program knows the new texts, also of files that are not open.
   await caret("addUp("); await key("F12", { shiftKey: true });
-  await until(() => expect(rows(".names").length).toBe(7));
+  await until(() => expect(rows(".names").length).toBe(9));
   await key("Escape"); await act(async () => { q(".names [role=listbox]")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
   await act(async () => { q("[aria-label='More']")?.click(); });
   await press("Undo the last rename");
-  await until(() => expect(mocks.toast).toHaveBeenCalledWith("Put back 4 files."));
-  for (const f of ["prices.ts", "more.ts", "orders.ts", "prices.test.ts"] as const) expect(disk(f)).toBe(FILES[f]);
+  await until(() => expect(mocks.toast).toHaveBeenCalledWith("Put back 5 files."));
+  for (const f of ["prices.ts", "more.ts", "orders.ts", "prices.test.ts", "script.ts"] as const) expect(disk(f)).toBe(FILES[f]);
 }, 60_000);
 
 it.skipIf(!ts)("a name of this file alone changes at once, as one step to undo; one from a library can't", async () => {

@@ -98,9 +98,29 @@ interface CodeClient {
 - **Beside Run and fix** (`src/run`). F8 is one walk through both, in the order of the text (`stopsNow`). A mistake the last run and
   the program both name (`sameMistake`: its words, or the compiler's number) is Code help's: one line under it, one card with the
   repairs, one stop; the run keeps its number in the margin and its row in the results. One card is open at a time.
-- **Beside Go to where a name is defined** (`src/names`). F12, F2 and ⌘T are that lab's. While the program is ready its hover is
+- **Beside Go to where a name is defined** (`src/names`). F12, F2 and ⌘T are that lab's, and it counts as on while Code help is. While the program is ready its hover is
   the only card the pointer gets, also with ⌘ held; the cards of the two labs asked for from the keyboard take each other's place.
 - **The status bar in a narrow pane.** Indentation, language and line count go first; next to a count, a branch, a run or Back the
   state is its icon alone, unless it stopped; then the count of changes, and last the caret's place while a run has something to say.
+- **Exact answers for names** (`src/names/exact.ts`, `across.ts`, `trial.ts`; `engine.exact()` hands them the program).
+  - F12, ⌘-press, Alt+F12 and Shift+F12 ask the program first and wait 1.5 s. Not ready, late or without an answer, the one found by
+    name is given, and the list says which it is and why. An exact list of uses that comes later is offered, not put in the way.
+  - A definition outside the folder is named in words (`outside.ts`) with what the hover knows. It is not opened: `host.fs` ends at the
+    workspace.
+  - TypeScript runs as one program (`useSyntaxServer: "never"`): the second, quick one answers for the open file alone while the
+    project is read, and that would be shown as exact.
+  - Uses that give a value are marked where the program tells: `documentHighlight`, and TypeScript's own `references`.
+  - A JavaScript or TypeScript file that no project includes (a test, a script) is not read by the program. Those that import the
+    name from where it is defined are followed by `src/names` and listed under a heading of their own; in a rename they are ticked.
+  - `{ total }` is a key and a value: TypeScript would rename both, so the half that keeps its name is written out (`{ total: sum }`).
+  - Rename shows every place in the list of Replace in every file (`src/replace/Sheet.tsx`) and is done by the same guarded job, with an
+    Undo of its own, also under More. A name of one file alone, with nothing to look over, changes at once. Comments, texts and the
+    same word in other files are listed under it and not ticked. A file that would have to move (a Rust module) is named, not moved.
+  - Before that the ticked places are tried out: the program's copies get the new texts (`didOpen`, `didChange`, never the disk), its
+    mistakes are asked for before and after (`mistakes()`: a pull, or TypeScript's own question), and the uses of the new name are
+    compared with those of the old one, which finds a name that is taken where no mistake shows it. Every copy gets its text back in a
+    `finally`, also when it is stopped. rust-analyzer does not report every mistake this way (names that are not found, for one); the
+    comparison covers those. More than 40 files, or 30 seconds, and it says that it could not check.
+  - "Ask the Agent" hands the exact list over through `ask.agent`, prefilled and not sent. There is no new action.
 - **Checks.** `apps/editor/test/code/`: a pretend program, the real ones where they are installed, and a real Mini host with
   `MINI_E2E_BINARY` and `MINI_E2E_PACKAGES` set (`realHost.test.ts`).

@@ -18,7 +18,7 @@ export interface Report {
 }
 /** Trying out more files than this takes longer than a person waits. */
 export const MAX_TRIED = 40;
-const MAX_MS = 20_000;
+const MAX_MS = 30_000;
 
 const esc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** The mistakes of `now` that `before` did not have, whichever of the two names their words use. */

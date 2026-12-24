@@ -4,7 +4,7 @@
 // what a name means is worked out elsewhere (engine.ts).
 import { ensureSyntaxTree, highlightingFor, language, syntaxTree } from "@codemirror/language";
 import { Compartment, type EditorState, type Extension, Prec, StateEffect, StateField } from "@codemirror/state";
-import { Decoration, type DecorationSet, EditorView, showTooltip, type Tooltip } from "@codemirror/view";
+import { closeHoverTooltips, Decoration, type DecorationSet, EditorView, showTooltip, type Tooltip } from "@codemirror/view";
 import { highlightTree } from "@lezer/highlight";
 
 export interface NamesCallbacks {
@@ -120,7 +120,7 @@ export function namesIn(view: EditorView, cb: NamesCallbacks | null): void {
   if (cb ? now : !now) return;
   view.dispatch({ effects: namesSlot.reconfigure(cb ? extension(cb) : []) });
 }
-export function showNamesCard(view: EditorView, card: NamesCard | null): void { if (view.state.field(cardField, false) !== undefined) view.dispatch({ effects: carded.of(card) }); }
+export function showNamesCard(view: EditorView, card: NamesCard | null): void { if (view.state.field(cardField, false) !== undefined) view.dispatch({ effects: card && !card.hover ? [carded.of(card), closeHoverTooltips] : carded.of(card) }); }
 export const namesCardUp = (view: EditorView): boolean => !!view.state.field(cardField, false);
 
 /** Code in the colours of the open file, for a card: the same language read by the same parser. */
