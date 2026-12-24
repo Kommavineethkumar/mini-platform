@@ -318,12 +318,13 @@
     }
   },
   "dev.mini.habits": {
-    "version": "0.15.1",
+    "version": "0.16.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
           "flashcards.answered.v1",
-          "focus.digest.list.v1"
+          "focus.digest.list.v1",
+          "schedule.event.create.v1"
         ]
       },
       "notify": {},
