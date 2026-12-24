@@ -21,7 +21,7 @@ const condenser = (answer: string) => ({
 
 const privateTab = (private_: boolean) => ({ tabs: [{ id: "t1", url: "https://x.invalid/", title: "x", private: private_ }], groups: [], activeId: "t1", rev: 0 }) as unknown as typeof tabs.value;
 
-beforeEach(async () => { await init(); resetRewritesForTest(); settings.value = { ...settings.value, labsRewrite: true }; });
+beforeEach(async () => { await init(); resetRewritesForTest(); tabs.value = privateTab(false); settings.value = { ...settings.value, labsRewrite: true }; });
 afterEach(() => { resetRewritesForTest(); vi.restoreAllMocks(); settings.value = { ...settings.value, labsRewrite: false }; tabs.value = { tabs: [], groups: [], activeId: null, rev: 0 }; });
 
 describe("rewrites in memory", () => {
@@ -161,4 +161,40 @@ it.each(["closed", "replaced", "setting off"] as const)("does not call the rewri
   expect(c.text).not.toHaveBeenCalled();
   if (replacement) expect(rewriteFor("t1", replacement)?.status).toBe("asking");
   else expect(rewriteFor("t1", a)).toBeUndefined();
+});
+
+it("does not open from a retired button with the Lab off or tab gone", async () => {
+  const a = article(), c = condenser("Heat the oven to 160 °C.");
+  settings.value = { ...settings.value, labsRewrite: false };
+  expect(openRewrite("t1", a, false)).toBe(false);
+  settings.value = { ...settings.value, labsRewrite: true };
+  tabs.value = { tabs: [], groups: [], activeId: null, rev: 0 };
+  expect(openRewrite("t1", a, false)).toBe(false);
+  await runRewrite("t1", a.blocks, c, false);
+  expect(c.text).not.toHaveBeenCalled();
+  expect(rewrites.value).toEqual({});
+});
+
+it.each(["off and on", "closed and reused", "private and public"] as const)("retires a pending rewrite across %s, even if the final address and setting match", async change => {
+  const a = article();
+  openRewrite("t1", a, false);
+  let refuse!: (error: Error) => void;
+  const fake = { text: vi.fn(() => new Promise<CondenseResult>((_, reject) => { refuse = reject; })) };
+  const run = runRewrite("t1", a.blocks, fake, false);
+  await vi.waitFor(() => expect(fake.text).toHaveBeenCalledOnce());
+  if (change === "off and on") {
+    settings.value = { ...settings.value, labsRewrite: false };
+    settings.value = { ...settings.value, labsRewrite: true };
+  } else if (change === "closed and reused") {
+    tabs.value = { tabs: [], groups: [], activeId: null, rev: 0 };
+    tabs.value = privateTab(false);
+  } else {
+    tabs.value = privateTab(true);
+    tabs.value = privateTab(false);
+  }
+  refuse(new Error("retired fixture response"));
+  await run;
+  expect(rewriteFor("t1", a)).toBeUndefined();
+  expect(rewrites.value).toEqual({});
+  expect(modelMissing.value).toBeNull();
 });

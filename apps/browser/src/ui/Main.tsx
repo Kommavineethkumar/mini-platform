@@ -137,7 +137,9 @@ type ReaderSource = { url: string; wvId?: string; loadStart?: number; loadComple
 type ReaderState = { source: ReaderSource } & ({ state: "loading"; gathered?: true } | { state: "ready"; article: Article & { url: string }; position: { top: number } });
 const readers = signal<Record<string, ReaderState>>({});
 const setReader = (id: string, r: ReaderState | null) => {
-  const { [id]: _o, ...rest } = readers.value;
+  const { [id]: old, ...rest } = readers.value;
+  // Every departure/replacement of this reading retires its rewrite too, including navigation, reload and Typeset.
+  if (old?.state === "ready" && (r?.state !== "ready" || r.article !== old.article)) closeRewrite(id);
   readers.value = r ? { ...rest, [id]: r } : rest;
 };
 const readerFor = (id: string): ReaderState | undefined => {
@@ -944,7 +946,7 @@ export function Main() {
     const t = activeTab.value;
     if (!t || !isWebUrl(t.url)) return;
     if (readerFor(t.id)) {
-      if (!gathered) { setReader(t.id, null); closeRewrite(t.id); }
+      if (!gathered) setReader(t.id, null);
       return;
     }
     const p = pages.value[t.id];
@@ -1580,7 +1582,11 @@ export function Main() {
           {rd?.state === "ready" && !internal && tab && settings.value.labsRewrite && !rewriteFront && (
             <div class="rw-entry">
               <Button size="sm" icon="wand" title={tab.private ? "Mini never rewrites a private tab" : undefined}
-                onClick={() => { if (tab.private) quietToast("Mini never rewrites a private tab."); else openRewrite(tab.id, rd.article, false); }}>
+                onClick={() => {
+                  const current = activeTab.peek(), reading = readerFor(tab.id);
+                  if (current?.id !== tab.id || reading?.state !== "ready" || reading.article !== rd.article) return;
+                  if (current.private) quietToast("Mini never rewrites a private tab."); else openRewrite(tab.id, reading.article, false);
+                }}>
                 {rewriting ? "Show rewrite" : "Rewrite for me"}
               </Button>
             </div>

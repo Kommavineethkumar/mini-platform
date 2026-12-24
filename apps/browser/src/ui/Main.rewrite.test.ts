@@ -8,7 +8,7 @@ import { Main } from "./Main";
 import { mini, ready as init } from "../mini";
 import { activeTab, boot, dispatch, settings } from "../state";
 import { ensurePage, fetchArticle, pages } from "../pages";
-import { resetRewritesForTest, rewrites } from "../rewrite";
+import { modelMissing, resetRewritesForTest, rewrites } from "../rewrite";
 import { toasts } from "../live";
 
 vi.mock("../pages", async (orig) => ({ ...await orig<typeof import("../pages")>(), fetchArticle: vi.fn() }));
@@ -88,4 +88,38 @@ it("never rewrites a private tab: the button only says why", async () => {
   expect(rewrites.value).toEqual({});
   expect(condense).not.toHaveBeenCalled();
   expect(toasts.value.map((t) => t.text)).toContain("Mini never rewrites a private tab.");
+});
+
+it("retires the old rewrite on an accepted same-address Reader reload, including a late in-memory refusal", async () => {
+  settings.value = { ...settings.peek(), labsRewrite: true };
+  let refuse!: (error: Error) => void;
+  const c = vi.spyOn(mini.condense, "text").mockImplementation(() => new Promise((_, reject) => { refuse = reject; }));
+  await openTab(false);
+  await press(byText("Rewrite for me"));
+  await vi.waitFor(() => expect(root.querySelector(".reader.rw")).not.toBeNull());
+  await press(byText("Rewrite"));
+  await vi.waitFor(() => expect(c).toHaveBeenCalledOnce());
+  await act(async () => { pages.value = { ...pages.peek(), [tabId]: { ...pages.peek()[tabId], loading: false, loadStart: 10, loadCompletion: 2 } }; });
+  // The Reader is now gone. Deliberately finish the old fake request after the accepted new document.
+  await act(async () => { refuse(new Error("retired fake rewrite")); await Promise.resolve(); });
+  await vi.waitFor(() => expect(root.querySelector(".reader.rw")).toBeNull());
+  expect(rewrites.value[tabId]).toBeUndefined();
+  expect(modelMissing.value).toBeNull();
+  expect(c).toHaveBeenCalledOnce();
+});
+
+it("Off drops a ready rewrite rather than merely hiding it until On", async () => {
+  settings.value = { ...settings.peek(), labsRewrite: true };
+  const c = vi.spyOn(mini.condense, "text").mockResolvedValue({ text: "Heat the oven to 160 °C.", level: "short", words: 6, sourceWords: 30, unchanged: false });
+  await openTab(false); await press(byText("Rewrite for me"));
+  await vi.waitFor(() => expect(root.querySelector(".reader.rw")).not.toBeNull());
+  await press(byText("Rewrite")); await vi.waitFor(() => expect(root.querySelector(".rw-out")).not.toBeNull());
+  await act(async () => { settings.value = { ...settings.peek(), labsRewrite: false }; });
+  expect(rewrites.value[tabId]).toBeUndefined();
+  expect(root.querySelector(".rw-out")).toBeNull();
+  await act(async () => { settings.value = { ...settings.peek(), labsRewrite: true }; });
+  expect(byText("Rewrite for me")).toBeDefined();
+  expect(byText("Show rewrite")).toBeUndefined();
+  expect(root.querySelector(".rw-out")).toBeNull();
+  expect(c).toHaveBeenCalledOnce();
 });

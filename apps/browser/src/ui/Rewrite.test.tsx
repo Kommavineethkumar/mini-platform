@@ -6,7 +6,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { CondenseRequest, CondenseResult } from "@mini/types";
 import type { Article } from "../core/reader";
-import { settings } from "../state";
+import { settings, tabs } from "../state";
 import { askAgain, closeRewrite, modelMissing, openRewrite, resetRewritesForTest, rewriteFor, rewrites, runRewrite, setAsk, type RewriteState } from "../rewrite";
 import { makeRewrite } from "../core/rewrite";
 import { RewriteView } from "./Rewrite";
@@ -42,8 +42,13 @@ const rewriteNow = async () => {
   await vi.waitFor(() => expect(root.querySelector(".rw-out")).not.toBeNull());
 };
 
-beforeEach(() => { settings.value = { ...settings.value, labsRewrite: true }; resetRewritesForTest(); root = document.createElement("div"); document.body.append(root); openRewrite("t1", article, false); });
-afterEach(() => { render(null, root); root.remove(); resetRewritesForTest(); settings.value = { ...settings.value, labsRewrite: false }; });
+const ownerTabs = (first: typeof article, second?: typeof article) => {
+  const owned = [{ id: "t1", url: first.url, title: first.title, private: false }];
+  if (second) owned.push({ id: "t2", url: second.url, title: second.title, private: false });
+  tabs.value = { tabs: owned, groups: [], activeId: "t1", rev: 0 } as unknown as typeof tabs.value;
+};
+beforeEach(() => { settings.value = { ...settings.value, labsRewrite: true }; ownerTabs(article); resetRewritesForTest(); root = document.createElement("div"); document.body.append(root); openRewrite("t1", article, false); });
+afterEach(() => { render(null, root); root.remove(); resetRewritesForTest(); settings.value = { ...settings.value, labsRewrite: false }; tabs.value = { tabs: [], groups: [], activeId: null, rev: 0 }; });
 
 it("returns to the exact local Rewrite settings when preparing a result fails, then retries only on request", async () => {
   const fixture = vi.mocked(makeRewrite);
@@ -149,6 +154,7 @@ it("does not carry a hovered source highlight into another already-ready rewrite
   const second = ready("Garden notes", secondText, 102);
   const preparing = vi.mocked(makeRewrite);
   preparing.mockClear();
+  ownerTabs(first.article, second.article);
   rewrites.value = { t1: first, t2: second };
   const present = (tabId: string, current: typeof first) => act(() => {
     render(h(RewriteView, { tabId, article: current.article, prefs: DEFAULT_READER, condenser: null, isPrivate: false }), root);
@@ -200,6 +206,7 @@ it("keeps an unchecked-sentence disclosure open only for the same ready rewrite"
   const second = ready("Garden notes", "The garden opens at dawn.", nextUnchecked, 202);
   const preparing = vi.mocked(makeRewrite);
   preparing.mockClear();
+  ownerTabs(first.article, second.article);
   rewrites.value = { t1: first, t2: second };
   const present = (tabId: string, current: typeof first, size = DEFAULT_READER.size) => act(() => {
     render(h(RewriteView, { tabId, article: current.article, prefs: { ...DEFAULT_READER, size }, condenser: null, isPrivate: false }), root);
@@ -361,6 +368,7 @@ it("waits for a composing goal to finish before starting a rewrite", async () =>
 it("keeps each tab’s finished rewrite goal independent of an unfinished composition", async () => {
   const second = { ...article, url: "https://rewrite-fixture.invalid/rails", title: "Rail notes",
     blocks: [{ t: "p" as const, text: "The next ferry leaves from the east platform." }] };
+  ownerTabs(article, second);
   openRewrite("t2", second, false);
   setAsk("t2", { mode: "goal", goal: "ferry", local: true });
   setAsk("t1", { mode: "goal", goal: "pasta water", local: true });
@@ -479,6 +487,7 @@ it("only focuses a newly completed rewrite in the same displayed tab and run", a
   const working = { ...first, status: "working", rewrite: undefined } satisfies RewriteState;
   const preparing = vi.mocked(makeRewrite);
   preparing.mockClear();
+  ownerTabs(article, other);
   rewrites.value = { t1: working, t2: second };
   const present = (tabId: string, item: typeof article) => act(async () => {
     render(h(RewriteView, { tabId, article: item, prefs: DEFAULT_READER, condenser: null, isPrivate: false }), root);
