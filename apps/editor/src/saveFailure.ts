@@ -4,9 +4,11 @@
 // This file only decides the words and which one button the card may have; App.tsx draws it. Pure, so it is tested alone.
 //
 // Honesty about the file on disk. The host's write (crates/mini-caps fs.rs "write") checks access, size and the path, then
-// opens the file with truncate and writes it. Every refusal it names with a code (forbidden, not_found, invalid_input,
-// capability_*) comes before the open, and so does an open that fails, so the file is untouched. A disk that fills during the
-// write fails after the truncate, so the file may be incomplete, and the card says so instead of calling it safe. An error
+// writes the new version to a hidden file beside the old one and swaps it in (fs/replace.rs). Every refusal it names with a
+// code (forbidden, not_found, invalid_input, capability_*) comes before that, so the file is untouched. On a full disk the old
+// version is still whole. A few files cannot be swapped (one with a second name, one in a folder that takes no new files):
+// those are written in place and put back when that fails, which can fail too. The error does not say which of the two it was,
+// so App.tsx reads the file again after a full disk (`still`), and the card calls it safe only when it is as it was. An error
 // Editor cannot place (a lost connection, an unknown internal error) claims nothing about the disk.
 //
 // The one button only does what its label says, and only on a press: Try again runs the same save the person asked for, Save
@@ -24,6 +26,8 @@ export interface SaveFailureInput {
   error: unknown;
   /** Whether the write itself was asked for (false: the check before it failed, so nothing was written). */
   wrote: boolean;
+  /** Whether the file, read again after a full disk, is still as it was before the save. */
+  still?: boolean;
   /** Whether Editor holds the edits as a draft on this device right now (drafts.ts), checked after the failure. */
   kept: boolean;
 }
@@ -78,13 +82,13 @@ export function diskUntouched(kind: SaveFailureKind, error: unknown, wrote: bool
 }
 
 /** The three-part card for a failed save of `name`. */
-export function saveFailureCard({ name, error, wrote, kept }: SaveFailureInput): SaveFailureCard {
+export function saveFailureCard({ name, error, wrote, kept, still }: SaveFailureInput): SaveFailureCard {
   const kind = saveFailureKind(error);
   const untouched = diskUntouched(kind, error, wrote);
   const open = kept
     ? "Your edits are still open in this tab, and Editor keeps a copy of them on this device."
     : "Your edits are still open in this tab.";
-  const safe = untouched ? `${open} ${name} on disk was not changed.` : open;
+  const safe = untouched ? `${open} ${name} on disk was not changed.` : kind === "full" && still ? `${open} The last saved version of ${name} is still on the disk.` : open;
   const title = `Editor could not save ${name}`;
   const details = messageOf(error) || "No details were given.";
   const card = (happened: string, todo: string, action?: SaveFailureAction): SaveFailureCard =>
@@ -92,7 +96,7 @@ export function saveFailureCard({ name, error, wrote, kept }: SaveFailureInput):
   switch (kind) {
     case "full":
       return card(
-        untouched
+        untouched || still
           ? `This computer's disk is full, so ${name} could not be written.`
           : `This computer's disk is full, so Mini stopped writing ${name} part way. The file on disk may now be incomplete.`,
         "Free some space on this disk, then press Try again.", "retry");

@@ -5,7 +5,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
-import worker from "../src/worker";
+import worker, { type TripOut } from "../src/worker";
 import costsManifest from "../../sharedcosts/manifest.json";
 import { tripAsked } from "../../sharedcosts/src/trip";
 import costsWorker from "../../sharedcosts/src/worker";
@@ -97,10 +97,42 @@ describe("the trips", () => {
     await press("Undo");
     expect(text()).toContain("Where to next?");
   });
-  it("takes a trip without dates, from a starter", async () => {
+  it("makes a trip with its days and a packing list from one line", async () => {
     await mount();
-    await press("Family visit");
-    expect(field("Name").value).toBe("Family visit");
+    await type("Where to and when", "Lisbon 3 to 7 June");
+    expect(text()).toContain("Lisbon, 3 to 7 June, 4 nights");
+    await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="radio"]')].find((r) => r.textContent === "Warm")?.click(); });
+    await act(async () => { field("Where to and when").form?.requestSubmit(); }); await settle(20);
+    expect(focused()).toBe("Lisbon");
+    expect(text()).toContain("In 4 weeks");
+    expect(text()).toMatch(/Added: Lisbon.*With \d\d things to pack/);
+    for (const day of ["Thu 3 Jun", "Mon 7 Jun"]) expect(text()).toContain(day);
+    await press("Packing");
+    expect(text()).toContain("Sun hat");
+    await press("Undo");
+    expect(text()).toContain("Where to next?");
+  });
+  it("starts from a line with days that can be typed over, and can leave the packing list out", async () => {
+    await mount();
+    await press("Weekend away");
+    expect(field("Where to and when").value).toBe("Weekend away 14 to 16 May");
+    await act(async () => { document.querySelector<HTMLElement>('.tr-first input[type="checkbox"]')?.click(); });
+    await press("Make trip"); await settle(20);
+    expect(text()).toContain("In 9 days · 14 to 16 May");
+    await press("Packing");
+    expect(text()).toContain("Nothing on the packing list yet");
+  });
+  it("has the line ready when Mini asks for the first step, and leaves trips alone", async () => {
+    await mount({ startWith: "first" });
+    expect(focused()).toBe("Where to and when");
+    await tuscany(); await act(async () => { render(null, root); }); await mount({ startWith: "first" });
+    expect(part("Tuscany")).toContain("In 9 days");
+    expect(root.querySelector(".tr-first")).toBeNull(); expect(dialog()).toBeNull();
+  });
+  it("takes a trip without dates", async () => {
+    await mount();
+    await press("Add trip");
+    await type("Name", "Family visit");
     await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="radio"]')].find((r) => r.textContent === "Not sure yet")?.click(); });
     await type("When, roughly", "Some time in May");
     await save();
@@ -246,6 +278,19 @@ describe("the plan", () => {
     expect(dialog()?.querySelector<HTMLInputElement>("input[type=checkbox]")?.checked).toBe(false);
     await save();
     expect(part("Saturday 15 May")).toContain("10:15Train");
+  });
+  it("takes the days of what is to do before along with the trip, but not of what is done", async () => {
+    const id = await tuscany(), due = async () => ((await run("trips.get.v1", { trip: id })) as unknown as TripOut).todo?.map((t) => `${t.text} ${t.day}`).sort();
+    await run("trips.todo.add.v1", { trip: id, text: "Visa", day: "2027-05-10" });
+    const { item } = (await run("trips.todo.add.v1", { trip: id, text: "Money", day: "2027-05-08" })) as unknown as { item: { id: string } };
+    await run("trips.todo.update.v1", { trip: id, item: item.id, done: true });
+    await mount({ trip: id });
+    await press("More"); await press("Edit trip…"); await type("First day", "2027-05-28");
+    expect(dialog()?.textContent).toContain("The day for 1 thing to do before goes 14 days later. Bookings keep their dates.");
+    await save();
+    expect(await due()).toEqual(["Money 2027-05-08", "Visa 2027-05-24"]);
+    await press("Undo");
+    expect(await due()).toEqual(["Money 2027-05-08", "Visa 2027-05-10"]);
   });
   it("copies the plan as text, with codes only when ticked", async () => {
     const id = await tuscany();

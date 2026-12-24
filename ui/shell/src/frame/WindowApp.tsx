@@ -16,7 +16,7 @@ import { Rehearse } from "./Rehearse";
 import { wireLassoPrefs } from "../state/lasso";
 import "../state/developerMode"; // answers the bridge message `developerMode.ask`
 import { pushAllSettings, pushSettingsNow } from "./settingsPush";
-import { firstRun, hooks, isRuntimeWindow, isStandaloneWindow, toast } from "../state/store";
+import { firstRun, hooks, isRuntimeWindow, isStandaloneWindow, popMode, toast } from "../state/store";
 import { wireRemoteSync } from "../state/remoteSync";
 import { wireAudience } from "../state/audience";
 import { wireSuggestions } from "../state/suggestions"; // widget suggestions (AK10)
@@ -25,10 +25,14 @@ import { wireMenubarKey } from "../state/menubarKey";
 import { shortcutOs } from "../state/shortcuts";
 import { isDesktop, postDesktop } from "../state/popWindows";
 import { whenIdle } from "../state/idle";
+import { PIECES_VIEW } from "../state/pieces";
 
 const RuntimeWindow = lazyComponent(() => import("./PopWindow").then((m) => m.RuntimeWindow));
 // Fledge (Labs): a satellite's one app, alone in its window with Back to Mini (frame/Standalone.tsx).
 const StandaloneWindow = lazyComponent(() => import("./Standalone").then((m) => m.StandaloneWindow));
+
+// Live pieces (Labs): one part of a web page in a window of its own.
+const PieceWindow = lazyComponent(() => import("./PieceWindow").then((m) => m.PieceWindow));
 
 let installed = false;
 /** The store's hooks into the frame layer. Once per window, as soon as this module has loaded (windowModule.ts). */
@@ -56,6 +60,7 @@ export function WindowApp() {
     return whenIdle(wireSuggestions);
   }, []);
   if (isStandaloneWindow) return <><StandaloneWindow /><IntentChooser /><TakeDialog /></>;
+  if (popMode?.appId === "dev.mini.browser" && popMode.viewId === PIECES_VIEW) return <PieceWindow />;
   if (isRuntimeWindow) return <><RuntimeWindow /><IntentChooser /><TakeDialog /><Lasso /><LassoCapture /></>;
   if (firstRun.value && hasOnboardingPage()) return <Gate />;
   return <><Frame /><IntentChooser /><TakeDialog /><Lasso /><LassoCapture /><TalkPointOverlay /><FirstLook /><Rehearse /></>;

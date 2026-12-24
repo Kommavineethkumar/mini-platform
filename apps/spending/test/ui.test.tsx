@@ -80,6 +80,32 @@ describe("first run", () => {
     expect(document.activeElement).toBe(control(LINE));
     expect(document.querySelector(".entry-panel")?.textContent).toContain("₹200");
   });
+  it("shows the month by category from a rough sum for each, and takes them back together", async () => {
+    await open();
+    await press("Add the month so far");
+    expect(document.activeElement).toBe(control("Food"));
+    await type("Food", "4,200"); await type("Home", "15000"); await type("Fun", "a lot");
+    await press("Add", ".mini-dialog .btn.primary");
+    expect(document.querySelector("[role=dialog] [role=alert]")?.textContent).toContain("as a number");
+    expect([...host.kv.keys()]).toEqual(["book"]);
+    await type("Fun", "800");
+    await press("Add ₹20,000");
+    expect(document.querySelector(".side")?.textContent).toContain("₹20,000 spent");
+    expect(all(".bar-name").map((b) => b.textContent)).toEqual(["Home", "Food", "Fun"]);
+    expect(rows()[0]).toContain("Roughly, up to this day");
+    expect(told()).toContain("Added ₹20,000 for December so far.");
+    await press("Undo");
+    expect(page()).toContain("Write down what you spend");
+  });
+  it("has the entry line ready when Mini asks for the first step, and leaves a month alone", async () => {
+    await open({ startWith: "first" });
+    expect(document.activeElement).toBe(control(LINE));
+    await act(async () => { render(null, root); });
+    await run("spending.add.v1", { text: "40 bus" });
+    await open({ startWith: "first" });
+    expect(document.activeElement).toBe(document.body);
+    expect(rows()).toEqual(["bus Transport₹40"]);
+  });
   it("starts in the currency of the person's language, once", async () => {
     host.kv.clear();
     vi.spyOn(navigator, "languages", "get").mockReturnValue(["de-AT"]);
@@ -468,7 +494,7 @@ describe("to a screen reader (a11y)", () => {
     const line = await type(LINE, "coffee");
     expect(document.getElementById(line.getAttribute("aria-describedby") ?? "")?.textContent).toBeTruthy();
     await type(LINE, "");
-    await press("Import it");
+    await press("Import a file");
     const region = document.querySelector('[role="dialog"] .sr-only[role="status"]');
     expect(region?.textContent).toBe("");
     const picker = document.querySelector<HTMLInputElement>('[role="dialog"] input[type="file"]');

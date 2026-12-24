@@ -4,12 +4,13 @@ import { useBrought, windowOpen } from "@mini/bring/brought";
 import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
-import { EmptyPanel, ErrorNote, MenuItem, Popover, Skeleton, ToastStack, useDelayed, useKeepFocus, type StackToast } from "@mini/kit";
+import { asksFirstStep, EmptyPanel, ErrorNote, MenuItem, Popover, Skeleton, ToastStack, useDelayed, useKeepFocus, type StackToast } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { PasteBooking } from "./BookingForm";
-import { isAhead, type TripRow } from "./core";
+import { isAhead, plural, type TripRow } from "./core";
 import { DeletedTrips, TripForm } from "./dialogs";
+import type { FirstTripValues } from "./FirstTrip";
 import { ImportTrip } from "./ImportTrip";
 import { useScreenSettles } from "./motion";
 import { clock, RemindDialog, useReminder } from "./RemindDialog";
@@ -30,7 +31,9 @@ const TABS: readonly unknown[] = ["plan", "bookings", "packing", "costs"] satisf
 
 export function App() {
   const [place, setPlace] = useState<Place | null>(null);
-  const [adding, setAdding] = useState<{ name?: string } | null>(null);
+  const [adding, setAdding] = useState(false);
+  /** How often Mini asked for the first step (`startWith: "first"`). */
+  const [first, setFirst] = useState(0);
   const [deleted, setDeleted] = useState(false);
   const [importing, setImporting] = useState<{ trip?: string; brought?: BroughtFile[] } | null>(null);
   // A file chosen in Mini's "Bring something in" opens the import with it; something half written stays.
@@ -90,6 +93,7 @@ export function App() {
   };
 
   useEffect(() => mini.onViewParams((p) => {
+    if (asksFirstStep(p)) setFirst((n) => n + 1);
     if (typeof p.trip === "string") setPlace({ trip: p.trip, tab: TABS.includes(p.tab) ? (p.tab as Tab) : "plan" });
   }), []);
   // A teammate's link to a trip, and which one is on screen for Mini to offer to others. A trip that is not shared is never named.
@@ -133,8 +137,16 @@ export function App() {
   // Where a booking can go: not to a trip that can only be looked at.
   const mine = (list?.trips ?? []).filter((t) => !t.shared || sharing?.canWrite), into = arrived?.to ?? mine.find(isAhead);
   const open = (id: string, tab: Tab = "plan") => setPlace({ trip: id, tab });
+  /** The trip of the first line, with its packing list. One Undo takes both back. */
+  async function makeFirst({ pack, ...v }: FirstTripValues) {
+    const r = await trips.call("trips.add.v1", v);
+    // The trip is there either way: a list that did not come is said, and can be made on its tab.
+    const list = pack && await trips.call("trips.packing.start.v1", { trip: r.trip.id, from: "questions", ...pack }).catch((e) => { fail(e); return null; });
+    open(r.trip.id);
+    desk.tell(`Added: ${r.trip.name}`, r.undo, list ? `With ${plural(list.added, "thing")} to pack, on the Packing tab.` : undefined);
+  }
   if (!waiting) drawn.current = place && trip ? <TripPage key={place.trip} data={trip} tab={place.tab} desk={desk} sharing={sharing} onImport={() => setImporting({ trip: place.trip })} onTab={(tab) => setPlace({ ...place, tab })} onBack={() => setPlace(null)} onOpen={open} />
-    : <><ErrorNote error={error} /><TripsPage list={list} column={column} onOpen={open} onAdd={(name) => setAdding({ ...(name ? { name } : {}) })} onImport={() => setImporting({})} onMore={(e) => setMenu(under(e, MENU))} /></>;
+    : <><ErrorNote error={error} /><TripsPage list={list} column={column} onOpen={open} first={first} onFirst={makeFirst} onAdd={() => setAdding(true)} onImport={() => setImporting({})} onMore={(e) => setMenu(under(e, MENU))} /></>;
   return (
     <main ref={page} class="mini-root trips" data-page-scroll>
       <div ref={column} class="tr-column" aria-busy={waiting ? true : undefined}>
@@ -148,9 +160,9 @@ export function App() {
         <MenuItem icon="upload" onClick={() => { setMenu(null); setImporting({}); }}>Import a calendar file…</MenuItem>
         {!!list?.deleted.length && <MenuItem icon="trash" onClick={() => { setMenu(null); setDeleted(true); }}>Deleted trips…</MenuItem>}
       </Popover>}
-      {adding && <TripForm name={adding.name} onClose={() => setAdding(null)} onSave={async (v) => {
+      {adding && <TripForm onClose={() => setAdding(false)} onSave={async (v) => {
         const r = await trips.call("trips.add.v1", v);
-        setAdding(null);
+        setAdding(false);
         open(r.trip.id);
         desk.tell(`Added: ${r.trip.name}`, r.undo);
       }} />}

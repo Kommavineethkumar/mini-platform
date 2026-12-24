@@ -4,7 +4,7 @@ import { useBrought } from "@mini/bring/brought";
 import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
-import { Button, Chip, EmptyPanel, ErrorNote, IconButton, LinkButton, MenuItem, MenuSep, Popover, Skeleton, ToastStack, useKeepFocus } from "@mini/kit";
+import { asksFirstStep, Button, Chip, EmptyPanel, ErrorNote, IconButton, LinkButton, MenuItem, MenuSep, Popover, Skeleton, ToastStack, useFirstField, useKeepFocus } from "@mini/kit";
 import type { ComponentChildren, RefObject } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type EntryOut, type MonthOut, nameOf } from "./answers";
@@ -20,6 +20,7 @@ import { entriesWord } from "./importPlan";
 import { MonthSide } from "./MonthSide";
 import { Figures, useSettled } from "./motion";
 import { SearchView } from "./SearchView";
+import { SoFarDialog } from "./SoFarDialog";
 import { type Desk, messageOf, minorOf, saveFile, type SetupOut, signedOf, spending, type Undo } from "./shared";
 import { starters } from "./money";
 import { moneyIn, spokenMoney } from "./viewMoney";
@@ -31,8 +32,8 @@ const MARK_MS = 4000;
 /** Several stored values change together: they are read once. */
 const SETTLE_MS = 120;
 
-interface Told { id: number; text: string; bad?: boolean; undo?: Undo; show?: { label: string; run: () => void } }
-type Panel = "limits" | "categories" | "currency" | "import";
+interface Told { id: number; text: string; bad?: boolean; undo?: Undo | Undo[]; show?: { label: string; run: () => void } }
+type Panel = "so-far" | "limits" | "categories" | "currency" | "import";
 
 /** The person's languages with their likely country ("ja" is "ja-Jpan-JP"). */
 function languages(): string[] {
@@ -67,6 +68,9 @@ function Under({ box, children }: { box: RefObject<HTMLDivElement>; children: Co
   return <div ref={box}>{children}</div>;
 }
 
+/** Before anything is written down: the keyboard goes to the entry line. */
+function First({ page, asked }: { page: RefObject<HTMLElement>; asked: number }) { useFirstField(page, asked); return null; }
+
 export function App() {
   const today = useToday();
   const [chosen, setChosen] = useState<string | null>(null);
@@ -91,6 +95,8 @@ export function App() {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [told, setTold] = useState<Told | null>(null);
   const [said, setSaid] = useState("");
+  /** How often Mini asked for the first step (`startWith: "first"`). */
+  const [first, setFirst] = useState(0), page = useRef<HTMLElement>(null);
   const messages = useRef(0);
   const line = useRef<HTMLInputElement>(null);
   const searchButton = useRef<HTMLSpanElement>(null);
@@ -131,6 +137,7 @@ export function App() {
 
   // Opened from the launcher or the widget: a month, one of its categories, or one of its entries.
   useEffect(() => mini.onViewParams((p) => {
+    if (asksFirstStep(p)) setFirst((n) => n + 1);
     if (isMonth(p.month)) setChosen(p.month === monthOf(dayOf(new Date())) ? null : p.month);
     if (typeof p.category === "string") setFilter(p.category);
     if (typeof p.entry === "string") setAsked(p.entry);
@@ -186,10 +193,10 @@ export function App() {
     },
   };
 
-  async function takeBack(undo: Undo): Promise<void> {
+  async function takeBack(undo: Undo | Undo[]): Promise<void> {
     setTold(null);
     try {
-      await mini.call(undo.action, undo.input);
+      for (const u of [undo].flat().reverse()) await mini.call(u.action, u.input);
       tell("Undone.");
       await refresh();
     } catch (e) { fail(e); }
@@ -209,8 +216,9 @@ export function App() {
 
   const more = <IconButton icon="more" label="More" haspopup="menu" expanded={!!menu} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - 220, y: r.bottom + 4 }); }} />;
   return (
-    <main class="page mini-root"><div class="column">
+    <main ref={page} class="page mini-root"><div class="column">
       <h1 class="sr-only">Spending</h1>
+      {blank && !searching && <First page={page} asked={first} />}
       <EntryLine desk={desk} text={text} setText={setText} inputRef={line} shown={month} showMonth={showMonth} onAdded={setNewest} />
       <ErrorNote error={error} />
       <p class="sr-only" role="status">{only && !searching ? `${only}: ${entriesWord(entries.length)}, ${onlySaid}` : said}</p>
@@ -218,8 +226,11 @@ export function App() {
       {searching ? <SearchView desk={desk} version={version} onClose={closeSearch} /> : blank ? (
         <EmptyPanel level={2} icon="note" title="Write down what you spend" body="Type an amount and what it was for, then press Enter."
           actions={starters(setup.currency.code).map((s) => <Chip key={s} onClick={() => { setText(s); line.current?.focus(); }}>{s}</Chip>)}>
-          <p class="first-note muted">{`Amounts are in ${setup.currency.name}. `}<LinkButton size="inline" onClick={() => setPanel("currency")}>Change currency</LinkButton></p>
-          <p class="first-note muted">Have a file from your bank? <LinkButton size="inline" onClick={() => setPanel("import")}>Import it</LinkButton></p>
+          <div class="first-ways">
+            <p class="muted">{`Or see where ${monthName(thisMonth, today)} went, all at once.`}</p>
+            <div><Button haspopup="dialog" onClick={() => setPanel("so-far")}>Add the month so far</Button><Button icon="upload" haspopup="dialog" onClick={() => setPanel("import")}>Import a file</Button></div>
+            <p class="first-note muted">{`Amounts are in ${setup.currency.name}. `}<LinkButton size="inline" onClick={() => setPanel("currency")}>Change currency</LinkButton></p>
+          </div>
         </EmptyPanel>
       ) : (
         <>
@@ -256,6 +267,7 @@ export function App() {
           <MenuItem icon="download" onClick={pick(() => void download())}>Export everything</MenuItem>
         </Popover>
       )}
+      {panel === "so-far" && <SoFarDialog desk={desk} onClose={() => setPanel(null)} />}
       {panel === "limits" && <LimitsDialog desk={desk} onClose={() => setPanel(null)} />}
       {panel === "categories" && <CategoriesDialog desk={desk} onClose={() => setPanel(null)} />}
       {panel === "currency" && <CurrencyDialog desk={desk} onClose={() => setPanel(null)} />}
@@ -263,7 +275,7 @@ export function App() {
       {editing && <EntryForm key={editing.id} desk={desk} entry={editing} onClose={() => setEditing(null)} />}
       <ToastStack label="Messages" center pauseOnHover pauseWhenHidden onDismiss={() => setTold(null)} items={told ? [{
         id: told.id, text: told.text, duration: TOAST_MS, ...(told.bad ? { kind: "warn" as const, icon: "warn" } : {}),
-        actions: [...(told.show ? [{ label: told.show.label, run: told.show.run }] : []), ...(told.undo ? [{ label: "Undo", run: () => takeBack(told.undo as Undo) }] : [])],
+        actions: [...(told.show ? [{ label: told.show.label, run: told.show.run }] : []), ...(told.undo ? [{ label: "Undo", run: () => takeBack(told.undo as Undo | Undo[]) }] : [])],
       }] : []} />
     </div></main>
   );
