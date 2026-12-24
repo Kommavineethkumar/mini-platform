@@ -479,6 +479,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* ---------------------------------------------------------------- hold focus time (Labs: labsHoldFocus), above Week and Day */
 .schedule-app .hold-line { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); padding: var(--sp-15) var(--sp-35); border-bottom: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-sm); }
 .schedule-app .hold-line svg { flex: none; }
+/* Its icon stands before the first line of the words, which wrap beside it. */
+.schedule-app .hold-line > svg:first-child + .hold-said { flex-basis: calc(100% - var(--sp-6)); max-width: max-content; }
 .schedule-app .hold-said { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .schedule-app .hold-line .btn { font-variant-numeric: tabular-nums; }
 
@@ -571,7 +573,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .share-free .share-times { display: flex; flex-direction: column; gap: var(--sp-15); max-height: 28vh; margin: 0; padding: var(--sp-05) var(--sp-1); overflow-y: auto; overscroll-behavior: contain; list-style: none; }
 .share-free .share-time { display: flex; flex-wrap: wrap; gap: 0 var(--sp-2); font-variant-numeric: tabular-nums; }
 .share-free .share-long { color: var(--muted); }
-.share-free .share-text { display: block; width: 100%; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; resize: none; }
+.share-free .share-text { display: block; width: 100%; height: auto; padding: var(--sp-2) var(--sp-25); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; resize: none; }
 .share-free .share-by { margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .share-said { color: var(--muted); font-size: var(--fs-sm); }
 
@@ -747,6 +749,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* ---------------------------------------------------------------- repeat a week (Labs: labsRepeatWeek) */
 .repeat-week { display: flex; flex-direction: column; gap: var(--sp-3); }
 .repeat-week .rw-weeks { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); }
+/* Two weeks with their dates do not fit side by side in a narrow pane. */
+@media (max-width: 480px) { .repeat-week .rw-weeks { grid-template-columns: 1fr; } }
 .repeat-week :is(h3, h4, p, ul) { margin: 0; }
 .repeat-week .rw-days { display: flex; flex-direction: column; gap: var(--sp-3); }
 .repeat-week .rw-day { display: flex; flex-direction: column; gap: var(--sp-15); }
