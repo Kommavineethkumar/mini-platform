@@ -247,7 +247,7 @@ export function Workspaces({ manage, back, keepLinkedSelection = false }: { mana
 
       {projectSheet && (
         <Sheet title={projectSheet.p.name} sub={`Project in ${projectSheet.ws.name}`} onClose={() => setProjectSheet(null)}>
-          <MembershipEditor kind="project" id={bare(projectSheet.p.id)} editable={s.isAdmin || myRole(projectSheet.ws.id) === "admin" || projectSheet.p.role === "manager"} leadUserId={projectSheet.p.leadUserId} />
+          <MembershipEditor kind="project" id={bare(projectSheet.p.id)} workspace={{ id: bare(projectSheet.ws.id), name: projectSheet.ws.name }} editable={s.isAdmin || myRole(projectSheet.ws.id) === "admin" || projectSheet.p.role === "manager"} leadUserId={projectSheet.p.leadUserId} />
         </Sheet>
       )}
     </Page>

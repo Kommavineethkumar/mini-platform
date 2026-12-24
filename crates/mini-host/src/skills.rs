@@ -198,6 +198,56 @@ pub fn scan_root(root: &Path, confine: &Path, source: &str) -> Vec<Skill> {
     out
 }
 
+/// The person's own skills as files: `(folder name, path, text)`. The same folders and limits as [`scan_root`], but the text as it is
+/// written, so that a copy of it is the same skill. A folder whose name is no skill name is left out: no other Mini would write it.
+pub(crate) fn own_files(state: &crate::state::HostState) -> Vec<(String, PathBuf, String)> {
+    let root = state.profile.join("skills");
+    let folders = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir());
+    let Ok(rd) = std::fs::read_dir(&root).map_err(|_| ()).and_then(|rd| if folders(&root) { Ok(rd) } else { Err(()) }) else { return vec![] };
+    let mut out: Vec<_> = rd
+        .filter_map(Result::ok)
+        .filter_map(|e| {
+            let name = e.file_name().to_str().filter(|n| valid_name(n))?.to_string();
+            let file = e.path().join("SKILL.md");
+            let meta = std::fs::symlink_metadata(&file).ok().filter(|m| m.is_file() && m.len() <= MAX_FILE_BYTES);
+            if !folders(&e.path()) || meta.is_none() {
+                return None;
+            }
+            let text = std::fs::read_to_string(&file).ok()?;
+            Some((name, file, text))
+        })
+        .collect();
+    out.sort();
+    out.truncate(MAX_PER_SOURCE);
+    out
+}
+
+/// Write one of the person's own skills as it is, as a restore brings it. A folder of that name that holds something is left alone.
+pub(crate) fn add_own(state: &crate::state::HostState, name: &str, text: &str) -> MiniResult<()> {
+    let io = |e: std::io::Error| MiniError::internal(format!("Could not write the skill: {e}"));
+    if !valid_name(name) {
+        return Err(MiniError::invalid("That is not a skill name."));
+    }
+    let _lock = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let root = skills_root(state, true)?.ok_or_else(|| MiniError::internal("Could not create the skills folder."))?;
+    let dir = root.join(name);
+    match std::fs::create_dir(&dir) {
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && is_empty_dir(&dir) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Err(name_taken()),
+        made => made.map_err(io)?,
+    }
+    let write = || -> std::io::Result<()> {
+        let mut tmp = tempfile::NamedTempFile::new_in(&root)?;
+        std::io::Write::write_all(&mut tmp, text.as_bytes())?;
+        tmp.as_file().sync_all()?;
+        tmp.persist(dir.join("SKILL.md")).map(|_| ()).map_err(|e| e.error)
+    };
+    write().map_err(|e| {
+        let _ = std::fs::remove_dir(&dir);
+        io(e)
+    })
+}
+
 /// Every skill visible in `ctx`, in precedence order (earlier wins a clashing name).
 pub fn collect(state: &S, ctx: &Context) -> MiniResult<Vec<Skill>> {
     Ok(visible_skills(state, ctx, None)?.collect())
@@ -426,7 +476,7 @@ fn prepare(name: &str, description: &str, body: &str) -> MiniResult<Prepared> {
 }
 
 /// The skills folder in the profile. A link or a file there is refused; a missing folder is made when `create`, else `None`.
-fn skills_root(state: &S, create: bool) -> MiniResult<Option<PathBuf>> {
+fn skills_root(state: &crate::state::HostState, create: bool) -> MiniResult<Option<PathBuf>> {
     let root = state.profile.join("skills");
     match std::fs::symlink_metadata(&root) {
         Ok(m) if m.file_type().is_symlink() || !m.is_dir() => Err(MiniError::invalid("Your skills folder is a link or not a folder, so Mini will not write to it.")
@@ -670,7 +720,7 @@ mod tests {
             let app = mini_contract::InstalledApp {
                 id: app_id,
                 version: "1.0.0".into(),
-                manifest,
+                manifest: manifest.into(),
                 scope: mini_contract::Scope { kind: mini_contract::ScopeKind::User, id: None },
                 enabled: true,
                 required: false,

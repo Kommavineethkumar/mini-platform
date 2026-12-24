@@ -49,6 +49,13 @@ beforeEach(() => {
     if (review) { gone = [...gone, ...tasks.filter((t) => t.id === review)]; tasks = tasks.filter((t) => t.id !== review); return { ok: true }; }
     if (back) { const t = gone.find((x) => x.id === back); if (t) tasks = [...tasks, t]; return { task: t }; }
     if (method === "GET" && path.replace(/^\//, "") === "me") return { user: me };
+    const patched = method === "PATCH" ? /(?:^|\/)tasks\/([^/]+)$/.exec(path)?.[1] : undefined;
+    if (patched) {
+      if (failing) throw failing;
+      const { assignee } = body as { assignee: string | null }, who = [ANA, ASHA, PRIYA].find((p) => `user:${p.id}` === assignee);
+      tasks = tasks.map((t) => (t.id === patched ? { ...t, assignee: assignee as Task["assignee"], assigneeLabel: who?.name ?? null, updatedAt: t.updatedAt + 1 } : t));
+      return { task: tasks.find((t) => t.id === patched) };
+    }
     if (method === "POST" && path.endsWith("/tasks")) {
       if (failing) throw failing;
       const made = task(`n${tasks.length}`, { ...(body as Partial<Task>), createdBy: me, order: 9 });
@@ -92,6 +99,7 @@ it("makes a form with a few questions, for everyone on the board", async () => {
   await choose(labelled("Kind of answer for question 2"), "choice");
   await press(button("Save form"));
   expect(dialog()?.textContent).toContain("Give at least two choices");
+  expect(document.activeElement).toBe(field("Choices"));
   await type("Choices", "Small\nLarge");
   await press(field("Needs an answer")); await press(field("Show the answer on the card"));
   await press(button("Where requests go") ?? [...document.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Where requests go")));
@@ -338,4 +346,89 @@ it("deletes a request of one's own, and a task nobody asked for with a form, as 
   await as(ANA); await press(root.querySelector('[data-task="n1"]')); await vi.waitFor(() => expect(button("Delete")).toBeTruthy());
   expect(button("Turn down")).toBeUndefined();
   await as(PRIYA); await press(root.querySelector('[data-task="a"]')); await vi.waitFor(() => expect(button("Delete")).toBeTruthy());
+});
+
+// ---------------------------------------------------------------- what came in
+
+const DAY = 86_400_000;
+/** What Ana asked for with a form, days ago, on the board that `who` opens. */
+const cameIn = async (asked: Record<string, number>, who = PRIYA, role: "member" | "viewer" = "member") => {
+  tasks = [...tasks, ...Object.keys(asked).map((id, i) => task(id, { title: `Logo ${id}`, order: i + 2, createdBy: ANA }))];
+  const r = await device(net, teamScope(ANA)).room(REQUESTS); open.push(r);
+  for (const [id, days] of Object.entries(asked)) await r.update(`r:${id}`, { t: "request", v: 1, task: id, person: "ana", form: { id: ID, name: "Design request" }, at: Date.now() - days * DAY });
+  await as(who, role); await settle();
+};
+const came = () => [...root.querySelectorAll<HTMLButtonElement>("button.tb-came")][0];
+const rows = (part: string) => [...(document.querySelector(`[aria-labelledby="${part}"]`)?.querySelectorAll("li .mini-lr") ?? [])].map((li) => li.textContent);
+
+it("says on the board how many requests nobody has picked up, and on each card how long it has waited", async () => {
+  await cameIn({ x: 3, y: 0 });
+  expect(came()?.textContent).toBe("What came in · 2");
+  expect(came()?.title).toBe("2 requests nobody has picked up. The longest wait is 3 days.");
+  expect(root.querySelector('[data-task="x"] .follow-mark')?.textContent).toContain("3 daysAsked by Ana with “Design request”, 3 days ago. Nobody has picked it up");
+  expect(root.querySelector('[data-task="y"] .follow-mark')?.textContent).toBe("Asked by Ana with “Design request”");
+  await as(ANA, "viewer");
+  expect(came()).toBeUndefined();
+});
+
+it("takes the one that waited longest, goes on to the next, tells whoever asked, and takes it back with Undo", async () => {
+  // Ana follows what she asked for, as she does after sending it.
+  const f = await device(net, teamScope(ANA)).room("board.follows"); open.push(f);
+  await f.update("f:x:ana", { t: "follow", v: 1, task: "x", person: "ana", at: 1 } as never);
+  await cameIn({ y: 1, x: 3 }); await press(came());
+  await vi.waitFor(() => expect(dialog()?.textContent).toContain("Waiting for somebody"));
+  expect(rows("rf-came-t")).toEqual([expect.stringMatching(/^Logo x.*Design request, asked by Ana.*3 days$/), expect.stringMatching(/^Logo y.*1 day$/)]);
+  await press(labelled("Take it: “Logo x”"));
+  expect(tasks.find((t) => t.id === "x")?.assignee).toBe("user:priya");
+  expect(rows("rf-came-t")).toEqual([expect.stringMatching(/^Logo y/)]);
+  expect(rows("rf-had-t")).toEqual([expect.stringMatching(/^Logo x.*With you/)]);
+  expect(document.activeElement).toBe(labelled("Take it: “Logo y”"));
+  expect(h.toast).toHaveBeenLastCalledWith("“Logo x” is with you now", "Undo");
+  await vi.waitFor(() => expect(portal.bodies.join()).toContain("@{user:ana}"));
+  await undo();
+  expect(tasks.find((t) => t.id === "x")?.assignee).toBeNull();
+  expect(rows("rf-came-t")).toHaveLength(2);
+});
+
+it("does not take back a request that has changed hands since, and says why one was not saved", async () => {
+  await cameIn({ x: 3 }); await press(came());
+  await press(labelled("Take it: “Logo x”"));
+  // Nothing waits any more, so the keyboard is on the words that say so.
+  expect(document.activeElement?.id).toBe("rf-came-t");
+  expect(dialog()?.textContent).toContain("Somebody has every request.");
+  tasks = tasks.map((t) => (t.id === "x" ? { ...t, assignee: "user:asha" as Task["assignee"], assigneeLabel: "Asha", updatedAt: 99 } : t));
+  await press(button("Close")); await press(labelled("More")); await press(row("Refresh board"));
+  h.toastError.mockClear(); await undo();
+  expect(tasks.find((t) => t.id === "x")?.assignee).toBe("user:asha");
+  expect(h.toastError).toHaveBeenCalledWith("This request has changed hands since, so it was not taken back.");
+});
+
+it("keeps a request where it is when it could not be saved", async () => {
+  await cameIn({ x: 3 }); await press(came());
+  failing = Object.assign(new Error("The team server did not answer."), { code: "unavailable" });
+  await press(labelled("Take it: “Logo x”"));
+  expect(h.toastError).toHaveBeenCalled();
+  expect(h.toast).not.toHaveBeenCalledWith("“Logo x” is with you now", "Undo");
+  expect(rows("rf-came-t")).toHaveLength(1);
+});
+
+it("gives a request to somebody else, and opens the task from its row", async () => {
+  await cameIn({ x: 3 }); await press(came());
+  await press(labelled("Give “Logo x” to: Give to…"));
+  const options = [...document.querySelectorAll<HTMLElement>('[role="option"]')];
+  expect(options.map((o) => o.textContent)).toEqual(["Ana", "Asha"]);
+  await press(options[1]);
+  expect(tasks.find((t) => t.id === "x")?.assignee).toBe("user:asha");
+  expect(rows("rf-had-t")).toEqual([expect.stringMatching(/^Logo x.*With Asha/)]);
+  await press([...document.querySelectorAll('[aria-labelledby="rf-had-t"] button')][0]);
+  await vi.waitFor(() => expect(labelled("About this task")).toBeTruthy());
+});
+
+it("shows view-only people what came in, with nothing to press but the task", async () => {
+  await cameIn({ x: 3 }, ASHA, "viewer"); await keep(); await menu();
+  await press([...document.querySelectorAll("button")].find((b) => b.textContent?.startsWith("What came in")));
+  await vi.waitFor(() => expect(rows("rf-came-t")).toEqual([expect.stringMatching(/^Logo x/)]));
+  expect(document.querySelector(".rf-give")).toBeNull();
+  await press(button("Back"));
+  expect(dialog()?.textContent).toContain("Request forms");
 });

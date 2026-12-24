@@ -35,7 +35,7 @@ export function readBoard(answer: unknown): BoardRead | null {
 /** Whether Board is here and makes tasks; null when that could not be asked. */
 export async function boardHere(mini: Pick<Mini, "actions">): Promise<boolean | null> {
   try {
-    const all = await mini.actions.list(), ids = new Set(Array.isArray(all) ? all.map((a: unknown) => rec(a).id) : []);
+    const all = await mini.actions.list({ ids: [LIST, CREATE] }), ids = new Set(Array.isArray(all) ? all.map((a: unknown) => rec(a).id) : []);
     return ids.has(LIST) && ids.has(CREATE);
   } catch { return null; }
 }

@@ -72,8 +72,7 @@ it("the band's menu lists what it is told, with the page's other rows and the sa
   };
   const labelsOf = (i: ToolbarInput) => toolbarMenu(i).map((m) => m.label);
   const shown = labelsOf({ ...input, followSite: true });
-  expect(shown.indexOf(FOLLOW)).toBeGreaterThan(shown.indexOf("More for this page"));
-  expect(shown.indexOf(FOLLOW)).toBeLessThan(shown.indexOf("Where you used this page"));
+  expect(shown.indexOf(FOLLOW)).toBeLessThan(shown.indexOf("More for this page"));
   expect(labelsOf(input)).not.toContain(FOLLOW);
   expect(toolbarMenu({ ...input, web: false, followSite: true }).some((m) => m.label === FOLLOW)).toBe(false);
 });

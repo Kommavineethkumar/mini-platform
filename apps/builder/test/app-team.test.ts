@@ -209,7 +209,7 @@ window.other = () => { try { mini.comments("people", "x"); } catch (e) { return 
     for (const p of [sam, kim, vi1]) await see(() => p.el("#talk").textContent, "1 comments");
     kim.el("#talk").click(); await says(kim, "Who calls them?Sam");
     // The app learns how many there are and no word of them.
-    expect((kim.win as unknown as { keys(): string[] }).keys()).toEqual(["count", "open"]);
+    expect((kim.win as unknown as { keys(): string[] }).keys()).toEqual(["count", "open", "hand"]);
     expect((kim.win as unknown as { other(): string }).other()).toBe('This app has no table called "people".');
     // Closed again, the person is back on what they pressed.
     sam.press("Close"); await see(() => (sam.win.document.activeElement as unknown as HTMLElement | null)?.id, "talk");
@@ -227,7 +227,7 @@ window.other = () => { try { mini.comments("people", "x"); } catch (e) { return 
     sam.add("Acme"); await see(sam.list, "Acme:New");
     show(); await see(() => feet().map((b) => b.textContent), ["Edit"]);
     sam.press("Share"); await says(sam, "Share this app's records"); sam.press("Share with my 1 record"); await says(sam, "Shared with Sales");
-    show(); await see(() => feet().map((b) => b.textContent), ["Comment", "Edit"]);
+    show(); await see(() => feet().map((b) => b.textContent), ["Comment", "Hand to a teammate…", "Edit"]);
     feet()[0]?.click();
     await says(sam, "Comments on Acme");
     expect(root?.querySelector("dialog")?.open ?? false).toBe(false);
@@ -285,6 +285,51 @@ window.other = () => { try { mini.comments("people", "x"); } catch (e) { return 
     kim.send({ type: "command", id: "c3", name: "view.params", args: { sharedItem: "somebody's words" } });
     expect(kim.bar()).not.toContain("New since");
   }, 15_000);
+
+  it("a shared record is one of the team's items: it is handed over from its page, and opened at by whoever gets it", async () => {
+    const spec = SPECS.find((s) => s.id === "customers");
+    if (!spec) throw new Error("no ready-made app");
+    const row = (id: string, name: string): [string, unknown] => [`tb:customers:${id}`, { id, createdAt: 1, updatedAt: 1, name }];
+    const o = office(draft(composeApp(spec).html)), sam = o.person("Sam", "member", { kv: [row("c1", "Bo Lind")] });
+    const shown = (p: typeof sam) => p.toShell.filter((m) => m.type === "shared.show").map((m) => m.item);
+    const asked = (p: typeof sam) => p.toShell.filter((m) => m.type === "shared.ask").map((m) => m.act);
+    const info = (p: typeof sam, key: string) => p.send({ type: "shared.info", key, available: true, comments: 0, unread: 0, resolved: false });
+    const page = (p: typeof sam) => (p.el("#record").hidden ? null : p.el("#record-name").textContent);
+    await says(sam, "Only you can see these records");
+    sam.send({ type: "command", name: "view.params", args: { table: "customers", record: "c1" } });
+    await see(() => page(sam), "Bo Lind");
+    // A private one is nobody's business.
+    expect([sam.el("#record-hand").hidden, shown(sam)]).toEqual([true, []]);
+    sam.press("Share"); await says(sam, "Share this app's records"); sam.press("Share with my 1 record"); await says(sam, "Shared with Sales");
+    const item = { key: "record:customers:c1", title: "Bo Lind", discussion: "handOver" };
+    await see(() => shown(sam).at(-1), item);
+    await see(() => sam.el("#record-hand").hidden, false);
+    sam.el("#record-hand").click();
+    info(sam, item.key);
+    await see(() => asked(sam), ["handOver"]);
+    sam.el("#back").click();
+    await see(() => shown(sam).at(-1), null);
+
+    // Kim keeps records of her own. She is asked first, and then sees the one she was sent.
+    const kim = o.person("Kim", "member", { kv: [row("k1", "Kim's own")] });
+    await says(kim, "Sam shares");
+    kim.send({ type: "command", id: "h1", name: "view.params", args: { sharedItem: item.key } });
+    await says(kim, "What you opened is in the records Sam shares with Sales.");
+    expect(page(kim)).toBeNull();
+    kim.press("Open the shared records");
+    await see(() => page(kim), "Bo Lind");
+    // A viewer reads it and has nothing to hand over; one that is gone is said.
+    const vi1 = o.person("Vi", "viewer");
+    await says(vi1, "Sam shares"); vi1.press("Open the shared records"); await says(vi1, "You can look but not change them.");
+    vi1.send({ type: "command", id: "h2", name: "view.params", args: { sharedItem: item.key } });
+    await see(() => page(vi1), "Bo Lind");
+    expect(vi1.el("#record-hand").hidden).toBe(true);
+    kim.el("#back").click();
+    kim.send({ type: "command", id: "h3", name: "view.params", args: { sharedItem: "record:customers:gone" } });
+    // Mini's own window says it, once the record had time to arrive.
+    await vi.waitFor(() => expect(kim.win.document.querySelector("mini-record")).not.toBeNull(), { timeout: 6000 });
+    expect(page(kim)).toBeNull();
+  }, 20_000);
 
   it("a viewer who tries to change a shared record is told, and sees what is really there", async () => {
     const o = office(draft()), sam = o.person("Sam");

@@ -129,7 +129,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a thing, ask for it and hand it o
     await until("her form closed", () => !document.querySelector("[role=dialog]"));
 
     // What Mini on Ben's computer keeps of the list is enough for his morning reminder, which runs without the page.
-    const [{ readCopies }, { entryProblem, morningOf }] = await Promise.all([import("../src/teamCopy"), import("../src/equipment")]);
+    const [{ readCopies }, { entryProblem, morningOf }] = await Promise.all([import("@mini/sdk/teamCopy"), import("../src/equipment")]);
     const copy = await until("Ben's copy with both bookings", async () => {
       const [c] = await readCopies<Value>({ cap: ben.mini.cap } as unknown as WorkerCtx, "equipment", entryProblem, days(0)), v = c?.entries[0]?.value;
       return v?.kind === "item" && v.next?.length === 2 ? c : undefined;

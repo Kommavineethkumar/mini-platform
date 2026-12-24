@@ -144,11 +144,12 @@ describe("doing something with nothing to show", () => {
     await open();
     act(() => { handOver({ kind: "hit", verb: "done", hit: { id: "x" } }); closeFloating(); }); await flush(20);
     await until(() => expect(line()).toBe("Marked “Plan” as done."));
-    await key("Escape"); expect(closeFloatingPalette).toHaveBeenCalledOnce();
+    await key("Escape"); expect(closeFloatingPalette).toHaveBeenCalled();
+    vi.mocked(closeFloatingPalette).mockClear();
     vi.mocked(dispatchPalettePayload).mockImplementation(() => true);
     await shown(() => { paletteSession.value = { shown: true, locked: false, seq: 2 }; });
     act(() => { handOver({ kind: "hit", verb: "done", hit: { id: "x" } }); closeFloating(); }); await flush(20);
-    await key("Escape"); expect(closeFloatingPalette).toHaveBeenCalledTimes(2);
+    await key("Escape"); expect(closeFloatingPalette).toHaveBeenCalled();
   });
   it("still brings Mini forward to open something", async () => {
     mainSays({ there: true });

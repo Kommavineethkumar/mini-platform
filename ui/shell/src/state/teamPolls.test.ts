@@ -48,6 +48,8 @@ describe("when it ends", () => {
     expect(over[0]).toMatchObject({ ended: T + HOUR, tally: { people: 1, lost: false } });
     expect(winnerOf(over[0].tally)).toBe(1);
     expect(lateWith(p, all, T + 3 * HOUR)).toEqual([{ op: "del", id: "pick:a:u_ana", ifSeq: all[2].seq }]);
+    // One that was taken back, or is no answer of this poll, would not count then either.
+    expect(lateWith(p, [e, pick(p, "u_leo", []), pick(p, "u_ana", [4], T + 2 * HOUR)], T + 3 * HOUR)).toEqual([]);
   });
   it("closed by hand, it ended when that was written", () => {
     const p = of(asked("a")), one = pick(p, "u_leo", [0]), closed = asked("a", "u_priya", { closed: { people: 1 }, asked: T }, T + 5 * HOUR), after = pick(p, "u_ana", [1], T + 6 * HOUR);
@@ -64,7 +66,7 @@ describe("tasks made of it", () => {
     const all = [asked("a"), asked("b", "u_leo"), made("a", "u_leo", "2", "Second", T + 2), made("a", "u_ana", "1", "First", T + 1), { ...made("a", "u_ana", "3", "Forged"), by: "u_leo" }, made("gone", "u_ana", "4", "Left", T + HOUR - OPEN_MS), made("a", "u_ana", "5", " ")];
     const { open } = pollsOf(all, T + HOUR);
     expect(Object.fromEntries(open.map((c) => [c.poll.id, c.made?.map((m) => [m.task, m.title])]))).toEqual({ a: [["t-1", "First"], ["t-2", "Second"]], b: undefined });
-    expect(tidyPolls(all, T + HOUR).map((o) => o.id)).toEqual(["made:gone:u_ana:4"]);
+    expect(tidyPolls(all, T + HOUR, "u_priya").map((o) => o.id)).toEqual(["made:gone:u_ana:4"]);
   });
 });
 
@@ -72,16 +74,19 @@ describe("what goes", () => {
   it("keeps the last thirty closed ones, so that the room never fills up", () => {
     const all = Array.from({ length: 32 }, (_, i) => asked(`p${i}`, "u_priya", { closed: { people: 0 } }, T + i * HOUR));
     expect(pollsOf(all, T + 40 * HOUR).over).toHaveLength(POLLS_KEPT);
-    expect(tidyPolls(all, T + 40 * HOUR).map((o) => o.id)).toEqual(["poll:p0:u_priya", "poll:p1:u_priya"]);
+    expect(tidyPolls(all, T + 40 * HOUR, "u_priya").map((o) => o.id)).toEqual(["poll:p0:u_priya", "poll:p1:u_priya"]);
+    // Those of others wait until they are old.
+    expect(tidyPolls(all, T + 40 * HOUR, "u_leo")).toEqual([]);
+    expect(tidyPolls(all, T + KEEP_MS, "u_leo").map((o) => o.id)).toEqual(["poll:p0:u_priya"]);
   });
   it("takes out what nobody reads any more, and leaves the rest of the room alone", () => {
     const old = asked("old", "u_priya", { closed: { people: 1 } }), oldPick = pick(of(old), "u_leo", [0]), now = T + KEEP_MS + HOUR;
     const fresh = asked("new", "u_leo", {}, now), freshPick = pick(of(fresh), "u_ana", [0], now), other = entry("look:x:u_priya", "u_priya", { v: 1 }), left = entry("pick:none:u_leo", "u_leo", {}), junk = entry("poll:junk:u_leo", "u_leo", 3);
-    expect(tidyPolls([old, oldPick, fresh, freshPick, other, left, junk], now).map((o) => o.id)).toEqual([old.id, oldPick.id, left.id, junk.id]);
+    expect(tidyPolls([old, oldPick, fresh, freshPick, other, left, junk], now, "u_priya").map((o) => o.id)).toEqual([old.id, oldPick.id, left.id, junk.id]);
   });
   it("leaves the answers of a poll that was just taken out, so that it can be put back", () => {
     const out = pick(of(asked("out")), "u_leo", [0]), other = asked("new", "u_leo");
-    expect(tidyPolls([out, other], T + HOUR)).toEqual([]);
-    expect(tidyPolls([out, other], T + OPEN_MS + 1).map((o) => o.id)).toEqual([out.id]);
+    expect(tidyPolls([out, other], T + HOUR, "u_priya")).toEqual([]);
+    expect(tidyPolls([out, other], T + OPEN_MS + 1, "u_priya").map((o) => o.id)).toEqual([out.id]);
   });
 });

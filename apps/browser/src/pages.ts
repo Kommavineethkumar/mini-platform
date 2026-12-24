@@ -47,6 +47,7 @@ import { setPageInFront } from "./pageNotice";
 import { occlusionHolders, setLocalOcclusion } from "./shell";
 import { onEngineGrab, refreshFrame, setEngineHandsCheck } from "./overlay";
 import { onMarkPressed } from "./highlightsLive";
+import { askPageMenu } from "./pageMenuAsked";
 import { forgetTabRead, noteLoaded, readOnGoing, startLookAgain } from "./lookAgain";
 import { startKeptMarks } from "./lookAgainMarks";
 import { pageLeftBy, startPageSignIns } from "./lookAgainPageSignIn";
@@ -2696,7 +2697,8 @@ export async function control(tabId: string, op: "back" | "forward" | "reload" |
     setPage(tabId, { loading: false });
   }
   else if (w) { if (op === "back") w.history.back(); else w.history.forward(); }
-  else throw new MiniApiError("unsupported_role", "Back and forward need the Mini desktop app. This preview can't control other sites.");
+  // A page of the Browser itself with nothing before it: Back has nowhere to go, and that is no problem to tell of.
+  else if (!tab || isWebUrl(tab.url)) throw new MiniApiError("unsupported_role", "Back and forward need the Mini desktop app. This preview can't control other sites.");
 }
 
 export async function setZoom(tabId: string, factor: number) {
@@ -3051,6 +3053,7 @@ function onEvent(e: WebviewEvent) {
     case "cursor": setCursor(e.id, e.cursor); break;
     case "overlayGrab": void onEngineGrab(e.id, tab); break;
     case "marksPressed": void onMarkPressed(e.id, tabId); break;
+    case "contextMenu": askPageMenu(tabId, e); break;
     case "audible": handleAudible(e.id, tabId, e, tab.muted); break;
     case "sharing": handleSharing(e.id, tabId, e); break;
     case "muteState": handleMuteState(e.id, e); break;
