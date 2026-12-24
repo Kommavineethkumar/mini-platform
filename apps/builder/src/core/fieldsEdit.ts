@@ -51,10 +51,12 @@ const tidy = (s: string) => s.replace(/[<>|\u0000-\u001f\u007f]/g, " ").replace(
 const FITS: Partial<Record<FieldType, readonly FieldType[]>> = { text: ["text", "long"], long: ["long"], email: ["email", "text"], url: ["url", "text"] };
 
 /** Why a field has to stay: something in the app goes by it. */
-function staysFor(html: string, tables: readonly TableSpec[], t: TableSpec, f: TableField): string | undefined {
+function staysFor(html: string, tables: readonly TableSpec[], t: TableSpec, f: TableField, added: boolean): string | undefined {
   if (f.name === t.title) return `It names each ${t.one}`;
   if (f.type === "link") return `It joins ${t.many} to ${tables.find((x) => x.name === f.table)?.many ?? "another list"}`;
   if (new RegExp(`\\b(?:by|date|end): "${f.name}"`).test(html)) return "A screen goes by it";
+  // The app's own script was written for a value that is always there.
+  if (f.required && !added) return "The app needs it";
   return undefined;
 }
 
@@ -62,7 +64,7 @@ const wordsOf = (f: TableField): FieldWord[] => (f.options ?? []).map((word) => 
 
 function rowOf(html: string, tables: readonly TableSpec[], t: TableSpec, f: TableField, added: boolean): FieldRow {
   const kinds = added && f.type !== "link" ? KINDS.map((k) => k.type) : FITS[f.type] ?? [];
-  const stays = staysFor(html, tables, t, f);
+  const stays = staysFor(html, tables, t, f, added);
   return {
     id: f.name, label: f.label ?? plainName(f.name), type: f.type, kinds,
     ...(f.options ? { options: wordsOf(f) } : {}), ...(f.required ? { required: true } : {}), ...(f.unique ? { unique: true } : {}),

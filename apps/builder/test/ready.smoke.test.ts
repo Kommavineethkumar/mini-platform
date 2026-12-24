@@ -5,6 +5,8 @@
 import { describe, expect, it } from "vitest";
 import { FRESH_SEED } from "../src/core/app/smoke";
 import { widgetData } from "../src/core/app/surfaces";
+import { applyFields, readFields } from "../src/core/fieldsEdit";
+import { newRow } from "../src/core/fieldRows";
 import { composeApp } from "../src/core/ready/compose";
 import { HOME } from "../src/core/ready/home";
 import { WORK } from "../src/core/ready/work";
@@ -23,6 +25,15 @@ describe.each([...WORK, ...HOME].map((s) => [s.id, composeApp(s).html, s] as con
   });
   it("opens on its empty screens when nothing is kept", async () => {
     const pass = await runApp(html, { ...FRESH_SEED });
+    expect(pass.errors).toEqual([]);
+  });  // Fields (core/fieldsEdit.ts): the script reads its fields as it runs, so none of them may be one it cannot do without.
+  it("runs with everything hidden that may be, and with a field of every kind added", { timeout: 40_000 }, async () => {
+    const tables = readFields(html)?.tables ?? [];
+    const kinds = ["text", "number", "date", "choice", "yesno", "email", "url", "long", "file"] as const;
+    const got = applyFields(html, tables.map((t) => ({ ...t, rows: [...t.rows.filter((r) => r.stays), ...kinds.map((k) => newRow(`Extra ${k}`, k, ["One", "Two"]))] })));
+    if (!("html" in got)) throw new Error(got.problem);
+    const pass = await runApp(got.html, {});
+    expect(pass.syntax).toBeUndefined();
     expect(pass.errors).toEqual([]);
   });
 });

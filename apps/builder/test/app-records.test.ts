@@ -594,6 +594,58 @@ async function pageOf(mini: ReturnType<typeof fakeMini>, html = STOCK) {
   return { table: (n: string) => (api as Api).table(n), flush: () => mb.flush() };
 }
 
+describe("fields a person changed by hand", () => {
+  const CHANGED = page({
+    contacts: TABLES.contacts,
+    leads: { ...TABLES.leads, labels: { value: "Worth", followUp: "Call on" }, hidden: ["notes", "stage", "value"], was: { stage: { Lost: "Won" } } },
+  }, SCRIPT);
+  const RENAMED = page({ contacts: TABLES.contacts, leads: { ...TABLES.leads, fields: { ...TABLES.leads.fields, stage: "choice: New | In talks | Won" }, was: { stage: { Talking: "In talks" } } } }, SCRIPT);
+  const old = { id: "L", company: "Acme", stage: "Talking", value: 12, notes: "Ring twice", followUp: null, hot: false, contact: null, tags: [], createdAt: 1, updatedAt: 1 };
+  const seed = () => fakeMini({ "tb:leads:L": old });
+  const kept = (mini: ReturnType<typeof fakeMini>) => mini.kv.get("tb:leads:L");
+
+  it("a hidden field reads as empty, is written by nobody, and stays in the record", async () => {
+    const mini = seed(), a = await app(mini, CHANGED);
+    expect(a.leads.get("L")).toMatchObject({ company: "Acme", stage: "", value: null, notes: "" });
+    a.leads.update("L", { company: "Acorn", notes: "gone", value: 3 });
+    await a.flush();
+    expect(kept(mini)).toMatchObject({ company: "Acorn", stage: "Talking", value: 12, notes: "Ring twice" });
+    // Undo of an edit gives back the whole record as the app saw it.
+    a.leads.update("L", { ...(a.leads.get("L") as Rec), company: "Acme" });
+    await a.flush();
+    expect(kept(mini)).toMatchObject({ company: "Acme", value: 12, notes: "Ring twice" });
+  });
+  it("comes back with a record that was removed, when Undo puts it back", async () => {
+    const mini = seed(), a = await app(mini, CHANGED);
+    const gone = a.leads.remove("L");
+    await a.flush();
+    expect(kept(mini)).toBeUndefined();
+    expect(a.leads.restore(gone as Rec)).toMatchObject({ notes: "", stage: "" });
+    await a.flush();
+    expect(kept(mini)).toMatchObject({ stage: "Talking", value: 12, notes: "Ring twice" });
+  });
+  it("is not there for the Agent, whose words follow the person's", async () => {
+    const mini = seed(), run = worker(mini, draft(CHANGED));
+    const item = (await run("leads.list")).items[0];
+    expect(item).toMatchObject({ company: "Acme" });
+    for (const k of ["stage", "value", "notes"]) expect(item).not.toHaveProperty(k);
+    await expect(run("leads.update", { id: "L", notes: "x" })).rejects.toThrow('There is no "notes" on the leads');
+    await run("leads.update", { id: "L", hot: true });
+    expect(kept(mini)).toMatchObject({ hot: true, notes: "Ring twice" });
+    await expect(run("leads.update", { id: "L", followUp: "soon" })).rejects.toThrow("The Call on must be a date");
+  });
+  it("a word that was typed over is read as the new one, in the page and by the Agent, and saved as it when the record changes", async () => {
+    const mini = seed(), a = await app(mini, RENAMED), run = worker(mini, draft(RENAMED));
+    expect(a.leads.get("L")?.stage).toBe("In talks");
+    expect((await run("leads.list", { stage: "In talks" })).total).toBe(1);
+    expect((await run("leads.list", { stage: "Talking" })).total).toBe(1);
+    expect(kept(mini)).toMatchObject({ stage: "Talking" });
+    a.leads.update("L", { hot: true });
+    await a.flush();
+    expect(kept(mini)).toMatchObject({ stage: "In talks", hot: true });
+  });
+});
+
 describe("a choice whose word is no longer in the list", () => {
   const old = { id: "P", name: "Site", client: "C", phase: "Sketch", createdAt: 1, updatedAt: 1 };
   const seed = () => fakeMini({ "tb:clients:C": { id: "C", name: "Acorn", createdAt: 1, updatedAt: 1 }, "tb:projects:P": old });
