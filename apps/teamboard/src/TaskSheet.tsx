@@ -20,6 +20,7 @@ import { FieldControl, FieldReadout } from "./fields";
 import { BlockedMoveDialog, DependencyPicker } from "./Blocked";
 import { FinishedNote, WaitingOnThis, holderSays } from "./TaskWaits";
 import { ReadyNote } from "./ReadyNote";
+import { ApprovalWait } from "./Remind";
 import { DecisionRecordPanel, WorkDecisionsPanel } from "./DecisionPanel";
 import { ReviewedTaskEdits } from "./ReviewedTaskEdits";
 import { ReviewCoverage } from "./ReviewCoverage";
@@ -626,6 +627,7 @@ export function TaskSheet({ presenceRoom = null, reads, following = null, onHear
     onSaid: () => { onCommented(task.id); setCommentRefresh((n) => n + 1); },
   });
   const replyBelow = (id: string) => { chooseReply(id); requestAnimationFrame(() => { const box = document.getElementById(COMMENT_BOX); box?.focus(); box?.scrollIntoView?.({ block: "nearest" }); }); };
+  const onRows = (rows: Comment[], sent: boolean) => { for (const c of rows) addToList(c); if (sent) { onCommented(task.id); setCommentRefresh((n) => n + 1); } };
   const hand = useHandOver({
     task, data, comments, meId, api, isOpen: () => sheet.open, locked: saving || !!discard, unsaved: Object.keys(patch).some((k) => k !== "assignee" && k !== "assigneeLabel"),
     picked: patch.assignee !== undefined ? assignedUserId({ assignee: assignee as Task["assignee"], assigneeLabel: null }) : null,
@@ -638,7 +640,7 @@ export function TaskSheet({ presenceRoom = null, reads, following = null, onHear
     },
     onSaid: (c) => { addToList(c); onCommented(task.id); },
     onAsk: replyBelow,
-    onCheck: () => setCommentRefresh((n) => n + 1),
+    onCheck: () => setCommentRefresh((n) => n + 1), onRows,
   });
   const lookOver = useLookOver({
     task, data, comments, meId, api, isOpen: () => sheet.open, locked: saving || !!discard || hand.open,
@@ -648,7 +650,7 @@ export function TaskSheet({ presenceRoom = null, reads, following = null, onHear
     onAsk: replyBelow,
   });
   const how = useHowGoing({
-    task, data, comments, meId, api, isOpen: () => sheet.open, locked: saving || !!discard, handing: patch.assignee !== undefined, dating: patch.due !== undefined, onSaved,
+    task, data, comments, meId, api, isOpen: () => sheet.open, locked: saving || !!discard, handing: patch.assignee !== undefined || hand.waits, dating: patch.due !== undefined, onSaved,
     onRows: (rows, sent) => { for (const c of rows) addToList(c); if (sent) onCommented(task.id); },
     onCheck: () => setCommentRefresh((n) => n + 1),
   });
@@ -1102,7 +1104,7 @@ export function TaskSheet({ presenceRoom = null, reads, following = null, onHear
           {(hand.must || !lookOver.top) && hand.top}
           {how.top}
           {!lookOver.saysWhat && <FinishedNote task={task} data={data} comments={comments} />}
-          <ReadyNote task={task} data={data} comments={comments} meId={meId} api={api} canSay={canEdit} onSaid={() => { onCommented(task.id); setCommentRefresh((n) => n + 1); }} />
+          <ReadyNote task={task} data={data} comments={comments} meId={meId} api={api} canSay={canEdit} onRows={onRows} onSaid={() => { onCommented(task.id); setCommentRefresh((n) => n + 1); }} />
           {unsavedCompletionEdits && <p class="gate-p" role="status">Save your edits in Review before marking this task done. Select the review status to save without closing the task.</p>}
           <NotesTaken room={presenceRoom} taskId={task.id} meId={meId} />
           {blockedByServer(task) && <div class="t-labels"><BlockedPill task={task} /></div>}
@@ -1122,6 +1124,7 @@ export function TaskSheet({ presenceRoom = null, reads, following = null, onHear
               {unconfirmedApproval === approvalScope && <span class="approval-note" role="alert">Portal did not confirm the approval decision. Refresh the board and reopen this task before trying again.</span>}
               </div>
               <ApprovalSaid task={task} comments={comments} data={data} />
+              <ApprovalWait task={task} data={data} meId={meId} api={api} comments={comments} onRows={onRows} />
               {gate !== "open" && canApprove && <div class="ap-acts">
                 <Button size="sm" icon="check" onClick={() => void decide("approve")} disabled={decisionBlocked || words.busy() || !!discard}>Approve for Agent</Button>
                 {task.approvalStatus !== "rejected" && !words.open && <Button size="sm" onClick={words.ask} disabled={decisionBlocked || !!discard}>Send back</Button>}
