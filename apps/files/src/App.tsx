@@ -30,6 +30,7 @@ import { lineInView } from "./handoff/lineInView";
 import { askRow, contactsRow, editorRow, terminalRow } from "./handoff/rows";
 import { useRowMenu } from "./handoff/useRowMenu";
 import { runOnRows } from "./runOn";
+import { toTaskRows } from "./toTask";
 import { focusFell } from "./focus";
 import { tablesRow } from "./openInTables";
 import { useDraftKeep } from "./draftKeep";
@@ -2049,7 +2050,7 @@ export function App() {
   const fixedRows = folderRows.length + treeRows.length + changedRows.length + sortRows.length + trashRows.length;
   const bookmarksShown = bookmarkRows.length > BOOKMARKS_SHOWN && fixedRows + BOOKMARKS_SHOWN + 1 > MENU_ROWS ? 1 : BOOKMARKS_SHOWN;
   const folderGroups = [changedRows, folderRows, treeRows, sortRows, trashRows, bookmarkRows.slice(0, bookmarksShown)];
-  const folderExtra = [...(inChanged ? [] : changed.rows), ...tools.slice(2), ...folderNote.rows, ...runOnRows("folder", path, runOnHost), ...folderItemRows, ...bookmarkRows.slice(bookmarksShown)];
+  const folderExtra = [...(inChanged ? [] : changed.rows), ...tools.slice(2), ...folderNote.rows, ...runOnRows("folder", path, runOnHost), ...toTaskRows("folder", path, runOnHost), ...folderItemRows, ...bookmarkRows.slice(bookmarksShown)];
   // The terminal row leads the menu while there is room for it, and else what waits behind "More…".
   const terminal = folderConfirmed ? [terminalRow(path, "dir")] : [];
   const terminalShown = roomFor(terminal.length, folderGroups, folderExtra.length > 0);
@@ -2083,7 +2084,7 @@ export function App() {
     ]];
     // All of it while it fits; else the rarer ones wait behind "More…".
     const all = groups([copyName], [duplicate]);
-    const run = [...(foreign ? [] : contactsRow(file, unsaved)), ...runOnRows("file", file, runOnHost)];
+    const run = [...(foreign ? [] : contactsRow(file, unsaved)), ...runOnRows("file", file, runOnHost), ...toTaskRows("file", file, runOnHost)];
     if (roomFor(past.length, all, run.length > 0)) return { groups: [...all.slice(0, 1), past, ...all.slice(1)], extra: run };
     return { groups: groups([], []), extra: [...past, copyName, duplicate, ...run] };
   };
