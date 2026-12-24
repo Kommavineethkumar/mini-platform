@@ -317,7 +317,7 @@ export function Field(props: { label?: string; ariaLabel?: string; value: string
             if (e.repeat) { e.preventDefault(); return; }
             props.onEnter();
           }}
-          style={{ paddingLeft: props.icon ? 30 : undefined, fontFamily: props.mono ? "var(--mono)" : undefined, fontSize: props.mono ? 12 : undefined, boxShadow: props.error || props.invalid ? "0 0 0 1.5px var(--danger)" : undefined, opacity: props.disabled ? "var(--op-disabled)" : 1 }} />
+          style={{ paddingLeft: props.icon ? 30 : undefined, fontFamily: props.mono ? "var(--mono)" : undefined, fontSize: props.mono ? 12 : undefined, opacity: props.disabled ? "var(--op-disabled)" : 1 }} />
         {props.trailing && <span style={{ position: "absolute", right: 6, top: 0, bottom: 0, display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>{props.trailing}</span>}
       </div>
       {props.error ? <div id={`${id}-d`} class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{props.error}</div> : props.hint && <div id={`${id}-d`} class="hint">{props.hint}</div>}
@@ -508,7 +508,7 @@ export function Bars({ values, width = 200, height = 60, highlight }: { values: 
 }
 
 /** A selected card wears the accent ring over its usual shadow (both card paths share it). */
-const SELECTED_CARD_SHADOW = "0 0 0 1.5px var(--sys-accent), var(--card-shadow)";
+const SELECTED_CARD_SHADOW = "0 0 0 var(--bw-md) var(--sys-accent), var(--card-shadow)";
 
 function ClickableCard({ children, style, onClick, selected }: { children?: ComponentChildren; style?: JSX.CSSProperties; onClick: () => void; selected?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -628,7 +628,7 @@ export function SubNav<T extends string>({ title, items, value, onChange, header
               tabIndex={roving ? (it.value === stop ? 0 : -1) : undefined}>
               <span class="mini-subnav-ic"><Icon name={it.icon} size={14} /></span>
               <span class="t">{it.label}</span>
-              {it.right !== undefined && <span class="num" style={{ fontSize: "var(--fs-micro)", fontWeight: "var(--fw-semibold)", lineHeight: "var(--lh-flat)", padding: "0 var(--sp-15)", borderRadius: "var(--r-pill)", background: "var(--accent-fill)", color: "var(--on-accent)" }}>{it.right}</span>}
+              {it.right !== undefined && <span class="num mini-subnav-n">{it.right}</span>}
             </button>
           ),
         )}

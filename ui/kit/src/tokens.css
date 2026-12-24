@@ -96,6 +96,10 @@
    bottom edges. The ring is one step lighter still, because a card's edge is longer than a button's and the drop shadow adds to it. */
 @media (max-resolution: 1.99dppx){:root, .mini{--card-shadow:0 0 0 1px rgba(0,0,0,.085),0 1px 2px rgba(0,0,0,.05);--card-lift:0 0 0 1px rgba(0,0,0,.065),0 1px 2px rgba(0,0,0,.05),0 2px 10px rgba(0,0,0,.10);--pop-shadow:0 0 0 1px rgba(0,0,0,.09),0 2px 6px rgba(0,0,0,.05),0 22px 56px -16px rgba(0,0,0,.26);--win-shadow:0 0 0 1px rgba(0,0,0,.09),0 4px 12px rgba(0,0,0,.05),0 30px 70px -20px rgba(0,0,0,.28);--canvas-shadow:0 0 0 1px rgba(0,0,0,.085),0 1px 3px rgba(0,0,0,.06);--ns-card-rim:0 0 0 1px rgba(0,0,0,.07),0 8px 24px -10px rgba(0,0,0,.07),inset 0 1px 0 rgba(255,255,255,.8)}}
 
+/* Below a 2x screen the middle line width is a whole pixel too: at 1.5 px WebKit draws one or two pixels per side, so a selected card's
+   ring was thick on the right and bottom and thin on the left and top. After the scale that sets it (:root), hence html:root. */
+@media (max-resolution: 1.99dppx){html:root{--bw-md:2px}}
+
 /* ---------------------------------------------------------------- colour: dark (layered near-blacks, hairlines) */
 .dark, .mini.dark {
   /* Nightshift obsidian: a deep stage, a matte graphite sidebar, cards one step up, crisp 1 px lines. */
@@ -409,6 +413,8 @@ button, input, textarea, select {
 .btn.lg{min-height:var(--hit-lg);min-width:var(--hit-lg);padding:0 16px;font-size:calc(13.5px * var(--text-scale));border-radius:var(--c-btn-r, var(--r-md))}
 .btn:disabled{opacity: var(--op-disabled)}
 .chip{--chip-fill:var(--c-chip-c, var(--fill2));--chip-wash:var(--ink);height:22px;min-height:calc(var(--lh) * 1em);padding:0 8px;border-radius:var(--c-chip-r, var(--r-sm));background:var(--c-chip-c, var(--fill2));font-size:calc(11.5px * var(--text-scale));display:inline-flex;align-items:center;gap:5px;color:var(--ink);white-space:nowrap;flex:none;transition:background-color var(--dur-fast) var(--ease)}
+/* A chip that is a button drops the browser's own bevelled border (an app that draws one of its own still wins). */
+:where(button.chip){border:0}
 .kbd{font-family:var(--font);font-size:var(--fs-meta);color:var(--muted);box-shadow:inset 0 0 0 1px var(--hair2);border-radius:var(--r-xs);padding:0 4px;line-height:calc(16px * var(--text-scale));min-width:16px;box-sizing:border-box;text-align:center;display:inline-block}
 .btn.primary .kbd, .btn.danger .kbd{color:inherit;box-shadow:inset 0 0 0 1px color-mix(in srgb, currentColor 45%, transparent)}
 .inp{height:var(--field-h);min-height:calc(var(--lh) * 1em + 6px);box-sizing:border-box;border:0;border-radius:var(--c-field-r, var(--r-md));background:var(--field);box-shadow:var(--c-field-sh, 0 0 0 .5px var(--hair3),inset 0 1px 1px rgba(0,0,0,.03));padding:0 10px;font-size:var(--field-fs);width:100%;color:var(--ink);letter-spacing:var(--track-body);transition:box-shadow var(--dur-fast) var(--ease)}
@@ -623,6 +629,15 @@ button.chip:not(.mini-chip):not(:disabled):where(:not([aria-disabled="true"])):a
 .mini-radio > .box[data-checked] { box-shadow: inset 0 0 0 5px var(--accent); }
 .mini-check:not(.disabled):hover .box, .mini-radio:not(.disabled):hover .box { box-shadow: inset 0 0 0 1.5px var(--muted); }
 .mini-check:not(.disabled):active .box, .mini-radio:not(.disabled):active .box { box-shadow: inset 0 0 0 1.5px var(--muted); background-color: var(--press); }
+/* Below a 2x screen the ring is one whole pixel, a step darker so it weighs the same: at 1.5 px the box was two pixels on its top and
+   left and one on its right and bottom, and a radio looked off round. */
+@media (max-resolution: 1.99dppx) {
+  .mini-check > .box:not([data-checked]), .mini-radio > .box:not([data-checked]) { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hair3), var(--ink) 16%); }
+  .mini-check:not(.disabled):is(:hover, :active) .box:not([data-checked]), .mini-radio:not(.disabled):is(:hover, :active) .box:not([data-checked]) { box-shadow: inset 0 0 0 1px var(--muted); }
+}
+/* The dot of a chosen radio is the ink that sits on the accent, as the check's tick is. Without it the dot was whatever lay behind:
+   a black hole in dark. A gradient, not a fill, so nothing shows at the ring's outer edge. */
+@media (forced-colors: none) { .mini-radio > .box[data-checked] { background-image: radial-gradient(circle closest-side, var(--on-accent) calc(100% - 4px), transparent calc(100% - 3.5px)); } }
 .mini-check:not(.disabled):hover .box[data-checked] { background-color: color-mix(in srgb, var(--accent-fill), #000 8%); box-shadow: none; }
 .mini-check:not(.disabled):active .box[data-checked] { background-color: color-mix(in srgb, var(--accent-fill), #000 16%); box-shadow: none; }
 .mini-radio:not(.disabled):hover .box[data-checked] { box-shadow: inset 0 0 0 5px color-mix(in srgb, var(--accent), #000 8%); }
@@ -639,6 +654,8 @@ button.chip:not(.mini-chip):not(:disabled):where(:not([aria-disabled="true"])):a
    outlined in Highlight under forced colours (below). */
 :where(.mini-subnav-items) > .row { margin: 0 var(--sp-15); width: calc(100% - var(--sp-3)); border: 0; text-align: left; font-size: var(--fs-sm); font-weight: var(--fw-regular); background: transparent; }
 .mini-subnav-items > .row > .mini-subnav-ic { display: flex; color: var(--muted); }
+/* A count at the end of a row: as tall as it is wide for one digit, so "3" sits in a circle and "12" in a pill (it was a flat bar 11 px high). */
+.mini-subnav-n { flex: none; box-sizing: border-box; min-width: calc(16px * var(--text-scale)); padding: 0 5px; border-radius: var(--r-pill); background: var(--accent-fill); color: var(--on-accent); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: calc(16px * var(--text-scale)); text-align: center; font-variant-numeric: tabular-nums; }
 .mini-subnav-items > .row[aria-current] { background: var(--c-row-sel-c, var(--info-wash)); color: var(--c-row-sel-ink-c, var(--accent)); font-weight: var(--fw-semibold); }
 .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { color: var(--c-row-sel-ink-c, var(--accent)); }
 html.mini-inactive .mini-subnav-items > .row[aria-current] { background: color-mix(in srgb, var(--c-row-sel-c, var(--info-wash)) var(--inactive-sel), transparent); }
@@ -1061,6 +1078,8 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 .collab-pill[data-compact] .collab-pill-label { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); }
 .collab-pill-label { overflow: hidden; text-overflow: ellipsis; }
 .collab-pill-icon { position: relative; display: inline-flex; flex: none; }
+/* The lock hangs 5 px over the icon's edge, so the words start after it, not against it. */
+.collab-pill:not([data-compact]) .collab-pill-icon:has(> .collab-pill-badge) { margin-inline-end: var(--sp-1); }
 .collab-pill-badge { position: absolute; right: -5px; bottom: -4px; display: inline-flex; padding: 1px; border-radius: 999px; background: var(--pill); }
 .collab-pop { position: fixed; z-index: 70; box-sizing: border-box; width: min(300px, calc(100vw - 16px)); max-height: calc(var(--vvh) - 16px); overflow-y: auto; padding: 12px; border-radius: var(--c-pop-r, var(--r-md)); -webkit-app-region: no-drag;
   background: var(--c-pop-c, var(--menu-bg)); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--c-pop-sh, var(--menu-shadow));
@@ -1076,6 +1095,8 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 .presence-stack { display: inline-flex; align-items: center; list-style: none; margin: 0; padding: 0 0 0 4px; }
 .presence-stack > li { display: inline-flex; margin-left: -4px; }
 .peer-chip { display: inline-flex; align-items: center; justify-content: center; gap: 2px; box-sizing: border-box; min-width: 24px; height: 24px; padding: 0 5px; border-radius: 999px; background: var(--peer, var(--muted)); color: var(--on-peer); font-size: var(--fs-micro); font-weight: 600; line-height: 1; box-shadow: 0 0 0 1.5px var(--ground); cursor: default; }
+/* The next chip covers the last 4 px of this one and its ring 2 more: room for both, or the ring cut the second initial (AL read "Al"). */
+.presence-stack > li:has(+ li .peer-chip) .peer-chip { padding-inline-end: 10px; }
 .peer-glyph { font-size: .8em; line-height: 1; flex: none; }
 .presence-more { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: var(--hit); min-height: var(--hit); margin-left: 6px; padding: 0 6px; border: 1px solid var(--faint); border-radius: 999px; background: var(--pill); color: var(--ink); font: inherit; font-size: var(--fs-meta); cursor: default; }
 /* Dotted, and further out than the focus ring (solid, 1 px off the item), so the two never read alike or overlap. */

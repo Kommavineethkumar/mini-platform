@@ -100,6 +100,31 @@ const ADDED_RULES: readonly string[] = [
   ".mini-menu-rows:has(.mi-stack) .mi:has(> .t > .mi-sub){white-space: normal;align-items: flex-start;padding-block: var(--sp-1);}",
   ".mini-menu-rows:has(.mi-stack) .mi:has(> .t > .mi-sub) > :is(.mi-ic, .mi-k){min-height: calc(var(--fs-body) * var(--lh-tight, 1.25));display: flex;align-items: center;}",
   ".mini-menu-rows:has(.mi-stack) .mi .mi-sub{display: block;margin-left: 0;}",
+  // The middle line width (selected cards and choices) is a whole pixel below a 2x screen.
+  "@media (max-resolution: 1.99dppx){html:root{--bw-md:2px}}",
+  // So are the rings of an empty checkbox, radio and setup step.
+  "@media (max-resolution: 1.99dppx){.mini-check > .box:not([data-checked]), .mini-radio > .box:not([data-checked]){box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hair3), var(--ink) 16%);}}",
+  "@media (max-resolution: 1.99dppx){.mini-check:not(.disabled):is(:hover, :active) .box:not([data-checked]), .mini-radio:not(.disabled):is(:hover, :active) .box:not([data-checked]){box-shadow: inset 0 0 0 1px var(--muted);}}",
+  "@media (max-resolution: 1.99dppx){.mk-setup-item:not(.done) .mk-setup-mark{box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hair3), var(--ink) 16%);}}",
+  // The dot of a chosen radio is the accent's own ink, not a hole that shows the page.
+  "@media (forced-colors: none){.mini-radio > .box[data-checked]{background-image: radial-gradient(circle closest-side, var(--on-accent) calc(100% - 4px), transparent calc(100% - 3.5px));}}",
+  // The rings of a wrong field, a wrong or right code and the connection pill, whole pixels below a 2x screen.
+  '@media (max-resolution: 1.99dppx){.inp[aria-invalid="true"], .mini-color[aria-invalid="true"]:not(:focus-visible){box-shadow: 0 0 0 var(--bw-strong) var(--danger);}}',
+  '@media (max-resolution: 1.99dppx){.code-cell[aria-invalid="true"]{box-shadow: inset 0 0 0 var(--bw-strong) var(--danger);}}',
+  "@media (max-resolution: 1.99dppx){.code-cell[data-valid]{box-shadow: inset 0 0 0 var(--bw-strong) var(--ok);}}",
+  "@media (max-resolution: 1.99dppx){.conn-pill{box-shadow: inset 0 0 0 1px var(--hair);}}",
+  // A native select's chevron is as fine as the themed list's, and sits where it does.
+  "select.inp{background-size: 5px 5px, 5px 5px;background-position: calc(100% - 16px) 50%, calc(100% - 12px) 50%;background-image: linear-gradient(45deg, transparent calc(50% - 1.1px), var(--select-chev) calc(50% - .4px) calc(50% + .4px), transparent calc(50% + 1.1px)), linear-gradient(135deg, transparent calc(50% - 1.1px), var(--select-chev) calc(50% - .4px) calc(50% + .4px), transparent calc(50% + 1.1px));}",
+  // A chip that is a button has no browser border.
+  ":where(button.chip){border:0}",
+  // The count at the end of a side list's row.
+  ".mini-subnav-n{flex: none;box-sizing: border-box;min-width: calc(16px * var(--text-scale));padding: 0 5px;border-radius: var(--r-pill);background: var(--accent-fill);color: var(--on-accent);font-size: var(--fs-micro);font-weight: var(--fw-semibold);line-height: calc(16px * var(--text-scale));text-align: center;font-variant-numeric: tabular-nums;}",
+  // Room for both initials under the next person, and for the lock beside its words.
+  ".presence-stack > li:has(+ li .peer-chip) .peer-chip{padding-inline-end: 10px;}",
+  ".collab-pill:not([data-compact]) .collab-pill-icon:has(> .collab-pill-badge){margin-inline-end: var(--sp-1);}",
+  // A vertical step's name is level with its mark; the line under a loading title is centred like the title.
+  '.stepper[data-orientation="vertical"] .step-label{padding-top: max(0px, calc((var(--sp-5) - 1lh) / 2));}',
+  ".flow-state-load .es{text-align: center;}",
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */
