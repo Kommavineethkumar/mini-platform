@@ -994,10 +994,11 @@ it.each([
   await act(() => render(h(Harness, { workspace: "product" }), root));
   await findText(words);
   expect(root.textContent).not.toContain("Edit team");
-  expect(state.requests).toEqual([
+  // The role shows as soon as the workspace list is in; the page asks for its projects and members right after.
+  await vi.waitFor(() => expect(state.requests).toEqual([
     "GET /me", "GET /orgs/acme", "GET /orgs/acme/members", "GET /orgs/acme/workspaces",
     "GET /workspaces/product/projects", "GET /workspaces/product/members",
-  ]);
+  ]));
 });
 
 it.each([undefined, "member"] as const)("retains the neutral role while the same workspace refreshes and after an outage ($sessionRole)", async sessionRole => {

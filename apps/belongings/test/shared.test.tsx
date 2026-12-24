@@ -259,6 +259,9 @@ describe("when nothing can be changed", () => {
     expect(text()).toContain("needs edit access to the workspace");
     await press("Drill");
     for (const no of ["Take it", "Add a shared thing", "More for Drill"]) expect(buttons().map(nameOf)).not.toContain(no);
+    // A viewer has no things of their own here, and can still be reminded.
+    await press("Remind me in the morning");
+    expect(text()).toContain("One notice, on a morning when something is due");
   });
   it("shows the last known list offline, without its buttons", async () => {
     team.put("u1", "i:1", drill);
@@ -277,6 +280,13 @@ describe("when nothing can be changed", () => {
     await press("Studio");
     expect(text()).toContain("could not be opened");
   });
+});
+
+it("opens a shared thing chosen in the launcher or the widget", async () => {
+  team.put("u1", "i:1", drill);
+  await mount();
+  await does(() => shell.listeners.get("params")?.forEach((fn) => { fn({ shared: "i:1" }); }));
+  expect(text()).toContain("Everyone in Studio sees this page.");
 });
 
 it("opens the thing a teammate sent, or says that it is gone", async () => {

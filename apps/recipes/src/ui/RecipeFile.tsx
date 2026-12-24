@@ -43,7 +43,7 @@ const Uses = ({ list }: { list: ReviewUse[] }) => <ul class="rf-list">{list.map(
 
 /** What an input of the recipe holds or takes, everything the file says of it. */
 const inputSays = (i: RecipeInput): string => [
-  i.default ? `Filled in with: ${i.default}` : i.type === "choice" ? "" : i.type === "note" ? "You choose a note" : i.type === "folder" ? "You choose a folder" : "You fill it in",
+  i.default ? `Filled in with: ${i.default}` : i.type === "choice" ? "" : i.type === "note" || i.type === "folder" || i.type === "task" ? `You choose a ${i.type}` : i.type === "event" ? "You choose an event" : "You fill it in",
   i.type === "choice" ? `One of: ${(i.options ?? []).join(", ")}` : "",
   i.placeholder ? `Hint: ${i.placeholder}` : "",
 ].filter(Boolean).join("\n");
@@ -288,6 +288,22 @@ export function ReviewBody({ opened, reviewing, came, pick }: { opened: OpenedRe
         </section>
       </>}
     </>
+  );
+}
+
+/** A recipe as teammates will read it. It can go to them once this has been shown (`onReady`). */
+export function WhatGoes({ opened, came, onReady }: { opened: OpenedRecipe; came: CameIn; onReady: (ready: boolean) => void }) {
+  // Drawn anew when the recipe changes; the values going along or not changes nothing that a step can do.
+  const [first] = useState(opened.recipe);
+  const reviewing = useReview(first);
+  const ready = typeof reviewing.review !== "string";
+  useEffect(() => { onReady(ready); return () => onReady(false); }, [ready]);
+  return (
+    <section class="rf rt-goes" aria-label="What teammates see">
+      <h3 class="rt-goes-t">What teammates see</h3>
+      {opened.recipe.description && <div class="rv-text">{opened.recipe.description}</div>}
+      <ReviewBody opened={opened} reviewing={reviewing} came={came} />
+    </section>
   );
 }
 

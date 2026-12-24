@@ -6,7 +6,7 @@ import { team, until } from "../../../tools/e2e/two-people";
 import type { TripRow } from "../src/core";
 import type { TripOut } from "../src/worker";
 
-const APP = "dev.mini.trips";
+const APP = "dev.mini.trips", COSTS = "dev.mini.sharedcosts";
 interface Page { root: HTMLElement; shown: unknown[]; opens(key: string): Promise<void>; leave(): Promise<void>; text(): string; button(name: string | RegExp): HTMLElement | undefined; press(name: string | RegExp): Promise<void>; says(text: string): Promise<unknown>; adds(at: string, text: string): Promise<void> }
 const pages: Page[] = [];
 afterEach(async () => { for (const p of pages.splice(0)) await p.leave(); vi.doUnmock("@mini/sdk"); });
@@ -47,7 +47,7 @@ async function pageOf(mini: Mini): Promise<Page> {
 const closed = (): Promise<unknown> => until("no dialog", () => !document.querySelector(".mini-dialog"));
 
 it.skipIf(!process.env.MINI_E2E_BINARY)("a shared trip is one plan for the workspace: everyone adds to it, a viewer only reads, and it leaves with the sharing", async () => {
-  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [APP] });
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [APP, COSTS] });
   try {
     const asha = t.of("Asha"), ben = t.of("Ben"), vic = t.of("Vic");
     const trips = async (who: typeof asha): Promise<TripRow[]> => (await who.action("trips.list.v1", {})).trips;
@@ -92,6 +92,30 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared trip is one plan for the works
     expect(JSON.stringify(room.entries())).not.toMatch(/HX7K2P|Diary/);
     expect((await full(ben, lisbon)).bookings).toMatchObject([{ title: "Hotel Alma", codeWith: "Asha", hasCode: false }]);
 
+    // A thing for everyone: Ben brings it, Asha sees that, and it is on Ben's list to pack. The hotel says who booked it.
+    await pa.press("Packing");
+    await pa.adds("Add for everyone", "First-aid kit");
+    await pb.press("Packing");
+    await pb.press("I’ll bring it: First-aid kit");
+    await pb.says("You bring it");
+    await pa.says("Ben brings it");
+    await until("Ben’s own count", async () => (await ben.action("trips.list.v1", {})).next?.packing?.total === 1);
+    await pb.press("Bookings");
+    await pb.says("Asha booked it and has the code");
+    await pb.press("Plan");
+    await pa.press("Plan");
+
+    // What Asha paid shows on her trip, read from her own Shared costs through Mini. She has not shared that group, so Ben's trip has none.
+    const { group } = await asha.action("sharedcosts.group.add.v1", { name: "Lisbon", people: ["Ben"], currency: "EUR", trip: lisbon });
+    await asha.action("sharedcosts.cost.add.v1", { group: group.id, what: "Hotel Alma", amount: "240" });
+    await pa.press("Costs");
+    await pa.says("€240");
+    await pa.says("You get back €120");
+    await pb.press("Costs");
+    await pb.says("Split what this trip costs");
+    await pa.press("Plan");
+    await pb.press("Plan");
+
     // Vic reads all of it and is offered nothing that would fail.
     await pv.opens(lisbon);
     await pv.says("You can look at it, not change it.");
@@ -115,6 +139,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared trip is one plan for the works
     const own = await full(asha, lisbon);
     expect(own.ideas.map((e) => e.text).sort()).toEqual(["Castle", "Fado", "Tram 28"]);
     expect(own.bookings).toMatchObject([{ code: "HX7K2P" }]);
+    expect((await full(ben, left.id)).packing.groups.flatMap((g) => g.items.map((i) => i.name))).toEqual(["First-aid kit"]);
     expect((await trips(asha)).map((x) => x.id).sort()).toEqual([lisbon, secret].sort());
     await until("an empty room", () => room.entries().length === 0);
     room.close();

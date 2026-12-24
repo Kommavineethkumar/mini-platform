@@ -22,11 +22,13 @@ import { tasksScreen } from "./launcherScreen";
 import { boardReport, type BoardReport } from "./report";
 import { roomEntries, tasksOfWork, workAsked, type WorkTasks } from "./workTasks";
 import type { LauncherAnswer } from "@mini/types";
+import { isMiniAppId } from "@mini/types/appNames";
 import type { BoardApi, PortalClient } from "./portal";
 import { PERSONAL_ME, drivePersonalWork, noSwap, personalApi, personalBoard, personalKey } from "./personal";
 
 /** `teamboard.personal.work.v1`'s time limit (its manifest `timeoutMs`): one run must end, and be reported, inside it. */
 export const PERSONAL_ACTION_TIMEOUT_MS = 600_000;
+import { type OneTask, oneTask } from "./oneTask";
 import type { KvStore, PersonalRun, RunPersonal, StopPersonal } from "./personal";
 
 export type Actions = {
@@ -34,6 +36,7 @@ export type Actions = {
     input: { assignee?: string; column?: string; label?: string; query?: string; limit?: number; fields?: Record<string, unknown> };
     output: { board: { workspace: string | null; project: string | null; columns: { id: string; name: string }[]; doneColumn?: string; readOnly?: true }; tasks: SlimTask[] };
   };
+  "teamboard.task.get.v1": { input: { id: string }; output: OneTask };
   "teamboard.report.v1": { input: { days?: number; project?: string; assignee?: string } | undefined; output: BoardReport };
   "teamboard.work.tasks.v1": { input: { from: string; back: Record<string, unknown> }; output: WorkTasks };
   "teamboard.portfolio.schedule.v1": { input: PortfolioScheduleInput; output: PortfolioScheduleView };
@@ -116,10 +119,11 @@ export function capClient(ctx: Pick<WorkerCtx, "cap" | "context">): PortalClient
  */
 export function viaOf(actor: Actor): string | undefined {
   // the portal takes at most 60 characters, without control characters
-  const fit = (s: string) => [...s.replace(/\p{Cc}/gu, " ").trim()].slice(0, 60).join("").trim() || "An agent";
-  if (actor.kind === "external") return fit(actor.name || actor.agentId || "");
+  const short = (s: string) => [...s.replace(/\p{Cc}/gu, " ").trim()].slice(0, 60).join("").trim() || "An agent";
+  // An agent picks its own name, so one that calls itself by the id of a Mini app must not be shown as that app.
+  if (actor.kind === "external") return isMiniAppId(actor.name || actor.agentId || "") ? "An agent" : short(actor.name || actor.agentId || "");
   if (actor.kind === "agent") return "Mini agent";
-  if (actor.kind === "app") return fit(actor.appId || "An app");
+  if (actor.kind === "app") return short(actor.appId || "An app");
   return undefined;
 }
 
@@ -345,6 +349,13 @@ export default defineWorker<Actions>({
     const doneColumn = data.board.reviewWorkflow?.doneColumn;
     return { board: { workspace: data.board.workspace?.name ?? null, project: data.board.project?.name ?? null, columns: data.board.columns,
       ...(doneColumn ? { doneColumn } : {}), ...(data.can.write ? {} : { readOnly: true as const }) }, tasks };
+  },
+
+  /** One task in full, for a recipe run on it. Only a task of the board that is open here, as the list shows it. */
+  async "teamboard.task.get.v1"(input, ctx) {
+    const id = requireId(input?.id);
+    const data = await (await readOnly(ctx, undefined))?.board() ?? null;
+    return oneTask(id, data, dayString(new Date()), data ? boardDoneColumn(data.board) : undefined);
   },
 
   /** The state of the board in data and in words (report.ts). Only reads: it never makes the first personal board. */

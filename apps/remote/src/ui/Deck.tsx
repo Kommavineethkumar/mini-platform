@@ -5,7 +5,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Badge, Chip, EmptyPanel, Field, Icon, IconButton, MenuItem, Popover, Toggle, ago } from "@mini/kit";
 import type { RemoteAppDescriptor, RemoteSettingField } from "../protocol";
-import { AGENT_APP_ID, activeRuns, isFeedAction, isObj, runsAtOnce, plural } from "../model";
+import { AGENT_APP_ID, activeRuns, isFeedAction, isObj, runsAtOnce, plural, controllableApps } from "../model";
 import { AppGlyph, FeedbackIcon } from "./bits";
 import { NeedsList } from "./Requests";
 import type { RemoteCtl } from "./state";
@@ -36,7 +36,7 @@ function railViews(ctl: RemoteCtl) {
 /** The follow choices and app chips, then the open views. `chips={false}` (the deck) leaves the chips to the bar's app pill. */
 export function AppRail({ ctl, chips = true }: { ctl: RemoteCtl; chips?: boolean }) {
   const { relay, inRelayMode, views } = railViews(ctl);
-  const apps = ctl.snapshot.apps.filter((a) => a.id !== "dev.mini.remote");
+  const apps = controllableApps(ctl.snapshot);
   const current = ctl.target.app?.id;
   return (
     <div class="rail" data-mini-region="rail" data-mini-region-label="Apps to control">

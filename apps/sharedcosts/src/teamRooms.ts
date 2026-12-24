@@ -53,7 +53,7 @@ export class TeamGroups {
   readonly copies = new Set<string>();
   private list: Room | null = null;
   private readonly rooms = new Map<string, { room: Promise<Room>; open: Room | null; holds: number }>();
-  /** How each entry read after this view last wrote it. */
+  /** How each entry read after this view last wrote it, by its group and its place there: every group has a `g`. */
   private readonly wrote = new Map<string, string | null>();
   private readonly readAt = new Map<string, number>();
   private busy = 0;
@@ -105,6 +105,8 @@ export class TeamGroups {
     if (this.listed(id)) return true;
     return !this.scope || this.list?.status === "live" ? false : null;
   }
+  /** Once the list of shared groups has come, or there is none to wait for. */
+  get listRead(): Promise<void> { return this.first; }
   /** Keeps the room of the group on screen open. */
   show(id: string | null): void {
     if (this.shown?.id === (id ?? undefined)) return;
@@ -254,6 +256,8 @@ export class TeamGroups {
         const was = kept.find((g) => g.id === id);
         if (was && !was.team) continue;
         this.copies.add(id);
+        // The list says something else than the copy: the group's room is read again, however lately that was.
+        if (was && (was.name !== l.name || !!was.archived !== !!l.archived || was.trip !== l.trip)) this.readAt.delete(id);
         if (!was || was.team?.unread) await keepCopy(ctx, { group: unreadCopy(id, l, this.meta(l.by)), entries: [] }, true);
       }
     }).catch(() => {});
@@ -320,19 +324,19 @@ export class TeamGroups {
     return this.within(id, async (r) => {
       this.writable(r, name);
       if (!self) throw refuse(`You can look at “${name}”, not change it.`, "conflict");
-      const changes = changesFrom(before, after, self), ops: Op[] = [];
+      const changes = changesFrom(before, after, self), ops: Op[] = [], key = (c: { id: string }): string => `${id}/${c.id}`;
       for (const c of changes) {
         const there = r.get(c.id), now = reads(c.id, there?.value);
         // The copy was behind the room: it is read again, and the change made on that.
         if (c.id.startsWith("e.") && now !== c.was) return false;
-        if (made.undo && this.wrote.has(c.id) && this.wrote.get(c.id) !== now) throw refuse(`${capital(this.teammate(r, there?.by))} changed this since, so it was not undone.`, "conflict");
+        if (made.undo && this.wrote.has(key(c)) && this.wrote.get(key(c)) !== now) throw refuse(`${capital(this.teammate(r, there?.by))} changed this since, so it was not undone.`, "conflict");
         if (made.read && c.id === `e.${made.read.id}` && made.read.was !== now) throw refuse(`${capital(this.teammate(r, there?.by))} changed this while you had it open. Close it and look at it again.`, "conflict");
         if (!c.value) { ops.push({ op: "del", id: c.id, ...(there && !there.pending ? { ifSeq: there.seq } : {}) }); continue; }
         const value = JSON.parse(JSON.stringify(c.value(there?.value ?? {}))) as Value;
         ops.push({ op: "set", id: c.id, value, ...(there ? { base: there.value } : { ifSeq: 0 }) });
       }
       await this.send(r, ops);
-      for (const c of changes) this.wrote.set(c.id, reads(c.id, r.get(c.id)?.value));
+      for (const c of changes) this.wrote.set(key(c), reads(c.id, r.get(c.id)?.value));
       if (changes.some((c) => c.id === "g")) await this.rename(after.group);
       await this.mirror(id);
       return true;
@@ -341,7 +345,7 @@ export class TeamGroups {
   /** The list has a group's name too, for who has not read the group yet. When that does not go through, the group itself is right. */
   private async rename(g: Whole["group"]): Promise<void> {
     const there = this.list?.get(g.id), was = this.listed(g.id);
-    if (there && was) await this.list?.update(g.id, { ...listedFrom(g, was.by, was.at), archived: !!g.archived } as unknown as Value, { base: there.value }).catch(() => {});
+    if (there && was) await this.list?.update(g.id, { ...listedFrom(g, was.by, was.at), archived: !!g.archived, trip: g.trip ?? null } as unknown as Value, { base: there.value }).catch(() => {});
   }
 
   /** Shares a person's own group: its room first, then the list, and only then their own copy gives way. */
