@@ -55,6 +55,7 @@ import { openParamOf } from "./todos/model";
 import { showTodo } from "./todos/showTodo";
 import { useTodos } from "./todos/useTodos";
 import { findKept, railGroups, shelfItemParam, shelfParam, type RailEntry } from "./shelf/model";
+import { useListAgain } from "./todos/TickedMenu";
 import { ShelfPicker, ShelfRail } from "./shelf/ShelfRail";
 import { ShelfItems, ShelfListHead } from "./shelf/ShelfList";
 import { ShelfDetail } from "./shelf/ShelfDetail";
@@ -619,7 +620,7 @@ export function App() {
     // The "Undo" on the toast shown after a delete comes back the same way, as `command toast.action`.
     const offParams = mini.on("command", ({ name, args }) => {
       if (name === "view.params") applyParams(args);
-      else if (name === "toast.action" && (args as { action?: unknown } | undefined)?.action === UNDO) void acts.current.undoDelete();
+      else if (name === "toast.action" && (args as { action?: unknown } | undefined)?.action === UNDO && !listAgainRef.current.undo()) void acts.current.undoDelete();
     });
     // Notes' rows in Mini's sidebar: clicking one opens it here (ui/useSideRows.ts); its menu pins, unpins or renames it.
     // Kin (kinOpen.ts): `kin` is a closed note on a pulled thread, which may have no row now. It opens only from a personal
@@ -859,6 +860,7 @@ export function App() {
 
   // Top-bar actions (AK17): "New note" and "Search" in the strip run these through the UI-handled actions below.
   const back = () => backIf();
+  const listAgainRef = useRef<Pick<ReturnType<typeof useListAgain>, "undo" | "forget">>({ undo: () => false, forget: () => {} });
   const acts = useRef({ startNew, back, focusSearch, select, openTrashed: async (_n: NoteView) => {}, openTrash: async () => {}, undoDelete: async () => {} });
   useEffect(() => {
     const offNew = mini.handle("notes.new.v1", async () => ({ started: await acts.current.startNew() }));
@@ -986,6 +988,7 @@ export function App() {
         setSel({ kind: "none" }); selRef.current = { kind: "none" }; setDraft("");
       }
       // One surface (labs): the delete is this note's only; a sticky with the same words stays on its canvas and stops following.
+      listAgainRef.current.forget();
       mini.ui.toast(surface.stillOn(surface.unlinkTrashed(ws ?? "", id) ?? [], inRoom ? "Note deleted" : "Note moved to Trash"), inRoom ? undefined : UNDO);
     } catch (e) {
       if (!inScope() || navigation.current !== nav) return;
@@ -1218,6 +1221,12 @@ export function App() {
   const previewDraft = mode === "preview" ? draft : deferredDraft;
   const previewVisit = navigation.current, previewContext = readingContextKey();
   const previewScope = room?.scope.key, previewActor = room?.scope.self?.id;
+  const listAgain = useListAgain({
+    untouched: (noteId, text) => selRef.current.kind === "note" && selRef.current.id === noteId && draftRef.current === text &&
+      workspace.current === mini.context?.workspace && !readOnlyRef.current && !composingNote() && !conflictRef.current && !deletingRef.current,
+    write: (text) => { draftRef.current = text; onInput(text); void flush(); },
+  });
+  listAgainRef.current = listAgain;
   const toggleTask = useCallback((line: number, checked: boolean) => {
     const context = mini.context, scope = room?.scope;
     if (selRef.current !== sel || navigation.current !== previewVisit || workspace.current !== context?.workspace ||
@@ -1390,7 +1399,7 @@ export function App() {
           onDelete={() => { if (current) setConfirmDelete({ id: current.id, workspace: workspace.current, room: roomRef.current, navigation: navigation.current }); }}
           onPublish={publishOrg ? () => { if (current && publishOrg) setPublishing({ id: current.id, title: (draftTitle || "Untitled").slice(0, 200), text: draft, org: publishOrg, workspace: mini.context?.workspace }); } : undefined}
           onShareBrief={() => { setBriefShare({ title: draftTitle || "Untitled", text: draft }); setBriefOwner(briefIdentity); }}
-          surface={surface} baton={baton} history={history} actionItems={actionItems} handOff={handOff} tickTodo={todos.tick}
+          surface={surface} baton={baton} history={history} actionItems={actionItems} handOff={handOff} changeTicked={listAgain.change} tickTodo={todos.tick}
           taskTitleCopy={<TaskTitleCopy source={taskTitleSource()} readSource={taskTitleSource} />}
           dayStrip={today.strip}
           sharedChanges={shownChanges && <SharedNoteChanges key={navigation.current} pair={shownChanges} readPair={readChanges} />}

@@ -92,13 +92,13 @@ describe("Notes handoff", () => {
     expect(mocks.openView.mock.calls[0]?.[0]?.params?.prompt).not.toContain("- Follow up");
   });
 
-  it("offers the board in More for a signed-in person even without unchecked items, and shows no hand-off bar", async () => {
+  it("offers the board in More for a signed-in person even without unchecked items, and has nothing to give to the Agent", async () => {
     mocks.context.account = "account";
     mocks.list.mockResolvedValue([{ id: "n_1", text: "Meeting\n- [x] Done", title: "Meeting", pinned: false, createdAt: 1, updatedAt: 1 }]);
     await act(async () => { render(<App />, host); });
     await tick();
-    // no open items: no hand-off bar, and the board is in More
-    expect(host.querySelector(".collaboration")).toBeNull();
+    // Nothing open: only the ticked ones are named there (TickedMenu.tsx), and the board is in More.
+    expect(host.querySelector(".collaboration")?.textContent?.trim()).toBe("1 ticked");
     expect(handOff()).toBeUndefined();
     expect(await moreRow("Open Team board")).toBeTruthy();
     mocks.context.account = undefined;
