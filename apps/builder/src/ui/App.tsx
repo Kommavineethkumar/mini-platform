@@ -2443,8 +2443,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           {appFirst && versions > 0 && (
             <div class="bd-under-start">
               <Button size="sm" icon="history" pressed={chatOpen} onClick={() => setChatOpen(!chatOpen)}
-                title={chatOpen ? "Give your app the whole window" : "The chat, with every version and what changed in it"}>
-                {chatOpen ? "Hide the chat" : versions === 1 ? "1 version" : `${versions} versions`}
+                title={chatOpen ? "Give your app the whole window" : versions === 1 ? "What you asked for, and the version it made" : `What you asked for, and the ${versions} versions it made`}>
+                {chatOpen ? "Hide the chat" : "Chat and versions"}
               </Button>
             </div>
           )}
