@@ -29,6 +29,8 @@ Under an answer, `Sources` shows what was read: web pages, PDFs and notes, as ch
 - **Long pages in a report.** A report says `Saved page text` only when the step still holds the whole text. A page too long to keep says `Read, too long to save in full`; it used to say it was not confirmed, though it had been read.
 - **A note by its title.** Type `@` and two letters of a note's title, or `@note:` for the recent ones; `Add › Add context › A note…` starts it for you. Only titles are listed. The note is read when you pick it, by the same Notes action as the note beside the chat, under your rules; when Notes does not answer, it is not asked again until you open the list anew.
 
+- **Several sources side by side** (Settings › Labs › Compare sources, off by default). With 2 to 6 sources attached, `Compare these` asks your questions of all of them and answers with a table. Mini looks for every quote in its own source on this device: one that is there opens the source at the words, one that is not says `Not found in the source` ([agent-compare-sources.md](../design/agent-compare-sources.md)).
+
 The code is `apps/agent/src/core/sources.ts`, `src/ui/AnswerSources.tsx`, `src/ui/notesFromChat.ts` and `src/ui/noteMentions.ts`; the tests are `test/sources.test.ts`, `test/answer-sources.test.tsx`, `test/note-mentions.test.tsx` and `test/research-report.test.tsx`.
 
 ## Adding a skill from a file
