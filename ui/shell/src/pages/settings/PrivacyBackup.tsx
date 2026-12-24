@@ -5,7 +5,7 @@ import { useEffect, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, ErrorNote, Field, Segmented } from "@mini/kit";
 import { api, type AutoBackupStatus, type MissingApp, type RestoreUndoInfo } from "../../api/client";
 import { contexts, eventTaps, switchContext } from "../../state/store";
-import { broughtBackup, restoredInSetup, takeBackup, type RestoreResult } from "../../state/broughtBackup";
+import { broughtBackup, takeBackup } from "../../state/broughtBackup";
 import { useAction, useLoad } from "../common/hooks";
 import { ConfirmDialog } from "../common/ui";
 import { Setting, SettingGroup } from "./SettingsUi";
@@ -32,11 +32,10 @@ export function BackupSection() {
   const st = useLoad(() => api.dpBackupStatus(), []);
   const [open, setOpen] = useState<"make" | "restore" | "undo" | undefined>();
   const [given, setGiven] = useState<File | undefined>();
-  const [done, setDone] = useState<RestoreResult | undefined>(() => restoredInSetup.peek() ?? undefined);
+  const [done, setDone] = useState<{ text: string; workspaces: { id: string; name: string }[]; missing: MissingApp[] } | undefined>();
   const start = (what: "make" | "restore" | "undo") => { setDone(undefined); setOpen(what); };
   const finish = (text: string, workspaces: { id: string; name: string }[] = [], missing: MissingApp[] = []) => { setOpen(undefined); setGiven(undefined); setDone({ text, workspaces, missing }); void st.reload(); };
   const undo = st.data?.undo;
-  useEffect(() => { restoredInSetup.value = null; }, []);
   // A backup from "Bring something in" opens here.
   const waiting = broughtBackup.value;
   useEffect(() => { const file = waiting && takeBackup(); if (file) { setGiven(file); start("restore"); } }, [waiting]);

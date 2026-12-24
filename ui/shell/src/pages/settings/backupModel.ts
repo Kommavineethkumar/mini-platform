@@ -190,7 +190,7 @@ export function restoreSummary(r: RestoreReport): string {
     ...(r.kv?.appsLeftOut ?? []).map((l) => l.why),
     (r.pictures?.renamed ?? 0) > 0 && "Pictures that had the name of another one here got a new name, also in the notes that show them.",
     (r.pictures?.noFolder ?? 0) > 0 && "Some pictures did not come back, because the folder of their workspace is not there now.",
-    r.into && `It is in the workspace ${r.into.name}.`,
+    r.into ? `It is in the workspace ${r.into.name}.` : undefined,
     workspaceLine(r.workspaces, true, restoredWorkspaces(r).length > 0),
   ]);
 }

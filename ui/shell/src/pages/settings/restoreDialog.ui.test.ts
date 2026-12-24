@@ -12,6 +12,7 @@ beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root);
   status = { lastAt: null, undo: null };
   vi.spyOn(api, "dpBackupStatus").mockImplementation(async () => status);
+  vi.spyOn(api, "dpBackupContents").mockResolvedValue({ pictures: { count: 0, bytes: 0, leftOut: 0, leftOutBytes: 0 }, skills: 0 });
   vi.spyOn(api, "dpBackupInspect").mockResolvedValue({ version: 1, createdAt: Date.UTC(2026, 0, 2), wrap: "passphrase", producer: "mini 0.1.0" });
 });
 afterEach(() => { render(null, root); root.remove(); vi.restoreAllMocks(); });

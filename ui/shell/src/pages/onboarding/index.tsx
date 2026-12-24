@@ -15,8 +15,7 @@ import { Breath, Button, Dialog, Empty, ErrorNote, Field, Icon, Pill, ProgressLi
 import { goalMissing, type AccountNode, type CatalogEntry, type StartGoal } from "@mini/types";
 import { api, type DataProtectionStatus, type DetectedState, type DetectedView, type EnvProvider, type InstallReview, type MissingApp, type ProviderDiscovery } from "../../api/client";
 import { apps as appsSignal, clearSetupDraft, contexts as contextsSignal, patchSetupDraft, refreshApps, refreshContexts, switchContext } from "../../state";
-import { restoredInSetup } from "../../state/broughtBackup";
-import { loadContext, onboarded, openCore, relaySessionId } from "../../state/store";
+import { loadContext, onboarded, relaySessionId } from "../../state/store";
 import { openBringIn } from "../../frame/bringIn/store";
 import { labFifteen, labMoving } from "../../state/labSignals";
 import { applyFifteen, clearPending, planContext, readPending, savePending } from "../../state/fifteenStore";
@@ -345,6 +344,7 @@ function Welcome(c: Ctx & { onPath: (s: Start) => void; onLook?: (s: Start) => v
   const [busy, setBusy] = useState(false);
   const [sel, setSel] = useState<Start>(c.start);
   const [open, setOpen] = useState<Start>(c.start);
+  const [restored, setRestored] = useState<Restored>();
   useEffect(() => { c.onLook?.(sel); }, [sel]); // the picture beside the choices follows the one in hand
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const quick = async () => { if (busy) return; setBusy(true); try { await c.onQuick(); } finally { setBusy(false); } };
@@ -363,6 +363,7 @@ function Welcome(c: Ctx & { onPath: (s: Start) => void; onLook?: (s: Start) => v
     setSel(to.v);
     refs.current[n]?.focus();
   };
+  if (restored) return <RestoredHere restored={restored} />;
   return (
     <div class="onb-hello">
       <h1 class="t-head onb-hero-title">Welcome to Mini</h1>
@@ -401,15 +402,18 @@ function Welcome(c: Ctx & { onPath: (s: Start) => void; onLook?: (s: Start) => v
           );
         })}
       </div>
-      <HaveBackup disabled={busy} />
+      <HaveBackup disabled={busy} onDone={setRestored} />
       {labBackdrop.value && <LookPicker />}
       {labFifteen.value && c.onFifteen && <FifteenSentence entries={c.catalog ?? []} installed={c.installed ?? []} onKeep={c.onFifteen} busy={busy} />}
     </div>
   );
 }
 
-/** For someone who comes from another computer: the restore takes the place of the steps, and Settings shows what is left to do. */
-function HaveBackup({ disabled }: { disabled: boolean }) {
+/** What came back, in words, and the apps that are not here. */
+interface Restored { text: string; missing: MissingApp[] }
+
+/** For someone who comes from another computer: a restore takes the place of the steps. */
+function HaveBackup({ disabled, onDone }: { disabled: boolean; onDone: (r: Restored) => void }) {
   const [Restore, setRestore] = useState<ComponentType<{ onClose: () => void; onDone: (text: string, workspaces?: { id: string; name: string }[], missing?: MissingApp[]) => void }>>();
   const act = useAction();
   const open = async () => { const m = await act.run(() => import("../settings/RestoreDialog")); if (m) setRestore(() => m.RestoreDialog); };
@@ -417,13 +421,24 @@ function HaveBackup({ disabled }: { disabled: boolean }) {
     <div class="onb-backup">
       <button type="button" class="btn ghost sm" data-onb-backup disabled={disabled || act.busy} onClick={() => void open()}>I have a Mini backup</button>
       <ErrorNote error={act.error} />
-      {Restore && <Restore onClose={() => setRestore(undefined)} onDone={(text, workspaces = [], missing = []) => {
-        restoredInSetup.value = { text, workspaces, missing };
-        setRestore(undefined);
-        clearOnboardingProgress();
-        leaveOnboardingInPlace();
-        openCore("settings", "privacy", { row: "backup-restore" });
-      }} />}
+      {Restore && <Restore onClose={() => setRestore(undefined)} onDone={(text, _workspaces, missing = []) => { setRestore(undefined); onDone({ text, missing }); }} />}
+    </div>
+  );
+}
+
+/** The one screen after it: what came back, the apps to add, and the way in. */
+function RestoredHere({ restored }: { restored: Restored }) {
+  const Missing = useLoad(async () => (await import("../settings/MissingApps")).MissingApps, []).data;
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), []);
+  return (
+    <div class="onb-hello">
+      <h1 class="t-head onb-hero-title" ref={heading} tabIndex={-1}>Your backup is here</h1>
+      <p class="muted onb-desc onb-lede" role="status">{restored.text} You can undo this in Settings, under Privacy and security.</p>
+      {restored.missing.length > 0 && Missing && <div class="onb-desc"><Missing missing={restored.missing} /></div>}
+      <div class="onb-hello-acts">
+        <button type="button" class="btn primary onb-act onb-press" data-onb-primary onClick={() => { clearOnboardingProgress(); leaveOnboarding(); }}>Open Mini<Icon name="right" size={13} /></button>
+      </div>
     </div>
   );
 }
