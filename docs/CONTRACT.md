@@ -1352,6 +1352,7 @@ An action may declare `asks: "every-time"` when a yes should never outlive the r
 | --- | --- |
 | Another app, or an agent another app runs | `every_time_other_app` |
 | An agent from outside (MCP, the command line with `--as-agent`, a connected harness) | `every_time_outside` |
+| `mini call` in a command that Mini's Agent runs (`host.process` sets `MINI_RUN_BY_AGENT`, the command line sends `x-mini-run-by-agent`) | `every_time_command` |
 | Mini's Agent with nobody there: a schedule, a routine, a bot, a background run, a helper it started, its worker | `every_time_unattended` |
 | Mini's Agent where the organization answers for the person | `every_time_routed` |
 

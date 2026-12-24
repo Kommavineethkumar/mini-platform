@@ -280,6 +280,11 @@ impl Capability for ProcessCap {
                     cmd.env(k, v);
                 }
             }
+            // `mini call` run by a command of an agent says so (mini/src/main.rs), and the host then refuses what it asks the person
+            // about every time (CONTRACT § 4.2): a command that was allowed once is not a yes to that.
+            if call.actor.is_agentic() || call.app_id.as_deref() == Some("dev.mini.agent") {
+                cmd.env("MINI_RUN_BY_AGENT", "1");
+            }
             #[cfg(unix)]
             cmd.process_group(0);
             // A background start reserves its slot (a placeholder counted as running) under the lock, then spawns

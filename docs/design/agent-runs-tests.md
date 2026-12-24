@@ -19,7 +19,8 @@ passed. “Create user” failed.", with **Open in Tests**. The run is in Tests 
 | An agent outside Mini: MCP, `mini call --as-agent`, a connected harness | Refused | `ask_every.rs` |
 | Another app, or an agent it runs | Refused | `ask_every.rs` |
 | An organization that answers for the person | Refused | `ask_every.rs` |
-| `mini call testing.run.v1` with the person's own command line token | Runs, as for the person | As before this feature: the host cannot tell who typed a command. An agent reaches a terminal only through its own approvals |
+| A command Mini's Agent runs that has `mini call testing.run.v1` in it | Refused | `process.rs` marks what the Agent runs, `mini call` passes the mark on, `ask_every.rs` refuses |
+| `mini call testing.run.v1` typed in a terminal, or in a script of the person's | Runs, as for the person | As before this feature. The host cannot tell who typed it, so a coding tool the person starts in a terminal counts as them there |
 
 ## What will run is what was shown
 

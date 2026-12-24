@@ -350,3 +350,14 @@ async fn the_person_is_not_asked_about_their_own_run() {
     assert_eq!(runs(&fx), 2);
     assert_eq!(fx.said.lock().unwrap().ran[0], json!({ "collection": "orders" }), "with nothing said for them");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_command_the_agent_runs_cannot_use_the_persons_own_token() {
+    let fx = fixture();
+    trust_everything(&fx);
+    let e = refuse_command(&fx.host.state, &req("orders", false)).unwrap_err();
+    assert_eq!(reason(&e), "every_time_command");
+    let other = InvokeRequest { action: "tools.nothing.v1".into(), ..req("orders", false) };
+    assert!(refuse_command(&fx.host.state, &other).is_ok(), "only actions that ask every time");
+    assert_eq!((runs(&fx), waiting(&fx).len()), (0, 0));
+}

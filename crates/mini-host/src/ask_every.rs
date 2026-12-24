@@ -105,6 +105,17 @@ fn refusal(state: &S, actor: &Actor, app: &InstalledApp, attended: bool) -> Mini
     }
 }
 
+/// `mini call` from a command that Mini's Agent runs (it says so itself: `MINI_RUN_BY_AGENT`, `mini-caps/src/process.rs`). It has the
+/// person's own token, but the person allowed a command and was not asked about this run.
+pub fn refuse_command(state: &S, req: &InvokeRequest) -> MiniResult<()> {
+    let ctx = match &req.context { Some(c) => c.clone(), None => state.current_context()? };
+    match dispatch::find_action(state, &ctx, &req.action) {
+        Ok((app, def)) if applies(&def) => Err(refused(format!("The person is asked before every run, and a command cannot ask. In a chat, call the action itself, or ask them to do it in {}.", app.manifest.name), "every_time_command")),
+        // Not found, or not one of these: the call goes on and is answered as any other.
+        _ => Ok(()),
+    }
+}
+
 /// Decide a call of an action that asks every time. `verdict` is what the rules, the mode and the organisation said: a block
 /// stays a block, and nothing else of it counts. `routed`: an admin would answer, who is not the person.
 #[allow(clippy::too_many_arguments)]

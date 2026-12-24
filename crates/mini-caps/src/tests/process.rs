@@ -401,3 +401,15 @@ async fn timeout_kills_the_process_tree_on_windows() {
     }
     panic!("the grandchild ping is still running ({left} found)");
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_command_of_the_agent_is_marked_and_another_apps_is_not() {
+    let env = FakeEnv::temp();
+    let ask = |app: &'static str| {
+        let env = env.clone();
+        async move { call_cap(&env, &ProcessCap::default(), Some(app), "local:ws_1", "run", json!({"command": "sh", "args": ["-c", "echo [$MINI_RUN_BY_AGENT]"]}), json!({"commands": ["sh"]})).await.unwrap()["stdout"].clone() }
+    };
+    assert_eq!(ask("dev.mini.agent").await, "[1]\n");
+    assert_eq!(ask("dev.p").await, "[]\n");
+}
