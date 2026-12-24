@@ -22,6 +22,10 @@ describe("searchSettings", () => {
     expect(searchSettings(all, "pair")[0]).toMatchObject({ value: "relay", row: "relay-pair-link" });
     expect(searchSettings(all, "pair").map((h) => h.value)).toContain("labs");
   });
+  it("finds what teammates see of this window by the name of the list it is about, as that is called now and as it was", () => {
+    for (const w of ["here now", "who is here"]) expect(searchSettings(SECTIONS, w)[0], w).toMatchObject({ value: "privacy", row: "show-open-to-team" });
+    expect(searchSettings(SECTIONS, "here now")[0].match).toBe("Here now");
+  });
   it("finds what round 1 renamed by its old words, on the row it is now", () => {
     const all = [...SECTIONS, { value: "accounts", label: "Accounts and organisations", icon: "org" }, { value: "engine", label: "Browser engine", icon: "cpu" }, { value: "diagnostics", label: "Diagnostics", icon: "cpu" }];
     for (const old of ["Thread + Lens", "Tab Zero", "Classic layout", "To do layout"]) expect(searchSettings(all, old)[0], old).toMatchObject({ value: "appearance", row: "sidebar-layout" });

@@ -660,6 +660,24 @@ describe("a shared chore", () => {
     expect(has("Say thanks to Asha")).toBe(false);
     expect(ids()).toContain(thanksId("bins1", "2026-12-23", "me1"));
   });
+  it("tells what got done lately, without sums, and lets a person say thanks there", async () => {
+    await put("asha", factsId("bins1"), bins()); await put("asha", doneId("bins1", "2026-12-23", "asha"), { name: "Asha", note: "New bags" });
+    await put("asha", factsId("sink1"), { ...bins(), name: "Clear the sink" }); await put("me1", doneId("sink1", TODAY, "me1"), { name: "Ben" }); await put("cara", thanksId("sink1", TODAY, "cara"), { name: "Cara" });
+    await mount();
+    await press("More"); await press("What got done");
+    expect(dialog()).toContain("The last two weeks in Flat 4."); expect(dialog()).toContain("TodayClear the sinkYou · Thanks from Cara"); expect(dialog()).toContain("YesterdayTake out the binsAsha · New bags");
+    team.state.refuse = Object.assign(new Error("No."), { code: "collab_unavailable" }); await press("Say thanks to Asha for Take out the bins");
+    expect(dialog()).not.toContain("Thanks from you"); expect(has("Say thanks to Asha for Take out the bins")).toBe(true);
+    team.state.refuse = undefined; await press("Say thanks to Asha for Take out the bins");
+    expect(dialog()).toContain("Asha · New bags · Thanks from you"); expect(has("Say thanks to Asha for Take out the bins")).toBe(false); expect(ids()).toContain(thanksId("bins1", "2026-12-23", "me1"));
+    expect(document.activeElement?.closest('[role="dialog"]')).not.toBeNull();
+    await press("Take out the bins: Asha, New bags, Thanks from you"); expect(dialog()).toContain("Taking turns"); expect(dialog()).not.toContain("The last two weeks");
+  });
+  it("says so when nothing got done yet, and lets a viewer only read it", async () => {
+    await put("asha", factsId("bins1"), bins()); team.say(team.scope({ role: "viewer" })); await mount();
+    await press("More"); await press("What got done"); expect(dialog()).toContain("Nothing yet. What anyone marks done shows here.");
+    await put("asha", doneId("bins1", TODAY, "asha"), { name: "Asha" }); expect(dialog()).toContain("TodayTake out the binsAsha"); expect(has("Say thanks to Asha for Take out the bins")).toBe(false);
+  });
   it("lets a person change only the days they did it themselves", async () => {
     await put("asha", factsId("bins1"), bins());
     await put("asha", doneId("bins1", "2026-12-16", "asha"), { name: "Asha" });

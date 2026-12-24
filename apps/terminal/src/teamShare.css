@@ -58,6 +58,10 @@
 .term .bookdone p { margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .term .bookdone > div { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); }
 .term .bookdone [role="status"] { color: var(--ink); font-weight: var(--fw-medium); }
+/* When it is planned, and by whom (PlanTime.tsx). */
+.term .bookplans { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); }
+.planwhen { display: flex; flex-wrap: wrap; gap: var(--sp-3); }
+.planwhen > * { flex: 1 1 calc(var(--sp-12) * 3); min-width: 0; }
 .term .booksteps { display: flex; flex-direction: column; gap: var(--sp-4); margin: 0; padding: 0; list-style: none; }
 .term .bookmark { display: flex; align-items: flex-start; gap: var(--sp-2); font-size: var(--fs-body); }
 .term .bookmark > .spanel-tick { flex: none; }

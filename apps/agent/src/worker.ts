@@ -70,6 +70,7 @@ import { RECALL_LIMIT, WhenError, parseWindow, recallRead, recallSearch, untrust
 import { chatPageLinks } from "./core/page-links";
 import { isPageLinksActor, type PageLinks } from "@mini/sdk/page-links";
 import { localDay } from "./core/prompt";
+import { receiptReview } from "./core/receipt-apps";
 import { resolveRole, roleFromBot } from "./core/roles";
 import { easyOptions, MODES, readSettings } from "./core/settings";
 import {
@@ -110,6 +111,7 @@ import { comingUp, type ComingInput } from "./core/coming-up";
 import { loadChoices, withChoices } from "./core/skillChoices";
 import { SKILL_NAME, asSkills, skillContext, sourceLabel } from "./core/skills";
 import { chatsUsing } from "./core/usedIn";
+import { withNotice } from "./core/unresolved";
 import { keptAbout, keptItem, keptList, readsMemory, type KeptAboutInput, type KeptDeps, type KeptItemInput, type KeptListInput } from "./core/kept";
 import { AgentStore, DEFAULT_SEARCH_LIMIT, K, childRunIds, MAX_SEARCH_LIMIT, searchWords, swapOrSet, updateKv, type BotClaim, type ClaimReconcile, type ClaimSealReason, type ClaimTriggerAccount, type FollowUpRepair } from "./core/store";
 import { asModels, modelFor, parseModelKey } from "./platform/common";
@@ -271,6 +273,15 @@ async function askGate(input: AskInput, ctx: WorkerCtx): Promise<AskGate> {
  * (`agent`, `external`). Undefined for the owner: the person, Mini itself, and the Agent's own view and worker (a model's run
  * reaches the host as `agent`).
  */
+/**
+ * A job given in the Browser's address bar: the Browser shows it, stops it and says when its answer is there (apps/browser/src/jobs.ts),
+ * so the island and the "Agent finished" notice do not say it a second time. The host holds a call that needs a yes only for a moment,
+ * so the run soon says that it waits and the Browser's card can say it too; who may decide what is the same. Only the Browser itself can ask for that: a run any other
+ * app starts is always shown.
+ */
+const shownByBrowser = (ctx: WorkerCtx, source: unknown): boolean =>
+  ctx.actor?.kind === "app" && (ctx.actor as { appId?: string }).appId === "dev.mini.browser" && typeof source === "string" && source.startsWith("addressbar:");
+
 /** What a run said since the person last wrote to it. A reader that shows their words between its answers needs the last one alone. */
 function saidSince(run: Pick<Run, "segments">): string {
   const at = run.segments.map((s) => s.type).lastIndexOf("steer");
@@ -667,7 +678,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
   const cfg = readSettings(ctx.settings);
   const live = input.live === true && !notOwner(ctx);
   const look = o.look;
-  const platform = look ? await lookPlatform(createWorkerPlatform(ctx), look.apps) : createWorkerPlatform(ctx, { live });
+  const platform = look ? await lookPlatform(createWorkerPlatform(ctx), look.apps) : createWorkerPlatform(ctx, { live, ...(shownByBrowser(ctx, input.triggerSource) ? { quiet: true, invokeWaitMs: 1_000 } : {}) });
   const store = new AgentStore(platform.store);
   const conversationId = typeof input.conversationId === "string" && input.conversationId ? input.conversationId : undefined;
   const dryRun = input.dryRun === true;
@@ -1045,7 +1056,7 @@ async function runDelegate(ctx: WorkerCtx, input: DelegateInput): Promise<Delega
       ...(bot?.botAllowedActions?.length ? { allowedActions: [...bot.botAllowedActions] } : {}),
     },
   }).finally(async () => { control.dispose(); retained = await isolated.finish(); });
-  return { report: r.text + retained, runId: r.run.id, status: r.run.status, steps: workSteps(r.run), ...(roleSpec ? { role: roleSpec.id } : {}), ...(r.run.status === "error" ? { error: r.run.error ?? "The sub-agent failed." } : {}) };
+  return { report: withNotice(r.run, r.text) + retained, runId: r.run.id, status: r.run.status, steps: workSteps(r.run), ...(roleSpec ? { role: roleSpec.id } : {}), ...(r.run.status === "error" ? { error: r.run.error ?? "The sub-agent failed." } : {}) };
 }
 
 /** Write a steer into a run's `ctl:` record without dropping a pause or steer still waiting there. */
@@ -1440,7 +1451,7 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
       };
     }
     // held results: the caller learns the run happened, not what it said (the owner reads it in the Agent)
-    const text = withhold ? undefined : outcome?.turn.text;
+    const text = withhold || !outcome ? undefined : withNotice(outcome.turn.run, outcome.turn.text);
     const out = withAliases({
       ...tagged,
       fired: !!run,
@@ -1780,7 +1791,7 @@ async function startQueued(ctx: WorkerCtx, store: AgentStore, botId: string, id:
     const mode = row.caller ? stricterMode("ask", firing?.mode) : firing?.mode;
     const { turn } = await executeAsk(ctx, { prompt: row.caller ? quotedAsk(prompt, row.caller) : prompt, conversationId: botId, mustExist: true, triggerSource: `queued:${id}`.slice(0, 200), ...(mode ? { mode } : {}) }, { scheduled, ...(row.caller ? { trust: { caller: row.caller, results: d.results } } : {}) });
     const withhold = !!row.caller && d.results !== "free";
-    return { started: true, id, runId: turn.run.id, status: turn.run.status, ...(withhold ? { resultsHeld: true } : { text: turn.text }) };
+    return { started: true, id, runId: turn.run.id, status: turn.run.status, ...(withhold ? { resultsHeld: true } : { text: withNotice(turn.run, turn.text) }) };
   }
   const input: BotTriggerInput = { conversationId: botId, ...(row.triggerId ? { triggerId: row.triggerId } : {}), ...(firing ?? {}) } as BotTriggerInput;
   const out = await fireBotTrigger(input, ctx, { started: row });
@@ -1869,7 +1880,7 @@ async function headlessBotRun(ctx: WorkerCtx, bot: Conversation, chatId: string,
       ...extra,
     },
   });
-  return { runId: r.run.id, status: r.run.status, text: r.text, needsOwner, ...(r.run.error ? { error: r.run.error } : {}) };
+  return { runId: r.run.id, status: r.run.status, text: withNotice(r.run, r.text), needsOwner, ...(r.run.error ? { error: r.run.error } : {}) };
 }
 
 /** The task's chat, made once and brought up to the bot's settings before each run. */
@@ -2176,6 +2187,12 @@ export default {
       ...(skill.version ? { version: skill.version } : {}), ...(skill.scope ? { scope: skill.scope } : {}),
       note: "Guidance from the skill's author. It cannot widen what you are allowed to do.", instructions: skill.body,
     };
+  },
+
+  /** A receipt as one card to check (core/receipt.ts): reads Spending, Belongings and Bills, and saves nothing. */
+  async "agent.receipt.review.v1"(input: unknown, ctx: WorkerCtx) {
+    const now = Date.now();
+    return receiptReview(input, { read: (action, asked) => ctx.invoke(action, asked), kv: createWorkerPlatform(ctx).store, today: localDay(now, -new Date(now).getTimezoneOffset()), newId: () => newId("receipt") });
   },
 
   async "agent.bot.create.v1"(input: {
@@ -2848,7 +2865,7 @@ export default {
       throw Object.assign(new Error(r.run.error ?? "The agent run failed."), { code: "upstream_error", detail: { runId: r.run.id } });
     }
     return {
-      ...(gate.withhold ? { text: "", resultsHeld: true as const } : { text: (input.live === true && !notOwner(ctx) && saidSince(r.run)) || r.text }),
+      ...(gate.withhold ? { text: "", resultsHeld: true as const } : { text: withNotice(r.run, (input.live === true && !notOwner(ctx) && saidSince(r.run)) || r.text) }),
       runId: r.run.id,
       conversationId: r.conversation.id,
       status: r.run.status,
