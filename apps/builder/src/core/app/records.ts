@@ -183,21 +183,21 @@ export const tablesOf = (html: string): TableSpec[] => readTables(html).tables;
 export const TABLE_USE = /(?<![\w$.])mini\s*\.\s*table(?![\w$])/;
 
 /** The planner's line about tables (platform.ts `BUILT_IN`). */
-export const RECORDS_PLAN_TEXT = `everything the person keeps several of (tasks, leads, claims, contacts, notes) goes in a table: name it, give each field a type, say which field names a record, and link tables where one thing belongs to another. Types: ${FIELD_TYPES.join(", ")}; a choice lists its words in order, first one the default. Mini then lets the Agent and other apps find, add, change and remove those records with their fields, also while the app is closed, and the open app shows the change at once, so plan nothing for that. Totals are worked out from the records, never kept. At most ${RECORD_LIMITS.tables} tables. Settings and single values stay in localStorage.`;
+export const RECORDS_PLAN_TEXT = `everything the person keeps several of (tasks, leads, claims, contacts, notes) goes in a table: name it, give each field a type, say which field names a record, and link tables where one thing belongs to another. Types: ${FIELD_TYPES.join(", ")}; a choice lists its words in order, first one the default. Mini then lets the Agent and other apps find, add, change and remove those records with their fields, also while the app is closed, and the open app shows the change at once, so plan nothing for that. Totals are worked out from the records, never kept. Examples show only until the person adds a first record of their own, then the examples of every table go and do not come back: so a worked example either changes the examples, or adds a record and counts only what was added. A web address is a url field; link is only for another record of this app. At most ${RECORD_LIMITS.tables} tables. Settings and single values stay in localStorage.`;
 
 /** How the builder writes tables (prompt.ts, the system prompt). */
 export const RECORDS_BUILD_TEXT = `RECORDS (everything the person keeps several of)
-Declare the tables once, before the app's script. A type is one of ${FIELD_TYPES.join(", ")}; "!" means it must be given:
+Declare the tables once, before the app's script. A type is one of ${FIELD_TYPES.join(", ")}; "!" means it must be given (a choice left out is its first word, so it never needs one):
 <script type="application/json" ${TABLES_ATTR}>
 {"contacts":{"one":"contact","title":"name","fields":{"name":"text!","email":"email"}},
  "leads":{"one":"lead","title":"company","fields":{"company":"text!","stage":"choice: New | Talking | Won","value":"number","followUp":"date","contact":"link: contacts","notes":"long"}}}
 </script>
 Then, in the script (nothing here is asynchronous, and Mini saves it):
 - const leads = mini.table("leads"); leads.all() -> copies of the records, oldest first: { id, createdAt, updatedAt } and all the fields. Empty text is "", an empty number, date or link is null, a list is []. date is "YYYY-MM-DD", datetime "YYYY-MM-DDTHH:MM", yesno true or false, a link the other record's id (contacts.get(lead.contact) may be null).
-- leads.get(id); leads.add({ company: "Acme" }) -> the new record, with its id; leads.update(id, { stage: "Won" }) changes only those fields; leads.remove(id) -> the record, and leads.restore(record) puts it back (Undo).
+- leads.get(id); leads.add({ company: "Acme" }) -> the new record, with its id; leads.update(id, { stage: "Won" }) changes only those fields; leads.remove(id) -> the record, and leads.restore(record) puts it back with the same id (Undo). null or "" clears a field that is not required. Removing a record leaves links to it as they are, so clear or remove those too when the app needs it.
 - add and update throw an Error with a plain sentence when a value does not fit: catch it and show err.message by the form.
-- leads.onChange(render): called after every change, by the person here or by Mini's Agent. Draw from all() in it, and do not call render() after a change yourself. A form being typed in must survive a redraw.
-- leads.examples([{ company: "Birch Dental", stage: "Talking" }]) shows examples until the person has a record of their own; they carry demo: true, are never saved and need no demo() or real(). Give examples of a linked table first, with ids to link to.
+- leads.onChange(render): called right after the current code finishes, for every change by the person here or by Mini's Agent. Draw from all() in it, and do not call render() after a change yourself. A form being typed in must survive a redraw.
+- leads.examples([{ company: "Birch Dental", stage: "Talking" }]) shows examples until the person has a record of their own; they carry demo: true, are never saved and need no demo(), and update() and remove() on one change it on screen only. Give examples of a linked table first, with ids to link to; one that a new record links to is kept by itself. The examples of every table go with the first record of the person's own.
 - Work out every total and count from the records each time; never store one. Keep settings with save(), not in a table. Do not keep a second copy of the records in localStorage.`;
 
 /** What is wrong with an app's tables: the declaration itself, and uses in the script that it does not cover. */
@@ -789,12 +789,12 @@ function listInput(tables: readonly TableSpec[], t: TableSpec): Record<string, u
     const name = capital(words(f.name));
     if (f.type === "choice" || f.type === "yesno" || f.type === "link") properties[f.name] = fieldSchema(tables, f);
     if (f.type === "date" || f.type === "datetime") {
-      properties[`${f.name}From`] = { type: "string", description: `${name} on or after this date, YYYY-MM-DD` };
-      properties[`${f.name}To`] = { type: "string", description: `${name} on or before this date, YYYY-MM-DD` };
+      properties[`${f.name}From`] = { type: "string", description: `${name}: only on or after this date, YYYY-MM-DD` };
+      properties[`${f.name}To`] = { type: "string", description: `${name}: only on or before this date, YYYY-MM-DD` };
     }
     if (f.type === "number") {
-      properties[`${f.name}Min`] = { type: "number", description: `${name} of at least this` };
-      properties[`${f.name}Max`] = { type: "number", description: `${name} of at most this` };
+      properties[`${f.name}Min`] = { type: "number", description: `${name}: at least this` };
+      properties[`${f.name}Max`] = { type: "number", description: `${name}: at most this` };
     }
   }
   properties.id = { type: "string", maxLength: 200, description: `Only this ${t.one}, with its full text` };

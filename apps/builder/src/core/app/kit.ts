@@ -152,11 +152,50 @@ const CLASS_CSS: ReadonlyArray<readonly [owner: string, rules: readonly string[]
   ["inspector", [".inspector{display:flex;flex-direction:column;gap:12px;min-width:min(260px,100%);position:sticky;top:16px}"]],
 ];
 
+/**
+ * For apps with several views and wide lists. Their names are unusual on purpose: an app made before them may have a `.tabs` or a
+ * `.table` of its own, which the kit must not touch.
+ */
+const APP_CSS: ReadonlyArray<readonly [name: string, rules: readonly string[]]> = [
+  [
+    "view-tabs",
+    [
+      ".view-tabs{display:flex;gap:4px;overflow-x:auto;border-bottom:1px solid var(--border)}",
+      ".view-tabs>button{min-height:var(--control,36px);padding:0 12px;border:0;border-bottom:2px solid transparent;background:none;color:var(--muted);font:inherit;font-weight:500;white-space:nowrap;cursor:pointer}",
+      ".view-tabs>button:hover{color:var(--text)}",
+      '.view-tabs>button[aria-selected="true"]{border-bottom-color:var(--accent);color:var(--text)}',
+      ".view-tabs>button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}",
+    ],
+  ],
+  [
+    "data-table",
+    [
+      ".table-wrap{overflow-x:auto}",
+      ".data-table{width:100%;border-collapse:collapse}",
+      ".data-table th{padding:8px 12px;border-bottom:1px solid var(--border);color:var(--muted);font-size:12px;font-weight:500;text-align:start;white-space:nowrap}",
+      ".data-table td{padding:var(--row-pad,12px) 12px;border-bottom:1px solid var(--border);vertical-align:middle}",
+      ".data-table tr:last-child td{border-bottom:0}",
+      ".data-table .cell-number{text-align:end;font-variant-numeric:tabular-nums}",
+    ],
+  ],
+  ["form-grid", [".form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}", ".form-grid>.whole{grid-column:1/-1}"]],
+  ["form-error", [".form-error{color:var(--danger)}"]],
+  [
+    "menu-list",
+    [
+      ".menu-anchor{position:relative;display:inline-flex}",
+      ".menu-list{position:absolute;inset-inline-end:0;top:calc(100% + 6px);z-index:40;display:grid;min-width:180px;padding:6px;border:1px solid var(--border);border-radius:12px;background:var(--card);box-shadow:0 12px 40px rgba(0,0,0,.2)}",
+      ".menu-list>button{min-height:34px;padding:0 10px;border:0;border-radius:8px;background:none;color:var(--text);font:inherit;text-align:start;cursor:pointer}",
+      ".menu-list>button:hover,.menu-list>button:focus-visible{outline:none;background:var(--page)}",
+    ],
+  ],
+];
+
 /** Classes that only mean something on another kit class: in an app made before styles, they go when that class goes. */
 const NEEDS: Readonly<Record<string, string>> = { primary: "button", quiet: "button", danger: "button", icon: "button", wide: "page", big: "result" };
 
 /** The whole kit, as every new app gets it. */
-export const APP_KIT_CSS = [...VARS_CSS, ...BASE_CSS, ...CLASS_CSS.flatMap(([, rules]) => rules)].join("\n");
+export const APP_KIT_CSS = [...VARS_CSS, ...BASE_CSS, ...CLASS_CSS.flatMap(([, rules]) => rules), ...APP_CSS.flatMap(([, rules]) => rules)].join("\n");
 
 /** The classes the system prompt teaches, with what it says about each. The tests hold the stylesheet and the prompt to this list. */
 export const APP_KIT_CLASSES: ReadonlyArray<readonly [name: string, use: string]> = [
@@ -178,7 +217,18 @@ export const APP_KIT_CLASSES: ReadonlyArray<readonly [name: string, use: string]
   ["empty", "the empty state: a 40px inline SVG, an <h2>, a help line, the main action"],
   ["dialog", "on a <dialog>"],
   ["toast", "a bottom message with an Undo button; data-open shows it"],
+  ["view-tabs", "a <nav role=\"tablist\"> with one button per view"],
+  ["data-table", "a <table> with several columns, inside a .table-wrap; .cell-number on a cell with a number"],
+  ["form-grid", "the fields of a form in columns; .whole on one that takes the full width"],
+  ["form-error", "the sentence that says what did not fit"],
+  ["menu-list", "the buttons a More button opens, inside a .menu-anchor with it; hidden closes it"],
 ];
+
+/** Classes that go with one of those, named in its words. */
+export const APP_KIT_PART_CLASSES = ["table-wrap", "cell-number", "whole", "menu-anchor"] as const;
+
+/** `APP_KIT_CLASSES` as the model reads them, in one line. */
+export const APP_KIT_CLASS_TEXT = APP_KIT_CLASSES.map(([name, use]) => `.${name} (${use})`).join("; ");
 
 /** Classes the page structures use (look.ts `frameFor`), shown to the model in the selected structure's markup. */
 export const APP_KIT_FRAME_CLASSES = ["digits", "result", "big", "center", "fit", "panes", "pane-index", "pane-detail", "back", "lanes", "lane", "tile", "dash", "history", "plot", "workspace", "stage", "inspector"] as const;
