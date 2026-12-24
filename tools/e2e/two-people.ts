@@ -115,8 +115,12 @@ export async function team({ people, apps, project }: { people: Person[]; apps: 
 
   try {
     const portal = `http://127.0.0.1:${await freePort()}`;
-    const ran = mini(["portal", "--data", join(tmp, "portal"), "--listen", new URL(portal).host], join(tmp, "portal-home"));
-    await until("the Portal", () => /Mini portal running at/.test(ran.text));
+    const startPortal = async () => {
+      const it = mini(["portal", "--data", join(tmp, "portal"), "--listen", new URL(portal).host], join(tmp, "portal-home"));
+      await until("the Portal", () => /Mini portal running at/.test(it.text));
+      return it;
+    };
+    let ran = await startPortal();
     const setupCode = /Setup code:\s*([A-Z0-9-]{20,})/.exec(ran.text)?.[1];
     const password = () => randomBytes(12).toString("base64url");
     const operator: string = (await json("POST", `${portal}/portal/v1/auth/register`, null, { email: "op@e2e.test", name: "Operator", password: password(), setupCode })).token;
@@ -204,6 +208,8 @@ export async function team({ people, apps, project }: { people: Person[]; apps: 
     const all = await Promise.all(people.map(join1));
     /** Somebody who joins once the others are at it. */
     const joinLate = async (who: Person) => { const p = await join1(who); all.push(p); return p; };
-    return { people: all, join: joinLate, of: (name: string) => { const p = all.find(x => x.name === name); if (!p) throw new Error(`No ${name} here.`); return p; }, org, workspace: team1, project: teamProject, admin, end };
+    return { people: all, join: joinLate, of: (name: string) => { const p = all.find(x => x.name === name); if (!p) throw new Error(`No ${name} here.`); return p; }, org, workspace: team1, project: teamProject, admin, end,
+      /** The Portal goes away for everyone, as when the network does, and comes back with all it had. */
+      portal: { stop: () => stop(ran.p), start: async () => { ran = await startPortal(); } } };
   } catch (e) { await end(); throw e; }
 }

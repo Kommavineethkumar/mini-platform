@@ -6,8 +6,9 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { alphabets, entropy, filterItems, noMatchTitle, siteUrl, typedSite, generatePassphrase, generatePassword, kindLabel, passphraseEntropy, passphraseWorth, siteLabel, strength, visibleFilters, type Filter, type Group, type Item } from "./core";
 import { WAIT_HINT_MS, refusalMessage, refusalOf } from "./approval";
 import { SORTS, changedAgo, changedAt, isOldLogin, sortItems, type Sort } from "./age";
-import { changeFromParams, saveTarget, savedId, type ChangeParams } from "./changeCore";
-import { ChangePassword, generatedStore as newGeneratedStore, type GeneratedStore } from "./ChangePassword";
+import { changeFromParams, changedSince, isKept, keptFor, saveTarget, savedId, type ChangeParams } from "./changeCore";
+import { Change, type ChangeHost } from "./changeFlow";
+import { ChangePassword, KeptNote, generatedStore as newGeneratedStore, type GeneratedStore } from "./ChangePassword";
 import { CheckPassphrase } from "./CheckPassphrase";
 import { clearCopied, copyText } from "./clipboard";
 import { easyBecause } from "./easy";
@@ -43,8 +44,8 @@ function reuseNames(ids: string[], items: Item[]): string {
   const more = names.length - shown.length;
   return more > 0 ? `${shown.join(", ")} and ${more} more` : shown.join(" and ");
 }
-/** The new password went before it was saved here. `inSettings`: this login is saved there, so Vault cannot know whether it was. */
-const droppedNote = (name: string, inSettings = false) => `${inSettings ? `If you did not save the new password for ${name} in Settings, it is gone` : `The new password for ${name} was not saved`}: Vault was hidden or locked, so it dropped it. If the site already accepted it, set another one there with “Forgot password”.`;
+/** The new password went before it was saved, and there was no copy of it. `inSettings`: this login is saved there, so Vault cannot know whether it was. */
+const droppedNote = (name: string, why: "locked" | "away", inSettings: boolean) => `${inSettings ? `If you did not save the new password for ${name} in Settings, it is gone` : `The new password for ${name} was not saved`}: ${why === "locked" ? "the vault was locked" : "Vault was hidden for more than 30 minutes"}, so Vault dropped it. If the site already accepted it, set another one there with “Forgot password”.`;
 // The generator folds away by default; whether the person left it open is remembered on this device. Storage can throw
 // in a sandboxed frame, so both ways are guarded.
 const GEN_OPEN_KEY = "vault.generatorOpen";
@@ -357,15 +358,25 @@ export function App() {
     paintDeleteReview(review);
   };
   // The login whose password is being changed, in place of its details (ChangePassword.tsx).
-  const [changing, setChanging] = useState<{ id: string; opened: boolean } | null>(null);
-  const holdChange = useRef<(() => boolean) | null>(null);
+  const [changing, paintChanging] = useState<Change | null>(null);
+  const changeNow = useRef<Change | null>(null);
+  /** The change that was open when Vault was hidden (changeFlow.ts). In memory only; it opens again on return. */
+  const changeAway = useRef<Change | null>(null);
+  const setChanging = (change: Change | null) => { changeNow.current = change; paintChanging(change); };
+  /** For what the person does that would close the change card: true when it stays, and asks, while its new password is not saved. */
+  const changeStays = () => changeOpen.current && !!changeNow.current?.hold();
+  const changeOpen = useRef(false);
   const changeWanted = useRef<string | null>(null);
-  /** How a change ended while nobody could see it: Vault was hidden, or the vault locked. Names the login, never the password. */
+  /** How a change ended while nobody could see it. Names the login, never the password. */
   const [changeNote, setChangeNote] = useState("");
-  const leaves = useRef(0);
+  /** Beside "Your vault is locked": the login whose new password has its copy in there. */
+  const [keptLocked, setKeptLocked] = useState("");
+  /** The kept copies whose line above the list was sent away, until Vault opens again. */
+  const [quietCopies, setQuietCopies] = useState<ReadonlySet<string>>(new Set());
+  const onScreen = useRef(true);
   const setDetail = (item: Item | null) => {
     selectedDetail.current = item;
-    setChanging(current => current && current.id === item?.id ? current : null);
+    if (changeNow.current && changeNow.current.login.id !== item?.id) { changeNow.current.end(); setChanging(null); }
     setDeleteId("");
     paintDetail(item);
   };
@@ -398,6 +409,7 @@ export function App() {
       if (id === request.current) {
         const next = result.locked ? { status: "locked" as const, items: [] } : { status: "unlocked" as const, items: appItems(result.items) };
         reuse.current?.settle(next.items);
+        if (result.locked) dropChange(); else changeReturns(next.items);
         setVault(next);
         if (selectId && !result.locked) setDetail(next.items.find(item => item.id === selectId) ?? null);
       }
@@ -416,8 +428,14 @@ export function App() {
     let wasVisible = bridgeVisible && docVisible;
     // Leaving the app hides what it shows and drops every code; coming back reads the vault again, so a lock or
     // unlock made in Mini Settings in the meantime shows at once.
-    const leave = () => { held.now(); clearCopied(); leaves.current++; request.current++; setDetail(null); setSaid(""); setVault({ status: "connecting", items: [] }); setHideSignal(n => n + 1); };
-    const back = () => void refresh();
+    const leave = () => {
+      held.now(); clearCopied(); onScreen.current = false;
+      const change = changeNow.current;
+      setChanging(null);
+      if (change?.away()) changeAway.current = change;
+      request.current++; setDetail(null); setSaid(""); setVault({ status: "connecting", items: [] }); setHideSignal(n => n + 1);
+    };
+    const back = () => { onScreen.current = true; void refresh(); };
     const syncVisibility = () => {
       const next = bridgeVisible && docVisible;
       if (next === wasVisible) return;
@@ -439,7 +457,7 @@ export function App() {
     // A parked frame's timers may be throttled, so a pending clear is done before the page goes away.
     const pageGoes = () => { held.now(); clearCopied(); };
     window.addEventListener("pagehide", pageGoes);
-    return () => { active = false; held.now(); request.current++; for (const stop of stops) stop(); document.removeEventListener("visibilitychange", onVisibility); window.removeEventListener("pagehide", pageGoes); };
+    return () => { active = false; held.now(); changeNow.current?.end(); changeAway.current?.end(); request.current++; for (const stop of stops) stop(); document.removeEventListener("visibilitychange", onVisibility); window.removeEventListener("pagehide", pageGoes); };
   }, []);
 
   // ⌘Z or Ctrl+Z keeps an item whose delete still waits, unless text is being typed.
@@ -484,53 +502,108 @@ export function App() {
     if (!id || vault.status !== "unlocked") return;
     changeWanted.current = null;
     const item = vault.items.find(i => i.id === id && i.kind === "login");
-    if (!item || holdChange.current?.()) return;
-    setFormOpen(false); setPanel(null); setDetail(item); setChanging({ id, opened: true });
+    if (!item || (changeNow.current?.login.id === id && changeNow.current.password) || changeStays()) return;
+    setFormOpen(false); setPanel(null); startChange(item, true);
   });
 
+  function startChange(item: Item, opened: boolean) { setChangeNote(""); setDetail(item); changeNow.current?.end(); setChanging(new Change(item, opened, changeHost, !saveTarget(item, vault.items).ok)); }
+  /** The change that was open when Vault was hidden, on its card again at the step it was on. */
+  function changeReturns(items: Item[]) {
+    const change = changeAway.current;
+    changeAway.current = null;
+    if (!change?.back(items)) return;
+    const item = items.find(i => i.id === change.login.id);
+    if (!item) {
+      // Deleted elsewhere meanwhile. A kept copy is still in the list under its own name.
+      if (change.password && !change.kept) setChangeNote(`${change.login.name} is no longer in Vault, so its new password was not saved and is gone. If the site already accepted it, set another one there with “Forgot password”.`);
+      change.end();
+      return;
+    }
+    setDetail(item); setChanging(change);
+    if (change.password) setSaid(`The new password for ${item.name} is not saved on it yet.`);
+  }
+  /** The vault is locked: no new password stays in memory. */
+  function dropChange() {
+    const change = changeNow.current ?? changeAway.current;
+    if (!change) return;
+    clearCopied(); changeAway.current = null; setChanging(null);
+    change.lapse("locked");
+  }
+  const changeHost: ChangeHost = {
+    items: () => shownItems.current,
+    read: async () => {
+      const now = await waitingOn(mini.vault.listStatus());
+      if (now.locked) return null;
+      const items = appItems(now.items);
+      setVault(current => current.status === "unlocked" ? { ...current, items } : current);
+      return items;
+    },
+    keep: async (name, text) => {
+      const made = await waitingOn(mini.vault.create({ kind: "note", name, text }));
+      const [item] = appItems([{ ...made, name: made.name ?? name, kind: "note" }]);
+      if (item) setVault(current => current.status === "unlocked" ? { ...current, items: [...current.items.filter(i => i.id !== item.id), item] } : current);
+      return { id: made.id, name: item?.name ?? name };
+    },
+    remove: async id => { await waitingOn(mini.vault.delete(id)); forgetItem(id); },
+    copy: copyText,
+    save: saveChange,
+    isLocked: async () => (await mini.vault.status()).locked,
+    shown: () => onScreen.current,
+    said: setSaid,
+    ended: (change, why, lost) => {
+      if (lost) setChangeNote(droppedNote(change.login.name, why, change.elsewhere));
+      setKeptLocked(!lost && why === "locked" ? change.login.name : "");
+      if (changeAway.current === change) changeAway.current = null;
+      // Found locked while the card was open: the page says so. In dropChange the card is gone already, and the page is being read.
+      if (changeNow.current === change) { clearCopied(); setChanging(null); void refresh(); }
+    },
+    savedLate: change => { setKeptLocked(""); setChangeNote(`The new password for ${change.login.name} is saved.`); },
+  };
+  const shownItems = useRef<Item[]>([]);
+  shownItems.current = vault.items;
+  const forgetItem = (id: string) => setVault(current => current.status === "unlocked" ? { ...current, items: current.items.filter(item => item.id !== id) } : current);
+  async function removeEarlier(copies: Item[]): Promise<string | null> {
+    try { for (const copy of copies) await changeHost.remove(copy.id); return null; } catch (error) {
+      return `Not all of them are deleted. ${refusalMessage(error, "Check that the vault is unlocked and try again.")}`;
+    }
+  }
+
   /**
-   * Opens a page of the site for the change. From the main area the site would take Vault's place, and a hidden Vault drops
-   * the new password: Vault opens in the side panel first and goes on there. Only the login's id is handed over.
+   * Opens a page of the site for the change. From the main area the site would take Vault's place, and the person needs both:
+   * Vault opens in the side panel first and goes on there. Only the login's id is handed over.
    */
   function openForChange(item: Item, url: string | null) {
     if (inMainArea()) {
       const params: ChangeParams = { changePassword: item.id, at: Date.now() };
       mini.ui.openView({ view: "main", slot: "sidebar-panel", params });
-      setChanging(null);
+      changeNow.current?.end(); setChanging(null);
     }
     if (url) void openSite(url);
   }
 
   /** Stores a new password on this login and no other. Answers a sentence when it did not. */
   async function saveChange(item: Item, password: string): Promise<string | null> {
-    const seen = leaves.current;
-    const done = (problem: string | null) => {
-      // Hidden while Mini waited for the answer: the card is gone, so the list says how it ended.
-      if (leaves.current !== seen) setChangeNote(problem === null ? `The new password for ${item.name} is saved.` : droppedNote(item.name));
-      return problem;
-    };
     try {
       // The list on screen can be behind: another view or Settings may have added a login this one could be mistaken for.
       const now = await waitingOn(mini.vault.listStatus());
-      if (now.locked) { clearCopied(); setChangeNote(droppedNote(item.name)); void refresh(); return "The vault is locked."; }
+      if (now.locked) { void refresh(); return "The vault is locked."; }
       const fresh = appItems(now.items);
       const target = saveTarget(fresh.find(i => i.id === item.id) ?? { ...item, kind: "gone" }, fresh);
-      if (!target.ok) return done(`${target.why} Edit it in Settings, Vault instead.`);
+      if (!target.ok) return `${target.why} Edit it in Settings, Vault instead.`;
       const id = savedId(await waitingOn(mini.cap("vault", "saveLogin", { site: target.site, username: target.username, password })));
       if (id) notePasswords([{ id, password }]);
-      if (leaves.current === seen) await refresh(id === item.id ? id : undefined);
-      if (id === item.id) { setSaid(`New password saved for ${item.name}.`); return done(null); }
-      return done(id ? "Mini saved the new password on another login with the same site and username, not on this one. Open Settings, Vault to check both." : "Mini did not say whether the new password was saved. Check this login in Settings, Vault.");
+      if (onScreen.current) await refresh(id === item.id ? id : undefined);
+      if (id === item.id) { setSaid(`New password saved for ${item.name}.`); return null; }
+      return id ? "Mini saved the new password on another login with the same site and username, not on this one. Open Settings, Vault to check both." : "Mini did not say whether the new password was saved. Check this login in Settings, Vault.";
     } catch (error) {
-      return done(refusalMessage(error, "Could not save the new password. Check that the vault is unlocked and try again."));
+      return refusalMessage(error, "Could not save the new password. Check that the vault is unlocked and try again.");
     }
   }
 
   function openVaultSettings() {
     try { mini.ui.openView({ app: "core", view: "settings", params: { section: "vault" } }); } catch { setMessage("Could not open Settings from here. Open Mini Settings, then Vault."); }
   }
-  /** For what the person does that would close the change card: it stays, and asks, while its new password is not saved. */
-  const showDetail = (item: Item | null) => { if (!holdChange.current?.()) setDetail(item); };
+  const showDetail = (item: Item | null) => { if (!changeStays()) setDetail(item); };
 
   /** Hands the site's address to the Browser, or to the app the person picks. Only the address: never the username or the item. */
   async function openSite(url: string) {
@@ -583,7 +656,7 @@ export function App() {
     try {
       await waitingOn(mini.vault.delete(id));
       reuse.current?.forget(id);
-      setVault(current => current.status === "unlocked" ? { ...current, items: current.items.filter(item => item.id !== id) } : current);
+      forgetItem(id);
       setSaid(`${name} deleted.`);
     } catch (error) {
       setMessage(`${name} is still in your vault. ${refusalMessage(error, "Could not delete it. Check that the vault is unlocked and try again.")}`);
@@ -610,8 +683,8 @@ export function App() {
   const undoLatest = useRef(undoDelete);
   undoLatest.current = undoDelete;
 
-  function startCreate() { if (holdChange.current?.()) return; setForm(blankForm()); setFormError(""); setPasswordTyped(false); setDetailsOpen(false); setNewKind("login"); setPanel(null); setDetail(null); setSiteError(false); setFormOpen(true); }
-  function openPanel(next: "import" | "export") { if (holdChange.current?.()) return; closeForm(); setDetail(null); setPanel(next); }
+  function startCreate() { if (changeStays()) return; setForm(blankForm()); setFormError(""); setPasswordTyped(false); setDetailsOpen(false); setNewKind("login"); setPanel(null); setDetail(null); setSiteError(false); setFormOpen(true); }
+  function openPanel(next: "import" | "export") { if (changeStays()) return; closeForm(); setDetail(null); setPanel(next); }
   // What an import saved: fingerprint the passwords, read the list again, and answer how many of them are reused.
   async function imported(saved: { id: string; password: string }[]): Promise<number> {
     notePasswords(saved);
@@ -667,7 +740,8 @@ export function App() {
     wasAway.current = !!detailId && !!list && getComputedStyle(list).display === "none";
     if (!before && wasAway.current && (focusFell() || list?.contains(document.activeElement))) focusOn(".detail-close button");
   }, [detailId, vault.status]);
-  const isChanging = vault.status === "unlocked" && !!detail && detail.kind === "login" && changing?.id === detail.id;
+  const isChanging = vault.status === "unlocked" && !!detail && detail.kind === "login" && changing?.login.id === detail.id;
+  changeOpen.current = isChanging;
   const wasChanging = useRef(isChanging);
   useLayoutEffect(() => {
     if (wasChanging.current === isChanging) return;
@@ -712,12 +786,21 @@ export function App() {
   const activeTitle = detail ? detail.name : formOpen ? "New item" : filters.find(([value]) => value === filter)?.[1] ?? "All";
   useEffect(() => { try { mini.ui?.setTitle?.(activeTitle, "Vault"); } catch { /* not hosted */ } }, [activeTitle]);
 
-  const notice = vault.status === "locked" ? { title: "Your vault is locked", body: "Unlock it in Mini Settings → Vault, then choose Refresh." }
+  const notice = vault.status === "locked" ? { title: "Your vault is locked", body: `Unlock it in Mini Settings → Vault, then choose Refresh.${keptLocked ? ` The new password for ${keptLocked} is not saved on it yet. A copy is in the vault.` : changeNote ? ` ${changeNote}` : ""}` }
     : vault.status === "declined" ? { title: vault.expired ? "Nobody answered in Mini" : "Mini didn't open your vault", body: vault.expired ? "Mini asked before Vault could read your items, and the request timed out." : "You didn't allow Vault to read your items. Try again and choose Allow when Mini asks." }
     : vault.status === "connecting" && waiting ? { title: "Waiting for your approval in Mini", body: "Mini asks before Vault reads your items. Open Requests in Mini and choose Allow." }
     : vault.status === "connecting" ? { title: "Connecting to Mini", body: "Checking for your saved items…" }
     : { title: "Running outside the vault", body: "Open this app in Mini to browse and manage saved items." };
   const status = <div class="status"><span class={`dot ${vault.status}`} aria-hidden="true" />{stateLabel}</div>;
+  // A change left half way, on this or an earlier day: the copy in the vault is how anyone knows of it.
+  const copiesHere = detail && vault.status === "unlocked" && !isChanging ? keptFor(detail, vault.items) : [];
+  const unfinished = useMemo(() => {
+    if (vault.status !== "unlocked" || !vault.items.some(isKept)) return undefined;
+    for (const login of vault.items) {
+      const copies = keptFor(login, vault.items).filter(copy => !quietCopies.has(copy.id) && !changedSince(login, copy));
+      if (copies.length) return { login, copies };
+    }
+  }, [vault, quietCopies]);
   // One banner at a time: something that just went wrong, else why the vault cannot be read, else a pending approval.
   const banner = message ? <Banner key="message" role="status" onDismiss={() => setMessage("")}>{message}</Banner>
     : vault.status !== "unlocked" ? <Banner key="state" role="status" icon={vault.status === "locked" ? "lock" : "shield"} title={notice.title}
@@ -726,7 +809,11 @@ export function App() {
       {notice.body}
     </Banner>
     : waiting ? <Banner key="waiting" role="status">Waiting for your approval in Mini. Open Requests in Mini and choose Allow.</Banner>
-    : changeNote ? <Banner key="change" role="status" onDismiss={() => setChangeNote("")}>{changeNote}</Banner> : null;
+    : changeNote ? <Banner key="change" role="status" onDismiss={() => setChangeNote("")}>{changeNote}</Banner>
+    : unfinished && !isChanging && detail?.id !== unfinished.login.id ? <Banner key="kept" role="status" icon="key" onDismiss={() => setQuietCopies(quiet => new Set([...quiet, ...unfinished.copies.map(copy => copy.id)]))}
+      action={<Button size="sm" onClick={() => showDetail(unfinished.login)}>Show how</Button>}>
+      The new password for {unfinished.login.name} is not saved on it yet. Vault kept a copy.
+    </Banner> : null;
   const detailUrl = siteUrl(detail?.site);
   const hasItems = vault.status === "unlocked" && vault.items.length > 0;
   const chips = visibleFilters(vault.items, filter);
@@ -849,7 +936,7 @@ export function App() {
           {vault.status === "unlocked" && (items.length ? // biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets.
           <ul class="item-list" role="list" aria-label="Items" ref={listRef}>
             {items.map((item, index) => <li key={item.id} data-flip-key={item.id} class={`item-row${detail?.id === item.id ? " selected" : ""}`}>
-              <button type="button" class="item" aria-current={detail?.id === item.id ? "true" : undefined} tabIndex={index === tabRow ? 0 : -1} onFocus={() => setStop(index)} onKeyDown={onListKey} onClick={() => { setStop(index); if (holdChange.current?.()) return; setDetail(item); setSaid(`Showing details of ${item.name}.`); }}>
+              <button type="button" class="item" aria-current={detail?.id === item.id ? "true" : undefined} tabIndex={index === tabRow ? 0 : -1} onFocus={() => setStop(index)} onKeyDown={onListKey} onClick={() => { setStop(index); if (changeStays()) return; setDetail(item); setSaid(`Showing details of ${item.name}.`); }}>
                 <span class="item-icon"><Icon name={item.kind === "login" ? "globe" : item.kind === "api_key" ? "key" : "note"} size={15} /></span>
                 <span class="item-text">
                   <strong>{item.name}</strong>{(item.site || item.username) && <span class="sr-only">, {kindLabel(item.kind)}, </span>}
@@ -875,11 +962,12 @@ export function App() {
                 <p>{kindLabel(detail.kind)}{detail.hasTotp && <Chip size="sm" icon="clock">2FA</Chip>}</p>
               </div>
             </div>
-            {isChanging ? <ChangePassword key={detail.id} item={detail} target={saveTarget(detail, vault.items)} opened={changing?.opened === true} asideFirst={inMainArea()} hold={holdChange}
+            {isChanging && changing ? <ChangePassword key={detail.id} change={changing} target={saveTarget(detail, vault.items)} asideFirst={inMainArea()}
+              earlier={keptFor(detail, vault.items).filter(copy => copy.id !== changing.kept?.id)}
               generator={store => <PasswordGenerator id="vault-change-gen" store={store} hideSignal={hideSignal} onMessage={setMessage} onSaid={setSaid} />}
-              openPage={url => openForChange(detail, url)} openSettings={openVaultSettings} copy={copyAndReport} save={password => saveChange(detail, password)}
-              isLocked={async () => (await mini.vault.status()).locked} onLocked={() => { clearCopied(); void refresh(); }}
-              onSaid={setSaid} onClose={() => setChanging(null)} onDropped={inSettings => setChangeNote(droppedNote(detail.name, inSettings))} /> : <>
+              openPage={url => openForChange(detail, url)} openSettings={openVaultSettings} removeEarlier={removeEarlier} onClose={() => setChanging(null)} /> : <>
+            {copiesHere.length > 0 && <KeptNote login={detail} copies={copiesHere} openSettings={openVaultSettings} showCopy={showDetail} />}
+            {isKept(detail) && <p class="changed-note">The new password from a password change that was not finished. To read it, open Settings, Vault, find this note under Notes and press Show. Delete it once the login has it, or if you never used it on the site.</p>}
             <dl class="fields">
               {detail.site && <div><dt>{detail.kind === "api_key" ? "Provider" : "Site"}</dt><dd class="mono copyable"><span class="field-text" title={detail.site}>{siteLabel(detail.site)}</span>
                 {detailUrl && <IconButton icon="popout" size={13} label={`Open ${siteLabel(detail.site)}`} title="Open site" onClick={() => void openSite(detailUrl)} />}
@@ -903,7 +991,7 @@ export function App() {
               <span>Uses the same password as {reuseNames(reused.get(detail.id) ?? [], vault.items)}. A different password for each site is safer. <small>Vault compares only passwords added while it is open.</small></span>
             </p>}
             {detail.kind !== "portal_token" && <div class="detail-actions">
-              {detail.kind === "login" && <Button size="sm" icon="key" class="change-open" onClick={() => { setChangeNote(""); setChanging({ id: detail.id, opened: false }); }}>Change password</Button>}
+              {detail.kind === "login" && <Button size="sm" icon="key" class="change-open" onClick={() => startChange(detail, false)}>Change password</Button>}
               <Button size="sm" kind="ghost" icon="edit" title="Opens Settings, Vault, where items are edited" onClick={openVaultSettings}>Edit in Settings</Button>
             </div>}
             </>}
