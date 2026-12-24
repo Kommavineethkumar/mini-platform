@@ -14,7 +14,7 @@ export function PackForm({ item, groups, onSave, onClose }: { item: PackItem; gr
   const { busy, error, errorId, wrong, save } = useSaving(() => onSave({ name, amount: amount ?? 1, group }));
   const known = [...new Set([...GROUPS, ...groups])];
   return (
-    <Dialog title="Edit thing to pack" width={420} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={save}>Save changes</BusyButton></>}>
+    <Dialog title="Edit thing to pack" width={420} typed={[name, amount, group]} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={save}>Save changes</BusyButton></>}>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: Enter is about the boxes inside */}
       <div class="tr-form" onKeyDown={enterSaves(save)}>
         <Field label="What" {...wrong(name)} value={name} onInput={setName} onEnter={save} autoFocus />
@@ -70,7 +70,7 @@ export function StartPacking({ data, desk, onClose }: { data: TripOut; desk: Des
     : (lists?.lists ?? []).map((l) => ({ id: l.id, name: l.name, sub: plural(l.count, "thing") }));
   const items = [{ value: "questions" as const, label: "Questions" }, ...(lists?.trips.length ? [{ value: "trip" as const, label: "Earlier trip" }] : []), ...(lists?.lists.length || from === "list" ? [{ value: "list" as const, label: "My lists" }] : [])];
   return (
-    <Dialog title={have.length ? "Add from a list" : "Make a packing list"} width={460} onClose={onClose}
+    <Dialog title={have.length ? "Add from a list" : "Make a packing list"} width={460} typed={[from, source, nights, weather, plane, [...extras].sort()]} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Adding…" disabled={count === 0} onClick={save}>{count === undefined ? "Add the list" : count ? `Add ${plural(count, "thing")}` : "All of it is here already"}</BusyButton></>}>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: Enter is about the boxes inside */}
       <div ref={form} class="tr-form" onKeyDown={enterSaves(save)}>

@@ -51,6 +51,14 @@ describe("of the shared dinners", () => {
     expect(await said()).toEqual(["You cook tonight: Dal and Rice. In your own week: Soup"]);
     expect(opens()).toEqual({ shared: "dinners" });
   });
+  it("says what I bring, beside what I cook, and opens that dinner", async () => {
+    dinner("one", "Dal", { serves: 4 }); put("r:one", { name: "Dal", serves: 4, ingredients: ["lentils"], steps: [] }); cooks("one", "u1", "Asha");
+    put("b:one:u2", { name: "Ben", date: TODAY, what: "salad" }, "u2"); put("b:one:u1", { name: "Asha", date: TODAY, what: "bread" }); await plan("Soup");
+    expect(await said()).toEqual(["You bring salad to Dal tonight. In your own week: Soup"]);
+    expect(opens()).toEqual({ shared: "dinner:one" });
+    cooks("one", "u2", "Ben"); at(25, 9); dinner("one", "Dal", { date: "2026-12-25" }); put("b:one:u2", { name: "Ben", date: "2026-12-25", what: "salad" }, "u2");
+    expect((await said())[1]).toBe("You and Asha cook tonight: Dal. You bring salad to Dal");
+  });
   it("says when nobody cooks yet, and from which day it knows", async () => {
     dinner("one", "Dal");
     expect(await said()).toEqual(["Nobody cooks tonight yet: Dal"]);

@@ -69,7 +69,7 @@ body {
 .intent-name { display: inline-flex; align-items: center; max-width: 320px; min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: inherit; font: inherit; letter-spacing: inherit; cursor: pointer; }
 .intent-name:hover { background: var(--hover); color: var(--ink); }
 /* The pencil follows the last word: beside a name on two lines it stood away from the words, at the edge of the box. */
-.intent-name svg { display: inline-block; margin-inline-start: var(--sp-15); vertical-align: -0.1em; color: var(--faint); }
+.intent-name svg { display: inline-block; margin-inline-start: var(--sp-15); vertical-align: -0.1em; color: var(--muted); }
 .intent-t { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; text-wrap: balance; overflow-wrap: anywhere; }
 .intent-field { width: 100%; max-width: 320px; min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: var(--raised); box-shadow: 0 0 0 var(--bw-md) var(--focus-ring); color: var(--ink); font: inherit; text-align: center; outline: none; }
 
@@ -213,6 +213,10 @@ body {
 .duration:hover:not(:disabled) { color: var(--ink); }
 /* "More durations" sits in the row as one more segment. */
 .durations .mini-ib { height: max(26px, var(--hit-sm)); width: max(26px, var(--hit-sm)); }
+.duration-w { font-family: var(--sans); }
+/* "Other", while its length is typed: a field in the chip's place, as wide as the word. */
+.duration-in { width: 7ch; min-height: max(26px, var(--hit-sm)); padding: 0 var(--sp-15); border: 0; border-radius: var(--c-thumb-r, var(--r-sm)); background: var(--raised); box-shadow: 0 0 0 var(--bw-md) var(--focus-ring); color: var(--ink); font-family: var(--mono); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; text-align: center; outline: none; appearance: textfield; }
+.duration-in::-webkit-inner-spin-button, .duration-in::-webkit-outer-spin-button { appearance: none; margin: 0; }
 .duration[aria-pressed="true"] {
   background: var(--c-thumb-c, var(--raised));
   color: var(--ink);
@@ -680,21 +684,22 @@ body {
 @media (forced-colors: active) { .dial.last .arc { stroke: Highlight; } }
 
 /* Start what you planned: the same card as a next step, with what comes later folded in it (PlannedCard.tsx). */
-.planned-when { color: var(--muted); }
+/* On a line of its own, so a title is never broken after its first word. */
+.planned-when { display: block; color: var(--muted); font-size: var(--fs-sm); }
 .planned-count { color: var(--muted); font-variant-numeric: tabular-nums; }
-.planned-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); margin: 0; padding: var(--sp-1) 0 0; list-style: none; }
+.planned-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); margin: 0; padding: var(--sp-1) 0 0; list-style: none; }
 .planned-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); min-height: var(--hit); }
 .planned-b { display: grid; min-width: 0; line-height: var(--lh-tight); }
 .planned-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-body); color: var(--ink2); }
 .planned-m { font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
 .planned-row .mini-linkbtn { flex: none; }
 
-/* The fold's own edges stand out, so its arrow and its rows line up with the card's words. */
 /* What a block of to-dos is for, under the timer and once it has ended (BlockTodosView.tsx). */
 .block-todos { width: min(100%, 380px); text-align: start; }
 .block-todos .planned-t { white-space: normal; text-wrap: pretty; overflow-wrap: anywhere; }
 .block-todos .ticked .planned-t { color: var(--muted); }
 .block-todo-acts { flex: none; display: flex; gap: var(--sp-3); }
+/* The fold's own edges stand out, so its arrow and its rows line up with the card's words. */
 .planned-later { margin-inline: calc(-1 * var(--sp-2)); }
 /* What can be done with a finished block's task stands on one line where the pane has room. */
 .task-after { max-width: 100%; }

@@ -83,12 +83,12 @@ describe("each row's controls name the line they act on", () => {
     lines = everyKind();
     await mount(true);
     const cases: [string, string, string][] = [
-      ["rule_a", ".tl-strike", "Strike"],
+      ["rule_a", ".tl-strike", "Remove"],
       ["rule_b", ".tl-restore", "Restore"],
       ["rule_c", ".tl-renew-btn", "Renew"],
       ["rule_d", ".tl-keep", "Keep 30 days"],
-      ["rule_d", ".tl-strike", "Strike"],
-      ["harness_ag1_1", ".tl-strike", "Strike"],
+      ["rule_d", ".tl-strike", "Remove"],
+      ["harness_ag1_1", ".tl-strike", "Remove"],
       ["vouch_req_1", ".tl-forget", "Forget"],
     ];
     for (const [id, sel, words] of cases) {
@@ -126,7 +126,7 @@ describe("each row's controls name the line they act on", () => {
     await mount();
     await press(rowOf("rule_c").querySelector<HTMLElement>(".tl-renew-btn"));
     const renewing = must(root.querySelector('[role="group"].tl-renew-line'));
-    expect(renewing.getAttribute("aria-label")).toBe("Renew this line");
+    expect(renewing.getAttribute("aria-label")).toBe("Renew this permission");
     expect(document.getElementById(must(renewing.getAttribute("aria-describedby")))?.textContent).toBe(sentenceOf("rule_c"));
     await press(rowOf("harness_ag1_1").querySelector<HTMLElement>(".tl-strike"));
     const ends = must(root.querySelector('[role="group"].tl-end'));
@@ -135,7 +135,7 @@ describe("each row's controls name the line they act on", () => {
   });
 
   it("builds the name from the words shown, then the line", () => {
-    expect(rowControlLabel("Strike", { sentence: "Let the agent do anything in Notes" })).toBe("Strike: Let the agent do anything in Notes");
+    expect(rowControlLabel("Remove", { sentence: "Let the agent do anything in Notes" })).toBe("Remove: Let the agent do anything in Notes");
   });
 });
 
@@ -144,16 +144,16 @@ describe("the status line says each result once, and again when it happens again
     lines = [line("rule:a")];
     await mount();
     const exportAs = async (what: string) => {
-      await press(must([...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Export lines")));
+      await press(must([...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Export this list")));
       await press(must([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.trim() === what)));
     };
     await exportAs("As CSV");
     const first = must(status().firstElementChild);
-    expect(status().textContent).toBe("Exported 1 line. Inputs and previews are never in the file.");
-    expect(document.activeElement?.textContent?.trim()).toBe("Export lines");
+    expect(status().textContent).toBe("Exported 1 permission. Inputs and previews are never in the file.");
+    expect(document.activeElement?.textContent?.trim()).toBe("Export this list");
     await exportAs("As CSV");
     const second = must(status().firstElementChild);
-    expect(status().textContent).toBe("Exported 1 line. Inputs and previews are never in the file.");
+    expect(status().textContent).toBe("Exported 1 permission. Inputs and previews are never in the file.");
     // A new node in the live region: a screen reader hears it again, where the same text left in place is not heard.
     expect(second).not.toBe(first);
     expect(first.isConnected).toBe(false);
@@ -171,7 +171,7 @@ describe("the status line says each result once, and again when it happens again
     revoke.mockImplementation(async () => { lines = [line("rule:a", { status: "revoked", revokedAt: Date.now() })]; return {}; });
     await mount();
     await press(rowOf("rule_a").querySelector<HTMLElement>(".tl-strike"));
-    expect(status().textContent).toBe(`Struck: ${sentenceOf("rule_a")}. It will ask next time.`);
+    expect(status().textContent).toBe(`Removed: ${sentenceOf("rule_a")}. It will ask next time.`);
     expect(document.activeElement).toBe(rowOf("rule_a").querySelector(".tl-restore"));
     expect(nameOf(must(document.activeElement))).toBe(`Restore: ${sentenceOf("rule_a")}`);
     expect(alerts()).toEqual([]);
@@ -210,7 +210,7 @@ describe("a refused Disconnect", () => {
 
 describe("the ledger's controls are found by their words", () => {
   const sections = Object.keys(SECTION_KEYWORDS).map((v) => ({ value: v, label: v, icon: "shield" }));
-  it.each(["Trust ledger", "Strike a yes", "Restore a yes", "Renew a yes", "Keep 30 days", "Give them 30 days", "Forgive a rewind", "Export lines", "Add a line", "Blocks"])(
+  it.each(["Trust ledger", "Strike a yes", "Restore a yes", "Renew a yes", "Keep 30 days", "Give them 30 days", "Forgive a rewind", "Export lines", "Add a line", "Blocks", "Export this list", "Add a permission", "Blocked"])(
     "Settings search opens Agent and access at the ledger for “%s”", (q) => {
       const top = must(searchSettings(sections, q)[0]);
       expect(top.value).toBe("agent");

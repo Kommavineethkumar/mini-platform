@@ -128,6 +128,9 @@ body { background: var(--ground); color: var(--ink); }
 .not-for { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); }
 .eaters { display: grid; gap: var(--sp-2); }
 .eaters li { overflow-wrap: anywhere; }
+/* A dish for each empty day, with the way to another one beside it. */
+.fills li { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.fills .mini-check { flex: 1; min-width: 0; }
 .faces { display: inline-flex; gap: var(--sp-05); }
 
 /* ---------------------------------------------------------------- planning */

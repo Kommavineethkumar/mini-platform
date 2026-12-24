@@ -72,11 +72,11 @@ export function Found({ text, words }: { text: string; words: readonly string[] 
  * A menu or popover of the Browser's own that drops over the page. While it is open the shell shows snapshots in place of the
  * native pages (`occlude`), so it is not hidden behind them.
  */
-export function Popup({ onClose, children, x, y, width = 244, label, role }: { onClose: () => void; children: ComponentChildren; x: number; y: number; width?: number; label: string; role?: "dialog" }) {
+export function Popup({ onClose, children, x, y, width = 244, label, role, ownPlace }: { onClose: () => void; children: ComponentChildren; x: number; y: number; width?: number; label: string; role?: "dialog"; ownPlace?: boolean }) {
   // The kit Popover holds occlusion too; this keeps the hold named after the menu, from before the first paint. It is a
   // menu with a backdrop, so it may keep the page live under it (shell.ts).
   useLayoutEffect(() => occlude(label, { live: true }), []);
-  return <Popover x={Math.max(8, Math.min(x, innerWidth - Math.min(width, innerWidth - 16) - 8))} y={y} width={Math.min(width, innerWidth - 16)} onClose={onClose} label={label} role={role}>{children}</Popover>;
+  return <Popover x={Math.max(8, Math.min(x, innerWidth - Math.min(width, innerWidth - 16) - 8))} y={y} width={Math.min(width, innerWidth - 16)} onClose={onClose} label={label} role={role} ownPlace={ownPlace}>{children}</Popover>;
 }
 
 /** Where to open a popover that hangs from `el`, aligned to its right edge. */

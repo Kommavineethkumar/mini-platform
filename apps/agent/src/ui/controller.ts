@@ -7,6 +7,9 @@ import type { ContextDraft } from "../core/context-preview";
 import type { ContextReview } from "../core/context-review";
 import type { BotPrecheck } from "../core/bot-precheck";
 import { BOT_STUDIO_FIELDS } from "../core/bot-fields";
+import type { BotLooks } from "../core/bot-looks";
+import type { BotUpdate } from "../core/bot-updates";
+import type { LookActions } from "./controllerLooks";
 import { scheduleTriggerOf } from "../core/bot-schedules";
 import { scheduledRuns, type ScheduledRun } from "../core/schedule-queue";
 import { expandSlashTemplate } from "../core/skills";
@@ -39,7 +42,7 @@ import { createGoal } from "../core/goal";
 import { discardInterruptedRun, findInterruptedRuns } from "../core/resume";
 import { MAIN_BRANCH_ID, MAX_BRANCHES, branchForRegenerate, branchFromItem, forkConversation, switchBranch } from "../core/branch";
 import { type BranchCompare, type CompareChoice, compareChoices, loadBranchCompare } from "./run/compare";
-import { noteFileChange, rewindFiles, type RewindFilesOptions } from "../core/rewind-files";
+import { noteFileChange, noteMine, rewindFiles, type RewindFilesOptions } from "../core/rewind-files";
 import { tellTakeBack, toldSteps, type TellTakeBack } from "../core/replay-tell";
 import type { NightCrewHost } from "./nightCrewDesk";
 import { AgentSession, errMessage, loadEngine, type Admit, type FollowUp, type Queued, type SessionState } from "../core/session";
@@ -84,7 +87,7 @@ import { setHintState, toolActions, type HintState, type HintStore, type SkillOf
 import { AgentStore, K, QUEUED_FRESH_MS, convSummary, runSummary, sha256Hex, titleFrom, updateKv } from "../core/store";
 import { editTranscript } from "../core/reviewed-edit";
 import { BRING_WORDS, bringChat } from "../core/chatBring";
-import { carryChat } from "../core/team/carry";
+import { CATCH_UP, CATCH_UP_CHARS, carryChat } from "../core/team/carry";
 import type { SharedChat, SharedCopy } from "../core/team/shared";
 import { readChatWithRuns } from "../core/recall";
 import { dropAnswer, dropChatAnswers, keepAnswer, keptWords, readKeptAnswers, type KeptAnswer } from "../core/kept-answers";
@@ -145,7 +148,8 @@ import { checkRewindToStep, rewindToStep, rewindToStepScope, undoRewindToStep, t
 import { checkAppTakeBacks, runAppTakeBacks, undoAppTakeBacks, type AppTakeBackCheck, type AppTakeBackDone, type AppTakeBackRun, type AppUndoRun } from "../core/replay-to-step-apps";
 import { runInverse, stepInverseScope, wayBack, type InverseOutcome, type StepInverse, type StepInverseScope } from "../core/replay-inverse";
 import type { UndoHint } from "../core/undo-hint";
-import { snapshotLabel, type ReapplyResult } from "../core/replay";
+import { byThePerson, type UndoPlatform } from "../core/going-back";
+import { reapplyScopeFiles, snapshotLabel, type ReapplyResult } from "../core/replay";
 import { leashLedgerParams, reportRewound, stepsOfApps, stepsOfFiles, type RewoundStep } from "../core/replay-leash";
 import { RUN_WORDS, chatOfRun, parseReplayRunLaunch, placeOfRun, topRun } from "../core/replay-ledger";
 import { PEEK_RUNS_READ, PEEK_WORDS, branchRunIds, branchView } from "../core/replay-peek";
@@ -880,6 +884,7 @@ export class Controller {
       ...(liveBoard ? { liveBoard: { ...liveBoard, model: modelFor(this.state.models, pm.provider, pm.model)?.id } } : {}),
       fanoutConcurrency: cfg.fanoutConcurrency,
       maxSteps: this.maxSteps(),
+      ...(cfg.goOn ? { goOn: true } : {}),
       thinking: picked.thinking,
       contextWindow: reviewedModelRoute
         ? this.state.models.find(m => modelKey(m) === reviewedModelRoute)?.contextWindow
@@ -3039,6 +3044,38 @@ export class Controller {
     this.bots(act).catch(() => undefined);
   }
 
+  // A bot that looks around by itself (controllerLooks.ts), loaded on first use.
+  private looksLoaded: LookActions | undefined;
+  private looksLoading: Promise<LookActions> | undefined;
+  private loadLooks(): Promise<LookActions> {
+    if (this.looksLoaded) return Promise.resolve(this.looksLoaded);
+    const ctl = this;
+    this.looksLoading ??= import("./controllerLooks").then(({ LookActions }) => (this.looksLoaded = new LookActions({
+      mini: this.mini, store: this.store, kv: this.platform.store,
+      get state() { return ctl.state; }, get disposed() { return ctl.disposed; },
+      set: (patch) => this.set(patch), open: (id) => this.open(id), send: (text, attachments) => this.send(text, { literal: true, attachments }),
+      patchConv: (id, patch) => this.patchConv(id, patch),
+    })), (e: unknown) => { this.looksLoading = undefined; throw e; });
+    return this.looksLoading;
+  }
+  loadBotLooks(): Promise<void> { return this.loadLooks().then((l) => l.load(), () => undefined); }
+  /** The terms a new Start offers; undefined until the models are read, or with none that may be used. */
+  offerBotLooks(): BotLooks | undefined { return this.looksLoaded?.offer(); }
+  saveBotLooks(id: string, terms: BotLooks): Promise<void> { return this.loadLooks().then((l) => l.save(id, terms)); }
+  onlyWhenAsked(id: string): Promise<void> { return this.loadLooks().then((l) => l.stop(id)); }
+  quietBot(id: string, until: number | null | undefined): Promise<void> { return this.loadLooks().then((l) => l.quiet(id, until)); }
+  quietAllBots(until: number | null | undefined): Promise<void> { return this.loadLooks().then((l) => l.quietAll(until)); }
+  tellBot(id: string, text: string): Promise<void> { return this.loadLooks().then((l) => l.tell(id, text)); }
+  untellBot(id: string, text: string): Promise<void> { return this.loadLooks().then((l) => l.untell(id, text)); }
+  stopBotJob(id: string, jobId: string): Promise<void> { return this.loadLooks().then((l) => l.stopJob(id, jobId)); }
+  lookNow(id: string): Promise<string | undefined> { return this.loadLooks().then((l) => l.lookNow(id)); }
+  laterBotUpdate(id: string, uid: string): Promise<number> { return this.loadLooks().then((l) => l.later(id, uid)); }
+  doneBotUpdate(id: string, uid: string): Promise<void> { return this.loadLooks().then((l) => l.done(id, uid)); }
+  usefulBotUpdate(id: string, uid: string): Promise<void> { return this.loadLooks().then((l) => l.useful(id, uid)); }
+  lessLikeThis(id: string, u: BotUpdate): Promise<void> { return this.loadLooks().then((l) => l.lessLikeThis(id, u)); }
+  answerBotUpdate(id: string, u: BotUpdate, answer: string): Promise<boolean> { return this.loadLooks().then((l) => l.answer(id, u, answer)); }
+  setBackgroundCap(usd: number): Promise<void> { return this.loadLooks().then((l) => l.setCap(usd)); }
+
   createBot(...a: Parameters<BotActions["createBot"]>) { return this.bots((b) => b.createBot(...a)); }
   configureBot(...a: Parameters<BotActions["configureBot"]>) { return this.bots((b) => b.configureBot(...a)); }
   updateBot(...a: Parameters<BotActions["updateBot"]>) { return this.bots((b) => b.updateBot(...a)); }
@@ -3049,6 +3086,9 @@ export class Controller {
   loadBotPastChats(...a: Parameters<BotActions["loadBotPastChats"]>) { return this.bots((b) => b.loadBotPastChats(...a)); }
   readBotPastChat(...a: Parameters<BotActions["readBotPastChat"]>) { return this.bots((b) => b.readBotPastChat(...a)); }
   deleteBotPastChat(...a: Parameters<BotActions["deleteBotPastChat"]>) { return this.bots((b) => b.deleteBotPastChat(...a)); }
+  setDrawnBotIcon(...a: Parameters<BotActions["setDrawnBotIcon"]>) { return this.bots((b) => b.setDrawnBotIcon(...a)); }
+  drawBotIcon(...a: Parameters<BotActions["drawBotIcon"]>) { return this.bots((b) => b.drawBotIcon(...a)); }
+  drawNewBotIcon(...a: Parameters<BotActions["drawNewBotIcon"]>) { return this.bots((b) => b.drawNewBotIcon(...a)); }
   setBotPicture(...a: Parameters<BotActions["setBotPicture"]>) { return this.bots((b) => b.setBotPicture(...a)); }
   /** What the bots handed to each other; with no bot listed and nothing shown, there is nothing to read or load. */
   loadBotStarted(): Promise<void> {
@@ -7886,16 +7926,40 @@ export class Controller {
    * `paths` or `targets` narrow it to selected files. `restored` counts everything put back (rewritten or removed).
    */
   async restoreCheckpointFiles(checkpointId: string, opts: Pick<RewindFilesOptions, "dryRun" | "paths" | "reviewed" | "targets"> = {}): Promise<RestoreFilesResult> {
+    if (opts.dryRun) return this.putFilesBack(checkpointId, opts);
+    return this.oneUndo(() => this.putFilesBack(checkpointId, opts), (error) => ({ checkpointId, plan: [], steps: [], restored: 0, deleted: 0, skipped: 0, conflicts: [], errors: [error] }));
+  }
+
+  /** Chats an Undo, Redo or Go back is writing files for right now. */
+  private readonly undoing = new Set<string>();
+
+  /** Undo, Redo and Go back run one at a time in a chat: two at once could put the same file back and forth. */
+  private async oneUndo<T>(run: () => Promise<T>, busy: (error: string) => T): Promise<T> {
+    const id = this.state.conv?.id;
+    if (!id) return run();
+    if (this.undoing.has(id)) return busy("Wait for the last undo to finish first.");
+    this.undoing.add(id);
+    try { return await run(); } finally { this.undoing.delete(id); }
+  }
+
+  private async putFilesBack(checkpointId: string, opts: Pick<RewindFilesOptions, "dryRun" | "paths" | "reviewed" | "targets"> = {}): Promise<RestoreFilesResult> {
     const none = (error: string): RestoreFilesResult => ({ checkpointId, plan: [], steps: [], restored: 0, deleted: 0, skipped: 0, conflicts: [], errors: [error] });
     const conv = this.state.conv;
     if (!conv?.checkpoints?.some((c) => c.id === checkpointId)) return none("That checkpoint is no longer kept.");
     if (!opts.dryRun && this.state.sessions[conv.id]?.running) return none("Wait for the run to finish first.");
     try {
-      const r = await rewindFiles(this.platform, conv, checkpointId, opts);
+      const r = await rewindFiles(this.byPress(), conv, checkpointId, opts);
       const result = { ...r, restored: r.restored + r.deleted, steps: r.plan };
       if (!opts.dryRun && r.changed.length) {
         try {
-          await this.editConv((c) => noteFileChange(c, "back", r.changed), conv.id);
+          await this.editConv((c) => {
+            noteFileChange(c, "back", r.changed);
+            noteMine(c, r.mine);
+            // Kept with the chat, so Redo is still there after a reload.
+            const cp = c.checkpoints?.find((x) => x.id === checkpointId);
+            const mine = [...new Set([...(cp?.undone?.mine ?? []), ...(r.mine ?? []).map((m) => m.path)])];
+            if (cp) cp.undone = { at: Date.now(), files: [...new Set([...(cp.undone?.files ?? []), ...r.changed])], ...(mine.length ? { mine } : {}) };
+          }, conv.id);
         } catch {
           // A failed chat write or missing acknowledgement does not undo a confirmed file change.
           return { ...result, recordWarning: "Mini could not confirm that this chat was updated. Recheck the affected files before relying on earlier Agent output." };
@@ -7907,14 +7971,60 @@ export class Controller {
     }
   }
 
+  /**
+   * Redo: write the files Undo put back again as the run left them (or as the person had them, for one they chose to
+   * replace), each only while it is still as Undo left it. One changed since is left alone and named.
+   */
+  redoCheckpointFiles(checkpointId: string): Promise<ReapplyResult> {
+    return this.oneUndo(() => this.writeFilesAgain(checkpointId), (error) => ({ changed: [], skipped: [], errors: [error] }));
+  }
+
+  private async writeFilesAgain(checkpointId: string): Promise<ReapplyResult> {
+    const none = (error: string): ReapplyResult => ({ changed: [], skipped: [], errors: [error] });
+    const conv = this.state.conv;
+    const cp = conv?.checkpoints?.find((c) => c.id === checkpointId);
+    if (!conv || !cp?.undone) return none("There is nothing to redo.");
+    if (this.state.sessions[conv.id]?.running) return none("Wait for the run to finish first.");
+    let r: ReapplyResult;
+    try {
+      r = await reapplyScopeFiles(this.byPress(), conv, cp.files, cp.undone.files, checkpointId, cp.undone.mine);
+    } catch (e) {
+      return none(errMessage(e));
+    }
+    try {
+      await this.editConv((c) => {
+        noteFileChange(c, "again", r.changed);
+        const at = c.checkpoints?.find((x) => x.id === checkpointId);
+        if (!at?.undone) return;
+        // One that failed (or waits for an OK) can still be redone; one written again or changed since is settled.
+        const left = at.undone.files.filter((f) => !r.changed.includes(f) && !r.skipped.some((x) => x.path === f));
+        if (left.length) at.undone = { ...at.undone, files: left };
+        else delete at.undone;
+      }, conv.id);
+    } catch {
+      // The files are written again all the same; the row offers Undo or Redo by what it finds next time.
+    }
+    return r;
+  }
+
   // ---------------------------------------------------------------- Replay (labs): rewind to a message, and undo it
+
+  /** The platform for one press of Undo, Redo or Go back (core/going-back.ts `byThePerson`), saying once when a rule makes Mini ask. */
+  private byPress(): UndoPlatform {
+    let said = false;
+    return byThePerson(this.platform, () => {
+      if (said) return;
+      said = true;
+      try { this.mini.ui.toast?.("One of your rules asks first. Answer in Requests and this goes on."); } catch { /* outside the shell */ }
+    });
+  }
 
   private replayHost(): ReplayHost {
     const self = this;
     return {
       get state() { return self.state; },
       mini: this.mini as { settings?: Record<string, unknown> | null },
-      platform: this.platform,
+      platform: this.byPress(),
       set: (patch) => this.set(patch),
       editConv: (fn) => this.editConv(fn),
       open: (id) => this.open(id),
@@ -7976,12 +8086,12 @@ export class Controller {
    * ones the person chose to keep as they are (`choice.keep`).
    */
   rewindToMessage(itemId: string, choice?: RewindChoice): Promise<RewindOutcome> {
-    return rewindToMessage(this.replayHost(), itemId, choice);
+    return this.oneUndo<RewindOutcome>(() => rewindToMessage(this.replayHost(), itemId, choice), (error) => ({ ok: false, error }));
   }
 
   /** Take the last rewind back (until a message is sent): the turns it set aside and the files as the runs left them. */
   undoRewind(): Promise<UndoOutcome> {
-    return undoRewind(this.replayHost());
+    return this.oneUndo<UndoOutcome>(() => undoRewind(this.replayHost()), (error) => ({ ok: false, error }));
   }
 
   /** Forget the open chat's rewind record: Undo is no longer offered for it (the set-aside turns stay in its branches). */
@@ -7989,25 +8099,43 @@ export class Controller {
     return forgetRewind(this.replayHost());
   }
 
-  // ---------------------------------------------------------------- AGT-22: the checkpoint picker (on; files only)
+  // ---------------------------------------------------------------- Go back (ui/GoBack.tsx, ui/Checkpoints.tsx)
 
-  /** Show or hide the open chat's checkpoint picker (its turns, "Rewind to here", "Add a checkpoint"). */
+  /** Show or hide the list of the open chat's messages to go back to, and the points the person saved. */
   toggleCheckpoints(open?: boolean): void {
     this.set({ checkpointsOpen: open ?? !this.state.checkpointsOpen });
   }
 
-  /** What rewinding to just before message `itemId` would do to the files, checked without changing anything. */
-  previewTurnRewind(itemId: string): Promise<ReplayPreview> {
-    return previewReplay(this.replayHost(), itemId, { files: true });
+  /**
+   * Ask about going back to before message `itemId` of the open chat: the window that says what would change opens, and
+   * nothing changes until the person presses Go back in it. `label` names the saved point it was picked from. Without an
+   * item the window closes.
+   */
+  askGoBack(itemId?: string, label?: string): void {
+    const convId = this.state.conv?.id;
+    this.set({ goBack: itemId && convId ? { convId, itemId, ...(label ? { label } : {}) } : undefined });
   }
 
-  /**
-   * The picker's "Rewind to here": the turns from message `itemId` on are set aside as a kept branch and the files their
-   * runs wrote are put back, except the ones in `choice.keep` and any changed since. Only files: no step goes back
-   * through its app. "Undo rewind" takes it back until the next message is sent.
-   */
-  rewindToTurn(itemId: string, choice: Pick<RewindChoice, "keep"> = {}): Promise<RewindOutcome> {
-    return rewindToMessage(this.replayHost(), itemId, choice.keep ? { keep: choice.keep } : {}, { files: true });
+  /** Go back to before message `itemId`, and put its words back in the message box when that is empty. */
+  async goBack(itemId: string, choice?: RewindChoice): Promise<RewindOutcome> {
+    const convId = this.state.conv?.id;
+    const item = this.state.conv?.items.find((i) => i.id === itemId);
+    const r = await this.rewindToMessage(itemId, choice);
+    // One sent with files or pictures is not half brought back: its words alone could go out without them.
+    if (r.ok && item?.kind === "user" && !item.attachments?.length && this.state.conv?.id === convId && !(await this.draftOf(convId).catch(() => "x")).trim()) {
+      this.set({ prefill: { text: item.text, n: (this.state.prefill?.n ?? 0) + 1 } });
+    }
+    return r;
+  }
+
+  /** Undo the last going back; the words it put in the message box come out again if they still stand there alone. */
+  async undoGoBack(): Promise<UndoOutcome> {
+    const itemId = this.state.conv?.replayUndo?.itemId;
+    const r = await this.undoRewind();
+    const conv = this.state.conv;
+    const item = r.ok ? conv?.items.find((i) => i.id === itemId) : undefined;
+    if (item?.kind === "user" && (await this.draftOf(conv?.id).catch(() => "")).trim() === item.text.trim()) await this.lookInBox({ text: item.text });
+    return r;
   }
 
   /**
@@ -8025,7 +8153,7 @@ export class Controller {
       return { ok: false, error: errMessage(e) };
     }
     const r = res as AddMarkResult | undefined;
-    if (!r?.ok) return { ok: false, error: "Send a first message, then add a checkpoint." };
+    if (!r?.ok) return { ok: false, error: "Send a first message, then save the point." };
     return r;
   }
 
@@ -9067,12 +9195,30 @@ export class Controller {
    * Go on with a chat a teammate shared: a chip with its words on a new chat of this person's own (or the new one that is open),
    * with this person's own model, mode and permissions. Nothing is sent until they write. Untrusted, like any page.
    */
-  continueShared(chat: SharedChat, copy: SharedCopy): void {
+  async continueShared(chat: SharedChat, copy: SharedCopy, /** One of this person's own chats to put it in, in place of a new one. */ into?: string): Promise<void> {
     if (this.disposed) return;
-    if (this.openId()) this.newChat();
+    if (into === undefined) { if (this.openId()) this.newChat(); }
+    else {
+      if (this.openId() !== into) await this.open(into);
+      if (this.disposed || this.openId() !== into) return;
+    }
     const { chip, cutFrom } = carryChat(chat, copy, ATTACH_MAX_CHARS);
     if (cutFrom) this.cutAttachments.set(chip, cutFrom);
     this.set({ attachments: [...this.state.attachments.filter((a) => !(a.kind === "chat" && a.refId === chip.refId)), chip] });
+  }
+
+  /** Several shared chats in one new chat, with the question about them in its message box. Nothing is sent until the person sends it. */
+  catchUp(chats: readonly { chat: SharedChat; copy: SharedCopy }[]): void {
+    if (this.disposed || !chats.length) return;
+    if (this.openId()) this.newChat();
+    const max = Math.min(ATTACH_MAX_CHARS, Math.floor(CATCH_UP_CHARS / chats.length));
+    const chips = chats.map(({ chat, copy }) => {
+      const { chip, cutFrom } = carryChat(chat, copy, max);
+      if (cutFrom) this.cutAttachments.set(chip, cutFrom);
+      return chip;
+    }), refs = new Set(chips.map((c) => c.refId));
+    this.set({ attachments: [...this.state.attachments.filter((a) => !(a.kind === "chat" && refs.has(a.refId))), ...chips] });
+    this.applyLaunch({ prefill: CATCH_UP, attachments: [], send: false, source: "team" });
   }
 
   /** A message a teammate suggested for this person's own chat, put in its message box after what is there. Never sent. */

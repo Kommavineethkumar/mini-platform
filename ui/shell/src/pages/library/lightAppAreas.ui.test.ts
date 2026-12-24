@@ -111,8 +111,8 @@ describe("the app's Library page opened at the areas a widget stopped for", () =
     await settle();
     expect(lit()).toEqual(["host.metrics"]);
     expect(seen).toEqual(["host.metrics"]);
-    expect(tile("host.metrics")?.getAttribute("data-state")).toBe("dim");
-    // A dim tile only shows: the keyboard stays where it was, and nothing was revoked or put back.
+    expect(tile("host.metrics")?.getAttribute("data-state")).toBe("off");
+    // It asks for it and may not use it, so a press would open Allow: the keyboard stays where it was, and nothing changed.
     expect(document.activeElement?.closest("[data-cap]")).toBeNull();
     // No id is shown as a label on the page.
     expect(tile("host.metrics")?.textContent).not.toContain("host.metrics");

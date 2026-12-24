@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { frameHidden } from "@mini/kit";
 import { mini } from "@mini/sdk";
-import { NEWS_MS, type NewMessage, type TeamMessage } from "../core/teamSay";
+import { handoffToHear, heardFrom, inOrder, isNews, messageToHear, withHeard } from "../core/listenNew";
+import { isMessageKey, type NewMessage, type TeamMessage } from "../core/teamSay";
 import type { Host } from "../platform/host";
 import type { SayTeam } from "../session/sayTeam";
 import { useTeamHere, type HandoffsView } from "./useHandoffs";
@@ -19,7 +20,10 @@ export interface SaidView extends Pick<HandoffsView, "phase" | "status" | "canWr
   /** A teammate's, of the last days, that was neither heard nor opened on this device. */
   isNew(m: TeamMessage): boolean;
   heard(key: string): void;
+  /** Of messages and handoffs, one after another. */
   listen: Listen;
+  /** The keys of all that is new, in the order it is read. */
+  news: { keys: string[]; messages: number; handoffs: number };
   /** What is written and not sent yet, for this workspace. In memory only, and kept while Voice is open. */
   draft: Draft;
   write(d: Draft): void;
@@ -35,11 +39,11 @@ const heardKey = (scope: string) => `voice.team.heard:${encodeURIComponent(scope
 interface Known { heard: string[]; looked: number }
 const readKnown = (v: unknown): Known => {
   const x = (v ?? {}) as { heard?: unknown; looked?: unknown };
-  return { heard: Array.isArray(x.heard) ? x.heard.filter((k): k is string => typeof k === "string") : [], looked: typeof x.looked === "number" && Number.isFinite(x.looked) ? x.looked : 0 };
+  return { heard: heardFrom(x.heard), looked: typeof x.looked === "number" && Number.isFinite(x.looked) ? x.looked : 0 };
 };
 const NOTHING: Draft = { text: "", to: "" };
 
-export function useSaid(speech: Speech, host: Host, reader: Reader): SaidView {
+export function useSaid(speech: Speech, host: Host, reader: Reader, handoffs: HandoffsView): SaidView {
   const { where, again, retry } = useTeamHere();
   const [team, setTeam] = useState<SayTeam | null>(null), [failed, setFailed] = useState(false);
   const [known, setKnown] = useState<Known | null>(null);
@@ -48,6 +52,8 @@ export function useSaid(speech: Speech, host: Host, reader: Reader): SaidView {
   const [answers] = useState<SaidView["answers"]>(() => new Map());
   const [drafts] = useState(() => new Map<string, Draft[]>());
   const more = () => setWritten((n) => n + 1);
+  /** What is read belongs to the workspace it was started in. */
+  const stopRef = useRef(() => {});
 
   useEffect(() => {
     if (!where) return;
@@ -69,12 +75,12 @@ export function useSaid(speech: Speech, host: Host, reader: Reader): SaidView {
       setKnown(readKnown(was));
       setTeam(t);
     }).catch(() => { if (live) setFailed(true); });
-    return () => { live = false; for (const off of offs) off(); open?.close(); setTeam(null); setKnown(null); };
+    return () => { live = false; for (const off of offs) off(); open?.close(); setTeam(null); setKnown(null); stopRef.current(); };
   }, [where, again]);
 
   const list = useMemo(() => team?.list() ?? [], [team, turn]);
   const heardSet = useMemo(() => new Set(known?.heard), [known]);
-  const isNew = (m: TeamMessage) => !!known && !m.mine && !m.waiting && Date.now() - m.at < NEWS_MS && !heardSet.has(m.key);
+  const isNew = (m: TeamMessage) => !!known && isNews(m, heardSet, Date.now());
   const newest = list.reduce((most, m) => (m.mine || m.waiting ? most : Math.max(most, m.at)), 0);
   const fresh = !!known && list.some((m) => isNew(m) && m.at > known.looked);
   const now = useRef({ team, known, list, newest, fresh });
@@ -90,16 +96,24 @@ export function useSaid(speech: Speech, host: Host, reader: Reader): SaidView {
     const n = now.current;
     if (!n.known || n.known.heard.includes(key)) return;
     // Those that are gone are forgotten, but only where the list is known to be whole.
-    const kept = n.team?.status() === "live" ? n.known.heard.filter((k) => n.list.some((m) => m.key === k)) : n.known.heard;
-    keep({ ...n.known, heard: [...kept, key].slice(-1000) });
+    keep({ ...n.known, heard: withHeard(n.known.heard, key, n.team?.status() === "live" ? n.list : null) });
   }, []);
   const look = useCallback(() => { const n = now.current; if (n.known && n.fresh && !frameHidden()) keep({ ...n.known, looked: n.newest }); }, []);
-  const listen = useListen(speech, host, reader, list, heard);
+  // What this person may no longer read is not read to them either.
+  const messages = team?.status() === "access-removed" ? [] : list, shared = handoffs.status === "access-removed" ? [] : handoffs.list;
+  const messageOf = (key: string) => messages.find((m) => m.key === key), handoffOf = (key: string) => shared.find((h) => h.key === key);
+  const listen = useListen(speech, host, reader, (key) => !!(messageOf(key) ?? handoffOf(key)), (key) => {
+    const m = messageOf(key), h = m ? undefined : handoffOf(key);
+    return m ? messageToHear(m) : h && handoffToHear(h, handoffs.team?.me ?? "");
+  }, (key) => (isMessageKey(key) ? heard : handoffs.heard)(key));
+  stopRef.current = listen.stop;
+  const newMessages = messages.filter(isNew), newHandoffs = shared.filter(handoffs.isNew);
   // Read when they are changed, not when this was drawn: a message that was refused may have joined them since.
   const drafted = () => (team && drafts.get(team.key)) || [];
   const redraft = (next: Draft[]) => { if (team) drafts.set(team.key, next); more(); };
   return {
     phase: !where ? "none" : team ? "open" : failed ? "failed" : "opening", team, list, status: team?.status() ?? "loading", canWrite: !!team?.canWrite(), fresh, look, retry, answers, isNew, heard, listen, speech,
+    news: { keys: inOrder(newMessages, newHandoffs), messages: newMessages.length, handoffs: newHandoffs.length },
     draft: drafted()[0] ?? NOTHING,
     writeAnswer(message, text) { if (text === null) answers.delete(message); else answers.set(message, { text }); more(); },
     write(d) { const rest = drafted().slice(1); redraft(d.text.trim() || d.to.trim() || !rest.length ? [d, ...rest] : rest); },

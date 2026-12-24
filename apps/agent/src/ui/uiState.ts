@@ -12,6 +12,9 @@ import type { TaskGraph } from "../core/task-graph";
 import type { IssueView } from "../core/run-health-view";
 import type { DigestDropped } from "../core/background-digest";
 import type { NoModelReason } from "../core/background-model";
+import type { LookOutcome } from "../core/bot-look-run";
+import type { BotJob } from "../core/bot-jobs";
+import type { BotUpdate } from "../core/bot-updates";
 import type { Diagnosis, DiagnoseSends, InstructionPatch } from "../core/diagnose";
 import type { BackgroundModelView } from "./backgroundWords";
 import type { Setup } from "../core/setups";
@@ -47,6 +50,28 @@ export interface WorkBotView { id: string; title: string; address?: string; /** 
 export interface WorkViewState { loading: boolean; team?: boolean; bots: WorkBotView[]; error?: string }
 /** Run health's Issues as last read. `unread` is set only when the first read of the book failed: the tab then shows no list text. */
 export interface HealthViewState { loading: boolean; on: boolean; issues: IssueView[]; unread?: true }
+
+/** One bot's updates and its last look, as this view read them. */
+export interface BotLookView {
+  updates: BotUpdate[];
+  /** The longer jobs it carries, those still going first (core/bot-jobs.ts). */
+  jobs?: BotJob[];
+  state?: { day: string; looks: number; usd: number; lastAt: number; last: LookOutcome; why?: NoModelReason };
+}
+/** A model a bot may look with, and the most each of its two calls can cost. */
+export interface LookModel { key: string; label: string; askUsd: number; runUsd: number }
+export interface BotLooksView {
+  byId: Record<string, BotLookView>;
+  models: LookModel[];
+  /** The model a new Start offers. */
+  suggested?: string;
+  /** The day's limit all background AI shares, and what is used of it (absent: it could not be read). */
+  capUsd: number;
+  usedUsd?: number;
+  /** The bots looking now because the person asked in this view. */
+  looking: string[];
+  loaded?: boolean;
+}
 
 /** What the Issues tab shows of the digest a background read would send. */
 export type BackgroundPreview =
@@ -468,8 +493,10 @@ export interface UiState {
    * still on `to` with `items` items (no message sent, no other switch).
    */
   replayPeekBack?: { convId: string; from: string; fromLabel: string; to: string; toLabel: string; items: number; n: number };
-  /** AGT-22: the open chat's checkpoint picker is shown (its turns, "Rewind to here", "Add a checkpoint"). */
+  /** The list of the open chat's messages to go back to, and the points the person saved, is shown (ui/Checkpoints.tsx). */
   checkpointsOpen?: boolean;
+  /** Going back to before this message is being asked about (ui/GoBack.tsx); nothing has changed yet. */
+  goBack?: { convId: string; itemId: string; /** The saved point it was picked from. */ label?: string };
   /** The open context review, if any (Prompt 35). */
   contextReview?: ContextReviewState;
   schedules?: import("../core/types").ChatSchedule[];
@@ -713,6 +740,8 @@ export interface UiState {
   health?: HealthViewState;
   /** The Background AI block of the Issues tab, as last read. Absent until the tab first asks. */
   background?: BackgroundViewState;
+  /** What the bots brought and when they looked (controllerLooks.ts); absent until it is first read. */
+  botLooks?: BotLooksView;
   /** The "Move to another model" sheet, while it is open. */
   modelCheck?: ModelCheckState;
   /** The "What went wrong?" sheet, while it is open. */

@@ -129,7 +129,7 @@ function Details({ rows }: { rows: [icon: string, key: string, value: ComponentC
   return (
     <div style={S.kv}>
       {rows.map(([icon, key, value]) => [
-        <span key={`${key}-k`} style={S.kvKey}><Icon name={icon} size={13} />{key}</span>,
+        <span key={`${key}-k`} style={S.kvKey}><Icon name={icon} size={14} />{key}</span>,
         <span key={`${key}-v`} style={{ minWidth: 0, overflowWrap: "anywhere" }}>{value}</span>,
       ])}
     </div>
@@ -154,7 +154,7 @@ function ScoreCard({ bot }: { bot: NetBot }) {
       {score.parts.map((p) => (
         <div key={p.label} style={{ ...S.between, fontSize: "var(--pt-fs-sm)" }}>
           <span style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)", minWidth: 0 }}>
-            <Icon name={p.points < 0 ? "warn" : "check"} size={13} color={p.points < 0 ? "var(--danger-ink)" : "var(--muted)"} />
+            <Icon name={p.points < 0 ? "warn" : "check"} size={14} color={p.points < 0 ? "var(--danger-ink)" : "var(--muted)"} />
             <span style={S.grow}>{p.label}</span>
           </span>
           <span style={{ fontVariantNumeric: "tabular-nums", color: p.points < 0 ? "var(--danger-ink)" : "var(--ink)" }}>

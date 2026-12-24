@@ -13,7 +13,7 @@ export function EnvironmentCard({ proposal, post = tellShell }: { proposal: EnvP
   const { project, env } = proposal;
   return (
     <section class="env-card" aria-label={KIND[env.kind]}>
-      <h4><Icon name={env.kind === "development" ? "code" : env.kind === "research" ? "search" : "gear"} size={13} />{KIND[env.kind]}</h4>
+      <h4><Icon name={env.kind === "development" ? "code" : env.kind === "research" ? "search" : "gear"} size={14} />{KIND[env.kind]}</h4>
       {env.guide && <p class="env-guide">{env.guide}</p>}
       {env.folder && <p class="env-row"><span>Folder</span><code>{env.folder}</code></p>}
       {env.vars.length > 0 && <div class="env-row"><span>Variables</span><pre>{env.vars.map((v) => `${v.name}=${v.value}`).join("\n")}</pre></div>}

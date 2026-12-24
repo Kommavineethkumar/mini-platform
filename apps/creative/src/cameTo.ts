@@ -6,7 +6,8 @@
 // while it is open here, so a session that is not among the newest few keeps its own. It goes when the session leaves the list.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { onDevice } from "./kept";
-import { boardOf, isTask, rulesOf, type Entry, type Item, type Kind, type LaneView } from "./model";
+import { boardOf, isTask, rulesOf, type Entry, type Item, type Kind } from "./model";
+import { countsOf } from "./result";
 import { downOf, roundOf, roundOn, withoutDown } from "./round";
 
 export interface CameTo { line?: string; points?: string[] }
@@ -17,29 +18,6 @@ export const POINT_LONGEST = 160;
 
 /** The lanes that say what each kind of session came to, the most telling first. */
 const TELLING: Record<Kind, readonly string[]> = { meeting: ["actions"], brainstorm: ["decided"], build: ["done", "todo"], review: ["change"] };
-
-const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
-
-/** The counts of the lanes that say what came of a session, two at most; empty when it has come to nothing yet. */
-function countsOf(lanes: readonly LaneView[], kind: Kind): string {
-  const lane = (id: string) => lanes.find((l) => l.lane.id === id)?.cards ?? [];
-  // On a brainstorm, a decision that asks for something is a decision: it is counted once.
-  const actions = lanes.reduce((n, { lane: l, cards }) => n + (kind === "brainstorm" && l.id === "decided" ? 0 : cards.filter((c) => isTask(l, c.card)).length), 0);
-  const n = (many: number, words: string) => (many > 0 ? `${many} ${words}` : "");
-  return {
-    meeting: [n(actions, actions === 1 ? "action" : "actions")],
-    brainstorm: [n(lane("decided").length, "decided"), n(actions, actions === 1 ? "action" : "actions")],
-    build: [n(lane("done").length, "done"), n(lane("doing").length, "being built"), n(lane("todo").length, "to build")],
-    review: [n(lane("change").length, "to change"), n(lane("question").length, lane("question").length === 1 ? "question" : "questions"), n(lane("good").length, lane("good").length === 1 ? "works well" : "work well")],
-  }[kind].filter(Boolean).slice(0, 2).join(", ");
-}
-
-/** What a session came to, in one short line: "3 decided, 5 actions", "4 actions", "2 done, 3 to build", "4 to change, 6 work well";
- *  how many cards it has when none of its lanes says so yet, and null when it has none. */
-export function resultOf(entries: readonly Entry<Item>[], kind: Kind, me: string): string | null {
-  const board = boardOf(entries, kind, me);
-  return board.cards === 0 ? null : countsOf(board.lanes, kind) || count(board.cards, "card", "cards");
-}
 
 /** A card's words on one line, cut by whole characters: half an emoji would not get past the host. */
 function pointOf(text: string): string {

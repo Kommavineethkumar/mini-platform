@@ -45,7 +45,7 @@ const more = () => act(() => { row("More…")?.click(); });
 
 it("image_hit_shows_copy_save_and_add_to_chat_within_ten_rows", () => {
   show();
-  expect(labels()).toEqual(["Back", "Forward", "Reload", "Copy image", "Save image", "Add to chat", "Add image to collection…", "Ask the agent about this page", "More…"]);
+  expect(labels()).toEqual(["Back", "Forward", "Reload", "Copy image", "Save image", "Add to chat", "Send image to…", "Add image to collection…", "Ask the agent about this page", "More…"]);
   expect(labels().length).toBeLessThanOrEqual(10);
 });
 
@@ -65,6 +65,7 @@ it("private_and_agent_tabs_hide_add_to_chat", () => {
     expect(row("Copy image")).toBeDefined();
     expect(row("Save image")).toBeDefined();
     expect(row("Add to chat")).toBeUndefined();
+    expect(row("Send image to…")).toBeUndefined();
     act(() => render(null, root));
   }
 });

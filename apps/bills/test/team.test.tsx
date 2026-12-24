@@ -14,12 +14,14 @@ type Listener = (v: unknown) => void;
 const shell = vi.hoisted(() => ({
   call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(), collab: undefined as unknown, listeners: new Map<string, Set<Listener>>(),
   cap: (_c: string, _op: string, _args: unknown): Promise<unknown> => Promise.resolve(), shown: [] as unknown[], did: [] as string[], open: undefined as ((key: string) => void) | undefined,
+  toasts: [] as { text: string; view?: unknown }[], front: undefined as ((active: boolean) => void) | undefined, settings: {} as Record<string, unknown>,
 }));
 vi.mock("@mini/sdk", () => {
   const call = (action: string, input: unknown) => shell.call(action, input);
   return { mini: {
     app: { id: "dev.mini.bills" }, context: { workspace: "local:ws_1" }, view: { params: {} }, ui: { setTitle: () => {}, selectionFrom: () => () => {} }, typed: () => ({ call }), call, request: async () => [],
-    settings: {}, updateSettings: async () => ({}), cap: (c: string, op: string, args: unknown) => shell.cap(c, op, args),
+    onActive: (fn: (active: boolean) => void) => { shell.front = fn; fn(true); return () => {}; }, notify: { toast: async (t: { text: string }) => { shell.toasts.push(t); } },
+    get settings() { return shell.settings; }, updateSettings: async () => ({}), cap: (c: string, op: string, args: unknown) => shell.cap(c, op, args),
     on: (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); },
     activeInterval: () => () => {}, get collab() { return shell.collab; },
     shared: { did: (words: string, item: { key: string; title: string }) => { shell.did.push(`${item.title}: ${words}`); }, show: (s: unknown) => { shell.shown.push(s); }, onOpen: (fn: (key: string) => void) => { shell.open = fn; return () => {}; } },
@@ -60,7 +62,7 @@ beforeEach(async () => {
   restore = host.clock.install();
   shell.call = (action, input) => host.run(worker, action, input);
   shell.cap = (c, op, args) => host.ctx.cap(c, op, args);
-  shell.collab = team.collab; shell.listeners.clear(); shell.shown.length = 0; shell.did.length = 0;
+  shell.collab = team.collab; shell.listeners.clear(); shell.shown.length = 0; shell.did.length = 0; shell.toasts.length = 0; shell.settings = {};
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   await host.run(worker, "bills.currency.set.v1", { currency: "INR" });
   root = document.body.appendChild(document.createElement("div"));
@@ -273,6 +275,51 @@ describe("when the price changes", () => {
   });
 });
 
+describe("how many seats are paid for", () => {
+  it("is typed once, stands beside who uses it, and goes and comes back with the subscription", async () => {
+    team.put("u1", "s:1", { ...hosting, name: "Design tool" }); team.put("u1", "u:1~u1", { kind: "use", name: "Asha", uses: true });
+    await mount();
+    await press("Studio");
+    await press("Keep or cancel Design tool");
+    await press("More for Design tool");
+    await press("Change what Studio sees…");
+    await type("Seats paid for", "2.5");
+    await press("Save changes");
+    expect(text()).toContain("Type a whole number, 1 or more.");
+    await type("Seats paid for", "10");
+    expect(text()).toContain("The amount is for all 10.");
+    await press("Save changes");
+    expect(values()["n:1"]).toEqual({ kind: "seats", count: 10 });
+    expect(group("Decide soon")).toContain("10 seats, 1 uses it");
+    expect(text()).toContain("10, ₹1,800 a year each");
+    expect(text()).toContain("As far as people have said, 9 of the 10 seats are not used.");
+    expect(shell.did).toEqual(["Design tool: changed how many seats there are"]);
+    await press("Undo");
+    expect(values()["n:1"]).toBeUndefined();
+    await does(() => { team.put("u1", "n:1", { kind: "seats", count: 4 }); });
+    await press("More for Design tool");
+    await press("Take it off Studio's list");
+    expect(values()["n:1"]).toBeUndefined();
+    await press("Undo");
+    expect(values()["n:1"]).toEqual({ kind: "seats", count: 4 });
+  });
+  it("is told with a new one, and with one that was asked for", async () => {
+    team.put("u1", "s:9", { kind: "wish", name: "Figma", amount: 1500, currency: "INR", every: 1, unit: "month", by: asha, on: "2026-12-20" });
+    await mount();
+    await press("Studio");
+    await press("Figma");
+    await press("We pay for it now");
+    await type("Renews next", "2027-01-20");
+    await type("Seats paid for", "5");
+    await press("Add it");
+    expect(values()["n:9"]).toEqual({ kind: "seats", count: 5 });
+    expect(values()["s:9"]).toMatchObject({ kind: "sub", owner: me });
+    await press("Undo");
+    expect(Object.keys(values())).toEqual(["s:9"]);
+    expect(values()["s:9"]).toMatchObject({ kind: "wish" });
+  });
+});
+
 it("finds one in a long list, also among those that are over", async () => {
   for (let i = 1; i <= 7; i++) team.put("u1", `s:${i}`, { ...mail, name: `Tool ${i}` });
   await mount();
@@ -370,5 +417,60 @@ describe("asking the team to pay for one", () => {
     await type("Amount (₹)", "900");
     await press("Save changes");
     expect(values()["s:2"]).toMatchObject({ kind: "wish", amount: 90000 });
+  });
+});
+
+describe("told at once", () => {
+  const WISH = { kind: "wish", name: "Figma", amount: 120000, currency: "INR", every: 1, unit: "month", by: asha, on: "2026-12-20" };
+  const does = async (work: () => void) => { await act(async () => { work(); }); await settle(); };
+  it("says what is for me while another app is in front, and opens it; nothing in front or when it is switched off", async () => {
+    team.put("u1", "s:0", { ...WISH, name: "Miro" });
+    await mount(team.scope("admin"));
+    await does(() => { team.put("u1", "s:2", { ...WISH, name: "Slack" }); });
+    await does(() => shell.front?.(false));
+    expect(shell.toasts).toEqual([]);
+    await does(() => { team.put("u1", "s:1", WISH); });
+    expect(shell.toasts).toEqual([{ text: "Asha asks the team to pay for Figma", action: "Open", view: { viewId: "main", params: { shared: "s:1" } }, deliver: true }]);
+    shell.settings = { tellAtOnce: false };
+    await does(() => { team.put("u1", "s:3", { ...WISH, name: "Zoom" }); });
+    expect(shell.toasts).toHaveLength(1);
+  });
+});
+describe("asking everyone whether they use it", () => {
+  it("asks from the page, says what came of it, and can be taken back", async () => {
+    team.put("me", "s:1", hosting);
+    await mount();
+    await press("Studio"); await press("Keep or cancel Hosting");
+    await press("Ask everyone if they use it");
+    expect(values()["q:1"]).toEqual({ kind: "question", by: me, on: "2026-12-24" });
+    expect(shell.did).toEqual(["Hosting: asked who uses it"]);
+    expect(text()).toContain("You asked everyone today. Nobody has answered yet.");
+    expect(has("Ask everyone if they use it")).toBe(false);
+    await does(() => { team.put("u1", "u:1~u1", { kind: "use", name: "Asha", uses: true }); });
+    expect(text()).toContain("You asked everyone today. 1 has answered.");
+    await press("Stop asking");
+    expect(values()["q:1"]).toBeUndefined();
+    const undo = buttons().find((b) => nameOf(b) === "Undo" && plain(b.closest("[role=status],[role=alert],li,.mini-toast")?.textContent).includes("No longer asked"));
+    await does(() => undo?.click());
+    expect(values()["q:1"]).toMatchObject({ by: me });
+  });
+  it("stands on top for who is asked, and goes back to its place with the answer", async () => {
+    team.put("u1", "s:2", mail); team.put("u1", "q:2", { kind: "question", by: asha, on: "2026-12-24" });
+    await mount();
+    expect(nameOf(button("Studio"))).toContain("1 for you");
+    await press("Studio");
+    expect(group("Do you use this?")).toContain("Asha asks");
+    expect(group("Running")).toBe("");
+    await press("I don't need Mailbox");
+    expect(values()["u:2~me"]).toEqual({ kind: "use", name: "Ben", uses: false });
+    expect(text()).not.toContain("Do you use this?");
+    expect(group("Running")).toContain("1 does not need it");
+  });
+  it("asks nothing of who may only look", async () => {
+    team.put("u1", "s:2", mail); team.put("u1", "q:2", { kind: "question", by: asha, on: "2026-12-24" });
+    await mount(team.scope("viewer"));
+    await press("Studio");
+    expect([text().includes("Do you use this?"), has("I use Mailbox")]).toEqual([false, false]);
+    expect(group("Running")).toContain("Mailbox");
   });
 });

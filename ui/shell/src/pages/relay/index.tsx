@@ -58,7 +58,7 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
 
   const data = load.data;
   if (load.unavailable) return <><SectionHead title="Use Mini remotely" sub="Open this Mini from your phone or another computer." /><SettingGroup><div class="set-row muted" style={{ fontSize: "var(--fs-sm)" }}>Remote access can only be changed on the computer Mini runs on, not from this device.</div></SettingGroup><RelayFollowHostApps /></>;
-  if (!data) return load.error ? <ErrorState title="Mini cannot read remote access" error={load.error} cause={load.cause} onRetry={load.reload} safe="Your devices and settings were not changed." /> : <Loading />;
+  if (!data) return <><SectionHead title="Use Mini remotely" sub="Open this Mini from your phone or another computer." />{load.error ? <ErrorState title="Mini cannot read remote access" error={load.error} cause={load.cause} onRetry={load.reload} safe="Your devices and settings were not changed." /> : <Loading />}</>;
   const { status, capabilities } = data;
   const config = { ...data.config, ...draft };
   const active = status.state === "running" || status.state === "starting";
@@ -108,7 +108,7 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
   const on = status.state === "running";
   // Nothing can connect while it is off, so the ways in and what is connected wait until there is something to show.
   const devicesNow = (status.sessions ?? 0) > 0 && <Setting id="relay-protocol" title="Devices now" sub={pairedSessionsText(status.sessions ?? 0)} />;
-  const pairing = <RelayPairing key={`${status.state}:${status.url}:${pairEpoch}:${!!load.error}`} enabled={!blocked && on && !!status.url} toast={props.toast} />;
+  const pairing = <RelayPairing key={`${status.state}:${status.url}:${pairEpoch}:${!!load.error}`} enabled={!blocked && on && !!status.url} sessions={status.sessions ?? 0} toast={props.toast} />;
   return <>
     <SectionHead title="Use Mini remotely" sub="Open this Mini from your phone or another computer."
       right={<Button size="sm" onClick={() => props.navigate(props.dedicated ? "settings" : "relay", props.dedicated ? { section: "relay" } : undefined)}>{props.dedicated ? "Show in Settings" : "Open on its own page"}</Button>} />

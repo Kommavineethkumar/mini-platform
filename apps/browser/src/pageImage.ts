@@ -7,6 +7,9 @@ import {
   MAX_COPY_B64, base64Bytes, canAddImageToChat, dataImageSource, imageFailure, imageFileName, pageImageAsk, pageImageResult, pageImageScript,
   type ImageAction, type PageImage, type PageImageRead,
 } from "./core/pageImage";
+import { sourceUrl } from "@mini/sdk";
+import { PICTURE_SENT, pictureRequest, smallPicture } from "@mini/sdk/picture";
+import { sendTo } from "@mini/sdk/sendTo";
 import type { Rect } from "./core/regionLasso";
 import { pageActionChanged } from "./integrations";
 import { quietToast } from "./live";
@@ -32,6 +35,8 @@ export interface PageImageDeps {
   copy(picture: PageImage): Promise<boolean>;
   save(name: string, bytes: Uint8Array<ArrayBuffer>, mime: string): boolean;
   ask(data: ReturnType<typeof pageImageAsk>): Promise<{ ok: boolean; status?: string; error?: { message?: string } }>;
+  /** "Send to…": the small copy, to the app the person picks (`@mini/sdk/picture`). */
+  send(picture: PageImage, about: { url: string; title: string }): Promise<boolean | null>;
   note(text: string): void;
   fail(text: string): void;
 }
@@ -50,6 +55,11 @@ const live: PageImageDeps = {
   copy: copyPng,
   save: (name, bytes, mime) => saveBlob(name, bytes, mime),
   ask: (data) => mini.intents.send({ intent: "ask.agent", data }),
+  send: async (picture, about) => {
+    const copy = await smallPicture(new Blob([base64Bytes(picture.data)], { type: picture.mediaType }), PICTURE_SENT);
+    const req = copy && pictureRequest(copy, { ...about, back: { view: "main", params: { url: sourceUrl(about.url) ?? about.url } } });
+    return req ? sendTo(mini, req) : null;
+  },
   note: (text) => { quietToast(text); },
   fail: (text) => { mini.ui.toastError(text); },
 };
@@ -104,7 +114,7 @@ interface Got { was: Moment; picture: PageImage; asShown: boolean }
 async function readFor(action: ImageAction, tabId: string, hit: ImageHit, point: ImagePoint, d: PageImageDeps): Promise<Got | null> {
   const was = begin(tabId, d);
   if (!was) return null;
-  const ask = action === "chat";
+  const ask = action === "chat" || action === "send";
   const got = await readPageImage(was, hit, point, ask
     ? { maxSide: ASK_IMAGE_SIDE, cap: ASK_IMAGE_B64, maxB64: ASK_IMAGE_B64 }
     : { maxSide: COPY_IMAGE_SIDE, cap: 0, maxB64: MAX_COPY_B64 }, d);
@@ -132,6 +142,15 @@ export async function savePageImage(tabId: string, hit: ImageHit, point: ImagePo
   try { saved = d.save(imageFileName(hit.srcUrl, picture.mediaType), base64Bytes(picture.data), picture.mediaType); } catch { saved = false; }
   if (saved) d.note(r.asShown ? IMAGE_SAVED_SHOWN : IMAGE_SAVED);
   else d.fail(IMAGE_SAVE_FAILED);
+}
+
+/** "Send image to…": a small copy and the page it is on, to an app the person picks. The same tabs as Add to chat: never a private one. */
+export async function sendPageImage(tabId: string, hit: ImageHit, point: ImagePoint, d: PageImageDeps = live): Promise<void> {
+  if (!canAddImageToChat(d.tab(tabId))) { d.note("Send image to… works on web pages in your own tabs, not in private or agent tabs."); return; }
+  const r = await readFor("send", tabId, hit, point, d), t = r && d.tab(tabId);
+  if (!r || !t) return;
+  const sent = await d.send(r.picture, { url: r.was.url, title: t.title });
+  if (sent === null) d.fail("The image could not be opened to send it.");
 }
 
 /** Hand the picture to the Agent as a draft the person finishes and sends. Only from the person's own web pages. */
