@@ -283,7 +283,9 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   /* More stays beside the name. Pause and Run now are in it, and have a line of their own while the row is open. */
   .rc-row > .mini-ib { order: 1; }
   .rc-row > :not(.rc-row-open, .mini-ib) { order: 2; }
-  .rc-row .rc-row-acts { padding-left: calc(var(--icon-hit) + var(--sp-3)); }
+  /* Failed starts that line where the words do; the switch and Run again follow it, or start there themselves. */
+  .rc-row > :not(.rc-row-open, .mini-ib) { margin-inline-start: calc(var(--icon-hit) + var(--sp-3)); }
+  .rc-row > :not(.rc-row-open, .mini-ib) + .rc-row-acts { margin-inline-start: 0; }
   .rc-row:not(.open, .busy) .rc-row-acts { display: none; }
   .rc-edit-row { grid-template-columns: 1fr 1fr; }
 }
