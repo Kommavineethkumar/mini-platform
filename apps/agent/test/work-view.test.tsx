@@ -809,10 +809,12 @@ describe("AGT-50 · Bot Studio's limits on board tasks", () => {
     act(() => render(<WorkRulesEditor c={c} conv={{ id: "b1", title: "Finance helper", bot: true, ...conv } as never} />, root));
     return { root, setBotWorkRules };
   }
+  /** Leave the field as a person does: focus moves out, so the browser sends blur and focusout (preact/compat listens for the second). */
+  const leave = (input: HTMLInputElement) => { input.focus(); input.blur(); };
   const typeTag = async (root: HTMLElement, v: string) => {
     const input = must(root.querySelector<HTMLInputElement>("#board-tag-b1"));
     await act(async () => { input.value = v; input.dispatchEvent(new Event("input", { bubbles: true })); });
-    await act(async () => { input.dispatchEvent(new Event("blur")); });
+    await act(async () => { leave(input); });
   };
 
   it("saves a tag and an at-once limit with the rows, and keeps them when a row changes", async () => {
@@ -837,13 +839,13 @@ describe("AGT-50 · Bot Studio's limits on board tasks", () => {
       input.value = "#rev";
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    const key = commit === "blur" ? new Event("blur") : new KeyboardEvent("keydown", {
+    const key = commit === "blur" ? undefined : new KeyboardEvent("keydown", {
       key: "Enter", bubbles: true, cancelable: true, isComposing: commit === "native Enter", repeat: commit === "repeated Enter",
     });
-    if (commit === "legacy Enter") Object.defineProperty(key, "keyCode", { value: 229 });
-    await act(() => { input.dispatchEvent(key); });
+    if (key && commit === "legacy Enter") Object.defineProperty(key, "keyCode", { value: 229 });
+    await act(() => { if (key) input.dispatchEvent(key); else leave(input); });
     expect(setBotWorkRules).not.toHaveBeenCalled();
-    expect(key.defaultPrevented).toBe(false);
+    expect(key?.defaultPrevented ?? false).toBe(false);
     expect(root.textContent).toContain("Only a task with #release");
     await act(() => {
       input.value = "#Review-確認";
