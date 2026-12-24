@@ -13,7 +13,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { api } from "../api/client";
 import { audienceContext, lockedNow } from "../state/audience";
-import { deskHourOn } from "../state/deskHourStore";
+import { deskHourOn, listedAbove } from "../state/deskHourStore";
 import { glanceRequest } from "../state/glanceSafe";
 import { glanceAudience } from "../state/glanceSafeStore";
 import { entryDoing, type EntryRowKind, entryTitle, greetingLine, NOW_SHOWN, nextStop, nowRows, recentRows, type NowRow, type RecentRow } from "../state/home";
@@ -289,12 +289,14 @@ export function Home({ column, note }: { column: number; /** A line about this p
   const atWork = live ? entries.value.filter((e) => live.covers.has(keyOf(e))) : [];
   const working = (thing: Thing) => atWork.some((e) => sameThing(thing, { ...e, title: entryTitle(e) }));
   const news = useTeamNews(!quiet, working, t, page);
-  // One thing, one row: what "With your team" shows is not on the shelf here, and what either shows is not in "Pick up" as well.
+  // One thing, one row: what "With your team" shows is not on the shelf here, and what either shows is not in "Pick up" as well, and neither is
+  // what the next thing's card or the day's list shows.
+  const above = listedAbove.value;
   const shelf = shelfShown(quiet ? [] : shelfRows.value, (r) => working(r) || news.things.some((n) => n.appId === r.appId && n.key === r.key));
   const things: readonly Thing[] = [...news.things, ...shelf.rows];
   const withTeam = (row: Parameters<typeof sameThing>[1], key?: string) => things.some((thing) => (thing.appId === row.appId && thing.key === key) || sameThing(thing, row));
-  const covers = live && things.length ? new Set([...live.covers, ...entries.value.filter((e) => !e.private && !e.redacted && withTeam(e)).map(keyOf)]) : live?.covers;
-  const recent = covers ? recentRows(entries.value, closedViews().filter((v) => !withTeam({ appId: v.appId, id: "", title: v.name }, sharedKeyOf(v.params) ?? undefined)), covers, t, appName) : [];
+  const covers = live && new Set([...live.covers, ...entries.value.filter((e) => !e.private && !e.redacted && (withTeam(e) || above.entry(e))).map(keyOf)]);
+  const recent = covers ? recentRows(entries.value, closedViews().filter((v) => !above.view(v) && !withTeam({ appId: v.appId, id: "", title: v.name }, sharedKeyOf(v.params) ?? undefined)), covers, t, appName) : [];
   const waits = live?.rows.filter((r) => r.kind === "request" || r.kind === "needs").length ?? 0;
   const [menu, setMenu] = useState<MenuAt | null>(null);
   const user = frameUserName.value;

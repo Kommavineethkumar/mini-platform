@@ -21,6 +21,9 @@ describe("normalizeWidgetData", () => {
     const add = { id: "a.b.v1", label: "Add", field: "title", input: { due: "today" }, evil: 1 };
     const d = normalizeWidgetData({ kind: "list", items: [], actions: [go, { id: "x" }, go, go], add });
     expect(d.actions).toEqual([go, go]);
+    const row = (more: unknown) => normalizeWidgetData({ kind: "list", items: [{ title: "A", more }] }).items?.[0]?.more;
+    expect(row([go, { id: "x" }, go, go, go, go])).toEqual([go, go, go]);
+    expect([row([]), row("x"), row(null)]).toEqual([undefined, undefined, undefined]);
     expect(d.add).toEqual({ id: "a.b.v1", label: "Add", field: "title", input: { due: "today" } });
     expect(normalizeWidgetData({ kind: "metric", value: 1, add: { id: "x", label: "y" } }).add).toBeUndefined();
   });
