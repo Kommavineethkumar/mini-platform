@@ -1,0 +1,54 @@
+// @vitest-environment happy-dom
+// A chat stays at its end while what is in it grows and shrinks, and lets go only of a person who went up.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { useStickToBottom } from "../src/ui/Chat";
+
+const root = document.createElement("div");
+document.body.append(root);
+const watched = new Map<Element, () => void>();
+vi.stubGlobal("ResizeObserver", class { constructor(private readonly fn: () => void) {} observe(el: Element) { watched.set(el, this.fn); } unobserve(el: Element) { watched.delete(el); } disconnect() { watched.clear(); } });
+let frames: (() => void)[] = [];
+vi.stubGlobal("requestAnimationFrame", (fn: () => void) => frames.push(fn));
+const frame = () => { const now = frames; frames = []; for (const fn of now) fn(); };
+afterEach(() => { act(() => { render(null, root); }); watched.clear(); frames = []; });
+
+function Thread() {
+  const { attach } = useStickToBottom(0, "c1", 0);
+  return <div class="scroll" ref={attach}><div class="region" style={{ display: "contents" }}><div class="thread" /></div></div>;
+}
+function open() {
+  let high = 1000;
+  act(() => { render(<Thread />, root); });
+  const node = root.querySelector<HTMLElement>(".scroll"), thread = root.querySelector(".thread");
+  if (!node || !thread) throw new Error("no thread");
+  let top = 600;
+  Object.defineProperties(node, { scrollHeight: { get: () => high }, clientHeight: { value: 400 }, scrollTop: { get: () => top, set: (v: number) => { top = Math.min(v, high - 400); } } });
+  const told = () => { node.dispatchEvent(new Event("scroll")); };
+  told();
+  // A browser moves a thread that got shorter than where it stands, and tells the scroll later.
+  const size = (to: number) => { high = to; top = Math.min(top, high - 400); watched.get(thread)?.(); };
+  return { node, size, told, thread };
+}
+
+describe("a chat's end", () => {
+  it("follows growth inside a region that has no box of its own", () => {
+    const { node, size, thread } = open();
+    expect(watched.has(thread)).toBe(true);
+    size(1300); frame(); expect(node.scrollTop).toBe(900);
+  });
+
+  it("stays when the thread got shorter and grew again before the scroll was told", () => {
+    const { node, size, told } = open();
+    size(800); size(950); told(); frame(); frame();
+    expect(node.scrollTop).toBe(550);
+    size(1200); frame(); expect(node.scrollTop).toBe(800);
+  });
+
+  it("lets go of a person who went up, also while an answer is written", () => {
+    const { node, size, told } = open();
+    size(1100); node.scrollTop = 400; told(); frame(); size(1300); frame();
+    expect(node.scrollTop).toBe(400);
+  });
+});

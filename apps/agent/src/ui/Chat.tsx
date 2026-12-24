@@ -351,7 +351,7 @@ export function HeaderMore({ items, color, attention }: { items: readonly BarIte
 
 /** Keep the thread pinned to the bottom while new content streams in, unless the person scrolled up. A message of their own
  *  (`sent` counts them, in the chat `chatId`) brings it back down, so what they just sent is on screen. */
-function useStickToBottom(dep: unknown, chatId: string | undefined, sent: number) {
+export function useStickToBottom(dep: unknown, chatId: string | undefined, sent: number) {
   const el = useRef<HTMLDivElement | null>(null);
   const pinned = useRef(true);
   const detach = useRef<(() => void) | undefined>(undefined);
@@ -363,30 +363,41 @@ function useStickToBottom(dep: unknown, chatId: string | undefined, sent: number
     el.current = node;
     if (!node) return;
     pinned.current = true;
-    let raf = 0;
+    // The least height since the last scroll was told.
+    let raf = 0, low = node.scrollHeight;
     const pinNow = () => {
       raf = 0;
       if (pinned.current) node.scrollTop = node.scrollHeight;
     };
     const schedulePin = () => {
+      low = Math.min(low, node.scrollHeight);
       if (!pinned.current || raf) return;
       if (typeof requestAnimationFrame === "function") raf = requestAnimationFrame(pinNow);
       else pinNow();
     };
-    const on = () => (pinned.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80);
+    // A thread that got shorter (an approval card goes once it is answered) scrolls by itself, and may have grown again by the time that
+    // is told. It was at its end then, so it is not a person who went up.
+    const on = () => {
+      const foot = node.scrollTop + node.clientHeight, end = node.scrollHeight - foot < 80;
+      if (!end && pinned.current && low - foot < 80) schedulePin();
+      else pinned.current = end;
+      low = node.scrollHeight;
+    };
     node.addEventListener("scroll", on, { passive: true });
     // Follow thread growth once per frame via ResizeObserver on direct children (avoids synchronous reflow on every DOM charData mutation).
     const ro = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(schedulePin);
     const observed = new Set<Element>();
     const syncObserved = () => {
       if (!ro) return;
-      const kids = new Set<Element>(Array.from(node.children));
+      // A region without a box of its own (`display: contents`) never tells its size: what stands in it does.
+      const kids = new Set<Element>(Array.from(node.children).flatMap((k) => (getComputedStyle(k).display === "contents" ? [...k.children] : [k])));
+      for (const k of node.children) if (!kids.has(k)) mo?.observe(k, { childList: true });
       for (const prev of observed) if (!kids.has(prev)) { ro.unobserve(prev); observed.delete(prev); }
       for (const c of kids) if (!observed.has(c)) { ro.observe(c); observed.add(c); }
     };
-    syncObserved();
     // Without resize notifications, text inside an existing reply can still grow the thread.
     const mo = typeof MutationObserver === "undefined" ? undefined : new MutationObserver(() => { syncObserved(); schedulePin(); });
+    syncObserved();
     mo?.observe(node, { childList: true, subtree: !ro, characterData: !ro });
     detach.current = () => {
       if (raf && typeof cancelAnimationFrame === "function") cancelAnimationFrame(raf);
