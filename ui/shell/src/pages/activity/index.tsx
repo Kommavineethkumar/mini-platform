@@ -30,6 +30,7 @@ import { AppIcon, Body, ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import "../common/techDetails.css";
 import "./activity.css";
+import { useOlderMatches } from "./older";
 import { whyFailed } from "./whyFailed";
 import { FALLBACK_POLL_MS, GAP_READS_MAX, applyFilter, busiestWeekday, callLineShown, eventDetailShown, exportPayload, externalAgents, gapFilled, headGapFrom, heatDays, heatTitles, isLookUp, isNewer, kindLabel, mergeEvents, mostActive, readWho, resultView, ruleFromEvent, summarize, whoOptions, whyShown, type ActorFilter, type RangeKey, eventLine } from "./logic";
 
@@ -160,7 +161,12 @@ export function ActivityPage(props: PageProps) {
   const names = useMemo(() => appNames(apps.data), [apps.data]);
   const tree = useContexts();
   const lineOf = (e: ActivityEvent) => eventLine(e, names, (id) => workspaceName(tree.data ?? undefined, id));
-  const matching = useMemo(() => applyFilter(all, { actor, app, q, range }), [all, actor, app, q, range]);
+  const near = useMemo(() => applyFilter(all, { actor, app, q, range }), [all, actor, app, q, range]);
+  // A search or a filter goes on through the events the page has not read (older.ts), so "No events match" is true of the log.
+  const filtering = (!!q.trim() || actor !== "all" || !!app) && hasMoreOlder;
+  const older = useOlderMatches(filtering ? `${actor}\0${app}\0${range}\0${q.trim().toLowerCase()}` : "", { actor, app, q, range }, all[all.length - 1], near.length);
+  const matching = useMemo(() => (older.found.length ? [...mergeEvents(near, older.found)] : near), [near, older.found]);
+  const moreRows = filtering ? older.more : hasMoreOlder, readMore = filtering ? older.next : loadOlder;
   // Reads made in the person's own name are folded away until asked for. A search looks through them too.
   const [lookUps, setLookUps] = useState(false);
   const folding = !lookUps && !q.trim();
@@ -171,16 +177,16 @@ export function ActivityPage(props: PageProps) {
   const readOn = useRef(0);
   useEffect(() => { readOn.current = 0; }, [folding, actor, app, range]);
   useEffect(() => {
-    if (!folding || !folded || rows.length >= LIST_SCREENFUL || !hasMoreOlder || readOn.current >= READ_ON_MAX || loadingOlder.current) return;
+    if (!folding || !folded || rows.length >= LIST_SCREENFUL || !moreRows || readOn.current >= READ_ON_MAX || loadingOlder.current || older.looking) return;
     readOn.current++;
-    void loadOlder();
-  }, [folding, folded, rows.length, hasMoreOlder, all]);
+    void readMore();
+  }, [folding, folded, rows.length, moreRows, older.looking, all]);
   const sum = useMemo(() => summarize(stats.data, all), [stats.data, all]);
   const top = useMemo(() => mostActive(lookUps ? all : all.filter((e) => !isLookUp(e)), range), [all, range, lookUps]);
   const grid = useMemo(() => heatDays(stats.data?.days ?? []), [stats.data?.days]);
   const gridTitles = useMemo(() => heatTitles(stats.data?.days ?? []), [stats.data?.days]);
   const busy = useMemo(() => busiestWeekday(stats.data?.days ?? []), [stats.data?.days]);
-  const selected = useMemo(() => (sel ? all.find((e) => e.id === sel) : undefined), [all, sel]);
+  const selected = useMemo(() => (sel ? all.find((e) => e.id === sel) ?? older.found.find((e) => e.id === sel) : undefined), [all, sel, older.found]);
   // Pre-mended, STA-07: a refused action says which rule stopped it and opens that rule in the Trust ledger.
   const denial = labPremended.value && selected?.result === "denied" ? readDenial(selected.detail?.error) : undefined;
   // Pre-mended (STA-14, STA-17, STA-21 in the record): a failed action says why, what is safe and the one thing to do. Its
@@ -196,7 +202,7 @@ export function ActivityPage(props: PageProps) {
   const who = useMemo(() => whoOptions(externalAgents(all, connected.data ?? [])), [all, connected.data]);
   // A link to one agent that the log and the list do not know yet still filters, under its id.
   const whoItems = useMemo(() => (who.some((o) => o.value === actor) ? who : [...who, { value: actor, label: actor === "agent" ? "Any agent" : actor.startsWith("ext:") ? actor.slice(4) : actor }]), [who, actor]);
-  const appOptions = useMemo(() => [{ value: "", label: "Any app" }, ...[...new Set(all.map((e) => e.appId).filter(Boolean) as string[])].map((id) => ({ value: id, label: names[id] ?? appWords(id) }))], [all, names]);
+  const appOptions = useMemo(() => [{ value: "", label: "Any app" }, ...[...new Set([...all, ...older.found].map((e) => e.appId).concat(app).filter(Boolean) as string[])].map((id) => ({ value: id, label: names[id] ?? appWords(id) }))], [all, older.found, app, names]);
 
   // Round two hundred and ninety-two: what each column's cells read besides their event; a change draws that column's cells again.
   // "Today" and "Yesterday" move at midnight, so the Time column reads the day itself.
@@ -266,11 +272,11 @@ export function ActivityPage(props: PageProps) {
           <Select width={160} ariaLabel="App" value={app} onChange={setApp} options={appOptions} />
           <Select width={150} ariaLabel="Time range" value={range} onChange={setRange} options={[{ value: "today", label: "Today" }, { value: "7d", label: "Last 7 days" }, { value: "30d", label: "Last 30 days" }, { value: "90d", label: "Last 90 days" }]} />
           <span style={{ flex: 1 }} />
-          {callOn && <Button icon="term" pressed={callsShown} title={`Show each action call's command line (${formatShortcut(SHOW_CALLS_KEY)})`} onClick={() => { toggleCalls(); }}>{callsShown ? "Hide calls" : "Show calls"}</Button>}
+          {callOn && <Button icon="term" pressed={callsShown} title={`Show each action's command line (${formatShortcut(SHOW_CALLS_KEY)})`} onClick={() => { toggleCalls(); }}>{callsShown ? "Hide commands" : "Show commands"}</Button>}
           <Button icon="download" disabled={!rows.length} title="Save the events shown as a JSON file" onClick={doExport}>Export list</Button>
         </div>
 
-        <SaidWhenSettled text={(q.trim() || actor !== "all" || app) && events.data ? (rows.length ? `${rows.length} ${rows.length === 1 ? "event matches" : "events match"}${hasMoreOlder ? " so far" : ""}` : "No events match") : ""} />
+        <SaidWhenSettled text={(q.trim() || actor !== "all" || app) && events.data ? (rows.length ? `${rows.length} ${rows.length === 1 ? "event matches" : "events match"}${moreRows ? " so far" : ""}` : older.looking || older.failed ? "" : "No events match") : ""} />
 
         {(folded > 0 || lookUps) && !q.trim() && <div class="act-folded muted">
           <span>{lookUps ? "Look-ups made for you are in the list." : `${plural(folded, "look-up")} made for you, such as a search asking each app, ${folded === 1 ? "is" : "are"} left out. They changed nothing.`}</span>
@@ -283,7 +289,9 @@ export function ActivityPage(props: PageProps) {
           : <ErrorNote error={events.error} />)}
         {events.error && !events.data ? <ErrorState error={events.error} cause={events.cause} onRetry={events.reload} title="Mini cannot load activity" safe="Nothing was changed. Mini was only reading the activity log." />
           : events.loading && !events.data ? <Loading rows={6} />
-          : <div ref={table} style={{ minWidth: 0 }}><Table<ActivityEvent> label="Events" rows={rows} rowKey={(e) => e.id} selected={(e) => e.id === sel} onRowClick={(e) => setSel(e.id)} hasMore={hasMoreOlder} onEndReached={loadOlder} resetKey={filterKey}
+          : filtering && !rows.length && older.looking ? <div><p class="muted" role="status" style={{ margin: "0 0 var(--sp-3)" }}>Looking through older activity…</p><Loading rows={6} /></div>
+          : filtering && !rows.length && older.failed ? <Empty icon="chart" title="No match in the newest events" sub="Mini could not read the older ones." action={<Button icon="refresh" onClick={() => void older.next()}>Try again</Button>} />
+          : <div ref={table} style={{ minWidth: 0 }}><Table<ActivityEvent> label="Events" rows={rows} rowKey={(e) => e.id} selected={(e) => e.id === sel} onRowClick={(e) => setSel(e.id)} hasMore={moreRows} onEndReached={readMore} resetKey={filterKey}
               empty={<Empty icon="chart" title={folded ? "Nothing but look-ups" : all.length ? "No events match" : "No activity yet"} sub={folded ? "Mini only read things in this time. Show the look-ups to see each one." : all.length ? "Try a wider time range or clear the search." : "Everything agents and apps do is recorded here."} action={all.length ? <Button onClick={() => { setQ(""); setActor("all"); setApp(""); setRange("90d"); }}>Clear filters</Button> : undefined} />}
               columns={[
                 { key: "t", title: "Time", width: 110, render: (e) => <Kept e={e} deps={timeDeps} draw={(e) => <span class="num muted" title={fullTime(e.at)}>{dayHeading(e.at) === "Today" ? clock(e.at) : `${dayHeading(e.at)} ${clock(e.at)}`}</span>} /> },

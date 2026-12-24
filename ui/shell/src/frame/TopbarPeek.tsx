@@ -3,7 +3,7 @@
 // stepping aside). What it draws has been through the shared redaction function at the person's own level, as on the sidebar: while
 // Presenting it shows what the sidebar would, with nothing to press, and while Mini is locked there is no chip and so no card.
 import { useEffect } from "preact/hooks";
-import { AppIcon, Icon, Popover, WidgetStateLine } from "@mini/kit";
+import { AppIcon, Icon, Popover, useCountdown, WidgetStateLine } from "@mini/kit";
 import type { WidgetData, WidgetOpen } from "@mini/types";
 import { api } from "../api/client";
 import { appById } from "../state/store";
@@ -33,6 +33,7 @@ export function TopbarPeek({ w, at, onClose }: { w: SidebarWidget; at: { x: numb
   const app = appById.value.get(w.app);
   const def = app?.manifest.widgets?.find((x) => x.id === w.widget);
   const st = widgetStates.value[instanceKey(w.app, w.widget, w.input)];
+  const live = useCountdown(st?.data);
   const { said, say, clear } = useSaid();
   useEffect(() => {
     recordWidgetUse(w.app);
@@ -43,7 +44,7 @@ export function TopbarPeek({ w, at, onClose }: { w: SidebarWidget; at: { x: numb
 
   const title = def.title;
   const name = app.manifest.name;
-  const f = st?.data ? audienceFilter(st.data, def.privacy, "sidebar") : null;
+  const f = live ? audienceFilter(live, def.privacy, "sidebar") : null;
   const full = f?.level === "full" ? f.data as unknown as WidgetData | undefined : undefined;
   const drawn = f?.level === "glance" ? f.glance : undefined;
   const state = widgetLine(w, st);

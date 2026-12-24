@@ -226,6 +226,24 @@ describe("a pin of a teammate", () => {
     expect(pins()).toBeNull();
   });
 
+  it("can be removed by who looks after the team, after a question, and by no other teammate", async () => {
+    await kimPins(text("42"));
+    await hers.shareRun(id, { v: 1, mark: "m", scripts: 1, failed: [], stopped: 0, examples: 0, passed: 0 }); await settle();
+    await open();
+    expect([button("Remove Kim’s pin…"), button("Remove how it ran for Kim…")]).toEqual([undefined, undefined]);
+    must(current).unmount();
+    await open({ role: "admin" });
+    await press("Remove Kim’s pin…");
+    expect(must(dialog()).textContent).toContain("Only Kim can share it again.");
+    expect(hers.pins).toHaveLength(1);
+    await press("Remove for everyone");
+    expect([hers.pins.length, hers.runs.length]).toEqual([0, 1]);
+    expect(must(current).host.textContent).toContain("Removed Kim’s pin.");
+    await click(must(must(current).q(".sf-ran button"))); await settle();
+    await press("Remove how it ran for Kim…"); await press("Remove for everyone");
+    expect(net.live()).toEqual({});
+  });
+
   it("draws whatever another device sent without breaking the page", async () => {
     const base = { v: 1, mark: "m", by: "X" };
     const specs: unknown[] = [
@@ -273,7 +291,7 @@ describe("the room of the pins", () => {
     const dev = device(teamScope("member", "Sam"), net);
     await kimPins(text("42"));
     const ui = await open({ over: { openPins: async () => { if (fail) throw new Error("no"); return openTeamPins(dev); } } });
-    expect(ui.host.textContent).toContain("The pinned results could not be opened.");
+    expect(ui.host.textContent).toContain("Pinned results, and how the page ran for others, could not be opened.");
     await press("Run");
     expect(ui.q(".sf-done")).toBeTruthy();
     fail = false;

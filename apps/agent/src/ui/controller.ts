@@ -105,6 +105,8 @@ import type { DiagnoseActions } from "./controllerDiagnose";
 import type { TeamBotActions } from "./controllerTeamBots";
 import { prices, type PriceTable } from "../core/pricing";
 import { usageAdvice, usageQuestion, type UsageAdvice } from "../core/usage-advice";
+import { makeRoom } from "../core/context-fill";
+import { sessionWaste, type WasteReport } from "../core/session-waste";
 import { BOT_NAME_MAX } from "../core/bot-limits";
 import { botOffer, type BotMatch, type BotProposal } from "../core/bot-offer";
 import type { Setup } from "../core/setups";
@@ -114,7 +116,7 @@ import type { IssueChange } from "../core/run-health-issues";
 import { teamScope } from "./workScope";
 import { checkRules, resolveRules, rulesKeptAcrossAudience, type AcceptsFrom, type WorkRules } from "../core/work";
 import type { EffortLevel } from "@mini/kit";
-import { EFFORT_KEY, effortFor, isEffort, thinkingFor } from "./effort";
+import { EFFORT_INFO, EFFORT_KEY, EFFORT_LEVELS, effortFor, isEffort, thinkingFor } from "./effort";
 // Bot actions load with their first use (a bot in the list, the Studio), so a chat-only boot does not carry them.
 import type { BotActions, RecoverBotOptions } from "./controllerBots";
 import { scheduleSuggestion } from "./bot";
@@ -631,7 +633,8 @@ export class Controller {
     const workspace = mini.context?.workspace;
     this.selWorkspace = workspace;
     this.progressPreviewScope = this.graphContextKey();
-    const platform = createUiPlatform({ mini, token: init.token, hostUrl: init.hostUrl, onEvent: (e) => this.onEvent(e), onBudget: (q, signal) => this.askBudget(q, signal), mail: this.mailPort });
+    const platform = createUiPlatform({ mini, token: init.token, hostUrl: init.hostUrl, onEvent: (e) => this.onEvent(e), onBudget: (q, signal) => this.askBudget(q, signal), mail: this.mailPort,
+      chatOnScreen: (run) => (this.isViewVisible() && this.state.conv?.id === run.conversationId ? this.state.conv.title : undefined) });
     platform.stainWashes = (runId) => this.stainRecord(runId);
     platform.projectNames = { offered: projectNamesOn, look: askProjectNames, pair: (o, signal) => askPair(o, signal) };
     platform.surfaceAction = (surfaceId, signal) => this.surfaceWaits.wait(surfaceId, signal);
@@ -2316,7 +2319,9 @@ export class Controller {
       void this.send(l.prefill, { literal: true });
       return;
     }
-    this.set({ attachments, ...(l.prefill ? { prefill: { text: l.prefill, n: (this.state.prefill?.n ?? 0) + 1 } } : {}) });
+    // Asked to be sent, and there is no model yet: the box holds it, and it goes once there is one.
+    const send = l.send && this.state.modelsLoaded && !this.state.models.length && !this.state.modelsError;
+    this.set({ attachments, ...(l.prefill ? { prefill: { text: l.prefill, n: (this.state.prefill?.n ?? 0) + 1, ...(send ? { send } : {}) } } : {}) });
   }
 
   /** The chat a hand-off names (`Launch.chat`), when it is on this device and still in use; else undefined, and it starts a new one. */
@@ -4156,11 +4161,14 @@ export class Controller {
   // ---- the checklist the model keeps (H19)
 
   todoItems(): TodoItem[] {
+    return this.todoRun()?.todo ?? this.state.conv?.todo ?? [];
+  }
+  /** The open chat's run at work, or else its last one. */
+  todoRun(): Run | undefined {
     const conv = this.state.conv;
-    if (!conv) return [];
+    if (!conv) return undefined;
     const live = this.state.sessions[conv.id]?.runId;
-    const run = (live && this.state.runs[live]) || (conv.lastRunId ? this.state.runs[conv.lastRunId] : undefined);
-    return run?.todo ?? conv.todo ?? [];
+    return (live && this.state.runs[live]) || (conv.lastRunId ? this.state.runs[conv.lastRunId] : undefined);
   }
 
   /**
@@ -4813,6 +4821,57 @@ export class Controller {
     } finally {
       this.set({ compacting: false });
     }
+  }
+
+  /** Mini sums up older messages by itself when the memory is nearly full (a setting; on by default). */
+  compactsItself(): boolean {
+    return readSettings(this.mini.settings).autoCompact;
+  }
+
+  /** Where the open chat's tokens were wasted and what would save some (core/session-waste.ts). Reads only what the view holds. */
+  waysToSave(): WasteReport | undefined {
+    const { conv, runs, effort } = this.state;
+    if (!conv) return undefined;
+    let table: PriceTable = {};
+    try { table = prices(readSettings(this.mini.settings).modelPrices); } catch { /* estimates */ }
+    const shown = conv.items.flatMap((i) => (i.kind === "run" && runs[i.runId] ? [runs[i.runId]] : []));
+    return sessionWaste({ conv, runs: shown, prices: table, canLowerEffort: !conv.bot && !!effort && effort !== "low" });
+  }
+
+  /** Shorten old results in the open chat's memory. The chat still shows them in full; only what the model is sent again gets shorter. */
+  async shortenResults(ids: readonly string[]): Promise<void> {
+    const conv = this.state.conv;
+    if (!conv || !ids.length) return;
+    if (this.state.session.running) {
+      this.set({ error: "Wait for the agent to finish before making room." });
+      return;
+    }
+    this.set({ compacting: true, error: undefined, info: undefined });
+    this.botEdits.delete(conv.id); // made from the chat as stored, as `compact` does
+    try {
+      const saved = await this.store.withBotLock(conv.id, async () => {
+        const stored = await this.store.getConversation(conv.id);
+        if (!stored || stored.lastStatus === "running" || stored.lastStatus === "waiting") return undefined;
+        const n = makeRoom(stored, new Set(ids), Date.now());
+        if (n) this.platform.emit({ type: "conversation", conversation: await this.store.saveConversation(stored) });
+        return n;
+      }, true);
+      const now = this.state.conv?.id === conv.id ? this.contextMeter() : undefined;
+      this.set({ info: saved === undefined ? "This chat is still working somewhere else. Try again when it has finished." : !saved ? "There was nothing left to shorten." : `Made room.${now ? ` The memory is now about ${Math.min(100, Math.round(now.ratio * 100))}% full.` : ""}` });
+    } catch (e) {
+      this.set({ error: `Could not make room: ${errMessage(e)}` });
+    } finally {
+      this.set({ compacting: false });
+    }
+  }
+
+  /** One step less effort, for this chat and the next new one. */
+  lowerEffort(): void {
+    const now = this.state.effort ?? effortFor(this.state.thinking);
+    const next = EFFORT_LEVELS[EFFORT_LEVELS.indexOf(now) - 1];
+    if (!next) return;
+    this.setEffort(next);
+    this.set({ info: `Effort is now ${EFFORT_INFO[next].label}. Change it beside the model at any time.` });
   }
 
   setThinking(thinking: Thinking) {

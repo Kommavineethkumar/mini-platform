@@ -44,7 +44,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 }
 .tb.sub { gap: var(--sp-2); }
 .tb-left, .tb-right { display: flex; align-items: center; gap: var(--sp-15); flex: none; }
-.tb-left { max-width: 46%; }
+.tb-left { max-width: 56%; }
 .tb-scrub { display: flex; align-items: center; gap: var(--sp-15); flex: 1 1 auto; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; padding: 1px var(--sp-05); mask-image: linear-gradient(90deg, #000 calc(100% - 18px), transparent); }
 .tb-scrub::-webkit-scrollbar { display: none; }
 .tb-scrub.empty { justify-content: center; mask-image: none; }
@@ -342,7 +342,7 @@ textarea { resize: vertical; min-height: 64px; }
 .m-h { margin: var(--sp-15) 0 0; font-size: var(--fs-title); }
 .m-strip { padding: var(--sp-15) var(--sp-2) var(--sp-1); border-top: 1px solid var(--hair); }
 .m-strip .tb { --touch: 44px; }
-.m-strip .tb-left { max-width: 50%; }
+.m-strip .tb-left { max-width: 58%; }
 .m-strip .app-pill > svg:last-child { display: none; }
 .m-tabs { display: flex; border-top: 1px solid var(--hair); padding-bottom: var(--safe-bottom); background: var(--tb-bg); }
 .m-tabs button { flex: 1; min-height: 54px; border: 0; background: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-05); font-size: var(--fs-micro); color: var(--muted); }
@@ -360,6 +360,19 @@ textarea { resize: vertical; min-height: 64px; }
 .timer-lengths { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--sp-2); }
 .timer-lengths .tb-btn { justify-content: center; }
 .set-timer > .btn { align-self: flex-start; }
+.timer-h { margin: var(--sp-1) 0 0; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); }
+.timer-moments { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: var(--sp-2); }
+.timer-moments .tb-btn { justify-content: center; }
+.timer-pick { display: flex; gap: var(--sp-2); }
+.timer-pick .inp { flex: 1; min-width: 0; }
+.kept { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.kept li { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) 0; }
+.kept li + li { border-top: 1px solid var(--hair); }
+.kept-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.kept-t strong { font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.kept-t .muted, .kept-more { font-size: var(--fs-sm); }
+.kept .gone strong { color: var(--muted); }
+.kept-more { margin: 0; }
 .photo-said { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); }
 .photo-said p { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 .photo-said.empty { margin-top: calc(-1 * var(--sp-25)); }
@@ -486,6 +499,15 @@ textarea { resize: vertical; min-height: 64px; }
 .tm-what { font-size: var(--fs-body); overflow-wrap: anywhere; }
 .tm-one .pp-acts { margin-top: var(--sp-1); }
 .tm-one .tb-btn { min-height: 44px; /* style-ok: a thumb's size */ }
+
+/* "Your status" on the paired phone: one row until it is pressed or something is said. */
+.ms-top { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.ms-top > .m-h { margin: 0; }
+.ms-words { font-size: var(--fs-body); overflow-wrap: anywhere; }
+.ms-form { display: flex; flex-direction: column; gap: var(--sp-25); }
+.ms-form > p { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
+.ms-do { display: flex; justify-content: flex-end; gap: var(--sp-15); }
+.ms :is(.tb-btn, .btn, .chip) { min-height: 44px; /* style-ok: a thumb's size */ }
 
 /* The run on the phone (Labs: labs.runcard): a pinned card for each running Agent run on the Mac, with its plan, progress, Steer
    chips and a two-press Stop. The bar is the agent's own colour; Stop's second press is the only danger-filled control. */

@@ -209,19 +209,33 @@ describe("cost limits on models without a configured price", () => {
   });
   it("prices current model families", async () => {
     const { estimatedPrice } = await import("../src/core/pricing");
-    expect(estimatedPrice("claude-opus-5-5")).toMatchObject({ input: 15, output: 75 });
-    expect(estimatedPrice("claude-sonnet-5-5")).toMatchObject({ input: 3, output: 15, cachedInput: 0.3 });
+    expect(estimatedPrice("claude-opus-5-5")).toMatchObject({ input: 4, output: 20, cachedInput: 0.2 });
+    expect(estimatedPrice("claude-opus-4-1")).toMatchObject({ input: 15, output: 75, cachedInput: 1.5 });
+    expect(estimatedPrice("anthropic/claude-opus-4.5")).toMatchObject({ input: 5, output: 25 });
+    expect(estimatedPrice("claude-sonnet-5-5")).toMatchObject({ input: 2, output: 10, cachedInput: 0.1 });
+    expect(estimatedPrice("claude-sonnet-4-6")).toMatchObject({ input: 3, output: 15, cachedInput: expect.closeTo(0.3, 10) });
     expect(estimatedPrice("gpt-4o-mini-2024")).toMatchObject({ input: 0.15 });
     expect(estimatedPrice("mistral-nemo12b")).toMatchObject({ input: 0.4 });
-    expect(estimatedPrice("gpt-6.1-sol")).toMatchObject({ input: 3, output: 15 });
+    expect(estimatedPrice("gpt-6.1-sol")).toMatchObject({ input: 2, output: 10, cachedInput: 0.1 });
+    expect(estimatedPrice("acme-internal-7b")).toMatchObject({ input: 3, output: 15 });
+  });
+  it("prices a long prompt at its higher rate, the cached part included", async () => {
+    const { usageCost } = await import("../src/core/pricing");
+    expect(usageCost("claude-haiku-5-5", { inputTokens: 100_000, outputTokens: 1000 }).usd).toBeCloseTo(0.0105, 8);
+    expect(usageCost("claude-haiku-5-5", { inputTokens: 200_000, outputTokens: 1000 }).usd).toBeCloseTo(0.1025, 8);
+    expect(usageCost("gpt-5.4", { inputTokens: 300_000, cachedInputTokens: 300_000, outputTokens: 0 }).usd).toBeCloseTo(0.15, 8);
   });
   it("matches the org gateway's family table in pricing.rs", async () => {
     const { readFileSync } = await import("node:fs");
-    const { FAMILY_PRICES, FALLBACK_PRICE } = await import("../src/core/pricing");
+    const { CACHE_READ, FAMILY_PRICES, FALLBACK_PRICE, LONG_PROMPT } = await import("../src/core/pricing");
     const rust = readFileSync(new URL("../../../crates/mini-portal/src/gateway_proxy/pricing.rs", import.meta.url), "utf8");
     const table = rust.slice(rust.indexOf("const TABLE"), rust.indexOf("];", rust.indexOf("const TABLE")));
     const rows = [...table.matchAll(/\("([^"]+)",\s*\(([\d_]+),\s*([\d_]+)\)\)/g)].map((m) => [m[1], Number(m[2].replace(/_/g, "")) / 1e6, Number(m[3].replace(/_/g, "")) / 1e6]);
     expect(rows).toEqual(FAMILY_PRICES.map((r) => [...r]));
+    const part = (name: string) => rust.slice(rust.indexOf(`const ${name}`), rust.indexOf("];", rust.indexOf(`const ${name}`)));
+    const num = (x: string) => (x === "u64::MAX" ? Number.POSITIVE_INFINITY : Number(x.replace(/_/g, "")));
+    expect([...part("LONG_PROMPT").matchAll(/\("([^"]+)", ([\w:]+), (\d+), (\d+)\)/g)].map((m) => [m[1], num(m[2]), num(m[3]) / 10, num(m[4]) / 10])).toEqual(LONG_PROMPT.map((r) => [...r]));
+    expect([...part("CACHE_READ").matchAll(/\("([^"]+)", \((\d+), (\d+)\)\)/g)].map((m) => [m[1], num(m[2]) / num(m[3])])).toEqual(CACHE_READ.map((r) => [...r]));
     const fb = /FALLBACK: Rate = \(([\d_]+),\s*([\d_]+)\)/.exec(rust)!;
     expect([Number(fb[1].replace(/_/g, "")) / 1e6, Number(fb[2].replace(/_/g, "")) / 1e6]).toEqual([...FALLBACK_PRICE]);
   });

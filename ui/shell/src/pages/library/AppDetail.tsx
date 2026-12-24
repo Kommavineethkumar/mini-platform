@@ -150,7 +150,7 @@ export function AppDetail(props: {
   const versionLine = <>{e.installed ? (installedVersion ? `Installed version ${installedVersion}` : "Installed version not confirmed") : e.version}{e.installed && e.version !== installedVersion && <span class="muted"> · Listed version {e.version}</span>}</>;
   const openable = Boolean(shellApp?.enabled && shellApp.manifest.views?.length) && !e.updateAvailable;
   return (
-    <Sheet title={props.engine?.label ?? e.name} sub={entryByline(e, props.tree)} width={440} onClose={() => { versions.leave(); props.onClose(); }}
+    <Sheet title={props.engine?.label ?? e.name} sub={entryByline(e, props.tree)} width={440} start="footer" onClose={() => { versions.leave(); props.onClose(); }}
       footer={<>
         {e.installed && <Button onClick={props.onSettings}>Settings</Button>}
         {openable && shellApp && <Button kind="primary" onClick={() => { openShellApp(shellApp); props.onClose(); }}>Open</Button>}
@@ -208,7 +208,7 @@ export function AppDetail(props: {
       {lab ? (
         <div data-testid="listing-touch" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
           {diff.length > 0 && <p class="muted" data-testid="listing-diff" style={{ margin: 0, fontSize: textPx(12.5) }}>{diff.join(" ")}</p>}
-          <CapabilityMap lines={mapLines} appName={e.name} compact title={update ? `What ${e.version} can touch` : "What it can touch"} />
+          <CapabilityMap lines={mapLines} appName={e.name} compact brief title={update ? `What ${e.version} can touch` : "What it can touch"} />
           {!blockedHere && (
             <div class="muted" data-testid="listing-touch-note" style={{ fontSize: textPx(12.5) }}>
               {e.installed

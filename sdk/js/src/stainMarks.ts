@@ -146,7 +146,7 @@ export function stainsIn(text: string, list: readonly StainMark[]): StainMark[] 
 export const stainWords = (origin: string): string => `From ${origin}: the Agent wrote this here from a web page.`;
 
 /** The words of a mark that can be pressed: where it came from, and what a press does. */
-export const stainPressWords = (origin: string): string => `${stainWords(origin)} Press to see what Stain kept.`;
+export const stainPressWords = (origin: string): string => `${stainWords(origin)} Press to see what Mini kept from web pages.`;
 
 /** The message a press on a mark posts (ui/shell/src/state/bridgeMsg.ts `stain.show`). */
 export const STAIN_SHOW = "stain.show";
