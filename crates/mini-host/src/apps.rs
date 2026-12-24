@@ -795,6 +795,7 @@ pub(crate) fn capability_label(c: &mini_contract::CapabilityRequest) -> String {
         "channels.read" => "See which chat channels are connected".into(),
         "channels.send" => "Send you messages through your connected chat channels".into(),
         "skills.write" => "Save and change skills in your skills folder after you approve it".into(),
+        "shell.launcher" => "See and arrange your launcher, and add commands to it (you are asked before you first use one it adds)".into(),
         "shell.views" => "Open other apps and hand them what to do (for example, ask the Agent)".into(),
         "schedule" => "Run its own actions on a schedule while Mini is open".into(),
         "device.microphone" => "Use your microphone while you talk to it".into(),
