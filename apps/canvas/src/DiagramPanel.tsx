@@ -1,7 +1,8 @@
 // "Describe a diagram" (Labs: `labsDiagram`): a dialog with the ask, the wait, and what the answer would put on the
 // board. It only reads and reports: the owner (diagram.tsx) asks the model and writes the shapes, and nothing is
 // written until Insert or Apply is pressed.
-import { Button, Dialog, Segmented, Spinner, TextArea } from "@mini/kit";
+import { useEffect, useRef } from "preact/hooks";
+import { Button, Dialog, frameHidden, Segmented, Spinner, TextArea } from "@mini/kit";
 import type { Ask, Want } from "./diagramAsk";
 import { MAX_ASK, NO_DIAGRAM } from "./diagramAsk";
 import { costWords } from "./mermaidBoard";
@@ -79,6 +80,17 @@ export function DiagramPanel(p: DiagramPanelProps) {
   const asking = state?.step === "asking", ready = state?.step === "ready" ? state : null, failed = state?.step === "failed" ? state : null;
   const blank = !p.ask.trim(), paused = !!p.paused;
   const pausedReason = p.pausedReason ?? PAUSED;
+  // Each step takes the last one's button away. The keyboard goes on to what this step is for: the dialog while it waits,
+  // the button that answers a result, the words again after Back. Focus the person has put somewhere else stays there.
+  const at = useRef<HTMLSpanElement>(null), step = state?.step ?? "asked", was = useRef(step);
+  useEffect(() => {
+    if (was.current === step) return;
+    was.current = step;
+    const dialog = at.current?.closest<HTMLElement>(".mini-dialog"), doc = dialog?.ownerDocument;
+    if (!dialog || !doc?.hasFocus() || frameHidden(doc) || (doc.activeElement !== doc.body && doc.activeElement !== dialog)) return;
+    const to = step === "asking" ? dialog : step === "asked" ? dialog.querySelector("textarea") : dialog.querySelector<HTMLElement>(".df .btn.primary:not(:disabled)") ?? dialog;
+    to?.focus({ preventScroll: true });
+  }, [step]);
   const wait = paused ? { disabled: true, title: pausedReason, describedBy: PAUSED_ID } : {};
   const sub = mode === "new" ? "Your model writes it as Mermaid; the Canvas turns that into shapes you can edit."
     : mode === "refine" ? `Changes ${p.subject} in place: shapes that stay keep their position and comments.`
@@ -101,6 +113,7 @@ export function DiagramPanel(p: DiagramPanelProps) {
 
   return (
     <Dialog title={TITLE[mode]} sub={sub} width={560} onClose={p.onClose} class="canvas-diagram" footer={footer}>
+      <span ref={at} hidden />
       {paused && <p id={PAUSED_ID} class="canvas-diagram-note" role="status">{pausedReason}</p>}
       {mode !== "children" && (
         <div onCompositionStartCapture={() => p.onComposition(true)}
