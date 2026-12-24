@@ -1,5 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import type { WorkerCtx } from "@mini/sdk/worker";
+import { parseActivityCall } from "@mini/sdk/activities";
+import { watchBlockPress } from "../src/blockPress";
 import worker from "../src/worker";
 function fake(options: {legacy?: boolean; failGuard?: boolean} = {}) {
  const store=new Map<string,unknown>();
@@ -16,13 +18,40 @@ describe("focus sessions",()=>{
  it("preserves paused time",async()=>{vi.useFakeTimers();try{const c=fake();await worker["focus.session.start.v1"]({},c);vi.advanceTimersByTime(60000);await worker["focus.session.pause.v1"]({},c);vi.advanceTimersByTime(60000);expect(await worker["focus.session.status.v1"]({},c)).toMatchObject({status:"paused",remainingSeconds:1440});}finally{vi.useRealTimers();}});
  it("resumes with the remaining duration",async()=>{vi.useFakeTimers();try{const c=fake();await worker["focus.session.start.v1"]({},c);vi.advanceTimersByTime(60000);await worker["focus.session.pause.v1"]({},c);vi.advanceTimersByTime(60000);await worker["focus.session.resume.v1"]({},c);expect(await worker["focus.session.status.v1"]({},c)).toMatchObject({status:"active",remainingSeconds:1440});}finally{vi.useRealTimers();}});
  it("completes expired sessions during a headless status check",async()=>{vi.useFakeTimers();try{const c=fake();await worker["focus.session.start.v1"]({minutes:15},c);vi.advanceTimersByTime(900000);expect(await worker["focus.session.status.v1"]({},c)).toMatchObject({status:"idle",todayCount:1,session:{status:"completed",notifiedAt:expect.any(String)}});}finally{vi.useRealTimers();}});
- it("notifies and counts an expired session only once across concurrent checks",async()=>{vi.useFakeTimers();try{const c=fake();await worker["focus.session.start.v1"]({minutes:15},c);vi.advanceTimersByTime(900000);await Promise.all([worker["focus.session.status.v1"]({},c),worker["focus.session.status.v1"]({},c)]);await worker["focus.session.status.v1"]({},c);expect(c.notifications.filter((n)=>(n as { state?: string }).state === "done")).toHaveLength(1);expect(await worker["focus.session.status.v1"]({},c)).toMatchObject({todayCount:1});}finally{vi.useRealTimers();}});
+ it("notifies and counts an expired session only once across concurrent checks",async()=>{vi.useFakeTimers();try{const c=fake();await worker["focus.session.start.v1"]({minutes:15},c);vi.advanceTimersByTime(900000);await Promise.all([worker["focus.session.status.v1"]({},c),worker["focus.session.status.v1"]({},c)]);await worker["focus.session.status.v1"]({},c);expect(c.notifications.filter((n)=>(n as { final?: { title?: string } }).final?.title === "Focus block complete")).toHaveLength(1);expect(await worker["focus.session.status.v1"]({},c)).toMatchObject({todayCount:1});}finally{vi.useRealTimers();}});
  it("saves and lists custom presets",async()=>{const c=fake();const presets=[{title:"Writing",minutes:35}];await worker["focus.presets.save.v1"]({presets},c);expect(await worker["focus.presets.list.v1"]({},c)).toEqual({presets});});
  it("rejects invalid custom presets",async()=>{await expect(worker["focus.presets.save.v1"]({presets:[{title:"Short",minutes:2}]},fake())).rejects.toThrow("Invalid presets");});
  it("falls back when guarded storage is unsupported",async()=>{const c=fake({legacy:true});await worker["focus.session.start.v1"]({expectedWorkspace:"local:one"},c);expect(c.store.has("focus.session")).toBe(true);});
  it("does not fall back on a guarded storage failure",async()=>{const c=fake({failGuard:true});await expect(worker["focus.session.start.v1"]({expectedWorkspace:"local:one"},c)).rejects.toThrow("Workspace changed");expect(c.store.has("focus.session")).toBe(false);});
- it("cancels a session without a completion notification",async()=>{const c=fake();await worker["focus.session.start.v1"]({},c);await worker["focus.session.cancel.v1"]({},c);expect(await worker["focus.session.status.v1"]({},c)).toMatchObject({session:{status:"cancelled"},todayCount:0});expect(c.notifications.filter((n)=>(n as { state?: string }).state === "done")).toHaveLength(0);expect(c.notifications.at(-1)).toEqual({state:"rest",text:""});});
- it("says on its island line when the timer pauses and resumes, in words Mini can follow",async()=>{vi.useFakeTimers();try{const c=fake();await worker["focus.session.start.v1"]({minutes:25},c);expect(c.notifications.at(-1)).toEqual({state:"working",text:"Focus · 25m left"});vi.advanceTimersByTime(5*60000);await worker["focus.session.pause.v1"]({},c);expect(c.notifications.at(-1)).toEqual({state:"working",text:"Focus · paused"});await worker["focus.session.resume.v1"]({},c);expect(c.notifications.at(-1)).toEqual({state:"working",text:"Focus · 20m left"});}finally{vi.useRealTimers();}});
+ it("cancels a session without a completion notification",async()=>{const c=fake();await worker["focus.session.start.v1"]({},c);await worker["focus.session.cancel.v1"]({},c);expect(await worker["focus.session.status.v1"]({},c)).toMatchObject({session:{status:"cancelled"},todayCount:0});expect(c.notifications.filter((n)=>(n as { final?: { title?: string } }).final?.title === "Focus block complete")).toHaveLength(0);expect(c.notifications.at(-1)).toEqual({op:"end",id:"block",dismissAfterMs:0});});
+ it("shows the time left as a live entry with its buttons, and follows a pause, more time and a resume",async()=>{vi.useFakeTimers();try{
+  const c=fake(), T0=Date.now(), min=60000;
+  await worker["focus.session.start.v1"]({minutes:25,title:"Resignation letter"},c);
+  expect(c.notifications.at(-1)).toMatchObject({op:"start",id:"block",kind:"timer",title:"Focus",endsAt:T0+25*min,actions:[{id:"pause",label:"Pause"},{id:"more",label:"Add 5 min"}]});
+  vi.advanceTimersByTime(5*min);
+  await worker["focus.session.pause.v1"]({},c);
+  expect(c.notifications.at(-1)).toMatchObject({op:"update",id:"block",title:"Focus is paused",subtitle:"20 min left",endsAt:null,compact:{text:"Paused"},actions:[{id:"resume",label:"Resume"}]});
+  await worker["focus.session.extend.v1"]({},c);
+  expect(c.notifications.at(-1)).toMatchObject({op:"update",title:"Focus is paused",subtitle:"25 min left"});
+  await worker["focus.session.resume.v1"]({},c);
+  expect(c.notifications.at(-1)).toMatchObject({op:"update",title:"Focus",endsAt:T0+30*min,compact:null});
+  await worker["focus.session.complete.v1"]({},c);
+  expect(c.notifications.at(-1)).toMatchObject({op:"end",id:"block",final:{title:"Focus block complete",subtitle:"5 min"}});
+  for (const n of c.notifications) expect(parseActivityCall(n)).toMatchObject({ok:true,ignored:[]});
+  expect(JSON.stringify(c.notifications)).not.toContain("Resignation");
+ }finally{vi.useRealTimers();}});
+ it("offers no more time once a block is as long as it may be",async()=>{const c=fake();await worker["focus.session.start.v1"]({minutes:180},c);expect(c.notifications.at(-1)).toMatchObject({actions:[{id:"pause",label:"Pause"}]});});
+ it("writes the old line on a Mini without live entries, in the words Mini reads",async()=>{vi.useFakeTimers();try{const c=fake();const cap=c.cap.bind(c);c.cap=(async(id:string,op:string,args:unknown)=>{if(op === "activity") throw new Error("Unknown capability op notify/activity");return cap(id,op,args as never);}) as typeof c.cap;await worker["focus.session.start.v1"]({minutes:25},c);expect(c.notifications.at(-1)).toEqual({state:"working",text:"Focus · 25m left"});vi.advanceTimersByTime(5*60000);await worker["focus.session.pause.v1"]({},c);expect(c.notifications.at(-1)).toEqual({state:"working",text:"Focus · paused"});await worker["focus.session.resume.v1"]({},c);expect(c.notifications.at(-1)).toEqual({state:"working",text:"Focus · 20m left"});await worker["focus.session.cancel.v1"]({},c);expect(c.notifications.at(-1)).toEqual({state:"rest",text:""});}finally{vi.useRealTimers();}});
+ it("runs a press on the entry as the same action the app has, and says a refusal",async()=>{
+  let press:((e:{id:string;action:string})=>unknown)|undefined;const run=vi.fn(async(_a:string)=>({})),say=vi.fn();
+  watchBlockPress({activities:{onAction:(f:never)=>{press=f;return ()=>{};}}} as never,run,say);
+  for (const action of ["pause","resume","more","constructor"]) press?.({id:"block",action});
+  press?.({id:"other",action:"pause"});
+  expect(run.mock.calls.map((x)=>x[0])).toEqual(["focus.session.pause.v1","focus.session.resume.v1","focus.session.extend.v1"]);
+  run.mockRejectedValueOnce(new Error("A focus block can be at most 180 minutes long."));
+  press?.({id:"block",action:"more"});
+  await vi.waitFor(()=>expect(say).toHaveBeenCalledWith("A focus block can be at most 180 minutes long."));
+ });
 });
 
 describe("more time for a block", () => {
