@@ -12,8 +12,9 @@ import { BlockedEscalation } from "./BlockedEscalation";
 import { WorkspaceAccessRequests } from "./WorkspaceAccessRequests";
 import type { AgentRequest, Device } from "../types";
 import { defaultKind, findDecided, jointToDecide, oldestFirst, reasonError, pendingDevices, totalWaiting, waitingLine, type QueueCounts, type QueueKind } from "../approvalsQueue";
-import { DeviceRows, JointRows, ListingDecision, ListingRows, ProjectAccessRows, QueueChips } from "./ApprovalsQueue";
+import { DeviceRows, JointRows, ListingDecision, ListingRows, ProjectAccessRows, QueueChips, QueueKeys } from "./ApprovalsQueue";
 import { Fold } from "../fold";
+import { stepTo, useDecline, usePageKeys } from "../approvalKeys";
 import "./admin.css";
 import { PORTAL_DECISION, PORTAL_OFFER_LABEL, decidedWords, noLineSentence, portalCard, type PortalOffer } from "../approvalCard";
 import { Panel, Rows, useShown } from "../moves";
@@ -121,6 +122,23 @@ export function Approvals() {
   const detail = useRef<HTMLDivElement>(null);
   useShown(detail, kind === "agent" ? cur?.id ?? "" : kind === "listings" ? curListing?.id ?? "" : "");
 
+  // The arrows pick the next request, and the row picked takes the focus so it scrolls into view and is read out.
+  const queue = useRef<HTMLDivElement>(null);
+  const stepped = useRef(false);
+  const step = (by: 1 | -1) => {
+    const next = kind === "agent" ? stepTo(list.map((r) => r.id), cur?.id, by) : stepTo(listingList.map((l) => l.id), curListing?.id, by);
+    if (!next) return;
+    stepped.current = true;
+    if (kind === "agent") setSel(next); else pickListing(next);
+  };
+  const walks = kind === "agent" ? list.length > 0 : kind === "listings" && listingList.length > 0;
+  usePageKeys(queue, walks ? { ArrowDown: () => step(1), ArrowUp: () => step(-1) } : {});
+  useLayoutEffect(() => {
+    if (!stepped.current) return;
+    stepped.current = false;
+    queue.current?.querySelector<HTMLElement>('.adm-queue-list [data-queue-row][aria-current="true"], .adm-queue-list [aria-label="Listings"] [aria-current="true"]')?.focus();
+  });
+
   const after = (r: { reload: () => Promise<unknown> }, id?: string) => async () => {
     if (id) decidedHere.current.add(id);
     // With this kind's last one decided, the page opens another kind that waits, once the list says it is empty.
@@ -129,7 +147,7 @@ export function Approvals() {
   };
 
   return (
-    <div class="adm-queue">
+    <div ref={queue} class="adm-queue">
       <div class="adm-queue-list">
         <div style={{ padding: "var(--sp-5) var(--sp-4) var(--sp-3)", display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
           <div class="pt-queue-head">
@@ -137,6 +155,7 @@ export function Approvals() {
             <PageHead title="Approvals" />
             <p class="muted pt-queue-count">{projectRows ? waitingLine(counts)
               : `${totalWaiting(counts)} shown in other categories. Project access not yet checked.`}</p>
+            {walks && tab === "waiting" && <QueueKeys yes={kind === "agent" ? "Allow once" : "Approve"} no={kind === "agent" ? "Don’t allow" : "Send back"} />}
           </div>
           {/* The kind chips and Waiting/Decided only matter when more than one kind waits or a filter is set; otherwise the
               queue already shows the one kind with something in it, and the filters stay folded (still in the page). */}
@@ -158,7 +177,7 @@ export function Approvals() {
           {() => (
             <Rows as="div" keys={list.map((r) => r.id)} view={tab} role="list" aria-label="Requests" style={{ display: "flex", flexDirection: "column", padding: "0 var(--sp-2) var(--sp-3)" }}>
               {list.map((r) => (
-                <button key={r.id} type="button" role="listitem" aria-current={cur?.id === r.id ? "true" : undefined} onClick={() => setSel(r.id)}
+                <button key={r.id} type="button" role="listitem" data-queue-row="" aria-current={cur?.id === r.id ? "true" : undefined} onClick={() => setSel(r.id)}
                   style={{ all: "unset", cursor: "pointer", display: "flex", alignItems: "center", gap: "var(--sp-25)", padding: "var(--sp-25) var(--sp-25)", borderRadius: "var(--r-lg)", boxShadow: cur?.id === r.id ? "var(--pill-shadow)" : "none", background: cur?.id === r.id ? "var(--raised)" : "transparent" }}>
                   {/* The face alone: the name is in the line beside it, and twice left no room for what was asked. */}
                   <Avatar name={r.user?.name ?? s.nameOf(r.userId)} size={28} />
@@ -230,7 +249,7 @@ function Detail({ r, now, onDecided, getCheck, setCheck, box }: {
   const review = useMemo(() => new AbortController(), [s.account, s.org.id, s.me?.user.id, reviewed, pending, needsAdmin]);
   useLayoutEffect(() => () => review.abort(), [review]);
   const inFlight = useRef(false);
-  const decide = async (offer: PortalOffer) => {
+  const decide = async (offer: PortalOffer, byKey = false) => {
     if (review.signal.aborted || !pending || needsAdmin || inFlight.current || getCheck()) return;
     const account = api.getAccount();
     // Denying needs a reason the requester will read (the portal stores it as the decision's note); approving does not.
@@ -240,7 +259,8 @@ function Detail({ r, now, onDecided, getCheck, setCheck, box }: {
     inFlight.current = true;
     try {
       await wrap(async () => {
-        if (offer === "once" && r.risk === "high" && !(await confirmDialog({ title: "Allow a high-risk action once?", body: `${who}'s agent will be allowed to do this one time: ${card.title}`, confirmLabel: "Allow once", danger: false, signal: review.signal }))) return;
+        // A key is pressed more easily than a button, and the portal cannot take a decision back: so it asks, once.
+        if (offer === "once" && (byKey || r.risk === "high") && !(await confirmDialog({ title: r.risk === "high" ? "Allow a high-risk action once?" : "Allow this once?", body: `${who}'s agent will be allowed to do this one time: ${card.title}`, confirmLabel: "Allow once", danger: false, signal: review.signal }))) return;
         if (review.signal.aborted || account !== api.getAccount()) return;
         const done = offer === "deny" ? `Not allowed for ${who}` : offer === "task" ? `Allowed for this task for ${who}` : `Allowed once for ${who}`;
         // `allow_task` is refused by the Portal unless the Mac's card offered it, and the Mac checks again against its own card.
@@ -266,6 +286,13 @@ function Detail({ r, now, onDecided, getCheck, setCheck, box }: {
       inFlight.current = false;
     }
   };
+
+  const decline = useDecline();
+  const open = pending && !needsAdmin && !busy && !check;
+  usePageKeys(box, {
+    a: open && ready && card.offers.includes("once") ? () => void decide("once", true) : undefined,
+    d: open && card.offers.includes("deny") ? decline.start : undefined,
+  });
 
   const checkCurrent = async () => {
     const held = getCheck();
@@ -352,7 +379,7 @@ function Detail({ r, now, onDecided, getCheck, setCheck, box }: {
             {recordedReviewer && recordedReviewer !== "Someone" ? ` Reviewer: ${recordedReviewer}.` : ""}
           </p>}
           {check?.state === "check" && <Button disabled={busy} onClick={() => void checkCurrent()}>Check request status</Button>}
-          <Field label="Reason" disabled={busy || !!check} value={note} onInput={(v) => { setNote(v); if (err) setErr(null); }} placeholder="Required when denying" error={err ?? undefined} hint={`${who} sees your decision and this reason.`} />
+          <div ref={decline.reason}><Field label="Reason" disabled={busy || !!check} onEnter={decline.declining ? () => void decide("deny") : undefined} value={note} onInput={(v) => { setNote(v); if (err) setErr(null); }} placeholder="Required when denying" error={err ?? undefined} hint={decline.declining ? "Press Enter to send it with this reason, or Esc to go back." : `${who} sees your decision and this reason.`} /></div>
           <div style={{ display: "flex", gap: "var(--sp-2)", justifyContent: "flex-end", alignItems: "center", marginTop: "auto" }}>
             <span class="muted" style={{ fontSize: "var(--fs-sm)", marginRight: "auto" }}>{check?.state !== "recorded" && "Decided by you · written to the activity log"}</span>
             {card.offers.map((o) => (
