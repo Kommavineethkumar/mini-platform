@@ -51,6 +51,7 @@ export function DishPage({ id, name, servings, stamp, desk, onBack }: { id: stri
           { label: "Add to shopping", icon: "plus", sub: other ? `For ${dish.servings}` : undefined, onSelect: () => void desk.shopFor(dish, valid) },
           { label: "Edit dish", icon: "edit", onSelect: () => desk.editDish(id) },
           { label: "Copy as text", icon: "copy", onSelect: () => void copy(asText(), `Copied ${dish.name}.`) },
+          { label: "Export", icon: "download", onSelect: () => desk.takeOut({ id, name: dish.name }) },
           { label: "Delete dish", icon: "trash", danger: true, onSelect: () => void desk.deleteDish(dish) },
         ]} />
       </Top>

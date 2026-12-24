@@ -29,6 +29,10 @@ export interface Desk {
   shopFor: (dish: { id: string; name: string }, servings?: number) => Promise<void>;
   deleteDish: (dish: { id: string; name: string }) => Promise<void>;
   editDish: (id: string) => void;
+  /** Opens the window that reads recipes from a file. */
+  bringIn: () => void;
+  /** Opens the window that saves recipes as a file: all, or this one. */
+  takeOut: (dish?: { id: string; name: string }) => void;
   cook: (id: string, servings?: number) => void;
 }
 

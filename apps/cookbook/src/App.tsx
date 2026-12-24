@@ -11,6 +11,8 @@ import type { DishRow } from "./dish";
 import { DishesPage } from "./DishesPage";
 import { DishForm } from "./DishForm";
 import { DishPage } from "./DishPage";
+import { ExportDialog } from "./ExportDialog";
+import { ImportDialog } from "./ImportDialog";
 import { focusSoon } from "./parts";
 import { PlanDialog } from "./PlanDialog";
 import { SAMPLES } from "./samples";
@@ -60,6 +62,8 @@ export function App() {
   /** Goes up whenever something may have changed: an open dish reads itself again. */
   const [stamp, setStamp] = useState(0);
   const [planning, setPlanning] = useState<{ id: string; name: string; serves: number } | null>(null);
+  /** Recipes coming in or going out as a file; `dish`: only this one. */
+  const [files, setFiles] = useState<{ way: "import" } | { way: "export"; dish?: { id: string; name: string } } | null>(null);
   const [toasts, setToasts] = useState<StackToast[]>([]);
   const root = useRef<HTMLDivElement>(null), asked = useRef(0), workspace = useRef(mini.context?.workspace);
   useKeepFocus(root);
@@ -129,6 +133,8 @@ export function App() {
     editDish: (id) => go({ at: "form", id }),
     cook: (id, servings) => go({ at: "cook", id, servings }),
     planDish: setPlanning,
+    bringIn: () => setFiles({ way: "import" }),
+    takeOut: (dish) => setFiles({ way: "export", dish }),
     shopFor: async ({ id }, servings) => {
       const add = async (again: boolean): Promise<void> => {
         try {
@@ -178,6 +184,8 @@ export function App() {
           : <ShoppingPage list={data.list} desk={desk} onList={(list) => setData({ ...data, list })} hasPlan={data.week.days.some((d) => d.meals.some((m) => m.dish))} onPlan={() => setTab("week")} />}
       </div>
       {planning && <PlanDialog dish={planning} dishes={data?.dishes ?? []} desk={desk} onClose={() => setPlanning(null)} />}
+      {files?.way === "import" && <ImportDialog dishes={data?.dishes ?? []} desk={desk} onClose={() => setFiles(null)} />}
+      {files?.way === "export" && <ExportDialog dishes={data?.dishes ?? []} dish={files.dish} desk={desk} onClose={() => setFiles(null)} />}
       <ToastStack label="Messages" center pauseOnHover pauseWhenHidden items={toasts} onDismiss={(id) => setToasts((l) => l.filter((t) => t.id !== id))} />
     </main>
   );
