@@ -49,7 +49,7 @@ At most 300 dates are read from one answer.
 
 * **Think of a shared screen.** People show their calendar to others. Give a name and a day, never an amount, a code, an address, a phone number or a note.
 * **Only days that matter still.** A paid bill or a finished chore is not a date any more. What is late belongs on today, with words that say so.
-* **Keep the check.** `mayReadDates` lets in Schedule and the person, and nobody else: no other app, and no assistant. What an assistant may read of your app is what your other actions give it.
+* **Keep the check.** `mayReadDates` lets in Schedule and the person, and nobody else: no other app, and no assistant. What an assistant may read of your app is what your other actions give it. For "What's coming up?" Mini's Agent asks such an action of each app it knows, and names yours as shown only in Schedule.
 
 ## What Schedule does
 
