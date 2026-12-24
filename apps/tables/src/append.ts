@@ -16,6 +16,8 @@ export const MOST_REMADE = 1024 * 1024;
 export const MAX_ROWS = 500, MAX_COLUMNS = 20, MAX_CELL = 2000;
 /** What a program keeps beside a file it has open (Excel, LibreOffice). Older than a day, it was left behind by one that crashed. */
 const BESIDE = [(n: string) => `~$${n}`, (n: string) => `.~lock.${n}#`], LEFT_BEHIND_MS = 86_400_000;
+/** Whether another program has the file open, by what it keeps beside it. */
+export const openElsewhere = async (disk: Disk, path: string, now = Date.now()): Promise<boolean> => (await Promise.all(BESIDE.map((f) => disk.stat(joinPath(folderOf(path), f(basename(path))))))).some((b) => b.exists && now - b.mtime < LEFT_BEHIND_MS);
 
 export type Why = Refusal | "unsaved" | "open" | "format" | "unnamed" | "columns" | "noFolder";
 /** `wait`: nothing for the person to repair, the same call works later. Otherwise they have to choose or change something. */
@@ -111,8 +113,7 @@ export async function appendRows(disk: Disk, path: string, ask: Rows, o: { known
     if (st.kind === "symlink") return no("link");
     if (st.readonly) return no("locked");
     if (o.unsaved) return no("unsaved");
-    const beside = await Promise.all(BESIDE.map((f) => disk.stat(joinPath(folderOf(path), f(basename(path))))));
-    if (beside.some((b) => b.exists && (o.now ?? Date.now()) - b.mtime < LEFT_BEHIND_MS)) return no("open");
+    if (await openElsewhere(disk, path, o.now)) return no("open");
     if (!ask.rows.length) return { answer: { added: 0, had: 0 } };
 
     const { size } = st, first = (await disk.read(path, 0, END)).bytes, last = size <= END ? first : (await disk.read(path, size - END, END)).bytes;
@@ -166,9 +167,9 @@ async function remade(disk: Disk, path: string, ask: Rows, places: readonly numb
   return { answer: { added: ask.rows.length, had: 0 }, known: { as: Object.fromEntries(ask.columns.map((c, i) => [c, names[cols[i]]])), names } };
 }
 
-/** An empty table with these columns, in the workspace folder. A name that is taken is never written over: the next free one is used. */
-export async function createTable(disk: Disk, name: string, columns: readonly string[]): Promise<{ path: string } | { path: ""; why: Why; words: string }> {
-  const quoted = columns.map((c) => (/[",;\t]/.test(c) ? `"${c.replaceAll('"', '""')}"` : c)).join(","), called = fileNameOf(name), file = `${isBlocked(`${called}.csv`) ? "Table" : called}.csv`;
+/** A table with these columns, empty unless it is given rows, in the workspace folder. A name that is taken is never written over: the next free one is used. */
+export async function createTable(disk: Disk, name: string, columns: readonly string[], rows: readonly (readonly string[])[] = []): Promise<{ path: string } | { path: ""; why: Why; words: string }> {
+  const quoted = [columns, ...rows].map((r) => r.map((c) => (/[",;\t\r\n]/.test(c) ? `"${c.replaceAll('"', '""')}"` : c)).join(",")).join("\r\n"), called = fileNameOf(name), file = `${isBlocked(`${called}.csv`) ? "Table" : called}.csv`;
   // The mark in front lets Excel read letters with accents, which a page may bring any day.
   const bytes = enc.encode(`\ufeff${quoted}\r\n`);
   for (let n = 1; n <= 50; n++) {
