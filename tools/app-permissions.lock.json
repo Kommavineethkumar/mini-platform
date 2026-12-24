@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.56.0",
+    "version": "1.58.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -172,7 +172,7 @@
     }
   },
   "dev.mini.cookbook": {
-    "version": "0.15.0",
+    "version": "0.16.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -322,7 +322,7 @@
     }
   },
   "dev.mini.moldable": {
-    "version": "0.21.0",
+    "version": "0.22.0",
     "permissions": {
       "host.fs": {
         "mode": "r",
@@ -338,7 +338,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.47.0",
+    "version": "1.48.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -398,7 +398,7 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.26.0",
+    "version": "1.27.0",
     "permissions": {
       "activity.read": {},
       "condense": {},
@@ -447,7 +447,7 @@
     }
   },
   "dev.mini.portal": {
-    "version": "0.20.0",
+    "version": "0.21.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -533,7 +533,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.52.0",
+    "version": "0.54.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -587,7 +587,7 @@
     }
   },
   "dev.mini.teamboard": {
-    "version": "1.32.0",
+    "version": "1.33.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -602,7 +602,7 @@
     }
   },
   "dev.mini.terminal": {
-    "version": "1.28.0",
+    "version": "1.29.0",
     "permissions": {
       "host.fs": {
         "mode": "r",
@@ -650,7 +650,7 @@
     "permissions": {}
   },
   "dev.mini.trips": {
-    "version": "0.13.1",
+    "version": "0.14.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -667,14 +667,14 @@
     }
   },
   "dev.mini.vault": {
-    "version": "1.11.0",
+    "version": "1.12.0",
     "permissions": {
       "storage.kv": {},
       "vault": {}
     }
   },
   "dev.mini.voice": {
-    "version": "2.17.0",
+    "version": "2.18.0",
     "permissions": {
       "actions.invoke": {},
       "device.microphone": {},
