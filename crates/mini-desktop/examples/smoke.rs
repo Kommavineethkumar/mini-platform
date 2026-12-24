@@ -406,7 +406,7 @@ async fn drive(ready: Ready, ready_file: Option<std::path::PathBuf>, hold: u64) 
     }
     tokio::time::sleep(Duration::from_millis(hold)).await;
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     {
         step!("print: the page as a landscape A4 PDF", call(&ready, app, "print", json!({"id": id, "toPdf": {"pageSize": "a4", "margins": 0.5, "landscape": true}})).await.and_then(|v| {
             use base64::Engine as _;

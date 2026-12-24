@@ -398,6 +398,9 @@ Windows
 3. Pop-outs and the IPC nonce as in the macOS list (items 8); `setStorePolicy` may answer `unsupported` on an older WebView2 runtime.
 4. A Chromium pack started from a signed artifact with `publisher` set: the PowerShell Authenticode check passes; a changed binary refuses
    to start with reason `signature`.
+5. Print: with a web page open, the Browser's More menu has *Print…*; it opens the print window with a preview, *Save as PDF* saves a
+   file, and Mini's sidebar still answers while it is open. `cargo run -p mini-desktop --example smoke` passes its print steps and leaves
+   an A4 landscape `smoke-print.pdf` in the profile it names.
 
 ## Background Mini (AK20, D27)
 

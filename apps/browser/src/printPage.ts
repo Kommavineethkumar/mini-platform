@@ -1,6 +1,6 @@
 // Print (everyday basics, CR IDE3): one entry in the More menu and one shortcut, served by the page's engine through
 // `host.webview/print`. A downloadable Chromium renders the page as a PDF and the host writes it to the Downloads folder under
-// a new name; the built-in engine opens the system print dialog over the page (macOS and Linux today), where a person can also save a
+// a new name; the built-in engine opens a print dialog over the page, where a person can also save a
 // PDF. The entry is offered only where the engine's row says `features.page.print: true`, so nothing is offered that would
 // fail without a word.
 import { isUnsupported, type EngineInfo } from "./engines/model";

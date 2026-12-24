@@ -450,6 +450,28 @@ pub struct PdfOptions {
     pub landscape: bool,
 }
 
+impl PdfOptions {
+    /// The parameters of the DevTools protocol's `Page.printToPDF` (WebView2). What is left out is the engine's default.
+    #[cfg(any(windows, test))]
+    pub fn devtools_params(&self) -> Value {
+        let mut p = serde_json::json!({ "printBackground": true, "transferMode": "ReturnAsBase64", "landscape": self.landscape });
+        match self.page_size {
+            // The protocol takes the paper upright and turns it itself.
+            Some((w, h)) => {
+                p["paperWidth"] = w.into();
+                p["paperHeight"] = h.into();
+            }
+            None => p["preferCSSPageSize"] = true.into(),
+        }
+        if let Some(m) = self.margins {
+            for (key, inches) in ["marginTop", "marginRight", "marginBottom", "marginLeft"].into_iter().zip(m) {
+                p[key] = inches.into();
+            }
+        }
+        p
+    }
+}
+
 const PAPER: [(&str, f64, f64); 5] =
     [("letter", 8.5, 11.0), ("legal", 8.5, 14.0), ("tabloid", 11.0, 17.0), ("a4", 8.27, 11.69), ("a3", 11.69, 16.54)];
 const PAGE_MIN_IN: f64 = 1.0;
@@ -936,6 +958,14 @@ mod tests {
         let custom = pdf(json!({"id": "wv_2", "toPdf": {"pageSize": {"width": 4, "height": 6}, "margins": {"top": 1}}})).unwrap();
         assert_eq!(custom.page_size, Some((4.0, 6.0)));
         assert_eq!(custom.margins, Some([1.0, 0.0, 0.0, 0.0]));
+        assert_eq!(plain.devtools_params(), json!({"printBackground": true, "transferMode": "ReturnAsBase64", "landscape": false, "preferCSSPageSize": true}));
+        assert_eq!(
+            PdfOptions { landscape: true, ..custom }.devtools_params(),
+            json!({
+                "printBackground": true, "transferMode": "ReturnAsBase64", "landscape": true, "paperWidth": 4.0, "paperHeight": 6.0,
+                "marginTop": 1.0, "marginRight": 0.0, "marginBottom": 0.0, "marginLeft": 0.0,
+            })
+        );
         for bad in [
             json!({"id": "wv_2", "toPdf": "yes"}),
             json!({"id": "wv_2", "toPdf": {"pageSize": "B5"}}),
