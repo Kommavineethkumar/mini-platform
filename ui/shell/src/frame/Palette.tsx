@@ -57,6 +57,8 @@ import { askPanePreview, endPanePreview, panePreviewAsk, panePreviewShown, undoP
 import { BAR_DETAIL_MIN_W, applyPaneFill, askPaneFill, endPaneFill, filledFromPane, paneFillAsk, paneFillLine, paneFillShown } from "./palette/paneFill";
 import { refreshWeek, theWeekStep } from "../state/firstWeek";
 import { FIRST_WEEK_DO, FIRST_WEEK_SKIP, SUGGESTED_GROUP_KEY } from "./firstWeekCommands";
+import { goalPaletteItems, readForGoals, withGoals } from "./goalCommands";
+import { bundledApps } from "../state/bundledApps";
 import { PINNED_GROUP_KEY, PIN_KEY, isPinKey, isPinnable, isRowMenuKey, palettePins, pinMenuLabel, pinnedLead, reloadPalettePins, togglePalettePin, usedLine } from "./palette/pins";
 import { whyHere } from "./palette/barWhy";
 import { WORDS_GROUP_KEY, isWordsRow, seededValues, wordsItems, wordsLine, wordsSeed } from "./palette/barWords";
@@ -122,7 +124,7 @@ import { isDesktop } from "../state/popWindows";
 import { changeLauncherSettings, forgetLauncherRow, launcherSettings, loadLauncherSettings, wireLauncherSettings } from "../state/launcherSettings";
 import { ActionsMenu, type RowAction } from "./picker/Actions";
 import { LayersContext, keyIs, type Layers } from "./picker/keys";
-import { kindWord } from "./picker/kind";
+import { kindWord, needsNoHeading } from "./picker/kind";
 import { launcher } from "./picker/launch";
 import { overList, useShownList } from "./picker/shown";
 import { hitMenu } from "./palette/hitMenu";
@@ -135,7 +137,7 @@ import { appSearches, splitThings, useAppThings } from "./picker/appThings";
 import { thingMenu } from "./picker/thingMenu";
 import { ThingDetail, thingMark } from "./picker/ThingParts";
 import { typedOf, typedRows } from "./picker/typedRows";
-import { ALIAS_GROUP_KEY, ASKED_GROUP_KEY, aliasMatch, appCommandRows, launchOf, leadRow, ownCommandRows, screenActions, shownRows, withScreenUse } from "./picker/rows";
+import { ALIAS_GROUP_KEY, ASKED_GROUP_KEY, aliasMatch, appCommandRows, doubled, launchOf, leadRow, ownCommandRows, screenActions, shownRows, withScreenUse } from "./picker/rows";
 import { LongText } from "./palette/LongText";
 import { Peek, scrollPeek, usePeekMemory } from "./palette/Peek";
 import { GlanceDetail } from "./palette/GlanceDetail";
@@ -855,8 +857,13 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // Settings that change right here, each with its present value (palette/settingRows.ts).
   const settingRows = useSettingRows({ query: q, standalone, locked, seq: session.seq });
   const every = useMemo(() => [...uncovered(built, settingRows.items, [...custom.pins, ...Object.keys(custom.aliases), ...palettePins.value, paletteRow.value]), ...settingRows.items], [built, settingRows.items, custom, palettePins.value, paletteRow.value]);
-  const all = useMemo(() => shownRows(every, custom), [every, custom]);
-  const usage = useMemo(() => withScreenUse(usageCounts(usageInfo.value), all), [usageInfo.value, all]);
+  const [all, twice] = useMemo(() => {
+    const rows = shownRows(every, custom);
+    // In the Actions tab every action is listed as itself.
+    const same = scope !== "all" ? new Map<string, string>() : doubled(rows, [...custom.pins, ...Object.keys(custom.aliases), ...palettePins.value, ...(paletteRow.value ? [paletteRow.value] : [])]);
+    return [same.size ? rows.filter((r) => !same.has(r.id)) : rows, same] as const;
+  }, [every, custom, scope, palettePins.value, paletteRow.value]);
+  const usage = useMemo(() => withScreenUse(usageCounts(usageInfo.value), all, twice), [usageInfo.value, all, twice]);
   const leftOut = phone ? leftOutLine(phoneLeftOut()) : "";
   const tilingItems = useMemo(() => (isDesktop() || standalone ? buildTilingItems() : []), [standalone]);
   const systemItems = useMemo(() => (isDesktop() || standalone ? uncovered(buildSystemItems(!locked), settingRows.items) : []), [standalone, locked, settingRows.items]);
@@ -879,6 +886,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const here = useAnswerHere({ locked, offer: !calc && !pasted, standalone, agentId: agent?.id, q, selection: seedSel });
   // Pick up again: what was opened from here in this workspace. Nothing of it while Mini is locked.
   const opened = useMemo(() => (locked ? [] : openedIn(openedList.value, ws)), [locked, openedList.value, ws]);
+  // The apps that come with Mini, read once when the words mean a goal, so one whose app is not installed yet can be offered and add it.
+  const bundled = bundledApps.value;
+  useEffect(() => { if (!locked && !standalone) readForGoals(q); }, [q, locked, standalone]);
   const ranked = useMemo(() => {
     const query = q.trim();
     const shownCross = !locked && scope === "all" && query.length >= CROSS_MIN_CHARS
@@ -1037,7 +1047,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // Nothing in Mini matches (lab on): say so, ask the agent first, and offer the web.
     // Plain words for the pane's verbs (lab on, over a pane): "search ring" fills Search notes with "ring" (barWords.ts).
     const words = barApp && scope === "all" && !locked && query ? wordsItems(query, actions, barApp) : [];
-    const noMatch = barOn && scope === "all" && !locked && !!query && !pinned.length && !skills.length && !words.length && !quick.length && !glance.items.length && !tools.found.rows.length && !offers.length && nothingMatches(r);
+    // Start by goal (goalCommands.ts): "plan week" is a thing to get done, not the name of a row.
+    const goals = scope === "all" && !locked && !standalone ? goalPaletteItems(query) : [];
+    const noMatch = barOn && scope === "all" && !locked && !!query && !pinned.length && !skills.length && !words.length && !goals.length && !quick.length && !glance.items.length && !tools.found.rows.length && !offers.length && nothingMatches(r);
     if (noMatch) r.push(webItem(query));
     // With nothing typed over an app's pane, what its actions answered lately from the bar (this session only).
     const now = Date.now();
@@ -1045,8 +1057,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // With nothing typed (lab on), the bar's one undo, while its app still lists the action that takes the change back.
     const undoAct = barOn && !query && scope === "all" && !locked ? undoAction(undoNow, actions, ws, now) : null;
     const undo = undoNow && undoAct ? [undoItem(undoNow, undoAct, now)] : [];
-    return { items: r, own, found: shownCross.length, pinned, suggested, sel: query ? [] : withOffers(selRows, tools.offers), noMatch, answers, undo, skills, words, again, instead };
-  }, [all, recipesHere, q, scope, agent, calc, linkHits, cross, ws, usage, actions, snippets, locked, clipEntries, tilingItems, osApps, systemItems, ownLead, reelFocus, source, stops, pinIds, seedSel, barOn, recallOn, recallRev, barApp, answerList, undoNow, scopedOn, paneSkills, skillPane, only, opened, offers, installedApps, quick, glance.items, here.items, tools.found, tools.offers, things.rows, searches, custom, everything]);
+    return { items: r, own, found: shownCross.length, pinned, suggested, sel: query ? [] : withOffers(selRows, tools.offers), noMatch, answers, undo, skills, words, again, instead, goals };
+  }, [all, bundled, recipesHere, q, scope, agent, calc, linkHits, cross, ws, usage, actions, snippets, locked, clipEntries, tilingItems, osApps, systemItems, ownLead, reelFocus, source, stops, pinIds, seedSel, barOn, recallOn, recallRev, barApp, answerList, undoNow, scopedOn, paneSkills, skillPane, only, opened, offers, installedApps, quick, glance.items, here.items, tools.found, tools.offers, things.rows, searches, custom, everything]);
 
   // What the rows were found by, when a slip was forgiven: the title rules below go by it too.
   const instead = "instead" in ranked ? ranked.instead ?? null : null;
@@ -1082,6 +1094,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // An open tab, file, note or chat named by what was typed is one of the first rows, not under every command that matches a little.
     if (!reelFocus) gs = liftNamed(gs, q, named);
     if ("again" in ranked && ranked.again?.length) gs = placePickUp(gs, ranked.again);
+    if ("goals" in ranked && ranked.goals?.length) gs = withGoals(gs, ranked.goals, q);
     // The selection's rows, then the pinned ones, lead after the calculation and quicklinks.
     const lead: PaletteGroup[] = offers.length ? [{ kind: "view", key: PLACES_GROUP_KEY, title: "Look in one place", items: offerRows(offers) }] : [];
     // Plain words for the pane's verbs lead: what was typed names one of the pane's own verbs and what it acts on. When it is
@@ -2543,7 +2556,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
                   ? <div class="pal-sec pal-sec-app" aria-hidden="true"><AppIcon src={api.iconUrl(g.appId)} size={13} fallback="layers" /><span>{g.title}</span><span class="pal-sec-count">{g.count}</span></div>
                   : g.key === RECALL_SCOPE_GROUP_KEY
                   ? <div class="pal-sec pal-sec-app" aria-hidden="true"><Icon name="history" size={13} /><span>{g.title}</span><span class="pal-sec-count">{g.items.length}</span></div>
-                  : <div class="pal-sec" aria-hidden="true">{g.title}</div>}
+                  : <div class="pal-sec" aria-hidden="true" hidden={needsNoHeading(g, !!q.trim())}>{g.title}</div>}
                 {g.items.map((it) => {
                   const flatIdx = runningIdx++;
                   const selected = it.id === cur?.id;

@@ -244,7 +244,7 @@ export type LabId =
   | "termsexplained"
   | "pagebeside"
   | "copytable"
-  | "pdfreferences"
+  | "pdfreferences" | "readaloud" | "formblanks" | "chaptertime"
   | "liveahead"
   | "findtime"
   | "holdfocus"
@@ -1190,10 +1190,31 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: READER_APP, key: "labsReferences" },
   },
   {
+    id: "readaloud",
+    name: "Read a PDF aloud",
+    sentence: "Listen to a PDF from the page you are on, with the sentence being read marked, using only a voice on this computer.",
+    where: "Reader, open a PDF, More › Read aloud",
+    switch: { kind: "app", app: READER_APP, key: "labsReadAloud" },
+  },
+  {
+    id: "formblanks",
+    name: "Blanks in a form",
+    sentence: "List the fields of a PDF form that are still empty, the required ones first, and go to each with one press.",
+    where: "Reader, open a PDF form, More › Blanks in this form",
+    switch: { kind: "app", app: READER_APP, key: "labsFormBlanks" },
+  },
+  {
+    id: "chaptertime",
+    name: "Time left in this chapter",
+    sentence: "See how long the chapter you are reading still takes, and how long each chapter takes in Contents.",
+    where: "Reader, the reading progress at the bottom right, and Contents",
+    switch: { kind: "app", app: READER_APP, key: "labsChapterTime" },
+  },
+  {
     id: "pdfreviewmarks",
     name: "Review notes on the page",
-    sentence: "With a review open, the passages people wrote about are underlined on the page, with a numbered marker in the margin. Press one to open the comment, or press a comment to see its place.",
-    where: "Reader, with a review open: a marker in the margin, or a comment in the panel",
+    sentence: "With a review open, the passages people wrote about are underlined on the page, with a numbered marker in the margin. Press one to open the comment, or press a comment to see its place. You can also ask teammates to look at a review, and see who says it looks good or needs changes.",
+    where: "Reader, with a review open: a marker in the margin, or a comment in the panel, and \"Ask teammates to look…\" at its top; what waits for you is on Reader's start screen in a project",
     switch: { kind: "app", app: READER_APP, key: "labsReviewMarks" },
   },
   {
@@ -1542,7 +1563,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "wrapup",
     name: "Wrap up the day",
-    sentence: "From 4 PM until midnight, a card lists what got done today, to read or copy. Your tasks that were for today and are still open go to the next working day in one press, or next week, or stay, or are marked done, with Undo; on a team's board your team sees the new due dates. It shows what is first on Schedule tomorrow and takes one line for the next day, and in the morning one line says what came along. A task whose time today has passed can be planned again, and a check-in started.",
+    sentence: "From 4 PM until midnight, a card lists what got done today, to read or copy. Tasks for today that are still open go to the next working day in one press, or next week, or stay, or are marked done, with Undo; on a team's board your team sees the new due dates. It shows what is first on Schedule tomorrow and takes one line for the next day, and in the morning one line says what came along. A task whose time today has passed can be planned again, and a check-in started.",
     where: "The top of the Dashboard, from 4 PM",
     switch: { kind: "app", app: DASHBOARD_APP, key: "labsWrapup" },
   },
