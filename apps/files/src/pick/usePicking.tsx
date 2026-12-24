@@ -31,6 +31,8 @@ export interface PickHost extends JobHost {
   compare?: (a: string, b: string) => void;
   /** Share the picked files with the team, while Labs' Shared files is on in a team workspace. `done` runs once all of them went. */
   share?: { label: string; open: (paths: string[], done: () => void) => void };
+  /** Put the picked items in one zip, while Labs' Open and make zip files is on. */
+  zip?: (items: { path: string; dir: boolean }[]) => void;
 }
 
 export interface Picking {
@@ -113,7 +115,8 @@ export function usePicking(host: PickHost): Picking {
     const state = running ? <JobProgress job={running} onStop={jobs.stop} />
       : active ? <PickBar picks={picks} busy={busy} onMove={() => choose("Move")} onCopy={() => choose("Copy")}
         onRename={() => { if (host.available()) setRenaming({ items: picks.picked.map((row) => ({ path: row.path, name: leafName(row.path), kind: row.kind })), scope }); }}
-        onTrash={() => start("trash", topMost(picks.picked).map(({ path }) => ({ path })))} onCopyNames={copyNames} onClear={clear} onCompare={pair} share={sharing} />
+        onTrash={() => start("trash", topMost(picks.picked).map(({ path }) => ({ path })))} onCopyNames={copyNames} onClear={clear} onCompare={pair} share={sharing}
+        onZip={host.zip && (() => { if (host.available()) host.zip?.(topMost(picks.picked).map((row) => ({ path: row.path, dir: row.kind === "dir" }))); })} />
       : summary;
     // Said once per change: how many are picked, that a job began, and how it ended. Its steps are the progress bar's to say.
     const said = running ? "" : active ? `${countItems(picks.picked.length)} picked. ${picks.note}` : result ? resultWords(result) + (result.failed.length ? ` ${failedWords(result)}.` : "") : "";
