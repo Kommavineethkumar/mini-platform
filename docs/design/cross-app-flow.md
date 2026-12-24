@@ -151,6 +151,22 @@ boards it was put on (`boards`, `work.feedback.canvas` 1.7), so its "Where this 
 board" where the board lacks newer cards ("Where this session is" in [trail.md](trail.md)); Update on such a row opens the board with
 its own "Bring them in" offer ready ("Update from the session" in [trail.md](trail.md)). See [trail.md](trail.md).
 
+## Capital reads the day
+
+Capital's plan and close-out forms read what Schedule, Board and Focus already know (`apps/capital/src/day/`). It is one way:
+nothing of an hour, the backlog or a note goes out, and nothing in the other apps changes. Each read goes through that app's
+own read action, only when the action is here (`actions.invoke` `list`, asked first), when a form opens, its day changes or the
+person comes back to the pane, never on a timer. An app that is not here, refuses or takes more than 4 seconds is simply
+absent; an answer that comes after the workspace changed is dropped. What is read is kept in memory only, until the person puts
+it in a field and saves the hour.
+
+| Read (file) | When | What Capital sends (exact) | What it uses of the answer | Private state left out | Tests |
+|---|---|---|---|---|---|
+| `day/sources.ts` `askEvents`: `schedule.events.list.v1` | Plan an hour, for the chosen day; Close out, for the hour's day | `{ from, to, limit: 100 }`, `from` and `to` the same day | title, start and end: the next open hour, "Design review is 10:00 to 10:45.", "Meeting: Design review." | Only me events come as a time with no words from Schedule: "Something on your schedule is 10:00 to 10:45.", and never in a close-out suggestion; events of 20 hours or more are ignored | `apps/capital/test/day.test.ts`, `day.ui.test.tsx` |
+| `day/sources.ts` `askTasks`: `teamboard.tasks.list.v1` | the same two forms | `{ limit: 500 }`, and `assignee: "me"` in a team workspace (a personal board has nobody to assign to) | title, due date, column, when it last changed, and whether a bot holds it (then left out): open tasks offered under the intention, "In Done, changed in this hour: …" | notes, labels, fields and people are not read; picking a task only fills the intention, Board is not told | as above |
+| `day/sources.ts` `askFocus`: `focus.digest.list.v1` | Close out, for an hour of the last 90 days | `{ sinceDays, limit: 100 }` | title, minutes, when it was completed, and the hour it was started for: "Focus: Launch plan, 45 min." | category, note and task links are not read | as above |
+| `apps/focus/src/App.tsx` `closeOutHour` | "Close out hour in Capital" when a block started from an hour ends | view params `{ closeHourId }` | Capital opens Close out for that hour, with the suggestion offered and filled in only by "Use this" | the block's title and minutes are not in the params; Capital reads them itself | `apps/focus/test/ui.test.tsx`, `apps/capital/test/day.ui.test.tsx` |
+
 ## What the script drives, and what stood in
 
 Real: the Mini shell in Chrome, the Browser, the intent chooser, the Agent, Requests, the host's permission check, the file on disk, the Editor. Stood in: the model. A local OpenAI-compatible server (the same one `change-set.e2e.mjs` uses) answers with a `editor.write.v1` call and then a text; nothing else is faked.

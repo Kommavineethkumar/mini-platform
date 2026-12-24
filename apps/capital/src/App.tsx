@@ -66,6 +66,8 @@ export function App() {
     try {
       if (workspace.current !== mini.context?.workspace) throw new Error(WORKSPACE_CHANGED);
       await call(action, { ...input, expectedWorkspace: workspace.current });
+      // The hour a hand-off asked to close is closed: coming back to Today must not open it again.
+      if (action === "hour.close") setCloseHourId(null);
       await refresh();
       setSaid(DONE_WORDS[action] ?? "");
       return true;
