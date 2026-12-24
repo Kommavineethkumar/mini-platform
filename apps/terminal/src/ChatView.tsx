@@ -64,6 +64,8 @@ export function ChatView(p: { source: ChatSource; agent: AgentInfo | null; ended
   useLayoutEffect(() => { const el = list.current; if (el && stick.current) el.scrollTop = el.scrollHeight; }, [items]);
   useEffect(() => { box.current?.focus(); }, []);
 
+  // An answer, Latest, Send and Stop go away (or turn off) once pressed: from the keyboard, the message field is next.
+  const thenWrite = (e: MouseEvent) => { if (e.detail === 0) box.current?.focus(); };
   const send = () => {
     const parts = composeInput(draft);
     if (!parts.length || p.ended) return;
@@ -86,7 +88,8 @@ export function ChatView(p: { source: ChatSource; agent: AgentInfo | null; ended
 
   return (
     <section class="chatview" style={p.style} aria-label={`Chat with ${name}`} data-chat-view>
-      <div class="chat-list" ref={list} role="log" aria-live="polite"
+      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the conversation scrolls, so a keyboard user must be able to reach it */}
+      <div class="chat-list" ref={list} role="log" aria-live="polite" aria-label="Conversation" tabIndex={0}
         onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; setAway(!stick.current); }}>
         <div class="chat-col">
           {items.length === 0 && (
@@ -126,10 +129,10 @@ export function ChatView(p: { source: ChatSource; agent: AgentInfo | null; ended
             <div class="chat-ask" role="group" aria-label={choices.question ?? "The agent is asking"}>
               {options.length > 0 && choices.question && <p class="chat-q">{choices.question}</p>}
               {options.length > 0
-                ? options.map((c, i) => <Button key={c.key} kind={i === 0 ? "primary" : undefined} size="sm" title={`Press ${c.key} in the terminal`} onClick={() => p.source.type(c.key)}>{c.label}</Button>)
+                ? options.map((c, i) => <Button key={c.key} kind={i === 0 ? "primary" : undefined} size="sm" title={`Press ${c.key} in the terminal`} onClick={(e) => { p.source.type(c.key); thenWrite(e); }}>{c.label}</Button>)
                 : <>
-                    <Button kind="primary" size="sm" onClick={() => p.source.type("\r")}>Allow</Button>
-                    <Button size="sm" onClick={() => p.source.type("\x1b")}>Don’t allow</Button>
+                    <Button kind="primary" size="sm" onClick={(e) => { p.source.type("\r"); thenWrite(e); }}>Allow</Button>
+                    <Button size="sm" onClick={(e) => { p.source.type("\x1b"); thenWrite(e); }}>Don’t allow</Button>
                   </>}
               <Button size="sm" onClick={p.onTerminal}>See it in the terminal</Button>
             </div>
@@ -137,7 +140,7 @@ export function ChatView(p: { source: ChatSource; agent: AgentInfo | null; ended
         </div>
       </div>
       <form class="chat-composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
-        {away && <span class="chat-latest"><Button size="sm" icon="down" onClick={toLatest}>Latest</Button></span>}
+        {away && <span class="chat-latest"><Button size="sm" icon="down" onClick={(e) => { toLatest(); thenWrite(e); }}>Latest</Button></span>}
         <div class="chat-field">
           <textarea ref={box} rows={1} value={draft} disabled={p.ended} aria-label={`Message ${name}`}
             placeholder={p.ended ? "This session has ended" : p.agent ? `Reply to ${name}…` : "Type a command or a message…"}
@@ -149,8 +152,8 @@ export function ChatView(p: { source: ChatSource; agent: AgentInfo | null; ended
               else if (e.key === "ArrowUp" && !draft && lastMine()) { e.preventDefault(); setDraft(lastMine()); }
             }} />
           {working && !draft.trim()
-            ? <span class="chat-go" data-stop><IconButton icon="stop" size={10} label="Stop" onClick={() => p.source.type("\x1b")} /></span>
-            : <span class="chat-go"><IconButton icon="up" label="Send" disabled={p.ended || !draft.trim()} onClick={send} /></span>}
+            ? <span class="chat-go" data-stop><IconButton icon="stop" size={10} label="Stop" onClick={(e) => { p.source.type("\x1b"); thenWrite(e); }} /></span>
+            : <span class="chat-go"><IconButton icon="up" label="Send" disabled={p.ended || !draft.trim()} onClick={(e) => { send(); thenWrite(e); }} /></span>}
         </div>
         {!p.ended && <p class="chat-hint"><kbd>Enter</kbd> to send · <kbd>Shift</kbd> <kbd>Enter</kbd> for a new line</p>}
       </form>

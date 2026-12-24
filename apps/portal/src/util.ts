@@ -1,5 +1,6 @@
 // Small pure helpers (unit-tested).
 
+import { isTeamWorkspace } from "@mini/types/workspace";
 /** Strip the account prefix a host adds to ids ("acct_1/ws_2" -> "ws_2"). */
 export function bare(id: string | undefined | null): string {
   if (!id) return "";
@@ -36,9 +37,7 @@ export function workspaceDisplayNames(workspaces: readonly WorkspaceLabelInput[]
 }
 
 export function isLocalContext(ctx: { account?: string; workspace?: string } | undefined | null): boolean {
-  if (!ctx) return true;
-  if (!ctx.account) return true;
-  return !!ctx.workspace && ctx.workspace.startsWith("local:");
+  return !isTeamWorkspace(ctx);
 }
 
 const EMAIL = /^[^\s@,;<>()]+@[^\s@,;<>()]+\.[^\s@,;<>()]{2,}$/;

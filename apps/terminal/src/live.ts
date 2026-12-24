@@ -12,7 +12,7 @@ import { dragLabel, readDropped, type Dropped } from "./drop";
 import { CopilotOverlay, type CellGeometry } from "./copilotOverlay";
 import { SecretCovers } from "./coverSecrets";
 import { isSecretPrompt } from "./history";
-import { shortcutFor, type Shortcut } from "./keys";
+import { shortcutFor, shortcutLabel, type Shortcut } from "./keys";
 import { SessionLog } from "./sessionLog";
 import { StickyCommand } from "./stickyCommand";
 import { LineTracker } from "./linetrack";
@@ -382,6 +382,8 @@ export class LiveSession {
     this.term.unicode.activeVersion = "11";
     this.term.loadAddon(new WebLinksAddon((e, uri) => { if (o.os === "mac" ? e.metaKey : e.ctrlKey) o.hooks.onLink(uri); }));
     this.term.open(this.el);
+    // Tab goes to the shell, so the way out is said where a screen reader reads the terminal's own field.
+    this.term.textarea?.setAttribute("aria-description", `Tab goes to the shell. ${shortcutLabel("leave", o.os)} leaves the terminal.`);
     // The strip the scroll bar already has: with a width set, xterm draws the find matches and failed commands on it.
     if (canDraw()) this.term.options.overviewRuler = { width: 14 };
     this.copilotUi = new CopilotOverlay(this.el);

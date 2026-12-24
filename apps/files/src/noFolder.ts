@@ -4,6 +4,8 @@
 // into the empty state Files shows instead of the raw message: why there is nothing to show, in one plain sentence,
 // and whether the person can choose a folder from here. Pure, so the three cases are tested without a host.
 
+import { isPersonalWorkspaceId } from "@mini/types/workspace";
+
 /** Files remembers, per workspace (storage.kv is namespaced per app and workspace), that it once listed the folder. */
 export const FOLDER_SEEN_KEY = "files.folderSeen";
 
@@ -44,7 +46,7 @@ export function noFolderReason(error: unknown): NoFolderReason | null {
 
 /** A team workspace has the folder the person gave it on this computer (D104), or none. */
 export const isTeamWorkspace = (workspace: string | undefined, reason: NoFolderReason) =>
-  !!reason.unboundWorkspace || (!!workspace && !workspace.startsWith("local:"));
+  !!reason.unboundWorkspace || (!!workspace && !isPersonalWorkspaceId(workspace));
 
 /** What the empty state says. `hadFolder`: Files listed this workspace's folder before, so it was moved or removed since. */
 export function noFolderView(input: { workspace?: string; reason: NoFolderReason; hadFolder: boolean }): NoFolderView {

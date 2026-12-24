@@ -377,7 +377,7 @@ fn restore_workspace_data(s: &S, doc: &Value, rows: &[&Value], total: usize) -> 
     let mut kv = Vec::with_capacity(rows.len());
     for e in rows.iter().copied() {
         let (Some(ns), Some(key)) = (e["namespace"].as_str(), e["key"].as_str()) else { continue };
-        if let Some((_, id)) = ns.strip_prefix("app:").and_then(|ns| ns.split_once(':')).filter(|(app, id)| !app.is_empty() && id.starts_with("local:")) {
+        if let Some((_, id)) = ns.strip_prefix("app:").and_then(|ns| ns.split_once(':')).filter(|(app, id)| !app.is_empty() && mini_contract::is_personal_workspace_id(id)) {
             let suffix = workspace_suffix(id).ok_or_else(|| bad_backup("an app refers to an invalid local workspace id"))?;
             // Version 1 did not store workspaces. Kept KV for a deleted workspace also has no metadata.
             workspaces.entry(id.to_owned()).or_insert_with(|| LocalWorkspace {
