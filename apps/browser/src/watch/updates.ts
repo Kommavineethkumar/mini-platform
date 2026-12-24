@@ -195,10 +195,10 @@ export async function tellBack(ctx: UpdatesCtx, tabOf: (id: string) => Promise<T
  * One entry of the host's schedule. It names a minute and no day: when that minute was missed for so long that the host skips it, it
  * still comes the next day, not the next year.
  */
-async function wakeAt(ctx: UpdatesCtx, at: number | null): Promise<void> {
-  const held = ((await ctx.cap("schedule", "list", {}))?.schedules as { id?: string; enabled?: boolean; spec?: { expr?: string } }[] | undefined)?.find((s) => s.id === UPDATES_ID);
-  if (at === null) { if (held) await ctx.cap("schedule", "remove", { id: UPDATES_ID }); return; }
+export async function wakeAt(ctx: TellCtx, at: number | null, entry: { id: string; action: string; label: string } = { id: UPDATES_ID, action: UPDATES_ACTION, label: "Tell you about the pages you watch" }): Promise<void> {
+  const held = ((await ctx.cap("schedule", "list", {}))?.schedules as { id?: string; enabled?: boolean; spec?: { expr?: string } }[] | undefined)?.find((s) => s.id === entry.id);
+  if (at === null) { if (held) await ctx.cap("schedule", "remove", { id: entry.id }); return; }
   const d = new Date(Math.ceil(at / MINUTE) * MINUTE), cron = `${d.getUTCMinutes()} ${d.getUTCHours()} * * *`;
   if (held?.enabled !== false && held?.spec?.expr === cron) return;
-  await ctx.cap("schedule", "set", { id: UPDATES_ID, action: UPDATES_ACTION, cron, tzOffsetMinutes: 0, catchUp: true, enabled: true, label: "Tell you about the pages you watch" });
+  await ctx.cap("schedule", "set", { ...entry, cron, tzOffsetMinutes: 0, catchUp: true, enabled: true });
 }

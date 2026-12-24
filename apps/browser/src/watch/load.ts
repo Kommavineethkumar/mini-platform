@@ -6,6 +6,7 @@ import { decodeText, fromBase64 } from "../../../articles/src/core/bytes";
 import { overLimit, restBefore, BACKGROUND_LIMITS } from "../core/backgroundLimits";
 import { looksSignedIn, NEVER_KV_KEY, onNeverList, readNeverList } from "../core/lookAgain";
 import type { PartRef } from "../core/pagePart";
+import { READER_FETCH_SCRIPT } from "../core/reader";
 import { outlineScript, treeOfAnswer, treeOfHtml } from "../core/pagePartTree";
 import { retryAfterMs } from "./core/cadence";
 import { errorProblem, readingProblem, statusProblem, worthOpening } from "./core/health";
@@ -74,7 +75,7 @@ async function fetched(ctx: LoadCtx, url: string, { blocked, never }: Rules): Pr
 }
 
 /** Null when no page can be opened here: Mini runs without a window, or too many pages are open. */
-async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: number; loadBytes: number }, want: { shop?: boolean; part?: PartRef; waiting?: boolean; drawn?: (r: Reading) => boolean; rules: Rules }): Promise<Loaded | null> {
+async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: number; loadBytes: number }, want: { shop?: boolean; part?: PartRef; waiting?: boolean; html?: boolean; drawn?: (r: Reading) => boolean; rules: Rules }): Promise<Loaded | null> {
   const wv = (op: string, args: Record<string, unknown>) => ctx.cap("host.webview", op, { ...args, viewInstance: HIDDEN_VIEW });
   const rest = want.waiting ? 0 : restBefore(closedAt, Date.now());
   if (rest) await wait(rest);
@@ -86,7 +87,7 @@ async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: number; load
     id = String((await wv("create", { url, bounds: { x: 0, y: 0, w: 1280, h: 1600 }, visible: false, private: true, holdDownloads: true }))?.id ?? "");
   } catch { return null; }
   if (!id) return null;
-  let last: ReturnType<typeof readAnswer> = null, bytes = 0, cut: ReturnType<typeof overLimit>, sold: ReturnType<typeof shopPage> = null, only: Reading | null = null, no: ProblemCode | undefined;
+  let last: ReturnType<typeof readAnswer> = null, bytes = 0, cut: ReturnType<typeof overLimit>, sold: ReturnType<typeof shopPage> = null, only: Reading | null = null, no: ProblemCode | undefined, html: string | undefined;
   const { part } = want;
   /** A page's own script can lead anywhere, also to the person's own network. Such a page is closed at once and nothing of it is read. */
   const astray = (at: string): ProblemCode | undefined => (want.rules.blocked(at) ? "blocked" : watchUrl(at) ? undefined : "not_public");
@@ -126,6 +127,11 @@ async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: number; load
     }
     // A price is read as in an open tab, where the page itself says what is struck through and which sizes can be chosen.
     if (want.shop && last && !no) sold = shopPage(await ask(shopScript()), last.url);
+    if (want.html && last && !cut && !no) {
+      const got = (await ask(READER_FETCH_SCRIPT)) as { url?: unknown; html?: unknown } | null;
+      // The page as it is now, unless its script led on to another one meanwhile.
+      if (typeof got?.html === "string" && got.url === last.url) html = got.html;
+    }
   } finally {
     await wv("close", { id }).catch(() => {});
     if (id.startsWith("cr_")) closedAt = Date.now(); // CONTRACT § 3.6: the ids of an off-screen Chromium's pages
@@ -136,7 +142,7 @@ async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: number; load
   const { ready: _r, size: _s, bytes: _b, ...reading } = last;
   if (part && !readingProblem(reading, url)) return only ? { ok: true, reading: { ...only, via: "page" }, bytes } : { ok: false, problem: "part_gone", bytes };
   const { places: _p, url: _u, title: _t, ...seen } = sold ?? { places: null, url: "", title: "" };
-  return { ok: true, reading: { ...reading, ...(sold ? { shop: seen } : {}) }, bytes };
+  return { ok: true, reading: { ...reading, ...(sold ? { shop: seen } : {}) }, bytes, ...(html ? { html } : {}) };
 }
 
 /**
@@ -146,12 +152,12 @@ async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: number; load
  * `blocked`: whether the organisation keeps Mini from an address. It is asked of every address the page leads to, before that is asked
  * for where Mini can. The list of sites whose pages Mini never keeps is asked of the page's own address and of the one it ends up at.
  * `drawn`: whether a page whose text holds still has what the caller came for. One that says "Loading…" is opened, and gets the rest of
- * its time to draw itself.
+ * its time to draw itself. `html`: the page itself is wanted too, not only its lines; a plain request brings it anyway.
  *
  * With `part`, the reading is that part alone. Of a page's text it is taken only when it can be trusted: a page whose script fills in
  * the value holds a dash there, so at the first look (no `via` yet) the part has to say what the person saw, or the page is opened too.
  */
-export async function loadPage(ctx: LoadCtx, url: string, o: { via?: Via; allowed?: { loadMs: number; loadBytes: number }; enough?: (r: Reading) => boolean; part?: PartRef; drawn?: (r: Reading) => boolean; waiting?: boolean; blocked?: (url: string) => boolean } = {}): Promise<Loaded> {
+export async function loadPage(ctx: LoadCtx, url: string, o: { via?: Via; allowed?: { loadMs: number; loadBytes: number }; enough?: (r: Reading) => boolean; part?: PartRef; drawn?: (r: Reading) => boolean; waiting?: boolean; html?: boolean; blocked?: (url: string) => boolean } = {}): Promise<Loaded> {
   const own = readNeverList(await get(ctx, NEVER_KV_KEY).catch(() => undefined));
   if (onNeverList(url, own)) return { ok: false, problem: "never_kept", bytes: 0 };
   const never = (at: string): ProblemCode | undefined => (!onNeverList(at, own) ? undefined : looksSignedIn(at) && !looksSignedIn(url) ? "sign_in" : "never_kept");
@@ -163,7 +169,7 @@ export async function loadPage(ctx: LoadCtx, url: string, o: { via?: Via; allowe
     if (held?.lines.length && o.via !== "page" && (o.via || saysAsPicked(held, o.part))) return { ok: true, reading: held, bytes: plain.bytes };
   } else if (plain.ok && !problem && !thin && o.via !== "page") return plain;
   if (problem && !worthOpening(problem)) return { ok: false, problem, bytes: plain.bytes, ...(!plain.ok && plain.retryAfter ? { retryAfter: plain.retryAfter } : {}) };
-  const page = await opened(ctx, url, o.allowed ?? BACKGROUND_LIMITS, { waiting: o.waiting === true, rules, ...(o.part ? { part: o.part } : { shop: !!o.enough, ...(o.drawn ? { drawn: o.drawn } : {}) }) });
+  const page = await opened(ctx, url, o.allowed ?? BACKGROUND_LIMITS, { waiting: o.waiting === true, rules, ...(o.part ? { part: o.part } : { shop: !!o.enough, ...(o.html ? { html: true } : {}), ...(o.drawn ? { drawn: o.drawn } : {}) }) });
   const bytes = plain.bytes + (page?.bytes ?? 0);
   if (page?.ok) {
     const still = page.reading.part ? null : readingProblem(page.reading, url);

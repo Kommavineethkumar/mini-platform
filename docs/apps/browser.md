@@ -66,6 +66,14 @@ In a tab group's menu choose `Open at a set time…`, or `Open pages at a set ti
 
 `Skip this time`, `Open now` and `Stop opening these` are in the same window. Private tabs can't be in a set.
 
+## Have a few saved pages ready to read
+
+Open `Read later` in the Browser's menu and press `Have a few ready each morning…`. Pick the time and how many pages. Mini then chooses them from Read later and keeps their words on this computer, so they open at once, also without the internet.
+
+`Ready to read` says how long each page takes, what it is about in its own words, and why it is there. `Swap` shows another one and `Not today` takes one off. Nothing leaves Read later until you read or remove it. In quiet hours the list is there, and the notice comes when they end.
+
+Mini reads the pages without your sign-in. A page it can't read stays on Read later, and another one takes its place.
+
 ## Give Mini a job on the web
 
 Type what you want in the address bar, at the top of the window, and pick `Let Mini do it`, or press ⇧⌘↵ (Ctrl+Shift+Enter). The search field on the new tab page doesn't offer it. Go on browsing. The answer comes back on a small card with the pages it came from, and stays in `Answers`, in the menu.

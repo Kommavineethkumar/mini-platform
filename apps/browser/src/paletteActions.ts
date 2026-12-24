@@ -1,5 +1,5 @@
 // Command bar actions for the Browser's tab menus: Close unpinned tabs, Tidy inactive tabs, Mute or unmute this site, Let agents only read this page, Copy page
-// link as Markdown, Back to the pinned page, New tab in this group, Reopen closed tabs, Switch to your last tab, Bookmark all tabs, Bookmark this group, Read page later, Read this group later, Watch this page, Watched pages, Pause or resume playing tabs, Translate page, Compare pages, Open pages at a set time, Notes on this video. They are
+// link as Markdown, Back to the pinned page, New tab in this group, Reopen closed tabs, Switch to your last tab, Bookmark all tabs, Bookmark this group, Read page later, Read this group later, Watch this page, Watched pages, Pause or resume playing tabs, Translate page, Compare pages, Open pages at a set time, Have a few pages ready, Notes on this video. They are
 // manifest actions answered by the Browser view (ui/Main.tsx) and run what the menu rows run, so the Undo and Bring back toasts, the
 // planner's refusals for private and agent tabs, and the double-press guards are the same. Nothing here reads or names a page.
 import { MiniApiError, type UiHandlerCtx } from "@mini/sdk";
@@ -15,6 +15,7 @@ import { quietToast } from "./live";
 import { recentTabs } from "./core/recentTabs";
 import { PRIVATE_REFUSED, canReadLater, saveTabForLater } from "./readLater";
 import { askPageSet } from "./pageSetAsk";
+import { laterReadyAsk } from "./laterReady";
 import { readPageAloud } from "./readAloud";
 import { activeTab, settings, tabs } from "./state";
 import { isAway } from "./core/place";
@@ -28,7 +29,7 @@ import { mayNote, openVideoNotes, videoHere, videoNotesOn } from "./videoNotesGa
 export const PALETTE_ACTION_IDS = [
   "browser.tabs.closeUnpinned.v1", "browser.tabs.tidy.v1", "browser.site.mute.v1", "browser.page.agentsRead.v1", "browser.page.copyMarkdownLink.v1",
   "browser.tabs.reopenAll.v1", "browser.tabs.recent.v1", "browser.tabs.bookmarkAll.v1", "browser.tabs.bookmarkGroup.v1", "browser.tabs.backToPin.v1",
-  "browser.tabs.newInGroup.v1", "browser.media.control.v1", "browser.page.readLater.v1", "browser.tabs.readGroupLater.v1", "browser.page.translate.v1", "browser.tabs.compare.v1", "browser.tabs.pageSet.v1", "browser.page.readAloud.v1", "browser.page.takeNotes.v1",
+  "browser.tabs.newInGroup.v1", "browser.media.control.v1", "browser.page.readLater.v1", "browser.tabs.readGroupLater.v1", "browser.page.translate.v1", "browser.tabs.compare.v1", "browser.tabs.pageSet.v1", "browser.readLater.ask.v1", "browser.page.readAloud.v1", "browser.page.takeNotes.v1",
   "browser.page.watch.v1", "browser.watched.open.v1",
   "browser.video.notes.v1",
 ] as const;
@@ -138,6 +139,9 @@ export async function runPaletteAction(id: PaletteActionId, ctx?: UiHandlerCtx):
       if (!compareOn.peek()) throw refuse("Turn on Compare pages in Settings > Labs first.");
       if (!canCompare()) throw refuse("Open at least two web pages first. Private tabs and the agent's tabs are never compared.");
       await openCompare();
+      return { ok: true };
+    case "browser.readLater.ask.v1":
+      laterReadyAsk.value = true;
       return { ok: true };
     case "browser.tabs.pageSet.v1":
       askPageSet();

@@ -11,6 +11,7 @@ import { Button, Checkbox, Empty, IconButton, MenuItem, PageHead, Segmented, Sel
 import { minutesLeftOf } from "../core/laterCopy";
 import { LATER_COPIES_MAX, isWaiting, laterOrderOf, midSentence, minutesWords, orderLater, removeLater, restoreLater, savedWords, setLaterRead, type LaterItem, type LaterList, type LaterOrder } from "../core/readLater";
 import { SAVE_LATER_KEY } from "../core/tabMenuKeys";
+import { laterReady, readyRows } from "../laterReady";
 import { mini } from "../mini";
 import { changeReadLater, laterPrefs, laterReading, loadReadLater, readLater, readLaterStatus, setLaterPrefs, setLaterReading, shownName } from "../readLater";
 import { askTeamPage, laterSide, teamPagesStatus, teamPlace } from "../teamPages";
@@ -21,6 +22,7 @@ import { useStepSettle } from "./rowMotion";
 import { focusFell } from "./focusFell";
 import { ProjectOnlyRow, pageOf, useProjectOnly } from "./ProjectOnly";
 import { LaterReading, type LaterReader } from "./LaterReading";
+import { LaterReadyList, LaterReadyOffer } from "./LaterReady";
 import { ListFilterField } from "./ListFilterField";
 import { ROW_MENU_WIDTH, bookmarkSearchText, copyAddress, middleOpens, openPage, pageRowTitle, type OpenWays } from "./Pages";
 import "./ReadLater.css";
@@ -31,7 +33,7 @@ const ROWS_STEP = 100;
 const ORDERS: { value: LaterOrder; label: string }[] = [{ value: "newest", label: "Newest first" }, { value: "oldest", label: "Oldest first" }];
 
 /** The last change, and the way back. It belongs to the workspace it was made in. */
-interface Said { text: string; undo(s: LaterList): LaterList; workspace: string | undefined; undone(s: LaterList): boolean }
+interface Said { text: string; undo(s: LaterList): LaterList; workspace: string | undefined; undone(s: LaterList): boolean; /** The change was to the pages that are ready, not to this list. */ back?(): Promise<unknown> }
 
 interface Opens {
   viewerId?: string; viewerPrivate?: boolean;
@@ -60,7 +62,7 @@ export function ReadLaterPage(props: Opens & { onOpenTeam(url: string, behind?: 
   const waiting = side === "team" ? teamNewsCount.value : readLaterStatus.value === "ready" ? readLater.value.items.filter(isWaiting).length : 0;
   return (
     <div ref={page} class="int"><div class="int-in rl-page" data-testid="read-later">
-      <PageHead icon="book" title={<span ref={heading} tabIndex={-1}>Read later</span>} count={waiting || undefined}
+      <PageHead icon="book" title={<span ref={heading} tabIndex={-1}>Read later</span>} count={side === "mine" && laterReady.value ? undefined : waiting || undefined}
         right={side === "mine" ? <Checkbox checked={laterPrefs.value.closeTab} onChange={(v) => setLaterPrefs({ closeTab: v })} label="Close the tab when I save a page" /> : undefined} />
       {hasTeam && <div ref={whose}><Segmented label="Whose list" value={side} onChange={(v) => { laterSide.value = v; }} items={[{ value: "mine", label: "Mine" }, { value: "team", label: "Team" }]} /></div>}
       {side === "team"
@@ -81,11 +83,13 @@ function MyPages({ viewerId, reader, onOpen, onOpenBackground, onOpenBeside, hea
   const view = both ? picked : "all";
   const [search, setSearch] = useState("");
   const words = useMemo(() => bookmarkSearchText(search).split(/\s+/).filter(Boolean), [search]);
+  // The pages that are ready stand on top, so the list has them only for whoever searches it.
+  const ready = readyRows.value.map((r) => r.item), above = !words.length && !project.on;
   const rows = useMemo(() => orderLater(all.filter((x) => {
-    if (view === "unread" && !isWaiting(x)) return false;
+    if ((view === "unread" && !isWaiting(x)) || (above && ready.some((r) => r.id === x.id))) return false;
     const text = words.length ? bookmarkSearchText(`${shownName(x)} ${x.url}`) : "";
     return words.every((w) => text.includes(w));
-  }), order), [all, view, words, order]);
+  }), order), [all, view, words, order, above, ready.map((r) => r.id).join("\n")]);
   const [limit, setLimit] = useState(ROWS_STEP);
   useEffect(() => { setLimit(ROWS_STEP); }, [view, search, order, project.on]);
   const shown = rows.slice(0, limit);
@@ -162,6 +166,7 @@ function MyPages({ viewerId, reader, onOpen, onOpenBackground, onOpenBeside, hea
     setProblem("");
     if (what.workspace !== mini.context?.workspace) { setSaid(null); return; }
     try {
+      if (what.back) { await what.back(); setSaid(null); return; }
       const next = await changeReadLater(what.undo);
       setSaid(null);
       if (!what.undone(next)) setProblem("That page is already on the list again.");
@@ -188,19 +193,25 @@ function MyPages({ viewerId, reader, onOpen, onOpenBackground, onOpenBeside, hea
     <>
       {slow && <p role="status">Loading your list…</p>}
       {status === "unavailable" && <div><p role="alert">Couldn’t load your Read later list.</p><Button size="sm" onClick={() => { heading.current?.focus({ preventScroll: true }); void loadReadLater(); }}>Try again</Button></div>}
+      {status === "ready" && above && <LaterReadyList onOpen={openRow} onMark={mark} onProblem={(text) => { setSaid(null); setProblem(text); }}
+        onSaid={(text, back) => { setProblem(""); setSaid({ text, back, workspace: mini.context?.workspace, undo: (s) => s, undone: () => true }); }}
+        menu={(x, e) => setMenu({ id: x.id, x: e.clientX, y: e.clientY, opener: e.currentTarget as HTMLElement })} />}
+      {/* Between the two lists: it says what was done to either. */}
+      <div ref={saidRoom} class="rl-said" role="status">{said && <><span>{said.text}</span><Button size="sm" kind="ghost" onClick={() => void undo(said)}>Undo</Button></>}</div>
+      {problem && <p role="alert">{problem}</p>}
+      {above && ready.length > 0 && rows.length > 0 && <h2 class="lr-rest">Everything you saved</h2>}
       <ProjectOnlyRow project={project} noun={["page", "pages"]} />
       {(both || all.length > 1) && (
         <div class="rl-tools">
+          {above && <LaterReadyOffer />}
           {both && <Segmented kind="choice" label="Show" value={view} onChange={setPicked} items={[{ value: "unread", label: "Unread" }, { value: "all", label: "All" }]} />}
           {(all.length > LATER_SEARCH_FROM || search) && <ListFilterField value={search} onInput={setSearch} label="Search Read later" placeholder="Search Read later" count={isSearching ? `${rows.length} found` : undefined} />}
           {(rows.length > 1 || isSearching) && <div class="rl-order"><Select ariaLabel="Order of the pages" value={order} onChange={(v) => setLaterPrefs({ order: laterOrderOf(v) })} options={ORDERS} /></div>}
         </div>
       )}
       {copies >= LATER_COPIES_MAX && <p class="muted">{LATER_COPIES_MAX} pages have a saved copy, the most Mini keeps. A new one takes the place of the page you read longest ago.</p>}
-      <div ref={saidRoom} class="rl-said" role="status">{said && <><span>{said.text}</span><Button size="sm" kind="ghost" onClick={() => void undo(said)}>Undo</Button></>}</div>
-      {problem && <p role="alert">{problem}</p>}
       {status === "ready" && !waiting && all.length > 0 && !isSearching && <p class="muted">Nothing is waiting. These are the pages you have read.</p>}
-      {status === "ready" && !rows.length && (isSearching
+      {status === "ready" && !rows.length && !(above && ready.length) && (isSearching
         ? project.on ? <Empty icon="search" title="No matching pages" sub={project.emptySub(true)} action={<Button size="sm" onClick={project.showAll}>Look in everything</Button>} />
         : <Empty icon="search" title="No matching pages" sub={view === "unread" ? "Only pages you haven’t read were searched." : "Try fewer words."}
             action={<Button size="sm" onClick={() => { if (view === "unread") setPicked("all"); else setSearch(""); }}>{view === "unread" ? "Search all pages" : "Show all pages"}</Button>} />
