@@ -49,6 +49,8 @@ const GLOBAL_INPUTS = [
   "node_modules/.pnpm/lock.yaml",
   "tools/build-js.mjs",
   "tools/build-esbuild.mjs",
+  "tools/esbuild-barrels.mjs",
+  "tools/esbuild-parts.mjs",
 ];
 const REQUIRED_OUTPUT = { "sdk/js": "layout-edit.iife.js", "ui/shell": "index.html" };
 

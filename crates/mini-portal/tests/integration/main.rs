@@ -39,6 +39,7 @@ mod fixture_dispatch;
 mod gateway_proxy;
 mod goal_change;
 mod governance_and_v10;
+mod guest_view;
 mod handoffs;
 mod health;
 mod idp_onboarding;

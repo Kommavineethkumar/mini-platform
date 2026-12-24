@@ -4,7 +4,7 @@ import { render, type VNode } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@mini/sdk", async (orig) => {
-  const call = async () => ({ adds: 2, message: "2 entries", sample: [], newCategories: [], alreadyHere: 0, leftOut: 0, leftReasons: [], leftRows: [] });
+  const call = async () => ({ adds: 2, message: "2 entries", sample: [], newCategories: [], alreadyHere: 0, leftOut: 0, leftReasons: [], leftRows: [], noRoom: [], hasTheirCategories: false, files: [] });
   return { ...(await orig<typeof import("@mini/sdk")>()), mini: { call, typed: () => ({ call }), cap: async () => ({}), settings: {}, on: () => () => {} } };
 });
 import type { EntryOut } from "../src/answers";

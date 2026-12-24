@@ -210,7 +210,6 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   localsite: "A button opens the local address a running command printed.",
   logview: "Open a log of any size, see when it went wrong, and read its errors by kind.",
   look: "Try another colour or typeface on your app and see it at once.",
-  lookagain: "Keeps the text of pages you visit for 30 days, to show what changed since last time.",
   lookcloser: "Opens a widget large, with every row and its numbers.",
   lookphotos: "Look at a folder of photos in rows, and pick the good ones with one key each.",
   loops: "Lines that go back to an earlier step are dashed, so the main path is clear.",

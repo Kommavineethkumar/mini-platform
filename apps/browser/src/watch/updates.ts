@@ -3,7 +3,7 @@
 // look. It runs after every check and at the time it asked for, whichever comes first.
 //
 // "Looked at" is one time per watch, kept here for all of Mini: a change seen on any screen is seen on every one.
-import { DND_AGAIN_MS, noticeText as summaryText, plan, quietUntil, readPrefs, readTold, type Dnd, type PageChange } from "../core/updateSummary";
+import { DND_AGAIN_MS, markOf, noticeText as summaryText, plan, quietUntil, readPrefs, readTold, type Dnd, type PageChange } from "../core/updateSummary";
 import { NEVER_KV_KEY, onNeverList, readNeverList } from "../core/lookAgain";
 import { backWords } from "../core/snooze";
 import { changedWords } from "../core/snoozeChange";
@@ -11,14 +11,14 @@ import type { Tab } from "../core/types";
 import { pageTitle } from "../core/url";
 import { watchUrl } from "./core/page";
 import { tellsPerson, type Watch, type WatchEvent } from "./core/types";
-import { get, readEvents, readWatches } from "./store";
+import { get, readEvents, readWatches, WATCH_KV } from "./store";
 import { answerWords } from "../pageAnswer/core/answer";
 import { noticeText, type TellCtx } from "./tell";
 import { priceWords } from "./core/shop";
 
 export interface UpdatesCtx extends TellCtx { settings?: Record<string, unknown> }
 
-export const UPDATES_KV = { seen: "browser.watch.seen", told: "browser.watch.told" } as const;
+export const UPDATES_KV = { seen: WATCH_KV.seen, told: "browser.watch.told" } as const;
 export const UPDATES_ID = "watch.updates", UPDATES_ACTION = "browser.watch.updates.tell.v1";
 const MINUTE = 60_000, TRIES = 8;
 
@@ -77,7 +77,7 @@ const updateOf = ({ watch: w, last: e, times, seenAt }: News): PageUpdate => ({
   ...(e.quote ? { quote: e.quote } : {}), ...(w.rule.kind === "stock" ? { now: "It can be bought now" } : w.rule.kind === "price" && e.price ? { now: `It costs ${priceWords(e.price)} now` } : {}), ...(e.added ? { added: e.added } : {}), ...(e.gone ? { gone: e.gone } : {}), ...(w.owner.appId ? { appId: w.owner.appId } : {}),
 });
 const changeOf = (n: News): PageChange => ({
-  watch: n.watch.id, title: nameOf(n.watch, n.last), url: n.watch.url, now: says(n), was: was(n), at: n.last.at, seenAt: n.seenAt,
+  watch: n.watch.id, title: nameOf(n.watch, n.last), url: n.watch.url, now: markOf(says(n)), was: markOf(was(n)), at: n.last.at, seenAt: n.seenAt,
   rightAway: n.watch.tell === "notice", says: noticeText(n.last, n.watch),
 });
 
