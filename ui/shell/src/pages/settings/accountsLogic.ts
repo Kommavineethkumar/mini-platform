@@ -107,7 +107,7 @@ export function accountStatus(status: string): { label: string; kind: "ok" | "wa
     case "pending_approval": return { label: "Waiting for approval", kind: "warn", hint: "An administrator of this organisation has to approve this computer before you see its workspaces, policy and apps. You are signed in; this page updates when they do." };
     case "signed_out": return { label: "Signed out", kind: "warn", hint: "Sign in again to keep using this organisation's workspaces." };
     case "offline": return { label: "Offline", kind: "warn" };
-    default: return { label: status ? status[0]!.toUpperCase() + status.slice(1).replace(/_/g, " ") : "Unknown", kind: "warn" };
+    default: return { label: status ? status[0].toUpperCase() + status.slice(1).replace(/_/g, " ") : "Unknown", kind: "warn" };
   }
 }
 

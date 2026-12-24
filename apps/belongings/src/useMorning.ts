@@ -1,23 +1,14 @@
 // The time of the morning reminder: one entry in Mini's schedule that calls belongings.remind.v1, there only while the person has the
-// reminder on. It is put right whenever the app opens or comes back into sight, since a clock change moves it.
+// reminder on. It is put right whenever the app opens or comes back into sight, and by the reminder itself, since a clock change moves it.
 import { mini } from "@mini/sdk";
 import { useEffect, useState } from "preact/hooks";
-import { type Morning, morningOf, REMIND_ACTION } from "./reminder";
+import { keepMorning, type Morning, morningOf } from "./reminder";
 
-const ENTRY = "morning";
 /** "09:00" as the person's own clock shows it. */
 export const clockText = (at: string): string => new Date(2000, 0, 1, Number(at.slice(0, 2)), Number(at.slice(3))).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
-interface Entry { id: string; enabled?: boolean; tzOffsetMinutes?: number; spec?: { at?: string } }
-
 /** Sets, changes or removes the entry so that it fits; leaves it alone when it does already. */
-export async function plan({ on, at }: Morning): Promise<void> {
-  const { schedules } = await mini.cap<{ schedules: Entry[] }>("schedule", "list", {});
-  const now = schedules.find((s) => s.id === ENTRY), tzOffsetMinutes = -new Date().getTimezoneOffset();
-  if (!on) { if (now) await mini.cap("schedule", "remove", { id: ENTRY }); return; }
-  if (now?.enabled !== false && now?.spec?.at === at && now.tzOffsetMinutes === tzOffsetMinutes) return;
-  await mini.cap("schedule", "set", { id: ENTRY, action: REMIND_ACTION, daily: at, enabled: true, label: "Morning reminder", tzOffsetMinutes });
-}
+export const plan = (m: Morning): Promise<void> => keepMorning(mini.cap, m);
 
 export function useMorning(): { morning: Morning; setMorning: (m: Morning) => Promise<void> } {
   const [morning, show] = useState(() => morningOf(mini.settings));

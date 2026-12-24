@@ -100,10 +100,10 @@ describe("first-run cards", () => {
     expect(cards.map((c) => c.engine.id)).toEqual(["system", "dev.mini.engine.chromium"]);
     expect(cards[0]).toMatchObject({ title: "Built-in · WebKit (Safari's engine)", size: "0 MB", tag: "Recommended", recommended: true, downloads: false, disabled: false });
     expect(cards[1]).toMatchObject({ title: "Chromium · developer preview", size: "203 MB", downloads: true, disabled: false });
-    expect(cards[1]!.sub).toMatch(/Chrome extensions, DevTools/);
-    expect(cards[1]!.ram).toMatch(/400 MB/);
-    expect(cards[1]!.note).toBe("Intended for developers. A testing build (Chrome for Testing); updates come through Mini.");
-    expect(cards[0]!.note).toBeUndefined();
+    expect(cards[1].sub).toMatch(/Chrome extensions, DevTools/);
+    expect(cards[1].ram).toMatch(/400 MB/);
+    expect(cards[1].note).toBe("Intended for developers. A testing build (Chrome for Testing); updates come through Mini.");
+    expect(cards[0].note).toBeUndefined();
   });
   it("offers WebKit only where the host offers it", () => {
     expect(onboardingCards([system({ family: "chromium" }), webkit(), chromium()], "windows").map((c) => c.title)).toEqual(["Built-in · WebView2 (Microsoft Edge's engine)", "WebKit", "Chromium · developer preview"]);
@@ -113,10 +113,10 @@ describe("first-run cards", () => {
     const [, c] = onboardingCards([system(), chromium({ available: false, reason: "Chromium is not offered on this computer yet." })], "linux");
     expect(c).toMatchObject({ disabled: true, reason: "Chromium is not offered on this computer yet." });
     const [, d] = onboardingCards([system(), chromium({ available: false })], "linux");
-    expect(d!.reason).toBe("Not available on this computer.");
+    expect(d.reason).toBe("Not available on this computer.");
   });
   it("does not say downloads when the engine is on disk already", () => {
-    expect(onboardingCards([system(), chromium({ downloaded: true })], "mac")[1]!.downloads).toBe(false);
+    expect(onboardingCards([system(), chromium({ downloaded: true })], "mac")[1].downloads).toBe(false);
   });
   it("plans what picking a card does", () => {
     expect(pickPlan(system(), "system")).toBe("stay");
@@ -284,7 +284,7 @@ describe("switch when ready", () => {
     s.emit({ type: "engine.progress", id: "dev.mini.engine.chromium", phase: "ready" });
     await vi.waitFor(() => expect(s.switchEngine).toHaveBeenCalledWith("dev.mini.engine.chromium", true));
     await vi.waitFor(() => expect(s.toast).toHaveBeenCalled());
-    expect(s.toast.mock.calls[0]![0]).toMatch(/Chromium is ready/);
+    expect(s.toast.mock.calls[0][0]).toMatch(/Chromium is ready/);
     expect(String(s.toast.mock.calls[0]?.[0])).toMatch(/cookies? moved|Moved \d+ cookies?/);
     expect(s.storage.m.has(PENDING_KEY)).toBe(false);
     expect(s.off).toHaveBeenCalled();
@@ -306,7 +306,7 @@ describe("switch when ready", () => {
     const s = setup();
     s.w.arm("dev.mini.engine.chromium");
     s.emit({ type: "engine.progress", id: "dev.mini.engine.chromium", phase: "error", error: "offline" });
-    expect(s.toast.mock.calls[0]![0]).toMatch(/did not finish: offline.*stays on Built-in/);
+    expect(s.toast.mock.calls[0][0]).toMatch(/did not finish: offline.*stays on Built-in/);
     expect(s.storage.m.has(PENDING_KEY)).toBe(false);
     expect(s.switchEngine).not.toHaveBeenCalled();
   });
@@ -344,7 +344,7 @@ describe("switch when ready", () => {
     s.w.arm("dev.mini.engine.chromium");
     s.emit({ type: "engine.progress", id: "dev.mini.engine.chromium", phase: "ready" });
     await vi.waitFor(() => expect(s.toast).toHaveBeenCalled());
-    expect(s.toast.mock.calls[0]![0]).toMatch(/stayed on Built-in.*busy.*Settings/);
+    expect(s.toast.mock.calls[0][0]).toMatch(/stayed on Built-in.*busy.*Settings/);
   });
 
   it("passes on the host's reason when the engine would not start, without repeating itself", async () => {
@@ -353,7 +353,7 @@ describe("switch when ready", () => {
     s.w.arm("dev.mini.engine.chromium");
     s.emit({ type: "engine.progress", id: "dev.mini.engine.chromium", phase: "ready" });
     await vi.waitFor(() => expect(s.toast).toHaveBeenCalled());
-    const t = s.toast.mock.calls[0]![0] as string;
+    const t = s.toast.mock.calls[0][0] as string;
     expect(t).toContain("Chromium downloaded, but Mini stayed on Built-in: macOS stopped the engine as it started.");
     expect(t).not.toContain("Mini did not switch");
     expect(t).toContain("Try again");
@@ -376,8 +376,8 @@ describe("engine client", () => {
   it("reads the host's list object: current from the top level or from selected, and a download in flight", () => {
     const rows = normalizeEngines({ engines: [{ id: "system", family: "webkit", selected: false }, { id: "dev.mini.engine.chromium", family: "chromium", download: { phase: "downloading", received: 5, total: 10 } }, { family: "x" }], current: "dev.mini.engine.chromium", platform: "linux-x64" });
     expect(rows.map((r) => [r.id, r.current])).toEqual([["system", undefined], ["dev.mini.engine.chromium", true]]);
-    expect(rows[1]!.download).toMatchObject({ phase: "downloading", received: 5 });
-    expect(normalizeEngines([{ id: "system", selected: true }])[0]!.current).toBe(true);
+    expect(rows[1].download).toMatchObject({ phase: "downloading", received: 5 });
+    expect(normalizeEngines([{ id: "system", selected: true }])[0].current).toBe(true);
     expect(normalizeEngines("nope")).toEqual([]);
   });
 
@@ -426,7 +426,7 @@ describe("engine client", () => {
       "POST /api/v1/engines/switch",
       "POST /api/v1/engines/dev.mini.engine.chromium/check",
     ]);
-    expect(JSON.parse(String(calls[4]!.init.body))).toEqual({ engine: "dev.mini.engine.chromium", copyCookies: true });
+    expect(JSON.parse(String(calls[4].init.body))).toEqual({ engine: "dev.mini.engine.chromium", copyCookies: true });
   });
 });
 
@@ -443,6 +443,6 @@ describe("an engine that cannot start", () => {
   });
   it("is kept by the list parser", () => {
     const rows = normalizeEngines({ engines: [{ id: "dev.mini.engine.chromium", family: "chromium", startError: { message: "m", cause: "exited", at: 5 } }] });
-    expect(rows[0]!.startError).toEqual({ message: "m", cause: "exited", at: 5 });
+    expect(rows[0].startError).toEqual({ message: "m", cause: "exited", at: 5 });
   });
 });

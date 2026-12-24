@@ -118,7 +118,7 @@ describe("the sidebar offers the spot", () => {
 
   it("moved: the entry says so, and offers to forget it or remember a new one", () => {
     const s = r(kept(), { type: "placeMoved", id: "a", moved: true });
-    const e = buildEntries(s, { now: 9000 })[0]!;
+    const e = buildEntries(s, { now: 9000 })[0];
     expect(e.subtitle).toBe("Your spot here moved");
     expect(ids(s)).toEqual(expect.arrayContaining(["spot", "forgetSpot"]));
     expect(ids(s)).not.toContain("place");

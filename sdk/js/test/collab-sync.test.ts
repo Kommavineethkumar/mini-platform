@@ -1058,6 +1058,36 @@ describe("sync", () => {
     } finally { release(); room.close(); }
   });
 
+  it("shows a board made again while its deletion was still being read", async () => {
+    const portal = fakePortal();
+    portal.set("old", { title: "discarded" });
+    let release = () => {};
+    const paused = new Promise<void>((resolve) => { release = resolve; });
+    const h = fakeCollabHost(teamScope("member"), {
+      async request(method, path, body) {
+        const result = await portal.request(method, path, body);
+        if (method === "GET" && portal.gets() === 2) await paused;
+        return result;
+      },
+    });
+    const room = await createCollabRoom<Card>(h.host, "board", { presenceMs: 0 });
+    try {
+      portal.drop();
+      h.hostEmit("portal.collab.ops", { room: "board", scopeKey: TEAM_KEY, data: { deleted: true, head: 0 } });
+      await vi.waitFor(() => expect(portal.gets()).toBe(2));
+      // The empty board is already on its way back when a teammate makes the new one, and no later change follows.
+      portal.drop();
+      portal.set("new", { title: "made again" });
+      h.hostEmit("portal.collab.ops", { room: "board", scopeKey: TEAM_KEY, data: { head: 1, session: "peer", roomGeneration: portal.roomGeneration } });
+      release();
+      await vi.waitFor(() => expect(room.get("new")?.value.title).toBe("made again"));
+      expect(room.get("old")).toBeUndefined();
+      const settled = portal.gets();
+      await tick();
+      expect(portal.gets()).toBe(settled);
+    } finally { release(); room.close(); }
+  });
+
   it("#22 resync triggers a full reload", async () => {
     const h = fakeCollabHost(teamScope("member"));
     const d = fakeCollabDriver({ c1: { title: "one" } });

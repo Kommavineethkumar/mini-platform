@@ -1,7 +1,7 @@
 // Comments to the Agent (Labs): the composer that opens beside a shape, the numbered pins of queued comments, the
 // "N annotations" pill and its tray. The rules (keys, labels, hand-off params, the queue) are in annotate.ts; App.tsx says
 // which shape to comment on, where shapes are, and places the pins on every paint so they follow drags, pans and zooms.
-import type { Ref, RefObject } from "preact";
+import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { MiniApiError, mini, type Kv } from "@mini/sdk";
 import { Button, Checkbox, Icon, IconButton, Kbd, formatShortcut, useExit, useListMotion } from "@mini/kit";
@@ -133,7 +133,7 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
   vp: Viewport;
   stageWidth: () => number;
   /** The pins' box: App moves each pin onto its shape's top-left corner whenever it paints. */
-  pinsRef: Ref<HTMLDivElement>;
+  pinsRef: RefObject<HTMLDivElement>;
   placePins: () => void;
   onError: (msg: string) => void;
 }) {
@@ -249,6 +249,18 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
+  }, [composeFor, trayOpen, answerFor]);
+  // A card that closes with the keyboard in it gives it back: to the mark or button that opened it, or else to the board.
+  const wasOpen = useRef({ composeFor, trayOpen, answerFor });
+  useLayoutEffect(() => {
+    const was = wasOpen.current, doc = document;
+    wasOpen.current = { composeFor, trayOpen, answerFor };
+    if (composeFor !== null || trayOpen || answerFor !== null) return;
+    if (was.composeFor === null && !was.trayOpen && was.answerFor === null) return;
+    if (!doc.hasFocus() || (doc.activeElement && doc.activeElement !== doc.body)) return;
+    const mark = [...(pinsRef.current?.querySelectorAll<HTMLElement>(".annot-sent") ?? [])].find((el) => el.dataset.shape === was.answerFor);
+    const pill = was.trayOpen ? dock.current?.querySelector<HTMLElement>(".annot-pill[aria-haspopup]") : null;
+    (mark ?? pill ?? pinsRef.current?.parentElement?.querySelector<HTMLElement>("canvas"))?.focus({ preventScroll: true });
   }, [composeFor, trayOpen, answerFor]);
   const openAnswers = (shape: ShapeId) => {
     if (composeFor !== null) {

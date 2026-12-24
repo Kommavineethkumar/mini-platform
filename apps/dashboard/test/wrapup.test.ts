@@ -124,6 +124,23 @@ describe("what is open, and tomorrow", () => {
     expect(buildWrap(input({ schedule: { installed: true, out: { events: [] } } }), NOW).tomorrow).toEqual({ lines: [], empty: "Nothing on your schedule tomorrow." });
   });
 
+  it("starts tomorrow with the first event that has a time, and says a whole day as one", () => {
+    const whole = (title: string) => ({ title, start: "2026-01-15T00:00", end: "2026-01-16T00:00" }), sync = { title: "Sync", start: "2026-01-15T09:30", end: "2026-01-15T10:00" };
+    const lines = (...events: object[]) => tomorrow(input({ schedule: { installed: true, out: { events } } }));
+    expect(lines(whole("Diwali"), sync, { ...sync, title: "Review", start: "2026-01-15T11:00", end: "2026-01-15T12:00" })?.[0]).toMatch(/^9:30\sAM: Sync \| 1 more after it, all day: Diwali$/);
+    expect(lines(whole("Diwali"))).toEqual(["All day: Diwali"]);
+    expect(lines(whole("Diwali"), whole("Leave"))).toEqual(["All day: Diwali | 1 more all day"]);
+    // Midnight itself is a time like any other when the event does not last the day.
+    expect(lines({ title: "Launch", start: "2026-01-15T00:00", end: "2026-01-15T01:00" })?.[0]).toMatch(/^12:00\sAM: Launch$/);
+  });
+
+  it("leaves an event of other people out of the person's tomorrow", () => {
+    const theirs = { title: "Interview", start: "2026-01-15T08:00", end: "2026-01-15T09:00", mine: false }, mine = { title: "Sync", start: "2026-01-15T09:30", end: "2026-01-15T10:00", mine: true };
+    const of = (...events: object[]) => buildWrap(input({ schedule: { installed: true, out: { events } } }), NOW).tomorrow;
+    expect(of(theirs, mine)?.lines.map(said)).toEqual([expect.stringMatching(/^9:30\sAM: Sync$/)]);
+    expect(of(theirs)).toEqual({ lines: [], empty: "Nothing on your schedule tomorrow." });
+  });
+
   it("opens the one thing a line is about, and the app when it is about several", () => {
     const opens = (i: WrapInput) => { const w = buildWrap(i, NOW); return Object.fromEntries([...w.waits, ...(w.tomorrow?.lines ?? [])].map((l) => [l.id, l.open])); };
     const run = (id: string) => ({ id, status: "waiting", startedAt: at(9) }), ask = (id: string) => ({ id, kind: "action", summary: "x", risk: "low" as const, createdAt: at(9) });

@@ -256,6 +256,25 @@ describe("reviewing", () => {
     h.refuse = null; await key("4");
     expect(document.querySelector("h1")?.textContent).toBe("1 card reviewed");
   });
+  it("goes back from a deck with Escape, which empties the search and closes a dialog first", async () => {
+    await add("Spanish", ["uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho"]);
+    const title = () => document.querySelector("h1")?.textContent;
+    await open(); await press(/^Spanish/);
+    await write("Search this deck", "uno"); expect(text()).toContain("1 card found");
+    await key("Escape"); expect([title(), text().includes("8 cards")]).toEqual(["Spanish", true]);
+    await press("More"); await press("Rename deck"); expect(document.querySelector("[role=dialog]")).toBeTruthy();
+    await key("Escape"); expect([title(), document.querySelector("[role=dialog]")]).toEqual(["Spanish", null]);
+    await key("Escape"); expect(title()).toBe("Flashcards");
+  });
+  it("says why the last card is there again at once, and only then", async () => {
+    await add("Spanish", ["uno", "dos"]);
+    await open(); await press("Review 2 cards");
+    const early = "Back early, because nothing else is left.";
+    await press("Show answer"); await key("3");
+    expect([text().includes("dos"), text().includes(early)]).toEqual([true, false]);
+    await press("Show answer"); await key("4");
+    expect([text().includes("uno"), text().includes(early)]).toEqual([true, true]);
+  });
   it("goes through every card on wish, and leaves their days alone", async () => {
     await add("Spanish", ["uno", "dos", "tres"]);
     h.settings = { newPerDay: 1 };
