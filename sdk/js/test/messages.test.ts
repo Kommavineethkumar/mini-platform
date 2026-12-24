@@ -290,7 +290,7 @@ describe("mini.messages offline queue", () => {
   it("keeps both messages when two windows queue one at the same moment, also after both are closed", async () => {
     const kv = fakeKv();
     // Every call takes a moment on its way to the host, as in the app.
-    const slow = <A extends unknown[], R>(f: (...a: A) => Promise<R>) => async (...a: A): Promise<R> => { await tick(); const r = await f(...a); await tick(); return r; };
+    const slow = <F>(f: F): F => (async (...a: unknown[]) => { await tick(); const r = await (f as (...a: unknown[]) => Promise<unknown>)(...a); await tick(); return r; }) as F;
     kv.get = slow(kv.get.bind(kv)); kv.set = slow(kv.set.bind(kv)); kv.compareExchange = slow(kv.compareExchange.bind(kv));
     const portal = fakePortal();
     portal.add("cnv_1");
