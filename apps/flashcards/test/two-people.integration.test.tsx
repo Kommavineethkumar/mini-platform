@@ -70,6 +70,15 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("fill a deck together in a team workspac
     await has("Ben", [...many.slice(1), "w0, too", "tres"]);
     expect((await cards("Ben")).find((c) => c.front === "w0, too")?.plan.k).not.toBe("new");
 
+    // Asha leaves a way to remember it: Ben and Vic have it with the answer, and Vic can only read it.
+    await asha.press("More for w0, too"); await asha.menu("A way to remember it");
+    const field = await until("the field", () => document.querySelector<HTMLTextAreaElement>("[role=dialog] textarea"));
+    field.value = "Think of a well."; field.dispatchEvent(new Event("input", { bubbles: true })); await asha.confirm("Save");
+    const ways = await vic.mini.collab.room<{ text: string; who: string }>(`ways-${id}`, { presenceMs: 0 });
+    await until("the way in the room", () => ways.entries().some((e) => e.value.text === "Think of a well."));
+    await vic.press("Review "); await vic.press("Show answer"); await vic.says("Think of a well. Asha"); expect(vic.button("Add yours")).toBeUndefined();
+    await vic.press("Stop reviewing");
+
     // Both change it while neither page is open: one of the two stands, for everyone.
     asha.close(); ben.close();
     await act("Asha", "flashcards.cards.update.v1", { deck: "Spanish", card: hers, front: "from Asha" });
@@ -84,10 +93,10 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("fill a deck together in a team workspac
 
     // Asha stops sharing: the rooms are empty, and everyone keeps the cards.
     await a2.press("Spanish"); await a2.press("More"); await a2.menu("Stop sharing"); await a2.confirm("Stop sharing");
-    await until("empty rooms", () => room.entries().length === 0 && list.entries().length === 0);
+    await until("empty rooms", () => room.entries().length === 0 && list.entries().length === 0 && ways.entries().length === 0);
     await b2.says("Spanish is no longer shared with"); await vic.says("Spanish is no longer shared with");
     for (const who of ["Asha", "Ben", "Vic"]) expect(await cards(who), who).toHaveLength(261);
-    room.close(); list.close();
+    room.close(); list.close(); ways.close();
     for (const p of [a2, b2, vic]) p.close();
   } finally { vi.doUnmock("@mini/sdk"); await t.end(); }
 }, 90_000);

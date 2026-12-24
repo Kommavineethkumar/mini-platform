@@ -732,6 +732,13 @@ function withPrimary(offers: Offer[]): Offer[] {
 }
 
 /**
+ * One own-network address, or one saved key sent to one server (`net.fetch`, crates/mini-host/src/net_ask.rs). The request names
+ * everything a yes covers, so the host offers Always at any risk, with no end and no place to pick: its own card decides.
+ */
+export const isNetAsk = (r: Pick<ApprovalRequest, "capability" | "action">): boolean =>
+  (r.capability === "net.fetch.local" || r.capability === "vault.send") && r.action === `cap:${r.capability}`;
+
+/**
  * The card to show. A host card is used as the host built it, except that offers are never wider than the matrix allows
  * for its kind and risk (the shell can only narrow), and a stain on the request flags it `stained` even if the host card did
  * not. Without one, the shell builds a card from what the request carries for the kinds whose cells it can state, and falls
@@ -744,6 +751,7 @@ export function cardFor(r: ApprovalRequest): ApprovalCard {
     const risk = displayedRisk(host.kind, maxRisk(host.risk, r.risk));
     const flags: CardFlag[] = stain && !host.flags.includes("stained") ? [...host.flags, "stained"] : host.flags;
     const card: ApprovalCard = { ...hostShown(host), risk, flags, ...(stain ? { stain } : {}) };
+    if (isNetAsk(r) && !stain) return { ...card, offers: card.offers.filter((o) => o.id !== "task") };
     return { ...card, offers: narrowHostOffers(card, risk) };
   }
   const kind = kindOf(r);
@@ -801,7 +809,7 @@ function vaultCells(r: ApprovalRequest, s: Seen, asker: string): { what: string;
     }
     case "create": return { what: "Add an item to Vault", where: at("What it holds is kept in Vault", "Vault · your saved items", false), undo: undoCell("undoable", "Delete it in Vault"), host };
     case "delete": return { what: "Delete a saved item", where: at(undefined, "Vault · item not named"), undo: gone("The item is removed for good"), host };
-    case "list": return { what: "Read the names of your items", where: at("Passwords stay in Vault", "Vault · all your items", false), undo: undoCell("readonly", "Read only"), host };
+    case "list": return { what: "See the names of your saved items", where: at("Never a password or a key", "Vault · on this computer", false), undo: undoCell("readonly", "Read only"), host };
     case "totpCode": return { what: "Show a 2FA code", where: at(`${asker} gets the code`, "Vault · login not named"), undo: gone(`${asker} can use it to sign in`), host };
     default: {
       // Another operation of the vault, or an action that only sounds like one: nothing is claimed of it.
@@ -1003,12 +1011,13 @@ export function guestBadge(c: Pick<ApprovalCard, "who" | "via">): string | undef
 
 /**
  * Whether a compact surface (a toast, the island, the menu bar) may allow once in place: a card whose cells are all known,
- * risk below high, a once offer, nothing blocked or flagged (spec 5.11).
+ * risk below high, a once offer, nothing blocked or flagged (spec 5.11). Where the lasting yes leads (an own-network address, asked
+ * about once), once in place would ask again at every call, so the full card is shown.
  */
 export function inPlace(c: ApprovalCard): boolean {
   if (c.risk === "high" || c.blocked || c.flags.length) return false;
   if ([c.what, c.where, c.cost, c.undo].some((x) => x.unknown)) return false;
-  return c.offers.some((o) => o.id === "once");
+  return c.offers.some((o) => o.id === "once") && !c.offers.some((o) => o.id === "always" && o.primary);
 }
 
 /** Cells as a screen reader hears them (spec 5.10). */
@@ -1177,6 +1186,14 @@ export function sentenceFor(l: { decision: TrustLine["decision"]; who: string; k
   if (l.kind === "connect" && l.action === "connect" && l.decision === "allow") return `Let ${l.who} connect as a guest`;
   const pane = /^([a-z0-9_-]+)\.\*$/i.exec(l.action);
   if (l.kind === "guest" && pane && l.decision === "allow") return `Let ${l.who} edit in ${pane[1].charAt(0).toUpperCase()}${pane[1].slice(1)}`;
+  // One own-network address, or a saved key to one server (net_ask.rs): the place is what the yes is about.
+  const at = l.whereLabel === "Anywhere" ? "" : l.whereLabel;
+  const can = l.decision === "ask" ? "can " : "";
+  if (l.action === "cap:vault.send") {
+    const named = /^(\S+) \((“.+”)\)$/u.exec(at);
+    return `${lead} ${l.who} ${can}send ${named ? `your saved ${named[2]} to ${named[1]}` : `a saved key or password${at && ` to ${at}`}`}`;
+  }
+  if (l.action === "cap:net.fetch.local") return `${lead} ${l.who} ${can}reach ${at || "addresses"} on your own network`;
   const obj = objectOf(l.action);
   const verb = l.kind === "other" || obj.startsWith("anything") ? (obj.startsWith("anything") ? `do ${obj}` : `use ${obj}`) : `${VERB[l.kind]} (${obj})`;
   // "Anywhere" is said by the place chip beside the sentence; the sentence names a place only when there is one.

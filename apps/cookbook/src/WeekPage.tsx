@@ -90,7 +90,7 @@ export function WeekPage({ plan, place, more, hint, dishes, away, onWeek, desk, 
                       <button type="button" class="meal-main" data-stop data-dish={m.dish ?? undefined} aria-keyshortcuts={mayWrite ? "Alt+ArrowUp Alt+ArrowDown Delete" : undefined} title={m.dish ? `Open ${m.name}` : m.name} onClick={() => (m.dish ? plan.open(m) : undefined)}>
                         <Words class="meal-name">{m.name}</Words>
                         {m.servings !== null && <span class="muted num">{`for ${m.servings}`}</span>}
-                        {m.shoppedFor !== null && <span class="meal-shopped muted" title="On the shopping list"><Icon name="check" size={13} />On the list</span>}
+                        {m.shoppedFor !== null && <span class="meal-shopped muted" title="Its ingredients were put on the shopping list"><Icon name="check" size={13} />Added to shopping</span>}
                         {m.cooks?.text && <span class="meal-cooks" data-mine={m.cooks.mine || undefined}><span class="faces">{m.cooks.people.slice(0, FACES).map((c) => <Avatar key={c.id} name={c.name} size={18} />)}</span><Words>{m.cooks.text}</Words></span>}
                       </button>
                       {takeOn && mayWrite && !m.cooks?.people.length && d.date >= desk.today && flat(m.name) !== EATING_OUT && <Button size="sm" label={`I’ll cook ${m.name}`} onClick={() => void say(m, true)}>I’ll cook</Button>}
@@ -126,7 +126,7 @@ function ServingsDialog({ meal, onSave, onClose }: { meal: Planned; onSave: (n: 
 
 const about = (m: NeededMeal, list: string): string => {
   const people = `${capital(m.when)}, for ${m.servings ?? ""}`;
-  return m.state === "there" ? `${people}. Already on ${list}` : m.state === "changed" ? `${people}. Already on ${list} for ${m.shoppedFor}` : m.state === "nothing" ? `${people}. No ingredients written down` : people;
+  return m.state === "there" ? `${people}. Added to ${list} already` : m.state === "changed" ? `${people}. Added to ${list} already, for ${m.shoppedFor}` : m.state === "nothing" ? `${people}. No ingredients written down` : people;
 };
 
 /** What goes on the list: what is new is ticked, what is there already says so and stays off unless the person wants it. */
@@ -154,7 +154,7 @@ function ShopDialog({ plan, list, title, desk, showList, onClose }: { plan: Week
     }>
       <div class="fields">
         {!needs && !error && <Skeleton height={60} radius={8} />}
-        {all && <p>{`Everything planned here is on ${list} already.`}</p>}
+        {all && <p>{`Everything planned here was added to ${list} already.`}</p>}
         {needs && (
           // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
           <ul class="ticks" role="list">

@@ -334,6 +334,10 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   asknotes: "Answers a question from your own notes, with the line each part came from.",
   notetemplates: "Turn a note into a template, and fill in only what changes.",
   notepictures: "Paste or drop a picture into a note, see it there, and press it to see it large.",
+  picknotes: "Tag, join, export or delete many notes in one go, with one Undo.",
+  tidytags: "Rename or join tags across all your notes, and find ones that are nearly the same.",
+  noteparts: "Put a long note in order by its headings, or make one part its own note.",
+  noteformat: "Make words bold, a link, a list or a heading without typing marks.",
   // Files
   comparefiles: "See which of two files is newer and what differs between them.",
   foldernote: "Shows a folder's README beside its files, or offers to start one.",
@@ -344,6 +348,9 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   sharedfiles: "Share a copy of a file with your team, and see what they shared.",
   clearcopies: "Finds files you have twice, says which to keep, and clears the rest at once.",
   askfolder: "Finds where your files talk about a question, and answers from there.",
+  editpicture: "Crop, turn, shrink or convert a picture, saved as a copy.",
+  morekinds: "Read Office files and play sound and video without leaving Files.",
+  filefinder: "Find a file by its kind, date, size or a word in it, across every folder.",
   picturesready: "Makes small copies of your photos that don't say where they were taken.",
   zipfiles: "See and use what is in a zip without unpacking it, or make one.",
   cleanpapers: "Makes one clean PDF from photos of papers, on this device.",
@@ -364,6 +371,8 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   // Schedule
   notetodos: "Dated to-dos in your notes show on their day, beside your events.",
   fittasks: "Finds time in your week for each Board task you tick, before it is due.",
+  repeatweek: "Makes last week's single events again in another week, the ones you tick.",
+  weekwent: "Says how the week's hours went on your events, beside the week before.",
   // Articles
   newsshort: "Reads your new posts as one line each, and tells a story once when several sites have it.",
 };

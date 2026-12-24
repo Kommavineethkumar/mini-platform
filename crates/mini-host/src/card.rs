@@ -562,8 +562,8 @@ fn vault_cells(r: &ApprovalRequest, s: &Seen, asker: &str) -> VaultCells {
         ),
         Some("delete") => (what("Delete a saved item", None), at(None, "Vault · item not named", true), gone("The item is removed for good")),
         Some("list") => (
-            what("Read the names of your items", Some("Names, sites and sign-in names")),
-            at(Some("Passwords stay in Vault"), "Vault · all your items", false),
+            what("See the names of your saved items", Some("Names, sites and sign-in names")),
+            at(Some("Never a password or a key"), "Vault · on this computer", false),
             undo(UndoState::Readonly, "Read only", None),
         ),
         Some("totpCode") => (
@@ -1310,7 +1310,7 @@ mod tests {
         assert_eq!(cells(&c), of("Delete a saved item", "Vault · item not named", "Can't be undone", "The item is removed for good"));
         assert_eq!((c.undo.state, c.r#where.unknown), (UndoState::No, Some(true)));
         let c = vault_card("list", json!({}), json!({}), None);
-        assert_eq!(cells(&c), of("Read the names of your items", "Vault · all your items", "Read only", ""));
+        assert_eq!(cells(&c), of("See the names of your saved items", "Vault · on this computer", "Read only", ""));
         let c = vault_card("totpCode", json!({ "itemId": "vit_1" }), json!({}), None);
         assert_eq!(cells(&c), of("Show a 2FA code", "Vault · login not named", "Can't be undone", "Keys can use it to sign in"));
         assert_eq!(c.r#where.sub.as_deref(), Some("Keys gets the code"), "never that nobody sees it");
@@ -1389,6 +1389,16 @@ mod tests {
         // without the paired delete, an edit's undo is only partly known
         let alone = app("Notes", vec![create.clone()]);
         assert_eq!(card_for(&alone, &create, json!({ "title": "x" }), None, None, &Own::default()).undo.state, UndoState::Partly);
+    }
+
+    #[test]
+    fn looking_at_what_is_saved_does_not_say_that_a_login_is_filled() {
+        let mut r = crate::dispatch::new_request(RequestKind::Credential, &Actor::App { app_id: "a.b".into() }, Some("a.b"), Some("cap:vault.list"), Some("vault"), "Tests wants to see the names of your saved logins and keys".into(), json!({ "appName": "Tests" }), Risk::High, None);
+        attach(&mut r, &CardInputs::default());
+        let c = of(&r).expect("a card");
+        assert_eq!((c.what.text.as_str(), c.r#where.text.as_str(), c.r#where.unknown), ("See the names of your saved items", "Vault · on this computer", None), "{c:?}");
+        assert_eq!((c.r#where.sub.as_deref(), c.undo.state), (Some("Never a password or a key"), UndoState::Readonly));
+        assert_eq!(ids(&c), [OfferId::Deny, OfferId::Once], "no wider than before");
     }
 
     #[test]

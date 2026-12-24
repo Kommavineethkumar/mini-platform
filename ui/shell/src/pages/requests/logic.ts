@@ -3,7 +3,7 @@ import type { Actor, ApprovalRequest, Decision, QuestionAnswer, QuestionDetail, 
 import { actorIcon, actorLabel, actorSub, type AppNames } from "../common/actors";
 import { dayHeading } from "../common/format";
 import { numbersMasked } from "../../state/stainNumber";
-import { cardFor, hostCard, vaultOp } from "../../state/trustModel";
+import { cardFor, hostCard, isNetAsk, vaultOp } from "../../state/trustModel";
 import { capabilityInfo } from "../common/capabilities";
 
 export type PillKind = "ok" | "agent" | "warn" | "danger" | "progress" | "neutral";
@@ -65,6 +65,8 @@ export interface DecisionButton { decision: Decision; label: string; primary?: b
 /** Deny is never primary; the safest useful option is (A3 note 7). It reads "Don't allow", as on the approval card (LIB-04). */
 export const DONT_ALLOW = "Don't allow";
 export function decisionsFor(kind: RequestKind, r?: ApprovalRequest): DecisionButton[] {
+  // One own-network address or one saved key: the buttons of the host's card, in its words.
+  if (r && isNetAsk(r) && hostCard(r)) return cardFor(r).offers.map((o) => ({ decision: o.decision, label: o.label, ...(o.primary ? { primary: true } : {}) }));
   switch (kind) {
     case "question":
       return []; // answered with the question form, or cancelled with its own button
@@ -297,6 +299,7 @@ export function detailView(detail: unknown): DetailView {
     if (connect && k === "name") continue; // the heading and the chain already name it
     if (SKIP.has(k) || v === null || v === undefined || v === "") continue;
     if (SECRET.test(k)) continue;
+    if (d.whereKind === "address" && (k === "constraints" || k === "where")) { tech.push([label(k), scalar(v)]); continue; } // the card says both in words
     if (k === "input" || k === "args" || k === "item" || k === "constraints") {
       if (v && typeof v === "object" && !Array.isArray(v)) {
         for (const [ik, iv] of Object.entries(v as Record<string, unknown>)) {
