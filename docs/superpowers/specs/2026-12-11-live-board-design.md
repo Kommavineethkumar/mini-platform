@@ -3,15 +3,18 @@
 Date: 2026-12-11
 Status: approved design (behaviour). Architecture section is filled in from the code survey before implementation starts.
 
+Changed 2026-12-23: a task is drawn on the board of the chat it runs in, which is private to its owner, and a shared board is a choice (DECISIONS D82). The drawing can hold the whole picture of the work as cards (`doc.board`, `ui/boardkit`).
+
 ## 1. What it is
 
 While the Agent works on a task, the left pane shows the Agent and the right pane shows a Canvas board that the Agent draws on. The board is a working surface the Agent thinks on, and a status display second. The Agent sits on the board as a participant, with its own cursor and colour. Anyone on the board can edit it. The Agent sees those edits, weighs them the way a sensible teammate would, and either follows them or says on the board why it is not following them.
 
 ## 2. Which tasks get a board
 
+- Since 2026-12-24 the person decides, with a **Chat | Canvas** switch on each chat. A chat starts on Chat, where no board is started or opened, and stays on the side it was left. The lines below describe the Automatic setting, which is no longer the default ("Only when I ask" is).
 - The Agent decides. A task with several steps, or one whose direction might change, gets a board and the right pane opens with it. A quick one-step task gets none.
 - A task that starts without a board can gain one partway through if it turns out bigger than it looked.
-- The person can always override: "Draw this on a board" on any running task, and "Close board" to stop the drawing while the work continues.
+- The person can always override: Canvas on any running task starts the drawing, and Chat stops it while the work continues.
 - A setting holds the default: Live board: Automatic / Always / Only when I ask.
 
 ## 3. Which board
@@ -176,7 +179,7 @@ interface LiveBoardDoc {
 ### 10.5 Inside the Agent's view
 
 - The board opens beside the task with `openView(..., slot: "pane")`.
-- The task pane shows which board is in use and why, "Draw this on a board", "Close board", and after the run "Continue from this board".
+- The task pane shows which board is in use and why, the Chat | Canvas switch, and after the run "Continue from this board".
 - The setting lives with the Agent's other settings. The feature sits behind a Labs switch until it has been through an end-to-end run.
 
 ## 11. Build phases

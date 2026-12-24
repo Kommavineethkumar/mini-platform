@@ -9,7 +9,7 @@ import { api, explain } from "../../api/client";
 import { WIDGET_DRAG_TYPE, draggingWidget } from "../../frame/sidebar/Widgets";
 import { apps as appsSignal, catalogVersion } from "../../state";
 import { placeWidget, removeFromTopbar, sidebarFull, sidebarWidgets, teamTarget, topbarFull, topbarWidgets } from "../../state/widgets";
-import { hasMenubarWidget, menubarPrefs, menubarWidgetsFull } from "../../state/menubarPrefs";
+import { hasMenubarWidget, menubarChoices, menubarWidgetsFull } from "../../state/menubarPrefs";
 import { SCHEDULE_APP, labById, readLab } from "../../state/labs";
 import { galleryWidgets, prerequisite, targetsFor, withLabPreviews, type GalleryWidget, type Target, type TargetChoice } from "../../state/widgetsModel";
 import { useContexts } from "../common/data";
@@ -75,8 +75,8 @@ function Card({ w, busy, quiet, onAdd }: { w: GalleryWidget; busy: boolean; quie
     alreadyInSidebar: sidebarWidgets.value.some((x) => x.app === w.appId && x.widget === w.widget && !x.input),
     topbarFull: topbarFull.value,
     alreadyInTopbar: topbarWidgets.value.some((x) => x.app === w.appId && x.widget === w.widget && !x.input),
-    menubarFull: menubarWidgetsFull(menubarPrefs.value),
-    alreadyInMenubar: hasMenubarWidget(menubarPrefs.value, { app: w.appId, widget: w.widget }),
+    menubarFull: menubarWidgetsFull(menubarChoices.value),
+    alreadyInMenubar: hasMenubarWidget(menubarChoices.value, { app: w.appId, widget: w.widget }),
   });
   const inTopbar = topbarWidgets.value.find((x) => x.app === w.appId && x.widget === w.widget && !x.input);
   const pre = prerequisite(w);

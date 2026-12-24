@@ -6,6 +6,7 @@
   background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: default;
 }
 .ic-row.sel { background: var(--sel); }
+@media (forced-colors: active) { .ic-row.sel { outline: 2px solid Highlight; outline-offset: -2px; } }
 .ic-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .ic-icon { width: 30px; height: 30px; flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-sm); background: var(--fill); color: var(--ink2); }
 .ic-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -23,8 +24,8 @@
 .tb-st:hover { background: var(--hover); color: var(--ink); }
 .tb-st:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .tb-st[data-tint="accent"] { color: var(--accent-text); }
-.tb-st[data-tint="agent"] { color: var(--agent); }
-.tb-st[data-tint="ok"] { color: var(--ok); }
+.tb-st[data-tint="agent"] { color: var(--agent-ink); }
+.tb-st[data-tint="ok"] { color: var(--ok-ink); }
 .tb-st[data-tint="warn"] { color: var(--warn-ink); }
 .tb-st[data-tint="danger"] { color: var(--danger); }
 .tb-st .tb-st-t { color: var(--ink2); }

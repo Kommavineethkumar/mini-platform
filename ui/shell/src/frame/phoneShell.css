@@ -87,3 +87,5 @@ html[data-phone-shell] .mini-dialog.ac-phone-sheet .ac-cells { grid-template-col
 html:root[data-phone-shell] { --ph-away-h: calc(var(--hit) - var(--sp-05)); }
 .ph-away { --ps-h: max(var(--pane-switch-h, 34px), calc(var(--hit) + 2 * var(--sp-05))); position: absolute; left: 0; right: 0; top: calc(var(--stage-strip, 0px) + var(--ps-h) + var(--sp-05)); height: var(--ph-away-h); box-sizing: border-box; margin: 0; padding: var(--sp-05) var(--sp-2); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; font-size: var(--fs-sm); line-height: var(--lh-tight); color: var(--ink2); }
 .panes[data-phone][data-away] { top: calc(var(--stage-strip, 0px) + var(--ps-h) + var(--sp-1) + var(--ph-away-h)); }
+/* Forced colours: the place you are in is a ring drawn as a shadow, so it is outlined instead. */
+@media (forced-colors: active) { .ph-card { border: 1px solid ButtonBorder; } .ph-card[aria-current="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
