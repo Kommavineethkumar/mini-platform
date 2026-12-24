@@ -905,7 +905,7 @@ button.tb-in-mention:focus-visible { outline: 2px solid var(--focus-ring); outli
 .col-over { display: inline-flex; align-items: center; gap: var(--sp-05); color: var(--warn-ink); font-weight: var(--fw-medium); }
 .col-head:has(.col-room) { flex-wrap: wrap; row-gap: 0; }
 .col-head:has(.col-room) > .name { max-width: calc(100% - var(--sp-4)); } /* beside its dot, however long: only the count goes to a second line */
-.col[data-room-over]:not(.over) > .col-head { background: var(--warn-wash); border-radius: var(--c-card-r, var(--r-lg)) var(--c-card-r, var(--r-lg)) 0 0; }
+.col[data-room-over]:not(.over) > .col-head { background: var(--warn-wash); border-radius: inherit; border-end-start-radius: 0; border-end-end-radius: 0; }
 .col-room-form { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2); }
 .col-room-form > p { margin: 0; font-size: var(--fs-sm); }
 .col-room-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-15); }

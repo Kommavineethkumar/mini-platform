@@ -119,6 +119,10 @@ section h3 {
 form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: var(--sp-3); align-items: end; }
 /* Same label voice as the kit's .lbl, so raw fields and the kit's date, time and number fields read as one form. */
 label { display: grid; gap: 5px; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); }
+/* A raw field's edge, as the kit draws .inp: a hairline on a sharp screen, a full pixel on others and in the dark. */
+:root { --cap-field-sh: 0 0 0 .5px var(--hair3), inset 0 1px 1px rgba(0,0,0,.03); /* style-ok: the kit field's own inner shade */ }
+@media (max-resolution: 1.99dppx) { :root { --cap-field-sh: 0 0 0 1px var(--hair2), inset 0 1px 1px rgba(0,0,0,.03); /* style-ok: the kit field's own inner shade */ } }
+.dark { --cap-field-sh: 0 0 0 1px var(--hair2), inset 0 1px 0 rgba(0,0,0,.25); /* style-ok: the kit field's own inner shade */ }
 input:not(.inp, [type=checkbox], [type=file]), select:not(.inp), textarea:not(.inp) {
   font: inherit;
   font-size: var(--fs-body);
@@ -127,16 +131,14 @@ input:not(.inp, [type=checkbox], [type=file]), select:not(.inp), textarea:not(.i
   /* Drawn as the kit's .inp is (tokens.css), so a raw field and the kit's time or date field beside it share one edge and corner. */
   border: 0;
   border-radius: min(var(--c-field-r, var(--r-md)), 16px); /* style-ok: 16px clamp so a large field radius cannot make the textarea in this rule a stadium */
-  box-shadow: var(--c-field-sh, 0 0 0 .5px var(--hair3), inset 0 1px 1px rgba(0,0,0,.03));
+  box-shadow: var(--c-field-sh, var(--cap-field-sh));
   padding: 0 var(--sp-25);
   height: var(--field-h);
   background: var(--field);
   color: var(--ink);
   transition: box-shadow var(--t-swap, 0ms);
 }
-@media (max-resolution: 1.99dppx) { :is(input:not(.inp, [type=checkbox], [type=file]), select:not(.inp), textarea:not(.inp)) { box-shadow: var(--c-field-sh, 0 0 0 1px var(--hair2), inset 0 1px 1px rgba(0,0,0,.03)); } }
-.dark :is(input:not(.inp, [type=checkbox], [type=file]), select:not(.inp), textarea:not(.inp)) { box-shadow: var(--c-field-sh, 0 0 0 1px var(--hair2), inset 0 1px 0 rgba(0,0,0,.25)); }
-:is(input:not(.inp, [type=checkbox], [type=file]), select:not(.inp), textarea:not(.inp)):hover:not(:disabled, :focus) { box-shadow: var(--c-field-hov-sh, 0 0 0 1px var(--hair3)); }
+:is(input:not(.inp, [type=checkbox], [type=file]), select:not(.inp), textarea:not(.inp)):hover:enabled { box-shadow: var(--c-field-hov-sh, 0 0 0 1px var(--hair3)); }
 textarea:not(.inp) { height: auto; padding: var(--sp-2) var(--sp-25); min-height: 72px; resize: vertical; }
 /* Fields wear the kit look, not the platform's: a drawn chevron on selects, a quiet picker glyph on date and time, a kit-style button on the file chooser. */
 select:not(.inp) {

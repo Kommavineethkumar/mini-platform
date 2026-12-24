@@ -110,7 +110,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   margin: var(--sp-2) var(--sp-2) var(--sp-15);
   padding: 0 var(--sp-15) 0 var(--sp-3);
   cursor: text;
-  border-radius: var(--c-field-r, var(--r-pill));
+  border-radius: var(--r-pill);
   background: var(--field);
   box-shadow: var(--c-field-sh, 0 0 0 1px var(--hair2));
   color: var(--faint);

@@ -46,8 +46,10 @@
 /* The open name is filled with the card's own colour, whatever the look made it, over the solid ground, so the rows under it do
    not show through a see-through card. It names the colour: `inherit` finds nothing here, since a browser puts a summary in a
    slot of its own and the slot, not the group, is what it inherits a background from. Liquid glass takes the pop-ups' solid. */
-.lab-group[open] > summary { background: linear-gradient(var(--c-group-c, var(--raised)) 0 0) var(--ground-solid); }
+.lab-group[open] > summary { background: var(--ground-solid); }
+.lab-group[open] > summary::after { content: ""; position: absolute; inset: 0; z-index: -1; /* style-ok: under the name, inside the summary only */ background: var(--c-group-c, var(--raised)); }
 :root[data-material="liquid"] .lab-group[open] > summary { background: var(--pop); }
+:root[data-material="liquid"] .lab-group[open] > summary::after { content: none; }
 .lab-lead { flex: none; width: 20px; height: 20px; display: inline-grid; place-items: center; color: var(--muted); }
 .lab-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .lab-count { flex: none; margin-inline-start: auto; color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-regular); }

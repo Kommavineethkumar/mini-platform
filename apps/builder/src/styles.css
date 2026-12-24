@@ -393,7 +393,7 @@ ul.bd-about-list { display: flex; flex-direction: column; gap: var(--sp-1); padd
 .bd-pub-head { display: flex; align-items: center; gap: var(--sp-25); min-width: 0; }
 .bd-pub { position: relative; }
 .bd-pub-name { position: absolute; top: var(--sp-3); right: var(--sp-2); }
-.bd-pub:has(> .bd-pub-name) > .bd-pub-head { padding-right: 68px; }
+.bd-pub:has(> .bd-pub-name) > .bd-pub-head { padding-right: 68px; /* style-ok: room for the button placed over this corner */ }
 .bd-pub-head > div { display: flex; flex-direction: column; min-width: 0; line-height: 1.35; }
 /* The panel is outside .bd, where --r-in has no value. */
 .bd-pub-act { display: flex; gap: var(--sp-2); }

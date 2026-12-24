@@ -591,7 +591,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .study-foot { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-15) var(--sp-2); border-top: 1px solid var(--hair); }
 .study-room { color: var(--muted); font-size: var(--fs-meta); }
 
-.excerpt-chip { position: absolute; z-index: 16; display: inline-flex; align-items: center; gap: var(--sp-1); height: 30px; padding: 0 var(--sp-15) 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--ink-fill); color: var(--on-ink); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); box-shadow: var(--c-pop-sh, 0 0 0 1px var(--hair2)); cursor: pointer; /* style-ok: above the pages and the side panels, under menus */ }
+.excerpt-chip { position: absolute; z-index: 16; display: inline-flex; align-items: center; gap: var(--sp-1); height: 30px; padding: 0 var(--sp-15) 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--ink-fill); color: var(--on-ink); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); box-shadow: 0 0 0 1px var(--hair2); cursor: pointer; /* style-ok: above the pages and the side panels, under menus */ }
 .excerpt-chip kbd { color: inherit; opacity: .8; }
 .excerpt-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 @media (prefers-reduced-motion: no-preference) {
