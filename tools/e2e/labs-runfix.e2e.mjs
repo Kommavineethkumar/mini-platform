@@ -85,7 +85,7 @@ try {
     await frame.click('.status button:text-is("Run…")');
     await frame.waitForSelector(".run-res");
     const rows = await frame.locator(".run-res").evaluateAll((els) => els.map((el) => `${el.querySelector(".n").textContent} | ${el.querySelector(".c").firstChild.textContent}`));
-    assert.deepEqual(rows, ["test | npm test", "price.js | node src/price.js", "check | npm run check", "slow | npm run slow"]);
+    assert.deepEqual(rows, ["test | npm run test", "price.js | node src/price.js", "check | npm run check", "slow | npm run slow"]);
     assert.equal((await sessions()).length, 0);
     await snap(page, "runfix-list");
     await page.keyboard.press("Escape");

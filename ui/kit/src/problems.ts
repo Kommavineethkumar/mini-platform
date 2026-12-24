@@ -236,7 +236,7 @@ export function findProblems(lines: readonly string[], ctx: { command: string | 
       if (/^SyntaxError\b/.test(l) && on(JS_SAYS, l, ([, name = "", says = ""]) => { add(at, place.file, place.line, place.col, "error", `${name}: ${says}`); })) { threw = js = null; return; }
       if (++place.age > 6) threw = null;
     }
-    if (on(JS_SAYS, l, ([, name = "", says = ""]) => { const text = says.replace(/\]$/, ""); js = { message: `${name}: ${text.replace(/:$/, "")}`, age: 0, colon: text.endsWith(":") }; })) return;
+    if (on(JS_SAYS, l, ([, name = "", says = ""]) => { const text = says.replace(/\]$/, ""); js = { message: `${name}: ${text.replace(/(?:\. Input)?:$/, "")}`, age: 0, colon: text.endsWith(":") }; })) return;
     if (on(JEST_NAME, l, ([, test = ""]) => { js = { message: test, age: 0, named: true }; })) return;
     const now = js as Js | null;
     if (!now) return;

@@ -52,6 +52,7 @@ describe("formats", () => {
     expect(says("/w/a.js:9\nfoo()\n^\n\nReferenceError: foo is not defined\n    at Object.<anonymous> (/w/a.js:9:1)", "node a.js")).toEqual(["error /w/a.js:9:1 ReferenceError: foo is not defined"]);
     const tested = (more: string) => `✖ adds (1.5ms)\n  AssertionError [ERR_ASSERTION]: Expected values to be strictly ${more}\n\n      at TestContext.<anonymous> (file:///w/test/a.test.js:6:10)\n      at Test.run (node:internal/test_runner/test:1047:25)`;
     expect(says(tested("equal:\n\n  -3 !== 3"))).toEqual(["error /w/test/a.test.js:6:10 AssertionError: Expected values to be strictly equal: -3 !== 3"]);
+    expect(says("✖ adds (1.5ms)\n  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /free/. Input:\n\n  'x'\n\n      at TestContext.<anonymous> (file:///w/test/a.test.js:6:10)\n")).toEqual(["error /w/test/a.test.js:6:10 AssertionError: The input did not match the regular expression /free/"]);
     expect(says(tested("deep-equal:\n+ actual - expected\n\n+ [1]\n- [2]"))).toEqual(["error /w/test/a.test.js:6:10 AssertionError: Expected values to be strictly deep-equal"]);
   });
 
