@@ -10,17 +10,19 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, CollabError, isCollabPermissionError, mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
 import { Button, Checkbox, ErrorNote, Icon, TextArea, useCollabRoom, useListMotion } from "@mini/kit";
-import type { Person, ScheduleEvent, Stored } from "./model";
+import type { EventKind, Person, ScheduleEvent, Stored } from "./model";
 import {
   LINE_MAX, STEPS_MAX, DECISIONS_MAX, isEmpty, isLeftId, leftNews, leftProblem, looseOf, outcomeId, pointOf, readLeft, staleLeft, stepId, summaryText, taskId, doneId, NOTHING,
-  type Decided, type Left, type LeftOp, type LeftValue, type NextStep, type Outcome, type Step,
+  type Decided, type Left, type LeftOp, type LeftValue, type NextStep, type Outcome, type Step, type StepTask,
 } from "./cameOfIt";
 import { DecisionRow, OutcomeLine, RowMenu, StepForm, StepRow, type RowItem, type StepDraft } from "./OutcomeRows";
 import { copyText } from "./copyText";
 import { earlierTimes, type Earlier } from "./earlier";
 import { EditLine, OWN_ESCAPE } from "./EditLine";
 import { stepsOf, type StepOf } from "./nextSteps";
+import { PointSets } from "./StartFrom";
 import { allSaid, type Said } from "./saidFound";
+import { useStands } from "./stepStands";
 import { LIST_TASKS, MAKE_TASK, makeTask, taskInput, type Made, type StepRoom } from "./stepTask";
 import {
   AGENDA_MAX, BATCH_MAX, DAY, KEEP_LEFT_DAYS, NAME_MAX, PASTE_MAX, POINT_MAX, TALK_ROOM, addOps, cut, homesOf, lastTime, linesOf, linesProblem, linkId, moveOps, newsOf, oneLine, placeId, pointsSaid, readTalk,
@@ -113,8 +115,8 @@ export interface TalkRoomView {
 }
 
 /** `room`: the shared schedule, and `read` whether it was. `owns`: the page is still in the workspace the room belongs to. */
-export function useTalk({ room, read, stored, known, now, owns }: {
-  room: EventRoom | null; read: boolean; stored: Stored[]; known: Person[]; now: number; owns: () => boolean;
+export function useTalk({ room, read, stored, known, now, owns, shown }: {
+  room: EventRoom | null; read: boolean; stored: Stored[]; known: Person[]; now: number; owns: () => boolean; /** Next steps may be on screen, so how their tasks stand is asked. */ shown: boolean;
 }): TalkRoomView {
   const [opened, setOpened] = useState<{ of: EventRoom; room: TalkRoom } | null>(null);
   const [failed, setFailed] = useState(false);
@@ -153,7 +155,9 @@ export function useTalk({ room, read, stored, known, now, owns }: {
   const events = useMemo(() => new Map(stored.filter((s) => !s.private).map((s) => [s.id, s.value])), [stored]);
   const names = useMemo(() => new Map(known.filter((p) => !p.id.startsWith("name:")).map((p) => [p.id, p.name])), [known]);
   const talk = useMemo(() => readTalk(ready ? rs.entries as TalkEntry[] : [], events, names), [ready, rs.entries, events, names]);
-  const left = useMemo(() => { const all = ready ? rs.entries as TalkEntry[] : []; return readLeft(all, homesOf(all, events), names, now); }, [ready, rs.entries, events, names, now]);
+  const tasks = useMemo(() => (ready ? (rs.entries as TalkEntry[]).filter((e) => e.id.startsWith("k~") && (e.value as StepTask).state === "made").length : 0), [ready, rs.entries]);
+  const stands = useStands(room?.scope.key ?? null, tasks, shown);
+  const left = useMemo(() => { const all = ready ? rs.entries as TalkEntry[] : []; return readLeft(all, homesOf(all, events), names, now, stands); }, [ready, rs.entries, events, names, now, stands]);
   // Which board and whether there is one is the workspace's: asked once for each, when there is first a step to make a task of.
   const [board, setBoard] = useState<{ of: EventRoom; here: boolean } | null>(null);
   const looking = useRef<EventRoom | null>(null);
@@ -375,6 +379,8 @@ export interface TalkAboutProps {
   openTask: (task: string) => void;
   /** Next steps can be ticked off here (Labs, nextSteps.ts). */
   ticksSteps?: boolean | undefined;
+  /** Offers points to start from, for this kind of event (Labs, pointSets.ts). */
+  startsFrom?: EventKind | undefined;
 }
 
 const ROWS = ".talk-row, .talk-step";
@@ -382,7 +388,7 @@ const ROWS = ".talk-row, .talk-step";
 /** What is being written about the outcome of a point (`about`), or a decision (`was`, or neither for a new one). */
 interface Deciding { about: TalkPoint | null; was: Decided | null; text: string; again?: true | undefined }
 
-export function TalkAbout({ talk, meeting, day, over, hosts, title, people, known, now, openTask, ticksSteps }: TalkAboutProps) {
+export function TalkAbout({ talk, meeting, day, over, hosts, title, people, known, now, openTask, ticksSteps, startsFrom }: TalkAboutProps) {
   const heading = useId();
   const root = useRef<HTMLElement>(null);
   const draftKey = `${meeting.event}@${meeting.day}`;
@@ -595,6 +601,15 @@ export function TalkAbout({ talk, meeting, day, over, hosts, title, people, know
   };
   const closeAdding = () => { wanted.current = adder; setAdding(false); };
 
+  /** Fills the box with points to start from: the person reads them, changes them and adds them. */
+  const startFrom = (from: string[]) => {
+    wanted.current = () => root.current?.querySelector<HTMLElement>(".talk-add textarea");
+    setSaid(null);
+    setProblem(null);
+    setAdding(true);
+    setDraft([...linesOf(draftNow.current), ...from].join("\n"));
+  };
+
   if (talk.state === "off") return null;
   if (talk.state === "failed") return <div class="who who-failed"><p class="who-say" role="status">What to talk about could not be loaded.</p><Button size="sm" onClick={talk.retry}>Try again</Button></div>;
   if (points.length === 0 && isEmpty(left) && !canAdd && !canKeep) return null;
@@ -693,10 +708,12 @@ export function TalkAbout({ talk, meeting, day, over, hosts, title, people, know
           {stepping && !stepping.step && stepForm(null)}
         </div>
       )}
-      {((canAdd && (!adding || offer)) || canKeep || !isEmpty(left)) && (
+      {((canAdd && (!adding || offer || startsFrom)) || canKeep || !isEmpty(left)) && (
         <div class="talk-quiet">
           {canAdd && !adding && <Button size="sm" kind="ghost" icon="plus" onClick={() => { wanted.current = () => root.current?.querySelector<HTMLElement>(".talk-add textarea"); setAdding(true); }}>{points.length > 0 ? "Add a point" : "Add something to talk about"}</Button>}
           {offer}
+          {startsFrom && talk.state === "ready" && canAdd && <PointSets kind={startsFrom} people={new Set(people.map((p) => p.id)).size} title={title} points={points.map((p) => p.text)} typed={lines}
+            onUse={startFrom} onSaid={(s) => { if (alive.current) setSaid({ ...s, shown: true }); }} onProblem={(why) => { if (alive.current) setProblem(why); }} />}
           {ownDecision && <Button size="sm" kind="ghost" icon="plus" class="talk-decide" onClick={() => setDeciding({ about: null, was: null, text: "" })}>Add a decision</Button>}
           {canKeep && !stepping && left.steps.length < STEPS_MAX && <Button size="sm" kind="ghost" icon="plus" class="talk-next" onClick={() => setStepping({ step: null })}>Add a next step</Button>}
           {!isEmpty(left) && <Button size="sm" kind="ghost" icon="copy" onClick={copy}>Copy as text</Button>}

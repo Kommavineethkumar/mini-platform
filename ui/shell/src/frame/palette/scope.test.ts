@@ -34,7 +34,7 @@ describe("groupByApp", () => {
     expect(scopeGroupLabel({ title: "Browser", count: 1 })).toBe("Browser, 1 result");
     expect(scopeGroupLabel({ title: "Browser", count: 3 })).toBe("Browser, 3 results");
     expect(scopedEmpty("", 2, "Design")).toBe("Type to search the open tabs, Editor files, Agent chats and more in Design.");
-    expect(scopedEmpty("zzz", 2, undefined)).toBe('Nothing in this workspace matches "zzz".');
+    expect(scopedEmpty("zzz", 2, undefined)).toBe('Nothing in this workspace matches “zzz”.');
   });
 });
 

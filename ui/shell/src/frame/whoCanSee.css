@@ -1,0 +1,16 @@
+/* Who can see this (frame/WhoCanSeeDialog.tsx): the answer in a sentence, why the reader can only look, and the people in two groups. */
+.who-can-see > .db { display: flex; flex-direction: column; gap: var(--sp-4); }
+.who-sees-sum { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); line-height: var(--lh); overflow-wrap: anywhere; }
+.who-sees-why { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3); border-radius: var(--r-lg); background: var(--wash); }
+.who-sees-why > p { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-body); line-height: var(--lh); overflow-wrap: anywhere; }
+.who-sees-why > .btn { flex: none; }
+.who-sees-head { display: flex; gap: var(--sp-2); margin: 0; color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: var(--lh); }
+.who-sees-head > span { font-weight: inherit; }
+.who-sees { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.who-sees > li { display: flex; align-items: center; gap: var(--sp-3); min-height: var(--hit); padding: var(--sp-15) 0; }
+.who-sees-text { display: flex; flex: 1; flex-direction: column; min-width: 0; font-size: var(--fs-body); line-height: 1.4; overflow-wrap: anywhere; }
+.who-sees-text small { color: var(--muted); font-size: var(--fs-sm); }
+.who-sees-note { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); overflow-wrap: anywhere; }
+.who-sees-wait { display: flex; flex-direction: column; gap: var(--sp-3); }
+@media (max-width: 640px) { .who-sees-why { flex-direction: column; align-items: stretch; } }
+@media (forced-colors: active) { .who-sees-why { border: var(--bw) solid CanvasText; } }

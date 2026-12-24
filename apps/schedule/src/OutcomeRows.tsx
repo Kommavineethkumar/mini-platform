@@ -3,7 +3,7 @@
 import { Fragment } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Field, IconButton, MenuItem, MenuSep, Popover, Select, formatShortcut } from "@mini/kit";
-import { dueSaid, lineProblem, type Decided, type NextStep } from "./cameOfIt";
+import { dueSaid, lineProblem, stepDone, stepDue, taskSaid, type Decided, type NextStep } from "./cameOfIt";
 import { OWN_ESCAPE } from "./EditLine";
 import type { Person } from "./model";
 import { cut, oneLine } from "./talk";
@@ -59,13 +59,13 @@ export function StepRow({ step, me, canWrite, host, board, making, onMake, onOpe
   /** A task can be made here. */ board: boolean; /** This window is making it. */ making: boolean;
   onMake: () => void; onOpen: (task: string) => void; onEdit: () => void; onRemove: () => void; /** Ticks it off, or takes that back. */ onFinish?: ((done: boolean) => void) | undefined;
 }) {
-  const { task } = step, mine = step.by === me, name = cut(step.text, 60);
+  const { task } = step, mine = step.by === me, name = cut(step.text, 60), on = task?.state === "made" ? task.on : undefined, due = stepDue(step), said = taskSaid(on);
   return (
     <>
       <div class="talk-point">
-        <p class={`talk-step-words${step.done ? " done" : ""}`}><bdi>{step.text}</bdi> <span class="who-more">· <bdi>{step.who.id === me ? "You" : step.who.name}</bdi>{step.due && `, by ${dueSaid(step.due)}`}</span></p>
+        <p class={`talk-step-words${stepDone(step) ? " done" : ""}`}><bdi>{step.text}</bdi> <span class="who-more">· <bdi>{step.who.id === me ? "You" : step.who.name}</bdi>{due && `, by ${dueSaid(due)}`}</span></p>
         {step.done ? <p class="who-say">Done. <bdi>{step.done.by === me ? "You" : step.done.name}</bdi> ticked it off.</p>
-          : task?.state === "made" ? <Button size="sm" kind="ghost" icon="check" label={`On the Board: open “${name}”`} onClick={() => onOpen(task.id)}>On the Board</Button>
+          : task?.state === "made" ? <Button size="sm" kind="ghost" icon={on?.done ? "check" : "kanban"} label={`${said}. Open “${name}”`} onClick={() => onOpen(task.id)}>{said}</Button>
           : making ? <p class="who-say">Making the task…</p>
           : task ? <p class="who-say"><bdi>{task.name}</bdi> is making this a task.</p>
           : canWrite && board && <Button size="sm" kind="ghost" icon="plus" label={`Make “${name}” a task`} title="Everyone here can see the Board" onClick={onMake}>Make it a task</Button>}

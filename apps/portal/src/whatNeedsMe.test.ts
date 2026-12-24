@@ -50,6 +50,14 @@ describe("whatNeedsMe", () => {
     expect(keys(r)).toEqual(["n:rv", "n:m"]);
   });
 
+  it("lists a document to review with the other reviews, and an overdue one with overdue work", () => {
+    const doc = (id: string, day?: string) => ({ id, project: "p1", title: "Plan", why: "asked" as const, who: "Asha", at: 5, revision: 2, ...(day ? { day } : {}) });
+    const r = whatNeedsMe({ meId: ME, today, tasks: [task("late", "2026-12-10")], docs: [doc("a"), doc("b", "2026-12-09")], notifications: [note("m", { kind: "message", conversationId: "c", messageId: "x", createdAt: 50 })] });
+    expect(keys(r)).toEqual(["r:b:2", "t:late", "r:a:2", "n:m"]);
+    expect(needCounts(r.items)).toMatchObject({ all: 4, review: 2 });
+    expect(applyNeedFilter(r.items, "review").map((x) => x.key)).toEqual(["r:b:2", "r:a:2"]);
+  });
+
   it("hides approvals from someone who may not open them, and when none wait", () => {
     expect(whatNeedsMe({ meId: ME, today, tasks: [], notifications: [] }).items).toEqual([]);
     expect(whatNeedsMe({ meId: ME, today, tasks: [], notifications: [], approvals: 0 }).items).toEqual([]);

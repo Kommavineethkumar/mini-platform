@@ -3,7 +3,8 @@
 // A set of labs (state/labSets.ts) is found by its names the same way, and comes first.
 // It opens the switch and never turns it: what a lab does is said beside it there.
 import { LABS, labNeeds } from "../state/labs";
-import { LAB_SETS, findsSet, labSetId } from "../state/labSets";
+import { findsSet, labSetId, setsFor } from "../state/labSets";
+import { sharedPlace } from "../state/teamSize";
 import { labShort } from "../state/labShort";
 import type { PaletteItem } from "../state/rank";
 import { apps, boot } from "../state/store";
@@ -21,7 +22,7 @@ const labNames = () => (names ??= LABS.map((lab) => {
 export function labPaletteItems(query: string): PaletteItem[] {
   const q = query.trim().toLowerCase();
   if (q.length < 3) return [];
-  const sets = LAB_SETS.filter((s) => findsSet(s, q)).map((s): PaletteItem => ({
+  const sets = setsFor(!!sharedPlace.value).filter((s) => findsSet(s, q)).map((s): PaletteItem => ({
     id: `labset:${s.id}`, kind: "setting", title: `Labs · ${s.name}`, sub: s.gives, keywords: [query.trim()], icon: s.icon,
     data: { route: "settings/labs", row: labSetId(s.id) },
   }));

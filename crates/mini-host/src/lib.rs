@@ -28,6 +28,7 @@ pub mod bundled;
 pub use assets::{LICENSE_TEXT, NOTICE_TEXT, THIRD_PARTY_JSON}; // for `mini --licenses`
 pub use bundled::{register_bundled_assets, BundledAssets, ShellFileRef};
 pub mod auth;
+mod autobackup; // backups Mini makes by itself, into a folder the person chose
 pub mod background;
 pub mod biometric; // Touch ID or the system's password prompt as an extra confirmation; the desktop installs the gate
 pub mod bgwork; // AK11: services and background tasks
@@ -612,6 +613,7 @@ impl Host {
         let own_apps = own_apps::OwnApps::detect();
         own_apps::spawn_refresh(state.clone(), own_apps.clone());
         let (stop_tx, mut stop_rx) = watch::channel(false);
+        let auto_backup = autobackup::AutoBackup::new(state.clone());
         let app = app
             .merge(background::router(state.clone(), background.clone()))
             .merge(links::router(state.clone(), background.clone()))
@@ -628,6 +630,7 @@ impl Host {
             .merge(dataapi::router(state.clone()))
             .merge(logs_api::router(state.clone()))
             .merge(backup::router(state.clone()))
+            .merge(autobackup::router(auto_backup.clone()))
             .merge(restore::router(state.clone()))
             .merge(widgetrt::router(state.clone()))
             .merge(proactive::router(state.clone()))
@@ -677,6 +680,8 @@ impl Host {
                 }
             });
         }
+        // Automatic backups (autobackup.rs): off until the person turns them on; looks once an hour at most.
+        auto_backup.spawn(stop_rx.clone());
         // Routines: one task, woken at most once a minute (schedule.rs).
         let scheduler = schedule::Scheduler::new(state.clone());
         scheduler.spawn(stop_rx.clone());

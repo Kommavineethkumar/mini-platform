@@ -28,6 +28,8 @@ export interface RunErrorsDeps {
   /** The text of an open file as it is on disk, as far as the Editor knows. */
   saved(path: string): Text | undefined;
   docOf(path: string): Text | undefined;
+  /** The text itself shows, not a preview, a table or a comparison. */
+  shows: RefObject<boolean>;
   /** Open a file at a place, or go there in the one that is open. */
   open(path: string, at: { line: number; column?: number }): Promise<unknown>;
 }
@@ -118,8 +120,8 @@ export function useRunErrors(d: RunErrorsDeps): RunErrors {
     goneNow.current = next;
     setGone(next);
   }, []);
-  const step = useRef<(dir: 1 | -1) => boolean>(() => false);
-  const calls = useMemo<RunCallbacks>(() => ({ onStep: (dir) => step.current(dir), onGone: drop, onShow: setSaid }), [drop]);
+  const step = useRef<(dir: 1 | -1) => boolean>(() => false), walk = useRef<(dir: 1 | -1) => boolean>(() => false);
+  const calls = useMemo<RunCallbacks>(() => ({ onGone: drop, onShow: setSaid }), [drop]);
 
   /** Bring the marks of the file in front up to the run. A buffer keeps its own marks through edits and saves, so one run is put in once. */
   const place = useCallback(() => {
@@ -136,7 +138,7 @@ export function useRunErrors(d: RunErrorsDeps): RunErrors {
     for (const { e, i } of mine) {
       const line = before === null || !sure ? e.line : lineNow(before, after, e.line);
       if (!sure || !disk || e.line > disk.lines || line > doc.lines || disk.line(e.line).text !== doc.line(line).text) { changed.push(i); continue; }
-      marks.push({ i, line, ...(e.column ? { column: e.column } : {}), words: e.words, warning: e.warning });
+      marks.push({ i, file: e.file, ...(counted(known.errors, i) ? {} : { pass: true }), line, ...(e.column ? { column: e.column } : {}), words: e.words, warning: e.warning });
     }
     core.showRunErrors(v, { id: run.id, marks }, calls);
     drop(run.id, changed);
@@ -180,16 +182,32 @@ export function useRunErrors(d: RunErrorsDeps): RunErrors {
     return i !== null;
   };
 
-  // F8 outside the text too (the file list, an empty Editor). In the text the editor hears it first, and so do a file's own problems.
+  /** F8: also through what else is marked in the file in front, in the order of the text, and then on to the next file. */
+  walk.current = (dir) => {
+    const { d, known } = now.current, errors = known?.errors ?? [], v = d.view.current, core = loadedEditorCore(), here = d.active.current;
+    if (!errors.length) return false;
+    const stops = v && core && here ? core.stopsNow(v).filter((s) => d.shows.current || s.last !== undefined) : [];
+    if (!v || !core || stops.every((s) => s.last !== undefined)) return step.current(dir);
+    const go = (s: (typeof stops)[number] | undefined) => { if (s?.last !== undefined) goTo(s.last); else s?.go(); };
+    const next = core.nextStop(v, stops, dir);
+    if (next) { go(next); return true; }
+    const g = goneNow.current, mine = errors.flatMap((e, k) => (e.file === here ? [k] : [])), at = (dir > 0 ? mine.at(-1) : mine[0]) ?? last.current;
+    const i = nextError(errors, g.run === known?.run.id ? g.which : NONE, dir < 0 ? Math.max(at, 0) : at, dir);
+    if (i === null || errors[i]?.file === here) go(dir > 0 ? stops[0] : stops.at(-1)); else goTo(i);
+    return true;
+  };
+
+  // F8 wherever the keyboard is in the Editor, before the text's own keys. Of a run that was started here (../run) it is that one's: only one of the two has errors.
   const any = !!known?.errors.length;
   useEffect(() => {
     if (!any) return;
     const key = (e: KeyboardEvent) => {
-      if (e.key !== "F8" || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
-      if (step.current(e.shiftKey ? -1 : 1)) e.preventDefault();
+      if (e.key !== "F8" || e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.target instanceof Element && e.target.closest('[role="dialog"]')) return;
+      if (walk.current(e.shiftKey ? -1 : 1)) { e.preventDefault(); e.stopPropagation(); }
     };
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
   }, [any]);
 
   // ---- the two buttons of the list

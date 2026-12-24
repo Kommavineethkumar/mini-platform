@@ -43,7 +43,7 @@ export interface GroupVerb {
 // ---------------------------------------------------------------- words
 
 const WEB: ReadonlySet<string> = new Set(["tab", "bookmark", "teampage", "history"]);
-const NOUN: Partial<Record<CrossHit["kind"], string>> = { tab: "tab", bookmark: "page", teampage: "page", history: "page", recent: "file", file: "file", chat: "chat", note: "note", task: "task", recipe: "recipe", bot: "bot" };
+const NOUN: Partial<Record<CrossHit["kind"], string>> = { tab: "tab", bookmark: "page", teampage: "page", history: "page", recent: "file", file: "file", folder: "folder", chat: "chat", note: "note", task: "task", recipe: "recipe", bot: "bot" };
 const nounOf = (h: CrossHit): string => NOUN[h.kind] ?? moreNoun(h.kind) ?? "thing";
 /** "3 tasks", "1 page", "4 things" for a mix. */
 export function counted(hits: readonly CrossHit[], n = hits.length): string {
@@ -61,7 +61,7 @@ export function namesOf(hits: readonly CrossHit[]): string {
 const oneLine = (s: string): string => s.replace(/[\s\p{Cc}\p{Cf}]+/gu, " ").trim();
 const isWeb = (url: string | undefined): url is string => !!url && /^https?:\/\//i.test(url);
 /** Files are known by where they are. */
-const pathOf = (h: CrossHit): string => (h.kind === "file" || h.kind === "recent" || h.kind === "document" ? h.ref ?? "" : "");
+const pathOf = (h: CrossHit): string => (h.kind === "file" || h.kind === "recent" || h.kind === "folder" || h.kind === "document" ? h.ref ?? "" : "");
 const once = (hits: readonly CrossHit[]): CrossHit[] => {
   const seen = new Set<string>();
   return hits.filter((h) => { const k = h.url ?? h.id; if (seen.has(k)) return false; seen.add(k); return true; });

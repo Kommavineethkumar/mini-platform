@@ -3,6 +3,7 @@ import { mini } from "@mini/sdk";
 import { sender } from "./core/older";
 import { BROWSER, LIST, type PageAnswer, type PageCheck, pageRunner, readList } from "./core/pages";
 import { isPractice, practiceShop } from "./core/practice";
+import type { Heard } from "./core/pretend";
 import type { Cap } from "./core/store";
 import type { SignIn, Wire, WireAnswer } from "./core/types";
 
@@ -16,6 +17,8 @@ export interface Services {
   runPage: (check: string, values: Record<string, string>, stopped?: () => boolean) => Promise<PageAnswer>;
   /** Brings another part of Mini to the front: the Browser with what a check did, Vault to unlock it, the switch in Labs. */
   show: (what: "browser" | "vault" | "labs") => void;
+  /** Labs, "Pretend server": answers other programs on this computer for as long as this is read (`net.listen`). */
+  listen: (args: object, signal: AbortSignal) => AsyncIterable<Heard>;
   copy: (text: string) => Promise<void>;
   /** Hands the person a text file to save. False when this frame cannot. */
   download: (name: string, text: string) => boolean;
@@ -27,9 +30,9 @@ export interface Services {
   /** This app's switches in Settings, Labs. `heard` is told each time one is turned. */
   labs: (heard?: (on: LabsOn) => void) => LabsOn;
 }
-/** What is turned on in Labs: a table of values, comparing two servers, running by itself. All off until the person says so. */
-export interface LabsOn { rows: boolean; compare: boolean; watch: boolean }
-export const labsFrom = (s: Record<string, unknown> | undefined): LabsOn => ({ rows: s?.labsRows === true, compare: s?.labsCompare === true, watch: s?.labsWatchTests === true });
+/** What is turned on in Labs: a table of values, comparing two servers, running by itself, standing in for a server. All off until the person says so. */
+export interface LabsOn { rows: boolean; compare: boolean; watch: boolean; pretend: boolean }
+export const labsFrom = (s: Record<string, unknown> | undefined): LabsOn => ({ rows: s?.labsRows === true, compare: s?.labsCompare === true, watch: s?.labsWatchTests === true, pretend: s?.labsPretend === true });
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -43,6 +46,7 @@ export function hostServices(): Services {
     pages: async () => { try { return readList(await invoke(LIST, {})); } catch { return null; } },
     runPage: pageRunner(invoke, { now: () => Date.now(), wait }),
     show: (what) => mini.ui.openView(what === "labs" ? { app: "core", view: "settings", params: { section: "labs", row: "lab-pagechecks" } } : { app: what === "vault" ? "dev.mini.vault" : BROWSER, view: "main" }),
+    listen: (args, signal) => mini.capStream<Heard>("net.listen", "serve", args, { signal }),
     copy: async (text) => {
       try { await navigator.clipboard.writeText(text); } catch {
         const t = document.createElement("textarea"), back = document.activeElement as HTMLElement | null;

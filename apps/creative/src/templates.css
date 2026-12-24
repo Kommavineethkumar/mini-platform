@@ -51,6 +51,8 @@
 .creative-templates .tpl-setup-look .tpl-ribbon { height: 8px; }
 .creative-templates .tpl-setup-line { margin: var(--sp-1) 0 0; color: var(--muted); font-size: var(--fs-sm); }
 .creative-templates .tpl-setup-form { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+/* A card that is one long word or address wraps in the form (a fieldset is otherwise as wide as its longest). */
+.creative-templates .tpl-setup-form > * { min-width: 0; overflow-wrap: anywhere; }
 .creative-templates .tpl-label { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
 .creative-templates .tpl-length { display: flex; flex-direction: column; gap: var(--sp-1); }
 .creative-templates .tpl-steps { display: flex; flex-direction: column; gap: var(--sp-05); margin: 0; padding: 0; list-style: none; counter-reset: tpl-step; }

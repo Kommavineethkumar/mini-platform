@@ -5,18 +5,18 @@ import { type FileSheet, type RowRun, type SheetChanges, TableError, type TableF
 import { findHeading, LOOKED_AT, peekText } from "./heading";
 import { keyOf, type Tally } from "./column";
 import { cannotSave, damaged, leftOut, MAX_COLS, MAX_ROWS, passedOver } from "./limits";
+import { decoding, type Encoding } from "./plain";
 import { within, without } from "./runs";
 import { openSheet, plainMade, type OpenSheet, type Source } from "./sheet";
 import type { Work } from "./work";
 
 const QUOTE = 34, LF = 10, CR = 13, SPACE = 32;
-type Encoding = "utf-8" | "utf-16le" | "utf-16be" | "windows-1252";
 
 // ---------------------------------------------------------------------------------------------- bytes and text
 
 /** Decode a stretch at a time. Null when the bytes are not text in this encoding. */
 async function decode(bytes: Uint8Array, encoding: Encoding, work: Work): Promise<string | null> {
-  const decoder = new TextDecoder(encoding, { fatal: true, ignoreBOM: true }), out: string[] = [], step = 1 << 20;
+  const decoder = decoding(encoding), out: string[] = [], step = 1 << 20;
   try {
     for (let i = 0; i < bytes.length; i += step) {
       out.push(decoder.decode(bytes.subarray(i, i + step), { stream: true }));

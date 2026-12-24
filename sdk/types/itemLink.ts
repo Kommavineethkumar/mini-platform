@@ -86,6 +86,16 @@ const IN_TEXT = /mini:\/\/open\/?\?[^\s<>"'`{}|\\^]+/gi;
 /** What may stand right before a link in a sentence. Part of another address or word is not a link. */
 const BEFORE = /[\s([{<>"'“‘«:;,.!?]/;
 
+/**
+ * `text` without the marks at its end that belong to the sentence around it. Counted from the end by hand: `/[.,]+$/` starts again
+ * at every mark, and one comment full of them would hold up the window of everyone who reads it.
+ */
+export function withoutEnd(text: string, marks: string): string {
+  let end = text.length;
+  while (end > 0 && marks.includes(text.charAt(end - 1))) end--;
+  return text.slice(0, end);
+}
+
 export type ItemLinkPart = { text: string } | { link: ItemLink; raw: string };
 /** Text and the links to items in it, in order. Whatever is not a whole, right link stays text, exactly as it was written. */
 export function itemLinkParts(text: string): ItemLinkPart[] {
@@ -93,7 +103,7 @@ export function itemLinkParts(text: string): ItemLinkPart[] {
   let last = 0;
   for (const m of text.matchAll(IN_TEXT)) {
     if (m.index > 0 && !BEFORE.test(text.charAt(m.index - 1))) continue;
-    const raw = m[0].replace(/[.,;:!?)\]]+$/, ""), link = parseItemLink(raw);
+    const raw = withoutEnd(m[0], ".,;:!?)]"), link = parseItemLink(raw);
     if (!link) continue;
     if (m.index > last) out.push({ text: text.slice(last, m.index) });
     out.push({ link, raw });

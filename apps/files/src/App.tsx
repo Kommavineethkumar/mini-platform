@@ -1723,16 +1723,26 @@ export function App() {
       setSaveError(text);
       if (premendedOn()) {
         const details = { name: basename(selection), error: e };
-        const failure = { path: selection, text, card: filesSaveFailureCard({ ...details, checkpoint: false }) };
+        const found: { checkpoint: boolean; disk?: "same" | "unsure" } = { checkpoint: false };
+        let failure = { path: selection, text, card: filesSaveFailureCard({ ...details, ...found }) };
         setSaveFail(failure);
+        const learned = (more: Partial<typeof found>) => {
+          if (!sameView() || workspace !== mini.context?.workspace) return;
+          const was = failure;
+          failure = { ...was, card: filesSaveFailureCard({ ...details, ...Object.assign(found, more) }) };
+          const now = failure;
+          setSaveFail(current => current === was ? now : current);
+        };
+        // On a full disk the old file is normally still whole: say so only when it is there (saveFailure.ts).
+        if (failure.card.kind === "full") void api.read(selection, { trackRecent: false }).then(
+          now => learned({ disk: now?.path === selection && now.revision === openedRevision ? "same" : "unsure" }),
+          () => learned({ disk: "unsure" }));
         // Recovery is available now; only enrich this same failure if its exact checkpoint can be confirmed.
         void api.checkpoints(selection).then(result => {
-          if (!sameView() || workspace !== mini.context?.workspace) return;
           const rows = result?.checkpoints;
           if (Array.isArray(rows) && rows.every(readableCheckpoint) &&
               rows.some(c => c.path === selection && c.hash === openedRevision)) {
-            setSaveFail(current => current === failure
-              ? { ...failure, card: filesSaveFailureCard({ ...details, checkpoint: true }) } : current);
+            learned({ checkpoint: true });
           }
         }, () => { /* The save failure is already shown without a checkpoint claim. */ });
       }
@@ -2167,7 +2177,7 @@ export function App() {
     return <main class={`files no-folder${narrow ? " narrow" : ""}${shell ? " in-shell" : ""}`} ref={rootRef}>
       <EmptyPanel fill level={2} announce focusAction icon="folder" title={noFolder.title} body={noFolder.body}
         attrs={{ role: "region", "data-no-folder": noFolder.kind, "data-mini-region": "no-folder", "data-mini-region-label": "No folder" }}
-        action={noFolder.canChoose && workspace ? { label: "Choose folder", icon: "folder", onClick: () => {
+        action={noFolder.canChoose && workspace ? { label: noFolder.verb, icon: "folder", onClick: () => {
           if (mounted.current && mini.context?.workspace === workspace && noFolderRef.current === noFolder) mini.ui.openView(chooseFolderTarget(workspace));
         } } : undefined}
         secondary={shelf.folderRows.map((r) => ({ label: r.sub ? `${r.label} (${r.sub})` : r.label, icon: r.icon, onClick: r.onSelect }))[0]} />

@@ -11,11 +11,13 @@ import { Button, Chip, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner
 import { BotFaceOf } from "./BotFace";
 import type { ComponentChildren, RefObject } from "preact";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { expandSlashTemplate, isStarterSkill, skillByPlainName, slashSuggestions, starterSkillFits, usable, type SlashSuggestion } from "../core/skills";
+import { expandSlashTemplate, heldSkill, isStarterSkill, skillByPlainName, slashSuggestions, starterSkillFits, usable, type SlashSuggestion } from "../core/skills";
 import type { BotProposal } from "../core/bot-offer";
 import type { TeamBotOffer } from "../core/team-bot-offer";
 import { withSkill } from "../core/paletteSkills";
 import { SKILL_INPUT_CHARS } from "../core/skillSteps";
+import { leftOutLine } from "../core/skillFromChat";
+import { SAVE_AS_SKILL } from "./MessageMenu";
 import { bringable } from "../core/chatBring";
 import { dayLabel } from "../core/stream/days";
 import { pastMessages, recallStep, type Recalled } from "./pastMessages";
@@ -529,7 +531,7 @@ function SkillOfferBody({ c, o, focusComposer }: { c: Controller; o: SkillOfferU
           </div>
         </>}
         {(o.phase === "preview" || o.phase === "saving") && draft && <SkillPreview c={c} o={o} draft={draft} onCancel={leave} />}
-        {o.phase === "saved" && draft && <div class="q" role="status">{`/${draft.name} saved. Type / to use it.`}</div>}
+        {o.phase === "saved" && draft && <div class="q" role="status">{`/${draft.name} saved. The Agent uses it when a task fits, or type / to pick it.`}</div>}
       </div>
     </section>
   );
@@ -671,7 +673,7 @@ function SkillPreview({ c, o, draft, onCancel }: { c: Controller; o: SkillOfferU
   const composingNow = useRef(false);
   const [composing, setComposing] = useState(false);
   const compose = (active: boolean) => { composingNow.current = active; setComposing(active); };
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(!!o.fromChat);
   const stepsField = useRef<HTMLTextAreaElement>(null);
   const edited = useRef(false);
   const saving = o.phase === "saving";
@@ -701,6 +703,7 @@ function SkillPreview({ c, o, draft, onCancel }: { c: Controller; o: SkillOfferU
           else if (e.key === "Escape" && !saving) { e.preventDefault(); e.stopPropagation(); onCancel(); }
         }} />
       <div class="sub">{draft.description}</div>
+      {o.fromChat && <div class="sub">{`Written from what you asked in this chat. Read the steps before you save, and take out any names. ${leftOutLine(o.leftOut ?? [])}`.trim()}</div>}
       <button type="button" class="plan-risks-toggle" aria-expanded={open} aria-controls={stepsId} onClick={() => { edited.current = true; setOpen(!open); }} style={{ marginTop: "var(--sp-1)" }}>{open ? "Hide steps" : "Show steps"}</button>
       {/* Hidden, not removed, once opened: what the person typed stays through Hide steps and a refused save. */}
       {(open || edited.current) && (
@@ -763,13 +766,13 @@ const SLASH_ICON: Record<SlashSuggestion["kind"], string> = { saved: "pin", team
 const SUGGESTIONS_ID = "ag-suggestions";
 const suggestionId = (i: number) => `${SUGGESTIONS_ID}-${i}`;
 
-/** The `/` list's "Save last run as skill…" row: the run it saves and what pressing it does. */
-interface SaveLastRow { title: string; onSave: () => void }
+/** The `/` list's last row: this chat as a skill, or, where skills can't be saved, its last run as a recipe. */
+interface SaveLastRow { label: string; sub: string; onSave: () => void }
 
 /**
  * The `/` menu: commands, prompt templates and skills, each under its own heading, each skill with where it comes from.
- * With team skills about, All / Mine / Team chips over it (AGT-30); with a finished last run in this chat, a "Save last
- * run as skill…" row under it. `active` is the row Enter and Tab take; the save row is the one after the last item.
+ * With team skills about, All / Mine / Team chips over it (AGT-30); with a finished last run in this chat, a "Save as a
+ * skill…" row under it. `active` is the row Enter and Tab take; the save row is the one after the last item.
  */
 function SlashMenu({ items, active, onPick, skills, filter, onFilter, save }: { items: SlashSuggestion[]; active: number; onPick: (name: string) => void; skills: readonly SkillInfo[]; filter?: SlashFilter; onFilter?: (f: SlashFilter) => void; save?: SaveLastRow }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -807,8 +810,8 @@ function SlashMenu({ items, active, onPick, skills, filter, onFilter, save }: { 
       })}
       {save && (
         <button type="button" role="option" tabIndex={-1} id={suggestionId(items.length)} aria-selected={active === items.length} class="mrow ag-slash-save" onMouseDown={(e) => { e.preventDefault(); save.onSave(); }}>
-          <span class="l"><Icon name="wand" size={14} />Save last run as skill…</span>
-          <span class="s">Keeps “{save.title}” in Recipes, as Save as recipe in its run does</span>
+          <span class="l"><Icon name="wand" size={14} />{save.label}</span>
+          <span class="s">{save.sub}</span>
         </button>
       )}
       </div>
@@ -1376,7 +1379,7 @@ export function unknownSlash(text: string, skills: SkillInfo[] = [], templates: 
   const m = SLASH_LINE.exec(t);
   if (!m || m[2] !== undefined || /\s/.test(t)) return undefined;
   const name = m[1]!.toLowerCase();
-  if (slashSuggestions(`/${name}`, skills, templates, 1).length) return undefined;
+  if (name === "skill" || slashSuggestions(`/${name}`, skills, templates, 1).length) return undefined; // `/skill` saves this chat as one
   return name;
 }
 
@@ -1676,7 +1679,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
       };
       if (name === "schedule") { void c.send(submitted).then(sent => { if (sent) done(); }); return; }
       // Write a skill from one sentence. The card opens at once; the text stays in the box when it could not be started.
-      if (name === "skill" && !taken) { void c.draftSkillFromSentence(arg).then((started) => { if (started) done(); }); return; }
+      // With no sentence, it is this chat that becomes the skill.
+      if (name === "skill" && !taken) { void (arg.trim() || !c.canSaveChatSkill?.() ? c.draftSkillFromSentence(arg) : c.saveChatAsSkill()).then((started) => { if (started) done(); }); return; }
       if (!taken && UI_COMMANDS.has(name)) {
         void uiCommand(name, arg, how).then((r) => { if (r !== false) done(typeof r === "string" ? r : ""); });
         return;
@@ -1708,7 +1712,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   // Sent with no model: the words wait in the box, and go by themselves once there is one (NoModel.tsx).
   const holdFor = noModels && !modelCheckFailed;
   const { held, hold, drop } = useHeldMessage({ edit: edits.current, ready: s.models.length > 0 && !draftLocked && !s.failedSend, send: () => submitNow() });
-  holdPrefill.current = holdFor ? hold : undefined;
+  holdPrefill.current = holdFor || (!s.modelsLoaded && !modelCheckFailed) ? hold : undefined;
   const submit = (flip = false) => {
     if (!holdFor) { submitNow(flip); return; }
     if (!text.trim() || !draftWritable()) return;
@@ -1849,7 +1853,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   const team = useTeamSlash(text, s);
   const asked = useAskedBefore(text, !convId && !s.failedSend && !draftLocked);
   const slashAll = slashSuggestions(text, s.skills ?? [], s.templates ?? [], 40, team.list);
-  // AGT-30: All / Mine / Team over the list when team skills are about, and "Save last run as skill…" under it.
+  // AGT-30: All / Mine / Team over the list when team skills are about, and "Save as a skill…" under it.
   const teamChips = slashAll.length > 0 && hasTeamSkills(s.skills ?? []);
   const slash = teamChips ? slashSkillFilter(slashAll, s.skills ?? [], slashFilter) : slashAll;
   const query = /^\/([a-z0-9_-]*)$/i.exec(text)?.[1]?.toLowerCase();
@@ -1896,6 +1900,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   const mentionNote = at && at.start === mentionOpen && !mentions.length && found.is !== "waiting" && !inWork.waiting && (at.kind === "note" || (wantPages && pagesFor === queryTerm && (at.kind === "history" || at.kind === "bot"))) ? (at.kind === "note" && found.is !== "in" ? "Notes could not be searched right now." : noMentionsNote(at)) : undefined;
   const menuLen = slashOpen ? slash.length + (lastRun ? 1 : 0) : mentions.length;
   const unknown = slashOpen ? undefined : unknownSlash(text, s.skills ?? [], s.templates ?? []);
+  const heldHere = unknown ? heldSkill(unknown, s.skills ?? []) : undefined;
   // A lone skill name is still an ordinary message; this only offers the `/name` form on a button.
   const plainSkill = !running && !foreign && !draftLocked && !noModels && !s.failedSend && !s.recoveredDraftModel ? skillByPlainName(text, s.skills ?? [], s.templates ?? []) : undefined;
   const active = Math.min(sel, Math.max(0, menuLen - 1));
@@ -1993,12 +1998,17 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     const saved = s.templates?.find((t) => t.saved && t.name === name);
     fill(saved ? savedWords(saved) : `/${name} `);
   };
-  /** "Save last run as skill…": the run view's Save as recipe, for this chat's last run. The "/" only opened the list. */
+  /** The row under the "/" list. The "/" only opened the list, so it goes. */
   const savingLast = useRef(false);
+  const chatSkill = slashOpen && !!lastRun && typeof c.canSaveChatSkill === "function" && c.canSaveChatSkill();
   const saveLast = async () => {
     if (!lastRun || savingLast.current) return;
     savingLast.current = true;
     fill("");
+    if (chatSkill) {
+      await c.saveChatAsSkill().finally(() => { savingLast.current = false; });
+      return;
+    }
     try {
       const result = await c.saveRecipe(lastRun);
       if (result.where === "unconfirmed") toastError(c, saveRunMessage(result));
@@ -2273,9 +2283,15 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             </div>
           )}
           {team.scope && <LazyPromptList key={team.scope.key} c={c} scope={team.scope} onPrompts={team.onPrompts} />}
-          {slashOpen && <SlashMenu items={slash} active={active} onPick={pick} skills={s.skills ?? []} {...(teamChips ? { filter: slashFilter, onFilter: setSlashFilter } : {})} {...(lastRun ? { save: { title: lastRunTitle(lastRun), onSave: () => void saveLast() } } : {})} />}
+          {slashOpen && <SlashMenu items={slash} active={active} onPick={pick} skills={s.skills ?? []} {...(teamChips ? { filter: slashFilter, onFilter: setSlashFilter } : {})} {...(lastRun ? { save: { ...(chatSkill ? { label: SAVE_AS_SKILL, sub: "Keeps how you wanted this chat's task done, to use again" } : { label: "Save the last task as a recipe", sub: `Keeps “${lastRunTitle(lastRun)}” in Recipes` }), onSave: () => void saveLast() } } : {})} />}
           {(mentions.length > 0 || !!mentionNote) && <MentionMenu s={s} items={mentions} active={active} onPick={pickMention} empty={mentionNote} />}
-          {unknown && (
+          {unknown && heldHere && (
+            <div class="ag-skill-run" role="status">
+              <span>{heldHere.state === "off" ? <><b>/{heldHere.name}</b> is turned off.</> : <><b>/{heldHere.name}</b> is waiting for you to read it.</>}</span>
+              <Button size="sm" kind="ghost" onClick={() => void (heldHere.state === "off" ? c.openSkills() : c.openSkills(heldHere.id))}>{heldHere.state === "off" ? "Open Skills" : "Read it"}</Button>
+            </div>
+          )}
+          {unknown && !heldHere && (
             <div class="ag-slash-unknown" role="status">
               <Icon name="warn" size={12} color="var(--warn-ink)" />
               <span>There is no command, template or skill called <b>/{unknown}</b>. Type <kbd>/</kbd> to see the list.</span>

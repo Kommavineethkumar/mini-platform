@@ -73,6 +73,62 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => { render(null, root); }); root.remove(); document.body.replaceChildren(); restore(); vi.unstubAllGlobals(); });
 
+describe("sharing several of one's own", () => {
+  const own = async () => {
+    const a = await run("chores.add.v1", { name: "Descale the kettle", rhythm: "every 3 months", notes: "White vinegar" }) as { chore: { id: string } };
+    await run("chores.done.v1", { id: a.chore.id, date: "2026-11-02", note: "Felt ill, did it anyway" });
+    await run("chores.add.v1", { name: "Water the plants", rhythm: "every week" });
+    await run("chores.add.v1", { name: "Take out the bins", rhythm: "every week" });
+    const p = await run("chores.add.v1", { name: "Mow the lawn", rhythm: "every 2 weeks" }) as { chore: { id: string } };
+    await run("chores.update.v1", { id: p.chore.id, paused: true });
+  };
+  const left = async () => (await run("chores.list.v1", {}) as { chores: { name: string }[] }).chores.map((c) => c.name).sort();
+  it("moves the ones picked in one press, with their days, and brings them all back", async () => {
+    await own();
+    await put("asha", factsId("bins1"), bins());
+    await mount();
+    await press("More"); await press("Share some of yours");
+    expect(dialog()).toContain("Share with Flat 4"); expect(dialog()).toContain("Everyone in Flat 4 sees their names, places and notes");
+    expect(dialog()).toContain("One with this name is on the shared list"); expect(dialog()).not.toContain("Mow the lawn");
+    await tick("Descale the kettle"); await tick("Water the plants");
+    await press("Share 2 chores");
+    expect(text()).toContain("Shared 2 chores with Flat 4");
+    expect(await left()).toEqual(["Mow the lawn", "Take out the bins"]);
+    const kettle = team.all("chores").find((e) => (e.value as { name?: string }).name === "Descale the kettle");
+    expect(kettle?.value).toMatchObject({ notes: "White vinegar", log: ["2026-11-02"] });
+    expect(JSON.stringify(team.all("chores"))).not.toContain("Felt ill");
+    expect(shell.did.mock.calls.map(([w]) => w)).toEqual(["added 2 chores"]);
+    await press("Undo");
+    expect(await left()).toEqual(["Descale the kettle", "Mow the lawn", "Take out the bins", "Water the plants"]);
+    expect(ids().filter((id) => id.startsWith("c:"))).toEqual([factsId("bins1")]);
+  });
+  it("picks all that can go and none again, from the empty shared list too", async () => {
+    await own();
+    await mount();
+    expect(text()).toContain("Add one here, or share some of yours.");
+    await press("Share some of yours");
+    await press("Pick all"); await press("Pick none"); await press("Pick all");
+    await press("Share 3 chores");
+    expect(await left()).toEqual(["Mow the lawn"]);
+    expect(team.all("chores").filter((e) => e.id.startsWith("c:"))).toHaveLength(3);
+  });
+  it("moves none of them when the team refuses, and says so in the dialog", async () => {
+    await own();
+    await mount();
+    await press("Share some of yours"); await press("Pick all");
+    team.state.refuse = Object.assign(new Error("no"), { code: "x", collabCode: "collab_forbidden" });
+    await press("Share 3 chores");
+    expect(dialog()).toContain("You can look at these chores but not change them.");
+    expect(await left()).toHaveLength(4); expect(ids()).toEqual([]);
+  });
+  it("is not offered to someone who has none, or who can only look", async () => {
+    await put("asha", factsId("bins1"), bins());
+    await mount();
+    await press("More");
+    expect(has("Ideas")).toBe(true); expect(has("Share some of yours")).toBe(false);
+  });
+});
+
 describe("whose chores", () => {
   it("says nothing of sharing in a personal workspace, and opens no room", async () => {
     team.say({ ...team.scope(), kind: "personal" });

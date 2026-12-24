@@ -5,15 +5,16 @@
 // Every use of a name, or the places it may be defined: where it is defined first, then each file, with the chosen place shown
 // beside the list. The file being edited is not moved until one is gone to, so Escape has nothing to undo.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Checkbox, EmptyPanel, Icon, IconButton, Kbd, Spinner, formatShortcut, useFocusScope } from "@mini/kit";
+import { Button, Checkbox, EmptyPanel, Icon, IconButton, Kbd, Spinner, formatShortcut, useFocusScope } from "@mini/kit";
 import { FileName } from "../fileName";
 import { Marked } from "../FindInFiles";
 import { fileIcon } from "../fileIcon";
 import { useGiveBack } from "../keyboard";
 import { basename, dirname } from "../paths";
 import { matchInSight } from "../search";
-import { progressWords } from "./cards";
-import { KIND_WORD, type Place } from "./model";
+import { askUses } from "./askPlaces";
+import { byWords, progressWords } from "./cards";
+import { KIND_WORD, type Place, isTestPath } from "./model";
 import { Preview } from "./Preview";
 import type { Panel, Names } from "./useNames";
 import { arrange } from "./uses";
@@ -22,13 +23,13 @@ import { arrange } from "./uses";
 const STEP = 300;
 /** What was ticked last, kept while the Editor is open. */
 const memory = { quiet: false };
-interface Row { path: string; line: number; col: number; text: string; ranges: [number, number][]; def?: Place }
+interface Row { path: string; line: number; col: number; text: string; ranges: [number, number][]; def?: Place; set?: boolean }
 
 export function UsesPanel({ panel, names, front }: { panel: Extract<Panel, { kind: "uses" | "places" }>; names: Names; /** The file being edited: its name needs no folder. */ front: string | null }) {
   const [u, setU] = useState(panel.live.now), places = panel.kind === "places";
   useEffect(() => { setU(panel.live.now()); return panel.live.subscribe(setU); }, [panel]);
   const [quiet, paintQuiet] = useState(memory.quiet), setQuiet = (on: boolean) => { memory.quiet = on; paintQuiet(on); };
-  const got = useMemo(() => arrange(u.files, u.defs, quiet), [u, quiet]);
+  const got = useMemo(() => { const a = arrange(u.files, u.defs, quiet); return u.beside ? { ...a, files: [...a.files, ...u.beside] } : a; }, [u, quiet]);
   const rows = useMemo((): Row[] => [...got.defs.map((d) => ({ ...d, def: d })), ...got.files.flatMap((f) => f.lines.map((l) => ({ path: f.path, ...l })))], [got]);
   // The row that is chosen stays chosen as more are found around it.
   const [at, setAt] = useState<string | null>(null), keyOf = (r: Row) => `${r.path}:${r.line}${r.def ? ":d" : ""}`;
@@ -67,15 +68,17 @@ export function UsesPanel({ panel, names, front }: { panel: Extract<Panel, { kin
   const status = places ? `${rows.length} places it may be defined`
     : busy && !n ? "" : `${some} ${n === 1 ? "line uses" : "lines use"} it${got.files.length > 1 ? ` in ${got.files.length.toLocaleString()} files` : ""}`;
   let row = 0;
-  const line = (r: Row, name?: string) => {
+  const line = (r: Row) => {
     const at = row++;
     if (at >= room) return null;
     return (
-      <div key={keyOf(r)} id={`${id}-${at}`} class="fif-hit" role="option" aria-selected={at === i} aria-label={`${basename(r.path)} line ${r.line}: ${r.text}`} onMouseMove={() => { if (at !== i) move(at); }} onClick={() => go(r)}>
-        <span class="ln">{r.line}</span><span class="tx">{r.ranges.length ? <Marked {...matchInSight(r.text, r.ranges, letters)} /> : r.text}</span>{name}
+      <div key={keyOf(r)} id={`${id}-${at}`} class="fif-hit" role="option" aria-selected={at === i} aria-label={`${basename(r.path)} line ${r.line}: ${r.text}${r.set ? ", given a value here" : ""}`} onMouseMove={() => { if (at !== i) move(at); }} onClick={() => go(r)}>
+        <span class="ln">{r.line}</span><span class="tx">{r.ranges.length ? <Marked {...matchInSight(r.text, r.ranges, letters)} /> : r.text}</span>{r.set && <span class="set">given a value</span>}
       </div>
     );
   };
+  // Tests stand after the rest, under a heading of their own once there is a rest.
+  const firstTest = got.files.findIndex((f) => f.path !== front && isTestPath(f.path)), testsAt = firstTest > 0 ? firstTest : -1, besideAt = u.beside ? got.files.length - u.beside.length : -1;
   const head = (path: string, extra?: string) => <div class="fif-file head" aria-hidden="true" title={path}><Icon name={fileIcon(basename(path))} size={14} /><span class="n"><FileName name={basename(path)} /></span><span class="d">{path === front ? "this file" : dirname(path)}</span>{extra && <span class="c">{extra}</span>}</div>;
   return (
     <>
@@ -87,6 +90,7 @@ export function UsesPanel({ panel, names, front }: { panel: Extract<Panel, { kin
           <span class="names-count" role="status">{!busy && !places ? status : ""}</span>
           <IconButton icon="x" size={14} label="Close" onClick={() => names.close()} />
         </div>
+        {!u.asking && <div class="names-by" role="status"><span>{byWords(u.by)}{/\.$/.test(byWords(u.by)) ? "" : "."}</span>{u.late && <Button size="sm" onClick={() => { u.late?.show(); list.current?.focus({ preventScroll: true }); }}>{`Show the exact ${u.late.places.toLocaleString()} from ${u.late.program}`}</Button>}</div>}
         <div class="names-both">
           <div ref={list} class="qo-list" id={id} role="listbox" tabIndex={0} aria-label={places ? "Places" : "Uses"} aria-activedescendant={i >= 0 ? `${id}-${i}` : undefined}>
             {got.defs.length > 0 && got.defs.map((d, k) => {
@@ -94,16 +98,18 @@ export function UsesPanel({ panel, names, front }: { panel: Extract<Panel, { kin
               const same = got.defs[k - 1]?.path === d.path;
               return r && k < room && <div key={keyOf(r)} role="group" aria-label={`${basename(d.path)}, ${sub}`}>{!same && head(d.path, places ? sub : `defined here${sub ? `, ${sub}` : ""}`)}{line(r)}</div>;
             })}
-            {got.files.map((f) => row < room && <div key={f.path} role="group" aria-label={f.path}>{head(f.path, `${f.lines.length}${f.more ? "+" : ""}`)}{f.lines.map((l) => line({ path: f.path, ...l }))}</div>)}
-            {busy && <EmptyPanel size="inline" icon={null} title={progressWords(busy)} />}
+            {got.files.map((f, k) => row < room && <div key={f.path} role="group" aria-label={f.path}>{k === besideAt ? <p class="names-tests">{`Found by its import, in ${u.beside?.length === 1 ? "a file" : "files"} that ${u.by && "program" in u.by ? u.by.program : "Code help"} does not read`}</p> : k === testsAt && <p class="names-tests">In tests</p>}{head(f.path, `${f.lines.length}${f.more ? "+" : ""}`)}{f.lines.map((l) => line({ path: f.path, ...l }))}</div>)}
+            {busy && <EmptyPanel size="inline" icon={null} title={u.asking ? `Asking ${u.asking}…` : progressWords(busy)} />}
+            {!busy && u.left && u.more && <div class="names-more"><Button size="sm" onClick={() => { u.more?.(); list.current?.focus({ preventScroll: true }); }}>{`Show ${Math.min(200, u.left).toLocaleString()} more`}</Button><span>{`${u.left.toLocaleString()} not listed yet`}</span></div>}
             {!busy && !places && !n && <EmptyPanel size="inline" icon={null} title={got.hidden ? "Only used in comments and strings." : got.defs.length ? "Nothing else uses it." : `No uses of “${u.name}” in this folder.`} />}
             {!busy && u.scope === "file" && n > 0 && <EmptyPanel size="inline" icon={null} title="Only this file can use this name." />}
             {!busy && u.note && <EmptyPanel size="inline" icon={null} title={u.note} />}
           </div>
           <Preview at={here ? { path: here.path, line: here.line, col: here.col, length: panel.name.replace(/^[.#]/, "").length } : null} read={async (p) => (await names.engine()).folder.read(p)} />
         </div>
-        <div class="qo-foot"><Kbd>↑↓</Kbd> look <Kbd>{formatShortcut("Enter")}</Kbd> go there <Kbd>esc</Kbd> back
+        <div class="qo-foot"><span class="keys"><Kbd>↑↓</Kbd> look <Kbd>{formatShortcut("Enter")}</Kbd> go there <Kbd>esc</Kbd> back</span>
           {(got.hidden > 0 || quiet) && !places && <span class="names-quiet"><Checkbox checked={quiet} onChange={(on) => { setQuiet(on); list.current?.focus({ preventScroll: true }); }} label={quiet ? "Comments and strings" : `Comments and strings (${got.hidden.toLocaleString()})`} /></span>}
+          {!busy && !places && n > 0 && <Button size="sm" icon="agent" title="Hand the Agent this exact list, with a request you finish. Nothing is sent until you do." onClick={() => names.ask(askUses({ ...u, files: got.files }))}>Ask the Agent</Button>}
         </div>
       </div>
     </>

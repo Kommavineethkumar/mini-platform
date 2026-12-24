@@ -48,8 +48,9 @@ have nowhere to go: a short list of groups is what makes the page easy to scan.
   apps by name. Each says how many of its switches are on. A link or a search pick for a group or a switch opens the fold. Apps that are not installed, or are turned off, wait together under one more fold at the end.
 * Open a group and its name stays at the top while its switches scroll. The name is filled as its card is, so the rows never show
   through it. Groups a person opened stay open while the window lives.
-* A long group is split into a few named parts (`state/labShelves.ts`): Canvas, Builder, Creative, Agent, Files and Notes today. A lab with no
-  part shows last, under More. Give a group parts when it passes fifteen labs.
+* A long group is split into a few named parts (`state/labShelves.ts`): Canvas, Builder, Creative, Agent, Files, Notes, Schedule, Browser,
+  Reader and Editor today. A lab with no part shows last, under More. Give a group parts when it passes fifteen labs, and give a new lab in one
+  of these groups its part in the same change. A test speaks up when a long group has no parts, or when More holds more than six.
 * **Sets** (`state/labSets.ts`, drawn by `pages/settings/LabSet.tsx`) are labs that belong together but live in several apps, named by
   the job a person does with them:
 
@@ -59,6 +60,7 @@ have nowhere to go: a short list of groups is what makes the page easy to scan.
   | Pages on the web | translate, compare, save what is on a page, what's playing, dark websites, cookie notices | Browser |
   | Plan my day | plan today, fit my tasks, start what you planned, sites that wait, wrap up the day | Board, Schedule, Focus, Dashboard |
   | Notes and lists | templates, lists you keep, pictures, ask a table, ask your notes, reword | Notes |
+  | Team | write a note together, comments, reading marks, shared files, everyone's day | Notes, Files, Editor, Reader, Schedule |
   | Coding | run, find the error, run again, review, commit | Terminal, Editor, Files |
 
   * Each is one short row: its name, what it gives, how many are on, and one button. The button turns on what is off; once all are on it
@@ -67,6 +69,7 @@ have nowhere to go: a short list of groups is what makes the page easy to scan.
     they say so when they are used and send nothing.
   * One press turns on several things, so the set's own line says what sends words to a model (Translate a page, Ask your notes, Reword) and
     what presses something on a website by itself (Say no to cookie notices). A test reads the labs' sentences for this.
+  * Team shows only while the place in front has somebody else in it (`shared` on the set), so Settings search does not list it.
   * Six sets at most, the rows of one card. A set never has an app's name: the app's group is on the same page.
   * It has no switch of its own: its rows are the page's own, a turn goes through the page's own queue, and each lab keeps its place in its
     app's group, where links go. A lab whose app is not here is left out, and the row says so.

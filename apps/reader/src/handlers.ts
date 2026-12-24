@@ -32,7 +32,7 @@ export interface Ui {
   view(): "page" | "reflow";
   mode(): string;
   /** The comments of the review in front, as far as the person sees them. */
-  reviewComments?(ask: { from?: unknown; limit?: unknown }): Promise<unknown>;
+  reviewComments?(ask: { from?: unknown; limit?: unknown; open?: unknown }): Promise<unknown>;
 }
 
 const intOr = (v: unknown, fallback: number) => (typeof v === "number" && Number.isFinite(v) ? Math.floor(v) : fallback);
@@ -176,9 +176,9 @@ export function makeHandlers(session: SessionLike, ui: Ui) {
       return { ...meta(s), ...citation(s.title, model, page, input.quote), open: s.path ? { app: "dev.mini.reader", view: "main", params: { path: s.path, page } } : null };
     },
 
-    async "reader.review.comments.v1"(input: { from?: number; limit?: number }) {
+    async "reader.review.comments.v1"(input: { from?: number; limit?: number; open?: boolean }) {
       if (!ui.reviewComments) throw new Error("Reader cannot show reviews here.");
-      return ui.reviewComments({ from: input?.from, limit: input?.limit });
+      return ui.reviewComments({ from: input?.from, limit: input?.limit, open: input?.open });
     },
 
     async "reader.goto.v1"(input: { path?: string; page?: number; blockId?: string }) {

@@ -102,7 +102,7 @@ describe("a session in Creative", () => {
 
 describe("a workspace without a folder", () => {
   it("offers to choose one instead of a file that could not be made", () => {
-    expect(rows("new file todo.md", here({ folder: false }))[0]).toMatchObject({ sub: "This workspace has no folder yet", data: { make: { make: "choose-folder" } } });
+    expect(rows("new file todo.md", here({ folder: false }))[0]).toMatchObject({ title: "New file: todo.md", sub: "Asks for a folder to keep it in first", data: { make: { make: "choose-folder", next: "file", name: "todo.md" } } });
   });
 });
 
@@ -128,7 +128,7 @@ describe("its place in the list", () => {
     expect(out.flatMap((x) => x.items.map((i) => i.id))).toContain(twin.id);
   });
   it("stands before the rows that only say the typed words again, so Return makes it and does not ask about it", () => {
-    const ask: PaletteItem = { id: "agent:ask", kind: "agent", title: 'Ask the agent: "new file notes/ideas.md"' };
+    const ask: PaletteItem = { id: "agent:ask", kind: "agent", title: 'Ask the agent: “new file notes/ideas.md”' };
     const out = placeMake([g([ask])], makeItems("new file notes/ideas.md", here(), [], false), "new file notes/ideas.md");
     expect(out.flatMap((x) => x.items.map((i) => i.title))).toEqual(["New file: notes/ideas.md", ask.title]);
     expect(rows("new folder plans").map((i) => i.title)).toEqual(["New folder: plans"]);

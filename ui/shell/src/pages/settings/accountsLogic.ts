@@ -49,6 +49,13 @@ export function isLoopbackIp(host: string): boolean {
 /** Create registers without an invite and can use a setup code for the first operator. */
 export interface ConnectForm { mode: "signin" | "invite" | "create" | "recover"; portal: string; email: string; password: string; name: string; invite: string; setupCode?: string; recoveryCode?: string }
 
+/** A form another place asks for ({join: "invite", n}); `key` tells one opening from the next. */
+export function joinFrom(params: Record<string, unknown> | undefined): { mode: "signin" | "invite"; key: string } | null {
+  const mode = params?.join;
+  if (mode !== "invite" && mode !== "signin") return null;
+  return { mode, key: `${mode}|${typeof params?.n === "number" ? params.n : ""}` };
+}
+
 export function validateConnect(f: ConnectForm): Partial<Record<keyof ConnectForm, string>> {
   const e: Partial<Record<keyof ConnectForm, string>> = {};
   const inv = f.mode === "invite" ? parseInvite(f.invite) : undefined;

@@ -1,7 +1,18 @@
 /* Shared parts of the shell's own pages (common/ui.tsx). Tokens only. */
 /* ListRow: icon, words and trailing controls. Compact density (html[data-density="compact"], a fine pointer) tightens it. */
-.pg-row { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-25) var(--sp-3); border-radius: var(--c-row-r, var(--r-lg)); width: 100%; border: 0; text-align: left; }
+.pg-row { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-25) var(--sp-3); border-radius: var(--c-row-r, var(--r-lg)); box-sizing: border-box; /* a row that is no button counts its room inside its width */ width: 100%; border: 0; text-align: left; }
 :root[data-density="compact"][data-pointer="fine"] .pg-row { padding: var(--sp-15) var(--sp-25); gap: var(--sp-25); }
 /* Back to the page before (BackLink): quiet at rest, ink under the pointer. */
 .pg-back { color: var(--muted); border-radius: var(--r-xs); transition: color var(--dur-fast) var(--ease); }
 .pg-back:hover { color: var(--ink); }
+
+/* A page's picture stays beside its title: centred on the head, it slid down to the middle of a line that wraps on a phone. */
+.mini-pagehead > .mini-tile:first-child { align-self: flex-start; margin-top: var(--sp-1); }
+
+/* A row of choices as wide as its box counts its own padding: it reached 4px past it, and a dialog or page on a phone then scrolled sideways. */
+.mini-seg { box-sizing: border-box; }
+
+/* What Mini kept from web pages: the rows start and end with the search over them, and a site is written as sites are ("ferries.example.org"). */
+[data-stain-site] .pg-row { padding-inline: 0; }
+[data-stain-site] > .cap::first-letter { text-transform: none; }
+[data-stain-site] [aria-current="true"] > .pg-row { padding-inline: var(--sp-2); margin-inline: calc(-1 * var(--sp-2)); width: calc(100% + 2 * var(--sp-2)); }

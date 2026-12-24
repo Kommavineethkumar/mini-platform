@@ -2,6 +2,7 @@
 // how far it is.
 
 import { TableError } from "../types";
+import { clock } from "./plain";
 
 /** How long to work before letting the window have a turn. Well under the 30 ms at which a person starts to notice. */
 const SLICE_MS = 12;
@@ -15,7 +16,7 @@ const turn = (): Promise<void> => new Promise((done) => {
 });
 
 export class Work {
-  private last = performance.now();
+  private last = clock();
   private from = 0;
   private to = 1;
   constructor(private readonly signal?: AbortSignal, private readonly tell?: (done: number) => void) {}
@@ -29,7 +30,7 @@ export class Work {
   check(): void { if (this.signal?.aborted) throw new TableError("stopped", "Opening this file was stopped."); }
 
   /** Cheap enough to ask every few hundred cells. */
-  due(): boolean { return performance.now() - this.last > SLICE_MS; }
+  due(): boolean { return clock() - this.last > SLICE_MS; }
 
   /** Let the window have its turn. `done` is 0 to 1 of the present part. */
   async rest(done: number): Promise<void> {
@@ -37,7 +38,7 @@ export class Work {
     this.say(done);
     await turn();
     this.check();
-    this.last = performance.now();
+    this.last = clock();
   }
 
   say(done: number): void { this.tell?.(this.from + (this.to - this.from) * Math.min(1, Math.max(0, done))); }

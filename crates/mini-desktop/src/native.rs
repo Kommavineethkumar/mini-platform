@@ -19,6 +19,7 @@ mod inspector;
 mod live_card;
 mod overlays;
 mod pages;
+mod piece;
 mod shell;
 mod stores;
 
@@ -564,6 +565,7 @@ impl WinCtx {
     fn full_min(&self) -> (f64, f64) {
         match self.kind {
             WinKind::Main => (MIN_WIDTH, MIN_HEIGHT),
+            WinKind::Pop(ref p) if piece::is_piece(&p.app_id, &p.view_id) => piece::MIN,
             WinKind::Pop(_) => (POP_MIN_WIDTH, POP_MIN_HEIGHT),
         }
     }
@@ -1556,6 +1558,8 @@ impl Native {
             None => place_pop(self.pop_states.get(&key), anchor, open, &monitors),
         };
 
+        let small = piece::is_piece(&req.app_id, &req.view_id);
+        let geometry = if small { piece::place(placed, geometry, req.params.as_ref()) } else { geometry };
         let mut wb = WindowBuilder::new()
             .with_title(req.title.clone())
             .with_inner_size(LogicalSize::new(geometry.width, geometry.height))
@@ -1566,7 +1570,12 @@ impl Native {
         }
         // The same title bar as the main window (titlebar.rs): on macOS transparent over glass with the traffic lights in the
         // shell's slim bar; on Windows and Linux the native one.
-        wb = crate::titlebar::TitleBar::current().apply(wb);
+        wb = if small {
+            let wb = crate::titlebar::piece_builder(&req.title, geometry.width, geometry.height).with_min_inner_size(LogicalSize::new(piece::MIN.0, piece::MIN.1));
+            match (geometry.x, geometry.y) { (Some(x), Some(y)) => wb.with_position(LogicalPosition::new(x, y)), _ => wb }
+        } else {
+            crate::titlebar::TitleBar::current().apply(wb)
+        };
         let window = Rc::new(self.effects.build_pop(wb, target).map_err(|e| format!("Mini could not open a new window: {e}"))?);
         Current::dress(&window);
 
@@ -1603,6 +1612,10 @@ impl Native {
             }
         };
         window_chrome(&window, &main, true);
+        #[cfg(target_os = "macos")]
+        if small {
+            crate::macos::keep_in_view(&window);
+        }
         self.bridges.install(&sender);
         set_view_devtools(&main, self.developer_mode);
         Current::focus_os_window(&window);

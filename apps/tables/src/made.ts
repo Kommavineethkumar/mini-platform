@@ -6,7 +6,7 @@ import type { Making } from "@mini/tables/file";
 /** Where a table was read, for the line over it. */
 export interface Source { title: string; /** "en.wikipedia.org". */ site: string; at: number; /** The page had more than was read. */ part?: boolean }
 /** A table as it is kept on this device until it is saved. `key` names it there. */
-export interface Made extends Making { key: string; name: string; at: number; source?: Source }
+export interface Made extends Making { key: string; name: string; at: number; source?: Source; /** Mini's own table to try things on, not something of the person's. */ example?: true }
 
 export const MAX = { cols: 200, rows: 50_000, cell: 32_000, name: 80 } as const;
 const record = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
@@ -43,7 +43,7 @@ export function readMade(raw: unknown): Made | null {
   const r = record(raw), cells = r && readCells(r);
   if (!r || !cells || typeof r.key !== "string" || !/^[0-9a-z]{4,20}$/.test(r.key) || typeof r.at !== "number") return null;
   const source = readSource(r.source, (s) => line(s.site, 200), r.at);
-  return { key: r.key, name: line(r.name, MAX.name) || "Table", at: r.at, ...cells, ...(source ? { source } : {}) };
+  return { key: r.key, name: line(r.name, MAX.name) || "Table", at: r.at, ...cells, ...(source ? { source } : {}), ...(r.example === true ? { example: true } : {}) };
 }
 
 /** An empty table to type into: three columns that wait for a name, and a few rows. */

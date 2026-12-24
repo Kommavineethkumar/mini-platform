@@ -8,6 +8,7 @@ import { basename } from "../paths";
 import { didShared, nameShared } from "../sharedItem";
 import { between, bytesOf } from "./copy";
 import { firstRows, textNow } from "./engine";
+import { lostWords, type Note, Notes } from "./keep";
 import { HEAD, ID, KEY, type Live, LOBBY, liveId, readLive, roomOf, START_BYTES, TAB } from "./model";
 import { type Buffers, newId, type Person, type Room, RoomPort, Session } from "./session";
 import "./together.css";
@@ -35,7 +36,7 @@ export interface Bar {
   /** Over for this person: the text stays until they close it. */ ended: boolean;
   /** What they typed last reached nobody, and can no longer: it is only here. */ lost: boolean;
   /** Words that no longer have a place in the text are kept aside. */ aside: boolean;
-  state: "live" | "offline" | "away" | "looking" | "ended" | "shut" | "aside" | "refused" | "long" | "slow";
+  state: "live" | "offline" | "away" | "looking" | "ended" | "shut" | "aside" | "back" | "refused" | "long" | "slow";
 }
 export interface Snap {
   /** The team's name, or null where nothing of this shows. */
@@ -43,8 +44,8 @@ export interface Snap {
   /** Others' files that can be joined now. */
   others: Live[];
   bar: Bar | null;
-  /** A file of this person's that Mini closed on while it was being edited together. */
-  offer: { id: string; name: string } | null;
+  /** A file of this person's that Mini closed on while it was being edited together. With `owner`: words of theirs in a teammate's text that is over. */
+  offer: { id: string; name: string; owner?: string } | null;
   /** The question before starting, and the list of what can be joined. */
   dialog: { file: { path: string; name: string; secrets: number[] } | null } | null;
   busy: boolean;
@@ -70,6 +71,9 @@ export class Desk {
   private stopScope: () => void = () => {};
   private sessions = new Map<string, Session>();
   private kept: Kept = { files: {}, ending: [] };
+  private notes: Notes | null = null;
+  /** What was typed in teammates' texts the last time and reached nobody, as far as was known. */
+  private words: Note[] = [];
   private clearing = new Set<string>();
   private joining = new Set<string>();
   private mayOffer = false;
@@ -88,10 +92,12 @@ export class Desk {
     const c = api();
     if (c) this.stopScope = c.onScope((s) => { if (s.key !== this.scope?.key || this.lobby?.status === "closed") void this.enter(); else { this.scope = s; this.changed(); } });
     // Out of sight, a room says no more who is there. The others would take that for having left, and stop typing.
-    this.stopVisible = mini.on("visibility", (v) => { this.hidden = v === false; this.beat(); });
+    this.stopVisible = mini.on("visibility", (v) => { this.hidden = v === false; if (this.hidden) this.saveWords(); this.beat(); });
+    window.addEventListener("pagehide", this.saveWords);
     this.beating = setInterval(() => this.beat(), BEAT_MS);
     void this.enter();
   }
+  private readonly saveWords = (): void => { for (const s of this.sessions.values()) s.save(); };
   private beat(): void {
     if (this.hidden && this.online) for (const s of this.sessions.values()) if (s.info.mine && !s.ended) void this.list(s.info.id, s.path);
     this.changed();
@@ -122,6 +128,7 @@ export class Desk {
     this.stopped = true;
     this.gen++;
     this.stopScope(); this.stopVisible();
+    window.removeEventListener("pagehide", this.saveWords);
     clearInterval(this.beating);
     this.leave();
     nameShared("together", null);
@@ -135,7 +142,7 @@ export class Desk {
     this.sessions.clear();
     if (this.lobby && this.lobby.status !== "closed") this.lobby.close();
     this.lobby = null; this.told = ""; this.mayOffer = false; this.joining.clear(); this.clearing.clear(); this.signs.clear();
-    this.kept = { files: {}, ending: [] };
+    this.kept = { files: {}, ending: [] }; this.notes = null; this.words = [];
     this.ui = { dialog: null, busy: false, error: null };
   }
   private async enter(): Promise<void> {
@@ -153,7 +160,10 @@ export class Desk {
       if (gen !== this.gen || room.scope.key !== scope.key) { room.close(); return; }
       const raw = await Promise.resolve(mini.kv?.get(KEPT + encodeURIComponent(scope.key), scope.workspaceId)).catch(() => null);
       if (gen !== this.gen) { room.close(); return; }
+      const notes = new Notes(scope), words = await notes.all();
+      if (gen !== this.gen) { room.close(); return; }
       this.kept = readKept(raw);
+      this.notes = notes; this.words = words;
       this.lobby = room;
       const again = () => { if (this.lobby === room) { this.watch(room); this.finish(); this.wantedNow(); this.changed(); } };
       this.offs = [room.subscribe("change", again), room.subscribe("access", again), room.subscribe("status", again), 
@@ -203,7 +213,9 @@ export class Desk {
     this.tellHosting();
     const others = team ? this.all().filter((l) => l.by.id !== me && !this.sessions.has(l.id) && this.hosted(l.id, l.by.id)).sort((a, b) => b.at - a.at) : [];
     const left = this.mayOffer && this.online && me ? Object.entries(this.kept.files).find(([id]) => !this.sessions.has(id) && !this.kept.ending.includes(id) && !this.seen(id, me) && !(this.signs.get(liveId(id))?.heard && this.hosted(id, me))) : undefined;
-    const next: Snap = { team, others, bar: s ? this.barOf(s) : null, offer: left ? { id: left[0], name: basename(left[1]) } : null, ...this.ui };
+    // Of a text that is still there they come back with it (join).
+    const words = !left && this.mayOffer && this.online ? this.words.find((w) => !this.sessions.has(w.id) && !this.lobby?.get(liveId(w.id))) : undefined;
+    const next: Snap = { team, others, bar: s ? this.barOf(s) : null, offer: left ? { id: left[0], name: basename(left[1]) } : words ? { id: words.me, name: words.name, owner: words.owner } : null, ...this.ui };
     nameShared("together", s && !s.ended ? { key: KEY + s.info.id, title: s.info.mine ? `${basename(s.path)}, together` : `${s.info.name}, together` } : null);
     if (JSON.stringify(next) === JSON.stringify(this.snap)) return;
     this.snap = next;
@@ -211,7 +223,7 @@ export class Desk {
   }
   private barOf(s: Session): Bar {
     const e = s.engine;
-    const state: Bar["state"] = s.ended ? (s.shut && !e.ended ? "shut" : "ended") : s.aside ? "aside" : s.offline ? "offline" : s.away ? "away" : s.readOnly ? "looking" : e.problem === "refused" ? "refused" : e.problem === "long" ? "long" : e.stalled && s.holding ? "slow" : "live";
+    const state: Bar["state"] = s.ended ? (s.shut && !e.ended ? "shut" : "ended") : s.aside ? (s.back ? "back" : "aside") : s.offline ? "offline" : s.away ? "away" : s.readOnly ? "looking" : e.problem === "refused" ? "refused" : e.problem === "long" ? "long" : e.stalled && s.holding ? "slow" : "live";
     return { id: s.info.id, path: s.path, name: s.info.mine ? basename(s.path) : s.info.name, mine: s.info.mine, owner: s.info.owner.name, people: s.people, ended: s.ended, lost: !s.info.mine && s.ended && (s.holding || !!s.aside), aside: !!s.aside, state };
   }
 
@@ -309,7 +321,15 @@ export class Desk {
       const path = this.host.state(TAB + id) ? `${TAB}${id}:${newId(4)}` : TAB + id;
       if (!await this.host.addTab(path, live.name, found.base.toString())) throw new Error("no tab");
       if (gen !== this.gen) { room.close(); return; }
-      const s = new Session({ id, path, name: live.name, mine: false, owner: live.by }, room, this.host, found, () => this.hosted(id, live.by.id), () => this.changed(), (typed) => this.tooLong(id, typed));
+      const notes = this.notes, before = (await notes?.all() ?? []).filter((n) => n.id === id);
+      if (gen !== this.gen) { room.close(); return; }
+      const s: Session = new Session({ id, path, name: live.name, mine: false, owner: live.by }, room, this.host, found, () => this.hosted(id, live.by.id), () => this.changed(), (typed) => this.tooLong(id, typed),
+        (w) => { if (w) notes?.keep({ ...w, id, name: live.name, owner: live.by.name, at: Date.now() }); else notes?.drop({ id, me: s.me }); });
+      // What was typed here the last time and is not in the text: kept with this one from now on.
+      const back = before.map((n) => lostWords(n, found.seen[n.me] ?? 0)).filter(Boolean).join("\n");
+      if (back) { s.engine.aside = back; s.back = true; s.save(); }
+      for (const n of before) notes?.drop(n);
+      this.words = this.words.filter((n) => n.id !== id);
       this.joining.delete(id);
       this.ui = { dialog: null, busy: false, error: null };
       this.begin(s);
@@ -347,7 +367,7 @@ export class Desk {
     if (!s) return;
     if (s.info.mine) { mini.ui.toast(`${basename(path)} is closed, so editing it together has stopped`); this.stopFile(s.info.id); return; }
     // The person was asked about words that could not go out, and closed it all the same.
-    if (this.losing(path)) s.close(); else s.leave(() => mini.ui.toast(`The last of what you typed in ${s.info.name} did not reach your teammates`));
+    if (this.losing(path)) { s.close(); s.forget(); } else s.leave(() => mini.ui.toast(`The last of what you typed in ${s.info.name} did not reach your teammates`));
     this.sessions.delete(s.info.id);
     this.changed();
   }
@@ -458,6 +478,13 @@ export class Desk {
     this.changed();
   }
   dropOffer(id: string): void { this.end(id); this.changed(); }
+  /** The words of a text that is over (`offer.id`): copied, or let go. */
+  async copyWords(id: string, copy: (text: string) => Promise<boolean>): Promise<void> {
+    const n = this.words.find((w) => w.me === id);
+    if (!n) return;
+    if (await copy(lostWords(n))) { this.dropWords(id); mini.ui.toast("Copied. Paste it where it belongs."); } else mini.ui.toast("That could not be copied. Try again.");
+  }
+  dropWords(id: string): void { for (const n of this.words) if (n.me === id) this.notes?.drop(n); this.words = this.words.filter((n) => n.me !== id); this.changed(); }
 }
 
 /** The numbers of the lines that look as if they held a password or a key, the first few. */

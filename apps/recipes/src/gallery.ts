@@ -28,7 +28,7 @@ const CHORE_OF: ReadonlyMap<string, Chore> = new Map<string, Chore>([
   ["week-at-home", "home"], ["bills-next-week", "home"], ["shopping-for-week", "home"], ["chores-this-week", "home"], ["people-to-greet", "home"],
   ["return-or-claim", "home"], ["before-my-trip", "home"], ["money-this-month", "home"], ["habits-this-week", "home"],
   ["who-owes-whom", "home"], ["flashcards-ready", "home"], ["note-to-flashcards", "home"], ["belongings-to-file", "home"],
-  ["watch-page", "web"], ["summarise-page", "web"], ["read-later-digest", "web"], ["weekly-reading-digest", "web"],
+  ["watch-page", "web"], ["summarise-page", "web"], ["read-later-digest", "web"], ["weekly-reading-digest", "web"], ["to-read-this-week", "web"], ["highlights-this-week", "web"],
   ["tabs-to-note", "web"], ["week-of-bookmarks", "web"], ["pages-i-read", "web"], ["open-my-pages", "web"],
   ["explain-terminal-error", "code"], ["review-file", "code"], ["what-i-committed", "code"],
 ]);

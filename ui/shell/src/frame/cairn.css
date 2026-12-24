@@ -1,5 +1,5 @@
 /* Cairn (Labs): the stones list and the sidebar's stones chip (frame/Cairn.tsx). The dialog itself wears shareLayout.css. */
-.cn-dialog { width: min(520px, calc(100vw - 32px)); }
+.cn-dialog { width: min(520px, calc(100vw - 34px - 2 * var(--sp-4))); }
 .cn-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); max-height: 420px; overflow: auto; }
 .cn-stone { display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); border: 1px solid var(--hair2, var(--hair)); background: var(--raised); }
 /* A draft is dashed: it is Mini's guess and it stays on this Mac until you keep it. */

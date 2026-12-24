@@ -98,5 +98,5 @@ it("offers no new task for a question about the tasks there are", () => {
 
 it("needs no reason beside it: the heading says why the rows are there", () => {
   const row = must(items("notes from yesterday", [])[0]);
-  expect(whyHere(row, { query: "notes from yesterday", groupKey: BYTIME_GROUP_KEY, groupTitle: "Notes from yesterday", paneApp: null, first: true })).toEqual([]);
+  expect(whyHere(row, { query: "notes from yesterday", groupKey: BYTIME_GROUP_KEY, paneApp: null, first: true })).toEqual([]);
 });

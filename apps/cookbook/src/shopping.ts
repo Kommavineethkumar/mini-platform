@@ -194,7 +194,7 @@ export function partText(p: Part, today: string): string {
   return `${p.text}${dish}${p.who || !dish ? `, added by ${by}` : ""}`;
 }
 
-export interface ItemOut { id: string; name: string; amount: string; ticked: boolean; group: GroupId; for: string[]; /** On a shared list: "Asha got it". */ got?: string }
+export interface ItemOut { id: string; name: string; amount: string; ticked: boolean; group: GroupId; for: string[]; /** On a shared list: "Asha got it". */ got?: string; /** And who will, while it is still to buy: "Asha gets it". */ gets?: string; mine?: boolean }
 export interface GroupOut { id: GroupId; name: string; items: ItemOut[] }
 
 export const itemOut = (l: Line, today: string): ItemOut => ({ id: l.id, name: l.name, amount: lineAmount(l), ticked: !isLeft(l), group: l.group, for: l.parts.map((p) => partText(p, today)) });

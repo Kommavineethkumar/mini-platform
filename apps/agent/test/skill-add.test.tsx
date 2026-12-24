@@ -16,7 +16,7 @@ document.body.append(root);
 afterEach(() => render(null, root));
 
 const MINE: SkillInfo = { id: "profile:triage", name: "triage", description: "Sorts the inbox", source: "profile" };
-const STARTER: SkillInfo = { id: "app:dev.mini.agent:weekly", name: "weekly", description: "Weekly digest", source: "app:dev.mini.agent" };
+const STARTER: SkillInfo = { id: "app:dev.mini.agent:weekly", name: "weekly", description: "Weekly digest", source: "app:dev.mini.agent", bundled: true };
 
 function setup(o: { can?: boolean; org?: string; refuse?: unknown } = {}) {
   let skills = [MINE, STARTER];

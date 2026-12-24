@@ -108,7 +108,8 @@ it("runs once for each pasted value, one after another, with the other inputs th
   // Only the failed one goes again.
   await press("Try the one that failed again");
   expect(run).toHaveBeenCalledTimes(4);
-  expect(run).toHaveBeenLastCalledWith("save-page", { url: "https://b.test", tag: "work" }, false, ...part(1, "https://b.test"));
+  // No run of it was kept, so the worker is told that the person said so (list-go-on.test.tsx).
+  expect(run).toHaveBeenLastCalledWith("save-page", { url: "https://b.test", tag: "work" }, false, [], [], { id: expect.stringMatching(/^list_/), n: 1, name: "https://b.test", again: true });
   await answer();
   expect(line()).toBe("3 done");
   expect(store.has(KEY.last + RECIPE.id)).toBe(false); // a list is not a run by hand to repeat

@@ -28,6 +28,7 @@ src/reading/queries.ts outline / text slice / search / citation over a model (UI
 src/cite/            the PDF as a reference: details found in it, the person's own, the style (docs/design/sources.md, "Citations")
 src/findall/         find in all PDFs from the start screen, and the text kept for it
 src/bookmarks.ts     the person's own bookmarks (pure); useBookmarks.tsx keeps them and lists them over the Contents
+src/ownView.ts       the size and view each PDF was left in (pure); useOwnView.ts shows and keeps them
 src/openPdfs.ts      which PDFs have a row in Mini's sidebar (pure); useOpenPdfs.ts says them and answers a press, a close and the plus
 src/sample/          the sample document (written by sample/make.mjs) and the workspace folder's PDFs on the start screen
 src/handlers.ts      the `handler: "ui"` actions (what the Agent calls)
@@ -132,8 +133,8 @@ do not matter, and `MarksLayer` draws it where Find's marks go.
   whose bookmark points nowhere is counted with the one before it.
 * **Review notes on the page** (`labsReviewMarks`, `src/reviewMarks/`). With a review open, each passage with a comment is underlined and has
   a numbered marker in the margin, in the pages and in the reading view; a marker opens its comment, a comment shows its mark. No panel
-  of its own: it belongs to the review panel. In a team it also has who has looked (`src/looks/`), and *Make a task…* under a comment, which puts a
-  task on the project's board (`src/tasks/`, [docs/design/review-tasks.md](../../docs/design/review-tasks.md)). See
+  of its own: it belongs to the review panel. In a team it also has who has looked (`src/looks/`), *Make a task…* under a comment, which puts a
+  task on the project's board, and *Resolve*, with how many are still open above them and `.` and `,` to go through those (`src/tasks/`, [docs/design/review-tasks.md](../../docs/design/review-tasks.md)). See
   [docs/design/document-review.md](../../docs/design/document-review.md).
 * **See a review through** (`labsReviewWork`, `src/reviewwork/`). The tasks made from a review's comments (`src/tasks/`, which this switch
   brings too) say how they stand: the line under the comment, a tick on its marker, and one segment for each comment at the top of the panel.
@@ -368,7 +369,7 @@ clipboard (`study/share.ts`), are listed across every PDF of the workspace (`stu
 | `reader.search.v1` `{query}` | none | hits with page, block id, snippet |
 | `reader.selection.v1` | none | current page text, chapter, the person's selection |
 | `reader.cite.v1` `{page, quote?}` | none | `[Title, p. 12] “quote”` + a deep link back |
-| `reader.review.comments.v1` `{from?, limit?}` | none | the comments of the review open here (with `labsReviewMarks`): page, passage, words, who, replies, whether one is open and has a task; teammates' words marked `untrusted` |
+| `reader.review.comments.v1` `{from?, limit?, open?}` | none | the comments of the review open here (with `labsReviewMarks`): page, passage, words, who, replies, which are open or resolved (`open: true` lists only the open ones), which have a task and whether it is done; teammates' words marked `untrusted` |
 | `reader.goto.v1` `{page \| blockId}` | none | scroll the person to what the agent refers to |
 | `reader.dates.list.v1` `{from, to}`, `reader.dates.done.v1` `{id, done?}` | none / local | the dates kept from PDFs, for Schedule and the person only; an agent or another app is refused |
 | `reader.library.list.v1`, `reader.progress.save.v1`, `reader.forget.v1`, `reader.prefs.*`, `reader.widget.continue.v1` | none / local | recents, resume position, preferences, "Continue reading" widget |
