@@ -24,7 +24,6 @@ Your organisation's shared task board. Tasks belong to a workspace or project an
 | [Update a team board task](#update-a-team-board-task) | Changes a task: title, notes, column (moving it), assignee, due date, labels or custom fields. | Sends |
 | [Comment on a team board task](#comment-on-a-team-board-task) | Adds a comment to a task. | Sends |
 | [Delete a personal board task](#delete-a-personal-board-task) | Deletes a task from your personal board (the one Board keeps on this device in a personal workspace), with its comments. | Deletes |
-| [Take back an import of tasks](#take-back-an-import-of-tasks) | Removes the tasks one import added to your personal board. | Deletes |
 
 **You can hand things to it** without naming the app, with `mini.intents.send` ([how](../integrating.md#intents-send-to)): `show.task` (Open the task), `create.task` (Add to the team board), `share.url` (Add as a task), `task.link` (Add to a task) and `share.text` (Add as tasks).
 
@@ -159,6 +158,7 @@ const out = await ctx.invoke("teamboard.report.v1", {});
 | `counts.soon` | number |  |
 | `counts.stuck` | number |  |
 | `counts.open` | number |  |
+| `count` | number | how many tasks there is something to say about: 0 when nothing is done, late, due soon or stuck. |
 | `text` | string | the update in words, up to 20 tasks a section. |
 
 ## List the tasks an item is linked to
@@ -600,29 +600,3 @@ const out = await ctx.invoke("teamboard.task.delete.v1", { id: "<its id>" });
 | Field | Type | What it is |
 | --- | --- | --- |
 | `deleted` | boolean |  |
-
-## Take back an import of tasks
-
-`teamboard.import.undo.v1`
-
-Removes the tasks one import added to your personal board. A task that was changed, moved or commented on since then stays.
-
-**Deletes or overwrites something. The person is not asked when your app calls it, unless they made a rule; an agent asks first. Ask on your own screen before you call it.**
-
-```js
-const out = await ctx.invoke("teamboard.import.undo.v1", { id: "<its id>" });
-```
-
-**What it takes**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `id` (needed) | string | The import's id, from teamboard.import.v1. |
-
-**What comes back**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `removed` | integer |  |
-| `kept` | integer | Tasks changed since, which stay. |
-| `message` | string |  |
