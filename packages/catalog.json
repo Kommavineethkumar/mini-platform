@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.31.0",
+    "version": "1.32.0",
     "sha256": "4cfeb33046451648986e40ba31cdcc7984906a54e956a18d295c61f7d85bdf8c",
     "size": 2461849,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.31.0",
+      "version": "1.32.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -15630,14 +15630,14 @@
   },
   {
     "packageId": "dev.mini.builder",
-    "version": "1.6.1",
+    "version": "1.7.0",
     "sha256": "e4982f2a3bf701e8505a4cc54a8a22c2c1906283208821c0036018ffda35b8a5",
     "size": 1122863,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
       "name": "Builder",
-      "version": "1.6.1",
+      "version": "1.7.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -56653,14 +56653,14 @@
   },
   {
     "packageId": "dev.mini.voice",
-    "version": "2.5.0",
+    "version": "2.6.0",
     "sha256": "0e0c6a61b001e670acf2b3e9ecfd4913cd3ef4b88ae2c47c253413b3e47ced92",
     "size": 289387,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",
       "name": "Voice",
-      "version": "2.5.0",
+      "version": "2.6.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
