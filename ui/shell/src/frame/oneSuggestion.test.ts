@@ -8,7 +8,7 @@ import { expect, it } from "vitest";
 const dir = resolve(import.meta.dirname);
 const CARD = /\.(season-card|mise|next-thing|starter-offer|invite-offer|coming|first-day|work-left|wrap-ready|kick-ready|steps-missed)(?![\w-])/;
 const rules = readdirSync(dir).filter((f) => f.endsWith(".css")).flatMap((file) =>
-  [...readFileSync(resolve(dir, file), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => ({ file, selector: selector!.trim(), body: body! })));
+  [...readFileSync(resolve(dir, file), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector = "", body = ""]) => ({ file, selector: selector.trim(), body })));
 
 it("no layout rule brings back a card that waits for its turn", () => {
   const showing = rules.filter((r) => /(^|;)\s*display:(?!\s*none)/.test(r.body))
