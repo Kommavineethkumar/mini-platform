@@ -5,7 +5,7 @@ import type { PayOut } from "./answers";
 import { EntryList } from "./EntryList";
 import { andWords } from "./group";
 import { Figures } from "./motion";
-import { DidItCome, IsItRight } from "./Questions";
+import { CameAgain, DidItCome, IsItRight } from "./Questions";
 import { type Desk, type EntryOut, type GroupFull, minorOf, personCalled, sharedBy, type Sharing } from "./shared";
 import { WhoAreYou } from "./ShareDialog";
 import { capital, stateWords, payWords } from "./words";
@@ -18,13 +18,13 @@ function sharedLine(s: NonNullable<GroupFull["shared"]>, fixed: boolean, offline
 }
 export type Ask = "add" | "payment" | "people" | "edit" | "export" | "import" | "summary" | "archive" | "unarchive" | "delete" | "spending" | "share" | "stop";
 
-export function GroupPage({ desk, group: g, sharing, newest, onBack, onAsk, onEntry, onRemove, onSpend, onConfirm, onQuestion, onRight, onPaid, onExplain, onWho }: {
+export function GroupPage({ desk, group: g, sharing, newest, onBack, onAsk, onEntry, onRemove, onSpend, onConfirm, onQuestion, onRight, onAgain, onPaid, onExplain, onWho }: {
   desk: Desk; group: GroupFull;
   /** The team this view is in, if any. */
   sharing: Sharing | null;
   /** The entry just added, marked for a moment. */
   newest: string | null;
-  onBack: () => void; onAsk: (a: Ask) => void; onEntry: (e: EntryOut) => void; onRemove: (e: EntryOut) => void; onSpend: (e: EntryOut) => void; onConfirm: (e: EntryOut, came: boolean) => void; onQuestion: (e: EntryOut, open: boolean) => void; onRight: (e: EntryOut) => void; onPaid: (p: PayOut) => void; onExplain: (person: string) => void;
+  onBack: () => void; onAsk: (a: Ask) => void; onEntry: (e: EntryOut) => void; onRemove: (e: EntryOut) => void; onSpend: (e: EntryOut) => void; onConfirm: (e: EntryOut, came: boolean) => void; onQuestion: (e: EntryOut, open: boolean) => void; onRight: (e: EntryOut) => void; /** Add the next of a monthly cost. */ onAgain: (e: EntryOut) => void; onPaid: (p: PayOut) => void; onExplain: (person: string) => void;
   onWho: (person: { id: string } | "new") => void;
 }) {
   const [tab, setTab] = useState<"costs" | "balances">("costs");
@@ -55,6 +55,7 @@ export function GroupPage({ desk, group: g, sharing, newest, onBack, onAsk, onEn
       {g.shared && !waiting && !fixed && !g.archived && !mine && <WhoAreYou group={g} onPick={onWho} />}
       {!waiting && !fixed && <DidItCome desk={desk} group={g} onAnswer={(e) => onConfirm(e, true)} onOpen={onEntry} />}
       {!waiting && !fixed && <IsItRight desk={desk} group={g} onAnswer={onRight} onOpen={onEntry} />}
+      {!waiting && !fixed && <CameAgain desk={desk} group={g} onAnswer={onAgain} onOpen={onEntry} />}
       {waiting ? (sharing?.offline
         ? <EmptyPanel level={2} icon="cloudoff" title="Not read on this computer yet" body="The costs show here once you are online." />
         : <div class="waiting" role="status" aria-label="Reading the costs"><Skeleton height={48} /><Skeleton height={48} /><Skeleton height={48} /></div>

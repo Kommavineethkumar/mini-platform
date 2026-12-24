@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.40.0",
-    "sha256": "ed8b2207f1a5b8250dbc80d610d6b9d1263466c6f7c6dabcb7782f0f6b461861",
-    "size": 1982722,
+    "version": "1.41.0",
+    "sha256": "f95c23ffdeecb6f51583bfd0e826daf39065b0bdbfce7a48c222b3d8e0f37aed",
+    "size": 1964575,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.40.0",
+      "version": "1.41.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -55,7 +55,7 @@
         {
           "id": "nightcrew",
           "keepAlive": true,
-          "title": "The night crew",
+          "title": "Overnight tasks",
           "slots": [
             "full-page",
             "pane"
@@ -5404,7 +5404,7 @@
           "key": "modelPrices",
           "type": "string",
           "title": "Model prices (JSON)",
-          "description": "Overrides merged over defaults: {\"model-id\":{\"input\":2,\"output\":8,\"cachedInput\":0.5}}. USD per million tokens. Unknown models cost zero and are flagged unpriced.",
+          "description": "Overrides merged over defaults: {\"model-id\":{\"input\":2,\"output\":8,\"cachedInput\":0.5}}. USD per million tokens. Without an entry Mini uses the price the provider lists for the model, or a middle price for one it does not know, and marks it as estimated.",
           "default": ""
         },
         {
@@ -5583,28 +5583,28 @@
         {
           "key": "labsStain",
           "type": "boolean",
-          "title": "Labs: Stain",
+          "title": "Labs: Warn before web text is sent",
           "description": "Text read from web pages keeps a mark, and a request that would send it somewhere says so. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsStream",
           "type": "boolean",
-          "title": "Labs: Stream",
+          "title": "Labs: Notes as one timeline",
           "description": "Agent › Stream shows everything you jot down in Notes as one timeline, grouped by day, with your #tags as lists. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsReplay",
           "type": "boolean",
-          "title": "Labs: Replay",
+          "title": "Labs: Rewind an Agent chat",
           "description": "Rewind a conversation to an earlier message, taking back the file changes made after it, with an undo. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsShades",
           "type": "boolean",
-          "title": "Labs: Shades",
+          "title": "Labs: Message box that shows the run",
           "description": "The message box changes with the run: a live line of what the agent is doing, a request waiting for you docked on top, dictation where this device offers it, and Research or Ensemble as removable chips. Off by default; also in Settings › Labs.",
           "default": false
         },
@@ -5618,7 +5618,7 @@
         {
           "key": "labsCrew",
           "type": "boolean",
-          "title": "Labs: Crew",
+          "title": "Labs: See the Agent's helpers",
           "description": "When the agent splits a task across sub-agents, see the lead's plan, a live card per sub-agent and the merged summary with the time running at once saved. Off by default; also in Settings › Labs.",
           "default": false
         },
@@ -5632,7 +5632,7 @@
         {
           "key": "labsNightCrew",
           "type": "boolean",
-          "title": "Labs: The night crew",
+          "title": "Labs: Overnight tasks for helpers",
           "description": "Three named colleagues work through a board of tasks while you are away, within a token budget you set, and leave a standup with what needs you at the top. They only read what you already let the Agent read; anything that needs your yes waits for you. Nothing runs until you press Run the night. Off by default; also in Settings › Labs.",
           "default": false
         },
@@ -5646,8 +5646,8 @@
         {
           "key": "crewConcurrency",
           "type": "number",
-          "title": "Crew: sub-agents at once",
-          "description": "With Labs: Crew on, how many sub-agents of one split run at the same time (1 to 4). The rest wait for a free slot.",
+          "title": "Helpers at once",
+          "description": "With \"See the Agent's helpers\" on, how many helpers of one split run at the same time (1 to 4). The rest wait for a free slot.",
           "default": 4
         },
         {
@@ -5688,14 +5688,14 @@
         {
           "key": "labsPorthole",
           "type": "boolean",
-          "title": "Labs: Porthole",
+          "title": "Labs: A card for each run",
           "description": "The live preview in the chat follows a run through every app it opens, keeps the places it has been, and stays for a while after the run ends. Without it the preview is there for Browser pages only. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsNotebook",
           "type": "boolean",
-          "title": "Labs: Notebook",
+          "title": "Labs: Memory as a notebook",
           "description": "Memory reads as a notebook: every line says whether you said it or the agent inferred it, which chat it came from and when, and you can edit, strike out or forget it. Lines whose words came from a web page, a file or another tool, or that read like an instruction, wait for you and are not used until you keep them. Off by default; also in Settings › Labs.",
           "default": false
         },
@@ -5798,8 +5798,8 @@
   {
     "packageId": "dev.mini.articles",
     "version": "0.2.0",
-    "sha256": "9a5862d7000ccd6da978a21747eb1b0536ef1ecd56d20c396e1adb3e9fd962c2",
-    "size": 311773,
+    "sha256": "1eefcb899daeb812e7f4f4e0c4e68434b770fa2333db970fa757d30dc6a05607",
+    "size": 309260,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.articles",
@@ -7536,7 +7536,6 @@
           "preview": {
             "kind": "list",
             "title": "New to read",
-            "unit": "to read",
             "items": [
               {
                 "id": "a",
@@ -7627,8 +7626,8 @@
   {
     "packageId": "dev.mini.belongings",
     "version": "0.8.0",
-    "sha256": "98bcddf3cf4cd01177c0bf0a9e09d4b07adf10d46bd44faa734c2d1076fea4e5",
-    "size": 257373,
+    "sha256": "88e4192e3b6ce992dd914d242befcdc8e995087cc8b23d906de4359ff47b1866",
+    "size": 251919,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.belongings",
@@ -10477,14 +10476,14 @@
   },
   {
     "packageId": "dev.mini.bills",
-    "version": "0.10.0",
-    "sha256": "d40f960cc81133491f4d53299759dca5b6ee0c6b87ae33ecd9d0d19ccd7e3c31",
-    "size": 279585,
+    "version": "0.9.0",
+    "sha256": "abee095dd840bc26b5b06d4ca312fefddedd7989d203090cdcf0410cc876d633",
+    "size": 256711,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.bills",
       "name": "Bills",
-      "version": "0.10.0",
+      "version": "0.9.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -13472,399 +13471,6 @@
           }
         },
         {
-          "id": "bills.export.v1",
-          "title": "Export the bills",
-          "description": "Returns every bill as a file: csv for a spreadsheet, which bills.import.v1 reads back exactly, or ics for a calendar, where each bill repeats as it is paid. Saves nothing by itself.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "format": {
-                "type": "string",
-                "enum": [
-                  "csv",
-                  "ics"
-                ],
-                "description": "csv without it"
-              }
-            }
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "name": {
-                "type": "string",
-                "description": "A name for the file"
-              },
-              "text": {
-                "type": "string"
-              },
-              "count": {
-                "type": "integer",
-                "description": "Bills, or events in the calendar file"
-              }
-            },
-            "required": [
-              "name",
-              "text",
-              "count"
-            ]
-          },
-          "sideEffect": "none",
-          "handler": "worker"
-        },
-        {
-          "id": "bills.import.preview.v1",
-          "title": "Check a list of bills before importing",
-          "description": "Says what importing a CSV file would add, which bills are already here and which rows are left out and why. Changes nothing.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "text": {
-                "type": "string",
-                "description": "The content of the CSV file.",
-                "maxLength": 1000000
-              },
-              "columns": {
-                "type": "object",
-                "properties": {
-                  "name": {
-                    "type": "integer",
-                    "minimum": -1,
-                    "description": "The column with the name, the first is 0; -1 is none"
-                  },
-                  "amount": {
-                    "type": "integer",
-                    "minimum": -1,
-                    "description": "The amount"
-                  },
-                  "due": {
-                    "type": "integer",
-                    "minimum": -1,
-                    "description": "The next payment, as a day or a day of the month"
-                  },
-                  "often": {
-                    "type": "integer",
-                    "minimum": -1,
-                    "description": "How often it is paid"
-                  }
-                },
-                "description": "Which column holds what. Left out, it is guessed from the column names."
-              },
-              "dayFirst": {
-                "type": "boolean",
-                "description": "For dates like 03/12/2026 that fit both ways: true reads the day first. Left out, the file or the currency decides."
-              }
-            },
-            "required": [
-              "text"
-            ]
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "adds": {
-                "type": "integer"
-              },
-              "message": {
-                "type": "string"
-              },
-              "sample": {
-                "type": "array",
-                "items": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                },
-                "description": "The first of what would be added"
-              },
-              "notes": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                },
-                "description": "What is already here and what does not come along"
-              },
-              "leftOut": {
-                "type": "integer"
-              },
-              "leftReasons": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "leftRows": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "line": {
-                      "type": "integer"
-                    },
-                    "text": {
-                      "type": "string"
-                    },
-                    "reason": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "text",
-                    "reason"
-                  ]
-                }
-              },
-              "columns": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "used": {
-                "type": "object",
-                "properties": {
-                  "name": {
-                    "type": "integer"
-                  },
-                  "amount": {
-                    "type": "integer"
-                  },
-                  "due": {
-                    "type": "integer"
-                  },
-                  "often": {
-                    "type": "integer"
-                  }
-                },
-                "required": [
-                  "name",
-                  "amount",
-                  "due",
-                  "often"
-                ],
-                "description": "The column each was read from, -1 for none"
-              },
-              "dayFirst": {
-                "type": "boolean"
-              },
-              "dayExample": {
-                "type": "object",
-                "properties": {
-                  "text": {
-                    "type": "string"
-                  },
-                  "date": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "text",
-                  "date"
-                ],
-                "description": "A date that fits both ways, and how it was read"
-              }
-            },
-            "required": [
-              "adds",
-              "message",
-              "sample",
-              "notes",
-              "leftOut",
-              "leftReasons",
-              "leftRows",
-              "columns",
-              "used",
-              "dayFirst"
-            ]
-          },
-          "sideEffect": "none",
-          "handler": "worker"
-        },
-        {
-          "id": "bills.import.v1",
-          "title": "Import a list of bills",
-          "description": "Adds the bills of a CSV file that Bills made, or of any list with a name and an amount, and a day and how often when it has them. Bills that are already here with that amount are not added again. Check it first with bills.import.preview.v1.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "text": {
-                "type": "string",
-                "description": "The content of the CSV file.",
-                "maxLength": 1000000
-              },
-              "columns": {
-                "type": "object",
-                "properties": {
-                  "name": {
-                    "type": "integer",
-                    "minimum": -1,
-                    "description": "The column with the name, the first is 0; -1 is none"
-                  },
-                  "amount": {
-                    "type": "integer",
-                    "minimum": -1,
-                    "description": "The amount"
-                  },
-                  "due": {
-                    "type": "integer",
-                    "minimum": -1,
-                    "description": "The next payment, as a day or a day of the month"
-                  },
-                  "often": {
-                    "type": "integer",
-                    "minimum": -1,
-                    "description": "How often it is paid"
-                  }
-                },
-                "description": "Which column holds what. Left out, it is guessed from the column names."
-              },
-              "dayFirst": {
-                "type": "boolean",
-                "description": "For dates like 03/12/2026 that fit both ways: true reads the day first. Left out, the file or the currency decides."
-              },
-              "name": {
-                "type": "string",
-                "description": "The file's name, to show the person.",
-                "maxLength": 200
-              }
-            },
-            "required": [
-              "text"
-            ]
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "added": {
-                "type": "integer"
-              },
-              "alreadyHere": {
-                "type": "integer"
-              },
-              "leftOut": {
-                "type": "integer"
-              },
-              "message": {
-                "type": "string"
-              },
-              "undo": {
-                "type": "object",
-                "properties": {
-                  "action": {
-                    "type": "string"
-                  },
-                  "input": {
-                    "type": "object"
-                  },
-                  "title": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "action",
-                  "input",
-                  "title"
-                ],
-                "description": "How to take this change back: one of Bills's own actions and its input, with what it does. Mini's bar offers it on the person's press."
-              }
-            },
-            "required": [
-              "id",
-              "added",
-              "alreadyHere",
-              "leftOut",
-              "message"
-            ]
-          },
-          "sideEffect": "local",
-          "handler": "worker",
-          "preview": {
-            "kind": "text",
-            "template": "Adds the bills in {name} that are not here yet; Undo takes them back"
-          }
-        },
-        {
-          "id": "bills.import.undo.v1",
-          "title": "Take back an import",
-          "description": "Removes the bills one import added. Bills the person changed since then stay.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string",
-                "description": "The import's id, from bills.import.v1 or bills.import.last.v1."
-              }
-            },
-            "required": [
-              "id"
-            ]
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "removed": {
-                "type": "integer"
-              },
-              "message": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "removed",
-              "message"
-            ]
-          },
-          "sideEffect": "local",
-          "handler": "worker",
-          "preview": {
-            "kind": "text",
-            "template": "Removes the bills that import added, except the ones changed since"
-          }
-        },
-        {
-          "id": "bills.import.last.v1",
-          "title": "See the last import",
-          "description": "The last file that was imported and can still be taken back, or null.",
-          "input": {
-            "type": "object",
-            "properties": {}
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "last": {
-                "type": [
-                  "object",
-                  "null"
-                ],
-                "properties": {
-                  "id": {
-                    "type": "string"
-                  },
-                  "name": {
-                    "type": "string"
-                  },
-                  "count": {
-                    "type": "integer"
-                  },
-                  "at": {
-                    "type": "integer"
-                  }
-                }
-              }
-            },
-            "required": [
-              "last"
-            ]
-          },
-          "sideEffect": "none",
-          "handler": "worker"
-        },
-        {
           "id": "bills.launcher.upcoming.v1",
           "title": "Show the bills in the launcher",
           "description": "The bills as a screen of Mini's launcher, the next ones first. To read them, use bills.upcoming.v1.",
@@ -14259,14 +13865,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.37.0",
-    "sha256": "d131690878a25b5e38574dfa2ab4f3d042b252a774c44e45a4d3effedfe85761",
-    "size": 1106337,
+    "version": "1.38.0",
+    "sha256": "b4fb6921a78e73dffca6d611c208956ad6f71b14c9fdd8414d742a009d809792",
+    "size": 1065244,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.37.0",
+      "version": "1.38.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -18465,7 +18071,7 @@
       "capabilities": [
         {
           "id": "actions.invoke",
-          "reason": "Read selected page text aloud with Voice when you ask, save a page to read later in Articles when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, keep a picture of a page in Files when you ask, save a how-to guide you made to Notes when you press Save to Notes, and, only if you turn it on for live cards (Labs), ask the Agent which parts of a page to put on a card Mini suggests, and ask Focus which sites wait during your focus block and hand it the pages to keep for you (Labs)."
+          "reason": "Read selected page text aloud with Voice when you ask, save a page to read later in Articles when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, keep a picture of a page in Files when you ask, save a how-to guide you made to Notes when you press Save to Notes, ask the Agent which parts of a page to put on a live card when you say what it should show or let it pick for suggested cards (Labs), and, only if you turn it on, ask Focus which sites wait during your focus block and hand it the pages to keep for you (Labs)."
         },
         {
           "id": "host.webview",
@@ -18633,21 +18239,21 @@
         {
           "key": "labsHands",
           "type": "boolean",
-          "title": "Labs: Visible hands",
+          "title": "Labs: Pause the Agent's pointer",
           "description": "Press the Agent cursor to pause the run, and show a short trail of its last targets. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsLookAgain",
           "type": "boolean",
-          "title": "Labs: Look again",
+          "title": "Labs: What changed on a page",
           "description": "Keep the text of pages you visit on this device for 30 days, so the Browser can show what changed. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsAskWhere",
           "type": "boolean",
-          "title": "Labs: Ask from where it asked",
+          "title": "Labs: Answer a site under its address",
           "description": "Answer a site's permission request under its address: allow once, allow for this task, or don't allow. Off by default; also in Settings › Labs.",
           "default": false
         },
@@ -18661,14 +18267,14 @@
         {
           "key": "labsZoom",
           "type": "boolean",
-          "title": "Labs: Pinch to shorten",
+          "title": "Labs: Pinch to shorten in Reader",
           "description": "Pinch an article in Reader to shorten it, pinch again for one line, spread to read it all. Your highlights stay word for word. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsDownloads",
           "type": "boolean",
-          "title": "Labs: Downloads land",
+          "title": "Labs: A card for finished downloads",
           "description": "A finished download lands as a card at the bottom of the pane that started it: drag it into another pane, open a PDF in Reader, or copy its location. A shelf keeps recent ones. Off by default; also in Settings › Labs.",
           "default": false
         },
@@ -18682,21 +18288,21 @@
         {
           "key": "labsXray",
           "type": "boolean",
-          "title": "Labs: X-ray",
+          "title": "Labs: Other sites a page contacts",
           "description": "Site information lists the other sites this page sent requests to, with counts. Only sites and counts, kept in memory while the page is open. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsRewrite",
           "type": "boolean",
-          "title": "Labs: The web, rewritten for you",
+          "title": "Labs: Rewrite an article for you",
           "description": "In Reader, ask Mini to rewrite the article shorter, plainer or for a goal you type. Every sentence points to the passage it came from, what it left out is listed and can be put back, and anything it can't find in the page is not shown as fact. Uses your model the way Pinch to shorten does, or the page's own sentences on this device when there is no model. Never on a private tab, and nothing is saved. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsExtHole",
           "type": "boolean",
-          "title": "Labs: The extension-shaped hole",
+          "title": "Labs: What an extension would do in Mini",
           "description": "On a Chrome Web Store or Firefox Add-ons listing, a dashed piece in the toolbar says what the extension does and which part of Mini does the same job. Mini reads only the listing you opened and never installs or runs extension code. Off by default; also in Settings › Labs.",
           "default": false
         },
@@ -18789,14 +18395,14 @@
   },
   {
     "packageId": "dev.mini.builder",
-    "version": "1.9.0",
-    "sha256": "249a053c504da0f25ee873b7f29eff35dbb2038352fc055f6bb15ee647113753",
-    "size": 1032229,
+    "version": "1.10.0",
+    "sha256": "68fda00501b8a711a540dcb86d4c6b5ab26f8422c078d26e1c78c22e0af0566a",
+    "size": 1095776,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
       "name": "Builder",
-      "version": "1.9.0",
+      "version": "1.10.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -19382,21 +18988,21 @@
         {
           "key": "labsFirstLook",
           "type": "boolean",
-          "title": "Labs: First look",
+          "title": "Labs: A note with a new app version",
           "description": "Write a short note that introduces your app to the people in your organisation the first time they open each new version, and see the notes of apps your organisation publishes. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsSentenceApp",
           "type": "boolean",
-          "title": "Labs: From sentence to app",
+          "title": "Labs: Start an app from a sentence",
           "description": "Start an app from one sentence: it forms beside the sentence, each phrase lights the part of the app it made (and says plainly what Builder could not make), and publishing is one review sheet of what it can touch and who gets it. Nothing is written or sent until you press Submit. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsRapid",
           "type": "boolean",
-          "title": "Labs: Rapid",
+          "title": "Labs: Several takes at once",
           "description": "Start an app from one sentence and get several takes on it at once, side by side, each running in the preview. Builder makes them itself from its blueprints and page layouts, without a model, so they appear at once. Pick one to make it your draft, or ask for more like it. Nothing is written until you pick one. Off by default.",
           "default": false
         },
@@ -19428,7 +19034,7 @@
         {
           "key": "labsPour",
           "type": "boolean",
-          "title": "Labs: Pour in from the top",
+          "title": "Labs: Quick Add in Builder",
           "description": "A small Add pill rests at the top of the visual studio and wakes as you near it (or press Alt+A). It opens a sheet of blocks to add, and the new block pours out of the pill onto the artboard. Drag a block onto the pill to keep a copy in its pocket, and pour it back out later. Off by default; also in Settings › Labs.",
           "default": false
         },
@@ -19447,7 +19053,7 @@
         {
           "key": "labsTrail",
           "type": "boolean",
-          "title": "Labs: Where work has been",
+          "title": "Labs: Where work has been in Builder",
           "description": "An app made from a board or a session keeps the path it came by: a line of chips shows every app the work passed through, each opening that stop again, and Send to… carries the path on. The path is kept on this device. Off by default; also in Settings › Labs.",
           "default": false
         },
@@ -19705,14 +19311,14 @@
   },
   {
     "packageId": "dev.mini.canvas",
-    "version": "0.15.0",
-    "sha256": "69d72cb0537209afe8b7fbc5f5535804bcfd76c62ff796c241df51f1cdbf6d0e",
-    "size": 758681,
+    "version": "0.17.1",
+    "sha256": "c20277de15a9987a565d6ac252016a472e075d2b00c06091a83cc66390232ef9",
+    "size": 744071,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
       "name": "Canvas",
-      "version": "0.15.0",
+      "version": "0.17.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -19772,7 +19378,7 @@
         },
         {
           "id": "shell.views",
-          "reason": "Open Builder or Creative when you choose Make an app from this or Start a session about this, with the words of the shapes you selected, and open the session or app a board came from, or a task made from the canvas on the Board. Open the page, PDF, note or chat a shape came from, and open Notes or the Agent with the words you chose when you press Save to Notes or Ask the Agent about this. Also hand your canvas comments to the Agent (Labs: Comments to the Agent)"
+          "reason": "Open Builder or Creative when you choose Make an app from this or Start a session about this, with the words of the shapes you selected, and open the session or app a board came from, or a task made from the canvas on the Board. Open the page, PDF, note or chat a shape came from, and open Notes or the Agent with the words you chose when you press Save to Notes or Ask the Agent about this. Open Board when you choose Add to a task, with a title and a link back to the board. Also hand your canvas comments to the Agent (Labs: Comments to the Agent)"
         },
         {
           "id": "shell.sidebar",
@@ -21102,14 +20708,14 @@
         {
           "key": "labsDoorway",
           "type": "boolean",
-          "title": "Labs: Show people arriving and leaving",
+          "title": "Labs: People arriving and leaving",
           "description": "Teammates who join or leave the board step in and out with a ring in their colour, and what changed while you were away is told when you look again. Off by default; also in Settings › Labs. Was called Doorway.",
           "default": false
         },
         {
           "key": "labsPour",
           "type": "boolean",
-          "title": "Labs: Pour in from the top",
+          "title": "Labs: Quick Add on a board",
           "description": "A small Add pill rests at the top of the board and wakes as you near it (or press Alt+A). It opens a sheet of shapes to add, and the new shape pours out of the pill into the middle of the view. Drag shapes onto the pill to keep a copy in its pocket, and pour the copy back out later. Off by default; also in Settings › Labs.",
           "default": false
         },
@@ -21263,7 +20869,7 @@
         {
           "key": "labsSprout",
           "type": "boolean",
-          "title": "Labs: Sprout",
+          "title": "Labs: Add the next shape",
           "description": "With one shape selected, a small round + sits just outside each of its sides. Point at one to see, faintly, the shape that would grow there; click it to add that shape, joined by an arrow, and selected so you can type into it or click again. It is the same as quick-add with Alt and an arrow key. Off by default; also in Settings › Labs.",
           "default": false
         },
@@ -21284,21 +20890,21 @@
         {
           "key": "labsLoops",
           "type": "boolean",
-          "title": "Labs: Loops",
+          "title": "Labs: Lines that go back",
           "description": "In a diagram, the line that goes back to an earlier step (a retry, a review that sends work back, a feedback loop) is drawn dashed, a little quieter, with soft corners and a small turning arrow, so the forward path reads first and every way back is easy to find. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsPorts",
           "type": "boolean",
-          "title": "Labs: Side dots",
+          "title": "Labs: Attach a line to a side",
           "description": "While you draw a line, or drag one of its ends, the shapes near your pointer show a small dot on each side. Aim at a dot and the line lands on that side and stays there; a dot also catches the line from just outside its shape. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsLantern",
           "type": "boolean",
-          "title": "Labs: Lit grid",
+          "title": "Labs: See where everyone points",
           "description": "The board's dots brighten softly around your pointer, and in each collaborator's colour around where they are pointing or what they have selected, so you can see where everyone is working. Off by default; also in Settings › Labs.",
           "default": false
         },
@@ -21390,8 +20996,8 @@
   {
     "packageId": "dev.mini.capital",
     "version": "0.8.0",
-    "sha256": "87ab8745b6f8c8488645aa8ae88e7a18b991949008f9f6ddca3c475319b8cdfc",
-    "size": 240745,
+    "sha256": "a3b83ddb0e71eb760cc1a27e4cfbc1448d0059f398d292372e8162da937b700c",
+    "size": 235799,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
@@ -22245,7 +21851,7 @@
               {
                 "id": "h1",
                 "title": "Draft the launch note",
-                "subtitle": "Now, until 15:00",
+                "subtitle": "Now · 25 min left",
                 "tint": "accent",
                 "action": {
                   "id": "capital.hour.done.v1",
@@ -22273,7 +21879,7 @@
               {
                 "id": "h2",
                 "title": "Read the pricing research",
-                "subtitle": "15:00 · in 25 min",
+                "subtitle": "15:00 · in 40 min",
                 "icon": "clock",
                 "open": {
                   "app": "dev.mini.capital",
@@ -22424,8 +22030,8 @@
   {
     "packageId": "dev.mini.checkin",
     "version": "0.16.0",
-    "sha256": "69ed715b3893c988e815ab40ada1a3309e498fdaf38b008a790cd6db389ef712",
-    "size": 293168,
+    "sha256": "ac3960c12de248ff361f14fbd49789649c5d48eb1a207c993c1a2126e5517e76",
+    "size": 284607,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
@@ -22923,14 +22529,14 @@
   },
   {
     "packageId": "dev.mini.chores",
-    "version": "0.10.0",
-    "sha256": "d5aeae9873610373583fe5e8f19d2eaa06251bfa59ba4bdc4139ebd3b0c1a4ff",
-    "size": 252207,
+    "version": "0.9.0",
+    "sha256": "90e25d17f1a7302f6e8a5c1378bd383c01d6177d3c0092af9f1de8eaebabfaa2",
+    "size": 232543,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.chores",
       "name": "Chores",
-      "version": "0.10.0",
+      "version": "0.9.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -24888,398 +24494,6 @@
           }
         },
         {
-          "id": "chores.export.v1",
-          "title": "Export the chores",
-          "description": "Returns every chore as a file: csv for a spreadsheet, with every day it was done, which chores.import.v1 reads back exactly, or ics for a calendar, with each chore once on the day it is due next. Saves nothing by itself.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "format": {
-                "type": "string",
-                "enum": [
-                  "csv",
-                  "ics"
-                ],
-                "description": "csv without it"
-              }
-            }
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "name": {
-                "type": "string",
-                "description": "A name for the file"
-              },
-              "text": {
-                "type": "string"
-              },
-              "count": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "name",
-              "text",
-              "count"
-            ]
-          },
-          "sideEffect": "none",
-          "handler": "worker"
-        },
-        {
-          "id": "chores.import.preview.v1",
-          "title": "Check a list of chores before importing",
-          "description": "Says what importing a CSV file would add, which chores are already here and which rows are left out and why. Changes nothing.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "text": {
-                "type": "string",
-                "description": "The content of the CSV file.",
-                "maxLength": 1000000
-              },
-              "columns": {
-                "type": "object",
-                "properties": {
-                  "name": {
-                    "type": "integer",
-                    "minimum": -1,
-                    "description": "The column with the name, the first is 0; -1 is none"
-                  },
-                  "often": {
-                    "type": "integer",
-                    "minimum": -1,
-                    "description": "How often, in words or as a number of days"
-                  },
-                  "last": {
-                    "type": "integer",
-                    "minimum": -1,
-                    "description": "When it was last done"
-                  },
-                  "place": {
-                    "type": "integer",
-                    "minimum": -1,
-                    "description": "The place or room"
-                  }
-                },
-                "description": "Which column holds what. Left out, it is guessed from the column names."
-              },
-              "dayFirst": {
-                "type": "boolean",
-                "description": "For dates like 03/12/2026 that fit both ways: true reads the day first."
-              }
-            },
-            "required": [
-              "text"
-            ]
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "adds": {
-                "type": "integer"
-              },
-              "message": {
-                "type": "string"
-              },
-              "sample": {
-                "type": "array",
-                "items": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                },
-                "description": "The first of what would be added"
-              },
-              "notes": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                },
-                "description": "What is already here and what does not come along"
-              },
-              "leftOut": {
-                "type": "integer"
-              },
-              "leftReasons": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "leftRows": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "line": {
-                      "type": "integer"
-                    },
-                    "text": {
-                      "type": "string"
-                    },
-                    "reason": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "text",
-                    "reason"
-                  ]
-                }
-              },
-              "columns": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "used": {
-                "type": "object",
-                "properties": {
-                  "name": {
-                    "type": "integer"
-                  },
-                  "often": {
-                    "type": "integer"
-                  },
-                  "last": {
-                    "type": "integer"
-                  },
-                  "place": {
-                    "type": "integer"
-                  }
-                },
-                "required": [
-                  "name",
-                  "often",
-                  "last",
-                  "place"
-                ],
-                "description": "The column each was read from, -1 for none"
-              },
-              "dayFirst": {
-                "type": "boolean"
-              },
-              "dayExample": {
-                "type": "object",
-                "properties": {
-                  "text": {
-                    "type": "string"
-                  },
-                  "date": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "text",
-                  "date"
-                ],
-                "description": "A date that fits both ways, and how it was read"
-              }
-            },
-            "required": [
-              "adds",
-              "message",
-              "sample",
-              "notes",
-              "leftOut",
-              "leftReasons",
-              "leftRows",
-              "columns",
-              "used",
-              "dayFirst"
-            ]
-          },
-          "sideEffect": "none",
-          "handler": "worker"
-        },
-        {
-          "id": "chores.import.v1",
-          "title": "Import a list of chores",
-          "description": "Adds the chores of a CSV file that Chores made, or of any list with a name and how often, and when it was last done and where when it has them. Chores that are already here are not added again. Check it first with chores.import.preview.v1.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "text": {
-                "type": "string",
-                "description": "The content of the CSV file.",
-                "maxLength": 1000000
-              },
-              "columns": {
-                "type": "object",
-                "properties": {
-                  "name": {
-                    "type": "integer",
-                    "minimum": -1,
-                    "description": "The column with the name, the first is 0; -1 is none"
-                  },
-                  "often": {
-                    "type": "integer",
-                    "minimum": -1,
-                    "description": "How often, in words or as a number of days"
-                  },
-                  "last": {
-                    "type": "integer",
-                    "minimum": -1,
-                    "description": "When it was last done"
-                  },
-                  "place": {
-                    "type": "integer",
-                    "minimum": -1,
-                    "description": "The place or room"
-                  }
-                },
-                "description": "Which column holds what. Left out, it is guessed from the column names."
-              },
-              "dayFirst": {
-                "type": "boolean",
-                "description": "For dates like 03/12/2026 that fit both ways: true reads the day first."
-              },
-              "name": {
-                "type": "string",
-                "description": "The file's name, to show the person.",
-                "maxLength": 200
-              }
-            },
-            "required": [
-              "text"
-            ]
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "added": {
-                "type": "integer"
-              },
-              "alreadyHere": {
-                "type": "integer"
-              },
-              "leftOut": {
-                "type": "integer"
-              },
-              "message": {
-                "type": "string"
-              },
-              "undo": {
-                "type": "object",
-                "properties": {
-                  "action": {
-                    "type": "string"
-                  },
-                  "input": {
-                    "type": "object"
-                  },
-                  "title": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "action",
-                  "input",
-                  "title"
-                ],
-                "description": "How to take this change back: one of Chores's own actions and its input, with what it does. Mini's bar offers it on the person's press."
-              }
-            },
-            "required": [
-              "id",
-              "added",
-              "alreadyHere",
-              "leftOut",
-              "message"
-            ]
-          },
-          "sideEffect": "local",
-          "handler": "worker",
-          "preview": {
-            "kind": "text",
-            "template": "Adds the chores in {name} that are not here yet; Undo takes them back"
-          }
-        },
-        {
-          "id": "chores.import.undo.v1",
-          "title": "Take back an import",
-          "description": "Removes the chores one import added. Chores the person did or changed since then stay.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string",
-                "description": "The import's id, from chores.import.v1 or chores.import.last.v1."
-              }
-            },
-            "required": [
-              "id"
-            ]
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "removed": {
-                "type": "integer"
-              },
-              "message": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "removed",
-              "message"
-            ]
-          },
-          "sideEffect": "local",
-          "handler": "worker",
-          "preview": {
-            "kind": "text",
-            "template": "Removes the chores that import added, except the ones changed since"
-          }
-        },
-        {
-          "id": "chores.import.last.v1",
-          "title": "See the last import",
-          "description": "The last file that was imported and can still be taken back, when there is one.",
-          "input": {
-            "type": "object",
-            "properties": {}
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "last": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string"
-                  },
-                  "name": {
-                    "type": "string"
-                  },
-                  "count": {
-                    "type": "integer"
-                  },
-                  "at": {
-                    "type": "integer"
-                  }
-                },
-                "required": [
-                  "id",
-                  "name",
-                  "count",
-                  "at"
-                ]
-              }
-            }
-          },
-          "sideEffect": "none",
-          "handler": "worker"
-        },
-        {
           "id": "chores.widget.due.v1",
           "title": "Chores widget",
           "description": "What the Due chores widget shows. To read the chores, use chores.list.v1.",
@@ -25640,14 +24854,14 @@
   },
   {
     "packageId": "dev.mini.cookbook",
-    "version": "0.10.0",
-    "sha256": "2444fbbb1ceb28ec3c913277459fb16f60677604a7f5e5c77c7bff3a7ed8d52c",
-    "size": 286238,
+    "version": "0.11.0",
+    "sha256": "f8afa39ecbbb5ad08a46af61d15c6052f85210aa698298eb4ce5c57b9473fb08",
+    "size": 273353,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.cookbook",
       "name": "Cookbook",
-      "version": "0.10.0",
+      "version": "0.11.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -25690,6 +24904,30 @@
         {
           "id": "shell.views",
           "reason": "Open that note in Notes when you press it, and open Recipes to put your shopping list in a note every week when you press for it"
+        },
+        {
+          "id": "schedule",
+          "reason": "Tell you in the morning what is for dinner tonight"
+        },
+        {
+          "id": "notify",
+          "reason": "Show the morning reminder"
+        }
+      ],
+      "settings": [
+        {
+          "key": "remind",
+          "type": "boolean",
+          "title": "Remind me in the morning",
+          "description": "Says what you planned for tonight, when you cook a shared dinner, and when nobody cooks it yet. Nothing on other days. Only while Mini is open.",
+          "default": false
+        },
+        {
+          "key": "remindAt",
+          "type": "string",
+          "title": "Time of the reminder",
+          "description": "On a 24-hour clock, like 09:00.",
+          "default": "09:00"
         }
       ],
       "provides": [
@@ -28333,6 +27571,32 @@
           "handler": "worker"
         },
         {
+          "id": "cookbook.remind.v1",
+          "title": "Send the morning reminder",
+          "description": "Scheduled once a day while the person has the morning reminder on: tells them what is for dinner tonight, when they cook a shared dinner, and when nobody cooks it yet, at most once a day. Only Cookbook itself can run it.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "sent": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "sent"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Tells you what is for dinner tonight"
+          }
+        },
+        {
           "id": "cookbook.widget.tonight.v1",
           "title": "Tonight widget",
           "description": "What the “Tonight” widget shows.",
@@ -28617,14 +27881,14 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.21.0",
-    "sha256": "a8771673a43bb85b87f49fd205b6b2918b02694bd4fdf7a5e53fb72e707d2335",
-    "size": 428948,
+    "version": "0.23.0",
+    "sha256": "a32de1f659ee71f586d04c4b0b3b85e894e18d801ed494af4d79cadcb9161873",
+    "size": 430252,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.21.0",
+      "version": "0.23.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -28689,7 +27953,7 @@
         {
           "key": "labsDoorway",
           "type": "boolean",
-          "title": "Labs: Show people arriving and leaving",
+          "title": "Labs: People arriving and leaving in Creative",
           "description": "People joining and leaving a session move like people: newcomers step in a beat apart with a ring in their colour, someone who leaves stays a moment before the list closes up, a dropped connection that comes back is a return, and what changed while you were away is told when you look again. Off by default; also in Settings › Labs. Was called Doorway.",
           "default": false
         },
@@ -28724,7 +27988,7 @@
         {
           "key": "labsFanOut",
           "type": "boolean",
-          "title": "Labs: Fan out in Builder",
+          "title": "Labs: Fan out from Creative",
           "description": "In a build session, More › Fan out in Builder sends the cards in To build to Builder, which makes an app for each one side by side; the cards then move to Building. Builder's own Fan out switch has to be on too. Off by default; also in Settings › Labs.",
           "default": false
         },
@@ -28738,7 +28002,7 @@
         {
           "key": "labsPour",
           "type": "boolean",
-          "title": "Labs: Pour in from the top",
+          "title": "Labs: Quick Add in Creative",
           "description": "A small Add pill rests at the top of the board and wakes as you near it (or press Alt+A). It opens a sheet of the board's lanes; pick one and its Add box pours out of the pill, ready to type. Drag a card onto the pill to keep a copy in its pocket, and pour it back out as a new card later. Off by default; also in Settings › Labs.",
           "default": false
         },
@@ -28780,7 +28044,7 @@
         {
           "key": "labsOccasions",
           "type": "boolean",
-          "title": "Labs: Occasions",
+          "title": "Labs: Lights on special days",
           "description": "Occasions in a Creative session: on a few days of the year that belong to everyone, a string of lights hangs across the top of the board with one bulb for each person there, in their colour, and the empty sockets as dark glass. The days follow this device's clock and time zone (the southern hemisphere has the longest day in December): the year's last sessions (24 to 31 December), a new year (1 to 3 January), the longest night and the longest day, and the first days of spring and autumn. Someone coming in lights a bulb; whenever the board celebrates, a ripple of light runs along the wire. A tag says the day's occasion once a day, then folds up to a small label. On any day, the board's moment line also marks when every lane has a card, when everyone here picked the same card (not while votes are hidden), the first card of a new year, and Happy new year when you are together as the clock goes past midnight. It adds to Playful sessions' moment line rather than drawing a second one; turned on alone, only these moments show. Nothing is stored or sent. Under reduced motion the bulbs keep still. Off by default; also in Settings › Labs.",
           "default": false
         },
@@ -28801,14 +28065,14 @@
         {
           "key": "labsLaneLife",
           "type": "boolean",
-          "title": "Labs: Life on the lane tabs",
+          "title": "Labs: Who is on each lane",
           "description": "Life on the lane tabs, when a narrow window shows one Creative lane at a time: each hidden lane's tab shows small faces in the colours of the people in the live session who are on a card in that lane (two, then +N), and how many cards other people added there since you last had it open (+2, up to 9+). Opening the lane clears its count; your own cards and cards added to the lane you have open never count. A screen reader hears the tab's name, its cards, what is new and who is there, and one line when cards arrive out of sight. Wide windows are unchanged. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsThumbReach",
           "type": "boolean",
-          "title": "Labs: Within thumb reach",
+          "title": "Labs: Buttons at the bottom on a phone",
           "description": "Within thumb reach, when a narrow window shows one Creative lane at a time: a small dock rests at the foot of the screen with the lane before and the lane after (one press each), Add a card for the lane shown (it takes you to that lane's add field), a dot per lane with the shown one drawn long and a lane with new cards lit, and, once the live session has started, Raise hand. It steps out of the way while you write or carry a card. Wide windows are unchanged. Off by default; also in Settings › Labs.",
           "default": false
         },
@@ -28822,7 +28086,7 @@
         {
           "key": "labsTrail",
           "type": "boolean",
-          "title": "Labs: Where work has been",
+          "title": "Labs: Where work has been in Creative",
           "description": "A session started from Canvas or Builder keeps the path it came by: under its title a line of chips shows every app the work passed through, each opening that stop again, and Put on a board or Make an app from this carries the path on. The path is kept on this device. Off by default; also in Settings › Labs.",
           "default": false
         },
@@ -28831,6 +28095,13 @@
           "type": "boolean",
           "title": "Labs: Live sessions from the Schedule",
           "description": "Live sessions planned in Schedule show at the top of Creative's home as tickets that warm up as the start nears. Say I'm in, Maybe or Can't make it and see who else is going; a quiet note comes five minutes before, and Starting now takes you straight in. Plan a live session opens Schedule with Live in Mini on. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsElsewhere",
+          "type": "boolean",
+          "title": "Labs: Sessions in your other projects",
+          "description": "Under the list of sessions, Look in your other projects reads the lists of sessions in your other projects and workspaces, once, when you press. They show grouped by project, on now first, and opening one takes you to its project. Nothing is kept or changed, and nothing shows while you are presenting. Off by default; also in Settings › Labs.",
           "default": false
         }
       ],
@@ -28895,19 +28166,19 @@
   },
   {
     "packageId": "dev.mini.dashboard",
-    "version": "1.20.0",
-    "sha256": "520eaa21d1e1fa1c67d5fb1dedaa796976cdd6efa0a2f4e18c7e1c6b8d104b7c",
-    "size": 427449,
+    "version": "1.21.0",
+    "sha256": "c6a36d7fe8313552589312b9a6e849899c69917291492836b0cbde50450636a7",
+    "size": 392967,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
       "name": "Dashboard",
-      "version": "1.20.0",
+      "version": "1.21.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Your start page: ask the agent, see what needs you, and add widgets from your apps or build your own. In a team workspace, see what everyone is on today, keep a list of links together, count down to shared dates, move a few goals on together, put up a notice for everyone and ask a quick question with answers to choose from.",
+      "description": "Your start page: ask the agent, see what needs you, and add widgets from your apps or build your own. In a team workspace, see what everyone is on today, keep a list of links together, count down to shared dates, move a few goals on together or let one count itself from tasks on Board, put up a notice for everyone and ask a quick question with answers to choose from.",
       "icon": "icon.svg",
       "category": "productivity",
       "entry": {
@@ -29280,7 +28551,7 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Read what your apps' widgets show by running their read-only actions, and do what you press on them, like marking a task done or moving it to another day"
+          "reason": "Read what your apps' widgets show by running their read-only actions, count the tasks on Board that a team goal follows, and do what you press on them, like marking a task done or moving it to another day"
         },
         {
           "id": "activity.read",
@@ -29415,14 +28686,14 @@
   },
   {
     "packageId": "dev.mini.editor",
-    "version": "1.14.0",
-    "sha256": "3ce1fe5a7848cf8600a56eeb048c764ef61441a6abc6cb4a7df0522d07a8b0c9",
-    "size": 1094132,
+    "version": "1.15.0",
+    "sha256": "8e86a660ff466274bd290ad2072bfde25d221af19d86012928c6b35af145c317",
+    "size": 1067072,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
       "name": "Editor",
-      "version": "1.14.0",
+      "version": "1.15.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -29935,6 +29206,11 @@
           "view": "main"
         },
         {
+          "intent": "find.text",
+          "title": "Find in files",
+          "view": "main"
+        },
+        {
           "intent": "share.text",
           "title": "Edit as a draft",
           "view": "main"
@@ -30325,7 +29601,7 @@
           "key": "labsRunErrors",
           "type": "boolean",
           "title": "Labs: Errors from your last run, in the code",
-          "description": "When a command in Terminal fails and names lines in your files, those lines are marked here, and the status bar says how many errors there are. Press it, or F8, to go from one to the next, also in other files. Point at a mark to read what is wrong. The list behind it puts the command back at its prompt in Terminal, or takes the errors to the Agent. Off by default; also in Settings › Labs.",
+          "description": "When a command in Terminal fails and names lines in your files, those lines are marked here, and the status bar says how many errors there are. Press it, or F8, to go from one to the next, also in other files. Point at a mark to read what is wrong. The list behind it puts the command back at its prompt in Terminal, or takes the errors to the Agent. After a run of tests, each test in a file shows a check or a cross for how it went. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -30368,6 +29644,13 @@
           "type": "boolean",
           "title": "Labs: Where you left off in the code",
           "description": "When you come back to the Editor after a few hours or on a new day, a small card says where you stopped: the line you edited last, files not committed or not saved, and your pins. Carry on takes you to that line, and one button puts your changes in the Agent's box so it can catch you up. At most once a day. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsBranchWork",
+          "type": "boolean",
+          "title": "Labs: Files for each branch",
+          "description": "When you change branch, the Editor offers the files you had open on it, with the cursor where it was. Files that are not on the branch are left out, and files with unsaved changes always stay open. The branch in the status bar lists your other branches: choose one and the command that changes to it waits in Terminal, for you to start. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -30450,8 +29733,8 @@
   {
     "packageId": "dev.mini.engine.chromium",
     "version": "0.3.0",
-    "sha256": "176d7dd9f3059bb483cb8bcbcdd70dba836d0a4577f499a6b1289c04e3aa3100",
-    "size": 173149,
+    "sha256": "7f6f07d1a2fe29bc18d7e3390787ad9d0fc0c8c87c0a0e95941708c167bb64b5",
+    "size": 170731,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.engine.chromium",
@@ -30542,14 +29825,14 @@
   },
   {
     "packageId": "dev.mini.files",
-    "version": "1.15.1",
-    "sha256": "0a9bdb10fdc985348465a4ecce6d13642bc61851b0ea9d1c80a98a8c399989c3",
-    "size": 545000,
+    "version": "1.16.0",
+    "sha256": "1587fb87896c626a7cfa83b81dc938471183354c3a41dc8b273a1d904849f031",
+    "size": 540817,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
       "name": "Files",
-      "version": "1.15.1",
+      "version": "1.16.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -31029,6 +30312,87 @@
               "text": {
                 "type": "string",
                 "description": "A short summary in plain words, ready to save as a note."
+              },
+              "undo": {
+                "type": "object",
+                "description": "How to take this change back: one of Files' own actions and its input, with what it does in a line.",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "files.page.keep.v1",
+          "title": "Save files from a web page",
+          "description": "Keeps the files a person picked on a page in the Browser (Labs, Save what's on this page) in one folder of the workspace, one call for each file or part of one. Only the Browser may call it: to write a file yourself, use files.write.v1 or files.write.many.v1. Never replaces anything: a taken name gets a number. files.write.many.undo.v1 moves all of one save to Trash.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The save this file belongs to, as the first call answered it"
+              },
+              "folder": {
+                "type": "string",
+                "description": "First call: the folder's name, at the top of the workspace"
+              },
+              "fresh": {
+                "type": "boolean",
+                "description": "First call: make a new folder, numbered when the name is taken"
+              },
+              "name": {
+                "type": "string"
+              },
+              "data": {
+                "type": "string",
+                "description": "The file, or a part of it, as plain base64: 8 MB at most"
+              },
+              "part": {
+                "type": "string",
+                "description": "The unfinished file this part belongs to"
+              },
+              "more": {
+                "type": "boolean",
+                "description": "More of this file follows"
+              },
+              "drop": {
+                "type": "boolean",
+                "description": "Forget the unfinished file"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "folder": {
+                "type": "string"
+              },
+              "part": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "bytes": {
+                "type": "number"
               },
               "undo": {
                 "type": "object",
@@ -31699,6 +31063,58 @@
           "preview": {
             "kind": "text",
             "template": "Keeps the picture “{name}” in the Pictures folder"
+          }
+        },
+        {
+          "id": "files.pdf.keep.v1",
+          "title": "Keep a copy of a PDF beside it",
+          "description": "Saves a PDF (at most 10 MB) that an app made from one in the workspace, such as a form filled in, into the same folder. Never replaces anything: a taken name gets a number. Answers the path it was kept at. The PDF travels in the call, so an app's screen sends it with mini.cap(\"actions.invoke\", \"invoke\", { action, input }), which takes more than mini.call (2 MB in all).",
+          "input": {
+            "type": "object",
+            "properties": {
+              "beside": {
+                "type": "string",
+                "description": "The path of the PDF it was made from. The copy goes into its folder"
+              },
+              "name": {
+                "type": "string",
+                "description": "What to call the file. Characters a file name cannot hold are taken out, and it always ends in .pdf"
+              },
+              "data": {
+                "type": "string",
+                "description": "The PDF as plain base64, with no data: in front"
+              }
+            },
+            "required": [
+              "beside",
+              "name",
+              "data"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "bytes": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "path",
+              "name",
+              "bytes"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Keeps “{name}” in the folder of {beside}"
           }
         },
         {
@@ -32846,6 +32262,20 @@
           "default": false
         },
         {
+          "key": "labsPhotos",
+          "type": "boolean",
+          "title": "Labs: Go through photos",
+          "description": "Adds “Look through photos” to a folder that is mostly photos. They stand in rows in their own shapes, day by day. Press one to see it large, and say Keep, Leave or Not sure with one key each. Shots of the same moment are shown side by side, with a hint about which is sharpest. Your choices stay on this device, so you can stop and go on another day. At the end you copy or move the kept ones to a folder, or move the others to Trash, and one Undo takes it back. No file is touched before that. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsPdfPages",
+          "type": "boolean",
+          "title": "Labs: Arrange PDF pages",
+          "description": "Adds “Arrange pages…” to a PDF's More menu, and “Put into one PDF…” to picked PDFs and pictures. You see every page, drag them into order, turn them, leave some out, add another file, or split a PDF into several. Everything happens on this device. The pages are copied as they are, so nothing gets blurred and text can still be searched. It always makes a new file, your own stay as they are, and one Undo takes the new one away. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsAskFolder",
           "type": "boolean",
           "title": "Labs: Ask this folder",
@@ -32899,14 +32329,14 @@
   },
   {
     "packageId": "dev.mini.flashcards",
-    "version": "0.10.0",
-    "sha256": "efe6d7ae120fbfbbe885ebc8bbac0a94de869d60baf86e7ef0884f9470993025",
-    "size": 241867,
+    "version": "0.11.0",
+    "sha256": "fd455bc8ddb4264cf945925788c0ab202055f8aebd5db0f9477abf7af51ddd85",
+    "size": 237148,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.flashcards",
       "name": "Flashcards",
-      "version": "0.10.0",
+      "version": "0.11.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -35519,14 +34949,14 @@
   },
   {
     "packageId": "dev.mini.focus",
-    "version": "0.17.0",
-    "sha256": "a7064bb1ac9e54f02128014f656e4a12920924dab075849bc0eceda6d3aeae2e",
-    "size": 267549,
+    "version": "0.18.0",
+    "sha256": "ab7fca094d9cb73a74bd0a03dc79c54a73f603ff3d3f60a7457993c9bbe3bfa2",
+    "size": 261658,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
       "name": "Focus",
-      "version": "0.17.0",
+      "version": "0.18.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -35869,6 +35299,110 @@
           "output": {
             "type": "object",
             "properties": {}
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "focus.together.times.v1",
+          "title": "Keep my times to focus together",
+          "description": "Focus hands over the times to focus together that the person said they are in for, so that the island can say when one begins. Nothing starts by itself.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "times": {
+                "type": "array",
+                "maxItems": 40,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "start": {
+                      "type": "integer"
+                    },
+                    "end": {
+                      "type": "integer"
+                    },
+                    "words": {
+                      "type": "string"
+                    },
+                    "others": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "start",
+                    "end"
+                  ]
+                }
+              },
+              "place": {
+                "type": "string",
+                "description": "The team or project they were planned in."
+              },
+              "expectedWorkspace": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "times"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "times": {
+                "type": "integer"
+              }
+            }
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "focus.together.due.v1",
+          "title": "A time to focus together begins",
+          "description": "Scheduled wake-up that says in the island that a planned time begins, with Start on it. Safe to run more than once.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "shown": {
+                "type": "boolean"
+              }
+            }
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "focus.together.start.v1",
+          "title": "Start the planned focus time",
+          "description": "Start your own block for a time to focus together that has begun and that you said you are in for. It ends when everyone's does.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "start": {
+                "type": "integer",
+                "description": "When the time began, in milliseconds since 1970."
+              },
+              "expectedWorkspace": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "start"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "session": {
+                "type": "object"
+              }
+            }
           },
           "sideEffect": "local",
           "handler": "worker"
@@ -36318,14 +35852,14 @@
   },
   {
     "packageId": "dev.mini.habits",
-    "version": "0.7.0",
-    "sha256": "d2f9b44202dcddfc703a8c21c51171b1d6f52c0a1e08c4df6aef640c58334bf8",
-    "size": 245660,
+    "version": "0.6.0",
+    "sha256": "ce81a482a396181cb903754c337ddb9ef1f139fa1d0e9a7dfd93b33727b74551",
+    "size": 223610,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.habits",
       "name": "Habits",
-      "version": "0.7.0",
+      "version": "0.6.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -39368,340 +38902,6 @@
           }
         },
         {
-          "id": "habits.export.v1",
-          "title": "Export the habits",
-          "description": "Returns every habit with all its days as a CSV file, one row for each day and one column for each habit, which habits.import.v1 reads back exactly. Saves nothing by itself.",
-          "input": {
-            "type": "object",
-            "properties": {}
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "name": {
-                "type": "string",
-                "description": "A name for the file"
-              },
-              "csv": {
-                "type": "string"
-              },
-              "habits": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "name",
-              "csv",
-              "habits"
-            ]
-          },
-          "sideEffect": "none",
-          "handler": "worker"
-        },
-        {
-          "id": "habits.import.preview.v1",
-          "title": "Check a file of habits before importing",
-          "description": "Says what importing a CSV file from Habits, Loop Habit Tracker or another tracker would add, and what is left out and why. Changes nothing.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "text": {
-                "type": "string",
-                "description": "The content of the CSV file. For Loop Habit Tracker: its Checkmarks.csv.",
-                "maxLength": 1000000
-              },
-              "habits": {
-                "type": "string",
-                "description": "For Loop Habit Tracker: the content of its Habits.csv, which says how often.",
-                "maxLength": 200000
-              },
-              "loop": {
-                "type": "boolean",
-                "description": "True when text is Loop Habit Tracker's Checkmarks.csv, where 2 is a tick and 1 is not"
-              },
-              "dayFirst": {
-                "type": "boolean",
-                "description": "For dates like 03/12/2026 that fit both ways: true reads the day first."
-              }
-            },
-            "required": [
-              "text"
-            ]
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "adds": {
-                "type": "integer"
-              },
-              "message": {
-                "type": "string"
-              },
-              "sample": {
-                "type": "array",
-                "items": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                },
-                "description": "The first of what would be added"
-              },
-              "notes": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                },
-                "description": "What is already here and what does not come along"
-              },
-              "leftOut": {
-                "type": "integer"
-              },
-              "leftReasons": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "leftRows": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "line": {
-                      "type": "integer"
-                    },
-                    "text": {
-                      "type": "string"
-                    },
-                    "reason": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "text",
-                    "reason"
-                  ]
-                }
-              },
-              "made": {
-                "type": "integer",
-                "description": "New habits"
-              },
-              "days": {
-                "type": "integer",
-                "description": "Days that would be marked"
-              },
-              "dayFirst": {
-                "type": "boolean"
-              },
-              "dayExample": {
-                "type": "object",
-                "properties": {
-                  "text": {
-                    "type": "string"
-                  },
-                  "date": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "text",
-                  "date"
-                ],
-                "description": "A date that fits both ways, and how it was read"
-              }
-            },
-            "required": [
-              "adds",
-              "message",
-              "sample",
-              "notes",
-              "leftOut",
-              "leftReasons",
-              "leftRows",
-              "made",
-              "days",
-              "dayFirst"
-            ]
-          },
-          "sideEffect": "none",
-          "handler": "worker"
-        },
-        {
-          "id": "habits.import.v1",
-          "title": "Import habits",
-          "description": "Adds the habits and days of a CSV file. A habit that is already here only gets days on which it has nothing yet. Check it first with habits.import.preview.v1.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "text": {
-                "type": "string",
-                "description": "The content of the CSV file. For Loop Habit Tracker: its Checkmarks.csv.",
-                "maxLength": 1000000
-              },
-              "habits": {
-                "type": "string",
-                "description": "For Loop Habit Tracker: the content of its Habits.csv, which says how often.",
-                "maxLength": 200000
-              },
-              "loop": {
-                "type": "boolean",
-                "description": "True when text is Loop Habit Tracker's Checkmarks.csv, where 2 is a tick and 1 is not"
-              },
-              "dayFirst": {
-                "type": "boolean",
-                "description": "For dates like 03/12/2026 that fit both ways: true reads the day first."
-              },
-              "name": {
-                "type": "string",
-                "description": "The file's name, to show the person.",
-                "maxLength": 200
-              }
-            },
-            "required": [
-              "text"
-            ]
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "added": {
-                "type": "integer",
-                "description": "New habits"
-              },
-              "days": {
-                "type": "integer",
-                "description": "Days marked"
-              },
-              "message": {
-                "type": "string"
-              },
-              "undo": {
-                "type": "object",
-                "properties": {
-                  "action": {
-                    "type": "string"
-                  },
-                  "input": {
-                    "type": "object",
-                    "properties": {
-                      "id": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "id"
-                    ]
-                  },
-                  "title": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "action",
-                  "input",
-                  "title"
-                ],
-                "description": "How to take this change back: one of Habits's own actions and its input, with what it does. Mini's bar offers it on the person's press."
-              }
-            },
-            "required": [
-              "id",
-              "added",
-              "days",
-              "message"
-            ]
-          },
-          "sideEffect": "local",
-          "handler": "worker",
-          "preview": {
-            "kind": "text",
-            "template": "Adds the habits and days in {name} that are not here yet; Undo takes them back"
-          }
-        },
-        {
-          "id": "habits.import.undo.v1",
-          "title": "Take back an import",
-          "description": "Removes the habits and days one import added. What the person changed since then stays.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string",
-                "description": "The import's id, from habits.import.v1 or habits.import.last.v1."
-              }
-            },
-            "required": [
-              "id"
-            ]
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "removed": {
-                "type": "integer",
-                "description": "Habits removed"
-              },
-              "message": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "removed",
-              "message"
-            ]
-          },
-          "sideEffect": "local",
-          "handler": "worker",
-          "preview": {
-            "kind": "text",
-            "template": "Removes what that import added, except what was changed since"
-          }
-        },
-        {
-          "id": "habits.import.last.v1",
-          "title": "See the last import",
-          "description": "The last file that was imported and can still be taken back, when there is one.",
-          "input": {
-            "type": "object",
-            "properties": {}
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "last": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string"
-                  },
-                  "name": {
-                    "type": "string"
-                  },
-                  "what": {
-                    "type": "string"
-                  },
-                  "at": {
-                    "type": "integer"
-                  }
-                },
-                "required": [
-                  "id",
-                  "name",
-                  "what",
-                  "at"
-                ]
-              }
-            }
-          },
-          "sideEffect": "none",
-          "handler": "worker"
-        },
-        {
           "id": "habits.widget.today.v1",
           "title": "Habits today, for the widget",
           "description": "The today widget's data. To read today's habits, use habits.today.v1.",
@@ -39973,14 +39173,14 @@
   },
   {
     "packageId": "dev.mini.island",
-    "version": "1.2.0",
-    "sha256": "0252c409a6717fc8aeea63a9d54171765a78ca9c8de45cbd4d1158161e82b78b",
-    "size": 190179,
+    "version": "1.3.0",
+    "sha256": "a1d4e3291166109ffeaa4e2395647e53497b2905d1e71b4b77977c6447984e8b",
+    "size": 187677,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
       "name": "Island",
-      "version": "1.2.0",
+      "version": "1.3.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -40066,8 +39266,8 @@
   {
     "packageId": "dev.mini.keepintouch",
     "version": "0.4.0",
-    "sha256": "ab7f07938064cd01385eba98b9da8434c9e8355a5bd5bff0152aa4d1f68363c5",
-    "size": 237482,
+    "sha256": "e690d667a5121e9da4aef5b11725b003fb3189074c4e43147d1c0aaf61df8af9",
+    "size": 230254,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.keepintouch",
@@ -43214,8 +42414,8 @@
   {
     "packageId": "dev.mini.moldable",
     "version": "0.18.0",
-    "sha256": "f74ef7e0121ac1491f8951236e9c9b908eba1e38dcd1239c88967b87c40319a5",
-    "size": 342429,
+    "sha256": "38362985db78152df71ad3bf0f088f940fc112a640df5135fa4397e088b00569",
+    "size": 326992,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
@@ -43835,7 +43035,7 @@
         {
           "key": "labsMoldTalk",
           "type": "boolean",
-          "title": "Labs: Moldable by talking",
+          "title": "Labs: Change a view by describing it",
           "description": "In Tools, say how a saved table view should change (put a column first, sort, hide rows, mark overdue rows red). Moldable proposes each part as its own change with a before and after, and nothing changes until you accept a part; every accepted change can be undone. Worked out on this computer from a few fixed rules, with no network and no model, and it says plainly what it did not understand. Off by default; also in Settings › Labs.",
           "default": false
         }
@@ -43849,14 +43049,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.33.0",
-    "sha256": "4d0c3edc8b29febc1f7ac4264d96d36ea71ea83700c9c7bce49616a5b1c8c5d5",
-    "size": 737259,
+    "version": "1.36.1",
+    "sha256": "65c5ed04f23fc976ced81ebbe8b2191a901c78bb0143590547a87d505afa7562",
+    "size": 715619,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.33.0",
+      "version": "1.36.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -46626,6 +45826,10 @@
           "privacy": "private"
         },
         {
+          "id": "collab.messages",
+          "reason": "Tell a teammate you name in a comment on a team note's text, or ask to read a team note: one short message to them in your team's messages, with the start of your comment or the note's title, and a link. Only when you post a comment that names them, or press Ask. Notes reads none of your messages"
+        },
+        {
           "id": "actions.invoke",
           "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, and nothing is copied into a note until you press it in Your sources or in the sources list. Run a recipe or notebook note in Recipes or Moldable, only when you press Run, and schedule a recipe note in Recipes, only when you press Schedule. Read your board's tasks, people and fields when you open Add to-dos to Board, and add tasks there only when you press Add. Ask Board which of its tasks the note you have open is on, to show them under the note. Publish a note as a page in your organisation, or take it down, only when you press Publish or Take down. Keep a picture you add to a note in your Pictures folder with Files, and show it in the note",
           "actions": [
@@ -46794,6 +45998,20 @@
           "title": "Labs: Format the words you choose",
           "description": "Choose some words in an open note and a small bar beside them offers bold, italic, strikethrough, code, a link, a heading, a list or to-dos. The usual keys work too: Cmd+B, Cmd+I and Cmd+Shift+X, with Ctrl on Windows and Linux. Cmd+U makes a link, since Cmd+K searches Mini. Pressing one again takes it off, and Undo works as always. Off by default; also in Settings › Labs.",
           "default": false
+        },
+        {
+          "key": "labsNoteComments",
+          "type": "boolean",
+          "title": "Labs: Comments on the text",
+          "description": "In a team's shared note, choose some words and leave a comment on them. Teammates see the words softly marked and the comments beside the note, where they can reply, name each other with @, and resolve. A teammate you name is told in their inbox, and pressing it leads to the comment. A comment stays with its words while the text around them changes, and is kept with the words it was about when they are removed. Your own notes have none. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsNoteReads",
+          "type": "boolean",
+          "title": "Labs: Ask people to read this",
+          "description": "In a team's shared note, choose Ask people to read this… in More, pick teammates and, if you like, a day. Each gets one message in their inbox, sees a small mark in the Notes list and one line over the note, and presses I've read it. Everyone on the note can see who has read it and who has not. If the text really changes afterwards, they show as having read an earlier version, and nobody is reminded. They need this switch on too. Off by default; also in Settings › Labs.",
+          "default": false
         }
       ],
       "roles": [
@@ -46828,8 +46046,8 @@
   {
     "packageId": "dev.mini.people",
     "version": "0.4.0",
-    "sha256": "66e4dda37111e386eebfb5bea7ff9ff8087a88d830f7a39f54be990363980c9c",
-    "size": 296098,
+    "sha256": "13ac42c166bcb70d83eea4a11d8fa2d4944e8da7cdc7a88281a82420fd804dbd",
+    "size": 293710,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.people",
@@ -47464,14 +46682,14 @@
   },
   {
     "packageId": "dev.mini.platform",
-    "version": "1.14.0",
-    "sha256": "36723edd2aea6c4ae3114713f228bc5391ea2276dacb4cc78de3f571e23ee3c6",
-    "size": 45282,
+    "version": "1.15.0",
+    "sha256": "e6e55de05deadbeadf38d6312e908cd54d32cd20aa7c4b2bfa8d4514d317462a",
+    "size": 38594,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.platform",
       "name": "Platform tools",
-      "version": "1.14.0",
+      "version": "1.15.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -49811,6 +49029,9 @@
                     "title": {
                       "type": "string"
                     },
+                    "link": {
+                      "type": "string"
+                    },
                     "column": {
                       "type": "string"
                     },
@@ -49863,6 +49084,32 @@
               "tasks",
               "gaps",
               "untrusted"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "platform.team.screen.v1",
+          "title": "Find what the team said, in the launcher",
+          "description": "What the team decided, said, named and planned as a screen of Mini's launcher. To look for something yourself, use platform.team.search.v1.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "screen": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "screen"
             ]
           },
           "sideEffect": "none",
@@ -50566,6 +49813,27 @@
           }
         }
       ],
+      "launcher": {
+        "commands": [
+          {
+            "id": "team",
+            "title": "Find what the team said",
+            "subtitle": "Decisions, comments, shared items and tasks, by the words in them",
+            "icon": "search",
+            "keywords": [
+              "team search",
+              "decided",
+              "decision",
+              "discussion",
+              "comments",
+              "who said",
+              "where did we decide"
+            ],
+            "mode": "screen",
+            "action": "platform.team.screen.v1"
+          }
+        ]
+      },
       "roles": [
         "desktop",
         "server"
@@ -50587,14 +49855,14 @@
   },
   {
     "packageId": "dev.mini.portal",
-    "version": "0.14.0",
-    "sha256": "7e8394cf022d83843e5889195a44ae14d0360c2adafb931315d3a8f715424094",
-    "size": 798732,
+    "version": "0.15.0",
+    "sha256": "a98da02f4a9a1d41678c0f48a9b781d0a83f417d326eb973509ba7a756b4dfbc",
+    "size": 781049,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
       "name": "Portal",
-      "version": "0.14.0",
+      "version": "0.15.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -50986,7 +50254,7 @@
         {
           "key": "labsFloor",
           "type": "boolean",
-          "title": "Labs: The org at a glance",
+          "title": "Labs: Your organisation as a floor plan",
           "description": "Show your organisation as a floor plan: teams as rooms, members in them, agents as small figures, shared compute and the AI Gateway along the wall, with who has a request waiting, which agent run is going and which team is over budget. Admins see it on Overview, everyone else on Home, each only what their role already sees. Pressing anything opens its Portal section. Admins who may edit policies also get a tray of draft agent rules to drop on a team for a dry run, which never saves, publishes or applies the rule (Portal cannot replay a rule against one team's past yet, so the dry run says what is missing). Nothing is changed or sent. Off by default; also in Settings › Labs.",
           "default": false
         },
@@ -51205,14 +50473,14 @@
   },
   {
     "packageId": "dev.mini.reader",
-    "version": "1.10.0",
-    "sha256": "68bb2c8df60b307c6df20023e79e03088946c815038b48331dd972ee635c1e8a",
-    "size": 983823,
+    "version": "1.11.0",
+    "sha256": "158c1795954afdb3c5139d86491ce6b8cb078efd97df1f11a3831dc7a4d4f3c3",
+    "size": 939917,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
       "name": "Reader",
-      "version": "1.10.0",
+      "version": "1.11.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -52044,7 +51312,7 @@
           "key": "labsFormBlanks",
           "type": "boolean",
           "title": "Labs: Blanks in a form",
-          "description": "Use More › Blanks in this form to list the fields of a PDF form that are still empty, the required ones first, each with its name and page. Press one to go to it. The list goes by what is saved in the file; Reader does not fill in forms, and nothing you wrote in one is kept. Read on this device. Off by default; also in Settings › Labs.",
+          "description": "Use More › Blanks in this form to list the fields of a PDF form that are still empty, the required ones first, each with its name and page. Press one to go to it. The list goes by what is saved in the file. To type in a form, use Fill in and sign (Labs). Read on this device. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -52076,6 +51344,13 @@
           "default": false
         },
         {
+          "key": "labsFillSign",
+          "type": "boolean",
+          "title": "Labs: Fill in and sign",
+          "description": "Fill in a form or a contract on its own pages: type in its boxes, or on the lines and in the squares a page only draws, tick, put today's date, and add your signature, drawn, typed or taken from a picture. A filled copy is saved beside the original, which is never changed. What you have filled in so far is kept on this device, your signature only when you ask, and your name, email, phone and address when you choose to be offered them again; no app and no agent can read them. The signature is a picture, not a certified digital signature. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsReadAloud",
           "type": "boolean",
           "title": "Labs: Read a PDF aloud",
@@ -52094,7 +51369,14 @@
         },
         {
           "id": "storage.kv",
-          "reason": "Remember your recent PDFs, where on the web each came from, reading position, the PDFs you pin and where you were in them, and reading preferences on this device"
+          "reason": "Remember your recent PDFs, where on the web each came from, reading position, the PDFs you pin and where you were in them, reading preferences, forms you are filling in, and the details and signature you ask it to keep, on this device"
+        },
+        {
+          "id": "actions.invoke",
+          "actions": [
+            "files.pdf.keep.v1"
+          ],
+          "reason": "Save a filled copy of a form beside the original, through the Files app, when you press Save a filled copy (Labs)"
         },
         {
           "id": "portal.api",
@@ -52115,19 +51397,19 @@
   },
   {
     "packageId": "dev.mini.recipes",
-    "version": "1.17.0",
-    "sha256": "d2e05c333c278899a4cbbada1f6081273b1d97662b07a37c8e926b07fa397020",
-    "size": 422727,
+    "version": "1.18.0",
+    "sha256": "0bf05f3c5dddbb7c8818a309c1a04b304ad80a9788f7928d302c968ba2e1a24b",
+    "size": 396057,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
       "name": "Recipes",
-      "version": "1.17.0",
+      "version": "1.18.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Reusable tasks for Notes, Browser, Terminal, Editor and the Board. Run one with a few inputs, or make it a routine that runs on a schedule while Mini is open. In a team workspace, share the ones that work well, add copies of your teammates’ suggest changes to theirs and share what a run made.",
+      "description": "Reusable tasks for Notes, Browser, Terminal, Editor and the Board. Run one with a few inputs, or make it a routine that runs on a schedule while Mini is open. In a team workspace, share the ones that work well, add copies of your teammates’, suggest changes to theirs, share what a run made and say who runs what.",
       "icon": "icon.svg",
       "category": "agent",
       "entry": {
@@ -54280,8 +53562,8 @@
   {
     "packageId": "dev.mini.remote",
     "version": "1.9.0",
-    "sha256": "ebcc960704806e17a4f557957e8956fadba19d9956b530c8ac2c452c2b7a2385",
-    "size": 361576,
+    "sha256": "74b42234f5c4f8a4521b1c87c80344f168587cfd92b815279ce2ebdf4a31aa5e",
+    "size": 348341,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
@@ -54512,8 +53794,6 @@
           "preview": {
             "kind": "list",
             "title": "Remote shortcuts",
-            "value": 3,
-            "unit": "shortcuts",
             "items": [
               {
                 "title": "New note",
@@ -54533,18 +53813,6 @@
               }
             ]
           }
-        }
-      ],
-      "intents": [
-        {
-          "intent": "share.url",
-          "title": "Send to my phone",
-          "view": "main"
-        },
-        {
-          "intent": "share.text",
-          "title": "Send to my phone",
-          "view": "main"
         }
       ],
       "surfaces": [
@@ -54624,14 +53892,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.25.0",
-    "sha256": "040ca55079a21a5c4f10872d55f4ac3bb6083f1e97877349d59b8c3b2e13c02d",
-    "size": 411392,
+    "version": "0.26.0",
+    "sha256": "fb2dbad76ca081d22d4d6a5494327323232dee4a9315bbb2f2f03ce323b8d4ed",
+    "size": 397230,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.25.0",
+      "version": "0.26.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -55808,7 +55076,7 @@
         {
           "id": "next",
           "title": "Up next",
-          "description": "What is on and what comes next, how long until then and the free time in between. Join a call as it starts, or type an event to add it. With the River lab on it shows the next two islands of today. Titles only you can see stay hidden while Mini is locked.",
+          "description": "What is on and what comes next, how long until then and the free time in between. Join a call as it starts, or type an event to add it. With \"The day at a glance\" on it shows the next two events of today. Titles only you can see stay hidden while Mini is locked.",
           "action": "schedule.widget.next.v1",
           "sizes": [
             "s",
@@ -55954,7 +55222,7 @@
         {
           "key": "labsRiver",
           "type": "boolean",
-          "title": "Labs: The day as a river",
+          "title": "Labs: The day at a glance",
           "description": "A River view of one day, running down or across (remembered on this device; a narrow pane runs down): events are stones, check-ins (events of ten minutes or less) float on it as buoys, Team board tasks due that day stand on the bank as flags at their due time (or at the end of the day), free time is open water labelled in plain words, overlaps show as a narrowing, a narrow pane and the Up next widget show the next two islands and the water between them, and you can drop a Team board task into open water to plan it as an Only me block on this device, with an undo. Nobody is invited or told (if you share when you are busy, others see only that you are). Off by default; also in Settings › Labs.",
           "default": false
         },
@@ -56057,6 +55325,13 @@
           "default": false
         },
         {
+          "key": "labsGetReady",
+          "type": "boolean",
+          "title": "Labs: Get ready for what is next",
+          "description": "From half an hour before one of your meetings, its card in Up next also says who is coming, what there is to talk about, and what last time left: the points nobody got to and the next steps, yours first. With “Have things ready for a meeting” on, what you put on the event opens from the card too. Everything on it is in the event already, so nobody sees more than before, and a cross puts it away for that meeting. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "meetingReminders",
           "type": "boolean",
           "title": "Remind me before my events",
@@ -56132,8 +55407,8 @@
   {
     "packageId": "dev.mini.sharedcosts",
     "version": "0.9.0",
-    "sha256": "1068c871a87847aa4971e5c9cd7229355ff084294f5bec85e76cbfd48b49689b",
-    "size": 292531,
+    "sha256": "fcb69ac40300739df9339cce018a3a1e295ab25c4f859ac659966b14bb20e03f",
+    "size": 264195,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sharedcosts",
@@ -56913,6 +56188,14 @@
                         "mine",
                         "toMe"
                       ]
+                    },
+                    "monthly": {
+                      "type": "boolean",
+                      "description": "The cost comes every month"
+                    },
+                    "next": {
+                      "type": "string",
+                      "description": "For the last one so far of a cost that comes every month: the day the next one comes. From that day on sharedcosts.cost.again.v1 adds it"
                     }
                   },
                   "required": [
@@ -57262,6 +56545,10 @@
               "note": {
                 "type": "string",
                 "maxLength": 500
+              },
+              "monthly": {
+                "type": "boolean",
+                "description": "It comes every month, like rent. Nothing is added by itself: the next one is added from it when the person says so."
               }
             },
             "required": [
@@ -57412,6 +56699,14 @@
                       "mine",
                       "toMe"
                     ]
+                  },
+                  "monthly": {
+                    "type": "boolean",
+                    "description": "The cost comes every month"
+                  },
+                  "next": {
+                    "type": "string",
+                    "description": "For the last one so far of a cost that comes every month: the day the next one comes. From that day on sharedcosts.cost.again.v1 adds it"
                   }
                 },
                 "required": [
@@ -57681,6 +56976,10 @@
               "note": {
                 "type": "string",
                 "maxLength": 500
+              },
+              "monthly": {
+                "type": "boolean",
+                "description": "It comes every month, like rent. Nothing is added by itself: the next one is added from it when the person says so. False says that it no longer does."
               }
             },
             "required": [
@@ -57830,6 +57129,14 @@
                       "mine",
                       "toMe"
                     ]
+                  },
+                  "monthly": {
+                    "type": "boolean",
+                    "description": "The cost comes every month"
+                  },
+                  "next": {
+                    "type": "string",
+                    "description": "For the last one so far of a cost that comes every month: the day the next one comes. From that day on sharedcosts.cost.again.v1 adds it"
                   }
                 },
                 "required": [
@@ -57985,6 +57292,330 @@
           "preview": {
             "kind": "text",
             "template": "Changes a cost"
+          }
+        },
+        {
+          "id": "sharedcosts.cost.again.v1",
+          "title": "Add the next of a monthly cost",
+          "description": "For a cost that comes every month: adds the next one, a month later, paid and split like the last. Use this when the person says that it came again. If the amount is different this time, change the new one with sharedcosts.cost.update.v1.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The id of the last one so far, from sharedcosts.costs.list.v1: the one that has “next”."
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "entry": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "description": "cost or payment"
+                  },
+                  "date": {
+                    "type": "string",
+                    "description": "The day, like 2026-12-03"
+                  },
+                  "what": {
+                    "type": "string"
+                  },
+                  "about": {
+                    "type": "string",
+                    "description": "Who paid and for whom, in words"
+                  },
+                  "amount": {
+                    "type": "number",
+                    "description": "As it was paid, in the currency beside it"
+                  },
+                  "currency": {
+                    "type": "string"
+                  },
+                  "value": {
+                    "type": "number",
+                    "description": "In the group's currency"
+                  },
+                  "paid": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "person": {
+                          "type": "string"
+                        },
+                        "amount": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "person",
+                        "amount"
+                      ]
+                    }
+                  },
+                  "split": {
+                    "type": "string",
+                    "description": "equally, parts, amounts or percent"
+                  },
+                  "shares": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "person": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "type": "number",
+                          "description": "What was given: parts, an exact amount or percent"
+                        },
+                        "part": {
+                          "type": "number",
+                          "description": "The person's part in the group's currency"
+                        }
+                      },
+                      "required": [
+                        "person",
+                        "value",
+                        "part"
+                      ]
+                    }
+                  },
+                  "rate": {
+                    "type": "string"
+                  },
+                  "rateOtherWay": {
+                    "type": "boolean"
+                  },
+                  "from": {
+                    "type": "string",
+                    "description": "Who paid, for a payment"
+                  },
+                  "to": {
+                    "type": "string",
+                    "description": "Who got it, for a payment"
+                  },
+                  "note": {
+                    "type": "string"
+                  },
+                  "inSpending": {
+                    "type": "boolean",
+                    "description": "True when the person's share was written into the Spending app"
+                  },
+                  "addedBy": {
+                    "type": "string",
+                    "description": "The teammate who wrote it down, when that was not the person"
+                  },
+                  "confirmed": {
+                    "type": "boolean",
+                    "description": "Only in a shared group: whether the teammate who got the payment said that it came. The balances count it either way"
+                  },
+                  "question": {
+                    "type": "object",
+                    "description": "Only in a shared group, on a cost: a teammate asked to check it. The balances count the cost either way",
+                    "properties": {
+                      "by": {
+                        "type": "string",
+                        "description": "Who asked"
+                      },
+                      "text": {
+                        "type": "string",
+                        "description": "What they said, in their own words"
+                      },
+                      "mine": {
+                        "type": "boolean",
+                        "description": "The person asked it themselves"
+                      },
+                      "toMe": {
+                        "type": "boolean",
+                        "description": "It is open, and the person is the one to answer: they wrote the cost down or paid it"
+                      },
+                      "kept": {
+                        "type": "string",
+                        "description": "Who said that the cost is right as it is. Without it, the question is open"
+                      },
+                      "keptByMe": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "by",
+                      "mine",
+                      "toMe"
+                    ]
+                  },
+                  "monthly": {
+                    "type": "boolean",
+                    "description": "The cost comes every month"
+                  },
+                  "next": {
+                    "type": "string",
+                    "description": "For the last one so far of a cost that comes every month: the day the next one comes. From that day on sharedcosts.cost.again.v1 adds it"
+                  }
+                },
+                "required": [
+                  "id",
+                  "kind",
+                  "date",
+                  "what",
+                  "about",
+                  "amount",
+                  "currency",
+                  "value"
+                ]
+              },
+              "group": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "currency": {
+                    "type": "string",
+                    "description": "ISO 4217 code"
+                  },
+                  "people": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "archived": {
+                    "type": "boolean"
+                  },
+                  "state": {
+                    "type": "string",
+                    "description": "Like “3 payments to settle” or “Everyone is even”"
+                  },
+                  "payments": {
+                    "type": "integer",
+                    "description": "Payments left to settle"
+                  },
+                  "costs": {
+                    "type": "integer"
+                  },
+                  "total": {
+                    "type": "number",
+                    "description": "All costs together"
+                  },
+                  "myBalance": {
+                    "type": "number",
+                    "description": "The person's own balance: above 0 they get money back, below 0 they owe"
+                  },
+                  "mine": {
+                    "type": "string",
+                    "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
+                  },
+                  "intoSpending": {
+                    "type": "string",
+                    "description": "The person's shares are written into the Spending app, for costs from this day on"
+                  },
+                  "trip": {
+                    "type": "string",
+                    "description": "The id of the trip in the Trips app that these costs are for"
+                  },
+                  "shared": {
+                    "type": "object",
+                    "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+                    "properties": {
+                      "with": {
+                        "type": "string"
+                      },
+                      "by": {
+                        "type": "string"
+                      },
+                      "mine": {
+                        "type": "boolean",
+                        "description": "The person shared it themselves"
+                      },
+                      "notRead": {
+                        "type": "boolean",
+                        "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+                      }
+                    },
+                    "required": [
+                      "with",
+                      "by",
+                      "mine"
+                    ]
+                  },
+                  "toConfirm": {
+                    "type": "integer",
+                    "description": "Payments to the person that they have not confirmed, in a shared group"
+                  },
+                  "toCheck": {
+                    "type": "integer",
+                    "description": "Costs the person wrote down or paid that a teammate asks them to check, in a shared group"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "currency",
+                  "people",
+                  "archived",
+                  "state",
+                  "payments",
+                  "costs",
+                  "total",
+                  "myBalance",
+                  "mine"
+                ]
+              },
+              "message": {
+                "type": "string",
+                "description": "What was done, as a sentence"
+              },
+              "undo": {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action",
+                  "input",
+                  "title"
+                ],
+                "description": "How to take this change back: one of this app's own actions and its input."
+              },
+              "spending": {
+                "type": "string",
+                "description": "What became of the person's share in Spending, when the change touched it"
+              }
+            },
+            "required": [
+              "entry",
+              "group",
+              "message",
+              "undo"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Adds the next of a cost that comes every month"
           }
         },
         {
@@ -58154,6 +57785,14 @@
                       "mine",
                       "toMe"
                     ]
+                  },
+                  "monthly": {
+                    "type": "boolean",
+                    "description": "The cost comes every month"
+                  },
+                  "next": {
+                    "type": "string",
+                    "description": "For the last one so far of a cost that comes every month: the day the next one comes. From that day on sharedcosts.cost.again.v1 adds it"
                   }
                 },
                 "required": [
@@ -58474,6 +58113,14 @@
                       "mine",
                       "toMe"
                     ]
+                  },
+                  "monthly": {
+                    "type": "boolean",
+                    "description": "The cost comes every month"
+                  },
+                  "next": {
+                    "type": "string",
+                    "description": "For the last one so far of a cost that comes every month: the day the next one comes. From that day on sharedcosts.cost.again.v1 adds it"
                   }
                 },
                 "required": [
@@ -58814,6 +58461,14 @@
                       "mine",
                       "toMe"
                     ]
+                  },
+                  "monthly": {
+                    "type": "boolean",
+                    "description": "The cost comes every month"
+                  },
+                  "next": {
+                    "type": "string",
+                    "description": "For the last one so far of a cost that comes every month: the day the next one comes. From that day on sharedcosts.cost.again.v1 adds it"
                   }
                 },
                 "required": [
@@ -59153,6 +58808,14 @@
                       "mine",
                       "toMe"
                     ]
+                  },
+                  "monthly": {
+                    "type": "boolean",
+                    "description": "The cost comes every month"
+                  },
+                  "next": {
+                    "type": "string",
+                    "description": "For the last one so far of a cost that comes every month: the day the next one comes. From that day on sharedcosts.cost.again.v1 adds it"
                   }
                 },
                 "required": [
@@ -59473,6 +59136,14 @@
                       "mine",
                       "toMe"
                     ]
+                  },
+                  "monthly": {
+                    "type": "boolean",
+                    "description": "The cost comes every month"
+                  },
+                  "next": {
+                    "type": "string",
+                    "description": "For the last one so far of a cost that comes every month: the day the next one comes. From that day on sharedcosts.cost.again.v1 adds it"
                   }
                 },
                 "required": [
@@ -59789,6 +59460,14 @@
                       "mine",
                       "toMe"
                     ]
+                  },
+                  "monthly": {
+                    "type": "boolean",
+                    "description": "The cost comes every month"
+                  },
+                  "next": {
+                    "type": "string",
+                    "description": "For the last one so far of a cost that comes every month: the day the next one comes. From that day on sharedcosts.cost.again.v1 adds it"
                   }
                 },
                 "required": [
@@ -60105,6 +59784,14 @@
                       "mine",
                       "toMe"
                     ]
+                  },
+                  "monthly": {
+                    "type": "boolean",
+                    "description": "The cost comes every month"
+                  },
+                  "next": {
+                    "type": "string",
+                    "description": "For the last one so far of a cost that comes every month: the day the next one comes. From that day on sharedcosts.cost.again.v1 adds it"
                   }
                 },
                 "required": [
@@ -61461,330 +61148,6 @@
           }
         },
         {
-          "id": "sharedcosts.import.preview.v1",
-          "title": "Check a file of shared costs before importing",
-          "description": "Says what importing the CSV export of a Splitwise group, or a file Shared costs saved, would add, what is already here and what is left out and why. Changes nothing.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "text": {
-                "type": "string",
-                "description": "The content of the CSV file.",
-                "maxLength": 1000000
-              },
-              "name": {
-                "type": "string",
-                "description": "The file's name. A new group is named after it.",
-                "maxLength": 200
-              },
-              "me": {
-                "type": "integer",
-                "minimum": 0,
-                "description": "Which of the people in the file keeps this group, by place: the first is 0. Left out, it is known from the file or from the person's own name."
-              },
-              "target": {
-                "type": "string",
-                "description": "The group it goes to, by its id, or “new”. Left out: the group that has everyone in the file, else a new one.",
-                "maxLength": 80
-              }
-            },
-            "required": [
-              "text"
-            ]
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "adds": {
-                "type": "integer"
-              },
-              "message": {
-                "type": "string"
-              },
-              "sample": {
-                "type": "array",
-                "items": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                },
-                "description": "The first of what would be added"
-              },
-              "notes": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                },
-                "description": "What is already here and what does not come along"
-              },
-              "leftOut": {
-                "type": "integer"
-              },
-              "leftReasons": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "leftRows": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "line": {
-                      "type": "integer"
-                    },
-                    "text": {
-                      "type": "string"
-                    },
-                    "reason": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "text",
-                    "reason"
-                  ]
-                }
-              },
-              "people": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                },
-                "description": "The people in the file"
-              },
-              "me": {
-                "type": "integer",
-                "description": "Which of them is the person, -1 when that is not clear"
-              },
-              "targets": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "value": {
-                      "type": "string"
-                    },
-                    "label": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "value",
-                    "label"
-                  ]
-                },
-                "description": "The groups it can go to"
-              },
-              "target": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "adds",
-              "message",
-              "sample",
-              "notes",
-              "leftOut",
-              "leftReasons",
-              "leftRows",
-              "people",
-              "me",
-              "targets",
-              "target"
-            ]
-          },
-          "sideEffect": "none",
-          "handler": "worker"
-        },
-        {
-          "id": "sharedcosts.import.v1",
-          "title": "Import shared costs",
-          "description": "Adds the costs and payments of a Splitwise group's CSV export, or of a file Shared costs saved, to a group or to a new one. Entries that are already here are not added again. Check it first with sharedcosts.import.preview.v1.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "text": {
-                "type": "string",
-                "description": "The content of the CSV file.",
-                "maxLength": 1000000
-              },
-              "name": {
-                "type": "string",
-                "description": "The file's name. A new group is named after it.",
-                "maxLength": 200
-              },
-              "me": {
-                "type": "integer",
-                "minimum": 0,
-                "description": "Which of the people in the file keeps this group, by place: the first is 0. Left out, it is known from the file or from the person's own name."
-              },
-              "target": {
-                "type": "string",
-                "description": "The group it goes to, by its id, or “new”. Left out: the group that has everyone in the file, else a new one.",
-                "maxLength": 80
-              }
-            },
-            "required": [
-              "text"
-            ]
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "added": {
-                "type": "integer"
-              },
-              "alreadyHere": {
-                "type": "integer"
-              },
-              "leftOut": {
-                "type": "integer"
-              },
-              "group": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string"
-                  },
-                  "name": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "id",
-                  "name"
-                ]
-              },
-              "message": {
-                "type": "string"
-              },
-              "undo": {
-                "type": "object",
-                "properties": {
-                  "action": {
-                    "type": "string"
-                  },
-                  "input": {
-                    "type": "object"
-                  },
-                  "title": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "action",
-                  "input",
-                  "title"
-                ],
-                "description": "How to take this change back: one of Shared costs's own actions and its input, with what it does. Mini's bar offers it on the person's press."
-              }
-            },
-            "required": [
-              "id",
-              "added",
-              "alreadyHere",
-              "leftOut",
-              "message"
-            ]
-          },
-          "sideEffect": "local",
-          "handler": "worker",
-          "preview": {
-            "kind": "text",
-            "template": "Adds the costs in {name} that are not here yet; Undo takes them back"
-          }
-        },
-        {
-          "id": "sharedcosts.import.undo.v1",
-          "title": "Take back an import",
-          "description": "Removes the entries one import added, and the group it made. Entries the person changed since then stay.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string",
-                "description": "The import's id, from sharedcosts.import.v1 or sharedcosts.import.last.v1."
-              }
-            },
-            "required": [
-              "id"
-            ]
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "removed": {
-                "type": "integer"
-              },
-              "deletedGroup": {
-                "type": "string",
-                "description": "The id of a group that went away with it"
-              },
-              "message": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "removed",
-              "message"
-            ]
-          },
-          "sideEffect": "local",
-          "handler": "worker",
-          "preview": {
-            "kind": "text",
-            "template": "Removes the entries that import added, except the ones changed since"
-          }
-        },
-        {
-          "id": "sharedcosts.import.last.v1",
-          "title": "See the last import",
-          "description": "The last file that was imported and can still be taken back, or null.",
-          "input": {
-            "type": "object",
-            "properties": {}
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "last": {
-                "type": [
-                  "object",
-                  "null"
-                ],
-                "properties": {
-                  "id": {
-                    "type": "string"
-                  },
-                  "name": {
-                    "type": "string"
-                  },
-                  "group": {
-                    "type": "string"
-                  },
-                  "count": {
-                    "type": "integer"
-                  },
-                  "at": {
-                    "type": "integer"
-                  }
-                }
-              }
-            },
-            "required": [
-              "last"
-            ]
-          },
-          "sideEffect": "none",
-          "handler": "worker"
-        },
-        {
           "id": "sharedcosts.launcher.balances.v1",
           "title": "Who owes whom, for the launcher",
           "description": "The groups in use as a launcher screen.",
@@ -61825,8 +61188,8 @@
   {
     "packageId": "dev.mini.spending",
     "version": "0.3.0",
-    "sha256": "fd98af04c43ff9962e9b0b269792dc33c46d8edbcd05ccf7373786f73ff996eb",
-    "size": 241369,
+    "sha256": "d5194be2ae87eee0e1eef362ffb1da3aba37bb0cd4627bce55396cbb49ce0d28",
+    "size": 238625,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.spending",
@@ -63525,8 +62888,8 @@
   {
     "packageId": "dev.mini.sysmon",
     "version": "1.4.0",
-    "sha256": "8dc611ae77bd8aece85d9dfa6ccaf36265b1df6240a26b7b1c775927ce661083",
-    "size": 251805,
+    "sha256": "ba0f9295a33bbbf789730bd636dc21f8aa48e68470aefdf5ae9363aef86794ac",
+    "size": 249147,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
@@ -63904,26 +63267,22 @@
           "preview": {
             "kind": "list",
             "title": "Memory use",
-            "value": "612",
-            "unit": "MB in use",
+            "subtitle": "612 MB of memory in all",
             "items": [
               {
                 "title": "Agent",
                 "subtitle": "3% processor",
-                "badge": "210 MB",
-                "icon": "cpu"
+                "badge": "210 MB"
               },
               {
                 "title": "Browser",
                 "subtitle": "1% processor",
-                "badge": "180 MB",
-                "icon": "cpu"
+                "badge": "180 MB"
               },
               {
                 "title": "Mini",
                 "subtitle": "0% processor",
-                "badge": "95 MB",
-                "icon": "cpu"
+                "badge": "95 MB"
               }
             ]
           }
@@ -63996,19 +63355,19 @@
   },
   {
     "packageId": "dev.mini.tables",
-    "version": "0.4.0",
-    "sha256": "f7e883e818a120ee8d822088129bdb4b4b2768a7177b39d5b5676ab01f519a83",
-    "size": 312549,
+    "version": "0.5.0",
+    "sha256": "11a041865543f2173c2ae6b61286d32db72b824742b78c65c09143a118b07e2a",
+    "size": 319425,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.tables",
       "name": "Tables",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Open Excel (.xlsx) and CSV files from your workspace as tables and ask them something in plain words: what was spent on each category, how many orders each month. Every figure is counted from the table, and pressing it shows the rows behind it. Find, sort, keep only some rows, change a cell and save back to the same file.",
+      "description": "Open Excel (.xlsx) and CSV files from your workspace as tables and ask them something in plain words: what was spent on each category, how many orders each month. Every figure is counted from the table, and pressing it shows the rows behind it. Find, sort, keep only some rows, change cells, rows and columns, and save back to the same file. Start a new table, paste one, or take one from a web page.",
       "icon": "icon.svg",
       "category": "productivity",
       "entry": {
@@ -64053,6 +63412,20 @@
         {
           "id": "tables.choose.v1",
           "title": "Choose a table to open",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "ui"
+        },
+        {
+          "id": "tables.new.v1",
+          "title": "New table",
+          "description": "Shows the person an empty table to type into. It is no file until they save it.",
           "input": {
             "type": "object",
             "properties": {}
@@ -64161,6 +63534,22 @@
             ],
             "mode": "screen",
             "action": "tables.launcher.open.v1"
+          },
+          {
+            "id": "new",
+            "title": "New table",
+            "subtitle": "Type into an empty table, and save it as CSV or Excel",
+            "icon": "grid",
+            "keywords": [
+              "spreadsheet",
+              "excel",
+              "csv",
+              "blank",
+              "list",
+              "create"
+            ],
+            "mode": "run",
+            "action": "tables.new.v1"
           }
         ]
       },
@@ -64201,6 +63590,11 @@
             "tsv",
             "xlsx"
           ]
+        },
+        {
+          "intent": "open.table",
+          "title": "Open in Tables",
+          "view": "main"
         }
       ],
       "settings": [
@@ -64219,11 +63613,11 @@
             "${workspace}"
           ],
           "mode": "rw",
-          "reason": "Open the CSV and Excel files in your workspace, and save the ones you change and the answers you keep"
+          "reason": "Open the CSV and Excel files in your workspace, and save the ones you change, the tables you make and the answers you keep"
         },
         {
           "id": "storage.kv",
-          "reason": "Remember the tables you opened, where you were in them, and changes you have not saved yet, on this device"
+          "reason": "Remember the tables you opened, where you were in them, and changes and new tables you have not saved yet, on this device"
         },
         {
           "id": "model",
@@ -64241,8 +63635,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.16.0",
-    "sha256": "a365af5d98eb4f42f5303d2e766359fc5bf49808fc4bbdbd5570f8abbe48cbba",
-    "size": 618457,
+    "sha256": "3b3fcae1c4b2510f2df9a0290d4fd2d49ab312c958b418050aae5a9713d84bf8",
+    "size": 611963,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
@@ -64336,23 +63730,7 @@
             "properties": {
               "board": {
                 "type": "object",
-                "description": "{workspace, project, columns:[{id,name}], doneColumn?, readOnly?}; doneColumn only on a board with a review, readOnly when you may not change it",
-                "properties": {
-                  "columns": {
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "properties": {
-                        "id": {
-                          "type": "string"
-                        },
-                        "name": {
-                          "type": "string"
-                        }
-                      }
-                    }
-                  }
-                }
+                "description": "{workspace, project, columns:[{id,name}], doneColumn?, readOnly?}; doneColumn only on a board with a review, readOnly when you may not change it"
               },
               "tasks": {
                 "type": "array",
@@ -64539,88 +63917,28 @@
               "done": {
                 "type": "array",
                 "items": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "assignee": {
-                      "type": "string"
-                    },
-                    "at": {
-                      "type": "number",
-                      "description": "last change, ms time"
-                    }
-                  }
+                  "type": "object"
                 },
                 "description": "{id, title, assignee?, at}, last changed first; at is its last change in ms"
               },
               "overdue": {
                 "type": "array",
                 "items": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "assignee": {
-                      "type": "string"
-                    },
-                    "due": {
-                      "type": "string",
-                      "description": "YYYY-MM-DD"
-                    }
-                  }
+                  "type": "object"
                 },
                 "description": "{id, title, assignee?, due}, the oldest date first"
               },
               "soon": {
                 "type": "array",
                 "items": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "assignee": {
-                      "type": "string"
-                    },
-                    "due": {
-                      "type": "string",
-                      "description": "YYYY-MM-DD"
-                    }
-                  }
+                  "type": "object"
                 },
                 "description": "{id, title, assignee?, due}, the nearest date first"
               },
               "stuck": {
                 "type": "array",
                 "items": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "assignee": {
-                      "type": "string"
-                    },
-                    "days": {
-                      "type": "number",
-                      "description": "since the last change"
-                    }
-                  }
+                  "type": "object"
                 },
                 "description": "{id, title, assignee?, days}, the longest without a change first"
               },
@@ -66220,19 +65538,19 @@
   },
   {
     "packageId": "dev.mini.terminal",
-    "version": "1.23.0",
-    "sha256": "2881a6471cc05b13dd4e13526563222f473b5588ca5e5c82934b6441489e4552",
-    "size": 591224,
+    "version": "1.25.0",
+    "sha256": "3df3e5c7297b863033eaf85339eed32907329f6d645257db8ef98b35f80b7998",
+    "size": 579042,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
       "name": "Terminal",
-      "version": "1.23.0",
+      "version": "1.25.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Real shells in Mini with tabs, split panes, profiles, snippets and shell integration. Sessions keep running when you close the view, you can hand a selection to the agent, and a coding agent such as Claude Code can be shown as a chat. In a team workspace, share a command and what it printed, one of your snippets, or a runbook: the steps of a task, which the team ticks off as they are done. Nothing goes before you see it and press Share, and nothing a teammate shared runs by itself.",
+      "description": "Real shells in Mini with tabs, split panes, profiles, snippets and shell integration. Sessions keep running when you close the view, you can hand a selection to the agent, and a coding agent such as Claude Code can be shown as a chat. In a team workspace, share a command and what it printed, one of your snippets, or a runbook: the steps of a task, which the team ticks off as they are done. Teammates can suggest another command for one that went wrong, and whoever shared it marks the one that worked. Nothing goes before you see it and press Share, and nothing a teammate shared runs by itself.",
       "icon": "icon.svg",
       "category": "developer",
       "entry": {
@@ -67643,7 +66961,7 @@
         {
           "key": "labsCopilot",
           "type": "boolean",
-          "title": "Labs: Co-pilot terminal",
+          "title": "Labs: Finish commands as you type",
           "description": "As you type, a grey suggestion completes the command from your own history in Terminal or a short built-in list; press the right arrow to fill it in. A plain line says what the command will do, with a warning on destructive ones such as rm -rf or a force push. Nothing runs until you press Enter, and nothing leaves this computer. Off by default; also in Settings › Labs.",
           "default": false
         },
@@ -67679,7 +66997,7 @@
           "key": "labsAfterFail",
           "type": "boolean",
           "title": "Labs: What to do after a command fails",
-          "description": "When a command fails, one line at the foot of its terminal says how long it ran and offers what comes next: open the errors it named one after the other in the Editor, ask the Agent, or run it again. Run the same command again and it says how many errors are left, or that it passes now. The line goes when the next command starts. Nothing runs or is sent until you press it, and what it remembers stays in memory only. Needs shell integration. Off by default; also in Settings › Labs.",
+          "description": "When a command fails, one line at the foot of its terminal says how long it ran and offers what comes next: open the errors it named one after the other in the Editor, ask the Agent, or run it again. Run the same command again and it says how many errors are left, or that it passes now. After a run of tests it says how many failed, lists them, and can run only those again. The line goes when the next command starts. Nothing runs or is sent until you press it, and what it remembers stays in memory only. Needs shell integration. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -67770,7 +67088,7 @@
       "provides": [
         {
           "id": "coding.lastrun",
-          "version": "1.1.0"
+          "version": "1.2.0"
         },
         {
           "id": "coding.checks",
@@ -67780,6 +67098,11 @@
       "consumes": [
         {
           "id": "editor.saved",
+          "range": "^1.0.0",
+          "optional": true
+        },
+        {
+          "id": "editor.front",
           "range": "^1.0.0",
           "optional": true
         }
@@ -67812,8 +67135,8 @@
   {
     "packageId": "dev.mini.testing",
     "version": "1.2.0",
-    "sha256": "d7cc60d01304ec0ea0edeebfd7b74c091b1dc20f096326f750ebaf417db28011",
-    "size": 285021,
+    "sha256": "699b0e0cb5d1cd069376b3c4b7689ca498b645ddf4f4c805677595c64da346d9",
+    "size": 259655,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.testing",
@@ -68392,14 +67715,14 @@
   },
   {
     "packageId": "dev.mini.trips",
-    "version": "0.11.0",
-    "sha256": "16d8c633354b1190aebd363f060ea1cd5e1ac231b2a237ce08cca35cb8cfd203",
-    "size": 307115,
+    "version": "0.10.0",
+    "sha256": "6ecbacc90e758b7173556fb63afeae621bf3f9b1e2a594e1d77f24c7865ba101",
+    "size": 266264,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.trips",
       "name": "Trips",
-      "version": "0.11.0",
+      "version": "0.10.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -68704,6 +68027,17 @@
                         "what": {
                           "type": "string",
                           "description": "What happens with a booking then, like “Check in” or “Leaves, arrives 12:40”"
+                        },
+                        "forYou": {
+                          "type": "boolean",
+                          "description": "On a shared trip, for a booking that is only for some: whether it is for the person"
+                        },
+                        "forOthers": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "On a shared trip, for a booking that is only for some: the names of the others it is for"
                         }
                       },
                       "required": [
@@ -68771,7 +68105,7 @@
         {
           "id": "trips.get.v1",
           "title": "Open a trip",
-          "description": "Gives one trip: its plan day by day, ideas without a day, its bookings and its packing list; for a trip the person's team shares also who booked what, who brings what for everyone, who wants which ideas and, until it has dates, which ones were suggested and whom they suit. Booking codes, phone numbers, addresses and the notes of bookings are left out unless “bookings” is true: ask for them only when the person asks for such a detail.",
+          "description": "Gives one trip: its plan day by day, ideas without a day, its bookings and its packing list; for a trip the person's team shares also who booked what and for whom, who brings what for everyone, who wants which ideas and, until it has dates, which ones were suggested and whom they suit. Booking codes, phone numbers, addresses and the notes of bookings are left out unless “bookings” is true: ask for them only when the person asks for such a detail.",
           "input": {
             "type": "object",
             "properties": {
@@ -68964,6 +68298,17 @@
                           "open": {
                             "type": "boolean",
                             "description": "On a shared trip, a booking that nobody made yet"
+                          },
+                          "forYou": {
+                            "type": "boolean",
+                            "description": "On a shared trip, for a booking that is only for some: whether it is for the person"
+                          },
+                          "forOthers": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "description": "On a shared trip, for a booking that is only for some: the names of the others it is for"
                           }
                         },
                         "required": [
@@ -69043,6 +68388,17 @@
                     "open": {
                       "type": "boolean",
                       "description": "On a shared trip, a booking that nobody made yet"
+                    },
+                    "forYou": {
+                      "type": "boolean",
+                      "description": "On a shared trip, for a booking that is only for some: whether it is for the person"
+                    },
+                    "forOthers": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "On a shared trip, for a booking that is only for some: the names of the others it is for"
                     }
                   },
                   "required": [
@@ -69122,6 +68478,17 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "forYou": {
+                      "type": "boolean",
+                      "description": "On a shared trip, for a booking that is only for some: whether it is for the person"
+                    },
+                    "forOthers": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "On a shared trip, for a booking that is only for some: the names of the others it is for"
                     }
                   },
                   "required": [
@@ -69213,6 +68580,13 @@
                     "open": {
                       "type": "boolean",
                       "description": "On a shared trip, whether nobody booked it yet"
+                    },
+                    "for": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "On a shared trip, whom it is for: ids from “people”. Left out when it is for everyone who goes"
                     }
                   },
                   "required": [
@@ -70502,6 +69876,15 @@
                 "type": "string",
                 "description": "On a shared trip: who booked it, by their name, or “me”. Empty when nobody booked it yet",
                 "maxLength": 120
+              },
+              "for": {
+                "type": "array",
+                "maxItems": 50,
+                "items": {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                "description": "On a shared trip: whom it is for, by their names, or “me”. Left out or empty for everyone who goes"
               }
             },
             "required": [
@@ -70575,6 +69958,13 @@
                   "open": {
                     "type": "boolean",
                     "description": "On a shared trip, whether nobody booked it yet"
+                  },
+                  "for": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "On a shared trip, whom it is for: ids from “people”. Left out when it is for everyone who goes"
                   }
                 },
                 "required": [
@@ -70693,6 +70083,19 @@
                 "type": "string",
                 "description": "On a shared trip: who booked it, by their name, or “me”. Empty when nobody booked it yet",
                 "maxLength": 120
+              },
+              "for": {
+                "type": "array",
+                "maxItems": 50,
+                "items": {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                "description": "On a shared trip: whom it is for, by their names, or “me”. Empty for everyone who goes"
+              },
+              "forMe": {
+                "type": "boolean",
+                "description": "On a shared trip: true adds the person to those it is for, false takes them off"
               }
             },
             "required": [
@@ -70766,6 +70169,13 @@
                   "open": {
                     "type": "boolean",
                     "description": "On a shared trip, whether nobody booked it yet"
+                  },
+                  "for": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "On a shared trip, whom it is for: ids from “people”. Left out when it is for everyone who goes"
                   }
                 },
                 "required": [
@@ -71726,349 +71136,6 @@
           }
         },
         {
-          "id": "trips.export.v1",
-          "title": "Export a trip",
-          "description": "Returns one trip as a file: ics for a calendar, with everything that has a day, which trips.import.v1 reads back; or md, a text with the plan, ideas, bookings and packing list. Booking codes, phone numbers and the notes of bookings are left out unless “bookings” is true: ask for them only when the person asks for such a detail. Saves nothing by itself.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "trip": {
-                "type": "string",
-                "description": "The trip's id or name, or enough words of the name to fit only one. Left out: the trip that is on, else the next one"
-              },
-              "format": {
-                "type": "string",
-                "enum": [
-                  "ics",
-                  "md"
-                ],
-                "description": "ics without it"
-              },
-              "bookings": {
-                "type": "boolean",
-                "description": "True to include booking codes, phone numbers and booking notes"
-              }
-            }
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "name": {
-                "type": "string",
-                "description": "The trip's name"
-              },
-              "text": {
-                "type": "string"
-              },
-              "count": {
-                "type": "integer",
-                "description": "Plan items and bookings in the file"
-              },
-              "ideas": {
-                "type": "integer",
-                "description": "Things without a day, which a calendar file cannot hold"
-              }
-            },
-            "required": [
-              "name",
-              "text",
-              "count",
-              "ideas"
-            ]
-          },
-          "sideEffect": "none",
-          "handler": "worker"
-        },
-        {
-          "id": "trips.import.preview.v1",
-          "title": "Check a calendar file before importing",
-          "description": "Says what importing a calendar file (.ics) from an airline, a hotel, a travel planner or a calendar would add to a trip, what is already there and what is left out and why. Changes nothing.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "text": {
-                "type": "string",
-                "description": "The content of the .ics file. Several files can stand one after the other.",
-                "maxLength": 1000000
-              },
-              "target": {
-                "type": "string",
-                "description": "Where it goes: a trip's id, “new”, or “new:0” for the first trip the file names. Left out: the trip whose days hold most of it, else a new one.",
-                "maxLength": 80
-              }
-            },
-            "required": [
-              "text"
-            ]
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "adds": {
-                "type": "integer"
-              },
-              "message": {
-                "type": "string"
-              },
-              "sample": {
-                "type": "array",
-                "items": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                },
-                "description": "The first of what would be added"
-              },
-              "notes": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                },
-                "description": "What is already here and what does not come along"
-              },
-              "leftOut": {
-                "type": "integer"
-              },
-              "leftReasons": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "leftRows": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "line": {
-                      "type": "integer"
-                    },
-                    "text": {
-                      "type": "string"
-                    },
-                    "reason": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "text",
-                    "reason"
-                  ]
-                }
-              },
-              "targets": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "value": {
-                      "type": "string"
-                    },
-                    "label": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "value",
-                    "label"
-                  ]
-                },
-                "description": "The trips it can go to"
-              },
-              "target": {
-                "type": "string",
-                "description": "The one it was checked for"
-              }
-            },
-            "required": [
-              "adds",
-              "message",
-              "sample",
-              "notes",
-              "leftOut",
-              "leftReasons",
-              "leftRows",
-              "targets",
-              "target"
-            ]
-          },
-          "sideEffect": "none",
-          "handler": "worker"
-        },
-        {
-          "id": "trips.import.v1",
-          "title": "Import a calendar file",
-          "description": "Adds the events of a calendar file (.ics) to a trip as bookings and plan items, or makes a new trip from them. Events that are already there are not added again. Check it first with trips.import.preview.v1.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "text": {
-                "type": "string",
-                "description": "The content of the .ics file. Several files can stand one after the other.",
-                "maxLength": 1000000
-              },
-              "target": {
-                "type": "string",
-                "description": "Where it goes: a trip's id, “new”, or “new:0” for the first trip the file names. Left out: the trip whose days hold most of it, else a new one.",
-                "maxLength": 80
-              },
-              "name": {
-                "type": "string",
-                "description": "The file's name, to show the person.",
-                "maxLength": 200
-              }
-            },
-            "required": [
-              "text"
-            ]
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "added": {
-                "type": "integer"
-              },
-              "trip": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string"
-                  },
-                  "name": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "id",
-                  "name"
-                ]
-              },
-              "message": {
-                "type": "string"
-              },
-              "undo": {
-                "type": "object",
-                "properties": {
-                  "action": {
-                    "type": "string"
-                  },
-                  "input": {
-                    "type": "object"
-                  },
-                  "title": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "action",
-                  "input",
-                  "title"
-                ],
-                "description": "How to take this change back: one of Trips's own actions and its input, with what it does. Mini's bar offers it on the person's press."
-              }
-            },
-            "required": [
-              "id",
-              "added",
-              "message"
-            ]
-          },
-          "sideEffect": "local",
-          "handler": "worker",
-          "preview": {
-            "kind": "text",
-            "template": "Adds the events in {name} that are not there yet; Undo takes them back"
-          }
-        },
-        {
-          "id": "trips.import.undo.v1",
-          "title": "Take back an import",
-          "description": "Removes what one import added, and the trip it made. What the person changed since then stays.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string",
-                "description": "The import's id, from trips.import.v1 or trips.import.last.v1."
-              }
-            },
-            "required": [
-              "id"
-            ]
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "removed": {
-                "type": "integer"
-              },
-              "deletedTrip": {
-                "type": "string",
-                "description": "The id of a trip that went away with it"
-              },
-              "message": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "removed",
-              "message"
-            ]
-          },
-          "sideEffect": "local",
-          "handler": "worker",
-          "preview": {
-            "kind": "text",
-            "template": "Removes what that import added, except what was changed since"
-          }
-        },
-        {
-          "id": "trips.import.last.v1",
-          "title": "See the last import",
-          "description": "The last file that was imported and can still be taken back, or null.",
-          "input": {
-            "type": "object",
-            "properties": {}
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "last": {
-                "type": [
-                  "object",
-                  "null"
-                ],
-                "properties": {
-                  "id": {
-                    "type": "string"
-                  },
-                  "name": {
-                    "type": "string"
-                  },
-                  "trip": {
-                    "type": "string"
-                  },
-                  "what": {
-                    "type": "string"
-                  },
-                  "at": {
-                    "type": "integer"
-                  }
-                }
-              }
-            },
-            "required": [
-              "last"
-            ]
-          },
-          "sideEffect": "none",
-          "handler": "worker"
-        },
-        {
           "id": "trips.widget.next.v1",
           "title": "Next trip widget",
           "description": "What the Next trip widget shows.",
@@ -72174,8 +71241,8 @@
   {
     "packageId": "dev.mini.vault",
     "version": "1.9.0",
-    "sha256": "d29b446bd65ebdb16198810e4f54a99251132e4fd5d7d292bdcd422b2964ea65",
-    "size": 221795,
+    "sha256": "9f57b29dc664ffbc18fe190013160393019c64aeb0d2c33cb279e65fe9ea1a55",
+    "size": 217809,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
@@ -72344,19 +71411,19 @@
   },
   {
     "packageId": "dev.mini.voice",
-    "version": "2.10.0",
-    "sha256": "6d97a7ea69efe9d5180547d1c51f9156e803c4697e474a5c0c0b9109413093b5",
-    "size": 297044,
+    "version": "2.11.0",
+    "sha256": "4cec9bdb7a43b4eaf212e9acd270275d090abe180ee823979f26815a4c7acc1e",
+    "size": 289173,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",
       "name": "Voice",
-      "version": "2.10.0",
+      "version": "2.11.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Talk to Mini, and have it read to you. Hold your shortcut (or tap) to speak, and your words go to the Agent; Mini can answer out loud, and reads any text aloud. Voice holds the microphone and the session; the Island app shows it in the top bar, and without the Island Voice shows it itself. A debrief turns what you say or type into a handoff for your team, which leaves this device only when you press Share or send it to an app.",
+      "description": "Talk to Mini, and have it read to you. Hold your shortcut (or tap) to speak, and your words go to the Agent; Mini can answer out loud, and reads any text aloud. Voice holds the microphone and the session; the Island app shows it in the top bar, and without the Island Voice shows it itself. A debrief turns what you say or type into a handoff for your team, which leaves this device only when you press Share or send it to an app. In a team workspace you can say something to everyone there: it goes as words when you press Send, and teammates read it or listen to it.",
       "icon": "icon.svg",
       "category": "agent",
       "entry": {
@@ -72688,7 +71755,7 @@
         },
         {
           "id": "storage.kv",
-          "reason": "Remember the bot selected for voice requests across Voice views. While Keep my last 5 transcripts is on, also keep the words of your last 5 requests (up to 200 characters each), when you said them and which bot they went to, so Recent and the Voice widget can show them. Voice messages you leave for bots, their answers and messages they leave you are kept as words until you delete them. A text you have read aloud is kept with your place in it until you reach the end, for 3 days at most, for the last 5. Texts you line up to be read next are kept until their turn, for 3 days at most, up to 10. The words you tell Voice it gets wrong are kept until you remove them; in a team workspace each person who signs in has a list of their own. One of them goes to everyone in that workspace, with your name, only after you have seen the two words and pressed Share, until you stop sharing it. The words your team shares are kept on this device too, with the ones you turned off for yourself, so Voice can write them right offline. In a team workspace, a debrief goes to everyone there only after you have seen exactly what goes and pressed Share, and so do the answers you share and the tasks you take or say are done. The team's handoffs are kept on this device too, so you can read them offline, and what you share while offline waits here until you are back online. No recording is kept or shared."
+          "reason": "Remember the bot selected for voice requests across Voice views. While Keep my last 5 transcripts is on, also keep the words of your last 5 requests (up to 200 characters each), when you said them and which bot they went to, so Recent and the Voice widget can show them. Voice messages you leave for bots, their answers and messages they leave you are kept as words until you delete them. A text you have read aloud is kept with your place in it until you reach the end, for 3 days at most, for the last 5. Texts you line up to be read next are kept until their turn, for 3 days at most, up to 10. The words you tell Voice it gets wrong are kept until you remove them; in a team workspace each person who signs in has a list of their own. One of them goes to everyone in that workspace, with your name, only after you have seen the two words and pressed Share, until you stop sharing it. The words your team shares are kept on this device too, with the ones you turned off for yourself, so Voice can write them right offline. In a team workspace, a debrief goes to everyone there only after you have seen exactly what goes and pressed Share, and so do the answers you share and the tasks you take or say are done. The team's handoffs are kept on this device too, so you can read them offline, and what you share while offline waits here until you are back online. A message you say or type to the team goes the same way, only when you press Send, until you take it back; which ones you have heard is kept on this device only. No recording is kept or shared."
         },
         {
           "id": "actions.invoke",
@@ -72696,7 +71763,7 @@
         },
         {
           "id": "device.microphone",
-          "reason": "Hear you while a voice session is listening or you record a debrief. Mini shows \"Mic in use\" whenever it does."
+          "reason": "Hear you while a voice session is listening, you speak a message to your team or you record a debrief. Mini shows \"Mic in use\" whenever it does."
         },
         {
           "id": "notify",

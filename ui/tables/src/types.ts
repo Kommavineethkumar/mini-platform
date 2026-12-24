@@ -25,6 +25,8 @@ export interface Column {
   look: Look;
   /** A date column whose cells carry a time of day. */
   timed?: boolean;
+  /** A column of a new table that was given no name yet: `name` is then only what it is called meanwhile. */
+  unnamed?: boolean;
 }
 
 /** One table: named columns over rows of cells. Cheap to read cell by cell, never changed in place. */
@@ -69,13 +71,28 @@ export interface TableFile {
    * Throws a TableError, in words for the person, when a change cannot be made without spoiling something.
    */
   save(changes: readonly SheetChanges[]): Promise<Uint8Array>;
+  /**
+   * Why rows or columns cannot be taken out, put in or renamed like this without spoiling something in the file, in one sentence
+   * for the person; null when they can. `save` with the same changes then keeps to the same answer. Left out: nothing stands in the way.
+   */
+  refuses?(change: SheetChanges): Promise<string | null>;
 }
 
-/** What the person typed on one sheet. */
+/** Rows that stand one under the other: the number of the first, and how many. */
+export type RowRun = readonly [first: number, count: number];
+
+/**
+ * What the person changed on one sheet. Rows and columns are called by their number in the sheet as it was opened, and keep it
+ * whatever is taken out or put in around them; new ones are called by numbers from `sheet.rows` and `sheet.columns.length` on.
+ */
 export interface SheetChanges {
   sheet: number;
-  /** New text of cells that exist (`row < sheet.rows`), or of rows added at the end (`row >= sheet.rows`). The last word on a cell wins. */
+  /** New text of cells that exist (`row < sheet.rows`), or of new rows (`row >= sheet.rows`). The last word on a cell wins. */
   cells: readonly { row: number; col: number; text: string }[];
+  /** The rows there are now, from the top. Rows of the file are never put in another order. Left out: all of the file's, then the new ones. */
+  rows?: readonly RowRun[];
+  /** The columns there are now, from the left, new ones last, with the names they have now. Left out: as in the file. */
+  columns?: readonly { col: number; name: string }[];
 }
 
 /** Something went wrong, in one plain sentence for the person (docs/dev/CONVENTIONS.md, Copy and UX writing). */

@@ -124,7 +124,7 @@ describe("the wash and Vouch on the request card (Labs: Stain)", () => {
     expect(rows[0]!.textContent).toContain("From harbourferries.example, and in your own message.");
     expect(rows[1]!.textContent).toContain("From harbourferries.example.");
     // the card still sends the person to the shell's review to allow it; nothing here allows
-    expect(byText("Review")).toBeTruthy();
+    expect(byText("Review to allow or deny")).toBeTruthy();
     expect(buttons().some((b) => /^Allow/.test(b.textContent ?? ""))).toBe(false);
 
     await press(c, step, byText("Wash"));
@@ -217,7 +217,7 @@ describe("Vouch from the source (Labs: Stain)", () => {
     expect(root.querySelector(".stain-vouch")?.textContent).toContain("Mini no longer has the page text this came from");
     expect(byText("I wrote this")).toBeUndefined();
     expect(byText("I checked this")).toBeUndefined();
-    expect(byText("Review")).toBeTruthy();
+    expect(byText("Review to allow or deny")).toBeTruthy();
     // and the controller keeps nothing, whatever text it is handed
     expect(c.vouchStain("r1", "s1", "HF-2291-ZQ81-PLM", "checked", "HF-2291-ZQ81-PLM")).toBe(false);
     await act(() => must(byText("Close"), "Close").click());
@@ -276,7 +276,7 @@ describe("what feeds the wash (Labs: Stain)", () => {
     await press(c, step, byText("Wash"));
     expect(root.querySelector(".stain-item.washed")?.textContent).toContain("Washed by you: it is a member of your team workspace.");
     expect(c.state.runs.r1!.steps[0]!.stain).toEqual(toPriya().stain);
-    expect(byText("Review")).toBeTruthy();
+    expect(byText("Review to allow or deny")).toBeTruthy();
     expect(buttons().some((b) => /^Allow/.test(b.textContent ?? ""))).toBe(false);
     // read once, not on every render
     await show(c, step);
@@ -358,7 +358,7 @@ describe("what feeds the wash (Labs: Stain)", () => {
       await press(c, step, byText("Wash"));
       expect(root.querySelector(".stain-item.washed")?.textContent).toContain("Washed by you: it is your own address.");
       expect(c.state.runs.r1?.steps[0]?.stain).toEqual(toMe().stain);
-      expect(byText("Review")).toBeTruthy();
+      expect(byText("Review to allow or deny")).toBeTruthy();
       // never asked again for the same values
       await show(c, step);
       await settle();
@@ -476,7 +476,7 @@ describe("Swap for one of your addresses (Labs: Stain)", () => {
     expect(byText("Swap for…")).toBeUndefined();
     // the step and its stain stay as the run recorded them, and the card still sends the person to the review
     expect(c.state.runs.r1?.steps.at(-1)?.stain).toEqual(stained().stain);
-    expect(byText("Review")).toBeTruthy();
+    expect(byText("Review to allow or deny")).toBeTruthy();
     expect(buttons().some((b) => /^Allow/.test(b.textContent ?? ""))).toBe(false);
     // once swapped, the same value is offered nothing more on this request
     expect(c.stainSwapChoices("r1", "s1", PAGE)).toEqual([]);
