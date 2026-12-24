@@ -50,6 +50,7 @@ textarea { min-height: 9rem; resize: vertical; }
 .org-logo { display: block; width: 48px; height: 48px; object-fit: contain; border-radius: 12px; margin: 16px 0 4px; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin: 8px 0; }
 ul.list { list-style: none; margin: 0; padding: 0; }
+.desk li { margin: 6px 0; }
 ul.list li { margin: 8px 0; }
 a.row { display: block; min-height: var(--target); text-decoration: none; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
 a.row strong { display: block; }
@@ -71,7 +72,6 @@ a.row strong { display: block; }
 .notice.error { border-left-color: var(--danger); }
 .notice.ok { border-left-color: var(--ok); }
 .desk { color: var(--muted); font-size: .92rem; }
-.desk li { margin: 6px 0; }
 .tag { font-size: .75rem; border: 1px solid var(--line); border-radius: 4px; padding: 0 6px; margin-right: 6px; white-space: nowrap; }
 .count { font-size: .85rem; color: var(--muted); text-align: right; }
 @media (prefers-reduced-motion: no-preference) { button { transition: opacity .15s; } }

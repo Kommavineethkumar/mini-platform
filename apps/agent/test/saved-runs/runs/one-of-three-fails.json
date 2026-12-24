@@ -1,0 +1,1436 @@
+{
+ "kind": "mini.agent-run-test",
+ "why": "When one change of a list can't be made, the ones before it are put back and the agent is told that nothing of it stays.",
+ "expected": {
+  "ended": {
+   "status": "done",
+   "reason": "end_turn"
+  },
+  "steps": [
+   {
+    "tool": "find_tools",
+    "did": "answered"
+   },
+   {
+    "tool": "bills__upcoming__v1",
+    "did": "worked"
+   },
+   {
+    "tool": "find_tools",
+    "did": "answered"
+   },
+   {
+    "tool": "find_tools",
+    "did": "answered"
+   },
+   {
+    "tool": "find_tools",
+    "did": "answered"
+   },
+   {
+    "tool": "change_together",
+    "did": "failed"
+   },
+   {
+    "tool": "platform__reminder__set__v1",
+    "did": "worked"
+   },
+   {
+    "tool": "bills__paid__v1",
+    "did": "worked"
+   },
+   {
+    "tool": "spending__add__v1",
+    "did": "failed"
+   }
+  ],
+  "told": [
+   "Nothing of this list stays"
+  ]
+ },
+ "run": {
+  "kind": "mini.agent-run",
+  "version": 1,
+  "id": "run_2",
+  "prompt": "I paid the electricity bill. Mark it, write it in my spending and remind me tomorrow at 9 to claim it back.",
+  "status": "done",
+  "reason": "end_turn",
+  "turns": [
+   {
+    "text": "",
+    "uses": [
+     {
+      "id": "call_1",
+      "name": "find_tools",
+      "input": {
+       "queries": [
+        "bills that are due soon"
+       ]
+      }
+     }
+    ],
+    "usage": {
+     "inputTokens": 5743,
+     "outputTokens": 16
+    },
+    "ms": 10
+   },
+   {
+    "text": "",
+    "uses": [
+     {
+      "id": "call_2",
+      "name": "bills__upcoming__v1",
+      "input": {
+       "days": 7
+      },
+      "action": "bills.upcoming.v1",
+      "result": {
+       "status": "ok",
+       "output": {
+        "today": "2026-03-12",
+        "until": "2026-03-19",
+        "currency": "INR",
+        "total": 26349,
+        "payments": [
+         {
+          "id": "b_rent",
+          "name": "Rent",
+          "date": "2026-03-17",
+          "amount": 24000
+         },
+         {
+          "id": "b_elec",
+          "name": "Electricity",
+          "date": "2026-03-14",
+          "amount": 1850
+         },
+         {
+          "id": "b_phone",
+          "name": "Phone",
+          "date": "2026-03-16",
+          "amount": 499
+         }
+        ],
+        "count": 3
+       }
+      }
+     }
+    ],
+    "usage": {
+     "inputTokens": 6670,
+     "outputTokens": 10
+    },
+    "ms": 10
+   },
+   {
+    "text": "",
+    "uses": [
+     {
+      "id": "call_3",
+      "name": "find_tools",
+      "input": {
+       "queries": [
+        "set a reminder"
+       ]
+      }
+     }
+    ],
+    "usage": {
+     "inputTokens": 6832,
+     "outputTokens": 13
+    },
+    "ms": 10
+   },
+   {
+    "text": "",
+    "uses": [
+     {
+      "id": "call_4",
+      "name": "find_tools",
+      "input": {
+       "queries": [
+        "mark a bill as paid"
+       ]
+      }
+     }
+    ],
+    "usage": {
+     "inputTokens": 8948,
+     "outputTokens": 15
+    },
+    "ms": 10
+   },
+   {
+    "text": "",
+    "uses": [
+     {
+      "id": "call_5",
+      "name": "find_tools",
+      "input": {
+       "queries": [
+        "write down money I spent"
+       ]
+      }
+     }
+    ],
+    "usage": {
+     "inputTokens": 9811,
+     "outputTokens": 16
+    },
+    "ms": 10
+   },
+   {
+    "text": "",
+    "uses": [
+     {
+      "id": "call_6",
+      "name": "change_together",
+      "input": {
+       "title": "Electricity paid",
+       "changes": [
+        {
+         "tool": "platform__reminder__set__v1",
+         "input": {
+          "text": "Claim the electricity back",
+          "at": "2026-03-13T09:00"
+         }
+        },
+        {
+         "tool": "bills__paid__v1",
+         "input": {
+          "id": "b_elec"
+         }
+        },
+        {
+         "tool": "spending__add__v1",
+         "input": {
+          "amount": 1850,
+          "what": "Electricity",
+          "category": "Bills"
+         }
+        }
+       ]
+      },
+      "action": "agent.change.together.v1",
+      "result": {
+       "status": "error",
+       "error": "Add spending: Spending is closed for this month.",
+       "asked": "allowed"
+      },
+      "parts": [
+       {
+        "id": "step_13",
+        "action": "platform.reminder.set.v1",
+        "input": {
+         "text": "Claim the electricity back",
+         "at": "2026-03-13T09:00"
+        },
+        "result": {
+         "status": "ok",
+         "output": {
+          "id": "reminder_102",
+          "text": "Claim the electricity back",
+          "when": "Once",
+          "undo": {
+           "action": "platform.reminder.remove.v1",
+           "input": {
+            "id": "reminder_102"
+           }
+          }
+         }
+        }
+       },
+       {
+        "id": "step_14",
+        "action": "bills.paid.v1",
+        "input": {
+         "id": "b_elec"
+        },
+        "result": {
+         "status": "ok",
+         "output": {
+          "bill": {
+           "id": "b_elec",
+           "name": "Electricity",
+           "amount": 1850
+          },
+          "dates": [
+           "2026-03-14"
+          ],
+          "message": "Marked as paid: Electricity.",
+          "undo": {
+           "action": "bills.restore.v1",
+           "input": {
+            "id": "b_elec",
+            "change": 1
+           }
+          }
+         }
+        }
+       },
+       {
+        "id": "step_15",
+        "action": "spending.add.v1",
+        "input": {
+         "amount": 1850,
+         "what": "Electricity",
+         "category": "Bills"
+        },
+        "result": {
+         "status": "error",
+         "error": "Spending is closed for this month."
+        }
+       }
+      ]
+     }
+    ],
+    "usage": {
+     "inputTokens": 11420,
+     "outputTokens": 90
+    },
+    "ms": 10
+   },
+   {
+    "text": "I did not change anything: Spending says it is closed for this month. Should I only mark the bill?",
+    "uses": [],
+    "usage": {
+     "inputTokens": 11689,
+     "outputTokens": 28
+    },
+    "ms": 10
+   }
+  ],
+  "answers": [],
+  "title": "I paid the electricity bill",
+  "helpers": [],
+  "startedAt": 1773306000020,
+  "endedAt": 1773306000500,
+  "model": "claude-sonnet",
+  "mode": "ask",
+  "research": false,
+  "maxSteps": 80,
+  "contextWindow": 200000,
+  "with": {
+   "offered": 1101
+  },
+  "tokens": {
+   "inputTokens": 61113,
+   "outputTokens": 188
+  },
+  "cost": {
+   "usd": 0.186159,
+   "unpriced": true
+  },
+  "actions": [
+   {
+    "id": "bills.upcoming.v1",
+    "title": "See upcoming payments",
+    "description": "Lists the payments of the coming days, one by one, with their total, and what must be cancelled soon to avoid a payment. Payments the person has not marked as paid come first. Use this when they ask what is coming out, what is due or what they must cancel.",
+    "input": {
+     "type": "object",
+     "properties": {
+      "days": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 366,
+       "description": "How many days ahead (30 without it)"
+      }
+     }
+    },
+    "output": {
+     "type": "object",
+     "properties": {
+      "today": {
+       "type": "string"
+      },
+      "until": {
+       "type": "string"
+      },
+      "summary": {
+       "type": "string",
+       "description": "Like “₹3,240 still to come in December.”"
+      },
+      "currency": {
+       "type": "string",
+       "description": "ISO 4217 code"
+      },
+      "total": {
+       "type": "number",
+       "description": "Of all payments listed"
+      },
+      "estimated": {
+       "type": "boolean",
+       "description": "The amount is an estimate, because the bill changes each time"
+      },
+      "payments": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "name": {
+          "type": "string"
+         },
+         "date": {
+          "type": "string"
+         },
+         "when": {
+          "type": "string"
+         },
+         "amount": {
+          "type": "number"
+         },
+         "estimated": {
+          "type": "boolean",
+          "description": "The amount is an estimate, because the bill changes each time"
+         },
+         "waiting": {
+          "type": "boolean",
+          "description": "Due, and not marked as paid"
+         }
+        },
+        "required": [
+         "id",
+         "name",
+         "date",
+         "when",
+         "amount",
+         "estimated",
+         "waiting"
+        ]
+       }
+      },
+      "decisions": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "name": {
+          "type": "string"
+         },
+         "by": {
+          "type": "string",
+          "description": "The last day to cancel, YYYY-MM-DD"
+         },
+         "payment": {
+          "type": "string",
+          "description": "The payment that is avoided, YYYY-MM-DD"
+         },
+         "amount": {
+          "type": "number"
+         },
+         "estimated": {
+          "type": "boolean",
+          "description": "The amount is an estimate, because the bill changes each time"
+         },
+         "freeTrial": {
+          "type": "boolean"
+         },
+         "until": {
+          "type": "string",
+          "description": "Like “by 2 Jan”"
+         },
+         "why": {
+          "type": "string",
+          "description": "Like “Next payment 5 Jan, every year”"
+         }
+        },
+        "required": [
+         "id",
+         "name",
+         "by",
+         "payment",
+         "amount",
+         "estimated",
+         "freeTrial",
+         "until",
+         "why"
+        ]
+       },
+       "description": "Payments that can still be avoided, when the last day to cancel is within 14 days"
+      },
+      "count": {
+       "type": "integer",
+       "description": "How many payments and decisions “text” tells of"
+      },
+      "text": {
+       "type": "string",
+       "description": "The payments, their total and what must be decided soon, as a list to keep in a note. Empty when there is nothing"
+      }
+     },
+     "required": [
+      "today",
+      "until",
+      "summary",
+      "currency",
+      "total",
+      "estimated",
+      "payments",
+      "decisions",
+      "count",
+      "text"
+     ]
+    },
+    "sideEffect": "none",
+    "handler": "worker",
+    "appId": "dev.mini.bills",
+    "appName": "Bills",
+    "dir": "bills"
+   },
+   {
+    "id": "bills.paid.v1",
+    "title": "Mark a bill as paid",
+    "description": "Marks a bill the person pays by hand as paid, or writes down what a payment came to for a bill that changes each time. It pays nothing. Without a date it means every payment that waits, else the next one. Use this when they say they paid it.",
+    "input": {
+     "type": "object",
+     "properties": {
+      "id": {
+       "type": "string",
+       "description": "The bill's id, when you have it from another answer"
+      },
+      "name": {
+       "type": "string",
+       "description": "The bill's name, or enough words of it to fit only one"
+      },
+      "date": {
+       "type": "string",
+       "description": "The payment's own day, YYYY-MM-DD"
+      },
+      "amount": {
+       "type": [
+        "string",
+        "number"
+       ],
+       "description": "What this payment came to, when it differs"
+      },
+      "paid": {
+       "type": "boolean",
+       "description": "false takes the mark away; it needs the date"
+      }
+     }
+    },
+    "output": {
+     "type": "object",
+     "properties": {
+      "bill": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "name": {
+         "type": "string"
+        },
+        "kind": {
+         "type": "string",
+         "enum": [
+          "Subscription",
+          "Home",
+          "Insurance",
+          "Phone and internet",
+          "Loan",
+          "Other"
+         ]
+        },
+        "amount": {
+         "type": "number",
+         "description": "Of the next payment, or of the oldest that waits to be marked as paid"
+        },
+        "estimated": {
+         "type": "boolean",
+         "description": "The amount is an estimate, because the bill changes each time"
+        },
+        "group": {
+         "type": "string",
+         "enum": [
+          "to-pay",
+          "soon",
+          "month",
+          "later",
+          "over"
+         ],
+         "description": "to-pay: waits to be marked as paid; soon: within 7 days; month: later this month; later; over: cancelled or ended"
+        },
+        "when": {
+         "type": "string",
+         "description": "In words, like “in 3 days, 27 Dec” or “was due 20 Dec”"
+        },
+        "every": {
+         "type": "integer"
+        },
+        "unit": {
+         "type": "string",
+         "enum": [
+          "day",
+          "week",
+          "month",
+          "year"
+         ]
+        },
+        "howOften": {
+         "type": "string",
+         "description": "Like “every 3 months”"
+        },
+        "next": {
+         "type": "string",
+         "description": "The next payment, or the oldest that waits: YYYY-MM-DD"
+        },
+        "waiting": {
+         "type": "integer",
+         "description": "Payments that wait to be marked as paid"
+        },
+        "waitingAmount": {
+         "type": "number",
+         "description": "What those come to together"
+        },
+        "payMyself": {
+         "type": "boolean",
+         "description": "The person pays it by hand and marks each payment"
+        },
+        "changesEachTime": {
+         "type": "boolean"
+        },
+        "lastDayOfMonth": {
+         "type": "boolean"
+        },
+        "freeTrial": {
+         "type": "boolean",
+         "description": "In a free trial until the next payment"
+        },
+        "paidWith": {
+         "type": "string"
+        },
+        "note": {
+         "type": "string"
+        },
+        "cancelDaysBefore": {
+         "type": "integer",
+         "description": "The last day to cancel is this many days before a payment"
+        },
+        "cancelBy": {
+         "type": "string",
+         "description": "The last day to cancel before the next payment that can still be avoided"
+        },
+        "ends": {
+         "type": "string",
+         "description": "No payments after this day"
+        },
+        "paymentsLeft": {
+         "type": "integer",
+         "description": "Payments up to the end"
+        },
+        "perYear": {
+         "type": "number",
+         "description": "What it costs in a year"
+        },
+        "was": {
+         "type": "object",
+         "properties": {
+          "amount": {
+           "type": "number"
+          },
+          "until": {
+           "type": "string",
+           "description": "Like “March”"
+          }
+         },
+         "required": [
+          "amount",
+          "until"
+         ],
+         "description": "The price before this one"
+        },
+        "becomes": {
+         "type": "object",
+         "properties": {
+          "amount": {
+           "type": "number"
+          },
+          "from": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "amount",
+          "from"
+         ],
+         "description": "A price already known for later"
+        },
+        "cancelled": {
+         "type": "boolean",
+         "description": "Marked as cancelled in the app"
+        },
+        "cancelledOn": {
+         "type": "string"
+        },
+        "intoSpending": {
+         "type": "string",
+         "description": "Each payment is written into Spending by itself, since this day"
+        },
+        "pricePage": {
+         "type": "object",
+         "description": "The public page that says what it costs, and what Bills last saw there. It never changes the bill by itself.",
+         "properties": {
+          "url": {
+           "type": "string"
+          },
+          "site": {
+           "type": "string",
+           "description": "Like “music.example”"
+          },
+          "state": {
+           "type": "string",
+           "description": "waiting: not looked at yet; choose: the person has to say which price is theirs; same; changed: a new price waits for an answer; none: no price there is theirs",
+           "enum": [
+            "waiting",
+            "choose",
+            "same",
+            "changed",
+            "none"
+           ]
+          },
+          "mine": {
+           "type": "object",
+           "properties": {
+            "key": {
+             "type": "string",
+             "description": "Names this price for bills.price.choose.v1"
+            },
+            "plan": {
+             "type": "string",
+             "description": "What the page calls it; written by the page, not by the person"
+            },
+            "amount": {
+             "type": "number"
+            },
+            "currency": {
+             "type": "string",
+             "description": "ISO 4217 code"
+            },
+            "every": {
+             "type": "integer"
+            },
+            "unit": {
+             "type": "string",
+             "enum": [
+              "day",
+              "week",
+              "month",
+              "year"
+             ]
+            },
+            "tax": {
+             "type": "string",
+             "description": "What the page says about tax",
+             "enum": [
+              "with",
+              "without"
+             ]
+            },
+            "guessed": {
+             "type": "boolean",
+             "description": "The page says only “$”: whose dollars it means is a guess. Say so"
+            },
+            "each": {
+             "type": "boolean",
+             "description": "For each person who uses it"
+            }
+           },
+           "required": [
+            "key",
+            "plan",
+            "amount",
+            "currency",
+            "every",
+            "unit"
+           ],
+           "description": "The price on the page that is the person's"
+          },
+          "change": {
+           "type": "object",
+           "description": "A new price on the page. The person's own may differ or change later.",
+           "properties": {
+            "was": {
+             "type": "number"
+            },
+            "amount": {
+             "type": "number"
+            },
+            "currency": {
+             "type": "string",
+             "description": "ISO 4217 code"
+            },
+            "since": {
+             "type": "string",
+             "description": "First seen, YYYY-MM-DD"
+            },
+            "yours": {
+             "type": "boolean",
+             "description": "The old price is what the bill costs, so the new one can be saved as it is"
+            }
+           },
+           "required": [
+            "was",
+            "amount",
+            "currency",
+            "since",
+            "yours"
+           ]
+          },
+          "choices": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "key": {
+              "type": "string",
+              "description": "Names this price for bills.price.choose.v1"
+             },
+             "plan": {
+              "type": "string",
+              "description": "What the page calls it; written by the page, not by the person"
+             },
+             "amount": {
+              "type": "number"
+             },
+             "currency": {
+              "type": "string",
+              "description": "ISO 4217 code"
+             },
+             "every": {
+              "type": "integer"
+             },
+             "unit": {
+              "type": "string",
+              "enum": [
+               "day",
+               "week",
+               "month",
+               "year"
+              ]
+             },
+             "tax": {
+              "type": "string",
+              "description": "What the page says about tax",
+              "enum": [
+               "with",
+               "without"
+              ]
+             },
+             "guessed": {
+              "type": "boolean",
+              "description": "The page says only “$”: whose dollars it means is a guess. Say so"
+             },
+             "each": {
+              "type": "boolean",
+              "description": "For each person who uses it"
+             }
+            },
+            "required": [
+             "key",
+             "plan",
+             "amount",
+             "currency",
+             "every",
+             "unit"
+            ]
+           }
+          },
+          "read": {
+           "type": "string",
+           "description": "Last looked at, YYYY-MM-DD"
+          },
+          "trouble": {
+           "type": "object",
+           "properties": {
+            "why": {
+             "type": "string",
+             "description": "unread: the page could not be read; gone: the price was not found on it; currency: it shows another currency",
+             "enum": [
+              "unread",
+              "gone",
+              "currency"
+             ]
+            },
+            "since": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "why",
+            "since"
+           ]
+          }
+         },
+         "required": [
+          "url",
+          "site",
+          "state"
+         ]
+        }
+       },
+       "required": [
+        "id",
+        "name",
+        "kind",
+        "amount",
+        "estimated",
+        "group",
+        "when",
+        "every",
+        "unit",
+        "howOften",
+        "waiting",
+        "waitingAmount",
+        "payMyself",
+        "changesEachTime",
+        "lastDayOfMonth",
+        "freeTrial",
+        "perYear",
+        "cancelled"
+       ]
+      },
+      "message": {
+       "type": "string",
+       "description": "What was done, in a sentence"
+      },
+      "undo": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "action": {
+         "type": "string"
+        },
+        "input": {
+         "type": "object"
+        },
+        "title": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "action",
+        "input",
+        "title"
+       ],
+       "description": "How to take this change back: one of Bills' own actions and its input, with what it does. Mini's bar offers it on the person's press."
+      },
+      "dates": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       },
+       "description": "The payments that were marked"
+      },
+      "spending": {
+       "type": "string",
+       "description": "What became of the entries written into Spending, when the change touched any."
+      }
+     },
+     "required": [
+      "bill",
+      "message",
+      "undo",
+      "dates"
+     ]
+    },
+    "sideEffect": "local",
+    "handler": "worker",
+    "preview": {
+     "kind": "text",
+     "template": "Marks {name} as paid here; no money moves"
+    },
+    "appId": "dev.mini.bills",
+    "appName": "Bills",
+    "dir": "bills"
+   },
+   {
+    "id": "bills.restore.v1",
+    "title": "Take back the last change to a bill",
+    "description": "Puts a bill back as it was before its last change, or brings back one that was deleted.",
+    "input": {
+     "type": "object",
+     "properties": {
+      "id": {
+       "type": "string",
+       "description": "The bill's id, when you have it from another answer"
+      },
+      "change": {
+       "type": "integer",
+       "description": "The number of the change, from the answer that made it"
+      }
+     },
+     "required": [
+      "id"
+     ]
+    },
+    "output": {
+     "type": "object",
+     "properties": {
+      "id": {
+       "type": "string"
+      },
+      "name": {
+       "type": "string"
+      },
+      "message": {
+       "type": "string"
+      },
+      "spending": {
+       "type": "string",
+       "description": "What became of the entries written into Spending, when the change touched any."
+      }
+     },
+     "required": [
+      "id",
+      "name",
+      "message"
+     ]
+    },
+    "sideEffect": "local",
+    "handler": "worker",
+    "preview": {
+     "kind": "text",
+     "template": "Puts the bill back as it was before its last change"
+    },
+    "appId": "dev.mini.bills",
+    "appName": "Bills",
+    "dir": "bills"
+   },
+   {
+    "id": "platform.reminder.set.v1",
+    "title": "Set a reminder",
+    "description": "Shows the person a notification with your text on a timer while Mini is open: once at a moment (at) or in a while (inMinutes), every so often (every) or once a day at a time (daily), on every day or only on some days of the week (days). One for a moment can come again every month or year (repeats). Give one of at, inMinutes, every and daily. Give the same id again to change it. For work an agent should redo on a timer, a bot or a routine fits better.",
+    "input": {
+     "type": "object",
+     "properties": {
+      "id": {
+       "type": "string",
+       "title": "Short name",
+       "maxLength": 40,
+       "description": "A name to change or remove the reminder by later. Left out, one is made.",
+       "pattern": "^[A-Za-z0-9._-]+$"
+      },
+      "text": {
+       "type": "string",
+       "title": "What to say",
+       "maxLength": 300,
+       "description": "What the reminder says.",
+       "minLength": 1
+      },
+      "at": {
+       "type": "string",
+       "title": "Once, at this time",
+       "maxLength": 35,
+       "description": "The date and time with its offset from UTC, such as \"2026-03-14T17:00+05:30\", within a year. The reminder is gone after it has shown, unless it repeats.",
+       "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2}([.][0-9]{1,3})?)?(Z|[+-][0-9]{2}:[0-9]{2})$"
+      },
+      "inMinutes": {
+       "type": "integer",
+       "title": "Once, in this many minutes",
+       "minimum": 1,
+       "maximum": 1440,
+       "description": "Counted from now, such as 10 for a timer. In place of at."
+      },
+      "every": {
+       "type": "string",
+       "title": "Again and again, every",
+       "maxLength": 6,
+       "description": "A number and m, h or d, such as \"30m\" or \"2h\".",
+       "pattern": "^[0-9]{1,4}[mhd]$"
+      },
+      "daily": {
+       "type": "string",
+       "title": "Every day at",
+       "maxLength": 5,
+       "description": "A time in 24-hour form, such as \"09:00\".",
+       "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+      },
+      "days": {
+       "type": "array",
+       "minItems": 1,
+       "maxItems": 7,
+       "items": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 6
+       },
+       "description": "With daily: only on these days of the week, 0 (Sunday) to 6 (Saturday). [1,2,3,4,5] is every weekday. Leave out for every day."
+      },
+      "tzOffsetMinutes": {
+       "type": "integer",
+       "minimum": -840,
+       "maximum": 840,
+       "description": "The person's minutes ahead of UTC, for daily. India is 330."
+      },
+      "repeats": {
+       "type": "string",
+       "enum": [
+        "month",
+        "year"
+       ],
+       "description": "With at, the first time: again every month or every year, on the same day at the same time."
+      },
+      "day": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 31,
+       "description": "With repeats: the day of the month, when the first month is too short for it. 31 is the last day of every month. Leave out for the day of at."
+      },
+      "timeZone": {
+       "type": "string",
+       "maxLength": 64,
+       "description": "With repeats: the person's time zone, such as \"Asia/Kolkata\", so the time stays when the clocks change."
+      },
+      "skip": {
+       "type": "boolean",
+       "description": "With every, daily or repeats month: leave out only its next time and go on as before after it. To skip one that is set, give its id and what it has now, with this. Set again without it, the next time is back."
+      },
+      "about": {
+       "type": "object",
+       "description": "What it is about, which the reminder can open again: a view of an app by its params, or a web page by its address.",
+       "properties": {
+        "app": {
+         "type": "string",
+         "maxLength": 100,
+         "description": "The id of the app that shows it."
+        },
+        "view": {
+         "type": "string",
+         "maxLength": 128
+        },
+        "params": {
+         "type": "object",
+         "description": "The view params that show exactly it."
+        },
+        "url": {
+         "type": "string",
+         "maxLength": 2000,
+         "description": "A web page, in place of params."
+        },
+        "workspace": {
+         "type": "string",
+         "maxLength": 128,
+         "description": "The workspace it is kept in."
+        }
+       },
+       "required": [
+        "app"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "required": [
+      "text"
+     ],
+     "additionalProperties": false
+    },
+    "output": {
+     "type": "object",
+     "properties": {
+      "undo": {
+       "type": "object",
+       "description": "How to take this change back: one of this app's own actions and its input, with what it does in a line.",
+       "properties": {
+        "action": {
+         "type": "string"
+        },
+        "input": {
+         "type": "object"
+        },
+        "title": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "action",
+        "input",
+        "title"
+       ]
+      },
+      "id": {
+       "type": "string"
+      },
+      "text": {
+       "type": "string"
+      },
+      "when": {
+       "type": "string"
+      },
+      "nextAt": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "every": {
+       "type": "string"
+      },
+      "daily": {
+       "type": "string"
+      },
+      "days": {
+       "type": "array",
+       "items": {
+        "type": "integer"
+       }
+      },
+      "repeats": {
+       "type": "string"
+      },
+      "day": {
+       "type": "integer"
+      },
+      "timeZone": {
+       "type": "string"
+      },
+      "skipped": {
+       "type": "boolean"
+      },
+      "about": {
+       "type": "object",
+       "properties": {
+        "app": {
+         "type": "string"
+        },
+        "view": {
+         "type": "string"
+        },
+        "params": {
+         "type": "object"
+        },
+        "url": {
+         "type": "string"
+        },
+        "workspace": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "required": [
+      "id",
+      "text"
+     ]
+    },
+    "sideEffect": "local",
+    "handler": "worker",
+    "appId": "dev.mini.platform",
+    "appName": "Platform tools",
+    "dir": "platform"
+   },
+   {
+    "id": "platform.reminder.remove.v1",
+    "title": "Remove a reminder",
+    "description": "Stops one reminder, by its id.",
+    "input": {
+     "type": "object",
+     "properties": {
+      "id": {
+       "type": "string",
+       "maxLength": 40,
+       "minLength": 1,
+       "pattern": "^[A-Za-z0-9._-]+$"
+      }
+     },
+     "required": [
+      "id"
+     ],
+     "additionalProperties": false
+    },
+    "output": {
+     "type": "object",
+     "properties": {
+      "undo": {
+       "type": "object",
+       "description": "How to take this change back: one of this app's own actions and its input, with what it does in a line.",
+       "properties": {
+        "action": {
+         "type": "string"
+        },
+        "input": {
+         "type": "object"
+        },
+        "title": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "action",
+        "input",
+        "title"
+       ]
+      },
+      "removed": {
+       "type": "boolean"
+      }
+     },
+     "required": [
+      "removed"
+     ]
+    },
+    "sideEffect": "local",
+    "handler": "worker",
+    "appId": "dev.mini.platform",
+    "appName": "Platform tools",
+    "dir": "platform"
+   },
+   {
+    "id": "spending.add.v1",
+    "title": "Add spending",
+    "description": "Writes down something the person spent. Use this when they say what they paid. Give either text the way they would type it (“12.50 lunch”, “₹120 auto yesterday”), or amount with what, category and date. The answer says how it was understood.",
+    "input": {
+     "type": "object",
+     "properties": {
+      "text": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 400,
+       "description": "An amount, what it was for, and perhaps a day at the end: 12.50 lunch yesterday. With the word refund it is money back."
+      },
+      "amount": {
+       "type": "number",
+       "minimum": 0,
+       "description": "How much, above 0, in the app's currency, like 12.5."
+      },
+      "what": {
+       "type": "string",
+       "maxLength": 120,
+       "description": "What it was for, like lunch."
+      },
+      "category": {
+       "type": "string",
+       "description": "A category by its name, like Food. Without it, one is chosen from the words."
+      },
+      "date": {
+       "type": "string",
+       "description": "The day it was spent, like 2026-12-03. Without it, today."
+      },
+      "moneyBack": {
+       "type": "boolean",
+       "description": "True for money that came back, like a refund: it lowers the total."
+      },
+      "note": {
+       "type": "string",
+       "maxLength": 500
+      },
+      "currency": {
+       "type": "string",
+       "minLength": 3,
+       "maxLength": 3,
+       "description": "ISO 4217 code of the amount, when the caller cannot be sure: refused when Spending keeps another currency."
+      },
+      "key": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 120,
+       "description": "Only for another app that writes entries by itself: its own name for this entry. The same key from the same app is written once; later calls give back the entry that is there. The category is then a suggestion: one the person chose for the same words comes first."
+      }
+     }
+    },
+    "output": {
+     "type": "object",
+     "properties": {
+      "entry": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "date": {
+         "type": "string",
+         "description": "The day, like 2026-12-03."
+        },
+        "amount": {
+         "type": "number",
+         "description": "Above 0, in the currency beside it. moneyBack says which way it went."
+        },
+        "currency": {
+         "type": "string",
+         "description": "ISO 4217 code."
+        },
+        "what": {
+         "type": "string"
+        },
+        "category": {
+         "type": "string"
+        },
+        "moneyBack": {
+         "type": "boolean"
+        },
+        "note": {
+         "type": "string"
+        },
+        "addedBy": {
+         "type": "string",
+         "description": "The app that wrote it for the person, like Bills."
+        }
+       },
+       "required": [
+        "id",
+        "date",
+        "amount",
+        "currency",
+        "what",
+        "category",
+        "moneyBack"
+       ]
+      },
+      "message": {
+       "type": "string"
+      },
+      "undo": {
+       "type": "object",
+       "properties": {
+        "action": {
+         "type": "string"
+        },
+        "input": {
+         "type": "object"
+        },
+        "title": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "action",
+        "input",
+        "title"
+       ],
+       "description": "How to take this change back: one of Spending's own actions and its input. Mini's bar offers it on the person's press."
+      },
+      "already": {
+       "type": "boolean",
+       "description": "True when an entry with this key was here, so nothing was added."
+      }
+     },
+     "required": [
+      "entry",
+      "message"
+     ]
+    },
+    "sideEffect": "local",
+    "handler": "worker",
+    "preview": {
+     "kind": "text",
+     "template": "Writes down {text}"
+    },
+    "appId": "dev.mini.spending",
+    "appName": "Spending",
+    "dir": "spending"
+   }
+  ],
+  "hidden": 0,
+  "gaps": [
+   "Of the tools it could look for, only the ones it used are there."
+  ]
+ }
+}

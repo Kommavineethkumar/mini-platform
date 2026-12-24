@@ -3,7 +3,7 @@
 // a task just picked there shows up; never on a timer. Without a Board that can answer, nothing shows and no room is kept for it.
 // Notes and Creative have their own copies (apps/notes/src/ui/OnTasks.tsx, apps/creative/src/OnTasks.tsx).
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, MenuItem, MenuSep, Popover, actionsHere } from "@mini/kit";
+import { Button, MenuItem, MenuSep, Popover, actionsHere, mayWriteHere } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { BOARD_APP } from "./about";
 import { ADD_TO_TASK, TASK_ICON, type AddWork, type EventBack } from "./addToTask";
@@ -66,9 +66,10 @@ export function OnTasks({ back, current, work, onShown }: {
     window.addEventListener("focus", look);
     return () => { turn++; off(); window.removeEventListener("focus", look); };
   }, [eventId, day]);
-  const shown = !!on;
+  // Board takes no link from someone whose access to the team is view only: they see the tasks that are there, and no way to add.
+  const mayAdd = mayWriteHere(mini), shown = !!on && (mayAdd || on.total > 0);
   useEffect(() => { onShown(shown); return () => onShown(false); }, [shown, onShown]);
-  if (!on) return null;
+  if (!on || !shown) return null;
 
   const open = (params: Record<string, unknown>) => {
     setList(null); setFailure(null);
@@ -94,8 +95,7 @@ export function OnTasks({ back, current, work, onShown }: {
         <Popover x={list.x} y={list.y} width={LIST_WIDTH} label="Tasks this event is on" onClose={() => setList(null)}>
           {tasks.map((t) => <MenuItem key={t.id} icon={t.done ? "check" : TASK_ICON} sub={where(t)} onClick={() => open({ task: t.id })}>{t.title}</MenuItem>)}
           {total > tasks.length && <MenuItem icon="right" onClick={() => open({})}>{`${total - tasks.length} more on the Board`}</MenuItem>}
-          <MenuSep />
-          <MenuItem icon="plus" onClick={add}>Add to another task…</MenuItem>
+          {mayAdd && <><MenuSep /><MenuItem icon="plus" onClick={add}>Add to another task…</MenuItem></>}
         </Popover>
       )}
       {failure && <p class="mn-said" role="alert">{failure}</p>}
