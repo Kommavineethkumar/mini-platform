@@ -143,3 +143,30 @@ it("closes the other tabs, but none with edits not saved", async () => {
   expect([tabs(), front()]).toEqual([["a.txt", "docs/c.md"], "docs/c.md"]);
   expect(toast).toHaveBeenLastCalledWith("a.txt has unsaved edits, so it stays open");
 });
+
+it("goes back to the saved file from Changes, and the edits can come back", async () => {
+  await open("a.txt");
+  await press(button("Changes"));
+  expect(button("Go back to saved")).toBeUndefined();
+  await press(button("Edit"));
+  await type("more"); await type(" and more");
+  await press(button("Changes"));
+  await press(button("Go back to saved"));
+  expect(view().state.doc.toString()).toBe("a\n");
+  expect(root.textContent).toContain("No unsaved changes");
+  expect(root.querySelector(".status")?.textContent).toContain("Saved");
+  expect(toast).toHaveBeenLastCalledWith("a.txt is back as you last saved it", "Bring edits back");
+  await answer("Bring edits back");
+  expect(view().state.doc.toString()).toBe("a\nmore and more");
+  expect(mocks.write).not.toHaveBeenCalled();
+});
+
+it("does not put earlier edits over newer ones", async () => {
+  await open("a.txt"); await type("one");
+  await press(button("Changes"));
+  await press(button("Go back to saved"));
+  await type("two");
+  await answer("Bring edits back");
+  expect(view().state.doc.toString()).toBe("a\ntwo");
+  expect(toast).toHaveBeenLastCalledWith("a.txt has newer edits, so the earlier ones were not put back");
+});

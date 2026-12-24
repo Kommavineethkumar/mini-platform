@@ -251,6 +251,8 @@ const WALK_TTL_MS = 30_000;
 const BRING_BACK = "Bring back";
 /** The same, on the line that says a file was renamed. */
 const UNDO_RENAME = "Undo";
+/** The same, on the line that says the edits not saved were taken out. */
+const EDITS_BACK = "Bring edits back";
 /** How many recent files the welcome screen lists. */
 const WELCOME_RECENT = 5;
 /** Selections longer than this (in UTF-16 units) show their length only. */
@@ -1164,6 +1166,28 @@ export function App() {
     const dirty = buffer && baseline ? !buffer.doc.eq(baseline) : t.dirty;
     if (dirty || together.now.current?.losing(path)) setConfirmClose({ path });
     else doClose(path);
+  };
+
+  /** Changes › Unsaved changes: the file as it was last saved, as one step that Undo or the line's own button takes back. */
+  const givenUp = useRef<{ path: string; text: string } | null>(null);
+  const backToSaved = () => {
+    const path = activeRef.current, v = view.current, core = loadedEditorCore(), base = path === null ? undefined : saved.current.get(path);
+    if (path === null || !v || !core || !base || !isEdited(path) || saves.current.has(path)) return;
+    givenUp.current = { path, text: v.state.doc.toString() };
+    core.replaceDocOnce(v, base.toString());
+    setRev((r) => r + 1); // Changes reads the text again
+    mini.ui.toast(`${basename(path)} is back as you last saved it`, EDITS_BACK);
+  };
+  const editsBack = async () => {
+    const was = givenUp.current;
+    givenUp.current = null;
+    if (!was) return;
+    try { await openFile(was.path); } catch { givenUp.current = was; return; } // it says itself what went wrong
+    const v = view.current, core = loadedEditorCore();
+    if (!v || !core || activeRef.current !== was.path) return;
+    if (isEdited(was.path)) { mini.ui.toast(`${basename(was.path)} has newer edits, so the earlier ones were not put back`); return; }
+    core.replaceDocOnce(v, was.text);
+    setRev((r) => r + 1);
   };
 
   /** Close every file but one. A file with edits not saved stays open, and the line says so. */
@@ -2153,8 +2177,8 @@ export function App() {
   useEffect(() => { if (commits.open && view.current) loadedEditorCore()?.putCardsAway(view.current); }, [commits.open]);
 
   /** What the window-level handlers call: always the functions of the latest render. */
-  const act = useRef({ readPlaces: places.read, openFind, openParts, ask, openParams, openFileUrl, openDraft, showChanges, commitMessage, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows, reopenClosed, openRename, undoRename, untrash, selectedRequest });
-  act.current = { readPlaces: places.read, openFind, openParts, ask, openParams, openFileUrl, openDraft, showChanges, commitMessage, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows, reopenClosed, openRename, undoRename, untrash, selectedRequest };
+  const act = useRef({ readPlaces: places.read, openFind, openParts, ask, openParams, openFileUrl, openDraft, showChanges, commitMessage, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows, reopenClosed, openRename, undoRename, untrash, editsBack, selectedRequest });
+  act.current = { readPlaces: places.read, openFind, openParts, ask, openParams, openFileUrl, openDraft, showChanges, commitMessage, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows, reopenClosed, openRename, undoRename, untrash, editsBack, selectedRequest };
 
   // Kin, round eighty-three: a rename the person made in Files, as the shell said it (kinMoves.ts); heard since the document
   // started, taken here once the view is up, oldest first.
@@ -2430,7 +2454,7 @@ export function App() {
       setSaveAs(null); setConfirmClose(null); setDiskReview(null);
       newFileJob.current = null; setNewFile(null); setCreatingFile(false); setNewFileError(null);
       shownReview.current = null; setGhost(null); // the buffers it was drawn in are gone with the workspace
-      lastTrashed.current = null; // its button is about the workspace being left
+      lastTrashed.current = null; givenUp.current = null; // their buttons are about the workspace being left
       setReview(null); reviews.current.clear(); // a review belongs to the workspace it was proposed for
       setPins(new Set()); publishSeq.current++; publishedPlaces.current = null; pinRows.current = null; sentRows.current = ""; // the pins of the workspace being left are its own
       fileRefs.current.clear(); // a seam's place from the workspace being left names nothing here
@@ -2460,6 +2484,8 @@ export function App() {
     const offCmd = mini.on("command", (c) => {
       if (c.name === "toast.action" && (c.args as { action?: unknown } | undefined)?.action === UNDO_RENAME) void act.current.undoRename();
       if (c.name === "toast.action" && (c.args as { action?: unknown } | undefined)?.action === PUT_BACK) void act.current.untrash();
+      if (c.name === "toast.action" && (c.args as { action?: unknown } | undefined)?.action === EDITS_BACK) void act.current.editsBack();
+      if (c.name === "toast.action" && (c.args as { action?: unknown } | undefined)?.action === BRING_BACK && dropped.current !== null) void act.current.reopenClosed(dropped.current);
       if (c.name === "view.params") {
         const params = (c.args as { params?: unknown } | undefined)?.params ?? c.args;
         lastWork.asksFor(askMark(instance(), params));
@@ -3020,6 +3046,8 @@ export function App() {
                 <span class="what" title={diffBase === "checkpoint" && cp && "rows" in cp ? `${cp.label} → file on disk` : undefined}>{diffBase === "commit" ? `Last commit → saved file${dirtyTab ? ", without your unsaved edits" : ""}` : diffBase === "saved" ? "Saved file → your edits" : cp && "rows" in cp ? `${cp.label} → file on disk` : ""}</span>
                 <span class="grow" />
                 {diffRows.length > 0 && <span class="num"><span class="add">+{stats.added}</span> <span class="del">−{stats.removed}</span></span>}
+                {/* A draft has nothing to go back to, and a file changed on disk or a recovered draft has its own line with the ways on. */}
+                {diffBase === "saved" && dirtyTab && unsaved.length > 0 && !tab.draft && !tab.live && !tab.unavailable && !tab.external && tab.restored === undefined && <Button size="sm" onClick={backToSaved} disabled={saving.has(tab.path)}>Go back to saved</Button>}
               </div>
               <div class="pane-body">
                 {diffBase === "commit" ? <LazyCommitDiff git={git} path={tab.path} from={git.files.find((f) => f.path === tab.path)?.from} name={tab.name} stamp={tab.mtime} onRows={setCommitRows} /> : diffBase === "saved" ? (
