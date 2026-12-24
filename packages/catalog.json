@@ -60765,14 +60765,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.49.0",
-    "sha256": "9497f04eec80baf282e44eeabba1970e947f70e54a72683efbcdec83c8bb422b",
-    "size": 446467,
+    "version": "0.51.0",
+    "sha256": "329d4eea44413e071f27731a6e93ba282dbd4cb371e98f361a5cd3a727dcf869",
+    "size": 455537,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.49.0",
+      "version": "0.51.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -61786,6 +61786,69 @@
           "handler": "worker"
         },
         {
+          "id": "schedule.dates.day.v1",
+          "title": "Dates from your apps, for the launcher",
+          "description": "The days that the apps picked under Dates from your apps know, such as a trip, a bill or a chore, for the launcher's answer about a day or a week. Answered only to the person; every other app and every assistant is refused. Empty while that Labs switch is off or no app is picked.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "description": "First day, YYYY-MM-DD, local."
+              },
+              "to": {
+                "type": "string",
+                "description": "Last day, YYYY-MM-DD, local, included."
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "dates": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "app": {
+                      "type": "string"
+                    },
+                    "appName": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "day": {
+                      "type": "string",
+                      "description": "YYYY-MM-DD"
+                    }
+                  }
+                }
+              },
+              "silent": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Picked apps that did not answer in time."
+              }
+            },
+            "required": [
+              "dates"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "schedule.event.when.v1",
           "title": "When one event is",
           "description": "When one event pinned to the Dashboard is now, by its id: its start and end, also after it was moved, and its title unless only the person can see it. A repeating event answers with its time on the day given while that is still to come, else its next one. found is false when it is no longer on the Schedule. Answered only to the Dashboard and to the person.",
@@ -62390,7 +62453,7 @@
           "key": "labsAppDates",
           "type": "boolean",
           "title": "Labs: Dates from your apps",
-          "description": "Your other apps can show their dates beside your events: trips, the days bills are paid, chores, birthdays, planned dinners. Pick the apps under “Dates from your apps…” in the More menu; an app you did not pick is never asked. A press opens a date in its own app. Only you see them: nothing is added to this schedule, kept or sent to anyone, and assistants cannot read them through Schedule. Off by default; also in Settings › Labs.",
+          "description": "Your other apps can show their dates beside your events: trips, the days bills are paid, chores, birthdays, planned dinners. Pick the apps under “Dates from your apps…” in the More menu; an app you did not pick is never asked. A press opens a date in its own app. The launcher names them too when you ask it about a day or a week, like “friday” or “next week”. Only you see them: nothing is added to this schedule, kept or sent to anyone, and assistants cannot read them through Schedule. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -62436,6 +62499,13 @@
           "default": false
         },
         {
+          "key": "labsCatchUp",
+          "type": "boolean",
+          "title": "Labs: Catch up on meetings",
+          "description": "Adds “Catch up on meetings…” to More: what came of your meetings in the last two weeks, the latest first, with what was decided and who does what next. It marks what others wrote since you last closed the list, and the meetings you said you could not come to. It shows only what you can read in the events already. When you last looked stays on this device. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "meetingReminders",
           "type": "boolean",
           "title": "Remind me before my events",
@@ -62477,6 +62547,11 @@
       ],
       "minHost": "0.1.0",
       "intents": [
+        {
+          "intent": "show.event",
+          "title": "Open the event",
+          "view": "main"
+        },
         {
           "intent": "create.event",
           "title": "Add to Schedule",
@@ -71326,14 +71401,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.29.0",
-    "sha256": "205f01e1cc5dee71349be784d69eb67b5a928ca8e7c9b8ec80f6ae3e4e7ddc04",
-    "size": 675439,
+    "version": "1.30.0",
+    "sha256": "0df23da437fb46d67d2f88e9a93246dc9e36f6c29bd6225b473f1f90559d855c",
+    "size": 693125,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.29.0",
+      "version": "1.30.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -73464,7 +73539,7 @@
         },
         {
           "id": "storage.person",
-          "reason": "With its Labs switch on, list your workspaces and keep a short list of each personal board's open tasks on this device, so My tasks can show them all"
+          "reason": "List your workspaces, so you can copy a task from your personal board to a team's. With its Labs switch on, also keep a short list of each personal board's open tasks on this device, so My tasks can show them all"
         },
         {
           "id": "shell.views",
