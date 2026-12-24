@@ -1,5 +1,5 @@
 // Small parts the screens share.
-import { Button, Dialog, IconButton, type IconName, MenuItem, MenuSep, Popover } from "@mini/kit";
+import { Button, Dialog, EmptyPanel, IconButton, type IconName, MenuItem, MenuSep, Popover } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 
@@ -46,6 +46,9 @@ export function Top({ title, sub, back, children, focus = true }: { title: strin
     </header>
   );
 }
+
+/** A screen that could not be read. `retry` is left out where what it shows is gone. */
+export const NotRead = ({ error, retry }: { error: string; retry?: () => void }) => <EmptyPanel size="compact" {...(retry ? { kind: "error" as const, action: { label: "Try again", onClick: retry } } : { icon: "info" })} title={error} />;
 
 /** Escape leaves the screen, wherever the focus is. A menu or dialog that is open takes the key first. */
 export function useEscape(leave: () => void): void {
