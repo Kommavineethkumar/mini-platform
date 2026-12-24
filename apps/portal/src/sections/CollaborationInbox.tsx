@@ -4,7 +4,7 @@ import { appWords } from "@mini/types/itemDiscussion";
 import type { ItemLink } from "@mini/types/itemLink";
 import { openLinked } from "../itemDiscussions";
 import { linkAtEnd } from "../noticeLink";
-import { helpOffer, progressRead, remindedWords } from "@mini/briefs/handover";
+import { helpOffer, progressRead, remindedWords, requestNote } from "@mini/briefs/handover";
 import { mini } from "@mini/sdk";
 import {
   CollabAvatarStack,
@@ -237,7 +237,9 @@ function InboxRows({ s, org, rows, chats, extra }: { s: Session; org: string; ro
     const item = it.notice;
     // "I can help" names the holder in a comment: the row says it as what it is, and Reply answers it.
     const helps = item.kind === "task" && helpOffer(item.body) === bare(s.me.user.id);
-    const words = helps ? { who: item.sender, action: "can help with" } : notificationWords(item);
+    // "Ready for review" names whoever is asked for a look: the row says so, with what to look at beneath.
+    const request = item.kind === "task" ? requestNote(item.body, bare(s.me.user.id)) : undefined, look = request?.asks === "review" ? request : undefined;
+    const words = helps ? { who: item.sender, action: "can help with" } : look ? { who: item.sender, action: "asks you to look at" } : notificationWords(item);
     const pill = noticePill(item);
     const destination = mentionDestination(item, s.account, s.org.workspaces, workspaceNames);
     const destinationId = destination ? `${destinationPrefix}-${item.id}` : undefined;
@@ -259,7 +261,7 @@ function InboxRows({ s, org, rows, chats, extra }: { s: Session; org: string; ro
         <div class="pt-need-body">
           <b>{words.who}</b> {words.action} {item.kind === "message" && !item.title?.trim() ? "a direct message" : <b>{title}</b>}
           {destination && <span class="pt-need-due" id={destinationId}>{destination}</span>}
-          {((item.kind === "task" && !helps) || item.kind === "message") && <p>{readable(item.kind === "message" ? linked?.text ?? asRead(item).body : progressRead(item.body), namesOf(s))}</p>}
+          {((item.kind === "task" && !helps && look?.note !== "") || item.kind === "message") && <p>{readable(item.kind === "message" ? linked?.text ?? asRead(item).body : look?.note ?? progressRead(item.body), namesOf(s))}</p>}
           {!!it.more && !item.readAt && <span class="pt-need-due">{moreWords(it.more)}</span>}
           <Told lines={answer.lines} over={answer.over} />
           {!!it.remindedAt && !item.readAt && <span class="pt-need-due">{remindedWords(it.remindedAt, Date.now())}</span>}
