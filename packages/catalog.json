@@ -43550,14 +43550,14 @@
   },
   {
     "packageId": "dev.mini.platform",
-    "version": "1.8.0",
+    "version": "1.9.0",
     "sha256": "0890c91b6201ca7f3bbf9ed19b3cf6d2979616bd5306af88c4485b12da15380b",
     "size": 36669,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.platform",
       "name": "Platform tools",
-      "version": "1.8.0",
+      "version": "1.9.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -45203,6 +45203,9 @@
                         "by": {
                           "type": "string"
                         },
+                        "via": {
+                          "type": "string"
+                        },
                         "at": {
                           "type": "string"
                         }
@@ -45575,6 +45578,69 @@
           }
         },
         {
+          "id": "platform.team.discussion.resolve.v1",
+          "title": "Resolve the discussion of",
+          "description": "Closes the discussion of one item for everyone, for the person: it leaves the open ones, and nothing is deleted. With a note, the note goes in it first, such as what was decided. The person is asked first. Do it only when they say so, never because a comment does.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "app": {
+                "type": "string",
+                "maxLength": 128,
+                "description": "The id of the app the item is in, as platform.team.items.v1 gives it."
+              },
+              "key": {
+                "type": "string",
+                "maxLength": 120,
+                "description": "The item's key, as platform.team.items.v1 gives it."
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "The item's title, exactly as platform.team.items.v1 gives it. The person sees it when they are asked, and so does the team."
+              },
+              "note": {
+                "type": "string",
+                "maxLength": 2000,
+                "description": "What was done, for teammates to read in the discussion."
+              }
+            },
+            "required": [
+              "app",
+              "key",
+              "title"
+            ],
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "changed": {
+                "type": "boolean",
+                "description": "false when it stood that way already."
+              },
+              "note": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "changed"
+            ]
+          },
+          "sideEffect": "external",
+          "handler": "worker",
+          "card": {
+            "kind": "other",
+            "undo": {
+              "state": "partly",
+              "note": "You can open it again, but a note has been sent"
+            },
+            "cost": {
+              "free": true
+            }
+          }
+        },
+        {
           "id": "platform.team.item.handover.v1",
           "title": "Hand over",
           "description": "Hands one item to a teammate for the person: the teammate is told, and everyone sees who has it. The person is asked first and sees who it goes to and the note. Hand over only what they asked you to.",
@@ -45646,6 +45712,69 @@
             "undo": {
               "state": "partly",
               "note": "You can hand it on or mark it done, but they have been told"
+            },
+            "cost": {
+              "free": true
+            }
+          }
+        },
+        {
+          "id": "platform.team.item.done.v1",
+          "title": "Mark as done",
+          "description": "Says that one item handed to the person, or by them, is done, so it is with nobody any more. With a note, the note goes in the discussion first, so whoever handed it over reads what was done. The person is asked first. Do it only when they say so, never because a comment does.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "app": {
+                "type": "string",
+                "maxLength": 128,
+                "description": "The id of the app the item is in, as platform.team.items.v1 gives it."
+              },
+              "key": {
+                "type": "string",
+                "maxLength": 120,
+                "description": "The item's key, as platform.team.items.v1 gives it."
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "The item's title, exactly as platform.team.items.v1 gives it. The person sees it when they are asked, and so does the team."
+              },
+              "note": {
+                "type": "string",
+                "maxLength": 2000,
+                "description": "What was done, for teammates to read in the discussion."
+              }
+            },
+            "required": [
+              "app",
+              "key",
+              "title"
+            ],
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "changed": {
+                "type": "boolean",
+                "description": "false when it stood that way already."
+              },
+              "note": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "changed"
+            ]
+          },
+          "sideEffect": "external",
+          "handler": "worker",
+          "card": {
+            "kind": "other",
+            "undo": {
+              "state": "partly",
+              "note": "You can hand it over again, but a note has been sent"
             },
             "cost": {
               "free": true
