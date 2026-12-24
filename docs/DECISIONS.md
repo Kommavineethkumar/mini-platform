@@ -14,11 +14,16 @@ Decisions the owner made that shape the plan. Newest first. Each points to where
 | --- | --- | --- | --- |
 | D166 | What a person is asked, and how often | (Builder's call; the owner asked for fewer and clearer questions, with risky steps still asked.) (1) A question names the thing: which note, which bill, which button, the whole command. (2) It shows what would be written in plain lines, never the input's own keys. (3) Small changes to the person's own lists can be allowed for the task. (4) A task yes for a command covers that command only. (5) A harmless command that is held in to the workspace can be allowed again for the task, on a computer where the sandbox was seen to hold. | Deleting, sending, paying, sharing and access are asked as often as before. Names and page words change the card's words only, never its buttons. The count is kept in `apps/agent/test/harness-eval/tasks/questions.test.ts`. |
 
-## 2026-12-24: A plan before a big job
+## 2026-12-24: "Done" only when the app shows it
 
 | # | Topic | Decision | Consequence |
 | --- | --- | --- | --- |
 | D172 | "Done" only when the app shows it | (1) Mini compares an app's answer to a change with what was sent, and reads a written file back itself; no model call is spent on it. (2) Only plain contradictions count (a no, another date, number or name, something left out), because a false alarm under a right answer costs more trust than a missed one. (3) The verdict stands on the step, and the plan's check, the ready-made "Check the work", goals, helpers and the notice at the end all read it there. (4) An answer that passes over it, or that reports a change no call made, is written once more, once. Builder's call. | `docs/design/agent-changes-held.md` |
+
+## 2026-12-24: A plan before a big job
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
 | D165 | A plan before a big job | (1) In Work, the Agent shows a short plan before a big job and changes nothing until the person starts it. Small requests go straight ahead. (2) The loop decides at the first change, from the run's own checklist (4 or more open items) or from how many different things it changes (8 or more); the model may also offer one earlier. (3) It is held by the run's guard and the host, not only by the prompt. (4) Starting a plan loosens no rule or approval. (5) On by default in Work, off in Vibe, and each chat keeps its own choice. (6) Afterwards each step is reported as done, partly or not done; "done" is questioned when its change was refused or failed. Builder's call; the numbers are judgement. | `docs/design/agent-plan-first.md` |
 
 ## 2026-12-24: Undoing what the agent changed (see "Flow AGT-22" in `docs/design/mini-vision/SHELL-IDEAS-BUILT.md`)

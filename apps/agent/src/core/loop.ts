@@ -4094,6 +4094,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           if (check) {
             step.check = check;
             step.summary = checkedWords(check).replace(/^./, (c) => c.toUpperCase());
+            // It did not take, so the same call again is a try to put it right, not a repeat.
+            if (check.state === "nothing" || check.state === "differs") lastChange = undefined;
           } else if (shown) step.shown = true;
         }
         settleChecks(run.steps, step, scoped, answer, action.sideEffect === "none");

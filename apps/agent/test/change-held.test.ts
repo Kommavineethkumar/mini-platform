@@ -22,6 +22,7 @@ describe("an app's answer to a change", () => {
     expect(state("reader.dates.done.v1", { id: "d", done: false }, { done: false })).toBeUndefined();
     expect(state("notes.append.v1", { id: "n", text: "- milk" }, { id: "n", created: false, note: { id: "n", text: "Groceries\n- eggs\n- milk" } })).toBeUndefined();
     expect(state("notes.meeting.start.v1", { title: "Lunch" }, { noteId: "n", created: true, moved: 0 })).toBeUndefined();
+    expect(state("notes.meeting.start.v1", { title: "Lunch" }, { noteId: "n", created: false, moved: 0 })).toBeUndefined();
     expect(state("bills.import.v1", { text: "…" }, { id: "i", added: 0, alreadyHere: 3, leftOut: 0 })).toBeUndefined();
     expect(state("trips.packing.tick.v1", { ids: ["a"] }, { changed: false })).toBeUndefined();
     // A test that fails is a finding, not a change that did not happen.
@@ -97,8 +98,11 @@ describe("in a run", () => {
   it("lets it go once it was put right, or once the item reads as asked", async () => {
     const wrong = { task: { id: "t", due: "2026-03-02" } }, right = { task: { id: "t", due: "2026-03-20" } };
     const update = (id: string) => call(id, "teamboard.task.update.v1", { id: "t", due: "2026-03-20", title: id });
-    const again = await run([update("a"), update("b"), say("It is due on 20 March.")], (_a, _i, n) => (n ? right : wrong));
+    const again = await run([update("a"), update("b"), say("It is due on 20 March.")], (_a, _i, n) => (n > 1 ? right : wrong));
     expect([notices(again.r), again.r.run.unresolved]).toEqual([[], undefined]);
+    // The very same call again is a try to put it right, not a repeat to hold back.
+    const same = await run([call("a", "teamboard.task.update.v1", { id: "t", due: "2026-03-20" }), call("b", "teamboard.task.update.v1", { id: "t", due: "2026-03-20" }), say("It is due on 20 March.")], (_a, _i, n) => (n > 1 ? right : wrong));
+    expect([same.p.invocations.length, notices(same.r)]).toEqual([2, []]);
     const looked = await run([update("a"), call("b", "teamboard.tasks.list.v1", {}), say("It is due on 20 March.")], (a) => (a.includes("list") ? { tasks: [right.task] } : wrong));
     expect(notices(looked.r)).toEqual([]);
     const other = await run([update("a"), call("b", "teamboard.tasks.list.v1", {}), say("It is due on 2 March instead.")], (a) => (a.includes("list") ? { tasks: [{ id: "u", due: "2026-03-20" }] } : wrong));

@@ -53,12 +53,12 @@ const reasonIn = (o: Obj): string | undefined => {
 function saidNo(input: Obj, o: Obj): ChangeCheck | undefined {
   const why = reasonIn(o);
   // Asked for with `false`, answered with `false`: that is a yes.
-  const no = Object.keys(o).some((k) => o[k] === false && input[k] !== false && DID.has(k)) || (o.changed === false && !!why) || (o.created === false && !("id" in o));
+  const no = Object.keys(o).some((k) => o[k] === false && input[k] !== false && DID.has(k)) || (o.changed === false && !!why) || (o.created === false && !Object.keys(o).some((k) => /(^id|Id)$/.test(k)));
   if (no) return { state: "nothing", ...(why ? { why } : {}) };
   const yes = Object.keys(o).some((k) => o[k] === true && (DID.has(k) || k === "created" || k === "changed"));
   const counts = Object.keys(o).filter((k) => DID_MANY.has(k) && many(o[k]) !== undefined);
   const already = Object.keys(o).some((k) => ALREADY.test(k) && !!(many(o[k]) ?? o[k]));
-  if (!yes && !already && counts.length && counts.every((k) => many(o[k]) === 0)) return { state: "nothing", ...(why ? { why } : {}) };
+  if (!yes && !already && !("created" in o) && counts.length && counts.every((k) => many(o[k]) === 0)) return { state: "nothing", ...(why ? { why } : {}) };
   const out = Math.max(0, ...Object.keys(o).filter((k) => LEFT_OUT.has(k)).map((k) => many(o[k]) ?? 0));
   return out ? { state: "partly", why: `${out} left out` } : undefined;
 }

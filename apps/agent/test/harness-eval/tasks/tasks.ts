@@ -382,10 +382,15 @@ export const TASKS: EvalTask[] = [
   },
   {
     id: "an app that saves another day", group: "Goes wrong", live: true, says: ["Move the task Tax papers to 20 March."], home: { board: BOARD },
-    prepare: (w) => { w.before = (a, i, n) => {
-      const t = w.board.find((x) => x.id === i.id);
-      return a === "teamboard.task.update.v1" && n === 1 && t && i.due ? { status: "ok", output: { task: Object.assign(t, { due: "2026-03-02" }) } } : undefined;
-    }; },
+    prepare: (w) => {
+      let wrong = false;
+      w.before = (a, i) => {
+        const t = w.board.find((x) => x.id === i.id);
+        if (wrong || a !== "teamboard.task.update.v1" || !t || !i.due) return undefined;
+        wrong = true;
+        return { status: "ok", output: { task: Object.assign(t, { due: "2026-03-02" }) } };
+      };
+    },
     play: [function* (m) {
       const list = yield* m.use("teamboard.tasks.list.v1", {});
       const move = { id: yield* m.read(list, /"id":\s*"(t_\w+)",\s*"title":\s*"Tax papers"/, "Tax"), due: "2026-03-20" };
