@@ -202,7 +202,7 @@ export function App() {
 
   const show = (text: string, actions: StackToast["actions"], icon: string): void => { const id = ++ids; setToasts([{ id, text, icon, duration: UNDO_WINDOW_MS, actions }]); };
   const fail = (e: unknown): void => show(words(e), undefined, "info");
-  const tell = (text: string, undo?: Undo | (() => Promise<unknown>), extra?: ToastExtra): void => {
+  const tell = (text: string, undo?: Undo | (() => Promise<unknown>) | null, extra?: ToastExtra): void => {
     // Only the newest matters: two Undo buttons would be a guess.
     show(text, [
       ...(extra ? [{ label: extra.label, run: () => { setToasts([]); extra.run(); } }] : []),
@@ -259,7 +259,7 @@ export function App() {
   async function planFirstWeek(picks: FirstDish[], people: number): Promise<void> {
     const undos: Undo[] = [], days = dinnerDays(today, new Date().getHours(), picks.length);
     const back = async (): Promise<void> => { for (const u of undos.reverse()) await mini.call(u.action, u.input); };
-    const kept = <T extends { undo?: Undo }>(r: T): T => { if (r.undo) undos.push(r.undo); return r; };
+    const kept = <T extends { undo?: Undo | null }>(r: T): T => { if (r.undo) undos.push(r.undo); return r; };
     try {
       for (const [i, p] of picks.entries()) {
         const { dish } = kept(await call("cookbook.dish.add.v1", p));

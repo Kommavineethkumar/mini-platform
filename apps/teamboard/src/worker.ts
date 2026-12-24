@@ -55,7 +55,7 @@ export type Actions = {
   };
   "teamboard.task.create.v1": {
     input: { title: string; notes?: string; column?: string; assignee?: string; due?: string; labels?: string[]; fields?: Record<string, unknown>; milestone?: string; risk?: Risk; project?: string; work?: { from: string; title: string; back: Record<string, unknown> } };
-    output: { task: SlimTask; /** Only with `work`: whether the task keeps its link to the item. */ linked?: boolean; /** On a personal board: how to take the task away again (CONTRACT "Undo from the bar"). */ undo?: { action: string; input: { id: string; expectedUpdatedAt: number }; title: string } };
+    output: { task: SlimTask; /** The same task was made a while ago by the same assistant, and is as it was: nothing was added. */ already?: true; /** Only with `work`: whether the task keeps its link to the item. */ linked?: boolean; /** On a personal board: how to take the task away again (CONTRACT "Undo from the bar"). */ undo?: { action: string; input: { id: string; expectedUpdatedAt: number }; title: string } | null };
   };
   "teamboard.projects.list.v1": { input: Record<string, never>; output: { projects: { id: string; name: string }[] } };
   "teamboard.project.people.v1": { input: { project?: string }; output: { people: { id: string; name: string; email?: string }[] } };
@@ -320,6 +320,8 @@ function mayLower(before: Task | undefined): void {
   if (before.risk === "high") throw Object.assign(new Error("This task is marked high risk, so an approver looks at it first. Only a person can lower that, on the task in Board."), { code: "forbidden" });
 }
 
+/** How long after an assistant made a task the same one asked for again is that task. */
+const SAME_TASK_MS = 12 * 60 * 60_000;
 const BASE = ["title", "notes", "column", "due"] as const;
 /** `updatedAt` and `was`: an undo's own, the task's as the change left it and before it (core.ts, `standsAt`). */
 type Base = Partial<Pick<Task, (typeof BASE)[number] | "updatedAt">> & { was?: number };
@@ -623,9 +625,16 @@ export default defineWorker<Actions>({
     const assignee = data ? resolveAssignee(input.assignee, data.people, await me(input.assignee)) : undefined;
     const fields = data ? fieldsInput(data.board.fields ?? [], input.fields, data.people, input.fields !== undefined ? await me("me") : "") : undefined;
     const milestoneId = await resolveMilestone(input.milestone, () => api.milestones());
+    const via = viaOf(ctx.actor), notes = typeof input.notes === "string" ? input.notes : undefined;
+    if ((ctx.actor.kind === "agent" || ctx.actor.kind === "external") && !work) {
+      const now = data ?? await api.board(), due = dueOf(input.due) ?? null, labels = JSON.stringify(labelsOf(input.labels) ?? []);
+      const theirs = (t: Task) => (!assignee ? !t.assignee && !t.assigneeLabel : typeof assignee === "string" ? t.assignee === assignee : t.assigneeLabel === assignee.name);
+      const had = now.tasks.find((t) => t.title === title && t.via === via && t.updatedAt === t.createdAt && Date.now() - t.createdAt < SAME_TASK_MS && (t.notes ?? "") === (notes ?? "") && t.column === (column ?? now.board.columns[0]?.id) && (t.due ?? null) === due && JSON.stringify(t.labels) === labels && theirs(t));
+      if (had) return { task: slimTask(had, now.board.columns, 600, now.board.fields ?? [], now.people), already: true, undo: null };
+    }
     const task = await api.createTask({
       title,
-      notes: typeof input.notes === "string" ? input.notes : undefined,
+      notes,
       column,
       assignee: assignee ?? undefined,
       due: dueOf(input.due) ?? undefined,
@@ -633,7 +642,7 @@ export default defineWorker<Actions>({
       fields,
       ...(milestoneId ? { milestoneId } : {}),
       ...(risk ? { risk } : {}),
-      via: viaOf(ctx.actor),
+      via,
       ...(viaAppOf(ctx.actor) ? { viaApp: viaAppOf(ctx.actor) } : {}),
     });
     ctx.log("created task", task.id);

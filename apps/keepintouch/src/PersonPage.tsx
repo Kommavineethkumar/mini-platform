@@ -12,7 +12,7 @@ import { Dots, Facts, moveRows } from "./PeopleList";
 import { menuAt, type MenuAt } from "./PersonMenu";
 import { useRowStops } from "@mini/kit/src/rowStops";
 import { explain, keep } from "./usePeople";
-import type { Changed, PersonOut } from "./worker";
+import type { Changed, PersonOut, Undo } from "./worker";
 
 const TALKS_SHOWN = 8;
 
@@ -65,7 +65,7 @@ interface PersonPageProps {
   row: PersonRow; version: number; today: string;
   onTalked: (row: PersonRow) => void; onAnotherDay: (row: PersonRow) => void; onMenu: (at: MenuAt) => void;
   /** Runs a change and says it, with the way back. A problem is thrown, for the field that asked. */
-  onChange: (said: string, work: () => Promise<Changed>) => Promise<void>;
+  onChange: (said: string, work: () => Promise<Pick<Changed, "person"> & { undo?: Undo | null }>) => Promise<void>;
   onEntry: (row: PersonRow, entry: { talk: Talk } | { note: Note } | { gift: Gift } | { promise: Promised | null }) => void;
   onSay: (text: string, ok: boolean) => void;
 }

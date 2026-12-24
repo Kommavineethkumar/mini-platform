@@ -55,7 +55,7 @@ describe("a whole trip in one call", () => {
     // What they named is not on the ready list a second time.
     expect(new Set(names.map((n) => n.toLowerCase())).size).toBe(names.length);
     expect(t.packing.total).toBeGreaterThan(5);
-    await host.run(worker, r.undo.action, r.undo.input);
+    await host.run(worker, r.undo!.action, r.undo!.input);
     expect((await run("trips.list.v1", {})).trips).toEqual([]);
   });
   it("moves with its first day: the plan, what is still to book and what to do before it, but nothing that is booked or done", async () => {
