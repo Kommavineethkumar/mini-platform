@@ -527,7 +527,8 @@ export function avatarInk(fill: string): string {
   return onLight >= onDark ? AVATAR_LIGHT_INK : AVATAR_DARK_INK;
 }
 export function Avatar({ name, size = 24, color }: { name: string; size?: number; color?: string }) {
-  const initials = name.split(/\s+|@/).filter(Boolean).slice(0, 2).map((p) => p.charAt(0).toUpperCase()).join("") || "?";
+  // Whole characters, and letters or digits only: half of an emoji ("Zoë 🎨") drew as an empty box beside the letter.
+  const initials = name.split(/\s+|@/).map((p) => [...p].find((ch) => /[\p{L}\p{N}]/u.test(ch))).filter(Boolean).slice(0, 2).join("").toUpperCase() || "?";
   const c = color ?? AVATAR_COLORS[[...name].reduce((a, ch) => a + ch.charCodeAt(0), 0) % AVATAR_COLORS.length]!;
   return <span aria-hidden="true" style={{ width: size, height: size, flex: "none", borderRadius: "var(--r-round)", background: c, color: avatarInk(c), fontSize: Math.round(size * 0.42), fontWeight: "var(--fw-semibold)", display: "inline-flex", alignItems: "center", justifyContent: "center" }}>{initials}</span>;
 }

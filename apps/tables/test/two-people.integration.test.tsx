@@ -78,6 +78,17 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one table, two people in it and one who
     await ben.press("More"); await inMenu("Undo");
     await vic.showing(["Train||120", "Tent|Asha|95", "Food and drinks||"]);
 
+    // Asha removes a row. Ben, who had no part in it, finds it in the list and brings it back for all three.
+    asha.root.querySelectorAll(".tb-row")[1]?.querySelector(".tb-cell")?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    await inMenu("Remove row");
+    for (const p of [ben, vic]) await p.showing(["Train||120", "Food and drinks||"]);
+    await ben.press("More"); await inMenu("Recently deleted");
+    await until("who removed it", () => document.querySelector("[role=dialog]")?.textContent?.includes("Deleted by Asha"));
+    await inDialog("Bring back");
+    for (const p of [asha, ben, vic]) await p.showing(["Train||120", "Tent|Asha|95", "Food and drinks||"]);
+    await until("nothing left to bring back", () => document.querySelector("[role=dialog]")?.textContent?.includes("Nothing was deleted"));
+    await inDialog("Close");
+
     // Ben did not share it, so he cannot take it off. Asha does.
     await ben.press("More");
     await until("Ben's menu", () => document.querySelector("[role=menuitem]"));
