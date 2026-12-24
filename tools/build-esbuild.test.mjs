@@ -31,7 +31,7 @@ function workspace(t, apps) {
 const pick = (files, re) => Object.keys(files).filter((f) => re.test(f));
 
 const ONE = { runtime: "small", css: ".one{color:blue}", main: `import "@mini/kit";\nimport { mini } from "@mini/sdk";\nimport { Button } from "@mini/kit";\nimport "./styles.css";\nconsole.log(Button(), mini.late(), "one-code");` };
-const TWO = { runtime: "small", main: `import "@mini/kit";\nimport { Field as F, type FieldProps } from "@mini/kit";\nimport { useState } from "preact/hooks";\nimport type { Nothing } from "@mini/kit";\nconsole.log(F(), useState(), "two-code" as string as FieldProps | Nothing);` };
+const TWO = { runtime: "small", main: `import "@mini/kit";\nimport { Field as F, Unsaid, type FieldProps } from "@mini/kit";\n/* a comment may say\nimport, and later from "@mini/kit" */\nimport { useState } from "preact/hooks";\nimport type { Nothing } from "@mini/kit";\nconsole.log(F(), useState(), "two-code" as string as FieldProps | Nothing | Unsaid);` };
 
 test("apps of one group carry the same runtime files, and their own code beside them", async (t) => {
   const w = workspace(t, { one: ONE, two: TWO, alone: { main: ONE.main.replace(`import "./styles.css";\n`, "") } });
@@ -46,6 +46,8 @@ test("apps of one group carry the same runtime files, and their own code beside 
   for (const code of ["kit-button-code", "kit-field-code", "sdk-code", "hooks-code"]) assert.ok(runtime.includes(code), code);
   assert.ok(!runtime.includes("kit-unused-code"), "what no app of the group uses is left out");
   assert.ok(own.includes("one-code") && !own.includes("kit-button-code") && !own.includes("sdk-code"));
+
+  assert.ok(runtime.includes("preact-code"), "all of Preact is there, for the libraries an app uses");
 
   // An app that names no group is one bundle, as before.
   assert.equal(pick(alone, /^small-/).length, 0);
@@ -67,14 +69,23 @@ test("the names a group needs: aliases and several lines count, types and tests 
   w.put("apps/one/src/more.tsx", `import {\n  Button,\n  Field as Box,\n} from "@mini/kit";\n`);
   w.put("apps/one/src/more.test.tsx", `import { Unused } from "@mini/kit";\n`);
   const names = runtimeNames([w.dir("one"), w.dir("two")]);
-  assert.deepEqual(names["@mini/kit"], ["Button", "Field"]);
+  assert.deepEqual(names["@mini/kit"], ["Button", "Field", "Unsaid"]);
   assert.deepEqual(names["@mini/sdk"], ["mini"]);
   assert.deepEqual(names["preact/hooks"], ["useState"]);
 });
 
 test("an import the runtime cannot name stops the build with the file and what to do", (t) => {
   const w = workspace(t, { one: { runtime: "small", main: `import * as kit from "@mini/kit";\nconsole.log(kit);` } });
-  assert.throws(() => runtimeNames([w.dir("one")]), /main\.ts: import names from @mini\/kit in braces/);
+  assert.throws(() => runtimeNames([w.dir("one")]), /main\.ts: import and export names from @mini\/kit in braces/);
+});
+
+test("what a file of an app passes on from the kit is in the runtime too", async (t) => {
+  const w = workspace(t, { one: { runtime: "small", main: `import { Field } from "./parts";\nconsole.log(Field());` } });
+  w.put("apps/one/src/parts.ts", `export { Field } from "@mini/kit";`);
+  await buildAppWithEsbuild(w.dir("one"));
+  const files = w.assets("one");
+  assert.ok(files[pick(files, /^small-.*\.js$/)[0]].includes("kit-field-code"));
+  assert.match(files[pick(files, /^index-.*\.js$/)[0]], /import\s*\{\s*m0_Field\b/);
 });
 
 test("a part loaded later adds no second copy of the page's styles, and its own are in the page's", async (t) => {
