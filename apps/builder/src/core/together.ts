@@ -38,6 +38,8 @@ export interface TogetherRun {
   claims?: readonly Tracked[];
   /** The app's parts in page order, from the latest version of its page Builder has. */
   screen?: WorkScreen;
+  /** The turn stands still until the person at this Builder presses Allow or Not now. The session is told so; it can't answer. */
+  waiting?: boolean;
   end?: TogetherEnd;
 }
 
@@ -114,7 +116,7 @@ export function togetherState(r: TogetherRun | null | undefined, here: boolean, 
     out.step = phase === "done" ? view.rows.length - 1 : view.rows.findIndex((x) => x.state === "now");
   }
   if (phase === "writing" || phase === "checking") {
-    const doing = phase === "checking"
+    const doing = r.waiting ? "Waiting for a yes in Builder" : phase === "checking"
       ? BUSY_WORDS[r.step === "fixing" ? "fixing" : "checking"]
       : claimsLine(r.claims) ?? (plan && r.read?.marked ? plan.steps[r.read.at] : undefined)
         ?? (r.step === "writing" ? (r.fresh ? "Writing the app" : BUSY_WORDS.writing) : BUSY_WORDS.reading);
@@ -183,18 +185,99 @@ export function publishGate(
   };
 }
 
-/** Where Builder keeps, on this device, which app the together link last built, so the next turn changes that app. */
+/** Where Builder keeps, on this device, which app each session builds and how its last turn stands. */
 export const TOGETHER_KEY = "mini.builder.together.v1";
 const PROJECT = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/;
+const TURN = /^[A-Za-z0-9]{8,24}$/;
+const ENDS: readonly unknown[] = ["done", "stopped", "failed"];
+/** At most this many sessions are kept; the ones built longest ago go first. */
+export const SESSIONS_KEPT = 12;
 
-/** The kept record, or null when there is none or it cannot be trusted. */
-export function readTogetherProject(stored: unknown): string | null {
-  if (!stored || typeof stored !== "object" || Array.isArray(stored)) return null;
-  const o = stored as Record<string, unknown>;
-  return o.v === 1 && typeof o.project === "string" && PROJECT.test(o.project) ? o.project : null;
+/** One session's app here. A session is known by its title: the link says nothing else about it. */
+export interface KeptSession {
+  session: string;
+  /** The session's latest turn here, and how it ended; no `end` while it runs, or when Builder went away in the middle. */
+  turn: string; end?: TogetherEnd;
+  /** The latest turn that was built, which is the one a credit names. */
+  built?: string;
+  /** The app; absent until its first turn has made one. */
+  project?: string;
+  at: number;
+}
+/** `project` is the app built last, all that Builder kept before it knew sessions apart: an older Builder still reads it. */
+export interface KeptTogether { v: 1; project?: string; sessions: KeptSession[] }
+
+const recordOf = (stored: unknown): Record<string, unknown> | null => {
+  const o = stored && typeof stored === "object" && !Array.isArray(stored) ? (stored as Record<string, unknown>) : null;
+  return o?.v === 1 ? o : null;
+};
+const projectOf = (v: unknown): string | undefined => (typeof v === "string" && PROJECT.test(v) ? v : undefined);
+const titleOf = (s: string): string => s.replace(/\s+/g, " ").trim();
+
+/** What is kept, read again with care: anything that can't be trusted is left out. Never throws. */
+export function readTogether(stored: unknown): KeptTogether {
+  const o = recordOf(stored);
+  const project = projectOf(o?.project);
+  const sessions: KeptSession[] = [];
+  for (const v of Array.isArray(o?.sessions) ? o.sessions : []) {
+    if (!v || typeof v !== "object") continue;
+    const s = v as Record<string, unknown>;
+    if (typeof s.session !== "string" || typeof s.turn !== "string" || !TURN.test(s.turn) || typeof s.at !== "number" || !Number.isSafeInteger(s.at)) continue;
+    const own = projectOf(s.project);
+    sessions.push({
+      session: s.session.slice(0, 200), turn: s.turn, at: s.at, ...(ENDS.includes(s.end) ? { end: s.end as TogetherEnd } : {}),
+      ...(typeof s.built === "string" && TURN.test(s.built) ? { built: s.built } : {}), ...(own ? { project: own } : {}),
+    });
+  }
+  return { v: 1, ...(project ? { project } : {}), sessions: sessions.sort((x, y) => y.at - x.at).slice(0, SESSIONS_KEPT) };
 }
 
-export const togetherRecord = (project: string): { v: 1; project: string } => ({ v: 1, project });
+/**
+ * The app a session's next change goes to, or null when it has none here, and the ask makes a new one. Never another session's
+ * app. A record from before sessions were kept apart has one app, which is taken for the session's.
+ */
+export function projectForSession(k: KeptTogether, session: string): string | null {
+  if (!k.sessions.length) return k.project ?? null;
+  return k.sessions.find((s) => s.session === titleOf(session))?.project ?? null;
+}
+
+/** The app a turn built, for the credit that names it; null for a turn this Builder does not know. */
+export function projectForTurn(k: KeptTogether, turn: string): string | null {
+  if (!k.sessions.length) return k.project ?? null;
+  return k.sessions.find((s) => s.turn === turn || s.built === turn)?.project ?? null;
+}
+
+/** A session's turn began: it is the session's latest, with the app it changes, if there is one already. */
+export function withTurn(k: KeptTogether, t: { session: string; turn: string; project?: string | null; at: number }): KeptTogether {
+  const session = titleOf(t.session);
+  const was = k.sessions.find((s) => s.session === session);
+  const next: KeptSession = { session, turn: t.turn, at: t.at, ...(was?.built && t.project ? { built: was.built } : {}), ...(t.project ? { project: t.project } : {}) };
+  return { v: 1, ...(k.project ? { project: k.project } : {}), sessions: [next, ...k.sessions.filter((s) => s.session !== session)].slice(0, SESSIONS_KEPT) };
+}
+/** The turn's app is known (a new one was just made). */
+export const withProject = (k: KeptTogether, turn: string, project: string): KeptTogether =>
+  ({ v: 1, project, sessions: k.sessions.map((s) => (s.turn === turn ? { ...s, project } : s)) });
+/** The turn ended. */
+export const withEnd = (k: KeptTogether, turn: string, end: TogetherEnd): KeptTogether =>
+  ({ ...k, sessions: k.sessions.map((s) => (s.turn === turn ? { ...s, end, ...(end === "done" ? { built: turn } : {}) } : s)) });
+
+/** A running turn says it is still going this often, and one that has not for `STILL_MS` is not being built by anyone. */
+export const BEAT_MS = 5_000;
+export const STILL_MS = 15_000;
+export const withBeat = (k: KeptTogether, turn: string, at: number): KeptTogether =>
+  ({ ...k, sessions: k.sessions.map((s) => (s.turn === turn && !s.end ? { ...s, at } : s)) });
+
+/**
+ * The turn that was going when Builder went away (its window closed or loaded again). It has no end, and its session still shows
+ * it as building, so Builder says once that it stopped. `turn` when nobody builds it any more; `waitMs` when it was still going a
+ * moment ago, perhaps in another Builder window, and is to be looked at again; neither when no turn was left open.
+ */
+export function cutShort(k: KeptTogether, now: number): { turn?: string; waitMs?: number } {
+  const last = k.sessions[0];
+  if (!last || last.end) return {};
+  const quiet = now - last.at;
+  return quiet >= STILL_MS || quiet < 0 ? { turn: last.turn } : { waitMs: STILL_MS - quiet };
+}
 
 // ---------------------------------------------------------------- made together
 

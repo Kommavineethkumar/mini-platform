@@ -552,6 +552,10 @@ export interface Conversation {
   goalRevision?: string;
   /** The mode the composer is in for this chat (absent: act). */
   interactionMode?: InteractionMode;
+  /** The setup chosen for this chat, as it was when it was last used here (core/setups.ts). Never on a bot's chat. */
+  setup?: import("./setups").Setup;
+  /** How much this chat asks before it changes anything, when that is not the person's default (core/chat-mode.ts). */
+  permission?: Mode;
   /** The plan this chat is working from. */
   activePlan?: PlanArtifact;
   /** The same-project task graph this chat proposed (`task-graph:<id>`, core/task-graph.ts), shown in the Plan tab. */
@@ -631,6 +635,7 @@ export interface ConversationSummary {
   /** A run finished (or needs you) since the chat was last open. */
   unread?: boolean;
   interactionMode?: InteractionMode;
+  permission?: Mode;
   forkOf?: { conversationId: string; title: string };
   branchCount?: number;
   worktree?: WorktreeInfo;
@@ -688,6 +693,8 @@ export interface PlanStep {
   files?: string[];
   /** How to tell the step worked. */
   verification?: string;
+  /** A skill's step where the run checks with the person before going on (core/skillSteps.ts). */
+  stop?: true;
 }
 
 export interface PlanArtifact {
@@ -699,6 +706,8 @@ export interface PlanArtifact {
   status: "draft" | "approved" | "executing" | "completed" | "revised";
   createdAt: number;
   approvedAt?: number;
+  /** The skill whose steps these are, by name (core/skillSteps.ts): its words are the skill's, so they never go in the system prompt. */
+  skill?: string;
 }
 /** Which published playbook revision a run follows: id, revision number and the content hash pinned at start. */
 export interface PlaybookRef {
@@ -1210,6 +1219,8 @@ export type AskResult =
 
 export interface AgentPlatform {
   complete(req: CompleteRequest, signal?: AbortSignal): AsyncIterable<ModelChunk>;
+  /** The models the host has, with each one's provider kind. A dry run asks, so that it never starts an outside agent (core/rehearsal.ts). */
+  listModels?(): Promise<ModelInfo[]>;
   /**
    * Skills the person, an installed app or the team provides (names and descriptions only). Absent on older hosts.
    * `context` lists them for a run's own workspace and project instead of the active one.
@@ -1375,6 +1386,12 @@ export interface RunOptions {
   firstSite?: string;
   /** Act, plan or review (absent: act). */
   interactionMode?: InteractionMode;
+  /** The setup a new chat starts with (core/setups.ts). A chat that exists has its own (`Conversation.setup`). */
+  setup?: import("./setups").Setup;
+  /** `mode` is what the person picked for this chat, so it stands as it is; absent, the chat's setup can make it stricter. */
+  modePicked?: true;
+  /** What the person set this chat's `permission` to, kept on the chat; null: their default again. Absent: left as it is. */
+  keepPermission?: Mode | null;
   /** The chat is a worktree thread: work in this folder and branch (the system prompt says so). */
   worktree?: Pick<WorktreeInfo, "path" | "branch" | "base">;
   /** The model to switch to when the run's own keeps failing. */
@@ -1809,6 +1826,8 @@ export interface BotPackV2 {
 
 // Background process state is stored with its owning run.
 export interface Run { bgTasks?: import("./bg-tasks").BgTask[] }
+/** The skill whose stop makes every send, publish and delete in this run ask (core/skillSteps.ts); kept so a resumed run asks too. */
+export interface Run { heldBySkill?: string }
 export interface AgentPlatform {
   bgStart?(input: import("./bg-tasks").BgStart, scope?: RunContext): Promise<{ taskId: string }>;
   bgStatus?(taskId: string): Promise<import("./bg-tasks").BgStatus>;

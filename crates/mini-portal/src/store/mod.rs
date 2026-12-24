@@ -711,6 +711,10 @@ pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_
     fn snapshot_by_token_hash(&mut self, token_hash: &str) -> MiniResult<Option<SnapshotRow>>;
     /// Every snapshot of the org (any state), newest first.
     fn snapshots_for_org(&mut self, org_id: &str) -> MiniResult<Vec<SnapshotRow>>;
+    /// Replaces an organisation page's title and content when it is live and still at revision `from`; returns false otherwise.
+    /// No other kind of snapshot ever changes.
+    #[allow(clippy::too_many_arguments)]
+    fn update_page(&mut self, id: &str, from: i64, title: &str, content: &str, expires_at: i64, at: i64, by: &str) -> MiniResult<bool>;
     /// Marks a snapshot revoked; returns false when it already was.
     fn revoke_snapshot(&mut self, id: &str, at: i64, by: &str) -> MiniResult<bool>;
     /// Pins a snapshot to its project's home (`Some((at, by))`) or unpins it (`None`); returns false when there is no such row.
