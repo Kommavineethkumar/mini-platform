@@ -1,7 +1,7 @@
 // Arc-style ("Browser") layout: favourites grid, a row per open app with its items under it (OpenApps.tsx), then what the apps
 // that are not open have published: tabs (folders, lineage, "Earlier today"), Tasks, Sessions, Chats and runs and each app's
 // items. Sections show only when they have entries.
-import { useRef } from "preact/hooks";
+import { useLayoutEffect, useRef } from "preact/hooks";
 import { Icon, useBump } from "@mini/kit";
 import { buildArc, flatten, keyOf, rowsByApp, type ArcModel, type Folder, type Node, type SbEntry, type Section } from "../../state/sidebarModel";
 import { appName, closedRows, sidebarLayoutEntries as entries, folded, now, rowShow, toggleFold } from "../../state/sidebar";
@@ -12,7 +12,8 @@ import { sidebarCommand } from "./commands";
 import { GroupMenuHost } from "./GroupMenu";
 import { openRows } from "../../state/openApps";
 import { OPEN_SECTION, OpenAppRows, type AppItems } from "./OpenApps";
-import { dropOnFolder, leave, overFolder, sbDrop } from "./dnd";
+import { dropOnFolder, dropOnPin, endDrag, leave, overFolder, overPin, pinKeyMove, restoreRowFocus, sbDragAll, sbDrop, startDrag } from "./dnd";
+import { isRowMenuKey } from "../palette/pins";
 import { PLACE_HOME_ACTION, placeAway } from "../../state/places";
 import { labGravity } from "../../state/labSignals";
 import { askingOf } from "../../state/askPulse";
@@ -163,8 +164,14 @@ export async function backToPlace(e: SbEntry): Promise<void> {
   await sidebarCommand(e, "action", { action: PLACE_HOME_ACTION });
 }
 
-/** `tab`: the tile's tabIndex in a strip that is one Tab stop (frame/Sidebar.tsx `RovingStrip`); its corner buttons follow it. */
-export function PinButton({ e, tab }: { e: ReturnType<typeof usePins>[number]; tab?: 0 | -1 }) {
+/**
+ * `tab`: the tile's tabIndex in a strip that is one Tab stop (frame/Sidebar.tsx `RovingStrip`); its corner buttons follow it.
+ * `onMenu`: the row menu, on right-click, the Menu key or Shift+F10. The tile drags as a row does (dnd.ts, "pinned tabs").
+ */
+export function PinButton({ e, tab, onMenu }: { e: ReturnType<typeof usePins>[number]; tab?: 0 | -1; onMenu?: (m: MenuAt) => void }) {
+  const key = keyOf(e);
+  const btn = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => restoreRowFocus(key, btn.current)); // a keyboard move keeps focus on the tile
   // Labs, Ask from where it asked: a pinned tab whose permission card waits away from view shows the calm mark, not the word.
   const ask = askingOf(e);
   const badge = ask ? undefined : e.state?.badge;
@@ -185,8 +192,18 @@ export function PinButton({ e, tab }: { e: ReturnType<typeof usePins>[number]; t
   const acc = e.selected && !e.private && !e.redacted ? pinAccent(e.accent) : null;
   const ringColours = acc ? { "--pin-a-l": acc.light, "--pin-a-d": acc.dark } : undefined; // style-ok: two measured colours from state/pinAccent.ts, not literals
   const tile = (
-    <button type="button" class={`sb-pin${e.selected ? " sel" : ""}`} data-accent={acc ? "" : undefined} style={ringColours} aria-label={name} title={spot ? `${tip}\n${spot.line}` : tip} aria-current={e.selected ? "true" : undefined} onClick={() => void sidebarCommand(e, "activate")}
-      tabIndex={tab} data-grid-focus="" data-grid-cell={wrapped ? undefined : ""}>
+    <button ref={btn} type="button" class={`sb-pin${e.selected ? " sel" : ""}${sbDragAll.value.some((x) => keyOf(x) === key) ? " lifting" : ""}`} data-drop={sbDrop.value?.key === key ? sbDrop.value.pos : undefined} data-accent={acc ? "" : undefined} style={ringColours} aria-label={name} title={spot ? `${tip}\n${spot.line}` : tip} aria-current={e.selected ? "true" : undefined} onClick={() => void sidebarCommand(e, "activate")}
+      tabIndex={tab} data-grid-focus="" data-grid-cell={wrapped ? undefined : ""}
+      draggable={!e.redacted} onDragStart={(ev) => { ev.stopPropagation(); startDrag(e, ev); }} onDragEnd={endDrag}
+      onDragOver={(ev) => overPin(e, ev, ev.currentTarget)} onDragLeave={(ev) => leave(key, ev)} onDrop={(ev) => dropOnPin(e, ev, ev.currentTarget)}
+      onContextMenu={onMenu && ((ev) => { ev.preventDefault(); onMenu({ e, x: ev.clientX, y: ev.clientY }); })}
+      aria-keyshortcuts={e.kind === "tab" ? "Alt+ArrowLeft Alt+ArrowRight" : undefined}
+      onKeyDown={(ev) => {
+        if (pinKeyMove(e, ev) || !onMenu || !isRowMenuKey(ev)) return;
+        ev.preventDefault();
+        const r = ev.currentTarget.getBoundingClientRect();
+        onMenu({ e, x: r.left, y: r.bottom });
+      }}>
       <EntryIcon e={e} size={22} />
       {badge !== undefined && badge !== 0 && badge !== "" && <span ref={mark} class="sb-badge num" aria-hidden="true">{badge}</span>}
       {waits && <span class="sb-badge sb-ask-pin" aria-hidden="true" />}
