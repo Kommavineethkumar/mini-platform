@@ -119,6 +119,7 @@ import { plainWhy } from "./whyFailed";
 import { textJoin, textLines } from "./textParts";
 import { RUN_UNDO, lettingGo, withHints, withoutHint } from "./runHints";
 import { ONLY_YOU, checkUndoCaller, undoRun, undoTarget } from "./runUndo";
+import { ONE_WIDGET, oneRecipeWidget, recipeChoices } from "./oneRecipe";
 import { type RunningMark, DRAFT_ROW, isLive, recipeEntries } from "./sidebar";
 import { NOTE_TURN_ON, checkNoteCaller, keptList, noteIdOf, noteRecipeId, noteRoutineOf, noteScheduleView, recipeFromNote, runKeyOf, scheduleOfNote } from "./noteRuns";
 import { type EventFacts, FLOOD_REASON, eventOf, fits, whyWords } from "./when";
@@ -127,7 +128,7 @@ import { type EventAnswers, type Happened, appFacts, askedBy, contextOf, eventAn
 import { whenHost } from "./whenHost";
 import { definitionDigest } from "@mini/sdk/runs";
 import { setRest } from "@mini/sdk/openItems";
-import type { SidebarEntry } from "@mini/types";
+import type { SidebarEntry, WidgetData } from "@mini/types";
 
 const kv = {
   async get<T>(ctx: WorkerCtx, key: string): Promise<T | null> {
@@ -1083,7 +1084,7 @@ async function execute(ctx: WorkerCtx, recipe: Recipe, values: Record<string, st
   const mark: RunningMark = { runId: newId("run"), recipeId: recipe.id, at: Date.now() };
   let marked = false;
   try { await kv.set(ctx, KEY.running + mark.runId, mark); marked = true; } catch (e) { ctx.log("running mark not kept", errText(e)); }
-  if (marked) await publishSidebar(ctx);
+  if (marked) await Promise.all([publishSidebar(ctx), tellCard(ctx, recipe, mark)]);
   try {
     return await withHints(await shown(ctx, recipe, { ...o, ...(marked ? { stopKey: mark.runId } : {}) }, (x) => runSteps(ctx, recipe, values, x)), () => hostActions(ctx));
   } finally {
@@ -1092,6 +1093,24 @@ async function execute(ctx: WorkerCtx, recipe: Recipe, values: Record<string, st
       await kv.del(ctx, KEY.noteStop + mark.runId).catch(() => undefined);
     }
   }
+}
+
+/** "Run a recipe" (oneRecipe.ts): the one recipe, whether it runs now, and its last run, by hand or by one of its routines. */
+async function oneRecipe(ctx: WorkerCtx, id: string): Promise<WidgetData> {
+  const recipe = id ? await findRecipe(ctx, id) : undefined;
+  if (!recipe) return oneRecipeWidget({ asked: !!id, runs: [], marks: [] });
+  const [recent, routines, all] = await Promise.all([kv.get<RunRecord[]>(ctx, KEY.recent), listRoutinesOnly(ctx), kv.values<RunningMark>(ctx, KEY.running)]);
+  const marks = all.filter((m) => m?.recipeId === id), keys = routines.filter((r) => r.recipeId === id).map((r) => KEY.history + r.id);
+  const [history, stops] = await Promise.all([
+    keys.length ? kv.many<RunRecord[]>(ctx, keys) : new Map<string, RunRecord[]>(),
+    marks.length ? kv.many<number>(ctx, marks.map((m) => KEY.noteStop + m.runId)) : new Map<string, number>(),
+  ]);
+  return oneRecipeWidget({ recipe, asked: true, runs: [...(recent ?? []), ...[...history.values()].flat()], marks, stopping: new Set(marks.filter((m) => stops.has(KEY.noteStop + m.runId)).map((m) => m.runId)) });
+}
+
+/** A run began: a card that shows this recipe says so at once, with Stop, instead of when it ends. A host that shows none drops it. */
+async function tellCard(ctx: WorkerCtx, recipe: Recipe, mark: RunningMark) {
+  await ctx.widgets?.update(ONE_WIDGET, oneRecipeWidget({ recipe, asked: true, runs: [], marks: [mark] }), { recipe: recipe.id }).catch((e: unknown) => ctx.log("widget not updated", errText(e)));
 }
 
 /**
@@ -1996,6 +2015,17 @@ export default defineWorker<RecipesActions>({
     const titles = new Map(recipes.map((r) => [r.id, r.title]));
     const now = Date.now(), w = nextRoutinesWidget(routines, (id) => titles.get(id), input, now), ran = todayWords(routines, now);
     return ran && w.footer ? { ...w, footer: { ...w.footer, text: ran } } : w;
+  },
+
+  async "recipes.widget.run.v1"(input, ctx) {
+    return oneRecipe(ctx, typeof input?.recipe === "string" ? input.recipe : "");
+  },
+
+  /** What "Choose what it shows…" offers for that widget. */
+  async "recipes.widget.recipes.v1"(input, ctx) {
+    const [recipes, recent] = await Promise.all([allRecipes(ctx), kv.get<RunRecord[]>(ctx, KEY.recent)]);
+    const choices = recipeChoices(recipes, recent ?? [], typeof input?.recipe === "string" ? input.recipe : undefined).slice(0, 100);
+    return { choices, ...(choices.length ? {} : { none: "Make a recipe in Recipes, or take a ready-made one, and you can run it from here." }) };
   },
 
   async "recipes.launcher.recipes.v1"(input, ctx) {
