@@ -27,7 +27,7 @@ const press = async (words: string) => { for (let i = 0; i < 60 && (button(words
 const titles = () => all(".mini-disc-title").map((e) => e.textContent);
 const look = async (title: string) => { await act(async () => { all(".mini-disc-head").find((h) => h.textContent?.includes(title))?.click(); }); await wait(); };
 const column = (c: number) => all("input[data-cell]").filter((e) => e.dataset.cell?.endsWith(`:${c}`)).map((e) => (e as HTMLInputElement).value);
-const start = async (path: string) => { host.params = { path }; await act(async () => { render(<App />, root); }); await wait(80); };
+const start = async (path: string) => { host.params = { path }; await act(async () => { render(<App />, root); }); for (let i = 0; i < 60 && everyPlace()[0]?.desk.front?.status !== "ready"; i++) await wait(); await wait(80); };
 const tidy = async () => { await press("More"); await press("Tidy up…"); };
 const ask = async (words: string) => { const box = document.querySelector<HTMLInputElement>(".tb-ask input"); await act(async () => { if (box) box.value = words; box?.dispatchEvent(new Event("input", { bubbles: true })); }); await act(async () => { box?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); box?.form?.requestSubmit(); }); await wait(80); };
 
