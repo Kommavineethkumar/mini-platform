@@ -544,6 +544,7 @@ const out = await ctx.invoke("browser.watch.plan.v1", {});
 | `days` | integer | 1 to 366. |
 | `tell` | "summary", "notice" |  |
 | `ask` | string | What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change. On a shop's page “it costs ₹1,000 or less”, “the price drops” (or “drops by 10%”), “it is back in stock” and “size M is back in stock” need no model either. At most 300 characters. |
+| `part` | object | Give it when only one part of the page is watched. |
 
 **What comes back**
 
@@ -1318,6 +1319,7 @@ const out = await ctx.invoke("browser.watch.create.v1", { url: "https://example.
 | `tabId` | string | The tab the page is open in. |
 | `check` | boolean | Look once right away. Default true. |
 | `shop` | any | For a price or stock, when the page has several: {size} with the size as the shop writes it. null takes it back. An agent leaves this out and says the size in ask. |
+| `part` | object | Only this part of the page counts: a description from Mini's own picker (Watch a part of this page). Leave it out for the whole page. |
 
 **What comes back**
 
@@ -1360,6 +1362,7 @@ const out = await ctx.invoke("browser.watch.edit.v1", { id: "<its id>" });
 | `private` | boolean | The page is in a private tab: it is refused. |
 | `tabId` | string | The tab the page is open in. |
 | `shop` | any | For a price or stock, when the page has several: {size} with the size as the shop writes it. null takes it back. An agent leaves this out and says the size in ask. |
+| `part` | object or null | Another part of the page, as in browser.watch.create.v1; null for the whole page. Then it starts from a first look again. |
 
 **What comes back**
 

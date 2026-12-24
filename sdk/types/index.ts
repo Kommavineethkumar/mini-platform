@@ -1171,6 +1171,10 @@ export type BridgeMessage =
   // The view moved to another slot (the iframe is not reloaded) / the app token was renewed (24 h lifetime): use it for later calls and WebSockets.
   | { mini: 1; type: "slot"; slot: Slot }
   | { mini: 1; type: "token"; token: string }
+  // app → shell: the host refused this view's token (401 with `detail.reason: "token_refused"`), as after a night asleep. The shell asks the
+  // host for a new one, sends it as `token`, and then answers whether it did. The SDK sends it. An older shell does not answer.
+  | { mini: 1; type: "token.refused"; id: string }
+  | { mini: 1; type: "token.refused.result"; re: string; ok: boolean }
   // The shell sidebar was shown or hidden (`visible: false` also in a narrow window where it is a sheet).
   | { mini: 1; type: "sidebar"; visible: boolean }
   // Settings › General › Motion; `@mini/kit` applies it to the frame.
@@ -1384,12 +1388,13 @@ export type BridgeMessage =
   | { mini: 1; type: "island.state"; v: number; now: number; items: Record<string, unknown>[]; reduceMotion: boolean; hold?: boolean; timers?: boolean }
   | { mini: 1; type: "island.act"; op: "action" | "open" | "dismiss"; key: string; action?: string }
   // Collaborative rooms (`mini.collab`): shell → app `collab.scope` (a push, or the answer to `collab.scope.get` with `re`);
-  // `collab.local` both ways (the shell relays it to the app's other frames and windows); app → shell status and mode.
+  // `collab.local` both ways (the shell relays it to the app's other frames and windows); app → shell status, mode, and `collab.who`: show who can see and change what is here.
   | { mini: 1; type: "collab.scope"; re?: string; scope: CollabScope; teamScope?: CollabScope }
   | { mini: 1; type: "collab.scope.get"; id: string }
   | { mini: 1; type: "collab.local"; room: string; scopeKey: string; payload: WireLocal }
   | { mini: 1; type: "collab.status"; room: string; status: "loading" | "live" | "offline" | "closed"; readOnly: boolean; /** Changes kept on this device until the Portal takes them; left out when there are none. */ waiting?: number; peers: { id: string; name: string; role: CollabRole; hue: number; editing?: string }[] }
   | { mini: 1; type: "collab.mode"; mode: "personal" | "team" }
+  | { mini: 1; type: "collab.who"; item?: string; ask?: boolean }
   // app → shell: speak through the shell's screen-reader live region (at most 200 characters, one per 500 ms per frame).
   | { mini: 1; type: "announce"; text: string; priority?: "polite" | "assertive" }
   // app → shell: the page threw after it loaded (an uncaught error or an unhandled rejection, runtime-sent, at most three a document).

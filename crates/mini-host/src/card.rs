@@ -1146,6 +1146,11 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
                         let old = was.as_deref().unwrap_or_default();
                         words_preview(&format!("Instead of “{}”:\n{t}", middle_ellipsis(old, 100)))
                     }
+                    // An answer to one message says which: “yes” to what is what the person agrees to.
+                    _ if s.text.is_some() && input["answering"].is_string() => {
+                        let one = input["answering"].as_str().unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
+                        words_preview(&format!("Answers “{}”:\n{t}", middle_ellipsis(&one, 100)))
+                    }
                     // Whoever is named to look after the person's work, and what they are told, are said yes to as well.
                     (Some(until), _) => match (text_of(&input["cover"]), text_of(&input["note"])) {
                         (Some(who), note) => words_up_to(&format!("{t}\nUntil {until}\n{} covers{}", middle_ellipsis(&who, 60), note.map(|n| format!(": {n}")).unwrap_or_default()), 800),
@@ -1889,6 +1894,7 @@ mod tests {
         assert_eq!(words(json!({ "text": "Blue or green?", "pick": [] })).as_deref(), Some("Blue or green?\nTakes your answer back"));
         assert_eq!(words(json!({ "text": "See you Thursday", "was": "See you Tursday" })).as_deref(), Some("Instead of “See you Tursday”:\nSee you Thursday"));
         assert_eq!(words(json!({ "was": "See you Thursday" })).as_deref(), Some("See you Thursday"));
+        assert_eq!(words(json!({ "text": "Yes", "replyTo": 3, "answering": "Can you\ncome at one?" })).as_deref(), Some("Answers “Can you come at one?”:\nYes"));
         // A meeting others are asked to: when and how long stand above the note, and everybody it goes to is named.
         let meet = json!({ "to": ["Ben", "Vic"], "title": "Launch check", "start": "2026-12-28T14:00", "minutes": 90, "note": "Bring the list" });
         assert_eq!(words(meet.clone()).as_deref(), Some("Mon, Dec 28, 2026 at 14:00, for 1 hour 30 minutes\nBring the list"));

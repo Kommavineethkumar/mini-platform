@@ -270,9 +270,9 @@ export function VerificationCheckpoints({ account, order, viewer, onClose }: {
       {notice && <p role="status">{notice}</p>}
       {cleanup && <Button size="sm" disabled={working} onClick={() => void retryCleanup(cleanup)}>Retry local cleanup</Button>}
       {pending && !cleanup && <>
-        <p>Saved verification action for version {pending.revision.number}. Checking will not send it again.</p>
-        <Button size="sm" disabled={working} onClick={() => void perform(pending, "check")}>Check Portal for this verification</Button>
-        {retryAllowed && !storageWarning && <Button size="sm" disabled={working} onClick={() => void perform(pending, "write")}>Repeat this exact request</Button>}
+        <p>Mini could not tell whether your last answer for version {pending.revision.number} was sent. Checking does not send it again.</p>
+        <Button size="sm" disabled={working} onClick={() => void perform(pending, "check")}>Check whether it was sent</Button>
+        {retryAllowed && !storageWarning && <Button size="sm" disabled={working} onClick={() => void perform(pending, "write")}>Send the same request again</Button>}
         {dismissAllowed && !storageWarning && <>
           <p>This will not change anything saved in Portal.</p>
           <Button size="sm" disabled={working} onClick={() => void dismiss(pending)}>Stop checking version {pending.revision.number}</Button>

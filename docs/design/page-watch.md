@@ -45,6 +45,28 @@ and tells again when it was false in between, or when a new line makes it true a
 When the person hears of a match is decided apart from the watch, in [page-updates.md](page-updates.md): in one summary a day, or right
 away for the watches they marked. Every event is kept either way.
 
+## One part of a page
+
+`part` on `create` makes a watch follow only the part of the page a person pointed at: a price, a status line, one row of a table, a list.
+The rest of the page is as if it were not there. It is not a change, it is not searched for words, and it does not go to a model.
+[page-parts.md](page-parts.md) says how a part is described, found again and picked; `core/part.ts` is the watcher's side.
+
+* **What counts as a change is different.** On a whole page dates, counters and single words are noise. In a part they are what the person
+  pointed at: 84.91 that becomes 85.02, "Packed" that becomes "Sent". Only the page's own clock ("Updated 3 minutes ago") and a line that
+  moved do not count. With one line before and after, the notice gives both.
+* **A part that can't be found is `part_gone`**, a problem and never a change. `trouble` is told after two checks. What happened meanwhile
+  is told when the part is back.
+* **Where it is read.** The part of the plain request is taken when it says, at the first look, what the person saw. Otherwise its script
+  fills it in, so the page is opened. A part that is still not there is looked for down the page, a screen at a time, up to twelve.
+  A page out of sight is told that it was scrolled. What a page adds only once it is drawn on a screen (an `IntersectionObserver`) does
+  not come there, and the person is told at the first look that Mini can't watch that part.
+* **`edit`** with another `part`, or `null` for the whole page, starts from a first look. Another `url` drops the part.
+* A stored part that can't be read back drops the watch. It never turns into a watch on the whole page.
+
+The person starts it with **Watch a part of this page…** in the Browser's More menu (under More for this page), or **Watch this part of the page…** in a page's
+right-click menu (`src/watchPart.ts`, `ui/WatchPartBar.tsx`). Other screens can call `startWatchPart(tabId)`. With words to wait for it tells right
+away; any change waits for the daily summary, where the watch goes by the name of its part.
+
 ## Reading the page
 
 `load.ts`. Nobody's Browser view is used, and none has to be open: the host's scheduler calls the Browser's worker.
@@ -85,8 +107,8 @@ another app sees and changes **only the watches it made**. The owner is the host
 
 | Action | Input | Answer |
 | --- | --- | --- |
-| `browser.watch.plan.v1` | `{ask}` | `{rule, means, needsModel, modelReady, quietUntil}`. Sets nothing up. `quietUntil`: when the person's quiet hours end, or null outside them |
-| `browser.watch.create.v1` | `{url, ask?, title?, every?, at?, once?, days?, tell?, allowModel?, ref?, call?, tabId?, private?, check?}` | `{watch, created, check?, alreadyTrue}`. Looks once right away (`check: false` leaves that to the schedule). The same page and words from the same maker are one watch (`created: false`) |
+| `browser.watch.plan.v1` | `{ask, part?}` | `{rule, means, needsModel, modelReady, quietUntil}`. Sets nothing up. `quietUntil`: when the person's quiet hours end, or null outside them |
+| `browser.watch.create.v1` | `{url, part?, ask?, title?, every?, at?, once?, days?, tell?, allowModel?, ref?, call?, tabId?, private?, check?}` | `{watch, created, check?, alreadyTrue}`. Looks once right away (`check: false` leaves that to the schedule). The same page and words from the same maker are one watch (`created: false`) |
 | `browser.watch.edit.v1` | `{id, …the same}` | `{watch}`. Other words or another page start from a first look; one that was done goes on |
 | `browser.watch.pause.v1` | `{id, paused?}` | `{watch}`. `paused: false` goes on |
 | `browser.watch.remove.v1` | `{id}` | `{removed}`. What was kept of the page goes too |
@@ -132,7 +154,7 @@ calls: the person, the Browser and other apps get the watcher's own answers, an 
 | The card says what will happen | The host shows a call's `note`, which a model writes. It has to be the sentence `browser.watch.plan.v1` gives for the same words, to the letter, or nothing is changed. It says what is looked for, whether the person's AI service reads the page, how often, for how long, and whether they hear of it right away or in the daily summary; `allowModel` follows from it |
 | The card names the right watch | A change gives the `id` and the `name` from the list, and the two have to belong together. No two watches have the same name: the site, then the words, then a number tell twins apart. So "stop that watch" with two that fit cannot stop the wrong one |
 | Only when the person asked | `unattended` has to be `false`, which the Agent fills in and a model cannot. A run nobody is in, a helper, a bot, an outside agent and an app with an agent behind it can read watches and change none |
-| Nothing hidden in it | `call`, `ref`, `check`, `shop` and `tell: "quiet"` are refused, and so are changes of page or title. Mini also shows a notice for each change |
+| Nothing hidden in it | `call`, `ref`, `check`, `shop`, `part` and `tell: "quiet"` are refused, and so are changes of page or title. Mini also shows a notice for each change |
 | A page never writes the question | An `ask` or `title` with words aimed at an AI is refused: a model reads the `ask` at every check. Search results and addresses with a code in them are refused too |
 | What a page said is data | `list`, `check`, `results`, `events` and `updates` answer with the `untrusted` envelope and the injection check's verdict. Words aimed at an AI are replaced by "(left out: words aimed at an AI)", in a page's title too, and the verdict makes the run ask before every later change |
 | Nothing from a private tab | The Agent sends its own tab along, so a page it opened in an Incognito tab is refused like one of the person's |
@@ -230,8 +252,8 @@ Stored in `storage.kv`: `browser.watch.list`, `.events`, `.ledger`, `.trouble` (
 | Part | Where |
 | --- | --- |
 | Setup and managing screens | Call `plan`, `create`, `edit`, `pause`, `remove`, `list` and `results`. `alreadyTrue` and `needs_model` are the two answers to design for |
-| Watching one part of a page | A field on `Watch` and a step between `loadPage` and `look` that leaves only that part's lines in the `Reading`, or fails with `part_gone` |
-| Prices and stock | Done: `core/shop.ts`. With one part of a page watched, the reader needs that part's lines in the `Reading`, and no `data` or `shop` |
+| Watching one part of a page | Done: [One part of a page](#one-part-of-a-page) |
+| Prices and stock | Done: `core/shop.ts`. With one part of a page watched, the reader gets that part's lines alone |
 | Dates | A kind in `Rule`, a pattern in `core/rule.ts` and a case in `judge` |
 | What is said about failures | `trouble`, `checkedSays` and `note` on every watch; the `trouble` and `recovered` events; `core/trouble.ts` for the words. A feature that finds a new way to fail adds a code there and in `core/types.ts` |
 | A daily summary | Built: [page-updates.md](page-updates.md) |
