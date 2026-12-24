@@ -163,6 +163,39 @@ describe("saying something about oneself", () => {
   });
 });
 
+describe("finding a time with a teammate", () => {
+  const withSchedule = () => { apps.value = [...apps.value, { id: "dev.mini.schedule", enabled: true, scope: { kind: "local" }, manifest: { id: "dev.mini.schedule", name: "Schedule", views: [] } }] as never; };
+  const kept = () => Object.values(portal.rooms.schedule ?? {}).map((e) => e.value as { title: string; start: number; end: number; attendees: { id: string }[] });
+  const pick = async (n: number) => { const r = must(dialog().querySelectorAll<HTMLInputElement>("input[type=radio][name=find-time]")[n]); await act(async () => { r.click(); }); await flush(); return r.closest("label")?.textContent ?? ""; };
+  it("puts an event in Schedule at an open time, and Undo takes it out", async () => {
+    withSchedule(); const zone = myZone();
+    said("u_cal", "Cal", { does: "Design", hours: { from: 600, to: 960, zone } }); said("u_me", "Ben", { hours: { from: 540, to: 1020, zone } });
+    await show(); await open();
+    await click("Find a time with Cal"); await flush(200);
+    expect([dialog().textContent?.includes("In your usual hours and Cal’s."), button("Invite Cal")?.disabled]).toEqual([true, true]);
+    await type("What it is about", "The new logo"); await pick(0); await click("Invite Cal");
+    expect(kept()).toEqual([expect.objectContaining({ title: "The new logo", attendees: [{ id: "u_cal", name: "Cal" }] })]);
+    const [e] = kept(), h = (t: number) => new Date(t).getHours();
+    expect([h(e.start) >= 10, h(e.end) <= 16, e.end - e.start, document.querySelector("[role=dialog]"), toasts.value.at(-1)?.text]).toEqual([true, true, 30 * 60_000, null, expect.stringMatching(/^Cal is invited in Schedule: /)]);
+    await act(async () => { toasts.value.at(-1)?.onAction?.(); }); await flush();
+    expect([kept(), toasts.value.at(-1)?.text]).toEqual([[], "Taken back"]);
+  });
+  it("does not book a time somebody took while it was open, and goes back to the same person", async () => {
+    withSchedule(); await show(); await open(); await click("Find a time with Cal"); await flush(200);
+    await pick(0); await click("Invite Cal"); const [{ start, end }] = kept();
+    portal.rooms = {}; await open(); await click("Find a time with Cal"); await flush(200); await pick(0);
+    portal.rooms.schedule = { x: { value: { title: "Off", kind: "meeting", start, end, host: { id: "u_cal", name: "Cal" }, attendees: [] }, seq: 9, by: "u_cal", at: 1 } };
+    await click("Invite Cal");
+    expect([dialog().querySelector("[role=alert]")?.textContent, kept().length, button("Invite Cal")?.disabled]).toEqual([expect.stringContaining("That time is taken now."), 1, true]);
+    await click("Back to the team");
+    expect(names()).toContain("Cal");
+  });
+  it("is not offered without Schedule, or to somebody who may only look", async () => {
+    await show(); await open(); expect(button("Find a time with Cal")).toBeUndefined(); await click("Close");
+    withSchedule(); contexts.value = tree("viewer"); await flush(); await open(); expect(button("Find a time with Cal")).toBeUndefined();
+  });
+});
+
 it("the welcome says what each does, and offers to meet the team and to introduce oneself", async () => {
   said("u_asha", "Asha", { does: "Payroll" });
   await show(true); await flush(30);

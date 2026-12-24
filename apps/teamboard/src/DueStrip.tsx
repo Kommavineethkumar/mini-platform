@@ -64,7 +64,7 @@ export function DueStrip({ due, part, quiet = false }: { due: DueState; /** Othe
       <ol ref={days} class="due-days" onScroll={cue} aria-label={`Open tasks by due date, the next ${AHEAD_DAYS} days`}>
         {(ahead.past > 0 || only === "past") && (
           <li class="due-li"><button type="button" class="due-day due-past" aria-pressed={only === "past"} aria-label={pastLabel(ahead.past)} onClick={() => due.toggle("past")}>
-            <span class="due-top">Past date</span><b class="due-n num">{ahead.past}</b>
+            <span class="due-top">Overdue</span><b class="due-n num">{ahead.past}</b>
           </button></li>
         )}
         {ahead.days.map((d) => {

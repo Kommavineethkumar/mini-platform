@@ -48,7 +48,7 @@ export function teamWaiting(c: TeamCopy, own: ReadonlySet<string>, today: string
 
 export interface TeamSub {
   key: string; name: string; now: string; cost: number; currency: string; howOften: string; costChanges: boolean; lookedAfterBy: string; needsSomeoneToLookAfterIt?: true;
-  state: "running" | "to decide" | "to cancel" | "cancelled"; renewsOn?: string; cancelBy?: string; about?: string; costBefore?: { cost: number; currency: string; until: string }[]; seats?: number; usedBy?: string[]; notNeededBy?: string[]; askedWhoUsesIt?: { by: string; on: string; waitsForThePerson: boolean };
+  state: "running" | "to decide" | "to cancel" | "cancelled"; freeUntil?: string; renewsOn?: string; cancelBy?: string; about?: string; costBefore?: { cost: number; currency: string; until: string }[]; seats?: number; usedBy?: string[]; notNeededBy?: string[]; askedWhoUsesIt?: { by: string; on: string; waitsForThePerson: boolean };
 }
 export interface Asked { key: string; name: string; cost: number; currency: string; howOften: string; askedBy: string; askedOn: string; whatFor?: string; wouldUse?: string[]; notNeededBy?: string[]; notNow?: string }
 export interface TeamSubs { summary: string; place?: string; readOn?: string; subscriptions: TeamSub[]; askedFor?: Asked[]; count: number; untrusted?: typeof TEAM_WORDS }
@@ -61,7 +61,7 @@ export function teamList(c: TeamCopy | "none" | null, today: string): TeamSubs {
   const subscriptions = rows.slice(0, LIMIT).map((r): TeamSub => {
     const { sub, where } = r, used = using(r, me), not = using(r, me, false), q = questionOf(r, today), cash = cashOf(sub.currency);
     return {
-      key: r.key, name: sub.name, now: stateText(r, today), cost: sub.amount / 10 ** cash.scale, currency: sub.currency, howOften: howOften(sub), costChanges: !!sub.varies, lookedAfterBy: who(sub.owner, me), ...(r.offer ? { needsSomeoneToLookAfterIt: true as const } : {}), state: STATE[where],
+      key: r.key, name: sub.name, now: stateText(r, today), cost: sub.amount / 10 ** cash.scale, currency: sub.currency, howOften: howOften(sub), costChanges: !!sub.varies, lookedAfterBy: who(sub.owner, me), ...(r.offer ? { needsSomeoneToLookAfterIt: true as const } : {}), state: STATE[where], ...(r.trial ? { freeUntil: r.trial } : {}),
       ...(where === "over" ? {} : { renewsOn: where === "running" ? r.next : r.renewal, ...(where === "running" ? {} : { cancelBy: r.by }) }),
       ...(sub.about ? { about: sub.about } : {}), ...(r.past.length ? { costBefore: r.past.map((p) => ({ cost: p.amount / 10 ** cashOf(p.currency).scale, currency: p.currency, until: p.until })) } : {}), ...(r.seats ? { seats: r.seats } : {}), ...(used.length ? { usedBy: used } : {}), ...(not.length ? { notNeededBy: not } : {}), ...(q ? { askedWhoUsesIt: { by: who(q.by, me), on: q.on, waitsForThePerson: asksUse(r, me, today) } } : {}),
     };

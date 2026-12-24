@@ -70,7 +70,7 @@ export function wantWidth(sheet: Sheet, col: number, pen: Pen, rows: readonly nu
     if (long.length > 60) cut(6);
   }
   cut(6);
-  const cell = long.reduce((w, t) => Math.max(w, pen.cell(t.replace(/\d/g, "0"))), 0);
+  const cell = long.reduce((w, t) => Math.max(w, pen.cell(t.replace(/[-\d]/g, "0"))), 0); // Among figures of one width a hyphen is as wide as a figure too: without it a date and its time lost their end.
   // Beside its name a heading keeps room for the arrow and the menu button, so that neither ever covers the name.
   return Math.ceil(Math.max(cell + 26, Math.min(pen.head(sheet.columns[col]?.name ?? ""), 200) + 52));
 }

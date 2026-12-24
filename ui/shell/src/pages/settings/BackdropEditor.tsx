@@ -22,7 +22,7 @@ const SLIDERS: readonly { key: "density" | "speed" | "glow" | "shade" | "grain";
   { key: "grain", label: "Grain", max: 1, dflt: 0.25 },
 ];
 
-const row = { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "var(--sp-3)", minHeight: 34 } as const;
+const row = { display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "var(--sp-3)", minHeight: 34 } as const;
 
 export function BackdropEditor({ pack, onClose, onSaved }: { pack: ThemePack; onClose: () => void; onSaved: (message: string) => void }) {
   const [draft, setDraft] = useState<PackBackdrop>(pack.backdrop ?? {});

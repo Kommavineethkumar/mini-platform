@@ -16,6 +16,7 @@ import { chosenBefore, guessCategory, type Learned, learn } from "./guess";
 import { addWords, entriesWord, knownWords, leftWords, markOf, monthsOf, planImport } from "./importPlan";
 import { type Cash, fromDecimal, MAX_WHOLE, plainMoney, toDecimal } from "./money";
 import { matcher } from "./month";
+import { overview, type OverviewOut } from "./overview";
 import { change, type Draft, eachMonth, listMonths, look, lookFor, read, refuse } from "./store";
 
 /** One of this app's own actions that takes a change back, for the launcher's Undo (docs/CONTRACT.md, "Undo from the bar"). */
@@ -61,6 +62,7 @@ export interface PreviewOut {
 export type Actions = {
   "spending.add.v1": { input: { text?: string; key?: string; currency?: string } & EntryFields; output: Added };
   "spending.month.v1": { input: { month?: string; limit?: number }; output: MonthOut };
+  "spending.overview.v1": { input: { month?: string }; output: OverviewOut };
   "spending.search.v1": { input: { query: string; limit?: number }; output: { entries: EntryOut[]; count: number; total: number; currency: string; more: number } };
   "spending.update.v1": { input: { id: string } & EntryFields; output: Saved };
   "spending.delete.v1": { input: { id: string }; output: Saved };
@@ -218,6 +220,11 @@ export default defineWorker<Actions>({
     if (!isMonth(month)) throw refuse("month must be written like 2026-12.");
     const { book, months } = await read(ctx, [month, previousMonth(month)]);
     return monthOut(month, months.get(month) ?? [], months.get(previousMonth(month)) ?? [], book, now, howMany(input?.limit, MONTH_LIMIT));
+  },
+
+  async "spending.overview.v1"(input, ctx) {
+    if (input?.month !== undefined && !isMonth(input.month)) throw refuse("month must be written like 2026-12.");
+    return overview(ctx, input?.month);
   },
 
   async "spending.search.v1"(input, ctx) {
@@ -447,7 +454,7 @@ export default defineWorker<Actions>({
 
   async "spending.widget.month.v1"(_input, ctx) {
     const now = today(), month = monthOf(now);
-    const { book, months } = await read(ctx, [month]);
-    return monthWidget(months.get(month) ?? [], book, now);
+    const last = previousMonth(month), { book, months } = await read(ctx, [month, last]);
+    return monthWidget(months.get(month) ?? [], book, now, months.get(last) ?? []);
   },
 });

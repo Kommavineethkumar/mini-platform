@@ -127,14 +127,14 @@ export function FixtureDispatchAdmission({ account, viewer, order, receiving, ca
   });
   const dismiss = (record: Pending) => run(async () => {
     if (!(await exchange(record, undefined))) throw new Error("The saved check changed. Reopen this work order.");
-    if (current()) onRecorded("The local queue check was dismissed. Nothing was resent.");
+    if (current()) onRecorded("Mini stopped checking. Nothing was sent again.");
   });
   if (!canQueue && !pending && !message) return null;
   return <>
     {message && <p role="status">{message}</p>}
     {pending ? <>
       <Button size="sm" disabled={busy} onClick={() => void check(pending)}>Check Portal for this queue request</Button>{" "}
-      {absent && <Button size="sm" disabled={busy} onClick={() => void dismiss(pending)}>Dismiss local queue check</Button>}
+      {absent && <Button size="sm" disabled={busy} onClick={() => void dismiss(pending)}>Stop checking this place in the queue</Button>}
     </> : canQueue && ready && (preview ? <>
       <p>Queue the fixed test to add 2, 3 and 5 in {preview.pool.name}? A test runner can start it once queued. This grants no new access.</p>
       <Button size="sm" disabled={busy} onClick={() => setPreview(undefined)}>Cancel queue review</Button>{" "}

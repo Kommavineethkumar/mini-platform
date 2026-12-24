@@ -1,5 +1,6 @@
 // Downloads list for the popover: built from the desktop's `download` webview events.
 import { sourceUrl, type PageSource } from "@mini/sdk";
+import { readKeepId, type Kept } from "./keepDownload";
 import { sizeStep } from "./sizeStep";
 
 export interface Download {
@@ -20,11 +21,15 @@ export interface Download {
   pageUrl?: string;
   /** The desktop took hidden characters out of the name the page suggested before it saved the file (it sends only the clean name). */
   nameCleaned?: boolean;
+  /** The host's id for a finished file it may copy into the workspace's folder (core/keepDownload.ts). It means nothing after Mini is started again. */
+  keepId?: string;
+  /** The copy made of it, if any. */
+  kept?: Kept;
   /** One of several files saved together (pageFiles.ts): one line speaks for all of them, so this one says nothing on its own. Never saved. */
   batch?: true;
 }
 
-export interface DownloadEvent { id?: string; downloadId?: string; suggestedFilename?: string; nameCleaned?: boolean; receivedBytes?: number; totalBytes?: number; state?: string; url?: string; path?: string | null; filename?: string | null; name?: string | null }
+export interface DownloadEvent { id?: string; keepId?: string; downloadId?: string; suggestedFilename?: string; nameCleaned?: boolean; receivedBytes?: number; totalBytes?: number; state?: string; url?: string; path?: string | null; filename?: string | null; name?: string | null }
 
 export const MAX_DOWNLOADS = 30;
 
@@ -68,12 +73,13 @@ export function applyDownload(list: Download[], e: DownloadEvent, ctx: { now: nu
   const previous = list[i];
   const state = e.state === "completed" ? "completed" : ctx.blocked || e.state === "failed" ? "failed" : previous?.state ?? "started";
   const suggestedFilename = e.suggestedFilename ?? previous?.suggestedFilename;
+  const keepId = state === "completed" && !ctx.private && !ctx.blocked ? readKeepId(e.keepId) : undefined;
   const row: Download = {
     ...previous, id: previous?.id ?? ctx.id(), url: url || previous?.url || "", state, startedAt: previous?.startedAt ?? ctx.now,
     name: fileName({ ...e, suggestedFilename, filename: e.filename ?? (e.path ? undefined : previous?.name) }),
     ...(e.downloadId ? { downloadId: e.downloadId } : {}),
     ...(ctx.wvId ? { wvId: ctx.wvId } : {}), ...(suggestedFilename ? { suggestedFilename } : {}),
-    ...(e.nameCleaned ? { nameCleaned: true } : {}),
+    ...(e.nameCleaned ? { nameCleaned: true } : {}), ...(keepId ? { keepId } : {}),
     ...(e.receivedBytes !== undefined ? { receivedBytes: e.receivedBytes } : {}), ...(e.totalBytes !== undefined ? { totalBytes: e.totalBytes } : {}),
     ...(state !== "started" ? { endedAt: ctx.now } : {}), ...(e.path ? { path: e.path } : {}),
     ...(ctx.private ? { private: true } : {}), ...(ctx.tabId ? { tabId: ctx.tabId } : {}), ...(ctx.blocked ? { blocked: true } : {}),

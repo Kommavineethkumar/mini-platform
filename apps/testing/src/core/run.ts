@@ -32,7 +32,7 @@ export interface Outcome {
 }
 /** The kinds of trouble with words of their own (`WORDS` in ui/NoAnswer.tsx). */
 export type Trouble = "refused" | "timeout" | "certificate" | "unknownSite" | "tooLarge"
-  | "saidNo" | "noReply" | "locked" | "keyGone" | "keyKind" | "insecure" | "notOwn" | "packed" | "keyPassedOn" | "never" | "rule" | "older" | "notAllowed" | "other";
+  | "saidNo" | "noReply" | "locked" | "keyGone" | "keyKind" | "insecure" | "notOwn" | "packed" | "keyPassedOn" | "never" | "elsewhere" | "rule" | "older" | "notAllowed" | "other";
 
 /** How many bytes a base64 text stands for. */
 const b64Size = (s: string): number => Math.max(0, Math.floor((s.length * 3) / 4) - (s.endsWith("==") ? 2 : s.endsWith("=") ? 1 : 0));
@@ -48,7 +48,7 @@ export function answerOf(a: WireAnswer, tookMs: number): Answer {
 
 const REASONS: Record<string, Trouble> = {
   certificate: "certificate", vault_locked: "locked", insecure_send: "insecure", own_certificate_public: "notOwn", not_own_network: "notOwn", packed_answer: "packed",
-  secret_in_redirect: "keyPassedOn", blocked_address: "never", older_mini: "older",
+  secret_in_redirect: "keyPassedOn", blocked_address: "never", other_server: "elsewhere", older_mini: "older",
 };
 /** What went wrong, from the host's `detail.reason` where it gives one, else from its code, else from its words. */
 export function troubleOf(e: unknown): { text: string; code?: string; kind: Trouble } {
@@ -71,7 +71,7 @@ export const TROUBLE_WHY: Record<Trouble, string> = {
   refused: "nothing answered at that address", timeout: "no answer came in time", certificate: "the site's certificate could not be checked", unknownSite: "no site has that name",
   tooLarge: "the answer was too large", saidNo: "it was not sent, because you did not allow it", noReply: "it was not sent, because Mini's question had no answer", locked: "it was not sent, because Vault is locked",
   keyGone: "it was not sent, because its key is no longer in Vault", keyKind: "it was not sent, because its key does not fit this sign-in", insecure: "it was not sent, because a saved key needs https", notOwn: "it was not sent, because that server is not on your own network",
-  packed: "the answer could not be checked for your key", keyPassedOn: "the site tried to pass your key on", never: "Mini does not connect to that address", rule: "one of your rules blocks it", older: "it was not sent, because this Mini is too old to add a saved key",
+  packed: "the answer could not be checked for your key", keyPassedOn: "the site tried to pass your key on", never: "Mini does not connect to that address", elsewhere: "it led to a server you were not asked about, so Mini stopped", rule: "one of your rules blocks it", older: "it was not sent, because this Mini is too old to add a saved key",
   notAllowed: "it was not allowed to be sent", other: "no answer came",
 };
 

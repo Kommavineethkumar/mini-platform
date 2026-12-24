@@ -24,7 +24,7 @@ export type TrashItem = { id: string; name: string; from: string; kind: string; 
 
 export type FileEntry = { path: string; name: string; kind: string; size: number; mtime: number | null; hidden: boolean; blocked: boolean; blockReason?: string };
 export type Checkpoint = { id: string; path: string; hash: string; contentKey: string; size: number; createdAt: number; label: string };
-export type Preview = { kind: "text" | "markdown" | "code" | "json" | "csv" | "html" | "image" | "pdf" | "binary" | "oversize"; /** For an agent reading the preview: where the content can be read. */ hint?: string; content?: string; outline?: string[]; rows?: string[][]; tree?: unknown; summary?: string; size: number; language?: string; /** The file's raw text when `content` is a rendering of it (JSON is pretty-printed, HTML is stripped). The editor works on this. */ source?: string };
+export type Preview = { kind: "text" | "markdown" | "code" | "json" | "csv" | "html" | "image" | "pdf" | "binary" | "oversize"; /** For an agent reading the preview: where the content can be read. */ hint?: string; content?: string; outline?: string[]; rows?: string[][]; tree?: unknown; summary?: string; size: number; language?: string; /** The file's raw text when `content` is a rendering of it (JSON is pretty-printed, HTML is stripped). The editor works on this. Any other text file has it when `files.read.v1` was asked for `source`. */ source?: string };
 
 const imageExt = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "bmp"]);
 const codeExt = new Set(["js", "jsx", "ts", "tsx", "rs", "py", "go", "c", "h", "cpp", "java", "css", "sh", "toml", "yaml", "yml"]);

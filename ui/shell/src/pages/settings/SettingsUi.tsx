@@ -148,6 +148,9 @@ export function ChoiceGroup({ label, labelledBy, class: cls, selectOnMove = true
 
 // ---------------------------------------------------------------- groups and rows (the settings revamp)
 
+/** A table cell's heading, said beside its value where a narrow card stacks the cells and hides the headings (settingsPages.css). */
+export const CellName = ({ children }: { children: string }) => <span class="set-cell-name" aria-hidden="true">{children} </span>;
+
 /** A card of related settings, with an optional title and one line under it. Replaces the inline card styles each section repeated. */
 export function SettingGroup({ title, sub, id, flush, boxRef, children, ...rest }: { title?: ComponentChildren; sub?: ComponentChildren; id?: string; flush?: boolean; /** The card itself, for a list whose rows move (`useRowMotion`). */ boxRef?: Ref<HTMLDivElement>; children?: ComponentChildren; "data-testid"?: string }) {
   const uid = useId();
@@ -329,6 +332,15 @@ export type FocusSettingOptions = {
 /** The first control a person would use in a setting's row or card: the "?" tip and roving radios off the Tab order are skipped. A row's
  *  button that is off it only because its long list is one stop (common/rowStops.ts) is not. */
 const CONTROL = 'button[data-row-off]:not(:disabled):not(.set-help-btn), button:not(:disabled):not(.set-help-btn):not([tabindex="-1"]), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])';
+
+/** Can take the keyboard now: not disabled, by itself or by a locked setting around it, and not folded away. */
+export const canUse = (el: HTMLElement): boolean => {
+  if (el.matches(":disabled") || el.closest("fieldset[disabled], [hidden], [inert]")) return false;
+  const fold = (el.tagName === "SUMMARY" ? el.parentElement?.parentElement : el)?.closest("details:not([open])");
+  return !fold;
+};
+/** Every control inside `root` that Tab stops at, in order. */
+export const controlsIn = (root: HTMLElement): HTMLElement[] => [...root.querySelectorAll<HTMLElement>(`${CONTROL}, summary, .set-help-btn`)].filter(canUse);
 
 /** The control the keyboard goes to: a row's own switch when it can be used, before a button its words carry; else the first one. */
 export const controlOf = (el: HTMLElement): HTMLElement | null =>

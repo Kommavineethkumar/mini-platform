@@ -19,6 +19,8 @@ import { recap, type TeamRecap } from "./teamRecap";
 import { teamScreen } from "./teamScreen";
 import type { LauncherAnswer } from "@mini/types/launcher";
 import { searchTeam, type TeamFound } from "./teamSearch";
+import { invite, teamTimes, type Invited, type TimesFound } from "./teamTimes";
+import { noteForAway, type Noted } from "./teamCover";
 import { clearStatus, setStatus, type StatusSet } from "./teamStatus";
 import { decide, finish, handOver, keepOnShelf, reply, takeOffShelf, undecide, type ItemInput } from "./teamWrite";
 
@@ -68,7 +70,7 @@ export type Actions = {
   "platform.widget.reminders.v1": { input: Empty; output: ReturnType<typeof remindersWidget> };
   "platform.reminder.remove.v1": { input: { id: string }; output: { removed: boolean } };
   "platform.widget.clock.v1": { input: Empty; output: ReturnType<typeof worldClock> };
-  "platform.clock.add.v1": { input: { city: string; label?: string; first?: boolean }; output: { cities: City[] } };
+  "platform.clock.add.v1": { input: { city: string; label?: string; first?: boolean; at?: number }; output: { cities: City[] } };
   "platform.clock.remove.v1": { input: { zone: string; label?: string }; output: { cities: City[] } };
   "platform.reminder.fire.v1": { input: { id: string; due?: boolean }; output: { shown: boolean } };
   "platform.team.items.v1": { input: { show?: string; person?: string; limit?: number }; output: TeamItems };
@@ -100,7 +102,10 @@ export type Actions = {
   "platform.team.shelf.remove.v1": { input: ItemInput; output: { removed: boolean } };
   "platform.team.words.read.v1": { input: { about?: string; limit?: number }; output: TeamKnows };
   "platform.team.words.explain.v1": { input: { title: string; text: string }; output: Explained };
-  "platform.team.status.set.v1": { input: { text: string; until: string }; output: StatusSet };
+  "platform.team.status.set.v1": { input: { text: string; until: string; cover?: string; note?: string }; output: StatusSet };
+  "platform.team.cover.note.v1": { input: { to: string; text: string }; output: Noted };
+  "platform.team.times.v1": { input: { people: string[]; minutes?: number; from?: string }; output: TimesFound };
+  "platform.team.meeting.invite.v1": { input: { to: string[]; title: string; start: string; minutes: number; note?: string; anyway?: boolean }; output: Invited };
   "platform.team.status.clear.v1": { input: Record<string, never>; output: { cleared: true; coverEnded?: string; workspaces: string[]; notReached?: string[] } };
 };
 
@@ -314,7 +319,8 @@ export default defineWorker<Actions>({
   },
   async "platform.clock.add.v1"(input, ctx) {
     const city = cityOf(text(input.city, "The city", 80)), label = typeof input.label === "string" ? input.label.replace(/\s+/g, " ").trim().slice(0, 40) : "";
-    const cities = withCity(await citiesOf(ctx), label ? { ...city, label } : city, input.first === true);
+    const place = input.first === true ? 0 : Number.isSafeInteger(input.at) && Number(input.at) >= 0 ? input.at : undefined;
+    const cities = withCity(await citiesOf(ctx), label ? { ...city, label } : city, place, !!label);
     await ctx.cap("storage.kv", "set", { key: CLOCK_KEY, value: cities });
     return { cities };
   },
@@ -397,5 +403,8 @@ export default defineWorker<Actions>({
   "platform.team.shelf.keep.v1": (input, ctx) => keepOnShelf(ctx, input),
   "platform.team.shelf.remove.v1": (input, ctx) => takeOffShelf(ctx, input),
   "platform.team.status.set.v1": (input, ctx) => setStatus(ctx, input),
+  "platform.team.cover.note.v1": (input, ctx) => noteForAway(ctx, input),
+  "platform.team.times.v1": (input, ctx) => teamTimes(ctx, input),
+  "platform.team.meeting.invite.v1": (input, ctx) => invite(ctx, input),
   "platform.team.status.clear.v1": (_input, ctx) => clearStatus(ctx),
 });

@@ -26,7 +26,7 @@
 // Whoever begins can say so, so that two people do not do the same thing. It is about now, not about the line: it moves no turn, and it
 // counts no more once the chore is done or the day is over, so nobody has to take it back.
 import { compareRows, problem, readChore, rowOf, type Chore, type ChoreRow, type PutOff } from "./core";
-import { addDays, agoText, daysBetween, isDay } from "./days";
+import { addDays, agoText, daysBetween, isDay, localDay } from "./days";
 
 export const ROOM = "chores";
 /** With DONES_KEPT entries each this stays under the 2,000 a room holds. */
@@ -195,7 +195,9 @@ export function readShared(entries: readonly SharedEntry[], me: string | undefin
     const thanks = own.filter((x) => x.key.kind === "h");
     const past = f.log.filter((d) => isDay(d) && d <= today);
     const days = [...new Set([...past, ...dones.map((x) => (x.key.day > today ? today : x.key.day))])].sort();
-    const chore = readChore({ ...f, id, log: days, logNotes: {} });
+    // Whole, also when it is tomorrow already where somebody did it: everybody has to mean the same time.
+    const round = [...past, ...dones.map((x) => x.key.day)].sort().pop() ?? "", putOff = f.putOff && round && f.putOff.from === round ? { ...f.putOff, from: days[days.length - 1] ?? null } : f.putOff;
+    const chore = readChore({ ...f, putOff, id, log: days, logNotes: {} });
     if (!chore) return [];
     const history: SharedDone[] = [
       ...dones.map((x) => ({
@@ -204,7 +206,6 @@ export function readShared(entries: readonly SharedEntry[], me: string | undefin
       })),
       ...past.filter((d) => !dones.some((x) => x.key.day === d)).map((day) => ({ day, mine: false, thanks: [] })),
     ].sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0));
-    const round = days[days.length - 1] ?? "";
     const turns = own.filter((x) => x.key.kind === "t");
     const line = lineOf(turns.map((x) => ({ ...person(x), since: (x.e.value as TurnValue).since })), dones.map((x) => ({ day: x.key.day, who: x.key.who, with: helpers(x).map((p) => p.id) })), away);
     const back = new Map(line.flatMap((p) => { const t = awayOn(away.get(p.id), today); return t ? [[p.id, t.until] as const] : []; })), here = line.filter((p) => !back.has(p.id));
@@ -215,8 +216,9 @@ export function readShared(entries: readonly SharedEntry[], me: string | undefin
     // Two may offer in the same moment: the Portal's clock says who was first.
     const helper = asked && own.filter((x) => x.key.kind === "y" && x.key.who !== holder?.id && (x.e.value as HandValue).for === holder?.id && (x.e.value as HandValue).round === round).sort((a, b) => a.e.at - b.e.at || (a.key.who < b.key.who ? -1 : 1))[0];
     const turn = helper ? person(helper) : holder;
-    // Of two who began in the same moment, the Portal's clock says who was first. A clock ahead of this one may say tomorrow.
-    const on = own.filter((x) => x.key.kind === "o" && (x.e.value as OnItValue).round === round && (x.e.value as OnItValue).day >= today).sort((a, b) => a.e.at - b.e.at || (a.key.who < b.key.who ? -1 : 1))[0];
+    // Of two who began in the same moment, the Portal's clock says who was first. Further east it is tomorrow already, and further west still
+    // yesterday: it holds for as long as it is the same day here as when it was said.
+    const on = own.filter((x) => x.key.kind === "o" && (x.e.value as OnItValue).round === round && ((x.e.value as OnItValue).day >= today || localDay(x.e.at) >= today)).sort((a, b) => a.e.at - b.e.at || (a.key.who < b.key.who ? -1 : 1))[0];
     const ticked = own.filter((x) => x.key.kind === "p" && (x.e.value as PartsValue).round === round).sort((a, b) => a.e.at - b.e.at);
     const parts = [...new Set((f.parts ?? []).filter((n) => n.trim()).map(cleanName))].map((name) => ({ name, by: ticked.filter((x) => (x.e.value as PartsValue).parts.includes(name)).map(person) }));
     const doneSince = (x: { key: Key; e: SharedEntry }, day: string) => dones.some((d) => d.key.day > day || (d.key.day === day && d.key.who !== x.key.who && d.e.at > x.e.at));
@@ -292,6 +294,10 @@ export function factsOf(c: Chore): FactsValue {
   const { v, name, every, unit, place, notes, months, putOff, log } = c;
   return { v, name, every, unit, log: log.slice(-PAST_KEPT), ...(place ? { place } : {}), ...(notes ? { notes } : {}), ...(months ? { months } : {}), ...(putOff ? { putOff } : {}) };
 }
+
+const KNOWN: ReadonlySet<string> = new Set(["v", "name", "every", "unit", "place", "notes", "months", "putOff", "log", "gone", "parts"]);
+/** What a newer version wrote there: it stays when this one changes the rest. */
+export const unknownOf = (f: FactsValue): object => Object.fromEntries(Object.entries(f).filter(([k]) => !KNOWN.has(k)));
 
 export function checkRoom(have: number, adding = 1): void {
   if (have + adding > SHARED_MAX) throw problem(`At most ${SHARED_MAX} chores can be shared in one place. Take one off the shared list first.`, "conflict");

@@ -8,6 +8,7 @@ import type { IcsFile, IcsFound, IcsMoment } from "@mini/bring/icsRead";
 import { BOOKING_TYPES, BOOKINGS_MAX, type Booking, type BookingType, type Contents, DAYS_MAX, LINE_MAX, NAME_MAX, NOTE_MAX, PLAN_MAX, type PlanItem, plural, type Trip } from "./core";
 import { dayTitle, daysBetween, isTime, MONTHS, rangeText, shortDate } from "./days";
 import { readBooking, typeOf } from "./paste";
+import { byDue, doneFor } from "./todo";
 import { byStart, layOut, TYPE_NAMES, whatText, whenText } from "./plan";
 
 const HOST = "@trips.mini";
@@ -54,7 +55,7 @@ export function tripEvents(trip: Trip, c: Pick<Contents, "plan" | "bookings">, d
 const plain = (s: string): string => s.replace(/[\\`*_[\]<>#|~]/g, "\\$&");
 const under = (s: string): string => plain(s).split("\n").map((l) => (l ? `  ${l}` : "")).join("\n");
 
-/** The whole trip to read or keep: days, ideas, bookings and the packing list. */
+/** The whole trip to read or keep: what to do before it, days, ideas, bookings and the packing list. */
 export function tripMarkdown(trip: Trip, c: Contents, details: boolean, today: string): string {
   const l = layOut(trip, c, today), blocks: string[] = [`# ${plain(trip.name)}`];
   const head = [trip.from && trip.to ? rangeText(trip.from, trip.to, "0000-01-01") : trip.when, trip.places].filter(Boolean).map((s) => plain(s ?? "")).join(" · ");
@@ -64,6 +65,7 @@ export function tripMarkdown(trip: Trip, c: Contents, details: boolean, today: s
     const words = [e.time, plain(e.text) + plain(whatText(e))].filter(Boolean).join(" ");
     return `- ${words}${e.kind === "item" && e.note ? `\n${under(e.note)}` : ""}`;
   };
+  if (c.todo.length) blocks.push("## To do before you go", [...c.todo].sort(byDue).map((t) => `- [${doneFor(t, trip.team?.self.id) ? "x" : " "}] ${plain(t.text)}${t.day ? ` (by ${shortDate(t.day)} ${t.day.slice(0, 4)})` : ""}`).join("\n"));
   const days = [...l.days.map((d) => ({ day: d.day, title: d.title, entries: d.entries }))];
   for (const e of l.outside) {
     const day = e.day ?? "", at = days.find((d) => d.day === day);

@@ -991,10 +991,10 @@ it.each(["empty", "unnumbered", "existing", "added"] as const)("requires a usabl
       expect(text()).toContain("Still applies (version 2)");
       expect(text()).toContain(outcome === "added" ? "Review recorded under decision “Storage engine”, version 2."
         : "Review already recorded under decision “Storage engine”, version 2.");
-      expect(text()).not.toContain("Team Board could not confirm this review.");
+      expect(text()).not.toContain("Board could not confirm this review.");
     } else {
       expect(select.value).toBe(decision.id);
-      expect(text()).toContain("Team Board could not confirm this review.");
+      expect(text()).toContain("Board could not confirm this review.");
       expect(text()).not.toMatch(/Review (?:already )?recorded under decision/);
       expect(text()).not.toContain("Still applies");
     }

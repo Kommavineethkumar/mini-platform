@@ -21,6 +21,7 @@ import { takePadDigest } from "./phonepad";
 import { takeStatusDigest } from "./mystatus";
 import { takeCheckinDigest } from "./checkinpad";
 import { takeMatesDigest } from "./mates";
+import { takeChangesDigest } from "./changes";
 import { takeTeamDigest } from "./teamcard";
 
 export const AGENT_APP_ID = "dev.mini.agent";
@@ -64,6 +65,16 @@ export function fmtCountdown(ms: number): string {
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
   return h ? `${h}:${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}` : `${m}:${String(r).padStart(2, "0")}`;
 }
+
+/** What an entry's clock says now, as on the computer: what is left, how long it has run, or where a paused one stands. Null when it has none. */
+export function activityClock(a: Pick<RemoteLiveActivity, "kind" | "startedAt" | "endsAt" | "compact">, now: number): string | null {
+  if (a.endsAt) return fmtCountdown(a.endsAt - now);
+  if (a.compact?.text) return a.kind === "timer" ? a.compact.text : null;
+  return countsUp(a) ? fmtCountdown(Math.floor(Math.max(0, now - a.startedAt!) / 1000) * 1000) : null;
+}
+const countsUp = (a: Pick<RemoteLiveActivity, "kind" | "startedAt">): boolean => !!a.startedAt && ["timer", "recording", "call"].includes(a.kind);
+/** Whether that clock moves by itself. */
+export const clockMoves = (a: Pick<RemoteLiveActivity, "kind" | "startedAt" | "endsAt" | "compact">): boolean => !!a.endsAt || (countsUp(a) && !a.compact?.text);
 
 export const REMINDER_SET = "platform.reminder.set.v1";
 /** The lengths a phone offers for a timer, in minutes. */
@@ -178,9 +189,10 @@ export function normalizeSnapshot(v: unknown): RemoteSnapshot {
   const mystatus = takeStatusDigest(team.rest);
   const mates = takeMatesDigest(mystatus.rest);
   const checkin = takeCheckinDigest(mates.rest);
-  const held = takeToPhone(checkin.rest);
+  const changes = takeChangesDigest(checkin.rest);
+  const held = takeToPhone(changes.rest);
   const day = takeTodayDigest(held.rest);
-  const status = { rest: day.rest, today: day.digest, tophone: held.digest, digest: hand.digest, sayland: said.digest, runcard: cards.digest, phonepad: pad.digest, team: team.digest, mystatus: mystatus.digest, mates: mates.digest, checkin: checkin.digest };
+  const status = { rest: day.rest, today: day.digest, tophone: held.digest, digest: hand.digest, sayland: said.digest, runcard: cards.digest, phonepad: pad.digest, team: team.digest, mystatus: mystatus.digest, mates: mates.digest, checkin: checkin.digest, changes: changes.digest };
   const relayRaw = isObj(s.relayShell) ? s.relayShell : null;
   const relayShell = relayRaw && typeof relayRaw.relaySession === "string" && relayRaw.relaySession
     ? {
@@ -219,7 +231,7 @@ export function normalizeSnapshot(v: unknown): RemoteSnapshot {
     tophone: status.tophone,
     today: status.today,
     phonepad: status.phonepad,
-    team: status.team, mystatus: status.mystatus, mates: status.mates, checkin: status.checkin,
+    team: status.team, mystatus: status.mystatus, mates: status.mates, checkin: status.checkin, changes: status.changes,
   };
 }
 

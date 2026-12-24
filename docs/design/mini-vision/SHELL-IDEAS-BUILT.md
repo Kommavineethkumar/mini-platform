@@ -225,16 +225,24 @@ shell test suite.
   `text/plain`, and `application/x-mini-download` with name and location), never the address it came from. Every drag has
   buttons: Open (PDFs only, through the existing `open.file` intent to Reader, only on a press), Copy location, Put on the
   shelf. Nothing is ever opened or run on its own.
+- One press takes a finished download into the person's work: a copy goes in the workspace's folder (in the folder of the
+  project the page belongs to, else in `downloads`, or `PDFs` for a PDF as Reader has it, said under the button before the press; another folder can be typed) and
+  opens in the app for it: a table in Tables, a PDF in Reader, text or code in Editor, anything else shown in Files. A file
+  that can run is only shown. The next press opens the same copy. The download itself stays where it was saved. The same
+  button is on the rows of the Downloads list. A PDF link opens in Reader by itself as before (Settings › Browser › PDF links),
+  from this copy. An older Mini, without `keepDownload`, keeps the buttons it had.
 - The shelf: recent finished downloads (7 days, at most 8), opened from the strip or from Shelf in the Downloads list.
   Taking one off the shelf keeps it in the Downloads list and the file where it was saved; only its id is stored
   (`browser.downloadShelf`, never for private downloads).
-- Missing: filing into a folder (the Browser has no file-system access and Files takes no drops yet, so "file it" is
-  Copy location or a drag into an app that accepts a path), dragging to Finder or the system file manager as a real file
+- Missing: a list to pick the folder from (the Browser may not list the workspace's folder, so its path is typed), the
+  project's folder while the sidebar is not in that project (the shell tells the Browser of the project it is in only),
+  dragging to Finder or the system file manager as a real file
   (needs an OS drag from the host), pinning a card "beside its link" in the page, and handing a file to the Agent inbox.
   Not yet tried in a running Mini, where a drop onto another app's pane depends on the engine passing HTML drags between
   frames.
 - Code: apps/browser/src/core/landing.ts (rules), landing.ts (live state), ui/Landing.tsx (strip and cards), the Shelf
-  button in ui/Downloads.tsx, `downloadChanges` and `openDownloadInReader` in live.ts; Labs entry in ui/shell/src/state/labs.ts.
+  button in ui/Downloads.tsx, `downloadChanges` and `openDownloadInReader` in live.ts; core/keepDownload.ts, keepDownload.ts and ui/KeepDownload.tsx
+  (the copy), `keepDownload` in crates/mini-host/src/engines/kept_downloads.rs and crates/mini-caps/src/keep.rs; Labs entry in ui/shell/src/state/labs.ts.
 
 ## Seasons (`start.html#seasons`)
 - Switch: Settings › Labs › Seasons (`labs.seasons`), off by default.
@@ -354,23 +362,23 @@ shell test suite.
 ## Ambient rim (`command.html#ambient`)
 - Switch: Settings › Labs › Ambient rim (`labs.rim`), off by default. Display only: it reads state the shell already has and changes
   nothing the Agent may do; nothing is sent.
-- A soft light on the edge of the pane where something is happening, so you can tell which pane is busy without reading. One colour,
-  pace and glyph per kind: working (the agent's orange, slow breath, the agent mark), waiting on you (blue, steady, a hand), listening
-  (green, quick breath, a microphone). The word also joins the pane's accessible name ("Browser, Waiting on you"). When a pane has
+- A thin, still line in the header of the pane where something is happening, so you can tell which pane is busy without reading. One
+  colour and glyph per kind: working (the agent's orange, the agent mark), waiting on you (blue, a hand), listening (green, a microphone). The word also joins the pane's accessible name ("Browser, Waiting on you"). When a pane has
   several, waiting on you wins, then listening, then working. The focused pane of several is dimmed.
 - What lights which pane (state/rim.ts `rimByPane`): an app's island state (needs, listening, working) lights every pane of that app;
   live activities of kind agent, progress and download light it as working, recording as listening (ended ones, timers, media and
   calls do not); the Browser pane whose tab the Agent holds (`toolbar.state.agent`, Visible hands' pane) is working; each pending
   request lights one pane, the app it is about (for the Agent's own requests, the Browser tab its hands are in), else the asker's;
   the app the microphone bridge records for, and the Agent pane Voice's words go to (Talk and point's target) while Voice listens.
-- Drawn in shell chrome only: a ring on the pane box under the frame layer (z 1), so it shows along the pane header's top edge and
-  corners and never lands on a page, native or not. A view alone on the stage has no header, so the top bar's bottom edge carries its
-  light, drawn inside the bar, with the glyph beside the view's name.
+- Drawn in shell chrome only: a flat line along the bottom edge of the pane's own header, so it is whole at any width and never lands on a
+  page, native or not, with the glyph after the header's words (in a theme frame's own head the glyph stands on the line). A view alone
+  on the stage has no header, so the top bar's bottom edge carries its line, with the glyph beside the view's name. Until December 24,
+  2026 it was a pulsing ring with an inner glow; the page covered all of it but the header, so a split showed a glowing half frame.
 - Only ever quieter: out while Mini is locked, Presenting is on, Glance-safe says sharing or away, or Voice holds the whole stage;
   someone beside you gets Whisper whatever you chose. Strength is Whisper (default) or Clear, from the palette ("Ambient rim: clear"),
-  kept in `localStorage["mini.rim.v1"]`. Reduced motion draws it still; forced colours draw a solid system-colour ring with the glyph.
+  kept in `localStorage["mini.rim.v1"]`. Nothing moves; forced colours draw a solid system-colour line with the glyph.
 - Missing: the light does not reach the pane body (the frame layer and native pages sit above the shell, and the seams are 1 px), so
-  a very short header shows little; click-the-glow-to-jump is the header's usual press (it focuses the pane), with no own target;
+  the header is all there is to draw on; the Agent's side column has the app's own header, which says Working itself, and no line; click-the-glow-to-jump is the header's usual press (it focuses the pane), with no own target;
   window full screen does not put it out (the hub lists it as a trade-off; it would hide the feature for people who live in full
   screen); the strength has no Settings row, only the palette; two panes of one app both light for an app-level state, because the
   island says only which app; the Tide's ranking is not shared yet (CRITIQUE.md asks for one glance model). Not yet looked at in a

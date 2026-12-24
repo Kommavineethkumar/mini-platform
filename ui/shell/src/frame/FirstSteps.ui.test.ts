@@ -7,6 +7,8 @@ import { act } from "preact/test-utils";
 import { discussionEntryId } from "@mini/types/itemDiscussion";
 import { LIST_ID, doneId, doneValue, listValue, type Step } from "../state/firstSteps";
 import { openSteps, resetStepsForTests, stepsChanged, stepsSheet } from "../state/firstStepsStore";
+import { SEEN_ID, missingId, missingValue } from "../state/stepsMissing";
+import { resetMissingForTests } from "../state/stepsMissingStore";
 import { gotIt, resetNewHereForTests } from "../state/newHereStore";
 import { apps, contexts, layout, status, toasts } from "../state/store";
 import { resetShelfForTests } from "../state/teamShelf";
@@ -14,6 +16,7 @@ import { firstPos, shelfValue } from "../state/teamShelfLogic";
 import { paletteCommands } from "./commands";
 import { FirstStepsCard } from "./FirstStepsCard";
 import { FirstStepsDialog } from "./FirstStepsDialog";
+import { MissingStepDialog } from "./MissingStepDialog";
 import { NewHereCard } from "./NewHereCard";
 
 const NOTES = "dev.mini.notes";
@@ -56,7 +59,7 @@ const tree = (role = "member") => ({
   active: { account: "acc", org: "org", workspace: "acc/ws" }, local: [{ id: "local:me", name: "Mine" }],
   accounts: [{ id: "acc", status: "online", user: { id: "u_me", name: "Ben" }, orgs: [{ id: "org", name: "Acme", role: "member", workspaces: [{ id: "acc/ws", name: "Design", role, projects: [] }] }] }],
 }) as never;
-const show = async (quiet = false) => { await act(async () => { render(h("div", {}, h(NewHereCard, { quiet }), h(FirstStepsCard, { quiet }), h(FirstStepsDialog, {})), root); }); await flush(); };
+const show = async (quiet = false) => { await act(async () => { render(h("div", {}, h(NewHereCard, { quiet }), h(FirstStepsCard, { quiet }), h(FirstStepsDialog, {}), h(MissingStepDialog, {})), root); }); await flush(); };
 /** The next time: what this computer remembers stays, what the window held goes. */
 const again = async () => { await act(async () => { render(null, root); }); resetStepsForTests(); resetNewHereForTests(); await show(); };
 const STEPS: Step[] = [{ id: "a", text: "Read the brief", item: { app: NOTES, key: "n1", title: "Atlas brief" } }, { id: "b", text: "Say hello to Asha" }];
@@ -66,7 +69,7 @@ const joined = (days: number) => { portal.answers["orgs/org/members"] = { member
 
 beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root);
-  localStorage.clear(); resetStepsForTests(); resetNewHereForTests(); resetShelfForTests();
+  localStorage.clear(); resetStepsForTests(); resetMissingForTests(); resetNewHereForTests(); resetShelfForTests();
   Object.assign(portal, { rooms: {}, seq: 0, writes: 0, down: false });
   portal.answers = {
     "workspaces/ws": { workspace: { id: "ws", createdBy: "u_asha", description: "" } },
@@ -221,5 +224,53 @@ describe("writing it", () => {
     expect(button("Save first steps")).toBeUndefined();
     await click(button("Close"));
     expect(stepsSheet.value).toBeNull();
+  });
+});
+
+describe("what was missing in them", () => {
+  const missing = () => Object.entries(must(portal.rooms.starters)).filter(([id]) => id.startsWith("missing-") && id !== SEEN_ID).map(([, e]) => (e.value as { text: string }).text);
+  const seen = () => (portal.rooms.starters[SEEN_ID]?.value as { ids: string[] } | undefined)?.ids;
+  const home = () => root.querySelector<HTMLElement>(".steps-missed");
+  it("is told to whoever wrote them, and can be taken back", async () => {
+    put(LIST_ID, listValue(STEPS, "Asha"));
+    await show();
+    await click(button("Something missing?", card()));
+    expect(button("Tell Asha")?.disabled).toBe(true);
+    await type(must(must(dialog()).querySelector("input")), "  Where the logo files are ");
+    await click(button("Tell Asha"));
+    expect([missing(), dialog(), toasts.value.at(-1)?.text]).toEqual([["Where the logo files are"], null, "Asha finds it on Home, and can add it for whoever comes next"]);
+    await act(async () => { toasts.value.at(-1)?.onAction?.(); }); await flush();
+    expect(missing()).toEqual([]);
+  });
+  it("keeps what was typed when it did not go through", async () => {
+    put(LIST_ID, listValue(STEPS, "Asha"));
+    await show(); await click(button("Something missing?", card()));
+    await type(must(must(dialog()).querySelector("input")), "The VPN"); portal.down = true; await click(button("Tell Asha"));
+    expect([must(dialog()).querySelector("[role=alert]")?.textContent, must(must(dialog()).querySelector("input")).value]).toEqual([expect.stringContaining("cannot reach your team"), "The VPN"]);
+  });
+  it("is on the Home of whoever wrote them, goes into the list from there, and Undo has it wait again", async () => {
+    joined(400); put(LIST_ID, listValue(STEPS, "Ben"), "u_me"); put(missingId("a"), missingValue("Where the logo files are", "Cal"), "u_cal");
+    await show();
+    expect([card(), home()?.textContent]).toEqual([null, expect.stringMatching(/^Cal missed something in your first steps“Where the logo files are”/)]);
+    await click(button("Add it to the steps…", home()));
+    expect([fields().map((f) => f.value), document.activeElement === fields()[2]]).toEqual([["Read the brief", "Say hello to Asha", "Where the logo files are"], true]);
+    await click(button("Save first steps"));
+    expect([(portal.rooms.starters[LIST_ID].value as { steps: Step[] }).steps.map((s) => s.text).at(-1), seen(), home()]).toEqual(["Where the logo files are", ["missing-a"], null]);
+    await act(async () => { toasts.value.at(-1)?.onAction?.(); }); await flush(); await flush();
+    expect([(portal.rooms.starters[LIST_ID].value as { steps: Step[] }).steps.length, seen(), !!home()]).toEqual([2, [], true]);
+  });
+  it("can be put away from Home and from the list, and is not shown to anybody else", async () => {
+    joined(400); put(LIST_ID, listValue(STEPS, "Ben"), "u_me"); put(missingId("a"), missingValue("Logo", "Cal"), "u_cal"); put(missingId("b"), missingValue("VPN", "Dee"), "u_dee");
+    await show();
+    expect(home()?.textContent).toContain("2 new teammates missed something");
+    await click(button("Put “Logo” away", home()));
+    expect([seen(), home()?.textContent]).toEqual([["missing-a"], expect.stringContaining("“VPN”")]);
+    await act(async () => { openSteps(); }); await flush();
+    expect(must(dialog()).querySelector("[aria-labelledby=steps-missing]")?.textContent).toMatch(/VPN.*Dee/);
+    await click(button("Put “VPN” away"));
+    expect([seen(), must(dialog()).querySelector("[aria-labelledby=steps-missing]")]).toEqual([["missing-a", "missing-b"], null]);
+    await act(async () => { render(null, root); });
+    portal.rooms.starters = {}; put(LIST_ID, listValue(STEPS, "Asha")); put(missingId("a"), missingValue("Logo", "Cal"), "u_cal");
+    await again(); expect(home()).toBeNull();
   });
 });

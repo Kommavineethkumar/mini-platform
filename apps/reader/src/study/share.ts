@@ -67,6 +67,12 @@ function markdown(docs: readonly ShareDoc[], under: (d: ShareDoc, e: Excerpt) =>
 export const excerptsMarkdown = (docs: readonly ShareDoc[]): string =>
   markdown(docs, (d, e) => `\n>\n> — ${plainTitle(d.title)}, p. ${e.page}`, Number.POSITIVE_INFINITY).text;
 
+/** "Save as a file": the same under one title, so the file says what it is about on its own. */
+export const excerptsFile = (docs: readonly ShareDoc[]): string => {
+  const first = docs[0];
+  return `# Excerpts from ${docs.length === 1 && first ? headingText(first.title) || first.path : `${docs.length} PDFs`}\n\n${excerptsMarkdown(docs)}\n`;
+};
+
 /** "Copy with source" on one card. */
 export const excerptMarkdown = (title: string, e: Excerpt): string => excerptsMarkdown([{ title, path: "", chapters: [{ title: "", excerpts: [e] }] }]);
 

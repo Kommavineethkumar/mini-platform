@@ -1,6 +1,6 @@
 // The screen with no table open: the files opened here lately, the table files found in the workspace, and a way to open one from
 // this computer. It says what to do when there is nothing to choose from.
-import { ago, Button, Empty, Icon, Skeleton, Spinner, useDelayed, useKeepFocus } from "@mini/kit";
+import { ago, Button, Empty, Icon, LinkButton, Skeleton, Spinner, useDelayed, useKeepFocus } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Place } from "./api";
 import type { Recent } from "./keep";
@@ -38,8 +38,10 @@ export function useTables(place: Place, turn: number, taken: boolean): Tables {
 }
 
 /** `turn` changes when the person comes back, and the list is looked up again under what is on screen. */
-export function Start({ place, turn, taken, onOpen, onPick, onNew, onPaste, onMade }: {
+export function Start({ place, turn, taken, onOpen, onPick, onNew, onPaste, onMade, first, onExample }: {
   place: Place; turn: number; taken: boolean; onOpen: (path: string) => void; onPick: () => void; onNew: () => void; onPaste: () => void; onMade: (m: Made) => void;
+  /** How often Mini asked for the first step, and the example for someone with no table at hand. */
+  first: number; onExample: () => void;
 }) {
   const { recent, setRecent, made, setMade, look } = useTables(place, turn, taken);
   const [words, setWords] = useState("");
@@ -62,6 +64,9 @@ export function Start({ place, turn, taken, onOpen, onPick, onNew, onPaste, onMa
   const waiting = recent === null || (look.state === "looking" && !look.files.length);
   const slow = useDelayed(waiting);
 
+  const none = !waiting && !total;
+  useEffect(() => { if (first && none) box.current?.querySelector("button")?.focus({ preventScroll: true }); }, [first, none]);
+
   const forget = (path: string) => { setRecent((r) => r?.filter((x) => x.path !== path) ?? null); void place.keep.forget(path).catch(() => {}); };
 
   const drop = (m: Made) => {
@@ -70,11 +75,14 @@ export function Start({ place, turn, taken, onOpen, onPick, onNew, onPaste, onMa
     place.undo(`Deleted ${m.name}`, () => { void place.keep.keepMade(m).then(() => setMade((l) => [m, ...l.filter((x) => x.key !== m.key)])); });
   };
 
-  if (!waiting && !total) {
-    const say = look.state === "no-folder" ? "This workspace has no folder yet. You can still open a CSV or Excel file from this computer."
-      : look.state === "failed" ? "The workspace folder could not be looked through. You can still open a CSV or Excel file from this computer."
-        : "Put a CSV or Excel file in your workspace folder and it shows up here. You can also drop one on this page.";
-    return <div class="start start-none"><Empty level={1} icon="grid" title="No tables yet" sub={say} action={<div class="start-ways"><Button kind="primary" onClick={onNew}>New table</Button><Button onClick={onPaste}>Paste cells</Button><Button onClick={onPick}>Open a file from this computer</Button></div>} /></div>;
+  if (none) {
+    const say = look.state === "no-folder" || look.state === "failed" ? "Open a CSV or Excel file, or paste cells, and ask in plain words, like “total by month”."
+      : "Open a CSV or Excel file, or paste cells, and ask in plain words, like “total by month”. Files in your workspace folder show up here.";
+    return <div class="start start-none" ref={box}><Empty level={1} icon="grid" title="Ask a table a question" sub={say}
+      action={<>
+        <div class="start-ways"><Button kind="primary" onClick={onPick}>Open a file from this computer</Button><Button onClick={onPaste}>Paste cells</Button><Button onClick={onNew}>New table</Button></div>
+        <p class="start-example">No table at hand? <LinkButton size="inline" onClick={onExample}>Try an example</LinkButton></p>
+      </>} /></div>;
   }
   return (
     <div class="start" ref={box}>

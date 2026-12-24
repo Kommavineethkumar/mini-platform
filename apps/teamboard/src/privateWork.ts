@@ -26,6 +26,18 @@ const APP_ID = /^(?=.{1,100}$)[a-z0-9][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$/;
 export const isAppId = (v: unknown): v is string => typeof v === "string" && APP_ID.test(v);
 export const BOARD = "dev.mini.teamboard";
 
+/** The event of Schedule a link of either kind is about, or null. */
+export function eventOf(w: AnyWork): string | null {
+  if (!isPrivate(w)) return "eventId" in w.back ? w.back.eventId : null;
+  const id = w.app === WORK_APPS.schedule.id ? w.back.params.eventId : null;
+  return typeof id === "string" ? id : null;
+}
+/** Whether the board already shares the event that a private link is about. Then the shared one says it all. */
+export const sharedToo = (w: PrivateWork, there: readonly AnyLink[] | undefined): boolean => {
+  const id = eventOf(w);
+  return id !== null && !!there?.some((l) => !isPrivate(l) && eventOf(l) === id);
+};
+
 type Params = Record<string, unknown>;
 const matches = (v: unknown, rule: RegExp): v is string => typeof v === "string" && rule.test(v);
 /** The portal's own id of a workspace, a project or an organisation, without the account before it. */
@@ -162,12 +174,13 @@ export async function changePrivate(store: KvStore, key: string, edit: (links: r
 
 export type AnyLinksByTask = ReadonlyMap<string, readonly AnyLink[]>;
 const oldestFirst = (a: AnyLink, b: AnyLink) => a.at - b.at || (a.key < b.key ? -1 : 1);
-/** Both kinds by task, oldest first. */
+/** Both kinds by task, oldest first. An event that is there both ways is one row, the shared one. */
 export function allLinks(shared: AnyLinksByTask, mine: readonly PrivateLink[]): AnyLinksByTask {
   if (!mine.length) return shared;
   const out = new Map<string, AnyLink[]>([...shared].map(([task, links]) => [task, [...links]]));
   for (const link of mine) {
     const list = out.get(link.task);
+    if (sharedToo(link, list)) continue;
     if (list) list.push(link); else out.set(link.task, [link]);
   }
   for (const list of out.values()) list.sort(oldestFirst);
@@ -202,6 +215,8 @@ export const openAny = (w: AnyWork, host: OpenHost): Promise<string | null> =>
 
 export const ONLY_YOU = "Only you will see this link.";
 export const TEAM_SEES = "Everyone on this board will see its title and address.";
+/** For an event: the same words elsewhere in Schedule make a link that only the person sees. */
+export const TEAM_SEES_EVENT = "Everyone on this board will see its title and when it is.";
 
 /** Whether a link may belong to `app`: any app but Board itself, whose tasks are not linked to tasks this way. */
 export const mayLink = (app: unknown): app is string => isAppId(app) && app !== BOARD;

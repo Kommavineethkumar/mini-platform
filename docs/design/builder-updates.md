@@ -28,7 +28,13 @@ as a file.
    version, or changes its kind (words to a number), Publish and Share name it and offer **Ask Builder to keep it**, which writes the ask in the chat box. **Update anyway** goes on.
 5. **People are offered the update** as before: Mini asks again only for access that is new, and the times they gave its daily work,
    and whether it is on, stay as they set them.
-6. **Earlier versions**, in Publish, lists the last eight that went out, with when and where. **Put back** puts one on screen as a new
+6. **What people are told.** Share asks what is new before the next version goes to people who have an earlier one. The box starts with what
+   the app keeps now that it did not, or what is new on its page, and shows only to its maker what they asked for since. The words go in the
+   package (`core/app/news.ts`). Someone who used an earlier version reads them once, in one line at the top of the app, until they press
+   **Got it**; who missed versions reads up to three notes. A person who is new to the app is told nothing, and its maker does not learn who read
+   what. Which version a person read of is kept in the app's own storage, so an app that keeps nothing tells nothing. The words are not part
+   of what makes a version new: one that was added here first goes out under the same number with them. Other words later make a new version.
+7. **Earlier versions**, in Publish, lists the last eight that went out, with when and where. **Put back** puts one on screen as a new
    version, whatever the chat did since; Undo takes it back. It still has to be published, and goes out as the newest version, so
    everyone who has the app is offered it.
 

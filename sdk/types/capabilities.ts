@@ -7,7 +7,7 @@ export const CAPABILITY_IDS = [
   "storage.kv", "storage.docs", "storage.person", "host.fs", "host.git", "host.pty", "host.process", "net.fetch", "host.webview", "vault", "model", "condense",
   "actions.invoke", "notify", "portal.api", "shell.views", "activity.read", "browser.data", "schedule", "speech", "device.microphone",
   "shell.sidebar", "host.service", "host.metrics", "system.read", "collab.messages",
-  "channels.read", "channels.send", "host.desktop", "skills.write", "shell.launcher", "web.pdf",
+  "channels.read", "channels.send", "host.desktop", "skills.write", "shell.launcher", "web.pdf", "net.listen",
 ] as const;
 
 export interface CapInfo { id: string; title: string; sentence: string; sensitive: boolean }
@@ -72,7 +72,7 @@ const CAPABILITY_USE: Record<(typeof CAPABILITY_IDS)[number], string> = {
   "vault": "use the vault",
   "model": "use AI models",
   "condense": "shorten or translate text",
-  "actions.invoke": "use other apps' actions",
+  "actions.invoke": "use other apps",
   "notify": "show notifications",
   "portal.api": "use your organisation's portal",
   "shell.views": "open other apps",
@@ -92,6 +92,7 @@ const CAPABILITY_USE: Record<(typeof CAPABILITY_IDS)[number], string> = {
   "skills.write": "save skills",
   "shell.launcher": "change the launcher",
   "web.pdf": "save PDFs from the web",
+  "net.listen": "answer other programs on this computer",
 };
 
 /** The host's refusal of an access the person declined or took back: what it is in plain words, and where to allow it. */
@@ -123,6 +124,7 @@ export function capabilityInfo(id: string, c: Partial<CapabilityRequest> & { con
     // Not capabilities an app can ask for: what a person said always to while using one (crates/mini-host/src/net_ask.rs).
     case "net.fetch.local": return { id, title: "An address on your own network", sentence: typeof k.at === "string" ? `Reach ${k.at} on your own network` : "Reach an address on your own network", sensitive: true };
     case "vault.send": return { id, title: "Send a saved key", sentence: `Send ${typeof k.item === "string" && k.item ? `“${k.item}”` : "a saved key or password"}${typeof k.origin === "string" ? ` to ${k.origin.replace(/^https:\/\/(.*?)(?::443)?$/, "$1").replace(/^(http:.*):80$/, "$1")}` : ""}. It is never shown to the app`, sensitive: true };
+    case "net.listen": return { id, title: "Answering other programs", sentence: "Answer other programs on this computer, at an address only this computer can reach, while its window is open", sensitive: true };
     case "host.webview": return { id, title: "Web pages", sentence: "Show web pages inside Mini", sensitive: false };
     case "vault": return { id, title: "Vault", sentence: "Use saved logins and keys when you or a rule allows it. Secrets are never shown to the app", sensitive: true };
     case "model": return { id, title: "AI models", sentence: "Ask your connected AI models, using your keys", sensitive: false };
@@ -134,7 +136,7 @@ export function capabilityInfo(id: string, c: Partial<CapabilityRequest> & { con
     }
     case "notify": return { id, title: "Notifications", sentence: "Show progress and messages in Mini", sensitive: false };
     case "portal.api": return { id, title: "Portal", sentence: "Talk to your organisation's portal as you", sensitive: true };
-    case "shell.views": return { id, title: "Other apps", sentence: "Open other apps and hand them what to do", sensitive: false };
+    case "shell.views": return { id, title: "Open other apps", sentence: "Open other apps and hand them what to do", sensitive: false };
     case "schedule": return { id, title: "Schedule", sentence: "Run its own actions on a schedule while Mini is open", sensitive: false };
     // The same words as the host's install review (crates/mini-host/src/apps.rs).
     case "web.pdf": return { id, title: "PDFs from the web", sentence: "Save a PDF you choose, from a public web address or your Downloads, into the PDFs folder of your workspace", sensitive: false };
@@ -203,6 +205,8 @@ export const CAPABILITY_REACH: Record<CapId, { local: boolean; programs: boolean
   "skills.write": { local: true, programs: true },
   // A command it adds may run another app's action, which may hold a terminal, once the person agreed to it.
   "shell.launcher": { local: true, programs: true },
+  // Only this computer can ask it, and it gives what the app handed over; it reaches nothing by itself.
+  "net.listen": { local: true, programs: false },
   // It asks a site for a file. What it writes is a PDF under a new name, never a script.
   "web.pdf": { local: false, programs: false },
 };

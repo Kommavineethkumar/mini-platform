@@ -17,7 +17,7 @@ export function MentionStrip({ mention }: { mention: MentionState }) {
     <section class="pal-mentions" aria-label="Goes with your question">
       {mention.held.map((m) => (
         <span key={m.label} class="pal-seed" title={`${kindOf(m.hit)}: ${m.hit.title}`}>
-          <Icon name={m.hit.kind === "note" ? "note" : m.hit.kind === "task" ? "kanban" : m.hit.kind === "event" ? "cal" : m.hit.kind === "tab" ? "globe" : m.hit.kind === "chat" ? "agent" : "file"} size={12} />
+          <Icon name={m.hit.kind === "note" ? "note" : m.hit.kind === "task" ? "kanban" : m.hit.kind === "event" ? "cal" : m.hit.kind === "tab" ? "globe" : m.hit.kind === "bookmark" ? "bookmark" : m.hit.kind === "chat" ? "agent" : "file"} size={12} />
           <span class="pal-seed-text" dir="auto">{nameOf(m)}</span>
           <button type="button" class="pal-seed-x" aria-label={`Take ${nameOf(m)} off your question`} onMouseDown={(e) => e.preventDefault()} onClick={() => mention.off(m)}><Icon name="x" size={11} /></button>
         </span>

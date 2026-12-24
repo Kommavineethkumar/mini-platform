@@ -7,6 +7,8 @@ import type { CollabScope } from "@mini/types";
 import { LINE_MAX, NOTE_MAX, fieldOf, findMates, hoursSaid, minuteOf, myZone, nowSaid, sameSaid, saysNothing, teammates, zoneName, type About, type Hours, type Said, type Teammate } from "../state/aboutPeople";
 import { aboutFailed, aboutOf, abouts, closeTeam, crew, keepAbout, lastSaid, lookAbout, teamSheet, undoAbout } from "../state/aboutStore";
 import { peopleHere } from "../state/peopleHere";
+import { STARTER_APPS } from "../state/starterApps";
+import { starterAppHere } from "../state/starters";
 import { connection, toast } from "../state/store";
 import { statusOf } from "../state/teamStatus";
 import { statusWords } from "../state/teamStatusLogic";
@@ -14,6 +16,7 @@ import { openWord, wordsIn } from "../state/teamWordsStore";
 import { visibleInterval } from "../state/visibleInterval";
 import { aboutWords, topicsOf } from "../state/whoToAsk";
 import { asks, canWriteTo, lookAsk, writeTo } from "../state/whoToAskStore";
+import { FindTimeDialog } from "./FindTimeDialog";
 import { focusFrontView } from "./focusReturn";
 import "./meetTeam.css";
 
@@ -29,9 +32,10 @@ const cut = (v: string, max: number): string => [...v].slice(0, max).join("");
 function Team({ scope, who, write }: { scope: CollabScope; who?: string; write: boolean }) {
   const place = scope.label.workspace, may = scope.capabilities.canWrite, me = scope.self?.id ?? "";
   const all = abouts.value, people = crew.value, mine = aboutOf(me);
-  const [writing, setWriting] = useState(write && may);
+  const [writing, setWriting] = useState(write && may), [meets, setMeets] = useState<Teammate | null>(null), [back, setBack] = useState(who);
   useEffect(() => { void lookAsk(); }, []);
   if (writing && all) return <Write scope={scope} mine={mine ?? null} onBack={write ? closeTeam : () => setWriting(false)} backWord={write ? "Cancel" : "Back to the team"} />;
+  if (meets) return <FindTimeDialog scope={scope} m={meets} onBack={() => { setBack(meets.id); setMeets(null); }} onClose={closeTeam} />;
   return (
     <Dialog class="meet-team" title={`Your team in ${place}`} sub="What everybody does, how to reach them, and when they are usually here." width={620} onClose={closeTeam} footer={<Button onClick={closeTeam}>Close</Button>}>
       {all && people ? <>
@@ -42,14 +46,14 @@ function Team({ scope, who, write }: { scope: CollabScope; who?: string; write: 
             {may && <Button size="sm" kind={mine ? undefined : "primary"} label={mine ? "Change what you say about yourself" : undefined} onClick={() => setWriting(true)}>{mine ? "Change" : "Introduce yourself"}</Button>}
           </section>
         )}
-        <Mates scope={scope} people={people} all={all} me={me} who={who} />
+        <Mates scope={scope} people={people} all={all} me={me} who={back} onMeet={may && starterAppHere(STARTER_APPS.event.id) ? setMeets : undefined} />
       </> : aboutFailed.value || connection.value !== "online" ? <Empty icon="warn" title="Mini could not read your team" sub="Check your connection, then try again." action={<Button onClick={() => { aboutFailed.value = false; void lookAbout(true); }}>Try again</Button>} />
         : <div class="meet-team-wait" role="status" aria-label={`Reading who is in ${place}`}><Skeleton width="60%" /><Skeleton /><Skeleton width="80%" /></div>}
     </Dialog>
   );
 }
 
-function Mates({ scope, people, all, me, who }: { scope: CollabScope; people: readonly { userId: string; name: string }[]; all: readonly About[]; me: string; who?: string }) {
+function Mates({ scope, people, all, me, who, onMeet }: { scope: CollabScope; people: readonly { userId: string; name: string }[]; all: readonly About[]; me: string; who?: string; /** Where there is a Schedule to put it in. */ onMeet?: (m: Teammate) => void }) {
   const [q, setQ] = useState(""), [open, setOpen] = useState<string | null>(who ?? null), [now, setNow] = useState(() => Date.now()), list = useRef<HTMLUListElement>(null);
   // The order is made once: nobody jumps to another place while they are being read about.
   const [here] = useState(() => new Set(peopleHere.peek().map((p) => p.id)));
@@ -63,14 +67,14 @@ function Mates({ scope, people, all, me, who }: { scope: CollabScope; people: re
   return <>
     {mates.length >= LONG && <Field ariaLabel="Find a teammate" placeholder="Find a name, or what somebody does" icon="search" value={q} onInput={setQ} />}
     <ul class="meet-team-list" ref={list} aria-label="Your teammates">
-      {shown.map((m) => <Mate key={m.id} m={m} scope={scope} now={now} open={open === m.id} asks={aboutWords(topicsOf(topics, m.id))} onOpen={() => setOpen(open === m.id ? null : m.id)} />)}
+      {shown.map((m) => <Mate key={m.id} m={m} scope={scope} now={now} open={open === m.id} asks={aboutWords(topicsOf(topics, m.id))} onOpen={() => setOpen(open === m.id ? null : m.id)} onMeet={onMeet} />)}
     </ul>
     {!found.length && <p class="meet-team-none" role="status">Nobody here goes by “{cut(q.trim(), 40)}”.</p>}
     {found.length > shown.length && <p class="meet-team-none">And {found.length - shown.length} more. Type a name to find them.</p>}
   </>;
 }
 
-function Mate({ m, scope, now, open, asks: about, onOpen }: { m: Teammate; scope: CollabScope; now: number; open: boolean; asks: string; onOpen: () => void }) {
+function Mate({ m, scope, now, open, asks: about, onOpen, onMeet }: { m: Teammate; scope: CollabScope; now: number; open: boolean; asks: string; onOpen: () => void; onMeet?: (m: Teammate) => void }) {
   const a = m.about, says = statusOf(m.id), here = peopleHere.value.some((p) => p.id === m.id), hours = a?.hours && hoursSaid(a.hours, now);
   const mark = (text: string) => markWords(text, wordsIn(scope), (w) => { closeTeam(); openWord(w); });
   const how = [says ? statusWords(says, now) : here ? "Here now" : "", nowSaid(a?.hours, now)].filter(Boolean);
@@ -90,6 +94,7 @@ function Mate({ m, scope, now, open, asks: about, onOpen }: { m: Teammate; scope
       </div>
       <div class="meet-team-do">
         {!!rows.length && <Button size="sm" kind="ghost" expanded={open} label={`More about ${m.name}`} onClick={onOpen}>{open ? "Less" : "More"}</Button>}
+        {onMeet && <Button size="sm" kind="ghost" label={`Find a time with ${m.name}`} onClick={() => onMeet(m)}>Find a time</Button>}
         {canWriteTo.value && <Button size="sm" label={`Write to ${m.name}`} onClick={() => { if (writeTo({ id: m.id, name: m.name })) { closeTeam(); focusFrontView(); } }}>Write a message</Button>}
       </div>
       {open && !!rows.length && <dl>{rows.map(([what, v]) => <div key={what}><dt>{what}</dt><dd>{v}</dd></div>)}</dl>}

@@ -224,7 +224,7 @@ it("says in the recap and in its copies what came of the cards", async () => {
   expect(root.querySelector(".recap-came")?.textContent).toBe("On the Board: 1 of 2 tasks done");
   expect([...root.querySelectorAll(".recap-task")].map((x) => x.textContent)).toEqual(["Done", "Ben · In progress"]);
   expect(await copy("Copy Decided")).toBe("## Decided\n\n- [x] Book the boat For twelve\n- [ ] Ask Lisbon (Ben, In progress)\n");
-  expect(await copy("Copy summary")).toContain("## Ideas\n\n- Hack week\n\n## Decided\n\n- [x] Book the boat For twelve\n- [ ] Ask Lisbon (Ben, In progress)\n");
+  expect(await copy("Copy summary")).toContain("## Decided\n\n- [x] Book the boat For twelve\n- [ ] Ask Lisbon (Ben, In progress)\n\n## Ideas\n\n- Hack week\n");
 });
 
 it("counts a card made from a Board task as on the Board: not offered again, and in what came of them", async () => {

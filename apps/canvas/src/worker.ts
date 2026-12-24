@@ -10,6 +10,7 @@ import type { BoardKit } from "@mini/boardkit";
 import type { LauncherAnswer } from "@mini/types";
 import { chatBoard } from "./chatBoard";
 import { chatRooms, goneKey } from "./chatGone";
+import { copiesWhere, type CopiesWhere } from "./copiesWhere";
 import { type BrokenKit, type KitStore, listKits, removeKit, saveKit, useKit } from "./kits";
 import { placeOf } from "./links";
 import { docOf, timelineDates } from "./timelineDates";
@@ -25,6 +26,7 @@ export type CanvasActions = KeptActions<"canvas"> & {
   "canvas.board.forget.v1": { input: { session: string }; output: { forgotten: boolean } };
   "canvas.meeting.ready.v1": { input: Record<string, never> | undefined; output: { on: boolean } };
   "canvas.dates.list.v1": { input: DatesInput; output: DatesList };
+  "canvas.copies.where.v1": { input: { kind: "note" | "table" | "file"; ref: string }; output: CopiesWhere };
   "canvas.kit.save.v1": { input: { kit: unknown; use?: boolean }; output: { saved: boolean; id?: string; problems?: string[] } };
   "canvas.kit.list.v1": { input: { inUse?: boolean } | undefined; output: { kits: BoardKit[]; using: string | null; broken?: BrokenKit[] } };
   "canvas.kit.use.v1": { input: { id?: string | null } | undefined; output: { using: string | null } };
@@ -153,6 +155,8 @@ export default defineWorker<CanvasActions>({
     const range = parseDatesInput(input);
     return { icon: "note", dates: ctx.settings?.labsBoardTime === true ? datesInRange(await datesHere(ctx), range) : [] };
   },
+  /** Which boards a note or a file is on (copiesWhere.ts): for the app that owns it and the person alone, with "Boards as notes, tables and files" (Labs) on. */
+  async "canvas.copies.where.v1"(input, ctx) { return copiesWhere(input, ctx); },
   async "canvas.kit.save.v1"(input, ctx) { return saveKit(kitStore(ctx), input?.kit, input?.use === true); },
   async "canvas.kit.list.v1"(input, ctx) { return listKits(kitStore(ctx), input?.inUse === true); },
   async "canvas.kit.use.v1"(input, ctx) { return useKit(kitStore(ctx), input?.id); },

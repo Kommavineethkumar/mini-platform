@@ -5,6 +5,8 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { emptyVoiceSession, type VoiceSessionState } from "@mini/sdk/voice-session";
+import { Kept } from "../src/core/readKept";
+import { mini } from "@mini/sdk";
 import { readSettings } from "../src/core/settings";
 import type { Host } from "../src/platform/host";
 import { Main } from "../src/ui/Main";
@@ -562,6 +564,37 @@ describe("a debrief that is being written", () => {
     expect(button("Play")).toBeTruthy();
     await act(async () => { must(root.querySelectorAll<HTMLElement>('[role="tab"]')[2]).click(); }); await flush();
     expect(root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Debrief text"]')?.value).toBe("We finished the export.");
+  });
+});
+
+describe("the way back to a text that is gone", () => {
+  const listen = { id: "abcd1", at: 2, source: { kind: "file", path: "talks/notes.txt" } };
+  const lost = () => root.textContent?.includes("That text is no longer kept in Voice.");
+  const tab = () => root.querySelector('[role="tab"][aria-selected="true"]')?.textContent;
+  it("is said once: Mini opens the pane with the same words each time it starts", async () => {
+    h.params = { listen };
+    await mount(); expect(lost()).toBe(true);
+    await act(() => render(null, root)); await mount();
+    expect(lost()).toBe(false); expect(tab()).toBe("Talk");
+    // Pressed again in the other app, it is wanted again.
+    await act(async () => { for (const f of h.on.get("params") ?? []) f({ listen }); }); await flush();
+    expect(lost()).toBe(true); expect(tab()).toBe("Read aloud");
+    await click("Open in Files");
+    expect(h.opened).toEqual([{ app: "dev.mini.files", view: "main", slot: "pane", params: { path: "talks/notes.txt" } }]);
+  });
+});
+
+describe("the way back to a text that is kept", () => {
+  it("goes on where the person was when Mini starts again, and leaves a text they closed alone", async () => {
+    const again = async () => { await act(() => render(null, root)); await mount(); };
+    await mount(); await arrive(NOTE); await click("Play"); await act(async () => { voice.start(); }); await click("Pause");
+    const [place] = await new Kept(mini.kv, () => 0).list();
+    h.params = { listen: { id: must(place).id, at: 1 } };
+    await again(); expect(now()).toBe("We ship Friday.");
+    await key("ArrowRight"); await click("Play"); await act(async () => { voice.start(); }); await click("Pause"); expect(now()).toBe("All is ready.");
+    await again(); expect(now()).toBe("All is ready.");
+    await click("Close"); await again();
+    expect(root.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("Talk");
   });
 });
 

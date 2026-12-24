@@ -7,7 +7,7 @@ import type { TripRow } from "../src/core";
 import type { TripOut } from "../src/worker";
 
 const APP = "dev.mini.trips", COSTS = "dev.mini.sharedcosts";
-interface Page { root: HTMLElement; shown: unknown[]; did: string[]; opens(key: string): Promise<void>; leave(): Promise<void>; text(): string; button(name: string | RegExp): HTMLElement | undefined; press(name: string | RegExp): Promise<void>; says(text: string): Promise<unknown>; adds(at: string, text: string): Promise<void> }
+interface Page { root: HTMLElement; shown: unknown[]; did: string[]; opens(key: string): Promise<void>; leave(): Promise<void>; text(): string; button(name: string | RegExp): HTMLElement | undefined; press(name: string | RegExp): Promise<void>; says(text: string): Promise<unknown>; adds(at: string, text: string): Promise<void>; ticks(what: string): Promise<void> }
 const pages: Page[] = [];
 afterEach(async () => { for (const p of pages.splice(0)) await p.leave(); vi.doUnmock("@mini/sdk"); });
 
@@ -35,10 +35,15 @@ async function pageOf(mini: Mini): Promise<Page> {
     press: async (want) => { const b = await until(`the button ${want}`, () => button(want)).catch((e) => { throw new Error(`${e.message}\n${document.body.textContent}`); }); await acting(async () => { b.click(); }); },
     says: (text) => until(`“${text}”`, () => page.text().includes(text)).catch((e) => { throw new Error(`${e.message}\n${page.text()}`); }),
     adds: async (at, text) => {
-      await page.press(at);
-      const line = await until("the line", () => root.querySelector<HTMLInputElement>("section input"));
+      // The line may stand open already: from the trip's menu, or from what was added before.
+      if ((await until(`the button ${at}`, () => button(at))).getAttribute("aria-expanded") !== "true") await page.press(at);
+      const line = await until("the line", () => root.querySelector<HTMLInputElement>("section input[placeholder]"));
       await acting(async () => { line.value = text; line.dispatchEvent(new Event("input", { bubbles: true })); });
       await acting(async () => { line.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); line.form?.requestSubmit(); });
+    },
+    ticks: async (what) => {
+      const box = await until(`the box of ${what}`, () => [...root.querySelectorAll("li[data-id]")].find((li) => li.textContent?.includes(what))?.querySelector<HTMLElement>("[role=checkbox], input[type=checkbox]"));
+      await acting(async () => { box.click(); });
     },
   };
   pages.push(page);
@@ -139,6 +144,22 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared trip is one plan for the works
     await pb.press("Plan");
     await pa.press("Plan");
 
+    // Before they go: a visa for each of them, which both tick at once, and one thing that Ben takes on.
+    await pa.press("More");
+    await pa.press("To do before you go");
+    await pa.adds("Add something to do", "Get a visa");
+    await pa.says("0 of 1 done");
+    await pa.press("More for Get a visa");
+    await pa.press("Everyone does it");
+    await pa.says("0 of 2 done");
+    await pa.adds("Add something to do", "Tell the neighbour");
+    for (const p of [pa, pb]) { await p.says("Not yet: you and"); await p.says("Tell the neighbour"); }
+    await Promise.all([pa, pb].map((p) => p.ticks("Get a visa")));
+    for (const p of [pa, pb]) await p.says("Everyone has done it");
+    await pb.press("I’ll do it: Tell the neighbour");
+    await pa.says("Ben does it");
+    await until("Ben’s own count", async () => (await ben.action("trips.list.v1", {})).next?.toDo === 1);
+
     // What Asha paid shows on her trip, read from her own Shared costs through Mini. She has not shared that group, so Ben's trip has none.
     const { group } = await asha.action("sharedcosts.group.add.v1", { name: "Lisbon", people: ["Ben"], currency: "EUR", trip: lisbon });
     await asha.action("sharedcosts.cost.add.v1", { group: group.id, what: "Hotel Alma", amount: "240" });
@@ -156,12 +177,13 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared trip is one plan for the works
     await pv.says("Castle");
     await pv.says("Asha and Ben want this");
     await pv.says("Asha sits this out");
-    expect(pv.button(/^(Add|More for|I’m going|I want|Join)/)).toBeUndefined();
+    await pv.says("Everyone has done it");
+    expect(pv.button(/^(Add|More for|I’m going|I want|I’ll|Join)/)).toBeUndefined();
     expect(pv.shown.at(-1)).toEqual({ key: lisbon, title: "Lisbon" });
 
     // Everyone hears of what each of them did by hand, and of nothing that only came to them.
-    expect(pa.did).toEqual(["shared it", "added to the plan", "picked an idea", "added to the plan", "sits something out", "added something to bring", "changed a booking", "added something to book"]);
-    expect(pb.did).toEqual(["is going", "added to the plan", "picked an idea", "sits something out", "changed who brings what", "changed a booking", "changed who books what"]);
+    expect(pa.did).toEqual(["shared it", "added to the plan", "picked an idea", "added to the plan", "sits something out", "added something to bring", "changed a booking", "added something to book", "added something to do", "changed who does what", "added something to do", "finished something to do"]);
+    expect(pb.did).toEqual(["is going", "added to the plan", "picked an idea", "sits something out", "changed who brings what", "changed a booking", "changed who books what", "finished something to do", "changed who does what"]);
     expect(pv.did).toEqual([]);
 
     // The other trip reached nobody, not even its name.
@@ -180,7 +202,9 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared trip is one plan for the works
     const own = await full(asha, lisbon);
     expect(own.ideas.map((e) => e.text).sort()).toEqual(["Castle", "Fado", "Tram 28"]);
     expect(own.bookings).toMatchObject([{ code: "HX7K2P" }, { title: "Hotel in Porto", open: true }]);
-    // What Ben said that he would book goes with him.
+    expect(own.todo).toMatchObject([{ text: "Get a visa", done: true }, { text: "Tell the neighbour", done: false }]);
+    // What Ben said that he would book or do goes with him.
+    expect((await full(ben, left.id)).todo).toMatchObject([{ text: "Tell the neighbour" }]);
     expect((await full(ben, left.id)).bookings).toMatchObject([{ title: "Hotel in Porto", open: true }]);
     expect((await full(ben, left.id)).packing.groups.flatMap((g) => g.items.map((i) => i.name))).toEqual(["First-aid kit"]);
     expect((await trips(asha)).map((x) => x.id).sort()).toEqual([lisbon, secret].sort());

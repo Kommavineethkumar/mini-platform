@@ -44,7 +44,7 @@ export function SharedView({ view: latest, team, copyOf, talk, onAdd, onOpenCopy
         {children && <Button onClick={onScript}>Show the script</Button>}
         {copy ? <Button kind={newer || onTogether || children ? undefined : "primary"} onClick={onOpenCopy}>{view.mine ? "Open my view" : "Open my copy"}</Button> : <Button kind="primary" icon="plus" onClick={() => onAdd(view)}>Add a copy</Button>}
         {onTogether && <Button kind={newer ? undefined : "primary"} icon="users" onClick={onTogether}>Open together</Button>}
-        {newer && <Button kind="primary" onClick={() => onUpdate(view)}>{copy.edited ? "Replace my copy" : "Update my copy"}</Button>}
+        {newer && !children && <Button kind="primary" onClick={() => onUpdate(view)}>{copy.edited ? "Replace my copy" : "Update my copy"}</Button>}
       </div>
       <div class="sf-shared-about">
         <p class="sf-muted">{view.mine ? `Shared by you with ${team}.${latest.waiting ? " It is waiting for a connection." : ""}` : `Shared by ${view.by}.${children ? "" : " Read the script before you add it. It does not run here."}`}</p>
@@ -53,10 +53,10 @@ export function SharedView({ view: latest, team, copyOf, talk, onAdd, onOpenCopy
             {children || onTogether || latest.waiting ? "" : !copy ? " Add a copy and turn it on to use it with them." : copy.on ? " Your copy has no part to use together." : " Turn your copy on to use it with them."}</p>
         )}
         {view.about && <p class="sf-p">{view.about}</p>}
-        {changed && <p class="sf-p" role="status">{latest.by} changed this view while you were reading. <Button size="sm" onClick={() => setRead(latest.source)}>Show the new version</Button></p>}
+        {changed && <p class="sf-p" role="status">{latest.by} changed this view while you were reading. <Button size="sm" onClick={() => { setRead(latest.source); if (children) onScript(); }}>Show the new version</Button></p>}
         {newer && !changed && (
-          <p class="sf-p" role="status"><Icon name="refresh" size={12} /> This is a newer version than your copy.
-            {copy.edited ? " Taking it replaces what you changed in yours." : ""}{copy.on ? " Your copy is on, so the new script is used at once." : ""}</p>
+          <p class="sf-p" role="status"><Icon name="refresh" size={12} /> {children ? "The team has a newer version than your copy. Show the script to read it before you take it." : "This is a newer version than your copy."}
+            {children ? "" : copy.edited ? " Taking it replaces what you changed in yours." : ""}{copy.on ? " Your copy is on, so the new script is used at once." : ""}</p>
         )}
       </div>
       {children ?? <div class="sf-script"><CodeView kind="code" source={view.source} /></div>}

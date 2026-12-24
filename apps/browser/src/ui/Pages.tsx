@@ -14,7 +14,7 @@ import { TAB_IMPORT_MAX, parseTabFile, selectTabs, type TabImport } from "../cor
 import { quietToast } from "../live";
 import { RenameField, type RenameResult } from "./RenameField";
 import { createPortal } from "preact/compat";
-import { HISTORY_RANGES, countSince, groupByDay, historyDays, historySite, rangeConfirm, rangeDone, rangeStart, searchHistory, type HistoryRange } from "../core/history";
+import { HISTORY_RANGES, countSince, groupByDay, historyDays, historySite, rangeConfirm, rangeDone, rangeStart, searchHistory, type HistoryRange, type HistoryReach } from "../core/history";
 import type { Bookmark, BookmarkFolder, HistoryEntry, SearchChoice } from "../core/types";
 import { hostHistoryReadScope } from "../core/hostHistory";
 import { OPEN_ALL_CAP, bookmarkUrlKey, fileBookmarks, fileBookmarksBack, findBookmark, folderUrls, putBookmarksBack, takeBookmarks, type FiledBookmark, type TakenBookmark, readBookmarkOrder, sortBookmarks, type BookmarkOrder, type FolderReceipt } from "../core/bookmarks";
@@ -28,7 +28,7 @@ import { bookmarkPage } from "../bookmarkActions";
 import { mini } from "../mini";
 import { peekLink } from "../peekLink";
 import { forgetSaves } from "../collect/door";
-import { activeTab, allHistory, bm, bookmarks, bookmarksRead, clearHistory, clearHistorySince, history, hostHistory, hostHistoryStatus, loadBookmarks, loadHostHistory, mutateBookmarks, reconcileBookmarks, restoreHistory, searchChoice, tabs, uid } from "../state";
+import { activeTab, allHistory, bm, bookmarks, bookmarksRead, clearHistory, clearHistorySince, clearWorkspaceHistory, history, hostHistory, hostHistoryStatus, loadBookmarks, loadHostHistory, mutateBookmarks, reconcileBookmarks, restoreHistory, searchChoice, tabs, uid } from "../state";
 import { Found, Popup, SiteBadge, SiteTile, anchorBelow, placeOf } from "./common";
 import { copyText } from "../clipboard";
 import { allSitesFor, siteSearchPanel, siteSearches } from "../siteSearches";
@@ -45,7 +45,11 @@ import { StartProject, StartProjectAll, projectTabLabel } from "./StartProject";
 import { useOpens, useStepSettle } from "./rowMotion";
 import { ClearDataPanel } from "./ClearData";
 import { ProjectOnlyRow, pageOf, useProjectOnly } from "./ProjectOnly";
+import { HistoryWhereRow, useHistoryWhere } from "./HistoryWhere";
+import { UNPLACED_STAY, placeWords, unplacedLine } from "../core/historyWhere";
+import { setEveryWorkspace, workspaceNames } from "../historyWhere";
 import type { TrailTaken } from "../projectTrail";
+import { useLinkedByName, useRowLinks } from "./RowLinks";
 import { LookAgainForget } from "./LookAgainForget";
 import { ClosedGroupsList } from "./ClosedGroupsList";
 import type { ClosedGroupRow } from "../core/closed";
@@ -348,11 +352,14 @@ function PrivateNote() {
   );
 }
 
+/** A file on its way from "Bring something in" to the Bookmarks page. */
+export const broughtBookmarks = signal<File | null>(null);
+
 /**
  * "Import bookmarks or tabs…": pick an exported bookmarks file (Safari, Chrome, Arc, Edge, Firefox), see its folders and untick
  * any to leave out (ImportPreview.tsx, flow ONB-18), then merge in what is ticked. Read here as text; nothing is sent.
  */
-export function ImportBookmarksButton({ size = "sm", kind, label = "Import bookmarks or tabs…" }: { size?: "" | "sm"; kind?: "" | "ghost" | "primary"; label?: string }) {
+export function ImportBookmarksButton({ size = "sm", kind, label = "Import bookmarks or tabs…", takesBrought }: { /** The one that reads a file from "Bring something in". */ takesBrought?: boolean; size?: "" | "sm"; kind?: "" | "ghost" | "primary"; label?: string }) {
   const input = useRef<HTMLInputElement>(null);
   type Pick = { workspace: string | undefined };
   const activePick = useRef<Pick>();
@@ -404,10 +411,20 @@ export function ImportBookmarksButton({ size = "sm", kind, label = "Import bookm
     });
     return () => { activePick.current = undefined; off(); };
   }, []);
-  const onFile = async (e: Event) => {
+  const onFile = (e: Event) => {
     const el = e.currentTarget as HTMLInputElement;
     const file = el.files?.[0];
     if (!file || activePick.current) { if (file && previewing.current) el.value = ""; return; }
+    void readPick(file, () => { el.value = ""; });
+  };
+  // A file brought to Mini's page "Bring something in" is read here as one chosen with this button.
+  const waiting = takesBrought ? broughtBookmarks.value : null;
+  useEffect(() => {
+    if (!waiting || activePick.current) return;
+    broughtBookmarks.value = null;
+    void readPick(waiting, () => {});
+  }, [waiting, held]);
+  const readPick = async (file: File, done: () => void) => {
     const pick: Pick = { workspace: mini.context?.workspace };
     activePick.current = pick;
     setImported(undefined);
@@ -440,7 +457,7 @@ export function ImportBookmarksButton({ size = "sm", kind, label = "Import bookm
       if (activePick.current === pick) {
         if (!previewing.current) activePick.current = undefined;
         setBusy(false);
-        el.value = "";
+        done();
       }
     }
   };
@@ -924,12 +941,13 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
   // One site's visits ("More from this site" in a row's menu), and one day's (the Day list). "" is all of them.
   const [site, setSite] = useState("");
   const [pickedDay, setDay] = useState("");
-  // Labs, Projects: only the pages of the project the person is in. The search, the days and who opened a page then work inside it.
-  const project = useProjectOnly(allHistory.value, pageOf);
-  const visits = project.list;
+  // Labs: only the pages of this workspace (History by workspace), and of the project the person is in (Projects). The search, the days
+  // and who opened a page then work inside it. `total` is what a project narrows, and all that Clear history covers.
+  const where = useHistoryWhere();
+  const { project, list: visits, all: total } = where;
   useEffect(() => { onShown?.(); }, []);
   // BRW-18: Clear history asks which range (the last hour, today, everything), then a confirm that names the count.
-  type HistoryClearReview = { workspace: string | undefined; range: HistoryRange; since: number; count: number; more: boolean; final: boolean };
+  type HistoryClearReview = { workspace: string | undefined; range: HistoryRange; since: number; count: number; more: boolean; final: boolean; reach?: HistoryReach; left: boolean };
   const [choosing, setChoosing] = useState(false);
   const [clearingData, setClearingData] = useState(false);
   const [confirm, paintConfirm] = useState<HistoryClearReview>();
@@ -1001,29 +1019,34 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
     // The page reads the host's newest 400: past that, the count is a floor (the deletion itself is not limited).
     const more = host.length >= 400 && (range === "all" || (host[0]?.visitedAt ?? 0) >= since);
     // Mini's own history is sealed: what it deletes cannot be put back. Undo comes only when nothing in the range was kept there.
-    const final = range === "all" || !!hostHistoryStatus.peek() || host.some((h) => h.visitedAt >= since);
+    const { hereOnly, workspace } = where;
+    const final = range === "all" || !!hostHistoryStatus.peek() || host.some((h) => h.visitedAt >= since && (!hereOnly || !h.workspace || h.workspace === workspace));
     handoffFocus(e, "confirm");
     setChoosing(false);
-    setConfirm({ workspace: mini.context?.workspace, range, since, count: countSince(allHistory.value, since), more, final });
+    setConfirm({ workspace: mini.context?.workspace, range, since, count: countSince(total, since), more, final,
+      ...(where.offered ? { reach: hereOnly ? "here" as const : "everywhere" as const } : {}), left: hereOnly && countSince(where.unplaced, since) > 0 });
   };
   const removeRange = async (r: HistoryClearReview) => {
-    if (r.range === "all") { await remove(); return; }
+    const here = r.reach === "here", everything = r.range === "all";
+    if (everything && !here) { await remove(); return; }
     if (deleting.current) return;
     deleting.current = true;
     activeConfirm.current = undefined;
     setBusy(true);
     setDeleteProblem(false);
     setDone(undefined);
-    const gone = allHistory.value.filter((h) => h.visitedAt >= r.since && h.by === "you");
+    const gone = (here ? where.here : allHistory.value).filter((h) => h.visitedAt >= r.since && h.by === "you");
     try {
-      const res = await clearHistorySince(r.since);
+      const res = here ? await clearWorkspaceHistory(everything ? undefined : r.since) : await clearHistorySince(r.since);
       if (mini.context?.workspace !== r.workspace) return;
       setDeleteProblem(!res.ok);
       if (!res.ok) return;
-      setDone({ text: rangeDone(r.range), workspace: r.workspace, ...(res.host === 0 && res.removed.length ? { undo: res.removed, trail: res.trail } : {}) });
+      const stays = "left" in res && res.left ? ` ${UNPLACED_STAY}` : "";
+      setDone({ text: rangeDone(r.range, r.reach) + stays, workspace: r.workspace, ...(!everything && res.host === 0 && res.removed.length ? { undo: res.removed, trail: res.trail } : {}) });
       // Look again: after a confirmed clear, a removed page's kept text goes with it.
-      if (gone.length) void snapshots().forgetPages(gone).catch(() => {});
-      void forgetSaves({ since: r.since }).catch(() => {});
+      if (everything) void snapshots().forgetAll().catch(() => {});
+      else if (gone.length) void snapshots().forgetPages(gone).catch(() => {});
+      void forgetSaves(everything ? {} : { since: r.since }).catch(() => {});
     }
     catch { setDeleteProblem(true); }
     finally { deleting.current = false; setBusy(false); setConfirm(); }
@@ -1047,14 +1070,14 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
   };
   const rangeHasItems = useMemo(() => {
     if (!choosing) return null;
-    const list = allHistory.value;
     const out: Record<string, boolean> = {};
-    for (const r of HISTORY_RANGES) out[r.value] = countSince(list, rangeStart(r.value)) > 0;
+    for (const r of HISTORY_RANGES) out[r.value] = countSince(total, rangeStart(r.value)) > 0;
     return out;
-  }, [choosing, allHistory.value]);
+  }, [choosing, total]);
+  const reachSaid = where.hereOnly ? "this workspace" : where.offered ? "all workspaces" : project.on ? "all history" : "";
   const headRight = confirm
     ? <span style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>
-        <span id={confirmNote} class="muted">{rangeConfirm(confirm.range, confirm.count, confirm.more, project.on ? project.name : undefined)}{confirm.final ? " This can’t be undone." : ""}</span>
+        <span id={confirmNote} class="muted">{rangeConfirm(confirm.range, confirm.count, confirm.more, project.on ? project.name : undefined, confirm.reach)}{confirm.final ? " This can’t be undone." : ""}{confirm.left ? ` ${UNPLACED_STAY}` : ""}</span>
         <Button size="sm" kind="danger" disabled={busy}
           onClick={() => { if (activeConfirm.current === confirm && confirm.workspace === mini.context?.workspace) void removeRange(confirm); }}>Delete</Button>
         <Button size="sm" describedBy={confirmNote} disabled={busy} onClick={(e) => {
@@ -1063,7 +1086,7 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
       </span>
     : choosing
       ? <fieldset aria-label="Delete history from" style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-15)", alignItems: "center", border: 0, margin: 0, padding: 0 }}>
-          <span class="muted">{project.on ? `Delete from all history, not only ${project.name}:` : "Delete from:"}</span>
+          <span class="muted">{`Delete from${reachSaid && ` ${reachSaid}`}${project.on ? `, not only ${project.name}` : ""}:`}</span>
           {HISTORY_RANGES.map((r) => <Button key={r.value} size="sm" disabled={busy || !rangeHasItems?.[r.value]} onClick={(e) => review(r.value, e)}>{r.label}</Button>)}
           <Button size="sm" kind="ghost" onClick={(e) => { handoffFocus(e, "clear"); setChoosing(false); }}>Cancel</Button>
         </fieldset>
@@ -1073,7 +1096,7 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
             setDone(undefined);
             setChoosing(true);
           }
-        }} disabled={busy || !allHistory.value.length}>Clear history</Button>;
+        }} disabled={busy || !total.length}>Clear history</Button>;
   // The host keeps who opened each page (and for the agent, which run): read it again whenever the page is opened.
   const scope = hostHistoryReadScope(mini.context);
   const hostRead = hostHistoryStatus.value;
@@ -1102,16 +1125,19 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
   const days = useMemo(() => historyDays(visits), [visits]);
   // A day whose last page was removed is no longer in the list: every day shows again.
   const day = days.find((d) => String(d.day) === pickedDay);
-  useEffect(() => { setLimit(HISTORY_PAGE_STEP); }, [q, by, site, day?.day, project.on]);
+  useEffect(() => { setLimit(HISTORY_PAGE_STEP); }, [q, by, site, day?.day, project.on, where.hereOnly]);
+  // Labs, What links to this page: a visit is also found by the title of a note or task that links to its page.
+  const named = useLinkedByName(viewer, q);
   const matching = useMemo(() => searchHistory(site ? visits.filter((h) => historySite(h.url) === site) : visits, q, limit + 1, by === "all" ? undefined : by,
-    day && { since: day.day, until: day.end }), [visits, q, by, limit, site, day]);
+    day && { since: day.day, until: day.end }, named ?? undefined), [visits, q, by, limit, site, day, named]);
   const older = matching.length > limit;
   const rows = useMemo(() => older ? matching.slice(0, limit) : matching, [matching, older, limit]);
   const groups = useMemo(() => groupByDay(rows), [rows]);
   const words = useMemo(() => q.toLowerCase().split(/\s+/).filter(Boolean), [q]);
+  const links = useRowLinks(viewer, rows, named, words);
   const narrowed = !!words.length || by !== "all" || !!site || !!day;
   // Nothing on the page: there is nothing to filter by who opened it.
-  const nothing = !allHistory.value.length && !closedGroups?.length && !narrowed;
+  const nothing = !total.length && !closedGroups?.length && !narrowed;
   // Look again: one local read per page shown, afresh each time the page is shown.
   const lookOn = lookAgainOn.value && !!onOpenAtChange;
   // A click and Enter in the search open a row the same way: in the row's own profile, at the change when Look again says so.
@@ -1125,7 +1151,7 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
   usePageSearchKeys(searchBox, q, () => setQ(""));
   const slowDelete = useDelayed(busy && !restoring);
   // A removed page fades and the others close up; You, Agent or All is another list, and so is one with older pages added. The lines that come and go above push it.
-  useListMotion(list, rows.map(historyRenderKey), { ready: status !== "loading", view: `${by}\u0001${q}\u0001${limit}\u0001${site}\u0001${day?.day ?? ""}\u0001${project.on}`, layout: [slowDelete, restoring, done?.text ?? "", deleteProblem].join() });
+  useListMotion(list, rows.map(historyRenderKey), { ready: status !== "loading", view: `${by}\u0001${q}\u0001${limit}\u0001${site}\u0001${day?.day ?? ""}\u0001${project.on}\u0001${where.hereOnly}`, layout: [slowDelete, restoring, done?.text ?? "", deleteProblem].join() });
   const pageBox = useRef<HTMLDivElement>(null);
   const pageHead = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => { pageHead.current = pageBox.current?.firstElementChild as HTMLElement | null; });
@@ -1224,7 +1250,7 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
   const time = (t: number) => HIST_TIME_FMT.format(t);
   return (
     <div class="int"><div class="int-in" ref={pageBox}>
-      <PageHead icon="history" title={<span ref={historyHeading} tabIndex={-1}>History</span>} sub={status || !allHistory.value.length ? undefined : `${allHistory.value.length.toLocaleString()} ${allHistory.value.length === 1 ? "page" : "pages"}`}
+      <PageHead icon="history" title={<span ref={historyHeading} tabIndex={-1}>History</span>} sub={status || !total.length ? undefined : `${total.length.toLocaleString()} ${total.length === 1 ? "page" : "pages"}`}
         right={<div class="head-acts">
           <div ref={clearActions} style={{ display: "contents" }}>{headRight}</div>
           {/* PAR10: cookies, cached files and site data, by time and site; a private or Agent tab offers none of it. */}
@@ -1246,7 +1272,7 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
         <p role="alert">Browser couldn’t load Mini’s saved history.</p>
         <Button size="sm" onClick={retryHistory}>Retry history</Button>
       </div>}
-      <ProjectOnlyRow project={project} noun={["page", "pages"]} />
+      <HistoryWhereRow where={where} />
       <div class="hist-tools">
         <div ref={searchBox} data-page-search="" class="hist-search"><Field icon="search" value={q} onInput={setQ} placeholder="Search history" trailing={slashHint(q)} /></div>
         {(days.length > 1 || day) && <div class="hist-day"><Select ariaLabel="Day" value={day ? String(day.day) : ""} onChange={setDay} options={[{ value: "", label: "Any day" }, ...days.map((d) => ({ value: String(d.day), label: d.label }))]} /></div>}
@@ -1254,17 +1280,19 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
         {narrowed && rows.length > 0 && <span class="hist-found num" role="status">{older ? `First ${rows.length.toLocaleString()} shown` : `${rows.length.toLocaleString()} found`}</span>}
         {site && <span ref={siteChip} class="hist-site"><Button size="sm" label={`Only ${site}. Show every site`} onClick={() => { setSite(""); toSearch(); }}><span class="hist-site-n">{site}</span><Icon name="x" size={12} /></Button></span>}
       </div>
-      {!rows.length && !status && <Empty icon="history" title={narrowed ? "No matching pages" : project.on ? project.emptyTitle : "No history yet"} sub={project.on ? project.emptySub(narrowed) : q ? "Try fewer words." : site || day ? "Nothing here fits everything you chose." : "Pages you visit are listed here. Private tabs never appear."}
-        action={project.on ? <Button size="sm" onClick={() => { project.showAll(); toSearch(); }}>{narrowed ? "Look in everything" : "Show everything"}</Button> : narrowed ? <Button size="sm" onClick={() => { setQ(""); setBy("all"); setSite(""); setDay(""); toSearch(); }}>Show all history</Button> : undefined} />}
+      {!rows.length && !status && <Empty icon="history" title={narrowed ? "No matching pages" : project.on ? project.emptyTitle : "No history yet"} sub={project.on ? project.emptySub(narrowed) : where.hereOnly ? (narrowed ? "Only this workspace was looked through." : "Pages you visit in this workspace are listed here. Private tabs never appear.") : q ? "Try fewer words." : site || day ? "Nothing here fits everything you chose." : "Pages you visit are listed here. Private tabs never appear."}
+        action={project.on ? <Button size="sm" onClick={() => { project.showAll(); toSearch(); }}>{`${narrowed ? "Look in" : "Show"} ${!where.offered ? "everything" : where.every ? "all workspaces" : "this workspace"}`}</Button> : where.hereOnly ? <Button size="sm" onClick={() => { setEveryWorkspace(true); toSearch(); }}>{narrowed ? "Look in all workspaces" : "Show all workspaces"}</Button> : narrowed ? <Button size="sm" onClick={() => { setQ(""); setBy("all"); setSite(""); setDay(""); toSearch(); }}>Show all history</Button> : undefined} />}
       {onReopenGroup && !viewer?.private && !viewer?.agent && !narrowed && !project.on && !choosing && !confirm &&
         <ClosedGroupsList groups={closedGroups ?? []} onReopen={onReopenGroup} />}
       {menuRow && <PageRowMenu menu={rowMenu} label="Page actions" url={menuRow.url}
         ways={{ background: onOpenBackground && ((u) => onOpenBackground(u, menuRow.by === "you" ? menuRow.profile : undefined)) }}>
         {!findBookmark(bookmarks.value, menuRow.url) && <MenuItem icon="bookmark" onClick={rowMenu.pick(() => bookmarkPage({ url: menuRow.url, title: menuRow.title, private: viewer?.private }))}>Add to bookmarks</MenuItem>}
+        {links.menuItem(menuRow, rowMenu)}
         {historySite(menuRow.url) && historySite(menuRow.url) !== site && <MenuItem icon="history" onClick={rowMenu.pick(() => showSite(historySite(menuRow.url)))}>More from this site</MenuItem>}
         <MenuSep />
         <MenuItem icon="trash" disabled={busy} onClick={rowMenu.pick(() => removeRow(rowMenu.at?.opener, menuRow))}>Remove from history</MenuItem>
       </PageRowMenu>}
+      {links.panel}
       <div ref={list}>
       {groups.map((g) => (
         <section key={g.day} aria-label={g.label}>
@@ -1275,9 +1303,10 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
             <div class="hist-row">
               <span class="time num">{time(h.visitedAt)}</span>
               <SiteTile url={h.url} title={h.title} />
-              <button type="button" class="lnk" onKeyDown={rowKey} {...middleOpens(onOpenBackground && ((u) => onOpenBackground(u, h.by === "you" ? h.profile : undefined)), h.url)} onClick={(e) => { if (!previewClick(e, h.url, (h.by === "you" ? h.profile : undefined) ?? null)) openRow(h, ch, e); }} onContextMenu={(e) => rowMenu.atPointer(historyRenderKey(h), e)} title={historyRowTitle(h.url, ch, now)}><span class="ti" dir="auto"><Found text={h.title || hostOf(h.url)} words={words} /></span><span class="ho"><Found text={placeOf(h.url, h.title)} words={words} /></span>{ch && <Chip class="hist-changes" size="sm" icon="eye">{historyChipText(ch, now)}</Chip>}</button>
+              <button type="button" class="lnk" onKeyDown={rowKey} {...middleOpens(onOpenBackground && ((u) => onOpenBackground(u, h.by === "you" ? h.profile : undefined)), h.url)} onClick={(e) => { if (!previewClick(e, h.url, (h.by === "you" ? h.profile : undefined) ?? null)) openRow(h, ch, e); }} onContextMenu={(e) => rowMenu.atPointer(historyRenderKey(h), e)} title={historyRowTitle(h.url, ch, now)}><span class="ti" dir="auto"><Found text={h.title || hostOf(h.url)} words={words} /></span><span class="ho"><Found text={placeOf(h.url, h.title)} words={words} /></span>{links.note(h)}{ch && <Chip class="hist-changes" size="sm" icon="eye">{historyChipText(ch, now)}</Chip>}</button>
               {h.profile && h.by === "you" && <Pill><span class="hist-by" title="Visited in this project profile; opens there again">{labelOf(identityOf({ private: false, agent: false, profile: h.profile }), profiles.value).label}</span></Pill>}
               {h.by === "agent" && <Pill kind="agent"><span class="hist-by" title={h.runName ? `Opened by the agent: ${h.runName}` : "Opened by the agent"}>{agentMarker(h)}</span></Pill>}
+              {where.offered && h.workspace && h.workspace !== where.workspace && <span class="hist-where">{placeWords(h, where.workspace, workspaceNames.value)}</span>}
               {lookOn && <LookAgainRowForget row={h} rowKey={h.id ?? h.url + h.visitedAt} viewer={viewer} title={h.title || hostOf(h.url)} disabled={busy} />}
               <span class="row-acts">
                 <IconButton icon="more" label={`More for ${h.title || h.url}`} size={13} haspopup="menu" expanded={rowMenu.at?.id === historyRenderKey(h)} onClick={(e) => rowMenu.below(historyRenderKey(h), e)} />
@@ -1292,6 +1321,8 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
       ))}
       </div>
       {older && <div style={{ display: "flex", justifyContent: "center" }}><Button size="sm" kind="ghost" onClick={showOlder}>Show older pages</Button></div>}
+      {/* Said once, where this workspace's own list ends. A search or a project is about what shows, not about these. */}
+      {where.hereOnly && !project.on && !narrowed && !older && !status && where.unplaced.length > 0 && <p class="said">{unplacedLine(where.unplaced)}</p>}
       <div class="sr-only" role="status">{foundSaid}</div>
     </div></div>
   );
@@ -1521,15 +1552,18 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
   const openAllUrls = folderRecord && !search.trim() && !project.on && onOpenBackground ? folderUrls(b, folderRecord.id) : [];
   const groupUrls = folderRecord && !search.trim() && !project.on && onOpenGroup ? folderUrls(b, folderRecord.id) : [];
   const words = useMemo(() => bookmarkSearchText(search).split(/\s+/).filter(Boolean), [search]);
+  // Labs, What links to this page: a bookmark is also found by the title of a note or task that links to its page.
+  const named = useLinkedByName(viewer, search);
   // Sorting is display only and follows the filter, so search, folders and Show more all page through the chosen order. It
   // re-runs only when the choice or the saved list changes; a rename draft is not in the list, so its row never jumps mid-edit.
   const items = useMemo(() => sortBookmarks(project.list.filter((x) => {
     if (folder !== "all" && (folder === "none" ? x.folder : x.folder !== folder)) return false;
     if (!words.length) return true;
     const title = bookmarkSearchText(x.title), url = bookmarkSearchText(x.url);
-    return words.every(w => title.includes(w) || url.includes(w));
-  }), order), [project.list, folder, words, order]);
+    return words.every(w => title.includes(w) || url.includes(w)) || !!named?.(x);
+  }), order), [project.list, folder, words, order, named]);
   const shownItems = useMemo(() => items.length > visibleLimit ? items.slice(0, visibleLimit) : items, [items, visibleLimit]);
+  const links = useRowLinks(viewer, shownItems, named, words);
   // The inline field owns the exact draft and an in-flight write. Filters can hide the bookmark, not unmount its editor.
   const editingBookmark = renaming?.kind === "bookmark" && currentRename(renaming)
     ? b.items.find((item) => item.id === renaming.id)
@@ -1895,7 +1929,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
     <div class="int"><div class="int-in bm-manager" style={{ maxWidth: 960 }}>
       <PageHead icon="bookmark" title={<span ref={bookmarksHeading} tabIndex={-1}>Bookmarks</span>} count={showCounts ? b.items.length : undefined} right={<div class="bm-head">
         {/* With nothing saved, bringing bookmarks over is the thing to do here. The button stays in its place, so its Undo does too. */}
-        <ImportBookmarksButton kind={nothingSaved ? "primary" : undefined} />
+        <ImportBookmarksButton takesBrought kind={nothingSaved ? "primary" : undefined} />
         {b.items.length > 0 && !readStatus && <Button size="sm" icon="download" title="Save every bookmark in a file that other browsers can import" onClick={exportBookmarks}>Export bookmarks</Button>}
       </div>} />
       {readStatus === "loading" && <p role="status">Loading saved bookmarks…</p>}
@@ -1964,8 +1998,10 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
           {openProblem && <p role="alert">{openProblem}</p>}
           {groupOpened && <p class="said">{groupOpened}</p>}
           {menuRow && <PageRowMenu menu={rowMenu} label="Bookmark actions" url={menuRow.url} ways={ways}>
+            {links.menuItem(menuRow, rowMenu)}
             {onEdit && <MenuItem icon="edit" onClick={rowMenu.pick(() => onEdit(menuRow))}>Edit bookmark…</MenuItem>}
           </PageRowMenu>}
+          {links.panel}
           {openAllAsk && createPortal(<OpenAllDialog name={openAllAsk.name} total={openAllAsk.urls.length} asGroup={openAllAsk.asGroup} onOpen={confirmOpenAll} onClose={() => setOpenAllAsk(null)} />, document.body)}
           <div ref={rowsBox}>
           {renamed && receipt("renamed", `Renamed “${renamed.from}” to “${renamed.to}”.`, () => void rename({ ...renamed, from: renamed.to, to: renamed.from }, true))}
@@ -1992,7 +2028,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
                     onClick={(e) => { if (selecting) tick(x.id, e.shiftKey); else openPage(x.url, ch, e, onOpen, onOpenAtChange, ways); }}
                     {...(selecting ? {} : middleOpens(openBackground, x.url))}
                     onContextMenu={(e) => rowMenu.atPointer(x.id, e)}
-                    title={selecting ? x.url : pageRowTitle(x.url, ch, now, ways, onOpenAtChange)}><span class="ti" dir="auto"><Found text={x.title || hostOf(x.url) || x.url} words={words} /></span><span class="ho"><Found text={placeOf(x.url, x.title)} words={words} /></span>{ch && <Chip class="hist-changes" size="sm" icon="eye">{historyChipText(ch, now)}</Chip>}</button>
+                    title={selecting ? x.url : pageRowTitle(x.url, ch, now, ways, onOpenAtChange)}><span class="ti" dir="auto"><Found text={x.title || hostOf(x.url) || x.url} words={words} /></span><span class="ho"><Found text={placeOf(x.url, x.title)} words={words} /></span>{links.note(x)}{ch && <Chip class="hist-changes" size="sm" icon="eye">{historyChipText(ch, now)}</Chip>}</button>
                 ); })()}
               {!selecting && <span class="row-acts">
               <IconButton icon="edit" label={`Rename bookmark ${x.title || hostOf(x.url) || x.url}`} size={13} onClick={(e) => startRename(e, "bookmark", x.id, x.title)} />

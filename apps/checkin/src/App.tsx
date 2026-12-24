@@ -1,5 +1,7 @@
 import type { RefObject } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { saveMarkdown } from "@mini/bring/save";
+import { dayStamp } from "@mini/bring/text";
 import { mini } from "@mini/sdk";
 import { AutoChunkSentinel, Button, Checkbox, Chip, ChipGroup, Disclosure, Empty, ErrorNote, Field, formatShortcut, Kbd, IconButton, inShell, LinkButton, MenuItem, Pill, Popover, Segmented, Select, TextArea, useAutoChunk, useListMotion, useSettle, SETTLE_SM } from "@mini/kit";
 import { bare, composeDraft, selectedByDefault, type Bucket, explain, sourceLabel, type Candidate, type SourceId, healthLabel, markdown, personal, readiness, type Context, type Draft, type Health, type Milestone, type Signoff, type Task, type Update } from "./core";
@@ -10,6 +12,7 @@ import { EditCheckin } from "./EditCheckin";
 import { EntryMore, EntryWent } from "./EntryMore";
 import { boxesOf, changeOwn } from "./ownEdit";
 import { useDeleted } from "./Deleted";
+import { checkinsMarkdown, ownCheckins } from "./ownCheckins";
 import { useKeepFocus } from "./keepFocus";
 import { blank, useKeptDraft } from "./keptDraft";
 import { healthCounts, matches, streak, timeAgo } from "./recent";
@@ -23,6 +26,9 @@ import { dayString } from "./days";
 import { BlockersStay, useMarkedEntry } from "./BlockersStay";
 import { HealthWeeks, useWeekFilter } from "./HealthWeeks";
 import { RoundUpPage } from "./RoundUpPage";
+import { SumUp } from "./SummaryPage";
+import { CatchUpLine, NewMark } from "./CatchUpLine";
+import { useCatchUp } from "./useCatchUp";
 import { WhoLine } from "./WhoLine";
 import { GlanceBody, WrittenBody, type DrawBlockers } from "./GlanceBody";
 import { BlockerLines } from "./BlockerLines";
@@ -56,7 +62,7 @@ import { notShared } from "./signoffs";
 import { useOwnChoice } from "./ownChoice";
 import { checkReceipt, postReceipt, probeReceipt, receiptScope, type ReceiptScope } from "./checkinReceipt";
 import { checkinJournal, type PendingCheckin } from "./checkinJournal";
-import { addLocalMilestone, board, gather, guardedInvoke, isUnlistedAction, key, makeDraft, type Gathered, milestones, post, snapshot, updates, type Client } from "./service";
+import { addLocalMilestone, board, gather, guardedInvoke, isUnlistedAction, key, makeDraft, type Gathered, milestones, post, snapshot, updates, type Client, signedIn } from "./service";
 
 function clientFor(account?: string): Client {
   return {
@@ -122,9 +128,13 @@ export function App() {
   };
   const showConfirmedCheckin = (confirmed: Update, author?: string) => {
     const u = signedBy(confirmed, author);
-    feedWrites.current++;
     lastOwn.posted(u.id);
     setPosted(labs.nextToTasks ? u : null);
+    showConfirmedUpdate(u);
+  };
+  /** Something this person just posted, on top of the list and hidden by no filter. */
+  const showConfirmedUpdate = (u: Update) => {
+    feedWrites.current++;
     weeks.pick(null); setOnlyHealth(null);
     setFeed(f => f?.some(x => x.id === u.id) ? f : [u, ...(f ?? [])]);
   };
@@ -568,6 +578,7 @@ export function App() {
   const me = sharedFeed && draftOwner?.ctx === ctx ? draftOwner.author : null;
   const around = useAround({ on: mode === "checkins" && sharedFeed, ctx, client, feed, talk, me, own: useMemo(() => (me ? ownIn(feed ?? [], me)?.id : undefined), [feed, me]), seen: onScreen });
   const movedOffer = useMoved({ on: mode === "checkins" && sharedFeed, ctx, client, feed, me });
+  const catching = useCatchUp({ on: mode === "checkins" && sharedFeed, ctx, me, feed, way, visible: onScreen });
   // A check-in is marked by the blockers list (Labs), and by the way back below whether that is on or not.
   const [led, setLed] = useState(false);
   const marked = useMarkedEntry(labs.blockersStay || led, ctx, view);
@@ -576,7 +587,7 @@ export function App() {
   const healthChips = healthCounts(inWeek ?? []), health1 = healthChips.some(c => c.health === onlyHealth) ? onlyHealth : null;
   const shown = health1 ? inWeek?.filter(u => u.health === health1) : inWeek, found = shown?.filter(u => matches(u, search));
   // The first check-ins at once, the rest as the page is scrolled: every key typed in the form above draws the list again.
-  const chunk = useAutoChunk(found?.length ?? 0, { initial: ENTRIES_FIRST, step: ENTRIES_FIRST / 2, resetKey: `${milestoneScope}|${search}|${health1}|${weeks.picked?.start}`, minShown: 1 + (found?.findIndex(u => marked.is(u.id)) ?? -1) });
+  const chunk = useAutoChunk(found?.length ?? 0, { initial: ENTRIES_FIRST, step: ENTRIES_FIRST / 2, resetKey: `${milestoneScope}|${search}|${health1}|${weeks.picked?.start}`, minShown: 1 + (found?.findIndex(u => marked.is(u.id) || catching.here(u.id)) ?? -1) });
   const rows = found?.slice(0, chunk.shown);
   // `{ update }` in the view params: the way back to a check-in that was sent to another app (EntryMore.tsx).
   const [wanted, setWanted] = useState<string | null>(() => updateOf(mini.view?.params));
@@ -646,6 +657,15 @@ export function App() {
   };
   const deleted = useDeleted({ ctx, client, kv: mini.kv, onNotice: setNotice, edit: change => { feedWrites.current++; setFeed(f => f && change(f)); },
     focusEntry: id => { ([...(view.current?.querySelectorAll<HTMLElement>("[data-delete]") ?? [])].find(e => e.dataset.delete === id)?.querySelector("button") ?? feedHeading.current)?.focus({ preventScroll: true }); } });
+  const exportOwn = (all: Update[]) => run(async () => {
+    const me = sharedFeed ? await signedIn(client) : "only-me";
+    if (activeContext.current !== ctx) return;
+    if (!me) throw new Error("Could not tell which check-ins are yours. Try again.");
+    const own = ownCheckins(all, me);
+    if (!own.length) { setNotice("None of these check-ins is yours."); return; }
+    const saved = saveMarkdown(`Check-ins ${dayStamp()}.md`, checkinsMarkdown(own, at => new Date(at).toLocaleDateString([], { day: "numeric", month: "long", year: "numeric" })));
+    setNotice(saved ? `Saved ${own.length} ${own.length === 1 ? "check-in" : "check-ins"} as a Markdown file.` : "The file could not be saved.");
+  });
   const draftFromTasks = () => {
     const revision = draftRevision.current, scope = contextRevision.current;
     return run(async () => {
@@ -753,8 +773,9 @@ export function App() {
     {mode === "check" ? <CheckPanel ctx={ctx} /> : mode === "checkins" ? <section ref={stack} class="stack">
       {sharedFeed && <RoundLine round={round} onAside={() => firstBox()} />}
       {sharedFeed && <><span class="sr-only" role="status">{needs.heard}</span><Needs key={milestoneScope} rows={needs.top} way={way} card /></>}
-      {/* One thing above the form at a time: a round that is going on and what a teammate asks come before what the last check-in left. */}
-      {!roundSays && !needs.top.length && (leftOff.view && !saidFirst ? <LeftOffCard key={leftOff.view.key} view={leftOff.view} />
+      {/* One thing above the form at a time: a round that is going on and what a teammate asks come before what is new, and that before what the last check-in left. */}
+      {!roundSays && !needs.top.length && <CatchUpLine catching={catching} visible={onScreen} root={stack} onStep={() => { setSearch(""); setOnlyHealth(null); weeks.pick(null); }} />}
+      {!roundSays && !needs.top.length && !catching.news && (leftOff.view && !saidFirst ? <LeftOffCard key={leftOff.view.key} view={leftOff.view} />
         : said.view && <SaidDoneCard key={said.view.key} view={said.view} onProblem={setNotice} />)}
       <div class="composer stack" data-mini-region="composer" data-mini-region-label="Check-in form" onKeyDown={e => {
         // Ctrl/Cmd+Enter in a box posts, the same as pressing Post check-in.
@@ -768,13 +789,14 @@ export function App() {
         const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
         setMenu(menu ? null : { x: r.right - 240, y: r.bottom + 4 });
       }} /></div>
-      {menu && <Popover x={menu.x} y={menu.y} width={240} label="More ways to draft" onClose={() => setMenu(null)}>
+      {menu && <Popover x={menu.x} y={menu.y} width={240} label="More for check-ins" onClose={() => setMenu(null)}>
         <MenuItem icon="sliders" disabled={busy} onClick={() => { setMenu(null); void pullSources(); }}>Pick what to include</MenuItem>
         {!blank(form) && <MenuItem icon="agent" onClick={() => {
         setMenu(null);
         if (activeContext.current !== ctx || composingDraft.current.size > 0) return;
         mini.ui.openView({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel", params: { prompt: `Refine this check-in while preserving its meaning:\n\n${markdown(written(currentForm.current))}`, send: false, source: "checkin" } });
       }}>Ask Agent to refine</MenuItem>}
+        {!!feed?.length && <MenuItem icon="download" onClick={() => { setMenu(null); void exportOwn(feed); }}>Export my check-ins</MenuItem>}
       </Popover>}
       {dayAsk !== null && <p class="muted" role="status">Gathering your day…</p>}
       {gathered ? <section class="stack" aria-label="Draft sources">
@@ -931,7 +953,7 @@ export function App() {
       }} />}
       {sharedFeed && <BlockerList key={milestoneScope} way={way} needs={needs} talk={talk} onGone={() => feedHeading.current?.focus({ preventScroll: true })} />}
       {labs.blockersStay && feed && <BlockersStay key={milestoneScope} feed={feed} cleared={way.cleared} above={way} shared={sharedFeed} brief={!!leftOff.view || !!weeks.weeks || (way.ready && way.open.length > 0)} onNotice={setNotice} onOpen={id => { setSearch(""); setOnlyHealth(null); weeks.pick(null); marked.open(id); }} />}
-      <div class="feed-head"><h2 ref={feedHeading} tabIndex={-1}>Recent check-ins</h2>{feed && !feedError && streak(feed) >= 2 && <span class="muted streak" role="status">{streak(feed)} days in a row</span>}{labs.roundUp && feed && <RoundUpPage key={milestoneScope} feed={feed} shared={sharedFeed} />}{sharedFeed && <RoundStart key={milestoneScope} round={round} />}</div>
+      <div class="feed-head"><h2 ref={feedHeading} tabIndex={-1}>Recent check-ins</h2>{feed && !feedError && streak(feed) >= 2 && <span class="muted streak" role="status">{streak(feed)} days in a row</span>}{labs.roundUp && feed && <RoundUpPage key={milestoneScope} feed={feed} shared={sharedFeed} />}{sharedFeed && feed && <SumUp key={`${milestoneScope}:sum`} feed={feed} ctx={ctx} client={client} way={way} me={me} picked={weeks.picked} onPosted={(u, place) => { showConfirmedUpdate(u); setNotice(`Summary posted. Everyone in ${place} can read it among the check-ins.`); }} />}{sharedFeed && <RoundStart key={milestoneScope} round={round} />}</div>
       {sharedFeed && !!feed && (feed.length > 0 || !!days.plan || !!asks.list?.length) && <div class="who-lines">
         {(feed.length > 0 || !!days.plan) && <DaysLine key={milestoneScope} days={days} onWrite={firstBox} />}
         {(feed.length > 0 || !!asks.list?.length) && <QuestionsLine key={`${milestoneScope}:asks`} questions={asks} feed={feed} />}
@@ -956,9 +978,9 @@ export function App() {
         {healthChips.map(c => <Chip key={c.health} pressed={health1 === c.health} count={c.count} onClick={() => setOnlyHealth(health1 === c.health ? null : c.health)}>{healthLabel(c.health)}</Chip>)}
       </ChipGroup>}
       {found && search.trim() && !found.length && <Empty icon="search" title="No check-ins match" sub={`Nothing ${health1 ? `${healthLabel(health1).toLowerCase()} ` : ""}${weeks.picked ? "in this week " : ""}mentions “${search.trim()}”.`} action={<Button onClick={() => setSearch("")}>Clear search</Button>} />}
-      {deleted.place(rows, rows?.map((u, i) => <article class="entry" key={u.id} data-flip-key={u.id} data-row={u.id} {...marked.props(u.id)}><div class="entry-head"><strong>{u.author?.name ?? u.title ?? "Check-in"}</strong>{u.health === "on_track" ? <span class="sr-only">On track</span> : <Pill kind={u.health === "at_risk" ? "warn" : "danger"} dot>{healthLabel(u.health)}</Pill>}<span class="entry-copy">{personal(ctx) && editing?.update.id !== u.id && boxesOf(u.body) && <span data-edit={u.id}><IconButton icon="edit" label="Edit this check-in" onClick={() => { setNotice(""); setEditing({ ctx, update: u }); }} /></span>}<EntryMore u={u} onNotice={setNotice} />{personal(ctx) && editing?.update.id !== u.id && <span data-delete={u.id}><IconButton icon="trash" label="Delete this check-in" onClick={() => deleted.remove(u)} /></span>}</span></div><time class="muted" dateTime={new Date(u.createdAt).toISOString()} title={new Date(u.createdAt).toLocaleString()}>{timeAgo(u.createdAt)}</time>{editing?.ctx === ctx && editing.update.id === u.id
+      {deleted.place(rows, rows?.map((u, i) => <article class={catching.here(u.id) ? "entry entry-marked" : "entry"} key={u.id} data-flip-key={u.id} data-row={u.id} {...marked.props(u.id)}><div class="entry-head"><strong>{u.author?.name ?? u.title ?? "Check-in"}</strong>{u.health === "on_track" ? <span class="sr-only">On track</span> : <Pill kind={u.health === "at_risk" ? "warn" : "danger"} dot>{healthLabel(u.health)}</Pill>}<span class="entry-copy">{personal(ctx) && editing?.update.id !== u.id && boxesOf(u.body) && <span data-edit={u.id}><IconButton icon="edit" label="Edit this check-in" onClick={() => { setNotice(""); setEditing({ ctx, update: u }); }} /></span>}<EntryMore u={u} onNotice={setNotice} />{personal(ctx) && editing?.update.id !== u.id && <span data-delete={u.id}><IconButton icon="trash" label="Delete this check-in" onClick={() => deleted.remove(u)} /></span>}</span></div><time class="muted" dateTime={new Date(u.createdAt).toISOString()} title={new Date(u.createdAt).toLocaleString()}>{timeAgo(u.createdAt)}</time>{catching.isNew(u.id) && <NewMark />}{editing?.ctx === ctx && editing.update.id === u.id
         ? <EditCheckin ctx={ctx} update={editing.update} was={boxesOf(editing.update.body) ?? wordsOf(empty)} onSave={(words, next) => saveEdit(editing.update, words, next)} onClose={() => { edited.current = u.id; setEditing(null); }} />
-        : labs.atAGlance ? <GlanceBody body={u.body} query={search} marked={marked.is(u.id)} blockers={drawBlockers(u)} /> : <WrittenBody body={u.body} blockers={drawBlockers(u)} />}<EntryWent id={u.id} near={i < WENT_NEAR || marked.is(u.id)} />{sharedFeed && <EntryTalk u={u} talk={talk} visible={onScreen} onNotice={setNotice} stands={around.stands(u)} />}</article>))}
+        : labs.atAGlance ? <GlanceBody body={u.body} query={search} marked={marked.is(u.id) || catching.here(u.id)} blockers={drawBlockers(u)} /> : <WrittenBody body={u.body} blockers={drawBlockers(u)} />}<EntryWent id={u.id} near={i < WENT_NEAR || marked.is(u.id)} />{sharedFeed && <EntryTalk u={u} talk={talk} visible={onScreen} onNotice={setNotice} stands={around.stands(u)} />}</article>))}
       <AutoChunkSentinel enabled={chunk.hasMore} onReach={chunk.loadMore} />
     </section> : <section class="stack">
       {gatesReadError && <div class="actions">

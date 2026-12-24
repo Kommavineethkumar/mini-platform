@@ -230,6 +230,8 @@ describe("run health stage 4 gates", () => {
       "agent.stain.carried.forget.v1", "agent.stain.carried.restore.v1", "agent.stain.copies.v1", "agent.stain.places.v1",
       "agent.memory.remember.v1", "agent.memory.forget.v1", "agent.memory.recall.v1", "agent.memory.files.v1", "agent.skill.read.v1",
       "agent.widget.runs.v1", "agent.widget.needs.v1", "agent.widget.bots.v1", "agent.chat.new.v1",
+      // page.links for the Browser: read-only, answers no agent, and never offered to Mini's own model either
+      "agent.page.links.v1",
       // kept.items for Notes: read-only, and never offered to Mini's own model (not an own tool)
       "agent.kept.list.v1", "agent.kept.about.v1", "agent.kept.item.v1",
     ]);

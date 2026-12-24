@@ -209,6 +209,10 @@ impl Native {
                 }
                 Ok(json!({}))
             }
+            NativeCmd::Front { id } => {
+                self.page_to_front(&id)?;
+                Ok(json!({}))
+            }
             NativeCmd::Back { id } => {
                 let view = &self.child(&id)?.view;
                 let navigated = view.can_go_back().map_err(to_mini)?;
@@ -329,6 +333,20 @@ impl Native {
         Ok(())
     }
 
+    /// Put a page above the other pages of its window. A lifted shell stays above them all.
+    fn page_to_front(&self, id: &str) -> MiniResult<()> {
+        let c = self.child(id)?;
+        #[cfg(target_os = "macos")]
+        crate::lift::page_to_front(c.container.view());
+        #[cfg(target_os = "linux")]
+        if let Some(w) = self.windows.get(&c.window) {
+            w.layer.overlay.reorder_overlay(&c.view.webview(), -1);
+        }
+        #[cfg(windows)]
+        crate::win::to_front(&c.view.controller());
+        Ok(())
+    }
+
     /// Direct IPC fast-path for `webview.bounds`: verifies that `view_instance` owns `id` in `win`, then places
     /// the native container and updates its bottom radius on the main thread with zero HTTP overhead.
     pub fn place_from_ipc(&mut self, win: &str, id: &str, view_instance: &str, bounds: Bounds, radius: Option<f64>) {
@@ -350,8 +368,9 @@ impl Native {
             let zoom = if zoom.is_finite() && zoom > 0.0 { zoom } else { 1.0 };
             let fdx = from_x * zoom;
             let tdx = to_x * zoom;
-            for c in self.children.values() {
-                if c.window == win {
+            for (id, c) in &self.children {
+                // A live piece in the sidebar goes with the sidebar, not with the pages beside it.
+                if c.window == win && !piece::in_sidebar(&self.registry, id) {
                     c.container.animate_slide_x(fdx, tdx, duration_ms, hold);
                 }
             }
@@ -755,6 +774,7 @@ fn place_gtk(layer: &Layer, id: &str, widget: &impl IsA<gtk::Widget>, b: Bounds)
 /// Download handling. macOS: one delegate per webview, so the page is known. Linux: WebKit connects
 /// the hook to the shared context, so a second hook would double every event; register one per store
 /// and attribute the download to the page that was active last. Private pages have their own context.
+/// `store` in an event is for the host alone (`mini_host::engines::kept_downloads`), which takes it out.
 #[allow(clippy::too_many_arguments, unused_variables)]
 fn with_download_hooks<'a>(
     builder: WebViewBuilder<'a>,
@@ -789,7 +809,7 @@ fn with_download_hooks<'a>(
             *path = download_path(&downloads, path);
             if let Some(em) = target() {
                 let filename = path.file_name().map(|n| n.to_string_lossy().to_string());
-                let mut event = json!({ "state": "started", "url": url, "path": path.to_string_lossy(), "filename": filename });
+                let mut event = json!({ "state": "started", "url": url, "path": path.to_string_lossy(), "filename": filename, "store": store.as_str() });
                 // The name saved has no hidden characters; the row says the page's suggestion had some.
                 if cleaned {
                     event["nameCleaned"] = json!(true);
@@ -803,7 +823,7 @@ fn with_download_hooks<'a>(
         if let Some(em) = target() {
             em.emit(
                 "download",
-                json!({ "state": if ok { "completed" } else { "failed" }, "url": url, "path": path.map(|p| p.to_string_lossy().to_string()) }),
+                json!({ "state": if ok { "completed" } else { "failed" }, "url": url, "path": path.map(|p| p.to_string_lossy().to_string()), "store": store.as_str() }),
             );
         }
     })

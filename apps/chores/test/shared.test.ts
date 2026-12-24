@@ -88,6 +88,8 @@ describe("who is on it", () => {
   it("counts no more once it is done, or on the next day", () => {
     expect(one([on("Ben"), did("Asha", TODAY)], late).on).toBeUndefined();
     expect(one([on("Ben", { day: "2026-12-23" })], late).on).toBeUndefined();
+    // Said an hour ago further west, where it is still the day before.
+    expect(one([on("Ben", { day: "2026-12-23" }, new Date(`${TODAY}T01:00`).getTime())], late).on?.name).toBe("Ben");
   });
   it("counts for nothing when somebody else wrote it in a person's name", () => expect(one([entry(onItId(C, "Asha"), { name: "Asha", day: TODAY, round: "2026-12-10" }, "Ben")], late).on).toBeUndefined());
   it("can be said while nobody is, and taken back only by whoever said it", () => {
@@ -244,6 +246,14 @@ describe("parts", () => {
     expect(readParts(" \n")).toEqual([]);
     expect(() => readParts("x".repeat(61))).toThrow("A part can be 60 letters long at most. Shorten “xxxxxxxxxxxxxxxxxxxx…”.");
     expect(() => readParts(Array.from({ length: 13 }, (_, i) => `Part ${i}`).join("\n"))).toThrow("A chore can have 12 parts at most. Put some of them together.");
+  });
+});
+
+describe("a teammate where it is tomorrow already", () => {
+  const T = "2026-12-25", tick = entry(partsId(C, "Ben"), { name: "Ben", round: T, parts: ["Floor"] }, "Ben");
+  const both = (today: string) => { const c = readShared([entry(factsId(C), facts({ parts: ["Floor", "Bin"], putOff: { to: "2027-01-05", from: T } }), "Asha"), did("Asha", T), tick], "Ben", today)[0]; if (!c) throw new Error("no chore"); return c; };
+  it("means the same time, so a part ticked and a day put off count on both sides", () => {
+    for (const today of [TODAY, T]) expect(both(today), today).toMatchObject({ round: T, parts: [{ by: [{ id: "Ben" }] }, { by: [] }], row: { due: "2027-01-05" } });
   });
 });
 

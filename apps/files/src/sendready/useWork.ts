@@ -16,14 +16,14 @@ export interface Chosen { path: string; name: string; size: number }
 const ROOM = 48 * 1024 * 1024;
 
 /** Holds the newest bytes that fit in `room`. */
-function shelf() {
+export function shelf(room = ROOM) {
   const kept = new Map<string, Uint8Array>();
   let total = 0;
   return {
     get: (key: string) => kept.get(key),
     put(key: string, bytes: Uint8Array) {
-      if (bytes.length > ROOM || kept.has(key)) return;
-      for (const [old, held] of kept) { if (total + bytes.length <= ROOM) break; kept.delete(old); total -= held.length; }
+      if (bytes.length > room || kept.has(key)) return;
+      for (const [old, held] of kept) { if (total + bytes.length <= room) break; kept.delete(old); total -= held.length; }
       kept.set(key, bytes); total += bytes.length;
     },
   };

@@ -1,6 +1,8 @@
 // What the team pays for: what has to be decided or cancelled, what runs on, and what is over folded away.
 import { Button, Disclosure, EmptyPanel, Field, IconButton, ListRow, Skeleton, useListMotion } from "@mini/kit";
 import { useMemo, useRef, useState } from "preact/hooks";
+import { AheadPart } from "./AheadPart";
+import { worthLooking } from "./ahead";
 import { asksFirst } from "./asking";
 import { Rows } from "./BillList";
 import { dateText, rhythmText, spokenDates, whenText } from "./days";
@@ -8,7 +10,7 @@ import { keeperText, offerText, wantsKeeper } from "./keeper";
 import { Figures } from "./motion";
 import { capital } from "./outlook";
 import { Price, sayPrice, sayYear } from "./Price";
-import { byText, changeText, countText, holds, howOften, looksAfter, newPrice, type Row, search, stateText, useText, yearly } from "./teamSubs";
+import { byText, changeText, countText, freeText, holds, howOften, looksAfter, newPrice, type Row, search, stateText, useText, yearly } from "./teamSubs";
 import type { TeamSubs } from "./useTeamSubs";
 import { type WishRow, wishText, wouldText } from "./wishes";
 
@@ -35,7 +37,7 @@ export function TeamNote({ subs }: { subs: TeamSubs }) {
 }
 
 /** What it all costs in a year, in place of the person's own sums. */
-export function TeamHead({ subs, onAdd, onRemind }: { subs: TeamSubs; onAdd: () => void; onRemind: () => void }) {
+export function TeamHead({ subs, onAdd, onMore }: { subs: TeamSubs; onAdd: () => void; onMore: (e: MouseEvent) => void }) {
   const { rows, wishes, can, state } = subs, sums = yearly(rows);
   if (state !== "ready" || (!rows.length && !wishes.length)) return null;
   return (
@@ -45,7 +47,7 @@ export function TeamHead({ subs, onAdd, onRemind }: { subs: TeamSubs; onAdd: () 
         {sums.length > 0 && <p class="muted">{countText(rows)}</p>}
       </div>
       {can && <Button kind="primary" icon="plus" haspopup="dialog" onClick={onAdd}>Add a subscription</Button>}
-      <IconButton icon="bell" label="Remind me in the morning" haspopup="dialog" onClick={onRemind} />
+      <IconButton icon="more" label="More" haspopup="menu" onClick={onMore} />
     </header>
   );
 }
@@ -77,7 +79,7 @@ export function TeamList({ subs, today, openKey, onOpen, onAdd, onKeep, onPlan, 
   const line = (words: readonly string[]) => words.filter(Boolean).map((w, i) => <span key={i} class="bi-fact">{i ? w : capital(w)}</span>).flatMap((w, i) => (i ? [" · ", w] : [w]));
 
   const plain = (r: Row) => {
-    const words = r.where === "over" ? [stateText(r, today), howOften(r.sub)] : [`renews ${whenText(r.next, today)}`, howOften(r.sub), rise(r), keeperText(r, me), useText(r)];
+    const words = r.where === "over" ? [stateText(r, today), howOften(r.sub)] : [r.trial ? `free until ${dateText(r.trial, today)}` : `renews ${whenText(r.next, today)}`, howOften(r.sub), rise(r), keeperText(r, me), useText(r)];
     return (
       <li key={r.key} data-id={r.key} data-flip-key={r.where === "over" ? `over ${r.key}` : r.key}>
         <ListRow size="lg" wrap selected={r.key === openKey} title={r.sub.name} data-col="open" aria-label={spokenDates([r.sub.name, spoken(r), ...words].filter(Boolean).join(", "))} onClick={() => onOpen(r.key)} sub={line(words)} actions={price(r)} />
@@ -87,7 +89,7 @@ export function TeamList({ subs, today, openKey, onOpen, onAdd, onKeep, onPlan, 
   const asks = (r: Row) => {
     const mine = can && looksAfter(r.sub, me), { name } = r.sub;
     const what = r.where === "cancel" ? (r.by < today ? `Cancel ${name}: the last day was ${dateText(r.by, today)}` : `Cancel ${name} ${byText(r.by, today)}`) : `Keep or cancel ${name} ${byText(r.by, today)}`;
-    const words = [`Renews ${dateText(r.renewal, today)} for ${sayPrice(r.sub.amount, r.sub.currency, r.sub.varies)}${rise(r) && `, ${rise(r)}`}`, keeperText(r, me), useText(r)];
+    const words = [`${r.trial ? `${freeText(r, today)}, then` : `Renews ${dateText(r.renewal, today)} for`} ${sayPrice(r.sub.amount, r.sub.currency, r.sub.varies)}${r.trial ? ` ${howOften(r.sub)}` : ""}${rise(r) && `, ${rise(r)}`}`, keeperText(r, me), useText(r)];
     return (
       <li key={r.key} class="bi-decide" data-id={r.key} data-flip-key={r.key}>
         <ListRow size="lg" wrap selected={r.key === openKey} data-col="open" onClick={() => onOpen(r.key)}
@@ -99,7 +101,7 @@ export function TeamList({ subs, today, openKey, onOpen, onAdd, onKeep, onPlan, 
     );
   };
   const uses = (r: Row) => {
-    const { name } = r.sub, words = [`${r.question?.by.name} asks`, `renews ${dateText(r.renewal, today)} for ${sayPrice(r.sub.amount, r.sub.currency, r.sub.varies)}`, useText(r)];
+    const { name } = r.sub, words = [`${r.question?.by.name} asks`, `${r.trial ? `free until ${dateText(r.trial, today)}, then` : `renews ${dateText(r.renewal, today)} for`} ${sayPrice(r.sub.amount, r.sub.currency, r.sub.varies)}${r.trial ? ` ${howOften(r.sub)}` : ""}`, useText(r)];
     return (
       <li key={r.key} class="bi-decide" data-id={r.key} data-flip-key={r.key}>
         <ListRow size="lg" wrap selected={r.key === openKey} data-col="open" onClick={() => onOpen(r.key)} title={name} aria-label={spokenDates([`Do you use ${name}`, ...words].filter(Boolean).join(", "))} sub={line(words)} />
@@ -148,6 +150,7 @@ export function TeamList({ subs, today, openKey, onOpen, onAdd, onKeep, onPlan, 
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
           <ul class="bi-card" role="list">{over.map(plain)}</ul></Disclosure>}
       </Rows>
+      {!looking && worthLooking(rows) && <AheadPart rows={rows} today={today} onOpen={onOpen} />}
     </div>
   );
 }

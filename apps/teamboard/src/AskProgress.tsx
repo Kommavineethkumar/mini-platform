@@ -10,7 +10,7 @@ import type { BoardData, Column, Comment, Person, Task } from "./core";
 import type { BoardApi } from "./portal";
 import type { KvStore } from "./personal";
 import { MAX_DEPENDENCIES } from "./plan";
-import { NOTHING_SAID, SAYS, SAY_ICON, SAY_WORDS, WORDS_MAX, answerOnce, answerWords, askOnce, askedWords, askers, goingOf, nameIn, packRows, parseRows, saidOf } from "./howGoing";
+import { AGAIN_MS, NOTHING_SAID, SAYS, SAY_ICON, SAY_WORDS, WORDS_MAX, answerOnce, answerWords, askOnce, askedWords, askers, goingOf, nameIn, packRows, parseRows, saidOf } from "./howGoing";
 import type { Going, Row, Say, Sent } from "./howGoing";
 import "./askProgress.css";
 
@@ -97,7 +97,7 @@ export function useHowGoing({ task, data, comments, meId, api, isOpen, locked, h
       {date && !dating && <DateField label="New due date, saved with your answer" value={date.to} min="1970-01-01" max="2200-12-31" disabled={!!sending} onInput={(to) => setDate({ ...date, to })} />}
       <div class="ho-acts">
         {SAYS.map((s) => <Button key={s} size="sm" icon={SAY_ICON[s]} disabled={!!sending || locked} busy={sending === s} onClick={() => void answer(s)}>{SAY_WORDS[s]}</Button>)}
-        {!dating && <Button size="sm" kind="ghost" disabled={!!sending || locked} onClick={() => setDate(date ? null : { to: task.due ?? "", seen: task.due, first: task.due })}>{date ? "Keep the due date" : "Change the due date"}</Button>}
+        {!dating && <Button size="sm" kind="ghost" disabled={!!sending || locked} onClick={() => setDate(date ? null : { to: task.due ?? "", seen: task.due, first: task.due })}>{task.due ? date ? "Keep the due date" : "Change the due date" : date ? "No due date" : "Add a due date"}</Button>}
       </div>
       <p class="ho-note">{names} will be told. Everyone on this board can read your answer in the comments.</p>
       <ErrorNote error={error} />
@@ -260,13 +260,13 @@ export function HowLine({ taskId }: { taskId: string }) {
   return last ? <span class="t-how"><Icon name={SAY_ICON[last.say]} size={11} /> <span>{answerWords(last, by.facts, Date.now())}</span></span> : null;
 }
 
-/** Under a card that went quiet: one press, or who asked. */
+/** Under a card that went quiet: one press, or who asked. Nothing for a day after an answer: the card says it, and a new question so soon is a nag. */
 export function AskQuiet({ task }: { task: Pick<Task, "id" | "title"> }) {
   const by = useContext(GoingBy), going = by.of(task.id), asked = going?.asked;
   const line = useRef<HTMLParagraphElement>(null), pressed = useRef(false);
   // The button goes with the question: the keyboard stays with the line that says it was asked.
   useEffect(() => { if (asked && pressed.current && document.activeElement === document.body) line.current?.focus({ preventScroll: true }); pressed.current = false; }, [asked?.at]);
-  if (!going || going.mine) return null;
+  if (!going || going.mine || (!asked && going.answer && Date.now() - going.answer.at < AGAIN_MS)) return null;
   if (asked) return <p ref={line} class="t-ask-said" role="status" tabIndex={-1}><Icon name="chat" size={11} /> <span>{askedWords(asked, by.facts, when(asked.at))}</span></p>;
   return by.ask ? <Button size="sm" kind="ghost" class="t-ask" icon="chat" disabled={by.asking(task.id)} busy={by.asking(task.id)} label={`${ASK}: ${task.title}`} title={`${going.holder.name} will be told`} onClick={() => { pressed.current = true; by.ask?.(task.id); }}>{ASK}</Button> : null;
 }

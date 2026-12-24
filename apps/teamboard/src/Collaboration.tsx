@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini, type CollabRoom } from "@mini/sdk";
 import { notificationWords, type OrgNotification } from "@mini/types";
-import { Avatar, CollabAvatarStack, CollabStatusPill, useCollabRoom } from "@mini/kit";
+import { Avatar, CollabAvatarStack, CollabStatusPill, Icon, useCollabRoom } from "@mini/kit";
 import { MentionText } from "./parts";
 import { onTaskChanges } from "./taskRefresh";
 
@@ -143,6 +143,7 @@ function ScopedBoardCollaboration({ room, onOpen }: { room: BoardRoom; onOpen: O
   }, [room]);
   // The row shows only what applies: the status pill when the room needs attention, the follow picker when someone is here
   // (or a follow is running or just ended), and recent activity once something happened. Alone and live, it takes no space.
+  // It stands in the board's head line and keeps to it: the list of activity opens over the board.
   const pill = state.status === "offline" || state.status === "access-removed" || state.status === "closed";
   const canFollow = state.peers.length > 0 || !!following || followEnded;
   if (!pill && !canFollow && !activity.length) return null;
@@ -177,11 +178,13 @@ function ScopedBoardCollaboration({ room, onOpen }: { room: BoardRoom; onOpen: O
           </option>
         ))}
       </select>}
-      {followEnded && <span class="muted" role="status">Stopped following. Choose them again to keep following.</span>}
-      {activity.length > 0 && <details class="collab-disclosure">
-        <summary>Recent activity</summary>
+      {followEnded && <span class="tb-team-said muted" role="status" title="Stopped following. Choose them again to keep following.">Stopped following. Choose them again to keep following.</span>}
+      {activity.length > 0 && <details class="collab-disclosure"
+        onKeyDown={(e) => { if (e.key !== "Escape" || !e.currentTarget.open) return; e.stopPropagation(); e.currentTarget.open = false; e.currentTarget.querySelector("summary")?.focus(); }}
+        onFocusOut={(e) => { if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) e.currentTarget.open = false; }}>
+        <summary title="Recent activity"><Icon name="history" size={13} /> <span>Recent activity</span></summary>
         {activity.length ? (
-          <ul>
+          <ul class="tb-team-log" tabIndex={-1}>
             {activity.map((text, i) => (
               <li key={i}>{text}</li>
             ))}

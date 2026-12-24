@@ -30,6 +30,8 @@ export interface PageFileInput {
   data?: string;
   /** The unfinished file this goes on with, and whether more of it follows. */
   part?: string; more?: boolean;
+  /** First call: the page they are from, for "About this file". Kept only while that is on in Labs. */
+  source?: { url?: string; title?: string };
   /** Forget the unfinished file. */
   drop?: boolean;
 }
@@ -46,7 +48,7 @@ function plainName(input: unknown): string {
   return safe.path;
 }
 
-export function pageFileActions(host: Pick<WriteManyHost, "stat" | "list" | "read" | "hostPath" | "outsideTrash" | "kv"> & { state(ctx: WorkerCtx, path: string): Promise<string | undefined>; prune(ctx: WorkerCtx): Promise<void> }) {
+export function pageFileActions(host: Pick<WriteManyHost, "stat" | "list" | "read" | "hostPath" | "outsideTrash" | "kv"> & { state(ctx: WorkerCtx, path: string): Promise<string | undefined>; prune(ctx: WorkerCtx): Promise<void>; /** Where a file is from (story/). */ saved?(ctx: WorkerCtx, path: string, size: number, source: PageFileInput["source"]): Promise<void> }) {
   const begin = async (ctx: WorkerCtx, input: PageFileInput): Promise<Kept> => {
     let folder = plainName(input.folder);
     const there = (await host.list(ctx, "")).map((entry) => entry.name);
@@ -107,6 +109,7 @@ export function pageFileActions(host: Pick<WriteManyHost, "stat" | "list" | "rea
         const words = /\.md$/i.test(free) && (now.size ?? 0) < 256 * 1024 ? await host.read(ctx, path).then((r) => contentHash(r.content), () => undefined) : undefined;
         kept.files.push([free, words ?? STATE_MARK + ((await host.state(ctx, path)) ?? "")]); kept.at = Date.now();
         await host.kv.set(ctx, MANY_PREFIX + id, kept);
+        if (input.source) await host.saved?.(ctx, path, now.size ?? 0, input.source);
         return { id, folder, path, name: free, bytes: now.size ?? 0, undo: undoWriteMany(id, folder, kept.files.map(([leaf]) => leaf)) };
       }
     },

@@ -42,8 +42,9 @@ import { ThreadHeader, ThreadList } from "./sidebar/Thread";
 import { RoomsList } from "./sidebar/Rooms";
 import { JournalList } from "./sidebar/Journal";
 import { BROWSER_APP, labJournal, labTape } from "../state/labs";
-import { labSiteCards } from "../state/labSignals";
+import { labPieces, labSiteCards } from "../state/labSignals";
 import { CardOffer } from "./sidebar/CardOffer";
+import { SidebarPieces } from "./sidebar/Pieces";
 import { TapeList, TimeRibbon } from "./sidebar/Tape";
 import { InboxList } from "./sidebar/Inbox";
 import { sidebarLayoutEntries as entries, lensFor, lensIsAuto, now, rowShow } from "../state/sidebar";
@@ -552,6 +553,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
         </div>
       )}
       {!rail && !tabScope && <SidebarWidgets />}
+      {!rail && !locked && !detached && labPieces.value && <SidebarPieces />}
       {!rail && <SidePanel />}
       {!rail && <RunCard />}
 

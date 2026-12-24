@@ -222,6 +222,25 @@ describe("Files actions", () => {
     expect((await worker["files.read.v1"]({ path: "rows.csv" }, ctx)).preview).toMatchObject({ kind: "csv", rows: [["a", "b"], ["1", "2"]] });
     expect((await worker["files.read.v1"]({ path: "large.txt", maxBytes: 2 }, ctx)).preview.kind).toBe("oversize");
   });
+  it("answers the text as it was read only when it is asked for, a table's too, with its revision and within the same limits", async () => {
+    const csv = `\ufeffa;b\r\n${'"x\ny";1\r\n'.repeat(400)}no break`;
+    const { ctx, files } = fakeCtx({ "rows.csv": csv, "data.json": '{"ok":true}', "guide.md": "# T", "odd.csv": "a\0b", "big.csv": "x".repeat(50) });
+    const read = (path: string, more: object = {}) => worker["files.read.v1"]({ path, trackRecent: false, ...more }, ctx);
+    const plain = await read("rows.csv"), asked = await read("rows.csv", { source: true });
+    expect(plain.preview).not.toHaveProperty("source");
+    expect(asked).toEqual({ ...plain, preview: { ...plain.preview, source: csv } });
+    expect(asked.preview.rows?.length).toBeLessThan(400);
+    expect((await read("guide.md")).preview).not.toHaveProperty("source");
+    expect((await read("guide.md", { source: true })).preview).toMatchObject({ content: "# T", source: "# T" });
+    expect((await read("data.json", { source: "yes" })).preview.source).toBe('{"ok":true}');
+    expect((await read("rows.csv", { source: "yes" })).preview).not.toHaveProperty("source");
+    expect((await read("odd.csv", { source: true })).preview).toMatchObject({ kind: "binary" });
+    expect((await read("odd.csv", { source: true })).preview).not.toHaveProperty("source");
+    expect((await read("big.csv", { source: true, maxBytes: 10 })).preview).toEqual(expect.not.objectContaining({ source: expect.anything() }));
+    // The revision that came with the text is the one a change is guarded with.
+    files.set("rows.csv", { content: `${csv}!`, kind: "file", mtime: 2 });
+    await expect(worker["files.write.v1"]({ path: "rows.csv", content: "mine", expectedRevision: asked.revision }, ctx)).rejects.toMatchObject({ code: "conflict" });
+  });
   it.each(["docs.v1/pdf", "png", "json", "csv"])("opens an extensionless text file named %s as editable text", async (path) => {
     const content = "My plain-text notes";
     const { ctx } = fakeCtx({ [path]: content });

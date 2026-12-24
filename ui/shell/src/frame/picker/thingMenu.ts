@@ -43,7 +43,7 @@ export function thingMenu(d: ThingDeps) {
     /** Return on `it`; false when it is another kind of row. */
     press: (it: PaletteItem): boolean => {
       const thing = thingOf(it), typed = typedOf(it);
-      if (thing) { const first = thing.item.actions?.[0]; if (first) void actsOf(thing.search.appId).press(first); else open(thing.search); return true; }
+      if (thing) { const first = thing.item.actions?.[0]; if (first) void actsOf(thing.search.appId).press(first, thing.item.title); else open(thing.search); return true; }
       if (!typed) return false;
       if ("look" in typed) look(typed.look, typed.text); else d.launch(typed.launch, typed.text);
       return true;
@@ -52,7 +52,7 @@ export function thingMenu(d: ThingDeps) {
     actions: (it: PaletteItem): RowAction[] | null => {
       const thing = thingOf(it), typed = typedOf(it), section = "Your launcher";
       if (thing) {
-        const s = thing.search, own = actsOf(s.appId).rows(thing.item.actions ?? []);
+        const s = thing.search, own = actsOf(s.appId).rows(thing.item.actions ?? [], thing.item.title);
         return [...(own.length ? own : [{ id: "main", title: `Open ${s.appName}`, icon: "grid", run: () => open(s) }]),
           { id: "hide", section, title: `Don't show things from ${s.label} here`, icon: "x", run: () => set(s, "hide", `Things from ${s.label} no longer show here.`) }];
       }
@@ -67,7 +67,7 @@ export function thingMenu(d: ThingDeps) {
     /** The action of a thing whose key this is. */
     byKey: (it: PaletteItem | undefined, e: KeyboardEvent): RowAction | undefined => {
       const thing = thingOf(it);
-      return thing ? actsOf(thing.search.appId).rows(thing.item.actions ?? []).find((a) => a.key && keyIs(a.key, e)) : undefined;
+      return thing ? actsOf(thing.search.appId).rows(thing.item.actions ?? [], thing.item.title).find((a) => a.key && keyIs(a.key, e)) : undefined;
     },
     /** What Return does on `it`, for the foot of the list. */
     verb: (it: PaletteItem | undefined): string | null => {

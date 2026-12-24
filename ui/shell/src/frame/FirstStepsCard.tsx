@@ -5,6 +5,8 @@ import { useEffect } from "preact/hooks";
 import { Button, Checkbox } from "@mini/kit";
 import { doneWords } from "../state/firstSteps";
 import { lookSteps, mySteps, openStep, putAway, stepsChanged, stepsRead, tellsTeam, tick, welcomeSteps } from "../state/firstStepsStore";
+import { missedTitle } from "../state/stepsMissing";
+import { addToSteps, missedHere, openMissing, putMissingAway } from "../state/stepsMissingStore";
 import { teamPlace } from "../state/homeTeamStore";
 import { newHere } from "../state/newHereStore";
 import { placeName, starterAppHere } from "../state/starters";
@@ -12,6 +14,7 @@ import { connection, eventTaps } from "../state/store";
 import { focusFrontView } from "./focusReturn";
 import { keepHomeFocus } from "./NextThingCard";
 import "./newHere.css";
+import "./nextThing.css";
 import "./firstSteps.css";
 
 /** `quiet`: what the team wrote is held back, because Mini is locked or the person is presenting. */
@@ -20,8 +23,9 @@ export function FirstStepsCard({ quiet }: { quiet: boolean }) {
   useEffect(() => { void lookSteps(); }, [place, online]);
   useEffect(() => { welcomeSteps(); }, [greeted, read]);
   useEffect(() => { eventTaps.add(stepsChanged); return () => { eventTaps.delete(stepsChanged); }; }, []);
-  if (!it || quiet) return null;
-  const { scope, list: { steps, by }, done, n } = it, all = n === steps.length;
+  if (quiet) return null;
+  if (!it) return <Missed />;
+  const { scope, list: { steps, by }, done, n } = it, all = n === steps.length, tells = tellsTeam(scope) && by.id !== scope.self?.id;
   return (
     <section class="new-here first-steps" aria-labelledby="first-steps-title">
       <div class="first-steps-head">
@@ -38,7 +42,27 @@ export function FirstStepsCard({ quiet }: { quiet: boolean }) {
       </ul>
       <div class="first-steps-foot">
         <p>{by.name} wrote them. {tellsTeam(scope) ? "Your team can see what you tick." : "Only you see what you tick."}</p>
-        <Button size="sm" kind={all ? "primary" : "ghost"} onClick={() => { putAway(); keepHomeFocus(); }}>Put away</Button>
+        <div class="first-steps-acts">
+          {tells && <Button size="sm" kind="ghost" onClick={openMissing}>Something missing?</Button>}
+          <Button size="sm" kind={all ? "primary" : "ghost"} onClick={() => { putAway(); keepHomeFocus(); }}>Put away</Button>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** On the Home of whoever wrote the list: somebody new had to look for something it does not say. The next one need not. */
+function Missed() {
+  const it = missedHere.value;
+  if (!it) return null;
+  const { scope, all } = it, m = all[0];
+  return (
+    <section class="next-thing steps-missed" aria-labelledby="steps-missed-title" aria-describedby="steps-missed-because">
+      <h2 class="next-thing-title" id="steps-missed-title">{missedTitle(all)}</h2>
+      <p class="next-thing-because" id="steps-missed-because">“{m.text}”{all.length > 1 && `, and ${all.length - 1} more`}</p>
+      <div class="next-thing-acts">
+        <Button size="sm" kind="primary" onClick={() => addToSteps(scope, m.id)}>Add it to the steps…</Button>
+        <Button size="sm" kind="ghost" label={`Put “${m.text}” away`} onClick={() => { void putMissingAway(scope, m); keepHomeFocus(); }}>Put it away</Button>
       </div>
     </section>
   );

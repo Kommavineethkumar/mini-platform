@@ -6,6 +6,7 @@ import { MoreMenu, type MoreRow } from "../MoreMenu";
 import { PackMade, type PackFrom } from "../papers/PackMade";
 import { Card, usePageDrag } from "../papers/PageCard";
 import { fileNameOf, nameProblem, pagesWord, type Item } from "../papers/plan";
+import { noteMade } from "../story/note";
 import { ChooseFile } from "../shelf/ChooseFile";
 import { between, canGoIn, cutUp, filesWord, hintsFor, keepOnly, leaveOut, listed, moveTo, newName, partNames, putBack, stemOf, step, turn, unchanged, type Cut, type Deck, type Hint, type Page } from "./deck";
 import { PageLook } from "./PageLook";
@@ -145,6 +146,7 @@ export function ArrangeSheet({ start, run, onMade, onClose, onUndo, onOpen }: {
     const go = () => live.current && !stop.current, used = cut ? parts.flat() : pages;
     // Where the pages lie now, so they can come together from there.
     const from: PackFrom[] = used.slice(0, 12).map((page) => { const box = cardOf(page.id)?.querySelector("img")?.getBoundingClientRect(); return { url: lookOf(page)?.url ?? "", ...(box ? { x: box.x, y: box.y, w: box.width, h: box.height } : { x: 0, y: 0, w: 0, h: 0 }) }; }).filter((one) => one.url);
+    const filesOf = (these: readonly Page[]) => sources.filter((s) => these.some((p) => p.source === s.id)).map((s) => s.path);
     const write = (these: readonly Page[], title: string) => arrange(these.map((p) => { const one = table.opened.get(p.source); if (!one) throw new Stopped(); return { file: one.file, page: p.at, turn: p.turn }; }), title);
     try {
       const done = await run(async (current): Promise<Made> => {
@@ -152,15 +154,17 @@ export function ArrangeSheet({ start, run, onMade, onClose, onUndo, onOpen }: {
         if (!cut) {
           const file = fileNameOf(name), { pieces } = write(pages, file.replace(/\.pdf$/i, ""));
           const path = await savePdf(start.folder, file, pieces, pages.length, on, (share) => { if (live.current) setSaving((was) => was && { ...was, share }); });
+          void noteMade("pages", [{ path, of: filesOf(pages) }]);
           return { path, pages: pages.length, bytes: pieces.length, from };
         }
         const stem = name.trim(), called = partNames(parts, pages, stem), folder = await newFolder(start.folder, stem);
+        const split: { path: string; of: string[] }[] = [];
         let bytes = 0;
         try {
           for (const [i, part] of parts.entries()) {
             if (live.current) setSaving((was) => was && { ...was, share: i / parts.length, at: i + 1, of: parts.length });
             const { pieces } = write(part, called[i].replace(/\.pdf$/i, ""));
-            await savePdf(folder, called[i], pieces, part.length, on, () => {});
+            split.push({ path: await savePdf(folder, called[i], pieces, part.length, on, () => {}), of: filesOf(part) });
             bytes += pieces.length;
           }
         } catch (e) {
@@ -168,6 +172,7 @@ export function ArrangeSheet({ start, run, onMade, onClose, onUndo, onOpen }: {
           await api.trashItem(folder).catch(() => {});
           throw e;
         }
+        void noteMade("pages", split);
         return { path: folder, pages: used.length, bytes, from, files: parts.length };
       });
       onMade(done.path, !!done.files);

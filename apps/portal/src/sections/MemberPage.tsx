@@ -1,13 +1,29 @@
-// One person opened from the Members table: the same sheet People shows, over the table it was opened from. The directory it
-// needs (who reports to whom, teams) is read when somebody is opened, not with the page.
-import { Button, Sheet } from "@mini/kit";
+// One person opened from the Members table: the same sheet People shows, over the table it was opened from, with what an admin
+// decides about them: their role, when they were last active, their devices and Offboard. The directory it needs (who reports to
+// whom, teams) is read when somebody is opened, not with the page.
+import { Button, KV, LinkButton, Section, Select, Sheet, ago } from "@mini/kit";
 import { useState } from "preact/hooks";
 import * as api from "../portal";
-import { Async, useResource } from "../kitx";
+import { osName } from "../adminWords";
+import { ShowMore } from "../fold";
+import { Async, StatusPill, useResource } from "../kitx";
+import { devicesOf, lastActive } from "../lastActive";
+import { ORG_ROLES, ROLE_LABEL, type OrgRole } from "../perms";
 import type { Member, Person } from "../types";
 import { PersonSheet } from "./PersonSheet";
 
-export function MemberPage({ org, member, onClose, onSaved }: { org: string; member: Member; onClose: () => void; onSaved: () => Promise<unknown> }) {
+/** What somebody who manages members can do from the sheet. Members asks the question before a role is saved, as its own rows do. */
+export interface MemberManage {
+  /** The person's row as the table holds it now; without one (a manager opened from the sheet) their role is only said, and Offboard is left to their own row. */
+  rowOf: (userId: string) => Member | undefined;
+  selfId: string;
+  busy: boolean;
+  onRole: (m: Member, next: string) => Promise<void>;
+  onOffboard: (m: Member) => void;
+  onDevices: () => void;
+}
+
+export function MemberPage({ org, member, onClose, onSaved, manage }: { org: string; member: Member; onClose: () => void; onSaved: () => Promise<unknown>; manage?: MemberManage }) {
   const [id, setId] = useState(member.userId);
   const dir = useResource(() => api.people(org), [org]);
   const people = dir.data ?? [];
@@ -18,5 +34,48 @@ export function MemberPage({ org, member, onClose, onSaved }: { org: string; mem
       <Async res={dir} rows={4}>{() => null}</Async>
     </Sheet>
   );
-  return <PersonSheet key={person.userId} person={person} people={people} onOpen={(p) => setId(p.userId)} onClose={onClose} onSaved={async () => { await Promise.all([dir.reload(), onSaved()]); }} />;
+  const row = manage?.rowOf(person.userId);
+  // What was just saved is in the row, or in the person the page was opened with, before the directory has it.
+  const role = String(row?.role ?? (person.userId === member.userId ? member.role : person.role) ?? "");
+  const mayChange = !!manage && row?.status === "active" && row.userId !== manage.selfId;
+  return <PersonSheet key={person.userId} person={{ ...person, role }} people={people} onOpen={(p) => setId(p.userId)} onClose={onClose}
+    onSaved={async () => { await Promise.all([dir.reload(), onSaved()]); }}
+    access={manage && <Access org={org} person={person} row={mayChange ? row : undefined} role={role} manage={manage} />}
+    leaving={mayChange && row ? <Button onClick={() => manage.onOffboard(row)}>Offboard</Button> : undefined} />;
+}
+
+/** The list of roles. A change is asked about first; after a "no" it goes back to the role the person has. */
+export function RoleSelect({ label, value, width, disabled, onChange }: { label: string; value: string; width: number; disabled: boolean; onChange: (next: string) => Promise<unknown> }) {
+  const [, redraw] = useState(0);
+  return <Select ariaLabel={label} width={width} value={value} disabled={disabled} options={ORG_ROLES.map((r) => ({ value: r as string, label: ROLE_LABEL[r] }))}
+    onChange={(next) => void onChange(next).finally(() => redraw((n) => n + 1))} />;
+}
+
+function Access({ org, person, row, role, manage }: { org: string; person: Person; row: Member | undefined; role: string; manage: MemberManage }) {
+  const devices = useResource(() => api.devices(org), [org], false, ["members"]);
+  const logged = useResource(async () => (await api.audit(org, { actor: person.userId, limit: 1 }))[0]?.at ?? null, [org, person.userId]);
+  const mine = devices.data && devicesOf(devices.data, person.userId);
+  const seen = lastActive(devices.data, person.userId, logged.data);
+  const reading = (devices.loading && !devices.data) || (logged.loading && logged.data === undefined);
+  const roleName = ROLE_LABEL[role as OrgRole] ?? role;
+  return <>
+    <Section title="Access">
+      <KV keyWidth={110} rows={[
+        ["Role", row ? <RoleSelect label={`Role for ${person.name}`} width={150} value={role} disabled={manage.busy} onChange={(next) => manage.onRole(row, next)} /> : roleName],
+        ["Last active", reading ? <span class="muted">Checking…</span> : seen ? ago(seen) : <span class="muted">{seen === null ? "Not yet" : "Could not be checked"}</span>],
+      ]} />
+    </Section>
+    <Section title="Devices" right={mine && mine.length > 0 ? <LinkButton tone="muted" onClick={manage.onDevices}>Open Devices</LinkButton> : undefined}>
+      <Async res={{ ...devices, data: mine }} rows={1} isEmpty={(d) => d.length === 0} empty={<div class="muted" style={{ fontSize: "var(--fs-sm)" }}>No device has signed in.</div>}>
+        {(list) => <div class="portal-list">
+          <ShowMore limit={3} items={list.map((d) => (
+            <div key={d.id} class="portal-row">
+              <span class="ell" style={{ flex: 1 }}>{d.name}</span>
+              {d.status !== "approved" && <StatusPill status={d.status} />}
+              <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>{osName(d.os)}{d.lastSeenAt ? ` · seen ${ago(d.lastSeenAt)}` : ""}</span>
+            </div>))} />
+        </div>}
+      </Async>
+    </Section>
+  </>;
 }

@@ -18,7 +18,7 @@ vi.mock("@mini/sdk", async (actual) => ({
 }));
 import { createCollabRoom } from "@mini/sdk";
 import type { Note } from "../src/core";
-import { COMMENTS_ROOM, problemWith, type StateValue, type ThreadValue } from "../src/comments/model";
+import { COMMENTS_ROOM, ONLY_SUGGESTED, problemWith, type StateValue, type ThreadValue } from "../src/comments/model";
 import { Person, Team, tick } from "./note-people";
 import { noteScope } from "./shared-portal";
 
@@ -221,6 +221,22 @@ describe("who may do what", () => {
     expect(buttons(priya)).toEqual([]);
     await priya.select("bread and cheese"); await tick(260);
     expect(document.querySelector(".nc-bubble")).toBeNull();
+  });
+
+  it("its writer can change the reason, or take it away, and the suggestion stays as it is", async () => {
+    const { asha, priya } = await two();
+    await suggest(asha, "the red balloon", "the blue kite", "It is lots");
+    await look(priya);
+    expect(priya.find("Edit your reason")).toBeUndefined();
+    await asha.press("Edit your reason");
+    await asha.write("Your reason", "It is lost"); await asha.press("Save");
+    expect(card(priya).textContent).toContain("It is lost");
+    await asha.press("Edit your reason");
+    await asha.write("Your reason", ""); await asha.press("Save");
+    expect(card(priya).textContent).not.toContain("It is lost");
+    expect(card(priya).textContent).not.toContain(ONLY_SUGGESTED);
+    await priya.press("Accept"); await settled();
+    expect(team.net.text("n_a")).toBe(PLAN.replace("the red balloon", "the blue kite"));
   });
 
   it("offline nothing is decided: the words stay out of the note", async () => {

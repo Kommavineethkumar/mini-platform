@@ -44,7 +44,8 @@ function Source({ passage, folder, lead, current, lit, faded, onOpen, onPoint }:
   </li>;
 }
 
-const ACTS: Partial<Record<NonNullable<Problem["act"]>, { label: string; open: () => void }>> = {
+/** What a problem's one button opens. */
+export const ACTS: Partial<Record<NonNullable<Problem["act"]>, { label: string; open: () => void }>> = {
   models: { label: "Open Settings", open: () => mini.ui.openView({ app: "core", view: "settings", params: { section: "models" } }) },
   library: { label: "Open Library", open: () => mini.ui.openView({ app: "core", view: "library" }) },
   access: { label: "Review access", open: () => mini.ui.openView(libraryTarget()) },

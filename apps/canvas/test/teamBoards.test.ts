@@ -62,6 +62,11 @@ describe("the rows of the sidebar", () => {
     expect(rows.map((r) => [r.title, r.subtitle])).toEqual([["Design", "Team board"], ["Launch", "Team board"], ["Sketches", "Board on this device"]]);
     expect(rows[1]?.actions?.map((a) => a.id)).toEqual(["rename", "remove"]);
   });
+  it("tells a person's own board from the team's of the same name", () => {
+    const named = (team: string) => boardRows({ ...args, team: { canWrite: true, boards: [{ id: ID, title: team }] } }).map((r) => r.title);
+    expect(named("Sketches")).toEqual(["Design", "Sketches", "Sketches (only you)"]);
+    expect(named("Launch")).toEqual(["Design", "Launch", "Sketches"]);
+  });
   it("offers a viewer nothing to change on them", () => {
     const rows = boardRows({ ...args, team: { canWrite: false, boards: [{ id: ID, title: "Launch" }] } });
     expect(rows[1]?.actions ?? []).toEqual([]);

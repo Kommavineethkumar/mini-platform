@@ -1,5 +1,5 @@
 // Linked work through the Board's actions. The way back: which tasks a thing is on (`teamboard.work.tasks.v1`), so the app that has
-// it open can say so. A note, a canvas, a session or one of its cards is asked about by name (`from`); without a name, an app asks
+// it open can say so. A note, a canvas, a session, one of its cards or an event is asked about by name (`from`); without a name, an app asks
 // about a thing of its own, and which app that is comes from Mini alone. The way in: the item a new task is made from
 // (`teamboard.task.create.v1` `work`), kept as its link in the same step. Pure: the worker reads and writes the links and the
 // board, each as the person asking.
@@ -26,7 +26,7 @@ const refuse = (message: string, code = "invalid_input") => Object.assign(new Er
 
 /**
  * The thing asked about, read as strictly as one that arrives. Without `from` it is the calling app's own: nobody else, an agent
- * included, can ask what a person linked from another app.
+ * included, can ask what a person linked from another app. Which tasks an event is on is said to Schedule and to the person alone.
  */
 export function workAsked(input: unknown, caller: { actor: Actor; task?: unknown }): Asked {
   const { from, back } = (input ?? {}) as { from?: unknown; back?: unknown };
@@ -37,8 +37,11 @@ export function workAsked(input: unknown, caller: { actor: Actor; task?: unknown
     if (!thing) throw refuse('"back" must be {view, params}, as your app sent it with Add to a task.');
     return thing;
   }
+  if (from === "schedule" && (caller.task || !(caller.actor.kind === "user" || (caller.actor.kind === "app" && caller.actor.appId === WORK_APPS.schedule.id)))) {
+    throw refuse("Only Schedule can ask which tasks an event is on.", "forbidden");
+  }
   const read = isAddWorkApp(from) ? readBack(from, back) : null;
-  if (!isAddWorkApp(from) || !read) throw refuse('"from" must be notes, canvas or creative, and "back" the view params that open the item there.');
+  if (!isAddWorkApp(from) || !read) throw refuse('"from" must be notes, canvas, creative or schedule, and "back" the view params that open the item there.');
   return { from, back: read };
 }
 
@@ -50,13 +53,13 @@ export const madeAsked = (input: unknown): string[] => {
 
 /**
  * The item a new task is made from, read as strictly as one that arrives; undefined when none was given. An app may only name an
- * item of its own.
+ * item of its own. Never an event: whether everyone on this board may see it is only known when the person adds it in Schedule.
  */
 export function workGiven(input: unknown, app?: string): Work | undefined {
   if (input === undefined) return undefined;
   const keys = typeof input === "object" && input !== null ? Object.keys(input) : [];
   const work = keys.length === 3 ? readWork(input) : null;
-  if (!work || !isAddWorkApp(work.from)) throw Object.assign(new Error('"work" must be {from, title, back}: from notes, canvas or creative, a title of one line, and the view params that open the item there.'), { code: "invalid_input" });
+  if (!work || !isAddWorkApp(work.from) || work.from === "schedule") throw Object.assign(new Error('"work" must be {from, title, back}: from notes, canvas or creative, a title of one line, and the view params that open the item there.'), { code: "invalid_input" });
   if (app !== undefined && WORK_APPS[work.from].id !== app) throw Object.assign(new Error('"work" must be an item of the app that asks.'), { code: "forbidden" });
   return work;
 }

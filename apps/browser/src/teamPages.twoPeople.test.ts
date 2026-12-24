@@ -37,6 +37,12 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("two people and one reading list",
     expect(row).toMatchObject({ url: "https://tides.example/tables?day=5", title: "Tide tables", why: "For the Friday sailing", mine: false, read: false, by: { name: "Asha" } });
     expect(ben.teamNewsCount.value).toBe(1);
 
+    // A day it is needed by is said later, by the one who shared it, and can be taken away again.
+    expect(await asha.changeTeamPage(row.id, "Tide tables", "For the Friday sailing", "2099-01-02")).toBeNull();
+    await until("the day at Ben's", () => (ben.teamPages.value[0]?.needed === "2099-01-02" ? true : undefined), 20_000);
+    expect(await asha.changeTeamPage(row.id, "Tide tables", "For the Friday sailing")).toBeNull();
+    await until("no day at Ben's", () => (ben.teamPages.value[0] && !ben.teamPages.value[0].needed ? true : undefined), 20_000);
+
     expect(await ben.markTeamPage(row.id, true)).toBeNull();
     await until("Ben among the readers", () => (asha.teamPages.value[0]?.readers.some((p) => p.name === "Ben") ? true : undefined), 20_000);
     expect(ben.teamNewsCount.value).toBe(0);

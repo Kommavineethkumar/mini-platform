@@ -75,6 +75,16 @@
 .ac-kept-layer { position: fixed; inset: 0; z-index: 42; pointer-events: none; } /* style-ok: over the review dialog (41), under menus (69) */
 .ac-kept-layer > * { pointer-events: auto; }
 
+/* What a call that is asked every time will do: lists side by side on one quiet ground, their lines whole, and what else to know. */
+.ac-facts { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--fill); }
+.ac-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: var(--sp-3) var(--sp-4); }
+.ac-facts h4 { margin: 0 0 var(--sp-1); font-size: var(--fs-meta); font-weight: var(--fw-regular); color: var(--muted); }
+.ac-facts ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-05); }
+.ac-facts li { overflow-wrap: anywhere; }
+.ac-facts .ac-more { color: var(--muted); }
+.ac-facts p { margin: 0; padding-top: var(--sp-2); border-top: var(--bw) solid var(--hair); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.ac-facts p + p { padding-top: 0; border-top: 0; }
+
 .ac-preview { margin: 0; max-height: 180px; overflow: auto; padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--fill); font-family: var(--mono); font-size: var(--fs-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .ac-sheet { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25); border-radius: var(--r-md); box-shadow: inset 0 0 0 var(--bw) var(--hair); }

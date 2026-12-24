@@ -58,6 +58,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const LINE = "Agent rules and required apps, which vary by workspace. Activity in team workspaces goes to its audit log.";
+
 it("does not present a workspace inventory as either account’s requirements", async () => {
   const fetch = vi.fn(async () => { throw new Error("Unexpected direct request"); });
   vi.stubGlobal("fetch", fetch);
@@ -72,8 +74,8 @@ it("does not present a workspace inventory as either account’s requirements", 
   host = document.createElement("div");
   document.body.append(host);
   const captions = () => [
-    host?.querySelector('[data-setting="org-apps"] .su')?.textContent,
-    host?.querySelector('[data-setting="org-apps-acct_b"] .su')?.textContent,
+    host?.querySelector('[data-setting="org-decides"] .su')?.textContent,
+    host?.querySelector('[data-setting="org-decides-acct_b"] .su')?.textContent,
   ];
   const shown: (string | null | undefined)[][] = [];
   const expectedReads = () => vi.mocked(api.shellApps).mock.calls.map(([q]) => [q?.get("account"), q?.get("org"), q?.get("workspace")]);
@@ -122,5 +124,5 @@ it("does not present a workspace inventory as either account’s requirements", 
   expect(fetch).not.toHaveBeenCalled();
   expect(api.saveLayout).not.toHaveBeenCalled();
   expect(api.rules).toHaveBeenCalledOnce();
-  expect(shown).toEqual(Array.from({ length: 7 }, () => ["Required apps vary by workspace.", "Required apps vary by workspace."]));
+  expect(shown).toEqual(Array.from({ length: 7 }, () => [LINE, LINE]));
 });

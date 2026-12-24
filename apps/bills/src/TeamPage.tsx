@@ -34,12 +34,12 @@ export function TeamPage({ row, today, subs, onOwn, onKeep, onPlan, onCancelled,
   const prices = row.past.length ? [{ amount: sub.amount, currency: sub.currency, until: "" }, ...row.past] : [];
   useListMotion(page, [...row.users.map((u) => u.id), ...prices.map((p) => `price ${p.until}`)]);
   const pick = (what: (row: Row) => void) => () => { setMenu(null); what(row); };
-  const days = sub.cancelDays, question = questionOf(row, today), ask = can && asksUse(row, me, today);
+  const days = sub.cancelDays, renews = row.trial && row.trial === row.renewal ? "it is paid first" : "it renews", question = questionOf(row, today), ask = can && asksUse(row, me, today);
   const facts = [
     ["In a year", price(perYear(sub, sub.amount))],
     ["Seats", !!row.seats && `${row.seats}${row.seats > 1 ? `, ${price(perYear(sub, sub.amount) / row.seats)} a year each` : ""}`],
-    ["Next payment", !over && fullDate(row.next)],
-    ["Last day to cancel", !over && `${fullDate(row.by)}${days === undefined ? "" : days === 0 ? ", the day it renews" : days === 1 ? ", a day before it renews" : `, ${days} days before it renews`}`],
+    [row.trial ? "First payment" : "Next payment", !over && fullDate(row.next)],
+    ["Last day to cancel", !over && `${fullDate(row.by)}${days === undefined ? "" : days === 0 ? `, the day ${renews}` : `, ${days === 1 ? "a day" : `${days} days`} before ${renews}`}`],
     ["Looked after by", `${sub.owner.id === me.id ? "You" : sub.owner.name}${row.offer ? ", until someone else does" : ""}`],
     ["Decided", sub.plan?.say === "cancel" ? `${sub.plan.name} plans to cancel it` : sub.plan && sub.plan.for >= today && `${sub.plan.name} keeps it for ${fullDate(sub.plan.for)}`],
   ].filter((f): f is [string, string] => !!f[1]);
@@ -71,7 +71,7 @@ export function TeamPage({ row, today, subs, onOwn, onKeep, onPlan, onCancelled,
         <ul class="bi-prices">{prices.map((p, i) => <li key={p.until} data-flip-key={`price ${p.until}`}><span>{p.until ? `Until ${fullDate(p.until)}` : `Since ${fullDate(row.past[0]?.until ?? "")}`}</span><span class="num">{sayPrice(p.amount, p.currency, i === 0 && sub.varies)}</span></li>)}</ul>
       </section>}
       {sub.about && <section><h3 class="bi-group">Good to know</h3><p class="bi-note">{sub.about}</p></section>}
-      <p class="hint">{`Everyone in ${team} sees this page. Bills never pays or cancels anything itself${isLong(sub) || over ? "." : ", and does not remind you to decide about one that is paid this often."}`}</p>
+      <p class="hint">{`Everyone in ${team} sees this page. Bills never pays or cancels anything itself${isLong(sub) || over || row.trial ? "." : ", and does not remind you to decide about one that is paid this often."}`}</p>
       {menu && <Popover x={menu.x} y={menu.y} width={MENU} label={`More for ${sub.name}`} onClose={() => setMenu(null)}>
         {onOwn && <MenuItem icon="cal" onClick={() => { setMenu(null); onOwn(); }}>Open it in my bills</MenuItem>}
         {sub.owner.id !== me.id && !row.offer && <MenuItem icon="user" onClick={pick(onLookAfter)}>Look after it myself</MenuItem>}

@@ -27,7 +27,8 @@ export function TideCells({ line }: { line: GlanceLine }) {
       </span>
       <span class="tide-cells-l2" title={`${line.cost} · ${line.undo}`}>
         <span class="sr-only">Cost: </span>{line.cost} <span aria-hidden="true">·</span><span class="sr-only">. Undo: </span>{" "}
-        <span class="tide-cells-glyph" data-undo={line.undoState} aria-hidden="true">{UNDO_GLYPH[line.undoState]}</span> {line.undo}
+        {/* The sign for "nothing changes" is a dot, and one stands before it already. */}
+        {line.undoState !== "readonly" && <><span class="tide-cells-glyph" data-undo={line.undoState} aria-hidden="true">{UNDO_GLYPH[line.undoState]}</span>{" "}</>}{line.undo}
       </span>
     </span>
   );

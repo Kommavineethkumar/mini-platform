@@ -3,10 +3,11 @@
 // the next run says otherwise. Its sentences look like the ones of "Say what is wrong in this file" (../problems), which has its
 // own marks beside these. Nothing is in a buffer's setup while the lab is off (`runSlot` is empty). Part of the lazy editor chunk.
 import { type ChangeSet, Compartment, type EditorState, type Extension, Prec, RangeSet, StateEffect, StateField, type Text } from "@codemirror/state";
-import { Decoration, type DecorationSet, EditorView, GutterMarker, gutterLineClass, hoverTooltip, keymap, showTooltip, type Tooltip, ViewPlugin } from "@codemirror/view";
-import { closeProblem } from "../problems/problemsField";
+import { Decoration, EditorView, GutterMarker, gutterLineClass, hoverTooltip, keymap, showTooltip, type Tooltip, ViewPlugin } from "@codemirror/view";
+import type { Problem } from "../problems/list";
+import { openProblem, problemOpened, problemsField, problemsNow, toButtons } from "../problems/problemsField";
 import type { DiskText } from "./desk";
-import { linesMoved, partOf, type RunError } from "./model";
+import { linesMoved, partOf, type RunError, sameMistake } from "./model";
 
 export interface RunMarks {
   /** The run they come from: the same one is not laid out twice, so marks that moved with the text stay where they are. */
@@ -22,11 +23,13 @@ export interface RunCallbacks {
 }
 /** An error and the words it is about, as they stand in the text now. */
 export interface Placed { error: RunError; from: number; to: number }
-interface Shown { run: number; list: readonly Placed[]; marks: DecorationSet; lines: RangeSet<GutterMarker>; /** The one whose words are open, by its id. */ open: number | null }
+interface Shown { run: number; list: readonly Placed[]; lines: RangeSet<GutterMarker>; /** The one whose words are open, by its id. */ open: number | null }
 
 export const runSlot = new Compartment();
 const laid = StateEffect.define<{ run: number; list: readonly Placed[] }>();
-const opened = StateEffect.define<number | null>();
+/** The one whose words are open, by its id, or null: also how ../runerrors knows to put its own card away. */
+export const runCard = StateEffect.define<number | null>();
+const opened = runCard;
 
 class LineMark extends GutterMarker {
   override elementClass: string;
@@ -42,7 +45,6 @@ function drawn(run: number, list: readonly Placed[], doc: Text, open: number | n
   for (const p of list) { const at = doc.lineAt(p.from).from; if (lines.get(at) !== "error") lines.set(at, p.error.kind); }
   return {
     run, list, open: list.some((p) => p.error.id === open) ? open : null,
-    marks: Decoration.set(list.flatMap((p) => (p.to > p.from ? [WORDS[p.error.kind].range(p.from, p.to)] : [])), true),
     lines: RangeSet.of([...lines].map(([at, kind]) => LINES[kind].range(at)), true),
   };
 }
@@ -109,13 +111,14 @@ const tip = (at: { pos: number; end?: number }, list: readonly Placed[], cb: Run
 let calls: RunCallbacks = { onShow: () => {}, onAsk: () => {} };
 
 const field = StateField.define<Shown>({
-  create: () => ({ run: -1, list: [], marks: Decoration.none, lines: RangeSet.empty, open: null }),
+  create: () => ({ run: -1, list: [], lines: RangeSet.empty, open: null }),
   update(value, tr) {
     let next = value;
     if (tr.docChanged && value.list.length) next = drawn(value.run, follow(value.list, tr.changes, tr.startState.doc, tr.state.doc), tr.state.doc, null);
     for (const e of tr.effects) {
       if (e.is(laid)) next = drawn(e.value.run, e.value.list, tr.state.doc, null);
       if (e.is(opened)) next = { ...next, open: e.value };
+      if (e.is(problemOpened) && e.value && next.open !== null) next = { ...next, open: null };
     }
     const open = next.open === null ? undefined : next.list.find((p) => p.error.id === next.open), head = tr.state.selection.main.head;
     // The words go once the caret leaves their line.
@@ -123,17 +126,28 @@ const field = StateField.define<Shown>({
     return next;
   },
   provide: (f) => [
-    EditorView.decorations.from(f, (v) => v.marks),
+    EditorView.decorations.compute([f, problemsField], (state) => Decoration.set(own(state).flatMap((p) => (p.to > p.from ? [WORDS[p.error.kind].range(p.from, p.to)] : [])), true)),
     gutterLineClass.from(f, (v) => v.lines),
     showTooltip.from(f, (v) => { const p = v.open === null ? undefined : v.list.find((x) => x.error.id === v.open); return p ? tip({ pos: p.from }, [p], calls) : null; }),
   ],
 });
+export { field as runField };
 const shown = (state: EditorState): Shown | undefined => state.field(field, false);
+/** What Code help says now about the same mistake: it follows the text and has the repairs, so it is the one that is shown. */
+function twinOf(state: EditorState, p: Placed, problems = problemsNow(state).list): Problem | undefined {
+  const line = state.doc.lineAt(p.from);
+  return problems.find((x) => x.from >= line.from && x.from <= line.to && sameMistake(p.error, x, !!p.error.col && x.from === p.from));
+}
+/** The errors only the run tells of. */
+function own(state: EditorState): readonly Placed[] {
+  const list = shown(state)?.list ?? [], problems = list.length ? problemsNow(state).list : [];
+  return problems.length ? list.filter((p) => !twinOf(state, p, problems)) : list;
+}
 
 /** A press on a marked number opens what was said there: on a touch screen nothing can be pointed at. */
 const margin = ViewPlugin.define((view) => {
   const press = (e: MouseEvent) => {
-    if (!(e.target instanceof Element) || !e.target.closest(".cm-run-line")) return;
+    if (!(e.target instanceof Element) || !e.target.closest(".cm-run-line") || e.target.closest(".cm-run-mark")) return;
     const line = view.lineBlockAtHeight(e.clientY - view.documentTop), p = shown(view.state)?.list.find((x) => x.from >= line.from && x.from <= line.to);
     if (p) openRunError(view, p.error.id);
   };
@@ -145,10 +159,13 @@ const extension: Extension = [
   field,
   margin,
   hoverTooltip((view, pos) => {
-    const s = shown(view.state), list = s?.list.filter((p) => pos >= p.from && pos <= p.to && p.error.id !== s.open) ?? [], first = list[0];
+    const s = shown(view.state), list = s?.list.filter((p) => pos >= p.from && pos <= p.to && p.error.id !== s.open && !twinOf(view.state, p)) ?? [], first = list[0];
     return first ? tip({ pos: first.from, end: first.to }, list.slice(0, 4), calls) : null;
   }, { hideOnChange: true }),
-  Prec.high(keymap.of([{ key: "Escape", run: (v) => { if (shown(v.state)?.open == null) return false; v.dispatch({ effects: opened.of(null) }); return true; } }])),
+  Prec.high(keymap.of([
+    { key: "Escape", run: (v) => { if (shown(v.state)?.open == null) return false; v.dispatch({ effects: opened.of(null) }); return true; } },
+    { key: "Alt-Enter", run: (v) => shown(v.state)?.open != null && toButtons(v) },
+  ])),
   EditorView.updateListener.of((u) => {
     const says = (s: EditorState) => { const f = shown(s); return f?.list.find((p) => p.error.id === f.open)?.error.message ?? null; };
     const now = says(u.state);
@@ -169,20 +186,19 @@ export function showRun(view: EditorView, marks: RunMarks | null, cb: RunCallbac
 /** What is marked in a buffer now, in the order of the text. */
 export const runNow = (state: EditorState): { list: readonly Placed[]; open: number | null } => { const s = shown(state); return s ? { list: s.list, open: s.open } : { list: [], open: null }; };
 
-/**
- * Another file is about to take this one's place in the view: what is open over the text goes first. CodeMirror may still have a
- * look at where to draw it waiting for the next frame, and that place is not in the other file.
- */
-export function putCardsAway(view: EditorView): void {
-  closeProblem(view);
-  if (shown(view.state)?.open != null) view.dispatch({ effects: opened.of(null) });
-}
+/** What F8 stops at here because of the run alone. */
+export const runStops = (view: EditorView): { id: number; from: number; open: boolean }[] => own(view.state).map((p) => ({ id: p.error.id, from: p.from, open: p.error.id === shown(view.state)?.open }));
+
+/** The words over the text go. */
+export function closeRunError(view: EditorView): void { if (shown(view.state)?.open != null) view.dispatch({ effects: opened.of(null) }); }
 
 /** Go to an error and show what was said there. False when its line is gone. */
 export function openRunError(view: EditorView, id: number): boolean {
   const p = shown(view.state)?.list.find((x) => x.error.id === id);
   if (!p) return false;
-  view.dispatch({ selection: { anchor: p.from }, effects: [opened.of(id), EditorView.scrollIntoView(p.from, { y: "center" })] });
+  const twin = twinOf(view.state, p);
+  if (twin) { openProblem(view, twin); return true; }
+  view.dispatch({ selection: { anchor: p.from }, effects: [problemOpened.of(null), opened.of(id), EditorView.scrollIntoView(p.from, { y: "center" })] });
   view.focus();
   return true;
 }

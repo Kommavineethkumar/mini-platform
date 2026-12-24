@@ -9,6 +9,7 @@ import worker from "../src/worker";
 
 type Listener = (v: unknown) => void;
 const shell = vi.hoisted(() => ({
+  handled: {} as Record<string, (input: unknown) => unknown>,
   call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(),
   listeners: new Map<string, Set<Listener>>(), ticks: [] as (() => void)[], setTitle: vi.fn(), view: { params: {} as Record<string, unknown> },
   settings: {} as Record<string, unknown>, cap: (_c: string, _op: string, _args: unknown): Promise<unknown> => Promise.resolve(), apps: [] as { id: string; enabled?: boolean }[],
@@ -16,7 +17,7 @@ const shell = vi.hoisted(() => ({
 vi.mock("@mini/sdk", () => {
   const call = (action: string, input: unknown) => shell.call(action, input);
   return { mini: {
-    app: { id: "dev.mini.bills" }, context: { workspace: "local:ws_1" }, view: shell.view, ui: { setTitle: shell.setTitle, selectionFrom: () => () => {} },
+    handle: (name: string, fn: (input: unknown) => unknown) => { shell.handled[name] = fn; return () => { delete shell.handled[name]; }; }, app: { id: "dev.mini.bills" }, context: { workspace: "local:ws_1" }, view: shell.view, ui: { setTitle: shell.setTitle, selectionFrom: () => () => {} },
     typed: () => ({ call }), call, request: () => Promise.resolve(shell.apps),
     get settings() { return shell.settings; }, cap: (c: string, op: string, args: unknown) => shell.cap(c, op, args),
     updateSettings: async (patch: object) => { shell.settings = { ...shell.settings, ...patch }; return shell.settings; },
@@ -90,12 +91,47 @@ describe("first run", () => {
     await press("Undo");
     expect(text()).toContain("See your bills before they are due");
   });
+  /** Types a line on the empty screen, or over the list, and presses Enter. */
+  const line = async (words: string) => { const el = await type("A bill in one line", words); await act(async () => { el.form?.requestSubmit(); }); await settle(); return el; };
+  it("makes the first bills from one line each, with the reading in sight", async () => {
+    await mount();
+    await type("A bill in one line", "Netflix 649 monthly on the 5th");
+    expect(root.querySelector("#bi-line-says")?.textContent).toBe("Netflix, ₹649 every month, next on 5 January 2027");
+    await line("Netflix 649 monthly on the 5th");
+    expect(group("Next month and after")).toContain("NetflixIn 12 days, 5 Jan · every month ₹649");
+    expect(text()).toContain("On average ₹649 a month, ₹7,788 a year");
+    // The line stays for the next one until it is put away, and is not there another time.
+    await line("Rent 12,000 on the 1st");
+    expect(await stored()).toMatchObject([{ name: "Rent", kind: "Home" }, { name: "Netflix", kind: "Subscription" }]);
+    await press("Close the line");
+    expect(root.querySelector(".bi-line")).toBeNull();
+  });
+  it("says what a line lacks, and keeps it", async () => {
+    await mount();
+    const el = await line("Rent");
+    expect(root.querySelector('[role="alert"]')?.textContent).toBe("Add the amount, like Music 119 monthly on the 5th.");
+    expect(el.value).toBe("Rent"); expect(await stored()).toEqual([]);
+  });
   it("starts from a common bill, with the amount left to type", async () => {
     await mount();
     await press("Electricity");
     await act(async () => { await new Promise((r) => requestAnimationFrame(r)); });
-    expect((document.activeElement as HTMLInputElement).labels?.[0]?.textContent).toBe("Last amount (₹)");
-    expect(dialog()?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked).toBe(true);
+    const el = document.activeElement as HTMLInputElement;
+    expect([el.value, el.selectionStart]).toEqual(["Electricity about  monthly on the 15th", 18]);
+    await line("Electricity about 800 monthly on the 15th");
+    expect(await stored()).toMatchObject([{ name: "Electricity", changesEachTime: true, amount: 800, next: "2027-01-15" }]);
+  });
+  it("has the line ready when Mini asks for the first step, and leaves a list with bills alone", async () => {
+    shell.view.params = { startWith: "first" };
+    await mount();
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("A bill in one line");
+    (document.activeElement as HTMLElement).blur();
+    await act(async () => { send("params", { startWith: "first" }); }); await settle();
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("A bill in one line");
+    await add("Music", 119); await act(async () => { send("events.lagged", null); }); await settle(100);
+    const was = root.innerHTML;
+    await act(async () => { send("params", { startWith: "first" }); }); await settle();
+    expect(root.innerHTML).toBe(was); expect(root.querySelector(".bi-line")).toBeNull();
   });
   it("takes a bill that comes once, which the person marks themselves", async () => {
     await mount();
@@ -319,6 +355,14 @@ describe("bringing in a file", () => {
     await settle(20);
   };
   const words = () => dialog()?.textContent ?? "";
+  it("shows a file brought in from Mini in the same window, adds nothing by itself, and is turned away while a window is open", async () => {
+    await mount();
+    const bring = async (id: string): Promise<unknown> => { let said: unknown; await act(async () => { said = shell.handled["file.bring"]?.({ id, file: new File(["name,amount,due\nRent,800,2027-02-03\n"], "list.csv") }); }); await settle(20); return said; };
+    expect(await bring("1")).toEqual({ taken: true });
+    const shown = (document.querySelector('[role="dialog"]')?.textContent ?? "").replace(/\s+/g, " ");
+    expect(shown).toContain("1 bill to add.");
+    expect(await bring("2")).toEqual({ taken: false, why: "Finish or close what is open in Bills first." });
+  });
   it("starts on the empty screen, shows what it would add, adds it and takes it back from the window later", async () => {
     await mount();
     await press("Import it");

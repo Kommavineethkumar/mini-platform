@@ -20,14 +20,12 @@
 :root[data-cr-motion] .creative-app .recap-group,
 :root[data-cr-motion] .creative-app .recap-award,
 :root[data-cr-motion] .creative-app .recap-theme,
-:root[data-cr-motion] .creative-app .recap-lanes li,
-:root[data-cr-motion] .creative-app .recap-top li { animation-duration: var(--cr-arrive-dur); animation-timing-function: var(--cr-arrive-ease); }
+:root[data-cr-motion] .creative-app .recap-lanes li { animation-duration: var(--cr-arrive-dur); animation-timing-function: var(--cr-arrive-ease); }
 /* One after another, on the shared step, and never more than the cap however long the list. */
 :root[data-cr-motion] .creative-app .recap-group,
 :root[data-cr-motion] .creative-app .recap-award,
 :root[data-cr-motion] .creative-app .recap-theme,
 :root[data-cr-motion] .creative-app .recap-lanes li,
-:root[data-cr-motion] .creative-app .recap-top li,
 :root[data-cr-motion] .creative-app .catchme-face {
   animation-delay: min(calc(var(--i, 0) * var(--cr-cascade-step)), var(--cr-cascade-cap));
 }

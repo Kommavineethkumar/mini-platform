@@ -29,13 +29,15 @@ async function appState(id: string, h: OpenHost): Promise<"yes" | "missing" | "o
   } catch { return "yes"; }
 }
 
+/** Where the note is, so that a source kept elsewhere is opened there; nothing while the view is not in Mini yet. */
+const here = () => { try { return mini.context; } catch { return undefined; } };
 /**
  * Open `source`. `row` is the note's own row in Mini's sidebar while Kin is on (kinLinks.ts): a page then opens naming it, so
  * its tab reads "Opened from" the note; with no words to look for it goes the way every other link of the note does.
  */
 export async function openSource(source: SourceRef, row?: string, h: OpenHost = host): Promise<void> {
   if (source.kind === "page" && row && !source.quote) return openFromNote(source.url, row);
-  const view = sourceView(source, mini.context), state = await appState(view.app, h);
+  const view = sourceView(source, here()), state = await appState(view.app, h);
   if (state === "yes") {
     // Who sent it comes from Mini, never from the params: the shell stamps the row with Notes' own id.
     h.openView(source.kind === "page" && row ? { ...view, params: { ...view.params, kinFrom: row } } : view);

@@ -56,7 +56,7 @@ describe("for you", () => {
     const tasks = [{ id: "t1", text: "One", for: "Sam", forId: "usr_sam" }, { id: "t2", text: "Two", for: "Sam", forId: "usr_sam2" }, { id: "t3", text: "Three", for: "Sam" }, { id: "t4", text: "Four" }];
     const read = (id: string, key = "h~usr_kim~k") => readHandoffs([entry(key, { v: 1, by: "Kim", title: "Notes", summary: [], questions: [], tasks })], id, 0, "Sam");
     expect(read("usr_sam")[0]?.tasks.map((t) => t.forMe)).toEqual([true, false, true, false]);
-    expect(stillOpen(read("usr_sam"))).toMatchObject({ points: [{ why: "forMe", text: "One" }, { why: "forMe", text: "Three" }, { why: "free", text: "Four" }], others: 1 });
+    expect(stillOpen(read("usr_sam"))).toMatchObject([{ why: "forMe", text: "One" }, { why: "forMe", text: "Three" }, { why: "free", text: "Four" }]);
     const mine = must(read("usr_sam")[0]), other = { ...mine, key: "h~x", at: 0, tasks: mine.tasks.map((t) => ({ ...t, forMe: false })) };
     const [plain, forMe] = readTeamMessages([entry("t~usr_kim~a", { v: 1, by: "Kim", text: "Hi" }, 5), entry("t~usr_kim~b", { v: 1, by: "Kim", text: "You", to: "Sam", toId: "usr_sam" }, 4)], { id: "usr_sam", name: "Sam" }, 0);
     expect(inOrder([must(plain), must(forMe)], [other, mine])).toEqual(["t~usr_kim~b", "h~usr_kim~k", "t~usr_kim~a", "h~x"]);

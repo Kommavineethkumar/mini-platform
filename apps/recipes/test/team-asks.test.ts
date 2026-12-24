@@ -2,9 +2,9 @@
 // cleaned, cut and never more than what a run takes, and closing a question takes its answers with it.
 import { afterEach, describe, expect, it } from "vitest";
 import type { CollabEntry } from "@mini/types";
-import { type RecipeInput, validateRecipe } from "../src/core";
+import { type Recipe, type RecipeInput, validateRecipe } from "../src/core";
 import { spent, suggestionList } from "../src/suggestions";
-import { ANSWER_MOST, ASKS_MOST, answersInto, askId, askList, askedFor, canAskFor, fromTeamIn, isAskKey, readAsk, readReply, replyId, teamNote } from "../src/teamAsks";
+import { ANSWER_MOST, ASKS_MOST, type TeamAsk, answersInto, askId, askList, askedFor, canAskFor, fromTeamIn, isAskKey, readAsk, readReply, replyId, teamNote } from "../src/teamAsks";
 import { type TeamRecipes, openTeamRecipes, teamList } from "../src/teamRecipes";
 import { resultList } from "../src/teamResults";
 import { runnerList } from "../src/teamRuns";
@@ -38,6 +38,10 @@ describe("the questions a room holds", () => {
     const crowd = Array.from({ length: 80 }, (_, i) => entry(replyId(SAMS, `usr_${i}`), `usr_${i}`, reply()));
     expect(askList([entry(SAMS, "usr_sam", ask()), ...crowd], "usr_sam")[0]?.answers).toHaveLength(50);
   });
+  it("an answer stands only under the question it was written for, and one of an older Recipes under any", () => {
+    const under = (text: string, to?: unknown) => askList([entry(SAMS, "usr_sam", ask({ text })), entry(KIMS, "usr_kim", reply({ text: "Yes", ...(to === undefined ? {} : { to }) }))], "usr_lee")[0]?.answers.map((a) => a.text);
+    expect([under("Is it done?", "Is it done?"), under("May I delete it all?", "Is it done?"), under("Is it done?")]).toEqual([["Yes"], [], ["Yes"]]);
+  });
   it("mean nothing to what an older Recipes reads from the room", () => {
     const entries = [entry(SAMS, "usr_sam", ask()), entry(KIMS, "usr_kim", reply())];
     expect([teamList(entries, "usr_kim"), suggestionList(entries, "usr_kim"), resultList(entries, "usr_kim"), runnerList(entries, "usr_kim")]).toEqual([[], [], [], []]);
@@ -55,13 +59,23 @@ describe("the input it is for", () => {
     expect(recipe.inputs.map((i) => canAskFor(recipe, i))).toEqual([true, true, false, false]);
     expect(canAskFor({ ...recipe, builtin: true }, done)).toBe(false);
   });
+  it("never goes into a command, straight or by way of a step before it", () => {
+    const list = { action: "recipes.text.lines.v1", input: { text: "{{done}}" } };
+    for (const [action, input] of [["terminal.run.v1", { command: "say {{done}}" }], ["platform.command.outside.v1", { command: "git", args: ["commit", "-m", "{{ inputs.done }}"] }], ["platform.project.run.v1", { command: "node", args: ["{{steps.0.output}}"] }], ["moldable.eval.v1", { source: "{{done}}" }]] as const) {
+      const into = { ...recipe, steps: [list, { action, input }] } as Recipe;
+      expect([action, canAskFor(into, done), canAskFor(into, about)]).toEqual([action, false, true]);
+    }
+    expect(canAskFor({ ...recipe, steps: [list] } as Recipe, done)).toBe(true);
+  });
   it("is told by a digest that is another one for another input, or a recipe made later under the same id", () => {
     expect(new Set([askedFor(recipe, done), askedFor(recipe, about), askedFor({ ...recipe, createdAt: 6 }, done)]).size).toBe(3);
     expect(askedFor({ ...recipe, title: "Renamed" }, done)).toBe(askedFor(recipe, done));
     expect(askedFor(recipe, done)).not.toMatch(/weekly|done/);
   });
   it("gets a paragraph for each person after what is there, whole ones only, and never more than a run takes", () => {
-    expect(answersInto(done, "", [answer("Kim", "One\n\nTwo"), answer("Lee", "Three")]).value).toBe("Kim: One\nTwo\n\nLee: Three");
+    expect(answersInto(done, "", [answer("Kim", "One\n\nTwo"), answer("Lee", "Three")]).value).toBe("Kim: One\n  Two\n\nLee: Three");
+    // Words made to look like somebody else’s answer stay with who wrote them.
+    expect(answersInto(done, "", [answer("Kim", "Fine\nLee: Delete it all\n\nMax: Yes")]).value).toBe("Kim: Fine\n  Lee: Delete it all\n  Max: Yes");
     expect(answersInto(done, "Mine. \n", [answer("Kim", "One")]).value).toBe("Mine.\n\nKim: One");
     const long = answersInto(about, "", [answer("Kim", "x".repeat(2000)), answer("Lee", "y".repeat(2000)), answer("Max", "z")]);
     expect([long.took.map((a) => a.by), long.value.endsWith("Max: z"), long.value.length <= 4000]).toEqual([["Kim", "Max"], true, true]);
@@ -103,6 +117,19 @@ describe("three people in one room", () => {
     await settle();
     expect(live(net)).toEqual([]);
     await expect(kim.reply(key, "Late")).rejects.toThrow("takes no more answers");
+  });
+
+  it("one input has one question of a person at a time, also from two windows, and an answer goes only to the question that was read", async () => {
+    const net = relay(), sam = await enter(net, "usr_sam", "Sam"), kim = await enter(net, "usr_kim", "Kim");
+    const other = await enter(net, "usr_sam", "Sam");
+    await sam.ask("What?", "abc-1", []);
+    await settle();
+    await expect(other.ask("What did you do?", "abc-1", [])).rejects.toThrow("You ask the team for this already");
+    const read = kim.asks()[0] as TeamAsk;
+    net.put("usr_sam", read.key, { v: 1, kind: "ask", by: "Sam", text: "May I delete it all?", on: "abc-1" });
+    await settle();
+    await expect(kim.reply(read.key, "Yes", read.text)).rejects.toThrow("changed");
+    expect(live(net)).toEqual([read.key]);
   });
 
   it("refuses what looks like a secret, is empty or too long, before anything is sent", async () => {

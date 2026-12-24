@@ -44,7 +44,10 @@ export async function offerGoing(): Promise<void> {
   // Nothing is said when it cannot be read: that they are away is told already.
   const g = await readGoing(at).catch(() => null);
   if (!g?.waits.length || !g.people.length || activeTeamScope.peek()?.key !== at.key) return;
-  toast(waitsHere(g.waits.length, placeName(at)), { icon: "users", action: "Before you go", ttl: 10_000, onAction: () => { statusForm.value = false; beforeGo.value = { scope: at, up: false }; peopleOpen.value = true; } });
+  toast(waitsHere(g.waits.length, placeName(at)), { icon: "users", action: "Before you go", ttl: 10_000, onAction: () => {
+    // The person may have gone to another workspace while the line was up: the list beside it is that one's.
+    if (activeTeamScope.peek()?.key !== at.key) return;
+    statusForm.value = false; beforeGo.value = { scope: at, up: false }; peopleOpen.value = true; } });
 }
 
 export type Result = { gone: Gone } | { why: string };
@@ -62,7 +65,7 @@ export async function handOne(scope: CollabScope, w: Waits, to: Actor, note: str
   // Told, and not shown as theirs; or not told, because they cannot open it.
   if (after?.to.id !== to.id) {
     // It stays with this person, from whoever gave it to them.
-    if (!after && was && now) await changeEntry(item, now.conversation, { kind: "hand", seq: 0, at: was.at, by: was.by, to: was.to, ...(was.via ? { via: was.via } : {}) }).catch(() => {});
+    if (!after && was && now) await changeEntry(item, now.conversation, { kind: "hand", seq: 0, at: was.at, by: was.by, to: was.to, ...(was.via ? { via: was.via } : {}) }, (n) => (n?.with || n?.resolved ? "Somebody was quicker." : null)).catch(() => {});
     return { why: said.warning ?? `Mini could not show it as with ${to.name}.` };
   }
   const gone: Gone = { app: e.app, ...(e.view ? { view: e.view } : {}), key: e.key, title: e.title, to, at: after.at, ...(was ? { was } : {}) };

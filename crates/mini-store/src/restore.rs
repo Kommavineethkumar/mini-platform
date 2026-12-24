@@ -143,6 +143,10 @@ impl Store {
         let mut done = RestoreDone { kv: Vec::with_capacity(input.kv.len()), ..Default::default() };
         let mut back = WayBack::new(opts.without_way_back);
         let mut written = 0usize;
+        // Before the transaction: a rolled back one must not leave the column known and gone.
+        if input.history.iter().any(|h| h.workspace.is_some()) {
+            self.history_place_column()?;
+        }
         let mut conn = self.conn();
         let tx = conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
@@ -270,13 +274,7 @@ impl Store {
         let title = self
             .protection
             .seal("history", &sealed::hist_aad(&e.id, "title"), &e.title)?;
-        let mut st = conn
-            .prepare_cached("INSERT OR IGNORE INTO history (id, visited_at, actor_kind, run_id, app_id, url, title, profile) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)")
-            .map_err(db_err)?;
-        let n = st
-            .execute(params![e.id, e.visited_at, e.actor.kind, e.actor.run, e.actor.app, url, title, e.actor.profile])
-            .map_err(db_err)?;
-        Ok(n > 0)
+        sealed::insert_history(conn, "INSERT OR IGNORE", e, &url, &title)
     }
 
     /// Run ids that still have a history row (to drop the names of runs whose visits are gone).
