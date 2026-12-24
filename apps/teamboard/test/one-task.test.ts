@@ -42,6 +42,7 @@ describe("one task in full", () => {
   it("says in plain words when the task is not there", () => {
     expect(() => oneTask("tsk_9", data(task({})), "2026-12-24", "done")).toThrow(NO_TASK);
     expect(() => oneTask("tsk_9", null, "2026-12-24", undefined)).toThrow(NO_TASK);
+    expect(() => oneTask("tsk_9", null, "2026-12-24", undefined)).toThrow(expect.objectContaining({ code: "not_found" }));
   });
 });
 
