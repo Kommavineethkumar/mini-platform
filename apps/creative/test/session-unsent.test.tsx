@@ -165,13 +165,7 @@ describe("an edit of a card", () => {
     expect(editor()).toBeNull();
     const el = await startEdit();
     await type(el, "Something else");
-<<<<<<< HEAD
-    // Escape only closes the edit and keeps the change (session-card-edit.test.tsx); Cancel lets it go.
-    await act(() => { [...root.querySelectorAll<HTMLButtonElement>(".card-edit button")].find((b) => b.textContent === "Cancel")?.click(); });
-    expect(editor()).toBeNull();
-=======
     await act(() => { [...(el.form?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Cancel")?.click(); });
->>>>>>> origin/main
     await leave();
     expect(unfinished()).toEqual([]);
   });
