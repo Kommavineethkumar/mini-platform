@@ -660,7 +660,13 @@
           "schedule.event.create.v1",
           "schedule.about.list.v1",
           "sharedcosts.groups.list.v1",
-          "sharedcosts.costs.list.v1"
+          "sharedcosts.costs.list.v1",
+          "browser.watch.create.v1",
+          "browser.watch.edit.v1",
+          "browser.watch.pause.v1",
+          "browser.watch.remove.v1",
+          "browser.watch.list.v1",
+          "browser.watch.results.v1"
         ]
       },
       "notify": {},

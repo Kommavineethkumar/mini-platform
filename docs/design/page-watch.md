@@ -34,10 +34,11 @@ what Mini will do (`means`).
 | Rule | From | Checked by |
 | --- | --- | --- |
 | `change` | nothing, "when this page changes", "any updates" | Comparing the page's lines with the check before. Dates, times, counters and a paragraph that moved do not count (the filter of [Look again](../../apps/browser/src/core/lookAgain.ts)) |
+| `details` | "when a time, gate or status changes", "when the opening hours change" | Comparing each line that holds a time, or says where or how things stand (`core/details.ts`), with the same line before: with the same words around the value, or under the same label. It finds what `change` leaves out: "Departure 10:15" to "11:05", "Gate" with "B12" under it. A clock, a countdown and "updated 3 minutes ago" do not count. Times are found in any language, the words for a gate or a status in English |
 | `says` | `when it says "Sold out"`, `"Sold out" is gone`, "when it mentions Priya Nair" | Looking for the words as whole words, whatever the case, accents, quotes or line breaks. Menus and the foot of the page are searched too |
 | `meaning` | everything else: "when tickets go on sale", and every sentence without quotes in another language than English | The person's model, only when the page is different from the last time it was asked |
 
-A watch tells when a rule **becomes** true. After a match it is done, unless `once` is false (the default for `change`): then it goes on,
+A watch tells when a rule **becomes** true. After a match it is done, unless `once` is false (the default for `change` and `details`): then it goes on,
 and tells again when it was false in between, or when a new line makes it true again.
 
 A page that rewrites itself all day would tell of a change at every check. From the third in a row, there is one notice a day; every
@@ -97,6 +98,8 @@ another app sees and changes **only the watches it made**. The owner is the host
 * `days`: how long it lasts, 1 to 366, 90 unless given.
 * `tell`: `notice` (default) shows a notice, also as a system notification when no Mini window is in front; `quiet` keeps only the event.
 * `ref`: the maker's own name for what the watch is about, given back with each event.
+* `added` and `gone` of a `details` match stand beside each other: the first of one is what became of the first of the other, and an empty
+  text is one that was not there.
 * `call`: for an app, one of **its own** actions; the Browser runs it with `{event}` on a match.
 
 A **watch** is `Watch` in `core/types.ts`, plus `means`, `when` ("every day at 08:00") and `problemSays`. `status` is `on`, `paused`, `done`
@@ -139,11 +142,12 @@ Stored in `storage.kv`: `browser.watch.list`, `.events`, `.ledger`, `.page.<id>`
 | --- | --- |
 | Setup and managing screens | Call `plan`, `create`, `edit`, `pause`, `remove`, `list` and `results`. `alreadyTrue` and `needs_model` are the two answers to design for |
 | Watching one part of a page | A field on `Watch` and a step between `loadPage` and `look` that leaves only that part's lines in the `Reading` |
-| Prices, stock, dates | A kind in `Rule`, a pattern in `core/rule.ts` and a case in `judge`. `Reading.data` holds the page's JSON-LD |
+| Prices, stock | A kind in `Rule`, a pattern in `core/rule.ts` and a case in `judge`. `Reading.data` holds the page's JSON-LD |
 | What is said about failures | `Problem.code`, the `trouble` and `recovered` events, and `problemWords` |
 | A daily summary | `tell: "quiet"`, or the events of the day from `events` |
 | A recipe, a table, a tab that comes back | A `Sink` in a file of its own, added to `SINKS` in `tell.ts` |
-| Bills, Trips and other apps | `create` with `ref`, and `call` or `events` |
+| Trips | `apps/trips/src/browserWatch.ts`: a quiet `details` watch for the page of a booking, closer together as its day comes near |
+| Bills and other apps | `create` with `ref`, and `call` or `events` |
 | The agent | The actions as they are. Creating and checking ask first (`external`) |
 | Battery and memory | `conditions` in `worker.ts` |
 

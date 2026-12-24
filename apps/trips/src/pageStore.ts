@@ -146,9 +146,10 @@ export async function linkPage(ctx: WorkerCtx, watcher: Watcher | null, b: Booki
     if (old?.told) await watcher.drop(b.id);
     await rewrite(ctx, [key], () => ({ [key]: { v: 1, booking: b.id, url, since: now, state: "waiting" } satisfies BookingPage }));
   }
-  const { pages, refused } = await keepPages(ctx, watcher, now, b.id);
+  const { refused } = await keepPages(ctx, watcher, now, b.id);
   if (refused.has(b.id)) { if (!old) await erase(ctx, b.id); throw refused.get(b.id); }
-  const page = pages.filter((p) => p.booking === b.id).map((p) => outOf(p, b, now))[0];
+  // The Browser looked at a new page right away: one that asks for a sign-in says so while the person is still there.
+  const [page] = await pagesFor(ctx, watcher, [b]);
   return { ...(page ? { page } : {}), was };
 }
 /** The person has seen what changed. */
