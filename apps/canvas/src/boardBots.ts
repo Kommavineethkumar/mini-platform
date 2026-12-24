@@ -381,8 +381,8 @@ export class BoardBotsEngine {
   private fired = new Set<string>();
   private replyWrites = new Map<string, { note: Reply; label: string; at: (s: NewStatus) => void }>();
   private loaded = false;
-  /** The roster could not be loaded: nothing may be written over it. */
-  private unloaded = false;
+  /** The roster as it was stored when loaded, or false when it could not be loaded: nothing may be written over it then. */
+  private stored: unknown;
   private listeners = new Set<() => void>();
   private closed = false;
 
@@ -395,7 +395,8 @@ export class BoardBotsEngine {
   async load(): Promise<void> {
     const kv = this.deps.kv;
     if (kv) {
-      const [b, f] = await Promise.all([kv.get(this.keys.bots).catch(() => { this.unloaded = true; return null; }), kv.get(this.keys.fired).catch(() => null)]);
+      const [b, f] = await Promise.all([kv.get(this.keys.bots).catch(() => false), kv.get(this.keys.fired).catch(() => null)]);
+      this.stored = b;
       this.bots = readBoardBots(b);
       if (Array.isArray(f)) for (const k of f) if (typeof k === "string") this.fired.add(k);
     }
@@ -405,7 +406,7 @@ export class BoardBotsEngine {
 
   async setBots(next: BoardBot[]): Promise<void> {
     const saved = readBoardBots(next), kv = this.deps.kv;
-    const odd = kv ? leftOut(this.unloaded ? false : await kv.get(this.keys.bots), (row) => readBoardBots([row]).length > 0, "The bots on this board") : [];
+    const odd = kv ? leftOut(this.stored, (row) => readBoardBots([row]).length > 0, "The bots on this board") : [];
     // Keep the saved roster, including mention choices, until the device accepts the change.
     await kv?.set(this.keys.bots, [...saved, ...odd]);
     if (this.closed) return;
