@@ -58,6 +58,7 @@ import { frameIdentities, frameIdentity, setFrameReuseCheck } from "./frameLru";
 import { hydrateSidebarPrefs, seedSidebar } from "./sidebar";
 import { firstRunAgent, firstRunChoices, firstRunForced, isTrueFirstRun, resumeSummary, type ResumeInfo } from "./resumeModel";
 import { noteRestore } from "./restoreFocus";
+import { noteGlowPane, takeGlowAsk } from "./glowOpen";
 import { glassSnapshot, materialField, syncGlassPrefs } from "./glass";
 import { parseOpenContext } from "./bridgeMsg";
 import { PREVIEW } from "./packPreview";
@@ -862,6 +863,8 @@ export interface OpenRequest {
   /** Target a mounted instance, or insert a new column at this index. */
   instance?: string;
   index?: number;
+  /** An app asked that the pane, if this open adds one, arrives with the light (state/glowOpen.ts). */
+  arrive?: "glow";
   /** Bring back this hidden view of the app rather than the one used last (state/frames.ts `isParked`). Ignored when it is gone. */
   back?: string;
 }
@@ -931,6 +934,8 @@ export function openView(req: OpenRequest): string | null {
       return req.params === undefined ? openItemOf(layout.peek(), q.appId, q.viewId)?.id ?? null : retargetOpenView(q.appId, q.viewId, req.params);
     }
   }
+  // Asked for by a frame, through the host (state/glowOpen.ts): this is the open it asked for.
+  if (req.appId !== CORE && takeGlowAsk(req.appId, req.viewId)) req = { ...req, arrive: "glow" };
   // An app shown from another workspace (D103) opens things in that workspace's own pane; the window stays where it is.
   if (req.context && req.instance && otherPaneOf(layout.peek(), req.instance)) return hooks.openFromOther(req.instance, req);
   if (req.context) {
@@ -961,6 +966,9 @@ export function openView(req: OpenRequest): string | null {
     // A view an app opens with what it was sent (`unlisted`: a save sheet, never a destination of its own) opens beside
     // what is in front instead of replacing it, so closing it gives the space back to the app the person was in.
     if (view.unlisted === true && slot === "pane" && !req.placement && !req.newInstance) req = { ...req, placement: "beside" };
+    // A pane that arrives with the light (state/glowOpen.ts) was opened by an app, not by the person: it comes beside what they
+    // are looking at, never in its place (the Agent's own chat, when that is the one pane open).
+    if (req.arrive && slot === "pane" && !req.placement && !req.newInstance && req.column === undefined && req.index === undefined) req = { ...req, placement: "beside" };
     // The Agent's panel is a companion (flow SHL-07): an app that opens it in a pane (the Browser's Ask, its Agent button)
     // gets it on the right of what is open, never in place of the page the person asked about.
     if (slot === "pane" && !req.placement && !req.newInstance && req.column === undefined && req.index === undefined &&
@@ -1050,6 +1058,7 @@ export function openView(req: OpenRequest): string | null {
   // Opening a view that is already open re-focuses it; its running iframe read `init.view.params` once, so hand it the new ones.
   const reopened = req.appId !== CORE && req.params !== undefined && !req.newInstance && (r.id === reuse || layout.value.items.some((i) => i.id === r.id));
   if (req.appId !== CORE) noteFrameAsk(r.id);
+  if (req.arrive && slot === "pane" && !layout.value.items.some((i) => i.id === r.id)) noteGlowPane(r.id);
   commit(r.layout, r.closed, r.id);
   if (req.appId !== CORE) recordOpen(req.appId); // AK10: a count on this device, nothing else
   sidebarSheet.value = false;

@@ -113,6 +113,13 @@ describe("bridge message validation", () => {
       expect(m).not.toHaveProperty("undoName");
     }
     expect(ok({ mini: 1, type: "openView", view: "m" })).not.toHaveProperty("undoName");
+    // `arrive: "glow"`: the new pane arrives with the light. Any other word is left out, the open still goes.
+    expect(ok({ mini: 1, type: "openView", app: "dev.mini.canvas", view: "main", slot: "pane", arrive: "glow" })).toMatchObject({ view: "main", arrive: "glow" });
+    for (const bad of ["Glow", "slide", "", true, 1, null, ["glow"], undefined]) {
+      const m = ok({ mini: 1, type: "openView", view: "m", arrive: bad });
+      expect(m).toMatchObject({ view: "m" });
+      expect(m).not.toHaveProperty("arrive");
+    }
     for (const bad of ["acct_1/ws_b", { workspace: "" }, { workspace: 3 }, { org: "org_b" }, [], { workspace: "w", account: 7 }]) {
       expect(ok({ mini: 1, type: "openView", view: "m", context: bad })).toBeNull();
     }

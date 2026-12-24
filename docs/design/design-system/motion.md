@@ -1,7 +1,8 @@
 # Motion
 
 How Mini moves, why, and how to add to it. The code is in `ui/kit/src/motion.css`, `exit.ts`, `bump.ts`, `settle.ts`,
-`flip.ts`, `listMotion.ts`, `acted.ts`, `motion.ts` (kit) and `ui/shell/src/motion.css`, `state/crossfade.ts`, `frame/paneSettle.ts` (shell). The tokens are in
+`flip.ts`, `listMotion.ts`, `acted.ts`, `motion.ts` (kit) and `ui/shell/src/motion.css`, `state/crossfade.ts`, `frame/paneSettle.ts`,
+`frame/glowOpen.ts` (shell). The tokens are in
 `ui/kit/src/tokens.css` under "motion tokens".
 
 ## 1. What motion is for
@@ -147,6 +148,28 @@ Settling never runs on first paint, on a refresh, while typing, or for anything 
 panes do not move until the person has used the window (`paneMotionOn`), so a window that starts or restores is
 simply there. Reduced motion keeps a 90 ms fade for the CSS and hook forms and leaves panes still; off does nothing.
 
+**The light**: a pane that the Agent opened by itself arrives with a line of light (`frame/glowOpen.ts`). It explains the one
+opening nobody pressed for: this pane is new, it came from that side, and the Agent brought it. The line wakes at the pane's
+outer edge, bends into an arc, sweeps to the divider and goes out there, in `GLOW_MS` (1.7 s), from the agent's orange through
+pink and violet to blue.
+
+- An app asks for it with `openView({ …, arrive: "glow" })` (CONTRACT § 5), for a pane it opens by itself and never for one
+  the person pressed for. The shell keeps the ask until the pane is drawn (`state/glowOpen.ts`): it is used once and is soon
+  too old, so a restored window or a later open never lights up.
+- The pane opens beside what is in front and never in its place, up to three columns: nobody asked for the chat to go away.
+- It plays only for a pane that is new on the stage and has another pane or an empty slot beside it. A narrow stage shows one
+  pane at a time, with no divider to come to rest on, so there it is left out; the same goes for the dock, the side panel and
+  the Agent side column. It comes from the pane's free side; between two others, from the end of the reading direction.
+- Nothing waits on it. The pane settles as every pane does and takes input from the first frame; the light is one canvas over
+  the stage, above the app frames and below drop zones, dialogs and menus, and lets every press through.
+- Full motion only: reduced and off show nothing extra. It does not need `paneMotionOn`, because the open comes from an app's
+  frame, whose presses the shell never hears; the pane under it settles for the same reason (`arrivePane(el, true)`).
+- Not over a pane that holds a native page, which is drawn above the shell. Beside one, the arc flattens at the divider.
+- There is one at a time. It ends, and leaves nothing, when it has played, when the window is hidden, when the pane closes or
+  is left alone, when motion is turned down, and by a timer when no frame comes.
+- It is the exception to "transform and opacity only" (§ 1): it repaints a canvas on every frame, over the new pane and the
+  edge of its neighbour. That is for this one moment. Do not reach for it to dress up another opening.
+
 **A whole-window change**: `crossfade(() => { …write the signals… })` from `ui/shell/src/state/crossfade.ts`. The old
 window fades into the new one over `--dur-slow` (View Transitions). The change itself is applied at once and the
 window stays usable while it fades. It runs the change with no fade when the browser has no view transitions, when
@@ -223,6 +246,7 @@ page gets neither the kit tooltip nor a visible system one (its name is still an
 | Sidebar width, rail, groups | width transition, FLIP reorder | | unchanged |
 | Selected segment, current tab | indicator slides | | unchanged |
 | A pane opening (split, open beside, another view in the slot) | settles from `--motion-settle`, fading in, its frame with it | none | not while the window starts |
+| A pane the Agent opened by itself (`arrive: "glow"`) | settles as above, with a line of light sweeping over it from its outer edge to the divider, 1.7 s | the light goes out at the divider | see "The light"; nothing extra under reduced and off |
 | Fill window (Mod+Shift+F) and back | every pane on screen settles around its centre | | the layout changes at once; nothing slides |
 | Panes closing, swapping, a preset | the panes that changed place come a short way from where they were and settle | | capped at 40 px |
 | A pane dropped from a drag | flies from the pointer to its place, losing its tilt, over `--dur-settle` | | was 100 ms |

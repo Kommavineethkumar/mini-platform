@@ -62,7 +62,7 @@ function tokenScale(el: HTMLElement): number {
   const n = Number(raw);
   return raw && Number.isFinite(n) && n > 0 ? n : 0.97;
 }
-const holdsNativePage = (el: HTMLElement) => el.querySelector(".fl-slot[data-native-page]") !== null;
+export const holdsNativePage = (el: HTMLElement) => el.querySelector(".fl-slot[data-native-page]") !== null;
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /** End the flight of `el` now, if it has one (styles cleared). */
@@ -126,10 +126,14 @@ function flyPane(el: HTMLElement, dx: number, dy: number, rotate: number, scale:
   return true;
 }
 
-/** A pane that just opened grows into its place from just under full size, fading in. */
-export function arrivePane(el: HTMLElement): boolean {
+/**
+ * A pane that just opened grows into its place from just under full size, fading in. `asked`: the app that opened it asked
+ * for a visible arrival (frame/glowOpen.ts), so it also moves when the person has only used an app's frame so far, which
+ * this window never hears of.
+ */
+export function arrivePane(el: HTMLElement, asked = false): boolean {
   // The Agent side column glides in from the window's edge instead (sideGlide.ts).
-  if (!paneMotionOn() || holdsNativePage(el) || el.hasAttribute("data-side-col")) return false;
+  if (!(asked || paneMotionOn()) || holdsNativePage(el) || el.hasAttribute("data-side-col")) return false;
   return settlePane(el, { scale: tokenScale(el), opacity: 0 });
 }
 

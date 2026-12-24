@@ -20,6 +20,7 @@ import type { SbEntry } from "../state/sidebarModel";
 import { parseToolbarState } from "@mini/types/toolbar";
 import { toolbarStates } from "../state/toolbar";
 import { layoutMode } from "../state/layoutModeModel";
+import { takeGlowAsk, takeGlowPane } from "../state/glowOpen";
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing value"); return v; };
 
 vi.mock("./Panes", () => ({ Panes: () => null, isInteracting: () => false, ViewBody: () => null, PaneHeader: () => null, dropHoverSignal: { value: null }, arrange: vi.fn() }));
@@ -257,6 +258,21 @@ it("routes AppFrame openView messages through to split panes, targeted params, a
     const as = vi.spyOn(api, "openViewAs").mockResolvedValue({} as never);
     await send({ app: "dev.mini.editor", params: { path: "a.ts", kinFrom: "t7" } });
     await vi.waitFor(() => expect(as).toHaveBeenCalledWith("app-token", expect.objectContaining({ appId: "dev.mini.editor", params: { path: "a.ts", kinFrom: { id: "t7", appId } } })));
+    // `arrive: "glow"`: the app's own view is marked at once. Another app's goes through the host, whose request does not
+    // carry it: the shell keeps the ask for the open that comes back, and drops it when the host says no.
+    await send({ slot: "pane", newInstance: true, params: { tabId: "lit" }, arrive: "glow" });
+    const lit = layout.value.items.find((i) => (i.params as { tabId?: string } | undefined)?.tabId === "lit");
+    expect(lit && takeGlowPane(lit.id)).toBe(true);
+    as.mockClear();
+    await send({ app: "dev.mini.canvas", slot: "pane", arrive: "glow" });
+    await vi.waitFor(() => expect(as).toHaveBeenCalledTimes(1));
+    expect(as.mock.calls[0]?.[1]).not.toHaveProperty("arrive");
+    expect(takeGlowAsk("dev.mini.canvas", "main")).toBe(true);
+    as.mockRejectedValueOnce(new Error("no grant"));
+    await send({ app: "dev.mini.canvas", slot: "pane", arrive: "glow" });
+    await vi.waitFor(() => expect(as).toHaveBeenCalledTimes(2));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(takeGlowAsk("dev.mini.canvas", "main")).toBe(false);
   } finally {
     vi.unstubAllGlobals();
     render(null, root);

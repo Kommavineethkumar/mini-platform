@@ -97,6 +97,12 @@ describe("arriving, attaching and taking the window", () => {
     expect(el.getAttribute("style") ?? "").toBe("");
     expect(measurePanes(stage).size).toBe(0);
   });
+  it("a pane that was asked to arrive in sight settles even then: the open came from an app's frame, whose presses this window never hears", () => {
+    setPaneMotionTouched(false);
+    expect(arrivePane(pane("a"), true)).toBe(true);
+    applyMotion("reduced");
+    expect(arrivePane(pane("b"), true)).toBe(false);
+  });
   it("a pane that holds a native page stays still (the page cannot be transformed)", () => {
     const el = pane("a");
     const slot = document.createElement("div");

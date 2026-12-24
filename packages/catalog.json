@@ -9838,11 +9838,11 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Labs, off unless you turn them on: Tag a bot on the board (list your bots and ask the one you tag in a comment to answer in its thread), Review round (ask Mini's agent, in read and plan mode, to draw a frame's next version from its comments), and Comments to the Agent (read how the Agent's run for a comment you sent is going, and its answer). Also the live board: when someone edits a task the Agent has drawn on the team board, tell the Agent of the edit"
+          "reason": "Labs, off unless you turn them on: Tag a bot on the board (list your bots and ask the one you tag in a comment to answer in its thread), Review round (ask Mini's agent, in read and plan mode, to draw a frame's next version from its comments), and Comments to the Agent (read how the Agent's run for a comment you sent is going, and its answer). Also the live board: when someone edits a task the Agent has drawn on the team board, tell the Agent of the edit, and pass on what you type to it on a chat's own board"
         },
         {
           "id": "model",
-          "reason": "Labs, off unless you turn it on: Describe a diagram (your description, or the labels of the shapes you selected, goes to the model you chose in Settings › Models, which writes the diagram)"
+          "reason": "Labs, off unless you turn it on: Describe a diagram (your description, or the labels of the shapes you selected, goes to the model you chose in Settings › Models, which writes the diagram), and Talk to the board (what you type there, with the words of your notes, goes to the same model, which answers and may move, reword or add notes)"
         },
         {
           "id": "shell.views",
@@ -10161,6 +10161,111 @@
                       "goal",
                       "picture"
                     ]
+                  },
+                  "film": {
+                    "type": "array",
+                    "maxItems": 12,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "maxLength": 40
+                        },
+                        "title": {
+                          "type": "string",
+                          "maxLength": 40
+                        },
+                        "say": {
+                          "type": "string",
+                          "maxLength": 260
+                        },
+                        "simple": {
+                          "type": "string",
+                          "maxLength": 260
+                        },
+                        "more": {
+                          "type": "string",
+                          "maxLength": 260
+                        },
+                        "weighed": {
+                          "type": "string",
+                          "maxLength": 260
+                        },
+                        "show": {
+                          "type": "array",
+                          "maxItems": 4,
+                          "items": {
+                            "type": "string",
+                            "maxLength": 64
+                          }
+                        },
+                        "source": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "maxLength": 60
+                            },
+                            "url": {
+                              "type": "string",
+                              "maxLength": 300
+                            }
+                          },
+                          "required": [
+                            "name"
+                          ]
+                        },
+                        "code": {
+                          "type": "string",
+                          "maxLength": 400
+                        },
+                        "closeup": {
+                          "type": "object"
+                        },
+                        "diagram": {
+                          "type": "string",
+                          "maxLength": 1500
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "say"
+                      ]
+                    }
+                  },
+                  "said": {
+                    "type": "array",
+                    "maxItems": 6,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "maxLength": 64
+                        },
+                        "text": {
+                          "type": "string",
+                          "maxLength": 400
+                        },
+                        "show": {
+                          "type": "array",
+                          "maxItems": 4,
+                          "items": {
+                            "type": "string",
+                            "maxLength": 64
+                          }
+                        },
+                        "at": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "text",
+                        "at"
+                      ]
+                    }
                   }
                 },
                 "required": [
@@ -10951,6 +11056,13 @@
           "type": "boolean",
           "title": "Labs: Board timer",
           "description": "Keep a round to time. Start a 3, 5 or 10 minute timer from the command menu and a small clock counts down in the corner of the board, for you and for everyone on a shared board. Add a minute or stop it from the clock. Nothing is kept on the board. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsBoardTalk",
+          "type": "boolean",
+          "title": "Labs: Talk to the board",
+          "description": "A small face at the foot of the board that opens into a box when you hover over it or tab to it. Ask about your notes, or say what to do with them: group these, make a plan, add three ideas. The words of your notes (the selected ones, or up to 120) go to the model you chose in Settings › Models. It can move, reword and add, and never deletes; each change is one Undo. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
