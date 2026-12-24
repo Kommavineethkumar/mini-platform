@@ -50,6 +50,7 @@ export function ClearDataPanel({ onClose }: { onClose(): void }) {
       if (kinds.includes("storage")) {
         await forgetCompared(args.origins, args.since);
         await forgetClosedPages(undefined, args.origins, args.since);
+        await forgetMoments(args.origins, args.since);
       }
       setOutcome({ ok: true, text: clearDone(kinds, range, origins ? hostOf(origins[0]) : undefined) });
     } catch (e) {
@@ -109,6 +110,14 @@ async function forgetCompared(origins?: readonly string[], since?: number): Prom
 const forgetClosedPages = (profile: string | undefined, origins?: readonly string[], since = 0): Promise<void> =>
   forgetProjectTabs((r) => (r.profile ?? "") === (profile ?? "") && r.closedAt >= since && (!origins || origins.includes(new URL(r.url).origin)));
 
+/** The moments of a video the person kept (Labs) go the same way: those of the sites named, or of pages used in that time. */
+async function forgetMoments(origins?: readonly string[], since?: number): Promise<void> {
+  try {
+    if (!(await mini.kv.get(KV.moments))) return;
+    await (await import("../moments")).forgetMoments({ ...(origins ? { origins } : {}), ...(since !== undefined ? { since } : {}) });
+  } catch { /* nothing kept, or out of reach: each moment can still be removed where it is shown */ }
+}
+
 /**
  * Forget one site in one tab's profile: its cookies and site data in the tab's engine, then the permission answers kept for it.
  * When the engine refuses, nothing is forgotten (the answers stay too) and the refusal is returned in words.
@@ -124,6 +133,7 @@ export async function forgetSite(tab: SiteTab, engine?: string): Promise<Outcome
   forgetSiteAnswers(new URL(tab.url).origin, tab.profile);
   await forgetCompared(origins);
   await forgetClosedPages(tab.profile, origins);
+  await forgetMoments(origins);
   return { ok: true, text: `Forgot ${hostOf(tab.url)}. You are signed out of it here.` };
 }
 

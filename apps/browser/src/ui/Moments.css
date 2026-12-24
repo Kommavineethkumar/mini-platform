@@ -1,0 +1,35 @@
+/* Moments of a video (Labs): the rail beside the page. Tokens only. The card gives up its own edge for it, so whatever else stands in
+   the card (the page, its bars) keeps clear of the rail, and a native page is measured at what is left. In a narrow pane the rail goes
+   under the page, where the video is still in sight. */
+.br-card:has(> .vm-rail) { --vm-room: 296px; padding-inline-end: var(--vm-room); }
+.vm-rail { position: absolute; inset-block: 0; inset-inline-end: 0; width: var(--vm-room); box-sizing: border-box; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); border-inline-start: 1px solid var(--hair); background: var(--ground); color: var(--ink); font-size: var(--fs-body); }
+.vm-head { flex: none; display: flex; align-items: center; gap: var(--sp-05); }
+.vm-title { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-title); font-weight: 600; }
+.vm-count { margin-inline-start: var(--sp-15); color: var(--muted); font-weight: 400; }
+.vm-keep, .vm-foot { flex: none; display: flex; }
+.vm-keep .btn, .vm-foot .btn { flex: 1; }
+.vm-empty { margin: var(--sp-1) 0 0; color: var(--muted); line-height: var(--lh); }
+.vm-list { flex: 0 1 auto; min-height: 0; overflow: auto; list-style: none; margin: 0 calc(-1 * var(--sp-15)); padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.vm-row { position: relative; display: flex; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-15); border-radius: var(--c-row-r, var(--r-md)); }
+/* The moment the video was last at: a wash that comes in behind the row, so it reads as the place and not as a selection to act on. */
+.vm-row::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: var(--sel); opacity: 0; transition: opacity var(--dur-slow) var(--ease); pointer-events: none; }
+.vm-row[data-here]::before { opacity: 1; }
+.vm-row > * { position: relative; }
+.vm-time { flex: none; min-width: 48px; min-height: 26px; padding: 0 var(--sp-15); border: 0; border-radius: var(--r-sm); background: var(--fill2); color: var(--ink); font: inherit; font-size: var(--fs-sm); font-weight: 600; font-variant-numeric: tabular-nums; cursor: pointer; }
+.vm-time:hover { background: var(--press); }
+.vm-time:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.vm-words { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.vm-said { margin: 0; padding: var(--sp-05) var(--sp-1); color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.vm-note { width: 100%; min-width: 0; height: 26px; box-sizing: border-box; padding: 0 var(--sp-1); border: 0; border-radius: var(--r-xs); background: transparent; color: var(--ink); font: inherit; text-overflow: ellipsis; }
+.vm-note::placeholder { color: var(--muted); opacity: 1; }
+.vm-note:hover { background: var(--hover); }
+.vm-note:focus { background: var(--field); outline: 2px solid var(--focus-ring); outline-offset: -1px; }
+.vm-row .ib { flex: none; width: 26px; height: 26px; }
+.vm-gone { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: 0 var(--sp-15); color: var(--muted); font-size: var(--fs-sm); }
+.vm-foot { margin-top: auto; }
+.vm-private { margin-bottom: 0; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); }
+@media (max-width: 640px) {
+  .br-card:has(> .vm-rail) { --vm-room: 280px; padding-inline-end: 0; padding-block-end: var(--vm-room); }
+  .vm-rail { inset-block: auto 0; inset-inline: 0; width: auto; height: var(--vm-room); border-inline-start: 0; border-block-start: 1px solid var(--hair); }
+}
+:root[data-pointer="coarse"] :is(.vm-time, .vm-note, .vm-row .ib) { min-height: 40px; min-width: 40px; }

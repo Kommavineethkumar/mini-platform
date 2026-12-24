@@ -194,6 +194,8 @@ export interface Settings {
   labsPageLinks: boolean;
   /** Labs, Add from a page (core/pageOffers.ts, pageOffers.ts): a page's event, recipe, contact, address or table, handed to the app that keeps it. Off by default. */
   labsPageOffers: boolean;
+  /** Labs, Moments of a video (momentsOpen.ts, moments.ts): keep the time a video or recording is at, with your words, and go back to it from any app. Off by default. */
+  labsMoments: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -240,6 +242,7 @@ export const DEFAULT_SETTINGS: Settings = {
   labsDetails: false,
   labsPageLinks: false,
   labsPageOffers: false,
+  labsMoments: false,
 };
 
 export const KV = {
@@ -326,6 +329,8 @@ export const KV = {
   comparePages: "browser.comparePages",
   /** Labs, Fill in your details (details.ts): the person's own name, address, phone and email, by set. Read only while they look at them; no agent action, widget or message reads it. */
   details: "browser.details",
+  /** Labs, Moments of a video (moments.ts): the moments the person kept, by page, with the words said there and their own. Never from private or agent tabs. */
+  moments: "browser.moments",
   /** Pages agents can only read (site and path, no query). Never from private tabs (agentReadPages.ts). */
   agentReadPages: "browser.agentReadPages",
   /**

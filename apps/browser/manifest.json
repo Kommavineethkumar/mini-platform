@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.45.0",
+  "version": "1.46.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -3173,6 +3173,29 @@
       "handler": "ui"
     },
     {
+      "id": "browser.page.keepMoment.v1",
+      "title": "Keep this moment",
+      "description": "Notes the time the video or recording in the tab in front is at, and shows it beside the page with the moments kept before (Labs, Keep moments of a video). It hands back only whether one was kept. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": {
+        "kind": "text",
+        "template": "Keeps the moment the video is at"
+      },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
       "id": "browser.widget.tabs.v1",
       "title": "Open tabs widget",
       "description": "The tabs that are open now (never private tabs), as a widget.",
@@ -4350,6 +4373,13 @@
       "type": "boolean",
       "title": "Labs: Add from a page: events, people, recipes",
       "description": "Lists what a page has on it, like an event, a recipe, a person, an address or a table, each with one button that hands it to the app that keeps it, already filled in. The page is read on this device when you open the list, and nothing is sent until you press. In a private tab you can only copy, and the Agent's tabs are never read for this. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsMoments",
+      "type": "boolean",
+      "title": "Labs: Keep moments of a video",
+      "description": "Note the time while a video or a recording plays, without stopping it, and write a line of your own. Each moment is a link that opens the page at that time, from Notes, a task or a table, in the tab that already shows it. Moments stay on this device until you remove them or clear site data. A private tab's go when it closes, and an Agent's tab has none. Off by default; also in Settings › Labs.",
       "default": false
     }
   ],

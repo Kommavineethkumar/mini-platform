@@ -89,7 +89,8 @@ export function textDirective(text: string): string | null {
 
 /** The page's address at the passage, or null when the page is not on the web or no words are given. */
 export function passageLink(url: string, text: string): string | null {
-  const base = sourceUrl(url), at = textDirective(text);
+  // The link goes to the words, so a moment of the page's video in the address gives way to them.
+  const base = sourceUrl(url)?.split("#")[0], at = textDirective(text);
   if (!base || !at) return null;
   // A site that keeps its page after the `#` (`#/guide`) needs that part to open the right page; any other fragment goes.
   let route = "";

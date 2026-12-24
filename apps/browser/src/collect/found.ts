@@ -30,7 +30,7 @@ export interface Item {
 export interface Found { documents: Item[]; pictures: Item[]; media: Item[] }
 
 /** The same file however the link was made: no part after "#", and no session, signature or advert in the address. */
-export const keyOf = (url: string): string => sourceUrl(url) ?? url.split("#")[0] ?? url;
+export const keyOf = (url: string): string => (sourceUrl(url) ?? url).split("#")[0] ?? url;
 const bare = (url: string) => url.split("#")[0] ?? url;
 const hostOf = (url: string) => { try { return new URL(url).host; } catch { return ""; } };
 const originOf = (url: string) => { try { return new URL(url).origin; } catch { return ""; } };

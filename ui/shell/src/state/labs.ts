@@ -422,6 +422,7 @@ export type LabId =
   | "translate"
   | "comparepages"
   | "pagelinks"
+  | "moments"
   | "newsshort"
   | "pageguide"
   | "siteswait"
@@ -3688,6 +3689,15 @@ export const LABS: readonly Lab[] = [
     sentence: "Keep your name, address, phone and email once, as one set or a few, like Home and Work. When a form asks for them, see exactly what goes where, untick what you don't want to give, and fill it in with one press. Undo puts back what was there. They stay on this device, sealed: no Agent or other app can read them there. Card numbers, birth dates, ID numbers and passwords are never kept or filled.",
     where: "Browser, beside the address while a form asks for them; Browser menu: \"Fill in your details…\"",
     switch: { kind: "app", app: BROWSER_APP, key: "labsDetails" },
+  },
+  // Keep moments of a video (docs/design/video-moments.md): the Browser's own setting (apps/browser momentsOpen.ts, moments.ts, momentOpen.ts,
+  // ui/Moments.tsx). Off, no menu row is offered, no page is asked about its player, and a link with a time in it opens as any link does.
+  {
+    id: "moments",
+    name: "Keep moments of a video",
+    sentence: "Note the time while a video or a recording plays, and write a line of your own. Save the list to Notes: each line opens the page at that time, in the tab that already shows it. Moments stay on this device. A private tab's go when it closes.",
+    where: "Browser menu and page menu: \"Keep this moment\", while something plays; the command bar",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsMoments" },
   },
   {
     id: "pagemarkup",

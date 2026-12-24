@@ -15,6 +15,8 @@ import { rowOrder, tabIndexOf, tabPinnedOf } from "./core/tabPlace";
 import { openedByOfParams } from "./core/kinOpened";
 import { APP_ID } from "./widgets";
 import { passageQuote, tabShowing } from "./core/openQuote";
+import { momentOf } from "@mini/sdk";
+import { momentsOn } from "./momentsOpen";
 
 /**
  * Which delivery this is (the SDK's `ViewHandoff`). `id`: a pop-out window's id for the hand-off; it can arrive again
@@ -129,6 +131,21 @@ async function goToQuote(tabId: string | undefined, quote: string) {
   try { void (await import("./passageOpen")).showPassage(tabId, quote); } catch { /* the page is shown without them */ }
 }
 
+/**
+ * The time a hand-off names, in seconds (Labs, Moments of a video): in its address (`#t=754`), or beside a `tabId` from another
+ * Browser view or a link (`moment`, momentOpen.ts). Null with the switch off, so an address is then only an address.
+ */
+function momentAsked(params: Record<string, unknown>): number | null {
+  const beside = typeof params.moment === "number" && Number.isFinite(params.moment) && params.moment >= 0 ? params.moment : null;
+  const seconds = typeof params.tabId === "string" ? beside : momentOf(params.url)?.seconds ?? null;
+  return seconds !== null && momentsOn.peek() ? seconds : null;
+}
+/** Take a tab's video to a moment once its page is up. Not waited on, as with a quote. */
+async function goToMoment(tabId: string | undefined, seconds: number | null) {
+  if (!tabId || seconds === null) return;
+  try { void (await import("./momentOpen")).showMoment(tabId, seconds); } catch { /* the page is shown where it is */ }
+}
+
 async function applyViewParams(given: Record<string, unknown>, opts: HandoffMeta) {
   await refreshTabs();
   let params = given;
@@ -178,11 +195,14 @@ async function applyViewParams(given: Record<string, unknown>, opts: HandoffMeta
     && !(typeof profile === "string" && profile.startsWith(STORE_PREFIX) && validKey(profile.slice(STORE_PREFIX.length)))) return;
   // The words another app wants shown (`quote`, core/openQuote.ts). A later document of this view does not look for them again.
   const quote = opts.resume ? "" : passageQuote(params);
+  // A page asked for at some words goes to the words, whatever time its address names.
+  const moment = opts.resume || quote ? null : momentAsked(params);
   const tab = typeof params.tabId === "string"
     ? tabs.value.tabs.find((t) => t.id === params.tabId)
     : tabs.value.tabs.find((t) => t.url === params.url && !t.snoozedUntil && !t.private && !t.agent
       && (profile === undefined || (t.profile ?? null) === profile))
-      ?? (quote ? tabShowing(params.url, tabs.value.tabs, profile) : undefined);
+      ?? (quote ? tabShowing(params.url, tabs.value.tabs, profile)
+        : moment !== null && typeof params.url === "string" ? (await import("./core/moments")).momentTab(params.url, tabs.value.tabs, profile) : undefined);
   if (!tab) {
     if (!opts.resume && params.moveTab === true && params.reportMissingMove === true && typeof params.tabId === "string" && params.tabId) {
       throw new Error("That tab is no longer available to move.");
@@ -194,6 +214,7 @@ async function applyViewParams(given: Record<string, unknown>, opts: HandoffMeta
       const id = profile === undefined ? await (openedBy ? openTab(params.url, { openedBy }) : openTab(params.url))
         : await openTab(params.url, { profile, ...(openedBy ? { openedBy } : {}) });
       await goToQuote(id, quote);
+      await goToMoment(id, moment);
     }
     return;
   }
@@ -233,7 +254,7 @@ async function applyViewParams(given: Record<string, unknown>, opts: HandoffMeta
   }
   const routeToOwner = () => {
     if (!owner || owner === me || pages.value[tab.id]?.wvId || params.routedTo === owner) return false;
-    openBrowserView({ view: "main", params: { tabId: tab.id, routedTo: owner, ...(quote ? { quote } : {}) }, instance: owner });
+    openBrowserView({ view: "main", params: { tabId: tab.id, routedTo: owner, ...(quote ? { quote } : {}), ...(moment !== null ? { moment } : {}) }, instance: owner });
     return true;
   };
   // Recent Pages forwards a URL and explicit visit profile. Do not select that other pane's tab here first.
@@ -247,8 +268,9 @@ async function applyViewParams(given: Record<string, unknown>, opts: HandoffMeta
   if (move || (owner && params.routedTo === owner && (owner === me || fallback)) || (!pages.value[tab.id]?.wvId && !owner)) {
     await takePageCommitted(tab.id);
     if (move) await placeInRow(tab.id, params, me);
-  } else if (routeToOwner()) return; // the pane that shows the tab gets the words too
+  } else if (routeToOwner()) return; // the pane that shows the tab gets the words, or the moment, too
   await goToQuote(tab.id, quote);
+  await goToMoment(tab.id, moment);
 }
 
 /**

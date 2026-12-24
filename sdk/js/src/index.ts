@@ -57,6 +57,7 @@ export * from "./link";
 export * from "./kept";
 export * from "./dates";
 export * from "./pageLinks";
+export * from "./pageMoment";
 export * from "./source";
 export * from "./cite";
 export * from "./sessionCards";

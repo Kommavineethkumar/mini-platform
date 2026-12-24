@@ -3,7 +3,7 @@ import { parseSource, SOURCE_LIMITS, sourceKey, sourceLabel, sourceOpenLabel, so
 
 describe("sourceUrl", () => {
   it("keeps the page and the query it needs, and drops what can carry a session or a campaign", () => {
-    expect(sourceUrl("https://www.youtube.com/watch?v=abc&utm_source=x&access_token=t#t=3")).toBe("https://www.youtube.com/watch?v=abc");
+    expect(sourceUrl("https://www.youtube.com/watch?v=abc&utm_source=x&access_token=t#comments")).toBe("https://www.youtube.com/watch?v=abc");
     expect(sourceUrl("https://ada:pw@example.org/a?sid=1")).toBe("https://example.org/a");
     expect(sourceUrl("https://s3.example.com/f.pdf?X-Amz-Signature=abc&X-Amz-Credential=c")).toBe("https://s3.example.com/f.pdf");
   });

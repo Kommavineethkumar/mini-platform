@@ -5,6 +5,7 @@
 import { MiniApiError, type UiHandlerCtx } from "@mini/sdk";
 import { BOOKMARK_TABS_GROUP, BOOKMARK_TABS_WINDOW, READ_GROUP_LATER_ACTION, REOPEN_ALL_ACTION, TIDY_ACTION } from "./core/sidebar";
 import { mayUsePage, offersOn, offersTab } from "./offersOpen";
+import { keepMoment, mayKeepMoments, momentsOn } from "./momentsOpen";
 import { canCompare, compareOn, openCompare } from "./compareOpen";
 import { goBackFrom, openLinksOn } from "./groupBack";
 import { closedTabsOn } from "./closedTabsLab";
@@ -27,7 +28,7 @@ import { translateOn, translateTab } from "./translateLab";
 export const PALETTE_ACTION_IDS = [
   "browser.tabs.closeUnpinned.v1", "browser.tabs.tidy.v1", "browser.site.mute.v1", "browser.page.agentsRead.v1", "browser.page.copyMarkdownLink.v1",
   "browser.tabs.reopenAll.v1", "browser.tabs.recent.v1", "browser.tabs.bookmarkAll.v1", "browser.tabs.bookmarkGroup.v1", "browser.tabs.backToPin.v1",
-  "browser.tabs.newInGroup.v1", "browser.media.control.v1", "browser.page.readLater.v1", "browser.tabs.readGroupLater.v1", "browser.page.translate.v1", "browser.tabs.compare.v1", "browser.tabs.groupBack.v1", "browser.page.readAloud.v1", "browser.page.use.v1",
+  "browser.tabs.newInGroup.v1", "browser.media.control.v1", "browser.page.readLater.v1", "browser.tabs.readGroupLater.v1", "browser.page.translate.v1", "browser.tabs.compare.v1", "browser.tabs.groupBack.v1", "browser.page.readAloud.v1", "browser.page.use.v1", "browser.page.keepMoment.v1",
 ] as const;
 type PaletteActionId = (typeof PALETTE_ACTION_IDS)[number];
 
@@ -134,6 +135,12 @@ export async function runPaletteAction(id: PaletteActionId, ctx?: UiHandlerCtx):
       if (!openLinksOn.peek()) throw refuse("Turn on Open links together in Settings > Labs first.");
       await goBackFrom(tab?.id);
       return { ok: true };
+    case "browser.page.keepMoment.v1":
+      if (!momentsOn.peek()) throw refuse("Turn on Keep moments of a video in Settings > Labs first.");
+      if (tab?.agent) throw refuse("This tab is the assistant's. Open the page in a tab of your own to keep a moment.");
+      if (!mayKeepMoments(tab)) throw refuse("Open a page with a video or a recording first.");
+      // Says for itself why nothing was kept: no player, or a live one.
+      return { ok: await keepMoment(tab.id) };
     case "browser.tabs.recent.v1": {
       // The tab in front just before this one, among the tabs the keyboard may switch to (the same rule as Ctrl+Tab).
       const [, last] = recentTabs(switchableTabs(), tabs.peek().activeId);

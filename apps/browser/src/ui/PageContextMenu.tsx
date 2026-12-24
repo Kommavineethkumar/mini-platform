@@ -24,7 +24,7 @@ import { OFFERS_LABEL } from "../core/toolbar";
 import { loadReadPages, readOnlyFor, readPages, setReadPage, tabTakesReadMark } from "../agentReadPages";
 
 export interface PageMenu { tabId: string; source: PageActionSource; x: number; y: number; pageX: number; pageY: number; hit: HitTest }
-export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate, onUsePage, onLiveCard }: { menu: PageMenu; onClose(): void; onAgentStorage?(): void; onTranslate?(): void; /** Labs, Add from a page: given only where the page can be read for it (offersOpen.ts). */ onUsePage?(): void; /** Live cards (Labs): start one with the part under the pointer. Offered only when given. */ onLiveCard?(at: { x: number; y: number }): void }) {
+export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate, onUsePage, onKeepMoment, onLiveCard }: { menu: PageMenu; onClose(): void; onAgentStorage?(): void; onTranslate?(): void; /** Labs, Add from a page: given only where the page can be read for it (offersOpen.ts). */ onUsePage?(): void; /** Moments of a video (Labs): offered only when given. */ onKeepMoment?(): void; /** Live cards (Labs): start one with the part under the pointer. Offered only when given. */ onLiveCard?(at: { x: number; y: number }): void }) {
   const { tabId, hit } = menu, info = pages.value[tabId];
   const tab = tabs.value.tabs.find((t) => t.id === tabId);
   const privateTab = tab?.private ?? false;
@@ -128,6 +128,7 @@ export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate, on
     <MenuSep />
     {!linkedPdf && pdfInTab(tab) && <MenuItem icon="reader" onClick={() => run(() => openPdfInReader(tabId, undefined, menu.source))}>{OPEN_PDF_LABEL}</MenuItem>}
     <PageActions part="daily" sendAtRest={sendAtRest} tabId={tabId} selection={hit.selectionText ?? ""} source={menu.source} at={{ x: menu.x, y: menu.y }} onDone={claim} />
+    {onKeepMoment && <MenuItem icon="clock" onClick={() => run(onKeepMoment)}>Keep this moment</MenuItem>}
     {onLiveCard && <MenuItem icon="eye" onClick={() => run(() => onLiveCard(atPoint))}>Make a live card from this…</MenuItem>}
     {!more ? <MenuItem icon="more" onClick={() => { focusRevealed.current = true; setMoreFor(menu); }}>More…</MenuItem> : <>
     <span ref={revealed} hidden />
