@@ -161,10 +161,11 @@
     let list = like(d.tag).filter((el) => el !== document.body && !fits(el, "html,head,body"));
     const lone = d.one && list.filter((el) => called(el, d)).length === 1;
     list = list.map((el) => ({ el, by: byName(el, d, lone) })).sort((a, b) => b.by[0] - a.by[0]).slice(0, CLOSE).map((x) => byWords(x.el, d, x.by));
-    const good = list.filter((x) => x.own && x.got >= 4 && x.got / x.of >= 0.6).sort((a, b) => b.got - a.got);
-    if (!good.length) return { why: "missing" };
-    if (good[1] && good[0].got - good[1].got < 1) return { why: "many" };
-    return { el: good[0].el };
+    const best = list.filter((x) => x.own && x.got >= 4 && x.got / x.of >= 0.6).sort((a, b) => b.got - a.got)[0];
+    if (!best) return { why: "missing" };
+    // Another that comes close counts also when it would not do by itself.
+    if (list.some((x) => x !== best && x.own && best.got - x.got < 1)) return { why: "many" };
+    return { el: best.el };
   }
 
   // ------------------------------------------------------------------ what is never hidden

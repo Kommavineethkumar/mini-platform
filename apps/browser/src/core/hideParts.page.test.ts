@@ -92,6 +92,7 @@ describe("hiding and finding again", () => {
     run(STOP_SCRIPT); page("news");
     $(".offer").insertAdjacentElement("afterend", $(".offer").cloneNode(true) as Element);
     expect(set([offer])?.parts[A]).toEqual({ state: "many" });
+    expect(no("p:nth-of-type(7)")).toBe("unsure"); // The same words stand in the article three times.
     document.body.insertAdjacentHTML("beforeend", '<div class="twins"><i></i><i></i><i></i></div>');
     expect(no(".twins i:nth-of-type(2)")).toBe("unsure");
   });
