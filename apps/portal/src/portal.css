@@ -192,7 +192,7 @@ b.pt-who-name { font-weight: var(--fw-semibold); }
 }
 
 /* Workspaces to open or ask for: what a row lets you do is in sight, at one width, so how each row stands lines up; on a phone it goes under the words. */
-.pt-asks .mini-lr-actions { opacity: 1; box-sizing: border-box; min-width: 8em; justify-content: flex-end; padding-left: var(--sp-2); }
+.pt-asks .mini-lr-actions { opacity: 1; gap: var(--sp-3); box-sizing: border-box; min-width: 8em; justify-content: flex-end; padding-left: var(--sp-2); }
 .pt-asks[aria-label="Workspaces you are in"] .mini-lr-actions { min-width: 0; }
 @container (max-width: 520px) {
   .pt-asks .mini-lr[data-actions] { flex-wrap: wrap; }
@@ -371,6 +371,10 @@ b.pt-who-name { font-weight: var(--fw-semibold); }
 /* The page beside the side nav: the nav item's tab strip (when it owns more than one section) over the open section. */
 .portal-pane { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; container-type: inline-size; }
 .portal-pane[hidden] { display: none; }
+/* An open sheet stands in the pane and not in the page that scrolls inside it: opened from far down a long page, its head and Close were
+   above the window, out of reach. */
+.portal-pane:has(> main .mini-sheet) { position: relative; overflow: clip; }
+.portal-pane > main:has(.mini-sheet) { position: static !important; } /* style-ok: the page is positioned by its own style attribute */
 /* Page-level tabs. They line up with .portal-page's side padding; the kit's Tabs scrolls sideways when they do not fit,
    so a narrow pane never scrolls the page. Tabs inside a section are a Segmented control, one level down. */
 .portal-navtabs { flex: none; min-width: 0; padding: var(--sp-2) 26px 0; } /* style-ok: lines the tabs up with the page's 26px side padding */
