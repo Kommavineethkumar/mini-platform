@@ -1,5 +1,5 @@
 // Mini's own team rooms: what the shell itself shares in a workspace or project (who has what open, the index of discussions, the
-// team shelf), kept under the shell's app id `core`. No app's token reaches them (the host takes an app's id from its token). A
+// team shelf, who started the place with a set), kept under the shell's app id `core`. No app's token reaches them (the host takes an app's id from its token). A
 // teammate's shell can write them, so whoever reads an entry or a heartbeat checks it as someone else's word.
 import type { CollabScope } from "@mini/types";
 import { parseCoreDoc, type CoreAnswer, type CoreDoc, type CoreOp, type CoreRoom } from "@mini/types/coreRoom";
@@ -9,11 +9,14 @@ import { CORE } from "./layout";
 export { parseCoreDoc, type CoreAnswer, type CoreDoc, type CoreEntry, type CoreOp, type CoreRoom } from "@mini/types/coreRoom";
 
 /** The room's address on the host, or null for a scope no teammate is in. */
-export function coreRoomPath(scope: CollabScope, room: CoreRoom, action = "", extra: Record<string, string> = {}): string | null {
+export const coreRoomPath = (scope: CollabScope, room: CoreRoom, action = "", extra: Record<string, string> = {}): string | null => teamRoomPath(scope, CORE, room, action, extra);
+
+/** The address of any app's room in a team's scope. The shell may name the app; an app's own token cannot. */
+export function teamRoomPath(scope: CollabScope, app: string, room: string, action = "", extra: Record<string, string> = {}): string | null {
   if (scope.kind === "personal" || !scope.account || !scope.orgId) return null;
   const id = scope.kind === "project" ? scope.projectId : scope.workspaceId;
   if (!id) return null;
-  const q = new URLSearchParams({ account: scope.account, org: scope.orgId, app_id: CORE, ...extra });
+  const q = new URLSearchParams({ account: scope.account, org: scope.orgId, app_id: app, ...extra });
   return `/api/v1/collab/${scope.kind}/${encodeURIComponent(id)}/${room}${action}?${q.toString()}`;
 }
 
