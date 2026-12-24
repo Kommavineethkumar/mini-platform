@@ -74,6 +74,8 @@ export interface Draft {
   notes?: string[];
   /** The icon the person chose (core/appIcon.ts). What it leaves out follows the app. */
   icon?: import("./appIcon").IconChoice;
+  /** An icon drawn for this app before it was built, by the Agent in a chat (core/draftCreate.ts). The first build puts it in the app. */
+  drawn?: import("./draw/iconArt").IconArt;
   /** What this app's shared records are kept under (core/app/team.ts). Made once and never changed: another key is another set of records. */
   teamKey?: string;
   /** What was sent to this Mini lately, newest first: the package's version, and the change (`Turn.id`) it was made from, so

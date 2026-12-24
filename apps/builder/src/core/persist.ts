@@ -1,6 +1,6 @@
 // Named projects in storage.kv, with migration from blueprint drafts and an in-memory fallback.
 import { DEFAULT_BLUEPRINT, draftOf } from "./blueprints";
-import { type AppMark, markOf } from "./appIcon";
+import { type AppMark, markOf, sameMark } from "./appIcon";
 import { revive } from "./edit";
 import { uniqueId } from "./visual";
 import type { Draft } from "./types";
@@ -42,8 +42,6 @@ function isProjectInfo(value: unknown): value is ProjectInfo {
     typeof value.updatedAt === "number"
   );
 }
-
-const sameMark = (a: AppMark | undefined, b: AppMark | undefined): boolean => a?.glyph === b?.glyph && a?.colour === b?.colour;
 
 const parseProjects = (raw: unknown): ProjectInfo[] =>
   Array.isArray(raw) ? raw.filter(isProjectInfo) : [];

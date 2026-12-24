@@ -15,6 +15,7 @@ import { NO_STEPS, readSteps } from "../src/core/planSteps";
 import { Store } from "../src/core/persist";
 import { App, type Host } from "../src/ui/App";
 import { BuildStage, StageBusy } from "../src/ui/BuildProgress";
+import { asksForDrawing } from "./drawings";
 
 const PLAN = '@@STEPS {"name":"Grocery list","for":"Plan the week","icon":"list","steps":["Lay out the list","Add and tick items"]}';
 
@@ -98,6 +99,7 @@ document.getElementById("add").addEventListener("click", () => localStorage.setI
   function heldModel(on: { go?: () => void; asked: string[] }): HostModel {
     return {
       complete: async function* (messages: PromptMessage[]): AsyncIterable<ModelChunk> {
+        if (asksForDrawing(messages)) { yield { type: "done" }; return; }
         if (messages[0]?.content === briefSystemPrompt()) { yield { type: "done" }; return; }
         on.asked.push(messages.at(-1)?.content ?? "");
         yield { type: "text", text: head };

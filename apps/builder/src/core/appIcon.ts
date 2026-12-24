@@ -8,6 +8,7 @@
 import { ICONS } from "@mini/kit/src/icons";
 import { APP_GLYPHS } from "./app/appGlyphs";
 import { ACCENT_COLOURS, isHex, onAccent, readStyle } from "./app/look";
+import { type IconArt, iconFiles, readIcon } from "./draw/iconArt";
 import { ACCENTS } from "./look";
 import { accentOf } from "./pictures";
 
@@ -19,8 +20,8 @@ export interface IconChoice {
   colour?: string;
 }
 
-/** An icon, worked out: a symbol or letters, on a colour. */
-export interface AppFace { glyph: string; letters: string; colour: string }
+/** An icon, worked out: the one Mini drew for the app, else a symbol or letters on a colour. */
+export interface AppFace { glyph: string; letters: string; colour: string; drawn?: IconArt }
 
 /** The parts of a draft its icon comes from. */
 export interface FaceSource {
@@ -28,7 +29,9 @@ export interface FaceSource {
   id?: string;
   projectId?: string;
   icon?: IconChoice;
-  app?: { html: string; header: { icon: string; name?: string } };
+  /** An icon that came with a draft not built yet. */
+  drawn?: IconArt;
+  app?: { html: string; header: { icon: string; name?: string; drawn?: IconArt } };
 }
 
 /** Symbol bodies are plain shapes. Anything else (a script, a handler, a link) is refused, whatever the tables hold. */
@@ -98,17 +101,20 @@ export function appColour(html: string): string | undefined {
   return (short ? `#${short.slice(1).map((c) => c + c).join("")}` : accent.slice(0, 7)).toLowerCase();
 }
 
-/** The icon an app has: what the person chose, else the symbol the app was made with in the app's colour, else its initials. */
+/** The icon an app has: what the person chose, else the one Mini drew for it, else the symbol the app was made with in the app's colour, else its initials. */
 export function faceOf(d: FaceSource): AppFace {
   const name = d.name.trim() || d.app?.header.name?.trim() || "";
   const glyph = d.icon?.glyph !== undefined ? d.icon.glyph : (d.app?.header.icon ?? "");
   const colour = isHex(d.icon?.colour) ? d.icon.colour.toLowerCase() : (d.app && appColour(d.app.html)) || colourFor(d.projectId ?? d.id ?? name);
-  return { glyph: isGlyph(glyph) ? glyph : "", letters: initialsOf(name), colour };
+  const drawn = d.icon?.glyph === undefined && d.icon?.colour === undefined ? (d.app ? d.app.header.drawn : d.drawn) : undefined;
+  return { glyph: isGlyph(glyph) ? glyph : "", letters: initialsOf(name), colour, ...(drawn ? { drawn } : {}) };
 }
 
 /** The part of an icon kept beside an app's name in the list of apps, so a list draws each icon without reading every app. The letters come from the name. */
-export type AppMark = Pick<AppFace, "glyph" | "colour">;
-export const markOf = (d: FaceSource): AppMark => { const { glyph, colour } = faceOf(d); return { glyph, colour }; };
+export type AppMark = Pick<AppFace, "glyph" | "colour" | "drawn">;
+export const markOf = (d: FaceSource): AppMark => { const { letters: _, ...mark } = faceOf(d); return mark; };
+export const sameMark = (a: AppMark | undefined, b: AppMark | undefined): boolean =>
+  a?.glyph === b?.glyph && a?.colour === b?.colour && JSON.stringify(a?.drawn) === JSON.stringify(b?.drawn);
 /** An app's icon from its name and mark; one with no mark yet has its initials on a colour of its own. */
 export const faceFrom = (a: { id: string; name: string; mark?: AppMark }): AppFace => ({ ...(a.mark ?? { glyph: "", colour: colourFor(a.id) }), letters: initialsOf(a.name) });
 
@@ -122,8 +128,21 @@ function shade(hex: string, by: number): string {
 }
 const xml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
+/** A drawn icon's files, read again from what is kept: storage may be old or damaged, and only shapes Mini knows are ever written out. */
+const files = new WeakMap<object, ReturnType<typeof iconFiles> | null>();
+function drawnFiles(art: IconArt | undefined): ReturnType<typeof iconFiles> | null {
+  if (!art || typeof art !== "object") return null;
+  let made = files.get(art);
+  if (made === undefined) { const read = readIcon(art); made = read.ok ? iconFiles(read.art) : null; files.set(art, made); }
+  return made;
+}
+/** The layers of a drawn icon as package files, back to front, which is what lets Mini move them apart. None for a tile. */
+export const iconLayerFiles = (d: FaceSource): Record<string, string> => Object.fromEntries((drawnFiles(faceOf(d).drawn)?.layers ?? []).map((l) => [l.path, l.svg]));
+
 /** The icon as an SVG file. Drawn on 64 units, the size of Mini's own app icons, with every colour written out. */
 export function faceSvg(face: AppFace): string {
+  const own = drawnFiles(face.drawn);
+  if (own) return own.flat;
   const { colour } = face;
   const ink = onAccent(colour);
   const body = glyphBody(face.glyph);

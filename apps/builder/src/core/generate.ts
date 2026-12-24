@@ -2,7 +2,7 @@
 import { blueprint, partsOf } from "./blueprints";
 import { deriveCaps } from "./app/permissions";
 import { surfaceManifest } from "./app/surfaces";
-import { faceOf, faceSvg } from "./appIcon";
+import { faceOf, faceSvg, iconLayerFiles } from "./appIcon";
 import { reachReason } from "./app/reach";
 import { invokeCapability } from "./app/crossApp";
 import { effectiveUses, usesCapabilities } from "./app/uses";
@@ -100,6 +100,7 @@ export function draftToManifest(d: Draft): Record<string, unknown> {
   }
   if (!d.app) applyWidgetDesign(m, d);
   const hasView = Array.isArray(m.views) && (m.views as unknown[]).length > 0;
+  const layers = Object.keys(iconLayerFiles(d));
   const out: Record<string, unknown> = {
     schema: "mini.app/v1",
     id: d.id,
@@ -108,6 +109,7 @@ export function draftToManifest(d: Draft): Record<string, unknown> {
     publisher: { id: d.publisherId, name: d.publisherName },
     description: describes(d),
     icon: "icon.svg",
+    ...(layers.length ? { iconLayers: layers } : {}),
     category: "developer",
     entry: { ...(hasView ? { ui: "ui/index.html" } : {}), ...(d.app && !extra ? {} : { worker: "worker.js" }) },
   };

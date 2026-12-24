@@ -62,6 +62,8 @@ export const SURFACE_LIMITS = {
   widgetCaption: 120,
   widgetItems: 8,
   widgetItemText: 80,
+  /** Points of a chart; the newest are kept. */
+  widgetPoints: 31,
 } as const;
 
 /** Which conventions an app uses. */
@@ -127,6 +129,7 @@ export interface WidgetLimits {
   caption: number;
   items: number;
   itemText: number;
+  points: number;
 }
 
 const WIDGET_LIMITS: WidgetLimits = {
@@ -135,12 +138,14 @@ const WIDGET_LIMITS: WidgetLimits = {
   caption: SURFACE_LIMITS.widgetCaption,
   items: SURFACE_LIMITS.widgetItems,
   itemText: SURFACE_LIMITS.widgetItemText,
+  points: SURFACE_LIMITS.widgetPoints,
 };
 
 /**
  * What the app saved under "app:widget" as the contract's WidgetData (crates/mini-contract/src/widgets.rs `validate_data`):
- * `{ value, label?, caption? }` is a `metric`, `{ items: [{ title, subtitle? }], label?, caption? }` a `list`, and anything
- * else (nothing saved yet, a broken value) an `empty` widget with a plain sentence. Never throws. Serialised into the worker.
+ * `{ value, label?, caption?, delta?, good? }` is a `metric`, `{ progress: { value, max }, … }` a ring, `{ points: [[x, y]…],
+ * chart?, unit?, … }` a chart, `{ items: [{ title, subtitle?, badge?, icon?, tint?, time? }], … }` a `list`, or an agenda (`timeline`)
+ * when every item has a time, and anything else (nothing saved yet, a broken value) an `empty` widget with a plain sentence. Never throws. Serialised into the worker.
  */
 export function widgetDataOf(saved: unknown, name: string, limits: WidgetLimits): Record<string, unknown> {
   const clean = (v: unknown, max: number): string => {
@@ -165,20 +170,61 @@ export function widgetDataOf(saved: unknown, name: string, limits: WidgetLimits)
   const s = summary as Record<string, unknown>;
   const title = clean(s.label, limits.label) || name;
   const caption = clean(s.caption, limits.caption);
+  const amount = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+  const ring = s.progress && typeof s.progress === "object" ? (s.progress as Record<string, unknown>) : null;
+  if (ring && amount(ring.value) && amount(ring.max) && ring.max > 0) {
+    return { kind: "progress", title, progress: { value: Math.max(0, ring.value), max: ring.max, ...(caption ? { label: caption } : {}) } };
+  }
+  if (Array.isArray(s.points)) {
+    const points: Array<[string | number, number]> = [];
+    for (const p of s.points.slice(-limits.points)) {
+      if (!Array.isArray(p) || !amount(p[1])) continue;
+      points.push([amount(p[0]) ? p[0] : clean(p[0], 20), p[1]]);
+    }
+    const unit = clean(s.unit, 12);
+    if (points.length > 1) {
+      return { kind: "chart", title, chart: s.chart === "bar" || s.chart === "line" ? s.chart : "area", series: [{ name: caption, points }], ...(unit ? { unit } : {}), ...(caption ? { caption } : {}) };
+    }
+  }
   if (Array.isArray(s.items)) {
-    const items: Array<{ title: string; subtitle?: string }> = [];
+    const items: Array<Record<string, unknown>> = [];
+    let timed = 0;
     for (const it of s.items.slice(0, limits.items)) {
       const row: Record<string, unknown> = it && typeof it === "object" && !Array.isArray(it) ? (it as Record<string, unknown>) : { title: it };
       const text = clean(row.title, limits.itemText);
+      if (!text) continue;
+      const out: Record<string, unknown> = { title: text };
       const subtitle = clean(row.subtitle, limits.itemText);
-      if (text) items.push(subtitle ? { title: text, subtitle } : { title: text });
+      const badge = clean(row.badge, 16);
+      if (subtitle) out.subtitle = subtitle;
+      if (badge) out.badge = badge;
+      if (typeof row.icon === "string" && /^[a-z][a-z-]{0,23}$/.test(row.icon)) out.icon = row.icon;
+      if (row.tint === "ok" || row.tint === "warn" || row.tint === "danger" || row.tint === "accent") out.tint = row.tint;
+      if (amount(row.time) && row.time > 0) {
+        out.time = row.time;
+        timed++;
+      }
+      items.push(out);
     }
-    if (items.length > 0) return { kind: "list", title, items, ...(caption ? { caption } : {}) };
+    if (items.length > 0) return { kind: timed === items.length ? "timeline" : "list", title, items, ...(caption ? { caption } : {}) };
   }
   const value = typeof s.value === "number" ? (Number.isFinite(s.value) ? s.value : "") : clean(s.value, limits.value);
   if (value === "") return empty;
-  return { kind: "metric", title, value, ...(caption ? { caption } : {}) };
+  const delta = amount(s.delta) && s.delta !== 0 ? { delta: { value: s.delta, ...(typeof s.good === "boolean" ? { good: s.good } : {}) } } : {};
+  return { kind: "metric", title, value, ...(caption ? { caption } : {}), ...delta };
 }
+
+/**
+ * How the writer of an app picks the widget's form, below the page structure (prompt.ts `pageText`): the skill `design-widget` in few
+ * words. A test holds every example here and in the skill to the contract.
+ */
+export const WIDGET_TEXT = `Home widget: one glance answers one question. Save the shape that answers it, as JSON under "${WIDGET_KEY}":
+- how far along, with an end (a budget, a goal, a checklist): {"progress":{"value":340,"max":500},"label":"Spent in May","caption":"$160 left"}
+- up or down (weight, sales, hours): {"points":[["Mon",3],["Tue",5],["Wed",4]],"chart":"bar","label":"Orders this week","caption":"best on Tuesday"}, "bar" for 5 to 12 separate days or things, "area" for 7 to 30 points that flow
+- what is next: {"items":[{"title":"Kim, haircut","time":1767258000000,"subtitle":"45 min"}],"label":"Today"}, soonest first, time in ms
+- which ones need me: {"items":[{"title":"Studio lease","subtitle":"Due Friday","badge":"$900","icon":"clock","tint":"warn"}],"label":"Unpaid"}, worst first, tint ok, warn or danger only when it means that
+- one number alone, the last choice: {"value":"$1,240","label":"Owed to you","caption":"3 invoices"}
+label is the question in two to four words, never the app's name; caption is the one fact that gives the number its meaning.`;
 
 /** `widgetDataOf` with the shipped limits: what the widget shows for a saved summary. */
 export const widgetData = (saved: unknown, name: string) => widgetDataOf(saved, name, WIDGET_LIMITS);
