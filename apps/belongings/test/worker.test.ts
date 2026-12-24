@@ -248,6 +248,10 @@ describe("the widget and the launcher", () => {
     const action = w.items?.[1]?.action;
     await host.run(worker, action?.id ?? "", action?.input);
     expect((await get(drill.id)).lent).toBeUndefined();
+    expect([action?.icon, action?.done]).toEqual(["check", "Marked as back"]);
+    await host.run(worker, action?.undo?.id ?? "", action?.undo?.input);
+    expect(await widget()).toEqual(w);
+    await host.run(worker, action?.id ?? "", action?.input);
   });
   it("says one thing once, and how many more there are", async () => {
     const drill = await add("Drill");
@@ -331,5 +335,35 @@ describe("the morning reminder", () => {
     await expect(remind()).rejects.toThrow("not now");
     muted = false;
     expect(await remind()).toMatchObject({ sent: true });
+  });
+  describe("of the team's things", () => {
+    const AT = "collab/v1/t/w:acc/org/ws/equipment", asha = { id: "u1", name: "Asha" }, ben = { id: "u2", name: "Ben" };
+    const kept = (id: string, value: unknown, x = {}) => host.kv.set(`${AT}/e/${id}`, { value, seq: 1, by: "u1", at: 1, ...x });
+    const item = (x: object) => ({ kind: "item", name: "Projector", owner: asha, ...x });
+    beforeEach(() => { host.kv.set("me:w:acc/org/ws", { v: 1, id: "u2", on: "2026-12-20" }); host.kv.set(`${AT}/meta`, { head: 1 }); });
+    it("says what is due back, what is mine from today and what the next one waits for, from the copy on this device", async () => {
+      kept("i:1", item({ holder: { ...ben, since: "2026-12-20", back: TODAY }, next: [{ ...asha, from: "2026-12-25", to: "2026-12-26" }] }));
+      kept("i:2", item({ next: [{ ...ben, from: TODAY, to: "2026-12-26" }] }));
+      kept("i:3", item({ holder: { ...ben, since: "2026-12-20" }, next: [{ ...asha, from: "2026-12-25", to: "2026-12-26" }] }));
+      kept("i:4", item({ holder: { ...asha, since: "2026-12-20", back: TODAY } }));
+      expect(await remind()).toEqual({ sent: true, text: "Something you borrowed is due back today, something you booked is yours from today and something you have is booked by someone else from tomorrow" });
+    });
+    it("says it beside my own things", async () => {
+      kept("i:1", item({ holder: { ...ben, since: "2026-12-20", back: TODAY } }));
+      await add("Boots", { returnUntil: "2026-12-26" });
+      expect(await remind()).toMatchObject({ text: "Something can be returned until Saturday and something you borrowed is due back today" });
+    });
+    it.each<[string, () => void]>([
+      ["a list I may no longer see", () => host.kv.set(`${AT}/access-removed`, true)],
+      ["a list never read to its end", () => host.kv.delete(`${AT}/meta`)],
+      ["a list nobody opened here for long", () => host.kv.set("me:w:acc/org/ws", { v: 1, id: "u2", on: "2026-11-01" })],
+      ["a list opened by nobody known", () => host.kv.delete("me:w:acc/org/ws")],
+      ["a thing taken away since", () => host.kv.set(`${AT}/e/i:1`, { tomb: true, seq: 2, by: "u1", at: 2 })],
+      ["an entry that is not a thing", () => kept("i:1", { ...item({ holder: { ...ben, since: "2026-12-20", back: TODAY } }), price: 4 })],
+    ])("says nothing of %s", async (_, change) => {
+      kept("i:1", item({ holder: { ...ben, since: "2026-12-20", back: TODAY } }));
+      change();
+      expect(await remind()).toEqual({ sent: false });
+    });
   });
 });

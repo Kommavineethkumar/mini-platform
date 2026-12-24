@@ -27,7 +27,7 @@ export function troubleWords(t: Trouble, name: string, had: boolean, why = ""): 
   switch (t) {
     case "gone": return { title: `${name} is not in the folder anymore`, body: had ? "It was deleted, moved or renamed. This is its text as last read." : "It was deleted, moved or renamed. It shows again here if it comes back." };
     case "folder": return { title: `${name} is a folder now`, body: had ? "This is the text of the file as last read." : "Only a file can be kept beside another." };
-    case "binary": return { title: `${name} can't be shown as text`, body: "It looks like a binary file, such as a picture or an archive." };
+    case "binary": return { title: `${name} can't be shown as text`, body: "It is not a text file. It may be a picture, a PDF or an archive." };
     case "large": return { title: `${name} is too large to show here`, body: why };
     case "taken": return { title: "Access to the folder was taken back", body: had ? `${name} may have changed since. This is its text as last read.` : `${name} shows here once access comes back.` };
     default: return { title: `${name} could not be read`, body: [why, had ? "This is its text as last read." : ""].filter(Boolean).join(" ") };

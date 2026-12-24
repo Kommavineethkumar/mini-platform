@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.editor",
   "name": "Editor",
-  "version": "1.11.0",
+  "version": "1.12.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -322,6 +322,25 @@
       "handler": "worker"
     },
     {
+      "id": "editor.widget.changes.v1",
+      "title": "Changes to commit widget",
+      "description": "How many files in the workspace folder changed since the last git commit, and on which branch, as a widget. It only reads git.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          }
+        }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "editor.launcher.recent.v1",
       "title": "Open recent files in the launcher",
       "description": "The files opened in the Editor as a screen of Mini's launcher. To read them, use editor.files.recent.v1.",
@@ -631,6 +650,106 @@
           "icon": "code"
         }
       }
+    },
+    {
+      "id": "changes",
+      "title": "Changes to commit",
+      "description": "For a folder kept in git: the files that changed since the last commit, the branch, and what waits to be sent.",
+      "action": "editor.widget.changes.v1",
+      "sizes": [
+        "s",
+        "m",
+        "l"
+      ],
+      "defaultSize": "m",
+      "refreshSec": 120,
+      "placements": [
+        "sidebar",
+        "dashboard",
+        "menubar"
+      ],
+      "privacy": "private",
+      "needs": [
+        "host.git"
+      ],
+      "preview": {
+        "kind": "list",
+        "title": "Changes to commit",
+        "private": true,
+        "value": 4,
+        "subtitle": "files on main",
+        "glance": {
+          "text": "4 files to commit",
+          "icon": "code"
+        },
+        "items": [
+          {
+            "id": "README.md",
+            "title": "README.md",
+            "icon": "doc",
+            "private": true,
+            "open": {
+              "app": "dev.mini.editor",
+              "view": "main",
+              "params": {
+                "path": "README.md"
+              }
+            }
+          },
+          {
+            "id": "src/App.tsx",
+            "title": "App.tsx",
+            "subtitle": "src",
+            "icon": "code",
+            "private": true,
+            "open": {
+              "app": "dev.mini.editor",
+              "view": "main",
+              "params": {
+                "path": "src/App.tsx"
+              }
+            }
+          },
+          {
+            "id": "src/core/grid.ts",
+            "title": "grid.ts",
+            "subtitle": "src/core · New",
+            "icon": "code",
+            "private": true,
+            "open": {
+              "app": "dev.mini.editor",
+              "view": "main",
+              "params": {
+                "path": "src/core/grid.ts"
+              }
+            }
+          },
+          {
+            "id": "src/old.ts",
+            "title": "old.ts",
+            "subtitle": "src · Deleted",
+            "icon": "code",
+            "private": true,
+            "open": {
+              "app": "dev.mini.editor",
+              "view": "main",
+              "params": {
+                "path": "src/old.ts"
+              }
+            }
+          }
+        ],
+        "footer": {
+          "text": "Look and commit · 2 to send",
+          "open": {
+            "app": "dev.mini.editor",
+            "view": "main",
+            "params": {
+              "changes": true
+            }
+          }
+        }
+      }
     }
   ],
   "capabilities": [
@@ -774,7 +893,7 @@
       "key": "labsComments",
       "type": "boolean",
       "title": "Labs: Comments on a line",
-      "description": "In a team workspace or project, choose Comment on this line in More, or press Shift+Alt+N, to say something about a line, or suggest a change to it. Teammates with the same file see a mark beside it, can reply, can apply the change to their own copy, and can resolve it; the marks stay with their lines as the text changes. While a file has comments, teammates can see that you have it open. F7 goes to the next comment. Off by default; also in Settings › Labs.",
+      "description": "In a team workspace or project, choose Comment on this line in More, or press Shift+Alt+N, to say something about a line, or suggest a change to it. Teammates with the same file see a mark beside it, can reply, can apply the change to their own copy, and can resolve it; the marks stay with their lines as the text changes. While a file has comments, teammates can see its name and that you have it open. F7 goes to the next comment. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

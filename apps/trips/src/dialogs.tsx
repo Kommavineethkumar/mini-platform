@@ -1,17 +1,18 @@
 // The dialogs about a whole trip: its name and dates, another one like it, its plan as text, a packing list to keep, deleted trips.
 import { BusyButton, Button, Checkbox, DateField, Dialog, Disclosure, ErrorNote, Field, Segmented, TextArea } from "@mini/kit";
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { plural, type TripRow } from "./core";
-import { addYears, dayTitle } from "./days";
+import { addDays, addYears, dayTitle, daysBetween, isDay } from "./days";
 import { planText, type TripEvent } from "./plan";
-import { useSaving } from "./parts";
+import { useLeave, useSaving } from "./parts";
 import { addToSchedule } from "./schedule";
 import { copyText } from "./shared";
 import type { TripList, TripOut } from "./worker";
 
-export interface TripValues { name: string; from: string; to: string; when: string; places: string; note: string }
+export interface TripValues { /** Everything on the plan moves with the first day. */ movePlan?: boolean; name: string; from: string; to: string; when: string; places: string; note: string }
 
-export function TripForm({ trip, name: start = "", sub, onSave, onClose }: { trip?: TripRow; name?: string; sub?: string; onSave: (v: TripValues) => Promise<void>; onClose: () => void }) {
+/** `planned`: how many things on the plan have a day. */
+export function TripForm({ trip, planned = 0, name: start = "", sub, onSave, onClose }: { trip?: TripRow; planned?: number; name?: string; sub?: string; onSave: (v: TripValues) => Promise<void>; onClose: () => void }) {
   const [name, setName] = useState(trip?.name ?? start);
   const [dated, setDated] = useState<"yes" | "no">(trip && !trip.from ? "no" : "yes");
   const [from, setFrom] = useState(trip?.from ?? "");
@@ -19,26 +20,33 @@ export function TripForm({ trip, name: start = "", sub, onSave, onClose }: { tri
   const [when, setWhen] = useState(trip && !trip.from ? (trip.when === "Dates open" ? "" : trip.when) : "");
   const [places, setPlaces] = useState(trip?.places ?? "");
   const [note, setNote] = useState(trip?.note ?? "");
+  /** Until the person says, the plan goes along when the whole trip moves, and stays when only its start does. */
+  const [along, setAlong] = useState<boolean | null>(null);
+  const by = planned && trip?.from && dated === "yes" && isDay(from) ? daysBetween(trip.from, from) : 0;
+  const movePlan = by !== 0 && (along ?? (isDay(to) && daysBetween(from, to) + 1 === trip?.days));
+  const typed = JSON.stringify([name, dated, from, to, when, places, note]), first = useRef(typed), { leave, question } = useLeave(typed !== first.current, onClose);
   const { busy, error, save } = useSaving(async () => {
     if (dated === "yes" && !from && name.trim()) throw new Error("Give the first day, or pick “Not sure yet”.");
-    await onSave({ name, places, note, ...(dated === "yes" ? { from, to, when: "" } : { from: "", to: "", when }) });
+    await onSave({ ...(movePlan ? { movePlan } : {}), name, places, note, ...(dated === "yes" ? { from, to, when: "" } : { from: "", to: "", when }) });
   });
   return (
-    <Dialog title={trip ? "Edit trip" : "Add trip"} sub={sub} width={440} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={save}>{trip ? "Save changes" : "Add trip"}</BusyButton></>}>
+    <Dialog title={trip ? "Edit trip" : "Add trip"} sub={sub} width={440} onClose={leave} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={save}>{trip ? "Save changes" : "Add trip"}</BusyButton></>}>
       <div class="tr-form">
         <Field label="Name" value={name} onInput={setName} onEnter={save} placeholder="Tuscany" autoFocus />
         <div class="tr-field"><span class="lbl">Dates</span>
           <Segmented kind="choice" label="Dates" value={dated} onChange={setDated} items={[{ value: "yes", label: "Dates are set" }, { value: "no", label: "Not sure yet" }]} />
           {dated === "yes" ? <div class="tr-row">
-            <DateField label="First day" value={from} onInput={(v) => { setFrom(v); if (!to || to < v) setTo(v); }} />
+            <DateField label="First day" value={from} onInput={(v) => { setFrom(v); if (!to || to < v) setTo(trip?.days && isDay(v) ? addDays(v, trip.days - 1) : v); }} />
             <DateField label="Last day" value={to} min={from || undefined} onInput={setTo} />
           </div> : <Field label="When, roughly" value={when} onInput={setWhen} onEnter={save} placeholder="Some time in May" />}
-          {trip?.from && <p class="hint">What is on the plan keeps its own dates. What no longer fits is shown under the plan, so nothing is lost.</p>}
+          {by !== 0 && <Checkbox checked={movePlan} onChange={setAlong} label="Move the plan along" sub={`${plural(planned, "thing")} on the plan ${planned === 1 ? "goes" : "go"} ${plural(Math.abs(by), "day")} ${by > 0 ? "later" : "earlier"}. Bookings keep their dates.`} />}
+          {trip?.from && !movePlan && <p class="hint">What is on the plan keeps its own dates. What no longer fits is shown under the plan, so nothing is lost.</p>}
         </div>
         <Field label="Places (optional)" value={places} onInput={setPlaces} onEnter={save} placeholder="Florence, Pisa, Lucca" />
         <Disclosure title="More details" defaultOpen={!!trip?.note}><TextArea label="Note" value={note} onInput={setNote} rows={3} placeholder="Who is coming, what to ask the neighbours" /></Disclosure>
         <ErrorNote error={error} />
       </div>
+      {question}
     </Dialog>
   );
 }

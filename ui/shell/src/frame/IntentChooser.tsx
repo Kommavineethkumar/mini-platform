@@ -5,18 +5,22 @@
 // for any overlay): icon, app name, handler title; ↑/↓ and ↵, ⌘1–9 picks, typing finds an app, Esc cancels. The app used last for this
 // kind of thing leads (state/intentLast.ts, on this device, ids only), and text or a link can be copied instead. "Always use this" is
 // remembered per intent in the core setting `intents.defaults` (a link sent with `open.url` per kind of link: web, mail, file; flow BRW-24,
-// changeable in Settings › General; a file sent with `open.file` per kind of file); what only one app can open or show goes there without asking. A remembered handler is used without asking
+// changeable in Settings › General; a file sent with `open.file` per kind of file); what only one app can open or show goes there without asking, and so does
+// anything only one view of Mini's own takes (state/intents.ts `onlyView`). A remembered handler is used without asking
 // (unless the sender passed `choose: true`), and the toast after it offers "Change". Delivery is the host's
 // (POST /api/v1/intents/deliver): an action runs as the sending app, so the receiver's rules apply; a view is
-// opened with `params: {intent, data}`. The sender only learns the chosen handler's id.
+// opened with `params: {intent, data}`. After an action the notice offers Open when the handler's manifest says which of its views
+// shows what it made (`result`). The sender only learns the chosen handler's id, never `open`. An app that cannot take anything
+// yet (Remote with no phone paired) is not offered (`usable`).
 import { signal } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, Button, Dialog, Icon, Kbd, Toggle } from "@mini/kit";
 import type { IntentHandler } from "@mini/types";
 import type { SeamPlace } from "@mini/types/seam";
 import { api, explain, hostUrl, shellToken } from "../api/client";
+import { askingApp } from "../state/askWords";
 import { appById, openView, readSetting, failToast, toast } from "../state/store";
-import { DEFAULTS_KEY, choiceNoun, copyable, defaultKey, fileFacts, filterHandlers, fitting, intentPress, intentVerb, lastFirst, linkAddress, linkKind, noAppWords, opensDirectly, pickIndex, pinnedView, rememberedChoice, sentPreview, summarize, withDefault } from "../state/intents";
+import { DEFAULTS_KEY, choiceDoing, choiceNoun, copyable, defaultKey, fileFacts, filterHandlers, fitting, intentPress, intentVerb, lastFirst, linkAddress, linkKind, noAppWords, needsFacts, onlyView, opensDirectly, pickIndex, pinnedView, rememberedChoice, sentPreview, summarize, usable, withDefault } from "../state/intents";
 import { lastHandler, noteHandler } from "../state/intentLast";
 import { recordIntentSeam } from "../state/seamsSession";
 import { handleCentrally, post, type FrameCtx } from "./bridge";
@@ -32,8 +36,8 @@ interface Ask {
   handlers: IntentHandler[];
   /** The handler used last for this kind of thing, when it is still here: it leads, and says so. */
   last?: string;
-  /** What "Always use this for …" names (`choiceNoun`). */
-  noun: string;
+  /** What "Always use this for …" names (`choiceDoing`). */
+  doing: string;
   done: (choice: { handler: IntentHandler; always: boolean } | null) => void;
 }
 
@@ -73,17 +77,33 @@ async function saveDefault(key: string, handlerId: string | null) {
   catch (e) { failToast(e, { lead: "Could not remember that: " }); }
 }
 
+/** How long the chooser waits to hear whether a phone is paired before it goes on without the handlers that need one. */
+const FACTS_WAIT_MS = 1200;
+/** `handlers` without those that would only say "not yet". The host is asked only when one of them depends on it. */
+async function ready(handlers: IntentHandler[]): Promise<IntentHandler[]> {
+  if (!needsFacts(handlers)) return handlers;
+  const asked = hostFetch<{ devices?: unknown[] }>("GET", "/api/v1/remote/pairing").then((r) => !!r.devices?.length, () => false);
+  return usable(handlers, { phonePaired: await Promise.race([asked, new Promise<boolean>((done) => setTimeout(() => done(false), FACTS_WAIT_MS))]) });
+}
+
+/** What the host answers the shell alone: `open` is what opens the thing the action made (CONTRACT § 3.8, `result`). */
+type Delivered = Result & { open?: { appId: string; view: string; params: Record<string, unknown> } };
+
 async function deliver(from: string, intent: string, data: Record<string, unknown>, h: IntentHandler, remembered: boolean, fromItem?: string, place?: SeamPlace): Promise<Result> {
   try {
-    const r = await hostFetch<Result & { status: string }>("POST", "/api/v1/intents/deliver", { from, intent, data, handler: h.id });
+    const r = await hostFetch<Delivered>("POST", "/api/v1/intents/deliver", { from, intent, data, handler: h.id });
     if (r.ok) {
       // Living seams (labs): the crossing's ends and kinds only, never `data`, and where in the sending app it was made (ids
       // only), so the ledger's "Go to where it came from" leads back there; a no-op with the lab off.
       recordIntentSeam(fromItem ? { app: from, item: fromItem } : { app: from }, h.appId, intent, data, undefined, place);
       if (h.kind === "view") focusAppView(h.appId);
       const label = h.kind === "view" ? `Opened in ${h.appName}` : `Sent to ${h.appName}`;
-      if (remembered) toast(`${label}. You chose it for ${choiceNoun(intent, data)}.`, { action: "Change", onAction: () => void saveDefault(defaultKey(intent, data), null).then(() => toast("Mini will ask next time.")) });
-      else if (h.kind === "action") toast(`${label}.`, { icon: "check" });
+      const made = r.open?.appId === h.appId ? r.open : undefined;
+      const open = made && { action: "Open", onAction: () => void openView({ appId: made.appId, viewId: made.view, params: made.params, placement: "beside" }) };
+      if (remembered) {
+        const change = () => void saveDefault(defaultKey(intent, data), null).then(() => toast("Mini will ask next time."));
+        toast(`${label}. You chose it for ${choiceDoing(intent, data)}.`, open ? { ...open, second: { label: "Change", run: change } } : { action: "Change", onAction: change });
+      } else if (h.kind === "action") toast(`${label}.`, { icon: "check", ...open });
     } else if (r.status === "pending") toast(`${h.appName} is waiting for your approval in Requests.`, { icon: "warn" });
     else toast(r.error?.message ?? `${h.appName} could not take it.`, { icon: "warn" });
     return { ok: r.ok, handler: h.id, status: r.status, ...(r.output !== undefined ? { output: r.output } : {}), ...(r.error ? { error: r.error } : {}) };
@@ -99,13 +119,14 @@ async function deliver(from: string, intent: string, data: Record<string, unknow
  * that app the send was made (`mini.seam.place`, ids only), kept on the seam's log only with the lab on. Never throws.
  */
 export async function sendIntent(appId: string, intent: string, data: Record<string, unknown>, choose = false, only?: string, fromItem?: string, place?: SeamPlace): Promise<Result> {
-  const name = appById.value.get(appId)?.manifest.name ?? appId;
+  const name = askingApp(appId);
   let handlers: IntentHandler[];
   try {
     const q = new URLSearchParams({ intent, from: appId, context: "current", ...fileFacts(intent, data) });
     handlers = fitting((await hostFetch<{ handlers: IntentHandler[] }>("GET", `/api/v1/intents?${q}`)).handlers ?? [], data);
   } catch (e) { return fail("internal", explain(e)); }
   if (only) handlers = handlers.filter((h) => h.id === only);
+  handlers = await ready(handlers);
   if (!handlers.length) {
     toast(noAppWords(intent, data), { icon: "warn" });
     return fail("not_found", "No installed app handles this.", "none");
@@ -114,7 +135,8 @@ export async function sendIntent(appId: string, intent: string, data: Record<str
     // A link or file only one app can open: there, at once (flow BRW-24; the chooser is for a real choice). So is a shortcut that names
     // its handler when that handler opens a view (Lasso's "Save to Notes" opens Notes' sheet): the person chose it, and the view
     // shows them everything before anything is done. One that names an action still goes through the choice.
-    const direct = opensDirectly(intent, handlers) || (!!only && pinnedView(handlers)) ? handlers[0] : undefined;
+    // And so is any send that only one of Mini's own views takes (`onlyView` says why an action still asks).
+    const direct = opensDirectly(intent, handlers) || onlyView(handlers) || (!!only && pinnedView(handlers)) ? handlers[0] : undefined;
     if (direct) return deliver(appId, intent, data, direct, false, fromItem, place);
     const remembered = rememberedChoice(await readDefaults(), intent, data, handlers);
     if (remembered) return deliver(appId, intent, data, remembered, true, fromItem, place);
@@ -131,7 +153,7 @@ export async function sendIntent(appId: string, intent: string, data: Record<str
 async function askWhich(from: string, intent: string, data: Record<string, unknown>, handlers: IntentHandler[]): Promise<IntentHandler | null> {
   const last = lastHandler(defaultKey(intent, data));
   const choice = await new Promise<{ handler: IntentHandler; always: boolean } | null>((done) =>
-    show({ intent, data, from, handlers: lastFirst(handlers, last), last, noun: choiceNoun(intent, data), done }));
+    show({ intent, data, from, handlers: lastFirst(handlers, last), last, doing: choiceDoing(intent, data), done }));
   if (choice?.always) await saveDefault(defaultKey(intent, data), choice.handler.id);
   return choice?.handler ?? null;
 }
@@ -147,6 +169,7 @@ export async function sendOwn(from: string, intent: string, data: Record<string,
   try {
     const q = new URLSearchParams({ intent, context: "current" });
     handlers = fitting((await hostFetch<{ handlers: IntentHandler[] }>("GET", `/api/v1/intents?${q}`)).handlers ?? [], data).filter((h) => h.kind === "view" && !!h.view);
+    handlers = await ready(handlers);
   } catch (e) { failToast(e); return fail("internal", explain(e)); }
   if (!handlers.length) {
     toast(`No app here takes ${choiceNoun(intent, data)} yet. Get one in the Library.`, { icon: "warn" });
@@ -279,7 +302,7 @@ function ChooserDialog({ ask }: { ask: Ask }) {
         </div>
         <div class="ic-none" role="status">{shown.length ? "" : `No app here matches “${q.trim()}”.`}</div>
         <div class="ic-foot">
-          <label class="ic-always"><Toggle on={always} onChange={setAlways} label={`Always use this for ${ask.noun}`} />{`Always use this for ${ask.noun}`}</label>
+          <label class="ic-always"><Toggle on={always} onChange={setAlways} label={`Always use this for ${ask.doing}`} />{`Always use this for ${ask.doing}`}</label>
           <span style={{ flex: 1 }} />
           <Button size="sm" onClick={() => finish(null)}>Cancel</Button>
           <Button size="sm" kind="primary" disabled={!cur} onClick={() => { if (cur) finish(cur); }}>{intentPress(ask.intent)}</Button>

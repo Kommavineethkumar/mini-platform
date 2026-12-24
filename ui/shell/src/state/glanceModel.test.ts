@@ -45,6 +45,17 @@ describe("the glance model", () => {
     expect(m.counts).toEqual({ requests: 2, urgent: 0, activities: 0 });
   });
 
+  it("names the app that asks, not the app it asks, and says what it wants once", () => {
+    const asks = { actor: { kind: "app", appId: "dev.mini.checkin" } as never, appId: "dev.mini.teamboard", action: "teamboard.task.create.v1", summary: "dev.mini.checkin wants to create a team board task (Board)" };
+    const title = "Create a team board task", input_ = { title: "Book the room" };
+    const m = buildGlance(input({ requests: [
+      req("a", { ...asks, createdAt: 2, detail: { input: input_, card: card({ title, what: { text: title, source: "mini" }, who: { kind: "app", name: "Board" } }) } }),
+      legacy("b", { ...asks, createdAt: 1 }),
+    ] }));
+    expect(m.requests[0]).toMatchObject({ appId: "dev.mini.checkin", appName: "Check-ins", summary: "wants to add a task to your Board: “Book the room”" });
+    expect(m.requests[1]).toMatchObject({ appName: "Check-ins", summary: "wants to add a task to your Board" });
+  });
+
   it("says that something is at work to every audience, and never what", () => {
     for (const audience of ["open", "locked", "presenting", "dnd"] as const) {
       expect(buildGlance(input({ audience, busy: true })).busy).toBe(true);
@@ -349,6 +360,12 @@ describe("the menu bar's ask, see, start parts", () => {
   it("while presenting an activity says only whose it is; one the shared redaction made keeps its words", () => {
     const m = buildGlance(input({ audience: "presenting", activities: [act("dev.mini.agent/@island", { appName: "Agent", title: "Make a note: buy oat milk", subtitle: "x", progress: 0.5, actions: [{ id: "stop", label: "Stop oat" }] }), act("dev.mini.ci/p", { proactive: {}, title: "Something needs you" })] }));
     expect(m.activities.map((a) => [a.title, a.subtitle, a.progress, a.actions])).toEqual([["Agent", undefined, 0.5, []], ["Something needs you", undefined, undefined, []]]);
+  });
+
+  it("carries when a countdown ends, not once it is over or out of date, and not while presenting", () => {
+    const list = [act("a.a/x", { endsAt: 900 }), act("a.a/y", { endsAt: 900, endedAt: 5 }), act("a.a/z", { endsAt: 900, stale: true })];
+    expect(buildGlance(input({ activities: list })).activities.map((a) => a.endsAt)).toEqual([900, undefined, undefined]);
+    expect(buildGlance(input({ audience: "presenting", activities: list })).activities.map((a) => a.endsAt)).toEqual([undefined, undefined, undefined]);
   });
 
   it("the menu bar counts neither a finished activity nor the Agent's old-style entry, which its runs already say", () => {

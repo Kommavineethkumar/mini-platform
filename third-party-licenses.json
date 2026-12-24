@@ -9656,6 +9656,7 @@
       ],
       "usedBy": [
         "apps/agent",
+        "apps/articles",
         "apps/belongings",
         "apps/bills",
         "apps/browser",
@@ -9677,6 +9678,7 @@
         "apps/keepintouch",
         "apps/moldable",
         "apps/notes",
+        "apps/people",
         "apps/portal",
         "apps/reader",
         "apps/recipes",
@@ -9722,6 +9724,7 @@
       ],
       "usedBy": [
         "apps/agent",
+        "apps/articles",
         "apps/belongings",
         "apps/bills",
         "apps/browser",
@@ -9743,6 +9746,7 @@
         "apps/keepintouch",
         "apps/moldable",
         "apps/notes",
+        "apps/people",
         "apps/portal",
         "apps/reader",
         "apps/recipes",
@@ -9991,9 +9995,10 @@
         "windows"
       ],
       "usedBy": [
-        "apps/reader"
+        "apps/reader",
+        "ui/filetext"
       ],
-      "via": "vendored in apps/reader/vendor/pdfjs (pdf.js generic build, minified without other changes); shipped in the Reader app package",
+      "via": "vendored in apps/reader/vendor/pdfjs (pdf.js generic build, minified without other changes); shipped in the Reader app package and in the shell",
       "source": "vendored",
       "repository": "https://github.com/mozilla/pdf.js",
       "homepage": "https://mozilla.github.io/pdf.js/",
@@ -10019,6 +10024,7 @@
       ],
       "usedBy": [
         "apps/agent",
+        "apps/articles",
         "apps/belongings",
         "apps/bills",
         "apps/browser",
@@ -10040,6 +10046,7 @@
         "apps/keepintouch",
         "apps/moldable",
         "apps/notes",
+        "apps/people",
         "apps/portal",
         "apps/reader",
         "apps/recipes",

@@ -89,6 +89,9 @@
   border-radius: var(--r-pill); background: var(--pop); box-shadow: var(--menu-shadow);
   animation: creative-pin-dock var(--dur-enter) var(--ease-pop) both;
 }
+/* The pill keeps clear of what is pressed in that corner: the open recap's last row of buttons, and the last lane's field while there is no recap. */
+.creative-app:has(.pin-dock) .recap-inner { padding-block-end: calc(var(--hit) + var(--sp-4)); }
+.creative-app:has(.pin-dock):not(:has(.recap)) .work { margin-block-end: calc(var(--hit) + var(--sp-4)); }
 .creative-app .pin-dock-add, .creative-app .pin-dock-list { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit); padding: 0 var(--sp-25) 0 var(--sp-15); border: 0; border-radius: var(--r-pill); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); font-weight: var(--fw-medium); cursor: pointer; transition: background-color var(--dur-fast) var(--ease); }
 .creative-app .pin-dock-list { min-width: var(--hit); padding: 0 var(--sp-15); justify-content: center; background: var(--fill); font-variant-numeric: tabular-nums; position: relative; }
 .creative-app .pin-dock-list.fresh::after { content: ""; position: absolute; top: 2px; inset-inline-end: 2px; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--accent); box-shadow: 0 0 0 2px var(--raised); /* style-ok: a cut-out ring so the dot reads on the pill */ }

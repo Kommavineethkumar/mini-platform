@@ -116,10 +116,10 @@ function textOf(v: unknown, field: string, max: number): string {
   return t;
 }
 
-/** An entry's category by name. Its present one may be hidden; a new one may not. */
-function categoryOf(v: unknown, book: Book, present?: string): string {
+/** A category by name. A hidden one is not for new entries, but one that was written before may have it, or go back to it. */
+function categoryOf(v: unknown, book: Book, hiddenToo = false): string {
   const found = typeof v === "string" ? findCategory(book, v) : undefined;
-  if (found && (!found.hidden || found.id === present)) return found.id;
+  if (found && (!found.hidden || hiddenToo)) return found.id;
   throw refuse(`There is no category “${String(v)}”. Use one of these: ${visible(book).map((c) => c.name).join(", ")}.`);
 }
 
@@ -128,12 +128,12 @@ async function learned(ctx: WorkerCtx, months?: readonly string[]): Promise<Lear
   return learn([...(await read(ctx, recent)).months.values()].flat());
 }
 
-/** The fields of an entry, checked, over what it was before. */
-function applyFields(e: Entry, input: EntryFields, book: Book): Entry {
+/** The fields of an entry, checked, over what it is. `before`: it was written before, so a hidden category is no reason to refuse. */
+function applyFields(e: Entry, input: EntryFields, book: Book, before = false): Entry {
   const next: Entry = { ...e };
   if (input.amount !== undefined) next.amount = amountOf(input.amount, book.cash);
   if (input.what !== undefined) next.what = textOf(input.what, "what", WHAT_MAX);
-  if (input.category !== undefined) next.cat = categoryOf(input.category, book, e.cat);
+  if (input.category !== undefined) next.cat = categoryOf(input.category, book, before);
   if (input.date !== undefined) {
     if (!isDay(input.date)) throw refuse(DAY_HELP);
     next.date = input.date;
@@ -204,7 +204,7 @@ export default defineWorker<Actions>({
       sameCurrency(input.currency, d.book);
       const there = by && d.find(isLink(by));
       if (there) { const entry = entryOut(there, d.book); return { entry, message: `${nameOf(entry)} is in Spending already.`, already: true as const }; }
-      const e = applyFields(start, { ...input, category }, d.book);
+      const e = applyFields(start, { moneyBack: typed?.back, ...input, category }, d.book);
       if (by) e.by = { ...by, mark: markOf(e, d.book.cash) };
       d.put(e);
       const entry = entryOut(e, d.book);
@@ -238,7 +238,7 @@ export default defineWorker<Actions>({
     const id = needId(input?.id);
     const move = input.date !== undefined && isDay(input.date) ? [monthOf(input.date)] : [];
     return onEntry(ctx, id, move, (d, was) => {
-      const e = applyFields(was, input, d.book);
+      const e = applyFields(was, input, d.book, true);
       // An imported entry that was edited is the person's own: undoing the import leaves it. What its row said is kept, so the
       // same file does not bring it in again.
       if (was.from) { delete e.from; e.src = was.src ?? markOf(was, d.book.cash); }
@@ -265,9 +265,12 @@ export default defineWorker<Actions>({
     const months = await look(ctx, (d) => d.trash.filter((t) => t.entry.id === id).map((t) => monthOf(t.entry.date)));
     const gone = refuse("That entry can no longer be brought back.", "not_found");
     if (!months.length) throw gone;
-    return change(ctx, months, (d) => {
-      const e = d.fromTrash(id);
+    // The app that wrote it may have written it again since: then it is here, and a second one would count twice.
+    const by = await look(ctx, (d) => d.trash.find((t) => t.entry.id === id)?.entry.by), again = by && await lookFor(ctx, isLink(by));
+    return change(ctx, again ? [...months, monthOf(again.date)] : months, (d) => {
+      const e = d.fromTrash(id), there = e?.by && d.find(isLink(e.by));
       if (!e) throw gone;
+      if (there) { const entry = entryOut(there, d.book); return { entry, message: `${nameOf(entry)} is in Spending already.` }; }
       d.put(e);
       const entry = entryOut(e, d.book);
       return { entry, message: saying("Brought back", entry, e.amount, d.book) };
