@@ -33,7 +33,7 @@ it("says who asked, who would use it and who said no", () => {
   expect([wishText(only(), ben, TODAY), wouldText(only().users)]).toEqual(["Asha asked for it 20 Dec", "1 would use it"]);
   expect(wishText(only({ on: TODAY }), asha, TODAY)).toBe("You asked for it today");
   expect(wishText(only({ no: { id: "u3", name: "Cara", on: "2026-12-22" } }), ben, TODAY)).toBe("Cara said not now 22 Dec");
-  expect([wouldText([]), wouldText([{ ...ben, uses: false }])]).toEqual(["", "1 does not need it"]);
+  expect([wouldText([]), wouldText([{ ...ben, uses: false, seq: 1, at: 1 }])]).toEqual(["", "1 does not need it"]);
 });
 it("is turned down by who looks after the workspace, and taken back by who asked", () => {
   expect([asha, ben, boss].map((p) => mayRefuse(only(), { manages: false, ...p }))).toEqual([false, false, true]);

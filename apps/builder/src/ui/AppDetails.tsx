@@ -18,6 +18,11 @@ import type { DownloadSaid } from "./useDownload";
 
 /** How wide a screen's picture is, in CSS pixels: two beside each other in the sheet. */
 const SHOT = 194;
+/** Two pictures beside each other on a phone too, a little smaller; one of full size where even that does not fit. */
+function shotWidth(): number {
+  const half = Math.floor((innerWidth - 48) / 2);
+  return half >= 150 ? Math.min(SHOT, half) : SHOT;
+}
 /** The most plan lines shown before "Show all". */
 const SHOWN_LINES = 6;
 
@@ -84,19 +89,20 @@ function Screens({ screens, pictures, onScreen, onChange, onAdd }: {
   screens: readonly { name: string; about: string }[]; pictures: readonly ScreenPicture[]; onScreen?: (name: string) => void; onChange: (name: string) => void; onAdd: () => void;
 }) {
   const one = screens.length === 0;
+  const wide = shotWidth();
   const pictureOf = (name: string) => pictures.find((p) => p.name.toLowerCase() === name.toLowerCase());
   return (
-    <ul class="bd-about-screens" style={{ "--bd-about-shot": `${SHOT}px` }}>
+    <ul class="bd-about-screens" style={{ "--bd-about-shot": `${wide}px` }}>
       {one && (
         <li>
-          <ScreenPictureFrame {...(pictures[0] ? { doc: pictures[0].doc } : {})} width={SHOT} />
+          <ScreenPictureFrame {...(pictures[0] ? { doc: pictures[0].doc } : {})} width={wide} />
           <span class="muted">As the app grows, give a part of it a screen of its own.</span>
         </li>
       )}
       {screens.map((s) => {
         const picture = pictureOf(s.name);
         const about = aboutScreen(s.name, screens);
-        const shot = <ScreenPictureFrame {...(picture ? { doc: picture.doc } : {})} width={SHOT} />;
+        const shot = <ScreenPictureFrame {...(picture ? { doc: picture.doc } : {})} width={wide} />;
         return (
           <li key={s.name}>
             {picture && onScreen ? <button type="button" class="bd-map-open" aria-label={`Open the ${s.name} screen`} onClick={() => onScreen(picture.name)}>{shot}</button> : shot}
@@ -108,7 +114,7 @@ function Screens({ screens, pictures, onScreen, onChange, onAdd }: {
         );
       })}
       <li>
-        <button type="button" class="bd-map-add" style={{ width: `${SHOT}px`, aspectRatio: `${SHOT_WIDTH} / ${SHOT_HEIGHT}` }} title={STARTS} onClick={onAdd}><Icon name="plus" size={16} />Add a screen</button>
+        <button type="button" class="bd-map-add" style={{ width: `${wide}px`, aspectRatio: `${SHOT_WIDTH} / ${SHOT_HEIGHT}` }} title={STARTS} onClick={onAdd}><Icon name="plus" size={16} />Add a screen</button>
       </li>
     </ul>
   );
