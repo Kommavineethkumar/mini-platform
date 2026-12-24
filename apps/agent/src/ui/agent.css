@@ -2313,6 +2313,40 @@ button.todo-strip:hover { background: var(--hover); }
 .research-report-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .research-report-note { margin: 0; font-size: var(--fs-micro); }
 
+/* Labs: Compare sources (labsCompare; CompareCard.tsx, CompareOffer.tsx): a column for each source, a row for each question. The
+   ground is solid (--pop) because the question column stays put while the sources slide under it. */
+.cmp-card { margin: var(--sp-2) 0; border: 1px solid var(--hair2); border-radius: var(--r-lg); background: var(--pop); overflow: hidden; font-size: var(--fs-sm); line-height: 1.45; }
+.cmp-scroll { overflow-x: auto; overscroll-behavior-x: contain; }
+.cmp-scroll:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: var(--r-lg) var(--r-lg) 0 0; }
+.cmp-table { border-collapse: separate; border-spacing: 0; width: 100%; }
+.cmp-table :is(th, td) { box-sizing: border-box; min-width: 186px; padding: var(--sp-2) var(--sp-25); text-align: start; vertical-align: top; border-bottom: 1px solid var(--hair); font-weight: var(--fw-regular); overflow-wrap: break-word; }
+.cmp-table thead th { color: var(--ink); }
+.cmp-table .cmp-q { position: sticky; inset-inline-start: 0; z-index: 1; min-width: 150px; width: 150px; background: var(--pop); border-inline-end: 1px solid var(--hair); color: var(--ink2); font-weight: var(--fw-medium); }
+.cmp-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-weight: var(--fw-semibold); }
+.cmp-open { display: inline; padding: 0; border: 0; background: none; font: inherit; text-align: start; color: inherit; text-decoration: none; cursor: pointer; }
+.cmp-open:hover { text-decoration: underline; }
+.cmp-site { display: block; margin-top: var(--sp-05); font-size: var(--fs-micro); overflow-wrap: anywhere; }
+.cmp-answer { margin: 0 0 var(--sp-1); color: var(--ink); }
+.cmp-quote { display: block; width: 100%; box-sizing: border-box; margin: 0; padding: var(--sp-05) 0 var(--sp-05) var(--sp-2); border: 0; border-inline-start: 2px solid var(--hair3); border-radius: 0 var(--r-xs) var(--r-xs) 0; background: none; color: var(--ink2); font: inherit; font-size: var(--fs-meta); text-align: start; }
+button.cmp-quote { cursor: pointer; }
+button.cmp-quote:hover { background: var(--hover); color: var(--ink); }
+.cmp-words { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.cmp-found { display: flex; align-items: center; gap: var(--sp-05); margin-top: var(--sp-05); font-size: var(--fs-micro); color: var(--muted); }
+.cmp-missing { margin: 0; font-size: var(--fs-meta); color: var(--warn-ink); }
+.cmp-missing > p { margin: var(--sp-05) 0 0; }
+.cmp-missing > summary { cursor: pointer; border-radius: var(--r-xs); }
+:is(.cmp-open, button.cmp-quote, .cmp-missing > summary):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.cmp-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-3); padding: var(--sp-15) var(--sp-25); }
+.cmp-note { flex: 1 1 220px; margin: 0; font-size: var(--fs-meta); }
+.cmp-acts { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.cmp-table tbody tr:last-child > :is(th, td) { border-bottom-color: var(--hair2); }
+@media (max-width: 480px) { .cmp-table .cmp-q { min-width: 112px; width: 112px; padding-inline: var(--sp-2); } .cmp-table td, .cmp-table thead th:not(.cmp-q) { min-width: 170px; } }
+@media (forced-colors: active) { .cmp-card, .cmp-table .cmp-q { border-color: CanvasText; } }
+.cmp-sheet { display: flex; flex-direction: column; gap: var(--sp-3); }
+.cmp-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-05); font-size: var(--fs-sm); color: var(--ink2); }
+.cmp-list li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmp-promise { margin: 0; font-size: var(--fs-meta); }
+
 /* On the plane (shell frame/agentPlane.ts, design brief D5): the Agent panel as the rightmost column sits clear on the window's
    material. The shell sets `data-plane` only where that material keeps text at 4.5:1; otherwise the solid ground above stays. */
 :root[data-plane] body, :root[data-plane] #app { background: transparent; }

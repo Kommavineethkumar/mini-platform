@@ -2195,3 +2195,16 @@ export interface AgentPlatform {
    */
   surfaceAction?(surfaceId: string, signal?: AbortSignal): Promise<import("./surface").SurfaceOutcome>;
 }
+
+// ---------------------------------------------------------------- Labs: Compare sources (core/compare.ts)
+
+export interface RunOptions {
+  /** Labs (off by default, app setting `labsCompare`): answer "Compare these 3 sources." with a table whose quotes are checked. */
+  labsCompare?: boolean;
+}
+export interface Run {
+  /** What a running comparison was asked; taken off when the run ends. */
+  comparing?: import("./compare").CompareAsk;
+  /** The finished table, every quote already looked for in its source on this device. */
+  comparison?: import("./compare").Comparison;
+}
