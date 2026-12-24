@@ -561,7 +561,7 @@ async fn ask_for_capability(
             // Another app saving through Vault's own action (the Browser's offer) is named: the person answers that app.
             let (who, through) = match actor {
                 Actor::App { app_id } if app_id != &app.id => {
-                    let caller = crate::apps::find_app(state, app_id).ok().flatten().map_or_else(|| app_id.clone(), |a| a.manifest.name);
+                    let caller = crate::apps::find_app(state, app_id).ok().flatten().map_or_else(|| crate::app_words::name_from_id(app_id), |a| a.manifest.name);
                     (caller, format!(", through {}", app.manifest.name))
                 }
                 _ => (who.clone(), String::new()),

@@ -1,8 +1,9 @@
 // A1 · Agent chat (full page / pane): conversation list, thread, composer.
 import { tidyPath } from "@mini/kit/src/nativePath";
 import { AgentBarDryRun } from "./BarDryRun";
+import { UseAnswer } from "./answerBack";
 import { CheckAgain, SeeChanges, latestChange } from "./afterChanges";
-import { AutoChunkSentinel, Button, Chip, EmptyPanel, FailureCard, Icon, IconButton, LinkButton, MenuItem, MenuSep, Pill, Popover, Skeleton, ZoomControl, ZoomRegion, ago, useFocusScope, useAutoChunk, useListMotion, useScrollEdges, textPx, Waiting } from "@mini/kit";
+import { AutoChunkSentinel, Button, Chip, EmptyPanel, FailureCard, Icon, IconButton, LinkButton, MenuItem, MenuSep, Pill, Popover, Skeleton, ZoomControl, ZoomRegion, ago, useFocusScope, useAutoChunk, useListMotion, useScrollEdges, Waiting } from "@mini/kit";
 import { createPortal, memo } from "preact/compat";
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { sourceLabel, sourceOpenLabel, sourceView } from "@mini/sdk";
@@ -27,6 +28,7 @@ import { inShell, openView, toast } from "./common";
 import { KeptAnswers } from "./KeptAnswers";
 import { UndoNote } from "./UndoNote";
 import { IMODE_INFO, type HeroStarter } from "./Composer";
+import { planActions } from "./planActions";
 import { CustomsArrivalLine, CustomsCarryingLine } from "./CustomsCarrying";
 import { useAskAbout } from "./AskAbout";
 import { AnswerNext } from "./AnswerNext";
@@ -484,7 +486,7 @@ function RowMenu({ c, s, cv, kind, onKind, onClose, onArchived, running, anchor 
         {kind === "project" && (
           <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-05)", padding: "var(--sp-15)", maxHeight: 300, overflowY: "auto" }}>
             <div class="menu-head" style={{ padding: "0 var(--sp-05)" }}>Project</div>
-            <div class="muted" style={{ fontSize: textPx(11.5), padding: "0 var(--sp-05) var(--sp-1)" }}>The chat's tools and memory use the project you pick.</div>
+            <div class="muted" style={{ fontSize: "var(--fs-sm)", padding: "0 var(--sp-05) var(--sp-1)" }}>The chat's tools and memory use the project you pick.</div>
             {s.contexts === null && <div class="muted" style={{ fontSize: "var(--fs-sm)", padding: "var(--sp-1)" }}>Projects are not available on this host.</div>}
             {choices.length === 0 && s.contexts !== null && <div class="muted" style={{ fontSize: "var(--fs-sm)", padding: "var(--sp-1)" }}>There are no projects yet. Make one in Mini's sidebar.</div>}
             {choices.map((w) => (
@@ -851,7 +853,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
   return (
     <nav class="ag-list" aria-label="Chats" data-mini-region="chat-list" data-mini-region-label="Chat list">
       <div style={{ display: "flex", alignItems: "center", padding: "var(--sp-25) var(--sp-2) var(--sp-15) var(--sp-35)" }}>
-        <span style={{ fontWeight: 650, fontSize: "var(--fs-body)" }}>Chats</span>
+        <span style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>Chats</span>
         <span style={{ flex: 1 }} />
         {onTasks && <IconButton icon="list" label={running > 1 ? `Tasks (${running} running)` : "Tasks"} active={tasksOpen} pressed={!!tasksOpen} onClick={onTasks} />}
         {onNewBot && <Button size="sm" icon="agent" haspopup="dialog" onClick={onNewBot}>New bot</Button>}
@@ -892,7 +894,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
             </>}
           </div>
         ) : missingProject ? (
-          <div class="muted" role="status" style={{ fontSize: textPx(12.5) /* style-ok: no exact token for 12.5px */, padding: "var(--sp-15) var(--sp-35)" }}>No chats from the selected project are in this list.</div>
+          <div class="muted" role="status" style={{ fontSize: "var(--fs-sm)", padding: "var(--sp-15) var(--sp-35)" }}>No chats from the selected project are in this list.</div>
         ) : composing ? null : filter === "kept" ? (
           <KeptAnswers c={c} kept={kept} chats={chatOf} query={query} onPicked={onPicked} onAll={() => c.setChatFilter("all")} />
         ) : query ? (
@@ -902,7 +904,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
               <Button size="sm" onClick={retrySearch}>Retry search</Button>
             </div>
           ) : !search || search.hits === null ? (
-            <div class="muted" role="status" style={{ fontSize: textPx(12.5), padding: "var(--sp-15) var(--sp-35)" }}>Searching…</div>
+            <div class="muted" role="status" style={{ fontSize: "var(--fs-sm)", padding: "var(--sp-15) var(--sp-35)" }}>Searching…</div>
           ) : search.hits.length === 0 ? (
             <div class="ag-search-none">
               <div class="muted" role="status">No chat matches “{query}”.{leftOut && ` ${leftOut.why}`}</div>
@@ -1407,8 +1409,7 @@ export function Chat({ c }: { c: Controller }) {
                     {actor && (!mounted.has(i - 1) || conv.items[i - 1]?.kind !== "run") && <BotTurn s={s} conv={conv} onProfile={() => c.openBotProfile(conv.id)} />}
                     <LiveRunBody runId={it.runId} c={c} by={actor} shareAnswer={!conv.bot && !conv.mailOf && !replay && !scrubbing}
                     {...(v2 && it.runId === conv.lastRunId && !s.session.running ? {
-                      onApprovePlan: (r, mode) => r.plan ? c.approvePlan(conv.id, r.plan, mode).catch(e => { fail(e); return false; }) : false,
-                      onRevisePlan: (r, feedback) => r.plan ? c.revisePlan(conv.id, r.plan, feedback).catch(e => { fail(e); return false; }) : false,
+                      plan: planActions(c, conv.id),
                       onApplyFix: (_r, prompt) => c.applyReviewFix(prompt),
                       ...(i === conv.items.length - 1 && !conv.mailOf && !scrubbing ? { next: (r: Run, reply: string) => <AnswerNext c={c} run={r} reply={reply} chat={conv} itemId={it.id} sources={keptSources(r, runWasPrivate)} /> } : {}),
                     } : {})}
@@ -1416,6 +1417,7 @@ export function Chat({ c }: { c: Controller }) {
                       {...(i === conv.items.length - 1 && typeof c.canRegenerate === "function" && c.canRegenerate(it.runId) ? { onRegenerate: () => void c.regenerateAnswer(it.runId).catch(fail) } : {})} /> } : {})} />
                     {v2 && rewindable(conv, it.runId) && <Rewind c={c} cp={rewindable(conv, it.runId)!} locked={!!s.sessions[conv.id]?.running}
                       {...(change?.runId === it.runId ? { see: <SeeChanges c={c} s={s} conv={conv} change={change} receipt />, after: <CheckAgain c={c} conv={conv} change={change} /> } : {})} />}
+                    <UseAnswer c={c} s={s} runIds={[it.runId]} />
                   </div>
                 ) : s.session.running && it.runId === s.session.runId ? (
                   <Skeleton key={it.id} width="50%" />

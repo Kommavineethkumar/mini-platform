@@ -40,7 +40,7 @@ const focus: Blueprint = {
   icon: "clock",
   surfaces: ["main", "widget"],
   offers: ["main", "widget", "skill"],
-  highlights: ["App view with a timer", "Dashboard widget with today's minutes", "Keeps data with storage.kv"],
+  highlights: ["App view with a timer", "Dashboard widget with today's minutes", "Remembers what you add"],
   draft: {
     id: "com.acme.focus", name: "Focus", version: "0.1.0",
     description: "A focus timer with a notes box, and a Dashboard widget that shows today's minutes.",
@@ -77,12 +77,12 @@ const focus: Blueprint = {
 const quick: Blueprint = {
   id: "quick",
   ns: "quick",
-  title: "Quick command",
-  tagline: "A palette action that copies a saved snippet",
+  title: "Saved snippets",
+  tagline: "Keep text you use often and copy it in one step",
   icon: "zap",
   surfaces: ["main", "command"],
   offers: ["main", "command", "skill"],
-  highlights: ["“Copy snippet” action in the command palette", "Uses the system clipboard from a click, no permission", "Keeps snippets with storage.kv"],
+  highlights: ["“Copy snippet” action in the command palette", "Uses the system clipboard from a click, no permission", "Remembers your snippets"],
   draft: {
     id: "com.acme.quick", name: "Quick commands", version: "0.1.0",
     description: "Save snippets, find one as you type and copy it. “Copy snippet” is also an action in the command palette.",
@@ -113,8 +113,8 @@ const quick: Blueprint = {
 const watch: Blueprint = {
   id: "watch",
   ns: "watch",
-  title: "Endpoint watchdog",
-  tagline: "Checks your sites on a schedule and alerts you in the top bar",
+  title: "Website checker",
+  tagline: "Checks your sites and tells you when one is down",
   icon: "bell",
   surfaces: ["main", "background"],
   offers: ["main", "background", "skill"],
@@ -168,8 +168,8 @@ const watch: Blueprint = {
 const triage: Blueprint = {
   id: "triage",
   ns: "triage",
-  title: "Sprint triage",
-  tagline: "Ranks tickets, saves them to a workspace file, and ships an agent skill",
+  title: "Task ranking",
+  tagline: "Puts the tasks that help most for the least work first",
   icon: "kanban",
   surfaces: ["main", "skill"],
   offers: ["main", "skill"],
@@ -202,12 +202,12 @@ const triage: Blueprint = {
 const live: Blueprint = {
   id: "live",
   ns: "pulse",
-  title: "Live widget app",
-  tagline: "A checklist with two Dashboard widgets: a list and a number",
+  title: "Checklist",
+  tagline: "Things to tick off, with two Dashboard widgets",
   icon: "chart",
   surfaces: ["main", "widget"],
   offers: ["main", "widget", "skill"],
-  highlights: ["Two widgets declared in manifest.json", "Worker handlers return list, metric and empty widget data", "Keeps data with storage.kv"],
+  highlights: ["Two widgets declared in manifest.json", "Worker handlers return list, metric and empty widget data", "Remembers what you add"],
   draft: {
     id: "com.acme.pulse", name: "Pulse", version: "0.1.0",
     description: "A checklist with two Dashboard widgets: what is still open, and how much is done.",
@@ -251,8 +251,8 @@ const live: Blueprint = {
 const botpack: Blueprint = {
   id: "botpack",
   ns: "desk",
-  title: "Bot and skill pack",
-  tagline: "A SKILL.md and a bot with a persona, triggers and handoffs",
+  title: "Team bot",
+  tagline: "A bot that answers in your team's own way",
   icon: "agent",
   surfaces: ["skill", "bot"],
   offers: ["main", "skill", "bot"],

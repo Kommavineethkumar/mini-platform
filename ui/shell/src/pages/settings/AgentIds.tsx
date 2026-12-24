@@ -2,7 +2,7 @@
 // Authorization Grant for the MCP servers set to use them; this group is where the person names the issuer address,
 // copies the two documents to publish there, and sees which agent got an ID for which server.
 import { useEffect, useState } from "preact/hooks";
-import { Button, Checkbox, ErrorNote, Field, textPx } from "@mini/kit";
+import { Button, Checkbox, ErrorNote, Field } from "@mini/kit";
 import { api } from "../../api/client";
 import { eventTaps } from "../../state/store";
 import { useAction, useLoad } from "../common/hooks";
@@ -74,7 +74,7 @@ export function AgentIds({ wagServers, toast }: { wagServers: number; toast: Pag
   const agents = byAgent(data.recent);
   return (
     <SettingGroup id="agent-ids" title="Agent IDs" sub={`Each agent signs in with its own ID that Mini signs and that lasts ${data.ttlSeconds} seconds, instead of a shared key.`}>
-      {step && <div class="muted" role="note" style={{ fontSize: textPx(12.5), padding: "var(--sp-1) 0" }}>Next: {step}</div>}
+      {step && <div class="muted" role="note" style={{ fontSize: "var(--fs-sm)", padding: "var(--sp-1) 0" }}>Next: {step}</div>}
       <Setting id="agent-ids-issuer" title="Issuer address" sub="Where you publish Mini's public keys for the servers' sign-in services to read."
         help="A server's sign-in service trusts this address once. Mini can't serve it from this computer, so publish the two documents below there, on any https site you control."
         control={<Button disabled={act.busy || !!problem || value.trim() === (data.issuer ?? "")} onClick={save}>Save</Button>} />
@@ -113,9 +113,9 @@ export function AgentIds({ wagServers, toast }: { wagServers: number; toast: Pag
       )}
       <Setting id="agent-ids-recent" title="Recent IDs" sub={agents.length ? `${data.recent.length} given to ${agents.length} ${agents.length === 1 ? "agent" : "agents"}` : "None yet. They show here when an agent uses a server set to Agent IDs."} />
       {agents.length > 0 && (
-        <ul aria-label="Agents that got an ID" style={{ margin: 0, padding: "0 0 var(--sp-2) var(--sp-4)", fontSize: textPx(12.5) }}>
+        <ul aria-label="Agents that got an ID" style={{ margin: 0, padding: "0 0 var(--sp-2) var(--sp-4)", fontSize: "var(--fs-sm)" }}>
           {agents.map((a) => (
-            <li key={a.sub}><b>{a.name}</b> <span class="muted">· {a.count} for {a.servers.join(", ")} · last {new Date(a.last).toLocaleString()}</span><span class="mono muted" style={{ display: "block", fontSize: textPx(11) }}>{a.sub}</span></li>
+            <li key={a.sub}><b style={{ fontWeight: "var(--fw-semibold)" }}>{a.name}</b> <span class="muted">· {a.count} for {a.servers.join(", ")} · last {new Date(a.last).toLocaleString()}</span><span class="mono muted" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{a.sub}</span></li>
           ))}
         </ul>
       )}

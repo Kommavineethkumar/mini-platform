@@ -87,12 +87,13 @@ export function checkWidgetData(v: unknown): string | null {
   if (v.add !== undefined && v.add !== null) {
     const a = v.add;
     if (!isObj(a) || !["id", "label", "field"].every((k) => typeof a[k] === "string" && !!a[k]) || !optStr(a, "placeholder") || !optStr(a, "done") || !(a.input === undefined || a.input === null || isObj(a.input))) return "add needs id, label and field";
+    if (a.day !== undefined && a.day !== null && (typeof a.day !== "string" || !a.day || a.day === a.field)) return "add.day must name another field than add.field";
   }
   if (v.footer !== undefined && v.footer !== null) {
     if (!isObj(v.footer) || typeof v.footer.text !== "string") return "footer needs text";
     if (!goodOpen(v.footer.open)) return "footer.open needs app";
   }
-  if (v.chosen !== undefined && v.chosen !== null && !(isObj(v.chosen) && optStr(v.chosen, "text") && optStr(v.chosen, "gone"))) return "chosen needs text or gone";
+  if (v.chosen !== undefined && v.chosen !== null && !(isObj(v.chosen) && optStr(v.chosen, "text") && optStr(v.chosen, "gone") && optStr(v.chosen, "ask"))) return "chosen needs text, gone or ask";
   return null;
 }
 

@@ -1,6 +1,6 @@
 // The parts of the Skills sheet where the person decides about a skill: one row's menu, reading what a skill says before
 // allowing it, the skills that wait to be read, and the ones that are off. What each press does is controllerSkillKeep.ts.
-import { Button, IconButton, MenuItem, Popover, Spinner, textPx } from "@mini/kit";
+import { Button, IconButton, MenuItem, Popover, Spinner } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { sourceLabel, type EditOrigin } from "../core/skills";
 import type { SkillInfo } from "../core/types";
@@ -49,7 +49,7 @@ export function SkillReader({ c, read, skill }: { c: Controller; read: NonNullab
         {skill.state === "changed" && <div role="status">Its words have changed since you read it.</div>}
         {read.orders && <div role="alert">Some of this reads like orders to an AI, for example to ignore what you asked. Use it only if you trust who wrote it.</div>}
         <textarea class="inp skill-steps" readOnly rows={10} aria-label={`What /${read.name} tells the Agent`} value={shown.body} />
-        <div class="muted" style={{ fontSize: textPx(11.5) }}>A skill guides the Agent. It never gives it more access than the chat has.</div>
+        <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>A skill guides the Agent. It never gives it more access than the chat has.</div>
       </>}
       <div style={{ display: "flex", gap: "var(--sp-2)" }}>
         <Button size="sm" disabled={read.working} onClick={() => c.skillKeep.close()}>{waits ? "Not now" : "Close"}</Button>
@@ -113,7 +113,7 @@ export function RemoveQuestion({ c, remove }: { c: Controller; remove: NonNullab
   const busy = remove.phase === "working";
   return (
     <fieldset aria-label={`Remove /${remove.name}`} class="skill-read">
-      <div class="muted" style={{ fontSize: textPx(12.5) }}>Remove /{remove.name}? You can undo it right after.</div>
+      <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Remove /{remove.name}? You can undo it right after.</div>
       <div style={{ display: "flex", gap: "var(--sp-2)" }}>
         <Button size="sm" disabled={busy} onClick={() => c.skillKeep.cancelRemove()}>Keep it</Button>
         <Button size="sm" kind="danger" disabled={busy} onClick={() => void c.skillKeep.confirmRemove()}>{busy ? "Removing…" : "Remove"}</Button>

@@ -32,6 +32,8 @@ export interface OpenArgs { app: string; view?: string; params?: unknown; slot?:
 
 /** Schedule's day with titles. Only `readDay` reads it. */
 export const DAY_ACTION = "schedule.day.v1";
+/** The person's own working hours, as Schedule keeps them. Only `readHours` reads it. */
+export const HOURS_ACTION = "schedule.hours.read.v1";
 /** What became of a hand-off: `none` means no app here takes it, `cancelled` that the person closed the chooser. */
 export interface SentIntent { ok: boolean; status: string; handler?: string | null; /** What the action of the app that took it answered. */ output?: unknown; message?: string }
 /** `onPending`: Mini asks the person first. `onAllowed`: they said yes. `signal`: stop waiting for them. */
@@ -48,6 +50,8 @@ export interface HostApi {
    * be chosen by an assistant, and what tiles show is handed to other apps (startPublisher.ts), so the two reads around this refuse it.
    */
   readDay?(input: unknown): Promise<unknown>;
+  /** The hours the person works on some days, for the same card and with the same care: no tile may read them. Null when Schedule cannot say. */
+  readHours?(input: unknown): Promise<unknown>;
   /** Run an action because the person pressed a button: waits for approvals. `o`: told while Mini asks them first, and a way to stop waiting. */
   invokePerson(action: string, input: unknown, o?: PressOptions): Promise<unknown>;
   /** What the host's widget runtime (AK19) knows of an app widget: runs it when due, applies its budgets, and says if it is stale, paused or off. */
@@ -164,7 +168,7 @@ export function parseAgentId(v: unknown): RequestAgentId | undefined {
   return { short, text, ...(outside ? { outside: true as const } : {}) };
 }
 
-/** A request's summary: the host writes an app that asks by its id ("dev.mini.checkin wants to …"), which is said by its name here. */
+/** A request's summary: the host names the app that asks. An older one wrote its id ("dev.mini.checkin wants to …"), which is said by its name here. */
 function askedBy(summary: unknown, actor: Record<string, unknown>): string | undefined {
   const s = str(summary, 300), id = actor.kind === "app" ? str(actor.appId, 200) : undefined;
   return s && id && s.startsWith(`${id} `) ? `${appNameFromId(id)}${s.slice(id.length)}` : s;

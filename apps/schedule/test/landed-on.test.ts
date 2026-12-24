@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { FOCUS_NOTE, FOCUS_TITLE } from "../src/holdFocus";
 import { LEFT, isAllDay, isPlanned, landed, landedSaid, lookRange, moveLabel, movedAllSaid, movesFor, noTimeSaid, pairsIn, placeRange, plain, readKnown, withKnown, type Pair } from "../src/landedOn";
 import { MINUTE, addDays, expandEvents, startOfDay, type Occurrence, type ScheduleEvent, type Stored } from "../src/model";
+import { COMMON, type WorkHours } from "../src/workHours";
 
 // Wednesday 7 February 2024.
 const at = (d: number, h = 0, m = 0, month = 1) => new Date(2024, month, d, h, m).getTime();
@@ -17,9 +18,9 @@ const plan = (id: string, o: Partial<ScheduleEvent> = {}): Stored =>
 const pairs = (stored: Stored[], o: { now?: number; allMine?: boolean; week?: typeof week } = {}): Pair[] =>
   pairsIn({ stored, allMine: o.allMine ?? false, me, now: o.now ?? now, range: lookRange(o.week ?? week, o.now ?? now) });
 const names = (p: Pair[]) => p.map((x) => `${x.meeting.eventId} on ${x.block.eventId}`);
-const moves = (stored: Stored[], o: { now?: number; due?: number | null; allMine?: boolean; week?: typeof week } = {}) => {
+const moves = (stored: Stored[], o: { now?: number; due?: number | null; allMine?: boolean; week?: typeof week; hours?: WorkHours } = {}) => {
   const t = o.now ?? now, found = pairs(stored, o);
-  return movesFor(found, { taken: expandEvents(stored, placeRange(found, t)), now: t, due: () => o.due ?? null });
+  return movesFor(found, { taken: expandEvents(stored, placeRange(found, t)), now: t, due: () => o.due ?? null, hours: o.hours });
 };
 const stamps = (times: Record<string, number>) => (o: Occurrence) => times[o.eventId] ?? 0;
 
@@ -113,6 +114,12 @@ describe("where it could go", () => {
     const friday = [plan("p", { start: at(9, 14), end: at(9, 15) }), team("r", { start: at(9, 8), end: at(9, 18) })];
     expect(to(friday)).toEqual([at(12, 8)]);
     expect(to(friday, { due: at(10) })).toEqual([at(8, 8)]);
+  });
+  it("is in the person's own working hours, past their day off", () => {
+    const short = { from: 10 * 60, to: 15 * 60 };
+    expect(to([plan("p"), team("r")], { hours: { days: COMMON.days.map((d) => d && short), lunch: null } })).toEqual([at(7, 13)]);
+    const full = [plan("p"), team("r", { start: at(7, 9), end: at(7, 18) })], late = { from: 11 * 60, to: 18 * 60 };
+    expect(to(full, { hours: { days: COMMON.days.map((d, i) => (i === 4 ? null : d && late)), lunch: null } })).toEqual([at(9, 11)]);
   });
   it("is never after the task is due", () => {
     const full = [plan("p"), team("r", { start: at(7, 9), end: at(7, 18) })];

@@ -1,13 +1,14 @@
 // The reads behind the plan and close-out forms (sources.ts), as hooks. Read when a form opens, its day changes, or the
 // person comes back to the pane; never on a timer. An answer is kept with the workspace and day it was read for, and shown
 // only while both are still the ones on screen.
+import { NO_WORKING_DAYS, readWorkingDays, WORKING_HOURS, type WorkingDays } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { isTeamWorkspace } from "@mini/types/workspace";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import type { Row } from "../core";
 import { hourSuggestion } from "./closing";
 import { type BoardTask, type DayEvent, readBoard, readEvents } from "./read";
-import { askEvents, askFocus, askTasks, miniSources } from "./sources";
+import { ask, askEvents, askFocus, askTasks, miniSources } from "./sources";
 import { hourStart } from "../todayGlanceModel";
 
 /** Coming back twice within this long reads once. */
@@ -47,6 +48,17 @@ export function useDayEvents(from: string, to: string, lookedAt: number): DayEve
     return () => { live = false; };
   }, [key, lookedAt]);
   return read?.key === key ? read.events : NO_EVENTS;
+}
+
+/** The hours the person works on `day`, when they set their own in Schedule (Labs); nothing until read, or when Schedule cannot say. */
+export function useWorkingDay(day: string, lookedAt: number): WorkingDays {
+  const [read, setRead] = useState<{ day: string; known: WorkingDays } | null>(null);
+  useEffect(() => {
+    let live = true;
+    void ask(miniSources, WORKING_HOURS, { from: day, to: day }).then((out) => { if (live) setRead({ day, known: readWorkingDays(out) }); });
+    return () => { live = false; };
+  }, [day, lookedAt]);
+  return read?.day === day ? read.known : NO_WORKING_DAYS;
 }
 
 /** The person's Board tasks; none until they are read, or when Board is not here. */

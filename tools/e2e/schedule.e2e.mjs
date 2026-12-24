@@ -17,7 +17,7 @@ try {
 
   /** Open the dialog's "More options" fold (Repeat, People, Join link, Live in Mini, Notes) when it is closed. */
   async function openMore() {
-    const head = dialog.locator(".mini-disc-head");
+    const head = dialog.getByRole("button", { name: /^More options/ });
     if (await head.getAttribute("aria-expanded") === "false") await head.click();
   }
   /** Fill the open dialog. Only the fields given are touched. */
