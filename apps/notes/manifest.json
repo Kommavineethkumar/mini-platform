@@ -3298,9 +3298,127 @@
       }
     },
     {
+      "id": "notes.highlights.check.v1",
+      "title": "Check highlights before importing",
+      "description": "Says which highlights of the given books and pages are in notes here already, by short marks that Notes' import window works out. Changes nothing.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "works": {
+            "type": "array",
+            "maxItems": 50000,
+            "description": "Each book or page by its mark, with the marks of its highlights",
+            "items": {
+              "type": "object"
+            }
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Reject the read if the active workspace has changed"
+          }
+        },
+        "required": [
+          "works"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "works": {
+            "type": "array",
+            "description": "The books and pages that have a note here: the note, and the marks of the highlights it was given"
+          }
+        },
+        "required": [
+          "works"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker",
+      "timeoutMs": 120000
+    },
+    {
+      "id": "notes.highlights.add.v1",
+      "title": "Add imported highlights",
+      "description": "Adds highlights read from a Kindle, Readwise, Instapaper or Hypothesis file, as Notes' import window prepares them: one note for each book or page. A book with a note here gets its new highlights at the end of that note; what is here already is left out, and nothing the person wrote is changed. Taken back as a whole with notes.import.undo.v1. To save a quote yourself, use notes.append.v1 or notes.create.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "works": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "description": "Each book or page: its mark, what a new note begins with, and its highlights with their source lines",
+            "items": {
+              "type": "object"
+            }
+          },
+          "from": {
+            "type": "string",
+            "enum": [
+              "kindle",
+              "readwise",
+              "instapaper",
+              "hypothesis",
+              "files"
+            ],
+            "description": "The tool they come from"
+          },
+          "import": {
+            "type": "string",
+            "description": "The import these belong to, from the first call's answer"
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Reject the write if the active workspace has changed"
+          }
+        },
+        "required": [
+          "works",
+          "from"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "import": {
+            "type": "string",
+            "description": "The import's id"
+          },
+          "added": {
+            "type": "integer",
+            "description": "Highlights added"
+          },
+          "here": {
+            "type": "integer",
+            "description": "Highlights left out because they are here already"
+          },
+          "made": {
+            "type": "integer",
+            "description": "New notes"
+          },
+          "grown": {
+            "type": "integer",
+            "description": "Notes that got more highlights"
+          }
+        },
+        "required": [
+          "import",
+          "added",
+          "here"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Adds these highlights, a note for each book. Nothing you wrote is changed"
+      }
+    },
+    {
       "id": "notes.import.undo.v1",
       "title": "Take back the last import",
-      "description": "Moves the notes the last import added to Trash, where they can be restored. Notes changed since the import stay.",
+      "description": "Moves the notes the last import added to Trash, where they can be restored, and takes highlights it put into other notes out again. Notes changed since the import stay.",
       "input": {
         "type": "object",
         "properties": {

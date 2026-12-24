@@ -76,7 +76,7 @@ try {
 | [Invoices](app-actions/invoices.md) | Write an invoice in a minute, print it or save it as a PDF, and see who still has to pay. | 17 |
 | [Keep in touch](app-actions/keepintouch.md) | Remembers the people who matter to you: their birthdays, when you last talked, and the small things worth remembering. | 21 |
 | [Moldable](app-actions/moldable.md) | For people who write a little code: run a small script, look at what comes out as tables, lists and charts, add views of your own, keep findings in linked notebook pages, and check them with examples. | 6 |
-| [Notes](app-actions/notes.md) | Write notes, to-do lists and ideas. | 42 |
+| [Notes](app-actions/notes.md) | Write notes, to-do lists and ideas. | 44 |
 | [People](app-actions/people.md) | Your own contacts, kept on this device. | 1 |
 | [Platform tools](app-actions/platform.md) | Lets your agents use what Mini itself can do: read a web address, run a program, look at git, save small notes, ask a model, shorten a long text, read the activity log, see what your team keeps and says about its items, set reminders, arrange your launcher and show you a list to pick from there. | 69 |
 | [Portal](app-actions/portal.md) | Your organisations on a Mini portal: messages, people, workspaces, requests, and for admins members, policies, catalog, approvals, devices and audit. | 3 |
