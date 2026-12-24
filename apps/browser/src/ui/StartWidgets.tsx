@@ -2,7 +2,7 @@
 // at all when there is nothing to show, one "Open Dashboard" link beside it when there is. When the Dashboard has widgets but none
 // is fresh, the row's place holds one quiet line that is itself the link, never old numbers.
 import { signal } from "@preact/signals";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { GlanceBody, HiddenBody, Icon, RedactedBody, WidgetBody, WidgetCard, type WgActions, type WgData } from "@mini/kit";
 import { widgetPreset, type AudienceContext, type RedactedWidget } from "@mini/types";
 import { mini } from "../mini";
@@ -51,7 +51,13 @@ function Body({ w }: { w: StartWidgetCard }) {
 export function StartWidgets({ privateTab }: { privateTab: boolean }) {
   const on = settings.value.startWidgets !== false;
   const epoch = startWidgetsEpoch.value;
-  useEffect(() => { if (!privateTab && on) { wireAudience(); void loadStartWidgets(); } }, [privateTab, on, epoch]);
+  const eligible = useRef(false);
+  eligible.current = !privateTab && on;
+  useEffect(() => {
+    let live = true;
+    if (eligible.current) { wireAudience(); void loadStartWidgets(() => live && eligible.current); }
+    return () => { live = false; };
+  }, [privateTab, on, epoch]);
   const [expiryCheck, setExpiryCheck] = useState(0);
   const now = Date.now();
   const state = startWidgets.value;

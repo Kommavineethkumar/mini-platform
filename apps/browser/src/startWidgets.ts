@@ -63,10 +63,22 @@ export const startWidgets = signal<StartWidgetsState>({ status: "idle", widgets:
 export const startWidgetsEpoch = signal(0);
 
 const workspaceNow = (): string | undefined => mini.context?.workspace;
+const scopeNow = (): string => {
+  const c = mini.context;
+  return JSON.stringify([c?.account, c?.org, c?.workspace, c?.project]);
+};
+let answerScope: string | undefined;
+const sameScope = (s: StartWidgetsState): boolean => s.workspace === workspaceNow() && answerScope === scopeNow();
+/** The host's existing catalogue lists visible, enabled apps only. Accept just the unique read-only Dashboard action. */
+function canReadDashboard(catalog: unknown): boolean {
+  if (!Array.isArray(catalog)) return false;
+  const rows = catalog.filter(row => isObj(row) && row.id === START_WIDGETS_ACTION);
+  return rows.length === 1 && rows[0]?.appId === DASHBOARD_APP && rows[0]?.sideEffect === "none";
+}
 /** The cards on hand, or none when they were read for another workspace. */
-export const startWidgetsHere = (s: StartWidgetsState): StartWidgetCard[] => (s.workspace === workspaceNow() ? s.widgets : []);
+export const startWidgetsHere = (s: StartWidgetsState): StartWidgetCard[] => (sameScope(s) ? s.widgets : []);
 /** Whether to ask the person to open the Dashboard: only for the workspace it was said for, and only when there is no card to draw. */
-export const startWidgetsStaleHere = (s: StartWidgetsState): boolean => s.workspace === workspaceNow() && s.stale === true && !s.widgets.length;
+export const startWidgetsStaleHere = (s: StartWidgetsState): boolean => sameScope(s) && s.stale === true && !s.widgets.length;
 
 let token = 0;
 /** When the Dashboard last answered (or failed to), and whether a question is still out. */
@@ -76,26 +88,40 @@ let asking = false;
 export const START_WIDGETS_FRESH_MS = 60_000;
 
 /** Ask the Dashboard for the row. Asks nothing while the setting is off, while a question is out, or inside `START_WIDGETS_FRESH_MS` of the last answer. Never throws. */
-export async function loadStartWidgets(): Promise<void> {
-  if (!settings.peek().startWidgets) { answeredAt = 0; return; }
-  const workspace = workspaceNow();
+export async function loadStartWidgets(mayAsk: () => boolean = () => true): Promise<void> {
+  if (!mayAsk() || !settings.peek().startWidgets) { answeredAt = 0; return; }
+  const workspace = workspaceNow(), scope = scopeNow();
   // Another workspace's answer is no answer: drop it (and any question still out) before deciding whether to ask.
-  if (startWidgets.peek().status !== "idle" && startWidgets.peek().workspace !== workspace) resetStartWidgets();
+  if (startWidgets.peek().status !== "idle" && !sameScope(startWidgets.peek())) resetStartWidgets();
   if (asking || (answeredAt && Date.now() - answeredAt < START_WIDGETS_FRESH_MS)) return;
   // Keep what is on screen while the Dashboard answers again: the row does not blink on every new tab.
+  answerScope = scope;
   if (startWidgets.peek().status === "idle") startWidgets.value = { status: "loading", widgets: [], workspace };
   const mine = ++token;
   asking = true;
   let widgets: StartWidgetCard[] = [];
   let stale = false;
+  // Off while the catalogue is outstanding retires that observation, even if On is batched before its receipt.
+  const stop = settings.subscribe(s => { if (!s.startWidgets && mine === token) resetStartWidgets(); });
   try {
-    const answer = await mini.call(START_WIDGETS_ACTION, { limit: START_WIDGETS_MAX });
-    widgets = readStartWidgets(answer);
-    stale = !widgets.length && readStartStale(answer);
-  } catch { /* the Dashboard is not there, or not ready: no row */ }
+    const catalog = await mini.actions.list();
+    if (mine !== token) return;
+    if (scope !== scopeNow() || !settings.peek().startWidgets || !mayAsk()) {
+      resetStartWidgets();
+      // A fresh public mounting that arrived while the retired catalogue was held can try its own probe.
+      startWidgetsEpoch.value++;
+      return;
+    }
+    // An optional Dashboard that is known absent should not generate a failed action call on every new tab.
+    if (canReadDashboard(catalog)) {
+      const answer = await mini.call(START_WIDGETS_ACTION, { limit: START_WIDGETS_MAX });
+      widgets = readStartWidgets(answer);
+      stale = !widgets.length && readStartStale(answer);
+    }
+  } catch { /* no usable catalogue or the Dashboard changed before it answered: no row */ } finally { stop(); }
   if (mine !== token) return;
   asking = false;
-  if (workspace !== workspaceNow()) { resetStartWidgets(); return; } // the person switched while the Dashboard answered
+  if (scope !== scopeNow()) { resetStartWidgets(); return; } // the person switched while the Dashboard answered
   answeredAt = Date.now();
   startWidgets.value = { status: "ready", widgets, workspace, ...(stale ? { stale } : {}) };
 }
@@ -103,10 +129,10 @@ export async function loadStartWidgets(): Promise<void> {
 /** The workspace changed (the SDK's `context` event): forget the old one's cards at once and let an open page ask again. */
 export function startWidgetsContextChanged(): void {
   const s = startWidgets.peek();
-  if (s.status !== "idle" && s.workspace === workspaceNow()) return;
+  if (s.status !== "idle" && sameScope(s)) return;
   resetStartWidgets();
   startWidgetsEpoch.value++;
 }
 
 /** Forget the answer and any question still out. */
-export function resetStartWidgets(): void { token++; asking = false; answeredAt = 0; startWidgets.value = { status: "idle", widgets: [] }; }
+export function resetStartWidgets(): void { token++; asking = false; answeredAt = 0; answerScope = undefined; startWidgets.value = { status: "idle", widgets: [] }; }

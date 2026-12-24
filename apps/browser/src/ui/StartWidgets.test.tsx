@@ -7,6 +7,8 @@ import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
 
 const call = vi.fn();
+const list = vi.fn();
+const listedDashboard = { id: "dashboard.widgets.read.v1", appId: "dev.mini.dashboard", sideEffect: "none" };
 const openView = vi.fn();
 const toastError = vi.fn();
 let interactive = false;
@@ -17,6 +19,7 @@ vi.mock("../state", () => ({ settings }));
 vi.mock("../mini", () => ({
   mini: {
     call: (...a: unknown[]) => call(...a),
+    actions: { list: () => list() },
     on: (event: string, fn: (v?: unknown) => void) => { handlers[event] = fn; return () => {}; },
     context,
     audience: {},
@@ -26,7 +29,7 @@ vi.mock("../mini", () => ({
 }));
 
 const { StartWidgets } = await import("./StartWidgets");
-const { readStartStale, readStartWidgets, resetStartWidgets, START_WIDGETS_ACTION, START_WIDGETS_FRESH_MS, START_WIDGETS_MAX, START_WIDGETS_MAX_AGE_MS } = await import("../startWidgets");
+const { loadStartWidgets, startWidgets, startWidgetsContextChanged, readStartStale, readStartWidgets, resetStartWidgets, START_WIDGETS_ACTION, START_WIDGETS_FRESH_MS, START_WIDGETS_MAX, START_WIDGETS_MAX_AGE_MS } = await import("../startWidgets");
 
 const card = (id: string, extra: Record<string, unknown> = {}) => ({ id, title: `Widget ${id}`, data: { kind: "metric", value: id, caption: `c-${id}` }, at: Date.now() - 60_000, ...extra });
 const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await Promise.resolve(); }); };
@@ -35,7 +38,7 @@ let root: HTMLElement;
 const mount = async (privateTab = false) => { await act(() => { render(<StartWidgets privateTab={privateTab} />, root); }); await flush(); };
 
 beforeEach(() => {
-  call.mockReset(); openView.mockReset(); toastError.mockReset(); interactive = false; context.workspace = "w1"; resetStartWidgets(); settings.value = { startWidgets: true };
+  call.mockReset(); list.mockReset(); list.mockResolvedValue([listedDashboard]); openView.mockReset(); toastError.mockReset(); interactive = false; context.workspace = "w1"; resetStartWidgets(); settings.value = { startWidgets: true };
   root = document.createElement("div"); document.body.append(root);
 });
 afterEach(() => { act(() => { render(null, root); }); root.remove(); vi.restoreAllMocks(); });
@@ -398,5 +401,88 @@ describe("StartWidgets when the Dashboard has nothing fresh", () => {
     await act(async () => { handlers.context?.(); });
     await flush();
     expect(root.querySelector(".start-widgets")).toBeNull();
+  });
+});
+
+describe("Dashboard catalogue preflight", () => {
+  it("does not invoke an absent optional Dashboard action and leaves the row quiet", async () => {
+    list.mockResolvedValue([]);
+    call.mockRejectedValue(new Error("fixture absent action"));
+    await mount();
+    expect(list).toHaveBeenCalledOnce();
+    expect(call).not.toHaveBeenCalled();
+    expect(root.querySelector(".start-widgets")).toBeNull();
+    expect(startWidgets.peek().status).toBe("ready");
+  });
+
+  it.each([
+    { catalog: [{ ...listedDashboard, appId: "other.app" }] },
+    { catalog: [{ ...listedDashboard, sideEffect: "external" }] },
+    { catalog: [listedDashboard, { ...listedDashboard, appId: "other.app" }] },
+  ])("only invokes the one exact read-only Dashboard owner, not a collision or other grant", async ({ catalog }) => {
+    list.mockResolvedValue(catalog);
+    await loadStartWidgets();
+    expect(call).not.toHaveBeenCalled();
+  });
+
+  it("asks the current installed Dashboard exactly once and renders existing cards", async () => {
+    call.mockResolvedValue({ widgets: [card("fresh")] });
+    await mount();
+    expect(list).toHaveBeenCalledOnce();
+    expect(call).toHaveBeenCalledExactlyOnceWith(START_WIDGETS_ACTION, { limit: 4 });
+    expect(root.textContent).toContain("Widget fresh");
+  });
+
+  it("never invokes a catalogue receipt from the replaced workspace and still reads the new one", async () => {
+    let first!: (v: unknown)=>void;
+    list.mockImplementationOnce(()=>new Promise(resolve=>{first=resolve;}));
+    const old = loadStartWidgets();
+    await Promise.resolve();
+    context.workspace="w2"; startWidgetsContextChanged();
+    call.mockResolvedValue({ widgets: [card("new")] });
+    await loadStartWidgets();
+    first([listedDashboard]); await old;
+    expect(call).toHaveBeenCalledExactlyOnceWith(START_WIDGETS_ACTION, { limit: 4 });
+    expect(startWidgets.peek().workspace).toBe("w2");
+    expect(startWidgets.peek().widgets.map(w=>w.id)).toEqual(["new"]);
+  });
+
+  it("retires a pending catalogue on Off through On and permits fresh work", async () => {
+    let first!: (v: unknown)=>void;
+    list.mockImplementationOnce(()=>new Promise(resolve=>{first=resolve;}));
+    const old=loadStartWidgets();
+    await Promise.resolve();
+    settings.value={startWidgets:false}; settings.value={startWidgets:true};
+    call.mockResolvedValue({ widgets:[card("new")] });
+    await loadStartWidgets();
+    first([listedDashboard]);await old;
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(call).toHaveBeenCalledExactlyOnceWith(START_WIDGETS_ACTION,{limit:4});
+    expect(startWidgets.peek().widgets.map(w=>w.id)).toEqual(["new"]);
+  });
+
+  it("does not invoke after the ordinary start tab changes to a private one while listing", async () => {
+    let finish!: (v: unknown)=>void;
+    list.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
+    await mount();
+    expect(list).toHaveBeenCalledOnce();
+    await mount(true);
+    finish([listedDashboard]); await flush();
+    expect(call).not.toHaveBeenCalled();
+    expect(root.querySelector(".start-widgets")).toBeNull();
+  });
+
+  it("rechecks the catalogue after the ordinary cache period when the optional Dashboard becomes available", async () => {
+    let now=1_000_000;
+    vi.spyOn(Date,"now").mockImplementation(()=>now);
+    list.mockResolvedValueOnce([]);
+    await loadStartWidgets();
+    expect(call).not.toHaveBeenCalled();
+    now+=START_WIDGETS_FRESH_MS+1;
+    call.mockResolvedValue({widgets:[card("present")]});
+    await loadStartWidgets();
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(call).toHaveBeenCalledExactlyOnceWith(START_WIDGETS_ACTION,{limit:4});
+    expect(startWidgets.peek().widgets.map(w=>w.id)).toEqual(["present"]);
   });
 });
