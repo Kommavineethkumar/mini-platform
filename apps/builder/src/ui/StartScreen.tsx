@@ -14,7 +14,7 @@ import { groupWays, wayLabel, waysCount } from "../core/ways";
 import type { Draft } from "../core/types";
 import type { ModelStatus } from "../core/app/model";
 import { rowOf } from "../core/sideRows";
-import { copyText } from "./clipboard";
+import { copyText } from "@mini/kit/src/copyText";
 import { FaceTile } from "./AppFace";
 import { useEnterSend } from "./useEnterSend";
 import { useReplace } from "./useReplace";

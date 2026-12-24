@@ -3,7 +3,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Select, Spinner } from "@mini/kit";
 import { awaySpans, type Away } from "./away";
-import { copyText } from "./copyText";
+import { copyText } from "@mini/kit/src/copyText";
 import { keptSpans, type KeptTime } from "./kept";
 import { shortLength } from "./lengths";
 import { MINUTE, addDays, expandEvents, type Person, type Span, type Stored } from "./model";
