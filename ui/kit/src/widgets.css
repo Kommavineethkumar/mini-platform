@@ -168,6 +168,8 @@ button.wv-tick[data-busy], button.wv-tick:active { color: var(--raised); backgro
 .wg[data-wsize="l"] .wv-sum .wv-ring-c, .wg[data-wsize="xl"] .wv-sum .wv-ring-c { font-size: var(--fs-head); }
 .wv-progress:not(.wv) { flex: 1; display: flex; align-items: center; gap: var(--sp-3); min-width: 0; }
 .wv-ptext { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; }
+/* Beside the ring of a small card the words are all there is to read, so they wrap instead of being cut. */
+.wv-s .wv-ptext .wv-cap { white-space: normal; }
 .wv-pval { font-size: var(--fs-head); font-weight: var(--fw-bold); letter-spacing: -.02em; }
 .wv-of { font-size: calc(12.5px * var(--text-scale, 1)); font-weight: var(--fw-medium); color: var(--wv-ink-2); letter-spacing: 0; }
 .wv-pdetail { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 3px; min-width: 0; }

@@ -21,7 +21,7 @@ The earlier grep found `dashboard` to have no widgets: that was wrong. It declar
 | `editor` | 0 | **1** | `project` | s m l (m) | sidebar, dashboard | private | list | Filled from `host.fs` (folder name, files changed today, newest files). |
 | `editor` (2) | | | `recent` | s m l (m) | sidebar, dashboard | private | list | Filled from kv `editor.recent.v1:<workspace>`: up to 20 paths the view writes when a file opens, newest first; paths only, never file text (CR `WG-ED1`, 2026-12-16). |
 | `files` | 2 | 2 | `recent-files`, `checkpoints` | s m (s) | sidebar, dashboard | private (default) | list x2 | Covered. |
-| `focus` | 1 | 1 | `active` | s m (s) | sidebar, menubar, dashboard | private | markdown | Covered; `audience: "person"` unchanged. Follow-up: its preview and output are `markdown`, the one shape the glass layout draws plainly; a `progress` ring (time left) would suit it better. Not changed here (it alters the app's output). |
+| `focus` | 1 | 1 | `active` | s m (s) | sidebar, menubar, dashboard | private | progress | `audience: "person"` unchanged. A ring with the time left, with Pause or Resume, Add 5 min and Finish; when no block is on, today's focused minutes (from the kept records, counts only) and one press to start one of the person's own preset lengths (2026-12-24). `markdown` stays in the data for Recipes and the briefing. |
 | `island` | 0 | 0 | none | | | | | **Infrastructure, none by design.** It is the presenter of glance data (the band in the top bar and the card), not a source: it draws other apps' `glance` and activities. A widget of the island would show itself. |
 | `moldable` | 0 | **1** | `recent` | s m l (m) | sidebar, dashboard | private | list | Filled from kv `page:*` (the five most recently edited pages, with script and example counts). No "findings" or saved views are persisted, so none are shown. Notebook over 100 pages: sampled. |
 | `notes` | 2 | 2 | `pinned`, `recent` | s m l | sidebar, dashboard | private (default) | list x2 | Covered. |
@@ -61,5 +61,4 @@ Every `needs` is a subset of the app's own capabilities; no capability was added
 ## Not done
 
 * `builder`: last build and readiness (the app keeps no build record; readiness is too heavy for a widget run).
-* `focus`: a ring instead of markdown.
 * Shape variety: nearly every preview is a `list`. `metric`, `progress`, `timeline` and `chart` draw very well in the glass preset; a later pass can give `browser/tabs` a metric headline, `builder/drafts` a progress ring, and so on. It does not change the data actions' contract.

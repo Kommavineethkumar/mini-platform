@@ -470,6 +470,8 @@ function SmallBody({ data: d, act, now = Date.now(), slots }: WidgetBodyProps) {
     }
     case "progress": {
       const pr = d.progress ?? { value: 0, max: 100 };
+      // With a button under it there is no room for the words under the ring, so they stand beside it.
+      if (d.actions?.length) { body = <div class="wv-progress"><Ring value={pr.value} max={pr.max} label={pr.label ?? d.title ?? "Progress"} size={52} stroke={6} />{pr.label && <div class="wv-ptext"><span class="wv-cap">{pr.label}</span></div>}</div>; break; }
       body = <div class="wv-small center"><Ring value={pr.value} max={pr.max} label={pr.label ?? d.title ?? "Progress"} size={64} stroke={7} />{pr.label && <span class="wv-cap">{pr.label}</span>}</div>;
       break;
     }
@@ -576,7 +578,8 @@ export function WidgetDetail(p: WidgetBodyProps & { size: WgSize }) {
         <div class="wv-pdetail">
           <span class="wv-pbig"><span class="num">{wgNumber(pr.value)}</span><span class="wv-of"> of {wgNumber(pr.max)}</span></span>
           {pr.label && <span class="wv-sub">{pr.label}</span>}
-          <span class="wv-when num wv-accent">{wgNumber(left)} left</span>
+          {/* A label that already says what is left ("12 min left") is not said twice. */}
+          {!/\bleft\b/i.test(pr.label ?? "") && <span class="wv-when num wv-accent">{wgNumber(left)} left</span>}
         </div>
       );
       break;

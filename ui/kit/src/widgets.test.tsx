@@ -114,6 +114,16 @@ describe("bodies", () => {
     expect(root.querySelector(".wg-solid")?.textContent).toMatch(/Lee Wong.*Sara Holm/);
   });
 
+  it("keeps what is left readable: beside the ring when a small card has a button, and never said twice", () => {
+    const data: WgData = { kind: "progress", progress: { value: 13, max: 25, label: "12 min left" }, actions: [{ id: "x.pause.v1", label: "Pause" }] };
+    render(<WidgetCard size="s" title="Timer" data={data} act={{ run: () => true }} />, root);
+    expect(root.querySelector(".wv-progress .wv-ptext")?.textContent).toBe("12 min left");
+    expect(root.querySelector(".wv-acts button")?.textContent).toBe("Pause");
+    render(<WidgetCard size="m" title="Timer" data={data} />, root);
+    expect(root.querySelector(".wg-solid")?.textContent).toContain("13 of 25");
+    expect(root.textContent?.split("left")).toHaveLength(2);
+  });
+
   it("says a chart's caption once", () => {
     const points = [["Mon", 3], ["Tue", 7]] as [string, number][];
     render(<WidgetCard size="m" title="This week" data={{ kind: "chart", caption: "Best on Tuesday", series: [{ name: "Best on Tuesday", points }] }} />, root);
