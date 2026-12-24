@@ -169,6 +169,8 @@ function TopbarControls({ focusMode, others, relayInMenu, now }: { focusMode: bo
   // The window count is drawn for the eye only; the same news reaches assistive tech as the button's description.
   const note = !live && others > 0 ? `${others} other window${others === 1 ? "" : "s"} open` : "";
   const noteId = useId();
+  // The kit's tip, as on the buttons beside it: the system's own came up over the open menu.
+  const { anchor, tip } = useTooltip({ label: "Controls: presenting, Do Not Disturb, windows" });
   const close = () => { setAt(null); setDndPick(false); setQuietPick(false); };
   const place = (el: HTMLElement) => { const r = el.getBoundingClientRect(); setAt({ x: r.right - 248, y: r.bottom + 6 }); };
   const open = (e: MouseEvent) => {
@@ -185,11 +187,12 @@ function TopbarControls({ focusMode, others, relayInMenu, now }: { focusMode: bo
   }, [ask]);
   return (
     <span class="tb-ctl nodrag">
-      <button ref={btn} type="button" class="ib tb-controls" data-testid="topbar-controls" aria-label={live ? `Controls: ${on.join(", ")} on` : "Controls"} aria-describedby={note ? noteId : undefined} aria-haspopup="menu" aria-expanded={!!at} title={at ? undefined : "Controls: presenting, Do Not Disturb, windows"} onClick={(e) => open(e as unknown as MouseEvent)}>
+      <button ref={btn} type="button" class="ib tb-controls" data-testid="topbar-controls" aria-label={live ? `Controls: ${on.join(", ")} on` : "Controls"} aria-haspopup="menu" aria-expanded={!!at} {...anchor} aria-describedby={note ? noteId : undefined} onClick={(e) => open(e as unknown as MouseEvent)}>
         <Icon name="sliders" size={BAND_ICON} />
         {live && <span class="tb-ctl-dot" aria-hidden="true" />}
         {others > 0 && !live && <span class="quiet-n" aria-hidden="true">{others > 9 ? "9+" : others}</span>}
       </button>
+      {tip}
       {note && <span id={noteId} hidden>{note}</span>}
       {at && (
         <Popover x={at.x} y={at.y} width={248} label="Controls" onClose={close}>

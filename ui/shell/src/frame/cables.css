@@ -8,7 +8,7 @@
 .cable-port.out .dot { background: var(--sys-accent); }
 .cable-port.in .dot { border: var(--bw-strong) solid var(--sys-accent); background: transparent; }
 .cable-port .lbl { display: none; }
-.cable-port:hover .lbl, .cable-port:focus-visible .lbl, .cable-port[data-picked] .lbl, .cable-port[data-ready] .lbl { display: inline-block; max-width: 14ch; line-height: 1.4; overflow: hidden; text-overflow: ellipsis; }
+.cable-port:hover .lbl, .cable-port:focus-visible .lbl, .cable-port[data-picked] .lbl, .cable-port[data-ready] .lbl { display: block; max-width: 14ch; margin: 0; font: inherit; line-height: 1.4; overflow: hidden; text-overflow: ellipsis; }
 .cable-port:hover, .cable-port:focus-visible { color: var(--ink); border-color: var(--hair); background: var(--raised); }
 .cable-port:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: 1px; }
 .cable-port[data-picked] { color: var(--ink); border-color: var(--sys-accent); background: var(--raised); }
