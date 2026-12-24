@@ -383,9 +383,9 @@ function AskedView({ asked, busy, onUse }: { asked: Asked; busy: boolean; onUse:
 }
 
 /** The chat beside the app (build plan §2 Thread): each ask, what came of it, and the box for the next one. */
-/** The newest thing the person asked for, to bring back into the box; undefined before the first ask. */
+/** The newest thing the person asked for, in their words (not where they pointed), to bring back into the box; undefined before the first ask. */
 export function lastAsk(turns: readonly Pick<Turn, "ask">[]): string | undefined {
-  for (let i = turns.length - 1; i >= 0; i--) { const a = turns[i]!.ask.trim(); if (a) return a; }
+  for (let i = turns.length - 1; i >= 0; i--) { const a = splitPointed(turns[i]?.ask ?? "").said.trim(); if (a) return a; }
   return undefined;
 }
 
