@@ -218,7 +218,7 @@ export function toolKit(limits: { answer: number }, records: ReturnType<typeof r
     for (const f of t.input) {
       const v = from[f.name];
       if (records.blank(v)) {
-        if (f.required && f.type !== "yesno") throw new Error(`Give the ${records.say(f.name)}.`);
+        if (f.required && f.type !== "yesno") throw new Error(`Give the ${records.say(f)}.`);
         out[f.name] = records.empty(f);
       } else out[f.name] = records.value(tables, f, v, rowsOf);
     }

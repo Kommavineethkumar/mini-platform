@@ -195,7 +195,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
   const count = (n: number, t: TableSpec) => `${num(n)} ${n === 1 ? t.one : t.many}`;
   const are = (n: number, one: string, many: string) => (n === 1 ? one : many);
   const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-  const label = (f: TableField) => capital(tools.say(f.name));
+  const label = (f: TableField) => capital(tools.say(f));
   const said = (err: unknown) => (err instanceof Error && err.message ? err.message : "That did not work. Try again.");
   const breathe = () => new Promise<void>((go) => setTimeout(go, 0));
   const all = () => io.tables.reduce((n, t) => n + io.rows(t.name).length, 0);
@@ -435,7 +435,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
     const rows = j.read.rows.length;
     const guessed = cols.some((c, i) => c.assumed && /^date/.test(t.fields.find((f) => f.name === j.map[i])?.type ?? ""));
     const tooMany = j.sheet.more || rows > cfg.limits.rows;
-    const stop = tooMany ? `This sheet has more than ${num(cfg.limits.rows)} rows. Split it into smaller ones, and bring them in one after the other.` : rows === 0 ? "There are no rows under the names of the columns." : missing.length > 0 ? `Choose the column with the ${tools.or(missing.map((f) => tools.say(f.name))).replace(" or ", " and the ")} of each ${t.one}.` : "";
+    const stop = tooMany ? `This sheet has more than ${num(cfg.limits.rows)} rows. Split it into smaller ones, and bring them in one after the other.` : rows === 0 ? "There are no rows under the names of the columns." : missing.length > 0 ? `Choose the column with the ${tools.or(missing.map((f) => tools.say(f))).replace(" or ", " and the ")} of each ${t.one}.` : "";
     const order = j.order ?? cols.find((c) => c.assumed)?.order ?? "day";
     show("Match the columns", [
       el("p", { class: "sub" }, `${j.from ? `${j.from}: ` : ""}${num(rows)} ${are(rows, "row", "rows")}.${j.sheet.wide ? ` Only the first ${cfg.limits.columns} columns are read.` : ""}`),
@@ -555,7 +555,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
           }
           const most = f.type === "long" ? 20_000 : 500;
           if (f.type !== "list" && cell.length > most) {
-            loose.push({ row: at, message: `The ${tools.say(f.name)} is cut to ${num(most)} characters.` });
+            loose.push({ row: at, message: `The ${tools.say(f)} is cut to ${num(most)} characters.` });
             cell = cell.slice(0, most);
           }
           values[f.name] = cells.value(f, cell, { order: orders[k] ?? "day", comma: comma[k] ?? false });
@@ -605,12 +605,12 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
         const can = !spec.fields.some((o) => o.required && o.name !== spec.title && o.type !== "choice" && o.type !== "yesno") && spec.fields.some((o) => o.name === spec.title && ["text", "long"].includes(o.type));
         const add = can && "add" in (answers?.get("") ?? { add: true });
         const some = list.slice(0, 5).map((w) => w.word).join(", ");
-        return el("section", {}, el("h3", {}, `${num(list.length)} ${are(list.length, "name is", "names are")} not in ${spec.many} yet`), el("p", { class: "sub" }, `${some}${list.length > 5 ? ` and ${num(list.length - 5)} more` : ""}${can ? "" : `. The ${tools.say(f.name)} is left empty there.`}`),
-          can && choose(`Names not in ${spec.many}`, [{ label: `Add them to ${spec.many}`, value: { add: true } as WordMeans }, { label: `Leave the ${tools.say(f.name)} empty`, value: { empty: true } }], add ? 0 : 1, (v) => set(f.name, "", v)));
+        return el("section", {}, el("h3", {}, `${num(list.length)} ${are(list.length, "name is", "names are")} not in ${spec.many} yet`), el("p", { class: "sub" }, `${some}${list.length > 5 ? ` and ${num(list.length - 5)} more` : ""}${can ? "" : `. The ${tools.say(f)} is left empty there.`}`),
+          can && choose(`Names not in ${spec.many}`, [{ label: `Add them to ${spec.many}`, value: { add: true } as WordMeans }, { label: `Leave the ${tools.say(f)} empty`, value: { empty: true } }], add ? 0 : 1, (v) => set(f.name, "", v)));
       }
       const usual = f.options?.[0] ?? "";
       const options: { label: string; value: WordMeans }[] = [{ label: usual, value: { empty: true } }, ...(f.options ?? []).slice(1).map((option) => ({ label: option, value: { option } }))];
-      return el("section", {}, el("h3", {}, `${num(list.length)} ${are(list.length, "word is", "words are")} not a ${tools.say(f.name)} here`), el("p", { class: "sub" }, `Choose what ${are(list.length, "it is", "they are")} in this app. Without a choice it is ${usual}, the first one.`),
+      return el("section", {}, el("h3", {}, `${num(list.length)} ${are(list.length, "word is", "words are")} not a ${tools.say(f)} here`), el("p", { class: "sub" }, `Choose what ${are(list.length, "it is", "they are")} in this app. Without a choice it is ${usual}, the first one.`),
         el("div", { class: "map" }, ...list.slice(0, 40).flatMap((w) => {
           const means = answers?.get(cells.wordOf(w.word));
           const now = means && "option" in means ? options.findIndex((o) => "option" in o.value && o.value.option === means.option) : 0;

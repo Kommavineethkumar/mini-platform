@@ -87,7 +87,7 @@ export const BLOCKS: Readonly<Record<string, string>> = {
   };
   for (const name of Object.keys(t.fields)) {
     const m = /^([a-z]+)\s*(!?)\s*(?::\s*([\s\S]*?))?\s*(!?)$/i.exec(String(t.fields[name]).trim()) || [];
-    const type = String(m[1]).toLowerCase(), more = m[3] || "", label = words(name), had = from[name], pick = type === "choice" || type === "link";
+    const type = String(m[1]).toLowerCase(), more = m[3] || "", label = t.labels && t.labels[name] ? String(t.labels[name]) : words(name), had = from[name], pick = type === "choice" || type === "link";
     const need = Boolean(m[2] || m[4]) && !/^(choice|yesno|file)$/.test(type);
     if (type === "file" && !(host && host.keepFile)) continue;
     fields.count = (fields.count || 0) + 1;

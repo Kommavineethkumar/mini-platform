@@ -159,7 +159,7 @@ function drawList(name, v) {
   bar.hidden = all.length < (v.quick ? 15 : 4); // a short list needs no search
   // A filter is worth showing only when there is something to choose between.
   for (const [words, of] of Object.entries(v.filters || {})) {
-    const select = bar.querySelector(`[aria-label="${words}"]`);
+    const select = bar.querySelector(`select[aria-label="${words}"]`);
     const values = v.order?.[words]?.filter((x) => all.some((r) => of(r) === x)) || valuesOf(all, of);
     if (!values.includes(now.picks[words])) now.picks[words] = "";
     select.replaceChildren(new Option(`Any ${words.toLowerCase()}`, ""), ...values.map((x) => new Option(x, x)));
@@ -259,12 +259,13 @@ function drawRecord() {
   $("back-to").textContent = document.querySelector(`[data-view="${view}"]`)?.textContent || "Back";
   $("record-name").textContent = titleOf(table, r);
   $("record-sub").textContent = about.sub ? about.sub(r) : "";
-  // The choices people change most are changed right here; the rest is under Edit.
+  // The choices people change most are right here; the rest is under Edit.
   $("record-quick").replaceChildren(...Object.entries(about.quick || {}).map(([field, options]) => {
     const select = make("select", "field", ...options.map((x) => new Option(x, x)));
     select.value = r[field];
-    select.title = capital(field);
-    select.setAttribute("aria-label", capital(field));
+    const words = /*#labels*/WORDS[table].labels?.[field] || /*#end*/capital(field);
+    select.title = words;
+    select.setAttribute("aria-label", words);
     select.dataset.key = `quick ${field}`;
     select.addEventListener("change", () => change(table, id, { [field]: select.value }));
     return select;

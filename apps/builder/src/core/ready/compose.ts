@@ -151,7 +151,7 @@ function config(spec: ReadySpec, tables: readonly TableSpec[], declared: string)
     return [name, { ...kept, ...(v.kind === "list" && v.sweep ? { sweep: true } : {}), ...(v.kind === "list" && v.quick ? { quick: true } : {}) }];
   }));
   const pages = Object.fromEntries(Object.entries(spec.pages).map(([t, p]) => {
-    const pair = (f: ReadySpec["pages"][string]["facts"][number]) => typeof f === "string" ? `[${JSON.stringify(words(f))}, ${shown(field(t, f))}]` : `[${JSON.stringify(f[0])}, ${f[1].js}]`;
+    const pair = (f: ReadySpec["pages"][string]["facts"][number]) => typeof f === "string" ? `[${JSON.stringify(field(t, f).label ?? words(f))}, ${shown(field(t, f))}]` : `[${JSON.stringify(f[0])}, ${f[1].js}]`;
     return [t, {
       sub: p.sub,
       quick: p.quick && Object.fromEntries(p.quick.map((f) => [f, field(t, f).options])),
@@ -175,7 +175,7 @@ function website(url) {
     `// The tables themselves are declared above, in the ${declared} block.`,
     `const TABLES = {\n${Object.keys(spec.tables).map((t) => `  ${t}: mini.table(${JSON.stringify(t)}),\n`).join("")}};`,
     `const MAIN = ${JSON.stringify(spec.main)};`,
-    part("One and many of each, and the field that names it.", "WORDS", Object.fromEntries(Object.entries(spec.tables).map(([t, d]) => [t, { one: d.one, ...(Object.values(first).some((f) => f.table === t) ? { a: `${/^[aeiou]/i.test(d.one) ? "an" : "a"} ${d.one}` } : {}), many: d.many, title: d.title }]))),
+    part("One and many of each, and the field that names it.", "WORDS", Object.fromEntries(Object.entries(spec.tables).map(([t, d]) => [t, { one: d.one, ...(Object.values(first).some((f) => f.table === t) ? { a: `${/^[aeiou]/i.test(d.one) ? "an" : "a"} ${d.one}` } : {}), many: d.many, title: d.title, labels: d.labels }]))),
     ...(spec.helpers ? [`// What this app works out.\n${spec.helpers.js.trim()}`] : []),
     ...(website ? [website] : []),
     part("How a record looks in a list: its second line, its label, the date it is due, and what ticking it changes.", "SHOW", spec.show),
@@ -209,6 +209,7 @@ function usesOf(spec: ReadySpec, tables: readonly TableSpec[]): Set<string> {
   }
   if (Object.values(spec.pages).some((p) => p.lists?.some((l) => l.notes))) uses.add("notes");
   if (spec.reminders) uses.add("remind");
+  if (Object.values(spec.tables).some((t) => t.labels)) uses.add("labels");
   return uses;
 }
 
@@ -222,7 +223,7 @@ function tablesBlock(spec: ReadySpec): string {
 /** The script: small parts first, since the app's own words use them, then what the app keeps, its examples, and what draws it. */
 function scriptOf(spec: ReadySpec, tables: readonly TableSpec[], uses: ReadonlySet<string>): string {
   const [parts, rest] = partsOf(script, uses).split("\n// ---- Records ") as [string, string];
-  return [parts, config(spec, tables, TABLES_ATTR), `// ---- Records ${rest}`.replace("// ---- Views -", `${examples(spec)}\n\n// ---- Views -`)].map((t) => t.trim()).join("\n\n");
+  return [parts, config(spec, tables, TABLES_ATTR), `// ---- Records ${rest}`.replace("// ---- Views -", `${Object.keys(spec.examples).length ? `${examples(spec)}\n\n` : ""}// ---- Views -`)].map((t) => t.trim()).join("\n\n");
 }
 
 /** A whole app from a spec: its page, cleaned as every made app's page is, and its header. */
@@ -269,7 +270,7 @@ ${scriptOf(spec, tables, uses)}
 /** The plan kept with the app, in the shape a planner writes (app/prompt.ts), so a later ask to the model carries what the app is. */
 export function planOf(spec: ReadySpec): string {
   const { tables } = readTables(tablesBlock(spec));
-  const type = (f: TableField) => `${f.name} ${f.type}${f.required ? "!" : ""}${f.options ? ` (${f.options.join(" | ")})` : ""}${f.table ? ` to ${f.table}` : ""}`;
+  const type = (f: TableField) => `${f.name}${f.label ? ` "${f.label}"` : ""} ${f.type}${f.required ? "!" : ""}${f.options ? ` (${f.options.join(" | ")})` : ""}${f.table ? ` to ${f.table}` : ""}`;
   return [
     `APP: ${spec.name} - ${spec.description}`,
     `FOR: ${spec.plan.who}`,

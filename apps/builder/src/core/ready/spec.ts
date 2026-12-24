@@ -20,6 +20,8 @@ export interface ReadyTable {
   title: string;
   /** As the declaration in the page has them (core/app/records.ts): "text!", "choice: New | Done", "link!: projects". */
   fields: Readonly<Record<string, string>>;
+  /** What the person calls a field, when its name cannot say it. */
+  labels?: Readonly<Record<string, string>>;
 }
 
 interface AnyView {
@@ -87,7 +89,7 @@ export interface ReadyPage {
   /** Fields shown beside their names, or a name and what it says. */
   facts: readonly (string | readonly [string, Js])[];
   /** Fields with longer words. */
-  texts: readonly string[];
+  texts: ReadyPage["facts"];
   lists?: readonly ReadyLinked[];
 }
 
