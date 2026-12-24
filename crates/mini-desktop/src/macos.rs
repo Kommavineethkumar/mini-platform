@@ -982,6 +982,20 @@ pub fn configure_quick_entry_panel(window: &Window, corner_radius: f64) -> bool 
     true
 }
 
+/// A panel that stays while the person works elsewhere: on every Space, beside another app's full screen, and not taken away with the
+/// transient windows when Mission Control opens.
+pub fn keep_in_view(window: &Window) {
+    let Some(win) = ns_window(window) else { return };
+    win.setCollectionBehavior(NSWindowCollectionBehavior::CanJoinAllSpaces | NSWindowCollectionBehavior::FullScreenAuxiliary | NSWindowCollectionBehavior::Stationary | NSWindowCollectionBehavior::IgnoresCycle);
+}
+
+/// Where the pointer is, in Tao logical top-left coordinates.
+pub fn mouse_point() -> Option<(f64, f64)> {
+    let primary_h = primary_screen_height(MainThreadMarker::new()?)?;
+    let pt = NSEvent::mouseLocation();
+    Some((pt.x, primary_h - pt.y))
+}
+
 /// Show or take away what macOS draws for a floating panel: the glass behind its page and the shadow round it. Without them a page that
 /// paints nothing is a window nobody sees, which is how the menu bar window starts to unfold.
 pub fn show_panel(window: &Window, on: bool) {

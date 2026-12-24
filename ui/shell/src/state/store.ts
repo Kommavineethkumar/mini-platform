@@ -155,7 +155,9 @@ export const isPaletteWindow = windowMode.kind === "palette";
 export const isMenubarWindow = windowMode.kind === "menubar";
 /** The notch island window (`?island=1`, macOS). */
 export const isIslandWindow = windowMode.kind === "island";
-export const isAuxiliaryWindow = isPaletteWindow || isMenubarWindow || isIslandWindow;
+/** A live card in a window of its own (`?livecard=1`, Labs). */
+export const isLiveCardWindow = windowMode.kind === "livecard";
+export const isAuxiliaryWindow = isPaletteWindow || isMenubarWindow || isIslandWindow || isLiveCardWindow;
 /** The view a runtime window was opened with. Kept for callers that still ask "is this a pop-out". */
 export const popMode = windowMode.kind === "runtime" ? (windowMode.seed ?? null) : null;
 /** This window's runtime: the views here share it (workspace, handoff). A torn-off view starts a new one. */
@@ -2376,7 +2378,7 @@ let auxStarted = false;
 export async function initAuxiliary() {
   if (auxStarted) return;
   auxStarted = true;
-  if (isMenubarWindow || isIslandWindow) {
+  if (isMenubarWindow || isIslandWindow || isLiveCardWindow) {
     boot.value = { state: "ready" };
     return;
   }

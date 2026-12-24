@@ -53,6 +53,8 @@ export type WindowMode =
   | { kind: "palette" }
   | { kind: "menubar" }
   | { kind: "island" }
+  /** A live card in a window of its own (Labs, `labs.sitecards`; pages/livecard). */
+  | { kind: "livecard" }
   | { kind: "runtime"; seed?: { appId: string; viewId: string }; runtimeId?: string; /** Fledge (Labs): a satellite's one app, alone in its own window (`&standalone=1`, docs/design/fledge.md). */ standalone?: true };
 export function parseWindowMode(search: string): WindowMode {
   let q: URLSearchParams;
@@ -60,6 +62,7 @@ export function parseWindowMode(search: string): WindowMode {
   if (q.get("palette") === "1") return { kind: "palette" };
   if (q.get("menubar") === "1") return { kind: "menubar" };
   if (q.get("island") === "1") return { kind: "island" };
+  if (q.get("livecard") === "1") return { kind: "livecard" };
   const rt = q.get("runtime");
   const runtimeId = rt && /^rt_[a-z0-9]{10}$/.test(rt) ? rt : undefined;
   const p = q.get("pop");

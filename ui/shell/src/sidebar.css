@@ -714,6 +714,10 @@ html.mini-inactive .sidebar :is(.sb-ib, .acct-btn, .sb-gly) { opacity: var(--ina
 /* Live cards for websites (frame/sidebar/siteCard.tsx): what the page says, under the tab's own title and site. Lines wrap: a card has no room to scroll sideways. */
 .sb-live-card { display: flex; flex-direction: column; gap: var(--sp-1); margin-top: var(--sp-1); padding-top: var(--sp-2); border-top: var(--bw) solid var(--hair); }
 .sb-live-name { font-size: var(--fs-meta); font-weight: 600; color: var(--muted); }
+.sb-live-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: 20px; }
+.sb-live-out { width: 20px; height: 20px; flex: none; }
+/* Dragged from here, the card leaves for a window of its own. */
+.sb-live-body[data-out] { cursor: grab; user-select: none; -webkit-user-select: none; display: flex; flex-direction: column; gap: var(--sp-1); }
 .sb-live-card .wv { flex: none; }
 .sb-live-card .wv-main { overflow: visible; }
 .sb-live-card .wv-title { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
