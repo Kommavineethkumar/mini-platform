@@ -18,6 +18,7 @@ import { openWhoSees } from "../state/whoCanSeeStore";
 import { askAbout, asks, openAsk } from "../state/whoToAskStore";
 import { canKeepSet, canStart, openShape, openStarters, openStory, placeName, placeWord, undoStarter, undoable } from "../state/starters";
 import { canKick, openKick } from "../state/kickOffStore";
+import { newRecap, openWeek } from "../state/weekRecapStore";
 import { canWrap, openWrap } from "../state/wrapUpStore";
 import { shareable } from "./discussionCommands";
 
@@ -32,7 +33,7 @@ function seeFront(): void {
 }
 
 /** Always a command, so a person can give it a key of their own in Settings. */
-export const STARTER_COMMANDS: Record<string, () => void> = { startWithSet: () => { paletteOpen.value = false; openStarters(); }, saveAsSet: () => { paletteOpen.value = false; openShape(); }, getReady: () => { paletteOpen.value = false; openComing(); }, teamApps: () => { paletteOpen.value = false; void addTeamApps(); }, kickOff: () => { paletteOpen.value = false; openKick(); }, wrapUp: () => { paletteOpen.value = false; openWrap(); }, handWork: () => { paletteOpen.value = false; openHand(); }, goAway: () => { paletteOpen.value = false; openAway(); }, getStarted: () => { paletteOpen.value = false; openHelp(); }, readStory: () => { paletteOpen.value = false; openStory(); }, firstSteps: () => { paletteOpen.value = false; openSteps(); }, whoToAsk: () => { paletteOpen.value = false; openAsk(); }, whoCanSee: () => { paletteOpen.value = false; seeFront(); }, teamWords: () => { paletteOpen.value = false; openWords(); }, meetTeam: () => { paletteOpen.value = false; openTeam(); }, goals: () => { paletteOpen.value = false; openGoals(); }, introduceMe: () => { paletteOpen.value = false; openTeam({ write: true }); } };
+export const STARTER_COMMANDS: Record<string, () => void> = { startWithSet: () => { paletteOpen.value = false; openStarters(); }, saveAsSet: () => { paletteOpen.value = false; openShape(); }, getReady: () => { paletteOpen.value = false; openComing(); }, teamApps: () => { paletteOpen.value = false; void addTeamApps(); }, kickOff: () => { paletteOpen.value = false; openKick(); }, wrapUp: () => { paletteOpen.value = false; openWrap(); }, handWork: () => { paletteOpen.value = false; openHand(); }, goAway: () => { paletteOpen.value = false; openAway(); }, getStarted: () => { paletteOpen.value = false; openHelp(); }, readStory: () => { paletteOpen.value = false; openStory(); }, firstSteps: () => { paletteOpen.value = false; openSteps(); }, whoToAsk: () => { paletteOpen.value = false; openAsk(); }, whoCanSee: () => { paletteOpen.value = false; seeFront(); }, teamWords: () => { paletteOpen.value = false; openWords(); }, meetTeam: () => { paletteOpen.value = false; openTeam(); }, goals: () => { paletteOpen.value = false; openGoals(); }, weekRecap: () => { paletteOpen.value = false; openWeek(); }, introduceMe: () => { paletteOpen.value = false; openTeam({ write: true }); } };
 export const STARTER_PALETTE_COMMANDS: Row[] = [{
   name: "startWithSet", title: "Start with a set…", sub: "The first items for this workspace or project",
   keywords: ["start", "set", "starter", "template", "project", "launch", "weekly", "begin", "first", "new"], icon: "plus", available: () => canStart.value,
@@ -69,6 +70,9 @@ export const STARTER_PALETTE_COMMANDS: Row[] = [{
 }, {
   name: "goals", title: "Goals…", sub: "What this workspace or project is working toward, and how far each one is",
   keywords: ["goal", "goals", "objective", "target", "aim", "plan", "priority", "progress", "toward", "okr", "quarter"], icon: "flag", available: () => activeTeamScope.value?.self != null && (!alone.value || shownGoals.value !== null),
+}, {
+  name: "weekRecap", title: "How the week went…", sub: "What was finished, decided and is still open, to read or to share",
+  keywords: ["week", "weekly", "recap", "summary", "review", "retro", "finished", "decided", "decisions", "open", "report", "digest", "last week"], icon: "cal", available: () => activeTeamScope.value?.self != null && (!alone.value || newRecap.value !== null),
 }, {
   name: "handWork", title: "Hand over your work…", sub: "Give your tasks, discussions and topics here to a teammate, with a note",
   keywords: ["hand", "over", "handover", "leave", "leaving", "holiday", "away", "give", "reassign", "pass", "tasks", "cover", "offboard"], icon: "users", available: () => canHand.value && !alone.value,
