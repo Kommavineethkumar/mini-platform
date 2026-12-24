@@ -849,6 +849,9 @@ importers:
       '@mini/briefs':
         specifier: workspace:*
         version: link:../../ui/briefs
+      '@mini/deck':
+        specifier: workspace:*
+        version: link:../../ui/deck
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
@@ -1465,6 +1468,9 @@ importers:
 
   ui/shell:
     dependencies:
+      '@mini/briefs':
+        specifier: workspace:*
+        version: link:../briefs
       '@mini/filetext':
         specifier: workspace:*
         version: link:../filetext

@@ -20,7 +20,7 @@ describe("platform.team.people", () => {
     const r = await run(fakePortal({ here: hearing(open("u_vic", { v: 1, since: 1 }), open("u_ben", board())) }));
     expect(r).toMatchObject({ place: { kind: "project", name: "Launch" }, total: 5, hereNow: 2, gaps: [], untrusted: { source: "your team" } });
     expect(r.people).toEqual([
-      { name: "Ben", role: "member", here: true, app: CANVAS, item: { app: CANVAS, key: "a", title: "Board a" } },
+      { name: "Ben", role: "member", here: true, app: CANVAS, item: { app: CANVAS, key: "a", title: "Board a", link: "mini://open?app=dev.mini.canvas&view=main&item=a&ws=w1&prj=p1" } },
       { name: "Vic", role: "viewer", here: true },
       { name: "Asha", role: "member", you: true },
       { name: "Sam", email: "sam@acme.test", role: "member", here: false },
