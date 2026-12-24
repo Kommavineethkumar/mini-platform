@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
+import { WORKSPACE } from "@mini/kit/src/workspacePath";
 
 const f = vi.hoisted(() => ({
   settings: {} as Record<string, unknown>,
@@ -22,7 +23,7 @@ const f = vi.hoisted(() => ({
 vi.mock("@mini/sdk", () => {
   const inside = (p: string) => {
     f.asked.push(p);
-    const full = p.replace("${workspace}", "/w/shop");
+    const full = p.replace(/^\$\{workspace\}/, "/w/shop");
     if (f.refuse) throw Object.assign(new Error("no"), { code: f.refuse });
     if (full !== "/w/shop" && !full.startsWith("/w/shop/")) throw Object.assign(new Error("outside"), { code: "forbidden" });
     return full.slice("/w/shop/".length);
@@ -48,7 +49,7 @@ vi.mock("@mini/sdk", () => {
       spawn: async (o: { cwd?: string }) => {
         if (f.gone) throw Object.assign(new Error("not a folder"), { code: "invalid_input" });
         f.spawned.push(o.cwd);
-        const s = { id: `new${f.spawned.length}`, status: "running", cwd: o.cwd?.replace("${workspace}", "/w/shop") };
+        const s = { id: `new${f.spawned.length}`, status: "running", cwd: o.cwd?.replace(/^\$\{workspace\}/, "/w/shop") };
         f.sessions.push(s);
         return s;
       },
@@ -162,7 +163,7 @@ it("with something typed or a command running, it runs in a new tab in the scrip
   await open();
   expect(foot()).toContain("run in a new tab");
   await key("Enter");
-  await vi.waitFor(() => expect(f.spawned).toEqual(["${workspace}"]));
+  await vi.waitFor(() => expect(f.spawned).toEqual([WORKSPACE]));
   await pause(300);
   expect(socket("new1").typed()).toBe("");
   await feed(prompt("/w/shop"), "new1");

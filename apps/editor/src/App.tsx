@@ -77,6 +77,7 @@ import { FileMenu, useFileMenu } from "./twofiles/FileMenu";
 import { useTwoFiles } from "./twofiles/useTwoFiles";
 import { ProblemCount } from "./problems/ProblemCount";
 import { useProblems } from "./problems/useProblems";
+import { useScripts } from "./scripts/useScripts";
 import { useReplaceFiles } from "./replace/useReplaceFiles";
 import { afterComeBack, cameBack, FOLDER_CAP, folderTakenBanner, folderTakenLine, type AccessWord, type Held, libraryTarget, nextTaken, STORAGE_CAP, storageTakenLine } from "./accessTaken";
 
@@ -438,6 +439,8 @@ export function App() {
   /** Keep a second file in view (Labs, ./twofiles): a file beside the one being edited, read only. */
   const two = useTwoFiles({ area: bodyRef, tabs, taken: folderGone, view, active: activeRef, docOf: (p) => stateOf(p)?.doc });
   const neighbours = useNeighbours();
+  /** The scripts a package.json, a Makefile or a file like them names, each one press from Terminal's prompt (./scripts). */
+  const scripts = useScripts(view, activeRef, frontFile, neighbours, !folderGone);
   const fileMenu = useFileMenu(neighbours.look);
 
   const newState = (core: EditorCore, doc: string | Text, lang: Lang, path: string): EditorState => {
@@ -2194,6 +2197,7 @@ export function App() {
   const shown: Shown = plain === "edit" && grid.shows(tab) ? "table" : plain;
   if (shown === "table") modeRef.current = "table";
   const showEditor = isText && shown === "edit";
+  const scriptHere = moreMenu && showEditor ? scripts.atCaret() : undefined;
   /** The last commit is a choice only where there is one. */
   const diffBase = diffAgainst === "commit" && (!git.ready || !frontFile) ? "saved" : diffAgainst;
   const picked = view.current?.state.selection.main;
@@ -2576,6 +2580,7 @@ export function App() {
           <MenuItem icon="filter" shortcut={formatShortcut("Mod+Shift+F")} onClick={() => { setMoreMenu(null); openFind(); }}>Find in files</MenuItem>
           {git.offered && <MenuItem icon="history" shortcut={formatShortcut("Shift+Alt+G")} onClick={git.show}>Changed files</MenuItem>}
           {showEditor && <MenuItem shortcut={formatShortcut("Mod+G")} onClick={() => { setMoreMenu(null); const v = view.current; if (v) { v.focus(); loadedEditorCore()?.gotoLine(v); } }}>Go to line</MenuItem>}
+          {scriptHere && <MenuItem icon="term" sub={`${scriptHere.command}, to run with Enter`} onClick={() => { setMoreMenu(null); scripts.put(scriptHere); }}>Put this script in Terminal</MenuItem>}
           {partsLab && isText && shown !== "preview" && shown !== "diff" && <MenuItem icon="list" shortcut={formatShortcut("Mod+Shift+O")} onClick={() => { openParts(); }}>Go to a part</MenuItem>}
           {showEditor && view.current && <MenuItem check={!!loadedEditorCore()?.tabLeaves(view.current)} shortcut={formatShortcut(isApplePlatform() ? "Shift+Alt+M" : "Ctrl+M")}
             onClick={() => { setMoreMenu(null); const v = view.current; if (v) { v.focus(); loadedEditorCore()?.toggleTabOut(v); } }}>Tab leaves code</MenuItem>}

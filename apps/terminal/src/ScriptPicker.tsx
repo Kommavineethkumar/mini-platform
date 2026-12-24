@@ -121,6 +121,8 @@ export function ScriptPicker(props: {
             {g.rows.map((r) => {
               const k = ++n, ran = props.ran(r);
               return (
+                // biome-ignore lint/a11y/useKeyWithClickEvents: the arrows and Enter work from the search field, which keeps the focus
+                // biome-ignore lint/a11y/useFocusableInteractive: the same; the field names this row with aria-activedescendant
                 <div key={r.id} id={`script-o-${k}`} class="hrow scriptrow" role="option" aria-selected={k === at}
                   onMouseMove={() => { if (input.current?.value === q && k !== at) setI(k); }} onClick={() => { if (input.current?.value === q) pick(r, true); }}>
                   <span class="scriptname"><b>{r.name}</b>{!g.files && folders > 1 && <span>in {folderWords(r.dir)}</span>}{r.needs && <span>needs {r.needs}</span>}{ran && <span class={ran.state === "ended" && ran.exit ? "bad" : ""} title={ran.exit ? `Exit code ${ran.exit}` : undefined}>{ranWords(ran)}</span>}</span>

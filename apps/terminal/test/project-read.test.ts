@@ -5,7 +5,7 @@ import { type FolderIo, type Ran, RunLog, type ScriptRow, type Scripts, readScri
 function disk(files: Record<string, string>, refuse?: { code: string; message?: string }) {
   const TOP = "/home/pat/shop", asked: string[] = [];
   const inside = (path: string): string => {
-    const full = path.replace("${workspace}", TOP);
+    const full = path.replace(/^\$\{workspace\}/, TOP);
     if (refuse || (full !== TOP && !full.startsWith(`${TOP}/`))) throw Object.assign(new Error(refuse?.message ?? "outside"), { code: refuse?.code ?? "forbidden" });
     asked.push(full);
     return full.slice(TOP.length + 1);
