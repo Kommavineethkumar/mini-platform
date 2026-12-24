@@ -19736,14 +19736,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.103.0",
-    "sha256": "8e2b0f0de9375e5d342f8f1870d498c47390274b7103bf6ea7f8b24b148061d9",
-    "size": 1994047,
+    "version": "1.104.0",
+    "sha256": "298488a69f655cbc56710cf516ff9b1b4d8f08a197144f21544d1159eed7f22e",
+    "size": 1998481,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.103.0",
+      "version": "1.104.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -22435,7 +22435,7 @@
         {
           "id": "browser.team.pages.v1",
           "title": "See the team's pages",
-          "description": "Lists the web pages the team in front collected in the Browser, each once: who shared it and why, whether it is new to the person and the day they are to have read it by, the shared tab groups it is in and its short links (“go/plan” in the address bar), what people wrote that they took from it, the pages teammates look for, and the notes the team keeps on whole sites. Use this when the person asks what the team shared or is reading, or where the team's page for something is. It is read from the copy on this computer, as of “readAt”. It changes nothing, opens nothing, and says nothing of what teammates browse. The person's own list is in “browser.kept.list.v1”.",
+          "description": "Lists the web pages the team in front collected in the Browser, each once: who shared it and why, whether it is new to the person and the day they are to have read it by, the shared tab groups it is in and its short links (“go/plan” in the address bar), what people wrote that they took from it, the pages teammates look for, the notes the team keeps on whole sites, and in “outOfDate” which pages somebody said nobody should go by any more, with the one to use instead. Use this when the person asks what the team shared or is reading, or where the team's page for something is. It is read from the copy on this computer, as of “readAt”. It changes nothing, opens nothing, and says nothing of what teammates browse. The person's own list is in “browser.kept.list.v1”.",
           "input": {
             "type": "object",
             "properties": {}
