@@ -1,19 +1,22 @@
 // Where the person stopped in the last few texts they had read aloud, so they can go on. What is kept, and for how long:
 //
 //   - only a text the person pressed Play on, and only while it is unfinished. Reaching the end, or Remove, deletes it at once;
+//   - and the texts waiting to be read after the one that is open ("Up next"), at most NEXT_MAX, until their turn or Remove;
 //   - at most KEPT_MAX of them, and KEPT_MS after it was last read it goes, played to the end or not;
 //   - on this computer only (`storage.kv`, sealed at rest). The manifest's `retention` puts the keys in the transcripts class with the
 //     same three days, so the host's sweep deletes them too when Voice is never opened again.
 //
-// Two kinds of key: `voice.read.list` holds the names and places (small, written while reading), `voice.read.text.<id>` one text each
-// (written once). The id comes from the words, so the same text sent again goes on where it was. No place in the list without its text,
-// and no text without its place: `loadKept` clears up whatever a crash left.
+// Three kinds of key: `voice.read.list` holds the names and places (small, written while reading), `voice.read.next` what is up next in
+// its order, and `voice.read.text.<id>` one text each (written once), shared by the two lists. The id comes from the words, so the same
+// text sent again goes on where it was, and a text goes when neither list names it any more.
 import { cleanText, MAX_READ, MAX_READ_TITLE, readBack, type Back, type ToRead } from "./readAloud";
 import { webUrl, hostOf } from "./webUrl";
 
 export const READ_LIST_KEY = "voice.read.list";
+export const READ_NEXT_KEY = "voice.read.next";
 export const READ_TEXT_PREFIX = "voice.read.text.";
 export const KEPT_MAX = 5;
+export const NEXT_MAX = 10;
 export const KEPT_DAYS = 3;
 export const KEPT_MS = KEPT_DAYS * 24 * 60 * 60_000;
 
@@ -72,6 +75,41 @@ export function readPlaces(raw: unknown, now: number): KeptPlace[] {
     .sort((a, b) => b.when - a.when).slice(0, KEPT_MAX);
 }
 
+const idsOf = (raw: unknown): string[] => (Array.isArray(raw) ? raw.map((p) => (p as { id?: unknown } | null)?.id).filter((id): id is string => typeof id === "string" && /^[a-z0-9]{4,20}$/.test(id)) : []);
+
+/** A text waiting for its turn. */
+export interface NextUp {
+  id: string;
+  title: string;
+  from: string;
+  /** About how long it takes to read, in minutes, at normal speed. */
+  min: number;
+  /** When it was added (ms since the epoch). */
+  when: number;
+  back?: Back;
+  url?: string;
+}
+function nextOf(v: unknown): NextUp | null {
+  const p = placeOf(v && typeof v === "object" ? { ...v, at: 0, of: 1 } : v), min = (v as { min?: unknown } | null)?.min;
+  if (!p) return null;
+  const { at: _at, of: _of, ...rest } = p;
+  return { ...rest, min: typeof min === "number" && Number.isFinite(min) ? Math.min(600, Math.max(1, Math.ceil(min))) : 1 };
+}
+/** What is up next as stored, checked, in its own order. */
+export function readNext(raw: unknown, now: number): NextUp[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  return raw.map(nextOf).filter((p): p is NextUp => p !== null && now - p.when < KEPT_MS && !seen.has(p.id) && !!seen.add(p.id)).slice(0, NEXT_MAX);
+}
+/** The list with the row `id` at the place `to`. Unknown ids and places past the ends change as little as they can. */
+export function movedTo<T extends { id: string }>(list: readonly T[], id: string, to: number): T[] {
+  const row = list.find((x) => x.id === id);
+  if (!row) return [...list];
+  const rest = list.filter((x) => x !== row);
+  rest.splice(Math.max(0, Math.min(rest.length, to)), 0, row);
+  return rest;
+}
+
 /**
  * The kept places of this device, one change at a time and in order. Best effort: a store that does not answer never stops the reading.
  */
@@ -84,12 +122,12 @@ export class Kept {
     this.chain = p;
     return p;
   }
-  private async write(list: readonly KeptPlace[], was: unknown) {
-    const ids = new Set(list.map((p) => p.id));
+  private async write(list: readonly { id: string }[], was: unknown, key = READ_LIST_KEY) {
+    const other = await this.kv.get(key === READ_LIST_KEY ? READ_NEXT_KEY : READ_LIST_KEY);
+    const ids = new Set([...list.map((p) => p.id), ...idsOf(other)]);
     // The texts of the ones that went (too old, one too many, removed) go before the list forgets their names.
-    const gone = Array.isArray(was) ? was.map((p) => (p as { id?: unknown } | null)?.id).filter((id): id is string => typeof id === "string" && /^[a-z0-9]{4,20}$/.test(id) && !ids.has(id)) : [];
-    for (const id of gone) await this.kv.delete(READ_TEXT_PREFIX + id);
-    if (list.length) await this.kv.set(READ_LIST_KEY, list); else await this.kv.delete(READ_LIST_KEY);
+    for (const id of idsOf(was)) if (!ids.has(id)) await this.kv.delete(READ_TEXT_PREFIX + id);
+    if (list.length) await this.kv.set(key, list); else await this.kv.delete(key);
   }
 
   /** What there is to go on with. Anything too old is deleted here. */
@@ -121,21 +159,57 @@ export class Kept {
     }, undefined);
   }
 
+  /** What is read after the text that is open, in order. Anything too old is deleted here. */
+  next(): Promise<NextUp[]> {
+    return this.turn(async () => {
+      const raw = await this.kv.get(READ_NEXT_KEY), list = readNext(raw, this.now());
+      if (Array.isArray(raw) && list.length !== raw.length) await this.write(list, raw, READ_NEXT_KEY);
+      return list;
+    }, []);
+  }
+  /** Put `r` at the end of it. `lost`: this device did not keep it. */
+  add(r: ToRead, title: string, min: number): Promise<"added" | "there" | "full" | "lost"> {
+    const id = readId(r), row = nextOf({ id, title, from: r.from, min, when: this.now(), back: r.back, url: r.page?.url });
+    if (!row) return Promise.resolve("lost");
+    return this.turn(async () => {
+      const raw = await this.kv.get(READ_NEXT_KEY), list = readNext(raw, this.now());
+      if (list.some((x) => x.id === id)) return "there" as const;
+      if (list.length >= NEXT_MAX) return "full" as const;
+      await this.kv.set(READ_TEXT_PREFIX + id, { title: r.title, text: r.text });
+      await this.write([...list, row], raw, READ_NEXT_KEY);
+      return "added" as const;
+    }, "lost");
+  }
+  move(id: string, to: number): Promise<void> {
+    return this.turn(async () => { const raw = await this.kv.get(READ_NEXT_KEY); await this.write(movedTo(readNext(raw, this.now()), id, to), raw, READ_NEXT_KEY); }, undefined);
+  }
+  /** Take it off the list, and give its text back when it is still there. */
+  take(row: NextUp): Promise<ToRead | null> {
+    return this.turn(async () => {
+      const what = await this.read(row), raw = await this.kv.get(READ_NEXT_KEY);
+      await this.write(readNext(raw, this.now()).filter((x) => x.id !== row.id), raw, READ_NEXT_KEY);
+      return what;
+    }, null);
+  }
+
   /** The person is done with this text in the pane `pane`: it was read to the end, or closed. */
   over(pane: string, id: string): Promise<void> {
-    return this.turn(async () => { await this.kv.set(READ_OVER_KEY, [[pane, id], ...overs(await this.kv.get(READ_OVER_KEY)).filter(([p]) => p !== pane)].slice(0, OVER_MAX)); }, undefined);
+    return this.turn(async () => { await this.kv.set(READ_OVER_KEY, [[pane, id], ...overs(await this.kv.get(READ_OVER_KEY)).filter(([p, x]) => p !== pane || x !== id)].slice(0, OVER_MAX)); }, undefined);
+  }
+  /** It was sent to this pane again, so it is wanted again. */
+  notOver(pane: string, id: string): Promise<void> {
+    return this.turn(async () => { const was = overs(await this.kv.get(READ_OVER_KEY)), left = was.filter(([p, x]) => p !== pane || x !== id); if (left.length !== was.length) await (left.length ? this.kv.set(READ_OVER_KEY, left) : this.kv.delete(READ_OVER_KEY)); }, undefined);
   }
   isOver(pane: string, id: string): Promise<boolean> {
     return this.turn(async () => overs(await this.kv.get(READ_OVER_KEY)).some(([p, x]) => p === pane && x === id), false);
   }
 
   /** The text of a kept place, ready to read, or null when it is gone. */
-  open(p: KeptPlace): Promise<ToRead | null> {
-    return this.turn(async () => {
-      const v = await this.kv.get<{ title?: unknown; text?: unknown }>(READ_TEXT_PREFIX + p.id);
-      const text = cleanText(v?.text, MAX_READ + 1), title = cleanText(v?.title, MAX_READ_TITLE);
-      if (!v || (!text.trim() && !title)) return null;
-      return { title, text, from: p.from, ...(p.back ? { back: p.back } : {}), ...(p.url ? { page: { url: p.url, host: hostOf(p.url), excerpt: text.trim() !== "" } } : {}) };
-    }, null);
+  open(p: KeptPlace): Promise<ToRead | null> { return this.turn(() => this.read(p), null); }
+  private async read(p: Pick<KeptPlace, "id" | "from" | "back" | "url">): Promise<ToRead | null> {
+    const v = await this.kv.get<{ title?: unknown; text?: unknown }>(READ_TEXT_PREFIX + p.id);
+    const text = cleanText(v?.text, MAX_READ + 1), title = cleanText(v?.title, MAX_READ_TITLE);
+    if (!v || (!text.trim() && !title)) return null;
+    return { title, text, from: p.from, ...(p.back ? { back: p.back } : {}), ...(p.url ? { page: { url: p.url, host: hostOf(p.url), excerpt: text.trim() !== "" } } : {}) };
   }
 }
