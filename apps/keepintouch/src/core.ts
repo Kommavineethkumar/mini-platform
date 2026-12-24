@@ -198,6 +198,11 @@ export function addTalk(p: Person, id: string, date: string, note: string): { pe
   const { later: _done, ...rest } = p;
   return { person: { ...rest, talks }, already: false };
 }
+/** Takes back "Talked today": that day's talk goes, unless a line was written with it. Nothing noted is nothing to do. */
+export function withoutTalk(p: Person, date: string): Person {
+  if (p.talks.some((t) => t.date === date && t.note)) throw problem("You wrote what was said that day. Open the person to change it.", "conflict");
+  return p.talks.some((t) => t.date === date) ? { ...p, talks: p.talks.filter((t) => t.date !== date) } : p;
+}
 export function changeTalk(p: Person, id: string, date: string, note: string): Person {
   if (!p.talks.some((t) => t.id === id)) throw gone("talk");
   if (p.talks.some((t) => t.id !== id && t.date === date && (!note || same(t.note ?? "", note)))) throw problem("You have noted a talk on that day already. Pick another day, or write what was said this time.", "conflict");
