@@ -48,7 +48,7 @@ const mount = async (forApp?: LedgerApp) => {
   await flush(); await flush();
 };
 const must = <T,>(el: T | null | undefined): T => { if (!el) throw new Error("Expected the element"); return el; };
-const search = () => must(root.querySelector<HTMLInputElement>('input[aria-label="Search the ledger"]'));
+const search = () => must(root.querySelector<HTMLInputElement>('input[aria-label="Search permissions"]'));
 const typeSearch = (v: string) => act(() => { const el = search(); el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); });
 const rows = () => [...root.querySelectorAll<HTMLElement>("li.tl-row:not(.static)")];
 const rowOf = (action: string) => must(rows().find((r) => r.querySelector(".tl-sentence")?.textContent?.includes(action)));
@@ -72,7 +72,7 @@ describe("a search that finds a line only in its Details", () => {
     expect(must(detailsOf(given)).textContent).toContain("from your phone");
     expect(hits(given)).toEqual(["Given"]);
     expect(detailsOf(named)).toBeNull();
-    expect(summaryLine()).toBe("2 yeses match “phone”. 1 matches only in its details, which are open.");
+    expect(summaryLine()).toBe("2 permissions match “phone”. 1 matches only in its details, which are open.");
     expect(revoke).not.toHaveBeenCalled();
     expect(restore).not.toHaveBeenCalled();
   });
@@ -90,7 +90,7 @@ describe("a search that finds a line only in its Details", () => {
     typeSearch("most per payment");
     await flush();
     expect(rows()).toHaveLength(0);
-    expect(root.textContent).toContain("Nothing under Yeses or Blocks matches “most per payment”.");
+    expect(root.textContent).toContain("Nothing under Allowed or Blocked matches “most per payment”.");
   });
 
   it("shuts the Details it opened once the search is cleared, and keeps the ones the person opened", async () => {
@@ -119,7 +119,7 @@ describe("a search that finds a line only in its Details", () => {
     await flush();
     expect(detailsOf(rowOf("notes"))).toBeNull();
     expect(rows()).toHaveLength(2);
-    expect(summaryLine()).toBe("2 yeses match “phone”.");
+    expect(summaryLine()).toBe("2 permissions match “phone”.");
     openMenu(rowOf("notes"));
     expect(menuItem("Details")).toBeTruthy();
     act(() => { must(menuItem("Details")).click(); });
@@ -143,7 +143,7 @@ describe("a search that finds a line only in its Details", () => {
     expect(rows()).toHaveLength(1);
     expect(rows()[0].id).toBe("tl-app-tl-line-rule_r2");
     expect(hits(rows()[0])).toEqual(["Given"]);
-    expect(summaryLine()).toBe("1 yes matches “phone”. 1 matches only in its details, which are open.");
+    expect(summaryLine()).toBe("1 permission matches “phone”. 1 matches only in its details, which are open.");
   });
 });
 
@@ -176,7 +176,7 @@ describe("a search that finds many lines only in their Details", () => {
     await flush(SUMMARY_SAY_MS + 50);
     // The same element carries the new words, so the region is not mounted afresh (which a screen reader would not announce).
     expect(root.querySelector(".tl-summary-said")).toBe(s);
-    expect(s.textContent).toBe("2 yeses match “phone”. 1 matches only in its details, which are open.");
+    expect(s.textContent).toBe("2 permissions match “phone”. 1 matches only in its details, which are open.");
     expect(s.querySelector("button")).toBeNull();
   });
 
@@ -187,7 +187,7 @@ describe("a search that finds many lines only in their Details", () => {
     await flush();
     expect(rows()).toHaveLength(5);
     expect(rows().some((r) => detailsOf(r))).toBe(false);
-    expect(summaryLine()).toBe("5 yeses match “phone”. 4 match only in their details.");
+    expect(summaryLine()).toBe("5 permissions match “phone”. 4 match only in their details.");
     const press = must(openButton());
     // The button sits beside the live region, not in it, so its name is not read out with the count.
     expect(must(root.querySelector(".tl-summary")).contains(press)).toBe(false);
@@ -199,7 +199,7 @@ describe("a search that finds many lines only in their Details", () => {
     expect(opened.every((r) => hits(r).join() === "Given")).toBe(true);
     expect(detailsOf(rowOf("phone"))).toBeNull();
     expect(openButton()).toBeUndefined();
-    expect(summaryLine()).toBe("5 yeses match “phone”. 4 match only in their details, which are open.");
+    expect(summaryLine()).toBe("5 permissions match “phone”. 4 match only in their details, which are open.");
     // The keyboard lands on the first row whose Details opened, never on the page.
     expect(document.activeElement).toBe(opened[0]);
     expect(revoke).not.toHaveBeenCalled();
@@ -248,7 +248,7 @@ describe("a search that finds many lines only in their Details", () => {
     act(() => { must(menuItem("Hide details")).click(); });
     await flush();
     expect(detailsOf(rowOf("files"))).toBeNull();
-    expect(summaryLine()).toBe("5 yeses match “phone”. 3 match only in their details, which are open.");
+    expect(summaryLine()).toBe("5 permissions match “phone”. 3 match only in their details, which are open.");
   });
 
   it("does the same in the ledger's sheet over a pane, on the sheet's own rows", async () => {
@@ -263,7 +263,7 @@ describe("a search that finds many lines only in their Details", () => {
     await flush();
     expect(rows()).toHaveLength(4);
     expect(rows().some((r) => detailsOf(r))).toBe(false);
-    expect(summaryLine()).toBe("4 yeses match “phone”. 4 match only in their details.");
+    expect(summaryLine()).toBe("4 permissions match “phone”. 4 match only in their details.");
     act(() => { must(openButton()).click(); });
     await flush();
     expect(rows().every((r) => detailsOf(r))).toBe(true);
@@ -288,24 +288,24 @@ describe("the summary line's live region while the person types", () => {
     watch.observe(must(root.querySelector(".tl-summary-said")), { childList: true, characterData: true, subtree: true });
     await typeSlowly("high");
     // The line people see already reads the count for "high"; the live region still holds what it said before.
-    expect(summaryLine()).toBe("1 yes matches “high”. 1 matches only in its details, which are open.");
+    expect(summaryLine()).toBe("1 permission matches “high”. 1 matches only in its details, which are open.");
     expect(heard()).toBe(before);
     await flush(SUMMARY_SAY_MS + 50);
     expect(heard()).toBe(summaryLine());
     watch.disconnect();
     // Only the settled count was put in the region: nothing for "h", "hi" or "hig".
-    expect(said.filter((t) => t)).toEqual(["1 yes matches “high”. 1 matches only in its details, which are open."]);
+    expect(said.filter((t) => t)).toEqual(["1 permission matches “high”. 1 matches only in its details, which are open."]);
   });
 
   it("says a change no typing made at once, the same in a pane's sheet", async () => {
     await mount(NOTES);
     typeSearch("phone");
     await flush(SUMMARY_SAY_MS + 50);
-    expect(heard()).toBe("1 yes matches “phone”. 1 matches only in its details, which are open.");
+    expect(heard()).toBe("1 permission matches “phone”. 1 matches only in its details, which are open.");
     openMenu(rows()[0]);
     act(() => { must(menuItem("Hide details")).click(); });
     await flush();
-    expect(heard()).toBe("1 yes matches “phone”.");
+    expect(heard()).toBe("1 permission matches “phone”.");
     expect(heard()).toBe(summaryLine());
     expect(revoke).not.toHaveBeenCalled();
     expect(restore).not.toHaveBeenCalled();

@@ -60,13 +60,13 @@ describe("the Trust ledger for one app", () => {
   it("shows only the lines that reach the app, with its own ids, and leaves out Add a line and the Pi row", async () => {
     await mount(NOTES);
     expect(order()).toEqual(["tl-app-tl-line-grant_g1", "tl-app-tl-line-req_t1", "tl-app-tl-line-rule_n1"]);
-    expect(button("Add a line")).toBeUndefined();
+    expect(button("Add a permission")).toBeUndefined();
     expect(root.querySelector("li.tl-row.static")).toBeNull();
     expect(root.querySelector('[data-setting="trust"]')).toBeNull();
-    act(() => { tab("Blocks").click(); });
+    act(() => { tab("Blocked").click(); });
     await flush();
     expect(order()).toEqual(["tl-app-tl-line-rule_b1"]);
-    expect(root.querySelector(".tl-summary")?.textContent).toBe("1 block.");
+    expect(root.querySelector(".tl-summary")?.textContent).toBe("1 rule.");
     expect(revoke).not.toHaveBeenCalled();
     expect(restore).not.toHaveBeenCalled();
   });
@@ -74,7 +74,7 @@ describe("the Trust ledger for one app", () => {
   it("is the whole ledger as before without an app", async () => {
     await mount();
     expect(order()).toEqual(["tl-line-grant_g1", "tl-line-req_t1", "tl-line-rule_m1", "tl-line-rule_n1"]);
-    expect(button("Add a line")).toBeDefined();
+    expect(button("Add a permission")).toBeDefined();
     expect(root.querySelector("li.tl-row.static")).not.toBeNull();
     expect(root.querySelector('[data-setting="trust"]')).not.toBeNull();
   });
@@ -95,7 +95,7 @@ describe("the Trust ledger for one app", () => {
     lines = [line("rule:m1", { action: "mail.send.v1", kind: "send" })];
     await mount(NOTES);
     expect(rows()).toEqual([]);
-    expect(root.textContent).toContain("No lasting yeses reach Notes");
-    expect(root.textContent).toContain("Everything it does that can change something outside Mini asks first.");
+    expect(root.textContent).toContain("Nothing yet for Notes");
+    expect(root.textContent).toContain("When you always allow something here, it shows in this list.");
   });
 });

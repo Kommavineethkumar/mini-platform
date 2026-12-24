@@ -35,7 +35,7 @@ export const PANE_TRUST_COMMANDS: Record<string, () => void> = {
 
 export const PANE_TRUST_PALETTE_COMMANDS: { name: string; title: string; sub: string; keywords: string[]; icon: string; available: () => boolean }[] = [
   {
-    name: PANE_TRUST_OPEN, title: "Open the Trust ledger for this pane", sub: "The lasting yeses that reach the app in the focused pane, over that pane",
+    name: PANE_TRUST_OPEN, title: "See what you've allowed in this app", sub: "What you said may happen in the app in the focused pane without asking",
     keywords: ["trust", "trust ledger", "ledger", "lasting yes", "yeses", "strike a yes", "this pane", "pane", "what it can touch", "access", "permissions"],
     icon: "list", available: () => !!paneTrustTarget(),
   },

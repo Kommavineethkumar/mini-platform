@@ -89,7 +89,7 @@ describe("the Granted table's Revoke with What it can touch on", () => {
     expect(host.calls).toEqual(["strike grant:g1"]);
     expect(host.revokeGrant).not.toHaveBeenCalled();
     expect(toast).toHaveBeenCalledWith(REVOKED_RESTORABLE);
-    expect(REVOKED_RESTORABLE).toContain("Trust ledger");
+    expect(REVOKED_RESTORABLE).toContain("What you've allowed");
     expect([...root.querySelectorAll("table tr")].some((r) => r.textContent?.includes("host.pty"))).toBe(false);
     // Restore in the ledger puts back exactly that grant.
     await host.restoreTrust("grant:g1");

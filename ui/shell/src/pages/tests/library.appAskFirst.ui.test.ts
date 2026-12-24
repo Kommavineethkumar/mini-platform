@@ -184,7 +184,7 @@ describe("Ask me first in Notes, on the Library page", () => {
     expect(testid("app-ask-first-done")?.textContent).toContain("Agent will ask before it uses Notes. 1 yes revoked.");
     await act(async () => { byText("Undo").click(); });
     await flush();
-    expect(notify).toHaveBeenLastCalledWith(expect.stringContaining("Nothing was put back. This yes reached its end while it was struck"));
+    expect(notify).toHaveBeenLastCalledWith(expect.stringContaining("Nothing was put back. This permission reached its end after you removed it"));
   });
 
   it("drops the Undo after 10 minutes, and shows nothing when no yes here can be struck", async () => {

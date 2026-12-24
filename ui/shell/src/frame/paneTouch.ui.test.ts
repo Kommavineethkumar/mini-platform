@@ -214,7 +214,7 @@ describe("the map over the pane", () => {
 describe("paneAgentLine", () => {
   const a = { id: APP, manifest: { ...manifest } } as unknown as InstalledApp;
   it("says nobody may when no yes reaches the app, and nothing when the ledger is missing", () => {
-    expect(paneAgentLine([ledgerLine("rule:r9", { action: "mail.send.v1" })], a, NOW)).toBe("No yes you gave lets an agent use Notes without asking.");
+    expect(paneAgentLine([ledgerLine("rule:r9", { action: "mail.send.v1" })], a, NOW)).toBe("Nothing you allowed lets an agent use Notes without asking.");
     expect(paneAgentLine(null, a, NOW)).toBeUndefined();
   });
 });

@@ -78,13 +78,13 @@ describe("the lines for an app's areas", () => {
     expect(restorableAreaLine(all[0], now)).toBe(true);
     expect(restorableAreaLine(grant("g5", "channels.read", { status: "revoked", expiresAt: now - 1 }), now)).toBe(false);
     expect(restorableAreaLine(all[2], now)).toBe(false);
-    expect(noAreaLine(1)).toBe("Nothing in the ledger matches that area.");
-    expect(noAreaLine(2)).toBe("Nothing in the ledger matches those areas.");
+    expect(noAreaLine(1)).toBe("Nothing you allowed matches that area.");
+    expect(noAreaLine(2)).toBe("Nothing you allowed matches those areas.");
   });
 });
 
 describe("the Trust ledger opened at an app's area from the Library", () => {
-  it("shows the struck line under Yeses, scrolls to it and lights it for a moment, without taking the keyboard", async () => {
+  it("shows the struck line under Allowed, scrolls to it and lights it for a moment, without taking the keyboard", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     lines = [rule(), grant("g9", "host.metrics"), grant("g1", "channels.read", { status: "revoked", revokedAt: Date.now() - DAY })];
     const revoke = vi.spyOn(api, "revokeTrust");
@@ -93,11 +93,11 @@ describe("the Trust ledger opened at an app's area from the Library", () => {
     const scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(function (this: HTMLElement) { seen.push(this.id); });
     const before = document.activeElement;
     await mountAt({ app: APP, areas: ["channels.read"] });
-    expect(pressed("Yeses")).toBe("true");
+    expect(pressed("Allowed")).toBe("true");
     expect(litRows()).toEqual(["tl-line-grant_g1"]);
     expect(row("grant:g1")?.querySelector(".tl-restore")).not.toBeNull();
     expect(seen).toEqual(["tl-line-grant_g1"]);
-    expect(said()).toBe("This is the line for that area. Restore puts that access back.");
+    expect(said()).toBe("This is the permission for that area. Restore puts that access back.");
     expect(document.activeElement).toBe(before);
     expect(revoke).not.toHaveBeenCalled();
     expect(restore).not.toHaveBeenCalled();
@@ -112,15 +112,15 @@ describe("the Trust ledger opened at an app's area from the Library", () => {
     lines = [grant("g1", "channels.read"), grant("g2", "channels.send"), grant("g3", "host.metrics")];
     await mountAt({ app: APP, areas: ["channels.read", "channels.send"] });
     expect(litRows().sort()).toEqual(["tl-line-grant_g1", "tl-line-grant_g2"]);
-    expect(said()).toBe("These are the lines for those areas.");
+    expect(said()).toBe("These are the permissions for those areas.");
   });
 
   it("says nothing there matches when no line is for that area, and opens as before", async () => {
     lines = [rule(), grant("g2", "channels.read", { who: { kind: "app", name: "Other", id: "dev.other" } })];
     await mountAt({ app: APP, areas: ["channels.read"] });
-    expect(said()).toBe("Nothing in the ledger matches that area.");
+    expect(said()).toBe("Nothing you allowed matches that area.");
     expect(litRows()).toEqual([]);
-    expect(pressed("Yeses")).toBe("true");
+    expect(pressed("Allowed")).toBe("true");
     expect(row("rule:r1")).not.toBeNull();
     expect(row("grant:g2")).not.toBeNull();
   });
@@ -139,24 +139,24 @@ describe("the Trust ledger opened at an app's area from the Library", () => {
     await flush();
     expect(litRows()).toEqual([]);
     // The person moves away within the ledger: to Blocks.
-    const blocks = [...root.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) => b.textContent?.trim() === "Blocks");
+    const blocks = [...root.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) => b.textContent?.trim() === "Blocked");
     act(() => { blocks?.click(); });
     await flush();
-    expect(pressed("Yeses")).toBe("false");
+    expect(pressed("Allowed")).toBe("false");
     // The same params again (Settings drawn again, the lines read again) is the same press: nothing is lit again.
     act(() => { render(h(TrustLedger, props({ app: APP, areas: ["channels.read"], at: 1 })), root); });
     await flush(); await flush();
     expect(litRows()).toEqual([]);
-    expect(pressed("Yeses")).toBe("false");
+    expect(pressed("Allowed")).toBe("false");
     // A second press on the Library's button carries a new time: Yeses again, scrolled back to the line and lit for a moment.
     const before = document.activeElement;
     seen.length = 0;
     act(() => { render(h(TrustLedger, props({ app: APP, areas: ["channels.read"], at: 2 })), root); });
     await flush(); await flush();
-    expect(pressed("Yeses")).toBe("true");
+    expect(pressed("Allowed")).toBe("true");
     expect(litRows()).toEqual(["tl-line-grant_g1"]);
     expect(seen).toEqual(["tl-line-grant_g1"]);
-    expect(said()).toBe("This is the line for that area. Restore puts that access back.");
+    expect(said()).toBe("This is the permission for that area. Restore puts that access back.");
     expect(document.activeElement).toBe(before);
     act(() => { vi.advanceTimersByTime(AREA_LIT_MS); });
     await flush();

@@ -76,7 +76,7 @@ describe("Open the Trust ledger in What Notes can touch", () => {
     act(() => render(h(PaneTouchSheet, { appId: APP, onClose, api: touchHost([line("rule:n1")]), notify: () => {}, openTrust }), root));
     await flush();
     expect(document.body.querySelector("[data-testid=pane-touch-agents]")).not.toBeNull();
-    act(() => { must(button("Open the Trust ledger")).click(); });
+    act(() => { must(button("See what you've allowed")).click(); });
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(openTrust).toHaveBeenCalledWith(APP);
   });
@@ -84,11 +84,11 @@ describe("Open the Trust ledger in What Notes can touch", () => {
   it("is not offered without a way to open it, or when the ledger could not be read", async () => {
     act(() => render(h(PaneTouchSheet, { appId: APP, onClose: () => {}, api: touchHost([line("rule:n1")]), notify: () => {} }), root));
     await flush();
-    expect(button("Open the Trust ledger")).toBeUndefined();
+    expect(button("See what you've allowed")).toBeUndefined();
     act(() => render(null, root));
     act(() => render(h(PaneTouchSheet, { appId: APP, onClose: () => {}, api: touchHost(null), notify: () => {}, openTrust: vi.fn() }), root));
     await flush();
-    expect(button("Open the Trust ledger")).toBeUndefined();
+    expect(button("See what you've allowed")).toBeUndefined();
   });
 });
 
@@ -102,8 +102,8 @@ describe("the Trust ledger sheet over the pane", () => {
     await flush();
     expect(paneTouchFor.value).toBeNull();
     expect(document.body.querySelector("[data-testid=pane-touch]")).toBeNull();
-    expect(document.body.textContent).toContain("Trust ledger for Notes");
-    expect(document.body.textContent).toContain("Only the yeses and blocks that reach Notes. Strike one and it asks again next time.");
+    expect(document.body.textContent).toContain("What you've allowed in Notes");
+    expect(document.body.textContent).toContain("What you said may happen in Notes without asking. Remove one and Mini asks again next time.");
     expect(rows()).toEqual(["tl-app-tl-line-rule_n1"]);
     expect(revoke).not.toHaveBeenCalled();
     expect(restore).not.toHaveBeenCalled();
@@ -118,7 +118,7 @@ describe("the Trust ledger sheet over the pane", () => {
     const openWhole = vi.fn();
     act(() => render(h(PaneTrustSheet, { appId: APP, onClose, openWhole }), root));
     await flush();
-    act(() => { must(button("Open the whole ledger")).click(); });
+    act(() => { must(button("See everything you've allowed")).click(); });
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(openWhole).toHaveBeenCalledTimes(1);
   });
@@ -132,7 +132,7 @@ describe("the Trust ledger sheet over the pane", () => {
     const openMode = vi.fn();
     act(() => render(h(PaneTrustSheet, { appId: APP, onClose, openMode }), root));
     await flush();
-    expect(document.body.textContent).toContain("No lasting yeses reach Notes");
+    expect(document.body.textContent).toContain("Nothing yet for Notes");
     act(() => { must(button("Open the agent’s mode")).click(); });
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(openMode).not.toHaveBeenCalled();
@@ -197,7 +197,7 @@ describe("Trust ledger for Notes in a pane's View options menu", () => {
   let savedLayout: typeof layout.value;
   let savedW: number;
   const split = (): ViewItem => ({ id: "v1", appId: APP, viewId: "main", slot: "pane" }) as unknown as ViewItem;
-  const entry = () => [...root.querySelectorAll<HTMLElement>("[role=menuitem]")].find((b) => b.textContent?.trim() === "Trust ledger for Notes");
+  const entry = () => [...root.querySelectorAll<HTMLElement>("[role=menuitem]")].find((b) => b.textContent?.trim() === "What you've allowed in Notes");
   beforeEach(() => {
     labTouch.value = true;
     savedLayout = layout.peek(); savedW = winW.peek();
@@ -212,13 +212,13 @@ describe("Trust ledger for Notes in a pane's View options menu", () => {
     const onClose = vi.fn();
     act(() => render(h("div", null, h(PaneTouchMenuItem, { item: split(), onClose }), h(PaneTouchMount, {})), root));
     const items = [...root.querySelectorAll<HTMLElement>("[role=menuitem]")].map((b) => b.textContent?.trim());
-    expect(items).toEqual([paneTouchLabel("Notes"), "Trust ledger for Notes"]);
+    expect(items).toEqual([paneTouchLabel("Notes"), "What you've allowed in Notes"]);
     act(() => { must(entry()).click(); });
     await flush();
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(paneTouchFor.value).toBeNull();
     expect(paneTrustFor.value).toEqual({ appId: APP });
-    expect(document.body.textContent).toContain("Only the yeses and blocks that reach Notes. Strike one and it asks again next time.");
+    expect(document.body.textContent).toContain("What you said may happen in Notes without asking. Remove one and Mini asks again next time.");
     expect(rows()).toEqual(["tl-app-tl-line-rule_n1"]);
     expect(revoke).not.toHaveBeenCalled();
     expect(restore).not.toHaveBeenCalled();

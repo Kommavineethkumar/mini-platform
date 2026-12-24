@@ -73,7 +73,7 @@ const open = async (focusLine?: string): Promise<{ first: number; whole: number 
 const must = <T,>(el: T | null | undefined): T => { if (!el) throw new Error("Expected the element"); return el; };
 const rows = () => [...root.querySelectorAll<HTMLElement>("li.tl-row:not(.static)")];
 const row = (i: number) => must(document.getElementById(`tl-line-rule_r${i}`));
-const search = () => must(root.querySelector<HTMLInputElement>('input[aria-label="Search the ledger"]'));
+const search = () => must(root.querySelector<HTMLInputElement>('input[aria-label="Search permissions"]'));
 const type = async (text: string) => { await act(async () => { const s = search(); s.value = text; s.dispatchEvent(new Event("input", { bubbles: true })); }); };
 const said = () => root.querySelector('[role="status"].tl-said')?.textContent ?? "";
 const press = async (el: HTMLElement) => { await act(async () => { el.focus(); el.click(); await Promise.resolve(); }); await flush(); await flush(); };
@@ -142,7 +142,7 @@ describe("the Trust ledger's first open with many lines", () => {
     expect(rowCount()).toBe(yesCount());
     expect(document.activeElement).toBe(row(493));
     expect(row(493).querySelector(".tl-details")).toBeTruthy();
-    expect(said()).toMatch(/^This is the yes that allowed it: /);
+    expect(said()).toMatch(/^This is the permission that allowed it: /);
     await type("photos494");
     expect(rows().map((r) => r.id)).toEqual(["tl-line-rule_r494"]);
   });
@@ -166,7 +166,7 @@ describe("the Trust ledger's first open with many lines", () => {
     strike.focus();
     await press(strike);
     expect(document.activeElement).toBe(row(481).querySelector(".tl-restore"));
-    expect(said()).toMatch(/^Struck: /);
+    expect(said()).toMatch(/^Removed: /);
     // The menu's items are worked out as it opens, from the ledger as it is now.
     await press(must(row(478).querySelector<HTMLButtonElement>('button[aria-label^="More for: "]')));
     const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((m) => m.textContent?.trim());

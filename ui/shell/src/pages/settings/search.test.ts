@@ -78,7 +78,8 @@ describe("searchSettings", () => {
   });
   it("jumps to the global Trust ledger in Agent access", () => {
     const agent = [{ value: "agent", label: "Agent › Access", icon: "agent" }];
-    expect(searchSettings(agent, "trust ledger")[0]).toMatchObject({ value: "agent", row: "trust" });
+    expect(searchSettings(agent, "trust ledger")[0]).toMatchObject({ value: "agent", row: "trust", match: "What you've allowed" });
+    for (const w of ["what you've allowed", "strike a yes", "remove a permission", "add a line", "blocks"]) expect(searchSettings(agent, w)[0], w).toMatchObject({ value: "agent", row: "trust" });
   });
   it("only names rows that exist: every ROW_IDS key is one of its section's keywords", () => {
     for (const [section, rows] of Object.entries(ROW_IDS)) for (const k of Object.keys(rows)) expect(SECTION_KEYWORDS[section]!.map((x) => x.toLowerCase()), `${section}: ${k}`).toContain(k);

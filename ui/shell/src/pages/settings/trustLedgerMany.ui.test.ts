@@ -53,7 +53,7 @@ const mount = async (focusLine?: string): Promise<number> => {
 const must = <T,>(el: T | null | undefined): T => { if (!el) throw new Error("Expected the element"); return el; };
 const rows = () => [...root.querySelectorAll<HTMLElement>("li.tl-row:not(.static)")];
 const row = (i: number) => must(document.getElementById(`tl-line-rule_r${i}`));
-const search = () => must(root.querySelector<HTMLInputElement>('input[aria-label="Search the ledger"]'));
+const search = () => must(root.querySelector<HTMLInputElement>('input[aria-label="Search permissions"]'));
 const type = async (text: string) => { await act(async () => { const s = search(); s.value = text; s.dispatchEvent(new Event("input", { bubbles: true })); }); };
 const said = () => root.querySelector('[role="status"].tl-said')?.textContent ?? "";
 const longDay = (ms: number) => new Date(ms).toLocaleDateString([], { day: "numeric", month: "long" });
@@ -96,7 +96,7 @@ describe(`the Trust ledger with ${MANY} lines`, () => {
     const ids = rows().map((r) => r.id);
     expect(ids[0]).toBe("tl-line-rule_r1");
     expect(ids.at(-1)).toBe(`tl-line-rule_r${MANY - 1}`);
-    expect(root.querySelector(".tl-summary")?.textContent).toMatch(new RegExp(`^${yesCount()} yeses`));
+    expect(root.querySelector(".tl-summary")?.textContent).toMatch(new RegExp(`^${yesCount()} permissions`));
   });
 
   it("finds lines key by key without writing a date with a new formatter, and finds a line by its end as shown", async () => {
@@ -124,13 +124,13 @@ describe(`the Trust ledger with ${MANY} lines`, () => {
     await flush(); await flush();
     expect(revoke).toHaveBeenCalledWith("rule:r281");
     expect(document.activeElement).toBe(row(281).querySelector(".tl-restore"));
-    expect(said()).toMatch(/^Struck: /);
+    expect(said()).toMatch(/^Removed: /);
   });
 
   it("lands on a line a link names, far down the list, with its Details open", async () => {
     await mount("rule:r293");
     expect(document.activeElement).toBe(row(293));
     expect(row(293).querySelector(".tl-details")).toBeTruthy();
-    expect(said()).toMatch(/^This is the yes that allowed it: /);
+    expect(said()).toMatch(/^This is the permission that allowed it: /);
   });
 });

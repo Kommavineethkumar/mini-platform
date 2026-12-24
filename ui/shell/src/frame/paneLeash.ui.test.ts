@@ -116,7 +116,7 @@ describe("the leash beads open the pane's Trust ledger sheet", () => {
     expect(settingsOpened()).toBe(false);
     await settle(); await settle();
     const sheet = must(document.body.querySelector<HTMLElement>("[data-testid=pane-trust]"));
-    expect(document.body.textContent).toContain("Trust ledger for Notes");
+    expect(document.body.textContent).toContain("What you've allowed in Notes");
     expect([...sheet.querySelectorAll<HTMLElement>("li.tl-row:not(.static)")].map((r) => r.id)).toEqual(["tl-app-tl-line-rule_r9"]);
     const row = must(sheet.querySelector<HTMLElement>("#tl-app-tl-line-rule_r9"));
     expect(row.classList.contains("lit")).toBe(true);

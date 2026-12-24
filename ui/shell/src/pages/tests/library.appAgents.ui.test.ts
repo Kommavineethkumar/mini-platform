@@ -182,7 +182,7 @@ describe("Agents in this app", () => {
     expect(root.querySelector('[data-testid="app-agent-revoked"]')).not.toBeNull();
     await act(async () => { byLabel("Undo: put back Claude Code's yes").click(); });
     await flush();
-    expect(root.textContent).toContain("reached its end while it was struck");
+    expect(root.textContent).toContain("reached its end after you removed it");
     await act(async () => { byLabel("Revoke Agent's yes for Delete note").click(); });
     await flush();
     await act(async () => { vi.advanceTimersByTime(TOUCH_UNDO_MS + 10); });
@@ -234,7 +234,7 @@ describe("the Library page", () => {
       "Claude Code runs it without asking, from your yes.",
     ]);
     expect(root.querySelectorAll('[data-testid="app-agent"]').length).toBe(3);
-    await act(async () => { byLabel("Open Agent's yes in the Trust ledger").click(); });
+    await act(async () => { byLabel("Open Agent's permission in What you've allowed").click(); });
     expect(openLedgerLine).toHaveBeenCalledWith("rule:r3");
   });
 });

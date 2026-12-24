@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Lab "What it can touch", the Installed view's four cells (portal.html#touch, "Installed: revoke"): an installed app's
 // Library page ends its map with What, Where, Cost and Undo, like every approval card. Undo is worked out per tile from who
-// gave each grant: a yes given on a request comes back exactly from the Trust ledger, a grant from the install review does
+// gave each grant: a yes given on a request comes back exactly from What you've allowed, a grant from the install review does
 // not, and the cell names those tiles. The cells only say; nothing on them can be pressed, and nothing is granted.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";

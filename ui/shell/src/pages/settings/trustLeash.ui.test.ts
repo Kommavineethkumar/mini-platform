@@ -127,7 +127,7 @@ describe("the proposal strip in the ledger", () => {
       await flush();
       expect(trust.mock.calls.length).toBeGreaterThan(reads);
       expect(root.querySelector(".ls-item")).toBeNull();
-      expect(root.querySelector('.ls-err[role="alert"]')?.textContent).toBe("This line is no longer in the ledger. Nothing changed.");
+      expect(root.querySelector('.ls-err[role="alert"]')?.textContent).toBe("This permission is no longer in the list. Nothing changed.");
     });
   }
 
@@ -180,7 +180,7 @@ describe("an earned row", () => {
   it("strikes without sending a decline", async () => {
     lines = [earned()];
     await mount();
-    await act(async () => { button("Strike")!.click(); });
+    await act(async () => { button("Remove")!.click(); });
     await flush();
     expect(revoke).toHaveBeenCalledWith("rule:r2");
     expect(decline).not.toHaveBeenCalled();
@@ -198,18 +198,18 @@ describe("Strike and forgive on an earned row (TRUST-HOST.md Part 6)", () => {
   it("offers Strike on a line widened to ask once per task, and says it asks every time again", async () => {
     lines = [widened()];
     await mount();
-    await act(async () => { button("Strike")!.click(); });
+    await act(async () => { button("Remove")!.click(); });
     await flush();
     expect(revoke).toHaveBeenCalledWith("rule:r3");
     expect(decline).not.toHaveBeenCalled();
-    expect(said()).toMatch(/^Struck: .+\. The widening ended, so it asks every time again\.$/);
+    expect(said()).toMatch(/^Removed: .+\. It asks every time again\.$/);
   });
 
   it("offers no Strike on a plain ask line: it already asks every time", async () => {
     lines = [host({ leash: meta({ level: 1, because: "Because you rewound it on 8 December, it asks every time again.", since: Date.now() - DAY }) })];
     await mount();
     expect(root.querySelector(".tl-row")).not.toBeNull();
-    expect(button("Strike")).toBeUndefined();
+    expect(button("Remove")).toBeUndefined();
   });
 
   it("shows each rewind as a tick and forgives one via ledger, widening nothing", async () => {
