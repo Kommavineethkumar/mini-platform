@@ -86,13 +86,14 @@ export function TableCard({ table: t, onKeep }: TableCardProps) {
   const line = (i: number, cls?: string) => <tr key={i} class={cls || undefined}>{t.rows[i]?.map((d, c) => <td style={style(c)}>{d.shown}</td>)}</tr>;
   return (
     <div class="tc" data-block-line={t.line}>
-      <div class="md-table" role="region" aria-label="Table" tabIndex={0}>
+      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a wide table is scrolled with the arrow keys, as the plain one is */}
+      <section class="md-table" aria-label="Table" tabIndex={0}>
         <table class={lit ? "tc-picked" : undefined}>
           <thead><tr>{t.head.map((h, c) => {
             const on = sort?.column === c ? (sort.down ? "down" : "up") : "", name = sheet.columns[c]?.name ?? "", next = on === "down" ? "Back to the order of the note" : `Sort by ${name}${on ? ", the other way round" : ""}`;
             const arrow = <span class="tc-arrow" aria-hidden="true"><Icon name={on === "down" ? "down" : "up"} size={10} /></span>, apart = pressed(h.shown) || !h.raw;
             return (
-              <th scope="col" class={`${side(c) === "right" ? "n" : ""}${on ? " sorted" : ""}`} aria-sort={on ? (on === "up" ? "ascending" : "descending") : undefined}>
+              <th scope="col" style={style(c)} class={`${side(c) === "right" ? "n" : ""}${on ? " sorted" : ""}`} aria-sort={on ? (on === "up" ? "ascending" : "descending") : undefined}>
                 {apart ? <span class="tc-head">{h.shown}<button type="button" class="tc-sort only" aria-label={next} title={next} onClick={() => press(c)}>{arrow}</button></span>
                   : <button type="button" class="tc-sort" title={next} onClick={() => press(c)}><span>{h.shown}</span>{arrow}</button>}
               </th>
@@ -109,7 +110,7 @@ export function TableCard({ table: t, onKeep }: TableCardProps) {
             })}</tr></tfoot>
           )}
         </table>
-      </div>
+      </section>
       <div class="tc-under" data-not-note>
         {off && <p class="tc-line">{off}</p>}
         {undo && <p class="tc-line" ref={undoLine}><Icon name="check" size={13} color="var(--ok)" /> Kept in the note, under this table. <Button size="sm" kind="ghost" onClick={takeBack}>Undo</Button></p>}

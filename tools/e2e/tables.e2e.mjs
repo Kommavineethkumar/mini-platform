@@ -1,6 +1,6 @@
 // Tables against the real host: opening a file of the workspace, finding, sorting, typing, saving over the real rename, a file that
 // changed on disk meanwhile, changes that come back, a locked file, the narrow view, and asking: a question pressed and typed, the
-// rows behind a figure, one set of conditions, an answer saved, and Escape. No model is set up here, so none is ever asked.
+// rows behind a figure, one set of conditions, an answer saved or put in a note, and Escape. No model is set up here, so none is ever asked.
 import assert from "node:assert/strict";
 import { chmodSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -180,6 +180,28 @@ await check("rows kept from a heading are the question's rows too, and an answer
   assert.equal(text("Budget, Cost added up for each Category.csv").replace(/^\ufeff/, ""), "Category,Cost added up\r\nTravel,$30.00\r\nHome,$24.00\r\n");
   clean();
   await page.close();
+});
+
+await check("an answer is handed to Notes as words and a small table, and is a note there", async () => {
+  await t.host.install?.("dev.mini.notes");
+  const { page, frame } = await budget();
+  await page.evaluate(() => addEventListener("message", (e) => { if (e.data?.type === "intent.send") window.__sent = e.data; }));
+  await frame.getByRole("button", { name: "Add up Cost for each Category", exact: true }).click();
+  await figure(frame, "$152.50");
+  await frame.getByRole("button", { name: "More for this answer" }).click();
+  await frame.getByRole("menuitem", { name: "Put in a note" }).click();
+  await page.waitForFunction(() => window.__sent);
+  const { intent, data } = await page.evaluate(() => ({ intent: window.__sent.intent, data: window.__sent.data }));
+  await page.close();
+  assert.equal(intent, "create.note");
+  if (!t.host.install) return;
+  const headers = { Authorization: `Bearer ${t.host.shellToken}`, "content-type": "application/json" };
+  const post = async (path, body) => (await fetch(`${t.host.url}/api/v1/${path}`, { method: "POST", headers, body: JSON.stringify(body) })).json();
+  const r = await post("intents/deliver", { from: APP, intent, data, handler: "dev.mini.notes/notes.create.v1" });
+  assert.equal(r.status, "ok", JSON.stringify(r));
+  const { notes } = (await post("actions/invoke", { action: "notes.search.v1", input: { query: "Worked out" } })).output;
+  assert.equal(notes[0].title, "Budget: Cost added up for each Category");
+  assert.match(notes[0].text, /\| Home \| \$104\.00 \|\n[\s\S]*Worked out on \d+ \w+ \d{4} from Budget\.csv\.$/);
 });
 
 await check("in a narrow view the rows take the place of the answer, and Show all goes back to it", async () => {

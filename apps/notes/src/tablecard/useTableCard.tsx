@@ -1,7 +1,7 @@
 // "Ask a table in a note" (labs, `labsTableAsk`), the part that is always there: which tables of the preview get a card, and
 // how a kept answer goes into the note. The card itself (TableCard.tsx, with the question engine behind it) is fetched when the
 // switch is on and a note with a table is on screen, never before; until it is there the table is drawn as it always was.
-import type { ComponentChildren } from "preact";
+import type { ComponentChildren, VNode } from "preact";
 import { useCallback, useEffect, useReducer, useRef } from "preact/hooks";
 import type { Edit } from "../insert/rules";
 import { applyEdit } from "../insert/textEdit";
@@ -17,7 +17,7 @@ export interface TableCardProps {
   onKeep?: (edit: (text: string) => Edit) => (() => void) | null;
 }
 
-type Card = (p: TableCardProps) => ComponentChildren;
+type Card = (p: TableCardProps) => VNode;
 let Loaded: Card | undefined, coming: Promise<void> | undefined;
 const load = (): Promise<void> => (coming ??= import("./TableCard").then((m) => { Loaded = m.TableCard; }, () => { coming = undefined; }));
 
@@ -29,7 +29,7 @@ function Slot(p: TableCardProps) {
     void load().then(() => { if (here) paint(0); });
     return () => { here = false; };
   }, []);
-  return Loaded ? <Loaded {...p} /> : <>{p.table.plain}</>;
+  return Loaded ? <Loaded {...p} /> : p.table.plain;
 }
 
 export interface TableCardArgs {

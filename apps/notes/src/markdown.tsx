@@ -1,6 +1,6 @@
 // A note's Markdown as vnodes: nothing is ever set as HTML, and a link is only a link when its URL passes `safeUrl`.
 // Task lines carry their line number, so ticking a box in the preview changes exactly that line of the note.
-import { Component, isValidElement, type ComponentChildren } from "preact";
+import { Component, isValidElement, type ComponentChildren, type VNode } from "preact";
 import { Checkbox } from "@mini/kit";
 import { TAG_BODY, TASK_LINE, WIKI_LINK, safeUrl } from "./core";
 import { trimBareLinkTail } from "./kinLinks";
@@ -42,7 +42,7 @@ export interface MarkdownTable {
   head: { raw: string; shown: ComponentChildren }[];
   rows: { raw: string; shown: ComponentChildren }[][];
   align: ("left" | "center" | "right" | undefined)[];
-  plain: ComponentChildren;
+  plain: VNode;
 }
 
 type Line = { text: string; n: number };
@@ -224,7 +224,7 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
     }
 
     if (isTableStart(lines, i)) {
-      const names = cells(text), from = lines[i]!.n;
+      const names = cells(text), from = lines[i]?.n ?? 0;
       const align = cells(lines[i + 1]!.text).map(alignOf);
       i += 2;
       const body: string[][] = [];
@@ -242,7 +242,7 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
       if (c.table) {
         const same = names.join("|"), nth = tables.get(same) ?? 0;
         tables.set(same, nth + 1);
-        out.push(c.table({ key: `${same}#${nth}`, line: from, last: lines[i - 1]!.n, head, rows, align, plain }));
+        out.push(c.table({ key: `${same}#${nth}`, line: from, last: lines[i - 1]?.n ?? from, head, rows, align, plain }));
       } else out.push(plain);
       continue;
     }

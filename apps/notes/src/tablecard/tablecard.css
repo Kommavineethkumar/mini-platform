@@ -1,3 +1,4 @@
+/* biome-ignore-all lint/style/noDescendingSpecificity: each part's rules stand together, and the order they win in was looked at in the browser */
 /* "Ask a table in a note" (labs): a table of the reading view with headings that sort, a total under it, and room for a question. */
 .notes .md .tc { margin: 0 0 var(--sp-4); }
 .notes .md .tc .md-table { margin: 0; }
@@ -28,7 +29,7 @@
 /* The rows behind a figure of the answer; the others step back. */
 .tc-picked tbody tr:not(.lit) { color: var(--muted); }
 .tc-picked .lit td { background: color-mix(in srgb, var(--accent) 9%, transparent); }
-.tc-picked .lit td:first-child { box-shadow: inset 3px 0 0 0 var(--accent); }
+.tc-picked .lit td:first-child { box-shadow: inset 3px 0 0 0 var(--accent); /* style-ok: the mark at the edge of a lit row, as in Tables */ }
 
 .tc-under { font-size: var(--fs-body); line-height: var(--lh); }
 .notes .md .tc-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-15); margin: var(--sp-15) 0 0; color: var(--ink2); font-size: var(--fs-sm); }
@@ -39,7 +40,7 @@
 .tc-panel { margin-top: var(--sp-2); border: var(--bw) solid var(--hair2); border-radius: var(--r-lg); background: var(--raised); }
 .tc-top { display: flex; align-items: flex-start; gap: var(--sp-1); padding: var(--sp-1); }
 .tc-top > .tb-ask { flex: 1; }
-.tc-top .ib { margin: calc((max(32px, var(--field-h)) - var(--icon-hit)) / 2) var(--sp-05) 0 0; }
+.tc-top .ib { margin: calc((max(32px, var(--field-h)) - var(--icon-hit)) / 2) var(--sp-05) 0 0; /* style-ok: level with the field, whose height this is (ui/tables tables.css) */ }
 .tc-top .inp:not(:focus) { background: transparent; box-shadow: none; }
 .tc-top .tb-note:not(:empty) { margin: var(--sp-05) 0 var(--sp-1); padding: 0 var(--sp-2); }
 .notes .md .tc-top .tb-starters { padding: 0 var(--sp-1); }
