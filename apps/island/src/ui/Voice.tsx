@@ -51,6 +51,25 @@ function useClosingIn(closesAt: number | null): number | null {
   return closingSeconds(closesAt, now);
 }
 
+/** How long the words must stand still before they are told to a screen reader. */
+export const SAY_AFTER_MS = 1000;
+
+/**
+ * What the status line tells a screen reader. The words on screen grow with every word heard or answered, so they are held
+ * back until they stand still: while the person talks only "Listening" is said (it must not talk over them, or into the
+ * microphone), and an answer is told once, whole.
+ */
+function useSaid(status: string, text: string, listening: boolean): string {
+  const now = !status ? "" : listening ? `${status}.` : `${status}. ${text}`;
+  const [said, setSaid] = useState("");
+  useEffect(() => {
+    if (!now) { setSaid(""); return; }
+    const id = setTimeout(() => setSaid(now), listening ? 0 : SAY_AFTER_MS);
+    return () => clearTimeout(id);
+  }, [now, listening]);
+  return said;
+}
+
 const orbLabel = (f: VoiceFace) => f === "listening" ? "Send what I said" : f === "thinking" ? "Working" : f === "muted" ? "Muted" : f === "starting" ? "Starting" : "Start listening";
 
 export function VoiceSurface({ feed, modes, call, openSettings }: VoiceProps) {
@@ -133,6 +152,7 @@ export function VoiceSurface({ feed, modes, call, openSettings }: VoiceProps) {
   const f = s.face;
   const closingIn = useClosingIn(f === "off" ? null : s.closesAt);
   const statusText = closingIn === null ? s.status : `Closing in ${closingIn} s`;
+  const said = useSaid(s.status, s.text, f === "listening");
   const stage = modes.state.target === "stage";
   const label = shortcutLabel(s.shortcut.accelerator || "Mod+Shift+Space", isMac ? "mac" : "linux");
   const words = s.text.split(/\s+/).filter(Boolean);
@@ -188,7 +208,7 @@ export function VoiceSurface({ feed, modes, call, openSettings }: VoiceProps) {
       <button type="button" class="vi-toggle" aria-label={stage ? "Back to the bar" : "Open full window"} title={stage ? "Back to the bar (esc)" : "Open full window"} aria-keyshortcuts={stage ? "Escape" : undefined} onClick={toggleStage}>
         <Expand stage={stage} />
       </button>
-      <div class="vi-sr" role="status" aria-live="polite">{closingIn !== null ? "Voice closes soon for silence. Choose Keep listening to stay." : s.status ? `${s.status}. ${s.text}` : ""}</div>
+      <div class="vi-sr" role="status" aria-live="polite">{closingIn !== null ? "Voice closes soon for silence. Choose Keep listening to stay." : said}</div>
     </div>
   );
 }
