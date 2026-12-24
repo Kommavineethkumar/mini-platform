@@ -16,6 +16,7 @@
 @media (prefers-reduced-motion: reduce) { .web-pdf-bar > i { transition: none; } .web-pdf-bar.any > i { width: 100%; opacity: .45; animation: none; } }
 .empty-state .web-pdf { width: min(100%, 460px); margin-top: var(--sp-3); }
 .notices .web-pdf { width: min(460px, calc(100vw - 24px)); border-color: transparent; background: var(--pop); box-shadow: var(--pop-shadow); pointer-events: auto; }
+@media (forced-colors: active) { .notices .web-pdf { border: 1px solid CanvasText; } }
 .path-field + .get-web { align-self: center; }
 @container (max-width: 380px) { .web-pdf { flex-wrap: wrap; } }
 @media (max-width: 420px) { .web-pdf { flex-wrap: wrap; } .web-pdf-what { flex-basis: calc(100% - 40px); } .web-pdf-acts { margin-left: auto; } }
