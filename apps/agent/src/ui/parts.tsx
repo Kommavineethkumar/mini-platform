@@ -1350,7 +1350,8 @@ export function RunBody({ run, c, compact, by, plan: planActions, onApplyFix, me
   const retryPlain = () => void c.retryRun(run.id, { withoutAttachments: true });
   const retryNeedsReview = !live && attachmentRetryNeedsReview(run);
   const offerPlain = !retryNeedsReview && run.status === "error" && acts.latest && isAttachmentRejection(run.error) && carriedAttachments(run, c);
-  const canContinue = run.reason === "max_steps" || run.reason === "stopped";
+  // A run that stopped at its spending or token limit has its work in the chat: carrying on costs less than asking all of it again.
+  const canContinue = run.reason === "max_steps" || run.reason === "stopped" || run.reason === "cost_budget" || run.reason === "budget";
   // A step at work has the one spinner on screen; the foot then keeps only the run's clock.
   const stepLive = run.steps.some((s) => s.kind === "tool" && s.status === "running");
   // A request or question card is on screen (the run's own, or a sub-agent's): the card is the run's status, so the foot

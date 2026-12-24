@@ -1241,7 +1241,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     const image = a.kind === "image" ? imageAttachment(a) : undefined;
     // A hand-off's source and excerpt stay on the item as provenance (shown again when a proposed change goes to Editor).
     const source = a.url ? { url: a.url, ...(a.excerpt ? { excerpt: a.excerpt.slice(0, MAX_PROVENANCE_EXCERPT) } : {}) } : {};
-    return { kind: a.kind, label: a.label, ...(image ? { mediaType: image.mediaType, data: image.data } : {}), ...source, ...(a.from ? { from: a.from } : {}), ...(a.kind === "terminal" && a.ran ? { ran: a.ran } : {}), ...(a.kind === "chat" && a.refId?.startsWith("shared:") ? { refId: a.refId } : {}) };
+    return { kind: a.kind, label: a.label, ...(image ? { mediaType: image.mediaType, data: image.data } : {}), ...source, ...(a.from ? { from: a.from } : {}), ...(a.kind === "terminal" && a.ran ? { ran: a.ran } : {}), ...(a.kind === "chat" && a.refId?.startsWith("shared:") ? { refId: a.refId } : {}), ...(a.reply ? { reply: a.reply } : {}) };
   }) });
   if (!input.resume) {
     addSources(run.sources, attachmentSources(attachments));

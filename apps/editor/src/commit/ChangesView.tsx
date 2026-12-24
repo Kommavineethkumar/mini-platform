@@ -15,6 +15,8 @@ import { fileIcon } from "../fileIcon";
 import { FileName } from "../fileName";
 import { folderTakenLine } from "../accessTaken";
 import { basename, dirname } from "../paths";
+import { RepoChoice } from "../repos/RepoChoice";
+import { useRepoDir } from "../repos/useRepoHere";
 import { askedFirst, lookedLine, sameWords } from "../gitchanges/gitFeed";
 import type { Looked } from "../gitchanges/looked";
 import { reviewable } from "../gitchanges/model";
@@ -22,10 +24,17 @@ import type { GitChanges } from "../gitchanges/useGitChanges";
 import { type PlacesLook, usePlacesIn } from "../pasted/usePlacesIn";
 import { UNDO_TTL_MS } from "../undo";
 import type { CommitHost, CommitState, PutBack, Said } from "./job";
+import { LeftoverAsk, LeftoverLine } from "./LeftoverLine";
 import { branchWord, buttonWord, type Change, commitsWord, type FileDiff, filesWord, firstChange, forgetTicks, heldBy, KIND_WORD, lineAt, locked, MOST_FILES, noteOf, setTicks, tickable, ticked } from "./model";
+import { AgentMessage } from "./AgentMessage";
+import { onOffer } from "./messageBack";
+import { DescribeBranch } from "./DescribeBranch";
 import { StoppedBox } from "./StoppedBox";
+import { SetAsideList } from "../setaside/SetAsideList";
+import type { SetAside } from "../setaside/useSetAside";
 import { suggestMessage } from "./suggest";
 import { plainTrouble, type Trouble } from "./trouble";
+import { useLeftovers } from "./useLeftovers";
 import { useCommitState, type ViewMemory } from "./useCommit";
 import "./commit.css";
 
@@ -39,6 +48,8 @@ interface Props {
   /** Changes since your last commit, when that is on too: what was looked at, and the way into the review. */
   git?: GitChanges;
   host: CommitHost;
+  /** What was set aside, and setting more aside. */
+  aside?: SetAside;
   /** The person's ticks and the file they were on, kept while the view is closed. */
   memory: ViewMemory;
   /** The open files with edits that are not saved. */
@@ -92,10 +103,10 @@ const Row = memo(function Row({ c, id, here, on, fixed, note, unsaved, looked, o
 });
 
 /** The message and the button. It holds what is typed itself, so the list is not drawn again with every key. */
-function Maker({ host, s, chosen, unsaved, box, go: press, broke, onDone }: { /** Where the box says what is wrong with the message, when a check said so. */ broke?: string; host: CommitHost; s: CommitState; chosen: readonly Change[]; unsaved: readonly string[]; box: RefObject<HTMLTextAreaElement>; go: { current: () => void }; onDone(): void }) {
+function Maker({ host, s, chosen, unsaved, box, go: press, broke, memory, onOpen, onOut, onDone }: { memory: ViewMemory; onOpen(path: string, line: number): void; /** Leave these out of the commit. */ onOut(changes: readonly Change[]): void; /** Where the box says what is wrong with the message, when a check said so. */ broke?: string; host: CommitHost; s: CommitState; chosen: readonly Change[]; unsaved: readonly string[]; box: RefObject<HTMLTextAreaElement>; go: { current: () => void }; onDone(): void }) {
   const [text, setText] = useState(host.message());
   const [ask, setAsk] = useState(false);
-  const id = useId();
+  const id = useId(), left = useLeftovers(host, s, chosen, memory);
   // A message git suggests, or one kept from before, arrives after the first look.
   useEffect(() => host.subscribe(() => setText(host.message())), [host]);
   const late = chosen.filter((c) => unsaved.includes(c.path)).map((c) => c.path);
@@ -104,7 +115,10 @@ function Maker({ host, s, chosen, unsaved, box, go: press, broke, onDone }: { /*
   const go = () => {
     if ((s.busy && s.busy !== "putting") || held || nothing) return;
     if (!text.trim()) { setAsk(true); box.current?.focus(); return; }
-    void host.commit(chosen.map((c) => c.path), text).then((made) => { if (made) onDone(); });
+    if (left.asking) left.again(); else make();
+  };
+  const make = () => {
+    void host.commit(chosen.map((c) => c.path), text, left.check).then((made) => { if (made) { left.done(); onDone(); } });
   };
   press.current = go; // the shortcut works from the whole view
   const hint = ask && !text.trim() ? "Write what changed and why, in a line or two." : held && s.changes.length ? held
@@ -114,12 +128,14 @@ function Maker({ host, s, chosen, unsaved, box, go: press, broke, onDone }: { /*
       <textarea ref={box} class="inp gc-msg" rows={3} aria-label="Commit message" aria-describedby={hint ? id : broke} aria-invalid={(ask && !text.trim()) || broke ? true : undefined} placeholder={idea ? `What changed, and why. For example: ${idea}` : "What changed, and why"} value={text} readOnly={s.busy === "saving" || s.busy === "committing"}
         onInput={(e) => { const v = e.currentTarget.value; setText(v); setAsk(false); host.setMessage(v); }}
         onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing && !e.repeat) { e.preventDefault(); e.stopPropagation(); go(); } }} />
+      <AgentMessage host={host} s={s} chosen={chosen} unsaved={late} text={text} onText={setText} box={box} />
       {hint && <p id={id} class={`gc-hint${ask && !text.trim() ? " need" : ""}`} role="status">{hint}</p>}
+      {left.asking ? <LeftoverAsk left={left} onOpen={onOpen} onAnyway={() => { left.anyway(); make(); }} /> : <><LeftoverLine left={left} onOpen={onOpen} onOut={(paths) => onOut(chosen.filter((c) => paths.includes(c.path)))} />
       <div class="gc-go">
         <Button kind="primary" disabled={!!s.busy || !!held || nothing} onClick={go}>
           {s.busy === "saving" || s.busy === "committing" ? <><Spinner label="" color="currentColor" /> {s.busy === "saving" ? "Saving…" : "Committing…"}</> : <>{buttonWord(chosen.length, late.length, s.doing)}<Kbd silent>{formatShortcut("Mod+Enter")}</Kbd></>}
         </Button>
-      </div>
+      </div></>}
     </div>
   );
 }
@@ -140,13 +156,13 @@ function Send({ host, s }: { host: CommitHost; s: CommitState }) {
 
 const undoLine = (k: PutBack): string => { const name = basename(k.path); return k.kind === "new" ? `You deleted ${name}.` : k.kind === "deleted" ? `You brought back ${name}.` : `You put ${name} back as it was.`; };
 
-export function ChangesView({ git, host, memory, unsaved, taken, places, onOpen, onSave, onLibrary, onClose }: Props) {
-  const s = useCommitState(host);
+export function ChangesView({ git, aside, host, memory, unsaved, taken, places, onOpen, onSave, onLibrary, onClose }: Props) {
+  const s = useCommitState(host), dir = useRepoDir();
   const [ticks, paintTicks] = useState(memory.ticks);
   const [at, paintAt] = useState<string | null>(memory.at);
   const [wide, setWide] = useState(true);
   /** In a narrow pane: the change shows, in the list's place. */
-  const [reading, setReading] = useState(false);
+  const [reading, setReading] = useState(() => { const file = !!memory.read; memory.read = false; return file; });
   const [confirm, setConfirm] = useState<{ c: Change; undoable: boolean } | null>(null);
   const root = useRef<HTMLElement>(null), list = useRef<HTMLDivElement>(null), body = useRef<HTMLElement>(null), box = useRef<HTMLTextAreaElement>(null), go = useRef<() => void>(() => {});
   const id = useId();
@@ -193,6 +209,7 @@ export function ChangesView({ git, host, memory, unsaved, taken, places, onOpen,
   useEffect(() => { if (!wide && reading) body.current?.focus({ preventScroll: true }); }, [reading, wide]);
   useEffect(() => { if (!changes.length) setReading(false); }, [changes.length]);
   useEffect(() => { if (!confirm && root.current && (document.activeElement === document.body || !document.activeElement)) (list.current ?? root.current).focus({ preventScroll: true }); });
+  useEffect(() => onOffer(host, () => setReading(false)), [host]); // the box is in the list's half
   const back = () => { setReading(false); requestAnimationFrame(() => list.current?.focus({ preventScroll: true })); };
 
   // The change of the file at hand, read when it is looked at and again when git was asked again. The old one stays meanwhile.
@@ -266,6 +283,7 @@ export function ChangesView({ git, host, memory, unsaved, taken, places, onOpen,
 
   const queue = git?.look.queue ?? [], review = !!git && git.look.counted && queue.length > 0 && !shut;
   const seen = lookedLine(free, looked, (c) => ticked(c, ticks, doing)), same = came && s.counted ? came.paths.size - first : 0;
+  const canAside = !!aside?.list && !!s.head && !doing && chosen.length > 0 && !changes.some((c) => c.kind === "conflict");
   const acts = review && (
     <span class="gc-review">
       {reviewable(git.files).length > 0 && <Button size="sm" kind="ghost" icon="agent" disabled={git.handing} title="Puts the changes in the Agent's box, for you to read and send" onClick={() => void git.review()}>Review with the Agent</Button>}
@@ -282,7 +300,7 @@ export function ChangesView({ git, host, memory, unsaved, taken, places, onOpen,
         <span class="gc-acts">
           <IconButton icon="up" label="Previous file" shortcut="Alt+ArrowUp" size={14} disabled={i <= 0} onClick={() => step(-1)} />
           <IconButton icon="down" label="Next file" shortcut="Alt+ArrowDown" size={14} disabled={i >= rows.length - 1} onClick={() => step(1)} />
-          {here.kind === "conflict" ? <Button size="sm" disabled={!!s.busy} onClick={() => void host.markFixed(here)}>Mark as fixed</Button>
+          {here.kind === "conflict" ? <Button size="sm" disabled={!!s.busy} onClick={() => void host.markFixed(here).then(() => { if (!wide) back(); })}>Mark as fixed</Button>
             : canPutBack(here) && <Button size="sm" kind="ghost" onClick={() => void askBack(here)}>{here.kind === "new" ? "Delete…" : here.kind === "deleted" ? "Bring back" : "Put back…"}</Button>}
           {here.kind !== "deleted" && here.kind !== "repo" && <Button size="sm" onClick={openIt}>Open the file</Button>}
         </span>
@@ -302,7 +320,8 @@ export function ChangesView({ git, host, memory, unsaved, taken, places, onOpen,
       {showsList && (
         <header class="gc-head">
           <h2>Changes</h2>
-          {s.seen === "repo" && !shut && <span class="gc-branch" title={s.branch ? `Branch ${s.branch}` : undefined}><Icon name="branch" size={12} /><span>{branchWord(s)}</span></span>}
+          {s.seen === "repo" && !shut && dir && <RepoChoice class="gc-branch" branch={branchWord(s)} />}
+          {s.seen === "repo" && !shut && !dir && <span class="gc-branch" title={s.branch ? `Branch ${s.branch}` : undefined}><Icon name="branch" size={12} /><span>{branchWord(s)}</span></span>}
           <span class="grow" />
           {wide && acts}
           <IconButton icon="x" label="Close changes" onClick={onClose} />
@@ -322,6 +341,7 @@ export function ChangesView({ git, host, memory, unsaved, taken, places, onOpen,
               {!s.head && changes.length > 0 && <p class="gc-line">Nothing is committed here yet. This will be the first commit.</p>}
               {doing === "merge" && <p class="gc-line">A merge is being finished. What it brought in goes into this commit.</p>}
               {changes.length > 0 && <div class="gc-sum"><span role="status">{s.total > changes.length ? `The first ${changes.length.toLocaleString("en-US")} of ${filesWord(s.total)}` : filesWord(changes.length)}{chosen.length < changes.length ? `, ${chosen.length.toLocaleString("en-US")} ticked` : ""}</span>
+                {canAside && <Button size="sm" kind="ghost" class="sa-put" disabled={!!s.busy} title="Out of the folder, and kept for later" onClick={() => aside?.open({ what: "save", files: chosen, all: changes.filter((c) => c.kind !== "repo"), total: s.total - changes.filter((c) => c.kind === "repo").length, idea: suggestMessage(chosen) })}>Set these aside…</Button>}
                 {free.length > 1 && !words && <Button size="sm" kind="ghost" onClick={() => tick(free, !allOn)}>{allOn ? "Untick all" : "Tick all"}</Button>}</div>}
               {s.total > changes.length && <p class="gc-line">There are more than {MOST_FILES} changed files, and only the ones listed go into a commit from here. If many are not meant for git, name them in .gitignore.</p>}
               {seen && <p class="gc-line gc-looked"><Icon name="eye" size={12} /><span role="status">{seen.words}</span>{seen.offer && <Button size="sm" kind="ghost" title="Only what you looked at goes into this commit" onClick={() => { tick(free, false); tick(seen.done, true); }}>{seen.done.length === 1 ? "Tick only that one" : "Tick only those"}</Button>}</p>}
@@ -335,11 +355,13 @@ export function ChangesView({ git, host, memory, unsaved, taken, places, onOpen,
               ) : <Middle><Empty icon="check" title="Nothing to commit" sub={s.head ? "Every file reads as it did at the last commit." : "This folder has no files to commit yet."} /></Middle>}
               {s.stagedOnly.length > 0 && <p class="gc-line">{s.stagedOnly.length === 1 ? basename(s.stagedOnly[0] ?? "") : filesWord(s.stagedOnly.length)} {s.stagedOnly.length === 1 ? "has" : "have"} a staged version that is not on disk. It stays staged, and out of a commit from here.</p>}
               {unseen.length > 0 && <p class="gc-line"><span>{unseen.length === 1 ? `${basename(unseen[0] ?? "")} has edits that are not saved, so they are` : `${filesWord(unseen.length)} have edits that are not saved, so they are`} not in this list.</span> <Button size="sm" onClick={() => { for (const p of unseen) onSave(p); }}>{unseen.length === 1 ? "Save it" : "Save them"}</Button></p>}
+              {aside && <SetAsideList aside={aside} busy={!!s.busy} />}
               <div class="gc-foot">
                 <div role="status" class="gc-said">{kept && <div class="gc-send"><span>{undoLine(kept)}</span><Button size="sm" disabled={!!s.busy} onClick={() => void host.undo(kept.id)}>Undo</Button></div>}
                   {answer && <div class={`gc-answer${answer.tone === "note" ? " warn" : ""}`}><p>{answer.tone === "done" && <Icon name="check" size={12} />}<span>{answer.text}</span></p>{output || answer.stopped ? <StoppedBox id={`${id}-stop`} output={output ?? ""} stopped={answer.stopped} here={named} changes={s.changes} ticks={ticks} doing={doing} onGo={(k) => { if (named) places.take(named, "the check", k); }} onAdd={(c) => tick(c, true)} /> : answer.trouble && <Told trouble={answer.trouble} />}</div>}</div>
                 <Send host={host} s={s} />
-                {(changes.length > 0 || doing === "merge") && <Maker host={host} s={s} chosen={chosen} unsaved={unsaved} box={box} go={go} broke={wrong} onDone={() => { paintTicks((t) => { const next = forgetTicks(t, chosen); memory.ticks = next; return next; }); list.current?.focus({ preventScroll: true }); }} />}
+                <DescribeBranch s={s} quiet={chosen.length > 0} />
+                {(changes.length > 0 || doing === "merge") && <Maker host={host} s={s} chosen={chosen} unsaved={unsaved} box={box} go={go} broke={wrong} memory={memory} onOpen={onOpen} onOut={(c) => tick(c, false)} onDone={() => { paintTicks((t) => { const next = forgetTicks(t, chosen); memory.ticks = next; return next; }); list.current?.focus({ preventScroll: true }); }} />}
               </div>
             </div>
           )}

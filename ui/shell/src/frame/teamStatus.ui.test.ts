@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // What people say of themselves, in the shell, against a small stand-in for the Portal that stamps who wrote an entry: saying it,
 // clearing it, its end, who else sees it, the person's other workspaces, a teammate who writes about somebody else, and the hints.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { apps, contexts, eventTaps, paletteOpen, toasts } from "../state/store";
@@ -10,7 +10,7 @@ import { awayWithStatus, clearStatus, myStatus, resetStatusForTests, sayStatus, 
 import { dayAfter, statusEntryId, tomorrow } from "../state/teamStatusLogic";
 import { must } from "../testSupport";
 import { paletteCommands, runCommand } from "./commands";
-import { PresenceStack } from "./PeopleHere";
+import { PresenceStack, loadPeopleList } from "./PresenceStack";
 import { StatusHint } from "./StatusHint";
 
 type Op = { op: string; id: string; value?: Record<string, unknown>; ifSeq?: number };
@@ -65,7 +65,7 @@ const show = async (o?: Parameters<typeof tree>[0]) => {
   await flush();
 };
 const open = async () => { await act(async () => { runCommand("openPeopleHere"); }); await flush(); };
-const dialog = () => must(document.querySelector<HTMLElement>('[role="dialog"][aria-label="Who is here"]'));
+const dialog = () => must(document.querySelector<HTMLElement>('[role="dialog"][aria-label="Here now"]'));
 const words = (b: Element) => b.getAttribute("aria-label") ?? b.textContent?.trim();
 const button = (name: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => words(b) === name);
 const click = async (name: string) => { const b = must(button(name), name); await act(async () => { b.focus(); b.click(); }); await flush(); };
@@ -76,6 +76,7 @@ const press = (el: Element, key: string) => { const e = new KeyboardEvent("keydo
 const mine = (ws = "ws") => roomOf(ws).get(statusEntryId("u_me"))?.value;
 const away = () => [...document.querySelectorAll(".people-away")].map((r) => r.getAttribute("aria-label"));
 
+beforeAll(async () => { await loadPeopleList(); }); // loaded with its first opening
 beforeEach(() => {
   Object.assign(portal, { rooms: new Map(), head: 0, writes: [], reads: 0, members: 0, down: new Set() });
   localStorage.clear();

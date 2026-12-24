@@ -61,7 +61,7 @@ it.each([
   vi.spyOn(mini, "call").mockResolvedValue({ conversations: [{ id: "scout", title: "Scout", bot: true }] });
   const root = document.createElement("div"); document.body.append(root);
   await act(() => render(<HeartbeatSheet bot presetChat="scout" initialSchedule={schedule} onClose={() => {}} onSaved={() => {}} />, root));
-  expect(root.querySelector('[aria-label="How often"] [aria-selected="true"]')?.textContent).toBe(want.kind);
+  expect(root.querySelector('[aria-label="How often"] [aria-checked="true"]')?.textContent).toBe(want.kind);
   if ("every" in want) {
     expect(root.querySelector<HTMLInputElement>('input[type="number"]')?.value).toBe(want.every);
     expect([...root.querySelectorAll("select")].some((s) => s.value === want.unit)).toBe(true);

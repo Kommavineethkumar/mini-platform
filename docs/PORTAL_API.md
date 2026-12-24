@@ -1004,6 +1004,10 @@ Creating and deleting an inbox are audited (`webhook_inbox.create`, `webhook_inb
 * A match is `{conversation, title, id, seq, from, at, text, via?, subject?, cutBefore?, cutAfter?}`. `title` is the conversation's. `text` is the message, or about 600 characters of it around the first word found, cut between words; `cutBefore` and `cutAfter` say where something was left out. An id inside a mention (`@{user:…}`) is never matched, since nobody wrote it. `names` gives what to call the local people in `from` and in the mentions, by address.
 * `more`: more messages matched than `limit`. `partial`: not everything was looked at. A search reads at most 20 000 messages, of the 500 conversations with the newest messages first, and of each its newest messages first.
 
+## Questions you asked
+
+`GET /orgs/{org}/conversations/questions` → `{questions, names}`: the caller's own messages of the last 30 days with the subject `question` (a question with answers to pick, `sdk/types/itemQuestion.ts`) in conversations of a workspace or a project they can read, newest first and at most 50. Each is `{message, title, workspaceId, projectId, entries}`: `message` as in a conversation's history, `title` the conversation's, and `entries` those entries of the place's room `core/picks` that are about it, as the room gives them. A closed question is among them; its `ask:` entry says so. `names` has the people who were mentioned or picked, by user id.
+
 ## Recover a committed message receipt
 
 `GET /orgs/{org}/conversations/{id}/messages/receipts/{clientId}` returns `{receipt: {messageId, conversationId, clientId, from, seq, at}}` for the signed-in person's own matching committed message, only while it remains visible in that conversation. The host forwards the same read as `GET /api/v1/messages/conversations/{id}/messages/receipts/{clientId}?account=&org=` under the usual messaging grant. Use an opaque ASCII ID (letters, digits, hyphen and underscore, up to 128 bytes). The receipt has no message content, does not move the read marker and cannot send a message. A missing receipt is not proof that an earlier request will never arrive.
@@ -1017,6 +1021,14 @@ Creating and deleting an inbox are audited (`webhook_inbox.create`, `webhook_inb
 The event `message.reacted` has `{conversation, message, seq}` for whoever may read that message: it says that marks changed, and the marks are read with the `GET`.
 
 The answer of the `GET` also has `canChange`: whether the caller may correct or take back what they wrote there (below).
+
+## Pin a message
+
+`POST /orgs/{org}/conversations/{id}/messages/{message}/pin {on}` pins a message to the top of its conversation for everyone in it, or unpins it, and returns `{conversation, pins}` as they are then. Anyone who may write there does either. `on` says which way, so the same request twice changes nothing. It tells nobody, moves no read mark and does not bring the conversation up. Ten at most are pinned; an eleventh is refused, and so is a notice from the portal, a message that was taken back, and any in a conversation with someone on another portal or in another org.
+
+`GET /orgs/{org}/conversations/{id}/pins` → `{conversation, canPin, pins: [{message, seq, from, at, text, subject?, cut?, by, pinnedAt}]}`, the one pinned last first, never one from before the caller joined. `text` is the start of the message as it reads now, 300 characters at most, and `cut` is there when it says more. `by` is the id of whoever pinned it.
+
+The event `message.pinned` has `{conversation, message, seq}` for whoever may read that message: it says that the list changed, and the list is read with the `GET`. Taking a message back also unpins it, and says only `message.changed`.
 
 ## Correct or take back a message
 
