@@ -30,8 +30,8 @@ describe("the fork's name", () => {
   it("says the room and the time the moment was", () => {
     expect(forkWhen(at(14, 20), NOW, "en-US")).toBe("2:20 PM");
     expect(forkWhen(at(22, 5, 8), NOW, "en-US")).toBe("10:05 PM yesterday");
-    expect(forkName("Research", at(14, 20), NOW, "en-US")).toBe("Fork of Research at 2:20 PM");
-    expect(forkName(undefined, at(14, 20), NOW, "en-US")).toBe("Fork of the desk at 2:20 PM");
+    expect(forkName("Research", at(14, 20), NOW, "en-US")).toBe("Copy of Research at 2:20 PM");
+    expect(forkName(undefined, at(14, 20), NOW, "en-US")).toBe("Copy of the desk at 2:20 PM");
   });
   it("shortens a long room name, never the time, to fit a room's name", () => {
     const n = forkName("A very long room name that goes on and on about the quarterly planning work", at(14, 20), NOW, "en-US");
@@ -44,9 +44,9 @@ describe("the fork's name", () => {
 describe("a name that is taken", () => {
   it("is numbered, whatever the letter case, and a long one keeps its time and number", () => {
     const again = (taken: string[], room = "Research") => forkName(room, at(14, 20), NOW, "en-US", taken);
-    expect(again([])).toBe("Fork of Research at 2:20 PM");
-    expect(again(["fork of research at 2:20 PM"])).toBe("Fork of Research at 2:20 PM (2)");
-    expect(again(["Fork of Research at 2:20 PM", "Fork of Research at 2:20 PM (2)"])).toBe("Fork of Research at 2:20 PM (3)");
+    expect(again([])).toBe("Copy of Research at 2:20 PM");
+    expect(again(["copy of research at 2:20 PM"])).toBe("Copy of Research at 2:20 PM (2)");
+    expect(again(["Copy of Research at 2:20 PM", "Copy of Research at 2:20 PM (2)"])).toBe("Copy of Research at 2:20 PM (3)");
     const long = "A very long room name that goes on and on about the quarterly planning work";
     const second = again([again([], long)], long);
     expect(second).toMatch(/… at 2:20 PM \(2\)$/);
@@ -70,7 +70,7 @@ describe("forkPlan", () => {
   });
   it("lays the room out as the moment was and says how each pane came back", () => {
     const p = must(forkPlan(moment(), env(), { id: "rm_abcdefgh" }));
-    expect(p.name).toBe("Fork of Research at 2:20 PM");
+    expect(p.name).toBe("Copy of Research at 2:20 PM");
     expect(p.layout).toMatchObject({ id: "rm_abcdefgh", kind: "bundle", mode: 3, weights: [1.2, 0.9, 0.9] });
     // The page reopens at its address in a view of its own (`fresh`), never through the tab it had (that tab may be open
     // elsewhere now); the document opens with its own params, minus anything that would start something.
@@ -147,7 +147,7 @@ describe("parseFork", () => {
     expect(parseFork({ at: 1, madeAt: 2, from: "../etc", panes: [] })).toEqual({ at: 1, madeAt: 2, fromName: "the desk", panes: [] });
   });
   it("is read back with the room it belongs to", () => {
-    const layout = { id: "rm_abcdefgh", name: "Fork of Research at 2:20 PM", kind: "bundle", pinned: false, mode: 1, weights: [1], panes: [{ col: 0, appId: "notes", viewId: "main" }], createdAt: 1, updatedAt: 1 };
+    const layout = { id: "rm_abcdefgh", name: "Copy of Research at 2:20 PM", kind: "bundle", pinned: false, mode: 1, weights: [1], panes: [{ col: 0, appId: "notes", viewId: "main" }], createdAt: 1, updatedAt: 1 };
     const r = parseRoom({ id: "rm_abcdefgh", name: layout.name, layout, tabs: {}, members: [], focus: "c0", zoom: null, origin: "save", pinned: false, visitedAt: 1, visits: [1], createdAt: 1, updatedAt: 1, fork: { at: 1, madeAt: 2, fromName: "Write", panes: [] } });
     expect(r?.fork).toEqual({ at: 1, madeAt: 2, fromName: "Write", panes: [] });
     expect(parseRoom({ ...r, fork: "nope" })?.fork).toBeUndefined();

@@ -1,10 +1,11 @@
 // CSV and its relatives: text with a separator. The text stays as it is in the file and cells are places in it, so a save
 // changes only the cells that were typed in, and the rest goes back byte for byte.
 
-import { type FileSheet, type SheetChanges, TableError, type TableFile } from "../types";
+import { type FileSheet, type RowRun, type SheetChanges, TableError, type TableFile } from "../types";
 import { findHeading, LOOKED_AT, peekText } from "./heading";
 import { keyOf, type Tally } from "./column";
 import { cannotSave, damaged, leftOut, MAX_COLS, MAX_ROWS, passedOver } from "./limits";
+import { without } from "./runs";
 import { openSheet, plainMade, type OpenSheet, type Source } from "./sheet";
 import type { Work } from "./work";
 
@@ -188,6 +189,8 @@ class CsvCells implements Source {
     const { first, from } = this.cells, at = first[line] + col;
     return at + 1 < first[line + 1] ? { from: from[at], to: from[at + 1] - 1 } : null;
   }
+  /** The whole of a line, without its line break. Not for a file with more columns than are opened. */
+  span(line: number): { from: number; to: number } { const { first, from } = this.cells; return { from: from[first[line]], to: from[first[line + 1] - 1] - 1 }; }
   line(line: number, col: number): string { const p = this.place(line, col); return p ? unquoted(this.file.slice(p.from, p.to)) : ""; }
   heading(col: number): string { return this.head < 0 ? "" : this.line(this.head, col); }
   text(row: number, col: number): string { return this.line(row + this.base, col); }
@@ -209,37 +212,111 @@ function written(value: string, delim: string, quoted: boolean): string {
 
 interface Splice { from: number; to: number; insert: string }
 
-function splices(source: CsvCells, sheet: OpenSheet, delim: string, cells: SheetChanges["cells"]): Splice[] {
-  const rows = new Map<number, Map<number, string>>(), out: Splice[] = [];
-  for (const { row, col, text } of cells) {
+/** Why a CSV cannot be changed like this, or null. */
+function refusal(source: CsvCells, sheet: OpenSheet, { rows, columns }: SheetChanges): string | null {
+  const { cells } = source, other = columns && (columns.length !== sheet.parts.length || columns.some((c, i) => c.col !== i));
+  if ((rows || columns) && cells.wider) return "Only the first 200 columns of this file are open, so its rows and columns can't be changed here.";
+  if (other && (cells.more || cells.rows - source.base > MAX_ROWS)) return "Only the first 200,000 rows of this file are open, so its columns can't be changed here.";
+  if (columns && !columns.length) return "A table needs at least one column.";
+  if (rows && source.head < 0 && !columns && !rows.some(([, n]) => n > 0)) return "This file has no line of names, so it needs at least one row.";
+  return null;
+}
+
+/** A line's break: 0, 1 or 2 characters. */
+const breakAt = (text: string, at: number): number => (text.charCodeAt(at) === CR && text.charCodeAt(at + 1) === LF ? 2 : at < text.length && (text.charCodeAt(at) === CR || text.charCodeAt(at) === LF) ? 1 : 0);
+
+/**
+ * The places in the text that change. A cell that was typed in is put in its place; a row that was taken out goes with its line
+ * break; and only when a column comes or goes is every line put together again, of the same pieces it was made of.
+ */
+function splices(source: CsvCells, sheet: OpenSheet, delim: string, change: SheetChanges): Splice[] {
+  const typed = new Map<number, Map<number, string>>(), out: Splice[] = [], { file } = source, known = sheet.parts.length;
+  const placeOf = (col: number): number => {
     const part = sheet.parts[col];
-    if (!part || row < 0 || !Number.isInteger(row)) throw cannotSave("This file has no such cell.");
-    let r = rows.get(row);
-    if (!r) { r = new Map(); rows.set(row, r); }
-    r.set(part.col, text);
+    if (!part && !(change.columns?.some((c) => c.col === col))) throw cannotSave("This file has no such cell.");
+    return part ? part.col : source.width + col - known;
+  };
+  const type = (row: number, col: number, text: string): void => { let r = typed.get(row); if (!r) { r = new Map(); typed.set(row, r); } r.set(col, text); };
+  const shown = change.columns ? new Set(change.columns.map((c) => c.col)) : null;
+  for (const { row, col, text } of change.cells) {
+    if (row < 0 || !Number.isInteger(row)) throw cannotSave("This file has no such cell.");
+    if (!shown || shown.has(col)) type(row, placeOf(col), text);
   }
-    const lines: string[] = [];
-  for (const [row, typed] of [...rows].sort((a, b) => a[0] - b[0])) {
-    if (row < source.rows) {
-      const line = row + source.base, { first, from } = source.cells, wide = first[line + 1] - first[line] - 1;
-      let tail = "", width = wide;
-      for (const [col, text] of [...typed].sort((a, b) => a[0] - b[0])) {
-        if (source.line(line, col) === text) continue;
-        const p = source.place(line, col);
-        if (p) out.push({ from: p.from, to: p.to, insert: written(text, delim, quotes(source, line, col, delim) ?? quotedColumn(source, col, delim)) || (wide === 1 ? '""' : "") });
-        else { tail += delim.repeat(col - width + 1) + written(text, delim, quotedColumn(source, col, delim)); width = col + 1; }
-      }
-      if (tail) { const at = from[first[line] + wide] - 1; out.push({ from: at, to: at, insert: tail }); }
-      continue;
-    }
+  // Which columns of the file there are now. Those the file has with nothing in them stay where they are, for they are not on screen.
+  const gone = new Set(shown ? sheet.parts.filter((_, i) => !shown.has(i)).map((p) => p.col) : []), added = (change.columns ?? []).filter((c) => c.col >= known).map((c) => placeOf(c.col));
+  const cols = [...Array.from({ length: source.width }, (_, c) => c).filter((c) => !gone.has(c)), ...added], remade = gone.size > 0 || added.length > 0;
+  /** A line of the file, or a new one, from the pieces it has and the cells typed into it. */
+  const lineOf = (line: number | null, cells: ReadonlyMap<number, string> | undefined): string => {
+    const pieces = cols.map((col): string | null => {
+      const text = cells?.get(col), p = line === null ? null : source.place(line, col);
+      if (text !== undefined && !(p && line !== null && source.line(line, col) === text)) return written(text, delim, (line === null ? null : quotes(source, line, col, delim)) ?? quotedColumn(source, col, delim));
+      return p ? file.slice(p.from, p.to) : line === null ? written("", delim, quotedColumn(source, col, delim)) : null;
+    });
+    // A line that stops early goes on doing so, unless there is a cell to write further on.
+    while (line !== null && !added.length && pieces.length && pieces.at(-1) === null) pieces.pop();
+    return pieces.map((x) => x ?? "").join(delim) || '""';
+  };
+
+  // The names. A file without any gets a line of them once one of its columns is given a name.
+  const names = new Map((change.columns ?? []).filter((c) => c.col >= known || c.name !== sheet.columns[c.col]?.name).map((c) => [placeOf(c.col), c.name]));
+  if (names.size && source.head < 0) {
+    const all = new Map((change.columns ?? []).map((c) => [placeOf(c.col), c.name])), at = source.cells.rows > source.base ? source.span(source.base).from : source.cells.end;
+    out.push({ from: at, to: at, insert: `${cols.map((c) => written(all.get(c) ?? "", delim, false)).join(delim)}${source.cells.eol}` });
+  } else if (names.size) typed.set(-1, names);
+
+  const { rows } = change, removed: readonly RowRun[] = rows ? without(rows, source.rows) : [], left = (row: number): boolean => !removed.some(([first, n]) => row >= first && row < first + n);
+  // New rows, by the last row of the file above them: -1 for those above all.
+  const fresh = new Map<number | "end", string[]>(), put = (after: number | "end", row: number): void => {
     // A new row with nothing in it would be an empty line, which is no row when the file is opened again.
-    if (![...typed.values()].some((t) => t.trim())) continue;
-    lines.push(Array.from({ length: source.width }, (_, col) => written(typed.get(col) ?? "", delim, quotedColumn(source, col, delim))).join(delim) || '""');
+    if (![...typed.get(row)?.values() ?? []].some((t) => t.trim())) return;
+    let l = fresh.get(after);
+    if (!l) { l = []; fresh.set(after, l); }
+    l.push(lineOf(null, typed.get(row)));
+  };
+  if (rows) {
+    let above = -1, waiting: number[] = [];
+    for (const [first, n] of rows) {
+      const own = Math.max(0, Math.min(n, source.rows - first));
+      if (own) { for (const row of waiting) put(above, row); waiting = []; above = first + own - 1; }
+      for (let i = own; i < n; i++) waiting.push(first + i);
+    }
+    for (const row of waiting) put(above < 0 || !(source.cells.more || source.cells.rows - source.base > MAX_ROWS) ? above : "end", row);
+  } else for (const row of [...typed.keys()].filter((r) => r >= source.rows).sort((a, b) => a - b)) put("end", row);
+  const { eol, end } = source.cells, top = fresh.get(-1), aboveAll = !!top && source.head < 0;
+  if (top && aboveAll) { const at = source.cells.rows > source.base ? source.span(source.base).from : end; out.push({ from: at, to: at, insert: top.map((l) => l + eol).join("") }); }
+
+  if (remade) {
+    const from = source.head < 0 ? source.base : source.head;
+    for (let line = from; line < source.cells.rows; line++) {
+      const row = line === source.head ? -1 : line - source.base;
+      if (row < -1 || (row === -1 && line !== source.head) || (row >= 0 && !left(row))) continue;
+      out.push({ ...source.span(line), insert: lineOf(line, typed.get(row)) });
+    }
+  } else for (const [row, cells] of [...typed].sort((a, b) => a[0] - b[0])) {
+    if (row >= source.rows || (row >= 0 && !left(row))) continue;
+    const line = row < 0 ? source.head : row + source.base, { first, from } = source.cells, wide = first[line + 1] - first[line] - 1;
+    let tail = "", width = wide;
+    for (const [col, text] of [...cells].sort((a, b) => a[0] - b[0])) {
+      if (source.line(line, col) === text) continue;
+      const p = source.place(line, col);
+      if (p) out.push({ from: p.from, to: p.to, insert: written(text, delim, quotes(source, line, col, delim) ?? quotedColumn(source, col, delim)) || (wide === 1 ? '""' : "") });
+      else { tail += delim.repeat(col - width + 1) + written(text, delim, quotedColumn(source, col, delim)); width = col + 1; }
+    }
+    if (tail) { const at = from[first[line] + wide] - 1; out.push({ from: at, to: at, insert: tail }); }
   }
-  if (lines.length) {
-    // The new rows go right after the last one that holds something, so the file ends as it did: with a line break or without.
-    const { eol, end: at } = source.cells;
+  // New rows go right after the one above them, so the file ends as it did: with a line break or without.
+  for (const [after, lines] of fresh) {
+    if (after === -1 && aboveAll) continue;
+    const at = after === "end" ? end : source.span(after < 0 ? source.head : after + source.base).to;
     out.push({ from: at, to: at, insert: lines.map((l) => eol + l).join("") });
+  }
+  for (const [first, n] of removed) {
+    let { from } = source.span(first + source.base), { to } = source.span(first + n - 1 + source.base);
+    const over = breakAt(file, to);
+    to += over;
+    // The last line of a file that ends without a break takes the one before it along.
+    if (!over && from > 0 && /[\r\n]/.test(file[from - 1])) from -= from > 1 && file[from - 2] === "\r" && file[from - 1] === "\n" ? 2 : 1;
+    out.push({ from, to, insert: "" });
   }
   return out;
 }
@@ -279,13 +356,18 @@ export async function openCsv(bytes: Uint8Array, work: Work, dayFirst: boolean):
   work.part(0.55, 1);
   const sheet = await openSheet(source, "", work, dayFirst, [...leftOut(over, cells.wider), ...passedOver(at < 0 ? from : at)], !over && !cells.wider);
   work.say(1);
+  const refuses = (change: SheetChanges): string | null => (change.sheet === 0 ? refusal(source, sheet, change) : "This file has no such sheet.");
   return {
     kind: "csv",
     sheets: [{ name: "" }],
+    refuses: async (change) => refuses(change),
     sheet: (index): Promise<FileSheet> => index === 0 ? Promise.resolve(sheet) : Promise.reject(new TableError("not-a-table", "This file has no such sheet.")),
     async save(changes) {
+      const shaped = changes.find((c) => c.rows || c.columns), change: SheetChanges = { ...shaped, sheet: 0, cells: changes.flatMap((c) => c.cells) };
       if (changes.some((c) => c.sheet !== 0)) throw cannotSave("This file has no such sheet.");
-      const edits = splices(source, sheet, delim, changes.flatMap((c) => c.cells)).sort((a, b) => a.from - b.from);
+      const no = refuses(change);
+      if (no) throw cannotSave(no);
+      const edits = splices(source, sheet, delim, change).sort((a, b) => a.from - b.from || a.to - b.to);
       const parts: Uint8Array[] = [], step = 1 << 22, quiet = work.quiet();
       const keep = async (a: number, b: number): Promise<void> => {
         for (let i = a; i < b;) {

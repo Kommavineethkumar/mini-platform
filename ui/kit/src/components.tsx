@@ -809,7 +809,7 @@ export function Empty({ icon, title, sub, action, level }: { icon: IconName | st
   const Title = level ? (`h${level}` as "h1" | "h2" | "h3") : "div";
   return (
     <div class="mini-empty">
-      <Tile icon={icon} size={40} color="var(--muted)" bg="var(--wash)" radius={12} />
+      <Tile icon={icon} size={48} color="var(--ink2)" bg="var(--raised)" radius={14} />
       <Title class="et" style={level ? { ...HEADING_RESET, marginBottom: 0 } : undefined}>{title}</Title>
       {sub && <div class="es">{sub}</div>}
       {action && <div class="ea">{action}</div>}

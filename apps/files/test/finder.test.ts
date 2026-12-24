@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import { dateOrder, firstDayOf, unitSpan, type Clock } from "../src/finder/dates";
 import { createLook, isParts, LIMITS, lookedWords, type LookIo } from "../src/finder/look";
 import { arrange, fitsFilters, kindOf, kindWords, starters, whenOf, type FileFact } from "../src/finder/model";
+import { queryOf } from "../src/finder/kept";
+import { textOf, type Inside } from "../src/finder/inside";
 import { understand, without } from "../src/finder/phrases";
 import { MAX_KEPT, addKept, readKept, sameSearch, summaryOf, type Kept } from "../src/finder/kept";
 import { bitsOf, fold, lineWith, nameBits, spansOf } from "../src/finder/words";
@@ -247,8 +249,39 @@ describe("the look through a folder", () => {
     look.ask("", query("rent this month"));
     await idle(look);
     expect(d.calls.read).toEqual(["a.txt"]);
-    expect(lookedWords(look.state, true).more).toEqual(["1 large file was not read.", "1 PDF or Office file was not read inside."]);
+    expect(lookedWords(look.state, true).more).toEqual(["1 large file was not read.", "1 PDF or older Office file was not read inside."]);
     expect(names(look)).toEqual(["a.txt"]);
+  });
+
+  it("a file called just what was typed is found, also when a word of it was read as a kind or a time", async () => {
+    const d = disk({ "Video script.docx": {}, "clips/script read.mp4": {}, "Photo permission form.pdf": {}, "beach permission form.jpg": {}, "Last week summary.md": { mtime: at(200) }, "summary.txt": { mtime: at(9) } });
+    const look = createLook(d.io);
+    const ask = async (text: string) => { look.ask("", queryOf({ text, kinds: [] }, GB)); await idle(look); return names(look); };
+    expect(await ask("video script")).toEqual(["Video script.docx", "script read.mp4"]);
+    expect(await ask("photo permission form")).toEqual(["Photo permission form.pdf", "beach permission form.jpg"]);
+    expect(await ask("last week summary")).toEqual(["Last week summary.md", "summary.txt"]);
+    // A kind that was chosen, not typed, is meant.
+    look.ask("", queryOf({ text: "script", kinds: ["video"] }, GB)); await idle(look);
+    expect(names(look)).toEqual(["script read.mp4"]);
+  });
+
+  it("looks inside Word, Excel and PowerPoint files too, and says how many it read, which not, and which only in part", async () => {
+    const d = disk({ "lease.docx": { size: 9000 }, "costs.xlsx": { size: 900 }, "old.doc": {}, "macro.xlsm": {}, "film.pptx": { size: 200_000_000 }, "locked.docx": {}, "Tiles.pptx": {}, "note.txt": { text: "tiles too" } });
+    const asked: string[] = [], said: Record<string, Inside> = { "lease.docx": { text: "The rent\nTiles are the owner's to pay" }, "costs.xlsx": { text: "Budget\nPaint\t40", partly: true } };
+    const look = createLook({ ...d.io, office: async (file) => { asked.push(file.path); const got = said[file.path]; if (!got) throw new Error("password"); return got; } });
+    look.ask("", query("tiles")); await idle(look);
+    expect(names(look)).toEqual(["Tiles.pptx", "lease.docx", "note.txt"]);
+    expect(look.state.hits.find((h) => h.file.name === "lease.docx")?.line).toBe("Tiles are the owner's to pay");
+    expect(lookedWords(look.state, true)).toEqual({ main: "Looked at 8 files, 3 of them inside (2 Word, Excel or PowerPoint)", more: [
+      "1 large file was not read.", "Only the beginning of 1 long Office file was read.", "2 PDF and older Office files were not read inside.", "1 item could not be read."] });
+    // Kept for the next word, as text files are; one that could not be read is asked again.
+    asked.length = 0;
+    look.ask("", query("paint")); await idle(look);
+    expect(names(look)).toEqual(["costs.xlsx"]); expect(asked.sort()).toEqual(["Tiles.pptx", "locked.docx"]);
+    // No more than so many in one go.
+    const few = createLook({ ...d.io, office: async () => ({ text: "tiles" }) }, { ...LIMITS, offices: 1 });
+    few.ask("", query("tiles rent")); await idle(few);
+    expect(few.state.left.rest).toBe(3);
   });
 
   it("stops at its limits and says so", async () => {
@@ -257,7 +290,7 @@ describe("the look through a folder", () => {
     look.ask("", query("word"));
     await idle(look);
     expect(names(look)).toHaveLength(8);
-    expect(lookedWords(look.state, true).more).toEqual(["22 text files were not read, to keep this quick."]);
+    expect(lookedWords(look.state, true).more).toEqual(["22 files were not read inside, to keep this quick."]);
   });
 
   it("can be stopped, keeps what it found, and can go on", async () => {
@@ -324,4 +357,12 @@ describe("the look through a folder", () => {
 it("reads the week and the order of a date from the locale", () => {
   expect([firstDayOf("en-US"), firstDayOf("en-GB"), firstDayOf("nonsense!")]).toEqual([7, 1, 1]);
   expect([dateOrder("en-US"), dateOrder("de-DE"), dateOrder("ja-JP")]).toEqual(["mdy", "dmy", "ymd"]);
+});
+
+it("reads text as it was saved: with or without a mark at its start, by Excel on Windows, and not a file that is no text", () => {
+  const bytes = (...b: number[]) => new Uint8Array(b);
+  expect(textOf(new TextEncoder().encode("Café"))).toBe("Café");
+  expect(textOf(bytes(0x43, 0x61, 0x66, 0xe9, 0x3b, 0x34, 0x30))).toBe("Café;40");
+  expect(textOf(bytes(0xff, 0xfe, 0x48, 0, 0x69, 0))).toBe("Hi");
+  expect(textOf(bytes(0x50, 0x4b, 0, 1, 0xff))).toBeUndefined();
 });

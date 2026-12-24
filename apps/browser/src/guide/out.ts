@@ -1,6 +1,7 @@
-// Make a how-to guide (Labs, `labsGuide`): what leaves the editor: a note, a page of its own, plain text. Pure: no DOM, no SDK. The words in
+// Make a how-to guide (Labs, `labsGuide`): what leaves the editor: a note, a task, a page of its own, plain text. Pure: no DOM, no SDK. The words in
 // a step come from a web page and from the person, so nothing in them may turn into markup in either place.
-import { guideAddress, TITLE_MAX, type Guide } from "./steps";
+import { BOARD_NOTES_MAX, BOARD_TITLE_MAX } from "../core/boardTask";
+import { guideAddress, said, TITLE_MAX, type Guide } from "./steps";
 
 export interface GuidePicture { mediaType: "image/png" | "image/jpeg"; data: string; w: number; h: number }
 /** The page the guide began on, for the line that says where it is from. */
@@ -50,6 +51,43 @@ export function stepsText(g: Guide): string {
     const link = s.link && text.includes(s.link.words) ? s.link.url : "";
     return `${i + 1}. ${text}${link ? ` (${link})` : ""}`;
   }).join("\n")}\n`;
+}
+
+// ---------------------------------------------------------------- a task
+
+export const TASK_TITLE_MAX = BOARD_TITLE_MAX, TASK_NOTES_MAX = BOARD_NOTES_MAX;
+/** One line for a board, which refuses control characters; what turns the reading direction round, or half a character, has no place in it either. */
+const boardLine = (s: string) => line(s.replace(/[\p{Cc}\p{Cs}\u202a-\u202e\u2066-\u2069]/gu, " "));
+export const taskTitle = (g: Guide, typed: string): string => boardLine(typed.slice(0, TASK_TITLE_MAX)) || titleOf(g);
+export interface TaskNotes {
+  /** The page it is for: null when its address says nothing that may travel. */
+  page: { title: string; address: string } | null;
+  steps: { words: string; picture: string | null }[];
+  notes: string;
+  /** False when even the words are longer than one task holds. */
+  fits: boolean;
+  /** The pictures' lines had to stay out, to leave room for the words. */
+  noRoom: boolean;
+}
+/**
+ * The task's notes: the page it is for, then a line Board shows as a step to tick for each step, with its picture's place under it.
+ * Board reads a step by the start of its line, and `boardLine` leaves a step one line, so nothing a page wrote can begin another, a
+ * heading or a code block. The picture's line stands further in than its step, which is how Board keeps the two together.
+ */
+export function taskNotes(g: Guide, paths: readonly (string | null)[], from: From): TaskNotes {
+  const address = guideAddress(from.url), page = address ? { title: said(from.title, 160) || new URL(address).host, address } : null;
+  const write = (places: readonly (string | null)[]) => {
+    const steps = kept(g, places).map(({ s, text, picture }) => {
+      const [before, link, after] = parts(text, s.link);
+      return { words: boardLine(`${before}${link ? `${link.words} (${link.url})` : ""}${after}`) || "Look at the picture", picture: picture && boardLine(picture) };
+    });
+    const list = steps.map((x) => `- [ ] ${x.words}${x.picture ? `\n  Picture: ${x.picture} in Files` : ""}`).join("\n");
+    return { page, steps, notes: `${page ? `Page: ${page.title}\n${page.address}\n\n` : ""}${list}` };
+  };
+  const all = write(paths);
+  if (all.notes.length <= TASK_NOTES_MAX) return { ...all, fits: true, noRoom: false };
+  const words = paths.some((p) => p) ? write([]) : all;
+  return { ...words, fits: words.notes.length <= TASK_NOTES_MAX, noRoom: words !== all };
 }
 
 const two = (n: number) => String(n).padStart(2, "0");

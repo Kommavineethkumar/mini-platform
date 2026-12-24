@@ -82,7 +82,8 @@ export function PersonForm({ person, circle, known, names, today, onSave, onClos
   const taken = !!name.trim() && names.some((n) => fold(n) === fold(name.trim()) && n !== person?.name);
   return (
     <FormDialog title={person ? "Edit person" : "Add person"} width={440} save={person ? "Save changes" : "Add person"} typed={[name, circles, fresh ?? "", birthday, every, last, how, filled.map(({ key: _key, ...d }) => d), phone, email, address]} onSave={async () => save()} onClose={onClose}>
-      <Field label="Name" value={name} onInput={setName} autoFocus hint={taken ? "Someone with this name is here already. A surname helps to tell them apart." : undefined} />
+      {(wrong) => <>
+      <Field label="Name" {...wrong} invalid={wrong.invalid && !name.trim()} value={name} onInput={setName} autoFocus hint={taken ? "Someone with this name is here already. A surname helps to tell them apart." : undefined} />
       <CirclePicker value={circles} known={known} fresh={fresh} onFresh={setFresh} onChange={setCircles} />
       <DateParts legend="Birthday" value={birthday} onInput={setBirthday} />
       <div class="kt-field">
@@ -109,6 +110,7 @@ export function PersonForm({ person, circle, known, names, today, onSave, onClos
           <TextArea label="Address" value={address} onInput={setAddress} rows={2} />
         </div>
       </Disclosure>
+      </>}
     </FormDialog>
   );
 }

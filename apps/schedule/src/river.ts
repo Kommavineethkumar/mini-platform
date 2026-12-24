@@ -160,7 +160,7 @@ export function planSpan(s: Reach, minute: number, nowMinute: number | null): Re
 }
 
 /** What a block planned in the River says in its notes, so the River can tell its own blocks from other events. */
-export const PLANNED_NOTE = "Planned in the River from a Team board task.";
+export const PLANNED_NOTE = "Planned from a Team board task.";
 
 /** The ordinary event a planned task becomes: an hour of build time with nobody else on it. It says which task it is for, so Board can show the time. */
 export function taskBlock(task: { title: string; open?: OverlayItem["open"] }, me: Person, dayStart: number, span: Reach): ScheduleEvent {
@@ -334,11 +334,11 @@ export function nextIslands<T extends { value: { start: number; end: number; tit
  */
 export function islandsWords(a: IslandsAhead<{ value: { title: string } }>, titled: boolean): { now: string; gap: string | null } {
   const [first, second] = a.islands;
-  if (!first || a.untilFirst === null) return { now: "No islands left today. The rest of the river is yours.", gap: null };
+  if (!first || a.untilFirst === null) return { now: "Nothing more today. The rest of the day is free.", gap: null };
   const t1 = first.value.title;
   const now = a.inFirst
-    ? titled ? `In ${t1} for ${durationWords(a.untilFirst)} more` : `In an island for ${durationWords(a.untilFirst)} more`
-    : titled ? `${durationWords(a.untilFirst)} free before ${t1}` : `${durationWords(a.untilFirst)} free before the next island`;
+    ? titled ? `In ${t1} for ${durationWords(a.untilFirst)} more` : `In an event for ${durationWords(a.untilFirst)} more`
+    : titled ? `${durationWords(a.untilFirst)} free before ${t1}` : `${durationWords(a.untilFirst)} free before the next event`;
   if (!second || a.gap === null) return { now, gap: titled ? `Nothing after ${t1} today` : "Nothing after it today" };
   const t2 = second.value.title;
   const gap = a.gap > 0

@@ -164,9 +164,9 @@ export function Commons() {
   const place = commonsPlace.value;
 
   return (
-    <section class="cm" aria-label="The Commons" data-arr={arr} data-still={still ? "" : undefined}>
+    <section class="cm" aria-label="Panes standing around you" data-arr={arr} data-still={still ? "" : undefined}>
       <header class="cm-bar">
-        <h2 class="cm-title">The Commons</h2>
+        <h2 class="cm-title">Panes around you</h2>
         <span class="cm-place">{place}</span>
         <fieldset class="cm-seg" aria-label="How the cards stand">
           {ARRANGEMENTS.map((a) => (

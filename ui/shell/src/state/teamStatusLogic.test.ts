@@ -48,6 +48,13 @@ describe("what it may say", () => {
     expect(parseStatus(entry(statusValue(said)), now)).toEqual({ ...said, id: "status:u_leo", who: "u_leo", seq: 3 });
     expect(statusValue({ text: "Here", at: 1 })).toEqual({ v: 1, text: "Here", at: 1 });
   });
+  it("says which agent said it for them, as one short name", () => {
+    expect(read({ via: " Claude\nCode\u202e " })?.via).toBe("Claude Code");
+    for (const via of ["", 7, null]) expect(read({ via })).not.toHaveProperty("via");
+    const s = read({ via: "Claude", until: now + HOUR });
+    expect(s && statusSays("Leo", s, now)).toMatch(/^Leo says: Out today, until .*, via Claude$/);
+    expect(statusWords({ text: "Out today", via: "Claude" }, now)).toBe("Out today, via Claude");
+  });
   it("is over at its end and not before; without an end it stays", () => {
     expect([isOver({ until: now }, now), isOver({ until: now + 1 }, now), isOver({}, now)]).toEqual([true, false, false]);
   });

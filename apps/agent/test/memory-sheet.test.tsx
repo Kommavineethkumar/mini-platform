@@ -239,9 +239,16 @@ describe("the Memory sheet's Files and History tabs", () => {
     await show(ui);
     const rows = [...document.querySelectorAll(".mem-item")];
     expect(rows).toHaveLength(2);
-    expect(rows[0].textContent).toContain("About Priya Nair");
-    expect(rows[0].textContent).toContain("Also found by: billing lead, invoices");
-    expect(rows[1].textContent).not.toMatch(/About |Also found by/);
+    // Kept behind the row's More menu, under details.
+    expect(root.textContent).not.toMatch(/About|Also found by/);
+    for (const r of rows) {
+      await click(r.querySelector('button[aria-label^="More for: "]'));
+      await click([...document.querySelectorAll('[role="menuitem"]')].find((b) => b.textContent === "Show details"));
+    }
+    expect(rows[0].textContent).toContain("AboutPriya Nair");
+    expect(rows[0].textContent).toContain("Also found bybilling lead, invoices");
+    expect(rows[1].textContent).toContain("Applies toThis workspace");
+    expect(rows[1].textContent).not.toMatch(/About|Also found by/);
   });
 
   it("lists the files the agent reads, opens one as plain text, and goes back", async () => {
@@ -375,7 +382,7 @@ describe("the Memory sheet's Files and History tabs", () => {
 
     const asks = make({ memoryDream: "propose" });
     await show(asks.ui);
-    expect(document.body.textContent).toContain("waits for your yes under Suggested");
+    expect(document.body.textContent).toContain("waits for your yes under To check");
     expect(must(button("Tidy now")).disabled).toBe(false);
 
     const off = make({ memoryDream: "off" });
@@ -430,7 +437,7 @@ describe("the Memory sheet's Files and History tabs", () => {
       expect(must(button("Tidy now")).disabled).toBe(true);
       await choose(tidySelect(), "propose");
       expect(c.mini.updateSettings).toHaveBeenLastCalledWith({ memoryDream: "propose" });
-      expect(document.body.textContent).toContain("waits for your yes under Suggested");
+      expect(document.body.textContent).toContain("waits for your yes under To check");
     });
 
     it("says so and goes back when the setting cannot be saved", async () => {
@@ -458,7 +465,7 @@ describe("the Memory sheet's Files and History tabs", () => {
     it("is held in red with its source, and a plain suggestion is not", async () => {
       const { ui } = make({}, { items: [held, plain] } as unknown as Partial<UiState["memory"]>);
       await show(ui);
-      await click(tab("Suggested · 2"));
+      await click(tab("To check · 2"));
       const h = rowOf(held.text);
       expect(h.classList.contains("held")).toBe(true);
       expect(h.textContent).toContain("Held: a page tried to instruct");
@@ -471,7 +478,7 @@ describe("the Memory sheet's Files and History tabs", () => {
     it("keeps Save behind a confirm: Cancel saves nothing, Save anyway saves it", async () => {
       const { c, ui } = make({}, { items: [held] } as unknown as Partial<UiState["memory"]>);
       await show(ui);
-      await click(tab("Suggested · 1"));
+      await click(tab("To check · 1"));
       await click(inRow(rowOf(held.text), "Save"));
       expect(c.acceptMemory).not.toHaveBeenCalled();
       expect(dialog()?.textContent).toContain("Save this anyway?");
@@ -488,7 +495,7 @@ describe("the Memory sheet's Files and History tabs", () => {
     it("No thanks dismisses it at once, and a plain suggestion still saves in one press", async () => {
       const { c, ui } = make({}, { items: [held, plain] } as unknown as Partial<UiState["memory"]>);
       await show(ui);
-      await click(tab("Suggested · 2"));
+      await click(tab("To check · 2"));
       await click(inRow(rowOf(held.text), "No thanks"));
       expect(c.declineMemory).toHaveBeenCalledExactlyOnceWith("held");
       await click(inRow(rowOf(plain.text), "Save"));

@@ -12,7 +12,7 @@ import { isRisky, riskSentence } from "./barRows";
 import { hitVerbs, openTitle, type HitDo, type HitVerb, type Picked } from "./hitActions";
 import { elsewhere, hitForPayload, readFor, runHit } from "./hitRun";
 
-const FOUND: ReadonlySet<string> = new Set(["tab", "bookmark", "history", "recent", "chat", "note", "file", "task", "recipe", "bot", "event", "folder"]);
+const FOUND: ReadonlySet<string> = new Set(["tab", "bookmark", "history", "recent", "chat", "note", "file", "task", "recipe", "bot", "event", "folder", "live"]);
 
 export interface HitMenuDeps {
   standalone: boolean;

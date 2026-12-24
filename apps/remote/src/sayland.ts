@@ -134,7 +134,7 @@ export function parseDigest(raw: unknown): SayDigest | null {
 }
 
 /** The status item that carries the digest in the shell's Remote state. */
-export const digestItem = (d: SayDigest) => ({ appId: SAYLAND_STATUS, appName: "Say it, land it", icon: "mic", sayland: d });
+export const digestItem = (d: SayDigest) => ({ appId: SAYLAND_STATUS, appName: "Thoughts from your phone", icon: "mic", sayland: d });
 
 /** Split the Mac's status items into the digest (if the lab is on there) and the items the top bar shows. */
 export function takeDigest<T>(items: readonly T[]): { digest: SayDigest | null; rest: T[] } {

@@ -5,6 +5,7 @@ import { type PaymentFields, paymentFrom, type Place } from "./costs";
 import { currencyOf } from "./currencies";
 import { ME, NOTE_MAX } from "./group";
 import { decimalsToShow, example } from "./money";
+import { useSaid } from "./motion";
 import { type Desk, type EntryOut, type GroupFull, messageOf, minorOf, personCalled, within } from "./shared";
 import { called, capital, stateWords } from "./words";
 
@@ -30,11 +31,14 @@ export function PaymentForm({ desk, group: g, entry, onSave, onDelete, onClose }
   }
   const change = (run: () => void): void => { setProblem(null); run(); };
   const marks = (at: Place) => (problem?.at === at ? { invalid: true, describedBy: "payment-says" } : {});
+  const after = "ok" in read ? `${capital(`after this ${left(from, 1)}`)}; ${left(to, -1)}.` : "", said = useSaid(problem ? "" : after);
   const people = g.people.map((p) => ({ value: p.name, label: p.me ? ME : p.name }));
   return (
     <Dialog title={entry ? "Edit payment" : "Record a payment"} sub="Write down money one of you gave another. Mini moves no money." width={440} typed={[from, to, amount, date, note]} onClose={onClose} footer={
       <>
-        <p id="payment-says" class="sentence" data-problem={problem ? "" : undefined} role={problem ? "alert" : "status"}>{problem?.help ?? ("ok" in read ? `${capital(`after this ${left(from, 1)}`)}; ${left(to, -1)}.` : "")}</p>
+        <p id="payment-says" class="sentence" data-problem={problem ? "" : undefined}>{problem?.help ?? after}</p>
+        <p class="sr-only" role="status">{said}</p>
+        <p class="sr-only" role="alert">{problem && problem.at !== "all" ? problem.help : ""}</p>
         {onDelete && <Button kind="ghost" class="to-start" icon="trash" onClick={onDelete}>Delete</Button>}
         <Button onClick={onClose}>Cancel</Button>
         <BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{entry ? "Save" : "Record payment"}</BusyButton>

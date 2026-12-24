@@ -61,7 +61,7 @@ describe("the digest the phone matches against", () => {
       { id: "rm_ferry001", name: "Ferry research", words: ["timetable"] },
     ] });
     const state = buildRemoteState({ items: [], focused: null, focusedItemId: null, titles: {}, activities: [], statusItems: [], nameOf: (x) => x, locked: true, widgetsWhenLocked: "redact", presenting: false, sayland: sayDigest.value }, null);
-    expect(state.statusItems).toEqual([{ appId: SAYLAND_STATUS, appName: "Say it, land it", icon: "mic", sayland: sayDigest.value }]);
+    expect(state.statusItems).toEqual([{ appId: SAYLAND_STATUS, appName: "Thoughts from your phone", icon: "mic", sayland: sayDigest.value }]);
     labSayLand.value = false;
     expect(sayDigest.value).toBeNull();
     expect(buildRemoteState({ items: [], focused: null, focusedItemId: null, titles: {}, activities: [], statusItems: [], nameOf: (x) => x, locked: false, widgetsWhenLocked: "redact", presenting: false, sayland: sayDigest.value }, null).statusItems).toEqual([]);

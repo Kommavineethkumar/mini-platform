@@ -53,16 +53,16 @@ describe("passing paper in the pane menu", () => {
     openMenu();
     expect(document.body.textContent).toContain("Close view");
     expect(document.body.textContent).not.toContain("Pass this pane");
-    expect(document.body.textContent).not.toContain("What crossed");
+    expect(document.body.textContent).not.toContain("Lent and copied panes");
     // even a dialog asked for directly does not draw
     act(() => { passDialogFor.value = { pane: { key: "n1", appId: item.appId, viewId: "main", title: "x" } }; crossedOpen.value = true; });
     expect($('[role="dialog"]')).toBeNull();
   });
 
-  it("lends a pane to a person, says nothing is sent, and ends the lend from What crossed", async () => {
+  it("lends a pane to a person, says nothing is sent, and ends the lend from Lent and copied panes", async () => {
     act(() => { labPaper.value = true; });
     openMenu();
-    click(byText('[role="menuitem"]', "Pass this pane…"));
+    click(byText('[role="menuitem"]', "Lend or copy this pane…"));
     const dlg = must($('[role="dialog"][aria-labelledby="pp-t"]'));
     expect(dlg).not.toBeNull();
     expect(must(dlg.querySelector("h2")).textContent).toBe("Pass “Notes: Venue shortlist”");
@@ -95,7 +95,7 @@ describe("passing paper in the pane menu", () => {
     expect(must(toasts.value.at(-1)).text).toContain("Nothing was sent");
 
     openMenu();
-    click(byText('[role="menuitem"]', "What crossed"));
+    click(byText('[role="menuitem"]', "Lent and copied panes"));
     const panel = must($('[role="dialog"][aria-labelledby="pp-x-t"]'));
     expect(panel.textContent).toContain(PREVIEW_LINE);
     const row = must(panel.querySelector(".pp-entry"));
@@ -111,7 +111,7 @@ describe("passing paper in the pane menu", () => {
     act(() => { labPaper.value = true; });
     recordPass({ pane: { key: "n1", appId: item.appId, viewId: "main", title: "Notes: Venue shortlist" }, mode: "lend", holder: { userId: "usr_s", name: "Sam" } });
     openMenu();
-    click(byText('[role="menuitem"]', "Pass this pane…"));
+    click(byText('[role="menuitem"]', "Lend or copy this pane…"));
     const dlg = must($('[role="dialog"]'));
     expect(dlg.textContent).toContain("Lent to Sam now");
     await flush();
@@ -314,7 +314,7 @@ describe("the owner's strip, asks for it back, and windows", () => {
     expect($("[data-pp-band]")).toBeNull();
   });
 
-  it("What crossed offers Ask for it back on a pass on this device, and says it was asked", () => {
+  it("Lent and copied panes offers Ask for it back on a pass on this device, and says it was asked", () => {
     lent();
     act(() => { labPaper.value = true; crossedOpen.value = true; });
     click(must($('[aria-label="Ask Client Birch for Notes back"]')));
@@ -344,7 +344,7 @@ describe("the owner's strip, asks for it back, and windows", () => {
     expect(must(toasts.value.at(-1)).text).toBe("Lent Notes: Venue shortlist to Notes window.");
   });
 
-  it("gives to a window, says it is on its way in What crossed, and calls it off", () => {
+  it("gives to a window, says it is on its way in Lent and copied panes, and calls it off", () => {
     layout.value = { mode: 1, items: [item] };
     localStorage.setItem(PRESENCE_KEY, JSON.stringify({ win_2: { room: null, at: Date.now() } }));
     act(() => { peerWindows.value = [{ windowId: "win_2", title: "Notes", views: [], focusedAt: 0 }]; labPaper.value = true; });

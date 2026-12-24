@@ -50,7 +50,8 @@ export interface PdfPage {
   getTextContent(): Promise<PdfTextContent>;
   /** The page's annotations; untrusted, so read only through `linksOf`. */
   getAnnotations(): Promise<PdfAnnotation[]>;
-  render(o: { canvasContext: CanvasRenderingContext2D; viewport: PdfViewport; transform?: number[] }): PdfRenderTask;
+  /** `annotationMode` 2 leaves out the form fields pdf.js would have a person type in. */
+  render(o: { canvasContext: CanvasRenderingContext2D; viewport: PdfViewport; transform?: number[]; annotationMode?: number }): PdfRenderTask;
   /** Parses the page's drawing operators without drawing; this is what loads its fonts into `commonObjs`. */
   getOperatorList(): Promise<unknown>;
   /** Document-wide objects (fonts) by id. `get(id, callback)` waits for the object and calls back once it is resolved. */
