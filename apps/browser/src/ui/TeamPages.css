@@ -18,7 +18,7 @@
 .int-in .tp-sec { margin: var(--sp-2) 0 0; padding-inline: 0; font-size: var(--fs-title); color: var(--ink); }
 .tg-fold { width: 16px; flex: none; display: inline-flex; justify-content: center; color: var(--muted); transition: transform var(--dur-fast) var(--ease); }
 .tg-fold.open { transform: rotate(90deg); }
-.tg-pages { padding: 0 0 var(--sp-2) calc(16px + var(--sp-25) + var(--sp-2)); display: flex; flex-direction: column; gap: var(--sp-1); } /* style-ok: lines up under the group's name, past its 16px arrow */
+.tg-pages { padding: 0 var(--sp-2) var(--sp-2) calc(16px + var(--sp-25) + var(--sp-2)); display: flex; flex-direction: column; gap: var(--sp-1); } /* style-ok: lines up under the group's name, past its 16px arrow */
 .tg-pages ul { list-style-type: ""; margin: 0; padding: 0; }
 .tg-pages li { display: flex; align-items: center; gap: var(--sp-1); }
 .tg-lnk { flex: 1; min-width: 0; min-height: var(--hit); display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-2); border: 0; border-radius: var(--c-row-r, 7px); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: start; cursor: pointer; }
@@ -49,7 +49,7 @@
 .tp-small p, p.tp-small { margin: var(--sp-1) 0 0; }
 .tp-at { margin-inline: var(--sp-1); white-space: nowrap; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .tp-q { color: var(--ink2); }
-.tq-list { list-style-type: ""; margin: 0; padding: 0 0 var(--sp-2) calc(16px + var(--sp-25) + var(--sp-1)); display: flex; flex-direction: column; gap: var(--sp-05); } /* style-ok: lines up with the page's name, past its 16px icon */
+.tq-list { list-style-type: ""; margin: 0; padding: 0 var(--sp-2) var(--sp-2) calc(16px + var(--sp-25) + var(--sp-1)); display: flex; flex-direction: column; gap: var(--sp-05); } /* style-ok: lines up with the page's name, past its 16px icon */
 .tq-list li { display: flex; align-items: center; gap: var(--sp-1); }
 .tq-lnk { flex: 1; min-width: 0; min-height: var(--hit); display: flex; flex-direction: column; justify-content: center; gap: 1px; padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-25); border: 0; border-radius: var(--c-row-r, 7px); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: start; cursor: pointer; position: relative; }
 .tq-lnk::before { content: ""; position: absolute; inset-block: var(--sp-15); inset-inline-start: var(--sp-05); width: 2px; background: var(--hair3); }
