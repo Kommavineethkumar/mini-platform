@@ -213,12 +213,18 @@ const store = (ctx: WorkerCtx) => ({ get: <T>(key: string) => kv.get<T>(ctx, key
 /** The most rows the host's `getPrefix` returns (crates/mini-caps/src/kv.rs). */
 const PREFIX_LIMIT = 2000;
 
+/**
+ * A recipe the person made themselves. One can have the id of a ready-made recipe that Mini only got later ("Daily log"): it stays
+ * theirs and shows in its place. Changes saved over a ready-made one always say `builtin`.
+ */
+const isOwn = (stored: Recipe | null | undefined): stored is Recipe => !!stored && stored.builtin !== true;
+
 async function allRecipes(ctx: WorkerCtx): Promise<Recipe[]> {
   const [hiddenIds, stored] = await Promise.all([kv.get<string[]>(ctx, KEY.hidden), kv.values<Recipe>(ctx, KEY.recipe)]);
   const hidden = hiddenIds ?? [];
   const byId = new Map(stored.map((r) => [r.id, r]));
-  const out: Recipe[] = BUILTIN.filter((b) => !hidden.includes(b.id)).map((b) => ({ ...b, ...(byId.get(b.id) ?? {}), builtin: true }));
-  const mine = stored.filter((r) => !BUILTIN.some((b) => b.id === r.id)).sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+  const out: Recipe[] = BUILTIN.filter((b) => !hidden.includes(b.id) && !isOwn(byId.get(b.id))).map((b) => ({ ...b, ...(byId.get(b.id) ?? {}), builtin: true }));
+  const mine = stored.filter((r) => isOwn(r) || !BUILTIN.some((b) => b.id === r.id)).sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
   return [...out, ...mine];
 }
 
@@ -1294,6 +1300,7 @@ async function findRecipe(ctx: WorkerCtx, id: string): Promise<Recipe | undefine
       kv.get<Recipe>(ctx, KEY.recipe + id),
       kv.get<string[]>(ctx, KEY.hidden),
     ]);
+    if (isOwn(stored)) return stored;
     if (hidden?.includes(id)) return undefined;
     return { ...builtin, ...(stored ?? {}), builtin: true };
   }
@@ -1889,7 +1896,9 @@ export default withWholeText(defineWorker<RecipesActions>({
   async "recipes.save.v1"(input, ctx) {
     const raw = input?.recipe as unknown as Record<string, unknown>;
     const r = await checked(ctx, raw);
-    const isBuiltin = BUILTIN.some((b) => b.id === r.id);
+    const own = isOwn(await kv.get<Recipe>(ctx, KEY.recipe + r.id));
+    const isBuiltin = !own && BUILTIN.some((b) => b.id === r.id);
+    if (own) delete r.builtin;
     if (isBuiltin && raw?.builtin !== true) r.id = `${r.id}-copy`;
     if (isBuiltin && raw?.builtin === true) r.builtin = true;
     const now = Date.now();
@@ -1919,11 +1928,11 @@ export default withWholeText(defineWorker<RecipesActions>({
     if (!id) throw Object.assign(new Error('"id" is required'), { code: "invalid_input" });
     const stored = await kv.get<Recipe>(ctx, KEY.recipe + id);
     // An undo of a save names the recipe as saved: one changed since (or a built-in one) is left as it is.
-    const changed = recipeChangedProblem(input?.expectedUpdatedAt, BUILTIN.some((b) => b.id === id) ? null : stored);
+    const own = isOwn(stored), ready = BUILTIN.find((b) => b.id === id), builtin = own ? undefined : ready;
+    const changed = recipeChangedProblem(input?.expectedUpdatedAt, builtin ? null : stored);
     if (changed) throw Object.assign(new Error(changed), { code: "conflict", detail: { recipe: id } });
     const existed = !!stored;
-    const builtin = BUILTIN.find((b) => b.id === id);
-    const hidden = builtin ? ((await kv.get<string[]>(ctx, KEY.hidden)) ?? []) : [];
+    const hidden = ready ? ((await kv.get<string[]>(ctx, KEY.hidden)) ?? []) : [];
     // Kept first, so a way back exists for every delete that changed something (undo.ts): one's own recipe as it was, or
     // the changes saved over a built-in one that is hidden now.
     const changes = builtin ? !hidden.includes(id) : existed;
@@ -1932,8 +1941,9 @@ export default withWholeText(defineWorker<RecipesActions>({
     if (existed) await kv.del(ctx, KEY.recipe + id);
     await dropAnswers(ctx, id);
     for (const key of [KEY.listRuns + id, KEY.listRest + id]) await kv.del(ctx, key).catch((e) => ctx.log("list runs not dropped", errText(e)));
+    // The ready-made one with the id of one's own does not take its place: a routine of the deleted recipe would run it.
+    if (ready && (builtin || existed) && !hidden.includes(id)) await kv.set(ctx, KEY.hidden, [...hidden, id]);
     if (builtin) {
-      if (!hidden.includes(id)) await kv.set(ctx, KEY.hidden, [...hidden, id]);
       await publishSidebar(ctx);
       return { deleted: true, ...(undo ? { undo } : {}) };
     }
@@ -1952,8 +1962,8 @@ export default withWholeText(defineWorker<RecipesActions>({
     const keptAt = input?.keptAt;
     const found = typeof keptAt === "number" ? await kv.get<KeptRecipe<Recipe>>(ctx, keptRecipeKey(id, keptAt)) : null;
     const kept = found?.id === id ? found : null;
-    const builtin = BUILTIN.some((b) => b.id === id);
     const [stored, hidden] = await Promise.all([kv.get<Recipe>(ctx, `${KEY.recipe}${id}`), kv.get<string[]>(ctx, KEY.hidden)]);
+    const builtin = BUILTIN.some((b) => b.id === id) && !isOwn(kept?.recipe) && !isOwn(stored);
     const shown = builtin ? !(hidden ?? []).includes(id) : stored !== null;
     const problem = recipeRestoreProblem(kept, keptAt, input?.expectedUpdatedAt, callerOf(ctx), { shown, ...(stored ? { updatedAt: stored.updatedAt ?? 0 } : {}) }, Date.now());
     const refuse = (p: { code: string; message: string }) => Object.assign(new Error(p.message), { code: p.code, detail: { recipe: id } });
