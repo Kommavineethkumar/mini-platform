@@ -9,6 +9,11 @@ h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing
 /* The views scroll in their own strip when large text makes them wider than the page, so the page never slides sideways. */
 .viewbar > .mini-seg { flex: 0 1 auto; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
 .stack { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-3); }
+/* The column's gap is the space between its parts: the browser's own margins doubled it, and drew an h3 larger than the h2 above it. */
+:where(.stack, .entry-head) > p, :where(.stack) > h3 { margin: 0; }
+:where(.stack) > h3 { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+/* A button or the readiness pill keeps its own width instead of stretching across the column. */
+.stack > .btn, .stack > h2 + span { align-self: flex-start; }
 .actions { display: flex; flex-wrap: wrap; align-items: end; gap: var(--sp-2); }
 
 .composer {
