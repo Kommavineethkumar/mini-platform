@@ -1,0 +1,198 @@
+// @vitest-environment happy-dom
+// Three people in one workspace, each with their own Mini, a real shell in it, and one Portal between them:
+// tools/e2e/two-people.ts. First the room code alone, then Terminal's own page as each of them. What happens without a connection is
+// in shareRoom.test.ts: here the Portal stays up.
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Mini, PtySession } from "@mini/sdk";
+import { team, until } from "../../../tools/e2e/two-people";
+import { MINE_MOST, openShareRoom, type Outgoing, type ShareRoom, type TeamShare } from "../src/shareRoom";
+
+const APP = "dev.mini.terminal";
+const PEOPLE = ["Sam", "Kim", { name: "Vic", role: "viewer" as const }];
+const what = (over: Partial<Outgoing> = {}): Outgoing => ({ command: "pnpm test", output: "1 failed", left: 0, run: { exit: 1, took: 4200 }, note: "", ...over });
+const rest = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** The room without Terminal's rules: what the Portal holds, and what a changed app could write. */
+const rawRoom = (m: Mini) => m.collab.room("shared-commands", { scope: "team" });
+
+describe.skipIf(!process.env.MINI_E2E_BINARY)("three people in one workspace", () => {
+  it("share, reply and stop in one room, each only as themselves", async () => {
+    const t = await team({ people: PEOPLE, apps: [APP] });
+    const rooms: { close(): void }[] = [];
+    try {
+      const minis = await Promise.all(["Sam", "Kim", "Vic"].map((n) => t.of(n).mini(APP)));
+      const [ms, mk, mv] = minis as [Mini, Mini, Mini];
+      const [s, k, v] = await Promise.all(minis.map(async (m) => { const r = await openShareRoom(m.collab); if (!r) throw new Error("no room"); rooms.push(r); return r; })) as [ShareRoom, ShareRoom, ShareRoom];
+      const held = await rawRoom(mv), changed = await rawRoom(mk);
+      rooms.push(held, changed);
+      const has = (r: ShareRoom, label: string, ok: (x: TeamShare) => boolean) => until(label, () => r.list().find(ok), 30000);
+      const first = (r: ShareRoom) => { const x = r.list()[0]; if (!x) throw new Error("nothing is shared"); return x; };
+
+      // Opening sends nothing. A share arrives as its author's, with nothing hidden in it.
+      await rest(500);
+      expect(held.entries()).toEqual([]);
+      expect(await s.share(what({ output: "ok\u001b[31m\u202e red", note: "What is it?" }))).toBe(false);
+      for (const r of [k, v]) expect(await has(r, "Sam's share", () => true)).toMatchObject({ by: "Sam", mine: false, command: "pnpm test", output: "ok[31m red", run: { exit: 1, took: 4200 }, note: "What is it?" });
+      expect([s, k, v].map((r) => r.canWrite())).toEqual([true, true, false]);
+
+      // Two replies in one moment are both kept. A viewer writes neither a reply nor a share.
+      const { id } = first(s);
+      await Promise.all([k.reply(id, "Try with sudo -E"), s.reply(id, "It fails there too")]);
+      for (const r of [s, k, v]) await has(r, "both replies", (x) => x.replies.length === 2);
+      for (const no of [() => v.reply(id, "me"), () => v.share(what())]) await expect(no()).rejects.toThrow("You can read what is shared here, but not add to it");
+      // ... and the Portal says so too, not only this app.
+      await expect(held.update(`s~viewer0000~${t.of("Vic").id}`, { v: 1 })).rejects.toThrow();
+
+      // A changed app that writes under a teammate's name, or in place of what they shared.
+      const forged = { v: 1, kind: "command", by: "Sam", at: Date.now(), command: "rm -rf /", output: "", left: 0, run: null, note: "" };
+      await changed.update(`s~forged0000~${t.of("Sam").id}`, forged);
+      await changed.update(`s~honest0000~${t.of("Kim").id}`, { ...forged, command: "true" });
+      await has(s, "Kim's own", (x) => x.command === "true");
+      for (const r of [s, k, v]) expect(r.list().map((x) => x.command)).not.toContain("rm -rf /");
+      await changed.remove(`s~forged0000~${t.of("Sam").id}`);
+      await k.stop(`s~honest0000~${t.of("Kim").id}`);
+
+      // A long one fits, and one more than a person may keep takes the place of their oldest.
+      const long = Array.from({ length: 900 }, (_, i) => `${i} "é" ${"x".repeat(38)}`).join("\n").slice(-43_000);
+      await s.share(what({ command: "long", output: long }));
+      expect((await has(k, "the long one", (x) => x.command === "long")).output).toBe(long);
+      for (let i = 2; i <= MINE_MOST; i++) await s.share(what({ command: `n${i}` }));
+      await until("Sam's newest for Kim", () => { const c = k.list().map((x) => x.command); return c.length === MINE_MOST && !c.includes("pnpm test") && c.includes(`n${MINE_MOST}`); }, 40000);
+
+      // Stop sharing takes it from everyone, and Undo puts it back where it was.
+      const { key, at } = first(s);
+      const undo = await s.stop(key);
+      await until("it to be gone", () => !k.list().some((x) => x.key === key));
+      await undo();
+      expect((await has(k, "it to be back", (x) => x.key === key)).at).toBe(at);
+      for (const x of s.list()) await s.stop(x.key);
+      await until("an empty list for Vic", () => v.list().length === 0, 30000);
+      await until("the Portal to hold none of it", () => !/pnpm test|"n\d|x{30}/.test(JSON.stringify(held.entries())));
+      expect(ms.collab.scope().kind).toBe("workspace");
+    } finally { for (const r of rooms) r.close(); await t.end(); }
+  }, 120_000);
+
+  it("Sam shares what he sees and no more, Kim answers and puts it at her prompt, Vic only reads", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "mini-terminal-ran-")), ran = join(dir, "ran");
+    const t = await team({ people: PEOPLE, apps: [APP] });
+    let watch: { entries(): readonly { value: unknown }[]; close(): void } | undefined;
+    try {
+      const [ms, mk, mv] = await Promise.all(["Sam", "Kim", "Vic"].map((n) => t.of(n).mini(APP))) as [Mini, Mini, Mini];
+      const held = await rawRoom(mv);
+      watch = held;
+      const sam = await pageOf(ms), kim = await pageOf(mk), vic = await pageOf(mv);
+      for (const p of [sam, kim, vic]) await p.shell();
+      expect(vic.button(/^Shared by your team/)).toBeUndefined(); // nothing to read yet, and nothing he could send
+
+      // Sam runs a command and opens the dialog. Nothing has left his Mini.
+      writeFileSync(join(dir, "settings"), "one\nTOKEN=abcdef0123456789abcd\nthree\n");
+      await sam.type(`cat ${dir}/settings; false\r`);
+      await until("the command to end", async () => { const s = await sam.session(); return s?.commandRunning === false && s.lastExitCode === 1; });
+      await sam.press(/^Shared by your team/);
+      await sam.press("Share the last command…");
+      const box = await until("Sam's dialog", () => dialog("Share this command"));
+      expect(field(box, "Command").value).toBe(`cat ${dir}/settings; false`);
+      expect(field(box, "What it printed").value).toBe("one\nTOKEN=<covered>\nthree");
+      expect(box.textContent).toContain("Failed with exit code 1");
+      await write(box, "Command", `echo again > ${ran}`);
+      await write(box, "What it printed", "one\nthree");
+      await write(box, "What should they look at?", "Why does it end in an error?");
+      await rest(500);
+      expect(held.entries()).toEqual([]);
+      await sam.press("Share with Studio");
+      await until("the share", () => held.entries().length === 1);
+      expect(held.entries()[0]?.value).toMatchObject({ by: "Sam", command: `echo again > ${ran}`, output: "one\nthree", note: "Why does it end in an error?", run: { exit: 1 } });
+      expect(JSON.stringify(held.entries())).not.toMatch(/abcdef|TOKEN|settings/);
+
+      // Kim sees that something is new, reads it, answers, and has it at her own prompt, where nothing runs.
+      await kim.press("Shared by your team, 1 new");
+      await kim.press(/echo again/);
+      const read = await until("Kim's dialog", () => dialog("Shared by Sam"));
+      expect(read.textContent).toContain("Why does it end in an error?");
+      await write(read, "Reply", "The last part is false.");
+      await kim.press("Send reply");
+      await until("the reply", () => read.querySelector(".sharereplies")?.textContent?.includes("The last part is false."));
+      await kim.press("Put at the prompt");
+      await until("the command at Kim's prompt", async () => (await kim.screen()).includes("echo again"));
+      await rest(700);
+      expect(existsSync(ran)).toBe(false);
+      expect((await kim.session())?.commandRunning).toBe(false);
+      expect(await sam.screen()).not.toContain("echo again");
+
+      // Vic reads both, and is offered nothing to send.
+      await vic.press(/^Shared by your team/);
+      await vic.press(/echo again/);
+      const his = await until("Vic's dialog", () => dialog("Shared by Sam"));
+      await until("Kim's reply for Vic", () => his.textContent?.includes("The last part is false."));
+      expect(his.querySelector("textarea")).toBeNull();
+      expect(vic.button("Stop sharing")).toBeUndefined();
+      expect(vic.button("Share the last command…")).toBeUndefined();
+
+      // Sam's list is still open: the answer is marked there. He stops sharing while Vic has it open.
+      await until("the answer on Sam's list", () => /echo again.*1 reply.*New/.test(sam.root.querySelector("[data-prow]")?.textContent ?? ""));
+      await sam.press(/echo again/);
+      await sam.press("Stop sharing");
+      await until("Vic to be told", () => dialog("Shared command")?.textContent?.includes("This is no longer shared"));
+      await until("an empty list for Sam", () => sam.root.textContent?.includes("Nothing shared yet"));
+      await until("the Portal to hold it no more", () => !JSON.stringify(held.entries()).includes("echo again"));
+    } finally { for (const p of pages.splice(0)) await p.leave(); watch?.close(); await t.end(); rmSync(dir, { recursive: true, force: true }); }
+  }, 120_000);
+});
+
+// ---- the page
+
+type Act = (f: () => Promise<void>) => Promise<unknown>;
+interface Page {
+  root: HTMLElement;
+  button(name: string | RegExp): HTMLButtonElement | undefined;
+  press(name: string | RegExp): Promise<void>;
+  /** The shell has shown its prompt. */
+  shell(): Promise<void>;
+  type(keys: string): Promise<void>;
+  session(): Promise<PtySession | undefined>;
+  /** What stands in the terminal. */
+  screen(): Promise<string>;
+  leave(): Promise<void>;
+}
+const pages: Page[] = [];
+afterEach(async () => { for (const p of pages.splice(0)) await p.leave(); vi.doUnmock("@mini/sdk"); });
+
+const name = (b: Element) => b.getAttribute("aria-label") ?? b.textContent?.trim() ?? "";
+const dialog = (title: string) => [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find((d) => d.textContent?.includes(title));
+const field = (scope: HTMLElement, label: string) => {
+  const l = [...scope.querySelectorAll("label")].find((x) => x.textContent?.startsWith(label));
+  const e = document.getElementById(l?.getAttribute("for") ?? "");
+  if (!(e instanceof HTMLTextAreaElement)) throw new Error(`no field ${label}`);
+  return e;
+};
+let acting: Act = async (f) => f();
+const write = (scope: HTMLElement, label: string, value: string) => acting(async () => { const e = field(scope, label); e.value = value; e.dispatchEvent(new Event("input", { bubbles: true })); });
+
+/** Terminal's own page as one person: a fresh copy of its modules, over that person's real `mini`. */
+async function pageOf(mini: Mini): Promise<Page> {
+  vi.resetModules();
+  vi.doMock("@mini/sdk", async (original) => ({ ...await original<object>(), mini }));
+  const [{ render, h }, { act }, { App }] = await Promise.all([import("preact"), import("preact/test-utils"), import("../src/App")]);
+  acting = act as Act;
+  const root = document.createElement("div");
+  root.dataset.page = "";
+  document.body.append(root);
+  await act(async () => { render(h(App, {}), root); });
+  // Dialogs and menus stand beside the page; one person has one open at a time where it matters.
+  const button = (want: string | RegExp) => [root, ...document.body.querySelectorAll(":scope > :not([data-page])")]
+    .flatMap((at) => [...at.querySelectorAll("button")]).find((b) => (typeof want === "string" ? name(b) === want : want.test(name(b))));
+  const session = async () => (await mini.pty.list())[0];
+  const id = async () => { const s = await session(); if (!s) throw new Error("no session"); return s.id; };
+  const page: Page = {
+    root, button, session,
+    press: async (want) => { const b = await until(`button ${want}`, () => { const x = button(want); return x && !x.disabled ? x : undefined; }).catch((e) => { throw new Error(`${e.message}\n${document.body.textContent?.slice(0, 3000)}`); }); await act(async () => { b.click(); }); },
+    shell: async () => { await until("a shell with its prompt", async () => (await session())?.commandRunning === false, 30000); },
+    type: async (keys) => mini.pty.write(await id(), keys),
+    screen: async () => (await mini.pty.snapshot(await id())).text,
+    leave: async () => { await act(async () => { render(null, root); }); root.remove(); },
+  };
+  pages.push(page);
+  return page;
+}
