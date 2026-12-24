@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Flashcards</title>
+<g>
+<rect x="22" y="5" width="34" height="46" rx="8" fill="#654ABB" transform="rotate(12 39 28)"/>
+</g>
+<g>
+<defs>
+  <linearGradient id="flashcards-body-2" gradientUnits="userSpaceOnUse" x1="20" y1="10" x2="36" y2="60">
+    <stop offset="0" stop-color="#D6D1FF"/>
+    <stop offset="1" stop-color="#A491FF"/>
+  </linearGradient>
+</defs>
+<rect x="8" y="12" width="36" height="48" rx="9" fill="url(#flashcards-body-2)" transform="rotate(-6 26 36)"/>
+</g>
+<g>
+<path d="M26 23C27.6 31 31 34.4 39 36C31 37.6 27.6 41 26 49C24.4 41 21 37.6 13 36C21 34.4 24.4 31 26 23Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-linejoin="round" stroke-width="2"/>
+</g>
+</svg>
