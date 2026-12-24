@@ -41,7 +41,7 @@ const reload = async (updates: unknown[]) => { state.updates = updates; await se
 it("lists the open blockers above the check-ins: the words, whose, how long ago, and one thing to press", async () => {
   await mount(App);
   expect(card()?.querySelector("h2")?.textContent).toBe("What is in the way");
-  expect(rows().map(r => r.textContent)).toEqual(["BudgetYou · 2 days agoMark cleared", "Legal reviewYou · 2 days agoMark cleared", "API keysAsha · 3 hours agoI can help"]);
+  expect(rows().map(r => r.textContent)).toEqual(["BudgetYou · 2 days agoAsk a teammateMark cleared", "Legal reviewYou · 2 days agoAsk a teammateMark cleared", "API keysAsha · 3 hours agoI can help"]);
   expect(card()?.compareDocumentPosition(must(root.querySelector(".feed-head"), "feed"))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   expect(card()?.textContent).toContain("Everyone in Launch sees who is helping.");
   expect(button("Show all")).toBeUndefined();
@@ -226,13 +226,17 @@ it("says it when the list cannot be opened, and Try again opens it", async () =>
 it("lets go of my own old entries, and the Labs list leaves out what was cleared", async () => {
   const old = way.put(helpId(wayKey("u9", "gone"), "me1"), { kind: "help", who: "u9", words: "gone", name: "Me" }, "me1", NOW - 40 * DAY);
   const theirs = way.put(helpId(wayKey("u9", "gone"), "u1"), { kind: "help", who: "u9", words: "gone", name: "Asha" }, "u1", NOW - 40 * DAY);
+  // Budget is in two check-ins in a row, the others in one.
+  state.updates = [...feed, post("m0", NOW - 3 * DAY, body("", "", "- Budget"), me)];
   await mount(App, { labsBlockersStay: true });
   expect(way.get(old.id)).toBeUndefined();
   expect(way.get(theirs.id)).toBeDefined();
-  const lab = () => must([...root.querySelectorAll(".lab-card")].find(c => c.querySelector("#standing-title")), "the Labs list").textContent;
-  // The shared list is there too, so this one is folded to its first.
-  await click("Show 2 more");
+  const lab = () => [...root.querySelectorAll(".lab-card")].find(c => c.querySelector("#standing-title"))?.textContent ?? "";
+  // The shared list just above has them all, so this one says only what stays.
+  expect(rows()).toHaveLength(3);
   expect(lab()).toContain("Budget");
+  expect(lab()).not.toContain("API keys");
+  expect(lab()).not.toContain("Legal review");
   await click("Mark cleared: “Budget”");
   expect(lab()).not.toContain("Budget");
 });

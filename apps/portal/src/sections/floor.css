@@ -7,11 +7,11 @@
 .floor ul { list-style: none; margin: 0; padding: 0; }
 .floor-rooms { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: var(--sp-3); }
 
-.floor-room { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; padding: var(--sp-25) var(--sp-3) var(--sp-3); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, inset 0 0 0 var(--bw-md) var(--hair2)); }
+.floor-room { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; padding: var(--sp-25) var(--sp-3) var(--sp-3); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 .floor-room[data-lobby] { background: transparent; box-shadow: inset 0 0 0 var(--bw) var(--hair2); border: var(--bw) dashed var(--hair2); }
-.floor-room[data-state="waiting"] { box-shadow: inset 0 0 0 var(--bw-md) var(--warn); }
+.floor-room[data-state="waiting"] { box-shadow: inset 0 0 0 var(--bw-md) var(--warn), var(--card-shadow); }
 .floor-room[data-state="over"] { box-shadow: inset 0 0 0 var(--bw-strong) var(--danger); background: var(--danger-wash); }
-.floor-room[data-state="busy"] { box-shadow: inset 0 0 0 var(--bw-md) var(--agent-line); }
+.floor-room[data-state="busy"] { box-shadow: inset 0 0 0 var(--bw-md) var(--agent-line), var(--card-shadow); }
 
 .floor-roomhead { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; flex-wrap: wrap; }
 .floor-door { all: unset; box-sizing: border-box; flex: 1 1 auto; min-width: 0; display: inline-flex; font-weight: var(--fw-semibold); font-size: var(--fs-body); color: var(--ink); cursor: pointer; border-radius: var(--r-sm); padding: var(--sp-05) var(--sp-1); margin: 0 calc(-1 * var(--sp-1)); }
@@ -37,7 +37,7 @@ span.floor-person, span.floor-agent { cursor: default; }
 .floor-roomline { display: flex; align-items: center; gap: var(--sp-1); }
 
 .floor-wall { display: flex; flex-wrap: wrap; gap: var(--sp-2); padding-top: var(--sp-3); border-top: var(--bw-heavy) solid var(--hair2); }
-.floor-fixture { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-md)); background: var(--raised); box-shadow: var(--c-card-sh, inset 0 0 0 var(--bw) var(--hair2)); cursor: pointer; min-height: var(--hit-lg); }
+.floor-fixture { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-md)); background: var(--raised); box-shadow: var(--c-card-sh, var(--card-shadow)); cursor: pointer; min-height: var(--hit-lg); }
 span.floor-fixture { cursor: default; }
 .floor-fixicon { display: inline-flex; align-items: center; justify-content: center; width: var(--sp-6); height: var(--sp-6); border-radius: var(--c-tile-r, var(--r-sm)); background: var(--wash); color: var(--ink2); }
 .floor-fixicon[data-alert] { background: var(--warn-wash); color: var(--warn-ink); }
@@ -60,7 +60,7 @@ span.floor-fixture { cursor: default; }
 .floor-withtray { display: grid; grid-template-columns: minmax(0, 1fr) minmax(min(100%, 260px), 320px); gap: var(--sp-3); align-items: start; }
 @media (max-width: 760px) { .floor-withtray { grid-template-columns: minmax(0, 1fr); } }
 .floor-main { min-width: 0; }
-.floor-tray { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; padding: var(--sp-3); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, inset 0 0 0 var(--bw) var(--hair2)); }
+.floor-tray { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; padding: var(--sp-3); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 .floor-trayrules, .floor-drycounts, .floor-drylines { list-style: none; margin: 0; padding: 0; }
 .floor-trayhead, .floor-dryhead { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 .floor-traynote, .floor-traystatus, .floor-drynote { margin: 0; font-size: var(--fs-sm); }
@@ -76,7 +76,7 @@ span.floor-fixture { cursor: default; }
 /* A draft rule is a chip you carry: a grip and a dashed edge say "drag me". */
 .floor-chip { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: var(--sp-1); max-width: 100%; min-height: var(--hit-sm); padding: 0 var(--sp-2); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--wash); border: var(--bw) dashed var(--hair3); font-size: var(--fs-sm); cursor: grab; touch-action: none; user-select: none; }
 .floor-chip:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: var(--bw-md); }
-.floor-chipgrip { color: var(--muted); letter-spacing: calc(-1 * var(--bw-md)); }
+.floor-chipgrip { display: inline-flex; flex: none; color: var(--muted); }
 .floor-chip-dragging { position: relative; cursor: grabbing; pointer-events: none; background: var(--raised); box-shadow: 0 0 0 var(--bw-md) var(--accent); }
 .floor-dropover { outline: var(--bw-heavy) dashed var(--accent); outline-offset: var(--bw-md); }
 

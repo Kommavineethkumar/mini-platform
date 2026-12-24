@@ -28,7 +28,7 @@ export interface ChatSource extends SourceWords { kind: "chat"; id: string }
 export interface TaskSource extends SourceWords { kind: "task"; id: string }
 /** An event, and the local day it starts on (`YYYY-MM-DD`): Schedule opens a repeating one at that day. */
 export interface EventSource extends SourceWords { kind: "event"; id: string; day: string }
-/** A file of the workspace folder by its path, at a line counted from 1 when one is meant. */
+/** A file as Files names it (its path in the workspace): a picture, a table, plain text; at a line counted from 1 when one is meant. A PDF is a `document`. */
 export interface FileSource extends SourceWords { kind: "file"; path: string; line?: number }
 /** A place on a board: `go` is the shapes to show, as a Canvas link names them, `id` a copy board of this device. */
 export interface BoardSource extends SourceWords { kind: "board"; id?: string; go?: string }
@@ -163,7 +163,7 @@ function shownIn(s: SourceRef): { app: string; params: Record<string, unknown> }
     case "chat": return { app: "dev.mini.agent", params: { conversationId: s.id } };
     case "task": return { app: "dev.mini.teamboard", params: { task: s.id } };
     case "event": return { app: "dev.mini.schedule", params: { eventId: s.id, day: s.day } };
-    case "file": return { app: "dev.mini.editor", params: { path: s.path, ...(s.line ? { line: s.line } : {}) } };
+    case "file": return s.line ? { app: "dev.mini.editor", params: { path: s.path, line: s.line } } : { app: "dev.mini.files", params: { path: s.path } };
     case "board": return { app: "dev.mini.canvas", params: { ...(s.id ? { board: s.id } : {}), ...(s.go ? { go: s.go } : {}) } };
     case "session": return { app: "dev.mini.creative", params: { session: s.id, ...(s.title ? { title: s.title } : {}) } };
     case "app": return { app: "dev.mini.builder", params: { project: s.id } };
@@ -231,7 +231,7 @@ export function sourceOpenLabel(s: SourceRef): string {
     case "document": return s.page ? `Open in Reader · p. ${s.page}` : "Open in Reader";
     case "note": return "Open the note";
     case "chat": return "Open the chat";
-    case "file": return s.line ? `Open in Editor · line ${s.line}` : "Open in Editor";
+    case "file": return s.line ? `Open in Editor · line ${s.line}` : "Open in Files";
     case "task": return "Open the task";
     case "event": return "Open the event";
     case "board": return "Open the board";

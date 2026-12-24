@@ -12,9 +12,9 @@ import { applyEdit } from "../insert/textEdit";
 import { lineStart, showSpot } from "../placeView";
 import { citesOf } from "../sources/parse";
 import type { Mode, Ref, Sel } from "../ui/types";
-import { gatherEdit } from "./edit";
+import { gathersEdit } from "./edit";
 import { GatherList } from "./GatherList";
-import { flat, usedIn, type Gathered } from "./model";
+import { flat, ownView, usedIn, type Gathered } from "./model";
 
 /** The column stands beside the text from this width of the editor on; two texts side by side need more. */
 export const GATHER_FROM = { one: 600, split: 960 };
@@ -117,30 +117,34 @@ export function useGatherPanel({ sel, notes, draft, text, mode, setMode, editor,
       showSpot(text, at, end < 0 ? text.length : end, taRef.current, previewRef.current);
     }, 0);
   };
-  const add = async (g: Gathered, whole: (g: Gathered) => Promise<Gathered>) => {
+  const add = async (rows: readonly Gathered[], whole: (g: Gathered) => Promise<Gathered>): Promise<boolean> => {
     const ta = taRef.current;
-    if (!ta || busy.current) return;
-    if (composition.current) { setSaid("Finish the word you are typing, then add it."); return; }
-    if (usedIn(ta.value)(g)) { showIt(ta.value, g); return; }
+    if (!ta || busy.current) return false;
+    if (composition.current) { setSaid("Finish the word you are typing, then add it."); return false; }
+    const used = usedIn(ta.value), fresh = rows.filter((g) => !used(g));
+    if (!fresh.length) { if (rows[0]) showIt(ta.value, rows[0]); return true; }
     busy.current = true;
     try {
-      const mine = live.current.key, full = await whole(g);
+      const mine = live.current.key, full = await Promise.all(fresh.map(whole));
       // The app took a moment: only the same note, still open for writing, is written into.
-      if (taRef.current !== ta || !live.current.shown || live.current.key !== mine || composition.current) return;
+      if (taRef.current !== ta || !live.current.shown || live.current.key !== mine || composition.current) return false;
       const at = placed.current?.ta === ta ? ta.selectionEnd : ta.value.length;
-      const edit = gatherEdit(ta.value, at, full, shared);
-      if (!edit) { setSaid("The note is too long to add this."); return; }
+      const edit = gathersEdit(ta.value, at, full, shared);
+      if (!edit) { setSaid(full.length > 1 ? "The note is too long to add these." : "The note is too long to add this."); return false; }
       const back = document.activeElement as HTMLElement | null;
       applyEdit(ta, edit);
       reveal(ta);
       if (back?.isConnected && back !== ta) back.focus({ preventScroll: true });
       added.current = true;
-      setSaid(full.cut ? "Added the start of it. Open it for the rest." : "Added to the note.");
+      const cut = full.filter((g) => g.cut).length;
+      setSaid(full.length === 1 ? (cut ? "Added the start of it. Open it for the rest." : "Added to the note.") : `Added ${full.length} to the note.${cut ? ` Of ${cut}, only the start.` : ""}`);
+      return true;
     } finally { busy.current = false; }
   };
   const openIt = (g: Gathered) => {
-    if (g.place) onOpen(g.words ? { ...g.place, quote: g.place.quote ?? g.words } : g.place);
-    else if (g.open) mini.ui.openView({ app: g.open.app, view: g.open.view, ...(g.open.params ? { params: g.open.params } : {}) });
+    const own = ownView(g);
+    if (own) mini.ui.openView({ app: own.app, view: own.view, ...(own.params ? { params: own.params } : {}) });
+    else if (g.place) onOpen(g.words ? { ...g.place, quote: g.place.quote ?? g.words } : g.place);
   };
   const onKeys = (e: KeyboardEvent) => {
     // Undo takes back what was just added though the keyboard is on the list; in a search with words in it, it is the search's.
@@ -156,7 +160,7 @@ export function useGatherPanel({ sel, notes, draft, text, mode, setMode, editor,
   };
 
   const list = shown && open && (
-    <GatherList key={open.key === "new" ? "new" : key} notes={notes} openId={sel.kind === "note" ? sel.id : null} basis={open.basis} text={text} shared={shared} onAdd={(g, whole) => void add(g, whole)} onOpen={openIt} field={field} />
+    <GatherList key={open.key === "new" ? "new" : key} notes={notes} openId={sel.kind === "note" ? sel.id : null} basis={open.basis} text={text} shared={shared} onAdd={add} onOpen={openIt} field={field} />
   );
   return {
     start: offered ? start : undefined,

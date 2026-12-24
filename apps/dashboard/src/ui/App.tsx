@@ -42,8 +42,10 @@ const loadGoal = () => import("./GoalPanel");
 const loadGoalEdit = () => import("./GoalDialog");
 const loadParts = () => import("./DayPartsLine");
 
-/** The catalog panel in edit mode (open by default; "Add widget" shows or hides it). */
-export const catalogOpen = signal(true);
+/** Beside the grid the catalog takes nothing from it. In a narrow pane it stands above it (styles.css, 700px) and would push the widgets a person came to change out of sight. */
+const besideGrid = (): boolean => { try { return !window.matchMedia("(max-width: 700px)").matches; } catch { return true; } };
+/** The catalog panel in edit mode (open by default where it fits beside the grid; "Add widget" shows or hides it). */
+export const catalogOpen = signal(besideGrid());
 
 /** True when "E" should enter or leave edit mode: a bare E typed outside any text field. */
 export function isEditKey(e: KeyboardEvent): boolean {
@@ -69,7 +71,7 @@ function Toolbar({ store, embedded }: { store: Store; embedded: boolean }) {
       {calmOn && calmMod && <calmMod.CalmToggle store={store} />}
       {editing && !fixed ? (
         <KitToolbar roving={false} role="toolbar" label="Edit dashboard" class="bar-btns">
-          {store.canUndo.value && <ToolbarButton kind="ghost" icon="history" title="Undo your last change" keyshortcuts="Meta+Z Control+Z" onClick={() => { store.undo(); if (!store.canUndo.value) toBar(); }}>Undo</ToolbarButton>}
+          {store.canUndo.value && <ToolbarButton kind="ghost" icon="undo" title="Undo your last change" keyshortcuts="Meta+Z Control+Z" onClick={() => { store.undo(); if (!store.canUndo.value) toBar(); }}>Undo</ToolbarButton>}
           <ToolbarButton kind="primary" icon="plus" pressed={catalogOpen.value} onClick={() => (catalogOpen.value = !catalogOpen.value)}>Add widget</ToolbarButton>
           <ToolbarButton kind="plain" title="Done (E)" keyshortcuts="E" onClick={() => { store.editing.value = false; void store.flush(); }}>Done</ToolbarButton>
           <EditMore store={store} />
@@ -227,17 +229,18 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
   const holdShelves = (setupOn || afterWrap) && !showShelves && nSug > 0;
   // The shell names the app; the title reports the mode or the open sheet.
   const embedded = inShell();
+  const [scrolled, setScrolled] = useState(false);
   const activeTitle = m?.t === "gallery" ? "Add widget" : m?.t === "builder" ? (m.edit ? "Edit widget" : "Build widget") : m?.t === "io" ? "Export or import"
     : m?.t === "reset" ? "Reset" : m?.t === "settings" ? "Widget settings" : m?.t === "team-links" ? "Team links" : m?.t === "notice" ? "Notice" : m?.t === "question" ? "Ask the team" : m?.t === "date" ? "Coming up" : m?.t === "goal" || m?.t === "goal-edit" ? "Team goals" : store.editing.value ? "Editing" : "Overview";
   useEffect(() => { try { mini.ui?.setTitle?.(activeTitle, "Dashboard"); } catch { /* not hosted */ } }, [activeTitle]);
 
   return (
     <StoreCtx.Provider value={store}>
-      <div class={`dash${store.editing.value ? " is-editing" : ""}${embedded ? " embedded" : ""}`}>
+      <div class={`dash${store.editing.value ? " is-editing" : ""}${embedded ? " embedded" : ""}`} data-scrolled={scrolled ? "" : undefined}>
         {doc && <Toolbar store={store} embedded={embedded} />}
         <div class="dash-body">
         {showCatalog && catalogMod && <catalogMod.Catalog />}
-        <div class="scroll" data-mini-region="content" data-mini-region-label="Dashboard">
+        <div class="scroll" data-mini-region="content" data-mini-region-label="Dashboard" onScroll={(e) => setScrolled((e.currentTarget as HTMLElement).scrollTop > 2)}>
           {store.loadError.value && <div class="blank" role="alert"><p class="bad-t">Couldn't load your dashboard: {store.loadError.value}</p><Button onClick={() => void store.load()}>Try again</Button></div>}
           {noticesOn && noticesMod && <noticesMod.NoticesTop store={store} />}
           {noticesOn && questionsMod && <questionsMod.QuestionsTop store={store} />}

@@ -3,10 +3,12 @@
 // page is on screen (together-client.ts), and nothing of it is kept.
 import { mini } from "@mini/sdk";
 import { Disclosure, Icon, LinkButton, Skeleton } from "@mini/kit";
+import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { canBeFound, hiddenWords, missingWords, namedAt, nothingWords, partsOf, whenWords, type Gathered, type MetRow } from "../core/together";
 import { forgetTogether, loadTogether } from "../together-client";
 import type { Contact } from "../types";
+import { moveRows, useRowStops } from "./rowStops";
 import { useWhileShown } from "./useWhileShown";
 import "./together.css";
 
@@ -29,7 +31,10 @@ function Named({ line, contact }: { line: string; contact: Contact }) {
 
 function Row({ row, contact, now }: { row: MetRow; contact: Contact; now: number }) {
   const when = whenWords(row, now);
-  return <button type="button" class="tog-row" onClick={() => openRow(row)}>
+  // The line shows the name itself, a little stronger: only a row without one says in words why it is here.
+  const shown = !!row.line && /^(?:Names|Has) /.test(row.why) && !!namedAt(row.line, contact);
+  const why = shown ? (row.done ? "Done" : "") : row.done ? `${row.why}, done` : row.why;
+  return <button type="button" class="tog-row" data-col="open" onClick={() => openRow(row)}>
     <span class="tog-icon"><Icon name={row.done ? "check" : ICON[row.kind]} size={14} /></span>
     <span class="tog-body">
       <span class="tog-top">
@@ -38,7 +43,7 @@ function Row({ row, contact, now }: { row: MetRow; contact: Contact; now: number
         {when && <span class="tog-when num"><span class="sr-only">, </span>{when}</span>}
       </span>
       {row.line && <><span class="sr-only">. </span><Named line={row.line} contact={contact} /></>}
-      <span class="tog-why"><span class="sr-only">. </span>{row.done ? `${row.why}, done` : row.why}</span>
+      {why && <span class="tog-why"><span class="sr-only">. </span>{why}</span>}
     </span>
   </button>;
 }
@@ -54,7 +59,7 @@ function Rows({ rows, first, more, line, label, contact, now }: { rows: MetRow[]
   const seen = rows.slice(0, shown), left = rows.length - seen.length;
   if (!rows.length) return null;
   return <>
-    {seen.length > 0 && <ul ref={list} class={line ? "tog-list tog-line" : "tog-list"} aria-label={label}>
+    {seen.length > 0 && <ul ref={list} class={line ? "tog-list tog-line" : "tog-list"} aria-label={label} onKeyDown={moveRows}>
       {seen.map((r) => <li key={`${r.kind} ${r.id}`}><Row row={r} contact={contact} now={now} /></li>)}
     </ul>}
     {left > 0 && <LinkButton tone="muted" class="tog-more" onClick={() => { focus.current = seen.length; setShown(seen.length + STEP); }}>{more(left)}</LinkButton>}
@@ -78,8 +83,9 @@ function useTogether(contact: Contact): { found: { data: Gathered; now: number }
 function Found({ contact, found: { data, now }, again }: { contact: Contact; found: { data: Gathered; now: number }; again: () => void }) {
   const [asked, setAsked] = useState(false);
   const { next, later, open, earlier } = partsOf(data.rows, now), empty = data.rows.length === 0;
-  const missing = missingWords(data.missing), hidden = hiddenWords(data.hidden);
-  const gone = missing && <p class="tog-note">{missing}{data.missing.some((m) => m.why !== "absent") && <> <LinkButton size="inline" tone="inherit" onClick={again}>Try again</LinkButton></>}</p>;
+  // An app that is not here is not something to do: only one that is here and gave no answer is said without being asked.
+  const failed = missingWords(data.missing.filter((m) => m.why !== "absent")), absent = missingWords(data.missing.filter((m) => m.why === "absent")), hidden = hiddenWords(data.hidden);
+  const gone = failed && <p class="tog-note">{failed} <LinkButton size="inline" tone="inherit" onClick={again}>Try again</LinkButton></p>;
   const nothing = nothingWords(contact.name, data.missing);
   return <>
     {empty && nothing && <p class="tog-none">{nothing}</p>}
@@ -101,7 +107,8 @@ function Found({ contact, found: { data, now }, again }: { contact: Contact; fou
       {asked && <>
         <p class="tog-note">Meetings from 90 days back to 60 days ahead, notes and tasks that name {contact.name}, read from Schedule, Notes and Board in this workspace while this page is open; nothing of it is stored.</p>
         {!empty && gone}
-        {(!empty || missing) && hidden && <p class="tog-note">{hidden}</p>}
+        {absent && <p class="tog-note">{absent}</p>}
+        {(!empty || failed) && hidden && <p class="tog-note">{hidden}</p>}
         {data.more > 0 && <p class="tog-note">{data.more} more {data.more === 1 ? "is" : "are"} not shown here.</p>}
         {data.partial && <p class="tog-note">There was more than could be read at once, so something may be missing here.</p>}
       </>}
@@ -109,15 +116,25 @@ function Found({ contact, found: { data, now }, again }: { contact: Contact; fou
   </>;
 }
 
+/** With none of the three apps here there is nothing this could ever show, so it is not on the page. */
+const noneHere = (g: Gathered): boolean => g.rows.length === 0 && g.missing.length === 3 && g.missing.every((m) => m.why === "absent");
+
 function Read({ contact }: { contact: Contact }) {
   const { found, again } = useTogether(contact);
-  return found ? <Found contact={contact} found={found} again={again} /> : <Loading />;
+  if (found && noneHere(found.data)) return null;
+  return <Section>{found ? <Found contact={contact} found={found} again={again} /> : <Loading />}</Section>;
+}
+
+function Section({ children }: { children: ComponentChildren }) {
+  const whole = useRef<HTMLElement>(null);
+  useRowStops(whole);
+  return <section ref={whole} class="tog" aria-labelledby="tog-heading">
+    <h2 class="tog-heading" id="tog-heading">Together</h2>
+    {children}
+  </section>;
 }
 
 export function TogetherSection({ contact }: { contact: Contact }) {
-  return <section class="tog" aria-labelledby="tog-heading">
-    <h2 class="tog-heading" id="tog-heading">Together</h2>
-    {canBeFound(contact) ? <Read key={contact.id} contact={contact} />
-      : <p class="tog-none">Add a last name or an email to see your meetings, notes and tasks with them here.</p>}
-  </section>;
+  return canBeFound(contact) ? <Read key={contact.id} contact={contact} />
+    : <Section><p class="tog-none">Add a last name or an email to see your meetings, notes and tasks with them here.</p></Section>;
 }

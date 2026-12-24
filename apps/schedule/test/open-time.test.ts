@@ -110,6 +110,9 @@ describe("in the worker", () => {
     const mine = { events: [{ task: "t1", eventId: "p1", start: "2024-02-06T14:00", end: "2024-02-06T15:00" }] };
     expect(await run("schedule.about.list.v1", kv, ask)).toEqual(mine);
     expect(await run("schedule.about.list.v1", kv, ask, { kind: "user" })).toEqual(mine);
+    // "Time for your dates" (Labs) is on, with the dates it needs: the app may offer to set time aside.
+    expect(await run("schedule.about.list.v1", kv, ask, undefined, { settings: { labsDateTime: true } })).toEqual(mine);
+    expect(await run("schedule.about.list.v1", kv, ask, undefined, { settings: { labsDateTime: true, labsAppDates: true } })).toEqual({ ...mine, dates: true });
     for (const [actor, more] of [[{ kind: "app", appId: "dev.mini.notes" }], [{ kind: "agent" }], [{ kind: "external" }], [{ kind: "user" }, { task: "run_1" }]] as const) {
       await expect(run("schedule.about.list.v1", kv, ask, actor, more)).rejects.toMatchObject({ code: "forbidden" });
     }

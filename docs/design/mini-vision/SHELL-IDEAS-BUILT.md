@@ -248,7 +248,8 @@ shell test suite.
   behind it ("Because your schedule has Work on weekdays 9:00 to 18:00.", "Because you chose it at 9:12. It stays until
   Friday 18:00, when your schedule brings Weekend."), and a quiet line in the first empty pane.
 - The schedule asks first: when a season's time comes the chip, the empty pane and one toast offer it ("It is Friday
-  18:10. Your schedule has Weekend on Fridays from 18:00.") with Change and Not now (Not now holds for that stretch). The
+  18:10. Your schedule has Weekend on Fridays from 18:00.") with Change and Not now (Not now holds for that stretch).
+  While the start page shows another suggestion, the chip's own words hold the offer back and its menu still has it. The
   person can let it change without asking; it then changes and says so, with Go back. A season chosen by hand, or gone
   back to, holds until the schedule's next change. Nothing is offered or changed while locked or presenting.
 - Changing season: the room through `enterRoom` (one undo step, old views parked, not closed), the pins through
@@ -3883,48 +3884,42 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   back gets a new id, so what other stores keep under the old id (its journal, for one) does not follow it, and apps that were installed only for it are not reinstalled. The kept copies live in this window's
   storage, so a Relay browser or another device does not see them. Not looked at in a running Mini window.
 
-## Flow AGT-22: Checkpoint and rewind, the turn picker (`agent.html#flow=AGT-22`; on by default, no Labs entry)
+## Flow AGT-22: Go back in a chat, and undo what the agent changed (`agent.html#flow=AGT-22`; on by default, no Labs entry)
 
-- Already on main: the per-run "Rewind files" panel under a run (preview, conflict handling, "Overwrite the files changed
-  since"), the Inspector's Checkpoints list, and, only behind the Replay lab (`labsReplay`, off), a message's "Rewind to
-  here", the scrubber and the "Undo rewind" toast. Missing for the flow: a turn picker, a manual checkpoint, and an Undo
-  that works without the lab.
-- Built, the picker: a flag button in the chat header (or "Rewind to a turn…" in the palette) opens a panel under the
-  header, "Rewind · Pick a turn to go back to". It lists the chat's turns ("Turn 2 · Fix q3.csv"), each with the files its
-  runs wrote from the kept run checkpoints ("Changed q3.csv, budgets.md and 2 more", or that some changes have no kept
-  copy), and the newest marked "Now". "Rewind to here" on a turn marks the later turns "Later" and shows Replay's own check
-  under the list, files only: each file that goes back (Restore / Remove, with a box to keep it as it is now), each file
-  changed since the run and left alone, how many turns are set aside, and what was done outside Mini that stays done.
-  Nothing changes until "Rewind and restore N files": the later turns are set aside as a kept branch ("Rewound") and the
-  files go back through the conflict-checked restore (core/rewind-files.ts). The picker then says what happened ("Rewound;
-  put back 2 files. q3.csv was changed since and left as it is.").
-- Built, "Add a checkpoint": names the point the chat is at now (the name box suggests "After turn 3"); it is kept with the
-  chat (`Conversation.marks`, on this device, nothing else changes), listed under its turn in the picker with its own
-  "Rewind to here" ("You're here" at the newest point) and a Forget button, and in the Inspector's timeline. A second one at
-  the same point renames it; a chat keeps at most 50. A checkpoint on another branch is hidden, not dropped; Start fresh
-  clears them.
-- Built, "Undo rewind": the picker's rewind keeps the same undo record as Replay's, marked `via: "picker"`, so "Undo rewind"
-  shows in the picker and in the toast with the Replay lab off, until the next message is sent and after a reload. It
-  switches back to the set-aside turns and writes each file again only while it is still as the rewind left it. Replay's
-  own rewinds keep their Undo behind the lab, as before.
-- On by default: it fully works inside the Agent, needs nothing from the Rust host, sends nothing off the device and gives
-  the agent nothing new. It reuses the rewind that is already on for single runs: the picker path (`rewindToTurn`,
-  `previewTurnRewind`) acts only on files the runs wrote, never takes a step back through its app (Replay's app take-backs
-  stay in the lab), and is refused while a run goes.
-- Code: apps/agent/src/core/checkpoints.ts (`checkpointPicker`, `addMark`, `removeMark`, `visibleMarks`), ui/Checkpoints.tsx
-  (`CheckpointPicker`, `CheckpointsControl`), ui/replayModel.ts (`previewReplay` and `rewindToMessage` with `files`,
-  `undoOffered`), ui/Replay.tsx (`ReplayPanel` with `turn`, `ReplayUndoToast` with `lab`, `undoneLine`), ui/controller.ts
-  (`toggleCheckpoints`, `previewTurnRewind`, `rewindToTurn`, `addCheckpoint`, `forgetCheckpoint`), ui/CommandPalette.tsx,
-  ui/timeline.ts, ui/Chat.tsx, core/types.ts (`ChatMark`, `ReplayUndoRecord.via`), core/store.ts (Start fresh), ui/agent.css.
-  Tests: apps/agent/test/checkpoints.test.ts (turns, files, where checkpoints sit, add/rename/cap/forget, timeline) and
-  test/checkpoints-ui.test.tsx (picker with the lab off, Later, preview then rewind then Undo, a file changed since, locked
-  while running, files only, Undo after a reload, Add a checkpoint, rewinding to a named checkpoint, the palette).
-- Left: tab restore. The Agent counts the tabs a run opened but keeps no record of which tabs were open at a turn and has no
-  path to reopen a closed one, so a rewind restores files only. The picker's rewind has no "Overwrite the files changed
-  since" box: a file changed after its run is left alone and named, because Undo could not then give back that newer edit
-  (the per-run "Rewind files" panel still has the box). The mock's "Add a checkpoint" in Files and an automatic checkpoint
-  "before the agent edits" are not built; the Agent keeps its run checkpoints as before. Not looked at in a running Mini
-  window.
+One way for everyone since Agent 1.55.0. It replaces the "Checkpoints" panel, which was files only and spoke of rewinding,
+turns and checkpoints; the Replay lab keeps its scrubber and world view, over the same path. Words people see: Undo, Redo, Go
+back, Saved point. Never rewind, turn, checkpoint or run.
+
+- Undo what one reply changed: under a reply, "2 files and 1 note · Undo · Review". Undo asks once. Then the line reads
+  "Undone · Redo", also after a reload. Review lists what goes back, what is removed and what stays, and can replace a file
+  changed since when its box is ticked. The run details ("Changes you can undo") use the same control.
+- Go back to an earlier point: "Go back to before this…" in the menu of any message of the person's, **More > Go back** in the chat
+  (their messages, newest first, each with what its reply changed), or the command bar ("Go back in this chat…"). All open one
+  window (`ui/GoBack.tsx`), which only reads until Go back is pressed. In this order: what changes, each with a ticked box
+  (files, notes, and changes their app can undo itself, in that app's words); what was changed again later, which stays unless
+  ticked; what stays and why; what can't be undone (sent or posted, commands that ran, work another assistant did by itself,
+  done on websites, changes in Mini with no undo).
+- Going back can be undone: the note over the message box and the list have Undo until the next message is sent, also after a
+  reload. The messages that left are kept as another version of the chat, and the words of the message gone back to return to
+  an empty message box.
+- The person's own edits: every file is read again and compared with what the agent left. One changed since is left alone and
+  named. If they choose to replace it, their version is kept first (`FileSnapshot.mineRef`) and Undo or Redo brings it back;
+  when it can't be kept (over 256 KB) it is not replaced.
+- Whose press it is: these changes go out as the Agent app's own call, with no `task` (`byThePerson` in `core/going-back.ts`),
+  because the person pressed a button after seeing the list. With a task the host took them for the agent's work and asked about
+  each file, and an approval given later never ran the change. A rule with `actorKind: "any"` or an app rule still decides; one that
+  asks is waited for. One Undo, Redo or Go back runs at a time in a chat.
+- What is kept: the last 20 replies that changed something (a reply that changed nothing gives way first), at most 40 copies a
+  reply. Over that the versions in between go first, so a file never goes back to the middle of a reply; then whole files, which
+  the window names. Files written with the Files app count as the Editor's do. A file the agent made goes to Trash through
+  Files, a note through Notes; undoing brings the note back out of Trash and writes the file again.
+- "Save this point" names where the chat is now (`Conversation.marks`, at most 50, on this device), and the list goes back to it.
+- Left: the tabs that were open at a point are not brought back. What an outside assistant (Claude Code, Codex) changes by itself
+  and what a command changed have no copy and are listed as staying. A part of a chat that was summarised can't be gone back into.
+- Code: apps/agent/src/core/{going-back,snapshots,rewind-files,replay,replay-to-step-apps,checkpoints,branch}.ts,
+  ui/{GoBack,Checkpoints,Replay,RunReceipt}.tsx, ui/replayModel.ts, ui/controller.ts. Tests: apps/agent/test/going-back.test.ts,
+  checkpoints.test.ts, checkpoints-ui.test.tsx, replay.test.tsx, replay-turn-apps.test.tsx. Looked at in a running Mini window on
+  Linux.
 
 ## Flows TAB-25 and TAB-22: the Sites fold, and agent presence in the sidebar (`sidebar.html#flow=TAB-25`, `#flow=TAB-22`; on by default, no Labs entry)
 

@@ -13,7 +13,7 @@ questions in the order a person asks them: what do I want to do, what needs me, 
 | With your team | What teammates did in this workspace or project since the person last looked: who has a shared item open now, discussions with new messages, unread inbox rows of this place, a changed team layout. Four, then "Show more". Last, one line for the items teammates changed that no row above names: "Priya and Sam changed 5 things since you were here", which opens "What changed" | Who is here, the discussions' index, the inbox, the team layout and the list of what changed, which Mini keeps already | A personal workspace, or no news |
 | Team shelf | The first three things on the shelf of this workspace or project, one line each: its name, then the line a teammate wrote, or its app and who kept it. "See the shelf" when it has more | The team shelf (`shelfRows`), which Mini keeps already | A personal workspace, an empty shelf, or nothing on it that opens here and is not on the page already |
 | Today | The day's list, only with The desk at this hour on | See `docs/design/mini-vision/SHELL-IDEAS-BUILT.md` | The lab is off, or the day is clear |
-| Pick up where you left off | Up to six tabs, chats, notes and sessions, most recent first, then views closed lately | The sidebar's rows and `recents` | There is nothing to go back to |
+| Pick up where you left off | Up to six tabs, chats, notes and sessions, most recent first, with what one came to when its app says so ("Creative · 3 decided, 5 actions · 2 hr ago"), then views closed lately | The sidebar's rows and `recents` | There is nothing to go back to |
 | Apps | The first eight apps and Library, opened in this pane | The installed apps | Never |
 
 The cards other labs put on the start page (Seasons, Mise en place, The next thing) sit under the question. A suggestion (Mise en
@@ -22,7 +22,8 @@ team's workspace or project where nobody has made anything yet, the suggestion i
 (`project-starters.md`); it waits while another is shown. Someone who has just been added there gets a welcome instead, and every
 suggestion waits for it; in a place that has been going for a while it offers the story so far. Under it are the team's own first steps, if the team wrote any, which stay
 until they are done or put away. The others are told that somebody joined, with a way to give them a first task and a hello; that one goes before
-the other suggestions.
+the other suggestions. After them comes "You invited …", for a person who has not joined yet. While a teammate is away, whoever covers
+for them has a card for it above all of these, and no suggestion waits for that one, as it is up for days.
 
 ## Rules
 
@@ -36,16 +37,23 @@ the other suggestions.
   before it starts until it ends, in any app, also while that app is closed: "Creative · Brainstorm · 12 min left" and "Join"
   while it is on, "In 5 min" before. It comes and goes by Mini's own half-minute clock. What is on stands before what is about to
   start, then the one that ends or starts first. A snoozed one is not shown, nor is the one open beside the page.
+* **What is over counts from its end.** In Pick up a row with a time sorts by when it ended ("1 h ago"), however long ago it was made,
+  and one that has not started is left out. The menu bar's list goes by the same rule (`leftOffAt`, `state/rowTime.ts`): one live
+  session at most, first while it is on ("On now · 12 min left").
 * **News is what was not seen here.** With your team keeps a mark for each workspace or project on this computer. A row is seen
   once it was in view for two seconds and the person still moved, typed or pressed after that; the mark is written when the page
   is left (something opens in its pane, the window is hidden or locked, another workspace), so nothing goes while it is being
   read, and a look away of under five minutes is the same look. "Show more" says how many there are, so those count as seen with
   the rest. A new message, or another notification about the same task, is news again. Pressing a row clears it at once. Without
   a mark, news goes back a week. The person's own messages, bots and team layout are never news to them.
+* **Their own come first.** Of the discussions with new messages, those of items the person wrote in, was handed or asked to hear about
+  stand before the others, and the last line names one of them ("What is yours" in
+  [collaboration-framework.md](collaboration-framework.md)).
 * **A teammate is live, not news.** Someone at a shared item is shown for as long as they are there, first, and in at most two of
   the four places while there is other news. The row goes there, so a teammate with nothing shared open has no row.
 * **What changed is one line, never a list.** It counts items, leaves out what the rows above it show ("4 other things"), and is not
-  one of the four places. It has the mark of the "What changed" sheet: looking at the page does not clear it, looking at the sheet
+  one of the four places. For somebody who is back from being away, it first says what came of the items they handed over: "While you
+  were away, Sam finished Launch plan". It has the mark of the "What changed" sheet: looking at the page does not clear it, looking at the sheet
   does. It comes in once the Portal has answered, at the end of the section. The person's own changes are never in it.
 * **The shelf is there from the start.** It is drawn from what this computer saw last, so the page does not move when the Portal
   answers. The first time in a workspace there is nothing to draw from, and it comes in once the Portal has answered. A viewer

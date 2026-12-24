@@ -29,7 +29,8 @@
 // app: strings are bounded, unknown kinds become "text", and anything malformed is dropped rather than thrown.
 import { parseIntentBack, parseSource, sourceOfView, type SourceRef } from "@mini/sdk";
 import { crossingOf, type Crossing } from "./customs-arrival";
-import { MAX_PROVENANCE_EXCERPT, type ContextAttachment, type Mode, type RanCommand } from "./types";
+import { COMMIT_MESSAGE } from "./commitMessage";
+import { MAX_PROVENANCE_EXCERPT, type ContextAttachment, type Mode, type RanCommand, type ReplyTo } from "./types";
 import { normalizedImageType } from "./vision";
 
 export const MAX_PREFILL = 20_000;
@@ -131,6 +132,16 @@ export function ranOf(v: unknown): RanCommand | undefined {
   };
 }
 
+/**
+ * What the sender of an `ask.agent` can take back: `reply: { intent, ref? }` of its data, with the sender the host stamped. Only the
+ * intents known here; it stays with what came along, so an answer is offered back only in the chat that got it.
+ */
+export function replyOf(v: unknown, from: unknown): ReplyTo | undefined {
+  if (!isRecord(v) || v.intent !== COMMIT_MESSAGE || typeof from !== "string" || !/^[A-Za-z0-9._-]{1,128}$/.test(from)) return undefined;
+  const ref = str(v.ref);
+  return { app: from, intent: COMMIT_MESSAGE, ...(AGENT_REF.test(ref) ? { ref } : {}) };
+}
+
 function attachmentOf(v: unknown): ContextAttachment | undefined {
   if (!isRecord(v)) return undefined;
   if (v.kind === "image") return imageOf(v);
@@ -185,7 +196,7 @@ function fromIntent(p: Record<string, unknown>): Record<string, unknown> {
   // One way back for the whole hand-off: it is the source of each thing that names none of its own.
   const from = backFrom(p.from, d);
   const attachments = from && Array.isArray(d.attachments) ? d.attachments.map((a) => (isRecord(a) && !a.from && !a.url ? { ...a, from } : a)) : d.attachments;
-  return { prompt: str(d.prompt), attachments, source: "intent", ...(typeof d.chat === "string" && AGENT_REF.test(d.chat) ? { chat: d.chat } : {}) };
+  return { prompt: str(d.prompt), attachments, source: "intent", replies: replyOf(d.reply, p.from), ...(typeof d.chat === "string" && AGENT_REF.test(d.chat) ? { chat: d.chat } : {}) };
 }
 
 /** Hand-offs that are only ever a draft for the person to read and send: `send` is ignored for these. */
@@ -196,12 +207,14 @@ export function parseLaunch(params: unknown): Launch {
   const p = fromIntent(isRecord(params) ? params : {});
   const prefill = (str(p.prefill) || str(p.prompt) || str(p.text)).slice(0, MAX_PREFILL);
   const attachments: ContextAttachment[] = [];
+  // Set by `fromIntent` alone: params that say it themselves are no hand-off of an app.
+  const reply = p !== params ? (p.replies as ReplyTo | undefined) : undefined;
   const page = pageAttachment(p.page);
   if (page) attachments.push(page);
   if (Array.isArray(p.attachments)) {
     for (const raw of p.attachments) {
       const a = attachmentOf(raw);
-      if (a) attachments.push(a);
+      if (a) attachments.push(reply ? { ...a, reply } : a);
     }
   }
   const source = typeof p.source === "string" && p.source ? p.source.slice(0, 32) : undefined;

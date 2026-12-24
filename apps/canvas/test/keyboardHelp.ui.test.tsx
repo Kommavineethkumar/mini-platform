@@ -63,7 +63,7 @@ describe("the rows", () => {
   beforeEach(() => {
     acts = {
       dispatch: vi.fn(), travel: vi.fn(), removeSelection: vi.fn(), reorderSelection: vi.fn(), nudge: vi.fn(), setTool: vi.fn(),
-      setSelection: vi.fn(), setComposeFor: vi.fn(), quickAdd: vi.fn(), duplicateSelection: vi.fn(), frame: vi.fn(), borrowKey: vi.fn(() => false), sayKey: vi.fn(() => false), laserKey: vi.fn(() => false), hopKey: vi.fn(() => false), cheerKey: vi.fn(() => false), peekKey: vi.fn(() => false), zoom: vi.fn(), pan: vi.fn(), resize: vi.fn(), place: vi.fn(() => false), mindKey: vi.fn(() => false), focusKey: vi.fn(() => false),
+      setSelection: vi.fn(), setComposeFor: vi.fn(), quickAdd: vi.fn(), duplicateSelection: vi.fn(), frame: vi.fn(), borrowKey: vi.fn(() => false), sayKey: vi.fn(() => false), laserKey: vi.fn(() => false), hopKey: vi.fn(() => false), cheerKey: vi.fn(() => false), peekKey: vi.fn(() => false), zoom: vi.fn(), pan: vi.fn(), walk: vi.fn(), voteKey: vi.fn(() => false), resize: vi.fn(), place: vi.fn(() => false), openThing: vi.fn(() => false), mindKey: vi.fn(() => false), putToolDown: vi.fn(() => false), stays: vi.fn(), flag: vi.fn(), focusKey: vi.fn(() => false),
     };
     const store = new Layout();
     store.update(new Map<ShapeId, Shape>([[A, rect()], [B, rect({ x: 300 })], [N, rect({ kind: "sticky", y: 300 })]]) as Doc);
@@ -82,7 +82,7 @@ describe("the rows", () => {
   afterEach(() => { act(() => { render(null, el); }); el.remove(); canvas.remove(); });
 
   it("lists only keys the board answers", () => {
-    const groups = shortcutGroups({ tools: TOOL_ENTRIES, readOnly: false, comment: true });
+    const groups = shortcutGroups({ tools: TOOL_ENTRIES, readOnly: false, comment: true, vote: true });
     expect(groups.map((g) => g.title)).toEqual(["Tools", "Edit", "Selection", "View"]);
     let checked = 0;
     for (const row of groups.flatMap((g) => g.rows)) {
@@ -134,7 +134,7 @@ describe("the rows", () => {
   it("a view-only board lists no key that changes it", () => {
     const groups = shortcutGroups({ tools: TOOL_ENTRIES, readOnly: true, comment: true });
     expect(groups.map((g) => g.title)).toEqual(["Selection", "View"]);
-    expect(groups.flatMap((g) => g.rows.map((r) => r.label))).toEqual(["Select all", "Clear the selection", "Copy", "Command menu", "Keyboard shortcuts", "Menu for the selection or the board", "Move around the board, with nothing selected", "Go through the rows of Layers", "Drag to move around the board", "Zoom in", "Zoom out", "Zoom to fit", "Zoom to 100%", "Zoom to selection"]);
+    expect(groups.flatMap((g) => g.rows.map((r) => r.label))).toEqual(["Select the next shape", "Select the previous shape", "Select all", "Clear the selection", "Copy", "Command menu", "Keyboard shortcuts", "Menu for the selection or the board", "Move around the board, with nothing selected", "Go through the rows of Layers", "Drag to move around the board", "Zoom in", "Zoom out", "Zoom to fit", "Zoom to 100%", "Zoom to selection"]);
   });
 });
 

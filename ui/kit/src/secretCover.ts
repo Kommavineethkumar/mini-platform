@@ -18,6 +18,9 @@ const KNOWN = new RegExp(`(?<![A-Za-z0-9_])(?:${[
   String.raw`eyJ[A-Za-z0-9_-]{8,2000}\.[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]*)?`,
 ].join("|")})`, "g");
 
+/** The keys and tokens in a line that say what they are by their first letters: the surest part of what is covered. */
+export const knownKeys = (line: string): Range[] => [...line.matchAll(KNOWN)].map((m) => [m.index, m.index + m[0].length]);
+
 const URL_PASSWORD = /:\/\/[^\s/:@]*:([^\s/@]+)@/g;
 const HEADER = /(?<![\w-])(?:proxy-)?authorization["']?\s{0,3}[:=]\s{0,3}["']?(?:(?:bearer|basic|token|digest|negotiate|bot|apikey)\s+)?([^\s"'][^"'\r\n]*)/gi;
 const BEARER = /(?<![\w-])bearer\s+([\w.~+/=-]{12,})/gi;
@@ -87,8 +90,7 @@ function named(line: string, out: Range[]): void {
 /** The parts of one line to cover, in order, not touching each other. */
 export function secretRanges(line: string): Range[] {
   if (line.length < 6) return [];
-  const out: Range[] = [];
-  for (const m of line.matchAll(KNOWN)) out.push([m.index, m.index + m[0].length]);
+  const out: Range[] = knownKeys(line);
   for (const re of [URL_PASSWORD, HEADER, BEARER, COOKIE]) {
     for (const m of line.matchAll(re)) {
       const inner = m[1] ?? "", from = m.index + m[0].lastIndexOf(inner), text = inner.replace(/\s+$/, "");

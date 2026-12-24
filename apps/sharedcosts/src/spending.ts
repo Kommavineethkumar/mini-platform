@@ -69,7 +69,7 @@ const waits = (e: Entry, g: Group): boolean => {
 };
 
 /** What became of a share in Spending, in words. */
-const WORDS = {
+export const WORDS = {
   added: "Your share is in Spending too.", changed: "Your share in Spending is changed too.", removed: "Your share is taken out of Spending too.",
   stays: "Your share in Spending stays as it is, because you changed it there.", left: "Your share stays in Spending, because you changed it there.",
 } as const;
@@ -105,13 +105,13 @@ export async function follow(ctx: WorkerCtx, group: string, only?: string): Prom
   return { ...(said ? { said } : {}), there: marks.has(only ?? "") ? !!marks.get(only ?? "") : d.entries.some((e) => e.id === only && !isPayment(e) && e.spent), added, more: marks.size + out.size > 0 && Math.max(due.length, d.orphans.length) > AT_ONCE };
 }
 
-/** After a cost was deleted: its share goes too. The cost keeps the mark in the bin, so bringing it back brings the share back. */
-export async function takeAway(ctx: WorkerCtx, id: string): Promise<string | undefined> {
+/** After a cost was deleted: its share goes too. The cost keeps the mark in the bin. `removed`: the share was there, so bringing the cost back brings it back. */
+export async function takeAway(ctx: WorkerCtx, id: string): Promise<{ removed: boolean; said?: string }> {
   try {
     const r = await updateThere(ctx, id, { remove: true });
-    return r === "removed" ? WORDS.removed : r === "kept" ? WORDS.left : undefined;
+    return { removed: r === "removed", ...(r === "removed" ? { said: WORDS.removed } : r === "kept" ? { said: WORDS.left } : {}) };
   } catch (e) {
-    return `Your share stays in Spending. ${whyNot(e)}`;
+    return { removed: false, said: `Your share stays in Spending. ${whyNot(e)}` };
   }
 }
 

@@ -51,10 +51,10 @@ describe("the note editor's More menu", () => {
     await mount();
     await open();
     expect(more().getAttribute("aria-expanded")).toBe("true");
-    expect(rows().map((b) => b.querySelector(".t")?.firstChild?.textContent)).toEqual(["Change kind…", "Add from your sources…", "Copy with formatting", "Copy as Markdown", "Send to…", "Add to a task…", "Agents can only read", "More…", "Delete note"]);
+    expect(rows().map((b) => b.querySelector(".t")?.firstChild?.textContent)).toEqual(["Change kind…", "Add from your sources…", "Copy with formatting", "Copy as Markdown", "Make a copy", "Send to…", "Add to a task…", "Agents can only read", "More…", "Delete note"]);
     const menu = must(document.querySelector('[role="menu"][aria-label="More"]'));
     const kids = [...menu.querySelectorAll('[role="menuitem"], [role="separator"]')].map((e) => e.getAttribute("role"));
-    expect(kids.map((r) => (r === "separator" ? "-" : "o")).join("")).toBe("oooooooo-o");
+    expect(kids.map((r) => (r === "separator" ? "-" : "o")).join("")).toBe("ooooooooo-o");
     // Simple first: a menu stays within about ten rows.
     expect(rows().length).toBeLessThanOrEqual(10);
   });
@@ -135,6 +135,54 @@ describe("the note editor's More menu", () => {
     await tick();
     expect(writeText).toHaveBeenCalledWith(NOTE.text);
     expect(sdk.toast).toHaveBeenCalledWith("Copied");
+  });
+
+  it("Make a copy opens a new note with the same words, its title chosen to be typed over", async () => {
+    vi.useFakeTimers();
+    try {
+      apiMocks.create.mockImplementation(async (text: string) => ({ id: "n_2", note: { ...NOTE, id: "n_2", text, title: "Copy of Plan" } }));
+      await mount();
+      await open();
+      await act(async () => { must(row("Make a copy")).click(); await vi.advanceTimersByTimeAsync(1000); });
+      expect(apiMocks.create).toHaveBeenCalledExactlyOnceWith("# Copy of Plan\nnow text", false, "local:ws_1");
+      const ta = must(host.querySelector<HTMLTextAreaElement>("textarea.body"));
+      expect(ta.value.slice(ta.selectionStart, ta.selectionEnd)).toBe("Copy of Plan");
+      expect(document.activeElement).toBe(ta);
+      expect(apiMocks.update).not.toHaveBeenCalled();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("Copy a link to this note writes what another note needs, and is not offered for a title that cannot be linked", async () => {
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    await mount();
+    await openAll();
+    await act(async () => { must(row("Copy a link to this note")).click(); });
+    await tick();
+    expect(writeText).toHaveBeenCalledWith("[[Plan]]");
+    render(null, host);
+    apiMocks.list.mockResolvedValue([{ ...NOTE, text: "# Plan [old]\nx", title: "Plan [old]" }]);
+    await act(async () => { render(<App />, host); });
+    await tick(); await openAll();
+    expect(row("Make a copy")).toBeDefined();
+    expect(row("Copy a link to this note")).toBeUndefined();
+  });
+
+  it("Make a checklist turns the lines under the title into to-dos, with an Undo", async () => {
+    apiMocks.update.mockImplementation(async (_id: string, patch: { text?: string }) => ({ ...NOTE, ...patch }));
+    await mount();
+    await openAll();
+    expect(row("Make a checklist")).toBeUndefined();
+    render(null, host);
+    apiMocks.list.mockResolvedValue([{ ...NOTE, text: "# Plan\nmilk\n- tea" }]);
+    await act(async () => { render(<App />, host); });
+    await tick(); await openAll();
+    await act(async () => { must(row("Make a checklist")).click(); });
+    await tick();
+    expect(must(host.querySelector<HTMLTextAreaElement>("textarea.body")).value).toBe("# Plan\n- [ ] milk\n- [ ] tea");
+    expect(sdk.toast).toHaveBeenCalledWith("Made 2 to-dos", "Undo");
+    await openAll();
+    expect(row("Make a checklist")).toBeUndefined();
   });
 
   it("Agents can only read marks the note, says so beside it, and the same row takes the mark off", async () => {

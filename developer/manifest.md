@@ -105,7 +105,7 @@ The Vite preset (`defineMiniApp`) validates the manifest at build time (id, vers
 | `iconLayers?` | `string[]` | Layered icon: 1 to 12 `.svg` files inside the package, back to front, for example `["icon/1-back.svg", "icon/2-body.svg"]`. |
 | `category?` | `string` | `browser`, `agent`, `developer`, `productivity`, `communication`, `data`, `admin`, `other`. |
 | `audience?` | `"any" \| "person"` |  |
-| `entry` | `{ ui?: string; worker?: string; }` | Package paths of the UI entry and the worker. |
+| `entry` | `{ ui?: string; worker?: string; widgetWorker?: string; }` | Package paths of the UI entry and the worker. `widgetWorker` is a second, small worker with only the actions the app's own widgets read (developer/widgets.md, "Budgets"). |
 | `views` | `ViewDef[]` | The screens of the app; the first is the main view. |
 | `actions` | `ActionDef[]` | The typed functions the app offers. |
 | `capabilities` | `CapabilityRequest[]` | What the app needs, each with a reason. |
@@ -150,7 +150,7 @@ The Vite preset (`defineMiniApp`) validates the manifest at build time (id, vers
 | `icon` | no | Path of an SVG inside the package, normally `icon.svg`: a 16-pixel grid, `stroke="currentColor"`, no fills |
 | `iconLayers` | no | 1 to 12 paths of SVG layers inside the package, back to front; the host serves layer n at `/api/v1/apps/{id}/icon/{n}`. See [App icons](app-icons.md) |
 | `category` | no | `browser`, `agent`, `developer`, `productivity`, `communication`, `data`, `admin` or `other` (default `other`) |
-| `entry` | apps, services, plugins | `{ui?, worker?}`: package paths such as `ui/index.html` and `worker.js`. Views need `entry.ui`; worker actions need `entry.worker`. Packs and extensions leave it out (a pack must not have a worker) |
+| `entry` | apps, services, plugins | `{ui?, worker?, widgetWorker?}`: package paths such as `ui/index.html` and `worker.js`. `widgetWorker` (**New**, optional) is a second, small worker for what the app's own widgets read: see [widgets](widgets.md). Views need `entry.ui`; worker actions need `entry.worker`. Packs and extensions leave it out (a pack must not have a worker) |
 | `roles` | no | Where the app can run: `desktop`, `server`. Default `["desktop"]`. Recorded today; the host does not refuse on it yet |
 | `minHost` | no | The oldest Mini this app works with (semver, inclusive). An older Mini refuses the install and the update: "Name (id) needs Mini X or newer…". |
 | `maxHost` | no | The newest Mini this app works with (semver, inclusive). A newer Mini refuses the install and the update: "Name (id) works with Mini X or older…". Plain versions, not ranges; a value that is not a version, or a `minHost` above the `maxHost`, is a manifest error. Pre-release versions sort below their release and build metadata is ignored. |
@@ -276,7 +276,7 @@ the installed copy stays and the history says why.
 <!-- sdk:begin type:CapabilityRequest -->
 | Field | Type | Notes |
 | --- | --- | --- |
-| `id` | `"storage.kv" \| "storage.docs" \| "storage.person" \| "host.fs" \| "host.git" \| "host.pty" \| "host.process" \| "net.fetch" \| "host.webview" \| "vault" \| "model" \| "condense" \| "actions.invoke" \| "notify" \| "portal.api" \| "shell.views" \| "activity.read" \| "browser.data" \| "schedule" \| "speech" \| "device.microphone" \| "shell.sidebar" \| "host.service" \| "host.metrics" \| "system.read" \| "collab.messages" \| "channels.read" \| "channels.send" \| "host.desktop" \| "skills.write" \| "shell.launcher"` | One of the capability ids. |
+| `id` | `"storage.kv" \| "storage.docs" \| "storage.person" \| "host.fs" \| "host.git" \| "host.pty" \| "host.process" \| "net.fetch" \| "host.webview" \| "vault" \| "model" \| "condense" \| "actions.invoke" \| "notify" \| "portal.api" \| "shell.views" \| "activity.read" \| "browser.data" \| "schedule" \| "speech" \| "device.microphone" \| "shell.sidebar" \| "host.service" \| "host.metrics" \| "system.read" \| "collab.messages" \| "channels.read" \| "channels.send" \| "host.desktop" \| "skills.write" \| "shell.launcher" \| "web.pdf"` | One of the capability ids. |
 | `reason?` | `string` | Plain words for the install review. |
 <!-- sdk:end -->
 
@@ -391,12 +391,14 @@ The box for a `json` setting and the range beside a number (`2 to 60`) show once
 | `detail?` | `WidgetDetail` | Or a view of the app to open on a click. |
 | `source?` | `WidgetSource` | Where the data comes from when it is not simply `action`: one of your actions, another app's action, a key of your storage, or a URL on a host you declared. Exactly one of `action` and `source` gives the data. |
 | `needs?` | `string[]` | Capabilities the widget's runs may use: fewer than the app has, never more. |
+| `options?` | `WidgetOption[]` | What a person may choose about it where they put it ("Choose what it shows…"): at most 4. The answers are the `input` of its runs. |
 <!-- sdk:end -->
 
 - `action` must be an action of this app with `sideEffect: "none"`.
 - `sizes` are grid cells: `s` is 1x1, `m` 2x1, `l` 2x2, `xl` 4x2.
 - `refreshSec` is at least 30; the Dashboard also refreshes on focus and on demand.
 - `input` is a JSON Schema for per-instance settings; the Dashboard shows a small form for it and passes the values as the action's input.
+- `options` is what a person may choose about the widget where they put it (which note, how many days): see [Let people choose what it shows](widgets.md#let-people-choose-what-it-shows).
 - `placements` (`topbar`, `sidebar`, `dashboard`; default `dashboard`), `preview`, `detail` or `detailAction`, `source` and `needs` are explained in [Widgets: where they go and what they cost](widgets.md).
 
 ## topbar and widget privacy

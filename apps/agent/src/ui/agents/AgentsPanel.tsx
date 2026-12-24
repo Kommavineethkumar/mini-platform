@@ -63,8 +63,8 @@ function AgentRow({ c, s, node: given, onOpen, waitSaid }: RowProps & { waitSaid
       </button>
       {runId && (
         <span class="ag-agent-acts">
-          {going && <IconButton icon="stop" size={13} label={`Stop ${node.name}`} onClick={() => void c.requestStop(runId)} />}
-          <IconButton icon="history" size={13} label={`See steps of ${node.name}`} onClick={() => openRun(c, runId)} />
+          {going && <IconButton icon="stop" size={14} label={`Stop ${node.name}`} onClick={() => void c.requestStop(runId)} />}
+          <IconButton icon="history" size={14} label={`See steps of ${node.name}`} onClick={() => openRun(c, runId)} />
         </span>
       )}
     </div>
@@ -105,7 +105,7 @@ function AgentDetail({ c, s, node: given, above, onOpen, onBack, stepsUnavailabl
   const viewHere = useCallback((_runId: string, id: string) => openNow.current(id), []);
   const started = tools.flatMap((x) => [x.subRunId, ...(x.children ?? []).map((k) => k.subRunId)]).map((id) => (id ? s.runs[id] : undefined));
   const trace = useMemo(
-    () => (tools.length ? <AgentViewContext.Provider value={viewHere}><div class="steps ag-agent-steps"><StepList steps={tools} c={c} trace /></div></AgentViewContext.Provider> : null),
+    () => (tools.length ? <AgentViewContext.Provider value={viewHere}><div class="steps ag-agent-steps"><StepList steps={tools} run={own} c={c} trace /></div></AgentViewContext.Provider> : null),
     [tools, c, s.convs, ...started],
   );
   const reply = own ? (masked ? shownMasked(replyText(own)) : replyText(own)) : "";
@@ -128,7 +128,7 @@ function AgentDetail({ c, s, node: given, above, onOpen, onBack, stepsUnavailabl
           {above.map((a) => (
             <span key={a.id} class="ag-agent-crumb">
               <LinkButton onClick={() => onOpen(a.id)}>{a.name}</LinkButton>
-              <Icon name="right" size={10} />
+              <Icon name="right" size={12} />
             </span>
           ))}
           <span aria-current="page">{node.name}</span>

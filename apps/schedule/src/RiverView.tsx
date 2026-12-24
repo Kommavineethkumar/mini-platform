@@ -196,7 +196,7 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
           {onLayout && !narrow && (
             <div class="river-direction">
               <span class="lbl" aria-hidden="true">Direction</span>
-              <Segmented label="Which way the day runs" items={DIRECTIONS} value={layout} onChange={onLayout} />
+              <Segmented kind="choice" label="Which way the day runs" items={DIRECTIONS} value={layout} onChange={onLayout} />
             </div>
           )}
           <h2>Tasks to plan</h2>
@@ -333,7 +333,7 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
                       title={`${v.title}, ${rangeLabel(v.start, v.end, hour12)}`}
                       onClick={() => onOpen(o)}
                     >
-                      <span class="river-stone-title"><Icon name={o.private ? "lock" : KIND_ICON[v.kind]} size={11} /><span class="t">{v.title}</span></span>
+                      <span class="river-stone-title"><Icon name={o.private ? "lock" : KIND_ICON[v.kind]} size={12} /><span class="t">{v.title}</span></span>
                       <span class="river-stone-when">{rangeLabel(v.start, v.end, hour12)} · {o.private ? "Only me" : KIND_LABEL[v.kind]}{others ? ` · ${others + 1} people` : ""}</span>
                     </button>
                   );
@@ -355,7 +355,7 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
                     title={buoyLabel(b, at)}
                     onClick={() => { if (o) onOpen(o); }}
                   >
-                    <Icon name={o?.private ? "lock" : "bell"} size={11} />
+                    <Icon name={o?.private ? "lock" : "bell"} size={12} />
                     <span class="t">{b.title}</span>
                   </button>
                 );
@@ -376,7 +376,7 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
                     title={canPlan ? `${label}. Pick it, then choose Plan here.` : label}
                     onClick={() => { if (canPlan) togglePicked(f.id); }}
                   >
-                    <Icon name="flag" size={11} />
+                    <Icon name="flag" size={12} />
                     <span class="t">{f.title}</span>
                   </button>
                 );
@@ -413,7 +413,7 @@ export function NextIslands({ today, now, hour12, onOpen }: { today: Occurrence[
   const [first, second] = ahead.islands;
   const isle = (o: Occurrence) => (
     <button type="button" class={`river-isle ${o.value.kind} ${statusOf(o.value, now)}`} onClick={() => onOpen(o)}>
-      <span class="river-stone-title"><Icon name={o.private ? "lock" : KIND_ICON[o.value.kind]} size={11} /><span class="t">{o.value.title}</span></span>
+      <span class="river-stone-title"><Icon name={o.private ? "lock" : KIND_ICON[o.value.kind]} size={12} /><span class="t">{o.value.title}</span></span>
       <span class="river-stone-when">{o.private && "Only me · "}{rangeLabel(o.value.start, o.value.end, hour12)}</span>
     </button>
   );

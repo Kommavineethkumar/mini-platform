@@ -13,14 +13,17 @@ export function DueLine({ due }: { due: NeedDue }) {
   return <span class="pt-need-due" data-overdue={due.overdue ? "" : undefined}>{due.text}</span>;
 }
 
-/** Approvals waiting, for someone who may decide them: a line in the list, not a card of its own. */
-export function ApprovalsRow({ count, onOpen }: { count: number; onOpen?: (() => void) | undefined }) {
+const LINES = 2;
+
+/** Approvals waiting, for someone who may decide them: a row in the list that says who and what for the first two. */
+export function ApprovalsRow({ count, lines = [], onOpen }: { count: number; lines?: readonly string[] | undefined; onOpen?: (() => void) | undefined }) {
   return (
     <li class="portal-row pt-need" data-need="approvals">
       <Pill kind="warn">Approvals</Pill>
       <div class="pt-need-body">
         <b><span class="num">{count}</span> {count === 1 ? "approval is" : "approvals are"} waiting</b>
-        <span class="pt-need-due">Someone is waiting for an approver to decide.</span>
+        {lines.slice(0, LINES).map((line, i) => <span key={i} class="pt-need-due">{line}</span>)}
+        {lines.length > 0 && count > LINES && <span class="pt-need-due">and {count - LINES} more</span>}
       </div>
       {onOpen && <Button size="sm" onClick={onOpen}>Open approvals</Button>}
     </li>
@@ -69,7 +72,7 @@ export function TalkLine({ item, onOpen }: { item: Extract<NeedItem, { type: "ta
         {t.line && <p>{t.line}</p>}
       </div>
       <Button size="sm" onClick={onOpen} label={`Open messages from ${t.name}`}>Open</Button>
-      <span role="img" aria-label="Unread" class="pt-need-dot">●</span>
+      <span role="img" aria-label="Unread" class="pt-need-dot" />
     </li>
   );
 }

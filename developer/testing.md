@@ -175,7 +175,7 @@ Check, in this order:
 1. **Install without `--yes`.** Read the permission review as a person would. Is every `reason` clear? Is anything listed that you do not need?
 2. **Call every action** with good input and with each kind of bad input.
 3. **Call as an agent**: `mini call <id> '<json>' --as-agent Test --no-wait`. Local, external and destructive actions should ask; read the request that appears in Mini. An approval for one input must not cover another.
-4. **Revoke a capability** in the app's page and call again: you should get `capability_not_granted`, and your UI should say so in words.
+4. **Revoke a capability** in the app's page and call again: you should get `capability_not_granted`, and your UI should say so in words. Then press **Allow** there: the next call works, with no reload.
 5. **Settings**: change one in the app's settings page and call an action that uses it.
 6. **Uninstall and reinstall** (with and without removing data) and make sure the empty state works.
 

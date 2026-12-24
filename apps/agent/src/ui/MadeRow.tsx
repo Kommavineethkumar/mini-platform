@@ -1,0 +1,74 @@
+// What a run made, one press away: under a finished answer, a chip for each task, note, event, file and so on that the run made or
+// changed (core/madeThings.ts), with its app's icon and its own title. A press opens that very thing in its app. The person's own
+// press is the only thing that opens one, and nothing is read from the app before it.
+import { AppIcon, Button, Icon } from "@mini/kit";
+import { useEffect, useMemo, useState } from "preact/hooks";
+import { madeByStep, madeThings, placeToName, unreadRuns, type MadeThing } from "../core/madeThings";
+import type { Run, Step } from "../core/types";
+import { openView } from "./common";
+import type { Controller, UiState } from "./controller";
+import { shownMasked } from "./numbersShown";
+import { appIconSrc } from "./stepIcons";
+
+/** Chips under an answer before "+N more". */
+export const MADE_CHIPS = 4;
+/** The longest title a chip spells out; its tooltip has the whole of it. */
+const CHIP_CHARS = 32;
+
+/** Open a thing in its app, in the workspace and project it was made in. */
+export function openMade(c: Pick<Controller, "mini">, t: MadeThing): void {
+  const context = placeToName(t.place, c.mini.context);
+  openView(c, { app: t.app, view: t.view, slot: "pane", params: t.params, ...(context ? { context } : {}) });
+}
+
+/** What an ended run made. The sub-agents' runs this view lacks are read once, so what they made is listed too. */
+export function useMade(c: Controller, run: Run, ended: boolean): MadeThing[] {
+  const s = c.state as UiState | undefined;
+  const runs = s?.runs, actions = s?.actions;
+  const unread = useMemo(() => (ended ? unreadRuns(run, runs).join(",") : ""), [ended, run, runs]);
+  useEffect(() => {
+    if (!unread || typeof c.loadRun !== "function") return;
+    for (const id of unread.split(",")) void c.loadRun(id).catch(() => undefined);
+  }, [c, unread]);
+  return useMemo(() => (ended ? madeThings(run, runs, actions) : []), [ended, run, runs, actions]);
+}
+
+function MadeChip({ t, c }: { t: MadeThing; c: Controller }) {
+  // A card or routing number in a title is masked, as it is in the run's steps; what opens is the thing itself.
+  const title = shownMasked(t.title), where = `Open in ${t.appName}`;
+  const host = c.init?.hostUrl;
+  return (
+    <button type="button" class="chip made-chip" title={`${title}\n${where}`} aria-label={`${title}. ${where}`} onClick={() => openMade(c, t)}>
+      {host ? <AppIcon src={appIconSrc(host, t.app)} size={14} fallback={t.icon} /> : <Icon name={t.icon} size={14} />}
+      <span class="made-chip-t">{title.length > CHIP_CHARS ? `${title.slice(0, CHIP_CHARS - 1).trimEnd()}…` : title}</span>
+    </button>
+  );
+}
+
+/** The chips: four, then "+N more", which shows the rest in place. */
+export function MadeChips({ things, c }: { things: readonly MadeThing[]; c: Controller }) {
+  const [open, setOpen] = useState(false);
+  if (!things.length) return null;
+  const more = things.length - MADE_CHIPS;
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a named group of presses, not a form's fieldset
+    <div class="chips ag-made" role="group" aria-label="Made or changed">
+      <span class="sources-label muted">Made or changed</span>
+      {(open ? things : things.slice(0, MADE_CHIPS)).map((t) => <MadeChip key={t.key} t={t} c={c} />)}
+      {more > 0 && <button type="button" class="chip sources-more" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Show fewer" : `+${more} more`}</button>}
+    </div>
+  );
+}
+
+/** The row under a finished answer. */
+export function MadeRow({ run, c }: { run: Run; c: Controller }) {
+  return <MadeChips things={useMade(c, run, true)} c={c} />;
+}
+
+/** "Open in Board" on an opened step that made one thing. A file written by the Editor has that on its diff already. */
+export function OpenMade({ step, run, c }: { step: Step; run: Run | undefined; c: Controller }) {
+  const s = c.state as UiState | undefined;
+  const t = run && madeByStep(step, run, s?.runs, s?.actions);
+  if (!t || t.app === "dev.mini.editor") return null;
+  return <div><Button size="sm" kind="ghost" icon="popout" title={shownMasked(t.title)} onClick={() => openMade(c, t)}>Open in {t.appName}</Button></div>;
+}

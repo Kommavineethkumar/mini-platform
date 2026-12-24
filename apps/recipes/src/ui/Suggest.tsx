@@ -9,6 +9,7 @@ import { NOTE_MOST, type PickedBots, type Suggestion, botsFor, cleanNote, noteTo
 import { type TeamRecipe, changesIn, recipeDigest, sameAsShared } from "../teamRecipes";
 import { api, explain } from "./api";
 import { useHeld } from "./drafts";
+import { useFocusStays } from "./focus";
 import { whenWords } from "./fresh";
 import { type CameIn, LeftOut, ReviewBody, WhatGoes, useReview } from "./RecipeFile";
 import type { Team } from "./useTeam";
@@ -43,14 +44,31 @@ export function useTrying() {
     setError(null);
     try { await go(); } catch (e) { if (!left.current) setError(explain(e)); } finally { working.current = false; if (!left.current) setBusy(false); }
   };
-  return { busy, trying, error: error && <div class="rc-err" role="alert">{error}</div> };
+  return { busy, trying, /** Is what held this gone from the screen? */ gone: () => left.current, clear: () => setError(null), error: error && <div class="rc-err" role="alert">{error}</div> };
+}
+
+/** "Stop sharing …?", for a recipe and for a result. `sub`: what becomes of it. */
+export function StopSharing({ team, title, sub, stop, onDone }: { team: Team; title: string; sub: string; stop: () => Promise<void>; onDone: (did: boolean) => void }) {
+  const { busy, trying, error } = useTrying();
+  const go = () => trying(async () => {
+    await stop();
+    mini.ui.toast(team.offline ? `“${title}” will stop being shared once you are back online` : `Stopped sharing “${title}”`);
+    onDone(true);
+  });
+  const cancel = () => { if (!busy) onDone(false); };
+  return (
+    <Dialog title={`Stop sharing “${title}”?`} width={420} onClose={cancel} sub={sub}
+      footer={<><Button onClick={cancel} disabled={busy}>Keep sharing</Button><Button kind="danger" onClick={() => void go()} disabled={busy}>{busy ? "Stopping…" : "Stop sharing"}</Button></>}>
+      {error}
+    </Dialog>
+  );
 }
 
 // ---------------------------------------------------------------- suggesting
 
 /** What this person changed in their copy, before it goes to the one who shares the recipe. */
-export function SuggestDialog({ team, item, copy, newer, onHeld, onDone }: {
-  team: Team; item: TeamRecipe; copy: Recipe;
+export function SuggestDialog({ team, item, gone, copy, newer, onHeld, onDone }: {
+  team: Team; item: TeamRecipe; /** It is not shared any more: the note stays, with nowhere to go. */ gone: boolean; copy: Recipe;
   /** The recipe changed after the copy was added from it. */
   newer: boolean; onHeld?: (held: boolean) => void; onDone: () => void;
 }) {
@@ -72,10 +90,11 @@ export function SuggestDialog({ team, item, copy, newer, onHeld, onDone }: {
   return (
     <Dialog title={`Suggest your changes to ${item.by}`} label="Suggest changes" width={540} onClose={cancel}
       sub={`${item.by} can take them into “${shared.title}” or decline. Everyone in ${team.name} can see them there, with your name. Your routines, past runs and what you typed are not sent.`}
-      footer={<><Button onClick={cancel} disabled={busy}>Cancel</Button><Button kind="primary" icon="upload" onClick={() => void send()} disabled={busy || !ready}>{busy ? "Sending…" : "Send changes"}</Button></>}>
+      footer={<><Button onClick={cancel} disabled={busy}>Cancel</Button><Button kind="primary" icon="send" onClick={() => void send()} disabled={busy || !ready || gone}>{busy ? "Sending…" : "Send changes"}</Button></>}>
       <div class="rf">
+        {gone && <div class="rf-note" role="status"><Icon name="warn" size={14} /><span>{item.by} stopped sharing this recipe, so your changes can’t be sent.</span></div>}
         {before && <div class="rc-sub">This replaces what you suggested {whenWords(before.at, Date.now())}.</div>}
-        {newer && <div class="rf-note"><Icon name="warn" size={13} /><span>{item.by} changed the recipe after you added your copy. If {item.by} takes your changes, the ones you don’t have yet are undone.</span></div>}
+        {newer && <div class="rf-note"><Icon name="warn" size={14} /><span>{item.by} changed the recipe after you added your copy. If {item.by} takes your changes, the ones you don’t have yet are undone.</span></div>}
         {offer ? <>
           <Changes label={`What would change for ${item.by}`} list={changesIn(shared, offer.opened.recipe)} />
           <TextArea label={`Note for ${item.by} (optional)`} value={note} onInput={setNote} rows={2} maxLength={NOTE_MOST} />
@@ -106,6 +125,7 @@ export function suggestionLine(s: Suggestion, item: TeamRecipe, team: Team): str
 /** The suggestions on a shared recipe: those that wait, and what became of one's own. */
 export function Suggested({ team, item, onRead, onClear }: { team: Team; item: TeamRecipe; onRead: (s: Suggestion) => void; onClear: (s: Suggestion) => void }) {
   const rows = team.suggestions.filter((s) => s.item === item.key && (s.mine || !s.answer));
+  useFocusStays(rows.map((s) => s.id).join(" "), ".mini-sheet button");
   return rows.length === 0 ? null : (
     <section class="rc-group" aria-label="Suggested changes">
       <div class="lbl rf-lbl">Suggested changes</div>
@@ -138,7 +158,8 @@ export function SuggestionDialog({ suggestion: s, team, item, gone, own, runs, o
   const live = team.suggestions.find((x) => x.key === s.key);
   const who = s.mine ? "You" : s.by;
   const newer = !gone && live && live.id !== s.id ? live : undefined;
-  const over = gone ? "This recipe is not shared any more." : !live ? `${who} took this back.` : newer ? `${who} sent newer changes while you were looking.`
+  // While it is being answered, the answer is not news.
+  const over = busy ? null : gone ? "This recipe is not shared any more." : !live ? `${who} took this back.` : newer ? `${who} sent newer changes while you were looking.`
     : live.answer && item.mine ? `You ${live.answer.did === "taken" ? "took" : "declined"} this already.` : null;
   const decides = item.mine && team.canWrite;
   const title = own?.title ?? shared.title;
@@ -182,15 +203,16 @@ export function SuggestionDialog({ suggestion: s, team, item, gone, own, runs, o
       footer={decides ? <><Button onClick={() => void decline()} disabled={busy || !!over}>Decline</Button>{own && <Button kind="primary" icon="check" onClick={() => void take()} disabled={busy || !!over || !taken || typeof review === "string"}>{busy ? "Working…" : "Take the changes"}</Button>}</>
         : <>{s.mine && team.canWrite && !live?.answer && <Button kind="ghost" onClick={() => void withdraw()} disabled={busy || !!over}>Take it back</Button>}<Button onClick={close} disabled={busy}>Close</Button></>}>
       <div class="rf">
-        {over && <div class="rf-note" role="status"><Icon name="warn" size={13} /><span class="rt-say">{over}</span>{newer && <Button size="sm" onClick={() => onNewer(newer)}>Show them</Button>}</div>}
+        {over && <div class="rf-note" role="status"><Icon name="warn" size={14} /><span class="rt-say">{over}</span>{newer && <Button size="sm" onClick={() => onNewer(newer)}>Show them</Button>}</div>}
         {s.note && <div class="rv-text" dir="auto">{s.note}</div>}
         {decides && !own && <div class="rc-sub">Your own recipe is gone, so there is nothing to put these changes in.</div>}
-        {moved && !over && <div class="rf-note"><Icon name="warn" size={13} /><span>This recipe has changed since {s.by} added a copy. Below is what would change in it as it is now, so newer changes of yours can be undone.</span></div>}
-        {already ? <div class="rf-note ok"><Icon name="check" size={13} /><span>Your recipe has these changes already.</span></div>
+        {moved && !over && <div class="rf-note"><Icon name="warn" size={14} /><span>This recipe has changed since {s.by} added a copy. Below is what would change in it as it is now, so newer changes of yours can be undone.</span></div>}
+        {already ? <div class="rf-note ok"><Icon name="check" size={14} /><span>Your recipe has these changes already.</span></div>
           : own && !taken ? <ErrorNote error="Your own recipe holds more than can be compared here. Make its steps shorter, then look again." />
           : <Changes label={own ? "What would change in your recipe" : `What would change for ${item.by}`} list={own && taken ? changesIn(own, taken.recipe) : changesIn(shared, opened.recipe)} />}
-        {taken?.lost && <div class="rf-note"><Icon name="warn" size={13} /><span>Something only you have, such as a key, is in a part that changes and is not kept there. Fill it in again in Edit if the recipe still needs it.</span></div>}
-        {own?.mode === "full" && taken?.recipe.mode === "full" && !already && <div class="rf-note"><Icon name="shield" size={13} /><span>Your recipe runs in Full mode, so what this adds runs without asking you.</span></div>}
+        {taken?.lost && <div class="rf-note"><Icon name="warn" size={14} /><span>Something only you have, such as a key, is in a part that changes and is not kept there. Fill it in again in Edit if the recipe still needs it.</span></div>}
+        {own?.mode === "full" && taken?.recipe.mode === "full" && !already && <div class="rf-note"><Icon name="shield" size={14} /><span>Your recipe runs in Full mode, so what this adds runs without asking you.</span></div>}
+        {own && !over && <div class="rc-sub">Taking them also changes what you share with {team.name}.</div>}
         {own && <RunsNote runs={runs} what="this recipe" />}
         <section class="rf rt-goes" aria-label="The recipe with these changes">
           <h3 class="rt-goes-t">The recipe with these changes</h3>

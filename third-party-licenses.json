@@ -2082,7 +2082,8 @@
       ],
       "platforms": [
         "linux",
-        "macos"
+        "macos",
+        "windows"
       ],
       "source": "crates.io",
       "repository": "https://github.com/image-rs/fdeflate",
@@ -4194,7 +4195,8 @@
       ],
       "platforms": [
         "linux",
-        "macos"
+        "macos",
+        "windows"
       ],
       "source": "crates.io",
       "repository": "https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide",
@@ -5116,7 +5118,8 @@
       ],
       "platforms": [
         "linux",
-        "macos"
+        "macos",
+        "windows"
       ],
       "source": "crates.io",
       "repository": "https://github.com/image-rs/image-png",
@@ -9679,6 +9682,7 @@
         "apps/moldable",
         "apps/notes",
         "apps/people",
+        "apps/platform",
         "apps/portal",
         "apps/reader",
         "apps/recipes",
@@ -9749,6 +9753,7 @@
         "apps/moldable",
         "apps/notes",
         "apps/people",
+        "apps/platform",
         "apps/portal",
         "apps/reader",
         "apps/recipes",
@@ -10051,6 +10056,7 @@
         "apps/moldable",
         "apps/notes",
         "apps/people",
+        "apps/platform",
         "apps/portal",
         "apps/reader",
         "apps/recipes",
