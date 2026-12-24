@@ -19743,8 +19743,8 @@
   {
     "packageId": "dev.mini.focus",
     "version": "0.10.0",
-    "sha256": "92f735b288486dac864272e50232b3e9d3641915d681ecc639338a4e3ea0dd73",
-    "size": 236944,
+    "sha256": "bd341e2ed5eb577bbd08604cfbdacce872b4b19d4696748b3078422e3b5c140b",
+    "size": 236953,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
