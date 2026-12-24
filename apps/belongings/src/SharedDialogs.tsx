@@ -4,7 +4,7 @@ import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { explain } from "./api";
 import { dateText } from "./days";
-import { ABOUT_MAX, ASK_MAX, askWhom, booked, bookProblem, type Item, type Me, type Row, spanText, type Told } from "./equipment";
+import { ABOUT_MAX, ASK_MAX, askWhom, booked, bookProblem, firstFree, type Item, type Me, type Row, spanText, type Told } from "./equipment";
 import { NAME_MAX, PLACE_MAX } from "./thing";
 
 /** A small form that stays open, with what was typed, until its change is made. */
@@ -59,13 +59,13 @@ export function DayDialog({ item, today, onSave, onClose }: { item: Item; today:
 
 export function BookDialog({ row, me, today, onSave, onClose }: { row: Row; me: Me; today: string; onSave: (from: string, to: string) => Promise<void>; onClose: () => void }) {
   const { item } = row, days = booked(item, today), back = item.holder?.id !== me.id ? item.holder?.back : undefined;
-  const [from, setFrom] = useState(""), [to, setTo] = useState("");
+  const [[from, to], setDays] = useState(() => { const day = firstFree(item, me, today); return [day, day]; });
   return (
-    <Form title="Book days" sub={`${item.name}. Everyone sees that you have it then.`} yes="Book it" onSave={() => onSave(from, to || from)} onClose={onClose} check={() => bookProblem(item, from, to || from, me, today)}>
+    <Form title="Book days" sub={`${item.name}. Everyone sees that you have it then.`} yes="Book it" onSave={() => onSave(from, to)} onClose={onClose} check={() => bookProblem(item, from, to, me, today)}>
       {() => <>
         <div class="bl-pair">
-          <DateField label="From" value={from} min={today} onInput={setFrom} />
-          <DateField label="Until (optional)" value={to} min={from || today} onInput={setTo} />
+          <DateField label="From" value={from} min={today} onInput={(day) => setDays([day, to && to >= day ? to : day])} />
+          <DateField label="Until" value={to} min={from || today} onInput={(day) => setDays([from, day])} />
         </div>
         {days.length > 0 && <p class="hint">{`Taken already: ${days.map((b) => `${spanText(b, today)} (${b.id === me.id ? "you" : b.name})`).join(", ")}.`}</p>}
         {back && back >= today && <p class="hint">{`${item.holder?.name} says it is back by ${dateText(back, today)}.`}</p>}

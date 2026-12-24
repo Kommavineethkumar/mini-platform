@@ -149,6 +149,13 @@ export function bookProblem(item: Item, from: string, to: string, me: Me, today:
   if (clash) return `${clash.id === me.id ? "You have" : `${clash.name} has`} booked ${spanText(clash, today)}. Pick other days.`;
   return booked(item, today).length >= BOOK_MAX ? "It is booked many times already. Take one away first." : "";
 }
+/** The first day from tomorrow that nobody has booked, after the day it is due back: what the form begins with. */
+export function firstFree(item: Item, me: Me, today: string): string {
+  const back = item.holder?.id !== me.id ? item.holder?.back ?? "" : "", days = booked(item, today);
+  let day = addDays(back > today ? back : today, 1);
+  for (const b of days) if (b.from <= day && day <= b.to) day = addDays(b.to, 1);
+  return day;
+}
 const withDays = (item: Item, next: readonly Booking[]): Item => { const { next: _, ...rest } = item; return next.length ? { ...rest, next: [...next].sort((a, b) => a.from.localeCompare(b.from)) } : rest; };
 export const book = (item: Item, who: Person, from: string, to: string, today: string): Item => withDays(item, [...booked(item, today), { id: who.id, name: who.name, from, to }]);
 export const unbook = (item: Item, b: Booking, today: string): Item => withDays(item, booked(item, today).filter((x) => x.id !== b.id || x.from !== b.from));

@@ -1,6 +1,6 @@
 // The rules of the team's shared things: what may be in the room, who may do what, and how it is said.
 import { describe, expect, it } from "vitest";
-import { askKey, askOf, backBy, book, BOOK_MAX, booked, bookProblem, clean, entryProblem, type Entry, handTo, type Item, leftOver, mayBook, mayHand, mayTake, mayUnbook, needsMe, rowsOf, rowText, sameItem, sameWords, search, setDown, spanText, stateText, sumText, tell, unbook } from "../src/equipment";
+import { askKey, askOf, backBy, book, BOOK_MAX, booked, bookProblem, clean, entryProblem, type Entry, firstFree, handTo, type Item, leftOver, mayBook, mayHand, mayTake, mayUnbook, needsMe, rowsOf, rowText, sameItem, sameWords, search, setDown, spanText, stateText, sumText, tell, unbook } from "../src/equipment";
 
 const DAY = "2026-12-24";
 const asha = { id: "u1", name: "Asha", manages: false }, ben = { id: "u2", name: "Ben", manages: false }, boss = { id: "u9", name: "Root", manages: true };
@@ -77,6 +77,11 @@ describe("booking days", () => {
     expect(bookProblem(full, "2027-02-01", "2027-02-01", ben, DAY)).toContain("many times");
     const days = later.next ?? [];
     for (const next of [[], [...days].reverse(), [days[0], days[0]], [{ ...days[0], to: "2026-12-25" }], [{ ...days[0], why: "" }].map((b) => ({ ...b, from: "soon" }))]) expect(entryProblem("i:1", { ...drill, next }), JSON.stringify(next)).not.toBeNull();
+  });
+  it("offers the first day nobody has it", () => {
+    expect([firstFree(drill, ben, DAY), firstFree(later, ben, DAY), firstFree(later, ben, "2026-12-25"), firstFree(later, ben, "2027-01-02")]).toEqual(["2026-12-25", "2026-12-25", "2026-12-27", "2027-01-06"]);
+    const out = backBy(handTo(later, asha, "2026-12-26"), "2027-01-02");
+    expect([firstFree(out, ben, "2026-12-26"), firstFree(out, asha, "2026-12-26")]).toEqual(["2027-01-06", "2026-12-27"]);
   });
   it("says so where the thing is read", () => {
     expect(stateText(later, asha, DAY)).toBe("Free until 26 Dec, then booked by you");
