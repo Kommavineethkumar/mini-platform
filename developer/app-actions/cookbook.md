@@ -15,6 +15,7 @@ Keep the dishes you cook, plan a few dinners for the week, and get one shopping 
 | [See what is not on the shopping list yet](#see-what-is-not-on-the-shopping-list-yet) | Returns the dishes planned for some days and whether what they need is on the shopping list already: new, there, changed (planned for another number of people since) or nothing (no ingredients). | Reads |
 | [Read the shopping list](#read-the-shopping-list) | Returns the shopping list in its groups, with what is ticked. | Reads |
 | [See what to buy for some days](#see-what-to-buy-for-some-days) | Returns everything to buy for the coming days: what is left on the shopping list, with what the planned dinners need that is not on it yet, added up. | Reads |
+| [See the foods to leave out](#see-the-foods-to-leave-out) | Returns the foods the person said to leave out, like peanuts. | Reads |
 | [See what is always at home](#see-what-is-always-at-home) | Returns the basics the person always has, like salt. | Reads |
 | [Pages your dishes came from](#pages-your-dishes-came-from) | For the Browser's count of what links to the page in front: the dishes that were saved from a web page, and which page. | Reads |
 | [Add a dish](#add-a-dish) | Keeps a new dish. | Changes |
@@ -23,12 +24,14 @@ Keep the dishes you cook, plan a few dinners for the week, and get one shopping 
 | [Import recipes](#import-recipes) | Adds up to 50 dishes from a file. | Changes |
 | [Take back an import of recipes](#take-back-an-import-of-recipes) | Removes the dishes one import added. | Changes |
 | [Plan a dish for a day](#plan-a-dish-for-a-day) | Puts a dish on a day, or a line of the person's own like Leftovers or Eating out. | Changes |
+| [Plan the week's dinners](#plan-the-weeks-dinners) | Plans meals for a week or some days in one step: a dish for each day that has nothing yet, chosen from the person's own dishes, and with shopping also what is missing on the shopping list, added up. | Changes |
 | [Move a planned dish](#move-a-planned-dish) | Moves something planned to another day, or changes for how many it is. | Changes |
 | [Take something off the plan](#take-something-off-the-plan) | Takes something off a day. | Changes |
 | [Add to the shopping list](#add-to-the-shopping-list) | Puts things on the shopping list. | Changes |
 | [Tick something on the shopping list](#tick-something-on-the-shopping-list) | Ticks a thing off the shopping list, or puts it back with ticked false. | Changes |
 | [Change something on the shopping list](#change-something-on-the-shopping-list) | Changes a thing's name, amount or group on the shopping list. | Changes |
 | [Take things off the shopping list](#take-things-off-the-shopping-list) | Takes things off the shopping list: some by id, all that are ticked, or everything. | Changes |
+| [Change the foods to leave out](#change-the-foods-to-leave-out) | Keeps foods to leave out of planned dinners from now on, or takes some off that list. | Changes |
 | [Set what is always at home](#set-what-is-always-at-home) | Replaces the list of basics the person always has. | Changes |
 | [Undo a change](#undo-a-change) | Takes back one change by the id its answer gave under undo. | Changes |
 
@@ -273,6 +276,8 @@ const out = await ctx.invoke("cookbook.week.get.v1", {});
 | `days[].meals[].servings` | integer or null |  |
 | `days[].meals[].minutes` | integer or null |  |
 | `days[].meals[].shoppedFor` | integer or null | For how many its things were put on the shopping list. Null when they were not. |
+| `days[].meals[].notFor` | string | Set when it names a food to leave out, like Has peanuts. |
+| `avoid` | list of strings | Foods the person said to leave out. Not there when there are none. |
 
 ## See what is not on the shopping list yet
 
@@ -378,6 +383,26 @@ const out = await ctx.invoke("cookbook.shopping.needed.v1", {});
 | `count` | integer | How many things there are to buy. |
 | `text` | string | The things in their groups, as a list with boxes. Empty when there is nothing to buy. |
 | `leftOut` | list of strings | Basics the person always has, which are not added. |
+
+## See the foods to leave out
+
+`cookbook.avoid.get.v1`
+
+Returns the foods the person said to leave out, like peanuts. Dishes that name one are not picked when a week is planned. An empty list says only that nothing was written down, not that they eat everything.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("cookbook.avoid.get.v1", {});
+```
+
+It takes nothing.
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `items` | list of strings |  |
 
 ## See what is always at home
 
@@ -648,6 +673,70 @@ const out = await ctx.invoke("cookbook.week.plan.v1", {});
 | `message` | string | What was done, as a sentence. |
 | `undo` | object | How to take this change back: one of Cookbook's own actions and its input. Mini's bar offers it on the person's press. |
 
+## Plan the week's dinners
+
+`cookbook.week.fill.v1`
+
+Plans meals for a week or some days in one step: a dish for each day that has nothing yet, chosen from the person's own dishes, and with shopping also what is missing on the shopping list, added up. What is planned already stays. For busy evenings, first read those days with schedule.events.list.v1 and give the ones with something on around dinner in “busy”; they get a quick dish or stay empty. Give in “avoid” only what the person said they or someone who eats along cannot or do not eat, all of it and in their words: never guess one and never leave one out. Foods kept with cookbook.avoid.change.v1 count by themselves. Tell the person what “message” says to look at. To plan one dish they name, use cookbook.week.plan.v1.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("cookbook.week.fill.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `from` | string | The first day, like 2026-12-24. Without it, today. |
+| `days` | integer | How many days (7 without it). 1 to 31. |
+| `busy` | list of objects | Evenings with little time to cook. |
+| `busy[].date` | string | The day, like 2026-12-24. |
+| `busy[].minutes` | integer | How long dinner may take that evening (30 without it). At least 1. |
+| `skip` | list of strings | Days to leave empty, like when they eat out. |
+| `avoid` | list of strings | Foods to leave out this time, like peanuts. Only what the person said. |
+| `dishes` | list of strings | Only pick from these, by id or name, the first ones first. Without it, what was not cooked for the longest time comes first. |
+| `servings` | integer | For how many people. Without it, as each dish says. 1 to 100. |
+| `shopping` | boolean | true: also put what these days need on the shopping list. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `planned` | list of objects |  |
+| `planned[].id` | string |  |
+| `planned[].date` | string |  |
+| `planned[].when` | string | The day in words. |
+| `planned[].name` | string |  |
+| `planned[].dish` | string or null |  |
+| `planned[].servings` | integer or null |  |
+| `planned[].minutes` | integer or null |  |
+| `kept` | list of objects | What was planned already and was left as it is. |
+| `kept[].date` | string |  |
+| `kept[].when` | string |  |
+| `kept[].name` | string |  |
+| `kept[].minutes` | integer or null |  |
+| `kept[].names` | list of strings | Foods to leave out that it names. The person has to look at it. |
+| `kept[].tooLong` | boolean | It takes longer than there is time for that evening. |
+| `empty` | list of objects | Days that still have nothing. |
+| `empty[].date` | string |  |
+| `empty[].when` | string |  |
+| `empty[].why` | string |  |
+| `avoid` | list of strings | The foods that were looked for. |
+| `leftOut` | list of objects | Dishes that were not picked, with the food they name. |
+| `leftOut[].name` | string |  |
+| `leftOut[].names` | list of strings |  |
+| `unchecked` | list of strings | Dishes that were not picked because no ingredients are written down. |
+| `shopping` | object |  |
+| `shopping.added` | list of strings | New things, and things there is more of now, with the amount in all. |
+| `shopping.already` | list of strings | Dinners whose things were on the list already. |
+| `shopping.leftOut` | list of strings | Basics the person always has, which were not added. |
+| `shopping.notAdded` | list of strings | Kept dinners that name a food to leave out: nothing was added for them. |
+| `shopping.left` | integer | Things still to buy. |
+| `message` | string | What was done, as a sentence. |
+| `undo` | object | How to take this change back: one of Cookbook's own actions and its input. Mini's bar offers it on the person's press. |
+
 ## Move a planned dish
 
 `cookbook.week.change.v1`
@@ -855,6 +944,34 @@ const out = await ctx.invoke("cookbook.shopping.remove.v1", {});
 | --- | --- | --- |
 | `removed` | integer |  |
 | `left` | integer | Things still to buy. |
+| `message` | string | What was done, as a sentence. |
+| `undo` | object | How to take this change back: one of Cookbook's own actions and its input. Mini's bar offers it on the person's press. |
+
+## Change the foods to leave out
+
+`cookbook.avoid.change.v1`
+
+Keeps foods to leave out of planned dinners from now on, or takes some off that list. Use this only when the person says themselves that they, or someone who eats along, cannot or do not eat something, and take one off only when they say so. Write the food, like peanuts, without a name or a reason.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("cookbook.avoid.change.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `add` | list of strings | Foods to leave out from now on, like peanuts or shellfish. |
+| `remove` | list of strings | Foods that need not be left out any more. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `items` | list of strings | All foods that are left out now. |
+| `planned` | list of strings | Dinners of the next days that name an added food. |
 | `message` | string | What was done, as a sentence. |
 | `undo` | object | How to take this change back: one of Cookbook's own actions and its input. Mini's bar offers it on the person's press. |
 
