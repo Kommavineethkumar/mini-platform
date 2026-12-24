@@ -5,6 +5,7 @@ import type { JSX } from "preact";
 import { mini } from "@mini/sdk";
 import { api, explain } from "../api";
 import { awayNote } from "../awayNote";
+import { wrote } from "../newhere/own";
 import { WORKSPACE } from "../policy";
 import { addedWords, addFiles, leaf, MAX_ADD_FILES, notAddedWords, type Added, type AddSteps, type Incoming } from "./addFiles";
 import "./add.css";
@@ -14,7 +15,7 @@ const DRAG_GONE_MS = 700;
 
 export const addSteps: AddSteps = {
   names: async (to) => (await api.list(to, true)).entries.map((entry) => entry.name),
-  create: async (path, content) => { await mini.cap("host.fs", "create", { path: `${WORKSPACE}/${path}`, content, encoding: "base64" }); },
+  create: async (path, content) => { await mini.cap("host.fs", "create", { path: `${WORKSPACE}/${path}`, content, encoding: "base64" }); wrote(path); },
   words: explain,
 };
 

@@ -80,11 +80,13 @@ body { overflow: hidden; }
   cursor: pointer;
   transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
-.term .tab:hover { background: var(--c-row-hov-c, var(--hover)); color: var(--ink2); }
+.term .tab:where(.tab-cell:hover *) { background: var(--c-row-hov-c, var(--hover)); color: var(--ink2); }
 .term .tab[aria-selected="true"] { color: var(--ink); font-weight: var(--fw-medium); background: var(--c-row-sel-c, var(--sel)); }
 /* On the selected tab's --sel fill, --muted drops to 4.21:1 in Tint light; the duplicate number reads in --ink2 there. */
 .term .tab[aria-selected="true"] .tdup { color: var(--ink2); }
 .term .tab:focus-visible, .term .srow:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+
+.term .term-read:focus { top: var(--sp-1); left: var(--sp-1); z-index: 13; /* style-ok: over the tabs and the panes */ width: auto; height: auto; margin: 0; padding: var(--sp-1) var(--sp-25); overflow: visible; clip-path: none; border: 1px solid var(--line-2); background: var(--ground); }
 
 /* Names the screen for pointing; takes the screen's place in the column. */
 .term .screen-area { flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -280,13 +282,14 @@ body { overflow: hidden; }
 }
 
 /* ---- tabs (always shown), split panes, broadcast, shell-integration marks */
-.term .tabs .tab { cursor: default; user-select: none; padding: 0 var(--sp-1) 0 9px; max-width: calc(220px * var(--text-scale)); }
+.term .tabs .tab { cursor: default; user-select: none; padding: 0 calc(var(--sp-1) + var(--hit-sm) + var(--sp-15)) 0 9px; /* the end is the close button's */ max-width: calc(220px * var(--text-scale)); }
 .term .tabs .tab .tlabel { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .term .tabs .tab .tcount { font: 500 var(--fs-micro)/1 var(--mono); color: var(--muted); padding: var(--sp-05) var(--sp-1); border-radius: var(--c-badge-r, var(--r-xs)); background: var(--c-badge-c, var(--fill2)); }
-.term .tabs .tab .tclose { display: inline-flex; align-items: center; justify-content: center; width: var(--hit-sm); height: var(--hit-sm); border: 0; border-radius: var(--c-btn-r, var(--r-xs)); background: transparent; color: var(--faint); cursor: pointer; opacity: 0; padding: 0; }
-.term .tabs .tab:is(:hover, :focus-within) .tclose, .term .tabs .tab[aria-selected="true"] .tclose { opacity: 1; }
-.term .tabs .tab .tclose:focus-visible { opacity: 1; outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.term .tabs .tab .tclose:hover { background: var(--hover); color: var(--ink); }
+.term .tabs .tab-cell { display: inline-flex; align-items: center; flex: none; }
+.term .tabs .tclose { position: relative; margin-inline: calc(-1 * (var(--hit-sm) + var(--sp-1))) var(--sp-1); display: inline-flex; align-items: center; justify-content: center; width: var(--hit-sm); height: var(--hit-sm); border: 0; border-radius: var(--c-btn-r, var(--r-xs)); background: transparent; color: var(--faint); cursor: pointer; opacity: 0; padding: 0; }
+.term .tabs .tab-cell:is(:hover, :focus-within) .tclose, .term .tabs .tab[aria-selected="true"] + .tclose { opacity: 1; }
+.term .tabs .tclose:focus-visible { opacity: 1; outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.term .tabs .tclose:hover { background: var(--hover); color: var(--ink); }
 .term .tabs .tab .tabname { font: var(--fs-sm) var(--mono); box-sizing: border-box; width: clamp(88px, 34vw, 170px); height: var(--hit-sm); padding: 0 var(--sp-1); outline: 0; border: 1px solid var(--focus-ring); /* one frame, inside the tab strip: it cuts off what stands out above and below */ border-radius: var(--c-field-r, var(--r-xs)); background: var(--term-bg); color: var(--ink); }
 .term .tabs .tab.bc { box-shadow: inset 0 -2px 0 var(--warn); }
 /* Each state has its own shape as well as its colour: round is ready, a halo is running, a square failed, a diamond wants you,
@@ -534,7 +537,7 @@ body { overflow: hidden; }
 .term .chatview .chat-start { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); margin-top: var(--sp-4); }
 .term .chatview .chat-mark { color: var(--accent, currentColor); }
 .term .chatview .chat-composer { position: relative; padding: 0 var(--sp-4) var(--sp-3); }
-.term .chatview .chat-field { max-width: 720px; margin: 0 auto; display: flex; align-items: flex-end; gap: var(--sp-2); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3); border-radius: var(--r-3xl); background: var(--field); box-shadow: var(--card-shadow); }
+.term .chatview .chat-field { max-width: 720px; margin: 0 auto; display: flex; align-items: flex-end; gap: var(--sp-2); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3); border-radius: var(--r-3xl); background: var(--field); box-shadow: var(--field-ring), var(--card-shadow); }
 .term .chatview .chat-field:focus-within { box-shadow: 0 0 0 2px var(--focus-ring), var(--card-shadow); }
 /* Send is a filled round button once there is something to send, and Stop a solid square: as a bare outline it looked like a box to tick. */
 .term .chatview .chat-go { flex: none; display: inline-flex; }

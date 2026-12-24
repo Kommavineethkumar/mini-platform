@@ -2,13 +2,16 @@
 // the ones that open the view and the view itself agree. Pure.
 
 export interface ArticlesParams {
-  /** Open this post of this site. */
+  /** Open this post of this site; without a post, the site's own list. */
   site?: string;
   post?: string;
   /** Open this saved page. */
   saved?: string;
   /** The words it was found by: it opens where they stand, with them marked. */
   find?: string;
+  /** Open this highlight of this article, by the ids Articles gave them. */
+  article?: string;
+  highlight?: string;
   tab?: "new" | "saved" | "sites";
   /** Open Add, with `url` in it when there is one. */
   add?: boolean;
@@ -20,3 +23,4 @@ export interface ArticlesParams {
 
 export const openPost = (site: string, post: string) => ({ site, post });
 export const openSaved = (saved: string, find?: string) => ({ saved, ...(find ? { find } : {}) });
+export const openSite = (site: string) => ({ tab: "sites" as const, site });

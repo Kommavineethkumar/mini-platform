@@ -1,6 +1,7 @@
 // Pure logic shared by the Remote UI and its worker: which app the Touch Bar follows, how an app's actions are laid
 // out, the forms generated from action schemas, pins, and the status line / widget the worker returns.
 // No SDK imports here: the worker bundle must stay dependency-free.
+import { daysSaid, readDays } from "@mini/types/reminderDays";
 import {
   REMOTE_APP_ID,
   type RemoteActionSchema,
@@ -17,6 +18,7 @@ import { takeToPhone } from "./tophone";
 import { takeTodayDigest } from "./today";
 import { takePadDigest } from "./phonepad";
 import { takeStatusDigest } from "./mystatus";
+import { takeMatesDigest } from "./mates";
 import { takeTeamDigest } from "./teamcard";
 
 export const AGENT_APP_ID = "dev.mini.agent";
@@ -73,13 +75,13 @@ export function timerInput(minutes: number, name: string, now = Date.now()): { t
 
 export const REMINDER_LIST = "platform.reminder.list.v1", REMINDER_REMOVE = "platform.reminder.remove.v1";
 /** A reminder kept on the computer. `repeat`: the computer's words for how it repeats, null for one that comes once. */
-export interface PhoneReminder { id: string; text: string; repeat: string | null; at: number | null; every?: string; daily?: string }
+export interface PhoneReminder { id: string; text: string; repeat: string | null; at: number | null; every?: string; daily?: string; days?: number[] }
 /** The answer of `platform.reminder.list.v1`, soonest first. */
 export function readReminders(out: unknown): PhoneReminder[] {
   const list = isObj(out) && Array.isArray(out.reminders) ? out.reminders : [];
   return list.flatMap((r: unknown) => (isObj(r) && typeof r.id === "string" && r.id && typeof r.text === "string"
     ? [{ id: r.id, text: r.text, repeat: r.when === "Once" ? null : typeof r.when === "string" && r.when ? r.when : "Repeats", at: typeof r.nextAt === "number" ? r.nextAt : null,
-      ...(typeof r.every === "string" ? { every: r.every } : {}), ...(typeof r.daily === "string" ? { daily: r.daily } : {}) }] : []))
+      ...(typeof r.every === "string" ? { every: r.every } : {}), ...(typeof r.daily === "string" ? { daily: r.daily, ...(readDays(r.days) ? { days: readDays(r.days) } : {}) } : {}) }] : []))
     .sort((a, b) => (a.at ?? Number.POSITIVE_INFINITY) - (b.at ?? Number.POSITIVE_INFINITY));
 }
 /** What sets a reminder again as it was, or null when it cannot be. A daily one keeps the zone it was set in, wherever the phone is. */
@@ -89,7 +91,7 @@ export function putBackInput(r: PhoneReminder): Record<string, unknown> | null {
   const t = /^(\d\d):(\d\d)$/.exec(r.daily ?? "");
   if (!t || r.at === null) return null;
   const next = new Date(r.at), off = Number(t[1]) * 60 + Number(t[2]) - (next.getUTCHours() * 60 + next.getUTCMinutes());
-  return { id: r.id, text: r.text, daily: r.daily, tzOffsetMinutes: off > 840 ? off - 1440 : off < -720 ? off + 1440 : off };
+  return { id: r.id, text: r.text, daily: r.daily, ...(r.days ? { days: r.days } : {}), tzOffsetMinutes: off > 840 ? off - 1440 : off < -720 ? off + 1440 : off };
 }
 const dayOf = (t: number, days = 0, hour = 0): number => { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + days, hour).getTime(); };
 const clockOf = (t: number): string => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -101,7 +103,7 @@ export function momentLabel(at: number, now = Date.now()): string {
 /** When a reminder shows, as the Reminders page on the computer says it. */
 export function reminderWhen(r: PhoneReminder, now = Date.now()): string {
   if (!r.repeat) return r.at === null ? "" : momentLabel(r.at, now);
-  return r.at === null ? r.repeat : r.daily ? `Every day at ${clockOf(r.at)}` : `${r.repeat}, next ${clockOf(r.at)}`;
+  return r.at === null ? r.repeat : r.daily ? `Every ${daysSaid(r.days)} at ${clockOf(r.at)}` : `${r.repeat}, next ${clockOf(r.at)}`;
 }
 /** The moments offered at one press: this evening while it is still ahead, and tomorrow morning. */
 export function moments(now = Date.now()): { label: string; at: number }[] {
@@ -156,9 +158,10 @@ export function normalizeSnapshot(v: unknown): RemoteSnapshot {
   const pad = takePadDigest(cards.rest);
   const team = takeTeamDigest(pad.rest);
   const mystatus = takeStatusDigest(team.rest);
-  const held = takeToPhone(mystatus.rest);
+  const mates = takeMatesDigest(mystatus.rest);
+  const held = takeToPhone(mates.rest);
   const day = takeTodayDigest(held.rest);
-  const status = { rest: day.rest, today: day.digest, tophone: held.digest, digest: hand.digest, sayland: said.digest, runcard: cards.digest, phonepad: pad.digest, team: team.digest, mystatus: mystatus.digest };
+  const status = { rest: day.rest, today: day.digest, tophone: held.digest, digest: hand.digest, sayland: said.digest, runcard: cards.digest, phonepad: pad.digest, team: team.digest, mystatus: mystatus.digest, mates: mates.digest };
   const relayRaw = isObj(s.relayShell) ? s.relayShell : null;
   const relayShell = relayRaw && typeof relayRaw.relaySession === "string" && relayRaw.relaySession
     ? {
@@ -197,7 +200,7 @@ export function normalizeSnapshot(v: unknown): RemoteSnapshot {
     tophone: status.tophone,
     today: status.today,
     phonepad: status.phonepad,
-    team: status.team, mystatus: status.mystatus,
+    team: status.team, mystatus: status.mystatus, mates: status.mates,
   };
 }
 
@@ -750,7 +753,7 @@ export function friendlyError(e: unknown): string {
   const status = (e as { status?: number } | null)?.status;
   if (status === 429) return "Too many tries. Wait a minute, then try again.";
   if (typeof status === "number" && status >= 500) return "Mini hit a problem on your computer. Try again in a moment.";
-  const network = e instanceof TypeError || /failed to fetch|load failed|networkerror|network request failed|timed? ?out|aborted|econn|socket/i.test(raw);
+  const network = e instanceof TypeError || (e as { code?: string } | null)?.code === "network_error" || /failed to fetch|load failed|networkerror|network request failed|timed? ?out|aborted|econn|socket/i.test(raw);
   if (network || !raw.trim()) return "Can't reach your computer. Check that Mini is open and awake, and that this phone is online, then try again.";
   if (/^Request failed \(\d+\)$/.test(raw)) return "Mini couldn't finish that. Try again in a moment.";
   return raw;

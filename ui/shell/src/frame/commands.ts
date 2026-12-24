@@ -737,10 +737,14 @@ export function handlePaletteDispatch(payload: Record<string, unknown>): void {
   }
   // "Send to…" pressed there: the chooser is in this window (palette/sendTo.ts).
   if (kind === "send") { void import("./palette/sendTo").then((m) => m.runSendPayload(payload), failToast); return; }
+  // A question with things of the person's own in it, asked there with "@" (palette/mentionRun.ts).
+  if (kind === "about") { void import("./palette/mentionRun").then((m) => m.runMentionPayload(payload), failToast); return; }
   // A command of the person's own that does several things (picker/steps.ts).
   if (kind === "steps") { void import("./picker/stepsRun").then((m) => m.runStepsPayload(payload), failToast); return; }
   // Something new to make (palette/make.ts), picked in the floating launcher.
   if (kind === "make") { void import("./palette/makeRun").then((m) => m.runMakePayload(payload), failToast); return; }
+  // Something done with a reminder there (palette/reminders.ts): the toast and its Undo are in this window.
+  if (kind === "reminder") { void import("./palette/reminderRun").then((m) => m.runReminderPayload(payload), failToast); return; }
   // The same for several picked at once (palette/groupActions.ts).
   if (kind === "hits") {
     void import("./palette/groupRun").then((m) => m.runGroupPayload(payload), failToast);

@@ -49,6 +49,7 @@ import { installFirstFocus } from "./firstFocus";
 import { installChromeWatch, installDismissWatch, installGlideKeys, installRecentsListener, installRunKeys, installShellKeys, installLabKeys } from "./shellKeys";
 import { isLabKey, isRunChord, isRunKey } from "@mini/types/shellKeys";
 import { installSwipeWatch } from "./swipes";
+import { installNewWindowLinks } from "@mini/types/newWindowLinks";
 import { installInk } from "./ink";
 import { installTail } from "./tail";
 import { installFaultReporter } from "./faults";
@@ -252,6 +253,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   let stopSeamLift: (() => void) | null = null;
   let stopSeamDrops: (() => void) | null = null;
   let stopShellKeys: (() => void) | null = null;
+  let stopLinks: (() => void) | null = null;
   let firstFocusOn = false;
   let stopGlideKeys: (() => void) | null = null;
   let stopDismissWatch: (() => void) | null = null;
@@ -974,6 +976,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       if (!opts.standalone && e.document?.defaultView && !firstFocusOn) { firstFocusOn = true; installFirstFocus(e.document); }
       // The shell's global shortcuts (⌘K and friends) still work while keyboard focus is in this frame.
       if (!opts.standalone && e.document?.defaultView && !stopShellKeys) stopShellKeys = installShellKeys(bridge, e.document, { pointHere: () => pointRt.here() });
+      // A link that opens outside Mini opens on macOS too, where the window's navigation rule cancels it as a plain link.
+      if (!opts.standalone && e.document?.defaultView && !stopLinks) stopLinks = installNewWindowLinks(e.document);
       // "Change it by pointing" on touch: a two-finger hold here tells the shell, which sees no touches inside a frame (once per document).
       if (!opts.standalone && e.document?.defaultView) pointRt.watchHold(e.document);
       // An uncaught error in the page after it loaded is reported to the shell, which can then offer a reload.
@@ -1023,7 +1027,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       return init;
     })();
     readyPromise = p;
-    p.catch(() => { readyPromise = null; layoutEdit?.dispose(); layoutEdit = null; stopSelection?.(); stopSelection = null; stopSeamLift?.(); stopSeamLift = null; stopSeamDrops?.(); stopSeamDrops = null; stopShellKeys?.(); stopShellKeys = null; stopGlideKeys?.(); stopGlideKeys = null; stopDismissWatch?.(); stopDismissWatch = null; stopLabKeys?.(); stopLabKeys = null; stopRunKeys?.(); stopRunKeys = null; stopChromeWatch?.(); stopChromeWatch = null; stopSwipes?.(); stopSwipes = null; stopInk?.(); stopInk = null; stopTail?.(); stopTail = null; stopFaults?.(); stopFaults = null; bridge?.dispose(); bridge = null; });
+    p.catch(() => { readyPromise = null; layoutEdit?.dispose(); layoutEdit = null; stopSelection?.(); stopSelection = null; stopSeamLift?.(); stopSeamLift = null; stopSeamDrops?.(); stopSeamDrops = null; stopShellKeys?.(); stopShellKeys = null; stopLinks?.(); stopLinks = null; stopGlideKeys?.(); stopGlideKeys = null; stopDismissWatch?.(); stopDismissWatch = null; stopLabKeys?.(); stopLabKeys = null; stopRunKeys?.(); stopRunKeys = null; stopChromeWatch?.(); stopChromeWatch = null; stopSwipes?.(); stopSwipes = null; stopInk?.(); stopInk = null; stopTail?.(); stopTail = null; stopFaults?.(); stopFaults = null; bridge?.dispose(); bridge = null; });
     return p;
   }
 
@@ -1139,13 +1143,14 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     // The shell's mux replays a hello to each new hello listener; a direct socket that is already open has sent its hello.
     let greeted = !muxEvents && !!events?.connected;
     const fire = () => { try { cb(); } catch (e) { console.error("[mini] listener failed", e); } };
-    const offLagged = on("events.lagged", fire);
+    const offLagged = on("events.lagged", (e: MiniEvent) => { if (!(e as { reconnected?: boolean }).reconnected) fire(); }); // the `hello` below says that one
     const offHello = on("hello", () => { if (greeted) fire(); else greeted = true; });
     return () => { offLagged(); offHello(); };
   }
 
   const callerBase: CapCaller = { cap, capStream, request: (m, p, b) => http().request(m, p, b), fetch: (p, init) => http().fetch(p, init) };
-  const hostEvent = (t: string, cb: (e: MiniEvent) => void) => { if (!events) throw notReady(); return events.subscribe(t, cb); };
+  // The SDK's own listeners hear `hello` too, so a reconnect's `events.lagged` would make them read everything twice.
+  const hostEvent = (t: string, cb: (e: MiniEvent) => void) => { if (!events) throw notReady(); return events.subscribe(t, t === "events.lagged" ? (e) => { if (!(e as { reconnected?: boolean }).reconnected) cb(e); } : cb); };
   let cachedUi: { bridge: Bridge; doc: Document | undefined; ui: MiniUi } | null = null;
   const ui = () => {
     const b = bridge ?? (() => { throw notReady(); })();

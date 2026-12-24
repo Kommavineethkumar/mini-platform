@@ -55,6 +55,28 @@ the workspace, and nothing of a folder anywhere else. Coming into a project open
 The shell tells each of these apps only its own ids (`frame/projectFrames.ts`, `@mini/kit` `projectHere.ts`),
 says nothing to an app with nothing in the project, and takes it back while presenting, locked or watched. The Agent is not told.
 
+### One project's pages in the Browser's lists
+
+History, Bookmarks, Read later and Downloads can show only the project's. While the person is in a project and the list has something of
+it, one row over the list offers "In <its name>" and "Everything", with how many there are. It starts on Everything until the person
+chooses, and then as they last left it. Search, days, folders and kinds work inside it. Leaving the project, presenting or locking shows
+everything again at once.
+
+* **What belongs.** The project's own pages, and pages visited, bookmarked, put in Read later or downloaded in one of its tabs, or in a
+  tab opened from those, while the person was in the project. A tab they opened by itself does not count until it is put in.
+* **How it is known.** The shell also tells the Browser, and no other app, which project it is (`key`; a team's project keeps the team's
+  id). The Browser keeps a note for each: addresses as History compares them, without sign-in parts, and when. Never a title or text,
+  never from a private or an agent's tab. At most 1,000 pages in each of 60 projects; the longest unused go first. No action hands it out.
+* **Forgetting.** Deleting history in the Browser takes the same pages out of every project's note, a page saved in that time too, and
+  Undo puts them back where History has an Undo. History deleted elsewhere (Settings, the time Mini keeps things) is seen when a project
+  is opened or a list is shown: a visited page goes with its visit, a saved one when it is saved nowhere any more. The Browser is not told
+  when a project is deleted. Its note then holds nothing the lists do not, and goes when newer projects need the room.
+* **Deleting while the list is narrow.** "Clear history" always covers all of history, because Mini's own sealed history can hold older
+  visits than the page lists; it says "not only Lisbon" when it asks. Bookmarks removes only what is ticked and showing. Downloads says
+  "Clear these" and takes only the files that show.
+
+Code: `apps/browser/src/core/projectTrail.ts` (pure), `projectTrail.ts` (storage), `ui/ProjectOnly.tsx` (the row).
+
 **Reader's shelf.** In a project, Reader's start screen shows every PDF of the project as a book on a shelf, each where the project has
 it, so a book keeps its place. A spine is wider the more pages it has, and a ribbon hangs as far down as the person has read. The
 finished ones stand at the end under "Read", and the one read last is pulled forward, with "Continue" under the shelf; "Open a PDF…"
@@ -113,6 +135,31 @@ card and the person accepts them; here it belongs to the project.
 
 Code: `sdk/types/projectEnv.ts` (shape and what is refused, shared), `state/projectEnv.ts`, `frame/sidebar/ProjectEnvironment.tsx`,
 `projectSetup.ts`, `frame/projectEnvFrames.ts`, and `apps/agent/src/ui/EnvironmentCard.tsx`.
+
+## Picked up as it was left
+
+A closed page of a project comes back as the tab it was: same id, project profile, group, name, pin, mute, place in the list and place on
+the page.
+
+* **Where it is pressed.** When two or more of its pages are closed, and more are closed than open, one line stands at the top of the
+  project's Browser pages: "Open its 6 pages". It goes once they are open. The project's menu, "Open the pages of …" in the palette and
+  "Open all" on the Browser's new tab page do the same; a press on one closed page brings that one back.
+* **In one step.** The page the person was on last comes to the front and is the only one that loads. The others wait as restored tabs
+  do, so one press opens up to 60 of them. One toast says how many, and "Close them again" closes exactly those, goes back to the tab that
+  was in front, and leaves what was open before alone.
+* **What the Browser keeps.** Recently closed tabs hold 20, too few for a project left last week. The Browser keeps the same record of up
+  to 300 closed pages, by tab, only for tabs in a project (`browser.projectTabs`), never of a private or an Agent's tab. The address is
+  kept as the project keeps it, without a sign-in. Clearing history, site data, one site or a project profile in the Browser clears
+  what it covers here too.
+* **How it knows.** The shell tells the Browser the ids of its own tabs that are in any project (`labs.projectPages`): ids alone, no name,
+  address or which project. The project the person is in would not do: a page is often closed from the full list, or in another project.
+* **Never another profile.** A page whose project profile is gone waits and says why. The same address open in another profile is not taken for
+  it. A page there is no record of opens by its address in the personal profile. The ask names its workspace, and in another one it is
+  refused.
+* **Who can ask.** It is a sidebar command from the shell, not params of a view, because any app may open the Browser with params.
+
+Code: `apps/browser/src/core/projectTabs.ts` (pure), `projectTabs.ts` (what is kept), `projectReopen.ts` (opening and Undo), and
+`ui/shell/src/frame/sidebar/projectPages.ts`.
 
 ## Privacy
 
@@ -197,8 +244,8 @@ The owner's rule: a team sees only what someone presses Share on, one thing at a
   project puts the note in it.
 * **Not in this project yet.** What is in front, and what was opened since the person came in, is offered under the list with one
   press to add it. It is never put in by itself.
-* **Its pages together.** The project's menu closes its open pages, with one Undo, and opens the closed ones again (twelve at most
-  at once). They stay in the project either way, and a pinned page is left open.
+* **Its pages together.** The project's menu closes its open pages, with one Undo, and opens the closed ones again. They stay in the
+  project either way, and a pinned page is left open. See "Picked up as it was left".
 * **Asking the Agent.** "Ask the Agent about it" in the project's menu, or in the palette, opens the Agent with the project as a
   chip in its composer: its name, what it is for, and the names and addresses of up to 60 things in it. It is only made on that
   press, the person sees it before anything is sent, and it says nothing of what is inside a thing: the Agent asks for that as

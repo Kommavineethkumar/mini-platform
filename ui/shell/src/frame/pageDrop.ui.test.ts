@@ -53,7 +53,7 @@ const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 0)
 describe("from the Browser's tab strip", () => {
   it("shows one area over the pane that takes pages, between the edges that still open it beside", () => {
     show();
-    expect(labels()).toEqual(["Left Split", "Right Split", "Left Split", "Add to this note", "Right Split"]);
+    expect(labels()).toEqual(["Left split", "Right split", "Left split", "Add to this note", "Right split"]);
     expect(area()?.textContent).toBe("Add to this note");
   });
   it("sends that one view the cleaned page on the drop, and the layout stays as it is", async () => {

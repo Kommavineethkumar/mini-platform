@@ -2,6 +2,7 @@
 // the Board, the backlog and days already planned; what is ticked is laid into the free working hours, one hour each, and can
 // be shifted before anything is saved. Pure: PlanDayPanel.tsx asks and draws. The Board is only read, never changed.
 import { categories, type Row } from "./core";
+import { type Busy, startIn } from "./day/around";
 import { dayHours, freeGaps, HOUR, takenStarts, toMinutes, toTime, WORK_END, WORK_START } from "./dayTime";
 import { addDays } from "./planTimes";
 
@@ -134,26 +135,28 @@ export interface Placed { idea: Idea; category: string; start: number | null }
 
 /** From when a working day can still take an hour. */
 export const planFrom = (now: number): number => Math.max(WORK_START, Math.ceil(now / HOUR) * HOUR);
-const starts = (taken: readonly number[], now: number): number[] =>
-  freeGaps(taken, planFrom(now), WORK_END).flatMap(g => Array.from({ length: Math.floor((g.end - g.start) / HOUR) }, (_, i) => g.start + i * HOUR));
+const starts = (taken: readonly number[], now: number, busy: readonly Busy[]): number[] =>
+  freeGaps(taken, planFrom(now), WORK_END, busy).flatMap(g => { const first = startIn(g, busy); return Array.from({ length: Math.floor((g.end - first) / HOUR) }, (_, i) => first + i * HOUR); });
+/** An hour from `start` runs into nothing: no other hour, no event. */
+const clear = (start: number, taken: readonly number[], busy: readonly Busy[]) => taken.every(t => Math.abs(t - start) >= HOUR) && !busy.some(e => e.start < start + HOUR && e.end > start);
 
-/** Every hour of today that could take one: what is free around the hours already planned. */
-export const openStarts = (hours: readonly Row[], today: string, now: number): number[] => starts(takenStarts(hours, today), now);
+/** Every hour of today that could take one: what is free around the hours already planned and the day's events (`busy`). */
+export const openStarts = (hours: readonly Row[], today: string, now: number, busy: readonly Busy[] = []): number[] => starts(takenStarts(hours, today), now, busy);
 
 /** The same list with each unplaced one given the first free hour, its own old hour when that is free. Placed ones stay. */
-export function layOut(list: readonly Placed[], hours: readonly Row[], today: string, now: number): Placed[] {
+export function layOut(list: readonly Placed[], hours: readonly Row[], today: string, now: number, busy: readonly Busy[] = []): Placed[] {
   const taken = takenStarts(hours, today);
   // One whose hour has passed, or was planned over meanwhile, is placed again.
   const out = list.map(p => {
-    const keep = p.start !== null && p.start >= planFrom(now) && taken.every(t => Math.abs(t - (p.start as number)) >= HOUR);
+    const keep = p.start !== null && p.start >= planFrom(now) && clear(p.start, taken, busy);
     if (keep) taken.push(p.start as number);
     return keep ? p : { ...p, start: null };
   });
   return out.map(p => {
     if (p.start !== null) return p;
     const at = p.idea.prefer;
-    const own = at !== undefined && at >= planFrom(now) && at + HOUR <= WORK_END && taken.every(t => Math.abs(t - at) >= HOUR);
-    const start = own ? at : starts(taken, now)[0];
+    const own = at !== undefined && at >= planFrom(now) && at + HOUR <= WORK_END && clear(at, taken, busy);
+    const start = own ? at : starts(taken, now, busy)[0];
     if (start === undefined) return p;
     taken.push(start);
     return { ...p, start };
@@ -164,10 +167,10 @@ export function layOut(list: readonly Placed[], hours: readonly Row[], today: st
 export const inOrder = (list: readonly Placed[]): Placed[] => [...list].sort((a, b) => (a.start ?? 1e6) - (b.start ?? 1e6));
 
 /** The hours one of them can be shifted to: its own, every free one, and the others', which it changes places with. */
-export function shiftChoices(list: readonly Placed[], key: string, hours: readonly Row[], today: string, now: number): number[] {
+export function shiftChoices(list: readonly Placed[], key: string, hours: readonly Row[], today: string, now: number, busy: readonly Busy[] = []): number[] {
   const others = list.filter(p => p.idea.key !== key && p.start !== null).map(p => p.start as number);
   const mine = list.find(p => p.idea.key === key)?.start;
-  return [...new Set([...(mine == null ? [] : [mine]), ...others, ...starts([...takenStarts(hours, today), ...others], now)])].sort((a, b) => a - b);
+  return [...new Set([...(mine == null ? [] : [mine]), ...others, ...starts([...takenStarts(hours, today), ...others], now, busy)])].sort((a, b) => a - b);
 }
 
 /** Shift one to `start`; one that stands there takes its old hour. */
