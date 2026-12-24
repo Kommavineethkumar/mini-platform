@@ -11,6 +11,7 @@ import { recordingChord } from "../state/shortcuts";
 import { focused, paletteOpen, windowMode } from "../state/store";
 import { notifyView } from "./appCommand";
 import { focusFrontView } from "./focusReturn";
+import { pageKeyed } from "./pageBack";
 
 /** The page keeps the keyboard: nothing opens that is typed in, and the page stays where it is. */
 const STAYS: ReadonlySet<BrowserKey> = new Set(["reload", "back", "forward", "zoomIn", "zoomOut", "zoomReset", "bookmark", "savePdf", "readLater", "pinTab", "copyMarkdownLink", "inspect", "inspectPick"]);
@@ -26,6 +27,7 @@ export function runPageBrowserKey(key: unknown): boolean {
   const view = focused.peek();
   if (view?.appId !== MINI.browser) return false;
   clearTimeout(swap);
+  pageKeyed();
   if (!STAYS.has(key)) {
     // A page that is hidden or behind a field that opened must not keep the keyboard: this window's shell takes it, and the Browser's frame in it.
     const win = windowMode.kind === "main" ? "main" : desktopWindowId();

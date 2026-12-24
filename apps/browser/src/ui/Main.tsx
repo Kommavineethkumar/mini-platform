@@ -309,7 +309,7 @@ import { PAGE_LINKS_ITEM } from "../core/toolbar";
 import { TAKE_NOTES_ITEM, VIDEO_NOTES_ITEM, VIDEO_NOTES_LABEL, VIDEO_NOTES_ROW, HIDDEN_ITEM, TYPED_ITEM, TYPED_LIST_ROW, REFRESH_ITEM, REFRESH_LABEL, REFRESH_SUB, DETAILS_ITEM, DETAILS_ROW, FOLLOW_SITE_ITEM, GROUP_BACK_ITEM, KEPT_ABOUT_ITEM, LAYOUT_ITEM, MENU_GROUPS, PACK_CHECKS_ITEM, PACK_ITEM, OFFERS_ITEM, OFFERS_LABEL, READ_ALOUD_ITEM, ANSWER_ITEM, ANSWER_LABEL, backGroup, TABLES_ITEM, TABLES_LABEL, LOGIN_OFFER_ITEM, NOTICE_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PART_CODE_ITEM, PLACE_ITEM, SITE_SEARCH_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
 import { COLLECT_ITEM, COLLECTIONS_ITEM, COLLECT_LABEL } from "../core/toolbar";
 import { WATCHED_ITEM, WATCH_PAGE_ITEM } from "../core/toolbar";
-import { postShell } from "../shell";
+import { bandPressed, keyOnControl, occlusionHolders, postShell, setPageBack } from "../shell";
 import { signedInThrough } from "../signIns";
 import { SEND_TO, sendBack } from "@mini/sdk/sendTo";
 import { capturePageActionSource, isCurrentPageActionSource, pageActionChanged, sharePageAction, type PageAction, type PageActionSource } from "../integrations";
@@ -585,6 +585,10 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
   // A freshly visible Find input must own the next key, not wait until after paint to take focus.
   useLayoutEffect(() => { if (find.open) { findInput.current?.focus(); findInput.current?.select(); } }, [find.open]);
 
+  /** The page gets the keyboard back after something over it closed, unless Find or a field of the Browser's is being typed in. `soft`: a key opened it, so a control it was pressed on keeps it. */
+  const toPage = useRef<(soft: boolean) => void>(() => {});
+  useEffect(() => { setPageBack(() => toPage.current(false)); return () => setPageBack(null); }, []);
+
   const tab = activeTab.value;
   useEffect(() => setNote((n) => (n === NOT_ARTICLE ? null : n)), [tab?.id, tab?.url]);
   const startEntry = ownsStartDraft(tab, owners.peek()) ? startDrafts.current.get(tab.id) : undefined;
@@ -602,6 +606,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     else startDrafts.current.delete(current.id);
   };
   const info = activeShellPage.value;
+  toPage.current = (soft) => { if (!findOpen.current && occlusionHolders().length === 0 && !(soft && keyOnControl())) focusSurface(info?.wvId); };
   // Sites that wait while you focus (Labs): the card stands in place of the page, its Reader included.
   const waits = waitingHere.value;
   const rd = waits ? undefined : activeReader.value;
@@ -812,8 +817,10 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
       hostedBar.value = { on: !!a?.on, tabs: !!a?.tabs };
       return { ok: true };
     });
-    const offTbItem = mini.handle("toolbar.item", async (a: { id?: string; anchor?: unknown; tabId?: string }) => {
-      if (a?.id === "addressEdited") {
+    const offTbItem = mini.handle("toolbar.item", async (a: { id?: string; anchor?: unknown; tabId?: string; byKey?: boolean; soft?: boolean }) => {
+      if (typeof a?.byKey === "boolean") bandPressed(a.byKey);
+      if (a?.id === "focusPage") toPage.current(a.soft === true);
+      else if (a?.id === "addressEdited") {
         if (a.tabId === idleBlank.current) idleBlank.current = null;
       } else await toolbarRef.current.item(String(a?.id ?? ""), a?.anchor);
       return { ok: true };
@@ -1716,6 +1723,8 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
       const current = activeTab.peek();
       if (commit !== toolbarCommit.current || current?.id !== tab?.id) return;
       if (c.kind === "switch" && (!pick || !isCurrentTabPick(pick, current, tabs.peek().tabs))) return;
+      // What is typed next is for the page: at once in a tab that has one, else when the new one comes up (the effect on `wvId`).
+      if (c.kind === "switch" || (c.kind === "open" && !c.beside)) toPage.current(false);
       if (c.kind === "ask") ask(text.trim());
       else if (c.kind === "job") void startJob(c.query);
       else if (c.kind === "switch") void activate(c.tabId).then(() => { if (at) showTabChanges(c.tabId); });
@@ -1730,7 +1739,6 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
         // The band's change chip: the same as the bar's own chip (open the diff panel, which counts as seeing the changes; again closes it).
         case LOOK_AGAIN_CHANGES_ITEM: if (tab) { if (changePanel.peek() === tab.id) closeChanges(); else openChanges(tab.id); } break;
         case "site": pop("site", 300); break;
-        case "focusPage": focusSurface(info?.wvId); break;
         case "bookmark": await toggleBookmark(); break;
         case "readLater": if (toRead) await markTabRead(tab); else await saveTabForLater(tab?.id); break;
         case "reader": await toggleReader(); break;
