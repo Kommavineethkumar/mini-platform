@@ -83,6 +83,8 @@ const byText = (t: string, root?: ParentNode) => buttons(root).find((b) => b.tex
 const press = async (el: HTMLElement | null | undefined) => { await act(async () => { must(el).click(); }); await flush(); };
 const label = (l: string, root: ParentNode = document) => root.querySelector<HTMLElement>(`[aria-label="${l}"]`);
 const more = async (row: string) => { await press(label("More", host)); await press(buttons(host).find((b) => b.textContent?.includes(row))); };
+const asked = () => must(fx.sent.at(-1)).data as { attachments: { from: { quote?: string } }[] };
+const capture = () => (must(fx.opened.at(-1)).params as { capture: { title: string; selection: string } }).capture;
 const spoken = () => host.querySelector('.sr[role="status"]')?.textContent;
 
 beforeAll(async () => {
@@ -171,12 +173,12 @@ describe("a selection over two pages", () => {
     expect(fx.copied.at(-1)).toMatch(/^\[paper, pages 3 to 4\] “Words of page 3/);
     await more("Ask the Agent");
     expect(fx.sent.at(-1)?.data).toMatchObject({ prompt: "Explain this passage from “paper” (pages 3 to 4).", attachments: [{ title: "paper, pages 3 to 4", from: { kind: "document", path: "papers/paper.pdf", page: 3, title: "paper" } }] });
-    expect((fx.sent.at(-1)?.data.attachments as { from: { quote: string } }[])[0]?.from.quote).toMatch(/^Words of page 3/);
+    expect(asked().attachments[0]?.from.quote).toMatch(/^Words of page 3/);
   });
   it("a page asked about keeps its PDF, with no words named", async () => {
     await open({ path: "papers/paper.pdf", page: 2 });
     await more("Ask the Agent");
-    expect((fx.sent.at(-1)?.data.attachments as unknown[])[0]).toMatchObject({ title: "paper, p. 2", from: { kind: "document", path: "papers/paper.pdf", page: 2, title: "paper" } });
+    expect(asked().attachments[0]).toMatchObject({ title: "paper, p. 2", from: { kind: "document", path: "papers/paper.pdf", page: 2, title: "paper" } });
     expect(JSON.stringify(fx.sent.at(-1))).not.toContain("quote");
   });
 });
@@ -201,7 +203,7 @@ describe("excerpts", () => {
     await press(label("More for these excerpts", panel()));
     await press(byText("Send to Notes"));
     expect(fx.opened.at(-1)).toMatchObject({ app: "dev.mini.notes", view: "capture", params: { capture: { title: "paper", path: "papers/paper.pdf", quoted: true } } });
-    expect((fx.opened.at(-1)?.params.capture as { selection: string }).selection).toBe(`> Section 1 of the paper\n\n> — Source: paper · papers/paper.pdf, page 1 · via Reader\n\nWhy?\n\n> ${QUOTE}\n\n> — Source: paper · papers/paper.pdf, page 3 · via Reader`);
+    expect(capture().selection).toBe(`> Section 1 of the paper\n\n> — Source: paper · papers/paper.pdf, page 1 · via Reader\n\nWhy?\n\n> ${QUOTE}\n\n> — Source: paper · papers/paper.pdf, page 3 · via Reader`);
     await press(label("More for these excerpts", panel()));
     await press(byText("Copy excerpts"));
     expect(fx.copied.at(-1)).toContain("— paper, p. 3");
@@ -234,10 +236,9 @@ describe("excerpts", () => {
     expect(panel().querySelector(".study-found")?.textContent).toBe("2 excerpts found");
     await press(byText("Select all 2 found", panel()));
     await press(byText("Send to Notes", panel()));
-    const { capture } = must(fx.opened.at(-1)).params as { capture: { title: string; selection: string } };
-    expect(capture.title).toBe("Excerpts from 2 PDFs");
-    expect(capture.selection).toContain("> — Source: Plants · plants.pdf, page 1 · via Reader");
-    expect(capture.selection).not.toContain("Roots");
+    expect(capture().title).toBe("Excerpts from 2 PDFs");
+    expect(capture().selection).toContain("> — Source: Plants · plants.pdf, page 1 · via Reader");
+    expect(capture().selection).not.toContain("Roots");
   });
   it("opens another PDF at the excerpt, and the list is still there", async () => {
     keep("papers/paper.pdf", kept(["a", 3, QUOTE])); keep("plants.pdf", kept(["b", 2, "Roots drink."]), "Plants");

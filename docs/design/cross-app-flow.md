@@ -58,6 +58,20 @@ A proposed change reviewed in the Editor before it is applied is a separate hand
 
 Any exit not in this table was not found by grep for `intents.send`, `openView(`, `setData(`, `writeText`, `ctx.cap(` and `kv.set`. Whoever adds an exit adds a row and a test.
 
+### What the Reader sends out
+
+A PDF picked from the computer, or a review revision, has no path in the workspace: it is named by its title and page in the
+text, has no source to open, and keeps no excerpts.
+
+| Exit (file) | What is sent | To whom | What stays | Test |
+|---|---|---|---|---|
+| `apps/reader/src/App.tsx` `sendToAgent` ("Ask the Agent about this page" / "selection") | a first question, and one attachment: the title and page (both, for a selection over two pages), up to 12,000 characters of the selection or the page, and for a workspace PDF `from { kind: "document", path, page, title, quote? }` (`notesHandoff.ts` `passageSource`, through `parseSource`) | the app the person picks for `ask.agent` | the file, other pages, the review | `passages.ui.test.tsx`, `selectionPages.test.ts` |
+| `notesHandoff.ts` `shareText`, `documentCapture`, `keptAboutView` | the selection or page text, title, path and page (the first page of a selection over two) | Notes' "Save to Notes" sheet, or its "Kept about this" panel | as above | `notesHandoff.test.ts` |
+| `study/share.ts` `notesCapture` ("Send to Notes" in Study) | the chosen excerpts: their words, the person's own words, chapter and PDF titles, and a source line (path and page) under each | Notes' "Save to Notes" sheet; saved only on Save there | colours, positions, review history, excerpts not chosen | `study-share.test.ts`, `passages.ui.test.tsx` |
+| `study/share.ts` `agentAsk` ("Ask the Agent about these") | the same words, at most 6 attachments of 38,000 characters, one for each PDF with its `from`; past 6 PDFs the last holds the rest | `ask.agent`; a draft the person sends | as above | `study-share.test.ts` |
+| `study/share.ts` `excerptsMarkdown`, `excerptMarkdown` (Copy) | the words with the PDF's title and page | the clipboard | the file's path | `study-share.test.ts` |
+| `worker.ts` `reader.kept.list.v1`, `reader.kept.about.v1` (`kept.ts`, `keptExcerpts.ts`) | recent PDFs; with `labsStudy` on, excerpts: the passage, the person's own words, PDF title, page, and `{ path, page, quote }` to open it | the Notes app acting for the person; never an agent run, another app or a guest | pins, spots, everything else the PDF says; with the switch off excerpts are not read | `kept.test.ts`, `study-library.test.ts` |
+
 ## Canvas, Creative and Builder
 
 Three apps that make things together hand work to each other with one press. The same words and the same icon name each
