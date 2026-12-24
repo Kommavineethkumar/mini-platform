@@ -241,18 +241,48 @@ export function buildAgentActionPrompt(noteTitle: string, items: string[], conte
   ].join("\n");
 }
 
-/** Text after the title line, flattened, for list previews. */
+/** Lines that only draw: a code fence, a rule, the line under a table's heading. */
+const DRAWN_LINE = /^(?:`{3,}.*|~{3,}.*|(?:[-*_][ \t]*){3,}|={3,}|(?=.*\|)[-:| \t]+)$/;
+/** A longer line is not Markdown a person wrote by hand: it is flattened and left as it is. */
+const PLAIN_LINE_MAX = 4_000;
+
+/** One Markdown line as a person reads it: its words without the marks (`#`, `-`, `[ ]`, `>`, `|`, `**`, a link's address). */
+export function plainLine(line: string): string {
+  let s = line.trim();
+  if (s.length > PLAIN_LINE_MAX) return s.replace(/\s+/g, " ");
+  if (!s || DRAWN_LINE.test(s)) return "";
+  s = s.replace(/^(?:>[ \t]*)+/, "").replace(/^#{1,6}[ \t]+/, "").replace(/^[-*+][ \t]+/, "").replace(/^(\d+[.)][ \t]+)?\[[ xX]\](?:[ \t]+|$)/, "$1");
+  if (s.startsWith("|")) s = s.split("|").map((c) => c.trim()).filter(Boolean).join(", ");
+  return s
+    .replace(/!?\[([^\]\n]*)\]\([^()\s]*(?:[ \t]+"[^"]*")?\)/g, "$1")
+    .replace(/(\*\*|__|~~)(?=\S)(.*?\S)\1/g, "$2")
+    .replace(/(^|[^\p{L}\p{N}_*])([*_])(?=[^\s*_])([^*_]*[^\s*_])\2(?![\p{L}\p{N}_*])/gu, "$1$3")
+    .replace(/`+([^`]+)`+/g, "$1")
+    .replace(/\s+/g, " ").trim();
+}
+
+const LIST_LINE = /^\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s/;
+
+/** `line` joined to the plain text before it: list items follow each other with a comma, everything else with a space. */
+function joinPlain(before: string, line: string, bothItems: boolean): string {
+  if (!before) return line;
+  return `${before}${bothItems && /[\p{L}\p{N})]$/u.test(before) ? "," : ""} ${line}`;
+}
+
+/** Text after the title line, flattened and without its Markdown marks, for list previews. Reads only as far as it shows. */
 export function previewOf(text: string, max = 110): string {
   const start = text.search(/\S/);
   const end = start < 0 ? -1 : text.indexOf("\n", start);
   if (end < 0) return max < 0 ? "…" : "";
-  const words = /\S+/g;
-  words.lastIndex = end + 1;
-  let preview = "";
-  for (let word = words.exec(text); word; word = words.exec(text)) {
-    if (preview) preview += " ";
-    preview += word[0];
+  let preview = "", item = false;
+  for (let at = end + 1; at < text.length;) {
+    const next = text.indexOf("\n", at);
+    const stop = next < 0 ? text.length : next;
+    const raw = text.slice(at, stop), line = plainLine(raw), isItem = LIST_LINE.test(raw);
+    if (line) preview = joinPlain(preview, line, item && isItem);
+    item = isItem;
     if (max > 0 && preview.length > max) break;
+    at = stop + 1;
   }
   return preview.length > max ? `${preview.slice(0, max - 1)}…` : preview;
 }
@@ -332,9 +362,9 @@ export async function flushPending(save: () => Promise<boolean>, hasPending: () 
   return true;
 }
 
-/** A short excerpt around the first matching word. */
+/** A short excerpt around the first matching word, without Markdown marks. */
 export function snippetFor(text: string, ws: string[], radius = 48): string {
-  const flat = text.replace(/\s+/g, " ").trim();
+  const flat = text.split("\n").map(plainLine).filter(Boolean).join(" ");
   const low = flat.toLowerCase();
   let at = -1;
   for (const w of ws) { const i = low.indexOf(w); if (i >= 0 && (at < 0 || i < at)) at = i; }
