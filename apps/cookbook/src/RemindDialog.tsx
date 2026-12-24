@@ -4,6 +4,7 @@ import { BusyButton, Button, Dialog, ErrorNote, SettingRow, TimeField, Toggle } 
 import { useCallback, useEffect, useState } from "preact/hooks";
 import { words } from "./api";
 import { isClock, keepReminder, readReminder, type Reminder } from "./remind";
+import { saveReminder } from "./reminderAction";
 
 /** The reminder as it is set, here or in Settings, with its place in Mini's schedule kept right while this view is open. */
 export function useReminder(): [Reminder, (next: Reminder) => Promise<void>] {
@@ -17,10 +18,7 @@ export function useReminder(): [Reminder, (next: Reminder) => Promise<void>] {
     return () => { for (const off of offs) off(); };
   }, []);
   const change = useCallback(async (next: Reminder) => {
-    // On only once Mini has taken it; off whatever Mini says, since the setting alone keeps it silent.
-    if (next.on) await keepReminder(mini.cap, next);
-    await mini.updateSettings({ remind: next.on, remindAt: next.at });
-    if (!next.on) await keepReminder(mini.cap, next).catch(() => {});
+    await saveReminder(next);
     setReminder(next);
   }, []);
   return [reminder, change];
