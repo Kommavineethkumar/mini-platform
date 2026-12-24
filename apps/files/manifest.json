@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.files",
   "name": "Files",
-  "version": "1.20.0",
+  "version": "1.21.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "Browse, search, preview, copy and move workspace files. Deleted items wait in Trash until you empty it. Create checkpoints before edits and rewind when you need to.",
   "icon": "icon.svg",
@@ -119,7 +119,7 @@
     { "id": "storage.kv", "reason": "Keep your recent files, edits you have not saved yet, bounded file checkpoints, where a tidy moved files from, which files Files wrote together, where your files came from while About this file is on in Labs, that it has offered to tidy every week, the files you marked, the folder layouts you kept and when you last looked in a folder, on this device" },
     {
       "id": "actions.invoke",
-      "reason": "Ask Mini's agent to answer a question from passages of your files, when Ask this folder is on in Labs and you press Answer from these. It sends only the passages you see and your question. With About this file on in Labs, and only then: find the notes that name a file and the Board tasks it is on, and put a file's new place in a note's link when you press Update the link.",
+      "reason": "Ask Mini's agent to answer a question from passages of your files, when Ask this folder is on in Labs and you press Answer from these. It sends only the passages you see and your question. The same for a column that Make a table from these files (Labs) could not fill, when you press to ask. With About this file on in Labs, and only then: find the notes that name a file and the Board tasks it is on, and put a file's new place in a note's link when you press Update the link.",
       "actions": [
         "agent.ask.v1",
         "notes.search.v1",

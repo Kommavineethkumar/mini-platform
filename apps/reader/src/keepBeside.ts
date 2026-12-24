@@ -4,7 +4,7 @@ import { mini } from "@mini/sdk";
 
 type Answer = { status: "ok"; output: unknown } | { status: "pending"; request?: string } | { status: "denied"; error?: Failure };
 interface Failure { code?: string; message?: string; detail?: { reason?: string; detail?: { reason?: string } } }
-const FILES_KEEP = "files.pdf.keep.v1";
+export const FILES_KEEP = "files.pdf.keep.v1";
 /** The most Files takes in one go. */
 export const MOST = 10 * 1024 * 1024;
 

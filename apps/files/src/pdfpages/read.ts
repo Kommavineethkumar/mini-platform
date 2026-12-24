@@ -41,22 +41,9 @@ export async function readAll(path: string, size: number, go: () => boolean, far
   return out;
 }
 
-/** What pdf.js draws from: it asks for the bytes it needs, which are here already. */
-const asSource = (pieces: Pieces) => ({ length: pieces.length, initial: pieces.read(0, 65_536), reads: 0, read: async (from: number, to: number) => pieces.read(from, to) });
-
-/**
- * One opening or closing at a time, across sheets too. pdf.js refuses to open a document on its worker while another one is
- * still being closed there, which would look like a damaged file.
- */
-let gate: Promise<unknown> = Promise.resolve();
-function inTurn<T>(work: () => Promise<T>): Promise<T> {
-  const mine = gate.then(work);
-  gate = mine.catch(() => {});
-  return mine;
-}
-export const show = (pieces: Pieces) => inTurn(() => openPdf(asSource(pieces)));
-/** A close that never ends does not hold up what comes after it. */
-export const putAway = (doc: PdfDocument) => inTurn(() => Promise.race([doc.destroy().catch(() => {}), new Promise<void>((ok) => { setTimeout(ok, 3000); })]));
+/** Show a finished file, one opening at a time (smallpdf/ too). */
+export const show = (pieces: Pieces) => showPdf(asSource(pieces));
+export { putAway };
 
 /** Opens a PDF, or a picture as a PDF of one page. `held` is what the others take already. */
 export async function openFile(path: string, held: number, go: () => boolean, far: (share: number) => void): Promise<Opened> {

@@ -242,8 +242,6 @@ export function useShelf(needs: ShelfNeeds): Shelf {
     } finally { void device.forget(copyRoom(file.copy)).catch(() => {}); } // Looking at a file leaves no copy of it here.
   }, [scopeKey, device]);
 
-  if (!team || scopeKey === undefined) return { rows: () => [], about: async () => [], open: () => {}, folderRows: [], many: undefined, found: () => null, asked, layer: null };
-
   /** One change of the folder at a time, like every other change in Files. */
   const onDisk = <T,>(work: () => Promise<T>): Promise<T> => new Promise<T>((resolve, reject) => {
     if (!needs.available()) { reject(new ShelfProblem("Files is busy with another change. Try again in a moment.")); return; }
@@ -267,7 +265,7 @@ export function useShelf(needs: ShelfNeeds): Shelf {
       } : undefined }} />;
   };
 
-  if (!team || scopeKey === undefined) return { rows: () => [], folderRows: [], many: undefined, found: () => null, asked, hear: words.hear, layer: wordsLayer(async () => { throw new ShelfProblem(OFFLINE); }) };
+  if (!team || scopeKey === undefined) return { rows: () => [], about: async () => [], open: () => {}, folderRows: [], many: undefined, found: () => null, asked, hear: words.hear, layer: wordsLayer(async () => { throw new ShelfProblem(OFFLINE); }) };
 
   const theirs = (): Device => { if (!device) throw new ShelfProblem(OFFLINE); return device; };
   /** Which version of a file the person has a copy of, or none again. */
