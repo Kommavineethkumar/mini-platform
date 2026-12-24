@@ -62,12 +62,13 @@ export class Line {
   has(pattern: string): boolean { return new RegExp(` (?:${pattern})(?= )`, "u").test(` ${this.marks.join(" ")} `); }
 }
 
-// The last three figures behind a comma are thousands, as in 1,250 and 1,00,000. One or two are what much of Europe writes for 12.50.
+// The last three figures behind a comma are thousands, as in 1,250 and 1,00,000. Two are what much of Europe writes for 12.50. One
+// may be the next of a list, as in "stars 4,5", so that is not read as anything.
 const TOKEN = new RegExp([
   `"(?<q1>[^"]*)"|“(?<q2>[^”]*)”`,
   String.raw`(?<iso>\d{4}-\d{1,2}-\d{1,2})(?![\d-])`,
   String.raw`(?<dmy>\d{1,2}(?<sep>[/.-])\d{1,2}\k<sep>\d{4})(?!\d)`,
-  String.raw`(?<num>(?:(?<![\p{L}\p{N}])[-−])?(?<cur>\p{Sc}\s?)?(?<n>[1-9]\d{0,2}(?:,\d{2,3})*,\d{3}(?!\d)|\d+)(?<f>\.\d+|,\d{1,2}(?!\d)|(?<=(?<!\d)0),\d+)?(?:\s?(?<sign>%|\p{Sc})|(?<unit>k|m|st|nd|rd|th))?)(?![\p{L}\p{N}])`,
+  String.raw`(?<num>(?:(?<![\p{L}\p{N}])[-−])?(?<cur>\p{Sc}\s?)?(?<n>[1-9]\d{0,2}(?:,\d{2,3})*,\d{3}(?!\d)|\d+)(?<f>\.\d+|,\d\d(?!\d)|(?<=(?<!\d)0),\d+)?(?:\s?(?<sign>%|\p{Sc})|(?<unit>k|m|st|nd|rd|th))?)(?![\p{L}\p{N}])`,
   String.raw`(?<word>[\p{L}\p{M}\p{N}]+(?:['’]\p{L}+)*['’]?)`,
   `(?<mark>>=|<=|[≥≤><=,;&%]| - )`,
 ].join("|"), "giu");

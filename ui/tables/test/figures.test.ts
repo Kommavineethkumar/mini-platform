@@ -85,8 +85,10 @@ describe("a figure typed with a comma for the point", () => {
     expect(asked(s, "count rows where amount is over 12,50")).toEqual({ says: "Count the rows, only where Amount is 12.51 or more", shown: "2", sure: true });
     expect(asked(s, "count rows where amount is over 1,250")).toMatchObject({ says: "Count the rows, only where Amount is over 1,250", shown: "1" });
     expect(asked(s, "count rows where amount is over 1,00,000.50")).toMatchObject({ says: "Count the rows, only where Amount is 100,000.51 or more" });
+    // Four and five, most likely: that is asked about and not answered.
+    expect(asked(s, "count rows where amount is 4,5").sure).toBe(false);
     const b = (words: string): unknown => { const w = readWork(s, words).work; return w?.do === "math" ? w.b : w?.do === "when" ? w.test : w; };
-    expect(["amount plus 12,50%", "amount minus 1,5", "amount times 0,125", "amount plus 1,250", "amount plus 1,00,000"].map(b)).toEqual([{ n: 12.5, percent: true }, { n: 1.5 }, { n: 0.125 }, { n: 1250 }, { n: 100_000 }]);
+    expect(["amount plus 12,50%", "amount times 0,125", "amount plus 1,250", "amount plus 1,00,000"].map(b)).toEqual([{ n: 12.5, percent: true }, { n: 0.125 }, { n: 1250 }, { n: 100_000 }]);
     expect(b("'High' when amount is over 12,50, otherwise 'Low'")).toEqual({ is: "between", from: 12.5, over: true });
   });
 });
