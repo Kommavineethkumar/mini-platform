@@ -361,7 +361,6 @@
 
 @container (max-width: 600px) {
   .portal-home-columns { grid-template-columns: minmax(0, 1fr); }
-  .portal-audit .tbl th:nth-child(4), .portal-audit .tbl td:nth-child(4) { display: none; }
 }
 
 /* AI Gateway, Team bots and Organisation access: one fluid layout that collapses with the pane (container query). */
