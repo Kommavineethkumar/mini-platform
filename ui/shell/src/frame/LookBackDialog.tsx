@@ -17,6 +17,7 @@ import { eventTaps, toast } from "../state/store";
 import { openWord, wordsIn } from "../state/teamWordsStore";
 import { focusFrontView } from "./focusReturn";
 import { PlaceTask } from "./PlaceTask";
+import { lookText } from "./lookBackText";
 import { cameWords, some, starterWords, wroteWords } from "./lookBackWords";
 import "./teamSheet.css";
 import "./lookBack.css";
@@ -215,6 +216,8 @@ function One({ scope, busy, act, show, error, box, shut, l, all, may, place, mor
   const drop = () => act(async () => { const { undo: back } = await dropLook(scope, id); toast("The look back is taken out.", { action: "Undo", undo: true, onAction: undo(back, "The look back is back.") }); show({ at: "list" }); });
   const out = (n: Note) => act(async () => { const { undo: back } = await dropNote(scope, n); toast("Your note is taken out.", { action: "Undo", undo: true, onAction: undo(back, "Your note is back.") }); show({ at: "one", id }); });
   const open = (task: string, title: string) => { if (openTask(scope, task)) { closeLooks(); focusFrontView(); } else toast(`“${title}” could not be opened here`, { icon: "warn" }); };
+  const copies = !held && l.notes.length > 0, heads = Object.fromEntries(PARTS.map((p) => [p, PART_WORDS[p].head])) as Record<Part, string>;
+  const copy = () => void navigator.clipboard.writeText(lookText(l, place, heads, (n) => { const s = standsOf(n, scope); return { title: s.title, stands: STANDS[s.is] }; })).then(() => toast("The look back is copied.", { icon: "copy" }), () => toast("Mini could not copy that.", { icon: "warn" }));
   const old30 = t - l.look.asked >= LOOK_OPEN_MS;
   return (
     <Dialog class="look" title={l.look.about} sub={`${starterWords(l, scope)} asked how it went ${agoInline(l.look.asked)}. ${l.open ? (l.look.until ? closesWords(l.look.until, t) : "") : `Closed ${agoInline(l.ended ?? l.look.at)}.`}`} width={820} onClose={shut} footer={<>
@@ -253,10 +256,11 @@ function One({ scope, busy, act, show, error, box, shut, l, all, may, place, mor
             {may && board && <Button size="sm" kind="ghost" icon="plus" disabled={busy} onClick={() => show({ at: "task", id, note: null })}>Add a next step</Button>}
           </section>
         )}
-        {own && (
+        {(own || copies) && (
           <div class="look-acts">
-            {l.open ? <Button size="sm" kind="ghost" disabled={busy} onClick={() => void close()}>Close the look back</Button> : !old30 && <Button size="sm" kind="ghost" disabled={busy || all.open.length >= LOOKS_MAX} onClick={() => void again()}>Open again</Button>}
-            <Button size="sm" kind="ghost" disabled={busy} onClick={() => void drop()}>Take out</Button>
+            {copies && <Button size="sm" kind="ghost" icon="copy" onClick={copy}>Copy</Button>}
+            {own && <>{l.open ? <Button size="sm" kind="ghost" disabled={busy} onClick={() => void close()}>Close the look back</Button> : !old30 && <Button size="sm" kind="ghost" disabled={busy || all.open.length >= LOOKS_MAX} onClick={() => void again()}>Open again</Button>}
+            <Button size="sm" kind="ghost" disabled={busy} onClick={() => void drop()}>Take out</Button></>}
           </div>
         )}
         {!may && l.open && <p class="look-line">Only people who can make changes in {place} can write.</p>}
