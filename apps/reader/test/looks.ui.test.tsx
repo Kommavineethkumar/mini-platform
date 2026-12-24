@@ -118,6 +118,20 @@ describe("in the review panel", () => {
     expect(ben.button("Looks good")).toBeTruthy();
   });
 
+  it("keeps the line being written when the connection is gone for a moment", async () => {
+    askFor(["Ben"]);
+    const mini = reviewMini(space, portal, "Ben"), ben = await open(mini);
+    await ben.press("Needs changes…");
+    await ben.type(ben.root.querySelector("#look-line"), "The totals on page 2 are last year's");
+    await act(async () => { mini.collab.become("offline"); });
+    await ben.says("This is what your Mini saw last.");
+    await act(async () => { mini.collab.become("live"); });
+    expect(ben.root.querySelector<HTMLInputElement>("#look-line")?.value).toBe("The totals on page 2 are last year's");
+    await ben.press("Say it needs changes");
+    await ben.says("You looked: needs changes");
+    expect(JSON.stringify(space.entries())).toContain("The totals on page 2 are last year's");
+  });
+
   it("says so when the project can hold no more, and when a press did not go through", async () => {
     askFor(["Ben"]);
     const ben = await open(reviewMini(space, portal, "Ben"));
