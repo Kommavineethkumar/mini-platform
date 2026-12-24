@@ -3,7 +3,7 @@ import { LiveOutput } from "./LiveOutput";
 import { PhoneTerminal } from "./PhoneTerminal";
 import type { ComponentChildren } from "preact";
 import { useCallback, useRef, useState } from "preact/hooks";
-import { Icon, SETTLE_SM, useSettle } from "@mini/kit";
+import { Icon, SETTLE_SM, useMakesRoom, useSettle } from "@mini/kit";
 import type { LinkSource } from "../client";
 import { AppGlyph, ConnBanner, ConnPill } from "./bits";
 import { ActionsList, AppOptions, AppRail, FocusedApp } from "./Deck";
@@ -104,6 +104,8 @@ export function Mobile({ ctl, onPair, top }: { ctl: RemoteCtl; onPair?: () => vo
   const shownTab: Tab = tabs.some((t) => t.id === tab) ? tab : "controls";
   const body = useRef<HTMLElement>(null);
   useSettle(body, tab, SETTLE_SM);
+  // Timers and reminders open above what runs now, and give the room back.
+  useMakesRoom(body, shownTab === "controls" && timing ? "timers" : "", ":scope > .set-timer");
   return (
     <div class="mobile">
       <header class="m-top">

@@ -8,7 +8,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { CollabConflictError, mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
 import { type BroughtFile, onBroughtFiles } from "@mini/sdk/broughtFile";
 import { DATES_LIMITS } from "@mini/sdk/dates";
-import { addToProject, Banner, Button, Kbd, CollabStatusPill, Dialog, EmptyPanel, ErrorNote, Field, Icon, IconButton, MenuGroup, MenuItem, MenuSep, Pill, Popover, PresenceStack, SETTLE_SM, Segmented, Spinner, useCanAddToProject, useCollabRoom, useListMotion, useMenuGroups, useSettle } from "@mini/kit";
+import { addToProject, Banner, Button, Kbd, CollabStatusPill, Dialog, EmptyPanel, Field, Icon, IconButton, MenuGroup, MenuItem, MenuSep, Pill, Popover, PresenceStack, SETTLE_SM, Segmented, useCanAddToProject, useCollabRoom, useListMotion, useMenuGroups, useSettle } from "@mini/kit";
 import { EventDialog, type Doing, type EventDialogProps, type QueuedEditCheck, type SavedTiming } from "./EventDialog";
 import { openLinksAsGroup } from "./openLinks";
 import type { CollabScope } from "@mini/types";
@@ -1319,11 +1319,9 @@ export function App() {
   const waiting = !!(toLookOver || open || daysAway.open || moving || sharing || teamAwayOpen || meetsOpen || keptOpen || repeating || wentOpen || stepsOpen);
   useEffect(() => { if (arrivals.length) arrive.current?.(); }, [arrivals, waiting, room, rs.status, rs.readOnly, privateRoom, ps.status, privateRecovery, stored]);
 
-  if (openFailure && !room) return <main class="schedule-app"><div class="boot">
-    <ErrorNote error={openFailure.message} />
-    {openFailure.retry && <Button size="sm" kind="primary" onClick={openFailure.retry}>Retry opening Schedule</Button>}
-  </div></main>;
-  if (!room) return <main class="schedule-app"><div class="boot" role="status"><Spinner /> Opening the schedule…</div></main>;
+  if (openFailure && !room) return <main class="schedule-app"><EmptyPanel fill kind="error" title="The schedule could not be opened" body={openFailure.message}
+    action={openFailure.retry ? { label: "Retry opening Schedule", onClick: openFailure.retry } : undefined} /></main>;
+  if (!room) return <main class="schedule-app"><EmptyPanel fill kind="loading" title="Opening the schedule…" /></main>;
 
   const scope = room.scope;
   const me: Person = { id: scope.self?.id ?? "me", name: scope.self?.name ?? "You" };
