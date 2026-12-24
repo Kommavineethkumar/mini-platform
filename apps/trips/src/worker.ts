@@ -4,8 +4,8 @@ import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { nextWidget, openScreen, type Glimpse } from "./cards";
 import {
-  compareTrips, duplicate, emptyContents, findTrip, full, isAhead, isTheirs, line, NAME_MAX, parseDay, parsePackLine, parsePlanLine, pickByName, plural, problem, putBack, rowOf, setAside, takeOut, TRIPS_MAX, withBooking, withPack, withPlan, withTrip,
-  bringsOf, FOR_MAX, forSelf, isFor, type Booking, type BookingFields, type Contents, type PackFields, type PackItem, type PlanFields, type PlanItem, type Teammate, type Trip, type TripFields, type TripRow,
+  compareTrips, duplicate, emptyContents, findTrip, full, isAhead, isTheirs, line, NAME_MAX, parseDay, parsePackLine, parsePlanLine, pickByName, plural, problem, putBack, rowOf, setAside, takeOut, TRIPS_MAX, withBooking, withPack, withPlan, withTrip, written,
+  bringsOf, FOR_MAX, forSelf, isFor, type Booking, type BookingFields, type Contents, type PackFields, type PackItem, type PlanFields, type PlanItem, type Teammate, type Trip, type TripFields, type TripRow, type TripTeam,
 } from "./core";
 import { addDays, dateText, daysBetween, dayTitle, localDay, localTime } from "./days";
 import { type FileActions, fileActions } from "./fileActions";
@@ -19,6 +19,8 @@ import { peopleOf, type Someone } from "./people";
 import { byStart, isOver, layOut, nextEntries, reminderText, whenText, type Entry, type Layout } from "./plan";
 import { remind } from "./remind";
 import { leftToBook, withTaker } from "./toBook";
+import { byDue, leftToDo, todoOut, withDoer, withDone, withTodo, type TodoOut } from "./todo";
+import { same } from "./team";
 import { addTrip, change, deleteTrip, newId, readGone, readIn, readLists, readOne, readTrips, removeList, restoreTrip, openTrip, writeList } from "./store";
 
 /** How to take a change back: one of these actions with its input (CONTRACT, "Undo from the bar"). The view's toast runs it too. */
@@ -45,8 +47,8 @@ type Covered = Omit<BookingOut, "code" | "place" | "phone" | "note">;
  *  and phone number stay with the person, and whom it is for (none for everyone who goes). `forMe` adds the person to those, or takes
  *  them off; `instead` takes it from somebody else who said that they will book it. */
 interface OnShared { onlyMe?: boolean; bookedBy?: string; willBook?: string; for?: string[] }
-export interface TripOut extends Layout { today: string; trip: TripRow; bookings: BookingOut[]; packing: Progress & { groups: PackGroup[] }; /** On a shared trip. */ people?: Someone[]; bring?: BringOut[]; /** On a shared trip that has none yet: the ones that were suggested. */ dates?: DatesOut[]; /** On a shared trip: how each of them gets there, or home. */ coming?: Coming }
-export interface TripList { today: string; trips: TripRow[]; next?: { id: string; plan: Entry[]; packing: Progress; /** How many things the person still has to book. */ toBook?: number }; deleted: { id: string; name: string; when: string }[] }
+export interface TripOut extends Layout { today: string; trip: TripRow; bookings: BookingOut[]; packing: Progress & { groups: PackGroup[] }; /** What has to be done before it, when there is any. */ todo?: TodoOut[]; /** On a shared trip. */ people?: Someone[]; bring?: BringOut[]; /** On a shared trip that has none yet: the ones that were suggested. */ dates?: DatesOut[]; /** On a shared trip: how each of them gets there, or home. */ coming?: Coming }
+export interface TripList { today: string; trips: TripRow[]; next?: { id: string; plan: Entry[]; packing: Progress; /** How many things the person still has to book. */ toBook?: number; /** The same for what has to be done before it. */ toDo?: number }; deleted: { id: string; name: string; when: string }[] }
 export interface Lists { lists: { id: string; name: string; count: number }[]; trips: { id: string; name: string; dates?: string; count: number }[] }
 export type StartFrom = { from: "questions"; nights?: number; weather?: Answers["weather"]; plane?: boolean; extras?: string[] } | { from: "trip" | "list"; source: string };
 interface Added { id: string; name: string; amount: number; group: string }
@@ -64,6 +66,8 @@ export type Actions = FileActions & {
   "trips.plan.update.v1": { input: Which & PlanFields & { item: string }; output: { item: PlanItem; where: string; undo: Undo } };
   "trips.booking.add.v1": { input: Which & BookingFields & OnShared; output: { booking: Covered; undo: Undo } };
   "trips.booking.update.v1": { input: Which & BookingFields & OnShared & { item: string; forMe?: boolean; instead?: boolean }; output: { booking: Covered; undo: Undo } };
+  "trips.todo.add.v1": { input: Which & { text?: string; day?: string; who?: string }; output: { item: TodoOut; undo: Undo } };
+  "trips.todo.update.v1": { input: Which & { item: string; text?: string; day?: string; who?: string; done?: boolean; instead?: boolean }; output: { item: TodoOut; undo?: Undo } };
   "trips.packing.add.v1": { input: Which & { item?: string; items?: string[]; group?: string }; output: { added: Added[]; there: string[]; progress: Progress; undo?: Undo } };
   "trips.packing.update.v1": { input: Which & PackFields & { item: string }; output: { item: PackItem; undo: Undo } };
   "trips.packing.tick.v1": { input: Which & { item?: string; items?: string[]; all?: boolean; packed?: boolean }; output: { changed: string[]; progress: Progress; undo?: Undo } };
@@ -174,6 +178,10 @@ function withWho(b: Booking, trip: Trip, c: Contents, ref: unknown): Booking {
 /** Who will book it, as `ref` says. On a trip of one's own there is nobody else to say it to. */
 const withWill = (b: Booking, trip: Trip, c: Contents, ref: unknown, instead?: boolean): Booking =>
   !trip.team || ref === undefined ? b : withTaker(b, ref === "" ? null : someone(trip, c, ref), trip.team.self.id, instead === true);
+/** Who does a thing: an id, a name or "me", "everyone" for themselves, or "" for nobody yet. */
+const doer = (trip: Trip, c: Contents, ref: unknown): Teammate | "everyone" | null => (ref === "" ? null : typeof ref === "string" && ref.trim().toLowerCase() === "everyone" ? "everyone" : someone(trip, c, ref));
+/** How many things are left to do before a trip. Once it is on there is no before. */
+const toDoIn = (row: TripRow, c: Contents, team: TripTeam | undefined): number => (row.status === "ahead" || row.status === "open" ? leftToDo(c.todo, team).length : 0);
 /** A booking without what only the person should see unless they ask: its code, place, phone and note. */
 function covered(b: BookingOut): Covered {
   const { code: _code, place: _place, phone: _phone, note: _note, ...rest } = b;
@@ -184,13 +192,13 @@ function bare(e: Entry): Entry {
   const { code: _code, place: _place, ...rest } = e;
   return rest;
 }
-/** `self`: who the person is on a shared trip. What they bring for everyone is theirs to pack too, and a booking for others alone, or a thing they sit out, is not theirs. */
-function glimpse(row: TripRow, all: Contents, day: string, self?: string): Glimpse {
-  const c = forSelf(all, self);
+/** `team`: for a shared trip. What the person brings for everyone is theirs to pack too, and a booking for others alone, or a thing they sit out, is not theirs. */
+function glimpse(row: TripRow, all: Contents, day: string, team?: TripTeam): Glimpse {
+  const self = team?.self.id, c = forSelf(all, self);
   const forAll = bringsOf(c.bring, self).map((p) => ({ ...p, forAll: true as const })), packs = [...c.packing, ...forAll];
-  return { row, next: nextEntries(layOut(row, c, day), day, localTime(Date.now()), NEXT_SHOWN), packing: progressOf(packs), bookings: c.bookings, toBook: leftToBook(all.bookings, self).length, toPack: packs.filter((p) => !p.packed) };
+  return { row, next: nextEntries(layOut(row, c, day), day, localTime(Date.now()), NEXT_SHOWN), packing: progressOf(packs), bookings: c.bookings, toBook: leftToBook(all.bookings, self).length, toDo: toDoIn(row, all, team), toPack: packs.filter((p) => !p.packed) };
 }
-const selvesOf = (trips: readonly Trip[]): Map<string, string> => new Map(trips.flatMap((t) => (t.team ? [[t.id, t.team.self.id] as const] : [])));
+const teamsOf = (trips: readonly Trip[]): Map<string, TripTeam> => new Map(trips.flatMap((t) => (t.team ? [[t.id, t.team] as const] : [])));
 
 const listOut = (l: { id: string; name: string; items: readonly unknown[] }) => ({ id: l.id, name: l.name, count: l.items.length });
 const toPack = (items: readonly PackItem[]): Packable[] => items.map(({ name, group, amount }) => ({ name, group, amount }));
@@ -210,10 +218,10 @@ export default defineWorker<Actions>({
   async "trips.list.v1"(input, ctx) {
     const day = today(), [all, gone] = await Promise.all([readTrips(ctx), readGone(ctx)]);
     const rows = all.map((t) => rowOf(t, day)).sort(compareTrips), first = rows[0], filter = input?.filter ?? "all";
-    const main = first && isAhead(first) ? glimpse(first, await readOne(ctx, first.id), day, selvesOf(all).get(first.id)) : null;
+    const main = first && isAhead(first) ? glimpse(first, await readOne(ctx, first.id), day, teamsOf(all).get(first.id)) : null;
     return {
       today: day, trips: rows.filter((r) => filter === "all" || (r.status === "past") === (filter === "past")),
-      ...(main && filter !== "past" ? { next: { id: main.row.id, plan: main.next.map(bare), packing: main.packing, ...(main.toBook ? { toBook: main.toBook } : {}) } } : {}),
+      ...(main && filter !== "past" ? { next: { id: main.row.id, plan: main.next.map(bare), packing: main.packing, ...(main.toBook ? { toBook: main.toBook } : {}), ...(main.toDo ? { toDo: main.toDo } : {}) } } : {}),
       deleted: gone.map((g) => ({ id: g.trip.id, name: g.trip.name, when: g.on === day ? "deleted today" : `deleted ${dateText(g.on, day)}` })),
     };
   },
@@ -227,15 +235,16 @@ export default defineWorker<Actions>({
       today: day, trip: row, days: l.days.map((d) => ({ ...d, entries: d.entries.map(show) })), outside: l.outside.map(show), ideas: l.ideas,
       bookings: [...c.bookings].sort(byStart).map((b) => outOf(b, day, self)).map((b) => (open ? b : covered(b))),
       packing: { ...progressOf(c.packing), groups: groupsOf(c.packing) },
+      ...(c.todo.length ? { todo: [...c.todo].sort(byDue).map((t) => todoOut(t, trip.team)) } : {}),
       ...(trip.team ? { people: peopleOf(trip, c), bring: c.bring.map(({ by: _by, who, ...b }): BringOut => ({ ...b, ...(who ? { who: who.id } : {}) })), ...(!trip.from && c.dates.length ? { dates: datesOut(c.dates, trip.team.self.id, day) } : {}), ...(coming ? { coming } : {}) } : {}),
     };
   },
 
   async "trips.next.v1"(_input, ctx) {
     const day = today(), all = await readTrips(ctx), first = all.map((t) => rowOf(t, day)).sort(compareTrips)[0], row = isAhead(first) ? first : undefined;
-    const self = row && selvesOf(all).get(row.id), whole = row ? await readOne(ctx, row.id) : emptyContents(), c = forSelf(whole, self), l = layOut(row ?? {}, c, day);
+    const team = row && teamsOf(all).get(row.id), self = team?.self.id, whole = row ? await readOne(ctx, row.id) : emptyContents(), c = forSelf(whole, self), l = layOut(row ?? {}, c, day);
     const packs = [...c.packing, ...bringsOf(c.bring, self)];
-    return nextTrip(row, { days: l.days.map((d) => ({ ...d, entries: d.entries.map(bare) })), outside: l.outside.map(bare), ideas: l.ideas.map(bare) }, groupsOf(packs), progressOf(packs), day, leftToBook(whole.bookings, self).length);
+    return nextTrip(row, { days: l.days.map((d) => ({ ...d, entries: d.entries.map(bare) })), outside: l.outside.map(bare), ideas: l.ideas.map(bare) }, groupsOf(packs), progressOf(packs), day, leftToBook(whole.bookings, self).length, row ? toDoIn(row, whole, team) : 0);
   },
 
   async "trips.add.v1"(input, ctx) {
@@ -303,6 +312,33 @@ export default defineWorker<Actions>({
       const old = pick(c.bookings, item, "booking", (b) => b.title), next = withMe(withFor(withWill(withWho(held(withBooking(old, f), trip, onlyMe, old), trip, c, bookedBy), trip, c, willBook, instead), trip, c, its), trip, forMe);
       return { contents: { ...keep([old.id]), bookings: swap(c.bookings, next) }, out: { booking: covered(outOf(next, today(), trip.team?.self.id)) } };
     });
+  },
+
+  async "trips.todo.add.v1"(input, ctx) {
+    const { trip: ref, who, ...f } = input ?? {}, { id } = await which(ctx, ref), typed = withTodo({ id: newId(), text: "" }, { ...f, text: f.text ?? "" });
+    const item = await change(ctx, id, (trip, c) => {
+      const { team } = trip, made = { ...typed, text: written(typed.text) }, t = team ? withDoer({ ...made, by: team.self }, doer(trip, c, who ?? ""), team.self.id) : made;
+      return { contents: full({ ...c, todo: [...c.todo, t] }), out: todoOut(t, team) };
+    });
+    return { item, undo: undoAdded(id, [item.id], `Take “${item.text}” off the list again`) };
+  },
+
+  async "trips.todo.update.v1"(input, ctx) {
+    const { trip: ref, item, who, done, instead, ...f } = input ?? {}, { id } = await which(ctx, ref), key = newId(), day = today();
+    if (done !== undefined && typeof done !== "boolean") throw problem("“done” is true or false.");
+    const { out, undo } = await change(ctx, id, (trip, c): { contents?: Contents; out: { out: TodoOut; undo?: Undo } } => {
+      const { team } = trip, old = pick(c.todo, item, "thing to do", (t) => t.text), said = withTodo(old, f), given = team && who !== undefined ? withDoer(said, doer(trip, c, who), team.self.id, instead === true) : said;
+      // Each person's own tick is in an entry of theirs, which only the open app reaches.
+      if (done !== undefined && given.all) throw problem("Everyone does this for themselves. Open Trips to tick your own.", "conflict");
+      const next = done === undefined ? given : withDone(given, done, team?.self), ticked = same(given, old) && old.who?.id === next.who?.id;
+      if (same(old, next)) return { out: { out: todoOut(old, team) } };
+      return {
+        // A tick is its own way back, so a list ticked quickly does not push out what else can be brought back.
+        contents: { ...(ticked ? c : setAside(c, [old.id], key, day)), todo: swap(c.todo, next) },
+        out: { out: todoOut(next, team), undo: ticked ? { action: "trips.todo.update.v1", input: { trip: id, item: old.id, done: !done }, title: done ? "Untick again" : "Tick again" } : { action: "trips.putback.v1", input: { trip: id, key }, title: "Change it back" } },
+      };
+    });
+    return { item: out, ...(undo ? { undo } : {}) };
   },
 
   async "trips.packing.add.v1"(input, ctx) {
@@ -415,27 +451,28 @@ export default defineWorker<Actions>({
   async "trips.dates.list.v1"(input, ctx) {
     if (!mayReadDates(ctx.actor, ctx.task)) throw datesRefused();
     const range = parseDatesInput(input);
-    // Only what is inside the trips that touch these days is opened. One that only others go on is not among the person's days.
-    const day = today(), trips = (await readTrips(ctx)).filter((t) => t.from && t.to && t.from <= range.to && t.to >= range.from && !isTheirs(rowOf(t, day))), inside = await readIn(ctx, trips.map((t) => t.id));
+    // Only what is inside the trips that are not over by then is opened: what has to be done before one has days of its own. One that only
+    // others go on is not among the person's days.
+    const day = today(), trips = (await readTrips(ctx)).filter((t) => (!t.to || t.to >= range.from) && !isTheirs(rowOf(t, day))), inside = await readIn(ctx, trips.map((t) => t.id));
     return { icon: "map", dates: datesInRange(tripDates(trips.map((trip) => ({ trip, contents: forSelf(inside.get(trip.id) ?? emptyContents(), trip.team?.self.id) }))), range) };
   },
 
   async "trips.remind.v1"(_input, ctx) {
     return remind(ctx, async (day) => {
-      const all = await readTrips(ctx), selves = selvesOf(all), near = all.map((t) => rowOf(t, day)).filter((r) => isAhead(r) && r.status !== "open"), inside = await readIn(ctx, near.map((r) => r.id));
-      return reminderText(near.map((row) => { const self = selves.get(row.id), whole = inside.get(row.id) ?? emptyContents(), c = forSelf(whole, self); return { row, toBook: leftToBook(whole.bookings, self).length, contents: { ...c, packing: [...c.packing, ...bringsOf(c.bring, self)] } }; }), day);
+      const all = await readTrips(ctx), teams = teamsOf(all), near = all.map((t) => rowOf(t, day)).filter((r) => isAhead(r) && r.status !== "open"), inside = await readIn(ctx, near.map((r) => r.id));
+      return reminderText(near.map((row) => { const team = teams.get(row.id), self = team?.self.id, whole = inside.get(row.id) ?? emptyContents(), c = forSelf(whole, self); return { row, toBook: leftToBook(whole.bookings, self).length, toDo: toDoIn(row, whole, team), contents: { ...c, packing: [...c.packing, ...bringsOf(c.bring, self)] } }; }), day);
     });
   },
 
   async "trips.widget.next.v1"(_input, ctx) {
     const day = today(), all = await readTrips(ctx), first = all.map((t) => rowOf(t, day)).sort(compareTrips)[0];
     if (!first || !isAhead(first)) return nextWidget(null, day);
-    return nextWidget(glimpse(first, await readOne(ctx, first.id), day, selvesOf(all).get(first.id)), day);
+    return nextWidget(glimpse(first, await readOne(ctx, first.id), day, teamsOf(all).get(first.id)), day);
   },
 
   async "trips.launcher.open.v1"(_input, ctx) {
-    const day = today(), all = await readTrips(ctx), selves = selvesOf(all), rows = all.map((t) => rowOf(t, day)).sort(compareTrips).slice(0, RECENT);
+    const day = today(), all = await readTrips(ctx), teams = teamsOf(all), rows = all.map((t) => rowOf(t, day)).sort(compareTrips).slice(0, RECENT);
     const inside = await readIn(ctx, rows.map((r) => r.id));
-    return openScreen(rows.map((r) => glimpse(r, inside.get(r.id) ?? emptyContents(), day, selves.get(r.id))), day, ctx.actor.kind === "user");
+    return openScreen(rows.map((r) => glimpse(r, inside.get(r.id) ?? emptyContents(), day, teams.get(r.id))), day, ctx.actor.kind === "user");
   },
 });
