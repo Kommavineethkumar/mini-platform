@@ -5426,8 +5426,8 @@
         {
           "key": "costBudgetUsd",
           "type": "string",
-          "title": "Cost budget per run (USD)",
-          "description": "Empty means unlimited; 0 prevents model calls. Estimated cost uses the model price table.",
+          "title": "Spending limit per run (USD)",
+          "description": "A run pauses and asks you before it goes over this, and stops if you are not there. Empty: no limit. 0 allows no model calls.",
           "default": ""
         },
         {
@@ -44287,14 +44287,14 @@
   },
   {
     "packageId": "dev.mini.moldable",
-    "version": "0.19.0",
+    "version": "0.20.0",
     "sha256": "907990f67c0eedd73a9aa809338e6c62bfe82baf8ce6bd855b19deeef3b647ba",
     "size": 345835,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
       "name": "Moldable",
-      "version": "0.19.0",
+      "version": "0.20.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -48996,14 +48996,14 @@
   },
   {
     "packageId": "dev.mini.platform",
-    "version": "1.19.0",
+    "version": "1.20.0",
     "sha256": "a218ce3887a89e62dff6433f11452c0fb6b0670530b577f5cb3dd2714ab9c972",
     "size": 54233,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.platform",
       "name": "Platform tools",
-      "version": "1.19.0",
+      "version": "1.20.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -49245,6 +49245,287 @@
           "sideEffect": "destructive",
           "handler": "worker",
           "timeoutMs": 600000
+        },
+        {
+          "id": "platform.project.new.v1",
+          "title": "Start an app project",
+          "description": "Makes a folder with a working starter app: a screen, a server with a database, tests, and a README that says how to change, build and pack it. Use it when an app needs many files, a real database, a server or packages. For a small app of one page, use Builder instead. Read the README it returns first.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "maxLength": 40,
+                "description": "The folder and short name: lowercase letters, digits and dashes."
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 40,
+                "description": "The app's name as people see it."
+              },
+              "stack": {
+                "type": "string",
+                "enum": [
+                  "react-python",
+                  "react-node"
+                ],
+                "description": "react-python: React and TypeScript for the screen, Python and SQLite for the server. react-node: the same screen, TypeScript on Node.js and SQLite for the server, with npm packages."
+              }
+            },
+            "required": [
+              "name",
+              "stack"
+            ],
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "folder": {
+                "type": "string"
+              },
+              "files": {
+                "type": "string"
+              },
+              "readme": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "folder",
+              "files",
+              "readme"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "timeoutMs": 40000
+        },
+        {
+          "id": "platform.project.run.v1",
+          "title": "Run a command in a project",
+          "description": "Runs node, npm, python3 or mini in one project folder and returns its exit code and output: tests, type checks, builds, and mini app check and mini app pack. The system holds it to that folder: it cannot change anything else, read the person's other files or reach the internet, so it runs without asking. There is no shell: pass each argument separately. A server under test may listen on the port in the PORT environment variable. To add packages use platform.project.packages.v1.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "folder": {
+                "type": "string",
+                "maxLength": 40,
+                "description": "The project's folder in the workspace, for example stock."
+              },
+              "command": {
+                "type": "string",
+                "enum": [
+                  "node",
+                  "npm",
+                  "python3",
+                  "mini"
+                ]
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 8000
+                },
+                "maxItems": 100
+              },
+              "timeoutMs": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 600000,
+                "description": "Default two minutes."
+              }
+            },
+            "required": [
+              "folder",
+              "command"
+            ],
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "stdout": {
+                "type": "string"
+              },
+              "stderr": {
+                "type": "string"
+              },
+              "timedOut": {
+                "type": "boolean"
+              },
+              "truncated": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "code",
+              "stdout",
+              "stderr",
+              "timedOut"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "timeoutMs": 600000
+        },
+        {
+          "id": "platform.project.packages.v1",
+          "title": "Add packages to a project",
+          "description": "Downloads a project's packages from npm: the ones its package.json lists, plus any you name. The person is asked. The packages' own install scripts do not run.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "folder": {
+                "type": "string",
+                "maxLength": 40,
+                "description": "The project's folder in the workspace, for example stock."
+              },
+              "packages": {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                "description": "More packages to add, such as recharts. Leave out to install what package.json lists."
+              }
+            },
+            "required": [
+              "folder"
+            ],
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "stdout": {
+                "type": "string"
+              },
+              "stderr": {
+                "type": "string"
+              },
+              "timedOut": {
+                "type": "boolean"
+              },
+              "truncated": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "code",
+              "stdout",
+              "stderr",
+              "timedOut"
+            ]
+          },
+          "sideEffect": "external",
+          "handler": "worker",
+          "timeoutMs": 310000
+        },
+        {
+          "id": "platform.project.language.v1",
+          "title": "Get Node.js or Python for projects",
+          "description": "Downloads Node.js (up to 59 MB, from nodejs.org) or Python (up to 32 MB, from the python-build-standalone project on GitHub) into Mini's own folder, once. Use it only when a project tool says the language is not on this computer. The person is asked. Nothing else on the computer changes.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "language": {
+                "type": "string",
+                "enum": [
+                  "node",
+                  "python"
+                ]
+              }
+            },
+            "required": [
+              "language"
+            ],
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "ready": {
+                "type": "boolean"
+              },
+              "label": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ready"
+            ]
+          },
+          "sideEffect": "external",
+          "handler": "worker",
+          "timeoutMs": 600000
+        },
+        {
+          "id": "platform.project.try.v1",
+          "title": "Try a project's app",
+          "description": "Opens the app you are building in a throwaway Mini that holds only that app and none of the person's data, and returns its address on this computer. Build first. Then look at it with browser.check_url.v1 and use it with browser.snapshot.v1, browser.click.v1 and browser.type.v1, as a person would. Call it again after each build. To run one of the app's actions instead, use platform.project.run.v1 with mini and app, call, ., the action's id and its input as JSON.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "folder": {
+                "type": "string",
+                "maxLength": 40,
+                "description": "The project's folder in the workspace, for example stock."
+              },
+              "keep": {
+                "type": "boolean",
+                "description": "Go on with what the last trial saved. Without it the app starts empty."
+              },
+              "stop": {
+                "type": "boolean",
+                "description": "End the trial and start none."
+              }
+            },
+            "required": [
+              "folder"
+            ],
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "running": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              },
+              "note": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "running"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "timeoutMs": 40000
         },
         {
           "id": "platform.git.status.v1",
@@ -67279,14 +67560,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.20.1",
+    "version": "1.21.0",
     "sha256": "f3d4725783da12f1d74295ed05fde88507a0bdbdf5be4c7b7dda15d6c392afe0",
     "size": 638840,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.20.1",
+      "version": "1.21.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
