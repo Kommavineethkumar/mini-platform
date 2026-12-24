@@ -227,10 +227,21 @@ export interface WebviewDownloadEvent {
   awaitsAnswer?: boolean;
   /** `failed` only: `answerDownload {allow: false}`, a `cancelDownload` of a waiting download, or no answer in time. */
   denied?: boolean;
+  /** `completed` only: the host's id for `keepDownload`. The Browser's own pages only, never a private or an agent page's. */
+  keepId?: string;
 }
 
 /** `answerDownload` (CONTRACT § 3.1.1): only the app that owns the page; an engine that does not wait refuses `unsupported`. */
 export interface WebviewAnswerDownloadArgs { id: string; downloadId: string; allow: boolean }
+
+/**
+ * `keepDownload` (CONTRACT § 3.1.1): the Browser puts a copy of a finished download in the workspace's folder, on the person's
+ * press. `folder` is a path from that folder ("" for the folder itself) and is made when missing; `name` keeps the file's own
+ * ending; `workspace` is the one the person pressed in, and another active one by then is refused.
+ */
+export interface WebviewKeepDownloadArgs { keepId: string; folder: string; name?: string; workspace?: string }
+/** `path` is from the workspace's folder, as `host.fs` takes it. `copied: false`: the copy made before, or a file that already lay in there. */
+export interface WebviewKeepDownloadResult { path: string; size: number; copied: boolean }
 
 export type EngineDownloadPhase = "downloading" | "verifying" | "unpacking" | "ready" | "error";
 

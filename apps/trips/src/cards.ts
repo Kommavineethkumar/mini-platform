@@ -15,7 +15,7 @@ const WIDGET_PACK = 12;
 const CODES_MAX = 5;
 
 /** One trip with what a glance at it needs. */
-export interface Glimpse { row: TripRow; next: Entry[]; packing: Progress; bookings: Booking[]; /** How many things the person still has to book. */ toBook?: number; toPack: (PackItem & { /** On the list of a shared trip, which only the open app changes. */ forAll?: true })[] }
+export interface Glimpse { row: TripRow; next: Entry[]; packing: Progress; bookings: Booking[]; /** How many things the person still has to book. */ toBook?: number; /** The same for what has to be done before it. */ toDo?: number; toPack: (PackItem & { /** On the list of a shared trip, which only the open app changes. */ forAll?: true })[] }
 
 /** "Today, 09:30", "Fri 14 May". */
 export function whenOf(e: Pick<Entry, "day" | "time">, today: string): string {

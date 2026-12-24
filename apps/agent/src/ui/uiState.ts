@@ -706,6 +706,8 @@ export interface UiState {
   agentFocus?: AgentFocus;
   /** Ask the chat view to open the "New worktree thread" dialog (the palette and its shortcut set it). */
   worktreeDialog?: boolean;
+  /** The "Import or export chats" window is open. */
+  importChats?: boolean;
   /** Ask the chat view to open Compare branches for the open chat (the palette sets it). */
   branchCompare?: boolean;
   studioOpen: boolean;
@@ -723,7 +725,7 @@ export interface UiState {
   /** A kept answer the thread is to scroll to once its chat is on screen. */
   keptOpen?: { chat: string; item: string };
   /** What was just removed, with the way to put it back (UndoNote.tsx). */
-  undoNote?: { id: number; text: string; undo: () => Promise<void> };
+  undoNote?: { id: number; text: string; /** May answer with what to say after it. */ undo: () => Promise<string | void> };
   /** Failed bot runs kept for a retry, as last loaded (one bot's, or all). */
   deadLetters: DeadLetterEntry[];
   /** Why the last read of `deadLetters` failed, so a list that could not be read is not shown as an empty one. */
