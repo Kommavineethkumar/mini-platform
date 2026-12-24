@@ -50,6 +50,8 @@ export class Store {
   readonly toastN = signal(0);
   /** What the toast's button offers: to take back the change it speaks of, or to do it again. */
   readonly toastOffer = signal<"undo" | "redo" | undefined>(undefined);
+  /** What the toast's Undo does when it is not a step of the layout (Team links). */
+  readonly toastUndo = signal<(() => void) | undefined>(undefined);
   /** What the person changed on this dashboard since it opened here, for Undo and Redo. */
   readonly history = signal<History>(NO_HISTORY);
   readonly canUndo = computed(() => !this.fixed.value && this.history.value.undo.length > 0);
@@ -90,7 +92,7 @@ export class Store {
   private saveDelay: number;
   private now: () => number;
   private epoch = 0;
-  private workspace: () => string;
+  readonly workspace: () => string;
   private contextKey: () => string;
   private boardScopeEpoch = signal(0);
   private boardContextSeen: string;
@@ -431,9 +433,9 @@ export class Store {
     return true;
   }
 
-  say(text: string, icon: "check" | "warn" | "info" = "check", offer?: "undo" | "redo"): void {
+  say(text: string, icon: "check" | "warn" | "info" = "check", offer?: "undo" | "redo", undo?: () => void): void {
     this.kept = false;
-    batch(() => { this.toastOffer.value = offer; this.toastIcon.value = icon; this.toastText.value = text; this.toastN.value++; this.announce.value = text; });
+    batch(() => { this.toastOffer.value = offer; this.toastUndo.value = undo; this.toastIcon.value = icon; this.toastText.value = text; this.toastN.value++; this.announce.value = text; });
   }
   /** Say what the person just changed, with Undo beside it. On a dashboard they can't change, what `edit` said stands. */
   did(text: string): void { if (!this.fixed.value) this.say(text, "check", this.kept ? "undo" : undefined); }
