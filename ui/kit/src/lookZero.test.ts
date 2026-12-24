@@ -238,6 +238,19 @@ const ADDED_RULES: readonly string[] = [
   ".live-react:active{background: var(--press);}",
   ".mini-num-steps button:active:not(:disabled){background: var(--press);}",
   ".mini-trail-story-toggle:active{background: var(--press);}",
+  // The "More" button of a widget's row (items[].more): no room at rest, shown on hover, focus and touch (widgets.css).
+  ".wv-li[data-etc]{position: relative;}",
+  ".wv-etc{position: absolute;inset-block: 1px;inset-inline-end: calc(-1 * var(--sp-1));width: max(24px, var(--hit-sm));padding: 0;border: 0;border-radius: var(--r-md);display: grid;place-items: center;background: none;color: var(--wv-ink-2);opacity: 0;transition: background-color var(--dur-fast) var(--ease);}",
+  '.wv-li:is(:hover, :focus-within) > .wv-etc, .wv-etc[aria-expanded="true"]{opacity: 1;}',
+  '.wv-li[data-etc]:is(:hover, :focus-within, :has(> .wv-etc[aria-expanded="true"])){padding-inline-end: calc(max(24px, var(--hit-sm)) - var(--sp-05));}',
+  '.wv-etc:hover, .wv-etc[aria-expanded="true"]{background: var(--hover);color: var(--wv-ink);}',
+  ".wv-etc:active{background-color: var(--press);}",
+  ".wv-etc:focus-visible{outline: 2px solid var(--focus-ring, var(--accent));outline-offset: -2px;}",
+  '.wv-etc[aria-busy="true"]{opacity: .5;}',
+  "@media (hover: none){.wv-etc{opacity: 1;}}",
+  "@media (hover: none){.wv-li[data-etc]{padding-inline-end: calc(max(24px, var(--hit-sm)) - var(--sp-05));}}",
+  ':root[data-pointer="coarse"] .wv-etc{opacity: 1;}',
+  ':root[data-pointer="coarse"] .wv-li[data-etc]{padding-inline-end: calc(max(24px, var(--hit-sm)) - var(--sp-05));}',
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */

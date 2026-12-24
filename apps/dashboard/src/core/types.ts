@@ -16,6 +16,8 @@ export interface WidgetItem {
   /** A bot's face drawn in place of the icon. No picture: a row cannot carry the bytes. */
   avatar?: { seed: string; hue?: number; glyph?: string };
   open?: OpenTarget; action?: ActionRef;
+  /** The row's "More" menu: other things to do with it, at most four. */
+  more?: ActionRef[];
   /** AK9: this item is private (a bar in Presenting mode and on the lock screen). */
   private?: boolean;
 }

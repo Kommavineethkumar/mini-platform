@@ -19,6 +19,8 @@ const goodAction = (v: unknown) => v === undefined || v === null || (isObj(v) &&
   && optStr(v, "icon") && optStr(v, "done") && (v.undo === undefined || v.undo === null || (isObj(v.undo) && typeof v.undo.id === "string" && !!v.undo.id)));
 /** Most buttons a widget may have for itself (`WidgetData.actions`). */
 export const WIDGET_ACTIONS_MAX = 3;
+/** Most entries a row's "More" menu may have (`items[].more`). */
+export const WIDGET_ROW_MORE_MAX = 4;
 
 /** Why `v` is not valid `WidgetData`, or null when it is. Mirrors `mini-host/src/widgets.rs`. */
 export function checkWidgetData(v: unknown): string | null {
@@ -37,6 +39,10 @@ export function checkWidgetData(v: unknown): string | null {
       if (it.time !== undefined && it.time !== null && !isNum(it.time)) return `items[${i}].time must be a time in milliseconds`;
       if (!goodOpen(it.open)) return `items[${i}].open needs app`;
       if (!goodAction(it.action)) return `items[${i}].action needs id and label`;
+      if (it.more !== undefined && it.more !== null) {
+        if (!Array.isArray(it.more) || it.more.length > WIDGET_ROW_MORE_MAX) return `items[${i}].more must be a list of at most ${WIDGET_ROW_MORE_MAX}`;
+        for (const [j, a] of it.more.entries()) if (!isObj(a) || !goodAction(a)) return `items[${i}].more[${j}] needs id and label`;
+      }
     }
   }
   switch (v.kind) {

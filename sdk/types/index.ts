@@ -277,6 +277,8 @@ export interface WidgetItem {
   open?: WidgetOpen;
   /** Button runs an action (normal rules apply). */
   action?: WidgetAction;
+  /** Other things to do with this row, at most four ("Move to tomorrow"): a "More" menu on the row, opened by its button or a right click. */
+  more?: WidgetAction[];
   /** `true`: this item is replaced by a bar when the widget is redacted. `false`: it may show. Marking any item stops the whole-widget redaction (AK9). */
   private?: boolean;
 }
