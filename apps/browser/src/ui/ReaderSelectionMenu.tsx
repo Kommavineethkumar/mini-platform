@@ -3,6 +3,7 @@
 // private tab only the copies are offered, since its words are never handed to another app.
 import { useEffect, useState } from "preact/hooks";
 import { MenuItem, MenuSep } from "@mini/kit";
+import { SEND_TO } from "@mini/sdk/sendTo";
 import { copyPassage, type PassageCopy } from "../copyPassage";
 import { capturePageActionSource, isCurrentPageActionSource, pageActionChanged, sharePageAction, type PageAction, type PageActionSource } from "../integrations";
 import { quietToast } from "../live";
@@ -50,6 +51,7 @@ export function ReaderSelectionMenu({ tabId, isPrivate }: { tabId: string; isPri
         <MenuSep />
         <MenuItem icon="agent" onClick={() => share("askSelection")}>Ask the agent about the selection</MenuItem>
         <MenuItem icon="file" onClick={() => share("noteSelection")}>Save selection to Notes</MenuItem>
+        <MenuItem icon="send" onClick={() => share("sendSelection")}>{SEND_TO}</MenuItem>
         {canAskTeamPage(tabs.value.tabs.find((t) => t.id === tabId)) && <MenuItem icon="users" onClick={() => run(() => askTeamPassage(tabId, text, source))}>{POINT_OUT_LABEL}</MenuItem>}
       </>}
     </Popup>

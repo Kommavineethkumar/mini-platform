@@ -1,9 +1,10 @@
 // Mise en place in the palette (labs.mise; state/miseStore.ts): a quiet "Set the desk for …" row for each proposal of the
-// moment, and "Put the panes back" for 10 minutes after one was set up. commands.ts lists these with the saved layouts and
+// moment (none while the start page suggests something else first), and "Put the panes back" for 10 minutes after one was set up. commands.ts lists these with the saved layouts and
 // hands the `mise:` prefix to `runMiseCommand`. With the lab off there are no rows and the names do nothing.
 import { labMise } from "../state/labs";
 import { miseApps, words } from "../state/mise";
 import { canPutBack, miseProposals, putBackMise, setUpMise } from "../state/miseStore";
+import { shownMise } from "../state/nextThingStore";
 import { appName } from "../state/sidebar";
 import { openOnStage } from "../state/stageMode";
 import { paletteOpen } from "../state/store";
@@ -18,12 +19,12 @@ type Row = { name: string; title: string; sub: string; keywords: string[]; icon:
 /** The palette's Mise rows now (none with the lab off). */
 export function misePaletteCommands(): Row[] {
   if (!labMise.value) return [];
-  const rows: Row[] = miseProposals.value.slice(0, MISE_ROWS).map((p) => ({
+  const rows: Row[] = (shownMise.value ? miseProposals.value.slice(0, MISE_ROWS) : []).map((p) => ({
     name: `${MISE_PREFIX}${p.key}`, title: p.title, sub: `${p.because} Opens ${miseApps(p.layout, appName)}.`, icon: "columns",
-    keywords: ["desk", "set the desk", "set up", "mise en place", "prepare", "arrange", "panes", "meeting", "next thing", "suggestion", "labs", ...words(p.name)],
+    keywords: ["desk", "set the desk", "set the desk for", "set up", "mise en place", "prepare", "arrange", "panes", "meeting", "next thing", "suggestion", "labs", ...words(p.name)],
     available: () => labMise.value,
   }));
-  if (canPutBack.value) rows.push({ name: MISE_PUT_BACK, title: "Put the panes back", sub: "Undo the desk Mini set up, back to the panes you had", keywords: ["put back", "undo", "desk", "mise en place", "restore", "panes"], icon: "refresh", available: () => canPutBack.value });
+  if (canPutBack.value) rows.push({ name: MISE_PUT_BACK, title: "Put the panes back", sub: "Undo what Mini set up, back to the panes you had", keywords: ["put back", "undo", "desk", "mise en place", "restore", "panes"], icon: "refresh", available: () => canPutBack.value });
   return rows;
 }
 

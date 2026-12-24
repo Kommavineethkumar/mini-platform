@@ -15,12 +15,13 @@ import type { AppHeader } from "./app/format";
 import { MAX_SOURCE_BYTES, reviveHeader, snapshotSha } from "./app/history";
 import { sanitize } from "./app/sanitize";
 import { readIcon } from "./draw/iconArt";
+import { type RuleValue, readRule, type TeamRules, teamRules } from "./teamRules";
 import { type AskValue, type MakeValue, readAskEntry, type TeamAsks, teamAsks, type WantValue } from "./teamAsks";
 import { readBase, type TeamBase } from "./teamBase";
 import { type HandValue, readHandEntry, type TakeValue, type TeamHands, teamHands } from "./teamHand";
 import { type PickValue, readPick, type TeamPicks, type TeamVersion, teamPicks } from "./teamPicks";
 import { dropTry, openTeamTry, type TeamTry } from "./teamTry";
-import { isRecord, line, newId, ownerOf, words } from "./teamText";
+import { isRecord, line, newId, ownerOf, readPart, type TeamPart, words } from "./teamText";
 
 export const APPS_ROOM = "team-apps";
 /** The most that a comment and a question to the team may say, in characters. */
@@ -62,7 +63,7 @@ export interface TeamApp {
   waiting?: true;
 }
 /** The part of the app that a comment is about: its words ("Button: Add habit") and its place in the page. */
-export interface TeamPart { label: string; path: string }
+export type { TeamPart };
 export interface TeamComment {
   id: string;
   app: string;
@@ -91,7 +92,7 @@ export interface TeamPage { header: AppHeader; html: string }
 /** An app on its way to the team. */
 export interface Showing { projectId: string; name: string; about: string; number: number; mark?: AppMark; question?: string; changed?: string; of?: TeamBase; page: TeamPage; other?: { number: number; page: TeamPage } }
 
-export interface TeamApps extends TeamAsks, TeamPicks, TeamHands {
+export interface TeamApps extends TeamAsks, TeamPicks, TeamHands, TeamRules {
   /** The workspace or project, by its name. */
   name: string;
   canWrite(): boolean;
@@ -168,11 +169,6 @@ function readMark(raw: unknown): AppMark | undefined {
   const mark = reviveMark(raw), drawn = mark && isRecord(raw) && raw.drawn !== undefined ? readIcon(raw.drawn) : undefined;
   return mark && { ...mark, ...(drawn?.ok ? { drawn: drawn.art } : {}) };
 }
-function readPart(raw: unknown): TeamPart | undefined {
-  if (!isRecord(raw) || typeof raw.path !== "string" || !raw.path || raw.path.length > 600) return undefined;
-  const label = line(raw.label, 80);
-  return label ? { label, path: raw.path } : undefined;
-}
 function readComment(raw: unknown): CommentValue | undefined {
   if (!isRecord(raw) || raw.v !== 1 || typeof raw.app !== "string" || typeof raw.version !== "string" || !SHA.test(raw.version)) return undefined;
   const text = words(raw.text, MAX_COMMENT), part = readPart(raw.part), to = typeof raw.to === "string" && COMMENT_ID.test(raw.to) ? raw.to : undefined;
@@ -185,7 +181,7 @@ const readAnswer = (raw: unknown): AnswerValue | undefined =>
 const readUsed = (raw: unknown): UsedValue | undefined =>
   isRecord(raw) && raw.v === 1 && typeof raw.app === "string" && typeof raw.version === "string" && SHA.test(raw.version) ? { v: 1, app: raw.app, number: readNumber(raw.number), version: raw.version, ...(raw.both === true ? { both: true as const } : {}) } : undefined;
 const readAny = (id: string, raw: unknown): Value | undefined =>
-  id.startsWith("app~") ? readCard(raw) : id.startsWith("say~") ? readComment(raw) : id.startsWith("done~") ? readDone(raw) : id.startsWith("answer~") ? readAnswer(raw) : id.startsWith("used~") ? readUsed(raw) : id.startsWith("hand~") || id.startsWith("take~") ? readHandEntry(id, raw) : id.startsWith("pick~") ? readPick(raw) : readAskEntry(id, raw);
+  id.startsWith("app~") ? readCard(raw) : id.startsWith("say~") ? readComment(raw) : id.startsWith("done~") ? readDone(raw) : id.startsWith("answer~") ? readAnswer(raw) : id.startsWith("used~") ? readUsed(raw) : id.startsWith("hand~") || id.startsWith("take~") ? readHandEntry(id, raw) : id.startsWith("pick~") ? readPick(raw) : id.startsWith("rule~") ? readRule(raw) : readAskEntry(id, raw);
 
 /** The page as it travels, in pieces small enough for one entry each. No piece ends in the middle of a character: a half one cannot be stored. */
 export function pagePieces(page: TeamPage): string[] {
@@ -286,6 +282,7 @@ export async function openTeamApps(collab: Collab): Promise<TeamApps | null> {
     ...hands,
     ...teamAsks({ room, me, called, keyOf, list, run }),
     ...teamPicks({ room, me, called, list, run }),
+    ...teamRules({ room, me, called, run }),
     name: scope.label.project || scope.label.workspace,
     canWrite: () => room.capabilities.canWrite && room.status !== "closed" && room.status !== "access-removed",
     ready: () => room.status !== "loading",

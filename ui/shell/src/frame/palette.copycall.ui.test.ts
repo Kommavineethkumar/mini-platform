@@ -328,7 +328,7 @@ describe("callToggle: no clash with listed shortcuts", () => {
   it("the ⌘/ sheet lists it under Palette only while the switch is on", () => {
     const palette = (groups: ReturnType<typeof findShortcuts>) => must(groups.find(([g]) => g === "Palette"), "Palette group")[1].map(([n]) => n);
     expect(palette(findShortcuts(""))).not.toContain(must(COPY_CALL_ROWS[0], "first copy-call row")[0]);
-    expect(palette(findShortcuts("", COPY_CALL_ROWS))).toContain("Show or hide call lines (Copy as call)");
+    expect(palette(findShortcuts("", COPY_CALL_ROWS))).toContain("Show or hide call lines, the command behind each action");
     expect(findShortcuts("call lines", COPY_CALL_ROWS).map(([g]) => g)).toEqual(["Palette"]);
     expect(findShortcuts("").length).toBe(SHORTCUTS.length);
   });

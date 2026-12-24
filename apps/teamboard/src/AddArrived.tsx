@@ -53,6 +53,8 @@ export interface AddArrivedProps {
   onMade: (t: Task) => void;
   /** The text holds a list: how many of its lines make a task, and the way to the form that makes them all (TasksFromList.tsx). */
   list: { count: number; open: () => void } | null;
+  /** The way to a task that is there already, for a page or a thing its app can open again (AddWork.tsx): it goes on as a link. */
+  onLink?: (() => void) | null;
   onClose: () => void;
 }
 
@@ -123,7 +125,8 @@ export function AddArrived(p: AddArrivedProps) {
   return (
     <Dialog title="Add as a task" sub={subOf(arrival.from)} width={480} onClose={close} class="arr-dialog"
       footer={<>
-        {p.list && <Button icon="list" disabled={busy} onClick={p.list.open}>Make {p.list.count} tasks</Button>}
+        {p.list ? <Button icon="list" disabled={busy} onClick={p.list.open}>Make {p.list.count} tasks</Button>
+          : p.onLink && <Button icon="link" disabled={busy} label="Add it as a link to a task on this board" onClick={p.onLink}>Add to a task</Button>}
         <span class="grow" />
         <Button disabled={busy} onClick={close}>Cancel</Button>
         <Button kind="primary" disabled={!ready} busy={busy} onClick={() => void add()} label={missing.length ? `Fill in ${missing.map((m) => m.name).join(", ")} first` : undefined}>{busy ? "Adding…" : error ? "Try again" : "Add task"}</Button>
