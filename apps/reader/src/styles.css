@@ -523,6 +523,7 @@ button.reader-at:hover { background: var(--hover); }
 .reader-where { flex: none; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .readers .note-status { margin: 0; }
 /* One row for both, so that nothing below it moves when "Show 2 new" comes and goes. */
+.whole-doc { margin: 0; }
 .news-bar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-1) var(--sp-3); margin: 0; padding: var(--sp-1) 0; }
 .news-bar[data-new] { position: sticky; z-index: 1; top: calc(-1 * var(--sp-2)); background: var(--side); /* style-ok: stays over the notes that scroll under it */ }
 .note-new { color: var(--ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
