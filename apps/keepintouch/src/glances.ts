@@ -38,6 +38,11 @@ export function comingWidget(cards: readonly Card[], today: string, total: numbe
       ...hello.slice(0, HELLO_SHOWN).map((r) => ({
         id: `hello-${r.id}`, title: `Say hello to ${r.name}`, subtitle: capital(talkFacts(r).join(" · ")), icon: "chat", private: true, open: open(r.id),
         action: { id: "keepintouch.talked.v1", label: "Talked today", icon: "check", input: { id: r.id, date: today }, done: "Noted that you talked today", undo: { id: "keepintouch.talked.v1", input: { id: r.id, date: today, talked: false } } },
+        // The answer says how to take it back, so Undo is offered for these too.
+        more: [
+          { id: "keepintouch.notnow.v1", label: "Not now, for a week", icon: "clock", input: { id: r.id, for: "week" }, done: "Back in a week" },
+          { id: "keepintouch.notnow.v1", label: "Not now, for a month", icon: "clock", input: { id: r.id, for: "month" }, done: "Back in a month" },
+        ],
       })),
     ],
     ...(more ? { footer: { text: `${more} more`, open: { app: APP, view: "main" } } } : {}),

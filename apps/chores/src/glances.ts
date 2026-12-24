@@ -1,6 +1,7 @@
 // What other parts of Mini show of the chores: the "Due" widget and the launcher's "Mark a chore done". Data only: Mini draws it. Pure.
 import type { LauncherAction, LauncherAnswer, LauncherItem, WidgetData } from "@mini/types";
 import { compareRows, summaryText, type ChoreRow } from "./core";
+import { addDays } from "./days";
 
 const APP = "dev.mini.chores";
 const WIDGET_ROWS = 12;
@@ -27,6 +28,11 @@ export function dueWidget(rows: readonly ChoreRow[], today: string): WidgetData 
       open: { app: APP, view: "main", params: { chore: r.id } },
       // The day is written out, so a card drawn before midnight marks the day it shows, and Undo takes that day back.
       action: { id: "chores.done.v1", label: "Done today", icon: "check", input: { id: r.id, date: today }, done: "Marked done", undo: { id: "chores.entry.remove.v1", input: { id: r.id, date: today } } },
+      // "Not now": from today, or from its own day when that is still ahead. Its rhythm stays, and the answer says how to bring it back.
+      more: [
+        { id: "chores.putoff.v1", label: "Put off a day", icon: "clock", input: { id: r.id, to: addDays(r.due && r.due > today ? r.due : today, 1) }, done: "Put off a day" },
+        { id: "chores.putoff.v1", label: "Put off a week", icon: "clock", input: { id: r.id, by: "week" }, done: "Put off a week" },
+      ],
     })),
     ...(more > 0 ? { footer: { text: `${more} more`, open: { app: APP, view: "main" } } } : {}),
   };

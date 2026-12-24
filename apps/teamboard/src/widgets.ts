@@ -6,7 +6,9 @@ import type { BoardData, Task } from "./core";
 import { lengthWords } from "./todayPicks";
 import type { ListedToday } from "./todayPicks";
 import { isUntouchedStarter } from "./personal";
+import { addDays, weekStart } from "./plan";
 import { blockedByServer } from "./triage";
+import { waitingColumns } from "./waiting";
 
 export const APP_ID = "dev.mini.teamboard";
 const UPDATE = "teamboard.task.update.v1";
@@ -14,11 +16,14 @@ const CREATE = "teamboard.task.create.v1";
 
 type Tint = "accent" | "agent" | "ok" | "warn" | "danger";
 interface TickAction { id: string; label: string; icon: "check"; input: { id: string; column: string }; done: string; undo: { id: string; input: { id: string; column: string } } }
+type Change = { id: string; due: string | null } | { id: string; column: string };
+/** An entry of a row's "More" menu. */
+interface RowAction { id: string; label: string; icon: string; input: Change; done: string; undo: { id: string; input: Change } }
 export interface TaskWidget {
   kind: "list" | "empty"; title: string; subtitle?: string; updatedAt: number;
   /** How many there are, also when fewer are listed. `subtitle` is the word for it. */
   value?: number;
-  items?: { id: string; title: string; subtitle?: string; tint?: Tint; icon: string; open: { app: string; view: string; params: { task: string } }; action?: TickAction }[];
+  items?: { id: string; title: string; subtitle?: string; tint?: Tint; icon: string; open: { app: string; view: string; params: { task: string } }; action?: TickAction; more?: RowAction[] }[];
   footer?: { text: string; open: { app: string; view: string; params?: { plan: "today" } } };
   empty?: { text: string };
   add?: { id: string; label: string; field: string; input: Record<string, string>; done: string };
@@ -53,6 +58,27 @@ function tick(t: Task, data: BoardData): TickAction | undefined {
   return { id: UPDATE, label: "Mark done", icon: "check", input: { id: t.id, column: done }, done: "Marked done", undo: { id: UPDATE, input: { id: t.id, column: t.column } } };
 }
 
+/**
+ * What else is done with a task in passing, each with its way back: "not now" moves it to tomorrow or to next week's Monday, and one
+ * nobody has begun is started. A day it has already, or is past, is not offered. The days are written out, so a card drawn before
+ * midnight does what it says. Starting obeys what the tick box obeys; a date is free to change even where moves are reviewed.
+ */
+function moreFor(t: Task, data: BoardData, today: string): RowAction[] {
+  if (!data.can.write) return [];
+  const tomorrow = addDays(today, 1), monday = addDays(weekStart(today), 7);
+  const to = (due: string, words: string): RowAction[] => (t.due && t.due >= due ? [] : [{
+    id: UPDATE, label: `${t.due ? "Move to" : "Due"} ${words}`, icon: "cal", input: { id: t.id, due }, done: `${t.due ? "Moved to" : "Due"} ${words}`, undo: { id: UPDATE, input: { id: t.id, due: t.due ?? null } },
+  }]);
+  const done = boardDoneColumn(data.board), waits = waitingColumns(data.board.columns, done);
+  const begin = data.board.reviewWorkflow || blockedByServer(t) || !waits.has(t.column) ? undefined : data.board.columns.find((c) => !waits.has(c.id) && c.id !== done);
+  return [
+    // A task due later this week is not pulled forward to tomorrow by "not now".
+    ...(t.due && t.due > tomorrow ? [] : to(tomorrow, "tomorrow")),
+    ...(monday === tomorrow ? [] : to(monday, "next week")),
+    ...(begin ? [{ id: UPDATE, label: "Start", icon: "play", input: { id: t.id, column: begin.id }, done: "Started", undo: { id: UPDATE, input: { id: t.id, column: t.column } } }] : []),
+  ];
+}
+
 /** The line to add a task, unless the board asks for more than a title: then the task is added on the board, which has the form. */
 function addLine(data: BoardData, label: string, input: Record<string, string>): TaskWidget["add"] {
   if (!data.can.write || missingRequired(data.board.fields ?? [], {}).length) return undefined;
@@ -65,10 +91,10 @@ function item(t: Task, data: BoardData, today: string, o: { who?: string; tick: 
   const tint = tintOf(d?.tone);
   const column = data.board.columns.find((c) => c.id === t.column)?.name ?? t.column;
   const sub = [d?.label, o.who || column].filter(Boolean).join(" · ");
-  const action = o.tick ? tick(t, data) : undefined;
+  const action = o.tick ? tick(t, data) : undefined, more = o.tick ? moreFor(t, data, today) : [];
   return {
     id: t.id, title: t.title, ...(sub ? { subtitle: sub } : {}), ...(tint ? { tint } : {}), icon: "kanban",
-    open: { app: APP_ID, view: "main", params: { task: t.id } }, ...(action ? { action } : {}),
+    open: { app: APP_ID, view: "main", params: { task: t.id } }, ...(action ? { action } : {}), ...(more.length ? { more } : {}),
   };
 }
 

@@ -73,6 +73,7 @@ function item(v: unknown): WidgetItem | null {
   if (typeof v.tint === "string" && (TINTS as string[]).includes(v.tint)) it.tint = v.tint as Tint;
   const o = open(v.open); if (o) it.open = o;
   const a = action(v.action); if (a) it.action = a;
+  if (Array.isArray(v.more)) { const list = v.more.slice(0, 4).map(action).filter((x): x is ActionRef => !!x); if (list.length) it.more = list; }
   if (typeof v.private === "boolean") it.private = v.private;
   return it;
 }

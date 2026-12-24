@@ -2941,7 +2941,29 @@
                   "talked": false
                 }
               }
-            }
+            },
+            "more": [
+              {
+                "id": "keepintouch.notnow.v1",
+                "label": "Not now, for a week",
+                "icon": "clock",
+                "input": {
+                  "id": "leena",
+                  "for": "week"
+                },
+                "done": "Back in a week"
+              },
+              {
+                "id": "keepintouch.notnow.v1",
+                "label": "Not now, for a month",
+                "icon": "clock",
+                "input": {
+                  "id": "leena",
+                  "for": "month"
+                },
+                "done": "Back in a month"
+              }
+            ]
           }
         ]
       }

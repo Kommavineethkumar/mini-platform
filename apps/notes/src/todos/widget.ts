@@ -1,6 +1,7 @@
 // The "To-dos in notes" widget and what its box and tick boxes do to a note's text. Pure logic: worker.ts reads and saves.
 import { APP_ID, TASK_LINE, scanLines, titleOf, type UndoHint } from "../core";
 import { addDays, dateOf, openParam, setTodo, withoutDate, type Todo } from "./model";
+import { TODO_CHANGED, laterDays, movedWords, type TodoWords } from "./move";
 
 /**
  * How far the widget looks, because a glance has 50 ms to work with: the notes edited last, the text it fetches at most, and
@@ -11,8 +12,10 @@ export const WIDGET_TEXT = 600_000;
 export const WIDGET_LINES_TEXT = 120_000;
 /** Longer lines are shown cut short and are ticked in their note: a widget's button does not carry a page of text. */
 const TICK_MOST = 500;
+/** And the move, whose button carries the words twice. */
+const MOVE_MOST = 200;
 
-export const TODO_CHANGED = "That to-do changed in its note since, so the note was left as it is. Open the note to tick it there.";
+export { TODO_CHANGED };
 /** Storage key of the note the widget's box writes to: `{ id }`. */
 export const TODO_NOTE_KEY = "todos.note";
 
@@ -25,6 +28,7 @@ export interface TodosWidget {
     id: string; title: string; subtitle?: string; tint?: "warn" | "danger"; icon: string; private: true;
     open: { app: string; view: string; params: { noteId: string; todo?: string } };
     action?: { id: string; label: string; icon: "check"; input: TodoTick; done: string; undo: { id: string; input: TodoTick } };
+    more?: { id: string; label: string; icon: string; input: TodoWords; done: string }[];
   }[];
   empty?: { text: string };
   add: { id: string; label: string; field: string; placeholder: string; done: string };
@@ -47,6 +51,21 @@ export function byUrgency(todos: readonly Todo[], today: string): Todo[] {
     .map((x) => x.t);
 }
 
+/**
+ * "Not now" for a to-do that is due: its date in the note becomes tomorrow's or next week's Monday. The new words are written out here,
+ * so a press changes the line that was shown or, when the note says something else by now, nothing. The answer has the way back.
+ */
+function moves(t: Todo, today: string): NonNullable<TodosWidget["items"]>[number]["more"] {
+  if (t.due === null || t.text.length > MOVE_MOST) return undefined;
+  const { tomorrow, monday } = laterDays(today), due = t.due;
+  const to = (day: string, name: string) => {
+    const words = due < day ? movedWords(t.text, today, day) : null;
+    return words === null ? [] : [{ id: "notes.todo.reword.v1", label: `Move to ${name}`, icon: "cal", input: { id: t.noteId, line: t.line, text: t.text, words }, done: `Moved to ${name}` }];
+  };
+  const out = [...to(tomorrow, "tomorrow"), ...(monday === tomorrow ? [] : to(monday, "next week"))];
+  return out.length ? out : undefined;
+}
+
 /** `todos` come from the notes read, newest note first. `more`: there are notes or text the widget did not get to. */
 export function todosWidget(todos: readonly Todo[], today: string, { limit = 8, more = false, now = Date.now() } = {}): TodosWidget {
   const title = "To-dos in notes";
@@ -63,13 +82,14 @@ export function todosWidget(todos: readonly Todo[], today: string, { limit = 8, 
     // The day leads the second line, not a badge: beside a badge a narrow card has no room for the words themselves.
     const when = t.due === null ? "" : late ? `Overdue since ${dayLabel(t.due, today)}` : t.due === today ? "Today" : dayLabel(t.due, today);
     const input = { id: t.noteId, line: t.line, text: t.text };
-    const short = t.text.length <= TICK_MOST;
+    const short = t.text.length <= TICK_MOST, more = moves(t, today);
     const from = [when, t.note === t.shown ? "" : t.note.slice(0, 80)].filter(Boolean).join(" · ");
     return {
       id: `${t.noteId}:${t.line}`, title: words.slice(0, 160), ...(from ? { subtitle: from } : {}), icon: "note", private: true as const,
       ...(late ? { tint: "danger" as const } : t.due === today ? { tint: "warn" as const } : {}),
       open: { app: APP_ID, view: "main", params: { noteId: t.noteId, ...(short ? { todo: openParam(t) } : {}) } },
       ...(short ? { action: { id: "notes.todo.set.v1", label: "Done", icon: "check" as const, input: { ...input, done: true }, done: "Ticked in the note", undo: { id: "notes.todo.set.v1", input: { ...input, done: false } } } } : {}),
+      ...(more ? { more } : {}),
     };
   });
   return {

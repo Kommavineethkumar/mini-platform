@@ -403,6 +403,20 @@ pub const ENDS_AT_MAX: f64 = 4_102_444_800_000.0;
 
 /// Most buttons a widget may have for itself (`WidgetData.actions`).
 pub const ACTIONS_MAX: usize = 3;
+/// Most entries a row's "More" menu may have (`items[].more`).
+pub const ROW_MORE_MAX: usize = 4;
+
+/// A row's `more`: other things to do with it, each an action like the row's own.
+fn check_more(v: Option<&Value>, at: &str) -> MiniResult<()> {
+    match v {
+        None | Some(Value::Null) => Ok(()),
+        Some(Value::Array(a)) if a.len() <= ROW_MORE_MAX => match a.iter().position(|a| !a.as_object().is_some_and(good_action)) {
+            Some(i) => Err(inv(format!("{at}.more[{i}] needs id and label"))),
+            None => Ok(()),
+        },
+        Some(_) => Err(inv(format!("{at}.more must be a list of at most {ROW_MORE_MAX}"))),
+    }
+}
 
 /// `actions` (buttons for the widget as a whole) and `add` (a one-line box whose text goes to an action). Any kind may have them.
 fn check_acts(o: &serde_json::Map<String, Value>) -> MiniResult<()> {
@@ -476,6 +490,7 @@ pub fn validate_data(v: &Value) -> MiniResult<()> {
             }
             check_open(io.get("open"), &at)?;
             check_action(io.get("action"), &at)?;
+            check_more(io.get("more"), &at)?;
             if let Some(a) = io.get("avatar").filter(|a| !a.is_null()) {
                 check_avatar(a, &at)?;
             }
@@ -746,6 +761,24 @@ mod tests {
         for (avatar, want) in cases {
             let err = validate_data(&row_with_avatar(avatar.clone())).expect_err(&format!("{avatar} should be refused"));
             assert!(err.message.contains(want), "{avatar}: got {:?}, wanted {want}", err.message);
+        }
+    }
+
+    #[test]
+    fn a_row_may_have_a_few_more_actions() {
+        let row = |more: Value| json!({"kind": "list", "items": [{"title": "A", "more": more}]});
+        let go = json!({"id": "a.b.v1", "label": "Move to tomorrow", "icon": "clock", "done": "Moved", "undo": {"id": "a.b.v1"}});
+        for ok in [json!([]), Value::Null, json!([go]), json!([go, go, go, go])] {
+            assert!(validate_data(&row(ok.clone())).is_ok(), "{ok}");
+        }
+        for (more, want) in [
+            (json!([go, go, go, go, go]), "items[0].more must be a list of at most 4"),
+            (json!({}), "items[0].more must be a list of at most 4"),
+            (json!([go, {"id": "a.b.v1"}]), "items[0].more[1] needs id and label"),
+            (json!([{"id": "a.b.v1", "label": "Go", "undo": {}}]), "items[0].more[0] needs id and label"),
+            (json!([null]), "items[0].more[0] needs id and label"),
+        ] {
+            assert_eq!(validate_data(&row(more.clone())).expect_err("refused").message, want, "{more}");
         }
     }
 
