@@ -17,6 +17,7 @@ import { keyOf, snoozeChoices, type Node, type SbEntry } from "../../state/sideb
 import { engineLine, otherMarks, primaryMark, rowFacts, rowLabel, rowView, type RowShow, type RowView } from "../../state/rowFacts";
 import type { PaneName } from "../../state/threadModel";
 import { sidebarCommand } from "./commands";
+import { useNearRow } from "./nearRows";
 import { runRowAction } from "./placeUndo";
 import { canCloseRow, closeRow } from "./closeUndo";
 import { actOnRows, closeRows, compareRows, pickedWith, sharedActs, snoozeRows } from "./pickedActs";
@@ -41,6 +42,7 @@ import { foundNoteMenu, KIN_OPEN_NOTE } from "./kinFoundNote";
 import { foundChatOf, openFoundChat } from "./kinFoundChat";
 import { foundPageMenu } from "./kinFoundPage";
 import { actIcon } from "./actIcon";
+import { AcrossMenuItem, acrossMenuFor, useAcross } from "./AcrossMenu";
 import { projectMenuFor, shareRowMenu } from "./projectMenu";
 import { folds, MENU_BUDGET, MORE_LABEL, useMoreFold } from "../menuFold";
 import { useRevealFocus } from "./revealFocus";
@@ -158,6 +160,9 @@ function useRowMarks(key: string) {
   return { drop: m.drop.value, lifting: m.lifting.value, lifted: m.lifted.value, picked: m.picked.value };
 }
 
+/** The icon's room in a row that is out of sight (nearRows.ts). */
+const FAR_ICON = { width: 16, height: 16 };
+
 /** An entry row: a button (activate), hover buttons (snooze, close) and its children (lineage). */
 function EntryRowImpl({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, back, pane, sibs = "root", kinKey }: EntryRowProps) {
   const e = node.entry;
@@ -192,6 +197,7 @@ function EntryRowImpl({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, b
   // `drop`: the line beside this row, a drag's or a keyboard move's (TAB-31). `picked`: "Make a stack…" (flow TAB-05), Cmd- or
   // Ctrl-click picks a tab a stack may take, instead of opening it.
   const { drop, lifting, lifted, picked } = useRowMarks(key);
+  const whole = useNearRow(btn, !!(e.selected || live || kids.length || lifted || picked));
   // A keyboard move keeps focus on the row, even when the app's reorder moved its node.
   useLayoutEffect(() => restoreRowFocus(key, btn.current));
   // Follow keyboard tab switches without taking focus or scrolling away from a filter being edited.
@@ -204,7 +210,7 @@ function EntryRowImpl({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, b
   return (
     <>
       <div class={`sb-item${live ? " sb-live-row" : ""}${live?.needs ? " needs" : ""}${e.selected ? " sel" : ""}${dim ? " dim" : ""}${e.redacted ? " redacted" : ""}${lifting ? " lifting" : ""}${lifted ? " kb-lifted" : ""}${picked ? " picked" : ""}`} style={{ "--l": level }} data-rest-scope="" data-entry={key} data-sibs={sibs} data-redacted={e.redacted ? "true" : undefined} data-back={back ? "" : undefined} data-flip-key={key}
-        data-kind={e.kind} data-drop={drop} draggable={!e.redacted}
+        data-kind={e.kind} data-far={whole ? undefined : ""} data-drop={drop} draggable={!e.redacted}
         onDragStart={(ev) => { ev.stopPropagation(); startDrag(e, ev); }} onDragEnd={endDrag}
         onDragOver={(ev) => overRow(e, ev, ev.currentTarget as HTMLElement)} onDragLeave={(ev) => leave(key, ev)} onDrop={(ev) => dropOnRow(e, ev, ev.currentTarget as HTMLElement)}
         onContextMenu={(ev) => { ev.preventDefault(); openMenu(ev.clientX, ev.clientY); }}>
@@ -230,16 +236,16 @@ function EntryRowImpl({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, b
             if (!ev.metaKey && !ev.ctrlKey) clearPicked();
             if (!labPair.value || tapPairTab(e) !== "handled") void sidebarCommand(e, "activate");
           }}>
-          <EntryIcon e={e} agentMark={v.agentMark} sharing={v.sharing} />
+          {whole ? <EntryIcon e={e} agentMark={v.agentMark} sharing={v.sharing} /> : <span class="sb-fw" style={FAR_ICON} />}
           {live ? <span class="sb-two"><span class="t sb-head" dir="auto">{live.head}</span><span class="sb-live">{live.line}</span></span> : <span class="t" dir="auto">{e.title}</span>}
-          {v.detail !== "" && !(live && !run) && <span class="sb-sub">{v.detail}</span>}
-          <span class="sb-right">{meta}{v.pane && <PaneGlyph pane={v.pane} />}{away && <WindowGlyph />}<Meta v={v} /></span>
+          {whole && v.detail !== "" && !(live && !run) && <span class="sb-sub">{v.detail}</span>}
+          {whole && <span class="sb-right">{meta}{v.pane && <PaneGlyph pane={v.pane} />}{away && <WindowGlyph />}<Meta v={v} /></span>}
         </button>
-        <span class="sb-hov">
+        {whole && <span class="sb-hov">
           {snooze && <button type="button" class="sb-x" data-rest="hover" aria-label={`Snooze ${e.title}`} title="Snooze" onClick={(ev) => { const r = (ev.currentTarget as HTMLElement).getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom + 4, snooze: true }); }}><Moon size={12} /></button>}
           {closable && <button type="button" class="sb-x" data-rest="hover" aria-label={`Close ${e.title}`} title="Close" onClick={() => void closeRow(e)}><Icon name="x" size={12} /></button>}
           {!closable && !snooze && (e.actions?.length ?? 0) > 0 && <button type="button" class="sb-x" aria-label={`More for ${e.title}`} title="More" onClick={(ev) => { const r = (ev.currentTarget as HTMLElement).getBoundingClientRect(); openMenu(r.left, r.bottom + 4); }}><Icon name="more" size={12} /></button>}
-        </span>
+        </span>}
       </div>
       {open && kids.map((k) => <EntryRow key={keyOf(k.entry)} node={k} level={level + 1} onMenu={onMenu} snooze={snooze} dim={dim} sibs={`kids:${key}`} />)}
     </>
@@ -416,10 +422,14 @@ function PickedMenu({ m, rows, onClose, onSnooze }: EntryMenuProps & { rows: rea
   const keepPlace = useRevealFocus();
   const run = (act: () => unknown) => () => { onClose(); void act(); };
   const toProject = projectMenuFor(rows, m);
+  // Pages across workspaces (labs.pagesacross): to another of the person's workspaces.
+  useAcross();
+  const across = acrossMenuFor(rows, m);
   return (
     <Popover x={m.x} y={m.y} width={300} onClose={onClose} label={`${n} picked tabs`}>
       <MenuItem icon="layers" shortcut={stackKeyShown(e, list, picked) ? chordLabel("makeStack") : undefined} onClick={run(() => { makeStackAsk.value = askFor(e, sidebarLayoutEntries.peek(), pickedRows.peek()); })}>{stackMenuLabel(e, list, picked)}</MenuItem>
       {toProject && <MenuItem icon="folder" onClick={run(toProject.run)}>{toProject.words}</MenuItem>}
+      {across && <AcrossMenuItem row={across} onPick={onClose} />}
       {pin && <MenuItem icon="pin" onClick={run(() => actOnRows(rows, "pin", (t) => `Pinned ${t}.`))}>Pin {n} tabs</MenuItem>}
       {links && <MenuItem icon="copy" onClick={run(() => copyPickedLinks(sidebarLayoutEntries.peek(), pickedRows.peek()))}>{links}</MenuItem>}
       {same.length > 0 && <MenuItem icon="columns" onClick={run(() => compareRows(same))}>Compare {same.length} pages</MenuItem>}
@@ -500,7 +510,10 @@ function OneEntryMenu({ m, onClose, onSnooze, snooze }: EntryMenuProps) {
   const runDangerActs = run ? runActs.filter((a) => a.destructive) : [];
   // Projects (labs.projects): out of the project the sidebar shows, or into one.
   const inProject = projectMenuFor([e], m), toTeam = shareRowMenu(e);
-  const shellRows = [true, inProject, toTeam, page, file, madeNote, fromChat, kin, front, beside, toAgent, stackLabel, linksLabel, unpin, liveCard, canSnooze, canClose].filter(Boolean).length
+  // Pages across workspaces (labs.pagesacross): to another of the person's workspaces.
+  useAcross();
+  const across = acrossMenuFor([e], m);
+  const shellRows = [true, inProject, toTeam, across, page, file, madeNote, fromChat, kin, front, beside, toAgent, stackLabel, linksLabel, unpin, liveCard, canSnooze, canClose].filter(Boolean).length
     + dangerActs.length + runDangerActs.length;
   // Into what is on screen, near the top while there is room for it beside More…; behind it in a menu that is full already.
   const takersLate = shellRows + takers.length >= MENU_BUDGET ? takers.length : 0;
@@ -543,6 +556,7 @@ function OneEntryMenu({ m, onClose, onSnooze, snooze }: EntryMenuProps) {
       {stackLabel && <MenuItem icon="layers" shortcut={stackKeyShown(e, sidebarLayoutEntries.value, pickedRows.value) ? chordLabel("makeStack") : undefined} onClick={() => { onClose(); makeStackAsk.value = askFor(e, sidebarLayoutEntries.peek(), pickedRows.peek()); }}>{stackLabel}</MenuItem>}
       {inProject && <MenuItem icon="folder" shortcut="P" onClick={() => { onClose(); inProject.run(); }}>{inProject.words}</MenuItem>}
       {toTeam && <MenuItem icon="share" onClick={() => { onClose(); toTeam.run(); }}>{toTeam.words}</MenuItem>}
+      {across && <AcrossMenuItem row={across} onPick={onClose} />}
       {linksLabel && <MenuItem icon="copy" onClick={() => { onClose(); void copyPickedLinks(sidebarLayoutEntries.peek(), pickedRows.peek()); }}>{linksLabel}</MenuItem>}
       {unpin && <MenuItem icon="pin" onClick={() => runAct(unpin)}>{unpin.label}</MenuItem>}
       {liveCard && <MenuItem icon="eye" onClick={() => { onClose(); void editLiveCard(e); }}>Live card…</MenuItem>}

@@ -39,8 +39,7 @@ export function UndoNote({ c, s }: { c: Controller; s: UiState }) {
     done();
     messageBox()?.focus({ preventScroll: true });
     try {
-      await note.undo();
-      toast(c, "Put back");
+      toast(c, (await note.undo()) || "Put back");
     } catch (e) {
       toastError(c, e instanceof Error ? e.message : String(e));
     }

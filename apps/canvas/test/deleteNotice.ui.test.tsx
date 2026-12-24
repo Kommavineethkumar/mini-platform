@@ -206,6 +206,26 @@ describe("the notice at the bottom, on its way out", () => {
   });
 });
 
+describe("a deleted frame with a locked shape in it", () => {
+  it("leaves that one on the board, selected, and says so; Undo puts it back in its frame", async () => {
+    const F = "me1:1";
+    await open({ [F]: rect({ kind: "frame", w: 400, h: 300 }), "me1:2": rect({ x: 20, y: 20, locked: true, parent: { id: F, pos: "V" } } as Partial<BoxShape>), "me1:3": rect({ x: 200, y: 20, parent: { id: F, pos: "W" } } as Partial<BoxShape>) });
+    await pick(100, 250);
+    await key("Delete");
+    await vi.waitFor(() => expect(toasts()[0]?.textContent).toContain("Deleted 1 shape. 1 locked shape stayed."));
+    const held = async () => {
+      const r = (await createCollabRoom<Shape, never>(host, "canvas", { validate: validShape, scope: "personal" })) as unknown as CanvasRoom;
+      const all = r.entries().map((e) => [e.id, (e.value as BoxShape).parent.id]).sort();
+      r.close();
+      return all;
+    };
+    expect(await held()).toEqual([["me1:2", "root"]]);
+    expect(el.querySelector("canvas")?.getAttribute("aria-label")).toContain("1 selected");
+    await press("Undo");
+    await vi.waitFor(async () => expect(await held()).toEqual([[F, "root"], ["me1:2", F], ["me1:3", F]]));
+  });
+});
+
 describe("the Layers row of a shape picked on the board", () => {
   it("comes into view with a short highlight, and not for a row picked in the list", async () => {
     const scrolled: Element[] = [];
