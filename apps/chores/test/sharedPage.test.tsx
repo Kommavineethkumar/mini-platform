@@ -611,3 +611,23 @@ describe("when it cannot be changed or reached", () => {
     expect(region?.textContent).toMatch(/^You are offline/);
   });
 });
+
+describe("the days on a shared chore's page, with the keyboard alone", () => {
+  it("are one stop for Tab, with the arrows and End between them, Say thanks as well", async () => {
+    vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
+    await put("asha", factsId("bins1"), bins({ log: [] }));
+    for (const day of ["2026-12-20", "2026-12-21", "2026-12-22"]) await put("me1", doneId("bins1", day, "me1"), { name: "Ben" });
+    await put("asha", doneId("bins1", "2026-12-23", "asha"), { name: "Asha" });
+    await mount();
+    await press("Take out the bins");
+    const all = () => [...document.querySelectorAll<HTMLElement>(".ch-history button")];
+    expect(all().map(nameOf)[0]).toBe("Say thanks to Asha");
+    expect(all()).toHaveLength(4);
+    expect(all().filter((b) => b.tabIndex === 0)).toHaveLength(1);
+    all()[0]?.focus();
+    await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true })); });
+    expect(document.activeElement).toBe(all().at(-1));
+    expect(all().filter((b) => b.tabIndex === 0)).toEqual([document.activeElement]);
+    vi.restoreAllMocks();
+  });
+});

@@ -6,9 +6,9 @@
 .set-group-head:last-child { padding-bottom: var(--sp-3); }
 /* An error said inside a card stands clear of the row above it and of the card's edge below it. */
 .set-group > .mini-error-note { margin: var(--sp-1) 0 var(--sp-35); }
-/* The card title is an h3 (a heading for assistive tech, SettingGroup): it keeps the text face and spacing of the row it
-   always was, not the browser's heading margins or the kit's display face for headings. */
-.set-group-head .t { margin: 0; font: inherit; letter-spacing: inherit; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+/* The card title is an h3 (a heading for assistive tech, SettingGroup): it keeps the text face of the row it
+   always was, a step larger than the rows under it, not the browser's heading margins or the kit's display face for headings. */
+.set-group-head .t { margin: 0; font: inherit; font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); }
 .set-group-head .s { font-size: var(--fs-sm); color: var(--muted); margin-top: var(--sp-05); }
 .set-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); padding: var(--sp-3) 0; border-top: 1px solid var(--hair); transition: background-color var(--dur-layout) var(--ease); }
 .set-row:first-child, .set-group-head + .set-row, .set-group-head + .sr-only + .set-row { border-top: 0; }
@@ -24,7 +24,7 @@
 .set-row .ti { display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-body); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
 .set-row .su { font-size: var(--fs-sm); color: var(--muted); margin-top: var(--sp-05); overflow-wrap: break-word; }
 .set-row .wh { font-size: var(--fs-sm); color: var(--ink2); margin-top: var(--sp-05); overflow-wrap: break-word; }
-.set-help-btn { width: 18px; height: 18px; flex: none; padding: 0; border: 0; border-radius: var(--r-round); display: inline-grid; place-items: center; background: var(--fill2); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); line-height: 1; }
+.set-help-btn { width: 18px; height: 18px; flex: none; padding: 0; border: 0; border-radius: var(--r-round); display: inline-grid; place-items: center; background: var(--fill2); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); line-height: var(--lh-flat); }
 /* Drawn 18px; the press area reaches 24px, and a finger's 40px (or with Bigger targets on). */
 .set-help-btn { position: relative; }
 .set-help-btn::before { content: ""; position: absolute; inset: calc((18px - max(24px, var(--hit-sm))) / 2); border-radius: inherit; }
@@ -64,16 +64,17 @@
 .lab-set-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-15); }
 .lab-lead { flex: none; width: 20px; height: 20px; display: inline-grid; place-items: center; color: var(--muted); }
 .lab-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.lab-count { flex: none; margin-inline-start: auto; color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-regular); }
+.lab-count { flex: none; margin-inline-start: auto; color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; }
 .lab-rows { padding-inline-start: var(--sp-4); border-top: 1px solid var(--hair); }
 /* A long group's named parts (state/labShelves.ts). */
-.lab-shelf { margin: 0; padding: var(--sp-4) 0 var(--sp-1); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.lab-shelf { margin: 0; padding: var(--sp-4) 0 var(--sp-1); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
 .set-row + .lab-shelf { border-top: 1px solid var(--hair); }
 .lab-shelf + .set-row { border-top: 0; }
 /* A row reached by the keyboard scrolls clear of the group's name above it. */
 .lab-rows button { scroll-margin-top: 56px; }
 .lab-found { display: inline-flex; align-items: center; gap: var(--sp-2); }
 .set-help { margin: -4px 0 var(--sp-25); padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); font-size: var(--fs-sm); color: var(--ink2); line-height: var(--lh); }
+.set-help strong { font-weight: var(--fw-semibold); }
 /* A setting found by search: the row lights up with the accent for a moment, then settles. Only the lit row is rounded: a
    radius on every row would bend its top hairline up at both ends. */
 .set-row.set-flash { border-radius: var(--r-sm); }
@@ -113,7 +114,7 @@
 /* Your packs under Appearance › Theme pack (ThemePacks.tsx, flow SET-11): a small heading, then a row a theme.json can be
    dropped on (dashed until a file is held over it, then lit with the accent), then one row per pack. */
 .set-packs { border-top: 1px solid var(--hair); padding: var(--sp-2) 0 var(--sp-1); }
-.set-packs-h { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); padding-bottom: var(--sp-1); }
+.set-packs-h { font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); padding-bottom: var(--sp-1); }
 .set-pack-drop { margin: var(--sp-1) 0; padding: 0 var(--sp-25); border-radius: var(--r-md); outline: 1.5px dashed var(--hair3); outline-offset: -2px; transition: background-color var(--dur-fast) var(--ease); }
 .set-pack-drop.over { background: color-mix(in srgb, var(--sys-accent) 10%, transparent); outline-color: var(--sys-accent); }
 @media (forced-colors: active) { .set-pack-drop.over { outline-color: Highlight; } }
@@ -128,7 +129,7 @@
 /* A titled part of a section (SettingsSubsection): title over its line, then the cards. */
 .set-sub { display: flex; flex-direction: column; gap: var(--sp-25); }
 .set-sub-head { display: flex; align-items: flex-end; gap: var(--sp-3); padding: var(--sp-1) 0 0; }
-.set-sub-head .t { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+.set-sub-head .t { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); }
 .set-sub-head .s { font-size: var(--fs-sm); color: var(--muted); margin-top: var(--sp-05); }
 /* Disclosures in Settings (Models › Models and usage, Relay › Advanced connection settings, licence texts): the kit's chevron,
    aligned with the row text, not the browser's black triangle. */
@@ -210,7 +211,7 @@
 /* Settings opened lately, under the empty field: over the section list, so nothing under the pointer moves. */
 .set-recent { position: absolute; z-index: 5; /* style-ok: over the section list below it, under menus and dialogs */ top: calc(100% - var(--sp-1)); left: var(--sp-2); right: var(--sp-2); padding: var(--sp-15); border-radius: var(--r-lg); background-color: var(--ground-solid); background-image: linear-gradient(var(--raised), var(--raised)); box-shadow: 0 0 0 var(--bw) var(--hair), var(--pop-shadow); }
 .set-layout > nav .set-recent { left: var(--sp-35); right: var(--sp-35); } /* as wide as the field above it */
-.set-recent-h { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding-left: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
+.set-recent-h { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding-left: var(--sp-2); font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .set-recent-l { display: flex; flex-direction: column; gap: 1px; }
 @media (forced-colors: active) { .set-recent { border: 1px solid CanvasText; } }
 /* Nothing matched: one line over the closest settings says so. */

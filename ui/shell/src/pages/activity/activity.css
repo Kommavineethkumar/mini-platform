@@ -1,3 +1,6 @@
+/* The heading of each summary card, with what it counts at its end. */
+.act-h { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); }
+.act-h > .muted { font-size: var(--fs-sm); font-weight: var(--fw-regular); letter-spacing: 0; }
 /* Activity's summary: the "Most active apps" card, each row a button that filters the list to that app. */
 .act-top { display: grid; gap: var(--sp-05); margin: var(--sp-2) calc(-1 * var(--sp-2)) 0; padding: 0; list-style: none; }
 .act-top button { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; column-gap: var(--sp-2); align-items: center; width: 100%; padding: var(--sp-15) var(--sp-2);
@@ -12,4 +15,9 @@
 .act-sum { container-type: inline-size; }
 @container (min-width: 533px) and (max-width: 803px) { .act-pair { grid-column: 1 / -1; grid-template-columns: 1fr 1fr; } }
 /* What the list leaves out: the reads made in the person's own name. */
+/* The filters give way before the button drops to a line of its own. */
+.act-filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-25); }
+.act-filters > div { flex: 1 1 124px; min-width: 0; max-width: 170px; }
+.act-filters > div:first-child { flex: 2 1 150px; max-width: 240px; }
+.act-filters-end { display: flex; gap: var(--sp-2); margin-inline-start: auto; }
 .act-folded { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); font-size: var(--fs-sm); }

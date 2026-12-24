@@ -51,7 +51,7 @@ function Rename({ site, onClose, onSave }: { site: Site; onClose: () => void; on
   const [title, setTitle] = useState(site.title);
   const save = () => { const t = title.trim(); if (t) onSave(t); };
   return (
-    <Dialog title="Rename site" width={380} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!title.trim()} onClick={save}>Save name</Button></>}>
+    <Dialog title="Rename site" width={380} typed={[title]} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!title.trim()} onClick={save}>Save name</Button></>}>
       <Field label="Name" value={title} onInput={setTitle} onEnter={save} autoFocus />
     </Dialog>
   );

@@ -74,7 +74,7 @@ export function TimelineView(p: {
   return (
     <div class="tl">
       <div class="tl-bar">
-        {!narrow && <Segmented<TimelineGroup> label="Group the timeline by" value={group} onChange={setGroup}
+        {!narrow && <Segmented<TimelineGroup> kind="choice" label="Group the timeline by" value={group} onChange={setGroup}
           items={[{ value: "milestone", label: "Milestone" }, { value: "status", label: "Status" }]} />}
         <span class="grow" />
         {!narrow && !nothing && tl.todayOffset < 0 && <span class="muted">Today is outside the displayed dates.</span>}

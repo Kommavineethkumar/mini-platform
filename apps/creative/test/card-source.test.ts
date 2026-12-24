@@ -1,6 +1,6 @@
 // Where a card came from (src/cardSource.ts): how it is read, what a team may have of it, its words, and what this device keeps.
 import { describe, expect, it, vi } from "vitest";
-import { cardSourceKey, HELD_MAX, heldIn, heldRoom, keepHeld, openCardSource, readCardSource, readHeld, sourceMarkdown, sourceName, sourceOn, sourceWords, teamSource, type CardSource } from "../src/cardSource";
+import { cardSourceKey, HELD_MAX, heldIn, heldRoom, keepHeld, openCardSource, readCardSource, readHeld, sourceMarkdown, sourceName, sourceOn, sourceTask, sourceWords, teamSource, type CardSource } from "../src/cardSource";
 import { cardLine, itemProblem, recapText, boardOf, type Card } from "../src/model";
 import { recapNote } from "../src/recapNote";
 
@@ -24,6 +24,12 @@ describe("reading one", () => {
     expect(sourceOn(card, false)).toBeNull();
     expect(cardLine({ id: "a", card: card as unknown as Card, votes: 0, mine: false, voters: [] })).toBe("- a");
   });
+});
+
+it("names the Board task a card was made from, and nothing for any other source", () => {
+  expect(sourceTask({ source: task })).toEqual({ task: "t1", title: "Fix login" });
+  const more = { ...task, back: { view: "main", params: { task: "t1", person: "Asha" } } }, elsewhere = { ...task, app: "dev.mini.schedule" };
+  expect([{}, { source: page }, { source: { ...page, app: "dev.mini.teamboard" } }, { source: more }, { source: elsewhere }, { source: "x" }].map(sourceTask)).toEqual([null, null, null, null, null, null]);
 });
 
 describe("what other people may have", () => {
