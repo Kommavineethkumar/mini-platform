@@ -40,8 +40,8 @@ import { firstLook, teamLooker } from "./teamWatchLook";
 import { runTeamWatches } from "./teamWatchRun";
 import { tellRoutines } from "@mini/sdk/routineEvents";
 import { answerActions } from "./pageAnswer/worker";
+import { watchActionsForAll } from "./watch/agents";
 import { watchChoices } from "./watch/recipes";
-import { watchActions } from "./watch/worker";
 
 interface Ctx {
   cap(capability: string, op: string, args?: Record<string, unknown>): Promise<any>;
@@ -253,7 +253,7 @@ function seesPrivateBookmarks(ctx: Ctx): boolean {
  * agent or another app.
  */
 async function keptHighlights(ctx: Ctx): Promise<unknown> {
-  if (ctx.settings?.labsGathered !== true || !isPersonOrNotes(ctx)) return undefined;
+  if (ctx.settings?.labsGathered === false || !isPersonOrNotes(ctx)) return undefined;
   return (await get<unknown>(ctx, KV.highlights)) ?? {};
 }
 
@@ -288,7 +288,7 @@ function historyWindowOf(input: { since?: unknown; until?: unknown } | undefined
 
 export default {
   /** Page watches ("Tell me when"): src/watch/, documented in docs/design/page-watch.md. */
-  ...watchActions,
+  ...watchActionsForAll,
   /** "Get one thing from a page": src/pageAnswer/, documented in docs/design/page-answers.md. */
   ...answerActions,
   ...watchChoices,
