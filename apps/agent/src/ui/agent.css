@@ -168,6 +168,9 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .md-pre-wrap { display: flex; align-items: flex-start; margin: 0 0 var(--sp-2); background: var(--term-bg); color: var(--term-ink); box-shadow: var(--canvas-shadow); border-radius: var(--r-md); }
 .md-pre { flex: 1; min-width: 0; background: transparent; color: inherit; padding: var(--sp-25) var(--sp-3); margin: 0; overflow: auto; font-size: var(--fs-sm); }
 .md-pre code { font-family: var(--mono); }
+/* A line too long for the block fades out before the copy button instead of stopping in the middle of a letter; scrolled to its end, it is clear of the fade. */
+.md-pre-wrap > .md-pre { padding-inline-end: 0; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
+.md-pre-wrap > .md-pre > code { display: inline-block; min-width: 100%; box-sizing: border-box; padding-inline-end: 28px; }
 /* What sits under a list item (more lists, text, code): close to its item, and no wider gap after it than between items. */
 .md-list .md-list { margin: 0; }
 .md-list li > .md-p, .md-list li > .md-pre-wrap, .md-list li > .md-table-box, .md-task-body > .md-p, .md-task-body > .md-pre-wrap { margin: var(--sp-1) 0; }
@@ -179,13 +182,13 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .msg-actions { display: flex; align-items: center; gap: var(--sp-05); margin: -8px 0 0 -7px; }
 .msg-actions .mk-swap-ib { min-width: 28px; height: 28px; }
 .caret-wrap { display: block; margin-top: -4px; }
-
-.queue { display: flex; align-items: center; gap: var(--sp-2); padding: 7px var(--sp-25); border-radius: var(--c-card-r, var(--r-lg)); background: var(--wash); box-shadow: var(--canvas-shadow); font-size: calc(12.5px * var(--text-scale)); }
-.queue .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* While an answer is being written the mark follows its last word; it has a line of its own only after a block (code, a table). */
 .md > :is(.md-p, .md-h):has(+ .caret-wrap)::after, .md > .md-list:has(+ .caret-wrap) > li:last-child:not(:has(ul, ol, p, div))::after { content: ""; display: inline-block; width: 8px; height: 15px; background: var(--agent); vertical-align: -2px; margin-left: 3px; border-radius: 1px; animation: ag-blink 1s steps(2, start) infinite; }
 .md > :is(.md-p, .md-h) + .caret-wrap, .md > .md-list:has(> li:last-child:not(:has(ul, ol, p, div))) + .caret-wrap { display: none; }
 @media (prefers-reduced-motion: reduce) { .md > :has(+ .caret-wrap)::after, .md > .md-list > li:last-child::after { animation: none; } }
+
+.queue { display: flex; align-items: center; gap: var(--sp-2); padding: 7px var(--sp-25); border-radius: var(--c-card-r, var(--r-lg)); background: var(--wash); box-shadow: var(--canvas-shadow); font-size: calc(12.5px * var(--text-scale)); }
+.queue .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* A long saved or queued message keeps a readable width: its buttons move under it instead of squeezing it. */
 .queue { flex-wrap: wrap; }
 .queue > span:first-child { flex: 1 1 260px; min-width: 0; }
@@ -411,12 +414,12 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 
 .composer { position: relative; }
 .slash { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); border-radius: var(--c-pop-r, var(--r-xl)); background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); padding: var(--sp-15); display: flex; flex-direction: column; gap: var(--sp-05); z-index: 35; max-height: 260px; overflow: auto; }
-.slash .mrow[aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); }
-
-.mem-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 /* A row's second line starts under its name, not under its icon, and is not letter-spaced as the group's heading is. */
 .slash .mrow { letter-spacing: normal; text-transform: none; }
 .slash .mrow > .s { padding-inline-start: calc(12px + var(--sp-15)); }
+.slash .mrow[aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); }
+
+.mem-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .mem-list li { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) 0; border-bottom: 1px solid var(--hair); }
 .mem-list li:last-child { border-bottom: 0; }
 .mem-text { flex: 1; min-width: 0; font-size: var(--fs-body); line-height: 1.4; overflow-wrap: anywhere; }
@@ -707,7 +710,8 @@ button.bot-working-open:hover { background: var(--wash); }
 /* ---------------------------------------------------------------- images: drop target, thumbnail chips, message thumbnails */
 .composer.drag { box-shadow: 0 0 0 2px var(--agent), var(--pill-shadow); background: var(--agent-wash); }
 .drop-hint { position: absolute; inset: 0; z-index: 2; display: flex; align-items: center; justify-content: center; gap: var(--sp-15); border-radius: var(--r-2xl); border: 1.5px dashed var(--agent-line); color: var(--agent-ink); font-size: calc(12.5px * var(--text-scale)); font-weight: var(--fw-semibold); background: var(--agent-wash); pointer-events: none; }
-.img-chip { max-width: 220px; }
+.composer .chip.mini-chip.img-chip { max-width: 280px; padding-inline-start: 3px; padding-block: 3px; gap: var(--sp-2); }
+.img-chip .mini-chip-body { padding-inline-start: 0; gap: var(--sp-15); }
 .img-chip img { width: 34px; height: 34px; flex: none; object-fit: cover; border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px var(--hair); background: var(--fill2); }
 .msg-user-row { align-self: flex-end; max-width: 80%; min-width: 0; display: flex; align-items: center; gap: var(--sp-1); position: relative; }
 .msg-user-row .msg-user { max-width: 100%; }
@@ -989,6 +993,15 @@ button.bot-working-open:hover { background: var(--wash); }
 .md-table td .md-code { white-space: nowrap; }
 .md-table th { background: var(--wash); color: var(--ink2); font-weight: var(--fw-semibold); }
 .md-table tr:last-child td { border-bottom: 0; }
+/* Footnotes: a small raised number in the text (the note is its tooltip), and the notes in a quiet numbered list. */
+.md-note-ref { padding-inline: 1px; font-size: .75em; line-height: 0; color: var(--ink2); font-variant-numeric: tabular-nums; cursor: help; }
+.md-notes { margin: var(--sp-3) 0 var(--sp-2); padding: var(--sp-2) 0 0 var(--sp-5); border-top: 1px solid var(--hair); font-size: var(--fs-sm); color: var(--ink2); }
+.md-notes li { margin: var(--sp-05) 0; }
+/* Simple maths (mathText.tsx): the text's own font, letters slanted, raised and lowered parts that do not open the lines. */
+.md :is(sub, sup) { line-height: 0; }
+.md-math i { padding-inline-end: .04em; }
+.md-math-block { margin: var(--sp-25) var(--sp-5); font-size: calc(16px * var(--text-scale)); line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.md-kbd { padding: 1px var(--sp-1); border-radius: var(--r-xs); box-shadow: inset 0 0 0 1px var(--hair3), inset 0 -1px 0 var(--hair3); font: inherit; font-size: var(--fs-sm); }
 .md-quote { margin: var(--sp-2) 0; padding: var(--sp-05) 0 var(--sp-05) var(--sp-3); border-left: 2px solid var(--hair2); color: var(--ink2); }
 .md-hr { height: 1px; margin: var(--sp-35) 0; border: 0; background: var(--hair); }
 .md-task { display: flex; align-items: flex-start; gap: var(--sp-2); list-style: none; }
@@ -1001,15 +1014,6 @@ button.bot-working-open:hover { background: var(--wash); }
 .diff-path { flex: 1; min-width: 0; font-family: ui-monospace, "SF Mono", Menlo, monospace; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .diff-scroll { max-height: 360px; overflow: auto; }
 .diff-table { width: 100%; border-collapse: collapse; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: calc(11.5px * var(--text-scale)); line-height: 1.5; }
-/* Footnotes: a small raised number in the text (the note is its tooltip), and the notes in a quiet numbered list. */
-.md-note-ref { padding-inline: 1px; font-size: .75em; line-height: 0; color: var(--ink2); font-variant-numeric: tabular-nums; cursor: help; }
-.md-notes { margin: var(--sp-3) 0 var(--sp-2); padding: var(--sp-2) 0 0 var(--sp-5); border-top: 1px solid var(--hair); font-size: var(--fs-sm); color: var(--ink2); }
-.md-notes li { margin: var(--sp-05) 0; }
-/* Simple maths (mathText.tsx): the text's own font, letters slanted, raised and lowered parts that do not open the lines. */
-.md :is(sub, sup) { line-height: 0; }
-.md-math i { padding-inline-end: .04em; }
-.md-math-block { margin: var(--sp-25) var(--sp-5); font-size: calc(16px * var(--text-scale)); line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
-.md-kbd { padding: 1px var(--sp-1); border-radius: var(--r-xs); box-shadow: inset 0 0 0 1px var(--hair3), inset 0 -1px 0 var(--hair3); font: inherit; font-size: var(--fs-sm); }
 .diff-table td { padding: 0 var(--sp-2); white-space: pre; vertical-align: top; }
 .diff-table td:first-child, .diff-table .ln { width: 1%; color: var(--faint); text-align: right; user-select: none; }
 .diff-add { background: var(--ok-wash); color: var(--ok-ink); }
@@ -1589,6 +1593,8 @@ button.todo-strip:hover { background: var(--hover); }
    only: typing a second line never moves the card up. */
 .composer-wrap.hero::before, .composer-wrap.hero::after { content: ""; flex: 1 0 0; }
 .composer-wrap.hero::after { margin-top: calc(-1 * var(--hero-grow)); }
+.ag-attached-total { margin: 0 var(--sp-3); }
+.composer-wrap.hero .ag-attached-total { margin: var(--sp-2) var(--sp-6) 0; }
 .composer-wrap.hero .composer-inner { position: relative; width: 100%; max-width: 620px; margin: 0 auto; gap: 0; }
 .hero-notes { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25); margin-bottom: var(--sp-35); border-radius: var(--r-2xl); background: var(--sheet); box-shadow: var(--pop-shadow); }
 .hero-notes:empty { display: none; }
