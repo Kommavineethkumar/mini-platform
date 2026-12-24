@@ -267,6 +267,8 @@ export const K = {
   stop: (runId: string) => `stop:${runId}`,
   /** Pause or resume a run from another view (the Tasks view): `{cmd: "pause" | "resume", at}`; the owner polls it. */
   ctl: (runId: string) => `ctl:${runId}`,
+  /** What the person set on the board about a run: when it compacts, its helpers (core/liveboard/tune.ts). */
+  tune: (runId: string) => `tune:${runId}`,
   /** The composer's unsent text for a chat (DC3: deleted with it). */
   failedSend: (convId: string) => `failed-send:${convId}`,
   outbox: (convId: string) => `send-outbox:${convId}`,
@@ -2147,6 +2149,7 @@ export class AgentStore {
       await this.fenceRun(rid);
       await this.deleteKey(K.stop(rid));
       await this.deleteKey(K.ctl(rid));
+      await this.deleteKey(K.tune(rid));
     }
     if ((await this.rawRuns()).some((r) => r.conversationId === id || runs.has(r.id))) {
       await this.updateIndex<RunSummary>(K.runIndex, (list) => list.filter((r) => r.conversationId !== id && !runs.has(r.id)));
@@ -2473,6 +2476,7 @@ export class AgentStore {
           await this.fenceRun(rid);
           await this.deleteKey(K.stop(rid));
           await this.deleteKey(K.ctl(rid));
+          await this.deleteKey(K.tune(rid));
         }
         if ((await this.rawRuns()).some((r) => runs.has(r.id))) await this.updateIndex<RunSummary>(K.runIndex, (list) => list.filter((r) => !runs.has(r.id)));
         await this.unregisterRuns(id, runs);

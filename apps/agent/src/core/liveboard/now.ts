@@ -3,6 +3,7 @@
 // say the same.
 import { numbersMasked } from "../stain-number";
 import type { Run, Step } from "../types";
+import { helpersOf, MARK, type NowHelper } from "./tune";
 
 export interface RunNow {
   /** `waiting`: for something the board does not show, such as a budget to agree to or a card in the chat. */
@@ -13,6 +14,16 @@ export interface RunNow {
   review?: { request: string; title: string };
   /** Ids of the newest messages from outside the chat that the run has taken. */
   taken?: string[];
+  /** Percent of its memory in use, and the mark at which it compacts. Absent when the model's window is not known. */
+  memory?: { full: number; mark: number; /** Mini's own mark: the person set none. */ usual?: true };
+  /** What the last compaction kept, one line each. `of` names that compaction in a change to them. */
+  kept?: { of: string; lines: string[] };
+  /** How many helpers work at once. Absent: this run can have none. */
+  atOnce?: number;
+  helpers?: NowHelper[];
+  /** Ids of the newest asks from the board (`agent.run.tune.v1`) it has acted on, and of those that came too late. */
+  heard?: string[];
+  late?: string[];
 }
 export const NOW_MAX = { prompt: 600, choices: 8, label: 100, title: 200, taken: 20 } as const;
 /** One line, with a card number masked as the chat's own card masks it (AskCard.tsx). */
@@ -26,7 +37,17 @@ function question(s: Step & { ask: NonNullable<Step["ask"]>; request: string }):
   return { request, prompt: cut(ask.prompt, NOW_MAX.prompt), choices, ...(ask.allowText && !elsewhere ? { words: true as const } : {}), ...(elsewhere ? { elsewhere: true as const } : {}) };
 }
 
-export function nowOf(run: Run): RunNow {
+function tuned(run: Run): Pick<RunNow, "memory" | "kept" | "atOnce" | "helpers" | "heard" | "late"> {
+  const t = run.tune, helpers = helpersOf(run);
+  return {
+    ...(t?.full !== undefined ? { memory: { full: t.full, mark: t.mark ?? MARK.usual, ...(t.mark === undefined ? { usual: true as const } : {}) } } : {}),
+    ...(t?.kept ? { kept: t.kept } : {}), ...(t?.atOnce !== undefined ? { atOnce: t.atOnce } : {}), ...(helpers.length ? { helpers } : {}),
+    ...(t?.heard.length ? { heard: t.heard.slice(-NOW_MAX.taken) } : {}), ...(t?.late?.length ? { late: t.late.slice(-NOW_MAX.taken) } : {}),
+  };
+}
+
+export const nowOf = (run: Run): RunNow => ({ ...standing(run), ...tuned(run) });
+function standing(run: Run): RunNow {
   const ids = run.segments.flatMap((s) => (s.type === "steer" && s.id ? [s.id] : [])).slice(-NOW_MAX.taken), taken = ids.length ? { taken: ids } : {};
   const ended = over[run.status];
   if (ended) return { state: ended, ...taken };

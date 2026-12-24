@@ -2070,6 +2070,10 @@ export interface Run { unresolved?: string[] }
 
 /** Labs (Live board): how much an agent that Mini starts was told of the board in this chat (core/liveboard/words.ts), so that it is told once. */
 export interface Conversation { boardTold?: "may" | "on" }
+/** Labs (Live board): what the person set for this chat on its board: percent of the window to compact at, and helpers at once. */
+export interface Conversation { tune?: { compactAt?: number; atOnce?: number } }
+/** Labs (Live board): how full the run's window is, what its last compaction kept, and the helpers on its board (core/liveboard/tune.ts). */
+export interface Run { tune?: import("./liveboard/tune").RunTune }
 /** Labs (Live board): the board this run draws on and the edits people made there (core/liveboard/). Absent: no board. */
 export interface Run { liveBoard?: import("./liveboard/types").LiveBoardState }
 export interface RunOptions {
