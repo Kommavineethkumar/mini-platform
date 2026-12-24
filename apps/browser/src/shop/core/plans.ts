@@ -41,9 +41,11 @@ const PERSON = String.raw`(?:(?:active\s+)?(?:user|seat|member|person|editor|age
 const AFTER = new RegExp(String.raw`^[\s*)]*(?:(?:(?:\/|per|a|an|pro|je|par|por|al|alla|every|for|for the first|alle|für|pour|voor)\s*)?(?<who>${PERSON})\s*[,/]?\s*)?(?:(?:\/|per|a|an|pro|im|par|por|al|alla|every|each|billed|paid|for the first|for|alle|für|pour|pendant|voor|first)\s*)*(?<n>\d{1,2})?\s*(?<unit>${NAMES})(?![\p{L}])\.?`, "iu");
 /** "3 months for", "Monthly:", "Annual plan". */
 const BEFORE_FOR = new RegExp(String.raw`(?<n>\d{1,2})\s+(?<unit>${NAMES})\s+(?:for|für|pour|por|per|voor)\s*(?:only|just|nur)?\s*$`, "iu");
-const BEFORE = /(?<![\p{L}])(?<unit>monthly|yearly|annual|annually|weekly|quarterly|monatlich|jährlich|mensual|anual|mensuel|annuel|mensile|annuale|maandelijks|jaarlijks)(?:\s+(?:plan|price|subscription|billing|payment))?\s*:?\s*$/iu;
+const BEFORE = /(?<![\p{L}])(?<unit>monthly|yearly|annual|annually|weekly|quarterly|monatlich|jährlich|mensual|anual|mensuel|annuel|mensile|annuale|maandelijks|jaarlijks)(?:\s+(?:plan|price|subscription|billing|payment))?\s*(?::|(?:at|for|as)(?=\s))?\s*$/iu;
 const LINE = new RegExp(String.raw`^[\s*(]*(?:(?:\/|per|a|billed|paid|pro|par|por|al|per)\s*)*(?:${PERSON}\s*[,/]?\s*(?:(?:\/|per|a)\s*)?)?(?:\d{1,2}\s*)?(?:${NAMES})(?:\s+(?:plan|billing|billed))?[\s*).:]*$`, "iu");
 const YEARLY_BILL = /(?:billed|paid|charged|when billed|abgerechnet|facturé|facturado|gefactureerd)\s+(?:once\s+)?(?:annually|yearly|per year|a year|jährlich|annuellement|anualmente|jaarlijks)|(?:jährlich|yearly|annually) (?:abgerechnet|billed)/iu;
+/** Said once for the whole page: every price "a month" on it is a twelfth of a year. */
+const YEAR_BASIS = /\b(?:based on|shown (?:for|with|as)|assum\w+|prices? (?:are |is )?for)\s+(?:an?\s+)?(?:annual|yearly)\s+(?:subscription|plan|billing|payment|commitment|contract)/iu, BY_MONTH = /\b(?:billed|paid)\s+(?:monthly|by the month|every month|month[- ]to[- ]month)\b/iu;
 /** "₹1,390 for a year, equivalent to ₹115.84 per month": arithmetic, not what is paid. */
 const SAME_AS = /(?:equivalent|works out|comes to|equals|that['’]s|that is|entspricht|umgerechnet|soit|equivale|omgerekend)[^\d]{0,20}$/iu;
 const FIRST = /\b(?:first|introductory|intro offer|trial|try|new (?:customers?|subscribers?|members?)|limited time|ersten?|neukunden|premiers?|primer(?:os)?|primi|eerste)\b/iu, THEN = /\b(?:then|after(?:wards| that)?|thereafter|danach|dann|puis|ensuite|después|luego|poi|daarna|renews)\b/iu;
@@ -64,10 +66,12 @@ const tidy = (s: string): string => s.replace(/[\s:|–—-]+$/u, "").replace(/^
 function nameFor(rows: readonly Row[], at: number, before: string, period: string): string {
   const own = tidy(before.replace(BEFORE_FOR, "").replace(BEFORE, "").replace(/\b(?:from|only|just|now|starting at|starts at|price|ab|nur)\b/giu, " ")).replace(/\b(?:plan|subscription)$/iu, "").trim();
   if (own && nameLike(own)) return own;
+  // "Standard with ads: $8.99 / month": a colon says that it is the name.
+  if (/:\s*$/.test(before) && own.length > 1 && own.length <= 40 && words(own) <= 6 && /\p{L}{2}/u.test(own) && !BADGE.test(own) && !/[.!?]/.test(own)) return own;
   for (let i = at - 1, seen = 0; i >= 0 && seen < 7; i--, seen++) {
     const text = rows[i]?.text ?? "";
     // Above another price is another plan, unless it is the same one paid another way or its old price.
-    if (/\d/.test(text) && amounts(text).length && i < at - 3) break;
+    if (/\d/.test(text) && amounts(text).length && i < at - 5) break;
     if (nameLike(text) && text !== period) return tidy(text);
   }
   return "";
@@ -83,6 +87,17 @@ export function plansOn(page: ShopPage): PlanPrice[] {
   const money = (n: number, u: string): Pick<PlanPrice, "amount" | "currency" | "guessed"> | null => {
     const code = /^[A-Z]{3}$/.test(u) ? u : u.startsWith("$") ? "USD" : null;
     return code && n > 0 ? { amount: Math.round(n * 10 ** parts(code)), currency: code, ...(code !== u ? { guessed: true as const } : {}) } : null;
+  };
+
+  const yearBasis = rows.some((r) => r.text.length <= 200 && YEAR_BASIS.test(r.text));
+  /** Said under a price "a month", before the next plan or price begins: it is paid by the year. */
+  const billedByYear = (i: number): boolean => {
+    for (let j = i + 1; j <= i + 4; j++) {
+      const text = rows[j]?.text ?? "";
+      if (YEARLY_BILL.test(text)) return true;
+      if (nameLike(text) || (/\d/.test(text) && amounts(text).length)) return false;
+    }
+    return false;
   };
 
   seen.forEach((m: Seen, k) => {
@@ -105,13 +120,13 @@ export function plansOn(page: ShopPage): PlanPrice[] {
     // An instalment names its number of months too; "₹167 x 6 months" is not a plan.
     if (m.kind === "part" && !/^\s*(?:\/|per|a)/i.test(after)) return;
     if (m.kind === "part" && /emi|instal|klarna|afterpay|raten/i.test(`${row.text} ${above}`)) return;
-    if (unit[0] !== "year" && (YEARLY_BILL.test(after) || (!next && YEARLY_BILL.test(below)) || (period && YEARLY_BILL.test(rows[i + 2]?.text ?? "")))) return;
+    if (unit[0] !== "year" && (YEARLY_BILL.test(after) || (!next && billedByYear(i)) || (yearBasis && !BY_MONTH.test(`${after} ${/\d/.test(below) && amounts(below).length ? "" : below}`)))) return;
     const count = hit.n ? Number(hit.n) : 1, near = `${before} ${after}`;
     // "₹99 for 3 months, then ₹199/month" is an offer; "₹499 for 6 months" is how that plan is sold.
     const intro = m.kind === "intro" ? count === 1 || FIRST.test(near) || THEN.test(row.text.slice(m.to)) || THEN.test(below) : (FIRST.test(before) && !THEN.test(before)) || (lead && THEN.test(row.text.slice(m.to)));
     if (count < 1) return;
     const tax = WITH_TAX.test(row.text) || WITH_TAX.test(below) ? ("with" as const) : NO_TAX.test(row.text) || NO_TAX.test(below) ? ("without" as const) : pageTax;
-    add({ plan: nameFor(rows, i, before, period), ...amount, every: count * unit[1], unit: unit[0], ...(intro ? { intro: true as const } : {}), ...(tax ? { tax } : {}), ...(hit.who || new RegExp(PERSON, "iu").test(after.slice(0, 40)) ? { each: true as const } : {}) });
+    add({ plan: nameFor(rows, i, before, period), ...amount, ...(unit[0] === "month" && (count * unit[1]) % 12 === 0 ? { every: (count * unit[1]) / 12, unit: "year" as const } : { every: count * unit[1], unit: unit[0] }), ...(intro ? { intro: true as const } : {}), ...(tax ? { tax } : {}), ...(hit.who || new RegExp(PERSON, "iu").test(after.slice(0, 40)) ? { each: true as const } : {}) });
   });
 
   // What only the shop's data states, with its period: a page that draws its prices later.

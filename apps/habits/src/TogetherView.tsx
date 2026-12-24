@@ -74,17 +74,21 @@ function AskSomeone() {
 }
 
 /** A time to do it together: whose idea, where, and who is in. */
-function MeetRow({ meet, now, mayKeep, onChange, onJoin }: { meet: Meet; now: number; mayKeep: boolean; onChange: () => void; onJoin: (on: boolean) => void }) {
-  const when = whenWords(meet.at, now), on = meet.ins.some((p) => p.me);
+function MeetRow({ meet, now, mayKeep, added, onChange, onJoin, onAdd }: { meet: Meet; now: number; mayKeep: boolean; /** It is in the person's Schedule. */ added: boolean; onChange: () => void; onJoin: (on: boolean) => void;
+  /** Puts it in the person's Schedule. The button goes once it is there. */ onAdd?: () => Promise<void> }) {
+  const when = whenWords(meet.at, now), on = meet.ins.some((p) => p.me), going = meet.at > now && (meet.mine || on), [busy, setBusy] = useState(false);
   return (
     <li>
       <span class="with-who">
         <span class="with-at num">{meet.at <= now ? `Together ${when}` : capital(when)}</span>
         {meet.place && <span class="with-place"><bdi>{meet.place}</bdi></span>}
-        <span class="with-said">{meetWords(meet)}</span>
+        <span class="with-said">{meetWords(meet)}{going && added && " It is in your Schedule."}</span>
       </span>
-      {mayKeep && (meet.mine ? <Button size="sm" label={`Change the time ${when}`} onClick={onChange}>Change</Button>
-        : <Button size="sm" label={`${on ? "I cannot come" : "Count me in"}, ${when}`} onClick={() => onJoin(!on)}>{on ? "I cannot come" : "Count me in"}</Button>)}
+      <span class="with-acts">
+        {going && !added && onAdd && <BusyButton size="sm" busy={busy} busyLabel="Adding…" label={`Add it to my Schedule, ${when}`} onClick={() => { setBusy(true); void onAdd().finally(() => setBusy(false)); }}>Add to my Schedule</BusyButton>}
+        {mayKeep && (meet.mine ? <Button size="sm" label={`Change the time ${when}`} onClick={onChange}>Change</Button>
+          : <Button size="sm" label={`${on ? "I cannot come" : "Count me in"}, ${when}`} onClick={() => onJoin(!on)}>{on ? "I cannot come" : "Count me in"}</Button>)}
+      </span>
     </li>
   );
 }
@@ -124,7 +128,7 @@ const Changed = ({ change, onAnswer }: { change: Change; /** The two buttons go 
 );
 
 /** On the page of a habit kept together. */
-export function TogetherPart({ together, group, changed, ownStart, today, now, onStart, onChanged, onCheer, onMeet, onJoin, onEnd, onOn, onSay, onBack }: { together: Together; group: Group; changed?: Change; /** The day the person's own starts, while that is still to come. */ ownStart?: number; today: number; now: number; onStart: (day: number) => void; /** `take`: the person's own becomes as the others have it. */ onChanged: (g: Group, change: Change, take: boolean) => void; onCheer: (g: Group, p: Person) => void; /** To suggest a time, or change the person's own. */ onMeet: (g: Group) => void; onJoin: (g: Group, m: Meet, on: boolean) => void; onEnd: (g: Group) => void; /** On with no last day. */ onOn: (g: Group) => void; onSay: (g: Group) => void; /** The person is not away any more. */ onBack: () => void }) {
+export function TogetherPart({ together, group, changed, ownStart, today, now, onStart, onChanged, onCheer, onMeet, onJoin, inSchedule, onSchedule, onEnd, onOn, onSay, onBack }: { together: Together; /** Whether a time is in the person's Schedule already. */ inSchedule: (group: Group, meet: Meet) => boolean; /** Answers whether it was added. Without it, Schedule is not here. */ onSchedule?: (group: Group, meet: Meet) => Promise<boolean>; group: Group; changed?: Change; /** The day the person's own starts, while that is still to come. */ ownStart?: number; today: number; now: number; onStart: (day: number) => void; /** `take`: the person's own becomes as the others have it. */ onChanged: (g: Group, change: Change, take: boolean) => void; onCheer: (g: Group, p: Person) => void; /** To suggest a time, or change the person's own. */ onMeet: (g: Group) => void; onJoin: (g: Group, m: Meet, on: boolean) => void; onEnd: (g: Group) => void; /** On with no last day. */ onOn: (g: Group) => void; onSay: (g: Group) => void; /** The person is not away any more. */ onBack: () => void }) {
   const id = useId(), list = useRef<HTMLUListElement>(null), title = useRef<HTMLHeadingElement>(null);
   const me = group.people.find((p) => p.me), rest = others(group), news = group.people.filter((p) => !p.me && newsOf(p, today));
   const cheered = me ? cheersFor(group, me, today) : [], mine = me && newsOf(me, today), said = me ? wordsOf(group, me, today) : "";
@@ -147,7 +151,8 @@ export function TogetherPart({ together, group, changed, ownStart, today, now, o
       {start !== undefined && <Starting group={group} day={start} own={ownStart} today={today} onStart={() => { title.current?.focus({ preventScroll: true }); onStart(start); }} />}
       {meets.length > 0 && (
         // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
-        <ul ref={times} role="list" class="with-news" aria-label="Times to do it together">{meets.map((m) => <MeetRow key={m.from} meet={m} now={now} mayKeep={together.mayKeep} onChange={() => onMeet(group)} onJoin={(on) => onJoin(group, m, on)} />)}</ul>
+        <ul ref={times} role="list" class="with-news" aria-label="Times to do it together">{meets.map((m) => <MeetRow key={m.from} meet={m} now={now} mayKeep={together.mayKeep} onChange={() => onMeet(group)} onJoin={(on) => onJoin(group, m, on)}
+          added={inSchedule(group, m)} {...(onSchedule ? { onAdd: async () => { if (await onSchedule(group, m)) title.current?.focus({ preventScroll: true }); } } : {})} />)}</ul>
       )}
       {over && ending}
       {awayNow(group, today).filter((p) => !news.includes(p)).map((p) => (
