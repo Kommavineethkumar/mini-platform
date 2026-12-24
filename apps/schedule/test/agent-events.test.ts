@@ -101,6 +101,21 @@ describe("listEvents", () => {
     expect(json).toContain("Planning");
   });
 
+  it("for one person, answers only what they host or are asked to, by id, and says so", () => {
+    const stored = [team("host", { title: "Design review" }), team("asked", { title: "Hiring", host: sam, attendees: [rico] }), team("theirs", { title: "Board prep", host: sam, attendees: [{ id: "name:rico", name: "Rico" }] }), mine("m", { title: "Therapy" })];
+    const out = list(stored, { person: "u1" });
+    expect(out.own).toBe(true);
+    expect(out.events.map((e) => e.title).sort()).toEqual([PRIVATE_TITLE, "Design review", "Hiring"].sort());
+    expect(list(stored).own).toBeUndefined();
+    expect(list(stored).events).toHaveLength(4);
+    expect(list(stored, { person: "u" }).events.map((e) => e.title)).toEqual([PRIVATE_TITLE]);
+  });
+
+  it("marks each Only me event given out in full, so a caller can keep it out of a shared place", () => {
+    const out = list([mine("m", { title: "Therapy" }), team("t")], {}, { includePrivate: true });
+    expect(out.events.map((e) => [e.title, e.private])).toEqual(expect.arrayContaining([["Therapy", true], ["Standup", undefined]]));
+  });
+
   it("strips control and direction characters and cuts long text", () => {
     const out = list([team("t", {
       title: `Lunch\u202e\nwith\u0007 ${"x".repeat(200)}`, notes: `a\u2066b${"n".repeat(1500)}`,

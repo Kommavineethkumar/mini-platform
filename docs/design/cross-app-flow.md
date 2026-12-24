@@ -151,6 +151,20 @@ boards it was put on (`boards`, `work.feedback.canvas` 1.7), so its "Where this 
 board" where the board lacks newer cards ("Where this session is" in [trail.md](trail.md)); Update on such a row opens the board with
 its own "Bring them in" offer ready ("Update from the session" in [trail.md](trail.md)). See [trail.md](trail.md).
 
+## Check-ins and the day
+
+"Pick what to include" in Check-ins gathers from other apps, and a blocker in the person's own latest check-in can become a task.
+A check-in in a project is read by others, so what comes in is small, nothing new starts picked, and the person sees the final
+text before Post. An app that is not installed is not listed; one that does not answer is said to be unavailable.
+
+| Hand-off (file) | What is sent | To whom | What is left out, and how | Test |
+|---|---|---|---|---|
+| Schedule to Check-ins: `schedule.events.list.v1`, read by `apps/checkin/src/yourDay.ts` `meetingCandidates` | title, start and end of finished events since the last check-in (at most three days), the rest of today's and the first three of the next working day's; written as "Met: Design review" and "Design review at 11:00" | the check-in form, unpicked | who was there, notes and links are dropped; busy and untitled events leave no trace; in a team workspace only events the person hosts or is asked to (`person`, answered with `own: true`, by id) and none marked `private`, even with "Let Chat read my Only me events" on (in the person's own workspace, where the check-in stays on the device, that setting decides) | `apps/checkin/test/your-day.test.ts`, `service.test.ts`, `apps/schedule/test/agent-events.test.ts` |
+| Notes to Check-ins: `notes.todos.ticked.v1` (`apps/notes/src/todos/ticked.ts`) | words, note id and note title of to-dos open at or after the last check-in and ticked now, as the note's kept versions prove; the note's title shows only while picking | the check-in form under Done, unpicked | Trash; a to-do written and ticked within one editing burst, reworded, or older than the kept versions is left out, not guessed | `apps/notes/test/ticked.test.ts` |
+| Notes to Check-ins: `notes.todos.dated.v1` | words, date and note title of open to-dos dated today or before | the check-in form under Today, unpicked | later dates, to-dos without a date, Trash | `apps/checkin/test/your-day.test.ts` |
+| Focus to Check-ins: `focus.digest.list.v1` | title and minutes, blocks of one title added up | the check-in form under Done, unpicked | categories, links and summaries; blocks finished before the last check-in | `apps/checkin/test/your-day.test.ts` |
+| Check-ins to Board: `teamboard.task.create.v1` (`apps/checkin/src/BlockerLines.tsx`, on the person's press) | the blocker's line as `title`, the lines written under it as `notes` | the board of the same workspace or project; which one and who sees it is said beside the button | nothing else of the check-in, no assignee; once per line (kept task id under a fingerprint of the words, a task with that title, and the host's retry key); Undo on a personal board only while the task is unchanged | `apps/checkin/test/blocker-lines.ui.test.tsx`, `blocker-tasks.test.ts` |
+
 ## What the script drives, and what stood in
 
 Real: the Mini shell in Chrome, the Browser, the intent chooser, the Agent, Requests, the host's permission check, the file on disk, the Editor. Stood in: the model. A local OpenAI-compatible server (the same one `change-set.e2e.mjs` uses) answers with a `editor.write.v1` call and then a text; nothing else is faked.
