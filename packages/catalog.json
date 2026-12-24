@@ -23905,14 +23905,14 @@
   },
   {
     "packageId": "dev.mini.builder",
-    "version": "1.14.0",
-    "sha256": "7622c8f0b1cbef7ccbe2a3b8b1c17f6a273cf7b5438d6805a50ae2ca4e2f707b",
-    "size": 1223918,
+    "version": "1.15.0",
+    "sha256": "4ea4fb900f54f7a318e8dad889829449dbff935c7dae437a9a59e46ecde636b2",
+    "size": 1326046,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
       "name": "Builder",
-      "version": "1.14.0",
+      "version": "1.15.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -23973,15 +23973,33 @@
       ],
       "launcher": {
         "search": {
-          "action": "builder.launcher.apps.v1",
-          "title": "Apps you make"
-        }
+          "action": "builder.launcher.apps.v1"
+        },
+        "commands": [
+          {
+            "id": "make",
+            "title": "Make an app",
+            "subtitle": "Start from a ready-made one, or describe your own",
+            "icon": "plus",
+            "keywords": [
+              "build",
+              "new app",
+              "create",
+              "ready-made",
+              "template",
+              "tracker",
+              "tool"
+            ],
+            "mode": "screen",
+            "action": "builder.launcher.make.v1"
+          }
+        ]
       },
       "actions": [
         {
           "id": "builder.launcher.apps.v1",
           "title": "Find an app in the launcher",
-          "description": "How Mini's launcher finds an app the person makes in Builder by its name. To read them, use builder.apps.list.v1.",
+          "description": "How Mini's launcher finds an app the person makes in Builder by its name, and the ready-made apps that fit. To read the person's apps, use builder.apps.list.v1.",
           "input": {
             "type": "object",
             "properties": {
@@ -24293,6 +24311,34 @@
             ]
           },
           "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "builder.launcher.make.v1",
+          "title": "Ready-made apps in the launcher",
+          "description": "The ready-made apps as a screen of Mini's launcher. To start an app from a person's own words, use builder.draft.create.v1.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "What the person typed."
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "screen": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "screen"
+            ]
+          },
+          "sideEffect": "none",
           "handler": "worker"
         },
         {
