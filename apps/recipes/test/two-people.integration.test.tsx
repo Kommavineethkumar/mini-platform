@@ -380,7 +380,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Kim tells the team that Kim runs Sam’
   await kim.action("recipes.routine.pause.v1", { id: routine.id });
   await k.press("Close");
   await k.press(/^Routines/);
-  await back("No routine of yours does now.");
+  await back("No routine on this computer runs it now.");
   expect(line()).toBeDefined();
   await k.press("Tell the team you stopped: Friday digest");
   await until("the Portal to be rid of it", () => !line());

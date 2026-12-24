@@ -958,7 +958,7 @@ it("a line that no longer fits is offered under Routines, changes only on a pres
 
   // Paused, then deleted, together with the copy: the offer stays until it is pressed.
   await routinesAre([weekly(copy, { enabled: false })]);
-  expect(words(offer())).toContain("No routine of yours does now.");
+  expect(words(offer())).toContain("No routine on this computer runs it now.");
   data.recipes = [];
   await routinesAre([]);
   expect(live()).toContain(RUNS_ID);

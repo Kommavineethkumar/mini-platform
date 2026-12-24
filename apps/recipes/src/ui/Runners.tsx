@@ -133,7 +133,7 @@ export function RunsToTell({ team, recipes, routines }: { team: Team; recipes: r
       {rows.map(({ item, line, when }) => (
         <div key={item.key} class="rt-line" role="status">
           <Icon name="users" size={13} />
-          <span class="rt-say">{team.name} still sees that you run “{item.opened.recipe.title}” {inside(line.when)}. {when ? `Your routine now runs ${inside(when)}.` : "No routine of yours does now."}</span>
+          <span class="rt-say">{team.name} still sees that you run “{item.opened.recipe.title}” {inside(line.when)}. {when ? `Your routine now runs ${inside(when)}.` : "No routine on this computer runs it now."}</span>
           {tell.button(item, when, when ? "tell" : "stop", item.opened.recipe.title)}
         </div>
       ))}
