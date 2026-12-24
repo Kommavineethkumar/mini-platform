@@ -605,7 +605,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       if (cameBack(prev, c, FOLDER_CAP)) recheckFolder(false);
     });
     // Allowed again some way that sends no word (the lab off): looked at again only when Builder is shown and it is taken.
-    const offShown = host.onShown?.(() => { seen.current(); if (takenRef.current.includes(FOLDER_CAP)) recheckFolder(true); });
+    const offShown = host.onShown?.(() => { seen.current(); void catchUp.current().then(() => lookForChange.current()); if (takenRef.current.includes(FOLDER_CAP)) recheckFolder(true); });
     return () => { offAccess?.(); offShown?.(); };
   }, [host, takeFolder, recheckFolder]);
   const openLibrary = useMemo(() => (host.openView ? () => host.openView?.(libraryTarget()) : undefined), [host]);
@@ -1392,10 +1392,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   };
   useEffect(() => {
     const look = () => { void catchUp.current(); };
-    const off = host.onShown?.(look);
     window.addEventListener("focus", look);
-    return () => { off?.(); window.removeEventListener("focus", look); };
-  }, [host]);
+    return () => window.removeEventListener("focus", look);
+  }, []);
   // Hand-offs (core/handoff.ts). Make an app from this in Canvas or Creative opens Start with its words in the box, focused,
   // and a note of where they came from; nothing is made until the person presses Make it. `{ project }` opens one of the
   // person's apps (the way back from a board or a session it was sent to). A hand-off is offered once: its id is kept.
@@ -1760,7 +1759,6 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     });
   };
   useEffect(() => { lookForChange.current(); }, [draft.projectId, working, atStart, Boolean(running)]);
-  useEffect(() => host.onShown?.(() => lookForChange.current()), [host]);
   // The last words the box took, so coming back to the chat does not put them in again.
   const filledKey = useRef(0);
   // The chat of an app being started exists a moment before the app does, and stays the same chat once it has one.

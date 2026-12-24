@@ -28,6 +28,7 @@ const V1 = { company: "text!", phone: "text" };
 await run(async () => {
   const { all: [asha, ravi, lee] } = await team(["Asha", "Ravi", "Lee"]);
   let id;
+  const made = async () => (await asha.apps()).find((a) => a.manifest.name === "Sales leads")?.id;
   const builder = () => asha.frame(BUILDER);
   const toBuilder = async () => { await asha.view.getByRole("button", { name: "Builder", exact: true }).first().click(); await sleep(200); };
   const panel = () => builder().getByRole("dialog", { name: "Publish" });
@@ -37,7 +38,7 @@ await run(async () => {
   const keeps = async (p, expected) => {
     await p.view.getByRole("button", { name: "Sales leads", exact: true }).first().click();
     let seen = "";
-    await until(`"${expected}"`, async () => (seen = (await p.frame(id).locator("#list li").allInnerTexts()).join(" / ")) === expected).catch((e) => { throw new Error(`${e.message}; ${p.name}'s app lists "${seen}"`); });
+    await until(`"${expected}"`, async () => { seen = (await p.frame(id).locator("#list li").allInnerTexts()).join(" / "); return seen === expected; }).catch((e) => { throw new Error(`${e.message}; ${p.name}'s app lists "${seen}"`); });
   };
   const addLead = async (p, values) => { const f = await until("the form", async () => { const now = p.frame(id); for (const n of Object.keys(values)) if (!(await now.getByLabel(n, { exact: true }).count())) return null; return now; }); for (const [n, v] of Object.entries(values)) await f.getByLabel(n, { exact: true }).fill(v); await f.getByRole("button", { name: "Add", exact: true }).click(); await until("the lead", async () => (await f.locator("#list li").allInnerTexts()).some((t) => t.includes(values.company))); await sleep(200); };
   /** Presses through Mini's own review or its "is ready" note, whichever came. */
@@ -55,8 +56,8 @@ await run(async () => {
     must(!(await header()).includes("published"), "it says it is published before it is");
     must((await publish()).includes("Not in your Mini yet"), "the panel does not say it is new");
     await panel().getByRole("button", { name: "Add to my Mini" }).click();
-    await until("the app", async () => (id = (await asha.apps()).find((a) => a.manifest.name === "Sales leads")?.id) || (await asha.box().innerText()).includes("Install"));
-    if (!id) { await asha.press("Install"); await until("the app", async () => (id = (await asha.apps()).find((a) => a.manifest.name === "Sales leads")?.id)); }
+    await until("the app", async () => { id = await made(); return id || (await asha.box().innerText()).includes("Install"); });
+    if (!id) { await asha.press("Install"); await until("the app", async () => { id = await made(); return id; }); }
     await asha.press("Open Sales leads");
     await until("the app to open", async () => (await asha.frame(id).locator("h1").innerText()) === "Sales leads");
     await addLead(asha, { company: "Acme", phone: "111" });
