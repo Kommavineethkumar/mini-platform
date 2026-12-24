@@ -96,7 +96,8 @@
 .notes .scroll[data-picking] .card-cell .pick-box { height: 32px; }
 .notes .card-cell.pickable .item.note-card .when { visibility: visible; margin-right: 0; }
 .notes .card-cell.pickable .pin { transition: opacity var(--dur-fast) var(--ease); }
-.notes .card-cell.pickable:is(:hover, [data-picked], :has(.item:focus-visible)) .pin, .notes [data-picking] .card-cell .pin { opacity: 0; }
+.notes [data-picking] .card-cell .pin { opacity: 0; }
+.notes .card-cell.pickable:is(:hover, [data-picked], :has(.item:focus-visible)) .pin { opacity: 0; }
 
 /* Under cards the picked notes' line is as wide as the pane: its buttons are not. */
 .notes .cards-wide .pick-bar { padding: var(--sp-15) var(--sp-4) var(--sp-25); }

@@ -82,7 +82,7 @@ try {
 
   // One part on its own starts with the choice already made.
   if (only) await post("/cap/storage.kv/set", token, { key: "cards:view", value: { on: true, by: "day" } });
-  const step = async (name, fn) => { if (!only || name.startsWith(only)) await check(name, async () => { try { await fn(); } catch (e) { if (only) console.log(String(e.message).slice(0, 2500)); throw e; } }); };
+  const step = async (name, fn) => { if (!only || name.startsWith(only)) await check(name, async () => { try { await fn(); } catch (e) { if (only) console.log(String(e.message).slice(0, 5000)); throw e; } }); };
   const settled = (f) => f.waitForFunction(() => !document.getAnimations().some((a) => a.playState === "running"));
 
   await step("off: no choice in the header, and nothing is read", async () => {

@@ -238,7 +238,7 @@ export function useCards({ workspace, readOnlyRef, selRef }: NotesRefs, host: Ca
       // Nothing among the listed notes, but older ones are still to be looked through: that is the cards' to say.
       if (!cards || !Page || (!cards.rows.length && !(past.more && !looked && shown?.length === 0 && (notes?.length ?? 0) > 0))) return list;
       return <Page groups={cards.groups} look={look} query={looked} pictures={withPictures} spot={spot} scroller={host.scroller} place={place} open={open} tick={canTick ? tick : undefined}
-        older={past.older} more={past.more && !looked} wantMore={past.want} again={past.again} stale={!made} best={!!looked && cards.rows.length >= FOUND ? FOUND : 0}
+        older={past.older} more={past.more && !looked} wantMore={past.want} again={past.again} stale={!made} best={looked && cards.rows.length >= FOUND ? FOUND : 0}
         pick={draw.pick} peers={draw.peers} changed={draw.changed} />;
     },
     undo: () => {
