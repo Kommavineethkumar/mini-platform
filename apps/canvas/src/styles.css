@@ -79,6 +79,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* It takes the pointer (its buttons are real); the board around it does not wait on it. */
 .canvas-app .tool-hint { display: block; margin: 0; width: max-content; max-width: calc(100% - 2 * var(--sp-4)); }
 .canvas-app .hint.first-run { flex-direction: column; gap: var(--sp-2); width: max-content; max-width: min(460px, calc(100% - 2 * var(--sp-4))); box-sizing: border-box; padding: var(--sp-5) var(--sp-5) var(--sp-4); border-radius: var(--r-xl); background: var(--pop); box-shadow: var(--pop-shadow); pointer-events: auto; }
+/* Five layouts, and each with its whole name. */
+.canvas-app .hint.first-run:has([data-five]) { max-width: min(520px, calc(100% - 2 * var(--sp-4))); }
 .canvas-app .first-run p, .canvas-app .first-run h2 { margin: 0; }
 .canvas-app .first-run-title { color: var(--ink); font-size: var(--fs-title); font-weight: var(--fw-semibold); }
 .canvas-app .first-run-step { color: var(--muted); font-size: var(--fs-sm); }
@@ -88,6 +90,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* Starter layouts (FirstRun.tsx): four cards, each a sketch in the chrome's greys and a name. */
 .canvas-app .starter-row, .canvas-starters .starter-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-2); width: 100%; margin: var(--sp-2) 0 0; padding: 0; list-style: none; }
 .canvas-starters .starter-row { margin: 0; }
+.canvas-app .starter-row[data-five], .canvas-starters .starter-row[data-five] { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .starter-card { display: flex; flex-direction: column; align-items: center; gap: var(--sp-15); width: 100%; box-sizing: border-box; padding: var(--sp-2) var(--sp-1) var(--sp-15); border: 1px solid var(--hair); border-radius: var(--r-lg); background: var(--ground); color: var(--ink); font: inherit; font-size: var(--fs-sm); cursor: pointer; transition: transform var(--dur-layout) var(--ease), background-color var(--dur-layout) var(--ease), border-color var(--dur-layout) var(--ease); }
 .starter-card:hover { transform: translateY(-1px); background: var(--hover); border-color: var(--hair3); }
 .starter-card:active { transform: scale(.98); }
@@ -96,10 +99,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .starter-sketch .sk-note { fill: var(--hair3); }
 .starter-sketch .sk-ink { fill: var(--muted); }
 .starter-sketch .sk-frame { fill: none; stroke: var(--hair3); stroke-width: 1; }
+.starter-sketch .sk-rule { fill: none; stroke: var(--hair3); stroke-width: 1; }
 .starter-sketch .sk-line { fill: var(--ground); stroke: var(--muted); stroke-width: 1.2; }
 .starter-sketch .sk-arrow { fill: none; stroke: var(--muted); stroke-width: 1.2; }
 .starter-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-@media (max-width: 560px) { .canvas-app .starter-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .canvas-app .starter-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } .canvas-app .starter-row[data-five], .canvas-starters .starter-row[data-five] { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .canvas-app .first-run-key { display: inline-flex; align-items: center; gap: var(--sp-15); white-space: nowrap; }
 
 .canvas-app .text-edit { position: absolute; box-sizing: border-box; margin: 0; padding: 0; border: 0; resize: none; overflow: hidden; background: transparent; color: var(--ink); font-family: var(--font); line-height: 1.3; outline: 2px solid var(--focus-ring); outline-offset: 2px; }
@@ -349,6 +353,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .canvas-app .bar { column-gap: var(--sp-15); }
   .canvas-app .bar > .grow { display: none; }
   .canvas-app .bar > .ib[aria-label="More"] { margin-inline-start: auto; }
+}
+/* The narrowest pane keeps its toolbar on one row. The board's name is in the pane's own title there, and Rename… in the sidebar. */
+@media (max-width: 400px) {
+  .canvas-app .bar { column-gap: var(--sp-05); }
+  .canvas-app .bar > .board-name:not(input) { display: none; }
 }
 /* A narrow board: the notice at the bottom (Undo after a delete, an export note) would sit on the overview in the corner,
    so the overview steps aside, fading, while a notice is up. */

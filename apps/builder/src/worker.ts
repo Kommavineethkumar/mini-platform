@@ -5,13 +5,13 @@
 //     same keys so Builder opens on it. It writes a draft and nothing else: it does not install, export or publish.
 //   * `builder.apps.list.v1` and `builder.app.change.v1`: the apps Builder keeps, and a change left with one of them for the person
 //     to read and send (core/appChange.ts). Neither changes an app.
-//   * `builder.app.take.v1` and `builder.app.copies.v1`: an app of the person's other workspace, kept here as a copy (core/carry.ts). For
-//     Mini's own window only: any caller but the person is refused.
+//   * `builder.app.take.v1` and `builder.app.copies.v1`: an app of the person's other workspace, kept here as a copy or as the next
+//     version of the app that it belongs with (core/carry.ts), and `builder.app.parcel.v1`: one of the apps here, to be copied so. For Mini's own window only: any caller but the person is refused.
 //   * `builder.drawing.look.v1`: a picture of a drawing the Agent made, and what is wrong with it (core/draw/lookAction.ts). Keeps nothing.
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { type AppChangeOutput, type AppRow, keepChange, listApps } from "./core/appChange";
-import { copiesOf, type CopyRow, type KvAll, personOnly, takeApp, type TakeInput, type TakeOutput } from "./core/carry";
+import { type CarryParcel, type CopiesInput, copiesOf, type CopyRow, type KvAll, parcelHere, personOnly, takeApp, type TakeInput, type TakeOutput } from "./core/carry";
 import { draftFromRequest, type DraftCreateInput, type DraftCreateOutput } from "./core/draftCreate";
 import { lookAtDrawing, type DrawingLookInput, type DrawingLookOutput } from "./core/draw/lookAction";
 import { addDraft, type KvLike } from "./core/persist";
@@ -27,7 +27,8 @@ export type BuilderActions = {
   "builder.launcher.apps.v1": { input: { query?: string }; output: LauncherAnswer };
   "builder.app.change.v1": { input: { app: string; change: string }; output: AppChangeOutput };
   "builder.app.take.v1": { input: TakeInput; output: TakeOutput };
-  "builder.app.copies.v1": { input: { workspace: string; app: string }; output: { copies: CopyRow[] } };
+  "builder.app.copies.v1": { input: CopiesInput; output: { copies: CopyRow[] } };
+  "builder.app.parcel.v1": { input: { app: string }; output: CarryParcel };
 };
 
 const get = async (ctx: WorkerCtx, key: string): Promise<unknown> => (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key }))?.value ?? null;
@@ -77,5 +78,9 @@ export default defineWorker<BuilderActions>({
   async "builder.app.copies.v1"(input, ctx) {
     personOnly(ctx.actor);
     return copiesOf(kvOf(ctx), input);
+  },
+  async "builder.app.parcel.v1"(input, ctx) {
+    personOnly(ctx.actor);
+    return parcelHere(kvOf(ctx), input);
   },
 });

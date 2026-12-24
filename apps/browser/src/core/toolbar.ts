@@ -1,5 +1,6 @@
 // What the Browser tells the shell's top band about itself (docs/design/browser-chrome-in-topbar.md). Pure: the state and the menu are
 // built from plain inputs, so the same facts that drew the in-pane bar draw the band's, and a test can pin them.
+import { MAKE_APP_LABEL } from "@mini/sdk";
 import { TOOLBAR_LIMITS } from "@mini/types/toolbar";
 import type { ToolbarItem, ToolbarMenuEntry, ToolbarState, ToolbarSuggestion } from "@mini/types/toolbar";
 import type { Suggestion } from "./suggest";
@@ -35,6 +36,9 @@ export const READ_ALOUD_ITEM = "menu:readAloud";
 /** Get a table from this page (pageTables.ts): the same row in the band's menu and the Browser's own. */
 export const TABLES_ITEM = "menu:tables";
 export const TABLES_LABEL = "Get a table from this page…";
+/** Save files from this page (pageFiles.ts), in both menus as well. */
+export const FILES_ITEM = "menu:files";
+export const FILES_LABEL = "Save files from this page…";
 /** Over the rows that need words selected on the page first: the same in the band's menu and the Browser's own. */
 export const SELECTED_TITLE = "Text you selected";
 
@@ -128,6 +132,8 @@ export interface ToolbarInput {
   lassoRegion?: boolean;
   /** Articles is installed and on, and this tab's site seems to have posts to follow (src/articles.ts `canFollow`). */
   followSite?: boolean;
+  /** Labs, Make an app from this: Mini says it is on and Builder is here (@mini/kit makeApp.ts). */
+  makeApp?: boolean;
   /** The tab shows a PDF and Reader is here (openPdf.ts). */
   openPdf?: boolean;
   /** Labs, Mark up a page (markup/): this tab's page may be pictured whole and marked up. */
@@ -138,6 +144,8 @@ export interface ToolbarInput {
   collect?: boolean;
   /** The tab's page can be read for its tables (pageTables.ts `canTakeTables`): the menu offers Get a table from this page. */
   tables?: boolean;
+  /** Its files can be listed and saved together (pageFiles.ts `canTakeFiles`). */
+  files?: boolean;
   /** This page's site can be searched from the address field, or already is (siteSearches.ts `siteMenuLabel`): the words of the menu row. */
   siteSearch?: string;
   /** This site's layout can be changed, or already was (ui/PageActions.tsx `layoutLabel`): the words of the menu row. */
@@ -211,6 +219,7 @@ const MENU_MARK_PAGE: ToolbarMenuEntry = { id: "menu:markPage", label: "Take a p
 const MENU_MAKE_GUIDE: ToolbarMenuEntry = { id: "menu:makeGuide", label: "Make a how-to guide…", icon: "list" };
 const MENU_COLLECT: ToolbarMenuEntry = { id: "menu:collect", label: "Save what’s on this page…", icon: "folder" };
 const MENU_TABLES: ToolbarMenuEntry = { id: TABLES_ITEM, label: TABLES_LABEL, icon: "grid" };
+const MENU_FILES: ToolbarMenuEntry = { id: FILES_ITEM, label: FILES_LABEL, icon: "download" };
 const MENU_FIND: ToolbarMenuEntry = { id: "menu:find", label: "Find in page", icon: "search", shortcut: "Mod+F" };
 const MENU_FIND_TABS: ToolbarMenuEntry = { id: "menu:findInTabs", label: "Find in all tabs…", icon: "search", shortcut: "Mod+Alt+F" };
 /** The one row of src/refreshOnSave.ts, here and in the Browser's own More menu. */
@@ -230,6 +239,7 @@ const MENU_SELECTION: readonly ToolbarMenuEntry[] = [
   { id: "page:editor", label: "Open selection in Editor", icon: "code" },
   { id: "page:speak", label: "Read selection aloud", icon: "speaker" },
 ];
+const MENU_MAKE_APP: ToolbarMenuEntry = { id: "page:makeApp", label: MAKE_APP_LABEL, icon: "puzzle" };
 const MENU_OPEN_PDF: ToolbarMenuEntry = { id: "menu:openPdf", label: "Open in Reader", icon: "reader" };
 const MENU_FOLLOW_SITE: ToolbarMenuEntry = { id: FOLLOW_SITE_ITEM, label: "Follow this site", icon: "plus" };
 const MENU_INSPECT: ToolbarMenuEntry = { id: "menu:inspect", label: "Developer tools", icon: "code", shortcut: "Mod+Alt+I" };
@@ -333,11 +343,11 @@ function groupRows(i: ToolbarInput): Record<MenuGroupKey, ToolbarMenuEntry[]> {
   return {
     agent: [
       ...when(i.web, MENU_ASK_PAGE), ...when(own && i.designPick, MENU_DESIGN_PICK), ...when(i.web && i.lassoRegion, MENU_LASSO_REGION),
-      ...when(i.web, MENU_RECIPE), ...when(own && i.practice, MENU_PRACTICE), ...when(i.agentStorage, MENU_AGENT_STORAGE),
+      ...when(i.web, MENU_RECIPE), ...when(i.web && i.makeApp, MENU_MAKE_APP), ...when(own && i.practice, MENU_PRACTICE), ...when(i.agentStorage, MENU_AGENT_STORAGE),
     ],
     save: [
       ...when(i.web, MENU_NOTE_PAGE), ...when(own && i.markPage, MENU_MARK_PAGE), ...when(own && i.collect, MENU_COLLECT),
-      ...when(i.web && i.tables, MENU_TABLES), ...when(own && i.makeGuide, MENU_MAKE_GUIDE),
+      ...when(i.web && i.tables, MENU_TABLES), ...when(i.web && i.files, MENU_FILES), ...when(own && i.makeGuide, MENU_MAKE_GUIDE),
     ],
     read: [
       ...when(i.web && !i.isPrivate, MENU_READ_ALOUD), ...when(i.web && i.translate, MENU_TRANSLATE),

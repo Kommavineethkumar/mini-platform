@@ -64,7 +64,7 @@ describe("the engine's progress line", () => {
       expect(childProgressLine(r)).toBe(must(progressWhole(r)).slice(0, PROGRESS_CHARS));
     }
     expect(progressWhole(run("s"))).toBeUndefined();
-    expect(childProgressLine(run("s"))).toBe("0 child steps");
+    expect(childProgressLine(run("s"))).toBe("Getting started");
     const line = childProgressLine(subRun("s", CARD));
     expect(line).toMatch(/card 4242 4242$/);
     expect(shownMasked(line)).toBe(line);

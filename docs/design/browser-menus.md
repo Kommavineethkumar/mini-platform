@@ -20,8 +20,8 @@ Reopen closed tab, Print), then the groups:
 
 | Group | What a person looks for there |
 | --- | --- |
-| Agent and recipes | Ask about this page, point out a part, select a part, run a recipe, practice copy, agent storage |
-| Save from this page | Save to Notes, take a picture, save what's on it, get a table, make a how-to guide |
+| Agent and recipes | Ask about this page, point out a part, select a part, run a recipe, make an app from it, practice copy, agent storage |
+| Save from this page | Save to Notes, take a picture, save what's on it, get a table, save its files, make a how-to guide |
 | Read and listen | Read aloud, Translate page, Dark page |
 | Share with others | Teammate, team reading list, short link, site note, live walkthrough, packs of pages |
 | More for this page | System browser, pop out a part, your details, this site's search, follow, live cards, where you used it, layout |

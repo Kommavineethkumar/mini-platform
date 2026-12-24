@@ -831,7 +831,13 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
                 }
                 // How long it stands goes with the words: "Out today" until tomorrow is not the same as until March.
                 let input = &r.detail["input"];
-                preview = s.text.as_deref().map(|t| match (text_of(&input["until"]), answers_of(input).as_str()) {
+                // Words that take the place of others show what goes, and words that are only taken away show too.
+                let was = text_of(&input["was"]);
+                preview = s.text.as_deref().or(was.as_deref()).map(|t| match (text_of(&input["until"]), answers_of(input).as_str()) {
+                    _ if s.text.is_some() && was.is_some() => {
+                        let old = was.as_deref().unwrap_or_default();
+                        words_preview(&format!("Instead of “{}”:\n{t}", middle_ellipsis(old, 100)))
+                    }
                     (Some(until), _) => words_preview(&format!("{t}\nUntil {until}")),
                     (None, "") => words_preview(t),
                     // The answers are what is said yes to: a question and five of them fit whole.
@@ -958,6 +964,8 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
         cost,
         undo: undo_cell,
         preview,
+        facts: Vec::new(),
+        fact_notes: Vec::new(),
         offers,
         blocked,
         flags,
@@ -1163,6 +1171,8 @@ pub fn harness(r: &ApprovalRequest, call: &HarnessCall<'_>) -> ApprovalCard {
         cost,
         undo: undo_cell,
         preview,
+        facts: Vec::new(),
+        fact_notes: Vec::new(),
         offers,
         blocked: None,
         flags: Vec::new(),
@@ -1211,6 +1221,7 @@ mod tests {
             timeout_ms: None,
             view: None,
             reads: None,
+            asks: None,
             card: serde_json::from_value(card).ok(),
             preview: None,
         }
@@ -1412,6 +1423,10 @@ mod tests {
         assert_eq!(words(json!({ "text": "Which?", "answers": ["A", "B"], "several": true })).as_deref(), Some("Which?\n1. A\n2. B\nEach person can pick several."));
         assert_eq!(words(json!({ "text": "Blue or green?", "pick": ["Green"] })).as_deref(), Some("Blue or green?\nYour answer: Green"));
         assert_eq!(words(json!({ "text": "Blue or green?", "pick": [] })).as_deref(), Some("Blue or green?\nTakes your answer back"));
+        assert_eq!(words(json!({ "text": "See you Thursday", "was": "See you Tursday" })).as_deref(), Some("Instead of “See you Tursday”:\nSee you Thursday"));
+        assert_eq!(words(json!({ "was": "See you Thursday" })).as_deref(), Some("See you Thursday"));
+        // However long the old words are, the new ones are in sight.
+        assert!(words(json!({ "text": "Short", "was": "x".repeat(900) })).unwrap().ends_with("x”:\nShort"));
         assert_eq!(ids(&c), OD);
 
         // One that stays on this computer keeps its card as it was.

@@ -514,6 +514,7 @@ fn with_migrate_action(next: &InstalledApp, limit: Duration) -> InstalledApp {
         timeout_ms: Some(limit.as_millis() as u64),
         view: None,
         reads: None,
+        asks: None,
         card: None,
         preview: None,
     });

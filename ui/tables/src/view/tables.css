@@ -241,7 +241,7 @@
 /* Two periods side by side */
 .tb-figure.still { padding-inline: var(--sp-2); }
 .tb-beside { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); margin-top: var(--sp-3); }
-.tb-side { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-05); padding: var(--sp-25) var(--sp-3); border: var(--bw) solid var(--hair2); border-radius: var(--r-lg); background: transparent; color: inherit; font: inherit; text-align: start; }
+.tb-side { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-05); padding: var(--sp-25) var(--sp-3); border: var(--bw) solid var(--hair); border-radius: var(--r-lg); background: transparent; color: inherit; font: inherit; text-align: start; }
 .tb-side:hover:not(:disabled) { background: var(--hover); }
 .tb-side[aria-pressed="true"] { background: var(--sel); border-color: transparent; }
 .tb-side-l { max-width: 100%; color: var(--ink2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
@@ -354,3 +354,25 @@
   .tb-fill, .tb-dot { background: Highlight; opacity: 1; forced-color-adjust: none; }
   .tb-bar[aria-pressed="true"], .tb-slot[aria-pressed="true"], .tb-figure[aria-pressed="true"] { outline: var(--bw-strong) solid Highlight; outline-offset: -2px; }
 }
+
+/* ---------------------------------------------------------------- what "Tidy up" found */
+.tb-tidy { display: flex; flex-direction: column; margin: 0 calc(-1 * var(--sp-2)); }
+.tb-tidy .mini-disc-head { min-height: 46px; } /* style-ok: two lines of text and room for a finger */
+.tb-tidy .mini-disc-title { font-weight: var(--fw-medium); }
+.tb-tidy-one + .tb-tidy-one { border-top: 1px solid var(--hair-0); }
+.tb-tidy .mini-disc-body:not([hidden]) { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-05) var(--sp-2) var(--sp-4) calc(var(--sp-2) + 12px + var(--sp-2)); } /* style-ok: 12px is the chevron, so what opens stands under the words */
+.tb-tidy-why, .tb-tidy-left { margin: 0; color: var(--ink2); font-size: var(--fs-sm); line-height: var(--lh); }
+.tb-tidy-to { max-width: 260px; }
+.tb-tidy-parts, .tb-tidy-rows { list-style: none; display: flex; flex-direction: column; margin: 0; padding: 0; }
+.tb-tidy-parts { gap: var(--sp-2); }
+.tb-tidy-parts li { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-2); min-width: 0; }
+.tb-tidy-parts .mini-check { min-width: 0; }
+.tb-tidy-rows { gap: var(--sp-05); padding: var(--sp-15) var(--sp-25); border-radius: var(--r-md); background: var(--wash); font-size: var(--fs-sm); }
+.tb-tidy-rows li { display: flex; align-items: baseline; gap: var(--sp-25); min-width: 0; min-height: var(--hit-sm); line-height: var(--hit-sm); }
+.tb-tidy-ft { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; font-variant-numeric: tabular-nums; }
+.tb-tidy-gap { border-radius: var(--r-2xs); background: color-mix(in srgb, var(--warn) 30%, transparent); }
+.tb-tidy-arrow { margin: 0 var(--sp-15); color: var(--muted); }
+.tb-tidy-none { color: var(--muted); }
+.tb-tidy-row { flex: none; min-height: var(--hit-sm); padding: 0 var(--sp-1); margin: 0 calc(-1 * var(--sp-1)); border: 0; border-radius: var(--r-sm); background: none; color: var(--accent-text, var(--accent)); font: inherit; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.tb-tidy-row:hover { background: var(--hover); }
+.tb-tidy-do { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
