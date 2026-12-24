@@ -943,6 +943,24 @@ mod keyring_mode {
         assert!(!tmp.path().join("vault/master.key").exists(), "removed once the new file is safely written");
     }
 
+    /// The key of another folder, or one that is damaged, opens nothing. That is no reason to call every password damaged.
+    #[test]
+    fn a_version_1_vault_whose_key_does_not_fit_is_left_as_it_is() {
+        let tmp = tempfile::tempdir().unwrap();
+        let old_key = write_v1_key_vault(tmp.path(), &[("vit_a", login_body("vit_a", "old.example", "old-secret-one-55"))]);
+        let (file, key) = (tmp.path().join("vault/vault.json.enc"), tmp.path().join("vault/master.key"));
+        let before = std::fs::read(&file).unwrap();
+        std::fs::write(&key, hex::encode([1u8; 32])).unwrap();
+        let _src = with_source(tmp.path());
+        let v = Vault::open(tmp.path()).unwrap();
+        assert!(v.status().locked);
+        assert!(v.secret("vit_a", "password").is_err());
+        assert!(std::fs::read(&file).unwrap() == before && key.exists(), "nothing was written over or removed");
+        drop(v);
+        std::fs::write(&key, hex::encode(&old_key)).unwrap();
+        assert_eq!(Vault::open(tmp.path()).unwrap().secret("vit_a", "password").unwrap(), "old-secret-one-55");
+    }
+
     #[test]
     fn a_stray_master_key_next_to_a_keyring_vault_is_removed() {
         let tmp = tempfile::tempdir().unwrap();

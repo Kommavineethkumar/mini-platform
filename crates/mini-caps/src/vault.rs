@@ -891,6 +891,10 @@ impl Inner {
                 None => dropped += 1,
             }
         }
+        if items.is_empty() && dropped > 0 {
+            // Not one opens: the key does not fit. Going on would write an empty vault over them and remove the key.
+            return Err(MiniError::internal("the vault's master key does not open anything in it, so the vault was left as it is"));
+        }
         let mut nf = file;
         nf.version = 2;
         nf.mode = Some("keyring".into());
