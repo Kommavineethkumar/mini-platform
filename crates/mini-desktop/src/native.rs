@@ -955,9 +955,14 @@ pub fn downloads_dir() -> Option<PathBuf> {
     crate::win::downloads_dir()
 }
 
-/// `$HOME/Downloads`, created on demand.
+/// `$HOME/Downloads`, created on demand. Linux: the desktop's own folder (`xdg-user-dirs`), whatever its name is.
 #[cfg(not(windows))]
 pub fn downloads_dir() -> Option<PathBuf> {
+    #[cfg(target_os = "linux")]
+    if let Some(dir) = mini_host::linux_desktop::downloads_dir() {
+        let _ = std::fs::create_dir_all(&dir);
+        return Some(dir);
+    }
     let home = std::env::var_os("HOME").map(PathBuf::from)?;
     let dir = home.join("Downloads");
     let _ = std::fs::create_dir_all(&dir);
