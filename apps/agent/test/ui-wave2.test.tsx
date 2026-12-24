@@ -2330,7 +2330,7 @@ describe("the hero card of a new chat", () => {
     const glyph = async (label: string) => (await moreRow(label))?.querySelector("svg")?.innerHTML;
     const tasks = await glyph("Tasks");
     expect(tasks).toBeTruthy();
-    expect(tasks).not.toBe(await glyph("Open run inspector"));
+    expect(tasks).not.toBe(await glyph("See steps"));
     await closeMore();
   });
 
