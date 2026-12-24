@@ -675,16 +675,11 @@ impl Capability for ServiceCap {
             let confined = is_confined(&call.constraints);
             let key_of = |id: &str| crate::service_data::slot(&svcs, &app_id, id, &call.context, confined).key;
             let out = match call.op.as_str() {
-<<<<<<< HEAD
                 "start" => {
                     let folder = || mini_caps::workspace_root(call.env.as_ref(), &call.context);
                     start(&svcs, &app_id, &call.context, &call.constraints, &call.args, folder).await?
                 }
-                "request" => request(&svcs, &app_id, &key_of(&service_id(&call.args)?), &call.args).await?,
-=======
-                "start" => start(&svcs, &app_id, &call.context, &call.constraints, &call.args).await?,
                 "request" => request(&svcs, &app_id, &key_of(&service_id(&call.args)?), &call.context, &call.args).await?,
->>>>>>> origin/main
                 "stop" => {
                     let id = key_of(&service_id(&call.args)?);
                     match svcs.get(&app_id, &id) {
