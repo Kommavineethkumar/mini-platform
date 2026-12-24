@@ -111,6 +111,19 @@ it("says what falls in the days right after such an event was added, in one line
   expect(line()).toBeNull();
 });
 
+it("says it again when a marked event gets other days, and keeps the mark when it becomes an Only me event", async () => {
+  mark();
+  await start();
+  expect(line()).toBeNull();
+  await openEvent("Holiday");
+  await act(async () => { const f = field("Last day"); f.value = "2024-02-08"; f.dispatchEvent(new Event("input", { bubbles: true })); });
+  await press("Only me");
+  await press("Save");
+  await settle();
+  expect(need(lab.mine.get("trip"), "the event").value).toMatchObject({ end: on(9) });
+  expect(line()?.textContent).toContain("While you are away: 2 meetings, 1 block");
+});
+
 it("adds no line for an event that was not ticked", async () => {
   await start();
   await press("New event");
@@ -156,7 +169,7 @@ it("leaves an answer that was changed since, and says so", async () => {
   await act(async () => { lab.replies.write([{ op: "set", id: `demo~2024-02-08~${me.id}`, value: { answer: "yes", start: on(8, 10), of: on(8, 10), name: "Rico" } }]); });
   await click(starts("Undo: Sent"), "Undo");
   expect(wrong()).toContain("That changed since, so it was left as it is.");
-  expect((lab.replies.rows[0]?.value as { answer: string }).answer).toBe("yes");
+  expect(need(lab.replies.rows[0], "the answer").value).toMatchObject({ answer: "yes" });
 });
 
 it("gives a task the first working day after or the last one before, through the Board, and puts its own date back", async () => {

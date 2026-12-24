@@ -1637,13 +1637,14 @@ export function App() {
     const existing = target.get(request.id);
     if (existing) {
       if (existing.pending) throw new Error(awaitingSync);
-      if (eventFingerprint(existing.value) === eventFingerprint(value)) return;
+      if (eventFingerprint(existing.value) === eventFingerprint(value)) { daysAway.added(request.id, value); return; }
       throw new Error("This event already exists. Check it in the schedule before changing it.");
     }
     createAttempts.current.set(request, target);
     const saved = await target.update(request.id, value, { ifSeq: 0 });
     if (target.scope.kind !== "personal") keepOrigin(request.id, made.from);
     if (saved?.pending) throw new Error(awaitingSync);
+    daysAway.added(request.id, value);
     if (request.follows && labs.bring) await bringAlong(request.follows, bringTo(request.id, visibility === "me" && chooseVisibility, false, "").event);
     if (request.copied) { portfolio.close(); setAnchor(startOfDay(value.start)); }
     // On a day that is not on screen, or left out by the search, nothing would tell that it was saved: the message does, and its button goes there.
@@ -1677,6 +1678,8 @@ export function App() {
     check: TimingReview | undefined): Promise<QueuedEditCheck | undefined> => {
     const toPrivate = chooseVisibility ? visibility === "me" : s.private;
     const source = reviewedRoom(s, seq);
+    /** Other days than before: what falls in them is said again, when they are marked as days away. */
+    const otherDays = () => { if (edited.start !== s.value.start || edited.end !== s.value.end) daysAway.added(s.id, edited); };
     // Out of a shared schedule, or into one: neither carries what the time was set aside for.
     const value = !toPrivate ? keptIn(room, edited) : s.private ? edited : withoutAbout(edited);
     // Where it was made from is on the event only while nobody else sees it; else this device keeps it.
@@ -1689,6 +1692,7 @@ export function App() {
       const saved = await source.update(s.id, value, { ifSeq: seq });
       remember();
       if (!saved?.pending) {
+        otherDays();
         if (saved && numbered(saved)) offerUndo({ room: source, private: s.private, id: s.id, value: s.value, before: seq, after: saved.seq, day: s.value.start }, savedSaid(s.value, value, Date.now(), hour12), `Saved “${value.title}”.`);
         else setSpoken(`Saved “${value.title}”.`);
         return;
@@ -1724,6 +1728,7 @@ export function App() {
     }
     await bring.follow(bringTo(s.id, s.private, false, "").event, bringTo(s.id, toPrivate, false, "").event).catch(() => { /* it is still kept for the old copy */ });
     if (!removed) throw new Error("The new copy was saved, but removal from the original calendar is not confirmed. It may still sync. Closing the editor does not cancel it.");
+    otherDays();
     setSpoken(`Saved “${value.title}”.`);
   };
 
@@ -2847,7 +2852,7 @@ export function App() {
         <EventDialog
           key={open.id}
           mode="new" initial={open.draft} blank={open.blank} host={me} known={known} audienceOf={audienceOf} chooseVisibility={chooseVisibility} readOnly={false} hour12={hour12}
-          onSave={async (value, visibility): Promise<void> => { await saveNew(open, value, visibility); daysAway.added(open.id, value); }}
+          onSave={(value, visibility) => saveNew(open, value, visibility)}
           away={awayFor(open.id, false, me)}
           openLinks={openMeetingLinks}
           onlyMeNote={onlyMeNote}
@@ -2904,11 +2909,7 @@ export function App() {
           onSaveOne={(value) => saveOne(editing, open.seq, open.at, value)}
           onSaveLater={(value) => saveLater(editing, open.seq, open.at, value)}
           onDuplicate={canCreate ? duplicate(editing, open.at) : undefined}
-          onSave={async (value, visibility): Promise<QueuedEditCheck | undefined> => {
-            const queued = await saveEdit(editing, open.seq, value, visibility, open.timing);
-            if (!queued && (value.start !== editing.value.start || value.end !== editing.value.end)) daysAway.added(editing.id, value);
-            return queued;
-          }}
+          onSave={(value, visibility) => saveEdit(editing, open.seq, value, visibility, open.timing)}
           away={awayFor(editing.id, true, editing.value.host)}
           onDelete={editing.readOnly ? undefined : (which) => removeEvent(editing, open.seq, which, open.day)}
           openLinks={openMeetingLinks}
