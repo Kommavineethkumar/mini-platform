@@ -11,7 +11,7 @@ import { useAction, useLoad } from "../common/hooks";
 import { ConfirmDialog, ErrorState, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { LockedPanel, PassphraseSetup, RecoveryKeyBox, downloadText } from "../onboarding/Recovery";
-import { daysLabel, parseDays, passphraseProblem } from "../onboarding/recoveryModel";
+import { daysLabel, keychainWord, parseDays, passphraseProblem } from "../onboarding/recoveryModel";
 import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { LockSection } from "./PrivacyLock";
 import { BackupSection } from "./PrivacyBackup";
@@ -23,7 +23,7 @@ import { JournalSection } from "./PrivacyJournal";
 import { ClipboardSection } from "./PrivacyClipboard";
 import { ReceiptSection } from "./PrivacyReceipt";
 import { TouchSection } from "./PrivacyTouch";
-import { AGENT_STORAGE_NOT_DELETED, CLEAR_AGENT_STORAGE, CLEAR_KINDS, CLEAR_NOT_COVERED, CLEAR_RANGES, CLEAR_WHO, type ClearRange, type ClearWho, KEYS, agentStorageOffered, clearBody, clearQuestion, clearWarning, clearedLine, levelNote, unlockText } from "./privacyModel";
+import { AGENT_STORAGE_NOT_DELETED, CLEAR_AGENT_STORAGE, CLEAR_KINDS, CLEAR_NOT_COVERED, CLEAR_RANGES, CLEAR_WHO, type ClearRange, type ClearWho, agentStorageOffered, clearBody, clearQuestion, clearWarning, clearedLine, levelNote, unlockText } from "./privacyModel";
 
 type Release = "ask" | "allow" | "deny";
 const RELEASE: { key: "cli" | "mcp" | "integration"; title: string; sub: string }[] = [
@@ -152,7 +152,7 @@ function PassphraseSection({ s, reload }: { s: DataProtectionStatus; reload: () 
   return (
     <SettingGroup id="passphrase-group">
       <Setting id="passphrase" title="Passphrase" sub={s.hasPassphrase ? "A passphrase also opens your data." : "Optional. Adds a passphrase as another way to open your data."}
-        help={s.hasPassphrase && !s.hasOsSlot ? `This computer has no ${KEYS} Mini can use, so the passphrase cannot be removed.` : "With a passphrase, Mini asks for it (or your recovery key) when your computer cannot unlock Mini by itself."}
+        help={s.hasPassphrase && !s.hasOsSlot ? `This computer has no ${keychainWord()} Mini can use, so the passphrase cannot be removed.` : "With a passphrase, Mini asks for it (or your recovery key) when your computer cannot unlock Mini by itself."}
         control={!open ? (
           <div style={{ display: "flex", gap: "var(--sp-2)" }}>
             <Button onClick={() => setOpen(true)}>{s.hasPassphrase ? "Change passphrase" : "Add passphrase"}</Button>

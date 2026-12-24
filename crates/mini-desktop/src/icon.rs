@@ -19,6 +19,12 @@ pub fn set_default_window_icons() {
     crate::gtk_window::set_default_icons(WINDOW_RGBA, WINDOW_SIDE);
 }
 
+/// The window icon's pixels and its side, for a notification on a desktop whose icon theme has no Mini.
+#[cfg(target_os = "linux")]
+pub fn window_rgba() -> (&'static [u8], u32) {
+    (WINDOW_RGBA, WINDOW_SIDE)
+}
+
 /// The icon of background Mini's menu-bar extra, tray icon or StatusNotifierItem: `(rgba, side, is_template)`. macOS gets the black
 /// template mark (the menu bar tints it for light, dark and highlighted states); Windows gets the coloured Mini icon, which
 /// reads on both light and dark panels and which the OS scales to its own size. Linux gets the coloured flower with no

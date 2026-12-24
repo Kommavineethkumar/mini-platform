@@ -6,6 +6,7 @@ pub(crate) struct Linux(crate::linux_display::Plan);
 impl Backend for Linux {
     const ENGINE: Engine = Engine::WebKitGtk;
     fn prepare(profile: &Path) -> Self {
+        crate::linux_display::prepare_dialogs();
         Self(crate::linux_display::prepare(profile))
     }
     fn window_up(self, profile: &Path) {
@@ -15,6 +16,7 @@ impl Backend for Linux {
         gtk::gdk::Display::default().map_or(Display::Unknown, |d| gdk_display(d.type_().name()))
     }
     fn configure_loop(_events: &mut EventLoop<UserEvent>, _services: bool) {
+        crate::linux_display::dialogs_prepared();
         crate::icon::set_default_window_icons();
     }
     /// None: every window has the list `set_default_window_icons` gave, and one large icon here would replace it.
@@ -33,6 +35,11 @@ impl Backend for Linux {
         Self::display() != Display::Wayland
     }
     fn focus_os_window(window: &Window) {
+        // The desktop's word that the person asked for this window (`mini_host::linux_desktop::offer_activation`): without
+        // it GNOME and KDE only flash the window or say it is ready.
+        if let Some(token) = mini_host::linux_desktop::take_activation() {
+            crate::gtk_window::activate_with(window, &token);
+        }
         window.set_focus();
         crate::gtk_window::take_focus(window);
     }

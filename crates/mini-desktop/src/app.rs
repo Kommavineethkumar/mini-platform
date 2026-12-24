@@ -272,6 +272,9 @@ pub(crate) enum UserEvent {
     Background(Snapshot),
     /// A click on the icon menu.
     Tray(TrayCommand),
+    /// Linux: the program that draws the tray came or went (`tray::watch_host`).
+    #[cfg(target_os = "linux")]
+    TrayHost,
     /// Left click on the tray icon: toggle the native menu bar popover anchored below `(x, y, w, h)`.
     TrayPopover { x: f64, y: f64, w: f64, h: f64 },
     /// The host's active workspace changed (`context.changed`): swap the pop-out windows to that workspace's.
@@ -687,13 +690,34 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
     facts.lock().unwrap_or_else(|e| e.into_inner()).report(&bg_handle);
     // Settings only: the counts are SQLite reads the first window does not need; the watcher sends them at once.
     let initial = if desktop_services { bgrun::startup_snapshot(&bg_handle) } else { bg_handle.snapshot() };
-    let icon_possible = facts.lock().unwrap_or_else(|e| e.into_inner()).tray.is_ok();
     // A launch for a clicked link is never the login item's: it opens a window, and the link waits in the host until
     // the shell in that window asks for it (mini_host::links).
     let login_launch =
         desktop_services && launch_link.is_none() && (background::background_flag(std::env::args()) || crate::bgrun::launched_by_login_item(&facts));
+    // At login the panel that draws the icon may come up after Mini. Waiting for it is only worth it when the icon decides
+    // whether a window opens.
+    #[cfg(target_os = "linux")]
+    if background::start_hidden(login_launch, &initial.prefs, true) && facts.lock().unwrap_or_else(|e| e.into_inner()).tray.is_err() {
+        let tray = crate::tray::wait_for_host(crate::tray::LOGIN_WAIT);
+        let mut f = facts.lock().unwrap_or_else(|e| e.into_inner());
+        f.tray = tray;
+        f.report(&bg_handle);
+    }
+    let icon_possible = facts.lock().unwrap_or_else(|e| e.into_inner()).tray.is_ok();
     if let Some(link) = &launch_link {
-        bg_handle.open_link(link);
+        match crate::deeplink::parse(link) {
+            // Said once the shell listens, as for a link macOS hands over while Mini starts (`Event::Opened` below).
+            Some(route) => {
+                let later = proxy.clone();
+                let _ = std::thread::Builder::new().name("mini-deeplink".into()).spawn(move || {
+                    std::thread::sleep(STARTUP_LINK_GRACE);
+                    let _ = later.send_event(UserEvent::DeepLink(route));
+                });
+            }
+            None => {
+                bg_handle.open_link(link);
+            }
+        }
     }
     let link_bg = bg_handle.clone();
     // A standalone app started Mini's engine (`--for-own-apps`): no window and no Dock icon of Mini's own, whatever the
@@ -867,6 +891,8 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
         }
     }
     if desktop_services {
+        #[cfg(target_os = "linux")]
+        crate::tray::watch_host(proxy.clone());
         rt.spawn(bgrun::watch(bg_handle.clone(), proxy.clone(), facts, bg_paths, bgrt.shown_watch()));
     } else {
         let quit = Mutex::new(proxy.clone());
@@ -1319,7 +1345,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                             native.hide_palette();
                             // The person picked this app by its name, so the failure names it the same way; with
                             // no name the shell says "that app" in its own words.
-                            let name = crate::sysapps::app_name(std::path::Path::new(&path)).unwrap_or_default().to_string();
+                            let name = crate::sysapps::display_name(&path);
                             let tx = proxy.clone();
                             let failed_name = name.clone();
                             let on_failed = move || {
@@ -1554,14 +1580,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
             }
             Event::UserEvent(UserEvent::WorkspaceChanged(ws)) => native.set_pop_workspace(target, &ws, finisher.running.as_ref().is_some_and(|host| host.reopen_windows_and_tabs())),
             Event::UserEvent(UserEvent::MemoryPressure(level)) => native.release_hidden_aux_now(level),
-            Event::UserEvent(UserEvent::OpenRequest) => {
-                // The launcher's proof that the person asked: without it GNOME and KDE only flash the window or say it is ready.
-                #[cfg(target_os = "linux")]
-                if let Some(token) = crate::second_launch::take_activation(&profile) {
-                    native.activate_with(&token);
-                }
-                bgrt.open(&native, target);
-            }
+            Event::UserEvent(UserEvent::OpenRequest) => bgrt.open(&native, target),
             // macOS: the app was opened again (Spotlight, Launchpad, the Dock) while it had no window on screen.
             #[cfg(target_os = "macos")]
             Event::Reopen { has_visible_windows, .. } => {
@@ -1592,6 +1611,8 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                     let _ = proxy.send_event(UserEvent::UserQuit);
                 }
             },
+            #[cfg(target_os = "linux")]
+            Event::UserEvent(UserEvent::TrayHost) => bgrt.tray_host_changed(),
             Event::UserEvent(UserEvent::TrayPopover { x, y, w, h }) => {
                 native.toggle_menubar(target, MenubarAsk::Icon((x, y, w, h)));
             }

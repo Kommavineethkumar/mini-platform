@@ -7,7 +7,6 @@
 // Progress (path, step, quick start, picked apps, name) is kept in localStorage, so quitting half-way resumes at the same
 // step. Picked apps are installed on the last step, so a quit before it leaves the profile untouched (first run shows again).
 import "./onboarding.css";
-import { KEYS } from "../settings/privacyModel";
 import { LeadTile } from "../../frame/LeadTile";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type StateUpdater } from "preact/hooks";
 import { Breath, Button, Dialog, Empty, ErrorNote, Field, Icon, Pill, ProgressLine, Segmented, Spinner, StatePanel, Stepper, Tile, textPx, useScrollEdges } from "@mini/kit";
@@ -38,7 +37,7 @@ import { PermissionLines } from "../library/InstallFlow";
 import { acceptedIds, installSource, reviewLines, type ReviewLine } from "../library/logic";
 import { EngineChoice } from "./EngineStep";
 import { RecoveryBody, acknowledgeRecovery } from "./Recovery";
-import { needsRecovery } from "./recoveryModel";
+import { keychainWord, needsRecovery } from "./recoveryModel";
 import { labBackdrop } from "../../state/labSignals";
 import { RequiredAppsReadiness } from "./RequiredAppsReadiness";
 import { LookPicker, OnboardingBackdrop } from "./Backdrop";
@@ -1288,7 +1287,7 @@ function RecoveryPill({ toast }: { toast: Ctx["toast"] }) {
         {!saved && <span class="muted">· recommended</span>}
       </button>
       {open && (
-        <Dialog title="Save your recovery key" sub={`Your chats, terminal text and browsing history are encrypted on this computer. This key opens them if the ${KEYS} ever fails.`} width={560} onClose={() => setOpen(false)}
+        <Dialog title="Save your recovery key" sub={`Your chats, terminal text and browsing history are encrypted on this computer. This key opens them if the ${keychainWord()} ever fails.`} width={560} onClose={() => setOpen(false)}
           footer={<><Button onClick={() => setOpen(false)} disabled={act.busy}>Later</Button><Button kind="primary" onClick={() => void confirm()} disabled={!ready || act.busy}>{act.busy ? "Saving…" : "Done"}</Button></>}>
           <RecoveryBody toast={(m) => toast(m)} onReady={setReady} />
           <ErrorNote error={act.error} />

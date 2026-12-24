@@ -14,8 +14,12 @@ SingleMainWindow=true
 Categories=Office;
 MimeType=x-scheme-handler/mini;
 Keywords=browser;web;agent;ai;assistant;chat;terminal;shell;editor;code;notes;files;tasks;calendar;workspace;
-Actions=browser;
+Actions=browser;settings;
 
 [Desktop Action browser]
 Name=Open Browser
 Exec=mini "mini://open?app=dev.mini.browser"
+
+[Desktop Action settings]
+Name=Settings
+Exec=mini mini://settings

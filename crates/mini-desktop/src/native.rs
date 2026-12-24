@@ -981,9 +981,14 @@ pub fn downloads_dir() -> Option<PathBuf> {
     crate::win::downloads_dir()
 }
 
-/// `$HOME/Downloads`, created on demand.
+/// `$HOME/Downloads`, created on demand. Linux: the desktop's own folder (`xdg-user-dirs`), whatever its name is.
 #[cfg(not(windows))]
 pub fn downloads_dir() -> Option<PathBuf> {
+    #[cfg(target_os = "linux")]
+    if let Some(dir) = mini_host::linux_desktop::downloads_dir() {
+        let _ = std::fs::create_dir_all(&dir);
+        return Some(dir);
+    }
     let home = std::env::var_os("HOME").map(PathBuf::from)?;
     let dir = home.join("Downloads");
     let _ = std::fs::create_dir_all(&dir);
@@ -1218,14 +1223,6 @@ impl Native {
     /// Whether the window `id` is on screen: shown, not minimized, and (macOS) not entirely covered by other windows.
     fn window_on_screen(&self, id: &str) -> bool {
         self.windows.get(id).is_some_and(|w| on_screen(&w.window))
-    }
-
-    /// Linux: the next window brought to the front carries `token`, which the desktop gave the launch that asked for it.
-    #[cfg(target_os = "linux")]
-    pub fn activate_with(&self, token: &str) {
-        if let Some(w) = self.win(MAIN_WINDOW) {
-            crate::gtk_window::activate_with(&w.window, token);
-        }
     }
 
     /// Bring the main window to the front (a pop-out asked for something in it). A hidden main window is shown, and every

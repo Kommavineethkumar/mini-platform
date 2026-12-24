@@ -176,6 +176,7 @@ fn register_assets() {
 }
 
 fn main() {
+    mini_host::linux_desktop::leave_appimage();
     register_assets();
     if let Err(e) = run() {
         eprintln!("mini: {e:#}");
