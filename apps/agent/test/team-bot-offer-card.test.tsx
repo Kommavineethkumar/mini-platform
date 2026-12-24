@@ -20,7 +20,7 @@ const PROMPT = "Summarize the new support mail";
 const SECRET = "Read the support inbox and list what is new.";
 const team = { id: "bot_1", name: "Support digest", role: "Summarize new support mail", instructions: SECRET, defaultMode: "ask", recommendedModel: null, scheduleHint: null, allowedActions: ["notes.create.v1"], createdByUser: { id: "u", name: "Aiko <b>Tanaka</b>" }, tagline: "" };
 
-interface Portal { portals?: unknown[]; shared?: boolean; bots?: unknown; hold?: Promise<void>; context?: Record<string, string> }
+interface Portal { portals?: unknown[]; bots?: unknown; hold?: Promise<void>; context?: Record<string, string> }
 /** A Mini whose host answers `portals` on `/status` and whose portal answers for one organisation. Every request is kept. */
 function start(o: Portal = {}) {
   const asked: string[] = [], calls: [string, unknown][] = [], models: unknown[] = [], kv = new Map<string, unknown>();
@@ -45,7 +45,6 @@ function start(o: Portal = {}) {
       asked.push(`${account} ${method} ${path}`);
       await o.hold;
       if (path === "/me") return { user: { id: "me" }, orgs: [{ id: "org_1", name: "Halcyon Works" }] };
-      if (path === "/orgs/org_1") return { org: { id: "org_1", sharedBots: o.shared ?? true } };
       if (o.bots instanceof Error) throw o.bots;
       return { bots: o.bots ?? [team], canPublish: false };
     } },
@@ -95,7 +94,7 @@ describe("asking the portal", () => {
     const t = start();
     await t.offer();
     await t.found();
-    expect(t.asked).toEqual(["/api/v1/status", "acct_1 GET /me", "acct_1 GET /orgs/org_1", "acct_1 GET /orgs/org_1/bots"]);
+    expect(t.asked).toEqual(["/api/v1/status", "acct_1 GET /me", "acct_1 GET /orgs/org_1/bots"]);
     expect(t.calls).toEqual([]);
   });
 
@@ -107,14 +106,6 @@ describe("asking the portal", () => {
     await settle();
     expect(t.c.state.skillOffer?.bot).toMatchObject({ kind: "existing", id: "own" });
     expect(t.asked).toEqual([]);
-  });
-
-  it("never names a bot of an organisation that does not share bots, and does not read its list", async () => {
-    const t = start({ shared: false });
-    await t.offer();
-    await settle();
-    expect(t.asked).not.toContain("acct_1 GET /orgs/org_1/bots");
-    expect(t.c.state.skillOffer?.team).toBeUndefined();
   });
 
   it("names only what the portal lists for this person", async () => {

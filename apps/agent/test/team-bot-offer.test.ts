@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { agentBotInput } from "../../portal/src/bots";
 import { BOT_LIMITS, BOT_NAME_MAX } from "../src/core/bot-limits";
-import { readTeamBots, sharesBots, teamBotFor, teamBotInput, type TeamBot } from "../src/core/team-bot-offer";
+import { readTeamBots, teamBotFor, teamBotInput, type TeamBot } from "../src/core/team-bot-offer";
 import type { ActionInfo } from "../src/core/types";
 
 const raw = (over: Record<string, unknown> = {}) => ({
@@ -26,11 +26,6 @@ const proposal = { prompt: "Summarize the new support mail", scopes: [] as strin
 const pick = (over: Partial<Parameters<typeof teamBotFor>[0]> = {}) => teamBotFor({ proposal, bots: read(), actions: ACTIONS, mine: [], ...over });
 
 describe("reading what the portal says", () => {
-  it("shares bots only on a plain yes", () => {
-    expect(sharesBots({ org: { sharedBots: true } })).toBe(true);
-    for (const no of [{ org: { sharedBots: false } }, { org: {} }, { org: { sharedBots: "true" } }, {}, undefined, null, "x"]) expect(sharesBots(no), JSON.stringify(no)).toBe(false);
-  });
-
   it("cuts names to the shared limits, on one line that cannot be turned round", () => {
     const b = one({ name: `Digest\n\u202eevil ${"x".repeat(200)}`, role: "r".repeat(900), tagline: "t".repeat(300), createdByUser: { name: `Aiko\n${"y".repeat(200)}` } });
     expect(b.name).toMatch(/^Digest evil x+$/);

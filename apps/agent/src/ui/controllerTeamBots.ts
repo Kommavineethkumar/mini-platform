@@ -4,7 +4,7 @@
 // nothing about the work. The bot exists only after the person's press.
 import type { Mini } from "@mini/sdk";
 import { PERSONAL_ACCOUNT_ID } from "@mini/types";
-import { readTeamBots, sharesBots, teamBotFor, teamBotInput, type TeamBot } from "../core/team-bot-offer";
+import { readTeamBots, teamBotFor, teamBotInput, type TeamBot } from "../core/team-bot-offer";
 import type { Conversation } from "../core/types";
 import type { UiState } from "./uiState";
 
@@ -58,7 +58,7 @@ export class TeamBotActions {
     } catch { /* today's offer stands */ } finally { clearTimeout(timer); }
   }
 
-  /** Every published bot this person may use, from the organisations that share bots. One that fails is left out. */
+  /** Every published bot this person may use: the portal lists no others. An organisation's `sharedBots` is about colleagues' own bots, not these. One that fails is left out. */
   private async published(wanted: () => boolean): Promise<TeamBot[]> {
     const { mini } = this.h;
     const ask = async (account: string, path: string): Promise<unknown> => (wanted() ? mini.portal.request<unknown>(account, "GET", path).catch(() => undefined) : undefined);
@@ -68,10 +68,7 @@ export class TeamBotActions {
     const found = await Promise.all(accounts.map(async (p) => {
       const account = text(p.id);
       const orgs = list(await ask(account, "/me"), "orgs").filter((o) => text(o.id)).slice(0, ORGS_MAX);
-      return Promise.all(orgs.map(async (o) => {
-        const path = `/orgs/${encodeURIComponent(text(o.id))}`;
-        return sharesBots(await ask(account, path)) ? readTeamBots(await ask(account, `${path}/bots`), o.name) : [];
-      }));
+      return Promise.all(orgs.map(async (o) => readTeamBots(await ask(account, `/orgs/${encodeURIComponent(text(o.id))}/bots`), o.name)));
     }));
     return found.flat(2);
   }

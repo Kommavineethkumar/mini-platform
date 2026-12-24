@@ -49,12 +49,6 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 const line = (v: unknown, max: number): string => (typeof v === "string" ? [...v.replace(/[\p{Cc}\p{Cf}]+/gu, " ").replace(/\s+/g, " ").trim()].slice(0, max).join("").trim() : "");
 
 /**
- * Whether an organisation shares bots, as `GET /orgs/{o}` says (`sharedBots`, the value in force). Anything but a plain yes, an
- * older portal's silence included, is no.
- */
-export const sharesBots = (answer: unknown): boolean => isObj(answer) && isObj(answer.org) && answer.org.sharedBots === true;
-
-/**
  * The bots in a `GET /orgs/{o}/bots` answer. One whose instructions or actions are over the limits or not what a bot may hold is
  * left out whole: cut instructions could say something else, and a dropped pattern could leave a bot with no limit at all.
  */
