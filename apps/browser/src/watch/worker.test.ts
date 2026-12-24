@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { KV } from "../core/types";
 import { WATCH_KV } from "./store";
+import { shopScript } from "../shop/core/shopScript";
 import { READ_SCRIPT } from "./core/page";
 import type { Watch } from "./core/types";
 import { TICK_ACTION, TICK_ID, watchActions, type Ctx } from "./worker";
@@ -12,7 +13,7 @@ let clock = START;
 type Site = { status?: number; body?: string; headers?: Record<string, string>; url?: string } | Error;
 
 /** The host as the watcher sees it: storage with compare-and-swap, a site, a model, a window that may be there, the schedule. */
-function host(o: { site?: Site; model?: (body: any) => unknown; models?: boolean; page?: unknown; kv?: Record<string, unknown> } = {}) {
+function host(o: { site?: Site; model?: (body: any) => unknown; models?: boolean; page?: unknown; shop?: unknown; kv?: Record<string, unknown> } = {}) {
   const kv = new Map<string, unknown>(Object.entries(o.kv ?? {})), calls: { cap: string; op: string; args: any }[] = [], schedules = new Map<string, any>();
   const state = { site: o.site ?? { body: html("<p>Sold out</p>") }, page: o.page, model: o.model, models: o.models ?? !!o.model, beforeSave: undefined as undefined | (() => void), actions: [] as { id: string; appId: string }[] };
   const same = (k: string, c: any) => JSON.stringify(kv.get(k)) === JSON.stringify(c.present ? c.value : undefined);
@@ -30,7 +31,7 @@ function host(o: { site?: Site; model?: (body: any) => unknown; models?: boolean
       }
       case "net.fetch/request": if (state.site instanceof Error) throw state.site; return { status: 200, url: args.url, headers: { "content-type": "text/html; charset=utf-8" }, size: 1000, ...state.site };
       case "host.webview/create": if (state.page === undefined) throw Object.assign(new Error("no window"), { code: "unsupported_role" }); return { id: "wv_1" };
-      case "host.webview/eval": expect(args.script).toBe(READ_SCRIPT); return { result: state.page };
+      case "host.webview/eval": if (o.shop && args.script === shopScript()) return { result: o.shop }; expect(args.script).toBe(READ_SCRIPT); return { result: state.page };
       case "host.webview/closeAll": case "host.webview/setMuted": case "host.webview/close": return {};
       case "model/models": return { models: state.models ? [{ id: "m" }] : [] };
       case "model/complete": return { text: JSON.stringify(state.model?.(JSON.parse(args.messages[0].content))) };
@@ -295,5 +296,28 @@ describe("other apps", () => {
     const h = host();
     await expect(watchActions[TICK_ACTION]({}, h.ctx(trips))).rejects.toMatchObject({ code: "forbidden" });
     await expect(watchActions[TICK_ACTION]({}, h.ctx({ kind: "user" }, "run-1"))).rejects.toMatchObject({ code: "forbidden" });
+  });
+});
+
+describe("the prices on a page, for another app", () => {
+  const bills = { kind: "app", appId: "dev.mini.bills" }, read = (h: Host, url: unknown = URL_) => watchActions["browser.prices.read.v1"]({ url }, h.ctx(bills));
+  const plans = html("<h2>Basic</h2><p>₹149 / month</p><h2>Family</h2><p>₹1,790 / year</p>", "Prices");
+  it("answers every plan and how often it is paid, and keeps nothing", async () => {
+    const h = host({ site: { body: plans } });
+    expect(await read(h)).toEqual({ title: "Prices", prices: [{ plan: "Basic", amount: 14900, currency: "INR", every: 1, unit: "month" }, { plan: "Family", amount: 179000, currency: "INR", every: 1, unit: "year" }] });
+    expect([...h.kv.keys()]).toEqual([WATCH_KV.ledger]);
+    expect(h.toasts()).toEqual([]);
+  });
+  it("opens the page when its script draws the prices, and reads what it then shows", async () => {
+    const lines = ["Prices", "Basic", "€4.99 / month", "Family", "€7.99 / month"];
+    const h = host({ site: { body: html("<div id=app></div>", "Prices") }, page: { ready: "complete", url: URL_, title: "Prices", text: `${"Something about the plans and what is in them for you. ".repeat(8)}\n${lines.join("\n")}`, extra: [], data: [], password: false }, shop: { v: 1, lines } });
+    expect((await read(h) as { prices: unknown[] }).prices).toMatchObject([{ plan: "Basic", amount: 499, currency: "EUR" }, { plan: "Family", amount: 799 }]);
+  });
+  it("answers an empty list for a page with none, and says why a page can't be read", async () => {
+    const h = host({ site: { body: html("<p>Call us.</p>") } });
+    expect(await read(h)).toMatchObject({ prices: [] });
+    h.state.site = { status: 404 };
+    await expect(read(h)).rejects.toMatchObject({ code: "unavailable", detail: { reason: "gone" } });
+    await expect(read(h, "http://192.168.1.1/prices")).rejects.toMatchObject({ code: "invalid_input" });
   });
 });

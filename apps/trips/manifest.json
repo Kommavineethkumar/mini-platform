@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.trips",
   "name": "Trips",
-  "version": "0.15.0",
+  "version": "0.17.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -80,7 +80,7 @@
     {
       "id": "next",
       "title": "Next trip",
-      "description": "Days to go, what is next on the plan, and in the last days what still has to be packed, to tick off",
+      "description": "Days to go, what is next on the plan and still to do before you go, and in the last days what still has to be packed, to tick off",
       "action": "trips.widget.next.v1",
       "sizes": [
         "s",
@@ -3877,7 +3877,7 @@
     {
       "id": "trips.remind.v1",
       "title": "Send the morning reminder",
-      "description": "Scheduled once a day while the person has the morning reminder on: the day before a trip it says how much is not packed yet, and on the days of a trip how much is planned. Only Trips itself can run it.",
+      "description": "Scheduled once a day while the person has the morning reminder on: the day before a trip it says how much is not packed or done yet, on the days of a trip how much is planned, and what the person has to do before a trip the day before it is due, on that day and once the day after. Only Trips itself can run it.",
       "input": {
         "type": "object",
         "properties": {}
@@ -4305,7 +4305,7 @@
     },
     {
       "id": "schedule",
-      "reason": "Tell you in the morning when a trip starts tomorrow, and what is planned on its days"
+      "reason": "Tell you in the morning when a trip starts tomorrow, what is due before it, and what is planned on its days"
     },
     {
       "id": "notify",
@@ -4351,7 +4351,7 @@
       "key": "remind",
       "type": "boolean",
       "title": "Remind me in the morning",
-      "description": "Says when a trip starts tomorrow and how much is left to pack or do, and on its days how much is planned. Only while Mini is open.",
+      "description": "Says when a trip starts tomorrow and how much is left to pack or do, what is due before it, and on its days how much is planned. Only while Mini is open.",
       "default": false
     },
     {
