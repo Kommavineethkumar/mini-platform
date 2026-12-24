@@ -72,7 +72,7 @@ export function RiskPill({ risk }: { risk?: RiskClass }) {
   return <Pill kind={r.kind} icon={r.kind === "danger" || r.kind === "warn" ? "warn" : undefined}>{r.label}</Pill>;
 }
 
-const previewBox: JSX.CSSProperties = { margin: 0, padding: "var(--sp-15) var(--sp-2)", borderRadius: "var(--r-md)", background: "var(--raised)", boxShadow: "inset 0 0 0 1px var(--hair)", fontFamily: "var(--mono)", fontSize: "var(--fs-meta)", lineHeight: 1.45, whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 132, overflow: "auto" };
+const previewBox: JSX.CSSProperties = { margin: 0, padding: "var(--sp-15) var(--sp-2)", borderRadius: "var(--r-md)", background: "var(--raised)", boxShadow: "inset 0 0 0 1px var(--hair)", fontFamily: "var(--mono)", fontSize: "var(--fs-meta)", lineHeight: "var(--lh)", whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 132, overflow: "auto" };
 
 /**
  * What the call would send, a line for each field, under the card. Round two hundred and eighteen: a field that is a card or
