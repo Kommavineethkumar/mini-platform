@@ -17,6 +17,7 @@ const run = (answer: () => unknown) => {
 const refuse = (o: { code: string; message: string; detail?: unknown }) => () => { throw Object.assign(new Error(o.message), o); };
 
 describe("Changes to commit", () => {
+  it("shows a file however deep it lies", () => { drawn(status([file(`${"packages/".repeat(40)}index.ts`)])); });
   it("lists what changed in plain words, what must be settled first, and opens the file or the changes view", () => {
     const w = drawn(status([file("src/old.ts", { worktree: "D" }), file("src/App.tsx"), file("notes/", { untracked: true }), file("z.md", { conflicted: true }), file("new.ts", { untracked: true })], { ahead: 2, behind: 1 }));
     expect(w).toMatchObject({ value: 5, subtitle: "files on main", glance: { text: "5 files to commit" }, footer: { text: "Look and commit · 2 to send, 1 to get", open: { params: { changes: true } } } });

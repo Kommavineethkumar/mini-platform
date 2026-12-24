@@ -208,7 +208,7 @@ try {
     assert(left.length === 0, `the desk left keys on this device: ${left.join(", ")}`);
   });
 
-  if (want("rim")) await step("rim: lights the pane where something happens, keeps still when asked, and goes out with the lab", async () => {
+  if (want("rim")) await step("rim: lights the pane where something happens, keeps still, and goes out with the lab", async () => {
     assert(!lists(await search("ambient rim"), "Light on busy panes"), "the palette offers the rim with the lab off");
     await closePalette();
     if (!await panes()) await openApp("Notes");
@@ -229,13 +229,9 @@ try {
     await say("working"); await sleep(600);
     assert(await kindNow() === "working", `Notes says it is working and its pane shows "${await kindNow()}"`);
     assert(await page.locator(".rim-glyph").count() >= 1, "the light carries no mark of its own");
-    assert(await moving(), "the working light does not breathe");
+    assert(!await moving(), "the light moves: it is a still line");
     await snapBoth("core-4-rim");
-    // Reduced motion: the same light, still.
-    await page.emulateMedia({ reducedMotion: "reduce" }); await sleep(300);
-    assert(!await moving(), "the light still moves with motion reduced");
-    await page.emulateMedia({ reducedMotion: "no-preference" }); await sleep(300);
-    // Waiting on you is steady, and replaces working.
+    // Waiting on you replaces working.
     await say("needs"); await sleep(600);
     assert(await kindNow() === "needs", `Notes waits on you and its pane shows "${await kindNow()}"`);
     assert(!await moving(), "the waiting light is not steady");

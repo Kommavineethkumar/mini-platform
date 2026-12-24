@@ -8,6 +8,7 @@ import { windowBarKey } from "./palette/barPanes";
 import { RESUME_FOCUS_COMMANDS, RESUME_FOCUS_PALETTE_COMMANDS } from "./resumeFocusCommands";
 import { TOOLS_COMMANDS, TOOLS_PALETTE_COMMANDS } from "./toolsCommands";
 import { LASSO_COMMANDS, LASSO_PALETTE_COMMANDS } from "./lassoCommands";
+import { KEPT_COMMANDS, KEPT_PALETTE_COMMANDS } from "./homeKeptCommands";
 import { ACROSS_MOVE, acrossPaletteCommands, runAcrossCommand } from "./acrossCommands";
 import { PROJECT_OPEN, PROJECTS_COMMANDS, PROJECTS_PALETTE_COMMANDS, projectPaletteCommands, runProjectCommand } from "./projectsCommands";
 import { KIN_BESIDE_PREFIX, KIN_CLOSED_NOTE_PREFIX, KIN_FILE_PREFIX, KIN_LOOSE_PREFIX, KIN_NOTE_PREFIX, KIN_NOT_NOW_PREFIX, KIN_PAGE_PREFIX, KIN_REOPEN_PREFIX, KIN_WINDOW_PREFIX, ROOMS_COMMANDS, ROOMS_PALETTE_COMMANDS, kinFilePaletteCommands, kinLoosePaletteCommands, kinNotNowPaletteCommands, kinNotePaletteCommands, kinPagePaletteCommands, kinRelativePaletteCommands, runKinBesideCommand, runKinClosedCommand, runKinFileCommand, runKinLooseCommand, runKinNotNowCommand, runKinNoteCommand, runKinPageCommand, runKinWindowCommand } from "./roomsCommands";
@@ -104,6 +105,7 @@ import { askUnsaved } from "../state/store";
 import { PANE_COMMANDS, canRestorePairSplit, canUndoLayout, paneAvailable, paneRunners, restoreDefaultCommand, restorePairCommand, undoLayoutCommand } from "./paneCommands";
 import { RECALL_PREFIX, RECALL_THING_PREFIX, runRecallCommand, runRecallThingCommand } from "./recallCommands";
 import { canGlide, glideCommand } from "./glideCommands";
+import { pauseStopwatch, startStopwatch, stopStopwatch, stopwatch } from "../state/stopwatch";
 import { MISE_PREFIX, MISE_PUT_BACK, misePaletteCommands, runMiseCommand } from "./miseCommands";
 import { FIRST_WEEK_DO, FIRST_WEEK_SKIP, firstWeekPaletteCommands, runFirstWeekCommand } from "./firstWeekCommands";
 import { GOAL_PREFIX, runGoalCommand } from "./goalCommands";
@@ -300,6 +302,7 @@ export const COMMANDS: Record<string, () => void> = {
   "layout.undo": undoLayoutCommand,
   "layout.restorePair": restorePairCommand,
   "glide.open": glideCommand,
+  "stopwatch.start": startStopwatch, "stopwatch.pause": pauseStopwatch, "stopwatch.stop": stopStopwatch,
   ...paneRunners,
   // One "My layout" toggle. The two old names stay as aliases (menus and saved shortcuts may still send them).
   "layoutEdit.toggleMine": () => { void (layoutEditSaved.value.enabled ? revertToOriginal() : setLayoutEnabled(true)); },
@@ -320,6 +323,8 @@ export const COMMANDS: Record<string, () => void> = {
   ...ROOMS_COMMANDS,
   // Projects (labs.projects; frame/projectsCommands.ts).
   ...PROJECTS_COMMANDS,
+  // Keep things on Home (labs.keptOnHome; frame/homeKeptCommands.ts).
+  ...KEPT_COMMANDS,
   // "Change it by pointing" (labs.point; frame/layoutEdit/pointCommands.ts).
   ...POINT_COMMANDS,
   // Cairn: the stones list and "Leave a stone here" (labs.cairn; frame/cairnCommands.ts).
@@ -446,6 +451,10 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   { name: "quickStyle.toggle", title: "Appearance & layout…", sub: "Theme, accent, density, text size, sidebar and panes, from anywhere", keywords: ["look", "appearance", "theme", "accent", "colour", "color", "dark", "light", "density", "compact", "text size", "motion", "sidebar", "layout", "panes", "arrange", "customise", "customize", "style"], icon: "eye", available: () => !quickStyleBlocked(), shortcut: "Mod+Shift+L" },
   { name: "home.show", title: "Home", sub: "The page with what needs you, where you left off and your apps. Everything open stays open", keywords: ["home page", "dashboard", "go to", "start", "start page", "today", "overview", "new"], icon: "sun", available: () => !isRuntimeWindow && layout.value.items.some((i) => i.slot !== "sidebar-panel") },
   { name: "layout.restoreDefault", title: "Restore default layout", sub: "One pane, no dock; your other views stay open out of sight. Undo brings it back", keywords: ["restore", "reset", "default", "layout", "panes", "arrange", "original", "fresh", "one pane"], icon: "refresh", available: () => true },
+  { name: "stopwatch.start", title: "Start a stopwatch", sub: "Counts up in the top bar, with laps", keywords: ["stopwatch", "stop watch", "count up", "chronometer", "lap", "time", "timer", "how long"], icon: "clock", available: () => !stopwatch.value },
+  { name: "stopwatch.start", title: "Resume the stopwatch", sub: "It goes on from where it paused", keywords: ["stopwatch", "stop watch", "continue", "lap", "time"], icon: "clock", available: () => stopwatch.value?.from === null },
+  { name: "stopwatch.pause", title: "Pause the stopwatch", sub: "It keeps its time and laps", keywords: ["stopwatch", "stop watch", "hold", "time"], icon: "clock", available: () => typeof stopwatch.value?.from === "number" },
+  { name: "stopwatch.stop", title: "Stop the stopwatch", sub: "Says the time, with Copy", keywords: ["stopwatch", "stop watch", "end", "finish", "reset", "time"], icon: "stop", available: () => !!stopwatch.value },
   { name: "glide.open", title: "Glide between apps", sub: "Pull back to see every open view on one canvas, and glide to another", keywords: ["glide", "switch", "apps", "switcher", "views", "canvas", "overview", "mission control", "go to"], icon: "columns", available: canGlide },
   { name: "layout.restorePair", title: "Restore Pair split", sub: "Put the two views a Pair drag opened side by side again", keywords: ["pair", "split", "restore", "side by side", "layout", "panes", "back"], icon: "split", available: canRestorePairSplit },
   { name: "layout.undo", title: "Undo layout change", sub: "Go back one arrangement change (restore, preset, move, swap, dock)", keywords: ["undo", "layout", "revert", "back", "arrange", "panes", "move"], icon: "undo", available: canUndoLayout },
@@ -471,6 +480,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   ...LASSO_PALETTE_COMMANDS,
   ...ROOMS_PALETTE_COMMANDS,
   ...PROJECTS_PALETTE_COMMANDS,
+  ...KEPT_PALETTE_COMMANDS,
   ...POINT_PALETTE_COMMANDS,
   ...CAIRN_PALETTE_COMMANDS,
   ...RECEIPT_PALETTE_COMMANDS,

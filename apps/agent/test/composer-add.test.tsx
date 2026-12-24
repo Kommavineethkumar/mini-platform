@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Flows AGT-03 (the composer's "Add to this message" menu and its "N attached · about X tokens" line) and AGT-30
-// (the "/" list's All / Mine / Team chips, each skill's source, and "Save last run as skill…").
+// (the "/" list's All / Mine / Team chips, each skill's source, and "Save as a skill…").
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -171,13 +171,28 @@ describe("AGT-30 · the / list", () => {
     expect(root.querySelector(".ag-slash-filter")).toBeNull();
   });
 
-  it("offers Save last run as skill… for a finished last run, and does the run view's save", async () => {
+  it("offers Save as a skill… for a chat with a finished answer, and starts it from a press or the keyboard", async () => {
+    const { c } = stub();
+    Object.assign(c, { canSaveChatSkill: () => true, saveChatAsSkill: vi.fn(async () => true) });
+    await show(c, base({ conv: { id: "a", lastRunId: "r1" }, runs: { r1: run() } }));
+    const ta = await type("/");
+    expect(el(".ag-slash-save").textContent).toContain("Save as a skill…");
+    await act(async () => { down(el(".ag-slash-save")); });
+    expect(ta.value).toBe("");
+    await type("/");
+    await key(ta, "ArrowUp");
+    await act(async () => { await key(ta, "Enter"); });
+    expect((c as unknown as { saveChatAsSkill: ReturnType<typeof vi.fn> }).saveChatAsSkill).toHaveBeenCalledTimes(2);
+    expect(c.saveRecipe).not.toHaveBeenCalled();
+  });
+
+  it("where skills can't be saved, offers the last task as a recipe and says so, and does the run view's save", async () => {
     const { c, toasts } = stub();
     const last = run();
     await show(c, base({ conv: { id: "a", lastRunId: "r1" }, runs: { r1: last } }));
     const ta = await type("/");
     const row = el(".ag-slash-save");
-    expect(row.textContent).toContain("Save last run as skill…");
+    expect(row.textContent).toContain("Save the last task as a recipe");
     expect(row.textContent).toContain(lastRunTitle(last));
     await act(async () => { down(row); });
     expect(c.saveRecipe).toHaveBeenCalledWith(last);

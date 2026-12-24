@@ -1,12 +1,14 @@
 // The grid's controller. Cards are absolutely positioned and moved with `transform`, so reordering and resizing animate on the
 // compositor instead of re-flowing a CSS grid. Drag and keyboard changes preview live, then commit to the store once.
 import { reducedMotion } from "@mini/kit";
-import { cellWidth, cellsFor, columnsFor, insertIndexForCell, keyboardTarget, moveItem, pack, rectOf, sizeForCells, stepSize, totalHeight, type Cell, type Cols, type Dir, type Metrics, type Rect } from "../core/grid";
+import { cellWidth, cellsFor, columnsFor, insertIndexForCell, keyboardTarget, moveItem, packBand, rectOf, sizeForCells, stepSize, totalHeight, type Cell, type Cols, type Dir, type Metrics, type Rect } from "../core/grid";
 import type { Instance, Size } from "../core/types";
 import type { Store } from "../store";
 
 export const GAP = 14;
 export const ROW_H = 150;
+/** The room, with a line in it, between a project's own tiles and the rest. */
+const BAND_GAP = 26;
 /** A grid row at the text size in use: with larger text (Settings › General › Text size) the rows grow with it, so a tile's words are not cut. */
 export function rowHeight(root: HTMLElement = document.documentElement): number {
   const s = Number.parseFloat(root.style.getPropertyValue("--text-scale"));
@@ -59,6 +61,10 @@ export class GridCtl {
   /** Tiles with nothing in them but the line that says so: they take one row (Grid.tsx). None while editing, where a tile shows its own size. */
   private rest: ReadonlySet<string> = new Set();
   setRest(rest: ReadonlySet<string>): void { this.rest = rest; }
+
+  /** How many tiles, from the first, stand in a band of their own above the rest (ui/ProjectTiles.tsx). */
+  private band = 0;
+  setBand(n: number): void { this.band = n; }
 
   constructor(private store: Store) {}
 
@@ -127,11 +133,13 @@ export class GridCtl {
     const by = new Map(this.items.map((i) => [i.id, i]));
     const ids = (order ?? this.items.map((i) => i.id)).filter((id) => by.has(id));
     const m = this.metrics();
-    const list: Parameters<typeof pack>[0] = ids.flatMap((id) => { const i = by.get(id); return i ? [{ id, size: this.sizeOf(i), low: isLow(i), rest: this.oneRow(i) }] : []; });
+    const list: Parameters<typeof packBand>[0] = ids.flatMap((id) => { const i = by.get(id); return i ? [{ id, size: this.sizeOf(i), low: isLow(i), rest: this.oneRow(i) }] : []; });
     if (this.phantom) list.splice(Math.min(this.phantom.index, list.length), 0, { id: PHANTOM, size: this.phantom.size });
-    const { placed, rows } = pack(list, this.cols);
+    const { placed, rows, from } = packBand(list, this.cols, this.band);
+    const lower = from ? BAND_GAP : 0;
     for (const p of placed) {
       const r = rectOf(p, m);
+      if (lower && p.row >= from) r.y += lower;
       if (p.id === PHANTOM) { this.showSlot(r); continue; }
       this.rects.set(p.id, r);
       if (p.id === skip) continue;
@@ -144,7 +152,9 @@ export class GridCtl {
       el.dataset.size = this.sizeOf(by.get(p.id)!);
       if (fresh) { void el.offsetWidth; el.style.transition = ""; el.dataset.placed = "1"; }
     }
-    box.style.height = `${totalHeight(rows, m)}px`;
+    box.style.height = `${totalHeight(rows, m) + lower}px`;
+    box.toggleAttribute("data-band", lower > 0);
+    if (lower) box.style.setProperty("--band-y", `${totalHeight(from, m) + (GAP + BAND_GAP) / 2}px`);
   }
 
   private rectList(order: string[]): Rect[] { return order.map((id) => this.rects.get(id)!); }

@@ -206,10 +206,10 @@ export function segments(body: string): Segment[] {
   return out;
 }
 
-/** The `@word` being typed just before `caret`: where its `@` is and what follows. `null` inside an email or a word. */
-export function mentionQuery(text: string, caret: number): { start: number; query: string } | null {
+/** The `@word` being typed just before `caret`: where its `@` is and what follows. `null` inside an email or a word. `mark`: another sign than "@". */
+export function mentionQuery(text: string, caret: number, mark = "@"): { start: number; query: string } | null {
   const before = text.slice(0, caret);
-  const at = before.lastIndexOf("@");
+  const at = before.lastIndexOf(mark);
   if (at < 0 || (at > 0 && !/\s/.test(before.charAt(at - 1)))) return null;
   const query = before.slice(at + 1);
   return /[\s@{}]/.test(query) || query.length > 40 ? null : { start: at, query };

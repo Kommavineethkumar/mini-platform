@@ -53,6 +53,12 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one shopping list, two people in the sh
     await ben.press("I’m back");
     await until("nobody goes", () => ![asha, ben, vic].some((p) => p.root.textContent?.includes("shopping today")));
 
+    // Ben says so: the milk is Ben's to get. Asha sees it, and Vic is offered nothing.
+    await ben.press("What Milk is for, and changes"); await ben.press("I’ll get it");
+    await ben.says("You get it"); await asha.says("Ben gets it"); await vic.says("Ben gets it");
+    await vic.press("What Milk is for, and changes");
+    expect(vic.control("I’ll get it instead")).toBeUndefined();
+
     // Each ticks something else in the same moment: both count, and each sees who got what.
     await Promise.all([asha.press("Onion"), ben.press("Milk")]);
     await vic.says("Asha got it");

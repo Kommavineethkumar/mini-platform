@@ -2,7 +2,7 @@
 // AK15: "Build one" opens the Builder app when it is installed and on; the stand-in dialog only when it is not.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { apps, contexts, layout } from "./store";
-import { BUILDER_APP, builderCarryRequest, builderInstalled, builderInstallRequest, builderRequest, builderShareRequest, canChangeApp, changeAppInBuilder, closeBuilder, nameAppInBuilder, openBuilder, tellBuilderSent, type BuilderPrefill } from "./builderHook";
+import { BUILDER_APP, builderCarryRequest, builderInstalled, builderInstallRequest, builderRequest, builderSettleRequest, builderShareRequest, canChangeApp, changeAppInBuilder, closeBuilder, nameAppInBuilder, openBuilder, tellBuilderSent, type BuilderPrefill } from "./builderHook";
 
 const app = (id: string, enabled = true) => ({ id, enabled, scope: { kind: "local" }, manifest: { name: "Builder", category: "developer", capabilities: [], entry: { ui: "index.html" }, views: [{ id: "main", title: "Builder", slots: ["pane"] }] } }) as never;
 const PREFILL: BuilderPrefill = { app: "dev.mini.notes", appName: "Notes", action: "notes.search.v1", actionTitle: "Search notes", from: "suggestion" };
@@ -140,6 +140,39 @@ describe("an app handed over to be shared", () => {
     const own = frameOf(BUILDER_APP).contentWindow;
     for (const bad of [{ appId: "../x" }, { version: "1" }, { base64: 3 }, { appId: undefined }]) post({ ...pkg, ...bad }, own);
     expect(builderShareRequest.value).toBeNull();
+  });
+});
+
+describe("an app asked to settle in", () => {
+  const ID = "com.acme.lunch-b836bf";
+  const made = (o: object = {}) => ({ id: ID, enabled: true, firstParty: false, scope: { kind: "user" }, manifest: { name: "Lunch", capabilities: [], views: [] }, ...o }) as never;
+  const frameOf = (appId: string) => {
+    layout.value = { mode: 1, items: [{ id: "it_1", appId, viewId: "main" } as never] };
+    document.body.innerHTML = '<iframe data-item="it_1"></iframe>';
+    return document.querySelector("iframe")?.contentWindow;
+  };
+  const post = (data: unknown, source: unknown) => window.dispatchEvent(new MessageEvent("message", { data, source: source as Window }));
+  const ask = { type: "mini.builder.settle", appId: ID };
+  afterEach(() => { builderSettleRequest.value = null; document.body.innerHTML = ""; });
+  it("is taken from Builder's own frame, and only the app's id is", () => {
+    apps.value = [app(BUILDER_APP), made()];
+    post({ ...ask, enable: true, name: "Other" }, frameOf(BUILDER_APP));
+    expect(builderSettleRequest.value).toEqual({ appId: ID });
+  });
+  it("is not taken from another app, from nowhere, or for an id that is none", () => {
+    apps.value = [app(BUILDER_APP), app("com.other.app"), made()];
+    post(ask, frameOf("com.other.app"));
+    post(ask, null);
+    const builder = frameOf(BUILDER_APP);
+    for (const appId of [undefined, 3, "", "../x", "X".repeat(9), "a".repeat(101)]) post({ type: ask.type, appId }, builder);
+    expect(builderSettleRequest.value).toBeNull();
+  });
+  it("is not taken for an app that is not here, is off, or came with Mini", () => {
+    for (const list of [[], [made({ enabled: false })], [made({ firstParty: true })]]) {
+      apps.value = [app(BUILDER_APP), ...list];
+      post(ask, frameOf(BUILDER_APP));
+      expect(builderSettleRequest.value).toBeNull();
+    }
   });
 });
 

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Address, ChatMessage } from "@mini/types";
 import { discussionEntryId } from "@mini/types/itemDiscussion";
 import {
-  DECISIONS_MAX, MARKS_MAX, applyChange, decidedRows, decisionsFull, countLabel, entryValue, infoFor, keepInfos, listRows, markSeq, missedOps, parseEntry, parseMarks, patchIndex, unreadIn, withWords, type Decision, type DiscussionEntry, afterRead, resolvedWords,
+  DECISIONS_MAX, MARKS_MAX, applyChange, decidedRows, decisionsFull, countLabel, entryValue, infoFor, keepInfos, listRows, markSeq, missedOps, parseEntry, parseMarks, patchIndex, seqIn, unreadIn, withWords, type Decision, type DiscussionEntry, afterRead, resolvedWords,
 } from "./itemDiscussionsLogic";
 import { continuesRun, handoverBody, lineOf, linkParts, shownDecisions, taskNotes, wireBody } from "./itemThreadLogic";
 
@@ -53,6 +53,14 @@ describe("an index entry, written by a teammate", () => {
     expect(e.resolved).toBeUndefined();
     expect(e.with).toBeUndefined();
     expect(e.count).toBe(3); // never more than there are
+  });
+
+  it("cannot stay on top of the list with a time to come, and allows for a clock that is ahead", () => {
+    const now = Date.now();
+    expect(kept({ lastAt: 8.6e15 }).lastAt).toBeLessThanOrEqual(Date.now());
+    expect(kept({ lastAt: now + 600_000 }).lastAt).toBe(now + 600_000);
+    const later = applyChange(kept({ lastAt: 8.6e15 }), base, { kind: "said", seq: 4, at: Date.now() + 1, by: sara });
+    expect(later.last.id).toBe("usr_s");
   });
 
   it("cleans names, and has a word for a missing one", () => {
@@ -123,6 +131,22 @@ describe("what was decided", () => {
     expect(ids(applyChange(five, base, { kind: "decide", decision: d(6) }))).toEqual(ids(five));
   });
 
+  it("takes the place of another, also in a full list, keeps what that one was, and gives the place back", () => {
+    const two = all(d(1), d(2, { was: { ...d(9) } })), put = applyChange(two, base, { kind: "decide", decision: d(3), instead: "msg_2" });
+    // Only the one before is kept, not the one before that.
+    expect(put.decided).toEqual([d(3, { was: d(2) }), d(1)]);
+    expect(parseEntry({ id: put.id, seq: 1, value: JSON.parse(JSON.stringify(entryValue(put))) })?.decided).toEqual(put.decided);
+    expect(applyChange(put, base, { kind: "undecide", id: "msg_3", back: d(2, { was: d(9) }) }).decided).toEqual(two.decided);
+    // Somebody took the new one off in the meantime: nothing comes back by itself. The one before is gone: it is not named any more.
+    expect(applyChange(all(d(1)), base, { kind: "undecide", id: "msg_3", back: d(2) }).decided).toEqual([d(1)]);
+    expect(applyChange(put, base, { kind: "undecide", id: "msg_2" }).decided).toEqual([d(3), d(1)]);
+    // Taken off by somebody else first: it is a decision like any other.
+    expect(applyChange(all(d(1)), base, { kind: "decide", decision: d(3), instead: "msg_2" }).decided).toEqual([d(3), d(1)]);
+    const full = all(...Array.from({ length: DECISIONS_MAX }, (_, n) => d(n + 1)));
+    expect(ids(applyChange(full, base, { kind: "decide", decision: d(7), instead: "msg_2" }))).toEqual(expect.arrayContaining(["msg_7", "msg_1"]));
+    expect(ids(applyChange(full, base, { kind: "decide", decision: d(7), instead: "msg_8" }))).toEqual(ids(full));
+  });
+
   it("checks each one a teammate wrote, and keeps the rest of the entry", () => {
     const raw = { id: "msg_1", seq: 2, text: "Yes", by: "usr_p", byName: "Priya", at: 5 };
     const bad = [{ id: "a/../b" }, { id: 3 }, { seq: 0 }, { seq: 1.5 }, { seq: "2" }, { text: "" }, { text: "\u200b" }, { text: 3 }, { by: "" }, { at: -1 }, { at: "now" }];
@@ -144,6 +168,11 @@ describe("what was decided", () => {
     const { shown, look } = shownDecisions([d(1), d(2), d(3), d(4), d(5)], [m(1, "Said one")], { msg_2: m(2, "Said two"), msg_3: null, msg_4: "unread" }, () => "Someone");
     expect(shown.map((x) => [x.line, x.from])).toEqual([["Said one", "message"], ["Said two", "message"], ["Decision 4", "noted"]]);
     expect(look.map((x) => x.id)).toEqual(["msg_5"]);
+  });
+
+  it("looks for a decision under a name every object has like for any other", () => {
+    const own = ["constructor", "__proto__", "toString"].map((id, i) => d(i + 1, { id }));
+    expect(shownDecisions(own, [], {}, () => "Someone")).toEqual({ shown: [], look: own });
   });
 });
 
@@ -262,6 +291,15 @@ describe("read marks on this computer", () => {
     expect(kept.at(-1)).toBe("c1");
   });
 
+  it("know nothing of a conversation called like a part every object has", () => {
+    for (const id of ["constructor", "__proto__", "toString"]) {
+      expect(seqIn({}, id)).toBe(0);
+      const e = kept({ conversation: id });
+      expect(unreadIn(e, seqIn({}, id), "usr_x")).toBe(3);
+      expect(seqIn(markSeq({}, "w", id, 2).w, id)).toBe(2);
+    }
+  });
+
   it("read back only what is a mark", () => {
     expect(parseMarks({ w: { a: 1, b: "2", c: -1 }, x: 3 })).toEqual({ w: { a: 1 } });
     for (const v of [null, [], "x"]) expect(parseMarks(v)).toEqual({});
@@ -276,6 +314,15 @@ describe("text", () => {
     for (const t of ["javascript:alert(1)", "file:///etc/passwd", "<b>x</b>", "https://", "https://user:pw@a.example"]) expect(linkParts(t), t).toEqual([{ text: t }]);
     expect(linkParts("")).toEqual([]);
     expect(linkParts("https://a.example/w_(x)")).toEqual([{ url: "https://a.example/w_(x)" }]);
+    expect(linkParts("(see https://a.example/w_(x).).")).toEqual([{ text: "(see " }, { url: "https://a.example/w_(x)" }, { text: ".)." }]);
+  });
+
+  it("reads the longest comment at once, whatever its address ends in", () => {
+    for (const end of [".", ")", ").", "("]) {
+      const long = `https://a.example/${end.repeat(50_000)}x https://a.example/${end.repeat(50_000)}`, t0 = performance.now(), parts = linkParts(long);
+      expect(performance.now() - t0, end).toBeLessThan(500);
+      expect(parts.map((p) => ("url" in p ? p.url : p.text)).join("")).toBe(long);
+    }
   });
 
   it("sends a picked name as its address, and never guesses between two of one name", () => {

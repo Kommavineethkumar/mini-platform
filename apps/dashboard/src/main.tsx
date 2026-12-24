@@ -1,4 +1,4 @@
-import "@mini/kit";
+import { watchProjectHere } from "@mini/kit";
 import { render } from "preact";
 import { mini } from "@mini/sdk";
 import { wireAudience } from "./ui/Redacted";
@@ -20,6 +20,7 @@ import "./styles.css";
 
 // The bridge listener must exist before `mini.ready()` sends `hello`, so it also sees `init` (the token).
 const bridge = createBridge();
+watchProjectHere(mini); // the project the person is in (ui/ProjectTiles.tsx)
 const root = document.getElementById("app")!;
 
 mini.ready().then(async () => {

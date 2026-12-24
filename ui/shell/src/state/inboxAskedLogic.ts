@@ -4,7 +4,7 @@
 import { parseMessage, type ContextsTree, type Message, type OrgNotification } from "@mini/types";
 import { parseCoreDoc } from "@mini/types/coreRoom";
 import { bare, itemKey, placeText, whenText, type InboxItem } from "./inboxLogic";
-import { myPicks, parsePickSlot, parseQuestion, questionLine, tallyOf, type Question, type Slot, type Tally } from "./itemQuestionLogic";
+import { myPicks, parsePickSlot, parseQuestion, questionLine, tallyOf, withoutPeople, type Question, type Slot, type Tally } from "./itemQuestionLogic";
 
 export interface AskedQuestion {
   /** The question as a row that opens its discussion. */
@@ -56,7 +56,7 @@ export function askedView(tree: ContextsTree | null, a: AskedQuestion, me: strin
   const when = whenText(a.m.at, now).replace(/^Yesterday$/, "yesterday"), picked = pickedWords(a.q, a.tally);
   const parts = [picked, open, ...(picked && open ? [] : [`asked ${when}`])].filter(Boolean);
   // Who it is for is said below, so the names it starts with are left out.
-  const text = a.q.text.replace(/^(?:@\{[^{}\s]+\}[,:]?\s*)+/, ""), title = questionLine(a.m, { ...a.q, text: text || a.q.text }, (address) => nameOf(bare(address.replace(/^user:/, ""))));
+  const title = questionLine(a.m, { ...a.q, text: withoutPeople(a.q.text) }, (address) => nameOf(bare(address.replace(/^user:/, ""))));
   // The dot ends a line, it does not start one.
   return { key: a.item.key, title, status: parts.join("\u00a0· "), canClose: a.tally.people > 0, label: `${title} ${parts.join(", ")}. ${placeText(tree, a.item)}.` };
 }

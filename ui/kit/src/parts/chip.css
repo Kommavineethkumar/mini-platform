@@ -53,7 +53,7 @@ button.mini-chip:not([data-tone])[aria-pressed="true"]:not(:disabled):active { b
 .chip.mini-chip[data-removable] { padding: 0; gap: 0; }
 .mini-chip-body {
   display: inline-flex; align-items: center; gap: inherit; min-width: 0; min-height: inherit; box-sizing: border-box;
-  padding: 0 0 0 var(--sp-2); border-radius: inherit; color: inherit;
+  padding: 0; padding-inline-start: var(--sp-2); border-radius: inherit; color: inherit;
 }
 .chip.mini-chip[data-removable] .mini-chip-body { gap: var(--sp-1); }
 .chip.mini-chip[data-size="sm"][data-removable] .mini-chip-body { gap: var(--sp-05); padding-inline-start: var(--sp-15); }

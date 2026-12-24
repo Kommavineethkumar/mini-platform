@@ -3,6 +3,10 @@
 
 /* ------------------------------------------------------------ under the title */
 .creative-app .remix-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); min-width: 0; margin-top: var(--sp-05); }
+/* With nothing to tell yet, the line is only its button: it stands beside the kind and the count, not on a row of its own. */
+.creative-app .heading:has(> .remix-plain) { flex-flow: row wrap; align-items: center; }
+.creative-app .heading:has(> .remix-plain) > :not(p, .remix-plain) { flex: 1 1 100%; }
+.creative-app .remix-plain { margin-block: calc(-1 * var(--sp-1)); }
 .creative-app .remix-credit {
   display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; max-width: 100%; min-height: var(--hit-sm);
   padding: 0 var(--sp-15); border: 1px solid transparent; border-radius: var(--r-pill); background: var(--k-wash, var(--fill)); color: var(--k-ink, var(--ink));
@@ -49,7 +53,7 @@
   padding: var(--sp-35) var(--sp-3) var(--sp-25); border-radius: var(--r-lg); background: var(--k-wash, var(--fill));
   transition: background-color var(--dur-settle) var(--ease-settle);
 }
-.creative-remix .remix-deck-cards { position: relative; width: 100%; height: calc(var(--sp-15) * 10); }
+.creative-remix .remix-deck-cards { position: relative; width: 100%; height: calc(var(--sp-15) * 15); }
 .creative-remix .remix-deck-card {
   --mid: calc((var(--n) - 1) / 2); --off: calc(var(--i) - var(--mid));
   position: absolute; inset-inline-start: 50%; top: var(--sp-1); display: flex; flex-direction: column; justify-content: space-between;
@@ -61,7 +65,7 @@
   transition: border-color var(--dur-settle) var(--ease-settle), transform var(--dur-settle) var(--ease-settle);
 }
 .creative-remix .remix-deck-card.lane-only { border-style: dashed; border-top-style: solid; background: transparent; box-shadow: none; }
-.creative-remix .remix-deck-text { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; color: var(--ink); font-size: var(--fs-sm); line-height: var(--lh-tight); }
+.creative-remix .remix-deck-text { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--ink); font-size: var(--fs-sm); line-height: var(--lh-tight); overflow-wrap: anywhere; }
 .creative-remix .remix-deck-by { overflow: hidden; color: var(--muted); font-size: var(--fs-meta); text-overflow: ellipsis; white-space: nowrap; }
 .creative-remix .remix-deck-count { color: var(--k-ink, var(--muted)); font-size: var(--fs-sm); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
 @keyframes remix-deal { from { opacity: 0; transform: translateY(var(--sp-6)) rotate(0deg) scale(.9); } }
