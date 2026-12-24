@@ -62,7 +62,7 @@ export function draftsWidget(rows: ProjectRow[], drafts: Record<string, unknown>
   });
   const rest = rows.length - items.length;
   return {
-    kind: "list", title: "Drafts", updatedAt: now, private: true, value: rows.length, subtitle: rows.length === 1 ? "draft" : "drafts", items, add: DESCRIBE,
+    kind: "list", title: "Drafts", updatedAt: now, private: true, value: rows.length, subtitle: rows.length === 1 ? "app started" : "apps started", items, add: DESCRIBE,
     footer: { text: rest > 0 ? `${rest} more` : "Open Builder", open: home },
     glance: { text: plural(rows.length, "draft"), icon: "puzzle" },
   };

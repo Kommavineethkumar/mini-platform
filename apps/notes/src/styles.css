@@ -164,6 +164,9 @@ body { overflow: hidden; background: var(--ground); }
 
 /* ---- Notes 2.0: tag pills, Trash, Write / Split / Preview, rendered Markdown, backlinks */
 .notes .tags { flex: none; display: flex; flex-wrap: wrap; gap: var(--sp-1); padding: var(--sp-1) var(--sp-25) var(--sp-2); margin-top: calc(-1 * var(--sp-1)); max-height: calc(132px * var(--text-scale)); overflow: auto; }
+/* Under the last row, while the list is not all of the notes. */
+.notes .list-more { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4) var(--sp-4); color: var(--muted); font-size: var(--fs-sm); line-height: 1.45; }
+.notes .list-more p { margin: 0; font-variant-numeric: tabular-nums; }
 .notes .list-foot { flex: none; display: flex; padding: var(--sp-15) var(--sp-2); border-top: 1px solid var(--hair); }
 .notes .trash-open { gap: var(--sp-15); color: var(--muted); }
 .notes .trash-title { display: flex; align-items: center; gap: var(--sp-15); font-weight: var(--fw-semibold); font-size: var(--fs-body); }

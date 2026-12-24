@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { discussionEntryId, discussionTitle } from "@mini/types/itemDiscussion";
 import { entryValue, type DiscussionEntry } from "@mini/types/discussionIndex";
+import { parseItemLink } from "@mini/types/itemLink";
 import { shelfValue, type ShelfEntry } from "@mini/types/teamShelf";
 import worker from "../src/worker";
 import { fakePortal, type FakePortal } from "./fakePortal";
@@ -21,7 +22,30 @@ type Out = Record<string, any>;
 const run = (id: string, input: unknown, p: FakePortal, over: Partial<WorkerCtx> = {}): Promise<Out> => (worker as unknown as Record<string, (i: unknown, c: WorkerCtx) => Promise<Out>>)[id](input, p.ctx(over));
 const failed = async (p: Promise<unknown>): Promise<{ code?: string; message: string }> => p.then(() => { throw new Error("it did not fail"); }, (e) => e);
 
+describe("where the actions run", () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+  // An app's worker is no web page: what a test has and the worker does not would fail only in Mini.
+  it("answers without what only a page has", async () => {
+    const p = fakePortal({ shelf: [onShelf("a/b (1)")], items: [talk("a/b (1)")] });
+    for (const g of ["URL", "URLSearchParams", "structuredClone", "atob", "btoa", "fetch", "process", "Buffer"]) vi.stubGlobal(g, undefined);
+    const [items, recap, people] = [await run("platform.team.items.v1", {}, p), await run("platform.team.recap.v1", { hours: 1 }, p), await run("platform.team.people.v1", {}, p)];
+    expect(items.items[0].link).toMatch(/^mini:\/\/open\?/);
+    expect([recap.untrusted, people.untrusted].every(Boolean)).toBe(true);
+  });
+});
+
 describe("platform.team.items", () => {
+  it("says what is on screen, by the name the team knows, and finds an item nobody shared yet", async () => {
+    const open = (key: string, title: string, front = false) => ({ app: APP, view: "board", key, title, front });
+    const p = fakePortal({ shelf: [onShelf("a")], open: { known: true, items: [open("new", "Fresh idea", true), open("a", "Renamed here only"), { app: "x y", key: "k", title: "T" }, open("bad", " ")] } });
+    const r = await run("platform.team.items.v1", { show: "on_screen" }, p);
+    expect(r).toMatchObject({ total: 2, items: [{ app: APP, key: "new", title: "Fresh idea", front: true }, { key: "a", title: "Board a", shelf: { keptBy: "Ben" } }] });
+    expect(parseItemLink(r.items[0].link)).toMatchObject({ key: "new", view: "board", project: "p1" });
+    expect(r).not.toHaveProperty("note");
+    const none = async (open?: { known: boolean; items: unknown[] }) => (await run("platform.team.items.v1", { show: "on_screen" }, fakePortal({ shelf: [onShelf("a")], open }))).note;
+    expect(await none({ known: true, items: [] })).toMatch(/Nothing on screen is an item of this project/);
+    expect(await none()).toMatch(/ask which item they mean/);
+  });
   it("lists what is with the person, the shelf and the talk as one row for each item, and says whose words they are", async () => {
     const p = fakePortal({
       shelf: [onShelf("b", { pos: 2, by: { id: "u_asha", name: "Asha" } }), onShelf("a", { pos: 1, note: "Read this first" })],
@@ -42,6 +66,17 @@ describe("platform.team.items", () => {
     expect([one.items.length, one.total]).toEqual([1, 4]);
     expect(p.sent, "looking changes nothing").toEqual([]);
   });
+  it("gives each item a link that opens it in this very place, with the view the team knows and never its name", async () => {
+    const key = "Plan (v2) & more/ü.md", p = fakePortal({ items: [talk(key, { view: "main", conversation: "c_1" })], shelf: [onShelf("a")] });
+    const at = (r: Out, k: string) => parseItemLink(r.items.find((i: Out) => i.key === k).link);
+    const inProject = await run("platform.team.items.v1", {}, p);
+    expect(at(inProject, key)).toEqual({ app: APP, view: "main", key, workspace: "w1", project: "p1" });
+    expect(at(inProject, "a")).toEqual({ app: APP, key: "a", workspace: "w1", project: "p1" });
+    expect(JSON.stringify(inProject.items.map((i: Out) => i.link))).not.toMatch(/Board|acc|o1/);
+    const inWorkspace = await run("platform.team.items.v1", {}, p, { context: { account: "acc", org: "o1", workspace: "acc/w1" } });
+    expect(at(inWorkspace, "a")).toEqual({ app: APP, key: "a", workspace: "w1" });
+  });
+
   it("leaves out an entry that stands under another item's id or is not one", async () => {
     const [, value] = talk("a");
     const p = fakePortal({ items: [[discussionEntryId(APP, "other"), value], ["x", { v: 9 }], ["y", null]] });
@@ -78,7 +113,7 @@ describe("platform.team.discussion.read", () => {
       { seq: 2, from: "You", at: new Date(T + 1).toISOString(), text: "Yes", via: "Mini agent", mine: true },
       { seq: 3, from: "Ben", at: new Date(T + 2).toISOString(), text: "@Asha over to you: finish it", handover: true },
     ]);
-    expect(r).toMatchObject({ title: "Board a", resolved: false });
+    expect(r).toMatchObject({ title: "Board a", link: `mini://open?app=${APP}&item=a&ws=w1&prj=p1`, resolved: false });
     expect(r.before).toBeUndefined();
     expect(r.untrusted.source).toBe("your team");
     expect(p.sent, "nothing is joined, and nothing is marked as read").toEqual([]);

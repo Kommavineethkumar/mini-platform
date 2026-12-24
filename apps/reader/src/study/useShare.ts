@@ -1,8 +1,8 @@
-// Sending excerpts on (share.ts builds what is sent): Notes' capture sheet, the Agent, a live session in Creative, or the
+// Sending excerpts on (share.ts builds what is sent): Notes' capture sheet, the Agent, a board in Canvas, a live session in Creative, or the
 // clipboard, each on the person's press, and one quiet line when something did not go.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { mini, sendToSession, sessionCardsHere, SESSION_CARDS_LIMITS } from "@mini/sdk";
-import { agentAsk, countOf, excerptMarkdown, excerptWords, excerptsMarkdown, notesCapture, sessionSend, type ShareDoc } from "./share";
+import { boardHandoff, boardLeftOut, mini, putOnBoard, sendToSession, sessionCardsHere, SESSION_CARDS_LIMITS } from "@mini/sdk";
+import { agentAsk, boardInput, countOf, excerptMarkdown, excerptWords, excerptsMarkdown, notesCapture, sessionSend, type ShareDoc } from "./share";
 import type { Excerpt } from "./model";
 
 export interface ShareDeps {
@@ -11,10 +11,13 @@ export interface ShareDeps {
   tell(text: string): void;
   /** A line that stays until it is put away. */
   problem(text: string): void;
+  /** The address on the web a PDF came from, when known (home/useHome.ts). */
+  webOf?(path: string): string | undefined;
 }
 export interface ShareApi {
   toNotes(docs: readonly ShareDoc[]): void;
   ask(docs: readonly ShareDoc[]): void;
+  toBoard(docs: readonly ShareDoc[]): void;
   /** Into a live session: Creative asks which cards and which session. Absent while Creative is not here, or is off. */
   session?: (docs: readonly ShareDoc[]) => void;
   copy(docs: readonly ShareDoc[]): void;
@@ -43,21 +46,22 @@ function useCreativeHere(want: boolean): boolean {
 export function useShare(deps: ShareDeps): ShareApi {
   const now = useRef(deps);
   now.current = deps;
-  const api = useMemo(() => {
-    let asking = false;
+  const api = useMemo((): Required<ShareApi> => {
+    let asking = false, boarding = false;
     const put = async (text: string, done: string) => {
       try { await navigator.clipboard.writeText(text); now.current.tell(done); } catch { now.current.problem(NO_CLIPBOARD); }
     };
     const stayed = (left: number) => { if (left) now.current.tell(`This set is too long to send at once. ${excerptWords(left)} at the end ${left === 1 ? "was" : "were"} left out.`); };
+    const withWeb = (docs: readonly ShareDoc[]): ShareDoc[] => docs.map((d) => { const web = now.current.webOf?.(d.path); return web ? { ...d, web } : d; });
     return {
-      toNotes(docs: readonly ShareDoc[]) {
-        const note = notesCapture(docs);
+      toNotes(docs) {
+        const note = notesCapture(withWeb(docs));
         if (!note) return;
         try { mini.ui.openView(note.target); } catch { now.current.problem(NO_NOTES); return; }
         stayed(note.left);
       },
-      async ask(docs: readonly ShareDoc[]) {
-        const q = agentAsk(docs);
+      async ask(docs) {
+        const q = agentAsk(withWeb(docs));
         if (!q || asking) return;
         asking = true;
         try {
@@ -68,17 +72,27 @@ export function useShare(deps: ShareDeps): ShareApi {
         } catch { now.current.problem(UNSURE); }
         finally { asking = false; }
       },
-      async session(docs: readonly ShareDoc[]) {
+      async toBoard(docs) {
+        const input = boardInput(docs), put = input && boardHandoff(input);
+        if (!put || boarding) return;
+        boarding = true;
+        try {
+          const sent = await putOnBoard(mini, put);
+          if (!sent.ok) now.current.problem(sent.message);
+          else if (put.left) now.current.tell(boardLeftOut(put.left));
+        } finally { boarding = false; }
+      },
+      async session(docs) {
         const send = sessionSend(docs), most = SESSION_CARDS_LIMITS.cards;
         if (!send) return;
         const sent = await sendToSession(mini, send);
         if (!sent.ok) now.current.problem(sent.message);
         else if (send.cards.length > most) now.current.tell(`The first ${most} of ${send.cards.length} went to Creative.`);
       },
-      copy(docs: readonly ShareDoc[]) { const n = countOf(docs); if (n) void put(excerptsMarkdown(docs), `${excerptWords(n)} copied`); },
-      copyOne(title: string, e: Excerpt) { void put(excerptMarkdown(title, e), "Excerpt copied with its source"); },
+      copy(docs) { const n = countOf(docs); if (n) void put(excerptsMarkdown(docs), `${excerptWords(n)} copied`); },
+      copyOne(title, e) { void put(excerptMarkdown(title, e), "Excerpt copied with its source"); },
     };
   }, []);
   const here = useCreativeHere(deps.on);
-  return useMemo(() => { const { session, ...rest } = api; return here ? { ...rest, session: (docs) => void session(docs) } : rest; }, [api, here]);
+  return useMemo(() => { const { session, ...rest } = api; return here ? { ...rest, session } : rest; }, [api, here]);
 }

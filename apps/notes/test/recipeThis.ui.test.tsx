@@ -70,15 +70,15 @@ describe("a long More menu", () => {
   const props = {
     sel: { kind: "note", id: "n_1" }, current: NOTES[0], draft: "# Plan\n\n## One\n\na\n\n## Two\n\nb", readOnly: false, team: false, personalCopy: false, deleting: null, board: true,
     surface: { surf: { on: true }, alsoMenu: null, setAlsoMenu: noop }, copy: async () => true, files: { exportAs: noop, exportSlides: noop, pick: noop }, find: noop,
-    onShareBrief: noop, onDelete: noop, changeKind: async () => {}, setAgentAccess: async () => {}, onFollowUp: noop, onRunRecipe: noop,
+    onShareBrief: noop, onDelete: noop, changeKind: async () => {}, setAgentAccess: async () => {}, onFollowUp: noop, onRunRecipe: noop, selected: () => "", sendTo: noop,
   } as unknown as Parameters<typeof EditorMore>[0];
   const mount = async () => { await act(async () => { render(<EditorMore {...props} />, host); }); await press(host.querySelector('[aria-label="More"]')); };
   it("keeps to ten rows, and More… brings the rest in place with the keyboard on the first", async () => {
     await mount();
-    expect(names()).toEqual(["Change kind…", "Find in this note", "Copy with formatting", "Copy as Markdown", "Export as Markdown", "Write a follow-up…", RUN, "Agents can only read", "More…", "Delete note"]);
+    expect(names()).toEqual(["Change kind…", "Find in this note", "Copy with formatting", "Copy as Markdown", "Send to…", "Write a follow-up…", RUN, "Agents can only read", "More…", "Delete note"]);
     await press(row("More…"));
-    expect(names()).toEqual(["Change kind…", "Find in this note", "Copy with formatting", "Copy as Markdown", "Export as Markdown", "Write a follow-up…", RUN, "Agents can only read", "Export as web page", "Export as slides", "Import Markdown files…", "Also on…", "Open Team board", "Delete note"]);
-    expect(document.activeElement).toBe(row("Export as web page"));
+    expect(names()).toEqual(["Change kind…", "Find in this note", "Copy with formatting", "Copy as Markdown", "Send to…", "Write a follow-up…", RUN, "Agents can only read", "Export as Markdown", "Export as web page", "Export as slides", "Export all notes", "Import notes…", "Also on…", "Open Team board", "Delete note"]);
+    expect(document.activeElement).toBe(row("Export as Markdown"));
     // Opened again, it is short again.
     await press(host.querySelector('[aria-label="More"]'));
     await press(host.querySelector('[aria-label="More"]'));

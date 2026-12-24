@@ -1,0 +1,20 @@
+/* Where a card came from (SourceChip.tsx): a quiet button at the start of the card's foot, as muted as the name beside it. It gives way
+   before the vote and the menu do, and its words are cut rather than pushing them out. */
+.creative-app .card-source { display: inline-flex; align-items: center; gap: var(--sp-1); flex: 0 1 auto; min-width: 0; max-width: 18ch; height: 20px; padding: 0 var(--sp-15); border: 0; border-radius: var(--c-chip-r, var(--r-pill)); background: var(--fill2); color: var(--muted); font: inherit; font-size: var(--fs-meta); line-height: 1; cursor: pointer; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.creative-app .card-source > svg { flex: none; }
+.creative-app .card-source-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.5; }
+.creative-app .card-source:active { background: var(--press); }
+@media (hover: hover) { .creative-app .card-source:hover { background: var(--sel); color: var(--ink); } }
+@media (pointer: coarse) { .creative-app .card-source { min-height: 44px; min-width: 44px; justify-content: center; padding-inline: var(--sp-25); } }
+/* Three lanes in a middling window: while the card also wears a mark ("On screen", "Moved here"), the icon stands for the words, so the
+   vote and the menu keep their place in the card. */
+@media (min-width: 761px) and (max-width: 1000px) { .creative-app .card-foot:has(.on-screen, .landed-mark, .new-mark, .picked-mark, .saved-mark, .stack-here) .card-source-words { display: none; } }
+@media (forced-colors: active) { .creative-app .card-source { border: 1px solid ButtonText; } }
+@media (prefers-reduced-motion: reduce) { .creative-app .card-source { transition: none; } }
+:root[data-motion="reduced"] .creative-app .card-source { transition: none; }
+
+/* Cards sent from another app land in their lane one after another (cardsSent.ts sets the delay, for the first few only), with the
+   entrance every card has. */
+.creative-app .card[data-land]:not([data-in]) { animation-delay: calc(var(--land-i, 0) * var(--dur-fast) / 3); }
+@media (prefers-reduced-motion: reduce) { .creative-app .card[data-land] { animation-delay: 0s; } }
+:root[data-motion="reduced"] .creative-app .card[data-land] { animation-delay: 0s; }

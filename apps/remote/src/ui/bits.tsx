@@ -1,6 +1,6 @@
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { AppIcon, Banner, Button, ConnectionPill, Icon, Spinner } from "@mini/kit";
+import { AppIcon, Banner, Button, ConnectionPill, Icon, Spinner, useFocusScope } from "@mini/kit";
 import type { ConnState, Via } from "../client";
 import type { RemoteAppDescriptor } from "../protocol";
 import { connExplain, iconDataUrl, pillState } from "../model";
@@ -62,6 +62,8 @@ export function useNow(on: boolean, ms = 1000): number {
 /** A panel anchored under (or, in the strip, replacing) the bar. Escape and an outside press close it. */
 export function Panel({ label, onClose, children, class: cls = "" }: { label: string; onClose: () => void; children?: ComponentChildren; class?: string }) {
   const ref = useRef<HTMLDivElement>(null);
+  // Tab goes round in it: past its end it went on behind the panel, which stayed open over the page.
+  useFocusScope(ref, { trap: true, autofocus: false, restore: false });
   // A layout effect: the keys are handled from the moment the panel is on screen (a passive effect runs a frame later, and a quick Escape would be lost).
   useLayoutEffect(() => {
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } };

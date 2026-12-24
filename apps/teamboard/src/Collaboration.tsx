@@ -289,7 +289,7 @@ export function BoardMentions({
           <span aria-hidden="true"><Avatar name={notificationWords(item).who || "?"} size={20} /></span>
           <span class="tb-mention-text">
             <b>{notificationWords(item).who}</b>
-            {item.kind === "message" ? " mentioned you in a message: " : item.kind === "task" ? ": " : ` ${notificationWords(item).action}: `}
+            {item.kind === "message" ? ` ${notificationWords(item).action} a message: ` : item.kind === "task" ? ": " : ` ${notificationWords(item).action}: `}
             <MentionText text={item.body ?? ""} people={people} />
             {!item.readAt && <span class="tb-mention-new">{readUpdateSent(item) ? " · Read update sent; status not yet confirmed" : " · Unread"}</span>}
           </span>

@@ -35,6 +35,8 @@ beforeEach(() => {
   fresh.mockReset().mockResolvedValue({ portfolios: [] });
 });
 vi.mock("./sections/DocumentReviews", () => ({ DocumentReviews: () => null }));
+// What the team is working from has reads of its own (team-items.ui.test.tsx).
+vi.mock("./sections/TeamItems", () => ({ ProjectItems: () => null }));
 vi.mock("./sections/Projects", () => ({ openBoard: vi.fn() }));
 
 const TODAY = "2026-11-21";

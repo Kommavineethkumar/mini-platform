@@ -164,7 +164,7 @@ export function makeItems(typed: string, here: MakeHere, quick: readonly string[
       .sort((a, b) => b.n - a.n || b.used - a.used || a.i - b.i).flatMap((x) => of(x.m, ""));
   }
   const items = found.map((x) => x.item).filter((i) => !quick.includes(quickOf(i)?.quick.kind ?? ""));
-  const twins = new Set([...found.flatMap((x) => x.m.twins), ...items.map((i) => i.id), ...(named ? ["verb:note", "verb:task"] : [])]);
+  const twins = new Set([...found.flatMap((x) => x.m.twins), ...items.map((i) => i.id), ...(named ? ["verb:note", "verb:task", "typed:launch:dev.mini.notes/jot", "typed:launch:dev.mini.teamboard/add"] : [])]);
   if (all || items.length <= MAKE_SHOWN + 1) return { items, named, twins };
   const left = items.slice(MAKE_SHOWN).map((i) => i.title.replace(/^New\s+/, "").replace(/…$/, "").toLowerCase());
   const said = `${left.slice(0, 3).join(", ")}${left.length > 3 ? ` and ${left.length - 3} more` : ""}`;

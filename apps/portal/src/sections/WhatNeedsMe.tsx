@@ -1,6 +1,7 @@
 import { Button, Pill } from "@mini/kit";
-import { plural } from "../util";
 import type { NeedDue, NeedItem, UnreadMessages } from "../whatNeedsMe";
+import { talkWords } from "../unreadTalk";
+import { fmtTime, plural } from "../util";
 
 // The rows of Home's "Needs you" list that are not inbox notices (those are drawn by CollaborationInbox, which owns
 // their read state): the approvals line, a task that is due, the due date on any row, and the one empty state.
@@ -57,7 +58,49 @@ export function TaskRow({ item, onOpen }: { item: Extract<NeedItem, { type: "tas
   );
 }
 
-/** The one calm empty state: nothing waits, and what will show up here when something does. */
+/** Unread direct messages from one person, with the newest line. */
+export function TalkLine({ item, onOpen }: { item: Extract<NeedItem, { type: "talk" }>; onOpen: () => void }) {
+  const t = item.talk;
+  return (
+    <li class="portal-row pt-need" data-need="talk">
+      <Pill kind="neutral">Message</Pill>
+      <div class="pt-need-body">
+        <b>{talkWords(t)}</b>
+        {t.line && <p>{t.line}</p>}
+      </div>
+      <Button size="sm" onClick={onOpen} label={`Open messages from ${t.name}`}>Open</Button>
+      <span role="img" aria-label="Unread" class="pt-need-dot">●</span>
+    </li>
+  );
+}
+
+/** An agent run a teammate offers, or the answer to one this person offered. Both open at that offer in Requests. */
+export function OfferRow({ item, place, onOpen, onSeen }: { item: Extract<NeedItem, { type: "offer" }>; place?: string | undefined; onOpen: () => void; onSeen: () => void }) {
+  const o = item.offer, who = (item.answered ? o.to : o.from).name ?? "A teammate";
+  if (item.answered) return (
+    <li class="portal-row pt-need" data-need="offer-answer">
+      <Pill kind={o.status === "accepted" ? "ok" : "neutral"}>Agent run</Pill>
+      <div class="pt-need-body">
+        <b>{who}</b> {o.status} your run <b>{o.task}</b>
+        {o.choice && <p>“{o.choice}”</p>}
+      </div>
+      <Button size="sm" onClick={onSeen} label={`Mark as read: ${who} ${o.status} your run ${o.task}`}>Mark as read</Button>
+      <Button size="sm" kind="ghost" onClick={onOpen} label={`Open the offer: ${o.task}`}>Open</Button>
+    </li>
+  );
+  return (
+    <li class="portal-row pt-need" data-need="offer">
+      <Pill kind="progress">Agent run</Pill>
+      <div class="pt-need-body">
+        <b>{who}</b> offers you a run: <b>{o.task}</b>
+        <span class="pt-need-due">{[place, `Answer by ${fmtTime(o.expiresAt)}`].filter(Boolean).join(" · ")}</span>
+      </div>
+      <Button size="sm" onClick={onOpen} label={`Review the run ${who} offers: ${o.task}`}>Review</Button>
+    </li>
+  );
+}
+
+/** The one calm empty state: nothing waits. */
 export function NeedsEmpty() {
-  return <p class="muted pt-need-empty">You are all caught up. Mentions, tasks that are due and requests for you show up here.</p>;
+  return <p class="muted pt-need-empty">You are all caught up.</p>;
 }

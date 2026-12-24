@@ -23,26 +23,24 @@ export function firstInView(count: number, topOf: (line: number) => number | und
 export function lineInView(body: HTMLElement | null): number | undefined {
   const field = body?.querySelector("textarea");
   if (field) { const line = lineAt(field.value, field.selectionStart ?? 0); return line > 1 ? line : undefined; }
-  const code = body?.querySelector<HTMLElement>(".numbered-code .code"), node = code?.firstChild;
-  if (!body || !code || !node || node.nodeType !== 3) return undefined;
-  const text = node.nodeValue ?? "", picked = code.ownerDocument.getSelection();
+  const code = body?.querySelector<HTMLElement>(".numbered-code .code");
+  if (!body || !code) return undefined;
+  const parts = [...code.children], picked = code.ownerDocument.getSelection();
+  /** 1 is the first line: those of the parts before `part`, then the ones in it. */
+  const lineOf = (part: Element, at: number) => { let n = at + 1; for (const p of parts) { if (p === part) break; n += p.childElementCount; } return n; };
   if (picked?.rangeCount) {
-    const { startContainer, startOffset, collapsed } = picked.getRangeAt(0);
-    if (!collapsed && startContainer === node) return lineAt(text, startOffset);
+    const { startContainer, collapsed } = picked.getRangeAt(0), from = (startContainer.nodeType === 3 ? startContainer.parentElement : startContainer as Element)?.closest(".code-line"), part = from?.parentElement;
+    if (!collapsed && from && part && code.contains(from)) return lineOf(part, [...part.children].indexOf(from));
   }
   let pane: HTMLElement | null = code;
   while (pane && !(pane.scrollTop > 0)) pane = pane === body ? null : pane.parentElement;
   if (!pane) return undefined;
-  const starts = [0];
-  for (let i = text.indexOf("\n"); i >= 0; i = text.indexOf("\n", i + 1)) starts.push(i + 1);
-  // Long lines wrap, so a line's place is asked, not counted. A range over one letter is one box.
-  const range = code.ownerDocument.createRange();
-  const topOf = (line: number) => {
-    const at = starts[line] ?? 0;
-    range.setStart(node, Math.min(at, text.length)); range.setEnd(node, Math.min(at + 1, text.length));
-    const box = range.getBoundingClientRect();
-    return box.height ? box.top : undefined;
-  };
-  const line = firstInView(starts.length, topOf, pane.getBoundingClientRect().top - 2);
+  // Long lines wrap, so a line's place is asked, not counted. First the part at the top edge, which is laid out, then the line in it.
+  const top = pane.getBoundingClientRect().top - 2, topOf = (el: Element | undefined) => { const box = el?.getBoundingClientRect(); return box?.height ? box.top : undefined; };
+  const after = firstInView(parts.length, (i) => topOf(parts[i]), top), here = parts[after - 1], before = parts[after - 2];
+  const part = before && before.getBoundingClientRect().bottom > top ? before : here;
+  if (!part) return undefined;
+  const lines = [...part.children], at = firstInView(lines.length, (i) => topOf(lines[i]), top) - 1;
+  const line = lineOf(part, at);
   return line > 1 ? line : undefined;
 }
