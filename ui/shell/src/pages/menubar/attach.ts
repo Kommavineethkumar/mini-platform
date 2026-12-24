@@ -12,6 +12,7 @@ export const ATTACH_WORDS = {
   unreadable: "That picture could not be read.",
   nothing: "There is no text or picture to add. Copy one first.",
   tooMany: "That is as much as one message can carry from here.",
+  gone: "What you added to this message is gone. Add it again.",
   screen: "Mini could not take that picture. Try again.",
 } as const;
 

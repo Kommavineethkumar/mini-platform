@@ -1,16 +1,18 @@
 // The team's shared recipes, for the views: null in a personal workspace, where nothing of this shows.
 import { mini } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useState } from "preact/hooks";
 import { type Recipe, KEY } from "../core";
 import { type TeamLink, type TeamLinks, type TeamRecipe, type TeamRecipes, openTeamRecipes, readLinks, recipeDigest, teamKey } from "../teamRecipes";
 
 export interface Team {
+  /** Which team, and as whom: what is on screen of one never carries over to another. */
+  id: string;
   /** What the team's workspace or project is called. */
   name: string;
   phase: "opening" | "open" | "failed";
   offline: boolean;
-  /** False for someone who may only look: they can add copies, but share nothing and leave no name. */
+  /** False for someone who may only look: they can add copies, but share nothing. */
   canWrite: boolean;
   items: TeamRecipe[];
   links: TeamLinks;
@@ -19,13 +21,10 @@ export interface Team {
   own(recipeId: string): TeamRecipe | undefined;
   /** The shared recipe that a recipe of the person's was added from. */
   origin(recipeId: string): TeamRecipe | undefined;
-  share(recipe: Recipe, o: { defaults: boolean; tell: boolean }): Promise<void>;
+  share(recipe: Recipe, o: { defaults: boolean }): Promise<void>;
   stop(item: TeamRecipe): Promise<void>;
   /** Remember that `copy` holds what `item` shares now. */
-  added(item: TeamRecipe, copy: Recipe, tell: boolean): Promise<void>;
-  tell(recipe: Recipe, on: boolean): Promise<void>;
-  /** The person ran one of their recipes here. The team hears of it only when they said so. */
-  ran(recipeId: string): void;
+  added(item: TeamRecipe, copy: Recipe): Promise<void>;
   /** Put a link back as it was, after an update is undone. */
   relink(recipe: Recipe, link: TeamLink): Promise<void>;
 }
@@ -38,14 +37,15 @@ export function useTeam(recipes: readonly Recipe[] | null): Team | null {
   const [scope, setScope] = useState(readScope);
   useEffect(() => { try { return mini.collab.onScope(() => setScope(readScope())); } catch { return undefined; } }, []);
   const me = scope?.self?.id ?? "";
-  const at = scope ? `${scope.key} ${me}` : "";
+  const id = scope ? `${scope.key} ${me}` : "";
 
-  const [opened, setOpened] = useState<TeamRecipes | "failed" | null>(null);
+  // Each result is kept with the team it is of, so another team's is never drawn, not even once.
+  const [opened, setOpened] = useState<{ id: string; room: TeamRecipes | null } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [version, setVersion] = useState(0);
   useEffect(() => {
     setOpened(null);
-    if (!at) return;
+    if (!id) return;
     let live = true;
     let room: TeamRecipes | null = null;
     let off = () => {};
@@ -53,61 +53,45 @@ export function useTeam(recipes: readonly Recipe[] | null): Team | null {
       if (!live) { r?.close(); return; }
       room = r;
       if (r) off = r.onChange(() => setVersion((n) => n + 1));
-      setOpened(r);
-    }, () => { if (live) setOpened("failed"); });
+      setOpened({ id, room: r });
+    }, () => { if (live) setOpened({ id, room: null }); });
     return () => { live = false; off(); room?.close(); };
-  }, [at, attempt]);
-  const room = opened === "failed" ? null : opened;
+  }, [id, attempt]);
+  const here = opened?.id === id ? opened : null;
+  const room = here?.room ?? null;
   const items = useMemo(() => room?.list() ?? [], [room, version]);
 
-  const [links, setLinks] = useState<TeamLinks>({});
+  const [read, setRead] = useState<{ id: string; links: TeamLinks }>({ id: "", links: {} });
   const [kept, setKept] = useState(0);
   useEffect(() => {
-    if (!scope || !recipes) { setLinks({}); return; }
+    if (!scope || !recipes) return;
     let live = true;
-    readLinks(mini.kv, scope.key, recipes, scope.workspaceId).then((l) => { if (live) setLinks(l); }, () => undefined);
+    readLinks(mini.kv, scope.key, recipes, scope.workspaceId).then((links) => { if (live) setRead({ id, links }); }, () => undefined);
     return () => { live = false; };
-  }, [at, recipes, kept]);
-  const now = useRef({ room, links });
-  now.current = { room, links };
+  }, [id, recipes, kept]);
 
   if (!scope) return null;
+  const links = read.id === id ? read.links : {};
   const keep = async (recipe: Recipe, link: Omit<TeamLink, "scope" | "made">) => {
     const row: TeamLink = { ...link, scope: scope.key, ...(recipe.createdAt === undefined ? {} : { made: recipe.createdAt }) };
     await mini.kv.set(KEY.team + recipe.id, row, scope.workspaceId);
     setKept((n) => n + 1);
   };
   const ready = () => { if (!room) throw new Error("What the team shares is not open yet. Try again in a moment."); return room; };
-  const own = (id: string) => items.find((t) => t.mine && t.key === teamKey(id, me));
   const status = room?.status();
+  const phase = (here && !room) || status === "access-removed" || status === "closed" ? "failed" : !room || status === "loading" ? "opening" : "open";
   return {
+    id, phase, items, links,
     name: scope.label.project || scope.label.workspace || "your team",
-    phase: opened === "failed" || status === "access-removed" || status === "closed" ? "failed" : !room || status === "loading" ? "opening" : "open",
     offline: status === "offline",
-    canWrite: room?.canWrite() ?? false,
-    items, links, own,
+    // Until the room is open the shell's word on the role stands, so nothing jumps in later.
+    canWrite: phase === "open" ? !!room?.canWrite() : phase === "opening" && scope.capabilities.canWrite,
     retry: () => setAttempt((n) => n + 1),
-    origin: (id) => (links[id]?.digest ? items.find((t) => t.key === links[id]?.key) : undefined),
-    async share(recipe, o) {
-      const r = ready(), key = teamKey(recipe.id, me);
-      await r.share(recipe, o);
-      // Not telling is what holds when this cannot be kept, and the sheet then says nothing else.
-      await keep(recipe, { key, tell: o.tell }).catch(() => undefined);
-      if (!o.tell) await r.forget(key).catch(() => undefined);
-    },
-    stop: (item) => ready().stop(item.key),
-    added: (item, copy, tell) => keep(copy, { key: item.key, tell, digest: item.digest, copy: recipeDigest(copy) }),
-    async tell(recipe, on) {
-      const link = links[recipe.id] ?? { key: teamKey(recipe.id, me) };
-      await keep(recipe, { ...link, tell: on });
-      if (!on) await ready().forget(link.key);
-    },
-    ran(id) {
-      const { room: r, links: l } = now.current;
-      const link = l[id];
-      if (link?.tell && r?.canWrite()) void r.ran(link.key).catch(() => undefined);
-    },
-    relink: (recipe, link) => keep(recipe, link),
+    own: (recipeId) => items.find((t) => t.mine && t.key === teamKey(recipeId, me)),
+    origin: (recipeId) => { const link = links[recipeId]; return link && items.find((t) => t.key === link.key); },
+    share: async (recipe, o) => ready().share(recipe, o),
+    stop: async (item) => ready().stop(item.key),
+    added: (item, copy) => keep(copy, { key: item.key, digest: item.digest, copy: recipeDigest(copy) }),
+    relink: (recipe, { key, digest, copy }) => keep(recipe, { key, digest, copy }),
   };
 }
-

@@ -36,11 +36,17 @@ describe("what is believed of an entry", () => {
     expect(list[0]?.by).not.toContain("\u202e");
   });
 
-  it("says who ran one last, and never that they did so later than now", () => {
-    const ran = (at: unknown) => teamList([entry("recipe~digest~u", "u", value(make())), entry("ran~digest~u", "k", { v: 1, kind: "ran", by: "Kim", at, note: "secret" })], "me", 1000)[0]?.ran;
-    expect(ran(500)).toEqual({ by: "Kim", mine: false, at: 500 });
-    expect(ran(9e15)).toEqual({ by: "Kim", mine: false, at: 1000 });
-    for (const at of ["500", -1, null, Number.NaN]) expect(ran(at)).toBeUndefined();
+  it("survives what is nested without end, named to confuse, or of another type", () => {
+    const deep = JSON.parse(`${"[".repeat(5000)}${"]".repeat(5000)}`);
+    const withInput = (input: unknown) => { const v = value(make()); v.file.recipe.steps[0].input = input; return v; };
+    const named = withInput(JSON.parse('{"__proto__":{"polluted":true},"constructor":"x","query":"q"}'));
+    const list = teamList([
+      entry("recipe~a~u", "u", withInput({ x: deep })), entry("recipe~b~u", "u", named), entry("recipe~c~u", "u", [value(make())]), entry("recipe~d~u", "u", { ...value(make()), file: { ...value(make()).file, recipe: { ...value(make()).file.recipe, title: { a: 1 } } } }),
+      entry("recipe~e~u", "u", { ...value(make()), by: { name: "x" } }),
+    ], "me");
+    expect(list.map((t) => t.key).sort()).toEqual(["b~u", "e~u"]);
+    expect(list.find((t) => t.key === "e~u")?.by).toBe("A teammate");
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
   });
 
   it("puts the newest first", () => {
@@ -50,7 +56,7 @@ describe("what is believed of an entry", () => {
 
 describe("what a shared recipe is to someone", () => {
   const item = shared(make());
-  const link = (over = {}): TeamLinks => ({ mine: { key: item.key, scope: "s", tell: false, digest: item.digest, copy: recipeDigest(make({ id: "mine" })), ...over } });
+  const link = (over = {}): TeamLinks => ({ mine: { key: item.key, scope: "s", digest: item.digest, copy: recipeDigest(make({ id: "mine" })), ...over } });
 
   it("is theirs only when they shared it", () => {
     expect(standing(item, [make()], {}).is).toBe("other");
@@ -75,12 +81,14 @@ describe("what a shared recipe is to someone", () => {
 
   it("forgets a link kept for another team, or for a recipe made again under the same id", async () => {
     const kv = fakeKv();
-    await kv.set(`${KEY.team}digest`, { key: "k", scope: "s", tell: true, made: 10 });
+    await kv.set(`${KEY.team}digest`, { key: "k", scope: "s", digest: "d", copy: "c", made: 10 });
     const read = (scope: string, r: Recipe) => readLinks(kv as never, scope, [r]);
-    expect(await read("s", make())).toEqual({ digest: { key: "k", scope: "s", tell: true, made: 10 } });
+    expect(await read("s", make())).toEqual({ digest: { key: "k", scope: "s", digest: "d", copy: "c", made: 10 } });
     expect(await read("other", make())).toEqual({});
     expect(await read("s", make({ createdAt: 11 }))).toEqual({});
     await kv.set(`${KEY.team}digest`, "broken");
+    expect(await read("s", make())).toEqual({});
+    await kv.set(`${KEY.team}digest`, { key: "k", scope: "s", made: 10 });
     expect(await read("s", make())).toEqual({});
   });
 });
@@ -121,7 +129,9 @@ describe("two people", () => {
     await kim.share(make({ title: "Kim’s" }), { defaults: true });
     await settle();
     expect(sam.list().map((t) => [t.opened.recipe.title, t.by, t.mine]).sort()).toEqual([["Digest", "Sam", true], ["Kim’s", "Kim", false]]);
-    await kim.ran(teamKey("digest", "usr_sam"));
+    const before = net.log.length;
+    await kim.stop(teamKey("digest", "usr_sam")); // not Kim’s to take back
+    expect(net.log).toHaveLength(before);
     await sam.stop(teamKey("digest", "usr_sam"));
     await settle();
     expect(kim.list().map((t) => t.by)).toEqual(["Kim"]);
@@ -133,24 +143,6 @@ describe("two people", () => {
     await sam.share(make({ actions: ["http.get.v1"], steps: [{ action: "http.get.v1", label: "Call", input: { headers: [{ name: "Authorization", value: "Bearer abc" }] } }] }), { defaults: false });
     const sent = JSON.stringify(net.log);
     for (const s of ["Plans", "Bearer", "createdAt", "updatedAt"]) expect(sent).not.toContain(s);
-  });
-
-  it("says who ran it last: only a name and a time, and only for what is still shared", async () => {
-    const net = relay(), sam = await open(net, "usr_sam", "Sam"), kim = await open(net, "usr_kim", "Kim");
-    const key = teamKey("digest", "usr_sam");
-    await kim.ran(key);
-    expect(net.log).toEqual([]);
-    await sam.share(make(), { defaults: true });
-    await settle();
-    await kim.ran(key);
-    await settle();
-    expect(net.entries.get(`ran~${key}`)?.value).toEqual({ v: 1, kind: "ran", by: "Kim", at: expect.any(Number) });
-    expect(sam.list()[0]?.ran).toMatchObject({ by: "Kim", mine: false });
-    await sam.forget(key); // not Sam’s to take back
-    expect(sam.list()[0]?.ran).toBeDefined();
-    await kim.forget(key);
-    await settle();
-    expect(sam.list()[0]?.ran).toBeUndefined();
   });
 
   it("lets a viewer look, and nothing more", async () => {
@@ -169,18 +161,4 @@ describe("two people", () => {
     expect(net.log).toEqual([]);
   });
 
-  it("a run kept while offline does not hide a later one", async () => {
-    const net = relay(), sam = await open(net, "usr_sam", "Sam"), kim = await open(net, "usr_kim", "Kim");
-    const key = teamKey("digest", "usr_sam");
-    await sam.share(make(), { defaults: true });
-    await settle();
-    net.offline("usr_kim", true);
-    await kim.ran(key);
-    expect(kim.list()[0]?.ran).toMatchObject({ mine: true });
-    await sam.ran(key);
-    net.offline("usr_kim", false);
-    await settle();
-    expect(net.entries.get(`ran~${key}`)?.value).toMatchObject({ by: "Sam" });
-    expect(kim.list()[0]?.ran).toMatchObject({ by: "Sam", mine: false });
-  });
 });

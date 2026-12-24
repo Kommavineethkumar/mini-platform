@@ -40,6 +40,17 @@
 .vault-kv > div:first-child { align-items: start; }
 .vault-kv > div:first-child > span { min-height: var(--hit-sm); display: flex; align-items: center; }
 .vault-secret { display: flex; align-items: center; gap: var(--sp-3); }
+/* The switch between kinds, and in the same place (so the list under it does not jump) what a search found in all of them. */
+.vault-switch { min-height: calc(var(--seg-h) + var(--sp-1)); display: flex; align-items: center; min-width: 0; }
+.vault-found { font-size: var(--fs-sm); }
+.vault-switch .mini-seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.vault-switch .mini-seg::-webkit-scrollbar { display: none; }
+.vault-n { color: var(--muted); font-weight: var(--fw-regular); }
+/* A new item's password: long ones stop before the eye at the end of the field, and the maker sits right under it. */
+.vault-new-secret { display: flex; flex-direction: column; gap: var(--sp-2); }
+.vault-new-secret .inp { padding-inline-end: calc(var(--icon-hit) + var(--sp-3)); }
+.vault-make { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.vault-make-said { font-size: var(--fs-sm); }
 
 /* About: the mark sits beside the page title, which the layout draws just above this row. */
 .set-lead .about-mark { margin: calc(-1 * var(--sp-8)) 0 0; }

@@ -5,9 +5,10 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { type Recipe, type RunOutput, AGENT_APP, MODE_INFO, appInfo, askSteps, composePrompt, dateVars, deviceTzOffset, render, resolveInputs } from "../core";
 import { isTeamWorkspace } from "@mini/types/workspace";
 import { planSteps } from "../barPreview";
-import { NOTES_APP, api, explain, handOff, openLibrary } from "./api";
+import { NOTES_APP, type RoutineRow, api, explain, handOff, openLibrary } from "./api";
 import { AppTiles, type CatalogueStatus, RunResult, StepsPreview, copyText, stepsText } from "./parts";
 import { BoardUpdateDraft } from "./BoardUpdateDraft";
+import { EarlierRuns } from "./EarlierRuns";
 import { useHeld } from "./drafts";
 import { focusFell } from "./focus";
 import { useRecipeFileMore } from "./RecipeFile";
@@ -64,7 +65,9 @@ function reportText(run: RunOutput, recipeId: string) {
 
 type BoardUpdate = { scope: string; attempt: number; recipe: Recipe; text: string };
 
-export function Detail({ recipe, presetInputs, installed, catalogue = "pending", team, onShared, onClose, onEdit, onRoutine, onHeld }: { /** The team's shared recipes, in a team's workspace. */ team?: Team | null; /** Look at the shared recipe that this one is, or came from. */ onShared?: (key: string) => void; recipe: Recipe; presetInputs?: Record<string, string>; installed: Set<string>; catalogue?: CatalogueStatus; onHeld?: (held: boolean) => void; onClose: () => void; onEdit: () => void; onRoutine: (values: Record<string, string>) => void }) {
+const NO_ROUTINES: RoutineRow[] = [];
+
+export function Detail({ recipe, presetInputs, routines = NO_ROUTINES, installed, catalogue = "pending", team, onShared, onClose, onEdit, onRoutine, onHeld }: { recipe: Recipe; presetInputs?: Record<string, string>; /** The routines that run this recipe, for what their runs gave. */ routines?: RoutineRow[]; installed: Set<string>; catalogue?: CatalogueStatus; /** The team's shared recipes, in a team's workspace. */ team?: Team | null; /** Look at the shared recipe that this one is, or came from. */ onShared?: (key: string) => void; onHeld?: (held: boolean) => void; onClose: () => void; onEdit: () => void; onRoutine: (values: Record<string, string>) => void }) {
   const [values, setValues] = useState(() => initialValues(recipe, presetInputs));
   const draft = useRef(values);
   const editValues = (next: Record<string, string>) => { draft.current = next; setValues(next); };
@@ -80,6 +83,8 @@ export function Detail({ recipe, presetInputs, installed, catalogue = "pending",
   const [inputComposing, setInputComposing] = useState(false);
   const visible = useRef(false);
   const contextVersion = useRef(0);
+  /** The same count, drawn: another workspace's earlier runs are read afresh. */
+  const [place, setPlace] = useState(0);
   const currentRecipe = useRef(recipe);
   currentRecipe.current = recipe;
   const [boardUpdate, paintBoardUpdate] = useState<BoardUpdate | null>(null);
@@ -89,13 +94,13 @@ export function Detail({ recipe, presetInputs, installed, catalogue = "pending",
     candidate.attempt === boardAttempt.current && candidate.recipe === currentRecipe.current && candidate.scope === projectKey();
   useLayoutEffect(() => {
     visible.current = true;
-    const off = mini.on("context", () => { contextVersion.current++; retireBoardUpdate(); });
+    const off = mini.on("context", () => { setPlace(++contextVersion.current); retireBoardUpdate(); });
     const offVisibility = mini.onActive((shown) => { if (!shown) retireBoardUpdate(); });
     return () => { visible.current = false; off(); offVisibility(); };
   }, []);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<RunOutput | null>(null);
-  // A run going on, or the agent's answer (shown nowhere else), is lost with this panel as typed inputs are.
+  // A run going on is lost with this panel as typed inputs are, and an answer being read should not be swapped for something else.
   useHeld(busy !== null || !!result?.text || recipe.inputs.some((i) => (values[i.name] ?? "") !== (given.current[i.name] ?? "")), onHeld);
   const [background, setBackground] = useState(false);
   const backgroundChoice = useRef(false);
@@ -166,7 +171,6 @@ export function Detail({ recipe, presetInputs, installed, catalogue = "pending",
         setBusy("running");
       }
       const out = confirmed?.length ? await api.run(recipe.id, reviewed, background, confirmed) : await api.run(recipe.id, reviewed, background);
-      if (out.status !== "skipped") team?.ran(recipe.id);
       if (!visible.current) return;
       setResult(out);
       // The same project view that started this foreground call must still own the exact result.
@@ -264,6 +268,8 @@ export function Detail({ recipe, presetInputs, installed, catalogue = "pending",
           </div>
         </details>
       )}
+
+      <EarlierRuns key={place} recipeId={recipe.id} routines={routines} ran={result?.id} />
 
       {review !== null && (
         <fieldset ref={ask} tabIndex={-1} class="rc-ask">

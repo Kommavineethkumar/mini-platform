@@ -125,6 +125,22 @@ export const api = {
   },
 
   /**
+   * Skip the scheduled runs due before `until`, or, with none, stop skipping (../skip.ts). Only the routine's own record
+   * changes: scheduling it again with the host would start an interval's rhythm over.
+   */
+  skipRuns: async (id: string, until?: number): Promise<void> => {
+    if (savingRoutines.has(id)) throw new Error("This routine is already being saved. Wait for it to finish, then try again.");
+    savingRoutines.add(id);
+    try {
+      const stored = await mini.kv.get<Routine>(KEY.routine + id);
+      if (!stored) throw new Error("This routine is no longer here.");
+      if (!stored.enabled) throw new Error("This routine is paused, so it has no runs to skip.");
+      const { skipUntil: _was, ...r } = stored;
+      await mini.kv.set(KEY.routine + id, { ...r, ...(until !== undefined ? { skipUntil: until } : {}), updatedAt: Date.now() });
+    } finally { savingRoutines.delete(id); }
+  },
+
+  /**
    * The Bots that can be triggered: `agent.bots.list.v1`, or, for an Agent that does not have it yet, the chats that are
    * Bots. Throws when the Agent cannot be reached at all ("Agent not available").
    */

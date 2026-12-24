@@ -6,7 +6,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { mini } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
-import { type Recipe, KEY } from "../src/core";
+import type { Recipe } from "../src/core";
 import { type TeamRecipes, openTeamRecipes, teamKey } from "../src/teamRecipes";
 import { api } from "../src/ui/api";
 import { App } from "../src/ui/App";
@@ -85,7 +85,6 @@ const tab = () => press(buttons(root).find((b) => b.textContent?.startsWith("Sha
 const card = async (title: string) => { const c = [...root.querySelectorAll<HTMLElement>(".rc-card")].find((x) => x.querySelector(".title")?.textContent === title); if (!c) throw new Error(`No card ${title}`); await act(() => { c.click(); }); await settle(); };
 const sheet = () => document.querySelector<HTMLElement>(".mini-sheet");
 const dialog = () => document.querySelector<HTMLElement>(".mini-dialog");
-const tick = async (label: string) => { const l = [...document.querySelectorAll("label")].find((x) => x.textContent?.startsWith(label)); await act(() => { l?.querySelector("input")?.click(); }); await settle(); };
 const primary = (e: ParentNode | null) => [...(e?.querySelectorAll(".btn.primary") ?? [])].map((b) => b.textContent);
 const live = () => [...net.entries].filter(([, e]) => !e.tomb).map(([id]) => id);
 
@@ -105,16 +104,14 @@ it("shares only after Share is pressed, with what goes on screen first and the n
   await card("Digest");
   await press("More for this recipe");
   await press("Share with the team…");
-  expect(words(dialog())).toContain("Everyone in Garden can look at it and add a copy. Your routines, past runs and what you typed are not shared.");
+  expect(words(dialog())).toContain("Everyone in Garden can see it with your name and add a copy. Your routines, past runs and what you typed are not shared.");
   expect(words(dialog())).toContain("AboutPlans");
   expect(words(dialog())).toContain("Search notesOnly reads.");
-  expect(words(dialog())).toContain("Show Garden when I run it");
   expect(net.log).toEqual([]);
   await press("Share recipe", dialog());
   expect(live()).toEqual(["recipe~digest~usr_kim"]);
   expect(JSON.stringify(net.log)).not.toContain("Plans");
   expect(words(sheet())).toContain("Shared with Garden.");
-  expect(kv.store.get(`${KEY.team}digest`)).toMatchObject({ tell: false });
   await press("Run", sheet());
   expect(calls).toEqual([["run", "digest"]]);
   expect(live()).toEqual(["recipe~digest~usr_kim"]);
@@ -126,14 +123,11 @@ it("offers the changes when the recipe changes, and stopping takes everything of
   await card("Digest");
   await press("More for this recipe");
   await press("Share with the team…");
-  await tick("Show Garden when I run it");
   await press("Share recipe", dialog());
-  await press("Run", sheet());
-  expect(live().sort()).toEqual(["ran~digest~usr_kim", "recipe~digest~usr_kim"]);
   data.recipes = [make({ description: "Now with more" })];
   await act(() => { data.paint(); });
   await settle();
-  expect(words(sheet())).toContain("Shared with Garden, without your latest changes. Garden sees when you run it.");
+  expect(words(sheet())).toContain("Shared with Garden, without your latest changes.");
   await press("Share the changes…");
   await press("Share the changes", dialog());
   expect(JSON.stringify(net.entries.get("recipe~digest~usr_kim")?.value)).toContain("Now with more");
@@ -163,25 +157,9 @@ it("a teammate’s recipe is looked over, and one press adds a copy; nothing run
   expect(words(sheet())).toContain("Added from Sam’s shared recipe.");
   await press("Run", sheet());
   expect(live()).toEqual([`recipe~${SAMS}`]);
-  await press("Look at it");
+  await press("See what is shared");
   expect(words(sheet())).toContain("You have this in your recipes.");
   expect(primary(sheet())).toEqual(["Open my copy"]);
-});
-
-it("says who ran it once the person asks for that, and takes it back when they change their mind", async () => {
-  await samShares();
-  await open();
-  await tab();
-  await card("Digest");
-  await tick("Show Garden when I run it");
-  await press("Add to my recipes");
-  await press("Run", sheet());
-  expect(net.entries.get(`ran~${SAMS}`)?.value).toEqual({ v: 1, kind: "ran", by: "Kim", at: expect.any(Number) });
-  expect(sam?.list()[0]?.ran).toMatchObject({ by: "Kim" });
-  await press("Look at it");
-  expect(words(sheet())).toContain("You ran it just now");
-  await tick("Show Garden when I run it");
-  expect(live()).toEqual([`recipe~${SAMS}`]);
 });
 
 it("a newer version waits for the person, says what changes, and can be undone", async () => {
@@ -238,7 +216,6 @@ it("a viewer can look and add a copy, and is offered nothing that would share", 
   await press("Close", sheet());
   await tab();
   await card("Digest");
-  expect(words(sheet())).not.toContain("when I run it");
   await press("Add to my recipes");
   await press("Run", sheet());
   expect(live()).toEqual([`recipe~${SAMS}`]);
@@ -254,10 +231,11 @@ it("offline, a share waits and says so", async () => {
   await press("Share with the team…");
   await press("Share recipe", dialog());
   expect(live()).toEqual([]);
+  expect(toasts.at(-1)?.[0]).toBe("“Digest” will be shared with Garden once you are back online");
   expect(words(sheet())).toContain("Shared with Garden once you are back online.");
   await press("Close", sheet());
   await tab();
-  expect(words(root)).toContain("No connection. This is what was shared when you were last connected.");
+  expect(words(root)).toContain("You are offline, so the latest changes may be missing.");
   expect(words(root.querySelector(".rc-card"))).toContain("Waiting for a connection");
 });
 
@@ -265,7 +243,7 @@ it("shows an empty library, a search only when there is much to search, and a wa
   await open();
   await tab();
   expect(words(root)).toContain("Nothing shared yet");
-  expect(button("Go to my recipes")).toBeDefined();
+  expect(button("Show my recipes")).toBeDefined();
   for (let i = 0; i < 9; i++) await samShares(make({ id: `r${i}`, title: `Recipe ${i}` }));
   const field = root.querySelector('input[placeholder="Search shared recipes"]') as HTMLInputElement;
   await act(() => { field.value = "recipe 7"; field.dispatchEvent(new Event("input", { bubbles: true })); });
@@ -296,4 +274,72 @@ it("a failed share keeps the dialog and says why; the room closes with the view 
   await settle();
   expect(net.members.size).toBe(0);
   expect(buttons(root).some((b) => b.textContent?.startsWith("Shared"))).toBe(false);
+});
+
+it("opening Recipes writes nothing, and what is shared is only what the dialog showed", async () => {
+  data.recipes = [make({
+    title: "Weekly digest", mode: "read", prompt: "Sum it up in five lines", category: "notes",
+    inputs: [{ name: "q", label: "About", type: "text", default: "Quarterly plans", placeholder: "A topic" }, { name: "tone", label: "Tone", type: "choice", options: ["Short", "Long"] }],
+    steps: [{ action: "notes.search.v1", label: "Find notes", input: { query: "{{q}}", folder: "Work log", token: "sk-live-abcdefghijklmnop" } }],
+  })];
+  data.routines = [{ id: "r1", recipeId: "digest", label: "Every private Monday", enabled: true, history: [{ id: "h", recipeId: "digest", at: 1, status: "ok", text: "A private answer", steps: [] }], schedule: { kind: "every", minutes: 60 } }];
+  await open();
+  await tab();
+  await press("Show my recipes");
+  expect(net.log).toEqual([]);
+  await card("Weekly digest");
+  await press("More for this recipe");
+  await press("Share with the team…");
+  const showed = words(dialog());
+  await press("Share recipe", dialog());
+  expect(net.log).toHaveLength(1);
+  const texts: string[] = [];
+  const walk = (v: unknown): void => { if (typeof v === "string") texts.push(v); else if (v && typeof v === "object") Object.values(v).forEach(walk); };
+  walk((net.log[0] as { value: unknown }).value);
+  // Not words anyone wrote: which kind of entry and file it is, and names only Mini uses for what the dialog says in its own.
+  const code = new Set(["recipe", "mini.recipe", "note", "notes", "read", "text", "choice", "q", "tone", "dev.mini.notes", "notes.search.v1", "notes.delete.v1"]);
+  expect(texts.filter((t) => t && !code.has(t) && !showed.includes(t))).toEqual(["Kim"]);
+  expect(showed).toContain("with your name");
+  expect(JSON.stringify(net.log)).not.toMatch(/Quarterly|sk-live|private/);
+});
+
+it("what is on screen of one team never carries over to another", async () => {
+  data.recipes = [make({ id: "own", title: "Own" })];
+  await samShares();
+  await open();
+  await tab();
+  await card("Digest");
+  const other: CollabScope = { ...teamScope("usr_kim", "Kim"), key: "w:acc_1/org_1/ws_2", workspaceId: "ws_2", label: { workspace: "Orchard" } };
+  await act(() => { device.setScope(other); });
+  await settle();
+  expect(sheet()).toBeNull();
+  await press("Recipes", root);
+  await card("Own");
+  await press("More for this recipe");
+  await press("Share with the team…");
+  expect(words(dialog())).toContain("with Orchard");
+  const sent = net.log.length;
+  await act(() => { device.setScope(teamScope("usr_kim", "Kim")); });
+  await settle();
+  expect(dialog()).toBeNull();
+  expect(net.log).toHaveLength(sent);
+});
+
+it("a recipe that changes while the dialog is open is shown again before it can be shared", async () => {
+  data.recipes = [make()];
+  await open();
+  await card("Digest");
+  await press("More for this recipe");
+  await press("Share with the team…");
+  expect(words(dialog())).toContain("Only reads");
+  let answer = (_: unknown) => {};
+  cap.mockImplementation(() => new Promise((r) => { answer = r; }));
+  data.recipes = [make({ steps: [{ action: "notes.delete.v1", label: "Tidy", input: { noteId: "n1" } }] })];
+  await act(() => { data.paint(); });
+  await settle();
+  expect(button("Share recipe", dialog())?.disabled).toBe(true);
+  await act(async () => { answer({ actions: ACTIONS }); });
+  await settle();
+  expect(words(dialog())).toContain("Deletes or replaces something");
+  expect(button("Share recipe", dialog())?.disabled).toBe(false);
 });

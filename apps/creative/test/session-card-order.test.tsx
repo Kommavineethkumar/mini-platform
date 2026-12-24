@@ -7,7 +7,7 @@ import { resolve } from "node:path";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { Session } from "../src/Session";
+import { orderKey, Session } from "../src/Session";
 
 const fx = vi.hoisted(() => ({ room: undefined as unknown }));
 
@@ -55,6 +55,7 @@ const ROW = 40;
 const rect = (top: number) => ({ x: 0, y: top, left: 0, top, right: 200, bottom: top + ROW, width: 200, height: ROW, toJSON() {} }) as DOMRect;
 let root: HTMLDivElement;
 beforeEach(() => {
+  localStorage.clear();
   root = document.body.appendChild(document.createElement("div"));
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
     if (!this.classList.contains("card") || !this.parentElement) return rect(0);
@@ -76,16 +77,17 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-async function open() {
+async function open(session = "x1") {
   fx.room = fakeRoom(entries());
-  await act(async () => { render(<Session opening={{ session: "x1", title: "Offsite ideas", kind: "brainstorm" }} onBack={() => {}} />, root); });
+  await act(async () => { render(<Session key={session} opening={{ session, title: "Offsite ideas", kind: "brainstorm" }} onBack={() => {}} />, root); });
   await act(async () => { await Promise.resolve(); await Promise.resolve(); });
 }
 const card = (id: string) => root.querySelector<HTMLElement>(`.card[data-card="${id}"]`) as HTMLElement;
 const order = () => [...root.querySelectorAll<HTMLElement>(".card")].map(c => c.dataset.card);
-async function sortByVotes() {
+const sortByVotes = () => pickOrder("Most votes first");
+async function pickOrder(label: string) {
   await act(() => { root.querySelector<HTMLElement>('header button[aria-label="More"]')!.click(); });
-  const item = [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]')].find(n => n.textContent?.includes("Most votes first"));
+  const item = [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]')].find(n => n.textContent?.includes(label));
   await act(() => { item!.click(); });
 }
 
@@ -107,6 +109,20 @@ it("puts cards straight in their new places under reduced motion", async () => {
   await sortByVotes();
   expect(order()).toEqual(["c2", "c1", "c3"]);
   for (const id of ["c1", "c2", "c3"]) expect(card(id).style.transform).toBe("");
+});
+
+it("remembers the order for that session on this device, and forgets it with Oldest first", async () => {
+  await open();
+  await sortByVotes();
+  await act(() => render(null, root));
+  await open("x2");
+  expect(order()).toEqual(["c1", "c2", "c3"]);
+  await act(() => render(null, root));
+  await open();
+  expect(order()).toEqual(["c2", "c1", "c3"]);
+  await pickOrder("Oldest first");
+  expect(order()).toEqual(["c1", "c2", "c3"]);
+  expect(localStorage.getItem(orderKey("x1"))).toBeNull();
 });
 
 it("folds a long card to its first lines behind a named Show more toggle", async () => {

@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { host } from "./labHost";
+import { beyondFocus, host } from "./labHost";
 import type { BlockPlan } from "../src/blockPlan";
 
 vi.mock("@mini/sdk", async () => ({ mini: (await import("./labHost")).host.mini }));
@@ -40,7 +40,7 @@ it("off: no way in, no plan, nothing read, and Enter starts", async () => {
   await type("Solo"); await enter();
   expect(session().title).toBe("Solo");
   expect(root.querySelector("[class*='plan']")).toBeNull();
-  expect(cap).not.toHaveBeenCalled();
+  expect(beyondFocus(cap.mock.calls)).toEqual([]);
   cap.mockRestore();
 });
 

@@ -248,6 +248,22 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-fail-why { overflow-wrap: anywhere; }
 .rc-fail-acts { display: flex; gap: var(--sp-2); margin-top: var(--sp-1); }
 
+/* Earlier runs in a recipe's sheet: one line a run, the open one's answer under it. */
+.er { margin: var(--sp-1) 0 0; padding: 0; list-style: none; }
+.er > li { border-top: var(--bw) solid var(--hair); }
+.er > li:first-child { border-top: 0; }
+.er-open { width: 100%; min-height: var(--row); display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-1); border: 0; border-radius: var(--r-xs); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: default; }
+.er-open > svg { flex: none; color: var(--muted); }
+.er-open:hover { background: var(--hover); }
+.er-open:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); }
+.er-when { flex: 1; min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.er-body { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-1) var(--sp-1) var(--sp-3) var(--sp-6); font-size: var(--fs-sm); line-height: var(--lh-loose); }
+.er-step { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+
+/* Skip runs: the choices, each with when the routine runs again, and the day field under its own choice. */
+.rc-skip { display: flex; flex-direction: column; gap: var(--sp-3); }
+.rc-skip-day { padding-left: var(--sp-6); }
+
 /* The event trigger picker: app events grouped by app, with a search (flow AGT-67). */
 .rc-evt, .rc-evt-app { border: 0; margin: 0; padding: 0; min-width: 0; }
 .rc-evt { display: flex; flex-direction: column; gap: var(--sp-15); }
@@ -430,7 +446,8 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 
 /* The recipes a team shares (ui/Team.tsx). */
 .rt-lead { flex: 1; min-width: min(100%, 240px); /* style-ok: the search drops below before the words get narrower */ margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
-/* A teammate's name can be long: it is cut short on the card and whole in the sheet. */
+/* A teammate's name can be long: it is cut short on the card, and whole in the sheet, where it wraps. */
+.rf-note > span { min-width: 0; overflow-wrap: anywhere; }
 .rc-card .meta .rt-who { min-width: 0; max-width: 100%; }
 .rc-card .meta .rt-who > span { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rt-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); color: var(--ink2); font-size: var(--fs-sm); }

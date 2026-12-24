@@ -725,7 +725,7 @@ Manifest (additive):
   { "id": "due-soon", "title": "Due soon", "description": "Your tasks due in the next 7 days",
     "action": "teamboard.widget.due.v1",            // this app's own action, sideEffect "none"
     "sizes": ["s", "m", "l"], "defaultSize": "m",   // s 1×1, m 2×1, l 2×2, xl 4×2 grid cells
-    "refreshSec": 300,                              // ≥ 30; also refreshed on focus and on demand
+    "refreshSec": 300,                              // ≥ 30; also refreshed on focus, on demand, and soon after an action of the app that changes something
     "input": { "type": "object", "properties": { "limit": { "type": "integer" } } } }   // optional; per-instance settings form
 ]
 ```

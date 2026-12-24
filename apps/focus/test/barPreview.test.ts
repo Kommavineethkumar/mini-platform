@@ -28,8 +28,8 @@ describe("start", () => {
   });
 
   it("refuses what the worker refuses: a length out of range, a block already running, another workspace", () => {
-    expect(ask("start", { minutes: 10 })?.run).toMatchObject({ kind: "refused", problem: "Minutes must be between 15 and 180." });
-    expect(ask("start", { minutes: 200 })?.label).toBe("Focus would refuse this: a block is 15 to 180 minutes");
+    expect(ask("start", { minutes: 9 })?.run).toMatchObject({ kind: "refused", problem: "Minutes must be between 10 and 180." });
+    expect(ask("start", { minutes: 200 })?.label).toBe("Focus would refuse this: a block is 10 to 180 minutes");
     const busy = ask("start", { minutes: 25 }, running());
     expect(busy?.label).toBe("Focus would refuse this: “Pricing copy” is already running");
     expect(busy?.run).toMatchObject({ kind: "refused", problem: "“Pricing copy” is already running (16 minutes left). Finish or cancel it first." });
@@ -99,6 +99,15 @@ describe("more time for a block", () => {
     expect(dryDetail(r.run, timeOf)).toBe("15 minutes left, ending at 10:15.");
     expect(dryUndo(r.run)).toBe("For 10 minutes, Undo in the bar can take the minutes back.");
     expect(must(ask("extend", {}, running({ status: "paused", remainingSeconds: 600 }))).label).toBe("“Pricing copy” would get 5 more minutes, with 15 minutes left");
+  });
+
+  it("says the end a running block would have instead, and refuses one that is too near or while paused", () => {
+    const r = must(ask("extend", { endsAt: new Date(NOW + 8 * 60_000).toISOString() }, running({ remainingSeconds: 40 * 60, durationMin: 50 })));
+    expect(r.label).toBe("“Pricing copy” would lose 32 minutes, ending at 10:08");
+    expect(dryDetail(r.run, timeOf)).toBe("8 minutes left, ending at 10:08.");
+    expect(ask("extend", { endsAt: new Date(NOW + 30_000).toISOString() }, running())?.run).toMatchObject({ kind: "refused" });
+    expect(ask("extend", { endsAt: "soon" }, running())?.run).toMatchObject({ kind: "refused", problem: "Give the time the block should end." });
+    expect(ask("extend", { endsAt: new Date(NOW + 8 * 60_000).toISOString() }, running({ status: "paused" }))?.run).toMatchObject({ kind: "refused" });
   });
 
   it("refuses with no block, past the longest block, and says so before the timer is read", () => {
