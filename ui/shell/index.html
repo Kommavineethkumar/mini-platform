@@ -60,12 +60,13 @@
   // ones (a pack's frame sets the stage's inset, ground and corners; the sidebar width is the shell's), so the first frame is
   // the colours and the stage the shell lands on, not the body's. main.tsx takes it away once the real shell is mounted. The
   // sidebar and desktop marks are the ones Frame.tsx puts on the shell. Not for a preview, the palette, the menu bar popover
-  // or the notch island: those windows are drawn otherwise.
-  if (!/[?&](preview|palette|menubar|island)=/.test(location.search)) {
+  // or the notch island: those windows are drawn otherwise. A window under 800 pixels (state/packLayout.ts `NARROW_W`) and one with
+  // views of its own (`?pop=`, `?runtime=`) start without the sidebar, so neither has the room for it here.
+  if (!/[?&](preview|palette|menubar|island|livecard)=/.test(location.search)) {
     const flag = (key) => { try { return JSON.parse(localStorage.getItem(key) || "false") === true; } catch { return false; } };
     const de = document.documentElement, desk = de.classList.contains("mini-desktop");
     const bs = document.createElement("div");
-    bs.className = `shell${flag("mini.sidebarHidden") ? " nosb" : flag("mini.sidebarCollapsed") ? " rail" : ""}${desk ? ` desktop${de.classList.contains("mini-macos") ? " traffic" : ""}` : ""}`;
+    bs.className = `shell${flag("mini.sidebarHidden") || innerWidth < 800 || /[?&](pop|runtime)=/.test(location.search) ? " nosb" : flag("mini.sidebarCollapsed") ? " rail" : ""}${desk ? ` desktop${de.classList.contains("mini-macos") ? " traffic" : ""}` : ""}`;
     // Windows: a frame keeps a title bar's height above the stage for the window buttons (frame/windowCaption.css).
     if (desk && de.classList.contains("mini-windows")) de.setAttribute("data-win-caption", "");
     bs.id = "boot-shell"; bs.setAttribute("aria-hidden", "true"); bs.style.cssText = "z-index:1;pointer-events:none";
