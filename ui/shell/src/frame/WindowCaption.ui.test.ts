@@ -235,3 +235,35 @@ describe("the window buttons' look (windowCaption.css)", () => {
     for (const id of Object.keys(FRAMES)) expect(css, id).toContain(`[data-frame="${id}"]`);
   });
 });
+
+describe("what else reaches the window's top-right corner (windowCaption.css)", () => {
+  const has = (sel: string, decl: RegExp) => {
+    const i = css.indexOf(`${sel} {`);
+    expect(i, sel).toBeGreaterThanOrEqual(0);
+    expect(css.slice(i, css.indexOf("}", i)), sel).toMatch(decl);
+  };
+  it("starts below the buttons: dialogs, the launcher, the palette, sheets, the Themes gallery and the desk", () => {
+    has(":root[data-win-caption]", /--traffic-clear: calc\(var\(--win-cap-h\) \+ 8px\)/);
+    has(":root[data-win-caption] .shell", /--pal-traffic-top: var\(--win-cap-h\)/);
+    has(":root[data-win-caption] :is(.shell, .pop) > .mini-sheet", /top: calc\(var\(--win-cap-h\)/);
+    has(":root[data-win-caption] .th-top", /padding-right: calc\(138px/);
+    has(":root[data-win-caption] .zd", /padding-top: calc\(var\(--win-cap-h\)/);
+  });
+  it("runs the page to the screen's edges, with square corners there, when the window is maximized", () => {
+    has(":root[data-win-maximized] .shell", /--card-gap: 0px/);
+    has(":root[data-win-maximized] .shell::before", /border-radius: var\(--stage-r\) 0 0 0/);
+    has(":root[data-win-maximized] .shell > .main", /--stage-r: 0px/);
+  });
+  it("leaves the buttons in the launcher strip, and brings them with the way out of a full-window view", () => {
+    has('.shell.frameless[data-stage="launcher-strip"]:not(.host-stage) .sidebar:not(.sheet)', /top: calc\(var\(--win-cap-h, 32px\)/);
+    has(':root:has(:is(.skin-edge:hover, .skin-exit:hover, .skin-exit:focus-within)) .win-caption, :root:has(.shell[data-stage="full-skin"][data-skin="view"]) .win-caption:hover', /transform: none/);
+  });
+  it("cuts a narrow pop-out's name and title instead of pushing its controls under the buttons", () => {
+    has(":root[data-win-caption] .pop-bar > .app", /min-width: 0; overflow: hidden; text-overflow: ellipsis/);
+    has(":root[data-win-caption] .pop-bar > .ttl", /flex-shrink: 8/);
+  });
+  it("gives a frame its title bar from the first paint, before there are buttons", () => {
+    const page = readFileSync(join(here, "../../index.html"), "utf8");
+    expect(page).toMatch(/if \(desk && de\.classList\.contains\("mini-windows"\)\) de\.setAttribute\("data-win-caption", ""\);/);
+  });
+});
