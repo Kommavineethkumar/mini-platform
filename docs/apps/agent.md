@@ -31,6 +31,6 @@ The Agent provides `kept.items` 1.1.0 (`list`, `about`, `item`) so Notes can sho
 
 ## Drawing on a board
 
-With **Live board** on in Settings › Labs (off by default), a task is drawn on a Canvas board as the Agent works. The strip above the message box says which board, why it was started and where it stands, and holds **Open board**, **Close board** and **Continue from this board**. Before a task starts, the same strip offers the board to use: this chat's own, which only you see, or a workspace's or project's shared board. What is on the board and how to change it: [Session boards](canvas.md#session-boards).
+With **Live board** on in Settings › Labs (off by default), a task is drawn on a Canvas board as the Agent works. The strip above the message box says which board, why it was started and where it stands, and holds **Open board**, **Close board** and **Continue from this board**. Before a task starts, the same strip offers the board to use: this chat's own, which only you see, or a workspace's or project's shared board. What is on the board and how to change it: [Session boards](canvas.md#session-boards). It works the same when Claude Code, Codex or another agent that Mini starts does the work: it draws with a block in its reply, which the chat does not show.
 
 What you change on the board reaches the Agent as a suggestion about the work, never as an order. It answers every change, and it does not take a step that cannot be undone while one is unanswered.

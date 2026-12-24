@@ -2045,6 +2045,8 @@ export interface Run { carrying?: import("./customs-carried").Carrying }
 /** Changes a finished run tried and that did not happen (`Send mail (denied)`), so its reply cannot pass them off as done. */
 export interface Run { unresolved?: string[] }
 
+/** Labs (Live board): how much an agent that Mini starts was told of the board in this chat (core/liveboard/words.ts), so that it is told once. */
+export interface Conversation { boardTold?: "may" | "on" }
 /** Labs (Live board): the board this run draws on and the edits people made there (core/liveboard/). Absent: no board. */
 export interface Run { liveBoard?: import("./liveboard/types").LiveBoardState }
 export interface RunOptions {
