@@ -246,6 +246,287 @@
       "timeoutMs": 600000
     },
     {
+      "id": "platform.project.new.v1",
+      "title": "Start an app project",
+      "description": "Makes a folder with a working starter app: a screen, a server with a database, tests, and a README that says how to change, build and pack it. Use it when an app needs many files, a real database, a server or packages. For a small app of one page, use Builder instead. Read the README it returns first.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "The folder and short name: lowercase letters, digits and dashes."
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "The app's name as people see it."
+          },
+          "stack": {
+            "type": "string",
+            "enum": [
+              "react-python",
+              "react-node"
+            ],
+            "description": "react-python: React and TypeScript for the screen, Python and SQLite for the server. react-node: the same screen, TypeScript on Node.js and SQLite for the server, with npm packages."
+          }
+        },
+        "required": [
+          "name",
+          "stack"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "folder": {
+            "type": "string"
+          },
+          "files": {
+            "type": "string"
+          },
+          "readme": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "folder",
+          "files",
+          "readme"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "timeoutMs": 40000
+    },
+    {
+      "id": "platform.project.run.v1",
+      "title": "Run a command in a project",
+      "description": "Runs node, npm, python3 or mini in one project folder and returns its exit code and output: tests, type checks, builds, and mini app check and mini app pack. The system holds it to that folder: it cannot change anything else, read the person's other files or reach the internet, so it runs without asking. There is no shell: pass each argument separately. A server under test may listen on the port in the PORT environment variable. To add packages use platform.project.packages.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "folder": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "The project's folder in the workspace, for example stock."
+          },
+          "command": {
+            "type": "string",
+            "enum": [
+              "node",
+              "npm",
+              "python3",
+              "mini"
+            ]
+          },
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 8000
+            },
+            "maxItems": 100
+          },
+          "timeoutMs": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 600000,
+            "description": "Default two minutes."
+          }
+        },
+        "required": [
+          "folder",
+          "command"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "stdout": {
+            "type": "string"
+          },
+          "stderr": {
+            "type": "string"
+          },
+          "timedOut": {
+            "type": "boolean"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "stdout",
+          "stderr",
+          "timedOut"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "timeoutMs": 600000
+    },
+    {
+      "id": "platform.project.packages.v1",
+      "title": "Add packages to a project",
+      "description": "Downloads a project's packages from npm: the ones its package.json lists, plus any you name. The person is asked. The packages' own install scripts do not run.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "folder": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "The project's folder in the workspace, for example stock."
+          },
+          "packages": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "description": "More packages to add, such as recharts. Leave out to install what package.json lists."
+          }
+        },
+        "required": [
+          "folder"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "stdout": {
+            "type": "string"
+          },
+          "stderr": {
+            "type": "string"
+          },
+          "timedOut": {
+            "type": "boolean"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "stdout",
+          "stderr",
+          "timedOut"
+        ]
+      },
+      "sideEffect": "external",
+      "handler": "worker",
+      "timeoutMs": 310000
+    },
+    {
+      "id": "platform.project.language.v1",
+      "title": "Get Node.js or Python for projects",
+      "description": "Downloads Node.js (up to 59 MB, from nodejs.org) or Python (up to 32 MB, from the python-build-standalone project on GitHub) into Mini's own folder, once. Use it only when a project tool says the language is not on this computer. The person is asked. Nothing else on the computer changes.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "language": {
+            "type": "string",
+            "enum": [
+              "node",
+              "python"
+            ]
+          }
+        },
+        "required": [
+          "language"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ready": {
+            "type": "boolean"
+          },
+          "label": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ready"
+        ]
+      },
+      "sideEffect": "external",
+      "handler": "worker",
+      "timeoutMs": 600000
+    },
+    {
+      "id": "platform.project.try.v1",
+      "title": "Try a project's app",
+      "description": "Opens the app you are building in a throwaway Mini that holds only that app and none of the person's data, and returns its address on this computer. Build first. Then look at it with browser.check_url.v1 and use it with browser.snapshot.v1, browser.click.v1 and browser.type.v1, as a person would. Call it again after each build. To run one of the app's actions instead, use platform.project.run.v1 with mini and app, call, ., the action's id and its input as JSON.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "folder": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "The project's folder in the workspace, for example stock."
+          },
+          "keep": {
+            "type": "boolean",
+            "description": "Go on with what the last trial saved. Without it the app starts empty."
+          },
+          "stop": {
+            "type": "boolean",
+            "description": "End the trial and start none."
+          }
+        },
+        "required": [
+          "folder"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "running": {
+            "type": "boolean"
+          },
+          "url": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "running"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "timeoutMs": 40000
+    },
+    {
       "id": "platform.git.status.v1",
       "title": "See what changed in git",
       "description": "The branch and the changed, staged and untracked files of the workspace's git repository. Use it before and after you edit files, and before a commit.",
@@ -1451,6 +1732,131 @@
         "type": "object"
       },
       "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "platform.widget.clock.v1",
+      "title": "World clock widget",
+      "description": "The cities on the person's World clock and the time in each now, as the World clock widget shows them.",
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "platform.clock.add.v1",
+      "title": "Add a city to the World clock",
+      "description": "Puts a city on the World clock widget, by its name or its time zone. With first, it goes to the top; a city that is there already is moved.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "city": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "description": "A city (\"Tokyo\"), a short zone (\"PST\") or a time zone (\"Europe/Paris\")."
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "The name to show, when it is not the city's own."
+          },
+          "first": {
+            "type": "boolean",
+            "description": "Put it at the top."
+          }
+        },
+        "required": [
+          "city"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "cities": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "zone": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "zone",
+                "label"
+              ]
+            }
+          }
+        },
+        "required": [
+          "cities"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "platform.clock.remove.v1",
+      "title": "Take a city off the World clock",
+      "description": "Takes one city off the World clock widget, by its time zone.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "zone": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "The time zone, such as \"Asia/Tokyo\"."
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "Only the one shown under this name, when two share a time zone."
+          }
+        },
+        "required": [
+          "zone"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "cities": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "zone": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "zone",
+                "label"
+              ]
+            }
+          }
+        },
+        "required": [
+          "cities"
+        ]
+      },
+      "sideEffect": "local",
       "handler": "worker"
     },
     {
@@ -3692,7 +4098,8 @@
         "tail",
         "date",
         "uname",
-        "which"
+        "which",
+        "mini"
       ],
       "roots": [
         "${workspace}"
@@ -3713,7 +4120,7 @@
     },
     {
       "id": "storage.kv",
-      "reason": "Keep small values an agent saves between steps, and the text of your reminders"
+      "reason": "Keep small values an agent saves between steps, the text of your reminders and the cities on your World clock"
     },
     {
       "id": "model",
@@ -3791,6 +4198,62 @@
           "icon": "bell"
         }
       }
+    },
+    {
+      "id": "clock",
+      "title": "World clock",
+      "description": "The time where your family, friends and colleagues are. Add a city by its name.",
+      "action": "platform.widget.clock.v1",
+      "sizes": [
+        "s",
+        "m",
+        "l"
+      ],
+      "defaultSize": "m",
+      "refreshSec": 60,
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "needs": [
+        "storage.kv"
+      ],
+      "placements": [
+        "sidebar",
+        "menubar",
+        "dashboard"
+      ],
+      "privacy": "private",
+      "preview": {
+        "kind": "list",
+        "title": "World clock",
+        "value": "9:41 AM",
+        "unit": "London",
+        "items": [
+          {
+            "id": "p1",
+            "title": "London",
+            "badge": "9:41 AM",
+            "clock": "Europe/London"
+          },
+          {
+            "id": "p2",
+            "title": "New York",
+            "badge": "4:41 AM",
+            "clock": "America/New_York"
+          },
+          {
+            "id": "p3",
+            "title": "Tokyo",
+            "badge": "6:41 PM",
+            "clock": "Asia/Tokyo"
+          }
+        ],
+        "glance": {
+          "text": "London 9:41 AM",
+          "icon": "globe"
+        }
+      }
     }
   ],
   "launcher": {
@@ -3818,5 +4281,6 @@
     "desktop",
     "server"
   ],
-  "minHost": "0.1.0"
+  "minHost": "0.1.0",
+  "skills": "skills/"
 }

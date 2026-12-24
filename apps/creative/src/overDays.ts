@@ -11,6 +11,7 @@
 // - coming back, one line says who came by and which part opened while you were away (Catch up keeps the cards).
 // Everything here is pure: the screen (OverDays.tsx) and the tests share these functions.
 import type { Person } from "./model";
+import { onDevice } from "./kept";
 
 /** Creative's own Labs switch, in its manifest (default off). */
 export const OVER_DAYS_SETTING = "labsOverDays";
@@ -410,7 +411,7 @@ type KeptPlans = Record<string, [starts: number, ...ends: number[]]>;
 
 function readPlans(): KeptPlans {
   try {
-    const raw = localStorage.getItem(PLANS_KEY);
+    const raw = onDevice.getItem(PLANS_KEY);
     const v: unknown = raw ? JSON.parse(raw) : null;
     return v && typeof v === "object" && !Array.isArray(v) ? (v as KeptPlans) : {};
   } catch { return {}; /* storage is off or the value is not ours */ }
@@ -431,7 +432,7 @@ export function rememberPlan(session: string, plan: Plan | null): void {
     const ids = Object.keys(kept);
     for (const id of ids.slice(0, Math.max(0, ids.length - PLANS_KEPT))) delete kept[id];
   }
-  try { localStorage.setItem(PLANS_KEY, JSON.stringify(kept)); } catch { /* no storage: the list says nothing */ }
+  try { onDevice.setItem(PLANS_KEY, JSON.stringify(kept)); } catch { /* no storage: the list says nothing */ }
 }
 
 /** The plan this device last saw for a session, rebuilt as far as the list needs it; null when there is none. */

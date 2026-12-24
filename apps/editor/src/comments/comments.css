@@ -29,6 +29,8 @@
 .ed .ed-cm-sent { margin-bottom: var(--sp-2); }
 .ed .ed-cm-write { margin-top: var(--sp-2); }
 .ed .ed-cm-acts { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--sp-15); margin-top: var(--sp-15); }
+/* Resolve keeps to the start of the row, away from Reply. */
+.ed .ed-cm-write .ed-cm-end { margin-inline-end: auto; }
 /* Suggested lines: typed as code, and shown as a small before and after whose long lines break, so nothing of them is out of sight. */
 .ed .ed-cm-suggest { margin-top: var(--sp-2); }
 .ed .ed-cm-suggest textarea { white-space: pre; overflow-x: auto; tab-size: 2; }
@@ -55,7 +57,9 @@
 .ed .ed-cm-top { display: flex; align-items: baseline; gap: var(--sp-15); min-width: 0; }
 .ed .ed-cm-line { flex: none; font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
 .ed .ed-cm-who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; color: var(--muted); }
-.ed .ed-cm-tag { flex: none; padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--info-wash); color: var(--info-ink); font-size: var(--fs-meta); font-weight: var(--fw-medium); white-space: nowrap; }
+.ed .ed-cm-tag { display: inline-flex; flex: none; align-items: center; gap: var(--sp-1); color: var(--progress-ink); font-size: var(--fs-meta); font-weight: var(--fw-medium); white-space: nowrap; }
+.ed .ed-cm-tag::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: var(--r-pill); background: var(--progress); }
+@media (forced-colors: active) { .ed .ed-cm-tag::before { forced-color-adjust: none; background: Highlight; } }
 .ed .ed-cm-peek { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; color: var(--ink2); line-height: 1.45; }
 .ed .ed-cm-more { color: var(--muted); font-size: var(--fs-meta); }
 .ed .ed-cm-open { padding: 0 var(--sp-2) var(--sp-2); }

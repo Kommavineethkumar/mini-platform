@@ -38,11 +38,11 @@ export function stepTo(ids: readonly string[], current: string | undefined, step
 }
 
 /**
- * The same keys for a list whose rows carry their own buttons: the arrows walk the rows (`data-queue-row`), and A and D
+ * The same keys for a list that keeps its own choice: the arrows walk the rows (`data-queue-row`), and A and D
  * answer the one that is marked, the first until another is chosen. A waits, as the button does, for the half second after
  * a row came to that place.
  */
-export function useRowKeys(ids: readonly string[], keys: { a?: (id: string) => void; d?: (id: string) => void }): { box: RefObject<HTMLDivElement>; current: string | undefined } {
+export function useRowKeys(ids: readonly string[], keys: { a?: (id: string) => void; d?: (id: string) => void }): { box: RefObject<HTMLDivElement>; current: string | undefined; pick: (id: string) => void } {
   const box = useRef<HTMLDivElement>(null);
   const [picked, setPicked] = useState<string>();
   const current = picked !== undefined && ids.includes(picked) ? picked : ids[0];
@@ -56,9 +56,9 @@ export function useRowKeys(ids: readonly string[], keys: { a?: (id: string) => v
   useLayoutEffect(() => {
     if (!stepped.current) return;
     stepped.current = false;
-    box.current?.querySelector<HTMLElement>('[data-queue-row][aria-current="true"]')?.focus();
+    box.current?.querySelector<HTMLElement>('[data-queue-row] [aria-current="true"]')?.focus();
   });
-  return { box, current };
+  return { box, current, pick: setPicked };
 }
 
 /**

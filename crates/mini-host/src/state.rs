@@ -493,6 +493,8 @@ pub struct HostState {
     pub wire: WireBus,
     /// The engine whose pages send `frames`, asked for their newest when a socket lost some ([`HostState::frames_after_lag`]).
     pub frame_source: std::sync::OnceLock<std::sync::Weak<crate::engines::chromium::Chromium>>,
+    /// Helpers apps keep running (service.rs).
+    pub services: Arc<crate::service::Services>,
     /// Ids of requests that changed status (decided or expired).
     pub decided: broadcast::Sender<String>,
     pub caps: HashMap<String, Arc<dyn Capability>>,
