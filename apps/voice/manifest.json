@@ -302,6 +302,15 @@
       "handler": "worker"
     },
     {
+      "id": "voice.widget.reading.v1",
+      "title": "Go on listening widget",
+      "description": "The texts read aloud that were stopped part way, by name, each with how much was heard, as a widget.",
+      "input": { "type": "object", "properties": {} },
+      "output": { "type": "object", "properties": { "kind": { "type": "string" } }, "required": ["kind"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "voice.widget.messages.v1",
       "title": "Voice messages widget",
       "description": "The voice messages the person has not heard yet and those on their way to a bot, as a widget.",
@@ -679,6 +688,22 @@
           "icon": "mic"
         }
       }
+    },
+    {
+      "id": "reading",
+      "title": "Go on listening",
+      "description": "What you stopped listening to part way, for three days. A press opens it where it stopped.",
+      "action": "voice.widget.reading.v1",
+      "sizes": ["s", "m"],
+      "defaultSize": "m",
+      "refreshSec": 120,
+      "placements": ["sidebar", "dashboard"],
+      "privacy": "private",
+      "needs": ["storage.kv"],
+      "preview": { "kind": "list", "title": "Go on listening", "subtitle": "texts", "value": 2, "items": [
+        { "id": "a", "title": "Notes from the housing meeting", "subtitle": "40% heard", "icon": "play", "time": 1763640000000, "private": true, "open": { "app": "dev.mini.voice", "view": "main" } },
+        { "id": "b", "title": "How tides work", "subtitle": "75% heard", "icon": "play", "time": 1763636400000, "private": true, "open": { "app": "dev.mini.voice", "view": "main" } }
+      ], "footer": { "text": "Open Voice", "open": { "app": "dev.mini.voice", "view": "main" } }, "glance": { "text": "2 to go on with", "icon": "mic" } }
     },
     {
       "id": "messages",

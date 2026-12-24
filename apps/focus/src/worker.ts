@@ -1,3 +1,4 @@
+import { cutOf } from "./cutShort";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { startsRoutines, tellRoutines } from "@mini/sdk/routineEvents";
 import { restoreProblem, stateBefore, undoCancel, undoEnd, undoExtend, undoPause, undoRename, undoRestore, undoResume, undoStart } from "./undo";
@@ -19,7 +20,7 @@ import { minutesLeft } from "./focusTogether";
 
 type Input = Record<string, unknown>;
 type Action = { input: Input; output: unknown };
-type Actions = Record<"focus.session.start.v1" | "focus.session.status.v1" | "focus.session.pause.v1" | "focus.session.resume.v1" | "focus.session.complete.v1" | "focus.session.cancel.v1" | "focus.session.restore.v1" | "focus.session.extend.v1" | "focus.session.rename.v1" | "focus.session.alarm.v1" | "focus.session.digest.v1" | "focus.digest.list.v1" | "focus.task.time.v1" | "focus.presets.list.v1" | "focus.presets.save.v1" | "focus.widget.active.v1" | "focus.launcher.timer.v1" | "focus.sites.now.v1" | "focus.sites.keep.v1" | "focus.together.times.v1" | "focus.together.due.v1" | "focus.together.start.v1", Action>;
+type Actions = Record<"focus.session.start.v1" | "focus.session.status.v1" | "focus.session.pause.v1" | "focus.session.resume.v1" | "focus.session.complete.v1" | "focus.session.cancel.v1" | "focus.session.restore.v1" | "focus.session.extend.v1" | "focus.session.rename.v1" | "focus.session.alarm.v1" | "focus.session.digest.v1" | "focus.digest.list.v1" | "focus.task.time.v1" | "focus.presets.list.v1" | "focus.presets.save.v1" | "focus.widget.active.v1" | "focus.launcher.timer.v1" | "focus.sites.now.v1" | "focus.session.cut.v1" | "focus.sites.keep.v1" | "focus.together.times.v1" | "focus.together.due.v1" | "focus.together.start.v1", Action>;
 type Session = { title: string; linkedHourId?: string; linkedTaskId?: string; /** The board that task is on: the one in front when the block was started. */ linkedPlace?: TaskPlace; linkedNoteId?: string; category?: string; startedAt: string; endsAt: string; durationMin: number; status: "active" | "paused" | "completed" | "cancelled"; remainingMs?: number; completedAt?: string; notifiedAt?: string; /** Started by a recipe or an agent: its end starts no routine. */ unattended?: true };
 type Preset = { title: string; minutes: number };
 const PRESETS_KEY = "focus.presets";
@@ -297,6 +298,12 @@ function onlyBrowser(c: WorkerCtx, person: boolean) {
  throw Object.assign(new Error("Only the Browser may ask Focus about the sites that wait."), { code: "forbidden" });
 }
 /** Asked by the Browser only while the switch is on (it hears that from Mini), so nothing here is read with it off. */
+/** The block that was cancelled with time left on it, today: what the Dashboard's "Back to" offers to go on with. It names what the
+ *  block was about, so only the person and the Dashboard are told. */
+async function cutShort(c: WorkerCtx) {
+ if (c.task || !(c.actor?.kind === "user" || (c.actor?.kind === "app" && c.actor.appId === "dev.mini.dashboard"))) throw Object.assign(new Error("Only the Dashboard shows which block was cut short."), { code: "forbidden" });
+ return cutOf(await get<Session>(c,"focus.session"), Date.now());
+}
 async function sitesNow(i: Input, c: WorkerCtx) {
  onlyBrowser(c, true); guard(i,c);
  const ws = c.context.workspace, [stored, s] = await Promise.all([readKey(c, SITES_KEY, ws), get<Session>(c,"focus.session")]);
@@ -406,6 +413,7 @@ export default defineWorker<Actions>({
  },
  // What the block is about is private: only the person reads it here, as in the widget.
  async "focus.launcher.timer.v1"(_i,c) { const [s,presets]=await Promise.all([status(c,false),get<unknown>(c,PRESETS_KEY)]); const person=c.actor.kind === "user" && !c.task; return focusScreen({status:s.status === "active" || s.status === "paused" ? s.status : "idle",title:person ? s.session?.title ?? "" : "",minutesLeft:Math.ceil(s.remainingSeconds/60),plannedMinutes:s.session?.durationMin ?? 0,todayCount:s.todayCount},validPresets(presets) ? presets : defaults); },
+ async "focus.session.cut.v1"(_i,c) { return cutShort(c); },
  async "focus.sites.now.v1"(i,c) { return sitesNow(i,c); },
  async "focus.sites.keep.v1"(i,c) { return sitesKeep(i,c); },
 });

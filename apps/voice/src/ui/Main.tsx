@@ -183,7 +183,7 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
   };
   useEffect(() => {
     /** The way back from an app something was sent to: a voice message, or the debrief being written. */
-    const toMessage = (p: unknown) => {
+    const toMessage = (p: unknown, live = false) => {
       const { debrief } = (p ?? {}) as { debrief?: unknown };
       if (typeof debrief === "string" && debrief) {
         setSection("debrief");
@@ -198,7 +198,7 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
     toMessage(mini.view?.params);
     // Only what this pane was opened with can be an old one; everything after it is a new press in another app.
     const opened = (mini.view?.params as { data?: unknown } | null | undefined)?.data;
-    const offs = [mini.on("intent", (i) => arrive.current(i, i.data !== undefined && i.data === opened)), mini.on("params", toMessage)];
+    const offs = [mini.on("intent", (i) => arrive.current(i, i.data !== undefined && i.data === opened)), mini.on("params", (p) => toMessage(p, true))];
     return () => { for (const off of offs) off(); };
   }, []);
 
