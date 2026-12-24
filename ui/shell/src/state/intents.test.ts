@@ -1,7 +1,9 @@
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { WORKSPACE } from "@mini/kit/src/workspacePath";
 import type { IntentHandler } from "@mini/types";
-import { choiceNoun, defaultKey, fileFacts, fileKind, fitting, handlerApp, intentVerb, linkAddress, linkChoices, linkKind, noAppWords, opensDirectly, pickIndex, pinnedView, rememberedChoice, rememberedFor, summarize, withDefault } from "./intents";
+import { choiceDoing, choiceNoun, defaultKey, fileFacts, fileKind, fitting, handlerApp, intentOne, intentVerb, linkAddress, linkChoices, linkKind, intentPress, noAppWords, onlyView, opensDirectly, pickIndex, pinnedView, rememberedChoice, rememberedFor, summarize, withDefault } from "./intents";
 import { parseAppMessage } from "./bridgeMsg";
 
 const h = (id: string, extra: Partial<IntentHandler> = {}): IntentHandler => ({ id, intent: "open.url", appId: id.split("/")[0]!, appName: id, title: id, kind: "view", icon: "", ...extra });
@@ -91,6 +93,8 @@ describe("links from other apps (flow BRW-24)", () => {
     expect(choiceNoun("share.url", { url: "https://a.example" })).toBe("links");
     expect(choiceNoun("recipe.run", { kind: "file" })).toBe("recipes");
     expect(intentVerb("recipe.run")).toBe("Run a recipe on this");
+    expect(intentVerb("task.link")).toBe("Add to a task");
+    expect(noAppWords("task.link", {})).toBe("No app here keeps links on tasks yet. Get one in the Library.");
   });
   it("uses the kind's choice first, then a choice made for every link before kinds", () => {
     const list = [h("dev.mini.browser/view:main"), h("dev.mini.preview/view:main")];
@@ -104,6 +108,10 @@ describe("links from other apps (flow BRW-24)", () => {
     expect(opensDirectly("open.url", [h("dev.mini.browser/view:main")])).toBe(true);
     expect(opensDirectly("open.url", [h("a/x"), h("b/y")])).toBe(false);
     expect(opensDirectly("share.url", [h("a/x")])).toBe(false);
+    // A link for a task only asks which task: with one app for it there is nothing to choose first.
+    expect(opensDirectly("task.link", [h("a/view:main")])).toBe(true);
+    expect(opensDirectly("task.link", [h("a/x", { kind: "action" })])).toBe(false);
+    expect(opensDirectly("task.link", [h("a/view:main"), h("b/view:main")])).toBe(false);
   });
   it("lists the remembered link choices for Settings, kinds first", () => {
     expect(handlerApp("dev.mini.browser/view:main")).toBe("dev.mini.browser");
@@ -127,6 +135,12 @@ describe("files, folders and terminals from other apps", () => {
     // The type wins over the ending, and a type that says nothing does not.
     expect([kind("/w/a.ts", "video/mp4"), kind("/w/a.ts", "application/octet-stream")]).toEqual(["media", "text"]);
   });
+  it("counts a CSV among spreadsheets, so an app chosen for code is not chosen for it", () => {
+    const kinds = [{ path: "/w/a.csv", mime: "text/csv" }, { path: "/w/a.csv" }, { path: "/w/A.TSV", mime: "text/plain" }, { path: "/w/a.xlsx" }, { path: "/w/a", mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }].map(fileKind);
+    expect(kinds).toEqual(Array(5).fill("table"));
+    expect([choiceNoun("open.file", { path: "/w/a.csv" }), defaultKey("open.file", { path: "/w/a.csv" })]).toEqual(["spreadsheets", "open.file:table"]);
+    expect(rememberedChoice({ "open.file:text": "editor/view:main" }, "open.file", { path: "/w/a.csv" }, [h("editor/view:main", { intent: "open.file" })])).toBeUndefined();
+  });
   it("remembers the app for one kind of file only, and an older choice for all files still counts", () => {
     const reader = h("reader/view:main", { intent: "open.file" }), editor = h("editor/view:main", { intent: "open.file" });
     const pdf = { path: "/w/a.pdf" }, code = { path: "/w/a.ts" };
@@ -139,7 +153,7 @@ describe("files, folders and terminals from other apps", () => {
     expect(linkChoices(d)).toEqual([]); // the Settings card is about links
   });
   it("opens at once with one app that shows it, and never an action", () => {
-    for (const intent of ["open.file", "show.file", "open.terminal", "show.changes"]) {
+    for (const intent of ["open.file", "open.table", "show.file", "open.terminal", "show.changes", "open.places", "find.text"]) {
       expect(opensDirectly(intent, [h("a/view:main")])).toBe(true);
       expect(opensDirectly(intent, [h("a/view:main"), h("b/view:main")])).toBe(false);
       expect(opensDirectly(intent, [h("a/do.v1", { kind: "action" })])).toBe(false);
@@ -161,9 +175,43 @@ describe("files, folders and terminals from other apps", () => {
     expect(summarize("show.changes", { paths: ["/w/a.ts", "/w/b.ts", 3] })).toBe("2 files");
     expect(summarize("show.changes", {})).toBe("Everything changed since your last commit");
     expect(noAppWords("show.changes", {})).toBe("No app here shows what changed in your files yet. Get one in the Library.");
+    expect(noAppWords("open.places", { text: "a.ts:1" })).toBe("No app here opens the places a text names yet. Get one in the Library.");
+    expect(noAppWords("find.text", { text: "price" })).toBe("No app here finds text in your files yet. Get one in the Library.");
+    expect(summarize("find.text", { text: "price" })).toBe("price");
+    expect(intentPress("find.text")).toBe("Find");
     expect(noAppWords("open.file", { path: "/w/a.ts" })).toBe("No app here opens text and code files yet. Get one in the Library.");
     expect(noAppWords("show.file", {})).toBe("No app here shows files in their folder yet. Get one in the Library.");
     expect(noAppWords("open.terminal", {})).toBe("No app here opens a terminal yet. Get one in the Library.");
     expect(noAppWords("share.text", {})).toBe("No app here takes text yet. Get one in the Library.");
+  });
+});
+
+describe("an intent in words", () => {
+  const apps = join(__dirname, "../../../../apps");
+  const handled = readdirSync(apps).map((d) => join(apps, d, "manifest.json")).filter(existsSync)
+    .flatMap((f) => ((JSON.parse(readFileSync(f, "utf8")) as { intents?: { intent: string }[] | null }).intents ?? []).map((i) => i.intent));
+  /** The standard ones of CONTRACT § 3.8, whether or not an app of Mini's takes them. */
+  const known = [...new Set([...handled, "share.text", "share.url", "share.file", "open.url", "open.file", "show.file", "open.terminal", "show.changes", "create.note", "create.task", "ask.agent"])];
+
+  it("every intent Mini's own apps take has words of its own", () => {
+    expect(handled).toContain("focus.start");
+    for (const i of known) {
+      const said = [intentVerb(i), choiceNoun(i, {}), choiceDoing(i, {}), intentOne(i)];
+      expect(said, i).not.toContain("this kind of request");
+      expect(said, i).not.toContain("something");
+      for (const w of said) expect(w, i).not.toMatch(/[a-z]\.[a-z]/);
+    }
+    expect(choiceDoing("focus.start", {})).toBe("starting a focus block");
+    expect(choiceDoing("create.task", {})).toBe("adding a task");
+  });
+  it("one an app made up is this kind of request", () => {
+    for (const i of ["acme.zap", "toString", "constructor"]) expect([intentVerb(i), choiceNoun(i, {}), choiceDoing(i, {})]).toEqual(["Send to…", "this kind of request", "this kind of request"]);
+  });
+  it("only one of Mini's own views is no choice", () => {
+    expect(onlyView([h("dev.mini.agent/view:panel")])).toBe(true);
+    expect(onlyView([h("dev.mini.focus/focus.session.start.v1", { kind: "action" })])).toBe(false);
+    expect(onlyView([h("com.acme.x/view:main")])).toBe(false);
+    expect(onlyView([h("dev.mini.agent/view:panel"), h("dev.mini.notes/view:capture")])).toBe(false);
+    expect(onlyView([])).toBe(false);
   });
 });

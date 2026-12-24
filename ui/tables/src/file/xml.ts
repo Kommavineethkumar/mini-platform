@@ -95,3 +95,10 @@ export function rangeOf(ref: string | undefined): Range | null {
   return { r1, c1, r2: m[4] ? Number(m[4]) : r1, c2: m[3] ? colOf(m[3].toUpperCase()) : c1 };
 }
 export const refOf = (r: Range): string => (r.r1 === r.r2 && r.c1 === r.c2 ? `${lettersOf(r.c1)}${r.r1}` : `${lettersOf(r.c1)}${r.r1}:${lettersOf(r.c2)}${r.r2}`);
+
+/** Every element of this name put through `make`: what comes back stands in its place. The rest stays as it is. */
+export function eachTag(s: string, name: string, make: (tag: Tag, whole: string) => string): string {
+  let out = "", at = 0;
+  for (const t of tags(s, name)) { out += s.slice(at, t.from) + make(t, s.slice(t.from, t.to)); at = t.to; }
+  return out + s.slice(at);
+}

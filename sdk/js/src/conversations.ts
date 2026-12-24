@@ -1,9 +1,11 @@
 // What a messages screen works out, shared by the Portal's Messages and the Board (docs/design/collaboration-framework.md, docs/design/company-and-federation.md § 3): what to
 // call an address, a conversation's title and preview, the list's filter, @mentions in the composer, recipients typed by
 // hand (remote ones only when the org exchanges mail outside), and paging a thread back. Pure (unit-tested).
+import { viaName } from "@mini/types/appNames";
 import { addressParts, noticeText, parseAddress, type Address, type ChatMessage, type Conversation, type ConversationKind, type MailItem } from "@mini/types";
 import { conversationWords } from "@mini/types/itemDiscussion";
 import { itemLink, parseItemLink, withoutItemLinks } from "@mini/types/itemLink";
+import { SHARED_TITLE_MAX, parseSharedItem } from "@mini/types/sharedItem";
 
 export type Names = Partial<Record<Address, string>>;
 /** Someone to mention, message or mail: a person of the org (or a member of the conversation) by name. */
@@ -140,6 +142,15 @@ export function previewText(message: string, names: Names, max = 140): string {
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 }
 
+/** A message as the one line a decision is noted by: names for mentions, an item's link in words, cut at a length. Empty when nothing in it can be seen. */
+export function noteLine(body: string, names: Names): string {
+  const all = [...previewText(body, names, 4 * SHARED_TITLE_MAX)];
+  const cut = all.length > SHARED_TITLE_MAX ? `${all.slice(0, SHARED_TITLE_MAX - 1).join("").trimEnd()}…` : all.join("");
+  return parseSharedItem({ key: "n", title: cut })?.title ?? "";
+}
+/** For a message with nothing in it that can be seen. */
+export const NO_WORDS = "A comment";
+
 /** The list's preview of the last message: who and what, or the portal's own line. */
 export function lastLine(m: ChatMessage | undefined, names: Names, me: Address): string {
   if (!m) return "";
@@ -176,11 +187,10 @@ export const HANDOVER_SUBJECT = "handover";
 export const handoverBody = (to: string, note: string): string => `${mentionToken(`user:${to}`)} over to you${note.trim() ? `: ${note.trim()}` : "."}`;
 
 /** The bot, agent or app that wrote a message for the person, in words. Portal is where people write their own messages,
- *  so it is not named; another of Mini's apps goes by its name ("Agent"), never by its id. */
+ *  so it is not named; an app goes by its name ("Check-ins"), never by its id. */
 export function viaWords(via: string | undefined): string | undefined {
   if (!via || via === "dev.mini.portal") return undefined;
-  const app = /^dev\.mini\.([a-z0-9-]+)$/.exec(via)?.[1]?.replace(/-/g, " ");
-  return app ? app.charAt(0).toUpperCase() + app.slice(1) : via;
+  return viaName(via);
 }
 
 /** A body as text and the explicit mentions in it (`@{user:<id>}`, `@{bot:<owner>/<bot>}`), as the portal reads them. */

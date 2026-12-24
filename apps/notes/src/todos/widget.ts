@@ -1,6 +1,7 @@
 // The "To-dos in notes" widget and what its box and tick boxes do to a note's text. Pure logic: worker.ts reads and saves.
 import { APP_ID, TASK_LINE, scanLines, titleOf, type UndoHint } from "../core";
 import { addDays, dateOf, openParam, setTodo, withoutDate, type Todo } from "./model";
+import { TODO_CHANGED, laterDays, movedWords, type TodoWords } from "./move";
 
 /**
  * How far the widget looks, because a glance has 50 ms to work with: the notes edited last, the text it fetches at most, and
@@ -11,8 +12,10 @@ export const WIDGET_TEXT = 600_000;
 export const WIDGET_LINES_TEXT = 120_000;
 /** Longer lines are shown cut short and are ticked in their note: a widget's button does not carry a page of text. */
 const TICK_MOST = 500;
+/** And the move, whose button carries the words twice. */
+const MOVE_MOST = 200;
 
-export const TODO_CHANGED = "That to-do changed in its note since, so the note was left as it is. Open the note to tick it there.";
+export { TODO_CHANGED };
 /** Storage key of the note the widget's box writes to: `{ id }`. */
 export const TODO_NOTE_KEY = "todos.note";
 
@@ -25,19 +28,23 @@ export interface TodosWidget {
     id: string; title: string; subtitle?: string; tint?: "warn" | "danger"; icon: string; private: true;
     open: { app: string; view: string; params: { noteId: string; todo?: string } };
     action?: { id: string; label: string; icon: "check"; input: TodoTick; done: string; undo: { id: string; input: TodoTick } };
+    more?: { id: string; label: string; icon: string; input: TodoWords; done: string }[];
   }[];
   empty?: { text: string };
   add: { id: string; label: string; field: string; placeholder: string; done: string };
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-/** A day in a few letters: Tomorrow, 29 Dec, 3 Jan 2028. Written out here because the worker's runtime has no `Intl`. */
+/** A day in a few letters: tomorrow, 29 Dec, 3 Jan 2028. Written out here because the worker's runtime has no `Intl`. */
 function dayLabel(day: string, today: string): string {
-  if (day === addDays(today, 1)) return "Tomorrow";
+  if (day === addDays(today, 1)) return "tomorrow";
   const d = dateOf(day);
   const year = day.slice(0, 4) === today.slice(0, 4) || day <= addDays(today, 183) ? "" : ` ${d.getFullYear()}`;
   return `${d.getDate()} ${MONTHS[d.getMonth()]}${year}`;
 }
+
+/** How late something is, in the words every widget uses (developer/widgets.md): "Overdue 3 days", "Overdue 2 weeks". */
+const overdue = (days: number): string => { const [n, one] = days < 14 ? [days, "day"] : days < 60 ? [Math.floor(days / 7), "week"] : [Math.floor(days / 30), "month"]; return `Overdue ${n} ${one}${n === 1 ? "" : "s"}`; };
 
 /** Today's first, so that a pile of old ones never hides them; then what is overdue, latest first; then what is ahead; then the rest as the notes come. */
 const rank = (t: Todo, today: string): number => (t.due === null ? 3 : t.due === today ? 0 : t.due < today ? 1 : 2);
@@ -45,6 +52,21 @@ export function byUrgency(todos: readonly Todo[], today: string): Todo[] {
   return todos.map((t, at) => ({ t, at, r: rank(t, today) }))
     .sort((a, b) => a.r - b.r || (a.r === 1 ? (b.t.due ?? "").localeCompare(a.t.due ?? "") : (a.t.due ?? "").localeCompare(b.t.due ?? "")) || a.at - b.at)
     .map((x) => x.t);
+}
+
+/**
+ * "Not now" for a to-do that is due: its date in the note becomes tomorrow's or next week's Monday. The new words are written out here,
+ * so a press changes the line that was shown or, when the note says something else by now, nothing. The answer has the way back.
+ */
+function moves(t: Todo, today: string): NonNullable<TodosWidget["items"]>[number]["more"] {
+  if (t.due === null || t.text.length > MOVE_MOST) return undefined;
+  const { tomorrow, monday } = laterDays(today), due = t.due;
+  const to = (day: string, name: string) => {
+    const words = due < day ? movedWords(t.text, today, day) : null;
+    return words === null ? [] : [{ id: "notes.todo.reword.v1", label: `Move to ${name}`, icon: "cal", input: { id: t.noteId, line: t.line, text: t.text, words }, done: `Moved to ${name}` }];
+  };
+  const out = [...to(tomorrow, "tomorrow"), ...(monday === tomorrow ? [] : to(monday, "next week"))];
+  return out.length ? out : undefined;
 }
 
 /** `todos` come from the notes read, newest note first. `more`: there are notes or text the widget did not get to. */
@@ -61,15 +83,16 @@ export function todosWidget(todos: readonly Todo[], today: string, { limit = 8, 
     const words = t.due ? withoutDate(t.shown, t.due, today) : t.shown;
     const late = t.due !== null && t.due < today;
     // The day leads the second line, not a badge: beside a badge a narrow card has no room for the words themselves.
-    const when = t.due === null ? "" : late ? `Overdue since ${dayLabel(t.due, today)}` : t.due === today ? "Today" : dayLabel(t.due, today);
+    const when = t.due === null ? "" : late ? overdue(Math.round((Date.parse(today) - Date.parse(t.due)) / 86_400_000)) : t.due === today ? "Due today" : `Due ${dayLabel(t.due, today)}`;
     const input = { id: t.noteId, line: t.line, text: t.text };
-    const short = t.text.length <= TICK_MOST;
+    const short = t.text.length <= TICK_MOST, more = moves(t, today);
     const from = [when, t.note === t.shown ? "" : t.note.slice(0, 80)].filter(Boolean).join(" · ");
     return {
       id: `${t.noteId}:${t.line}`, title: words.slice(0, 160), ...(from ? { subtitle: from } : {}), icon: "note", private: true as const,
       ...(late ? { tint: "danger" as const } : t.due === today ? { tint: "warn" as const } : {}),
       open: { app: APP_ID, view: "main", params: { noteId: t.noteId, ...(short ? { todo: openParam(t) } : {}) } },
-      ...(short ? { action: { id: "notes.todo.set.v1", label: "Done", icon: "check" as const, input: { ...input, done: true }, done: "Ticked in the note", undo: { id: "notes.todo.set.v1", input: { ...input, done: false } } } } : {}),
+      ...(short ? { action: { id: "notes.todo.set.v1", label: "Mark done", icon: "check" as const, input: { ...input, done: true }, done: "Marked done", undo: { id: "notes.todo.set.v1", input: { ...input, done: false } } } } : {}),
+      ...(more ? { more } : {}),
     };
   });
   return {

@@ -1,23 +1,46 @@
 // The dish of a dinner on the team's week: read, cooked from and, on a press, kept among one's own. It is as it was when it was
 // planned; whoever planned it still has their own, with their notes.
-import { mini } from "@mini/sdk";
 import { Button, EmptyPanel, LinkButton, NumberField, Skeleton, Waiting } from "@mini/kit";
-import { useEffect, useState } from "preact/hooks";
+import { useState } from "preact/hooks";
 import type { DishOut } from "./answers";
 import type { Desk } from "./api";
 import { dayInWords } from "./days";
 import { About, copying, Ingredients, Steps, textOfDish } from "./DishPage";
 import { LIMITS } from "./dish";
 import { More, Top, useEscape } from "./parts";
+import { useOnShow } from "./told";
 import type { SharedDinners } from "./useDinners";
+
+export const servingsAsked = (n: number | null): number | undefined => (n !== null && Number.isInteger(n) && n >= 1 && n <= LIMITS.serves ? n : undefined);
+
+/** What a shared dish needs and how it is made. `short`: said in place of steps that did not go along. */
+export function DishBody({ dish, saved, asked, onAsked, short }: { dish: DishOut; saved: number; asked: number | null; onAsked: (n: number | null) => void; short: string }) {
+  return (
+    <div class="dish">
+      <section class="dish-needs" aria-labelledby="needs">
+        <h2 id="needs">Ingredients</h2>
+        <div class="serves">
+          <NumberField label="Serves" value={asked ?? saved} min={1} max={LIMITS.serves} steppers onInput={onAsked} />
+          {dish.servings !== saved && <LinkButton onClick={() => onAsked(null)}>{`Back to ${saved}`}</LinkButton>}
+        </div>
+        {dish.ingredients.length > 0 ? <Ingredients dish={dish} /> : <p class="muted">None written down.</p>}
+        {dish.unscaled && <p class="muted small">Lines with a number that could not be read stay as they were written.</p>}
+      </section>
+      <section class="dish-steps" aria-labelledby="steps">
+        <h2 id="steps">Steps</h2>
+        {dish.steps.length > 0 ? <Steps steps={dish.steps} /> : <p class="muted">{short || "None written down."}</p>}
+      </section>
+    </div>
+  );
+}
 
 export function SharedDish({ id, servings, shared, desk, onCook, onBack }: { id: string; servings?: number; shared?: SharedDinners; desk: Desk; onCook: (dish: DishOut) => void; onBack: () => void }) {
   /** For how many the person asked, or null for as many as are planned. */
   const [asked, setAsked] = useState<number | null>(servings ?? null);
-  const valid = asked !== null && Number.isInteger(asked) && asked >= 1 && asked <= LIMITS.serves ? asked : undefined;
+  const valid = servingsAsked(asked);
   const there = shared?.plan ? shared.dish(id) : null, name = there?.dish.name;
   useEscape(onBack);
-  useEffect(() => { mini.shared?.show(name ? { key: `dinner:${id}`, title: name } : null); return () => mini.shared?.show(null); }, [id, name]);
+  useOnShow(`dinner:${id}`, name);
 
   const back = { label: "The shared week", go: onBack };
   if (!there) {
@@ -40,21 +63,7 @@ export function SharedDish({ id, servings, shared, desk, onCook, onBack }: { id:
       </Top>
       <p class="muted">{`Planned for ${dayInWords(there.date, desk.today)}`}</p>
       <About dish={dish} copy={copy} />
-      <div class="dish">
-        <section class="dish-needs" aria-labelledby="needs">
-          <h2 id="needs">Ingredients</h2>
-          <div class="serves">
-            <NumberField label="Serves" value={asked ?? planned} min={1} max={LIMITS.serves} steppers onInput={setAsked} />
-            {dish.servings !== planned && <LinkButton onClick={() => setAsked(null)}>{`Back to ${planned}`}</LinkButton>}
-          </div>
-          {dish.ingredients.length > 0 ? <Ingredients dish={dish} /> : <p class="muted">None written down.</p>}
-          {dish.unscaled && <p class="muted small">Lines with a number that could not be read stay as they were written.</p>}
-        </section>
-        <section class="dish-steps" aria-labelledby="steps">
-          <h2 id="steps">Steps</h2>
-          {dish.steps.length > 0 ? <Steps steps={dish.steps} /> : <p class="muted">{there.short ? "They are too long to share. Ask whoever planned it." : "None written down."}</p>}
-        </section>
-      </div>
+      <DishBody dish={dish} saved={planned} asked={asked} onAsked={setAsked} short={there.short ? "They are too long to share. Ask whoever planned it." : ""} />
     </>
   );
 }

@@ -12,7 +12,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* ---------------------------------------------------------------- head */
 .ch-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
-.ch-sum { flex: 1 1 8em; min-width: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
+.ch-sum { flex: 1 1 8em; min-width: 0; font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); }
 .chores .ch-next { margin-top: calc(-1 * var(--sp-3)); color: var(--muted); overflow-wrap: anywhere; }
 .ch-filters { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .ch-filters > :first-child:not(:last-child) { flex: 1 1 120px; }
@@ -46,9 +46,12 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* ---------------------------------------------------------------- shared */
 .ch-wait { display: grid; gap: var(--sp-4); }
 .ch-main > .mini-seg { align-self: flex-start; }
+.mini-seg .ch-place { max-width: 24ch; overflow: hidden; text-overflow: ellipsis; }
 .mini-seg .ch-yours { margin-inline-start: var(--sp-15); }
 .chores .ch-notice { color: var(--muted); }
 /* Whose turn it is reads as words; one's own is only heavier, so it needs no colour to be told apart. */
+.ch-away { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.ch-days { display: flex; flex-wrap: wrap; gap: var(--sp-3); }
 .ch-turn { color: var(--ink2); }
 .ch-turn[data-yours] { color: var(--ink); font-weight: var(--fw-semibold); }
 .ch-line { display: grid; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
@@ -61,6 +64,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* ---------------------------------------------------------------- one chore */
 .ch-beside { box-sizing: border-box; padding: var(--sp-5) var(--sp-4) var(--sp-8) var(--sp-05); }
 .ch-beside-card { padding: var(--sp-4); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
+.ch-beside:focus { outline: none; }
+.ch-beside:focus-visible > .ch-beside-card { outline: 2px solid var(--focus-ring); }
 .ch-beside-head { display: flex; align-items: flex-start; gap: var(--sp-2); padding-bottom: var(--sp-2); }
 .ch-beside-head h2 { flex: 1; min-width: 0; font-size: var(--fs-head); line-height: var(--lh-tight); overflow-wrap: anywhere; }
 .ch-page { display: flex; flex-direction: column; gap: var(--sp-4); }
@@ -81,6 +86,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* ---------------------------------------------------------------- forms */
 .ch-form { display: flex; flex-direction: column; gap: var(--sp-4); }
+/* The fold's own padding goes outside, so it and its fields line up with the others. */
+.ch-form > .mini-disc { margin-inline: calc(-1 * var(--sp-2)); }
 .ch-field { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; margin: 0; padding: 0; border: 0; }
 .ch-field > .lbl { margin-bottom: 0; padding: 0; }
 .ch-field > legend.lbl { padding-bottom: var(--sp-15); }

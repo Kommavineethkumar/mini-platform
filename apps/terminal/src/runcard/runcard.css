@@ -1,0 +1,26 @@
+/* Labs: A card for the last command (RunCard.tsx). It stands in the kit's popover, which gives the surface and the edge. */
+.runcard { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-1) var(--sp-2) var(--sp-2); min-width: 0; font-size: var(--fs-body); }
+.rc-top { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); min-width: 0; }
+.rc-head { display: flex; align-items: center; justify-content: space-between; align-self: stretch; min-height: var(--icon-hit); }
+.rc-cmd { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; max-width: 100%; margin: 0; overflow: hidden; color: var(--ink); font: var(--fs-body)/1.45 var(--mono); overflow-wrap: anywhere; white-space: pre-wrap; }
+.rc-cmd.untold { font-family: var(--font); }
+.rc-why { margin: calc(-1 * var(--sp-1)) 0 0; color: var(--muted); font-size: var(--fs-sm); }
+.rc-facts { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); max-width: 100%; margin: 0; padding: 0; list-style: none; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.rc-facts li { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; }
+.rc-facts svg { flex: none; }
+.rc-facts span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The first rows of the table: they fade where there is more of it. */
+.rc-look { overflow: hidden; border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--hair); }
+.rc-look table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.rc-look :is(th, td) { max-width: calc(var(--sp-12) * 3); padding: var(--sp-1) var(--sp-2); overflow: hidden; text-align: start; text-overflow: ellipsis; white-space: nowrap; }
+.rc-look th { color: var(--muted); font-weight: var(--fw-medium); }
+.rc-look td { border-top: 1px solid var(--hair-0); color: var(--ink); }
+.rc-look[data-more] { -webkit-mask-image: linear-gradient(to left, transparent, var(--ink) var(--sp-12)); mask-image: linear-gradient(to left, transparent, var(--ink) var(--sp-12)); }
+.rc-look[data-below] tbody tr:last-child td { color: var(--muted); }
+.rc-under { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin-top: var(--sp-1); color: var(--muted); font-size: var(--fs-sm); }
+.rc-under .btn { margin-inline-end: calc(-1 * var(--sp-1)); }
+.rc-cut { display: block; }
+
+.rc-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }
+.rc-hint { margin: calc(-1 * var(--sp-1)) 0 0; color: var(--muted); font-size: var(--fs-sm); }

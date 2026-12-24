@@ -265,3 +265,17 @@ describe("adding the page's own site", () => {
     expect(startingList().items).toEqual(siteSearches.value.items);
   });
 });
+
+it("comes back to a site's row after its form, and to where the list was opened from when it is closed", async () => {
+  const opener = need(document.querySelector<HTMLElement>('.omni input'), "the address field");
+  await act(async () => { opener.focus(); siteSearchPanel.value = { view: "list" }; await wait(150); });
+  const row = need([...document.querySelectorAll<HTMLElement>(".ss-row")].at(-1), "a site");
+  const name = need(row.querySelector(".ss-n")?.textContent, "its name");
+  await press(`Edit ${name}`);
+  expect(document.activeElement?.closest(".ss-form")).not.toBeNull();
+  await press("Cancel");
+  expect(document.activeElement).toBe(button(`Edit ${name}`));
+  await press("Done");
+  await vi.waitFor(() => expect(dialog()).toBeNull());
+  await vi.waitFor(() => expect(document.activeElement).toBe(opener));
+});

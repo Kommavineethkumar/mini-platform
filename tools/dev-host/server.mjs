@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // Stand-in Mini host for developing and testing apps without the Rust host.
+//   node tools/dev-host/server.mjs --app <folder> [--build "npm run watch"] [--port 7411]   one app, loaded again after every build
 //   node tools/dev-host/server.mjs [--port 7411] [--packages packages/.local] [--workspace /tmp/mini-ws]
+// The page at / shows an app's screen, widgets and launcher commands with switches for the cases a person meets (workbench.mjs).
 // Implements the slice of docs/HOST_API.md that apps use: static serving of unpacked .minipkg files with the real CSP,
 // app tokens, capability checks against the manifest, storage.kv, host.fs (confined to ${workspace}), host.pty (real
 // PTYs through python3), actions/invoke (worker.js executed in Node with a ctx), ui actions via the shell page, events
@@ -9,12 +11,13 @@ import { isUtf8 } from "node:buffer";
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { closeSync, createReadStream, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, writeFileSync, existsSync, realpathSync, renameSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
+import { ALWAYS_ALLOWED, builtManifest, builtRoot, reaches, readScene, stamp, workbenchFiles, workbenchHtml } from "./workbench.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
@@ -44,7 +47,7 @@ export function intentAccepts(def, data = {}) {
 }
 
 const arg = (n, d) => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? process.argv[i + 1] : d; };
-export async function startDevHost({ noWorkspace = false, port = Number(arg("port", 7411)), packages = resolve(root, arg("packages", "packages/.local")), workspace = arg("workspace", mkdtempSync(join(tmpdir(), "mini-ws-"))), profile = mkdtempSync(join(tmpdir(), "mini-profile-")) } = {}) {
+export async function startDevHost({ folder = arg("app"), noWorkspace = false, port = Number(arg("port", 7411)), packages = folder && !arg("packages") ? undefined : resolve(root, arg("packages", "packages/.local")), workspace = arg("workspace", mkdtempSync(join(tmpdir(), "mini-ws-"))), profile = mkdtempSync(join(tmpdir(), "mini-profile-")) } = {}) {
   mkdirSync(workspace, { recursive: true });
   const shellToken = randomBytes(16).toString("hex");
   const apps = new Map(); // id -> {manifest, dir, token}
@@ -58,7 +61,18 @@ export async function startDevHost({ noWorkspace = false, port = Number(arg("por
   const sidebar = new Map();
 
   // ---- install every package in packages/ (unzip into the profile, like the real package manager)
-  for (const f of readdirSync(packages).filter((f) => f.endsWith(".minipkg"))) {
+  let liveId; // the app that comes from `folder`
+  const scenes = new Map(); // appId -> what the person at the page has set: { data, answers, refused }
+  const add = (manifest, dir) => {
+    const token = "app_" + randomBytes(24).toString("hex");
+    apps.set(manifest.id, { manifest, dir, token });
+    tokens.set(token, manifest.id);
+    kv.set(manifest.id, new Map());
+    scenes.set(manifest.id, { data: {}, answers: {}, refused: [] });
+  };
+  /** Storage as the app's `dev.json` has it now. */
+  const resetData = (id) => { if (id === liveId) scenes.get(id).data = readScene(folder).data; kv.set(id, new Map(Object.entries(structuredClone(scenes.get(id).data)))); broadcast({ type: "storage.changed", appId: id, workspace: DEV_WORKSPACE }); };
+  for (const f of packages ? readdirSync(packages).filter((f) => f.endsWith(".minipkg")) : []) {
     const files = unzipSync(new Uint8Array(readFileSync(join(packages, f))));
     const manifest = JSON.parse(new TextDecoder().decode(files["manifest.json"]));
     // A manifest may leave these out (an app with no actions, like the Chromium engine and the Island): the real host reads absent as none.
@@ -66,10 +80,7 @@ export async function startDevHost({ noWorkspace = false, port = Number(arg("por
     manifest.capabilities ??= [];
     const dir = join(profile, "packages", manifest.id, manifest.version);
     for (const [p, data] of Object.entries(files)) { if (p.endsWith("/")) continue; mkdirSync(dirname(join(dir, p)), { recursive: true }); writeFileSync(join(dir, p), data); }
-    const token = "app_" + randomBytes(24).toString("hex");
-    apps.set(manifest.id, { manifest, dir, token });
-    tokens.set(token, manifest.id);
-    kv.set(manifest.id, new Map());
+    add(manifest, dir);
   }
 
   const err = (res, status, code, message, detail) => json(res, status, { error: { code, message, ...(detail ? { detail } : {}) } });
@@ -77,6 +88,8 @@ export async function startDevHost({ noWorkspace = false, port = Number(arg("por
   const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type, accept, range, x-mini-as-agent, x-mini-instance, last-event-id", "access-control-allow-methods": "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS", "access-control-expose-headers": "accept-ranges, content-range, content-length, etag, retry-after" }; // same lists as the real host's CorsLayer (crates/mini-host/src/lib.rs)
   const readBody = (req) => new Promise((ok) => { const c = []; req.on("data", (d) => c.push(d)); req.on("end", () => { const t = Buffer.concat(c).toString(); try { ok(t ? JSON.parse(t) : {}); } catch { ok(null); } }); });
   const broadcast = (e) => { const m = JSON.stringify({ at: Date.now(), ...e }); sockets.forEach((s) => s.readyState === 1 && s.send(m)); };
+
+  const note = (appId, text, tone) => broadcast({ type: "dev.log", appId, text, ...(tone ? { tone } : {}) });
 
   // ---- capabilities
   class CapError extends Error { constructor(status, code, message) { super(message); this.status = status; this.code = code; } }
@@ -160,11 +173,60 @@ export async function startDevHost({ noWorkspace = false, port = Number(arg("por
     return { swapped: true };
   }
 
+  const vault = [
+    { id: "v_demo_key", kind: "api_key", name: "Test server key", provider: "localhost", secret: "dev-host-key-000" },
+    { id: "v_demo_login", kind: "login", name: "Test server login", site: "localhost", username: "ada", secret: "ada:dev-host-pass" },
+  ];
+  /** `net.fetch/request` as crates/mini-caps/src/net.rs answers it: listed hosts only, each redirect checked again, 10 MB. */
+  async function netFetch(decl, a) {
+    if (a.timeoutMs !== undefined && !(Number.isInteger(a.timeoutMs) && a.timeoutMs >= 1000 && a.timeoutMs <= 120_000)) throw new CapError(400, "invalid_input", "`timeoutMs` must be between 1000 and 120000");
+    const hosts = decl.hosts ?? [], started = Date.now(), redirects = [];
+    let url = String(a.url ?? ""), method = String(a.method ?? "GET").toUpperCase(), body = a.bodyBase64 ? Buffer.from(a.bodyBase64, "base64") : a.body;
+    const headers = { ...(a.headers ?? {}) };
+    if (a.attach) {
+      const item = vault.find((v) => v.id === a.attach.itemId);
+      if (!item) throw new CapError(404, "not_found", "That key is not in your Vault any more.");
+      const secret = item.kind === "login" && a.attach.as !== "basic" ? item.secret.slice(item.secret.indexOf(":") + 1) : item.secret;
+      if (a.attach.as === "bearer") headers.Authorization = `Bearer ${secret}`;
+      else if (a.attach.as === "basic") headers.Authorization = `Basic ${Buffer.from(secret).toString("base64")}`;
+      else if (a.attach.as === "header") headers[a.attach.name] = secret;
+      else { const u = new URL(url); u.searchParams.set(a.attach.name, secret); url = u.href; }
+    }
+    for (;;) {
+      let u;
+      try { u = new URL(url); } catch { throw invalid("`url` is not a valid URL"); }
+      const host = u.hostname.replace(/^\[|\]$/g, ""), local = /^(localhost|127\.|10\.|192\.168\.|::1$)/.test(host);
+      if (!hosts.some((h) => h === host || h === u.host || (!local && (h === "*" || (h.startsWith("*.") && host.endsWith(h.slice(1))))))) throw new CapError(403, "forbidden", `\`${host}\` is not one of the hosts this app may contact`);
+      let r;
+      try { r = await fetch(u, { method, headers, body: method === "GET" || method === "HEAD" ? undefined : body, redirect: "manual", signal: AbortSignal.timeout(a.timeoutMs ?? 30_000) }); } catch (e) {
+        if (e?.name === "TimeoutError") throw new CapError(408, "timeout", `\`${host}\` did not answer within ${Math.round((a.timeoutMs ?? 30_000) / 1000)} seconds`);
+        throw new CapError(502, "upstream_error", `could not reach \`${host}\`: ${e?.cause?.code === "ECONNREFUSED" ? "Connection refused" : e?.cause?.code ?? e?.message}`);
+      }
+      const next = [301, 302, 303, 307, 308].includes(r.status) && a.followRedirects !== false ? r.headers.get("location") : null;
+      if (next && redirects.length < 5) {
+        redirects.push({ status: r.status, url: new URL(next, u).href });
+        if (r.status === 303 || ((r.status === 301 || r.status === 302) && method === "POST")) { method = "GET"; body = undefined; }
+        url = new URL(next, u).href;
+        continue;
+      }
+      const bytes = Buffer.from(await r.arrayBuffer());
+      if (bytes.length > MAX_READ) throw new CapError(502, "upstream_error", "the response is larger than 10 MB");
+      return { status: r.status, url, headers: Object.fromEntries(r.headers), ...(isUtf8(bytes) ? { body: bytes.toString("utf8") } : { bodyBase64: bytes.toString("base64") }), elapsedMs: Date.now() - started, size: bytes.length, redirects };
+    }
+  }
   /** The keys a storage.kv write changed, for `storage.changed` (the real host sends one for each successful write). */
-  const changedKeys = (op, a, r) => (r?.swapped === false ? [] : op === "compareExchangeMany" ? [...Object.keys(a.entries ?? {}), ...(a.deleteKeys ?? [])] : ["set", "delete", "compareExchange"].includes(op) ? [a.key] : []);
+  const changedKeys = (op, a, r) => (r?.swapped === false ? [] : op === "compareExchangeMany" ? [...Object.keys(a.entries ?? {}), ...(a.deleteKeys ?? [])] : op === "setMany" ? Object.keys(a.entries) : op === "deleteMany" ? a.keys : ["set", "delete", "compareExchange"].includes(op) ? [a.key] : []);
+
+  /** An answer written on the page or in dev.json. `{"$error": {code, message}}` is a refusal. */
+  const written = (answer) => {
+    if (answer?.$error) throw new CapError(403, String(answer.$error.code ?? "forbidden"), String(answer.$error.message ?? "Refused."));
+    return structuredClone(answer);
+  };
+  const refused = (app, capability) => !ALWAYS_ALLOWED.includes(capability) && scenes.get(app.manifest.id).refused.includes(capability);
 
   async function cap(app, capability, op, a) {
-    const result = await runCap(app, capability, op, a);
+    let result;
+    try { result = await runCap(app, capability, op, a); } catch (e) { note(app.manifest.id, `${capability} ${op}: ${e.message}`, "danger"); throw e; }
     if (capability === "storage.kv") for (const key of changedKeys(op, a, result)) broadcast({ type: "storage.changed", appId: app.manifest.id, workspace: DEV_WORKSPACE, key });
     return result;
   }
@@ -172,6 +234,9 @@ export async function startDevHost({ noWorkspace = false, port = Number(arg("por
   async function runCap(app, capability, op, a) {
     const decl = app.manifest.capabilities.find((c) => c.id === capability);
     if (!decl) throw new CapError(403, "capability_not_declared", `${app.manifest.id} did not declare ${capability}`);
+    if (refused(app, capability)) throw new CapError(403, "capability_not_granted", `${app.manifest.name} has not been allowed to use ${capability}.`);
+    const { answers } = scenes.get(app.manifest.id);
+    if (Object.hasOwn(answers, `${capability}/${op}`)) return written(answers[`${capability}/${op}`]);
     // The guarded ops (crates/mini-caps/src/kv.rs) are the plain ones, refused when the workspace they name is not the open one.
     if (capability === "storage.kv" && op.endsWith("Guarded")) {
       if (a.expectedWorkspace === undefined) throw invalid("storage.kv requires expectedWorkspace");
@@ -200,6 +265,21 @@ export async function startDevHost({ noWorkspace = false, port = Number(arg("por
         return { swapped: true };
       }
       case "storage.kv/compareExchangeMany": return kvCompareExchangeMany(kv.get(app.manifest.id), a);
+      // Every key and value is judged before the first is written, as in kv.rs: all of it or none.
+      case "storage.kv/setMany": {
+        if (!isMap(a.entries)) throw invalid("`entries` must be an object");
+        const puts = Object.entries(a.entries).map(([key, value]) => [batchKey(key), structuredClone(batchValue(value))]);
+        if (puts.length > 500) throw invalid("`entries` may contain at most 500 items");
+        for (const [key, value] of puts) kv.get(app.manifest.id).set(key, value);
+        return { ok: true, count: puts.length };
+      }
+      case "storage.kv/deleteMany": {
+        if (!Array.isArray(a.keys)) throw invalid("`keys` must be an array");
+        if (a.keys.length > 500) throw invalid("`keys` may contain at most 500 items");
+        if (a.keys.some((k) => typeof k !== "string")) throw invalid("each key must be a string");
+        const gone = a.keys.map(batchKey).filter((key) => kv.get(app.manifest.id).delete(key));
+        return { ok: true, deleted: gone.length };
+      }
       case "storage.kv/delete": kv.get(app.manifest.id).delete(a.key); return {};
       case "storage.kv/list": return { keys: [...kv.get(app.manifest.id).keys()].filter((k) => k.startsWith(a.prefix ?? "")).sort() };
       // The two batched reads, with the limits, messages and key order of crates/mini-caps/src/kv.rs.
@@ -299,13 +379,52 @@ export async function startDevHost({ noWorkspace = false, port = Number(arg("por
         return { entries: [...rows.values()] };
       }
       case "shell.views/open": broadcast({ type: "view.open", appId: app.manifest.id, ...a }); return {};
+      case "net.fetch/request": return netFetch(decl, a);
+      // A vault with two made-up items, so that a view can be tried against it. A secret is only ever added to a request, here
+      // as in the real host; there is no per-use request in the dev host, which has no one to ask.
+      case "vault/status": return { locked: false, count: vault.length };
+      case "vault/list": return { locked: false, items: vault.filter((v) => (!a.kind || v.kind === a.kind) && (!a.site || v.site === a.site)).map(({ secret: _s, ...meta }) => meta) };
+      case "vault/create": {
+        const secret = a.kind === "login" ? `${a.username ?? ""}:${a.password}` : a.key;
+        const item = { id: `v_${randomBytes(4).toString("hex")}`, kind: a.kind, name: a.name ?? "", ...(a.kind === "login" ? { site: a.site, username: a.username ?? "" } : { provider: a.provider }), secret };
+        vault.push(item);
+        const { secret: _s, ...meta } = item;
+        return meta;
+      }
     }
-    throw new CapError(404, "not_found", `Unknown capability op ${capability}/${op} (the dev host implements storage.kv, host.fs, host.pty only)`);
+    throw new CapError(404, "not_found", `Unknown capability op ${capability}/${op} (the dev host implements storage.kv, host.fs, host.pty, net.fetch and a made-up vault). Write its answer under Data and access, or in dev.json under "answers" as "${capability}/${op}".`);
   }
 
   const workerCache = new Map();
+  /** One call, with a line in the page's log. */
   async function invoke(actor, body) {
+    const at = Date.now();
+    const [status, out] = await runAction(actor, body);
+    const appId = actor.appId ?? [...apps.values()].find((a) => a.manifest.actions.some((x) => x.id === body.action))?.manifest.id;
+    if (appId) note(appId, `${body.action} ${status === 200 ? `answered in ${Date.now() - at} ms` : `failed: ${out.error.message}`}`, status === 200 ? undefined : "danger");
+    return [status, out];
+  }
+  /** Another app's action, as the real host judges it: `actions.invoke` declared, allowed, and reaching this action. */
+  function reachProblem(app, action, readsOnly) {
+    const decl = app.manifest.capabilities.find((c) => c.id === "actions.invoke");
+    if (!decl) return ["capability_not_declared", `${app.manifest.name} did not declare actions.invoke in its manifest.`];
+    if (refused(app, "actions.invoke")) return ["capability_not_granted", `${app.manifest.name} has not been allowed to use actions.invoke.`];
+    if (!reaches(decl, action, readsOnly)) return ["forbidden", `${app.manifest.name} may only use some actions of other apps, and ${action} is not one of them.`];
+    return null;
+  }
+  async function runAction(actor, body) {
     const [appId, def] = [...apps.entries()].map(([id, a]) => [id, a.manifest.actions.find((x) => x.id === body.action)]).find(([, d]) => d) ?? [];
+    const caller = actor.appId && actor.appId !== appId ? apps.get(actor.appId) : undefined;
+    const answers = caller && scenes.get(actor.appId).answers;
+    const made = answers && Object.hasOwn(answers, body.action);
+    if (caller && (def || made)) {
+      const no = reachProblem(caller, body.action, def ? def.sideEffect === "none" : true);
+      if (no) return [403, { error: { code: no[0], message: no[1] } }];
+    }
+    if (made) {
+      try { return [200, { status: "ok", output: written(answers[body.action]), invocation: `inv_${randomBytes(6).toString("hex")}` }]; } catch (e) { return [e.status, { error: { code: e.code, message: e.message } }]; }
+    }
+    if (!def && caller) return [404, { error: { code: "not_found", message: `No installed app provides ${body.action} here. Write its answer under Data and access, or in dev.json under "answers".` } }];
     if (!def) return [404, { error: { code: "not_found", message: `No action ${body.action}` } }];
     const app = apps.get(appId);
     const invocation = "inv_" + randomBytes(6).toString("hex");
@@ -320,11 +439,15 @@ export async function startDevHost({ noWorkspace = false, port = Number(arg("por
       }
       const file = join(app.dir, "worker.js");
       let mod = workerCache.get(file);
-      if (!mod) workerCache.set(file, (mod = await import(pathToFileURL(file).href)));
-      const ctx = { actor, context: { workspace: "local:dev" }, task: body.task, settings: { ...Object.fromEntries((app.manifest.settings ?? []).map((d) => [d.key, d.default])), ...settings.get(appId) }, cap: (c, o, a) => cap(app, c, o, a ?? {}), invoke: async () => { throw new Error("not supported in dev host"); }, widgets: { update: async () => ({ accepted: false, reason: "hidden" }) }, log: (...a) => console.log(`[${appId}]`, ...a) };
+      if (!mod) workerCache.set(file, (mod = await import(`${pathToFileURL(file).href}?v=${statSync(file).mtimeMs}`)));
+      const ctx = { actor, context: { workspace: "local:dev" }, task: body.task, settings: { ...Object.fromEntries((app.manifest.settings ?? []).map((d) => [d.key, d.default])), ...settings.get(appId) }, cap: (c, o, a) => cap(app, c, o, a ?? {}), invoke: async (action, input) => {
+        const [status, out] = await invoke({ kind: "app", appId }, { action, input });
+        if (status === 200) return out.output;
+        throw Object.assign(new Error(out.error.message), { code: out.error.code });
+      }, widgets: { update: async () => { broadcast({ type: "dev.widgets", appId }); return { accepted: true }; } }, log: (...a) => { console.log(`[${appId}]`, ...a); note(appId, a.map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(" ")); } };
       return [200, { status: "ok", output: await mod.default[body.action](body.input ?? {}, ctx), invocation }];
     } catch (e) {
-      const c = e instanceof CapError ? e : new CapError(500, "worker_error", e?.message ?? String(e));
+      const c = e instanceof CapError ? e : typeof e?.code === "string" ? new CapError(e.code === "forbidden" ? 403 : 409, e.code, e.message) : new CapError(500, "worker_error", e?.message ?? String(e));
       return [c.status, { error: { code: c.code, message: c.message } }];
     }
   }
@@ -342,6 +465,11 @@ export async function startDevHost({ noWorkspace = false, port = Number(arg("por
     if (req.method === "OPTIONS") { res.writeHead(204, cors); return res.end(); }
     try {
       if (p === "/favicon.ico") { res.writeHead(204, cors); return res.end(); }
+      if (p === "/") { res.writeHead(200, { "content-type": "text/html; charset=utf-8" }); return res.end(workbenchHtml()); }
+      if (p === "/workbench/page.js" || p === "/workbench/page.css") {
+        res.writeHead(200, { "content-type": p.endsWith(".js") ? "text/javascript; charset=utf-8" : "text/css; charset=utf-8", "cache-control": "no-cache" });
+        return res.end((await workbenchFiles())[p.slice(11)]);
+      }
       if (p === "/shell") { res.writeHead(200, { "content-type": "text/html; charset=utf-8" }); return res.end(readFileSync(join(here, "shell.html"))); }
       let m;
       if ((m = p.match(/^\/shared\/v1\/fonts\/(GoogleSans(?:Code)?-Variable-Latin\.woff2)$/))) {
@@ -365,7 +493,7 @@ export async function startDevHost({ noWorkspace = false, port = Number(arg("por
         const file = app && resolve(app.dir, decodeURIComponent(m[3]));
         if (!app || app.manifest.version !== m[2] || !file.startsWith(app.dir + sep) || !existsSync(file) || !statSync(file).isFile()) { res.writeHead(404, cors); return res.end("not found"); }
         const ext = file.slice(file.lastIndexOf("."));
-        const hosts = (app.manifest.capabilities.find((c) => c.id === "net.fetch")?.hosts ?? []).map((h) => `https://${h}`).join(" ");
+        const hosts = (app.manifest.capabilities.find((c) => c.id === "net.fetch")?.hosts ?? []).filter((h) => !h.includes("::")).map((h) => `https://${h}`).join(" ");
         const pnum = server.address().port;
         res.writeHead(200, { "content-type": MIME[ext] ?? "application/octet-stream", "content-security-policy": `default-src 'self' 'unsafe-inline' data: blob: http://127.0.0.1:${pnum}/apps/ http://127.0.0.1:${pnum}/shared/v1/ http://localhost:${pnum}/apps/ http://localhost:${pnum}/shared/v1/; font-src 'self' data: blob: http://127.0.0.1:${pnum}/shared/v1/fonts/ http://localhost:${pnum}/shared/v1/fonts/; connect-src http://127.0.0.1:${pnum} ws://127.0.0.1:${pnum} ${hosts}`, ...cors });
         return res.end(readFileSync(file));
@@ -376,6 +504,22 @@ export async function startDevHost({ noWorkspace = false, port = Number(arg("por
       const isShell = auth === shellToken;
       const appId = tokens.get(auth);
       if (!isShell && !appId) return err(res, 401, "unauthenticated", "Missing or unknown token");
+      const switches = p.match(/^\/api\/v1\/dev\/apps\/([^/]+)(\/reset)?$/);
+      if (switches) {
+        // The page's own switches. An app's token never reaches them.
+        if (!isShell) return err(res, 403, "forbidden", "only the dev host's page can change this");
+        const [, id, reset] = switches, scene = scenes.get(id);
+        if (!scene) return err(res, 404, "not_found", "no such app");
+        if (reset && req.method === "POST") resetData(id);
+        else if (req.method === "PUT") {
+          const b = await readBody(req);
+          if (!isMap(b)) return err(res, 400, "invalid_input", "body is not JSON");
+          if (Array.isArray(b.refused)) scene.refused = b.refused.filter((c) => typeof c === "string");
+          if (isMap(b.answers)) scene.answers = b.answers;
+          if (isMap(b.kv)) { kv.set(id, new Map(Object.entries(b.kv))); broadcast({ type: "storage.changed", appId: id, workspace: DEV_WORKSPACE }); }
+        }
+        return json(res, 200, { refused: scene.refused, answers: scene.answers, kv: Object.fromEntries([...kv.get(id)].sort(([a], [b]) => (a < b ? -1 : 1))), always: ALWAYS_ALLOWED, live: id === liveId });
+      }
       if (p === "/api/v1/intents" && req.method === "GET") {
         const intent = url.searchParams.get("intent");
         const fileData = { path: url.searchParams.get("path") ?? undefined, name: url.searchParams.get("name") ?? undefined, mime: url.searchParams.get("mime") ?? undefined };
@@ -471,15 +615,45 @@ export async function startDevHost({ noWorkspace = false, port = Number(arg("por
     } else socket.destroy();
   });
 
+  // ---- one app from its folder, loaded again after every build
+  let watching;
+  if (folder) {
+    folder = resolve(folder);
+    const load = () => {
+      const manifest = builtManifest(folder);
+      if (!manifest) return false;
+      if (liveId && liveId !== manifest.id) { tokens.delete(apps.get(liveId).token); for (const m of [apps, kv, scenes]) m.delete(liveId); liveId = undefined; }
+      if (liveId) { const app = apps.get(liveId); app.manifest = manifest; workerCache.clear(); broadcast({ type: "dev.reloaded", appId: liveId }); return true; }
+      add(manifest, builtRoot(folder));
+      liveId = manifest.id;
+      Object.assign(scenes.get(liveId), readScene(folder));
+      resetData(liveId);
+      broadcast({ type: "dev.reloaded", appId: liveId });
+      return true;
+    };
+    load();
+    let seen = stamp(folder), before = seen;
+    watching = setInterval(() => {
+      const now = stamp(folder);
+      if (now && now !== seen && now === before) { seen = now; load(); }
+      before = now;
+    }, 200);
+  }
+
   await new Promise((ok) => server.listen(port, "127.0.0.1", ok));
   const actual = server.address().port;
   return {
     port: actual, url: `http://127.0.0.1:${actual}`, workspace, profile, apps, shellToken,
-    close: async () => { for (const s of ptys.values()) if (s.exit === null) s.proc.kill("SIGKILL"); wss.close(); sockets.forEach((s) => s.terminate()); server.closeAllConnections?.(); await new Promise((ok) => server.close(ok)); rmSync(profile, { recursive: true, force: true }); },
+    close: async () => { clearInterval(watching); for (const s of ptys.values()) if (s.exit === null) s.proc.kill("SIGKILL"); wss.close(); sockets.forEach((s) => s.terminate()); server.closeAllConnections?.(); await new Promise((ok) => server.close(ok)); rmSync(profile, { recursive: true, force: true }); },
   };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const h = await startDevHost();
-  console.log(`dev host on ${h.url}  (workspace ${h.workspace})\nopen ${h.url}/shell?app=dev.mini.notes to see an app inside a fake shell`);
+  try {
+    const h = await startDevHost();
+    const folder = arg("app"), build = arg("build");
+    console.log(`Open ${h.url} to see ${folder ? "your app" : "the apps"}, with their widgets and launcher commands. Files go to ${h.workspace}.`);
+    if (folder && build) spawn(build, { cwd: resolve(folder), shell: true, stdio: "inherit" }).on("exit", (code) => console.log(`"${build}" ended${code ? ` with status ${code}` : ""}. The dev host still shows the last build.`));
+    else if (folder && !h.apps.size) console.log(`${resolve(folder)} is not built yet. Run its build ("npm run watch" builds after every save); the page shows it as soon as it is there.`);
+  } catch (e) { console.error(e.message); process.exit(1); }
 }

@@ -25,13 +25,15 @@ import { changeStartSites, loadStartSites, startSites } from "../startSites";
 import { bookmarkPage } from "../bookmarkActions";
 import { mini } from "../mini";
 import { peekLink } from "../peekLink";
+import { forgetSaves } from "../collect/door";
 import { activeTab, allHistory, bm, bookmarks, bookmarksRead, clearHistory, clearHistorySince, history, hostHistory, hostHistoryStatus, loadBookmarks, loadHostHistory, mutateBookmarks, reconcileBookmarks, restoreHistory, searchChoice, tabs, uid } from "../state";
 import { Found, Popup, SiteBadge, SiteTile, anchorBelow, placeOf } from "./common";
 import { copyText } from "../clipboard";
 import { allSitesFor, siteSearchPanel, siteSearches } from "../siteSearches";
-import { focusFell } from "./focusFell";
+import { focusFell, useFocusBack } from "./focusFell";
 import { usePageSearchKeys } from "./pageSearch";
 import { StartWidgets } from "./StartWidgets";
+import { setLaterReading } from "../readLater";
 import { StartTeam } from "./StartTeam";
 import { StartLater } from "./StartLater";
 import { useOpens, useStepSettle } from "./rowMotion";
@@ -70,14 +72,18 @@ const START_TILES = START_ROW;
 /** How long New Tab's "Don't show" can be undone from its toast. */
 const START_UNDO_MS = 10_000;
 
-/** A few well-known places so a fresh install opens onto somewhere to go, not an empty page. */
+/**
+ * A few well-known places so a fresh install opens onto somewhere to go, not an empty page. The first four are the ones shown, so
+ * they are for anyone; the rest were offered before, and may be bookmarked.
+ */
 export const STARTERS: { url: string; title: string; sub: string }[] = [
-  { url: "https://en.wikipedia.org/", title: "Wikipedia", sub: "Encyclopedia" },
+  { url: "https://en.wikipedia.org/", title: "Wikipedia", sub: "Look something up" },
+  { url: "https://www.youtube.com/", title: "YouTube", sub: "Watch videos" },
+  { url: "https://www.openstreetmap.org/", title: "OpenStreetMap", sub: "Find a place" },
+  { url: "https://archive.org/", title: "Internet Archive", sub: "Free books and films" },
   { url: "https://github.com/", title: "GitHub", sub: "Code" },
   { url: "https://developer.mozilla.org/", title: "MDN Web Docs", sub: "Web reference" },
   { url: "https://news.ycombinator.com/", title: "Hacker News", sub: "Tech news" },
-  { url: "https://www.youtube.com/", title: "YouTube", sub: "Video" },
-  { url: "https://www.openstreetmap.org/", title: "OpenStreetMap", sub: "Maps" },
   { url: "https://stackoverflow.com/", title: "Stack Overflow", sub: "Q&A" },
   { url: "https://arxiv.org/", title: "arXiv", sub: "Papers" },
 ];
@@ -839,8 +845,8 @@ export function StartPage({ onOpen, onOpenAtChange, onOpenBackground, onOpenBesi
         </section>
       )}
       {!privateTab && !viewer?.agent && <StartTeam onAll={() => onOpen("mini://readlater")} />}
-      {!privateTab && !viewer?.agent && <StartLater profile={viewer?.profile} onAll={() => onOpen("mini://readlater")} middle={(url) => middleOpens(onOpenBackground, url)}
-        onOpen={(url, e) => openPage(url, undefined, e, onOpen, undefined, { background: onOpenBackground, beside: onOpenBeside })} />}
+      {!privateTab && !viewer?.agent && <StartLater profile={viewer?.profile} onAll={() => { if (viewer?.id) setLaterReading(viewer.id, null); onOpen("mini://readlater"); }} middle={(url) => middleOpens(onOpenBackground, url)}
+        onOpen={(url, e, copy) => openPage(url, undefined, e, copy && viewer?.id ? () => { if (viewer.id) setLaterReading(viewer.id, copy); onOpen("mini://readlater"); } : onOpen, undefined, { background: onOpenBackground, beside: onOpenBeside })} />}
       {fresh && (
         <div class="start-import" data-flip-key="import">
           <ImportBookmarksButton kind="ghost" />
@@ -938,6 +944,7 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
       setDeleteProblem(!cleared);
       // A refused history clear must not separately discard what Look again retained.
       if (!cleared) return;
+      void forgetSaves(row ? { pages: [row.url] } : {}).catch(() => {});
       if (!row) await snapshots().forgetAll();
       else if (row.by === "you") void snapshots().forgetPage(row.url, row.profile).catch(() => {});
     }
@@ -973,6 +980,7 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
       setDone({ text: rangeDone(r.range), workspace: r.workspace, ...(res.host === 0 && res.removed.length ? { undo: res.removed } : {}) });
       // Look again: after a confirmed clear, a removed page's kept text goes with it.
       if (gone.length) void snapshots().forgetPages(gone).catch(() => {});
+      void forgetSaves({ since: r.since }).catch(() => {});
     }
     catch { setDeleteProblem(true); }
     finally { deleting.current = false; setBusy(false); setConfirm(); }
@@ -1517,6 +1525,10 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
     // The first two rows are All bookmarks and Unfiled.
     rows[Math.min(at + 2, rows.length - 1)]?.focus({ preventScroll: true });
   }, [deletingFolder, folderGone]);
+  // The name of a new folder waits while it is saved, and Add with it: the keyboard comes back to the field, for the next name.
+  useFocusBack(creating, () => foldersBox.current?.querySelector<HTMLElement>(".bm-new input"));
+  // Open all and Open as a group wait until their tabs are open.
+  useFocusBack(opening);
   // A bookmark filed out of the folder in view takes its folder picker with it: focus goes to the bookmark now in its place.
   const movedRow = useRef<number>();
   useLayoutEffect(() => {
@@ -1531,12 +1543,13 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
   const broughtBack = useRef<string>();
   useLayoutEffect(() => {
     const id = broughtBack.current;
-    if (removed || moved || several || id === undefined) return;
+    if (removed || moved || several || renamed || id === undefined) return;
     broughtBack.current = undefined;
     if (!focusFell()) return;
-    const row = [...(bookmarkList.current?.querySelectorAll<HTMLElement>("button[data-bookmark-id]") ?? [])].find((el) => el.dataset.bookmarkId === id);
+    const row = [...(bookmarkList.current?.querySelectorAll<HTMLElement>("button[data-bookmark-id]") ?? [])].find((el) => el.dataset.bookmarkId === id)
+      ?? foldersBox.current?.querySelector<HTMLElement>(`[data-flip-key="${CSS.escape(id)}"] button.row`);
     (row ?? bookmarksHeading.current)?.focus({ preventScroll: true });
-  }, [removed, moved, several]);
+  }, [removed, moved, several, renamed]);
   const folderCounts = useMemo(() => {
     const counts = new Map<string, number>();
     let unfiled = 0;
@@ -1574,6 +1587,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
         if (r.kind === "folder" && !changedAgain && now !== undefined && now !== r.to) return "duplicate-folder";
         setRenaming(null);
       }
+      if (undoing) broughtBack.current = r.id;
       if (changedAgain) {
         setRenamed(null);
         setFolderProblem(`That ${r.kind} was renamed again. Kept its current name.`);
@@ -1627,6 +1641,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
   const removeFolder = async (reviewed: BookmarkFolder) => {
     if (folderWrite.current) return;
     folderWrite.current = true;
+    deletedFolderAt.current = b.folders.indexOf(reviewed);
     setDeletingFolder(true);
     setFolderProblem("");
     try {

@@ -1,11 +1,15 @@
-import { Button, Field, Icon, Pill } from "@mini/kit";
+import { Badge, Button, Field, Icon, Pill } from "@mini/kit";
 import { mini } from "@mini/sdk";
+import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Recipe, type RunRecord, type StepResult, AGENT_APP, KNOWN_EVENTS, appInfo, eventChoice, eventGroups, formatWhen, deviceTzOffset, looksLikeEvent } from "../core";
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
 import { isRetired, knownEvent } from "../events";
+import { resultLine, stepsToSay } from "../resultWords";
 import { extrasLine } from "../stepEach";
-import { focusFell } from "./focus";
+import { focusFell, useRowKeys } from "./focus";
+import type { Discuss } from "./sharedItem";
+import { namesOf } from "../runDid";
 import { RunDid } from "./RunDid";
 
 /** What the existing action lookup established for display, not whether an app is installed or allowed to run. */
@@ -129,7 +133,7 @@ export function EventTrigger({ value, onChange, events = KNOWN_EVENTS, main = fa
       {!open && value && isRetired(value) && <div class="rc-err">No app tells Mini about this now, so it never starts the routine. Choose something else to wait for.</div>}
       {!open && known?.needs && <div class="rc-sub">{known.needs}</div>}
       {open && (
-        <div class="rc-evt-pick">
+        <EventPick>
           {events.length > EVENTS_SEARCH && <Field ariaLabel="Search events" value={q} onInput={setQ} placeholder="Search events" icon="search" />}
           {groups.map((g) => (
             // biome-ignore lint/a11y/useSemanticElements: WebKit counts a fieldset's legend twice in a column and leaves a gap
@@ -148,26 +152,35 @@ export function EventTrigger({ value, onChange, events = KNOWN_EVENTS, main = fa
             {value && !main && <Button size="sm" kind="ghost" onClick={() => pick("")}>No event</Button>}
             <Button size="sm" kind="ghost" onClick={() => { if (events.includes(value)) onChange(""); setOther(true); setOpen(false); setQ(""); }}>Another event…</Button>
           </div>
-        </div>
+        </EventPick>
       )}
       {other && !open && <Field label="Event name" value={value} onInput={onChange} mono placeholder="app.thing.happened" />}
     </fieldset>
   );
 }
 
-export function AppTiles({ recipe, installed, catalogue = "pending", size = 24, agent = true }: {
-  recipe: Recipe; installed?: Set<string>; catalogue?: CatalogueStatus; size?: number; /** False where words say that it uses the Agent. */ agent?: boolean;
+/** The open list of events: its rows are one Tab stop, whatever app they are under. */
+function EventPick({ children }: { children: ComponentChildren }) {
+  const box = useRef<HTMLDivElement>(null);
+  const keys = useRowKeys(box, ".rc-evt-opt");
+  return <div ref={box} class="rc-evt-pick" {...keys}>{children}</div>;
+}
+
+export function AppTiles({ recipe, installed, catalogue = "pending", size = 24, agent = true, max = Infinity }: {
+  recipe: Recipe; installed?: Set<string>; catalogue?: CatalogueStatus; size?: number; /** False where words say that it uses the Agent. */ agent?: boolean; /** At most this many places; the last then says how many more. */ max?: number;
 }) {
   const tileTitle = (name: string, app: string) => catalogue === "unavailable" ? `${name} — Couldn’t check the action list` :
     catalogue === "pending" ? `${name} — Checking the action list…` : !installed?.has(app) ? `${name} — No actions listed here` : name;
   const apps = recipe.apps.filter((a) => a !== AGENT_APP);
+  const few = apps.length > max ? max - 1 : apps.length;
   return (
     <span class="rc-tiles">
-      {apps.map((a) => {
+      {apps.slice(0, few).map((a) => {
         const info = appInfo(a);
         const missing = installed && installed.size > 0 && !installed.has(a);
         return <span key={a} class={`rc-tile${missing ? " missing" : ""}`} style={{ width: size, height: size }} title={tileTitle(info.name, a)}><Icon name={info.icon} size={13} /></span>;
       })}
+      {apps.length > few && <span class="rc-tile-n" title={apps.slice(few).map((a) => appInfo(a).name).join(", ")}>+{apps.length - few}</span>}
       {agent && recipe.prompt.trim() && <span class="rc-tile agent" style={{ width: size, height: size }} title={tileTitle("Uses Mini's agent", AGENT_APP)}><Icon name="agent" size={13} /></span>}
     </span>
   );
@@ -206,25 +219,26 @@ function stepLine(s: StepResult) {
     <div style={{ display: "flex", gap: "var(--sp-15)", alignItems: "baseline" }}>
       <Icon name={icon} size={11} color={s.status === "ok" ? "var(--ok-ink)" : s.status === "skipped" ? "var(--muted)" : "var(--danger-ink)"} />
       <span style={{ flex: 1, minWidth: 0 }}>{s.label ?? s.action}{s.error ? <span class="rc-sub"> · {s.error}</span> : null}{s.note ? <span class="rc-sub"> · {s.note}</span> : null}</span>
-      <span class="rc-mono">{s.ms} ms</span>
+      {s.status !== "skipped" && <span class="rc-mono">{s.ms} ms</span>}
     </div>
   );
 }
 
 /** `actions`: the host's list, for "What this run did" under the result; without it every step is a line. */
-export function RunResult({ run, actions = [], onUndone }: { run: RunRecord; actions?: readonly ActionInfo[]; onUndone?: () => unknown }) {
+export function RunResult({ run, actions = [], onUndone, share }: { run: RunRecord; actions?: readonly ActionInfo[]; onUndone?: () => unknown; /** The button that shares what it made (Results.tsx). */ share?: ComponentChildren }) {
   const did = actions.length > 0;
   const tone = run.status === "ok" || run.status === "handoff" ? "good" : run.status === "skipped" ? "" : "bad";
   return (<>
     <div class={`rc-result ${tone}`} role="status">
-      <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
+      <div class="rc-result-h">
         <StatusPill status={run.status} />
-        <span style={{ flex: 1 }}>{run.summary}</span>
+        <span class="sum">{did ? resultLine(run) : run.summary}</span>
         <span class="rc-sub">{formatWhen(run.at, deviceTzOffset(), Date.now())}</span>
       </div>
-      {run.steps.map((s, i) => (did && s.status === "ok" ? null : <div key={i}>{stepLine(s)}</div>))}
+      {(did ? stepsToSay(run) : run.steps).map((s, i) => (did && s.status === "ok" ? null : <div key={i}>{stepLine(s)}</div>))}
+      {run.started?.length ? <div class="rc-sub">Started {namesOf(run.started.map((t) => `“${t.label}”`))}, which {run.started.length === 1 ? "runs" : "run"} after this.</div> : null}
       {run.text && <div style={{ whiteSpace: "pre-wrap" }}>{run.text}</div>}
-      {run.text?.trim() && <div><Button size="sm" icon="copy" onClick={() => copyText(run.text ?? "", "Answer copied")}>Copy answer</Button></div>}
+      {(run.text?.trim() || share) && <div class="rs-acts">{run.text?.trim() && <Button size="sm" icon="copy" onClick={() => copyText(run.text ?? "", "Answer copied")}>Copy answer</Button>}{share}</div>}
       {run.status === "handoff" && run.prompt && (
         <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
           <span class="rc-sub" style={{ flex: 1 }}>The prompt went to the Agent panel. If it did not open, copy the prompt into the Agent.</span>
@@ -242,6 +256,10 @@ export function stepsText(recipe: Recipe): string {
   if (recipe.prompt.trim()) lines.push(`${lines.length + 1}. Mini's agent does the rest`);
   return lines.length ? `${recipe.title}\n${lines.join("\n")}` : "";
 }
+
+/** Mini's discussion of the shared recipe or result on screen, where there is one to have (sharedItem.ts). */
+export const DiscussButton = ({ discuss }: { discuss?: Discuss }) => (discuss
+  ? <Button icon="chat" label={discuss.count ? `Discuss, ${discuss.count} ${discuss.count === 1 ? "message" : "messages"}` : undefined} onClick={discuss.open}>Discuss{discuss.count > 0 && <Badge>{discuss.count}</Badge>}</Button> : null);
 
 export function copyText(text: string, copied = "Prompt copied") {
   const done = () => mini.ui.toast(copied);

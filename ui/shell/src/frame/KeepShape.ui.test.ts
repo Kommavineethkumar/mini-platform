@@ -37,7 +37,7 @@ vi.mock("../api/client", async (orig) => {
     });
     return { applied, rejected };
   };
-  const api = async (_a: string, _method: string, path: string) => { await Promise.resolve(); check(); return path.endsWith("/board") ? { tasks: portal.tasks } : {}; };
+  const api = async (_a: string, method: string, path: string) => { await Promise.resolve(); check(); if (method === "POST") return { task: { id: `made_${++portal.seq}`, updatedAt: 1 } }; return path.endsWith("/board") ? { tasks: portal.tasks } : {}; };
   return { ...m, req, api: { ...m.api, portal: api } };
 });
 
@@ -51,7 +51,7 @@ const type = (el: HTMLInputElement, v: string) => act(() => { el.value = v; el.d
 const checks = () => [...dialog().querySelectorAll<HTMLElement>(".mini-check")].map((l) => l.textContent);
 const radios = () => [...dialog().querySelectorAll<HTMLElement>(".mini-radio")];
 const sets = () => [...(portal.rooms.get("workspace:core/starters")?.values() ?? [])].map((e) => e.value as { name: string; tasks: object[] });
-const tree = (role: string) => ({ active: { account: "acc", org: "org", workspace: "acc/ws", project: "acc/p1" }, local: [{ id: "local:me", name: "Mine" }], accounts: [{ id: "acc", status: "online", user: { id: "u_me", name: "Sara" }, orgs: [{ id: "org", name: "Org", role, workspaces: [{ id: "acc/ws", name: "Design", role, projects: [{ id: "acc/p1", name: "Atlas", role }] }] }] }] }) as never;
+const tree = (role: string, project = role) => ({ active: { account: "acc", org: "org", workspace: "acc/ws", project: "acc/p1" }, local: [{ id: "local:me", name: "Mine" }], accounts: [{ id: "acc", status: "online", user: { id: "u_me", name: "Sara" }, orgs: [{ id: "org", name: "Org", role, workspaces: [{ id: "acc/ws", name: "Design", role, projects: [{ id: "acc/p1", name: "Atlas", role: project }] }] }] }] }) as never;
 const show = async (role = "member") => { contexts.value = tree(role); await act(async () => { render(h("div", {}, h(KeepShapeDialog, {}), h(StarterDialog, {})), root); }); await flush(5); };
 const open = async () => { await act(async () => { runCommand("saveAsSet"); }); await flush(10); };
 
@@ -119,6 +119,80 @@ describe("saving a set", () => {
     await open();
     expect(shapeSheet.value).toBeNull();
     expect(paletteCommands().find((c) => c.name === "saveAsSet")?.available?.()).toBe(false);
+  });
+
+  it("is not offered to someone who manages the project but may only look at its workspace, where sets are kept", async () => {
+    await show(); await open(); await click("Save set");
+    contexts.value = tree("viewer", "manager");
+    await open();
+    expect(shapeSheet.value).toBeNull();
+    expect(paletteCommands().find((c) => c.name === "saveAsSet")?.available?.()).toBe(false);
+    await act(async () => { openStarters(); }); await flush(10);
+    await act(async () => { must(radios().at(-1)?.querySelector("input")).click(); });
+    expect(dialog().textContent).toContain("Like Atlas");
+    expect([button("Take out this set"), button("Save this project as a set…")]).toEqual([undefined, undefined]);
+  });
+});
+
+describe("the lists for people", () => {
+  const STEPS = { v: 1, byName: "Priya", steps: [{ id: "a", text: "Read the Atlas brief", item: { app: "dev.mini.notes", key: "n_1", title: "Atlas brief" } }, { id: "b", text: "Say hello" }] };
+  const ASK = { v: 1, byName: "Priya", topics: [{ id: "x", topic: "Billing", note: "Invoices", who: { id: "u_priya", name: "Priya" } }, { id: "y", topic: "Access", who: { id: "u_priya", name: "Priya" } }] };
+  const core = (scope: string) => portal.rooms.get(`${scope}:core/starters`) ?? new Map<string, Entry>();
+  beforeEach(() => { portal.rooms.set("project:core/starters", new Map([["first-steps", { value: STEPS, seq: 1, by: "u_priya", at: 1 }], ["who-to-ask", { value: ASK, seq: 2, by: "u_priya", at: 1 }]])); portal.seq = 5; });
+  const pick = async (label: string, v: string) => { const s = input(label) as unknown as HTMLSelectElement; await act(async () => { s.value = v; s.dispatchEvent(new Event("change", { bubbles: true })); }); };
+
+  it("are kept without anybody's name, and given to the next project with the people chosen there", async () => {
+    await show(); await open();
+    expect(checks().slice(-4)).toEqual(["Read the name briefOpens the note Atlas brief, if you keep that too", "Say hello", "Access", "BillingInvoices"]);
+    await click("Save set");
+    expect(sets()).toMatchObject([{ steps: [{ text: "Read the {name} brief", note: 0 }, { text: "Say hello" }], topics: [{ topic: "Access" }, { topic: "Billing", covers: "Invoices" }] }]);
+    expect(JSON.stringify(sets())).not.toContain("riya");
+
+    // The next project has neither yet.
+    portal.rooms.set("project:core/starters", new Map()); portal.rooms.set("project:dev.mini.notes/notes", new Map());
+    await act(async () => { openStarters(); }); await flush(10);
+    await act(async () => { must(radios().at(-1)?.querySelector("input")).click(); }); await flush(10);
+    await type(input("What is it about?"), "Orion");
+    expect(checks().slice(-2)).toEqual(["Read the Orion briefOpens Orion brief", "Say hello"]);
+    expect(button("Add 7 items")).toBeDefined();
+    await pick("Billing", "u_me");
+    await click("Add 8 items"); await flush(20);
+    const [note] = [...(portal.rooms.get("project:dev.mini.notes/notes")?.keys() ?? [])];
+    expect(core("project").get("first-steps")?.value).toMatchObject({ byName: "Sara", steps: [{ text: "Read the Orion brief", item: { app: "dev.mini.notes", key: note, title: "Orion brief" } }, { text: "Say hello" }] });
+    expect(core("project").get("who-to-ask")?.value).toMatchObject({ topics: [{ topic: "Billing", note: "Invoices", who: { id: "u_me", name: "Sara" } }] });
+    await act(async () => { toasts.value.at(-1)?.onAction?.(); }); await flush(20);
+    expect([...core("project").keys()]).toEqual([]);
+  });
+  it("are left out where the project has its own, and never written over one that came a moment ago", async () => {
+    await show(); await open(); await click("Save set");
+    await act(async () => { openStarters(); }); await flush(10);
+    await act(async () => { must(radios().at(-1)?.querySelector("input")).click(); }); await flush(10);
+    expect(dialog().textContent).toContain("Atlas has its own first steps already, so these are left out.");
+    expect(dialog().textContent).toContain("Atlas has its own list of who to ask already, so this one is left out.");
+    expect(button("Add 5 items")).toBeDefined();
+    await act(async () => { closeStarters(); });
+    const own = core("project"); portal.rooms.set("project:core/starters", new Map());
+    await act(async () => { openStarters(); }); await flush(10);
+    await act(async () => { must(radios().at(-1)?.querySelector("input")).click(); }); await flush(10);
+    portal.rooms.set("project:core/starters", new Map([["first-steps", must(own.get("first-steps"))]]));
+    await click("Add 7 items"); await flush(20);
+    expect(dialog().textContent).toContain("A teammate has just written who to ask or the first steps here. Look at them first.");
+    expect(core("project").get("first-steps")?.value).toEqual(STEPS);
+    // What came meanwhile is left out of the next press, which goes through.
+    expect(dialog().textContent).toContain("Atlas has its own first steps already, so these are left out.");
+    await click("Add 5 items"); await flush(20);
+    expect(document.querySelector(".starter")).toBeNull();
+  });
+  it("stay when somebody has begun on them", async () => {
+    await show(); await open(); await click("Save set");
+    portal.rooms.set("project:core/starters", new Map());
+    await act(async () => { openStarters(); }); await flush(10);
+    await act(async () => { must(radios().at(-1)?.querySelector("input")).click(); }); await flush(10);
+    await click("Add 7 items"); await flush(20);
+    core("project").set("steps-u_ben", { value: { v: 1, done: ["a"], byName: "Ben" }, seq: ++portal.seq, by: "u_ben", at: 1 });
+    await act(async () => { toasts.value.at(-1)?.onAction?.(); }); await flush(20);
+    expect(core("project").has("first-steps")).toBe(true);
+    expect(toasts.value.at(-1)?.text).toContain("The list of first steps stays, because someone has worked on it.");
   });
 });
 

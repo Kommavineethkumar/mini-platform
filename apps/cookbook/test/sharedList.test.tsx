@@ -11,7 +11,7 @@ import { createTeam } from "./teamRoom";
 
 const team = createTeam();
 const h = vi.hoisted(() => ({
-  host: null as unknown as TestHost, title: "" as string | undefined, collab: undefined as unknown, open: undefined as ((key: string) => void) | undefined, show: vi.fn(), refuse: null as string | null,
+  host: null as unknown as TestHost, title: "" as string | undefined, collab: undefined as unknown, open: undefined as ((key: string) => void) | undefined, show: vi.fn(), did: vi.fn(), refuse: null as string | null,
   listeners: new Map<string, Set<(e: unknown) => void>>(),
 }));
 vi.mock("@mini/sdk", () => {
@@ -21,9 +21,9 @@ vi.mock("@mini/sdk", () => {
   };
   const on = (name: string, fn: (e: unknown) => void) => { const set = h.listeners.get(name) ?? new Set(); h.listeners.set(name, set.add(fn)); return () => set.delete(fn); };
   return { mini: {
-    call, typed: () => ({ call }), on, context: { workspace: "acc/ws" }, onViewParams: () => () => {}, ui: { setTitle: (_n: string, s?: string) => { h.title = s; } },
+    call, typed: () => ({ call }), on, cap: async () => ({}), context: { workspace: "acc/ws" }, onViewParams: () => () => {}, ui: { setTitle: (_n: string, s?: string) => { h.title = s; } },
     kv: { get: async (key: string) => h.host.kv.get(key) }, get collab() { return h.collab; },
-    shared: { show: h.show, onOpen: (fn: (key: string) => void) => { h.open = fn; return () => {}; } },
+    shared: { show: h.show, did: h.did, onOpen: (fn: (key: string) => void) => { h.open = fn; return () => {}; } },
   } };
 });
 import { App } from "../src/App";
@@ -48,11 +48,11 @@ const asha = { id: "asha", name: "Asha" };
 const thing = (name: string, more = {}) => ({ name, group: "veg", at: 1, parts: [{ text: name.toLowerCase(), who: asha }], ...more });
 const put = async (id: string, value: unknown, by = "asha"): Promise<void> => { await act(async () => { team.put("shopping", by, id, value); }); await settle(); };
 const ids = (): string[] => team.all("shopping").map((e) => e.id).sort();
-async function open(side: "Yours" | "Shared" = "Shared"): Promise<void> { await act(async () => { render(<App />, root); }); await settle(); await press("Shopping"); if (side === "Shared") await press("Shared"); }
+async function open(side: "Yours" | "Shared" = "Shared"): Promise<void> { await act(async () => { render(<App />, root); }); await settle(); await press("Shopping"); if (side === "Shared") await press("Flat 4"); }
 
 beforeEach(() => {
   h.host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10) }); restore = h.host.clock.install();
-  team.reset(); team.say(team.scope()); Object.assign(h, { collab: team.collab, title: "", refuse: null }); h.listeners.clear(); h.show.mockClear();
+  team.reset(); team.say(team.scope()); Object.assign(h, { collab: team.collab, title: "", refuse: null }); h.listeners.clear(); h.show.mockClear(); h.did.mockClear();
   root = document.createElement("div"); document.body.append(root);
 });
 afterEach(async () => { await act(async () => { render(null, root); }); root.remove(); document.body.replaceChildren(); restore(); });
@@ -62,7 +62,7 @@ describe("whose list", () => {
     team.say({ ...team.scope(), kind: "personal" });
     await run("cookbook.shopping.add.v1", { text: "milk" });
     await open("Yours");
-    expect(has("Shared")).toBe(false);
+    expect(has("Flat 4")).toBe(false);
     await press("More");
     expect(has("Move to the shared list")).toBe(false);
     expect(team.state.opened).toEqual([]);
@@ -109,7 +109,7 @@ describe("shopping together", () => {
     expect(items()).toEqual(["Leeks", "Limes"]);
     await put(gotKey("a1"), { name: "Asha" });
     expect(items()).toEqual(["Limes", "x Leeks, Asha got it"]);
-    expect(find("Shared").textContent).toBe("Shared1 to buy");
+    expect(find("Flat 4").textContent).toBe("Flat 41 to buy");
     await press("What Limes is for, and changes");
     expect(text()).toContain("limes, added by Asha");
   });
@@ -151,9 +151,26 @@ describe("shopping together", () => {
     await press("Undo");
     expect(items()).toEqual(["x Leeks"]);
   });
+  it("tells teammates what was done by hand and never which things, and leaves out Undo and what others did", async () => {
+    await open();
+    await write("Add something to buy", "2 onions, milk"); await press("Add");
+    await press("Milk");
+    await put(lineKey("a1"), thing("Leeks")); await put(gotKey("a1"), { name: "Asha" });
+    await press("Clear ticked"); await press("Undo");
+    expect(h.did.mock.calls.map(([w]) => w)).toEqual(["added 2 things", "got something", "cleared what was bought"]);
+  });
+  it("tells nobody of a change to one's own list, or of one that was refused", async () => {
+    await open("Yours");
+    await write("Add something to buy", "milk"); await press("Add");
+    await press("Flat 4");
+    team.state.refuse = Object.assign(new Error("conflict on l:a1"), { code: "x", collabCode: "collab_conflict" });
+    await write("Add something to buy", "eggs"); await press("Add");
+    expect(text()).toContain("Someone else just changed this.");
+    expect(h.did).not.toHaveBeenCalled();
+  });
   it("tries again when two people add to the same thing at once, and says so if it cannot", async () => {
     await open();
-    team.state.refuse = Object.assign(new Error("conflict on l:a1"), { code: "collab_conflict" });
+    team.state.refuse = Object.assign(new Error("conflict on l:a1"), { code: "x", collabCode: "collab_conflict" });
     await write("Add something to buy", "milk");
     await press("Add");
     expect(text()).toContain("Someone else just changed this. Look at it again, then try once more.");

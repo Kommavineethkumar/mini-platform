@@ -8,6 +8,7 @@ import { actionIds, placeOf, samePlace, type OfferedTask, type TaskPlace } from 
 import { blocksOf, BLOCKS_ACTION, dayOf, eventsBeside, laterWords, leadWords, lengthOf, parseSkips, picksOf, planOf, sameName, SKIPS_KEY, spokenOf, TODAY_ACTION, withoutSkip, withSkip, type PlannedItem, type Skips } from "./planned";
 import { nextOf, type DayEvent } from "./nextEvent";
 import { NextEventLine } from "./NextEventView";
+import type { TodoRef } from "./noteTodos";
 import { useKept, type KeptKey } from "./useKept";
 
 const KEPT: KeptKey<Skips> = { key: SKIPS_KEY, parse: (v) => parseSkips(v, Date.now()), pack: (s) => (s.keys.length ? s : undefined) };
@@ -19,15 +20,16 @@ type Block = { title?: string; status: string; startedAt?: string; completedAt?:
 export type Phase = "idle" | "planning" | "running" | undefined;
 type Read = { place: TaskPlace; day: string; blocks: unknown; picks: unknown };
 /** What a press starts. */
-export interface PlannedStart { title: string; minutes: number; task?: { taskId: string; place: TaskPlace } }
+export interface PlannedStart { title: string; minutes: number; task?: { taskId: string; place: TaskPlace }; /** The to-dos in Notes it is for. */ todos?: TodoRef[] }
 
 const here = (): TaskPlace | undefined => placeOf(mini.context);
 
 /**
  * Today's plan, offered while `idle`. `finished` names the task of the block that has just ended: while its own question stands (done with
  * it, or keep going) the card waits, until that is answered, a break starts or Focus is opened again. So one thing asks at a time.
+ * `todos`: that block was for to-dos in Notes, which are asked about in the same way.
  */
-export function usePlanned(on: boolean, phase: Phase, workspace: string | undefined, block: Block | undefined, finished: string | undefined, onBreak: boolean) {
+export function usePlanned(on: boolean, phase: Phase, workspace: string | undefined, block: Block | undefined, finished: string | undefined, onBreak: boolean, todos = false) {
   const idle = phase === "idle";
   const [read, setRead] = useState<Read>();
   const [settled, setSettled] = useState(false);
@@ -84,7 +86,7 @@ export function usePlanned(on: boolean, phase: Phase, workspace: string | undefi
     return planOf(today.blocks, today.picks, now, last);
   }, [read, today, now, doneAt, finished, block?.title]);
 
-  const asking = finished !== undefined && startedAt !== undefined && ran.current === startedAt && answered !== startedAt;
+  const asking = (finished !== undefined || todos) && startedAt !== undefined && ran.current === startedAt && answered !== startedAt;
   const lead = on && idle && !asking && kept.value && plan?.lead;
   const shown = lead && !kept.value?.keys.includes(lead.key) ? { lead, later: plan?.later ?? [] } : undefined;
   const ofPlan = shown ? [shown.lead, ...shown.later] : [];
@@ -122,7 +124,7 @@ export function PlannedCard(props: { lab: Planned; usual: number; disabled: bool
   if (!shown) return aside ? <div class="next-step planned" ref={box}>
     <p class="lab-line"><span role="status">Put aside for today.</span> <LinkButton size="inline" label={`Undo, and show ${aside.title} again`} onClick={() => { follow.current = true; lab.undo(aside); }}>Undo</LinkButton></p>
   </div> : null;
-  const start = (t: PlannedItem) => props.onStart({ title: t.title, minutes: lengthOf(t, Date.now(), usual, nextOf(props.events, Date.now())), ...(t.taskId && place ? { task: { taskId: t.taskId, place } } : {}) });
+  const start = (t: PlannedItem) => props.onStart({ title: t.title, minutes: lengthOf(t, Date.now(), usual, nextOf(props.events, Date.now())), ...(t.taskId && place ? { task: { taskId: t.taskId, place } } : {}), ...(t.todos ? { todos: t.todos } : {}) });
   const { lead, later } = shown, next = nextOf(props.events, now), minutes = lengthOf(lead, now, usual, next);
   return <div class="next-step planned" ref={box}>
     <section class="next-card" aria-label="Your plan">

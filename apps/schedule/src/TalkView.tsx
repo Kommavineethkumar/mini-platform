@@ -17,21 +17,24 @@ import {
 } from "./cameOfIt";
 import { DecisionRow, OutcomeLine, RowMenu, StepForm, StepRow, type RowItem, type StepDraft } from "./OutcomeRows";
 import { copyText } from "./copyText";
+import { earlierTimes, type Earlier } from "./earlier";
 import { EditLine, OWN_ESCAPE } from "./EditLine";
 import { LIST_TASKS, MAKE_TASK, makeTask, taskInput, type Made, type StepRoom } from "./stepTask";
 import {
   AGENDA_MAX, BATCH_MAX, DAY, KEEP_LEFT_DAYS, NAME_MAX, PASTE_MAX, POINT_MAX, TALK_ROOM, addOps, cut, homesOf, lastTime, linesOf, linesProblem, linkId, moveOps, newsOf, oneLine, placeId, pointsSaid, readTalk,
   removeOps, staleTalk, talkProblem, tickId, type LastTime, type Link, type Meeting, type Place, type Point, type TalkEntry, type TalkOp, type TalkPoint, type TalkValue,
 } from "./talk";
+import { countedLinks, isTurnsId, readTurns, staleTurns, turnsProblem, type TurnsValue } from "./turns";
 
-type Kept = TalkValue | LeftValue;
-type TalkRoom = CollabRoom<Kept, never>;
+type Kept = TalkValue | LeftValue | TurnsValue;
+export type TalkRoom = CollabRoom<Kept, never>;
 type EventRoom = CollabRoom<ScheduleEvent, never>;
 const NO_WRITE = "Your role can see the points here, but not change them.";
 const CHANGED = "This schedule changed. Open the event again.";
 const GONE = "That point was removed a moment ago.";
-/** One room holds both; each kind of entry is checked by the module that knows it. */
-const keptProblem = (id: string, value: unknown): string | null => (isLeftId(id) ? leftProblem(id, value) : talkProblem(id, value));
+const NONE: readonly TalkEntry[] = [];
+/** One room holds all of it; each kind of entry is checked by the module that knows it. */
+const keptProblem = (id: string, value: unknown): string | null => (isLeftId(id) ? leftProblem(id, value) : isTurnsId(id) ? turnsProblem(id, value) : talkProblem(id, value));
 /** A task is given up before its place is free for someone else, so an approval that comes late makes no second one. */
 const CREATE_MS = 150_000;
 /** Somebody else wrote an outcome first: whose words are there now, so the person can choose. */
@@ -56,6 +59,8 @@ export interface TalkRoomView {
   /** How many points are still open. */
   open: (event: string, day: string) => number;
   last: (m: Meeting) => LastTime | null;
+  /** The earlier times of a repeating event that left something, the latest first (earlier.ts). */
+  earlier: (m: Pick<Meeting, "event" | "start">) => Earlier[];
   /** Adds what fits of `lines`, in one go, once the room is open. Answers how many that were. */
   add: (m: Meeting, lines: readonly string[]) => Promise<number>;
   edit: (p: TalkPoint, text: string) => Promise<void>;
@@ -84,6 +89,12 @@ export interface TalkRoomView {
   follow: (from: Link, to: string) => Promise<void>;
   /** What was typed and not added, by the time of the event it was typed for: closing the dialog keeps it. */
   drafts: Map<string, string>;
+  /** The room itself, for who takes turns (useTurns.ts): it is kept there too. */
+  kept: {
+    entries: readonly TalkEntry[]; events: ReadonlyMap<string, ScheduleEvent>; names: ReadonlyMap<string, string>;
+    /** Both this room and the schedule are as the Portal has them, and this person may write. */ live: boolean;
+    /** The room for a write, only while the page is still where it belongs. */ at: () => { mine: TalkRoom; self: Person; events: ReadonlyMap<string, ScheduleEvent> };
+  };
   retry: () => void;
 }
 
@@ -106,7 +117,7 @@ export function useTalk({ room, read, stored, known, now, owns }: {
     let mine: TalkRoom | null = null;
     setFailed(false);
     const open = async () => {
-      const r = await (mini as { collab: MiniCollab }).collab.room<Kept, never>(TALK_ROOM, { validate: keptProblem, presenceMs: 0 });
+      const r = await (mini as { collab: MiniCollab }).collab.room<Kept, never>(TALK_ROOM, { validate: keptProblem, presenceMs: 0, notifySetConfirmation: true /* a swap is only known to count once it is stored */ });
       // The workspace can change while a room opens: points stay with the schedule they were written beside.
       if (!alive || r.scope.key !== room.scope.key) { r.close(); return; }
       mine = r;
@@ -140,15 +151,20 @@ export function useTalk({ room, read, stored, known, now, owns }: {
     if (!mine || !room || !self?.id || rs.status !== "live" || rs.readOnly || !settled || pruned.current.has(mine)) return;
     pruned.current.add(mine);
     const all = mine.entries() as TalkEntry[], exists = (id: string) => room.get(id) !== undefined;
-    const ids = [...staleTalk(all, self.id, Date.now(), events, exists), ...staleLeft(all, self.id, Date.now(), homesOf(all, events), exists)].slice(0, BATCH_MAX);
+    const turns = readTurns(all, events, { now: Date.now() }), counted = countedLinks(all, turns);
+    const ids = [...staleTalk(all, self.id, Date.now(), events, exists).filter((id) => !counted.has(id)), ...staleLeft(all, self.id, Date.now(), homesOf(all, events), exists), ...staleTurns(all, self.id, Date.now(), turns, exists)].slice(0, BATCH_MAX);
     if (ids.length > 0) mine.batch(ids.map((id) => ({ op: "del" as const, id }))).catch(() => { /* they go another time */ });
   }, [mine, room, self?.id, rs.status, rs.readOnly, settled]);
 
   const latest = useRef(events);
   latest.current = events;
+  const at = () => {
+    if (!mine || !self || live.current !== mine || !owns()) throw new Error(CHANGED);
+    return { mine, self: { id: self.id, name: self.name }, events: latest.current };
+  };
   /** The room as it is now, only while the page is still where it belongs. */
   const here = () => {
-    if (!mine || !self || live.current !== mine || !owns()) throw new Error(CHANGED);
+    const { mine, self } = at();
     // Read again at each press: two quick presses come before the next draw.
     const all = mine.entries() as TalkEntry[];
     return { mine, self, now: readTalk(all, latest.current, names), left: readLeft(all, homesOf(all, latest.current), names, Date.now()) };
@@ -178,6 +194,7 @@ export function useTalk({ room, read, stored, known, now, owns }: {
     from: (event, day) => talk.all.some((p) => p.home.event === event && p.home.day >= day) || left.from(event, day),
     open: (event, day) => talk.of(event, day).filter((p) => !p.done).length,
     last: (m) => (ready ? lastTime(talk, m, events, now) : null),
+    earlier: (m) => (ready ? earlierTimes({ talk, left, events, meeting: m }) : []),
     add: async (m, lines) => {
       await opening();
       const at = current.current(), points = at.now.of(m.event, m.day);
@@ -294,6 +311,7 @@ export function useTalk({ room, read, stored, known, now, owns }: {
       const at = here(), id = linkId(to);
       await write(at.mine, [{ op: "set", id, value: from }]);
     },
+    kept: { entries: ready ? rs.entries as TalkEntry[] : NONE, events, names, live: ready && rs.status === "live" && !rs.readOnly && settled, at },
     retry: () => setAttempt((n) => n + 1),
   };
 }

@@ -1,16 +1,21 @@
-// "Open in Terminal": another app asks for a new tab in a folder (`open.terminal { cwd?, command?, name?, session? }`, CONTRACT
+// "Open in Terminal": another app asks for a new tab in a folder (`open.terminal { cwd?, command?, name?, session?, reply?, steps? }`, CONTRACT
 // § 3.8). A command that comes with it is put at the prompt and never run: the person reads it and presses Enter. What an app sends
 // is checked here, and nothing it sends reaches the shell but that one line. `session` is the one the command first ran in: while
-// it waits at an empty prompt in that folder the command goes there, and no tab is opened.
+// it waits at an empty prompt in that folder the command goes there, and no tab is opened. `reply.chat` is the sender's own id of the
+// chat the command is for: it is only kept, to be given back to that sender (sameChat.ts). `steps` is the sender's own id for several commands given one after another
+// (a README's block): each goes to the terminal the one before it went to while that waits at an empty prompt, else to a new tab in
+// the folder that terminal is in now, since the commands before it may have changed it.
 import { mini } from "@mini/sdk";
 import { isWindowsPath, pathName } from "@mini/kit/src/nativePath";
 import { WORKSPACE } from "@mini/kit/src/workspacePath";
+import { checkId } from "@mini/sdk/coding-checks";
 import type { LiveSession } from "./live";
+import type { Reply } from "./sameChat";
 import { MISLEADS, hasControl } from "./setups";
 import { putCommand } from "./setupsLab";
 
 export const ASK_COMMAND_MAX = 2000;
-const FOLDER_MAX = 4096, NAME_MAX = 80;
+const FOLDER_MAX = 4096, NAME_MAX = 80, MAX_BLOCKS = 20;
 const SESSION_ID = /^[\x21-\x7e]{1,200}$/;
 /** How long a session that is only now coming back on screen gets to show its prompt, and how often it is looked at. */
 const BACK_WAIT_MS = 2000, BACK_LOOK_MS = 100;
@@ -22,6 +27,10 @@ export interface TerminalAsk {
   command?: string;
   /** The session to put the command in, when it can take it. Never without a command. */
   session?: string;
+  /** The chat it is for, of the app the host says it came from. Never without a command. */
+  reply?: Reply;
+  /** The block it is one command of, told apart by who sent it. Never without a command. */
+  steps?: string;
   /** Said once the tab is open: the command that came along can't be put at a prompt. */
   refused?: string;
   /** The folder is not a path at all: no tab opens. */
@@ -32,8 +41,9 @@ const text = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
 const folderWords = (cwd: string): string => (cwd.replace(/\/+$/, "") === WORKSPACE ? "Your workspace folder" : pathName(cwd));
 const noFolderWords = (what: string): string => `${what} is gone or can't be opened, so no terminal was opened.`;
 
-export function readTerminalAsk(data: unknown): TerminalAsk {
-  const d = (data && typeof data === "object" ? data : {}) as { cwd?: unknown; command?: unknown; name?: unknown; session?: unknown };
+/** `from`: who sent it, as the host stamped it. */
+export function readTerminalAsk(data: unknown, from?: string): TerminalAsk {
+  const d = (data && typeof data === "object" ? data : {}) as { cwd?: unknown; command?: unknown; name?: unknown; session?: unknown; reply?: { chat?: unknown } | null; steps?: unknown };
   const out: TerminalAsk = {};
   if (typeof d.cwd === "string" && d.cwd) {
     if (d.cwd.length > FOLDER_MAX || hasControl(d.cwd)) out.noFolder = noFolderWords("That folder");
@@ -47,6 +57,10 @@ export function readTerminalAsk(data: unknown): TerminalAsk {
   else if (hasControl(command) || MISLEADS.test(command)) out.refused = "The command was left out: it is not one line of plain text.";
   else out.command = command;
   if (out.command && typeof d.session === "string" && SESSION_ID.test(d.session)) out.session = d.session;
+  const chat = checkId(d.reply?.chat);
+  if (out.command && from && chat) out.reply = { from, chat };
+  const steps = checkId(d.steps);
+  if (out.command && steps) out.steps = `${from ?? ""}\n${steps}`;
   return out;
 }
 
@@ -58,6 +72,8 @@ export interface TerminalAskDeps {
   session(id: string): { agent: boolean } | null;
   /** Bring that session's terminal to the front, with the keyboard. */
   show(id: string): void;
+  /** The command is at that session's prompt, for a chat. */
+  waits(id: string, ask: TerminalAsk & { command: string; reply: Reply }): void;
 }
 
 export interface TerminalAsks {
@@ -70,9 +86,19 @@ export interface TerminalAsks {
 export function terminalAsks(d: TerminalAskDeps): TerminalAsks {
   let ready = false, closed = false;
   const waiting: TerminalAsk[] = [];
+  /** Where the last command of each block went. */
+  const wentTo = new Map<string, string>();
+  const keep = (steps: string | undefined, id: string) => {
+    if (!steps) return;
+    wentTo.delete(steps); wentTo.set(steps, id);
+    if (wentTo.size > MAX_BLOCKS) wentTo.delete(wentTo.keys().next().value as string);
+  };
+
+  const waits = (id: string, ask: TerminalAsk) => { const { command, reply } = ask; if (command && reply) d.waits(id, { ...ask, command, reply }); };
 
   /** Put the command in the session it names. False when that one is busy, gone, elsewhere or has something typed: a new tab is opened. */
-  const sameSession = async ({ session: id, command, cwd }: TerminalAsk, back: boolean): Promise<boolean> => {
+  const sameSession = async (ask: TerminalAsk, back: boolean): Promise<boolean> => {
+    const { session: id, command, cwd } = ask;
     if (!id || !command) return false;
     if (!d.session(id)) return false;
     // A tab that was not in front since Terminal opened is not connected yet: it is shown first, and judged once its prompt is there.
@@ -87,6 +113,7 @@ export function terminalAsks(d: TerminalAskDeps): TerminalAsks {
         if (now.agent || now.running || now.fullscreen || now.secret) return false;
         // Already waiting there: the button was pressed twice.
         if (now.typed ? s.typedNow !== command : !s.seamPaste(command)) return false;
+        waits(id, ask);
         d.show(id);
         return true;
       }
@@ -95,8 +122,14 @@ export function terminalAsks(d: TerminalAskDeps): TerminalAsks {
     }
   };
 
-  const open = async (ask: TerminalAsk, back = false): Promise<boolean> => {
-    if (ask.noFolder) { mini.ui.toastError(ask.noFolder); return false; }
+  const open = async (asked: TerminalAsk, back = false): Promise<boolean> => {
+    if (asked.noFolder) { mini.ui.toastError(asked.noFolder); return false; }
+    let ask = asked;
+    const last = ask.steps && wentTo.get(ask.steps);
+    if (last && d.session(last)) {
+      if (await sameSession({ ...ask, session: last, cwd: undefined }, false)) return true;
+      ask = { ...ask, cwd: d.live(last)?.cwd || ask.cwd };
+    }
     if (await sameSession(ask, back)) return true;
     if (closed) return false;
     const id = await d.start({
@@ -111,6 +144,8 @@ export function terminalAsks(d: TerminalAskDeps): TerminalAsks {
     if (!id) return false;
     if (ask.refused) mini.ui.toast(ask.refused);
     const { command } = ask;
+    waits(id, ask);
+    keep(ask.steps, id);
     if (command) void putCommand(() => d.live(id), command, () => !closed).then((put) => {
       if (!put && !closed) mini.ui.toast(`This could not be put at the prompt: ${command.length > 120 ? `${command.slice(0, 119)}…` : command}`);
     });
@@ -119,7 +154,7 @@ export function terminalAsks(d: TerminalAskDeps): TerminalAsks {
 
   const off = mini.on("intent", (i) => {
     if (i.intent !== "open.terminal") return;
-    const ask = readTerminalAsk(i.data);
+    const ask = readTerminalAsk(i.data, i.from);
     if (ready) void open(ask); else waiting.push(ask);
   });
   return {
