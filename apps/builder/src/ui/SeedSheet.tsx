@@ -28,6 +28,13 @@ export function SeedSheet({ seed, app, appName, onMake, onDescribe, onClose, onF
     }).catch(() => { if (live) onFail(); });
     return () => { live = false; };
   }, []);
+  // Builder may still be coming on screen when the card is there, and takes no focus until it is: the button has it then.
+  useEffect(() => {
+    if (!ready) return;
+    const take = () => { if (!document.activeElement || document.activeElement === document.body) document.querySelector<HTMLElement>(".bd-sheet-acts .btn")?.focus({ preventScroll: true }); };
+    addEventListener("focus", take, { once: true });
+    return () => removeEventListener("focus", take);
+  }, [ready]);
   if (!ready) return <div class="bd-ready" role="status" aria-label="Reading your table"><Skeleton height={32} /><Skeleton height={180} /></div>;
   const none = { name: "", rows: [], at: [] };
   return (

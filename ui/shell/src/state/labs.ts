@@ -4591,7 +4591,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "makeapp",
     name: "Make an app from this",
-    sentence: "A note, a table, a task, an event, a file or a web page can become an app. Builder opens with what is in it and words to start from, and makes nothing until you press Make it. The app keeps a way back to where it came from. What you see on the card goes to the AI model you connected when you press Make it.",
+    sentence: "A note, a table, a task, an event, a file or a web page can become an app. Builder opens with what is in it, and makes nothing until you press. A table or a board becomes an app with its rows and needs no AI model. For anything else, and when you describe it in words, what you see on the card goes to the AI model you connected when you press Make it. The app keeps a way back to where it came from.",
     where: "More menu of a note, table, task, event, file or page: Make an app from this…",
     switch: { kind: "core", key: "labs.makeapp" },
     place: BUILDER_APP,
