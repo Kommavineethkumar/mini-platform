@@ -89,3 +89,17 @@ describe("chats fold into Earlier in the Thread layout", () => {
     expect(titles()).toEqual(["Chat 6"]);
   });
 });
+
+it("an app's open files fold past the newest five too, under More", () => {
+  const file = (n: number): SbEntry => ({ appId: "files", id: `open:${n}`, kind: "item", title: `File ${n}`, lastActiveAt: at(14) - n * 60_000, state: { active: true }, ownerInstance: `v${n}` });
+  apps.value = [...apps.value, { id: "files", enabled: true, scope: { kind: "local" }, manifest: { name: "Files", capabilities: [] } }] as never;
+  sidebarEntries.value = Array.from({ length: 9 }, (_, i) => file(i + 1));
+  lensByApp.value = { browser: "stacks" };
+  act(() => render(h(Both, {}), root));
+  const head = [...root.querySelectorAll<HTMLButtonElement>(".th-ghead")].find((b) => b.textContent?.includes("Files"));
+  if (head?.getAttribute("aria-expanded") !== "true") press(head);
+  expect(titles()).toEqual(["File 1", "File 2", "File 3", "File 4", "File 5"]);
+  const more = [...root.querySelectorAll<HTMLButtonElement>(".sb-item > .sb-r[aria-expanded]")].find((b) => b.getAttribute("aria-label") === "More, 4 items");
+  press(more);
+  expect(titles()).toHaveLength(9);
+});

@@ -119,6 +119,7 @@ body {
   line-height: 1;
   font-variant-numeric: tabular-nums;
   color: var(--ink);
+  overflow: hidden; /* another length rolls in under its own edge, never over the caption */
 }
 .dial-caption {
   margin: 0;

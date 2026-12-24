@@ -45,7 +45,7 @@
 .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); }
 
 /* ---- side nav: one tool at a time, at every width. Under 720px it lies down as a row along the top. */
-.bd-side { width: var(--nav-w); flex: none; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-25) var(--sp-2); border-right: 1px solid var(--hair); background: var(--raised); }
+.bd-side { width: var(--nav-w); flex: none; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-25) var(--sp-2); border-right: 1px solid var(--hair); background: var(--raised); position: sticky; top: 0; height: 100vh; overflow-y: auto; }
 .bd-org { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-05) var(--sp-15) var(--sp-25); min-width: 0; font-size: var(--fs-sm); }
 .bd-av { width: var(--nav-avatar); height: var(--nav-avatar); flex: none; border-radius: var(--r-tile); background: var(--ink-fill); color: var(--on-ink); display: inline-flex; align-items: center; justify-content: center; font-weight: var(--fw-semibold); }
 .bd-me { margin-top: auto; padding: var(--sp-2) var(--sp-15) var(--sp-05); border-top: 1px solid var(--hair); font-size: var(--fs-sm); min-width: 0; }
@@ -68,7 +68,7 @@
 .bd-start-box:focus-within { border-color: var(--focus-ring); }
 .bd-start-box textarea { border: 0; background: none; resize: none; field-sizing: content; min-height: calc(var(--sp-12) + var(--sp-6)); max-height: 40vh; font-size: var(--fs-lead); }
 /* The frame around the box shows focus (above); the field inside draws no ring or edge of its own. */
-.bd-start-box textarea.inp, .bd-start-box textarea.inp:hover, .bd-start-box textarea.inp:focus { outline: none; box-shadow: none; }
+.bd-start-box textarea.inp, .bd-start-box textarea.inp:hover:not(:disabled):not(:focus):not([aria-invalid="true"]), .bd-start-box textarea.inp:focus { outline: none; box-shadow: none; }
 .bd-start-foot { display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-2) var(--sp-2) var(--sp-3); }
 .bd-start-hint { flex: 1; min-width: 0; }
 /* Where the words in the box came from (Make an app from this in Canvas or Creative): one quiet line by the box, the source
@@ -116,6 +116,8 @@
 .bd-app-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-1); border: 0; border-radius: var(--r-in); background: none; color: var(--ink); text-align: left; cursor: pointer; }
 .bd-app-mark { width: var(--sp-8); height: var(--sp-8); flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-in); background: var(--fill2); color: var(--ink); font-weight: var(--fw-semibold); }
 .bd-app-mark.own { background: color-mix(in srgb, var(--app-accent) 14%, transparent); color: color-mix(in srgb, var(--app-accent) 72%, var(--ink)); }
+/* On a dark card the app's own (light) colour needs more of itself in the tile and more ink in the mark to be seen. */
+.dark .bd-app-mark.own { background: color-mix(in srgb, var(--app-accent) 34%, transparent); color: color-mix(in srgb, var(--app-accent) 35%, var(--ink)); }
 .bd-app-text { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
 /* A long name wraps to a second line before it is cut: the name is how the person finds the app. */
 .bd-app-name { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; line-height: var(--lh-tight); font-weight: var(--fw-semibold); }
@@ -161,6 +163,7 @@
 .bd-turn-when { white-space: nowrap; }
 .bd-turn-foot { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .bd-turn-next { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.bd-turn-next > .chip.mini-chip[data-size] { gap: var(--sp-15); }
 /* Plan first: the plan a turn was made from, closed until asked for. One quiet line; it opens in place. */
 /* What follows the question lines up with its words, not with the mark. */
 .bd-turn-hint, .bd-turn-skip { padding-left: calc(var(--sp-35) + var(--sp-2)); }
@@ -173,6 +176,7 @@
 .bd-turn-plan-body { display: flex; flex-direction: column; gap: var(--sp-2); margin: var(--sp-15) 0 0 var(--sp-15); padding: var(--sp-2) var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-in); color: var(--ink); }
 .bd-turn-plan-body p, .bd-turn-plan-body ul { margin: 0; }
 .bd-turn-plan-body ul { padding-left: var(--sp-4); list-style: disc; }
+.bd-turn-plan-body li::marker { color: var(--muted); }
 .bd-turn-plan-h { font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 /* Ideas from your app (Labs): why the idea in the box was offered, until its words are changed. */
 .bd-idea-why { display: flex; align-items: flex-start; gap: var(--sp-15); margin: 0; padding: var(--sp-15) var(--sp-3) 0; color: var(--muted); font-size: var(--fs-meta); }
@@ -191,7 +195,7 @@
 .bd-thread-composer > :first-child { min-width: 0; }
 .bd-thread-composer textarea { field-sizing: content; min-height: var(--sp-10); max-height: 33vh; border: 0; background: none; resize: none; }
 /* The frame around the box shows focus; the field inside draws no ring or edge of its own. */
-.bd-thread-composer textarea.inp, .bd-thread-composer textarea.inp:hover, .bd-thread-composer textarea.inp:focus { outline: none; box-shadow: none; }
+.bd-thread-composer textarea.inp, .bd-thread-composer textarea.inp:hover:not(:disabled):not(:focus):not([aria-invalid="true"]), .bd-thread-composer textarea.inp:focus { outline: none; box-shadow: none; }
 .bd-thread-send { flex: none; display: flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-15) var(--sp-15); }
 /* Send and Stop are the box's one strong mark: ink, so Publish stays the only accent button on the screen. */
 .bd-thread-send > .ib.mini-ib:not(:disabled) { border-radius: var(--r-pill); background: var(--ink-fill); color: var(--on-ink); }
@@ -231,6 +235,9 @@ button.bd-work-name:hover { background: var(--hover); }
 .bd-last > summary:hover { color: var(--ink); }
 .bd-last > pre { max-height: 240px; overflow: auto; margin: 0; }
 .bd-working > .mini-banner { margin: var(--sp-2) var(--sp-3) 0; }
+/* A notice with two lines and one button: the button sits at the middle of the notice, not beside its first line. */
+:is(.bd-start-col, .bd-working) > .mini-banner { align-items: center; }
+:is(.bd-start-col, .bd-working) > .mini-banner > .mini-banner-glyph { align-self: flex-start; }
 /* Build together (Labs, work.together 1.1): who made this app, one quiet line under its name; it fades in, and simply is there
    with reduced motion. */
 .bd-working > .bd-made-together {
@@ -338,7 +345,7 @@ button.bd-feedback-from:hover { background: var(--press); color: var(--ink); }
 .bd-build-plan ul { display: flex; flex-direction: column; gap: var(--sp-15); padding-left: var(--sp-4); list-style: disc; line-height: var(--lh); }
 .bd-failed { gap: var(--sp-2); }
 .bd-failed .bd-turn-foot { margin-top: var(--sp-2); }
-.bd-build-ghost { width: 100%; max-width: 420px; display: flex; flex-direction: column; gap: var(--sp-2); opacity: 0.6; }
+.bd-build-ghost { width: 100%; max-width: 360px; display: flex; flex-direction: column; gap: var(--sp-2); opacity: 0.6; }
 .bd-build-rows { display: flex; flex-direction: column; gap: var(--sp-15); margin-top: var(--sp-2); }
 .bd-steps { display: flex; flex-direction: column; gap: var(--sp-15); }
 .bd-step { display: grid; grid-template-columns: var(--sp-5) minmax(0, 1fr); align-items: center; column-gap: var(--sp-2); color: var(--muted); }
@@ -346,7 +353,7 @@ button.bd-feedback-from:hover { background: var(--press); color: var(--ink); }
 .bd-step[data-state="now"] { font-weight: var(--fw-semibold); }
 .bd-step-mark { display: inline-flex; align-items: center; justify-content: center; }
 .bd-step[data-state="done"] .bd-step-mark { color: var(--ok-ink); }
-.bd-step-dot { width: var(--sp-15); height: var(--sp-15); border-radius: var(--r-round); background: var(--hair); }
+.bd-step-dot { width: var(--sp-15); height: var(--sp-15); border-radius: var(--r-round); background: var(--muted); opacity: 0.5; }
 .bd-step-detail { grid-column: 2; font-weight: var(--fw-regular); overflow-wrap: anywhere; }
 .bd-loading { display: flex; align-items: center; gap: var(--sp-2); }
 /* Keyboard shortcuts and What changed (WorkingSheets.tsx). */
@@ -361,7 +368,7 @@ button.bd-feedback-from:hover { background: var(--press); color: var(--ink); }
 /* About this app, and the Publish panel, which share the marked rows. */
 .bd-about { display: flex; flex-direction: column; gap: var(--sp-5); font-size: var(--fs-sm); line-height: 1.5; }
 .bd-about p, .bd-about dl { margin: 0; }
-.bd-about-say { font-size: var(--fs-ui); }
+.bd-about-say { font-size: var(--fs-body); }
 .bd-about-part { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); }
 .bd-about-part > :is(ul, dl, .bd-about-act) { width: 100%; }
 .bd-about-part h3 { margin: 0; font-size: var(--fs-sm); font-weight: 600; }
@@ -370,7 +377,8 @@ ul.bd-about-list { display: flex; flex-direction: column; gap: var(--sp-1); padd
 .bd-about-kept > div { padding: var(--sp-2) var(--sp-3); }
 .bd-about-kept > div + div { border-top: 1px solid var(--hair); }
 .bd-about-kept dt { font-weight: 600; }
-.bd-about-kept dd { margin: 0; color: var(--muted); }
+.bd-about-kept dd { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--sp-3); margin: 0; color: var(--muted); }
+.bd-about-kept .btn { flex: none; margin: calc(-1 * var(--sp-4)) calc(-1 * var(--sp-15)) calc(-1 * var(--sp-05)) 0; }
 .bd-about-rows { display: flex; flex-direction: column; gap: var(--sp-15); margin: 0; padding: 0; list-style: none; }
 .bd-about-rows li { display: flex; gap: var(--sp-2); }
 .bd-about-rows svg { flex: none; margin-top: var(--sp-05); color: var(--muted); }
@@ -386,7 +394,8 @@ ul.bd-about-list { display: flex; flex-direction: column; gap: var(--sp-1); padd
 .bd-pub p { margin: 0; }
 .bd-pub-head { display: flex; align-items: center; gap: var(--sp-25); min-width: 0; }
 .bd-pub-head > div { display: flex; flex-direction: column; min-width: 0; line-height: 1.35; }
-.bd-pub-icon { display: grid; flex: none; place-items: center; width: 36px; height: 36px; border-radius: var(--r-in); background: var(--fill2); }
+/* The panel is outside .bd, where --r-in has no value. */
+.bd-pub .bd-app-mark { border-radius: var(--r-sm); }
 .bd-pub-act { display: flex; gap: var(--sp-2); }
 .bd-pub-act .btn:first-child { flex: 1; }
 .bd-pub-act .btn, .bd-pub-share .btn { justify-content: center; }
@@ -436,7 +445,7 @@ ul.bd-about-list { display: flex; flex-direction: column; gap: var(--sp-1); padd
 /* The words say it; without the pictures the bar keeps to one row. */
 .bd-narrow .bd-stage-bar { gap: var(--sp-1); }
 .bd-narrow .bd-stage-bar .btn > [aria-hidden], .bd-narrow .bd-hint-keys { display: none; }
-.bd-eye { font-size: var(--fs-meta); letter-spacing: var(--track-body); text-transform: uppercase; color: var(--muted); margin-bottom: var(--sp-1); }
+.bd-eye { font-size: var(--fs-meta); letter-spacing: var(--track-body); color: var(--muted); }
 .bd-title { font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
 .bd-act { display: flex; gap: var(--sp-2); }
 .bd-body { display: flex; flex-direction: column; gap: var(--gap); flex: 1; min-width: 0; }
@@ -448,10 +457,11 @@ ul.bd-about-list { display: flex; flex-direction: column; gap: var(--sp-1); padd
 @media (max-width: 1039px) { .bd-split { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 720px) {
   .bd { flex-direction: column; }
-  .bd-side { width: auto; flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--hair); padding: var(--sp-1) var(--sp-2); }
+  .bd-side { width: auto; height: auto; flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--hair); padding: var(--sp-1) var(--sp-2); }
   .bd-side .bd-n { flex: none; width: auto; }
   /* The tool row scrolls sideways here; an end that hides more tools fades, so the row reads as scrollable. */
-  .bd-side { scrollbar-width: none; }
+  .bd nav.bd-side { scrollbar-width: none; }
+  .bd-side::-webkit-scrollbar { display: none; }
   .bd-side[data-more-end] { -webkit-mask-image: linear-gradient(to left, transparent, var(--ink) var(--sp-6)); mask-image: linear-gradient(to left, transparent, var(--ink) var(--sp-6)); }
   .bd-side[data-more-start] { -webkit-mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-6)); mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-6)); }
   .bd-side[data-more-start][data-more-end] { -webkit-mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-6), var(--ink) calc(100% - var(--sp-6)), transparent); mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-6), var(--ink) calc(100% - var(--sp-6)), transparent); }
@@ -462,6 +472,8 @@ ul.bd-about-list { display: flex; flex-direction: column; gap: var(--sp-1); padd
 
 /* ---- panels */
 .panel { background: var(--c-card-c, var(--raised)); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-panel)); padding: var(--pad); display: flex; flex-direction: column; gap: var(--sp-25); min-width: 0; }
+/* Fields and lists in a panel start where its title does. */
+.panel > .cap-t + .stack { padding: 0 var(--sp-2) var(--sp-2); }
 .panel > .cap-t, .ph .cap-t { padding: var(--sp-1) var(--sp-25) 0; }
 .ph { display: flex; align-items: center; gap: var(--sp-2); }
 .ph > .mini-seg { margin-right: var(--sp-05); }
@@ -478,7 +490,7 @@ ul.bd-about-list { display: flex; flex-direction: column; gap: var(--sp-1); padd
 .bp-text .muted { font-size: var(--fs-sm); }
 /* A blueprint's one-line pitch is what the person chooses by, so it gets two lines before it shortens. */
 .bp-text .bp-tag { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
-.hl { display: grid; gap: var(--sp-1); padding: 0 var(--sp-25) var(--sp-1); color: var(--muted); font-size: var(--fs-sm); }
+.bd .hl { display: grid; gap: var(--sp-1); padding: 0 var(--sp-25) var(--sp-1); color: var(--muted); font-size: var(--fs-sm); }
 .hl li { display: flex; align-items: center; gap: var(--sp-15); }
 .hl svg { color: var(--ok); flex: none; }
 
@@ -598,6 +610,10 @@ select.inp { padding-right: var(--sp-2); }
 .budget { display: grid; gap: var(--sp-1); padding: 0 var(--sp-25); font-variant-numeric: tabular-nums; }
 .budget progress { width: 100%; height: 6px; }
 .ship > .muted { padding: 0 var(--sp-25); }
+.ship > .stack > :not(.srow) { padding-inline: var(--sp-25); }
+.ship > .files { margin-inline: var(--sp-25); }
+.ship > :last-child { padding-bottom: var(--sp-2); }
+.ship > .budget:last-child { padding-bottom: var(--sp-3); }
 
 /* ---- readiness */
 .rd-ready { display: grid; gap: var(--sp-2); }
@@ -661,7 +677,7 @@ select.inp { padding-right: var(--sp-2); }
 .st-ed.col { flex-direction: column; align-items: stretch; }
 .st-sw { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-15); }
 .st-live { display: grid; gap: var(--sp-1); padding-top: var(--sp-15); border-top: 1px solid var(--hair); }
-@media (max-width: 1039px) { .st { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 1039px) { .st-talk { grid-template-columns: minmax(0, 1fr); } }
 /* From sentence to app (Labs, `labsSentenceApp`): the sentence and what Builder heard on the left, the app it made on the right.
    A phrase and the parts it made light together. Parts arrive one after another; with Reduce Motion --t-stagger is 0, so at once. */
 .sa { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--sp-25); background: var(--ground); border-radius: var(--c-card-r, var(--r-panel)); box-shadow: var(--c-card-sh, var(--card-shadow)); padding: var(--pad); }
@@ -723,13 +739,13 @@ select.inp { padding-right: var(--sp-2); }
   -webkit-appearance: none;
   border: 0;
   border-radius: var(--r-xs);
-  background: var(--hair2);
+  background: var(--fill2);
   overflow: hidden;
 }
 .rd-bar::-webkit-progress-bar,
 .tile progress::-webkit-progress-bar,
 .budget progress::-webkit-progress-bar {
-  background: var(--hair2);
+  background: transparent;
 }
 .rd-bar::-webkit-progress-value,
 .tile progress::-webkit-progress-value,
@@ -939,7 +955,7 @@ select.inp { padding-right: var(--sp-2); }
 .bd-size figcaption { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; }
 .bd-size-name { align-self: flex-start; display: inline-flex; gap: var(--sp-1); padding: var(--sp-05) var(--sp-1); margin-left: calc(var(--sp-1) * -1); border: 0; border-radius: var(--r-sm); background: none; color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; transition: background-color var(--dur-fast) var(--ease); }
 .bd-size-name:hover { background: var(--hover); }
-.bd-size-name:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.bd-size-name:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .bd-size-fit { display: inline-flex; align-items: flex-start; gap: var(--sp-05); line-height: 1.35; }
 .bd-size-fit.bad { color: var(--warn-ink); }
 .bd-size-fit .icon, .bd-size-fit svg { flex: 0 0 auto; margin-top: var(--sp-05); }
@@ -968,3 +984,12 @@ select.inp { padding-right: var(--sp-2); }
 
 /* Show where it changed (Labs, docs/design/builder-where.md): a quiet line under the current change, with Show me. */
 .bd-turn-where { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1); margin: 0; }
+/* Stop is a filled square: an empty one reads as a checkbox. */
+.bd-thread-send[data-running] > .ib svg { fill: currentColor; }
+/* Every fold opens with the same small chevron, not the browser's black triangle. It points at what it opens. */
+:is(.calls, .more, .bd-last, .sa-try, .ws-list details, .stage details) > summary { display: flex; align-items: center; gap: var(--fold-gap, var(--sp-2)); list-style: none; }
+:is(.calls, .more, .bd-last, .sa-try, .ws-list details, .stage details) > summary::-webkit-details-marker { display: none; }
+:is(.calls, .more, .bd-last, .sa-try, .ws-list details, .stage details) > summary::before { content: ""; flex: none; box-sizing: border-box; width: var(--sp-15); height: var(--sp-15); margin: 0 var(--sp-05); border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
+:is(.calls, .more, .bd-last, .sa-try, .ws-list details, .stage details)[open] > summary::before { transform: rotate(45deg); }
+/* The four typefaces share the row, so the track has no empty end. */
+.bd-look > .mini-seg > button { flex: 1; }

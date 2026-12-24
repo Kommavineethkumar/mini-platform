@@ -48,6 +48,17 @@ export function useNextStep(on: boolean, workspace: string | undefined, block: T
   const left = list.find((s) => s.id === id && turn.fresh.has(s.id));
   const asking = on && kept.value !== undefined && (draft !== undefined ? block?.status === "completed" : asksAfter(list, block, Date.now()));
   const hidden = new Set([...turn.fresh, ...cleared.current]);
+  const keep = async (): Promise<void> => {
+    const step = cleanStep(draft ?? "");
+    if (!block?.startedAt) return;
+    if (!step) { if (list.some((s) => s.id === id)) setDrafts({}); return; } // emptied while changing one: it stays as it was
+    const s: NextStep = { id: block.startedAt, title: block.title, step, at: Date.now() };
+    setProblem(""); setDrafts({}); setDone(undefined);
+    setTurn((t) => ({ ...t, fresh: new Set([...t.fresh, s.id]) }));
+    if (await kept.change((l) => withStep(l, s))) return;
+    // What was written is still there to try again, unless something else has been written since.
+    setDrafts((d) => (Object.keys(d).length ? d : { [s.id]: step })); setProblem(NOT_SAVED);
+  };
   return {
     ask: asking ? { title: block?.title ?? "", text: draft ?? "" } : undefined,
     left: asking || block?.status !== "completed" ? undefined : left,
@@ -55,17 +66,7 @@ export function useNextStep(on: boolean, workspace: string | undefined, block: T
     done: on ? done : undefined,
     problem: on ? problem : "",
     write: (text: string) => { setProblem(""); setDrafts({ [id]: text }); },
-    keep: async (): Promise<void> => {
-      const step = cleanStep(draft ?? "");
-      if (!block?.startedAt) return;
-      if (!step) { if (list.some((s) => s.id === id)) setDrafts({}); return; } // emptied while changing one: it stays as it was
-      const s: NextStep = { id: block.startedAt, title: block.title, step, at: Date.now() };
-      setProblem(""); setDrafts({}); setDone(undefined);
-      setTurn((t) => ({ ...t, fresh: new Set([...t.fresh, s.id]) }));
-      if (await kept.change((l) => withStep(l, s))) return;
-      // What was written is still there to try again, unless something else has been written since.
-      setDrafts((d) => (Object.keys(d).length ? d : { [s.id]: step })); setProblem(NOT_SAVED);
-    },
+    keep,
     change: () => { if (left) setDrafts({ [left.id]: left.step }); },
     /** The intention was changed, by typing, "Again" or a pick. */
     edited: () => { if (on) { setDone(undefined); setTurn((t) => (t.edited && !t.fresh.size && !t.rested ? t : { edited: true, fresh: NONE, rested: false })); } },
@@ -82,6 +83,8 @@ export function useNextStep(on: boolean, workspace: string | undefined, block: T
     taking: (title: string) => (on ? list.filter((s) => s.step === cleanStep(title)).pop()?.id : undefined),
     started: (answer: unknown, step: string | undefined) => {
       const startedAt = (answer as { session?: { startedAt?: unknown } } | null | undefined)?.session?.startedAt;
+      // A line written under the last block and not kept yet goes with it when the next one starts, so it is kept now.
+      if (asking && draft?.trim()) void keep();
       if (step && typeof startedAt === "string") void kept.change((l) => takeStep(l, step, startedAt));
     },
   };

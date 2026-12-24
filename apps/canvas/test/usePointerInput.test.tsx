@@ -12,7 +12,7 @@ import type { Mode, Tool } from "../src/tools";
 import { CURSOR_THROTTLE_MS, EDITOR_MARGIN, editorRoom, intoView, usePointerInput, type PointerApi, type PointerHost } from "../src/usePointerInput";
 import { HOME } from "../src/useViewport";
 import { endGrow, growTo, takeAim } from "../src/textFit";
-import { fingerOf } from "../src/handleHover";
+import { fingerOf, shapeUnder } from "../src/handleHover";
 import { rect } from "./fixtures/boards";
 
 const R = "a:1" as ShapeId, F = "a:2" as ShapeId;
@@ -463,5 +463,31 @@ describe("dot vote (Labs)", () => {
     act(() => { api.onPointerDown(at(50, 50)); api.onPointerUp(at(50, 50)); });
     expect(pick).not.toHaveBeenCalled();
     expect(host.setSelection).toHaveBeenCalled();
+  });
+});
+
+describe("the shape under the pointer", () => {
+  const under = () => shapeUnder(host.mode);
+  it("is the one a press would select, and none once the pointer leaves or a finger is used", () => {
+    mount();
+    act(() => api.onPointerMove(at(50, 50, { pointerType: "mouse" })));
+    expect(under()).toBe(R);
+    act(() => api.onPointerMove(at(200, 200, { pointerType: "mouse" })));
+    expect(under()).toBeNull();
+    act(() => api.onPointerMove(at(50, 50, { pointerType: "mouse" })));
+    act(() => api.sendCursor(null));
+    expect(under()).toBeNull();
+    unmount();
+  });
+  it("is none with a drawing tool, and an open hand shows while Space is held", () => {
+    mount();
+    host.toolRef.current = "rect";
+    act(() => api.onPointerMove(at(50, 50, { pointerType: "mouse" })));
+    expect(under()).toBeNull();
+    host.toolRef.current = "select";
+    host.spaceDown.current = true;
+    act(() => api.onPointerMove(at(50, 50, { pointerType: "mouse" })));
+    expect([under(), host.canvasRef.current?.style.cursor]).toEqual([null, "grab"]);
+    unmount();
   });
 });
