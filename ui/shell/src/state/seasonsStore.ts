@@ -40,6 +40,9 @@ export const seasonsState = signal<SeasonsState>(read());
 /** The minute clock the schedule is read against. */
 export const seasonsClock = signal(Date.now());
 
+/** When an offer was last turned away, this session: the start page then waits a short quiet before it suggests something else. */
+export const seasonTurnedAwayAt = signal(0);
+
 function commit(next: SeasonsState) {
   if (next === seasonsState.peek()) return;
   seasonsState.value = next;
@@ -230,6 +233,7 @@ export async function goBackSeason(): Promise<boolean> {
 /** "Not now" on the schedule's offer: not again until its stretch of time ends. */
 export function notNowSeason(p: { key: string; until: number; season: Season }): void {
   commit(snoozeOffer(seasonsState.peek(), p));
+  seasonTurnedAwayAt.value = Date.now();
   announce(`Not now. Mini won't offer ${p.season.name} again until ${WORDS.dayTime(p.until)}.`);
 }
 
@@ -353,5 +357,6 @@ export function __resetSeasonsForTests(): void {
   changedTo = null;
   switching = false;
   seasonsState.value = emptySeasons();
+  seasonTurnedAwayAt.value = 0;
   seasonsClock.value = Date.now();
 }

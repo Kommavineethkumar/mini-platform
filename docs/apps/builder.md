@@ -26,13 +26,17 @@ shortcuts` are at the foot of the page. An app this Mini has installed says `In 
 In a workspace or project, `Shown in <its name>` under that lists the apps that people there are making and want a look at: try one,
 comment on it or on a part of it (each such part has a numbered mark, as its comment has), reply to a comment, say whether it looks good or needs changes, or make a copy of your own. `Show to the team…` in the app's More menu puts one
 there, where its maker can ask for all open comments at once and say which of them a new version answers,
-and in a copy `Suggest to <maker>…` gives them your version to try and use.
+and in a copy `Suggest to <maker>…` gives them your version to try and use. `I'll do this` under a comment opens your copy with that
+comment in the box, and tells everyone that you do it.
 When they show a newer version, your copy says so and can take it in together with what you changed.
 `Asked for in <its name>` has what people there need an app for: ask for one, say that you want it too, or press `Make this` to
-start from those words. The ask leads to the app once its maker shows it
+start from those words. While you describe an app, a line under the box says when someone there already shows one like it or asked for one.
+The ask leads to the app once its maker shows it
 ([Builder: showing an app to the team](../design/builder-team-apps.md)). `Ask a teammate to try it` tells one person about it, and
-`Ask which version they prefer` puts two versions beside each other for the team to choose from. `Try it together`, under an app that
-keeps records, lets everyone who presses it see what the others add, on records that are only for trying.
+`Ask which version they prefer` puts two versions beside each other for the team to choose from. `Hand it over…` asks who can carry on with an app, and `Carry on with it` makes it yours, with the comments that are open.
+`Try it together` lets everyone who presses it see which part of the app the others select, and what they add to it, on records that are
+only for trying. `Rules for <its name>'s apps` are a few lines that Builder keeps to in every app
+made there, until you turn them off in one of yours. What people do to these apps also stands in the team's `What changed`, on the home page.
 
 ## The working screen
 

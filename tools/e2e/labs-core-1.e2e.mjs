@@ -265,27 +265,27 @@ try {
     const dialog = page.locator("[role=dialog][aria-label='Review install']");
     const review = async () => {
       await openLibrary(page);
-      await page.getByRole("button", { name: "Get Browser", exact: true }).click();
-      // Alone on this computer there is nobody else to add it for: the review is the first dialog.
+      await page.getByRole("button", { name: "Install Browser", exact: true }).click();
+      await page.getByRole("button", { name: "Continue", exact: true }).click();
+      await page.getByRole("dialog", { name: "Confirm", exact: true }).getByRole("button", { name: /^(Continue|Install for Just me)$/ }).click();
       await dialog.waitFor();
       await settle(600);
     };
     const cancel = async () => {
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "detached" });
-      assert.equal(await page.getByRole("button", { name: "Get Browser", exact: true }).count(), 1, "cancelling installed nothing");
+      assert.equal(await page.getByRole("button", { name: "Install Browser", exact: true }).count(), 1, "cancelling installed nothing");
     };
     await check("touch on: the install review is a map of what the app can reach, the sensitive parts named", async () => {
       await review();
       const map = dialog.locator("section.cmap");
       assert.equal(await map.count(), 1, "the map");
-      // The sentences lead, in sight; the whole map is one press away.
-      assert.ok(await map.locator(".cmap-says-notes", { hasText: "Sensitive" }).first().isVisible(), "a sensitive reach is named as one, unopened");
-      await map.locator("summary").click();
       assert.equal(await map.locator(".cmap-title").textContent(), "What it can touch");
       const legend = await map.locator(".cmap-legend").textContent() ?? "";
       for (const word of ["Can reach", "Sensitive", "Out of reach"]) assert.ok(legend.includes(word), `legend says ${word}`);
       assert.ok(await map.locator("button.cmap-tile[aria-pressed]").count() > 0, "tiles for what it asks for");
+      // Sensitive is said in words under the map, not by colour alone.
+      assert.ok(await map.locator(".cmap-says-notes", { hasText: "Sensitive" }).count() > 0, "a sensitive reach is named as one");
       await snap(page, "labs-core-1-touch-on");
       await cancel();
     });
@@ -309,12 +309,12 @@ try {
 
   // ---------------------------------------------------------------- paper
   if (wants("paper")) {
-    const PASS = "Pass this pane…";
+    const PASS = "Lend or copy this pane…";
     const WINDOWS = "mini.passingPaper.windows.v1";
     await check("paper off (as shipped): no passing in the pane's menu, and nothing kept about this window", async () => {
       await openApp("Notes");
       const items = await viewMenu();
-      assert.ok(!items.includes(PASS) && !items.includes("What crossed"), `menu: ${items.join(", ")}`);
+      assert.ok(!items.includes(PASS) && !items.includes("Lent and copied panes"), `menu: ${items.join(", ")}`);
       await page.keyboard.press("Escape");
       assert.equal(await page.evaluate((k) => localStorage.getItem(k), WINDOWS), null, "no window record with the lab off");
       await snap(page, "labs-core-1-paper-off");
@@ -324,7 +324,7 @@ try {
       const passable = async () => {
         await openApp("Notes");
         const items = await viewMenu();
-        assert.ok(items.includes(PASS) && items.includes("What crossed"), `menu: ${items.join(", ")}`);
+        assert.ok(items.includes(PASS) && items.includes("Lent and copied panes"), `menu: ${items.join(", ")}`);
       };
       await passable();
       await page.locator("button.mi", { hasText: PASS }).click();
@@ -454,7 +454,7 @@ try {
       for (const win of [page, holder]) assert.equal(await win.getByRole("button", { name: /Ask .*back|Give it back|End lend/ }).count(), 0, "no lend button to press");
       await page.bringToFront();
       const items = await viewMenu();
-      assert.ok(!items.includes(PASS) && !items.includes("What crossed"), `menu: ${items.join(", ")}`);
+      assert.ok(!items.includes(PASS) && !items.includes("Lent and copied panes"), `menu: ${items.join(", ")}`);
       await page.keyboard.press("Escape");
       assert.equal(await stored(), before, "the lend is still on record, as it was");
       assert.equal(await page.evaluate((k) => localStorage.getItem(k), LIVE), live, "nothing written about what the pane shows");
@@ -485,8 +485,8 @@ try {
       assert.equal(await strip(page).count(), 0);
       await page.bringToFront();
       await viewMenu();
-      await page.locator("button.mi", { hasText: "What crossed" }).click();
-      const crossed = page.locator("[role=dialog]", { hasText: "What crossed" });
+      await page.locator("button.mi", { hasText: "Lent and copied panes" }).click();
+      const crossed = page.locator("[role=dialog]", { hasText: "Lent and copied panes" });
       await crossed.waitFor();
       assert.match(await crossed.textContent() ?? "", /Ended at its end time/);
       await page.keyboard.press("Escape");
@@ -605,7 +605,7 @@ try {
       await setLab("seams", true);
       await carryAcross(await twoPanes());
       await badge.waitFor();
-      assert.equal(await badge.getAttribute("aria-label"), "Seam between Notes and Editor: 1 crossed this session");
+      assert.equal(await badge.getAttribute("aria-label"), "Between Notes and Editor: 1 moved this session");
       await snap(page, "labs-core-1-seams-on");
       await badge.click();
       assert.match(await page.locator(".seam-ledger").textContent() ?? "", /Notes → Editor: 1 piece of text/);

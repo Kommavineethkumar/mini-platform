@@ -42,7 +42,7 @@ A submission candidate requires an authorized publisher, a reserved Partner Cent
 
 ## Mobile Relay
 
-Keep Mini running on the desktop. In **Relay**, choose **Connect another device**. Open the pairing link on the phone, or add the computer’s persistent link in the Relay launcher and enter a fresh pairing code. The computer hosts the workspace. On iPhone or iPad, use Safari’s **Share → Add to Home Screen**. On Android, use Chrome’s **Add to Home screen** or **Install app**. This adds a browser launcher for the paired desktop. [Mini Relay](https://mini-relay.web.app/)
+Keep Mini running on the desktop. In **Relay**, choose **Pair another device**. Open the pairing link on the phone, or add the computer’s persistent link in the Relay launcher and enter a fresh pairing code. The computer hosts the workspace. On iPhone or iPad, use Safari’s **Share → Add to Home Screen**. On Android, use Chrome’s **Add to Home screen** or **Install app**. This adds a browser launcher for the paired desktop. [Mini Relay](https://mini-relay.web.app/)
 
 ## Preparing a public release
 

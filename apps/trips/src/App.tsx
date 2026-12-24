@@ -9,7 +9,7 @@ import { isAhead, type TripRow } from "./core";
 import { DeletedTrips, TripForm } from "./dialogs";
 import { useScreenSettles } from "./motion";
 import { clock, RemindDialog, useReminder } from "./RemindDialog";
-import { attempt, explain, trips, under, useTrips, type Desk, type Place, type Sharing, type Tab } from "./shared";
+import { attempt, explain, showing, trips, under, useTrips, type Desk, type Place, type Sharing, type Tab } from "./shared";
 import { TripPage } from "./TripPage";
 import { TripsPage } from "./TripsPage";
 import { useTeam } from "./useTeam";
@@ -78,7 +78,7 @@ export function App() {
     else fail(there === null ? "You are offline, so the trip could not be opened. Try again later." : "That trip is not shared with you here, or not any more.");
   })();
   useEffect(() => mini.shared?.onOpen((to) => linked.current(to)), []);
-  useEffect(() => mini.shared?.show(named ? { key: named.id, title: named.name } : null), [named?.id, named?.name]);
+  useEffect(() => showing(named ? { key: named.id, title: named.name } : null), [named?.id, named?.name]);
   // "Add to a trip", from text in another app. It is read here only once the person presses, and saved only by them.
   useEffect(() => mini.on("intent", ({ intent, data }) => {
     const text = intent === "share.text" ? (data as { text?: unknown } | null)?.text : undefined;

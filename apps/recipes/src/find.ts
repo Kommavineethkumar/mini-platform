@@ -11,6 +11,8 @@ import { type OfferWhen, whenArgs } from "./offer";
 
 export const FIND_LIMIT = 3;
 export const FIND_MAX = 10;
+/** What the search of the Recipes tab offers when nothing holds every word. */
+export const NEAR_MAX = 3;
 const WANT_MAX = 300;
 
 /** Words that say when a thing should happen, or only ask for it, and never what it is. */

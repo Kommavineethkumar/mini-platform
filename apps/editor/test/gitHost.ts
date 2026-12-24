@@ -31,6 +31,7 @@ export function gitHost() {
       else if (r.startsWith("# branch.oid ")) s.head = f[2] === "(initial)" ? null : f[2] ?? null;
       else if (r[0] === "1") s.files.push(file(f[1] ?? "", f.slice(8).join(" ")));
       else if (r[0] === "2") s.files.push(file(f[1] ?? "", f.slice(9).join(" "), recs[++i]));
+      else if (r[0] === "u") s.files.push({ ...file(f[1] ?? "", f.slice(10).join(" ")), conflicted: true });
       else if (r[0] === "?") s.files.push(file("??", r.slice(2)));
     }
     return s;

@@ -27,7 +27,7 @@ it("says which needed programs are missing before the person picks where to inst
   expect(check).toHaveBeenCalledWith(["python3", "npx"]);
   expect(note()?.textContent).toContain("Runs python3, npx on this computer.");
   expect(note()?.textContent).toContain("Not found: npx. Install it first");
-  expect([...document.body.querySelectorAll("button")].find((b) => b.textContent === "Install")?.hasAttribute("disabled")).toBe(false);
+  expect([...document.body.querySelectorAll("button")].find((b) => b.textContent === "Continue")?.hasAttribute("disabled")).toBe(false);
 });
 
 it("says they are found when they all are, and keeps the note into the permission review", async () => {
@@ -36,7 +36,7 @@ it("says they are found when they all are, and keeps the note into the permissio
   open(["python3"]);
   await flush();
   expect(note()?.textContent).toContain("Found on this computer.");
-  await act(async () => { [...document.body.querySelectorAll("button")].find((b) => b.textContent === "Install")?.click(); });
+  await act(async () => { [...document.body.querySelectorAll("button")].find((b) => b.textContent === "Continue")?.click(); });
   await flush();
   expect(document.body.textContent).toContain("Review install");
   expect(note()?.textContent).toContain("Runs python3 on this computer.");

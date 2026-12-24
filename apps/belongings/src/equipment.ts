@@ -2,9 +2,11 @@
 //
 // Room `equipment` of the workspace or project in front. A thing is one entry, `i:<id>`; for one shared from a person's own list the id
 // is that thing's own, so the app knows it is shared without writing that down. Who would like to have it is one entry each,
-// `a:<thing>~<person>`, so two people who ask at the same moment never write over each other. The room lets everyone who may write
+// `a:<thing>~<person>`, so two people who ask at the same moment never write over each other. Its small picture is one more, `p:<thing>`,
+// so handing a thing over does not send it again. The room lets everyone who may write
 // change every entry: "Ask first" and "looks after it" are the team's agreement, shown and kept to here, not a lock.
 import { addDays, dateText, daysBetween, isDay } from "./days";
+import { isThumb } from "./photos";
 import { fold, NAME_MAX, PLACE_MAX } from "./thing";
 
 export const ROOM = "equipment";
@@ -45,15 +47,18 @@ export interface Item {
 }
 /** Someone would like to have it. `no`: who said not now; that person wrote the entry last. */
 export interface Ask { kind: "ask"; name: string; note?: string; no?: string }
-export type Value = Item | Ask;
+/** A small square picture of a thing. */
+export interface Picture { kind: "picture"; url: string }
+export type Value = Item | Ask | Picture;
 /** What the app needs of an entry of the room. */
 export interface Entry { id: string; value: Value; seq: number; by: string; at: number; pending?: boolean }
 
 export interface AskRow extends Person { key: string; seq: number; at: number; note?: string; no?: string }
-export interface Row { key: string; seq: number; item: Item; /** Oldest first, those that wait for an answer. */ asks: AskRow[]; /** My own, answered or not. */ mine?: AskRow }
+export interface Row { key: string; seq: number; item: Item; picture?: string; /** Oldest first, those that wait for an answer. */ asks: AskRow[]; /** My own, answered or not. */ mine?: AskRow }
 
 export const itemKey = (id: string): string => `i:${id}`;
 export const askKey = (item: string, person: string): string => `a:${item.slice(2)}~${person}`;
+export const pictureKey = (item: string): string => `p:${item.slice(2)}`;
 export const newId = (): string => crypto.randomUUID();
 
 // ---------------------------------------------------------------- what may be in the room
@@ -82,6 +87,7 @@ export function entryProblem(id: string, value: unknown): string | null {
     if (!maybe(value.fault, (v) => person(v) && isDay((v as Fault).on) && maybe((v as Fault).note, (n) => line(n, FAULT_MAX)))) return "Not what is wrong with it";
     return null;
   }
+  if (id.startsWith("p:")) return value.kind === "picture" && id.length > 2 && id.length <= ID_MAX && !id.includes("~") && only(value, ["kind", "url"]) && isThumb(value.url) ? null : "Not a picture";
   if (!/^a:[^~]+~.+$/.test(id) || value.kind !== "ask") return "Not an ask";
   if (!only(value, ["kind", "name", "note", "no"])) return "More than an ask has";
   return line(value.name, PERSON_MAX) && maybe(value.note, (v) => line(v, ASK_MAX)) && maybe(value.no, (v) => line(v, PERSON_MAX)) ? null : "Not an ask";
@@ -89,7 +95,7 @@ export function entryProblem(id: string, value: unknown): string | null {
 
 /** Every thing with who asks for it, by name. An ask counts only when the person it names wrote it, or when it was answered. */
 export function rowsOf(entries: readonly Entry[], me: string): Row[] {
-  const asks = new Map<string, AskRow[]>();
+  const asks = new Map<string, AskRow[]>(), pictures = new Map<string, string>(entries.flatMap((e) => (e.value.kind === "picture" ? [[itemKey(e.id.slice(2)), e.value.url]] : [])));
   for (const e of entries) {
     if (e.value.kind !== "ask") continue;
     const at = e.id.indexOf("~"), thing = `i:${e.id.slice(2, at)}`, id = e.id.slice(at + 1);
@@ -99,13 +105,14 @@ export function rowsOf(entries: readonly Entry[], me: string): Row[] {
   }
   return entries.flatMap((e): Row[] => {
     if (e.value.kind !== "item") return [];
-    const all = (asks.get(e.id) ?? []).filter((a) => a.id !== (e.value as Item).holder?.id), mine = all.find((a) => a.id === me);
-    return [{ key: e.id, seq: e.seq, item: e.value, asks: all.filter((a) => !a.no).sort((a, b) => a.at - b.at || a.key.localeCompare(b.key)), ...(mine ? { mine } : {}) }];
+    const all = (asks.get(e.id) ?? []).filter((a) => a.id !== (e.value as Item).holder?.id), mine = all.find((a) => a.id === me), picture = pictures.get(e.id);
+    return [{ key: e.id, seq: e.seq, item: e.value, ...(picture ? { picture } : {}), asks: all.filter((a) => !a.no).sort((a, b) => a.at - b.at || a.key.localeCompare(b.key)), ...(mine ? { mine } : {}) }];
   }).sort((a, b) => fold(a.item.name).localeCompare(fold(b.item.name)) || a.key.localeCompare(b.key));
 }
-/** My asks that are over: I have the thing now, or it is no longer shared. Whoever asked clears it away, so handing over can be undone. */
+/** My pictures of what is no longer shared, and my asks that are over: I have the thing now, or it is no longer shared. Whoever asked clears it away, so handing over can be undone. */
 export const leftOver = (entries: readonly Entry[], me: string): Entry[] =>
   entries.filter((e) => {
+    if (e.value.kind === "picture") return e.by === me && !entries.some((i) => i.id === `i:${e.id.slice(2)}`);
     if (e.value.kind !== "ask" || !e.id.endsWith(`~${me}`)) return false;
     const thing = entries.find((i) => i.id === `i:${e.id.slice(2, e.id.indexOf("~"))}`)?.value;
     return thing?.kind !== "item" || thing.holder?.id === me;
@@ -207,7 +214,7 @@ export function broken(item: Item, who: Person, note: string, today: string): It
   return { ...item, fault: { id: who.id, name: who.name, on: today, ...(words ? { note: words } : {}) } };
 }
 export const works = (item: Item): Item => without(item, "fault");
-export interface Told { name: string; place: string; about: string; ask: boolean }
+export interface Told { name: string; place: string; about: string; ask: boolean; /** Its small picture, empty for none. It is kept beside the thing. */ picture: string }
 /** What was typed, as it is kept. The rest of the thing stays. */
 export function tell<T extends Pick<Item, "owner"> & Partial<Item>>(item: T, t: Told): Item {
   const place = clean(t.place, PLACE_MAX), about = clean(t.about, ABOUT_MAX);

@@ -15,7 +15,7 @@
 }
 /* The press area and the focus ring take the card's corners (the button itself has none to inherit). */
 .lib-grid .lib-open::after { border-radius: var(--c-card-r, var(--r-md) var(--r-md) var(--r-lg) var(--r-lg)); }
-/* Room for the name: the icon and the Get button share the top row, so a card narrower than --lb-card-min left the name a few letters ("Ag…"). A long name wraps to two lines before it is cut; the full name is the button's title. The Installed pill is wider than Get, so the minimum leaves a whole word such as "Dashboard" room beside it. */
+/* Room for the name: the icon and the Install button share the top row, so a card narrower than --lb-card-min left the name a few letters ("Ag…"). A long name wraps to two lines before it is cut; the full name is the button's title. The Installed pill is wider than Install, so the minimum leaves a whole word such as "Dashboard" room beside it. */
 .lib-grid-wait,
 .lib-grid[role="list"] { --lb-card-min: 248px; grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--lb-card-min)), 1fr)); }
 /* WebKit does not clamp a <button> itself, so the clamp sits on a span inside it (B18). */
@@ -245,7 +245,7 @@
 :root[data-motion="reduced"] .st-shop { transition: none; }
 @media (forced-colors: active) { .st-aw, .st-road { forced-color-adjust: none; } .st-shop[data-state="boarded"] .st-icon { filter: none; } .st-plaque { border-color: CanvasText; } }
 
-/* LIB-23 (labs.libblocked): the plain line in place of Get on a blocked or yanked card, and the same words in the detail sheet. */
+/* LIB-23 (labs.libblocked): the plain line in place of Install on a blocked or yanked card, and the same words in the detail sheet. */
 .lib-block { margin: 0; font-size: var(--fs-sm); line-height: var(--lh); color: var(--ink2); overflow-wrap: anywhere; }
 .lib-block b { font-weight: var(--fw-semibold); color: var(--ink); }
 .lib-block q { font-style: italic; }
@@ -300,7 +300,7 @@
 .tp-item { display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-3); }
 .tp-txt { display: flex; flex-direction: column; gap: var(--sp-05); font-size: var(--fs-sm); }
 .tp-txt b { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
-/* Scoped: the sidebar has its own `.tp-acts` (tape.css) with side padding, which pushed Get off the card's left edge. */
+/* Scoped: the sidebar has its own `.tp-acts` (tape.css) with side padding, which pushed Install off the card's left edge. */
 .tp-item .tp-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); padding: 0; }
 .tp-why { font-size: var(--fs-sm); }
 .tp-win { display: flex; height: 112px; border-radius: var(--r-lg); overflow: hidden; background: var(--tp-ground); box-shadow: inset 0 0 0 1px var(--tp-hair, var(--hair)); }
@@ -314,7 +314,7 @@
 .tp-btn { padding: 0 var(--sp-2); border-radius: var(--r-pill); background: var(--tp-accent); color: var(--tp-on-accent); font-weight: var(--fw-semibold); }
 .tp-pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); }
 
-/* LIB-11: Installed › how often each app was opened (Mini's own local counters), with Remove… when it was not opened at all.
+/* LIB-11: Installed › how often each app was opened (Mini's own local counters), with Uninstall… when it was not opened at all.
    In a narrow pane the words go under the bar, with the whole column to themselves, instead of one or two words to a line beside it. */
 .lib-use { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-15); padding-top: var(--sp-05); font-size: var(--fs-meta); white-space: normal; }
 .lib-use-bar { flex: none; width: var(--sp-12); height: var(--sp-1); border-radius: var(--r-pill); background: var(--fill2); overflow: hidden; }
@@ -435,10 +435,13 @@
 /* App settings, Granted: the permission's name, and its exact id under it. */
 .lib-cap { display: inline-flex; flex-direction: column; line-height: 1.35; padding: var(--sp-15) 0; }
 .lib-cap b { font-weight: var(--fw-semibold); }
+.lib-cap .mono { font-size: var(--fs-meta); }
 
 /* Technical details, folded: at the foot of an app's details and of an install review. */
 .lib-tech { font-size: var(--fs-sm); }
 .lib-tech > :not(summary) { padding-block: var(--sp-1); }
+/* The installed screen: what the app is good for reads first, at body size. */
+.lib-ready-about { font-size: var(--fs-body); line-height: var(--lh); }
 .lib-sha { overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 
 /* Screenshots: large enough to read, level with the text beside them, with an edge that shows on a white picture. */
@@ -448,6 +451,7 @@
 
 /* The details sheet's "What it can touch": the sentences lead, and the areas an app cannot reach drop their boxes, so the ones
    it can reach are what the eye finds. */
+[data-testid="listing-touch"] .cmap-says { order: -1; }
 [data-testid="listing-touch"] .cmap-tile[data-state="dim"] { background: transparent; box-shadow: none; }
 [data-testid="listing-touch"] .cmap-says-text { font-size: var(--fs-body); }
 [data-testid="listing-touch"] .cmap-says-why, [data-testid="listing-touch"] .cmap-says-notes { font-size: var(--fs-sm); }
@@ -475,8 +479,9 @@
 .lib-act-t .mono { font-size: var(--fs-meta); }
 .lib-act-free { color: var(--warn-ink); }
 .lib-act-r { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: var(--sp-1); font-size: var(--fs-meta); }
-/* Its key: a ring that can be seen, as an area out of reach has no fill. */
+/* Its key: a ring that can be seen, as an area out of reach has no fill. The four cells keep their distance from the line above. */
 .lib-touch .cmap-key[data-k="dim"], [data-testid="listing-touch"] .cmap-key[data-k="dim"] { background: none; box-shadow: inset 0 0 0 var(--bw) var(--muted); }
+.lib-touch > .ac-cells { margin-top: var(--sp-3); }
 
 /* The details sheet starts with what the app does, beside its icon, then what it helps with. */
 .lib-lead { display: flex; gap: var(--sp-3); align-items: flex-start; }

@@ -24,8 +24,12 @@ describe("Next hour", () => {
   it("leads with the hour running now, then what is next, then the ones still to close", () => {
     const w = nextHourWidget([hour("later", "16:00"), hour("live", "14:00"), hour("early", "09:00"), hour("closed", "10:00", { status: "completed" }), hour("old", "09:00", { date: "2026-12-23" })], [item("b", 15)], NOW);
     sound(w);
-    expect(w.items?.map((i) => [i.id, i.subtitle, i.action?.icon])).toEqual([["live", "Now · 40 min left", "check"], ["later", "16:00 · in 1 h 40 min", undefined], ["early", "09:00 · Over, not closed yet", "check"]]);
+    expect(w.items?.map((i) => [i.id, i.subtitle, i.action?.icon])).toEqual([["live", "Now, until 15:00", "check"], ["later", "16:00 · in 1 h 40 min", undefined], ["early", "09:00 · Over, not closed yet", "check"]]);
     expect([w.value, w.subtitle, w.glance?.text]).toEqual([40, "min left", "40 min left"]);
+    // Mini counts down by itself: to the end of this hour, or to the start of the next one when none is on.
+    expect(w.endsAt).toBe(NOW + 40 * 60_000);
+    expect(nextHourWidget([hour("later", "16:00")], [], NOW).endsAt).toBe(NOW + 100 * 60_000);
+    expect(nextHourWidget([], [], NOW)).not.toHaveProperty("endsAt");
     expect(w.items?.[0]?.open).toEqual({ app: "dev.mini.capital", view: "main", params: { closeHourId: "live" } });
     expect(w.add).toMatchObject({ id: "capital.hour.plan.v1", field: "intention", input: { date: DAY, startTime: "15:00", category: "Artifact Creation", workMode: "human" }, done: "Planned for 15:00" });
   });
@@ -40,7 +44,7 @@ describe("Next hour", () => {
     sound(none);
     expect(none).toMatchObject({ kind: "empty", empty: { text: "Nothing is planned. Say what the next hour is for." }, glance: { text: "Nothing planned" } });
     const past = [1, 2, 3].map((n) => hour(`p${n}`, "09:00", { status: "completed", category: "Learning" }));
-    expect(nextHourWidget(past, [], NOW).empty?.text).toContain("learning block");
+    expect(nextHourWidget(past, [], NOW).empty?.text).toContain("hour of learning");
   });
 
   it("plans no hour that would start tomorrow", () => {

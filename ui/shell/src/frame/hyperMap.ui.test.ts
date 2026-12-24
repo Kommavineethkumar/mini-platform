@@ -37,7 +37,7 @@ it("draws nothing until Hyper is held", () => {
   expect(root.querySelector("[data-testid=hyper-map]")).toBeNull();
 });
 
-it("lights every Hyper chord on what it acts on, with pane chords on the panes there are", async () => {
+it("lights every Hyper shortcut on what it acts on, with pane chords on the panes there are", async () => {
   labHyper.value = true;
   mapKeepLit.value = true;
   act(() => render(h(HyperMap, {}), root));
@@ -50,7 +50,7 @@ it("lights every Hyper chord on what it acts on, with pane chords on the panes t
   expect(map.querySelector('[data-region="pane-4"]')).toBeNull();
   expect(map.textContent).toContain("Open inbox");
   // A screen reader hears the same list.
-  expect(map.querySelector("[role=status]")?.textContent).toMatch(/^Hyper map: .*Focus pane 3/);
+  expect(map.querySelector("[role=status]")?.textContent).toMatch(/^Hyper shortcuts: .*Focus pane 3/);
   // Labels never take the pointer or the keyboard.
   expect(map.querySelectorAll("button, a, [tabindex]").length).toBe(0);
 });

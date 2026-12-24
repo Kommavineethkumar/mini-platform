@@ -450,7 +450,7 @@ export function TopBand() {
       {/* First in the group, so nothing in it moves when a tab starts to play. */}
       {playerOn.value && !voiceUp && <PlayerPill />}
       {bv && <BandRight key={bv.itemId} view={bv} fit={bandFit} hidden={voiceUp} pane={solo && solo.id === bv.itemId ? solo : null} />}
-      {connection.value === "reconnecting" && <span class="conn" role="status">Reconnecting…</span>}
+      {connection.value === "reconnecting" && <span class="conn" role="status" title="Mini on this computer is not answering. This window connects again by itself.">Reconnecting…</span>}
       <OfflineChip />
       <BandSearch />
       {!(bv && stripApp === bv.appId) && <TopbarActions />}

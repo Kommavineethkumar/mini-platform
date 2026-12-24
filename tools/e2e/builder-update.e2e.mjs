@@ -45,7 +45,7 @@ await run(async () => {
   const accept = async (p) => {
     const before = await p.has(id);
     await until("Mini's window", async () => /is ready|Update Sales|Add Sales|needs more/.test(await p.box().innerText()));
-    if (!/is ready/.test(await p.box().innerText())) await p.box().getByRole("button", { name: /^(Update|Accept and update|Install|Install and allow)$/ }).last().click();
+    if (!/is ready/.test(await p.box().innerText())) await p.box().getByRole("button", { name: /^(Update|Accept and update|Install|Install for just me)$/ }).last().click();
     if (before) await until("the new version", async () => (await p.has(id)) !== before || /is ready/.test(await p.box().innerText().catch(() => "")));
     await p.press("Done").catch(() => {});
     await until("the window to close", async () => (await p.view.getByRole("dialog").count()) === 0);
@@ -66,7 +66,7 @@ await run(async () => {
     await until("Ravi's inbox", async () => (await ravi.unread()) === 1);
     await (await ravi.openInbox()).getByRole("button", { name: /See the app/ }).click();
     await until("Ravi's copy", async () => {
-      const go = ravi.box().getByRole("button", { name: /^(Add|Install|Install and allow)$/ });
+      const go = ravi.box().getByRole("button", { name: /^(Add|Install|Install for just me)$/ });
       if (await go.count()) await go.last().click({ timeout: 1000 });
       return (await ravi.box().innerText()).includes("Sales leads is ready");
     }); await ravi.press("Open Sales leads");

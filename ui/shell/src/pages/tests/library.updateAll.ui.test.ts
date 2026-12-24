@@ -7,7 +7,6 @@ import { act } from "preact/test-utils";
 import { api } from "../../api/client";
 import { Launcher } from "../../frame/Launcher";
 import { LibraryPage } from "../library";
-import { updateAll } from "../library/updateAll";
 import { recentUpdates, updateFailures, updateOffers, updateReview, updatingApps } from "../../state/updates";
 import type { UpdateOffer } from "../../state/updatesModel";
 import { apps, toasts } from "../../state/store";
@@ -91,22 +90,22 @@ describe("in the launcher", () => {
 });
 
 describe("in the Library", () => {
-  it("has one button on the line of updates, and the line, the cards and the count follow each update", async () => {
+  it("sits on the line of updates, and the line, the cards and the count follow each update", async () => {
     vi.spyOn(api, "catalogWithStatus").mockResolvedValueOnce({ entries: [entry("a"), entry("b"), entry("d", more)], uncheckedUpdates: [] } as never).mockReturnValue(new Promise(() => {}));
     apps.value = [app("a"), app("b"), app("d")];
     const calls = held();
     await act(async () => { render(h(LibraryPage, { params: { tab: "apps" }, navigate: vi.fn(), openApp: vi.fn(), toast: vi.fn() }), root); });
     await flush();
-    // The line leads to the Updates tab, which has Update all; it has no second button for the same thing.
-    expect(all()).toBeUndefined();
-    expect([...root.querySelectorAll("button")].filter((b) => b.textContent === "Review updates")).toHaveLength(1);
-    act(() => { void updateAll([offer("a"), offer("b")]); });
+    expect(all()?.textContent).toBe("Update all 2");
+    act(() => { must(all()).click(); });
     await must(calls[0]).ok();
     expect(root.textContent).toContain("2 updates ready:");
     expect(document.querySelector('button[aria-label="Update A"]')).toBeNull();
+    expect(all()?.textContent).toBe("Updating 2 of 2…");
     await must(calls[1]).ok();
     expect(calls.map((c) => c.id)).toEqual(["a", "b"]);
     expect(root.textContent).toContain("1 update ready:");
     expect(document.querySelector('button[aria-label="Update D"]')).not.toBeNull();
+    expect(all()).toBeUndefined();
   });
 });

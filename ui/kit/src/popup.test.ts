@@ -501,3 +501,46 @@ describe("popup manager: hearing pop-ups open", () => {
     expect(heard).toEqual(["layout", "account"]);
   });
 });
+
+describe("a menu opened from inside another pop-up", () => {
+  const nested = () => {
+    const s = setup();
+    const card = s.open("card", true);
+    const el = new Node_("row menu");
+    const reasons: PopupReason[] = [];
+    const release = s.m.open({ el, backdrop: true, from: card.item, close: (r) => reasons.push(r) });
+    return { ...s, card, el, reasons, release, row: new Node_("row", el) };
+  };
+
+  it("leaves the pop-up under it open, and Escape and a press beside it close only the menu", () => {
+    const s = nested();
+    expect(s.card.reasons).toEqual([]);
+    expect(s.m.count).toBe(2);
+    s.fire("keydown", { key: "Escape" });
+    expect([s.reasons, s.card.reasons]).toEqual([["escape"], []]);
+    s.fire("keydown", { key: "Escape" });
+    expect(s.card.reasons).toEqual(["escape"]);
+    const t = nested();
+    t.fire("pointerdown", {}, t.card.item);
+    expect([t.reasons, t.card.reasons]).toEqual([["outside"], []]);
+  });
+
+  it("gives focus back to the control that opened it, and ends with the pop-up under it", () => {
+    const s = nested();
+    s.row.focus();
+    s.release();
+    expect(s.card.item.focused).toBe(1);
+    const t = nested();
+    t.m.closeAll("navigation");
+    expect([t.reasons, t.card.reasons]).toEqual([["navigation"], ["navigation"]]);
+  });
+
+  it("replaces another menu of the same pop-up, and everything when it was opened from the page", () => {
+    const s = nested();
+    s.m.open({ el: new Node_("second"), from: s.card.item, close: () => {} });
+    expect([s.reasons, s.card.reasons]).toEqual([["replaced"], []]);
+    s.m.open({ el: new Node_("third"), from: s.trigger, close: () => {} });
+    expect(s.card.reasons).toEqual(["replaced"]);
+    expect(s.m.count).toBe(1);
+  });
+});

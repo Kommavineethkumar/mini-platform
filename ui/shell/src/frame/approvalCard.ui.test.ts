@@ -741,7 +741,7 @@ describe("Send to my address instead (Labs Stain, on Mini's own card)", () => {
   });
 });
 
-describe("See what Stain kept (Labs Stain, from a stained card)", () => {
+describe("See what Mini kept from web pages (Labs Stain, from a stained card)", () => {
   const site = "harbourferries.example";
   const guest = { kind: "external", agentId: "ag_1", name: "Claude Code" } as const;
   const values = [
@@ -771,7 +771,7 @@ describe("See what Stain kept (Labs Stain, from a stained card)", () => {
   const settle = async () => { for (let i = 0; i < 6; i++) await act(async () => { await Promise.resolve(); }); };
   const openSettled = async (r: ApprovalRequest) => { open(r); await settle(); };
   const opener = () => document.querySelector<HTMLButtonElement>('[data-stain-kept-opener="card"] button');
-  const sheet = () => document.querySelector<HTMLElement>('.mini-sheet[aria-label="What Stain kept"]');
+  const sheet = () => document.querySelector<HTMLElement>('.mini-sheet[aria-label="What Mini kept from web pages"]');
   const rowTexts = () => [...document.querySelectorAll(".ac-stain-values > li")].map((li) => li.querySelector("span")?.textContent);
   const reopen = async (r: ApprovalRequest) => { act(() => { render(null, root); }); await openSettled(r); };
   const review = () => root.querySelector<HTMLElement>(".mini-dialog");
@@ -779,7 +779,7 @@ describe("See what Stain kept (Labs Stain, from a stained card)", () => {
   it("shows a quiet link under the Marked lines only while the lab is on and the card has them", async () => {
     await openSettled(stained());
     const link = opener();
-    expect(link?.textContent).toBe("See what Stain kept");
+    expect(link?.textContent).toBe("See what Mini kept from web pages");
     // Link-style and quiet (the kit's muted LinkButton), not one of the card's choices.
     expect(link?.classList.contains("mini-linkbtn")).toBe(true);
     expect(link?.classList.contains("mini-linkbtn-muted")).toBe(true);
@@ -908,7 +908,7 @@ describe("See what Stain kept (Labs Stain, from a stained card)", () => {
     // Forget all: the confirm, in the same layer beside the sheet (not in it, not in the review dialog), with focus inside.
     act(() => { forgetAll.focus(); forgetAll.click(); });
     await settle();
-    const confirm = must([...layer.querySelectorAll<HTMLElement>(":scope > .mini-dialog")].find((d) => d.getAttribute("aria-label") === "Forget everything Stain kept?"));
+    const confirm = must([...layer.querySelectorAll<HTMLElement>(":scope > .mini-dialog")].find((d) => d.getAttribute("aria-label") === "Forget everything kept from web pages?"));
     expect(confirm).toBeTruthy();
     expect(layer.querySelector(":scope > .mini-scrim")).not.toBeNull();
     expect(s.contains(confirm)).toBe(false);

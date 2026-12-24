@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Round two hundred and sixty-two: the table under What it can reach's Revoke in an app's settings. With What it can touch on, a grant given on a
+// Round two hundred and sixty-two: the Granted table's Revoke in an app's settings. With What it can touch on, a grant given on a
 // request (a Trust line, `grant:<id>`) is struck through the Trust ledger as the map strikes it (`revokeOneGrant`), never deleted
 // outright, so the ledger can restore that very grant for 30 days. An install grant, and every grant on a host without the
 // ledger (it answers 404), is deleted as before; with the lab off the table deletes as before (library.touchUndo.ui.test.ts).
@@ -74,12 +74,12 @@ const mountPage = async (host: ReturnType<typeof fakeHost>) => {
 };
 /** The table's own Revoke on the row for `cap` (the map's tiles and Don't allow any of it are other controls). */
 const tableRevoke = (cap: string) => {
-  const row = must([...root.querySelectorAll("table tr")].find((r) => r.querySelector(`[title="${cap}"]`)));
+  const row = must([...root.querySelectorAll("table tr")].find((r) => r.textContent?.includes(cap)));
   return must([...row.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Revoke"));
 };
 const press = async (b: HTMLButtonElement) => { await act(async () => { b.click(); }); await flush(); await flush(); };
 
-describe("the table under What it can reach's Revoke with What it can touch on", () => {
+describe("the Granted table's Revoke with What it can touch on", () => {
   beforeEach(() => { labTouch.value = true; });
 
   it("strikes a grant given on a request through the ledger, and the ledger can restore that very grant", async () => {
@@ -90,7 +90,7 @@ describe("the table under What it can reach's Revoke with What it can touch on",
     expect(host.revokeGrant).not.toHaveBeenCalled();
     expect(toast).toHaveBeenCalledWith(REVOKED_RESTORABLE);
     expect(REVOKED_RESTORABLE).toContain("Trust ledger");
-    expect([...root.querySelectorAll("table tr")].some((r) => r.querySelector('[title="host.pty"]'))).toBe(false);
+    expect([...root.querySelectorAll("table tr")].some((r) => r.textContent?.includes("host.pty"))).toBe(false);
     // Restore in the ledger puts back exactly that grant.
     await host.restoreTrust("grant:g1");
     expect(host.grants.find((g) => g.id === "g1")).toEqual(grant("g1", "host.pty", "request"));

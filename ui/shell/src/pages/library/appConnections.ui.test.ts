@@ -73,8 +73,7 @@ describe("installed app connections", () => {
     const granted = root.querySelector('[data-app-section="granted"]');
     const grantBefore = granted?.textContent;
     const readsBefore = [...reads];
-    // The plain name is in sight; the exact id is in the list under Technical details.
-    expect(grantBefore).not.toContain("storage.kv");
+    expect(grantBefore).toContain("storage.kv");
     expect(grantBefore).toContain("Allowed");
     showDetails();
     expect(connections()?.textContent ?? "").toContain("Offers to other apps");
@@ -84,7 +83,6 @@ describe("installed app connections", () => {
     expect(details()?.textContent).toContain("Actions it exports");
     expect(details()?.textContent).toContain("List kept items");
     expect(details()?.textContent).toContain("browser.kept.list.v1");
-    expect(details()?.textContent).toContain("storage.kv");
     expect(connections()?.textContent).not.toContain("browser.kept.list.v1");
     expect(granted?.textContent).toBe(grantBefore);
     expect(reads).toEqual(readsBefore);

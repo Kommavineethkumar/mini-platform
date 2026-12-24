@@ -101,7 +101,7 @@ it("never sends removal from a Host that does not offer reviewed removal", async
   await mount(app.id);
   await vi.waitFor(() => expect(root.querySelector("h1")?.textContent).toBe("Legacy fixture"));
   expect(button("Uninstall")?.disabled).toBe(true);
-  expect(root.textContent).toContain("Mini could not check what this removes");
+  expect(root.textContent).toContain("This Host did not provide a removal review");
   await act(() => press("Uninstall").click());
   expect(dialog()).toBeNull();
   expect(legacy).not.toHaveBeenCalled();
@@ -295,7 +295,7 @@ it.skipIf(!process.env.MINI_P381_OLDER_HOST)("keeps a real older Host's installe
     const guarded = vi.spyOn(api, "uninstallReviewed").mockRejectedValue(new Error("No removal allowed in the older Host fixture."));
     await mount(id);
     await vi.waitFor(() => expect(root.querySelector("h1")?.textContent).toBe("Legacy fixture"));
-    expect(root.textContent).toContain("Mini could not check what this removes");
+    expect(root.textContent).toContain("This Host did not provide a removal review");
     await act(() => press("Uninstall").click());
     expect(dialog()).toBeNull();
     expect(legacy).not.toHaveBeenCalled();

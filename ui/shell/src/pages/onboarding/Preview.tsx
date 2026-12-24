@@ -9,7 +9,9 @@ import { Icon } from "@mini/kit";
 import type { Start, Step } from "./logic";
 
 export interface PreviewApp { id: string; name: string; art: ComponentChildren; state: "on" | "busy" | "off" }
-export type PreviewView = "home" | "team" | "page" | "apps" | "agent";
+export type PreviewView = "home" | "team" | "page" | "apps" | "agent" | "goal";
+/** The goal in hand on the last step: the app or two it opens, side by side. */
+export interface PreviewGoal { id: string; panes: { id: string; name: string; art: ComponentChildren }[] }
 
 /** What the window shows at a step: the thing the step decides. */
 export function previewView(step: Step, start: Start, installing: boolean): PreviewView {
@@ -27,7 +29,7 @@ export const greeting = (hour: number) => (hour < 5 || hour >= 18 ? "Good evenin
 /** An app's picture at the drawing's size. A stand-in tile (the picture is still loading) keeps its place and is not drawn. */
 const Art = ({ children }: { children?: ComponentChildren }) => <span class="onb-win-art">{children}</span>;
 
-export function Preview({ view, name, apps, now = new Date() }: { view: PreviewView; name: string; apps: PreviewApp[]; now?: Date }) {
+export function Preview({ view, name, apps, goal, now = new Date() }: { view: PreviewView; name: string; apps: PreviewApp[]; goal?: PreviewGoal; now?: Date }) {
   const art = (id: string) => <Art>{apps.find((a) => a.id.endsWith(`.${id}`))?.art}</Art>;
   const picked = apps.filter((a) => a.state !== "off");
   return (
@@ -39,7 +41,7 @@ export function Preview({ view, name, apps, now = new Date() }: { view: PreviewV
           <div class="onb-win-pins">{(view === "apps" ? picked : picked.slice(0, 8)).map((a) => <span key={a.id} data-state={a.state}><Art>{a.art}</Art></span>)}</div>
           {view === "page" && <div class="onb-win-tabs"><b>Weekend plans</b><span>Recipes to try</span><span>News</span></div>}
         </div>
-        <div class="onb-win-main" key={view}>
+        <div class="onb-win-main" key={goal ? `${view}:${goal.id}` : view}>
           {view === "home" && (
             <>
               <h2>{greeting(now.getHours())}</h2>
@@ -80,6 +82,11 @@ export function Preview({ view, name, apps, now = new Date() }: { view: PreviewV
               <small>{picked.some((a) => a.state === "busy") ? "Mini is putting them in place." : picked.length ? "They appear here as you pick them." : "None picked yet. You can add some later."}</small>
               <div class="onb-win-apps all">{picked.map((a) => <span key={a.id} data-state={a.state}><Art>{a.art}</Art><em>{a.name}</em></span>)}</div>
             </>
+          )}
+          {view === "goal" && goal && (
+            <div class="onb-win-panes">
+              {goal.panes.map((p) => <div key={p.id}><b><Art>{p.art}</Art><span>{p.name}</span></b><i class="head" /><i /><i /><i class="short" /><i /><i class="short" /></div>)}
+            </div>
           )}
           {view === "agent" && (
             <div class="onb-win-chat">

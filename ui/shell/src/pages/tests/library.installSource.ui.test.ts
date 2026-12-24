@@ -21,7 +21,7 @@ const open = async (r: InstallReview) => {
   act(() => render(h(InstallFlow, { target: { source: { catalog: "dev.test.app" }, name: "Test App" }, tree: undefined, onDone: () => {}, onClose: () => {}, toast: () => {} }), root));
   await flush();
   if (!document.body.textContent?.includes("Review install")) {
-    await act(async () => { [...document.body.querySelectorAll("button")].find((b) => b.textContent === "Install")?.click(); });
+    await act(async () => { [...document.body.querySelectorAll("button")].find((b) => b.textContent === "Continue")?.click(); });
     await flush();
   }
 };

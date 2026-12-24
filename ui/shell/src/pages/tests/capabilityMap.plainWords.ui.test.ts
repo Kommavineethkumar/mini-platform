@@ -13,7 +13,6 @@ import { api, type InstallReview } from "../../api/client";
 import { InstallFlow } from "../library/InstallFlow";
 import { labTouch, resetLabsForTest } from "../../state/labs";
 import { hereWords } from "../common/hereWords";
-import { must } from "../../testSupport";
 
 let root: HTMLElement;
 beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); resetLabsForTest(); });
@@ -155,16 +154,14 @@ describe("in the install review", () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 404 }));
     vi.spyOn(api, "install").mockResolvedValue({ status: "review", review });
     act(() => render(h(InstallFlow, { target: { source: { catalog: "dev.test.term" }, name: "Terminal Buddy" }, tree: undefined, onDone: () => {}, onClose: () => {}, toast: () => {} }), root));
-    const cont = [...document.body.querySelectorAll("button")].find((b) => b.textContent === "Install")!;
+    const cont = [...document.body.querySelectorAll("button")].find((b) => b.textContent === "Continue")!;
     await act(async () => { cont.click(); });
     await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
     const at = (id: string) => document.body.querySelector<HTMLElement>(`[data-says="${id}"]`);
     expect(at("host.pty")?.textContent).toContain(hereWords("Terminal Buddy could open terminal sessions on this computer."));
     expect(at("host.pty")?.textContent).toContain("Its reason: Run your build.");
     act(() => document.body.querySelector<HTMLButtonElement>('.cmap-tile[data-cap="host.pty"]')!.click());
-    // Switched off on the map, its sentence stays with its Allow off, so it can be switched on again from there.
-    expect(at("host.pty")?.querySelector<HTMLInputElement>("input")?.checked).toBe(false);
-    act(() => must(must(at("host.pty")).querySelector<HTMLInputElement>("input")).click());
-    expect(must(document.body.querySelector<HTMLElement>('.cmap-tile[data-cap="host.pty"]')).dataset.state).toBe("lit");
+    expect(at("host.pty")).toBeNull();
+    expect(document.body.querySelector("[data-says-off]")?.textContent).toBe("Switched off: Terminal. It won't get this.");
   });
 });

@@ -4,6 +4,8 @@ import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, ConnectionPill, Icon, Pill, Spinner, ago, encodeQr, qrPath, useFocusScope } from "@mini/kit";
 import type { PairingStatus, StartPairingRequest } from "../protocol";
 import { fmtCountdown, friendlyError } from "../model";
+import { phoneEnds, untilWords } from "../phones";
+import type { PhoneItem } from "../tophone";
 import { useNow } from "./bits";
 import type { RemoteCtl } from "./state";
 
@@ -58,7 +60,11 @@ function isPortalUrl(value: string): boolean {
   return isPhoneUrl(value) && !/[?#]/.test(value) && new URL(value).pathname === "/";
 }
 
-export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => void }) {
+/** How long a phone may stay paired, in minutes and in words. */
+const STAYS = [[30, "30 minutes"], [240, "4 hours"], [720, "12 hours"], [1440, "24 hours"]] as const;
+
+/** `waiting`: what is kept for the phone (Send to my phone), newest first. It goes to the phone paired here. */
+export function PairingModal({ ctl, onClose, waiting }: { ctl: RemoteCtl; onClose: () => void; waiting?: readonly Pick<PhoneItem, "title" | "seen">[] }) {
   const api = ctl.source.pairing;
   const p = ctl.pairing;
   const [busy, setBusy] = useState<string | null>(null);
@@ -99,16 +105,25 @@ export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => 
   }, []);
   // Starting or stopping sharing swaps the whole body: focus goes on to what came, not out of the dialog.
   const sharing = !!p?.active;
+  // The phone that connected while this was open: say so, and that nothing more is needed here.
+  const known = useRef<Set<string> | null>(null);
+  if (!known.current && p) known.current = new Set(p.devices.map((d) => d.id));
+  const joined = p?.devices.find((d) => !known.current?.has(d.id)) ?? null;
   useLayoutEffect(() => {
     const now = document.activeElement;
     if ((!now || now === document.body) && document.hasFocus()) ref.current?.querySelector<HTMLElement>(".pair-live input, .pair-start select")?.focus({ preventScroll: true });
   }, [sharing]);
+  const kept = waiting?.[0] ? { what: `“${waiting[0].title}”${waiting.length > 1 ? ` and ${waiting.length - 1} more` : ""}`, many: waiting.length > 1, seen: waiting.every((x) => x.seen) } : null;
+  // A phone paired for approvals or for some apps is never handed what the person sent (../tophone.ts `reachOf`).
+  const shows = (s: string | undefined) => s !== "approvals_only" && s !== "selected_apps";
   const portals = p?.availablePortals.filter(x => (x.status === "online" || x.status === "connected") && isPortalUrl(x.url)) ?? [];
   const selectedPortal = portals.find(x => x.url === portal) ?? portals[0];
   // Open the fold by itself (never close it) once it holds something in use: a connected portal, a changed duration
   // or a typed portal address. A layout effect, so it never paints closed first.
   const moreInUse = portals.length > 0 || duration !== 240 || custom.trim() !== "";
   useLayoutEffect(() => { if (moreInUse) setMoreOpen(true); }, [moreInUse]);
+
+  const endOf = (d: PairingStatus["devices"][number]) => { const at = p ? phoneEnds(d, p) : null; return at === null ? "" : ` · paired until ${untilWords(at, Date.now())}`; };
 
   async function act(label: string, fn: () => Promise<PairingStatus>) {
     if (!activeDialog.current || changingPairing.current) return;
@@ -132,12 +147,23 @@ export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => 
       <div ref={ref} class="modal pairing" role="dialog" aria-modal="true" aria-label="Pair a phone">
         <header class="modal-head">
           <Icon name="qr" size={16} />
-          <div><strong>Pair a phone</strong><span class="muted">Control Mini from your phone, here or away.</span></div>
+          <div><strong>Pair a phone</strong><span class="muted">See and control Mini from your phone, and send things to it.</span></div>
           <button type="button" class="tb-btn icon" aria-label="Close" onClick={close}><Icon name="x" size={14} /></button>
         </header>
         <div class="modal-body">
           {!api && <p class="muted">This Mini does not support phone pairing yet.</p>}
           {error && <p class="field-err" role="alert">{error}</p>}
+          {joined ? (
+            <div class="pair-joined" role="status">
+              <span class="pair-joined-ic"><Icon name="check" size={15} /></span>
+              <span class="pair-joined-text">{joined.name} is paired.{kept && shows(p?.scope) ? ` ${kept.what} ${kept.many ? "are" : "is"} ${kept.seen ? "on it now" : `on ${kept.many ? "their" : "its"} way to it`}.` : " You can close this and use Mini from your phone."}</span>
+              <Button size="sm" kind="primary" onClick={close}>Done</Button>
+            </div>
+          ) : kept && api && !p?.devices.length ? (
+            <p class="muted pair-waiting">{shows(p?.active ? p.scope : scope)
+              ? `${kept.what} ${kept.many ? "are" : "is"} kept here and ${kept.many ? "go" : "goes"} to the phone you pair now.`
+              : `${kept.what} ${kept.many ? "stay" : "stays"} here: a phone with this access does not show what you send to it. Choose Full access or Read only for that.`}</p>
+          ) : null}
 
           {api && p?.active ? (
             <div class="pair-live">
@@ -149,10 +175,11 @@ export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => 
                     : <Pill>Direct pairing</Pill>}
                   <span class="muted">{p.mode === "relay" ? (p.relayConnected ? "Works from anywhere" : p.relayError ? friendlyError(p.relayError) : "Connecting to the relay") : "For a phone on the same Wi-Fi or network as this computer"}</span>
                 </span>
+                {/* Selected on a press, not on focus: the dialog gives this field focus, and words selected bring Mini's menu over the code. */}
                 {link ? <label class="field">
                   <span class="field-label">Pairing link</span>
                   <span class="copy-row">
-                    <input type="text" readOnly value={link} aria-label="Pairing link" onFocus={(e) => e.currentTarget.select()} />
+                    <input type="text" readOnly value={link} aria-label="Pairing link" onClick={(e) => e.currentTarget.select()} />
                     <Button size="sm" icon={copied ? "check" : "copy"} onClick={() => void copy()}>{copied ? "Copied" : "Copy"}</Button>
                   </span>
                 </label> : <p class="field-err" role="alert">No phone pairing link is available. Stop sharing and try again with a LAN address or a portal your phone can reach.</p>}
@@ -171,15 +198,15 @@ export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => 
             </div>
           ) : api ? (
             <div class="pair-start">
-              <label class="field">Access scope<select aria-label="Access scope" value={scope} onChange={e=>{const v=e.currentTarget.value;if(v==="full"||v==="read_only"||v==="approvals_only"||v==="selected_apps")setScope(v);}}><option value="full">Full access</option><option value="read_only">Read only</option><option value="approvals_only">Approvals only</option><option value="selected_apps">Selected apps</option></select></label>
+              <label class="field">What this phone may do<select aria-label="What this phone may do" value={scope} onChange={e=>{const v=e.currentTarget.value;if(v==="full"||v==="read_only"||v==="approvals_only"||v==="selected_apps")setScope(v);}}><option value="full">Full access</option><option value="read_only">Read only</option><option value="approvals_only">Approvals only</option><option value="selected_apps">Selected apps</option></select></label>
               {scope==="selected_apps"&&<fieldset><legend>Apps this device may control</legend>{ctl.snapshot.apps.map(app=><Checkbox key={app.id} checked={selectedApps.includes(app.id)} onChange={on=>setSelectedApps(ids=>on?[...ids,app.id]:ids.filter(id=>id!==app.id))} label={app.name}/>)}</fieldset>}
               <h3>On the same network</h3>
-              <p class="muted">Your phone and this Mini on the same Wi-Fi or network.</p>
+              <p class="muted">Your phone and this Mini on the same Wi-Fi or network. It stays paired for {STAYS.find(([m]) => m === duration)?.[1]}, or until you stop sharing.</p>
               <Button kind="primary" size="sm" icon="link" onClick={() => void start({ mode: "direct" }, "direct")} disabled={!!busy}>{busy === "direct" ? "Starting…" : "Pair on this network"}</Button>
               <details class="set-disc pair-more" open={moreOpen} onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}>
                 <summary>More pairing options</summary>
                 <div class="pair-more-body">
-                  <label class="field">Session duration<select aria-label="Session duration" value={duration} onChange={e=>setDuration(Number(e.currentTarget.value))}><option value={30}>30 minutes</option><option value={240}>4 hours</option><option value={720}>12 hours</option><option value={1440}>24 hours</option></select></label>
+                  <label class="field">Stays paired for<select aria-label="Stays paired for" value={duration} onChange={e=>setDuration(Number(e.currentTarget.value))}>{STAYS.map(([m, words]) => <option key={m} value={m}>{words}</option>)}</select></label>
                   <h3>From another network</h3>
                   <p class="muted">Choose a connected portal or enter its HTTPS address. Both devices need to be able to reach it.</p>
                   {selectedPortal && (
@@ -205,15 +232,16 @@ export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => 
             </div>
           ) : null}
 
-          {api && (
+          {/* Before a code is showing and with no phone paired there is nothing to list. */}
+          {api && (p?.active || !!p?.devices.length) && (
             <section class="devices" aria-label="Connected mobile devices">
               <h3>Paired phones</h3>
               {p?.devices.length ? (
                 <ul>
                   {p.devices.map((d) => (
                     <li key={d.id} class="dev-row">
-                      <Icon name="laptop" size={14} />
-                      <span class="dev-text"><strong>{d.name}</strong><span class="muted">{d.via === "relay" ? "Another network" : "Same network"} · seen {ago(d.lastSeenAt)}</span></span>
+                      <Icon name="phone" size={14} />
+                      <span class="dev-text"><strong>{d.name}</strong><span class="muted">{d.via === "relay" ? "Another network" : "Same network"} · seen {ago(d.lastSeenAt)}{endOf(d)}</span></span>
                       <Button size="sm" kind="danger" label={`Revoke ${d.name}`} onClick={() => void act(`revoke:${d.id}`, () => api.revoke(d.id))} disabled={!!busy}>Revoke</Button>
                     </li>
                   ))}

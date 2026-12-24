@@ -38,7 +38,7 @@ const items = () => [...document.querySelectorAll('[role="menuitem"]')].map((m) 
 describe("the Library's ⋯ menu (LIB-05)", () => {
   it("lists Install from file…, Publish… and Catalogue sources first, and each row opens its own thing", () => {
     const acts = { installFile: vi.fn(), publish: vi.fn(), sources: vi.fn(), listings: vi.fn(), developer: vi.fn() };
-    act(() => { render(h(LibraryMenu, { ...acts, account: true }), root); });
+    act(() => { render(h(LibraryMenu, acts), root); });
     const more = must(button("More Library actions"));
     expect(more.getAttribute("aria-haspopup")).toBe("menu");
     expect(document.querySelector('[role="menu"]')).toBeNull();
@@ -52,13 +52,6 @@ describe("the Library's ⋯ menu (LIB-05)", () => {
     press("Install from file…");
     expect(acts.installFile).toHaveBeenCalledTimes(1);
     expect(acts.publish).not.toHaveBeenCalled();
-  });
-
-  it("leaves Publish… and My listings out until a Portal account is connected", () => {
-    const acts = { installFile: vi.fn(), publish: vi.fn(), sources: vi.fn(), listings: vi.fn(), developer: vi.fn() };
-    act(() => { render(h(LibraryMenu, { ...acts, account: false }), root); });
-    act(() => { must(button("More Library actions")).click(); });
-    expect(items()).toEqual(["Install from file…", "Catalogue sources", "Developer settings"]);
   });
 
   it("puts the menu in the Library's bar in place of the header's row of buttons, and opens Install from file and the sources", async () => {

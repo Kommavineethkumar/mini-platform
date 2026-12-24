@@ -15,16 +15,15 @@
 // was taken back and whether the app heard it at once (touchTaken.ts), long after the toast is gone. It only shows.
 // Round one hundred and three: across your apps too. A tile says which apps it was taken back from and when, and a tile no
 // app reaches any more, which says so, can still be pressed to pick it, so the page can list what each app heard. It only shows.
-import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Checkbox, Icon, useRovingGrid } from "@mini/kit";
+import { Icon, useRovingGrid } from "@mini/kit";
 import type { Grant } from "@mini/types";
 import { useAction } from "./hooks";
 import { OWN_FOCUS, focusIsLost } from "./keepPlace";
 import {
-  TOUCH_UNDO_MS, USE_WINDOW_DAYS, andList, putBackText, lastUsedText, opsText, plainWords, revokeFromMap, switchedOff, tileName, tileStatus, touchAreas,
+  TOUCH_UNDO_MS, USE_WINDOW_DAYS, andList, inSentence, putBackText, lastUsedText, opsText, plainWords, revokeFromMap, switchedOff, tileName, tileStatus, touchAreas,
   holdersText, useStateOf, useSummary, useText,
-  type AgentUse, type MapMode, type MapRevoke, type PlainLine, type RevokeApi, type TouchArea, type TouchLine, type TouchTile, type UseState,
+  type AgentUse, type MapMode, type MapRevoke, type PlainLine, type RevokeApi, type TouchLine, type TouchTile, type UseState,
 } from "./touchMap";
 import { keepPutBack, putBack, putBacksFor } from "./touchPutBack";
 import { noteTaken, takenFor, takenText } from "./touchTaken";
@@ -65,22 +64,18 @@ export interface CapabilityMapProps {
    */
   compact?: boolean;
   /**
+   * What the app can reach comes first, alone and in one row without the areas' headings: the parts out of its reach are one
+   * line that names a few, with a button that lights the whole map. A review says over the row that a press switches one off. For the moment before installing, where a long list of what it cannot do hid what it can.
+   */
+  brief?: boolean;
+  /**
    * Across your apps: a press on a lit tile picks it (the page lists the apps that hold it) instead of revoking.
    * `holders` names the apps that can reach each lit tile; `picked` is the tile picked now.
    */
   onPick?: (id: string) => void;
   picked?: string;
   holders?: Readonly<Record<string, readonly string[]>>;
-  /**
-   * The sentences lead (an install or update review, a listing): one for each access first, the sensitive ones on top, each with its own
-   * Allow when the person can switch it. The map and `children` wait in a fold, "Everything it can and can't reach".
-   */
-  wordsFirst?: boolean;
-  children?: ComponentChildren;
 }
-
-/** What the fold that holds the map is called wherever the sentences lead. */
-export const REACH_FOLD = "Everything it can and can't reach";
 
 /**
  * A tile revoked a moment ago. `onUndo` absent: the host cannot put it back, and `note` says why. `until`: when its
@@ -90,8 +85,27 @@ export interface RecentRevoke { id: string; onUndo?: () => void; undoing?: boole
 
 let seq = 0;
 
+/** "It can't reach anything else, such as files, Git, terminal and 16 more." */
+export function awayText(names: readonly string[], reachesSome: boolean): string {
+  const few = names.slice(0, 3).map(inSentence), more = names.length - few.length;
+  return `It can't reach ${reachesSome ? "anything else" : "anything outside itself"}, such as ${more > 0 ? `${few.join(", ")} and ${more} more` : andList(few)}.`;
+}
+
+/** Over a review's row: that a press switches a part off, and which ones it can't. Nothing when there is nothing to switch. */
+export function switchHint(tiles: readonly Pick<TouchTile, "asked" | "autoGranted">[]): string | undefined {
+  const asked = tiles.filter((t) => t.asked);
+  if (!asked.some((t) => !t.autoGranted)) return undefined;
+  return `Press one to switch it off or on.${asked.some((t) => t.autoGranted) ? " Those marked Automatic stay on." : ""}`;
+}
+
 export function CapabilityMap(props: CapabilityMapProps) {
-  const areas = touchAreas(props.lines);
+  const all = touchAreas(props.lines);
+  const [whole, setWhole] = useState(false);
+  // Something this version stopped asking for is news, so it stays in sight with what the app can reach.
+  const away = props.brief ? all.flatMap((a) => a.tiles).filter((t) => t.state === "dim" && !t.dropped) : [];
+  const row = Boolean(props.brief) && !whole;
+  // One row for the few that are lit: a heading over each single tile left more gaps than map.
+  const areas = row ? [{ id: "reach", name: "", tiles: all.flatMap((a) => a.tiles).filter((t) => !away.includes(t)) }].filter((a) => a.tiles.length > 0) : all;
   const tiles = areas.flatMap((a) => a.tiles);
   const grid = useRovingGrid<HTMLDivElement>(tiles.length);
   const mode: MapMode = props.onPick ? "across" : props.onRevoke ? "installed" : "review";
@@ -102,6 +116,7 @@ export function CapabilityMap(props: CapabilityMapProps) {
   const takenOf = (t: TouchTile): string | undefined =>
     mode === "across" || (mode === "installed" && t.state !== "lit") ? props.taken?.[t.id] : undefined;
   const anyTakenDim = mode === "across" && tiles.some((t) => t.state === "dim" && takenOf(t));
+  const hint = props.brief && mode === "review" && props.onToggle ? switchHint(tiles) : undefined;
   const anyNew = tiles.some((t) => t.isNew && !t.wider);
   const anyWider = tiles.some((t) => t.wider);
   // Round sixty-one: on an installed app's page, the access its recent update added (library/trialTouch.ts).
@@ -122,7 +137,8 @@ export function CapabilityMap(props: CapabilityMapProps) {
   const since = props.heldSince ?? {};
   const usage = use ? useSummary(areas, use, since, props.appName) : undefined;
   let i = -1;
-  const head = (
+  return (
+    <section class="cmap" aria-labelledby={`${uid}-h`} data-mode={mode} data-form={props.compact ? "compact" : undefined} data-row={row ? "" : undefined} data-testid="capability-map">
       <div class="cmap-head">
         <span class="cmap-title" id={`${uid}-h`}>{props.title ?? "What it can touch"}</span>
         <span class="cmap-legend" aria-hidden="true">
@@ -132,11 +148,10 @@ export function CapabilityMap(props: CapabilityMapProps) {
           {anyWider && <span><i class="cmap-key" data-k="wider" />Wider</span>}
           {sinceVersion && <span><i class="cmap-key" data-k="new" />{`Added in ${sinceVersion}`}</span>}
           {usage && usage.quiet.length > 0 && <span><i class="cmap-key" data-k="quiet" />{`No agent use in ${USE_WINDOW_DAYS} days`}</span>}
-          <span><i class="cmap-key" data-k="dim" />Out of reach</span>
+          {(away.length === 0 || whole) && <span><i class="cmap-key" data-k="dim" />Out of reach</span>}
         </span>
       </div>
-  );
-  const body = (
+      {hint && <p class="cmap-hint" data-testid="cmap-hint">{hint}</p>}
       <div class="cmap-body" onPointerOver={(e) => setHover(capOf(e))} onPointerLeave={() => setHover(undefined)}>
         {/* biome-ignore lint/a11y/noStaticElementInteractions: only follows which tile has the keyboard; every action is on the tiles */}
         <div class="cmap-mapcol"
@@ -153,8 +168,8 @@ export function CapabilityMap(props: CapabilityMapProps) {
           <div class="cmap-areas" {...grid.props} {...OWN_FOCUS}>
             {areas.map((a) => (
               // biome-ignore lint/a11y/useSemanticElements: an area of the map, not a form; a fieldset brings a form's box and disabled semantics
-              <div class="cmap-area" role="group" aria-labelledby={`${uid}-${a.id}`}>
-                <div class="cmap-area-h" id={`${uid}-${a.id}`}>{a.name}</div>
+              <div class="cmap-area" role="group" aria-labelledby={a.name ? `${uid}-${a.id}` : `${uid}-h`}>
+                {a.name && <div class="cmap-area-h" id={`${uid}-${a.id}`}>{a.name}</div>}
                 {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a ul styled list-style: none */}
                 <ul class="cmap-tiles" role="list">
                   {a.tiles.map((t) => {
@@ -171,29 +186,8 @@ export function CapabilityMap(props: CapabilityMapProps) {
             ))}
           </div>
         </div>
-        {!props.wordsFirst && (says.length > 0 || off.length > 0) && <PlainWords uid={uid} says={says} off={off} current={current} />}
+        {(says.length > 0 || off.length > 0) && <PlainWords uid={uid} says={says} off={off} current={current} />}
       </div>
-  );
-  if (props.wordsFirst) {
-    return (
-      <section class="cmap" aria-labelledby={`${uid}-says`} data-mode={mode} data-form={props.compact ? "compact" : undefined} data-lead="words" data-testid="capability-map">
-        <PlainWords uid={uid} title="What it can reach" says={sensitiveFirst(areas, mode, props.appName)} off={[]} current={undefined} onToggle={props.onToggle} busy={props.busy} />
-        <details class="set-disc cmap-fold" data-testid="cmap-fold">
-          <summary>{REACH_FOLD}</summary>
-          <div class="cmap-fold-in">
-            {head}
-            {body}
-            <div class="cmap-foot muted">{anyLit ? "Nothing else is lit: it cannot reach anything else." : "Nothing is lit: it reaches nothing outside itself."}</div>
-            {props.children}
-          </div>
-        </details>
-      </section>
-    );
-  }
-  return (
-    <section class="cmap" aria-labelledby={`${uid}-h`} data-mode={mode} data-form={props.compact ? "compact" : undefined} data-testid="capability-map">
-      {head}
-      {body}
       {usage && usage.sentences.length > 0 && (
         <section class="cmap-use" aria-labelledby={`${uid}-use`} data-testid="cmap-use">
           <div class="cmap-says-h" id={`${uid}-use`}>Used versus allowed</div>
@@ -201,13 +195,14 @@ export function CapabilityMap(props: CapabilityMapProps) {
         </section>
       )}
       <div class="cmap-foot muted">
-        {mode === "across"
+        {away.length > 0 && !whole ? awayText(away.map((t) => t.name), tiles.some((t) => t.state !== "dim")) : mode === "across"
           ? (anyLit ? "Nothing else is lit: no app can reach anything else. Press a lit area to see which apps can reach it." : "Nothing is lit: no app reaches anything outside itself.")
           : anyLit ? "Nothing else is lit: it cannot reach anything else." : "Nothing is lit: it reaches nothing outside itself."}
         {anyRevocable && " Press a lit area that isn’t marked Automatic to revoke it."}
         {mode === "installed" && anyLit && !anyRevocable && " The lit areas are automatic and can’t be revoked here."}
         {anyTakenDim && " Press an area that was taken back to see what each app heard."}
         {mode === "installed" && props.recent?.some((r) => r.onUndo && !tiles.some((t) => t.id === r.id && t.state === "lit")) && " Press a revoked area again to put it back."}
+        {away.length > 0 && <button type="button" class="cmap-more" aria-expanded={whole} onClick={() => setWhole(!whole)}>{whole ? "Show less" : "Show everything it can't reach"}</button>}
       </div>
     </section>
   );
@@ -279,7 +274,7 @@ function Tile({ t, mode, current, tabIndex, busy, onToggle, onRevoke, onPick, pi
     "data-current": current ? "" : undefined,
     "data-use": used?.state,
     "data-picked": picked ? "" : undefined,
-    title: t.state === "dim" ? `${t.name}: out of reach${t.dropped ? ". This version no longer asks for it" : ""}` : [hereWords(t.info.sentence), t.reason ? `Why: ${t.reason}` : "", used?.tip ?? ""].filter(Boolean).join(". "),
+    title: t.state === "dim" ? `${t.name}: out of reach${t.dropped ? ". This version no longer asks for it" : ""}` : [hereWords(t.info.sentence), t.actions?.join(", ") ?? "", t.reason ? `Why: ${t.reason}` : "", used?.tip ?? ""].filter(Boolean).join(". "),
   };
   const toggles = mode === "review" && onToggle && t.asked && !t.autoGranted;
   const revokes = mode === "installed" && onRevoke && t.state === "lit" && !t.autoGranted;
@@ -327,44 +322,25 @@ function Tile({ t, mode, current, tabIndex, busy, onToggle, onRevoke, onPick, pi
   return <li class="cmap-cell" data-grid-cell><div ref={plainRef} {...attrs} data-grid-focus tabIndex={tabIndex}>{body}</div>{after}</li>;
 }
 
-/** A line that leads the review, and the access it stands for: what its Allow is called, and whether it can be switched. */
-interface LeadLine extends PlainLine { name: string; on: boolean; fixed: boolean }
-
-/** Every access asked for, one sentence each: sensitive first, then what is new, then the rest, and what every app gets last. */
-function sensitiveFirst(areas: readonly TouchArea[], mode: MapMode, who?: string): LeadLine[] {
-  const asked = areas.map((a) => ({ ...a, tiles: a.tiles.filter((t) => t.state !== "dim") }));
-  const byId = new Map(asked.flatMap((a) => a.tiles).map((t) => [t.id, t]));
-  // Switched off, an access keeps its place and its sentence: only its Allow changes.
-  const all = asked.map((a) => ({ ...a, tiles: a.tiles.map((t) => (t.state === "off" ? { ...t, state: "lit" as const, amber: Boolean(t.info.sensitive) } : t)) }));
-  const rank = (l: LeadLine) => (l.amber ? 0 : l.isNew ? 1 : l.fixed ? 3 : 2);
-  return plainWords(all, mode, who).map((l): LeadLine => {
-    const t = byId.get(l.id);
-    return { ...l, name: t?.info.title ?? l.id, on: t?.state === "lit", fixed: Boolean(t?.autoGranted) };
-  }).sort((a, b) => rank(a) - rank(b));
-}
-
 /**
  * "In plain words" (screen 14): beside the map, or under it when there is no room, one sentence for each lit tile with
  * the app's own reason, and what was switched off in a review. The line for the tile in focus or under the pointer is
- * lit with it. A plain list there: every action stays on the tiles. Where the sentences lead (`wordsFirst`) and the person can
- * switch access, each line has its own Allow, so nothing they decide is behind the fold.
+ * lit with it. A plain list: every action stays on the tiles.
  */
-function PlainWords({ uid, title = "In plain words", says, off, current, onToggle, busy }: { uid: string; title?: string; says: readonly (PlainLine | LeadLine)[]; off: readonly string[]; current?: string; onToggle?: (id: string, on: boolean) => void; busy?: boolean }) {
+function PlainWords({ uid, says, off, current }: { uid: string; says: readonly PlainLine[]; off: readonly string[]; current?: string }) {
   return (
     <section class="cmap-says" aria-labelledby={`${uid}-says`} data-testid="cmap-says">
-      <div class="cmap-says-h" id={`${uid}-says`}>{title}</div>
-      {!says.length && !off.length && <p class="cmap-says-none">It asks for nothing outside itself.</p>}
+      <div class="cmap-says-h" id={`${uid}-says`}>In plain words</div>
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a ul styled list-style: none */}
       <ul role="list">
         {says.map((l) => (
-          <li key={l.id} data-says={l.id} data-current={current === l.id ? "" : undefined} data-off={"on" in l && !l.on ? "" : undefined}>
+          <li key={l.id} data-says={l.id} data-current={current === l.id ? "" : undefined}>
             <span class="cmap-dot" data-amber={l.amber ? "" : undefined} data-new={l.isNew ? "" : undefined} aria-hidden="true" />
             <span class="cmap-says-text">
               <span>{hereWords(l.text)}</span>
               {l.reason && <span class="cmap-says-why">Its reason: {l.reason}</span>}
               {l.notes.length > 0 && <span class="cmap-says-notes">{l.notes.join(" · ")}</span>}
             </span>
-            {onToggle && "on" in l && !l.fixed && <Checkbox checked={l.on} disabled={busy} onChange={(v) => onToggle(l.id, v)} label={<span class="muted" style={{ fontSize: "var(--fs-sm)" }}><span class="sr-only">{l.name}: </span>Allow</span>} />}
           </li>
         ))}
         {off.length > 0 && (

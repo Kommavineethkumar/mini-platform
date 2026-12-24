@@ -26,7 +26,7 @@ export function forkPaletteCommands(now = Date.now()): Row[] {
   const m = scrubbedMoment();
   if (m) {
     rows.push({
-      name: FORK_FROM, title: "Fork from here",
+      name: FORK_FROM, title: "Open this moment as a new room",
       sub: `A new room laid out as the desk was at ${forkWhen(m.at, now)}; the desk you are on stays as it is`,
       keywords: [...KEYS, "fork from here", "rewind", "tape", "moment", "earlier", "new room", "time travel"], icon: "branch",
       available: () => scrubbedMoment() !== null,
@@ -37,18 +37,18 @@ export function forkPaletteCommands(now = Date.now()): Row[] {
   if (room && f) {
     const live = () => liveForkRoom()?.id === room.id;
     rows.push({
-      name: FORK_KEEP, title: "Keep fork", sub: `Keep ${room.name} as an ordinary room`,
+      name: FORK_KEEP, title: "Keep this copy", sub: `Keep ${room.name} as an ordinary room`,
       keywords: [...KEYS, "keep", "save", "room"], icon: "check", available: live,
     });
     const back = forkBackTo(f);
     if (back !== null) {
       rows.push({
-        name: FORK_BACK, title: `Back to ${back}`, sub: "Go back to the desk this fork was made from; the fork stays in Rooms",
+        name: FORK_BACK, title: `Back to ${back}`, sub: "Go back to the desk this copy was made from; the copy stays in Rooms",
         keywords: [...KEYS, "back", "go back", "return", "room", "desk"], icon: "refresh", available: () => live() && forkBackTo(f) !== null,
       });
     }
     rows.push({
-      name: FORK_CLOSE, title: "Close fork", sub: `Go back to ${back ?? "the desk"} and delete this fork, with Undo`,
+      name: FORK_CLOSE, title: "Close this copy", sub: `Go back to ${back ?? "the desk"} and delete this copy, with Undo`,
       keywords: [...KEYS, "close", "delete", "discard", "remove", "room"], icon: "x", available: live,
     });
   }

@@ -53,9 +53,14 @@ export async function skipOnboarding(page) {
   if (await skip.count()) { await skip.click(); await skip.waitFor({ state: "detached" }); }
 }
 
-/** After Get, alone on this computer: one dialog with Install, or the review of what it can reach when it needs something allowed. */
+/** After Get, choose the default scope. Apps with requested permissions have one more review after Confirm. */
 export async function installForMe(page) {
-  await page.getByRole("dialog").getByRole("button", { name: /^Install( and allow)?$/ }).click();
+  await page.getByRole("dialog", { name: "Who is this for?" }).getByRole("button", { name: "Continue" }).click();
+  const confirm = page.getByRole("dialog", { name: "Confirm", exact: true });
+  await confirm.waitFor();
+  const next = confirm.getByRole("button", { name: "Continue", exact: true });
+  if (await next.isVisible()) await next.click();
+  await page.getByRole("dialog").getByRole("button", { name: /^Install for / }).click();
 }
 
 export async function openLabs(page) {

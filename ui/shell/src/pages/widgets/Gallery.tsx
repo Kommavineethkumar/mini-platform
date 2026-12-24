@@ -128,7 +128,7 @@ function Card({ w, busy, quiet, level: Heading, onAdd }: { w: GalleryWidget; bus
         </span>
       </div>
       <div class="wg-foot">
-        {pre.kind !== "none" && <div class="wg-note"><Icon name="info" size={12} /> {pre.label}. Adding it does that first.</div>}
+        {pre.kind !== "none" && <div class="wg-note"><Icon name="info" size={12} /> {pre.label}</div>}
         <div class="wg-actions">
           <AddTo title={w.title} places={offered} busy={busy} quiet={quiet} onPick={(t) => onAdd(w, t, size)} />
           {inSidebar && <Button size="sm" kind="ghost" onClick={() => removeFromSidebar(inSidebar.id)}>Remove from sidebar</Button>}

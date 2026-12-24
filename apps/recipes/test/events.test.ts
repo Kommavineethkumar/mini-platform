@@ -8,7 +8,7 @@ const input = (name: string, type: "text" | "url" | "note" | "folder", required 
 const PAGE = "browser.bookmarked";
 
 it("offers only events an app really sends, and still says in words what an old routine waits for", () => {
-  expect([...KNOWN_EVENTS].sort()).toEqual(["browser.bookmarked", "focus.session.ended", "schedule.event.starting", "teamboard.task.assigned", "teamboard.task.done", "teamboard.task.moved"]);
+  expect([...KNOWN_EVENTS].sort()).toEqual(["browser.bookmarked", "focus.session.ended", "platform.item.handed", "schedule.event.starting", "teamboard.task.assigned", "teamboard.task.done", "teamboard.task.moved"]);
   for (const old of ["notes.updated", "portal.bot.published"]) {
     expect(KNOWN_EVENTS).not.toContain(old);
     expect(isRetired(old)).toBe(true);
@@ -28,6 +28,18 @@ it("takes an answer of the right kind from what happened", () => {
   expect(answersFromEvent(PAGE, { url: "https://a.example", title: `One\n two\u202e ${"x".repeat(300)}` }, asks, { page: "old", where: "docs" }, fill))
     .toEqual({ page: "https://a.example", name: (`One two ${"x".repeat(300)}`).slice(0, 200), where: "docs" });
   expect(answersFromEvent("focus.session.ended", { minutes: 25 }, [input("min", "text")], {}, { min: "minutes" })).toEqual({ min: "25" });
+});
+
+it("gives a recipe that asks for a thing by its name just that, and a link whole or not at all", () => {
+  const HANDED = "platform.item.handed", asks = [input("title", "text"), input("from", "text"), input("link", "text", false), input("extra", "text", false)];
+  const fill = suggestedFill(HANDED, asks, {});
+  expect(fill).toEqual({ title: "title", from: "from", link: "link" });
+  expect(suggestedFill(HANDED, asks, { link: "mine", from: " " })).toEqual({ title: "title", from: "from" });
+  const link = `mini://open?app=dev.mini.canvas&item=${"k".repeat(300)}`;
+  expect(answersFromEvent(HANDED, { title: "Launch plan", from: "Ann", link }, asks, {}, fill)).toEqual({ title: "Launch plan", from: "Ann", link });
+  expect(answersFromEvent(HANDED, { title: "Launch plan", from: "Ann", link: `${link}${"k".repeat(2000)}` }, asks, {}, fill).link).toBe("");
+  expect(eventStarts(HANDED, { kind: "app", appId: "dev.mini.canvas" })).toBe(false);
+  expect(startsItself(HANDED, (a) => a === "platform.team.item.handover.v1")).toMatch(/keep starting itself/);
 });
 
 it("says plainly what was missing", () => {

@@ -192,7 +192,7 @@ try {
     const noteEl = await openCard();
     assert.match(await noteEl.textContent(), /Has text from harbourferries\.example that would be sent .*\. Only a one-time yes is possible\./);
     await snap(page, "labs-pr129-host-found-card");
-    assert.equal(await page.locator("button.trust-always, button.trust-task, button.trust-more").count(), 0, "no lasting yes is offered for a stained send");
+    assert.equal(await page.locator("button.trust-always, button.trust-task").count(), 0, "no lasting yes is offered for a stained send");
     // A lasting yes is refused by the host too, not only hidden.
     const lasting = await raw("POST", `requests/${req.id}/decide`, { decision: "allow_always" });
     assert.equal(lasting.status, 400, `a lasting yes is refused: ${JSON.stringify(lasting.body).slice(0, 200)}`);

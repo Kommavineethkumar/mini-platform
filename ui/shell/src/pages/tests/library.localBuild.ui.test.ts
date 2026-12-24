@@ -43,9 +43,9 @@ it("installs for you alone, with the local-build review and the not-signed note"
   expect(done).toHaveBeenCalledTimes(1);
 });
 
-it("an app from the catalogue names who it is for, and is no local build", () => {
+it("an app from the catalogue keeps the scope question", () => {
   act(() => render(h(InstallFlow, { target: { source: { kind: "catalog", packageId: "com.acme.focus" }, name: "Focus timer" }, tree: undefined, onDone: () => {}, onClose: () => {}, toast: () => {} }), root));
-  expect(text()).toContain("Installs for just you");
+  expect(text()).toContain("Who is this for?");
   expect(text()).not.toContain("Local build");
 });
 

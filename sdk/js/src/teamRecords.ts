@@ -63,6 +63,13 @@ export interface TeamRecords {
   store(table: string): RecordStore;
   /** One change, sent now or not at all: it settles only once the Portal has it. For a caller that is told the outcome. */
   now(table: string, id: string, value: RecordValue | null): Promise<void>;
+  /**
+   * Many changes at once, for a caller that says how it went. Refused whole when they do not fit or cannot go out now; `saved`
+   * hears which ones the Portal has, by their place, also when a later part fails.
+   */
+  many(table: string, ops: { id: string; value: RecordValue | null; base?: RecordValue }[], saved: (index: number) => void): Promise<void>;
+  /** Records a shared table takes. */
+  readonly room: number;
   /** Who uses the app here, as the workspace knows them. */
   me(): { id: string; name: string };
   /** Who uses the shared records and may change them, by name. Nobody while the records are private. */
@@ -567,6 +574,25 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       if (Array.isArray(r.applied) && r.applied.length === 1) { const a = r.applied[0] as { seq?: unknown }; return shown(typeof a.seq === "number" ? a.seq : seq); }
       const code = Array.isArray(r.rejected) && isRecord(r.rejected[0]) ? String(r.rejected[0].code) : "";
       throw new Error(code === "conflict" ? CHANGED_FIRST : code === "forbidden" ? READ_ONLY : "The change was not saved. Try again.");
+    },
+    room: ROOM_ROWS,
+    async many(t, ops, saved) {
+      const room = roomOf(t);
+      if (!room) throw new Error(using === "team" ? OPENING : "These records are not shared.");
+      if (room.readOnly) throw new Error(READ_ONLY);
+      if (offline || room.status !== "live") throw new Error(OFFLINE);
+      const size = (v: RecordValue) => new TextEncoder().encode(JSON.stringify(v)).length;
+      const after = new Map(room.entries().map((e) => [e.id, size(e.value)]));
+      for (const o of ops) {
+        if (!o.value) { after.delete(o.id); continue; }
+        const n = size(o.value);
+        if (n > ENTRY_BYTES) throw new Error("One of the records is too large to share. Make it shorter.");
+        after.set(o.id, n);
+      }
+      if (ops.some((o) => o.value) && (after.size > ROOM_ROWS || [...after.values()].reduce((n, x) => n + x, 0) > ROOM_BYTES)) throw new Error(`A shared table holds ${ROOM_ROWS.toLocaleString("en-US")} records and 4 MB, and this is more. Bring in fewer.`);
+      try {
+        await room.batch(ops.map((o) => (o.value ? { op: "set" as const, id: o.id, value: o.value, ...(o.base ? { base: o.base } : {}) } : { op: "del" as const, id: o.id })), { onApplied: saved });
+      } catch (e) { throw plain(e); }
     },
     onState(cb) { stateSubs.add(cb); return () => { stateSubs.delete(cb); }; },
     store,

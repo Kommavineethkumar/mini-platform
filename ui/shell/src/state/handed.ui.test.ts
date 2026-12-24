@@ -55,25 +55,25 @@ describe("the entry", () => {
   it("says who handed what, with Open and Not now, and stays in this window", () => {
     expect(card()).toBeUndefined();
     hear(say("plan"));
-    expect(card()).toMatchObject({ title: "Priya handed this to you", subtitle: "The plan in Canvas", actions: [{ id: "open", label: "Open" }, { id: "later", label: "Not now" }] });
+    expect(card()).toMatchObject({ title: "Priya handed you The plan", subtitle: "In Canvas", actions: [{ id: "open", label: "Open" }, { id: "later", label: "Not now" }] });
     expect(withoutShellActivities(activityState.value).items).toEqual({});
   });
   it("is one for all of them, the newest first", () => {
     hear(say("plan"), say("map", { with: { to: me, by: sara, at: NOW } }));
-    expect(card()).toMatchObject({ title: "Sara handed this to you", subtitle: "The map in Canvas · 1 more" });
+    expect(card()).toMatchObject({ title: "Sara handed you The map", subtitle: "In Canvas · 1 more" });
     act("action", "later");
-    expect(card()).toMatchObject({ title: "Priya handed this to you", subtitle: "The plan in Canvas" });
+    expect(card()).toMatchObject({ title: "Priya handed you The plan", subtitle: "In Canvas" });
     act("dismiss");
     expect(card()).toBeUndefined();
   });
   it("says when an agent handed it for them", () => {
     hear(say("plan", { with: { to: me, by: priya, at: NOW, via: "Claude" } }));
-    expect(card()).toMatchObject({ title: "Priya via Claude handed this to you" });
+    expect(card()).toMatchObject({ title: "Priya via Claude handed you The plan" });
   });
   it("does not name an app that is not here", () => {
     apps.value = [];
     hear(say("plan"));
-    expect(card()).toMatchObject({ subtitle: "The plan" });
+    expect(card()).toMatchObject({ title: "Priya handed you The plan", subtitle: undefined });
   });
   it("is not there for another person, one's own hand-over, a settled one, or once it was taken back or read", () => {
     hear(say("a", { with: { to: sara, by: priya, at: NOW } }), say("b", { with: { to: me, by: me, at: NOW } }), say("c", { resolved: { by: priya, at: NOW } }), say("d", { with: undefined }), say("e", { with: { to: me, by: priya, at: NOW - HANDED_FOR_MS } }));

@@ -1,25 +1,23 @@
-// The Library store flow's pure steps (LIB-03, LIB-07): the words of the dialog before an install, what an install added, the Updates
+// The Library store flow's pure steps (LIB-03, LIB-07): the Confirm step's words, what an install added, the Updates
 // list's rows, and what Update all does and says.
 import { describe, expect, it } from "vitest";
-import { addedLines, askedOf, confirmCopy, forWhom, needsConsent, updateAllNote, updateAllPlan, updateAllSummary, updateRow, versionMove } from "../library/installSteps";
+import { addedLines, askedOf, confirmCopy, needsConsent, updateAllNote, updateAllPlan, updateAllSummary, updateRow, versionMove } from "../library/installSteps";
 
-describe("the one dialog before an install (LIB-03)", () => {
-  it("installs at once when it asks for nothing to allow", () => {
-    expect(confirmCopy([{ id: "storage.kv" }, { id: "notify" }])).toEqual({ next: "It asks for nothing outside itself.", button: "Install" });
-  });
-  it("names who it is for the way a sentence needs it", () => {
-    expect(forWhom("Just me")).toBe("just you");
-    expect(forWhom("Atlas")).toBe("Atlas");
+describe("the Confirm step (LIB-03)", () => {
+  it("names the app, version and scope, and installs at once when it asks for nothing to allow", () => {
+    const c = confirmCopy({ name: "Terminal Buddy", version: "0.9.2", where: "Just me", asks: [{ id: "storage.kv" }, { id: "notify" }] });
+    expect(c.line).toBe("Install Terminal Buddy 0.9.2 for just me.");
+    expect(c.button).toBe("Install for just me");
   });
   it("says a review follows when it asks for something to allow, and only continues", () => {
-    const c = confirmCopy([{ id: "host.pty" }]);
+    const c = confirmCopy({ name: "Terminal Buddy", version: "0.9.2", where: "Just me", asks: [{ id: "host.pty" }] });
     expect(c.button).toBe("Continue");
     expect(c.next).toContain("Nothing installs until you accept.");
   });
   it("does not claim either when the catalogue does not say what it asks for", () => {
-    const c = confirmCopy();
-    expect(c.button).toBe("Install");
-    expect(c.next).toBe("If it asks for anything, you choose what to allow first.");
+    const c = confirmCopy({ name: "Notes", version: "1.0.0", where: "Atlas" });
+    expect(c.button).toBe("Install for Atlas");
+    expect(c.next).toContain("If it asks for any permission");
     expect(needsConsent(undefined)).toBeUndefined();
     expect(needsConsent([])).toBe(false);
   });

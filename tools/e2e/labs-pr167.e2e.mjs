@@ -183,7 +183,7 @@ try {
     await stainNote.first().waitFor();
     assert.match(await stainNote.first().textContent(), /harbourferries\.example/);
     await snap(page, "labs-pr167-stained-payment");
-    assert.equal(await page.locator("button.trust-always, button.trust-task, button.trust-more").count(), 0, "no lasting yes for a stained payment");
+    assert.equal(await page.locator("button.trust-always, button.trust-task").count(), 0, "no lasting yes for a stained payment");
     const lasting = await raw("POST", `requests/${req.id}/decide`, { decision: "allow_always" });
     assert.equal(lasting.status, 400, "a lasting yes is refused by the host too");
     await page.locator("button.trust-deny").first().click();

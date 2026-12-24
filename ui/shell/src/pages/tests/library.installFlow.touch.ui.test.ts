@@ -10,7 +10,6 @@ import { apps } from "../../state/store";
 import { reviewLines } from "../library/logic";
 import { labTouch, resetLabsForTest } from "../../state/labs";
 import { hereWords } from "../common/hereWords";
-import { must } from "../../testSupport";
 
 let root: HTMLElement;
 // The app icon is fetched from the host; there is none here.
@@ -31,8 +30,7 @@ const flush = async () => { await act(async () => { await new Promise((r) => set
 async function openReview() {
   vi.spyOn(api, "install").mockResolvedValue({ status: "review", review });
   act(() => render(h(InstallFlow, { target: { source: { catalog: "dev.test.term" }, name: "Terminal Buddy" }, tree: undefined, onDone: () => {}, onClose: () => {}, toast: () => {} }), root));
-  // The listing does not say what it asks for, so one dialog comes first and the review follows its press.
-  const cont = [...document.body.querySelectorAll("button")].find((b) => b.textContent === "Install")!;
+  const cont = [...document.body.querySelectorAll("button")].find((b) => b.textContent === "Continue")!;
   await act(async () => { cont.click(); });
   await flush();
 }
@@ -53,14 +51,15 @@ it("shows the map in place of the list with the switch on", async () => {
   const map = document.body.querySelector<HTMLElement>('[data-testid="capability-map"]')!;
   expect(map).not.toBeNull();
   expect(document.body.textContent).not.toContain("Permissions");
-  // Each access that can be switched off says so in the list that leads; the automatic one has no box.
-  expect([...document.body.querySelectorAll('[data-testid="cmap-says"] label')].map((l) => l.textContent)).toEqual(["Terminal: Allow", "Network: Allow"]);
-  expect(document.body.querySelectorAll('input[type="checkbox"]').length).toBe(2);
+  expect(document.body.querySelectorAll('input[type="checkbox"]').length).toBe(0);
   const pty = map.querySelector<HTMLElement>('[data-cap="host.pty"]')!;
   expect(pty.dataset.state).toBe("lit");
   expect(pty.hasAttribute("data-amber")).toBe(true);
   expect(pty.textContent).toContain(hereWords("Open terminal sessions on this computer"));
-  expect(map.querySelector<HTMLElement>('[data-cap="host.process"]')!.dataset.state).toBe("dim");
+  // What it can't reach is one line until the button under it lights the whole map.
+  expect(map.querySelector('[data-cap="host.process"]')).toBeNull();
+  act(() => map.querySelector<HTMLButtonElement>(".cmap-more")?.click());
+  expect(map.querySelector<HTMLElement>('[data-cap="host.process"]')?.dataset.state).toBe("dim");
   expect(map.querySelector<HTMLElement>('[data-cap="storage.kv"]')!.textContent).toContain("Automatic.");
 });
 
@@ -73,38 +72,8 @@ it("confirms only what stays lit when a tile is switched off", async () => {
   const after = document.body.querySelector<HTMLElement>('[data-cap="host.pty"]')!;
   expect(after.dataset.state).toBe("off");
   expect(after.getAttribute("aria-pressed")).toBe("false");
-  const install = [...document.body.querySelectorAll("button")].find((b) => b.textContent === "Install and allow")!;
+  const install = [...document.body.querySelectorAll("button")].find((b) => b.textContent === "Install for just me")!;
   await act(async () => { install.click(); });
-  await flush();
-  expect(confirm).toHaveBeenCalledWith("rev_1", ["storage.kv", "net.fetch"]);
-});
-
-it("leads with the sentences, sensitive first, and keeps the whole map and the four cells one press away", async () => {
-  labTouch.value = true;
-  await openReview();
-  const says = must(document.body.querySelector<HTMLElement>('[data-testid="cmap-says"]'));
-  const fold = must(document.body.querySelector<HTMLDetailsElement>('[data-testid="cmap-fold"]'));
-  expect([...says.querySelectorAll("[data-says]")].map((l) => l.getAttribute("data-says"))).toEqual(["host.pty", "net.fetch", "storage.kv"]);
-  expect(says.querySelector('[data-says="host.pty"]')?.textContent).toContain("Sensitive");
-  // What the person decides on is in sight: nothing about it is behind the fold.
-  expect(fold.contains(says)).toBe(false);
-  expect(fold.open).toBe(false);
-  expect(fold.querySelector("summary")?.textContent).toBe("Everything it can and can't reach");
-  expect(fold.querySelectorAll(".cmap-tile").length).toBeGreaterThan(20);
-  expect(fold.querySelector('[data-testid="review-cells"]')).not.toBeNull();
-});
-
-it("switches an access off from its own line, and grants only what stays on", async () => {
-  labTouch.value = true;
-  const confirm = vi.spyOn(api, "confirmInstall").mockResolvedValue({ status: "installed", app: { id: "dev.test.term", scope: { kind: "user" }, manifest: { name: "Terminal Buddy", capabilities: [] } } as never });
-  await openReview();
-  const box = () => must(document.body.querySelector<HTMLInputElement>('[data-says="host.pty"] input'));
-  act(() => box().click());
-  // It keeps its place and its sentence, so it can be switched on again.
-  expect(box().checked).toBe(false);
-  expect(must(document.body.querySelector<HTMLElement>('.cmap-tile[data-cap="host.pty"]')).dataset.state).toBe("off");
-  expect(confirm).not.toHaveBeenCalled();
-  await act(async () => { must(button("Install and allow")).click(); });
   await flush();
   expect(confirm).toHaveBeenCalledWith("rev_1", ["storage.kv", "net.fetch"]);
 });
@@ -124,11 +93,11 @@ it("lights an update's new access distinctly", () => {
 
 const button = (label: string) => [...document.body.querySelectorAll("button")].find((b) => b.textContent === label);
 
-/** A file's review opens by itself; a listing that does not say what it asks for has one dialog first. */
+/** A file is for the person alone here (nobody else can be chosen), so its review opens by itself; a catalogue app asks who it is for. */
 async function openWith(r: InstallReview, onDone = vi.fn(), toast = vi.fn(), kind: "file" | "catalog" = "file") {
   vi.spyOn(api, "install").mockResolvedValue({ status: "review", review: r });
   act(() => render(h(InstallFlow, { target: { source: kind === "file" ? { kind, path: "/tmp/tb.minipkg" } : { kind, packageId: "dev.test.term" }, name: "Terminal Buddy" }, tree: undefined, onDone, onClose: () => {}, toast }), root));
-  await act(async () => { button("Install")?.click(); });
+  await act(async () => { button("Continue")?.click(); });
   await flush();
   return { onDone, toast };
 }
@@ -137,25 +106,44 @@ it("ends a fresh install on a ready screen that says what it can reach, and clos
   labTouch.value = true;
   vi.spyOn(api, "confirmInstall").mockResolvedValue({ status: "installed", app: { id: "dev.test.term", scope: { kind: "user" }, manifest: { name: "Terminal Buddy", capabilities: [] } } as never });
   const { onDone, toast } = await openWith(review);
-  expect(document.body.textContent).toContain("Installs for just you");
-  await act(async () => { must(button("Install and allow")).click(); });
+  expect(document.body.textContent).not.toContain("Installs for just me");
+  await act(async () => { button("Install for just me")!.click(); });
   await flush();
   expect(toast).toHaveBeenCalledWith("Terminal Buddy installed");
   expect(onDone).not.toHaveBeenCalled();
   const ready = document.body.querySelector('[data-testid="install-ready"]')!;
   expect(document.body.textContent).toContain("Terminal Buddy is ready");
-  expect(document.body.textContent).toContain("Installed for just you.");
-  expect(ready.textContent).toContain("It can reach its own storage, Terminal and Network. Nothing else.");
+  expect(document.body.textContent).toContain("Installed for you only.");
+  expect(ready.textContent).toContain("It can reach its own storage, Terminal and Network, and nothing else.");
   // Not in the shell's app list yet: no Open button, only Done.
   expect(button("Open Terminal Buddy")).toBeUndefined();
   act(() => button("Done")!.click());
   expect(onDone).toHaveBeenCalledTimes(1);
 });
 
+it("the ready screen leads with what the app is good for, then what it can reach", () => {
+  const app = { id: "dev.test.term", scope: { kind: "user" }, manifest: { name: "Terminal Buddy", description: "From its manifest.", capabilities: [] } } as never;
+  const text = () => document.body.querySelector('[data-testid="install-ready"]')?.textContent ?? "";
+  act(() => render(h(ReadyDialog, { app, reach: ["notify"], about: "Runs your builds.", name: "Terminal Buddy", tree: undefined, onDone: () => {} }), root));
+  expect(text()).toMatch(/^Runs your builds\.It can reach Notifications, and nothing else\. You can change that in its settings, in the Library\.$/);
+  act(() => render(h(ReadyDialog, { app, reach: [], name: "Terminal Buddy", tree: undefined, onDone: () => {} }), root));
+  expect(text()).toContain("From its manifest.");
+});
+
+it("an install that failed says so in its title, with Try again", async () => {
+  vi.spyOn(api, "install").mockRejectedValue(new Error("The download stopped."));
+  act(() => render(h(InstallFlow, { target: { source: { kind: "file", path: "/tmp/tb.minipkg" }, name: "Terminal Buddy" }, tree: undefined, onDone: () => {}, onClose: () => {}, toast: () => {} }), root));
+  await flush();
+  const dialog = document.body.querySelector('[role="dialog"]');
+  expect(dialog?.textContent).toContain("Couldn’t install Terminal Buddy");
+  expect(dialog?.textContent).toContain("The download stopped.");
+  expect(button("Try again")).toBeDefined();
+});
+
 it("keeps today's install with the lab off: no ready screen, done at once", async () => {
   vi.spyOn(api, "confirmInstall").mockResolvedValue({ status: "installed", app: { id: "dev.test.term" } as never });
   const { onDone } = await openWith(review, vi.fn(), vi.fn(), "catalog");
-  await act(async () => { must(button("Install and allow")).click(); });
+  await act(async () => { button("Install and allow")!.click(); });
   await flush();
   expect(onDone).toHaveBeenCalledTimes(1);
   expect(document.body.querySelector('[data-testid="install-ready"]')).toBeNull();
@@ -178,7 +166,7 @@ it("warns that a file's publisher is not verified and asks to Install anyway (LI
   expect(warn.textContent).toContain("Mini can't check who made this file");
   expect(document.body.textContent).toContain("From a file · publisher not verified");
   expect(document.body.textContent).toContain("Lantern Tools (not verified)");
-  expect(button("Install and allow")).toBeUndefined();
+  expect(button("Install for just me")).toBeUndefined();
   // Nothing installs until the press.
   expect(confirm).not.toHaveBeenCalled();
   await act(async () => { button("Install anyway")!.click(); });
@@ -217,10 +205,6 @@ it("tells new access from wider access and from what it already had, and marks w
   expect(tile("net.fetch").hasAttribute("data-wider")).toBe(true);
   expect(tile("net.fetch").textContent).toContain("Reaches further in this update.");
   expect(tile("net.fetch").textContent).not.toContain("New in this update.");
-  // The same words are in the list that leads, in sight without opening anything.
-  const says = (id: string) => document.body.querySelector(`[data-testid="cmap-says"] [data-says="${id}"]`)?.textContent;
-  expect(says("vault")).toContain("New in this update");
-  expect(says("net.fetch")).toContain("Reaches further in this update");
   expect(tile("host.pty").hasAttribute("data-new")).toBe(false);
   expect(tile("host.git").dataset.state).toBe("dim");
   expect(tile("host.git").hasAttribute("data-dropped")).toBe(true);
@@ -269,7 +253,7 @@ it("offers Open on the ready screen once the app is in the shell with a view to 
   const onDone = vi.fn();
   act(() => render(h(ReadyDialog, { app, reach: ["notify"], name: "Terminal Buddy", tree: undefined, onDone }), root));
   expect(button("Open Terminal Buddy")).toBeUndefined();
-  expect(document.body.textContent).toContain("It can reach Notifications. Nothing else.");
+  expect(document.body.textContent).toContain("It can reach Notifications, and nothing else.");
   act(() => { apps.value = [{ id: "dev.test.term", enabled: true, manifest: { name: "Terminal Buddy", views: [{ id: "main" }], capabilities: [] } } as never]; });
   act(() => render(h(ReadyDialog, { app, reach: [], name: "Terminal Buddy", tree: undefined, onDone }), root));
   expect(button("Open Terminal Buddy")).toBeDefined();

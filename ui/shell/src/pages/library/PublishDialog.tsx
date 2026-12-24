@@ -183,7 +183,7 @@ export function PublishDialog(props: {
           {inspected?.path === path.trim() && inspected.state === "error" && <div class="muted pub-small" role="status">Mini could not read the package's permissions. Publishing will check the file again.</div>}
           {info && lab && <section aria-label="What it can touch" class="pub-stack" data-testid="publish-touch">
             {touchDiff && <div class="muted pub-small" data-testid="publish-touch-diff">{touchDiff}</div>}
-            <CapabilityMap lines={touchLines} appName={info.name} compact wordsFirst title={`What ${info.name} ${info.version} can touch`} />
+            <CapabilityMap lines={touchLines} appName={info.name} compact title={`What ${info.name} ${info.version} can touch`} />
             <div class="muted pub-small" data-testid="publish-touch-note">{publishNote({ needsApproval: approver.needsApproval, self })}</div>
           </section>}
           {info && !lab && <section aria-label="What it can use">

@@ -4,7 +4,7 @@
 import { signal } from "@preact/signals";
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
-import { Icon, useScrollEdges } from "@mini/kit";
+import { countsDownTo, Icon, useScrollEdges, useTicks } from "@mini/kit";
 import type { WidgetData } from "@mini/types";
 import { recordWidgetUse } from "../../state/usage";
 import { audienceFilter } from "../../state/widgetAudience";
@@ -44,6 +44,8 @@ export function WidgetStack({ list, card }: { list: SidebarWidget[]; card: (w: S
   const scroller = useRef<HTMLDivElement>(null);
   useScrollEdges(scroller, at.id);
   const index = Math.max(0, list.findIndex((w) => w.id === at.id));
+  const end = countsDownTo(all[index]?.data);
+  useTicks(end === null ? [] : [end]);
   const w = list[index];
   if (!w) return null;
   const mine = all[index];

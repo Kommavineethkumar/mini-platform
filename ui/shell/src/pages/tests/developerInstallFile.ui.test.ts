@@ -63,14 +63,14 @@ describe("Install from file on the Developer page (SET-33)", () => {
     expect(document.body.textContent).not.toContain("Who is this for?");
     await act(async () => { must(button("Review and install"), "Review and install").click(); });
     // Alone on this computer there is nobody else to choose: the review comes next.
-    expect(document.body.textContent).toContain("Install Notes PlusFor just you.");
+    expect(document.body.textContent).toContain("Install Notes PlusFor you only.");
   });
   it("goes straight to the install review when the host has no package preview", async () => {
     vi.spyOn(api, "inspectPackage").mockRejectedValue(new HostError(404, { code: "not_found", message: "Not found" } as never));
     await page();
     await typePath("/tmp/notes-0.3.0.minipkg");
     expect(root.querySelector('[data-testid="package-preview"]')).toBeNull();
-    expect(document.body.textContent).toContain("Install notes-0.3.0For just you.");
+    expect(document.body.textContent).toContain("Install notes-0.3.0For you only.");
   });
   it("Cancel puts the drop zone back", async () => {
     vi.spyOn(api, "inspectPackage").mockResolvedValue({ appId: "a.b", name: "AB", version: "1", publisher: "", sha256: "00", capabilities: [] } as never);

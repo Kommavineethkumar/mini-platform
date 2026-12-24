@@ -1,4 +1,4 @@
-// The quiet Update all in the launcher's foot (the Library's Updates tab has its own). There only while an update can go in without
+// The quiet Update all: in the launcher's foot and on the Library's line of updates. There only while an update can go in without
 // a review; it names what waits for one, and says how it went.
 import { useLayoutEffect } from "preact/hooks";
 import { Button } from "@mini/kit";

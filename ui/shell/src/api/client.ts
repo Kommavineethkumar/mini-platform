@@ -112,6 +112,25 @@ export async function* readEvents<T>(body: ReadableStream<Uint8Array>): AsyncGen
   } finally { void reader.cancel().catch(() => {}); }
 }
 
+/**
+ * The host stopped answering and may come back as a new process, which gives out a new shell token: a page that got its token
+ * from the host (a browser window on `mini serve --dev`) asks for it again, so the window reconnects by itself in place of being
+ * refused until it is reloaded. True when there is a new one. The desktop's token comes with its window and never changes.
+ */
+export async function renewSession(): Promise<boolean> {
+  if (PREVIEW || !base || (globalThis as { __MINI__?: { token?: string } }).__MINI__?.token) return false;
+  let next: unknown;
+  try {
+    const r = await fetch(`${base}/api/v1/dev/shell-token`);
+    next = r.ok ? ((await r.json()) as { token?: unknown }).token : undefined;
+  } catch { return false; }
+  if (typeof next !== "string" || !next || next === token) return false;
+  token = next;
+  relay?.dispose();
+  relay = new RelayRpc(base, token);
+  return true;
+}
+
 /** An older host answered `GET /api/v1/trust` with 404: the ledger builds its lines from the rules, so do not ask again. */
 let trustUnsupported = false;
 export const hostUrl = () => base;
@@ -792,9 +811,9 @@ export const api = {
    * Call a capability *as an app*, with a token from `appToken`. Settings › Browser engine reads and edits the Browser's own site
    * rules this way (its `storage.kv`), so the list and the Browser's menus share one store; nothing else is reached.
    */
-  capAs: async <T>(appToken: string, capability: string, op: string, args: unknown): Promise<T> => {
+  capAs: async <T>(appToken: string, capability: string, op: string, args: unknown, signal?: AbortSignal): Promise<T> => {
     if (PREVIEW) throw new Error("a pack preview makes no request");
-    const r = await fetch(`${base}/api/v1/cap/${encodeURIComponent(capability)}/${encodeURIComponent(op)}`, { method: "POST", headers: { Authorization: `Bearer ${appToken}`, "Content-Type": "application/json" }, body: JSON.stringify(args ?? {}) });
+    const r = await fetch(`${base}/api/v1/cap/${encodeURIComponent(capability)}/${encodeURIComponent(op)}`, { method: "POST", headers: { Authorization: `Bearer ${appToken}`, "Content-Type": "application/json" }, body: JSON.stringify(args ?? {}), signal });
     const d = await r.json().catch(() => null);
     if (!r.ok) throw new HostError(r.status, d?.error ?? { code: "internal", message: r.statusText });
     return d as T;

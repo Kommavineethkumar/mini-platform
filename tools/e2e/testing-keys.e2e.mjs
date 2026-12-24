@@ -51,7 +51,7 @@ const until = async (what, fn, ms = 12000) => { const end = Date.now() + ms; for
 const waiting = () => until("a question", async () => { const l = await pending(); return Array.isArray(l) && l.length ? l : null; });
 /** The question comes as a notice with Review; the card is opened from it, as a person does. */
 const card = async (name) => { const d = page.getByRole("dialog").filter({ has: page.getByRole("button", { name: "Don't allow", exact: true }) }).last(); if (!(await d.count())) await page.getByText("Review", { exact: true }).last().click(); await d.waitFor(); if (name) await snap(page, name); };
-const say = async (label) => { await card(); if (!(await page.getByRole("button", { name: label, exact: true }).count())) await page.getByRole("button", { name: "More ways to allow", exact: true }).last().click(); await page.getByRole("button", { name: label, exact: true }).last().click(); await until("the question is answered", async () => (await pending()).length === 0); };
+const say = async (label) => { await card(); await page.getByRole("button", { name: label, exact: true }).last().click(); await until("the question is answered", async () => (await pending()).length === 0); };
 const signIn = async (way, key) => {
   if (!(await frame.getByLabel("Sign in with").count())) await button(frame, /^Sign-in/, false).click();
   await frame.getByLabel("Sign in with").selectOption(way);

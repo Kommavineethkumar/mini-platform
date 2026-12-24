@@ -122,10 +122,10 @@ describe("after joining (ACC-03, ACC-04, ACC-06)", () => {
     expect(host.installs).toHaveLength(0);
 
     await click("Add Notes");
-    // The usual install flow opens before anything is installed; a member adds it for themselves alone.
-    expect(text()).toContain("Installs for just you");
+    // The usual install flow asks who it is for before anything is installed.
+    expect(text()).toContain("Who is this for?");
     expect(host.installs).toHaveLength(0);
-    await click("Install");
+    await click("Continue");
     expect(host.installs).toHaveLength(1);
     expect(host.installs[0].source).toMatchObject({ kind: "catalog", from: "acct_1", packageId: "dev.mini.notes" });
     expect(host.installs[0].scope).toEqual({ kind: "user" });
@@ -159,7 +159,7 @@ describe("after joining (ACC-03, ACC-04, ACC-06)", () => {
     expect(list()?.textContent).not.toContain("Not offered in this workspace’s catalog");
     expect(button("Add Review app")).toBeDefined();
     await click("Add Review app");
-    expect(text()).toContain("Installs for just you");
+    expect(text()).toContain("Who is this for?");
     expect(host.installs).toHaveLength(0);
   });
 
@@ -203,7 +203,7 @@ describe("after joining (ACC-03, ACC-04, ACC-06)", () => {
       firstToast?.onAction?.();
       await settle();
       await click("Add Notes");
-      expect(text()).toContain("Installs for just you");
+      expect(text()).toContain("Who is this for?");
     }
     const tree = must(contexts.peek());
     const dest = "acct_1/art";
@@ -218,7 +218,7 @@ describe("after joining (ACC-03, ACC-04, ACC-06)", () => {
     firstToast?.onAction?.();
     await settle();
     expect(text(), "old onboarding offer must close before switching workspaces").not.toContain("Apps from Acme");
-    expect(text()).not.toContain("Installs for just you");
+    expect(text()).not.toContain("Who is this for?");
     expect(button("Add Notes")).toBeUndefined();
     expect(button("Add Sketch")).toBeUndefined();
     expect(host.installs).toHaveLength(0);

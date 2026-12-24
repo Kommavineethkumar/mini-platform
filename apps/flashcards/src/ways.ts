@@ -22,6 +22,6 @@ export function wayProblem(id: string, v: unknown): string | null {
 }
 
 /** What people left on a card, the oldest first. One in the name of somebody else does not count. */
-export function waysOf(entries: readonly { id: string; by: string; seq: number; value: WayValue }[], card: string): Way[] {
-  return entries.filter((e) => e.id === wayEntry(card, e.by)).sort((a, b) => a.seq - b.seq).map((e) => ({ text: e.value.text, who: cleanWho(e.value.who), by: e.by }));
+export function waysOf(entries: readonly { id: string; by: string; seq: number; value: unknown }[], card: string): Way[] {
+  return entries.filter((e) => e.id === wayEntry(card, e.by)).sort((a, b) => a.seq - b.seq).map((e) => { const { text, who } = e.value as WayValue; return { text, who: cleanWho(who), by: e.by }; });
 }

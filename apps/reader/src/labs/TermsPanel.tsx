@@ -34,7 +34,7 @@ export function TermsPanel({ api, s, narrow }: { api: LabsApi; s: DocState; narr
     );
   }
   const found = searchTerms(all, query);
-  const go = (term: Term, d: Definition) => { setAt({ term, d }); api.visit(definitionTarget(term, d)); if (narrow) setFolded(true); };
+  const go = (term: Term, d: Definition) => { setAt({ term, d }); api.visit(definitionTarget(term, d), "terms"); if (narrow) setFolded(true); };
   return (
     <PanelShell title={title} region="terms" onClose={api.close} folded={small} onUnfold={() => setFolded(false)}
       status={small && at ? <><b>{at.term.term}</b> <span class="labs-page">p. {at.d.label}</span><br />{at.d.text}</>

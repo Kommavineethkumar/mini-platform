@@ -114,14 +114,6 @@ try {
   browser.on("disconnected", () => gone("browser disconnected"));
   const snap = async (name) => { await sleep(500); await page.screenshot({ path: join(SHOTS, `${name}.png`) }); console.log(`      shot ${name}.png`); };
   const openCore = async (viewId, params) => { await api("POST", "/api/v1/views/open", { appId: "core", viewId, params }); await sleep(700); };
-  // The Widget Gallery's Add: with one place to go the button names it, with more it opens the places.
-  const widgetPlaces = async (key) => { await page.locator(`.wg-card[data-widget="${key}"] button[aria-haspopup="menu"][aria-label^="Add "]`).click(); return page.getByRole("menuitem").allInnerTexts(); };
-  const addWidget = async (key, place) => {
-    const direct = page.locator(`.wg-card[data-widget="${key}"] button`, { hasText: place });
-    if (await direct.count()) return direct.click();
-    await widgetPlaces(key);
-    await page.getByRole("menuitem", { name: place }).click();
-  };
 
   // LOOK=liquid runs the same pass under Liquid Glass. A browser has no native glass layer, so the page is told
   // what the desktop host would say (`__MINI_SHELL__.glass`), on every load, before the saved look is read.
@@ -302,11 +294,12 @@ try {
   check(!(await api("GET", "/api/v1/apps")).body.some((a) => a.id === "dev.mini.agent"), "Agent is not installed yet");
   await page.fill('input[placeholder="Search library"]', "Agent");
   await page.waitForTimeout(500);
-  // Other packages mention agents too: each card's Get button is named after its app ("Get Agent").
-  await page.getByRole("button", { name: "Get Agent", exact: true }).click();
+  // Other packages mention agents too: each card's Install button is named after its app ("Install Agent").
+  await page.getByRole("button", { name: "Install Agent", exact: true }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
   await page.getByText("Review install").waitFor({ timeout: 8000 });
   const reviewText = await page.locator('[role="dialog"]').innerText().catch(() => "");
-  check(/Agent/.test(reviewText) && /permissions|What it can reach/i.test(reviewText), "the install review names the app and lists its permissions", reviewText.slice(0, 300));
+  check(/Agent/.test(reviewText) && /permissions/i.test(reviewText), "the install review names the app and lists its permissions", reviewText.slice(0, 300));
   await snap("05b-install-review");
   await page.getByRole("button", { name: /^Install( and allow)?$/ }).click();
   let agentInstalled = false;
@@ -616,9 +609,9 @@ try {
     check(prevText.trim().length > 0 && !/No preview/.test(prevText), "the preview of the uninstalled app's widget is drawn", prevText);
     check((await page.locator('.wg-card iframe').count()) === 0, "the gallery opens no iframe");
     await snap("34-widget-gallery");
-    // Add Recent notes and Running sessions to the sidebar. Add names the one place, or opens the places.
-    await addWidget("dev.mini.notes/recent", "Add to sidebar");
-    await addWidget("dev.mini.terminal/sessions", "Add to sidebar");
+    // Add Recent notes and Running sessions to the sidebar.
+    await page.locator('.wg-card[data-widget="dev.mini.notes/recent"] button', { hasText: "Add to sidebar" }).click();
+    await page.locator('.wg-card[data-widget="dev.mini.terminal/sessions"] button', { hasText: "Add to sidebar" }).click();
     await page.waitForSelector('.sb-widgets .sw[data-widget="dev.mini.notes/recent"]', { timeout: 8000 }).catch(() => {});
     // A sidebar widget is one row until it is opened; its rows are inside.
     const notesRow = page.locator('.sb-widgets .sw[data-widget="dev.mini.notes/recent"] .sw-title');
@@ -635,7 +628,7 @@ try {
     // A widget goes onto the Dashboard from the gallery; a pinned action is a tile of its own.
     await openCore("widgets");
     await page.waitForSelector(".wg-card", { timeout: 8000 });
-    await addWidget("dev.mini.terminal/sessions", "Add to Dashboard");
+    await page.locator('.wg-card[data-widget="dev.mini.terminal/sessions"] button', { hasText: "Add to Dashboard" }).click();
     const nl = (await api("POST", "/api/v1/actions/invoke", { action: "notes.list.v1", input: {} })).body?.output;
     const target = (nl?.notes ?? nl ?? [])[0];
     const pin = await api("POST", "/api/v1/actions/invoke", { action: "dashboard.tile.add.v1", input: { kind: "action", app: "dev.mini.notes", action: "notes.create.v1", label: "Quick note", input: { text: "Pinned from the Dashboard" } } });
@@ -675,11 +668,10 @@ try {
   {
     await openCore("widgets");
     await page.waitForSelector('.wg-card[data-widget="dev.mini.sysmon/summary"]', { timeout: 8000 }).catch(() => {});
-    check(!(await widgetPlaces("dev.mini.notes/recent")).includes("Add to top bar"), "the gallery does not offer the top bar for a widget that does not declare it");
-    await page.keyboard.press("Escape");
-    check((await widgetPlaces("dev.mini.sysmon/summary")).includes("Add to top bar"), "and offers Add to top bar for one that does");
-    await page.keyboard.press("Escape");
-    await addWidget("dev.mini.sysmon/summary", "Add to top bar");
+    const add = page.locator('.wg-card[data-widget="dev.mini.sysmon/summary"] button', { hasText: "Add to top bar" });
+    check((await add.count()) === 1, "the gallery offers Add to top bar for a widget that declares the top bar");
+    check((await page.locator('.wg-card[data-widget="dev.mini.notes/recent"] button', { hasText: "Add to top bar" }).count()) === 0, "and not for a widget that does not");
+    await add.click();
     const chip = page.locator('[data-testid="topbar-widgets"] button[data-tbwg]');
     await page.waitForFunction(() => /CPU \d/.test(document.querySelector('[data-testid="topbar-widgets"]')?.textContent ?? ""), null, { timeout: 15000 }).catch(() => {});
     const chipText = (await chip.first().innerText().catch(() => "")).trim();

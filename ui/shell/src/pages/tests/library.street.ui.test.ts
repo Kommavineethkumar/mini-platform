@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // A street, not a store (labs.street) in Library › Apps. With the lab off the catalogue is the usual grid. With it on, the apps are a
 // street: the organisation's approved apps on the high street with plaques, makers' lanes, a boarded-up shop that says why and has
-// no Add. Arrow keys walk the shops in order, Enter walks up to a door, Esc steps back. Add opens the Library's usual install review
+// no Install. Arrow keys walk the shops in order, Enter walks up to a door, Esc steps back. Install opens the Library's usual install review
 // (who is it for, then what it may reach), so nothing is approved, requested or installed from the street. Plain list is one press
 // away and remembered on this device.
 import { readFileSync } from "node:fs";
@@ -76,7 +76,7 @@ describe("the street on its own", () => {
     for (const aw of root.querySelectorAll(".st-aw, .st-road")) expect(aw.getAttribute("aria-hidden")).toBe("true");
   });
 
-  it("boards up a blocked shop, and its door says why and offers no Add", () => {
+  it("boards up a blocked shop, and its door says why and offers no Install", () => {
     const calls = mount();
     const pie = shop("Pie-O-Matic");
     expect(pie.dataset.state).toBe("boarded");
@@ -85,7 +85,7 @@ describe("the street on its own", () => {
     const d = door();
     expect(d.querySelector("[role=status]")?.textContent).toContain("Version 1.0.0 was blocked by your portal’s operator");
     expect(d.querySelector("[role=status]")?.textContent).toContain("ask your admin");
-    expect(button("Add…", d)).toBeUndefined();
+    expect(button("Install…", d)).toBeUndefined();
     expect(button("Settings", d)).toBeDefined();
     expect(calls.get).not.toHaveBeenCalled();
   });
@@ -165,10 +165,10 @@ describe("the street on its own", () => {
     }
   });
 
-  it("adds only through the Library's own Get", () => {
+  it("adds only through the Library's own Install", () => {
     const calls = mount();
     act(() => shop("Team board").click());
-    act(() => must(button("Add…", door())).click());
+    act(() => must(button("Install…", door())).click());
     expect(calls.get).toHaveBeenCalledWith(ENTRIES[0]);
     expect(calls.get).toHaveBeenCalledTimes(1);
   });
@@ -212,12 +212,12 @@ describe("Library › Apps with the street", () => {
     expect(button("Plain list")?.getAttribute("aria-pressed")).toBe("true");
   });
 
-  it("Add opens the usual install review and installs nothing by itself", async () => {
+  it("Install opens the usual install review and installs nothing by itself", async () => {
     labStreet.value = true;
     const install = await show();
     act(() => shop("Team board").click());
-    act(() => must(button("Add…", door())).click());
-    expect(document.body.textContent).toContain("Install Team board?");
+    act(() => must(button("Install…", door())).click());
+    expect(document.body.textContent).toContain("Who is this for?");
     expect(install).not.toHaveBeenCalled();
   });
 });

@@ -13,7 +13,8 @@ import { LATER_COPIES_MAX, isWaiting, laterOrderOf, midSentence, minutesWords, o
 import { SAVE_LATER_KEY } from "../core/tabMenuKeys";
 import { mini } from "../mini";
 import { changeReadLater, laterPrefs, laterReading, loadReadLater, readLater, readLaterStatus, setLaterPrefs, setLaterReading, shownName } from "../readLater";
-import { askTeamPage, laterSide, newTeamPages, teamPagesStatus, teamPlace } from "../teamPages";
+import { askTeamPage, laterSide, teamPagesStatus, teamPlace } from "../teamPages";
+import { teamNewsCount } from "../teamPassages";
 import { TeamPages } from "./TeamPages";
 import { Found, Popup, SiteTile, anchorBelow, placeOf } from "./common";
 import { focusFell } from "./focusFell";
@@ -50,7 +51,7 @@ export function ReadLaterPage(props: Opens & { onOpenTeam(url: string, behind?: 
     return <LaterReading key={`${viewerId}\u0001${reading.id}`} item={reading} reader={reader} keepPlace={!props.viewerPrivate} onBack={() => setLaterReading(viewerId, null)} onOpen={(url) => props.onOpen({ ...reading, url })}
       onMark={(to) => changeReadLater((s) => setLaterRead(s, reading.id, to ? Date.now() : null)).then(() => true, () => { mini.ui.toastError("Couldn’t save that. Check Read later before trying again."); return false; })} />;
   }
-  const waiting = side === "team" ? newTeamPages.value : readLaterStatus.value === "ready" ? readLater.value.items.filter(isWaiting).length : 0;
+  const waiting = side === "team" ? teamNewsCount.value : readLaterStatus.value === "ready" ? readLater.value.items.filter(isWaiting).length : 0;
   return (
     <div class="int"><div class="int-in rl-page" data-testid="read-later">
       <PageHead icon="book" title={<span ref={heading} tabIndex={-1}>Read later</span>} count={waiting || undefined}
