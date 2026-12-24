@@ -265,3 +265,44 @@ describe("calculate: tips, splits, discounts and percentages", () => {
     ]) expect(calculate(q), q).toBeNull();
   });
 });
+
+describe("calculate: lengths of time", () => {
+  it("adds and takes away lengths of time", () => {
+    expect(calculate("2h 45m + 1h 30m")).toMatchObject({ kind: "span", value: 15300, display: "4h 15m", copy: "4h 15m", detail: "2h 45m + 1h 30m · 4.25 hours" });
+    expect(calculate("8 hours - 45 minutes")?.display).toBe("7h 15m");
+    expect(calculate("7h30m + 8h + 6h 45m")?.display).toBe("22h 15m");
+    expect(calculate("20h + 9h 30 min")?.display).toBe("29h 30m");
+    expect(calculate("1 hour and 20 minutes plus 1.5 hours")?.display).toBe("2h 50m");
+    expect(calculate("45 min + 30 min")?.display).toBe("1h 15m");
+    expect(calculate("1m 40s + 50s")?.display).toBe("2m 30s");
+    expect(calculate("30 min - 1h")?.display).toBe("-30m");
+    expect(calculate("1h - 60 min")?.display).toBe("0m");
+  });
+  it("says how long it is from one time to another", () => {
+    expect(calculate("from 9:40 to 17:15")).toMatchObject({ kind: "span", display: "7h 35m", copy: "7h 35m", detail: "9:40 to 17:15 · 7.58 hours" });
+    expect(calculate("how long is it from 9am to 5:30pm?")?.display).toBe("8h 30m");
+    expect(calculate("9:40-17:15")?.display).toBe("7h 35m");
+    expect(calculate("between noon and 1pm")).toMatchObject({ display: "1h", detail: "noon to 1pm · 1 hour" });
+    expect(calculate("from 22:00 to 06:30")).toMatchObject({ display: "8h 30m", detail: "22:00 to 06:30 the next day · 8.5 hours" });
+    expect(calculate("from 8pm to midnight")).toMatchObject({ display: "4h", detail: "8pm to midnight · 4 hours" });
+    expect(calculate("from 9:40 to 11:15")?.display).toBe("1h 35m");
+  });
+  it("adds a length of time to a clock time, on the clock the person typed", () => {
+    expect(calculate("9:40 + 1h 30m")).toMatchObject({ display: "11:10", copy: "11:10" });
+    expect(calculate("9:00 + 1.1 hours")?.display).toBe("10:06");
+    expect(calculate("5:15pm - 45 min")?.display).toBe("4:30 PM");
+    expect(calculate("23:30 + 45m")).toMatchObject({ display: "0:15, the next day", copy: "0:15" });
+    expect(calculate("0:15 - 30 minutes")?.display).toBe("23:45, the day before");
+  });
+  it("gives no answer to a time that can be read two ways", () => {
+    for (const q of ["from 9:40 to 5:15", "9:40 to 5:15", "from 9:40 to 5pm", "from 9:40am to 5:15", "from 9:40 to 9:40", "5 m + 3 m"]) expect(calculate(q), q).toBeNull();
+  });
+  it("leaves words that only look like a time to the search", () => {
+    for (const q of [
+      "2h 45m", "2h +", "2h 45m + lunch", "2h + 3 kg", "2 hats + 1 mug", "3 shirts - 2 socks", "from 9 to 5", "9 to 5", "9am to 5pm", "9:40", "from 9:40", "from 9:40 to lunch",
+      "standup 9:40 to 10:15", "from 9:75 to 10:00", "from 25:00 to 26:00", "from 13pm to 3pm", "9:40 to 17:15 standup", "9:40 + 2", "minutes from 9:40", "how long from home to work", "john 3:16",
+    ]) expect(calculate(q), q).toBeNull();
+    expect(calculate("3pm utc in tokyo")?.kind).toBe("tz");
+    expect(calculate("90 min to h")?.kind).toBe("unit");
+  });
+});

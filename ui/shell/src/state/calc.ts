@@ -5,11 +5,12 @@
 // "3pm pst in ist", "14:30 utc to tokyo", "now in london". Dates: "today + 45d", "days until dec 25",
 // "days between 1 June and 15 August", "3 weeks from today", "what day is 25 December".
 // Shares: "18% tip on 64", "64 split 3 ways", "20% off 80", "what percent is 12 of 80".
+// Lengths of time: "2h 45m + 1h 30m", "from 9:40 to 17:15", "9:40 + 1h 30m".
 import { canonicalZone, resolveZone, type Zone } from "@mini/types/zones";
 import { dateOrder } from "./quickAdd";
 
 export interface CalcResult {
-  kind: "math" | "unit" | "base" | "tz" | "date" | "share";
+  kind: "math" | "unit" | "base" | "tz" | "date" | "share" | "span";
   value: number;
   /** What the palette shows ("= 558.53", "3.107 mi"). */
   display: string;
@@ -513,6 +514,72 @@ function parseShare(s: string): CalcResult | null {
   return { kind: "share", value: pct, display: `${formatNumber(pct)}%`, copy: `${formatNumber(pct, false)}%`, detail: `${part[1]}${formatNumber(a)} of ${part[3]}${formatNumber(b)}` };
 }
 
+// ---------------------------------------------------------------- lengths of time
+
+const LONG = "(?:\\d{1,5}(?:\\.\\d{1,3})?\\s*(?:hours?|hrs?|h|minutes?|mins?|min|m|seconds?|secs?|s)(?![a-z])\\s*(?:and\\s+)?)+";
+const SUM_RE = new RegExp(`^(${LONG})((?:(?:\\+|-|−|plus|minus)\\s*${LONG})+)$`, "i");
+const TIME = "(\\d{1,2}(?::\\d{2})?\\s*(?:am|pm)|\\d{1,2}:\\d{2}|noon|midnight)";
+const CLOCK_SUM_RE = new RegExp(`^${TIME}\\s*((?:(?:\\+|-|−|plus|minus)\\s*${LONG})+)$`, "i");
+/** Two bare times are read only with a colon in both; "9am to 5pm" needs "from", "between" or "how long" in front. */
+const FROM_TO_RE = new RegExp(`^(?:(?:how\\s+long\\s+(?:is\\s+it\\s+)?|how\\s+many\\s+hours\\s+(?:is\\s+it\\s+|are\\s+(?:there\\s+)?)?|hours\\s+|time\\s+)?(from|between)\\s+)?${TIME}\\s*(?:to|until|till|and|-|–|—)\\s*${TIME}$`, "i");
+/** What every one of them has: a clock time, or a number with a unit of time. */
+const SPAN_HINT = /\d\s*(?::\d\d|[ap]m\b|h|m|s)|\bnoon\b/i;
+const DAY_S = 86_400;
+
+/** "2h 45m" in seconds. */
+function secondsIn(text: string): number {
+  let out = 0;
+  for (const m of text.matchAll(/(\d+(?:\.\d+)?)\s*([hms])/gi)) out += Number(m[1]) * (m[2]!.toLowerCase() === "h" ? 3600 : m[2]!.toLowerCase() === "m" ? 60 : 1);
+  return Math.round(out * 1000) / 1000; // 1.1 hours is 3,960 seconds, without the float's noise
+}
+const sumOf = (terms: string): number => [...terms.matchAll(new RegExp(`(\\+|-|−|plus|minus)\\s*(${LONG})`, "gi"))].reduce((n, m) => n + (/^(?:\+|plus)$/i.test(m[1]!) ? 1 : -1) * secondsIn(m[2]!), 0);
+/** "4h 15m", "45m", "1h 0m 20s" without the empty parts. */
+function longSaid(seconds: number): string {
+  const t = Math.abs(Math.round(seconds)), parts = [[Math.floor(t / 3600), "h"], [Math.floor(t / 60) % 60, "m"], [t % 60, "s"]].filter(([n]) => n).map(([n, u]) => `${n}${u}`);
+  return `${seconds < 0 && t ? "-" : ""}${parts.join(" ") || "0m"}`;
+}
+const hoursSaid = (seconds: number) => { const h = cents(seconds / 3600); return `${formatNumber(h)} ${Math.abs(h) === 1 ? "hour" : "hours"}`; };
+
+/** A clock time in seconds from midnight. `half`: said with am or pm (or in words); `sure`: only one time of day fits it. */
+function clockOf(text: string): { at: number; half: boolean; sure: boolean } | null {
+  const t = text.toLowerCase().replace(/\s+/g, "");
+  if (t === "noon" || t === "midnight") return { at: t === "noon" ? DAY_S / 2 : 0, half: true, sure: true };
+  const m = /^(\d{1,2})(?::(\d{2}))?(am|pm)?$/.exec(t);
+  if (!m) return null;
+  let h = Number(m[1]);
+  const mi = Number(m[2] ?? 0);
+  if (mi > 59 || h > 23 || (m[3] && (h < 1 || h > 12))) return null;
+  const sure = !!m[3] || h > 12 || /^0/.test(t);
+  if (m[3]) h = (h % 12) + (m[3] === "pm" ? 12 : 0);
+  return { at: h * 3600 + mi * 60, half: !!m[3], sure };
+}
+
+function parseSpan(s: string): CalcResult | null {
+  if (!SPAN_HINT.test(s)) return null;
+  const row = (seconds: number, detail: string): CalcResult => ({ kind: "span", value: seconds, display: longSaid(seconds), copy: longSaid(seconds), detail });
+  const sum = SUM_RE.exec(s);
+  // "5 m + 3 m" may be metres: an hour, a second or a "min" has to say that it is time.
+  if (sum) { const t = secondsIn(sum[1]!) + sumOf(sum[2]!); return /\d\s*(?:h|s|min)/i.test(s) ? row(t, `${s} · ${hoursSaid(t)}`) : null; }
+  const later = CLOCK_SUM_RE.exec(s);
+  if (later) {
+    const from = clockOf(later[1]!), by = sumOf(later[2]!);
+    if (!from || by % 60) return null;
+    const t = from.at + by, days = Math.floor(t / DAY_S), at = t - days * DAY_S, h = Math.floor(at / 3600), mi = String(Math.floor(at / 60) % 60).padStart(2, "0");
+    const display = from.half ? `${h % 12 || 12}:${mi} ${h < 12 ? "AM" : "PM"}` : `${h}:${mi}`;
+    const which = days === 0 ? "" : days === 1 ? ", the next day" : days === -1 ? ", the day before" : `, ${plural(days, "day")} ${days > 0 ? "later" : "earlier"}`;
+    return { kind: "span", value: t, display: `${display}${which}`, copy: display, detail: s };
+  }
+  const two = FROM_TO_RE.exec(s);
+  if (!two) return null;
+  const [word, a, b] = [two[1], two[2]!, two[3]!];
+  if (!word && !(a.includes(":") && b.includes(":"))) return null;
+  const from = clockOf(a), to = clockOf(b);
+  // "9:40 to 5:15" is a morning and an afternoon to some and a night to others, so it gets no answer.
+  if (!from || !to || from.at === to.at || (from.half !== to.half && !(from.sure && to.sure)) || (to.at < from.at && !(from.sure || to.sure))) return null;
+  const t = to.at - from.at + (to.at < from.at ? DAY_S : 0);
+  return row(t, `${a} to ${b}${to.at < from.at && to.at > 0 ? " the next day" : ""} · ${hoursSaid(t)}`);
+}
+
 // ---------------------------------------------------------------- the row
 
 export interface CalcOptions {
@@ -549,7 +616,7 @@ export function calculate(q: string, opts: CalcOptions = {}): CalcResult | null 
     const when = parseDate(s, new Date(Date.UTC(w.y, w.mo - 1, w.d)), opts.locale) ?? parseTz(s, now, zone);
     if (when) return when;
   }
-  const shared = parseShare(s);
+  const shared = parseShare(s) ?? parseSpan(s);
   if (shared) return shared;
   const unit = parseConversion(s);
   if (unit) return unit;
