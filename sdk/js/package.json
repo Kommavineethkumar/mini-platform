@@ -147,6 +147,10 @@
       "types": "./src/accessTaken.ts",
       "default": "./src/accessTaken.ts"
     },
+    "./recipe-offer": {
+      "types": "./src/recipeOffer.ts",
+      "default": "./src/recipeOffer.ts"
+    },
     "./portal-refresh": {
       "types": "./src/portalRefresh.ts",
       "default": "./src/portalRefresh.ts"

@@ -13,7 +13,7 @@ import { DishesTab, ShareDishesDialog, type TeamActs } from "./DishesTab";
 import { DishForm } from "./DishForm";
 import { DishPage } from "./DishPage";
 import { useSettled } from "./motion";
-import { makeNote, openNote, useNotes } from "./neighbours";
+import { everyWeek, makeNote, openNote, useEveryWeek, useNotes } from "./neighbours";
 import { focusSoon } from "./parts";
 import { PlanDialog, type Side } from "./PlanDialog";
 import { SAMPLES } from "./samples";
@@ -92,7 +92,7 @@ export function App() {
   useKeepFocus(root);
   /** What another part of Mini asked to open while a dish was being written: it waits for an answer. */
   const [held, setHeld] = useState<{ screen: Screen; tab?: Tab } | null>(null), unsaved = useRef(false);
-  const notes = useNotes(), noting = useRef(false);
+  const notes = useNotes(), weekly = useEveryWeek(), noting = useRef(false);
   const arrive = ({ screen: to, tab: on }: { screen: Screen; tab?: Tab }): void => { setHeld(null); setPlanning(null); setSharing(null); if (on) setTab(on); go(to); };
   // A teammate's link to the shared list, the shared week, the shared dishes, or one of either.
   useEffect(() => mini.shared?.onOpen((key) => {
@@ -195,6 +195,7 @@ export function App() {
         tell(done, undefined, { label: "Open note", run: () => openNote(id) });
       } catch (e) { fail(e); } finally { noting.current = false; }
     },
+    everyWeek: weekly ? everyWeek : undefined,
     deleteDish: async ({ id }) => {
       try {
         const r = await call("cookbook.dish.delete.v1", { id });

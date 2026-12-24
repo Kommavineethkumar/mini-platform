@@ -40,6 +40,7 @@ import { RoutineOffers } from "./RoutineOffers";
 import { SkipRuns } from "./SkipRuns";
 import { type RoutineStart, readInputs, readRoutineStart } from "../offer";
 import { withIntentThing } from "./intentThing";
+import { useOnlyOne } from "./onlyOne";
 
 type Tab = "recipes" | "routines" | "shared";
 const TAB_TITLE: Record<Tab, string> = { recipes: "Recipes", routines: "Routines", shared: "Shared recipes" };
@@ -86,6 +87,8 @@ export function App() {
   useEffect(() => { setPanel((p) => (p.kind === "shared" ? { kind: "none" } : p)); }, [teamGone, team?.id]);
   const panelNow = useRef(panel);
   panelNow.current = panel;
+  // Offered from another app ("Do this every week?"): a routine that does it already opens in place of a second one.
+  const looking = useOnlyOne(panel, d, (routineId) => setPanel((p) => p !== panel || p.kind !== "routine" ? p : routineId ? { kind: "routine", recipeId: p.recipeId, routineId } : { ...p, start: { ...p.start, onlyOne: undefined } }));
   const [pendingBot, setPendingBot] = useState<BotPreset | null>(null);
   // Does the panel hold work that is not saved (a changed form, a run going on)? Then nothing else takes its place.
   const held = useRef(false);
@@ -418,7 +421,7 @@ export function App() {
         <HeartbeatSheet key={panel.routineId ?? panel.chat ?? "new"} routine={d.routines?.find((x) => x.id === panel.routineId)} presetChat={panel.chat} bot={panel.bot === true} initialLabel={panel.label} initialPrompt={panel.prompt} initialSchedule={panel.schedule} initialMode={panel.mode}
           onHeld={onHeld} onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} />
       )}
-      {panel.kind === "routine" && find(panel.recipeId) && (
+      {panel.kind === "routine" && !looking && find(panel.recipeId) && (
         <RoutineSheet key={panel.routineId ?? `new ${panel.at ?? ""}`} recipe={find(panel.recipeId)!} start={panel.start} routine={d.routines?.find((x) => x.id === panel.routineId)} presetInputs={panel.inputs}
           actions={d.actions} installed={d.installed} catalogue={d.catalogue} onHeld={onHeld} onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} onDeleted={(id) => { undo.current = () => putBack("routine", id); }} />
       )}
