@@ -686,14 +686,14 @@ describe("What next, at the foot of the recap", () => {
   it("keeps one primary button and the jobs in one menu", async () => {
     await foot();
     expect([...root.querySelectorAll(".recap-foot button")].map((b) => b.textContent?.trim())).toEqual(["Copy summary", "What next"]);
-    expect(items().map((i) => i.textContent?.trim())).toEqual(["Make tasks…", "Plan a follow-up", "Put on a board", "Make an app from this", "Send to…", "Save as file"]);
+    expect(items().map((i) => i.textContent?.trim())).toEqual(["Make tasks…", "Plan a follow-up", "Make a note", "Put on a board", "Make an app from this", "Add to a task…", "Send to…", "Save as file"]);
   });
 
   it("sends the recap as Markdown, with a way back that is the session's id alone", async () => {
     await foot();
     await press("Send to…");
     expect(last()).toMatchObject({ intent: "share.text", choose: true, data: { title: "Offsite ideas", back } });
-    expect(last().data.text).toMatch(/^Brainstorm · .* · 3 cards · 2 votes\n\n## Ideas\n\n- Customer day \(2 votes\)\n- Idea: Hack week\n\n## Decided\n\n- Action: Book the venue\n$/);
+    expect(last().data.text).toMatch(/^Brainstorm · .* · 3 cards · 2 votes\n\n## Ideas\n\n- Customer day \(2 votes\)\n- Idea: Hack week\n\n## Decided\n\n- \[ \] Book the venue\n$/);
     expect(JSON.stringify(last())).not.toMatch(/Rico|Amy|"me"|amy/);
   });
 

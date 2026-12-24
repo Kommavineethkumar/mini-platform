@@ -51,7 +51,7 @@ describe("What next", () => {
     const r = recapShare(S("brainstorm"), board, false, "24 December 2026");
     expect(r.data).toEqual({
       title: "Offsite ideas", back: { view: "main", params: { session: "s1" } },
-      text: "Brainstorm · 24 December 2026 · 5 cards · 3 votes\n\n## Ideas\n\n- Question: Lisbon (1 vote)\n- Hack week\n- Action: Call Sam\n\n## Decided\n\n- Set a budget (2 votes)\n- Book the venue\n",
+      text: "Brainstorm · 24 December 2026 · 5 cards · 3 votes\n\n## Ideas\n\n- Question: Lisbon (1 vote)\n- Hack week\n- [ ] Call Sam\n\n## Decided\n\n- Set a budget (2 votes)\n- Book the venue\n",
     });
   });
   it("veils a board handed to it unveiled", () => {

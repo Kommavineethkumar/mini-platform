@@ -1,4 +1,5 @@
 // The Agent's saved settings (manifest `settings`), read the same way in the view and in the worker.
+import { compareOn } from "./compare";
 import { clampRuns } from "./control";
 import { THRESHOLDS } from "./run-health";
 import { crewConcurrency, crewOn } from "./crew";
@@ -94,6 +95,8 @@ export interface AgentSettings {
   labsNotebook: boolean;
   /** Labs: generative UI (off by default). The agent may show a form, a choice or a short table in the chat (see `core/surface.ts`). */
   labsGenUi: boolean;
+  /** Labs: Compare sources (off by default). Attached sources can be compared in a table whose quotes are checked (see `core/compare.ts`). */
+  labsCompare: boolean;
 }
 
 const num = (v: unknown) => (typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN);
@@ -151,5 +154,6 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): A
     labsPorthole: s.labsPorthole === true,
     labsNotebook: s.labsNotebook === true,
     labsGenUi: s.labsGenUi === true,
+    labsCompare: compareOn(s),
   };
 }
