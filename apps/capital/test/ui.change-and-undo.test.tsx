@@ -215,3 +215,63 @@ it("never offers a day to someone who has planned before", async () => {
   expect(host.querySelector(".day-plan")).toBeNull();
   expect(sections()).toHaveLength(5);
 });
+
+// Outside `act`, which holds back drawing: focus moves in the frame after the draw.
+const drawn = () => new Promise(r => setTimeout(r, 60));
+const keyed = async (text: string) => { const b = named(text); if (!b) throw new Error(`Missing ${text}`); b.focus(); b.click(); await drawn(); };
+const key = async (init: KeyboardEventInit) => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init })); await drawn(); };
+const focused = () => plain(document.activeElement?.getAttribute("aria-label") ?? (document.activeElement?.id || document.activeElement?.textContent));
+
+it("closing an hour says so with Undo, and Undo puts the keyboard back on that hour", async () => {
+  keep("a", { startTime: "10:00", intention: "Draft" }); keep("b", { startTime: "14:00", intention: "Read" });
+  await open(); await drawn();
+  await keyed("Close out Draft");
+  named("Save close-out")?.closest("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); await drawn();
+  expect(store.get("capital.hours.a")).toMatchObject({ status: "completed", score: 3 });
+  expect(document.body.textContent).toContain("Closed “Draft”");
+  expect(focused()).toBe("Close out Read");
+  await keyed("Undo");
+  expect(store.get("capital.hours.a")).toMatchObject({ status: "planned" });
+  expect(focused()).toBe("Close out Draft");
+  await keyed("More for Read"); await keyed("Remove from plan");
+  await key({ key: "z", ctrlKey: true });
+  expect(rows()).toHaveLength(2);
+  expect(document.activeElement).not.toBe(document.body);
+});
+
+it("one Undo takes back a close-out and the follow-up it put on the backlog", async () => {
+  keep("a", { startTime: "10:00", intention: "Draft" });
+  await open();
+  await press("Close out Draft");
+  const field = [...host.querySelectorAll("label")].find(l => l.textContent?.startsWith("Follow-up"))?.querySelector("input");
+  await act(async () => { if (field) { field.value = "Send it"; field.dispatchEvent(new Event("input", { bubbles: true })); } });
+  await act(async () => { [...host.querySelectorAll("label")].find(l => l.textContent?.includes("Put the follow-up"))?.querySelector("input")?.click(); });
+  await submit("Save close-out");
+  expect([...store.keys()].filter(k => k.startsWith("capital.backlog."))).toHaveLength(1);
+  await press("Undo"); await settle();
+  expect([...store.keys()].filter(k => k.startsWith("capital.backlog."))).toEqual([]);
+  expect(store.get("capital.hours.a")).toMatchObject({ status: "planned" });
+});
+
+it("the undo key works from the empty field that a removed hour leaves the keyboard in, not over words", async () => {
+  keep("a", { startTime: "10:00", intention: "Draft" });
+  await open();
+  await press("More for Draft"); await press("Remove from plan");
+  const field = document.getElementById("intention") as HTMLInputElement;
+  field.focus(); field.value = "Half a thought";
+  await key({ key: "z", ctrlKey: true });
+  expect(rows()).toEqual([]);
+  field.value = "";
+  await key({ key: "z", ctrlKey: true });
+  expect(rows()).toEqual(["10:00 AM · Draft"]);
+});
+
+it("a section opened with a key keeps the keyboard, and so does Start Focus timer", async () => {
+  keep("a", { startTime: "10:00", intention: "Draft" });
+  await open(); await drawn();
+  await keyed("Start Focus timer for Draft");
+  expect(focused()).toBe("Start Focus timer for Draft");
+  await key({ key: "3", code: "Digit3", altKey: true });
+  expect(focused()).toBe("Backlog");
+  expect(document.activeElement?.getAttribute("aria-current")).toBe("page");
+});
