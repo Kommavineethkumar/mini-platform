@@ -48,8 +48,9 @@ interface Known { name: string; icon: string; /** The view params, exactly as th
 const pathOnly = ({ path }: Params): Params => ({ path });
 /** The apps whose view params Board knows. Each rule follows that app's own reader, named beside it. */
 const KNOWN: Record<string, Known> = {
-  // apps/files/src/App.tsx goTo: a file is `path`, a folder is `folder`
+  // apps/files/src/App.tsx goTo: a file is `path`, a folder is `folder`; or a handle that names no place (apps/files/src/handle/ref.ts)
   "dev.mini.files": { name: "Files", icon: "folder", read: (p) => {
+    if ("ref" in p) return only(p, ["ref"]) && matches(p.ref, /^f_[0-9a-f]{16}$/) ? { ref: p.ref } : null;
     const key = "folder" in p ? "folder" : "path", at = insidePath(p[key]);
     return at && only(p, [key]) ? { [key]: at } : null;
   } },

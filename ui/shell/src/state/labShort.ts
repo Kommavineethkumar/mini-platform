@@ -381,6 +381,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   editpicture: "Crop, turn, shrink or convert a picture, saved as a copy.",
   morekinds: "Read Office files and play sound and video without leaving Files.",
   filefinder: "Find a file by its kind, date, size or a word in it, across every folder.",
+  filemake: "Start a note, a task or an event from a file, with a link that finds the file again.",
   picturesready: "Makes small copies of your photos that don't say where they were taken.",
   zipfiles: "See and use what is in a zip without unpacking it, or make one.",
   cleanpapers: "Makes one clean PDF from photos of papers, on this device.",

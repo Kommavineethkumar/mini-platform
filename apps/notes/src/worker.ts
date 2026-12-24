@@ -25,6 +25,7 @@ import { appendAsk, appendText, foldName, foldedTitle, newRunningNote } from "./
 import { copiedText, copyAsk } from "./copyNote";
 import { type UnchangedNote, unchangedAnswer, unchangedAsk, unchangedIn } from "./unchanged";
 import { backupAsk, backupPage } from "./backup";
+import { wayGiven } from "./wayGiven";
 import { exportAll, importAdd, importCheck, importUndo, type BringStore } from "./bring/serve";
 import { IMPORT_MAX_FILES, SKIP_REASON, exportFormat, exportNote, readMarkdownFile, sameTextKey, type ImportReport, type SkippedFile } from "./portable";
 
@@ -603,6 +604,8 @@ const worker: WorkerActions<NotesActions> = defineWorker<NotesActions>({
     // "Kept about this": a note jotted in Notes' own panel about a chat cites that chat (about/source.ts).
     if (!note.source) { const about = aboutSource((input as { aboutChat?: unknown })?.aboutChat, ctx.actor); if (about) note.source = about; }
     await kv.set(ctx, note, input.expectedWorkspace);
+    const way = wayGiven(input.back, ctx.actor, ctx.task, titleOf(text));
+    if (way) { try { await ctx.cap("storage.kv", "set", { key: wayKey(note.id), value: way }); } catch (e) { ctx.log("way back not kept", String((e as Error)?.message ?? e)); } }
     ctx.log("created", note.id);
     await publishSidebar(ctx);
     return { id: note.id, note: view(note), undo: undoCreate(note) };
