@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.69.0",
+    "version": "1.71.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -91,7 +91,7 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.65.0",
+    "version": "1.67.0",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
@@ -138,7 +138,7 @@
     }
   },
   "dev.mini.canvas": {
-    "version": "0.24.0",
+    "version": "0.25.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -161,7 +161,7 @@
     }
   },
   "dev.mini.checkin": {
-    "version": "0.21.0",
+    "version": "0.22.0",
     "permissions": {
       "actions.invoke": {},
       "portal.api": {},
@@ -171,7 +171,7 @@
     }
   },
   "dev.mini.chores": {
-    "version": "0.21.0",
+    "version": "0.22.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -185,7 +185,7 @@
     }
   },
   "dev.mini.cookbook": {
-    "version": "0.22.0",
+    "version": "0.23.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -266,7 +266,7 @@
     }
   },
   "dev.mini.files": {
-    "version": "1.22.0",
+    "version": "1.23.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -365,7 +365,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.58.1",
+    "version": "1.59.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -428,7 +428,7 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.35.0",
+    "version": "1.36.0",
     "permissions": {
       "activity.read": {},
       "condense": {},
@@ -488,7 +488,7 @@
     }
   },
   "dev.mini.reader": {
-    "version": "1.21.0",
+    "version": "1.22.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -496,6 +496,9 @@
           "files.picture.keep.v1",
           "files.create.v1",
           "files.folder.create.v1",
+          "notes.beside.find.v1",
+          "notes.beside.add.v1",
+          "notes.beside.undo.v1",
           "teamboard.task.create.v1",
           "teamboard.tasks.list.v1",
           "schedule.event.create.v1",
@@ -559,7 +562,7 @@
     }
   },
   "dev.mini.remote": {
-    "version": "1.20.0",
+    "version": "1.21.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -636,7 +639,7 @@
     }
   },
   "dev.mini.teamboard": {
-    "version": "1.39.1",
+    "version": "1.40.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},

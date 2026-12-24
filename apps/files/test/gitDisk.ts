@@ -9,8 +9,9 @@ import type { GitCommit, GitDiff, GitDiffFile, GitDiffOptions, GitStatus, GitSta
 
 export const refusal = (code: string, message: string, detail?: unknown) => Object.assign(new Error(message), { code, detail });
 
-export function gitDisk() {
-  const dir = mkdtempSync(join(tmpdir(), "files-git-"));
+/** `in_`: a folder that is there already, for a repository inside another folder. */
+export function gitDisk(in_?: string) {
+  const dir = in_ ?? mkdtempSync(join(tmpdir(), "files-git-"));
   const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_LITERAL_PATHSPECS: "1", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
   const gitAs = (who: string, ...args: string[]): string => execFileSync("git", ["-C", dir, "-c", "core.quotepath=off", ...args], { env: { ...env, GIT_AUTHOR_NAME: who }, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
   const run = (...args: string[]) => gitAs("Ada", ...args);

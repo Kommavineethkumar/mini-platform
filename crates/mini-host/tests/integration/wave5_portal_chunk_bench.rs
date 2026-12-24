@@ -133,17 +133,21 @@ async fn wave5_slow_portal_catalog_and_activity_chunk_bench() {
     let hits_after_cold = hits.load(Ordering::SeqCst);
     let peak = peak_in_flight.load(Ordering::SeqCst);
 
-    // 3. Warm repeat SWR catalog read (reopening Library / switching tabs).
-    let t1 = Instant::now();
-    let r2 = client
-        .get(format!("{base}/api/v1/catalog?context=current&includeStatus=1&swr=1"))
-        .header("authorization", &auth)
-        .send()
-        .await
-        .unwrap();
-    assert!(r2.status().is_success());
-    let _body2: Value = r2.json().await.unwrap();
-    let warm_ms = t1.elapsed().as_secs_f64() * 1000.0;
+    // 3. Warm repeat SWR catalog read (reopening Library / switching tabs). The fastest of three: another program taking
+    // the processor during one of them says nothing about the cache.
+    let mut warm_ms = f64::MAX;
+    for _ in 0..3 {
+        let t1 = Instant::now();
+        let r2 = client
+            .get(format!("{base}/api/v1/catalog?context=current&includeStatus=1&swr=1"))
+            .header("authorization", &auth)
+            .send()
+            .await
+            .unwrap();
+        assert!(r2.status().is_success());
+        let _body2: Value = r2.json().await.unwrap();
+        warm_ms = warm_ms.min(t1.elapsed().as_secs_f64() * 1000.0);
+    }
     let hits_after_warm = hits.load(Ordering::SeqCst);
 
     let entries_len = body1["entries"].as_array().map(|a| a.len()).unwrap_or(0);
