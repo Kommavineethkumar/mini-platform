@@ -8700,6 +8700,25 @@ export class Controller {
     return prompt.name;
   }
 
+  /** Remove a saved prompt, with Undo: it comes back as it was, in its place in the "/" list. */
+  async removePrompt(id: string): Promise<void> {
+    const at = this.state.templates.findIndex((t) => t.id === id);
+    const was = this.state.templates[at];
+    if (!was) return;
+    await this.deleteTemplate(id);
+    this.offerUndo("Removed from saved prompts", async () => {
+      if (this.state.templates.some((t) => t.name === was.name)) throw new Error("Another prompt has that name now, so this one was not put back.");
+      const templates = [...this.state.templates.slice(0, at), was, ...this.state.templates.slice(at)];
+      await this.mini.kv.set(TEMPLATES_KEY, templates.filter((t) => !t.id.startsWith("file:")));
+      this.set({ templates });
+    });
+  }
+
+  private undoCount = 0;
+  private offerUndo(text: string, undo: () => Promise<void>) {
+    this.set({ undoNote: { id: ++this.undoCount, text, undo } });
+  }
+
   async deleteTemplate(id: string): Promise<void> {
     const templates = this.state.templates.filter((t) => t.id !== id);
     if (templates.length === this.state.templates.length) return;

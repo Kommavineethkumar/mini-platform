@@ -637,6 +637,8 @@ export interface UiState {
   queuedMessages: Record<string, QueuedMessage[]>;
   /** Prompt templates: the person's saved ones first, then the built-in ones. */
   templates: PromptTemplate[];
+  /** What was just removed, with the way to put it back (UndoNote.tsx). */
+  undoNote?: { id: number; text: string; undo: () => Promise<void> };
   /** Failed bot runs kept for a retry, as last loaded (one bot's, or all). */
   deadLetters: DeadLetterEntry[];
   /** Why the last read of `deadLetters` failed, so a list that could not be read is not shown as an empty one. */

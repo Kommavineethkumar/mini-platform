@@ -227,8 +227,7 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
     close();
     try {
       if (was) {
-        await c.deleteTemplate(was.id);
-        toast(c, "Removed from saved prompts. This menu can save it again");
+        await c.removePrompt(was.id);
       } else {
         await c.savePrompt(text);
         toast(c, "Saved. Type / in an empty message box to use it again");

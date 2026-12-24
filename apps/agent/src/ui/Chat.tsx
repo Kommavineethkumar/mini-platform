@@ -23,6 +23,7 @@ import { BotFace } from "./BotFace";
 import { BotWorking } from "./bots/Working";
 import { BotTurn, BotWelcome, botActor, botName } from "./bots/Thread";
 import { inShell, openView } from "./common";
+import { UndoNote } from "./UndoNote";
 import { IMODE_INFO, type HeroStarter } from "./Composer";
 import { CustomsArrivalLine, CustomsCarryingLine } from "./CustomsCarrying";
 import { useAskAbout } from "./AskAbout";
@@ -1354,6 +1355,8 @@ export function Chat({ c }: { c: Controller }) {
       {worktreeOpen && <LazyWorktreeDialog c={c} onClose={() => setWorktreeOpen(false)} />}
       {conv?.bot && settingsOf === conv.id && <LazyBotSettingsSheet key={conv.id} c={c} s={s} conv={conv} onClose={() => setStudio(null)} />}
       {s.profileBotId && <BotProfileModal c={c} s={s} onEdit={editBot} />}
+      {/* Outside the thread, so the chat list open over a narrow window does not cover it. */}
+      <UndoNote c={c} s={s} />
     </div>
     </TeamDoor.Provider>
   );
