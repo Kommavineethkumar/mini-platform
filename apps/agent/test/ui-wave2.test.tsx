@@ -1686,7 +1686,7 @@ describe("6 · Continue, Retry and Edit & resend", () => {
     const original = chat([user("m1", "Original"), runItem("i1", "r1")],
       [{ role: "user", content: "Original" }, assistant("Reply of r1.")], { lastRunId: "r1", lastStatus: "done" });
     const other = chat([user("other-message", "Second chat")],
-      [{ role: "user", content: "Second chat" }], { id: "conv_other", title: "Other" });
+      [{ role: "user", content: "Second chat" }], { id: "conv_other", title: "Other", permission: "full" });
     await seed(c, other);
     await seed(c, original, [run("r1", { prompt: "Original" })]);
     c.set({ mode: "full", model: "fake", templates: [{ id: "fixture-template", name: "digest", description: "",
