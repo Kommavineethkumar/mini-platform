@@ -123,7 +123,7 @@
     }
   },
   "dev.mini.canvas": {
-    "version": "0.15.0",
+    "version": "0.17.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -176,7 +176,7 @@
     }
   },
   "dev.mini.creative": {
-    "version": "0.21.0",
+    "version": "0.22.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -264,7 +264,7 @@
     }
   },
   "dev.mini.focus": {
-    "version": "0.17.0",
+    "version": "0.18.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -321,7 +321,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.33.0",
+    "version": "1.36.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -346,6 +346,7 @@
           "teamboard.work.tasks.v1"
         ]
       },
+      "collab.messages": {},
       "model": {},
       "shell.sidebar": {
         "create": "New note",
@@ -618,7 +619,7 @@
     }
   },
   "dev.mini.voice": {
-    "version": "2.10.0",
+    "version": "2.11.0",
     "permissions": {
       "actions.invoke": {},
       "device.microphone": {},
