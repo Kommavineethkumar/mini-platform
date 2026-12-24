@@ -7,6 +7,7 @@ import { act } from "preact/test-utils";
 import { ConnectDialog, DemoOrg } from "./Accounts";
 import { DEMO_ADMIN_EMAIL, DEMO_COMMAND, DEMO_PORTAL_URL, connectedToDemo, demoConnectInitial, normalisePortalUrl } from "./accountsLogic";
 import { ROW_IDS, SECTION_KEYWORDS } from "./search";
+import { focusSetting } from "./SettingsUi";
 
 let root: HTMLDivElement | undefined;
 afterEach(() => { if (root) render(null, root); root?.remove(); root = undefined; document.body.innerHTML = ""; vi.restoreAllMocks(); });
@@ -48,13 +49,24 @@ describe("the demo row in Settings › Accounts", () => {
   it("shows the command with a copy button and asks to sign in", async () => {
     const onConnect = vi.fn();
     await mount(h(DemoOrg, { connected: false, onConnect }));
-    expect(document.querySelector('[data-setting="demo-org"]')?.textContent).toContain("prints each demo account's password once");
+    expect(document.querySelector('[data-setting="demo-org"]')?.textContent).toContain("prints a password for each demo account once");
     const cmd = document.querySelector('[data-testid="demo-org-command"]');
     expect(cmd?.textContent).toContain(DEMO_COMMAND);
     expect([...(cmd?.querySelectorAll("button") ?? [])].some((b) => b.textContent?.includes("Copy"))).toBe(true);
     const go = [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Sign in to the demo");
     await act(() => { go?.click(); });
     expect(onConnect).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits in a closed fold that a search jump opens, and stands open once signed in", async () => {
+    await mount(h(DemoOrg, { connected: false, onConnect: vi.fn() }));
+    const fold = () => document.querySelector<HTMLDetailsElement>('details[data-more="demo-org"]');
+    expect(fold()?.open).toBe(false);
+    await act(() => { expect(focusSetting("demo-org")).toBe(true); });
+    expect(fold()?.open).toBe(true);
+    await act(() => { if (root) render(null, root); });
+    await mount(h(DemoOrg, { connected: true, onConnect: vi.fn() }));
+    expect(fold()?.open).toBe(true);
   });
 
   it("once signed in, points at the workspace switcher instead", async () => {

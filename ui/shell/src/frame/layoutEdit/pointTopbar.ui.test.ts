@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // "Change it by pointing" (settings.html#point): the hub's Top band panel, "a band that is too busy". Pointing at the top bar's
-// controls or its island now lists what shows there (Search entry, Relay chip, Voice button), as Settings › Appearance › Top bar
+// controls or its island now lists what shows there (Search button, Remote access button, Voice button), as Settings › Appearance › Top bar
 // words them. With pointing alone each only opens Settings on its row; with Change it in place (labs.pointlive) each is an On and
 // Off control that writes the same signal Settings does, with Undo in the panel and after it closes.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -69,7 +69,7 @@ afterEach(() => {
 });
 
 describe("the parts that hold them", () => {
-  it("the top bar's controls list Search entry and Relay chip, and its island the Voice button", () => {
+  it("the top bar's controls list Search button and Remote access button, and its island the Voice button", () => {
     expect(PARTS["shell.topband.right"]?.settings.map((s) => s.row).slice(0, 2)).toEqual(["topbar-search", "topbar-relay"]);
     expect(PARTS["shell.topband.centre"]?.settings.map((s) => s.row)).toContain("topbar-voice");
   });
@@ -104,17 +104,17 @@ describe("with Change it in place", () => {
     expect(panel()?.textContent).toContain("Changes apply at once");
   });
 
-  it("a press hides the Relay chip through Settings' own signal, and Undo shows it again", async () => {
+  it("a press hides the Remote access button through Settings' own signal, and Undo shows it again", async () => {
     await openOn("shell.topband.right");
     act(() => { tab("topbar-relay", "Off").click(); });
     expect(topbarRelayChip.value).toBe(false);
-    expect(pointUndo.value.map((s) => s.title)).toEqual(["Relay chip"]);
+    expect(pointUndo.value.map((s) => s.title)).toEqual(["Remote access button"]);
     act(() => { expect(undoPointChange()).toBe(true); });
     expect(topbarRelayChip.value).toBe(true);
     expect(pointUndo.value).toEqual([]);
   });
 
-  it("turns the Search entry on from the controls, and the Voice button off from the island", async () => {
+  it("turns the Search button on from the controls, and the Voice button off from the island", async () => {
     await openOn("shell.topband.right");
     act(() => { tab("topbar-search", "On").click(); });
     expect(topbarSearchEntry.value).toBe(true);
@@ -131,7 +131,7 @@ describe("with Change it in place", () => {
     act(() => { tab("topbar-relay", "Off").click(); });
     act(() => { stopPointing(); });
     const notice = must(kept().at(-1), "the notice");
-    expect(notice.text).toBe("Changed from pointing: Search entry and Relay chip.");
+    expect(notice.text).toBe("Changed from pointing: Search button and Remote access button.");
     const undo = must(notice.onAction, "Undo");
     act(() => { undo(); });
     await flush();
