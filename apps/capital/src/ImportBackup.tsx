@@ -1,6 +1,6 @@
 // "Import backup": choose the file, see what it would add and what is here already, then one button. The last import can be taken back here.
 import { BringFiles } from "@mini/bring/drop";
-import { dayStamp, readText } from "@mini/bring/text";
+import { readText } from "@mini/bring/text";
 import { BusyButton, Button, Dialog, Disclosure, ErrorNote, LinkButton } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { explain, type Backup, type Row } from "./core";
@@ -64,7 +64,7 @@ export function ImportBackup({ call, add, onDone, onClose }: {
   const adds = plan ? counts(plan.plan.adds) : none(), here = plan ? total(plan.plan.here) : 0, left = plan?.plan.left ?? [];
   const some = plan ? [...plan.plan.adds.hours].sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 4) : [];
   return (
-    <Dialog title="Import a backup" width={460} onClose={onClose} sub="A JSON file that Capital exported. You see what it would add before anything changes." footer={<>
+    <Dialog title="Import a backup" width={460} onClose={onClose} sub="A file you made with “Save a backup”. You see what it would add before anything changes." footer={<>
       <Button onClick={onClose}>{plan && !total(adds) ? "Close" : "Cancel"}</Button>
       {total(adds) > 0 && <BusyButton kind="primary" busy={busy} busyLabel="Adding…" onClick={() => void run()}>{total(adds) === 1 ? "Add 1 record" : `Add ${total(adds).toLocaleString()} records`}</BusyButton>}
     </>}>
@@ -79,7 +79,7 @@ export function ImportBackup({ call, add, onDone, onClose }: {
             <ul class="cap-imp-some">{left.slice(0, LEFT_SHOWN).map((l, i) => <li key={`${i}`}><span dir="auto">{l.text}</span><span class="quiet">{l.why}</span></li>)}</ul>
           </Disclosure>}
         </>}
-        {!name && last && <p class="quiet">{`Last import: ${countWords(last.count)} from ${last.name || "a backup"}, ${dayStamp(new Date(last.at))}. `}<LinkButton size="inline" disabled={busy} onClick={() => void takeBack(last.id)}>Take them back</LinkButton></p>}
+        {!name && last && <p class="quiet">{`Last import: ${countWords(last.count)} from ${last.name || "a backup"}, ${new Date(last.at).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" })}. `}<LinkButton size="inline" disabled={busy} onClick={() => void takeBack(last.id)}>Take them back</LinkButton></p>}
       </div>
     </Dialog>
   );

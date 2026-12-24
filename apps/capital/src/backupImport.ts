@@ -28,11 +28,11 @@ export const countWords = (c: Counts): string => {
 /** The text of a backup file, checked, in words for the person when it is not one. */
 export function readBackup(text: string): Backup {
   let value: unknown;
-  try { value = JSON.parse(text); } catch { throw new Error("This is not a Capital backup. Choose the JSON file that Capital exported."); }
+  try { value = JSON.parse(text); } catch { throw new Error("This is not a Capital backup. Choose the file that “Save a backup” made."); }
   let backup: Backup;
   try { backup = parseBackup(value); } catch (e) {
     const why = e instanceof Error ? e.message : "";
-    throw new Error(/^Unsupported/.test(why) ? "This is not a Capital backup. Choose the JSON file that Capital exported." : "This backup is damaged, so nothing was brought in.");
+    throw new Error(/^Unsupported/.test(why) ? "This is not a Capital backup. Choose the file that “Save a backup” made." : "This backup is damaged, so nothing was brought in.");
   }
   if (LISTS.reduce((n, l) => n + backup[l].length, 0) > BACKUP_ROWS_MAX) throw new Error(`This backup has more than ${BACKUP_ROWS_MAX.toLocaleString("en")} records, so it was not opened.`);
   return backup;

@@ -70,7 +70,7 @@ it("says so when the file is something else, or when all of it is here", async (
 it("offers to take the last import back", async () => {
   const { call, onDone } = open([], { id: "one", at: Date.UTC(2026, 11, 24, 12), name: "old.json", count: { hours: 2, backlog: 0, tasks: 0 } });
   await flush();
-  expect(text()).toContain("Last import: 2 hours from old.json, 2026-12-24.");
+  expect(text()).toContain("Last import: 2 hours from old.json, Dec 24, 2026.");
   await act(async () => { button("Take them back").click(); });
   await flush();
   expect(call).toHaveBeenCalledWith("backup.undo", { id: "one" });
