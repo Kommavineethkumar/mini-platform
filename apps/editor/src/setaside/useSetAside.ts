@@ -11,7 +11,7 @@ import type { Said } from "../commit/job";
 import type { Change, FileDiff } from "../commit/changes";
 import type { CommitView } from "../commit/useCommit";
 import { putAtPrompt, sentPath } from "../handOff";
-import { join } from "../paths";
+import { join, toHostPath } from "../paths";
 import { repoHere } from "../repos/here";
 import { type Aside, asideFiles, type AsideFile, broughtBack, clashWords, filesWord, inTheWay, saveFirst, someCommand, tidyWords } from "./model";
 
@@ -65,10 +65,10 @@ export function useSetAside(d: SetAsideDeps): SetAside {
   /** The files of each entry never change: an entry is a commit. */
   const files = useRef(new Map<string, AsideFile[] | null>()), turn = useRef(0);
   const put = useCallback((next: Aside[] | null) => { listRef.current = next; setList(next); }, []);
-  const repo = () => { const r = now.current.commits.on ? now.current.commits.host.state().repo : ""; return r ? { repo: r } : {}; };
+  const repo = () => { const r = now.current.commits.on ? now.current.commits.host.state().repo : repoHere.dir && toHostPath(repoHere.dir); return r ? { repo: r } : {}; };
 
   /** The repository's folder in the workspace folder; "" is that folder itself. git names a set-aside file from the repository. */
-  const under = () => repoHere.tops.get(repo().repo ?? "") ?? "";
+  const under = () => now.current.commits.on ? repoHere.tops.get(repo().repo ?? "") ?? "" : repoHere.dir;
 
   const readFiles = useCallback(async (sha: string) => {
     if (files.current.get(sha)) return;
@@ -115,12 +115,13 @@ export function useSetAside(d: SetAsideDeps): SetAside {
     if (was) void look();
     return commits.host.subscribe(heard);
   }, [commits.on, commits.host, look]);
-  const git = branches.git, last = useRef<string | null>(null);
+  const git = branches.git, last = useRef<{ dir: string; branch: string } | null>(null);
   useEffect(() => {
     if (!git) return;
     if (!commits.on) { setBranch(git.current); void look(); }
-    if (last.current !== null && last.current !== git.current) setCameTo(git.current);
-    last.current = git.current;
+    // Another project in the same folder came to the front: that is no change of branch.
+    if (last.current?.dir !== git.dir) setCameTo(null); else if (last.current.branch !== git.current) setCameTo(git.current);
+    last.current = { dir: git.dir, branch: git.current };
   }, [git, commits.on, look]);
   useEffect(() => {
     const reset = () => { turn.current++; files.current.clear(); last.current = null; put(null); open(null); setBranch(null); setCameTo(null); };

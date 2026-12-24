@@ -10,6 +10,7 @@ import { fileDraftKey } from "../hostDrafts";
 import { useLabSwitch } from "../labSwitch";
 import type { LastWorkStore } from "../lastWork";
 import { basename, MAX_OPEN_BYTES } from "../paths";
+import { gitHere, repoHere, repoName } from "../repos/here";
 import { loadPlaces } from "../place";
 import { spotNow } from "../sameLine";
 import { due, type LeftOff, worthSaying } from "./found";
@@ -53,9 +54,9 @@ export function useLeftOff(d: LeftOffDeps) {
         return { path: last.path, line, at: last.at, ...(part ? { part } : {}) };
       })()),
       orNothing((async (): Promise<LeftOff["git"]> => {
-        const status = await mini.git.status();
+        const status = await gitHere.status(), dir = repoHere.dir;
         if (!status.head) return undefined;
-        return { branch: status.branch ?? null, files: changedFiles(status, await mini.git.diff({ base: "HEAD", includeUntracked: true, stat: true })) };
+        return { branch: status.branch ?? null, ...(dir ? { project: repoName(dir, repoHere.all) } : {}), files: changedFiles(status, await gitHere.diff({ ...(dir ? { repo: status.repo } : {}), base: "HEAD", includeUntracked: true, stat: true })) };
       })()),
       orNothing((async () => { const head = fileDraftKey(""); return (await kv.list(head, ws)).map((k) => k.slice(head.length)).filter(Boolean); })()),
       orNothing((async () => (await loadPlaces(kv, ws)).places.pins.map((p) => p.path))()),
@@ -104,7 +105,7 @@ export function useLeftOff(d: LeftOffDeps) {
       setAsking(true);
       try {
         const { catchUpAsk } = await import("./model");
-        const patch = about.git?.files.length ? (await mini.git.diff({ base: "HEAD", includeUntracked: true, paths: reviewPaths(about.git.files) })).patch ?? "" : "";
+        const patch = about.git?.files.length ? (await gitHere.diff({ base: "HEAD", includeUntracked: true, paths: reviewPaths(about.git.files) })).patch ?? "" : "";
         const r = await mini.intents.send(catchUpAsk(about, patch, Date.now())); // what went wrong there, Mini has said itself
         if (r?.ok) close();
       } catch (e) { mini.ui.toastError(`Could not hand this to the Agent. ${explain(e)}`); }

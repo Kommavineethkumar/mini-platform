@@ -8,7 +8,8 @@ import { answerText, compareLines, readText, type Row } from "../compare/compare
 import { bytesOf, LIMITS, textOf } from "../compare/read";
 import { formatBytes } from "../core";
 import { WORKSPACE } from "../policy";
-import { specOf, type Change } from "./model";
+import { commitsOf, patchSince } from "./gitHere";
+import type { Change } from "./model";
 
 /** Rows to draw and what they come to, or why there are none. */
 export type Compared =
@@ -21,11 +22,11 @@ const NOT_TEXT: Compared = { title: "Its lines can't be compared", note: "It is 
 const LONG: Compared = { title: "Too long to compare here", note: TOO_LONG };
 
 const patchFor = async (path: string, base: string, from?: string): Promise<PathPatch> => {
-  const d = await mini.git.diff({ base, includeUntracked: true, paths: (from ? [path, from] : [path]).map(specOf) });
-  return patchOf(readPatch(d.patch ?? "", d.truncated), path);
+  const d = await patchSince(base, from ? [path, from] : [path]);
+  return patchOf(readPatch(d.patch, d.truncated), path);
 };
 /** Whether a commit holds the file at all: git says nothing of a file that it leaves out. */
-const committed = async (path: string): Promise<boolean> => (await mini.git.log({ paths: [specOf(path)], limit: 1 })).length > 0;
+const committed = async (path: string): Promise<boolean> => (await commitsOf(path, 1)).length > 0;
 
 type Disk = { text: string } | { not: Compared } | undefined;
 /** The file on disk, nothing when it is not there, or why it is not read. */

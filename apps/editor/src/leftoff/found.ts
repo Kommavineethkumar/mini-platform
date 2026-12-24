@@ -4,7 +4,7 @@ import type { ChangedFile } from "../gitchanges/files";
 
 export interface LeftOff {
   edit?: { path: string; line: number; at: number; /** The part of the file that line is in: in `total`, under `Install`. */ part?: { word: "in" | "near" | "under"; name: string } };
-  git?: { branch: string | null; files: ChangedFile[] };
+  git?: { branch: string | null; /** Which project, where the folder holds several. */ project?: string; files: ChangedFile[] };
   /** Files with edits that are not saved, kept as drafts. */
   drafts: string[];
   pins: string[];

@@ -1,0 +1,13 @@
+--- FAIL: TestTop (0.00s)
+    top_test.go:5: top
+FAIL
+FAIL	example.com/shop	0.003s
+--- FAIL: TestTotal (0.00s)
+    cart_test.go:6: total = 6, want 5
+FAIL
+FAIL	example.com/shop/cart	0.009s
+--- FAIL: TestTax (0.00s)
+    price_test.go:6: no tax
+FAIL
+FAIL	example.com/shop/price	0.006s
+FAIL

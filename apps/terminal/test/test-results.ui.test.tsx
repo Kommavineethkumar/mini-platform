@@ -33,6 +33,7 @@ vi.mock("@mini/sdk", () => ({
       keep: async () => ({ mode: "off" as const, available: true, forcedByEnvironment: false }), setKeep: async (mode: "off" | "ask" | "on") => ({ mode }) },
     kv: { get: async (k: string) => f.stored[k], set: f.kvSet, delete: async () => {} },
     intents: { send: f.sent },
+    fs: { stat: async (p: string) => ({ exists: ["/w/go.mod", "/w/cart/cart_test.go"].includes(p) }), read: async (p: string) => (p === "/w/go.mod" ? "module example.com/shop\n" : Promise.reject(new Error("not there"))) },
     actions: { list: async () => [{ appId: "dev.mini.agent", id: "agent.chat.v1" }] }, ui: { setTitle: () => {}, toast: f.toast, toastError: f.toast, openView: f.openView },
     updateSettings: vi.fn(async () => {}),
   },
@@ -109,6 +110,46 @@ it("says how many tests failed, lists them, and opens the one that is pressed", 
   await press(root.querySelectorAll<HTMLElement>(".after-tests li button")[1]);
   expect(opened()).toEqual({ intent: "open.file", data: { path: "/w/tests/test_cart.py", mime: "text/plain", page: { line: 14 } } });
   expect(typed()).toBe("");
+});
+
+const GO = "--- FAIL: TestTotal (0.00s)\r\n    cart_test.go:6: total = 6, want 5\r\nFAIL\r\nFAIL\texample.com/shop/cart\t0.009s\r\nFAIL\r\n";
+it("opens a failed Go test in the folder of the package Go printed", async () => {
+  await boot({ labsAfterFail: true });
+  await feed(ran("go test ./...", GO, 1));
+  await vi.waitFor(() => expect(btn("1 test failed")).toBeTruthy());
+  await press(btn("1 test failed"));
+  expect(rows()).toEqual(["TestTotalcart/cart_test.go, line 6 · total = 6, want 5"]);
+  await press(root.querySelector<HTMLElement>(".after-tests li button") ?? undefined);
+  expect(opened()).toEqual({ intent: "open.file", data: { path: "/w/cart/cart_test.go", mime: "text/plain", page: { line: 6 } } });
+});
+
+it("offers the same for a run that another app started and that ended before its tab was opened", async () => {
+  const command = "python3 -m pytest";
+  f.settings = { labsAfterFail: true };
+  f.sessions = [{ id: "one", customName: command, status: "running", cwd: "/w", startCwd: "/w" }];
+  document.body.append(root);
+  await act(async () => { render(<App />, root); });
+  await vi.waitFor(() => expect(FakeWs.all.length).toBeGreaterThan(0));
+  await pause(30);
+  await feed(prompt() + ran(command, out("pytest"), 1)); // all of it is what the shell printed before
+  await vi.waitFor(() => expect(bar()?.textContent).toMatch(/^Failed3 tests failed/)); // how long it took is not known
+  await press(btn("3 tests failed"));
+  expect(rows()).toHaveLength(3);
+  await press(btn("Run only these again"));
+  expect(typed()).toMatch(/^python3 -m pytest tests\/test_cart\.py::test_adds_up .*\r$/);
+  await feed(ran(typed().slice(0, -1), "============================== 3 passed in 0.02s ===============================\r\n"));
+  await vi.waitFor(() => expect(bar()?.textContent).toContain("All 3 pass now"));
+});
+
+it("says nothing of an older failure in a shell of the person's own", async () => {
+  f.settings = { labsAfterFail: true };
+  document.body.append(root);
+  await act(async () => { render(<App />, root); });
+  await vi.waitFor(() => expect(FakeWs.all.length).toBeGreaterThan(0));
+  await pause(30);
+  await feed(prompt() + ran("python3 -m pytest", out("pytest"), 1));
+  await pause(100);
+  expect(bar()).toBeNull();
 });
 
 it("runs only the failed ones on a press, and says when they all pass", async () => {

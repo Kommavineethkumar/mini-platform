@@ -1,7 +1,7 @@
 // Files for each branch (Labs, `labsBranchWork`): the one line after the branch changed.
 import { Banner, Button } from "@mini/kit";
 import { putAtPrompt } from "../handOff";
-import { offerWords } from "./model";
+import { offerWords, onWords } from "./model";
 import { hereWords } from "../setaside/model";
 import type { SetAside } from "../setaside/useSetAside";
 import type { BranchFiles } from "./useBranchFiles";
@@ -19,7 +19,7 @@ export function BranchLine({ work, aside }: { work: BranchFiles; aside: SetAside
       <Button size="sm" kind="ghost" onClick={() => aside.open({ what: "look", sha: here.sha })}>See the changes</Button>
       <Button size="sm" kind="ghost" onClick={() => { work.notNow(); aside.notHere(); }}>Not now</Button>
     </>}>
-      {[...(offer ? [offerWords(offer, work.open).ask, ...offerWords(offer, work.open).more] : [`You're on ${here.branch} now.`]), hereWords(here)].join(" ")}
+      {[...(offer ? [offerWords(offer, work.open).ask, ...offerWords(offer, work.open).more] : [onWords(here.branch ?? "", work.git?.project)]), hereWords(here)].join(" ")}
     </Banner>
   );
   if (!offer) return null;

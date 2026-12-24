@@ -1,11 +1,11 @@
 // "History of this file" (Labs, `labsGitMarks`): the last commits that touched one file, newest first, and what each did to it.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { mini } from "@mini/sdk";
 import type { GitCommit } from "@mini/types";
 import { Button, EmptyPanel, Icon, Sheet } from "@mini/kit";
 import { relativeTime } from "../core";
 import { DiffPane } from "./DiffPane";
-import { specOf, whyNot } from "./model";
+import { commitsOf } from "./gitHere";
+import { whyNot } from "./model";
 import { inCommit } from "./versions";
 
 /** Commits asked for at first, and with each "Show earlier commits"; the host gives 500 at most. */
@@ -23,7 +23,7 @@ export function FileHistory({ path, was, onClose }: { path: string; was?: string
   useEffect(() => {
     let live = true;
     setFailed("");
-    mini.git.log({ paths: [specOf(file)], limit }).then((all) => { if (live) setCommits(all); }, (e) => { if (live) setFailed(whyNot(e).words); });
+    commitsOf(file, limit).then((all) => { if (live) setCommits(all); }, (e) => { if (live) setFailed(whyNot(e).words); });
     return () => { live = false; };
   }, [file, limit, tries]);
   // The keyboard goes along: to the commit that was opened, and back to its row.

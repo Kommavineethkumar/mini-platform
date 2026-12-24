@@ -4,6 +4,7 @@
 //
 // It says no more than Terminal shows: a command that was not kept has no text here either, and what looks like a secret is
 // covered whether or not the person covers it on screen, because it leaves this app.
+import type { TestRunFound } from "@mini/kit/src/testResults";
 import { fitLastRun, type LastRun, type LastRunState, type RunFile, type RunTests } from "@mini/sdk/last-run";
 import { afterCommand, type Runs } from "./afterFail";
 import { shortCommand, type CmdEntry } from "./cmdLog";
@@ -18,6 +19,8 @@ export interface RunSession { last: Pick<LastCommand, "entry" | "lines" | "tail"
 export interface LastRunsDeps {
   sessions(): Iterable<[id: string, session: RunSession]>;
   publish(state: LastRunState): void;
+  /** Find the files a Go run names without their folder (goPackages.ts). True when there were some. */
+  place?(run: TestRunFound, e: CmdEntry): Promise<boolean>;
   now?(): number;
 }
 
@@ -125,9 +128,10 @@ export class LastRuns {
       return;
     }
     const said = e.exit === 0 && !about ? null : s.last.lines(e)?.lines ?? null, lines = e.exit === 0 ? null : said;
-    const tests = toldTests(said && tries.ended(e, said));
+    const tried = said && tries.ended(e, said), tests = toldTests(tried);
     const found = lines && findProblems(lines, { command: e.command, cwd: e.cwd });
     this.take(id, e, { exit: e.exit ?? 1, found, endedAt: e.endedAt, took: e.endedAt - e.startedAt, tell, same, tests });
+    if (tried?.run && tests && this.current?.entry === e) void this.d.place?.(tried.run, e).then((more) => { if (more && this.current?.entry === e) this.patch({ tests: toldTests(tried) ?? undefined }); }, () => {});
   }
 
   private take(id: string, e: CmdEntry, r: { exit: number; found: Found | null; endedAt: number; took: number; tell: boolean; watching?: true; same?: boolean; tests?: RunTests | null }): void {
