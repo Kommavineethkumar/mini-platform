@@ -356,7 +356,7 @@ export const KNOWN_SCOPES: readonly BotScope[] = [
   { id: "editor.*", label: "Editor", sub: "Documents and code you edit", icon: "edit" },
   { id: "calendar.*", label: "Calendar", sub: "Events and invitations", icon: "cal" },
   { id: "mail.*", label: "Mail", sub: "Messages and drafts", icon: "mail" },
-  { id: "portal.*", label: "Portal", sub: "Projects and people in your organization", icon: "org" },
+  { id: "portal.*", label: "Portal", sub: "Projects and people in your organisation", icon: "org" },
 ];
 
 /** Action families that belong to the Agent itself (its worker's own actions), never offered as a scope. */
@@ -421,7 +421,7 @@ export interface BotBlueprint {
 export const BLUEPRINTS: readonly BotBlueprint[] = [
   {
     id: "morning", name: "Morning briefing", title: "Morning briefing", icon: "cal", mode: "read", scopes: ["notes.*", "teamboard.*"],
-    blurb: "Summarizes Tasks, Notes and Board updates.",
+    blurb: "Summarises Tasks, Notes and Board updates.",
     role: "Daily briefing writer",
     instructions: "Each morning, read what changed since the last briefing in my tasks, notes and the Board. Write a short briefing: what is due today, what changed, what needs me. Lead with anything urgent. If nothing changed, say so in one line.",
     checkIn: { when: "Weekdays at 08:30", prompt: "Write this morning's briefing." },

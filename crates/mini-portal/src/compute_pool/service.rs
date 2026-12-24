@@ -537,7 +537,7 @@ pub fn cancel(tx: &mut Tx<'_>, user: &User, org_key: &str, job_id: &str, now: i6
     expire_leases(tx, now)?;
     let (org, mut job) = team_job(tx, user, org_key, job_id)?;
     if job.submitted_by != user.id && !perm::can(tx, user, Perm::ManageOrg, &Target::Org(org.id.clone()))? {
-        return Err(MiniError::forbidden("Only the person who submitted this job or an organization admin can cancel it."));
+        return Err(MiniError::forbidden("Only the person who submitted this job or an organisation admin can cancel it."));
     }
     if !matches!(job.state.as_str(), "queued" | "leased") {
         return Err(MiniError::new(ErrorCode::Conflict, format!("This job is already {}.", job.state)));

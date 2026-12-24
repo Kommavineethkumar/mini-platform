@@ -37,7 +37,7 @@ describe("where a note is filed", () => {
     ]);
   });
 
-  it("files notes about the same person, organization or decision together, however the name is cased", () => {
+  it("files notes about the same person, organisation or decision together, however the name is cased", () => {
     const a = item("Priya leads the design team", { about: { kind: "person", name: "Priya Nair" } });
     const b = item("Priya prefers morning meetings", { type: "preference", about: { kind: "person", name: "priya nair" } });
     const c = item("Acme renews in November", { about: { kind: "org", name: "Acme Corp" } });

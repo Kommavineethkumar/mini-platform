@@ -216,7 +216,7 @@ function NeedsYou({ inst, state, preview }: { inst: Instance; state: WState; pre
       {runs.map((r, i) => { const conversation = data.conversations?.find((c) => c.id === r.conversationId); return <li class={`li ny-i${selected === requests.length + i ? " inbox-selected" : ""}`} key={r.id} onClick={() => setSelected(requests.length + i)}><button type="button" class="li-main" aria-label={`Open run: ${r.title}`} onClick={() => openRun(r)}><span class="li-dot" style={{ background: runDot(r.status) }} aria-hidden="true" /><span class="li-tx"><span class="li-t">{r.title || "Agent run"}</span><span class="li-s">{conversation?.bot ? "Bot" : "Agent"}{conversation?.title ? ` · ${conversation.title}` : ""} · {r.status}{r.startedAt ? ` · ${ago(r.startedAt)}` : ""}</span></span></button></li>; })}
     </ul></div>}
     {count > 0 && keysHint && <p class="muted org-note">j/k or ↑/↓ select · a allow once at low risk · d don't allow · Enter/o open</p>}
-    {!inline.on && requests.length > 0 && <p class="muted org-note ny-note" role="note">{inline.lockedByOrg ? "Your organization asks you to decide requests in Requests, where you see the whole request." : "You chose to decide requests in Requests."}</p>}
+    {!inline.on && requests.length > 0 && <p class="muted org-note ny-note" role="note">{inline.lockedByOrg ? "Your organisation asks you to decide requests in Requests, where you see the whole request." : "You chose to decide requests in Requests."}</p>}
     {(data.ok || data.reason !== "forbidden") && <div class="wv-foot"><LinkButton tone="muted" trailingIcon="right" onClick={() => openRequests()}>Open Requests</LinkButton></div>}
   </div>;
 }

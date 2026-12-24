@@ -232,7 +232,7 @@ describe("downloads", () => {
     dl("started");
     expect(wv.stop).toHaveBeenCalledWith("wv1");
     expect(live.downloads.value[0]).toMatchObject({ name: "f.zip", blocked: true });
-    expect(statusLine(live.downloads.value[0]!, Date.now())).toBe("Blocked by your organization");
+    expect(statusLine(live.downloads.value[0]!, Date.now())).toBe("Blocked by your organisation");
     dl("completed");
     expect(statusLine(live.downloads.value[0]!, Date.now())).toContain("Delete the file");
     expect(live.toasts.value.some((t) => t.text.includes("was blocked"))).toBe(true);
@@ -280,7 +280,7 @@ describe("downloads the engine holds for an answer (CONTRACT § 3.1.1, CR F3-4)"
     expect(wv.stop).not.toHaveBeenCalled();
     expect(wv.cancelDownload).not.toHaveBeenCalled();
     expect(live.toasts.value).toHaveLength(0);
-    expect(statusLine(first(), Date.now())).toBe("Blocked by your organization");
+    expect(statusLine(first(), Date.now())).toBe("Blocked by your organisation");
   });
 
   it("allow and ask: answers yes and the download goes on as before", async () => {

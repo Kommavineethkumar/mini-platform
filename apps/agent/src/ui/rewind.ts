@@ -84,7 +84,7 @@ export function rewindTo(conv: Conversation, itemId: string, runs: Readonly<Reco
     for (const seg of run?.segments ?? []) if (seg.type === "steer") expected.push({ text: seg.text, target: false });
   }
   const all = insertions(conv.history);
-  if (expected.length > all.length) return { ok: false, reason: "Earlier messages were summarized, so this one can't be sent again from here." };
+  if (expected.length > all.length) return { ok: false, reason: "Earlier messages were summarised, so this one can't be sent again from here." };
   const tail = all.slice(all.length - expected.length);
   if (tail.some((t, k) => !carries(t.text, expected[k]!.text))) return { ok: false, reason: "This chat changed in a way that makes this message hard to take back. Send it as a new message instead." };
 

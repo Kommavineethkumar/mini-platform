@@ -3375,7 +3375,7 @@
           },
           "aboutMe": {
             "type": "boolean",
-            "description": "It is about the person, not about this organization's work. Asks the person to confirm before it goes person-wide from an organization's workspace."
+            "description": "It is about the person, not about this organisation's work. Asks the person to confirm before it goes person-wide from an organisation's workspace."
           },
           "aliases": {
             "type": "array",
@@ -3408,7 +3408,7 @@
               "kind",
               "name"
             ],
-            "description": "The person, organization or decision this item is about, so items about the same one are kept together."
+            "description": "The person, organisation or decision this item is about, so items about the same one are kept together."
           }
         },
         "required": [
@@ -5073,7 +5073,7 @@
     },
     {
       "id": "storage.person",
-      "reason": "Keep what you tell the agent about yourself across your personal workspaces. Never shared with an organization."
+      "reason": "Keep what you tell the agent about yourself across your personal workspaces. Never shared with an organisation."
     },
     {
       "id": "host.git",
@@ -5356,7 +5356,7 @@
     {
       "key": "autoCompact",
       "type": "boolean",
-      "title": "Summarize long chats automatically",
+      "title": "Summarise long chats automatically",
       "description": "When the conversation nears 75% of the model's window, older messages are replaced by a summary. /compact does it on demand.",
       "default": true
     },
@@ -5427,7 +5427,7 @@
       "key": "memoryPersonWide",
       "type": "boolean",
       "title": "Preferences follow me",
-      "description": "Preferences the agent learns in your personal workspaces, or that you mark \"about me\", apply in all of them. Never learned from or shared with an organization's workspace.",
+      "description": "Preferences the agent learns in your personal workspaces, or that you mark \"about me\", apply in all of them. Never learned from or shared with an organisation's workspace.",
       "default": true
     },
     {

@@ -116,7 +116,7 @@ describe("the error card", () => {
     labPremended.value = true;
     vi.spyOn(api, "policy").mockResolvedValue({ org: null, account: null, role: null, fetchedAt: null, stale: false, policy: {}, enforcement: {}, warnings: [] });
     const rules = vi.spyOn(api, "rules").mockResolvedValue([]);
-    const e = new HostError(403, { code: "denied_by_rule", message: "Your organization doesn't allow openai models here.", detail: { policy: "models.allowedProviders" } } as never);
+    const e = new HostError(403, { code: "denied_by_rule", message: "Your organisation doesn't allow openai models here.", detail: { policy: "models.allowedProviders" } } as never);
     await mount(h(ErrorState, { error: humanError(e), cause: e }));
     expect(root.querySelector("[data-denial]")?.getAttribute("data-denial")).toBe("policy");
     expect(fact(1)).toMatch(/^Your organization doesn't allow openai models here\. /);

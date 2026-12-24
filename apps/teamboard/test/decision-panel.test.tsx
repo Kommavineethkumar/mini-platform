@@ -323,9 +323,9 @@ it("never shows a previous candidate's held preview when another eligible versio
   expect(a.decideDecision).not.toHaveBeenCalled();
 });
 
-it.each(["foreign workspace prefix", "wrong organization", "wrong project", "no project", "unknown actor"] as const)("does not offer decision impact without the exact active context (%s)", async condition => {
+it.each(["foreign workspace prefix", "wrong organisation", "wrong project", "no project", "unknown actor"] as const)("does not offer decision impact without the exact active context (%s)", async condition => {
   impactHost.context = condition === "foreign workspace prefix" ? { ...scopedHost, workspace: "acct_other/ws1" }
-    : condition === "wrong organization" ? { ...scopedHost, org: "org_other" }
+    : condition === "wrong organisation" ? { ...scopedHost, org: "org_other" }
     : condition === "wrong project" ? { ...scopedHost, project: "p_other" }
     : condition === "no project" ? { ...scopedHost, project: "" } : scopedHost;
   const a = api({ decision: vi.fn(async () => displayedRecord()) });

@@ -188,7 +188,7 @@ describe("resizing and moving one", () => {
     s.dispose();
   });
 
-  it("changes nothing on a Dashboard the organization sets", async () => {
+  it("changes nothing on a Dashboard the organisation sets", async () => {
     const p = place([LINKS], [decl()], { policy: async () => ({}), orgConfig: async () => ({ values: { layout: { items: [{ widget: "builtin:clock" }] }, layoutMode: "fixed" } }) });
     await change(p, { id: "w_links", size: "l" });
     const s = await p.open();

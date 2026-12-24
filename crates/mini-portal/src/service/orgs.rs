@@ -18,10 +18,10 @@ pub fn create_org(
 ) -> MiniResult<Org> {
     if !self_serve && !user.is_operator {
         return Err(MiniError::forbidden(
-            "Only the portal operator can create organizations here.",
+            "Only the portal operator can create organisations here.",
         ));
     }
-    let name = clean_name(name, "Organization name")?;
+    let name = clean_name(name, "Organisation name")?;
     let slug = match slug {
         Some(s) if !s.trim().is_empty() => check_slug(s.trim())?,
         _ => slugify(&name),
@@ -137,7 +137,7 @@ pub fn patch_org(tx: &mut Tx<'_>, user: &User, key: &str, p: OrgPatch) -> MiniRe
     let mut org = find_org(tx, key)?;
     perm::require(tx, user, Perm::ManageOrg, &Target::Org(org.id.clone()))?;
     if let Some(n) = p.name {
-        org.name = clean_name(&n, "Organization name")?;
+        org.name = clean_name(&n, "Organisation name")?;
     }
     if let Some(s) = p.slug {
         let s = check_slug(&s)?;
@@ -359,7 +359,7 @@ pub fn set_member_role(
         && m.status == MemberStatus::Active
         && active_owner_count(tx, &org.id)? <= 1
     {
-        return Err(conflict("An organization needs at least one owner."));
+        return Err(conflict("An organisation needs at least one owner."));
     }
     let old = m.role;
     m.role = role;
@@ -412,7 +412,7 @@ pub fn offboard(
             .unwrap_or(false);
         if !ok {
             return Err(MiniError::invalid(
-                "transferTo must be an active member of this organization.",
+                "transferTo must be an active member of this organisation.",
             ));
         }
     }
@@ -498,7 +498,7 @@ pub fn issue_member_password_reset(
             && !caller_is_owner(tx, user, &other.id)?
         {
             return Err(MiniError::forbidden(
-                "This person also belongs to another organization. Ask the portal operator to reset their password.",
+                "This person also belongs to another organisation. Ask the portal operator to reset their password.",
             ));
         }
     }
@@ -609,7 +609,7 @@ pub fn finalize_removal(
         if l.status == ListingStatus::Pending {
             l.status = ListingStatus::Withdrawn;
             l.decided_at = Some(now);
-            l.note = Some("Requester left the organization".into());
+            l.note = Some("Requester left the organisation".into());
             tx.update_listing(&l)?;
         }
         if let Some(to) = &m.transfer_to {
@@ -804,7 +804,7 @@ fn invite_targets(
     for w in workspaces {
         let ws = tx.workspace_by_id(&w)?.filter(|ws| ws.org_id == org_id);
         let ws = ws.ok_or_else(|| {
-            MiniError::invalid(format!("Workspace {w} is not in this organization."))
+            MiniError::invalid(format!("Workspace {w} is not in this organisation."))
         })?;
         if !ws_ids.contains(&ws.id) {
             ws_ids.push(ws.id);
@@ -817,7 +817,7 @@ fn invite_targets(
             Some(p) => ws_ids.contains(&p.workspace_id) || perm::can(tx, user, Perm::ViewProject, &Target::Project(p.id.clone()))?,
             None => false,
         };
-        let p = p.filter(|_| ok).ok_or_else(|| MiniError::invalid(format!("Project {id} is not in this organization.")))?;
+        let p = p.filter(|_| ok).ok_or_else(|| MiniError::invalid(format!("Project {id} is not in this organisation.")))?;
         if !project_ids.contains(&p.id) {
             project_ids.push(p.id);
         }
@@ -951,7 +951,7 @@ pub fn preview_invite(tx: &mut Tx<'_>, token: &str) -> MiniResult<Value> {
         .ok_or_else(|| MiniError::not_found("This invite link is not valid."))?;
     let org = tx
         .org_by_id(&inv.org_id)?
-        .ok_or_else(|| MiniError::not_found("Organization not found."))?;
+        .ok_or_else(|| MiniError::not_found("Organisation not found."))?;
     let inviter = tx.user_by_id(&inv.created_by)?;
     let mut workspaces = Vec::new();
     for w in &inv.workspace_ids {
@@ -1006,7 +1006,7 @@ pub fn accept_invite(tx: &mut Tx<'_>, user: &User, token: &str) -> MiniResult<Va
     }
     let org = tx
         .org_by_id(&inv.org_id)?
-        .ok_or_else(|| MiniError::not_found("Organization not found."))?;
+        .ok_or_else(|| MiniError::not_found("Organisation not found."))?;
     let mut came_back = false;
     let member = match tx.org_member(&org.id, &user.id)? {
         Some(m) if m.status == MemberStatus::Active => m,
@@ -1403,7 +1403,7 @@ impl Staffing {
             .is_some_and(|om| om.status == MemberStatus::Active);
         if !active {
             return Err(MiniError::invalid(format!(
-                "{} is not an active member of the organization.",
+                "{} is not an active member of the organisation.",
                 m.user_id
             )));
         }

@@ -113,7 +113,7 @@ function SeasonEditor({ s, index, count, on }: { s: Season; index: number; count
         )}
         <Select label="Start page" value={s.start && starts.some((o) => o.value === s.start) ? s.start : ""} width="100%"
           options={[{ value: "", label: "Leave it as it is" }, ...starts]} onChange={(v) => updateSeason(s.id, { start: v || null })}
-          hint="What Mini opens when it starts, while this season is on. Not changed where your organization sets it." />
+          hint="What Mini opens when it starts, while this season is on. Not changed where your organisation sets it." />
       </div>
       <fieldset class="ss-sched">
         <legend>Schedule: {scheduleText(s, WORDS.clock)}</legend>

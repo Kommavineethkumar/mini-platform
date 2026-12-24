@@ -174,7 +174,7 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
     } });
   }
   if (conv) {
-    if (!s.session.running) out.push({ id: "chat.compact", label: "Summarize older messages", group: "This chat", icon: "layers", words: "compact context", run: () => c.compact() });
+    if (!s.session.running) out.push({ id: "chat.compact", label: "Summarise older messages", group: "This chat", icon: "layers", words: "compact context", run: () => c.compact() });
     out.push({ id: "chat.fork", label: "Fork this chat", group: "This chat", icon: "split", words: "copy duplicate", run: () => c.forkChat() });
     if (typeof c.branchCompareChoices === "function" && c.branchCompareChoices().length) out.push({ id: "chat.compare", label: "Compare branches", group: "This chat", icon: "columns", words: "fork side by side diff versions", run: () => c.set({ branchCompare: true }) });
     // Going back in the chat: the list to pick from, undoing the last going back, and saving the point the chat is at now.

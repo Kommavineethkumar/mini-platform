@@ -548,7 +548,7 @@ describe("2 · Bot Studio: a suggested schedule turns on in one click", () => {
     expect(need(root.querySelector(".bd-note"), "duty note").textContent).toContain("checks in on its own");
   });
 
-  it("the bot's own botScheduleHint is offered too; Customize… hands everything to Recipes; Not now puts it off", async () => {
+  it("the bot's own botScheduleHint is offered too; Customise… hands everything to Recipes; Not now puts it off", async () => {
     const { c, data, invoked, views } = await setup({ invoke: (a) => (a === "recipes.routine.list.v1" ? { status: "ok", output: { routines: [] } } : { status: "ok", output: { routine: {} } }) });
     await act(async () => { await c.createBot("Watcher"); });
     const id = c.state.conv!.id;
@@ -568,7 +568,7 @@ describe("2 · Bot Studio: a suggested schedule turns on in one click", () => {
     expect(c.scheduleSuggestion(c.state.conv!)).toBeUndefined();
   });
 
-  it("a schedule in words Mini cannot set up alone offers only Customize…; a refusal is said in plain words", async () => {
+  it("a schedule in words Mini cannot set up alone offers only Customise…; a refusal is said in plain words", async () => {
     const { c, data } = await setup({ invoke: (a) => (a === "recipes.routine.list.v1" ? { status: "ok", output: { routines: [] } } : { status: "denied", error: { code: "forbidden", message: "Recipes may not do that here." } }) });
     await act(async () => { await c.createBot("Rain"); });
     const id = c.state.conv!.id;

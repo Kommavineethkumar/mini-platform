@@ -2184,11 +2184,11 @@ pub fn messages_target(
     match hits.len() {
         0 => Err(MiniError::new(
             ErrorCode::UpstreamError,
-            "Not connected to the portal of this organization.",
+            "Not connected to the portal of this organisation.",
         )),
         1 => Ok(hits.remove(0)),
         _ => Err(MiniError::invalid(
-            "Several organizations are connected: name one with org (and account).",
+            "Several organisations are connected: name one with org (and account).",
         )),
     }
 }
@@ -4345,10 +4345,10 @@ mod tests {
         };
         let find = |a: Option<&str>, o: Option<&str>| messages_target(s, a, o).map(|(acct, org)| (acct.id, org)).map_err(|e| e.code);
         s.store.account_upsert(&account("acc_1", "org_1")).unwrap();
-        assert_eq!(find(None, None), Err(ErrorCode::UpstreamError), "a personal workspace does not fall back to a team organization");
+        assert_eq!(find(None, None), Err(ErrorCode::UpstreamError), "a personal workspace does not fall back to a team organisation");
         s.store.account_upsert(&account(personal, "org_p")).unwrap();
         assert_eq!(find(None, None), Ok((personal.into(), "org_p".into())));
-        assert_eq!(find(None, Some("org_1")), Ok(("acc_1".into(), "org_1".into())), "a named organization is reached from anywhere");
+        assert_eq!(find(None, Some("org_1")), Ok(("acc_1".into(), "org_1".into())), "a named organisation is reached from anywhere");
 
         s.store.active_set(&Context { account: Some("acc_1".into()), org: Some("org_1".into()), workspace: "acc_1/ws_1".into(), project: None }).unwrap();
         assert_eq!(find(None, None), Ok(("acc_1".into(), "org_1".into())), "a team context never reaches the personal account unnamed");

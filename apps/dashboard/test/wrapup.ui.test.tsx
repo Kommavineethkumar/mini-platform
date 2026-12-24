@@ -248,7 +248,7 @@ it("one block at a time: waits behind the checklist, and holds the suggestions w
   expect(card()).not.toBeNull();
 });
 
-it("not while presenting, not while editing, not on a dashboard the organization fixed", async () => {
+it("not while presenting, not while editing, not on a dashboard the organisation fixed", async () => {
   store = (await mountLab(root, { host: host(), settings: ON })).store;
   const s = store;
   await act(async () => { s.editing.value = true; });

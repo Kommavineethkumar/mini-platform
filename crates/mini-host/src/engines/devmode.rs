@@ -56,7 +56,7 @@ fn refusal(allowed: bool) -> MiniError {
         MiniError::forbidden("Inspect Element needs developer mode. Turn it on in Settings › Advanced › Developer, then try again.")
             .with_detail(json!({ "reason": REASON_OFF, "code": "forbidden" }))
     } else {
-        MiniError::forbidden("Your organization has turned developer mode off, so pages cannot be inspected.")
+        MiniError::forbidden("Your organisation has turned developer mode off, so pages cannot be inspected.")
             .with_detail(json!({ "reason": REASON_LOCKED, "code": "forbidden" }))
     }
 }
@@ -150,7 +150,7 @@ mod tests {
         assert!(off.message.contains("developer mode"));
         let locked = refusal(false);
         assert_eq!(locked.detail.as_ref().unwrap()["reason"], REASON_LOCKED);
-        assert!(locked.message.contains("organization"));
+        assert!(locked.message.contains("organisation"));
     }
 }
 

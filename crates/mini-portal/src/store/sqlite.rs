@@ -2925,7 +2925,7 @@ fn snapshot_storage_room(tx: &mut SqliteTx<'_>, org_id: &str, more: u64) -> Mini
     if let Some(limit) = limit.filter(|_| more > 0) {
         if tx.snapshot_payload_bytes(org_id)?.saturating_add(more) > limit {
             return Err(MiniError::new(ErrorCode::Conflict,
-                "This organization has reached its shared snapshot storage limit. Ask an administrator to review the limit.")
+                "This organisation has reached its shared snapshot storage limit. Ask an administrator to review the limit.")
                 .with_detail(serde_json::json!({"code":"snapshot_storage_limit"})));
         }
     }

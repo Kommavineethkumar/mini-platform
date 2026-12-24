@@ -14,7 +14,7 @@ const day = (at: number, now: number) => setOnWords(at, now, "en-US");
 describe("readDenial", () => {
   it("reads a rule's refusal from the host, with the rule's id and the blocked action", () => {
     expect(readDenial(host("denied_by_rule", "A rule blocks notes.delete.v1.", { rule: "r1" }))).toEqual({ kind: "rule", ruleId: "r1", action: "notes.delete.v1" });
-    expect(readDenial(host("denied_by_rule", "Your organization's policy blocks mail.send.v1.", { rule: "o1" }))).toEqual({ kind: "rule", ruleId: "o1", action: "mail.send.v1", org: true });
+    expect(readDenial(host("denied_by_rule", "Your organisation's policy blocks mail.send.v1.", { rule: "o1" }))).toEqual({ kind: "rule", ruleId: "o1", action: "mail.send.v1", org: true });
   });
 
   it("reads the same refusal from an activity event's error and from the shell's own sentence", () => {
@@ -33,10 +33,10 @@ describe("readDenial", () => {
 
   it("STA-08: an organisation's policy key, your own Privacy and data choice and the agent's mode are not ledger rules", () => {
     // agent.highRisk carries the policy's own rule id: it is still the policy, never a ledger line.
-    expect(readDenial(host("denied_by_rule", "Your organization's policy blocks x.v1.", { policy: "agent.highRisk", rule: "hr" })))
-      .toEqual({ kind: "policy", policy: "agent.highRisk", said: "Your organization's policy blocks x.v1.", action: "x.v1" });
-    expect(readDenial(host("denied_by_rule", "Your organization doesn't allow openai models here.", { policy: "models.allowedProviders" })))
-      .toEqual({ kind: "policy", policy: "models.allowedProviders", said: "Your organization doesn't allow openai models here." });
+    expect(readDenial(host("denied_by_rule", "Your organisation's policy blocks x.v1.", { policy: "agent.highRisk", rule: "hr" })))
+      .toEqual({ kind: "policy", policy: "agent.highRisk", said: "Your organisation's policy blocks x.v1.", action: "x.v1" });
+    expect(readDenial(host("denied_by_rule", "Your organisation doesn't allow openai models here.", { policy: "models.allowedProviders" })))
+      .toEqual({ kind: "policy", policy: "models.allowedProviders", said: "Your organisation doesn't allow openai models here." });
     expect(readDenial({ code: "denied_by_rule", message: "Your organisation has turned app updates off." })).toEqual({ kind: "policy", said: "Your organisation has turned app updates off." });
     expect(readDenial(host("denied_by_rule", "Agents are in read-only mode, so notes.delete.v1 was not run."))).toEqual({ kind: "mode", action: "notes.delete.v1" });
     expect(readDenial("Agents are in read-only mode, so notes.delete.v1 was not run.")).toEqual({ kind: "mode", action: "notes.delete.v1" });
@@ -49,7 +49,7 @@ describe("readDenial", () => {
   it("leaves alone other words and other errors", () => {
     expect(readDenial(host("denied_by_rule", "Never let the agent send mail."))).toBeUndefined();
     expect(readDenial(host("denied_by_rule", "This runtime cannot enforce the configured token limit."))).toBeUndefined();
-    expect(readDenial(host("forbidden", "Your organization doesn't allow that.", { policy: "x.y" }))).toBeUndefined();
+    expect(readDenial(host("forbidden", "Your organisation doesn't allow that.", { policy: "x.y" }))).toBeUndefined();
     expect(readDenial(host("forbidden", "A rule blocks x."))).toBeUndefined();
     expect(readDenial(new TypeError("Failed to fetch"))).toBeUndefined();
     expect(readDenial("Something went wrong. Try again.")).toBeUndefined();
@@ -133,7 +133,7 @@ describe("helpers", () => {
 
 describe("STA-08: blocked by an organisation's policy or the agent's mode", () => {
   const acme = (id: string) => (id === "o1" ? "Acme" : undefined);
-  const SITES = "Your organization's policy only lets the agent work on certain sites, and shop.example is not one of them.";
+  const SITES = "Your organisation's policy only lets the agent work on certain sites, and shop.example is not one of them.";
   const org = (agent: Record<string, unknown>, role = "member") => ({ org: "o1", role, policy: { agent } });
 
   it("keeps the organisation's own words, names whose policy and the area, and offers no way around", () => {
@@ -147,7 +147,7 @@ describe("STA-08: blocked by an organisation's policy or the agent's mode", () =
   });
 
   it("names the text-from-web-pages rule when the host refuses a stained send", () => {
-    const said = "Your organization's policy doesn't let the agent send text from a web page.";
+    const said = "Your organisation's policy doesn't let the agent send text from a web page.";
     const w = denialWords({ kind: "policy", policy: "agent.stain", said }, { orgId: "o1", orgNameOf: acme });
     expect(w.happened).toBe(`${said} This is Acme’s policy for Agent, text from web pages.`);
     expect(w.todo).toBe("If you think it’s wrong, ask Acme.");
@@ -155,7 +155,7 @@ describe("STA-08: blocked by an organisation's policy or the agent's mode", () =
   });
 
   it("puts an action id from the host into Details, never into the sentence", () => {
-    const w = denialWords({ kind: "policy", policy: "agent.highRisk", said: "Your organization's policy blocks notes.delete.v1.", action: "notes.delete.v1" }, { orgId: "o1", orgNameOf: acme });
+    const w = denialWords({ kind: "policy", policy: "agent.highRisk", said: "Your organisation's policy blocks notes.delete.v1.", action: "notes.delete.v1" }, { orgId: "o1", orgNameOf: acme });
     expect(w.happened).toBe("Acme’s policy for Agent, high-risk actions does not allow this.");
     expect(w.happened).not.toContain("notes.delete");
     expect(w.details).toBe("Policy: agent.highRisk · Blocked action: notes.delete.v1");

@@ -191,7 +191,7 @@ export const activitySource: ReceiptSource = {
     return {
       id: "activity", label: "Activity log today", count: rows.length, capped: rows.length >= HOST_PAGE, unit: ["entry", "entries"], today: rows.length,
       where: onDevice(ctx), keepsFor: keepsForDays(info?.days, "for as long as How long Mini keeps things says"),
-      note: held ? "Your organization sets how long this stays, so it can't be deleted here." : "The record of what Mini and its apps did. It can't be deleted here. Change how long it stays under How long Mini keeps things.",
+      note: held ? "Your organisation sets how long this stays, so it can't be deleted here." : "The record of what Mini and its apps did. It can't be deleted here. Change how long it stays under How long Mini keeps things.",
     };
   },
 };

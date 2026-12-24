@@ -47,7 +47,7 @@ function FillList({ rows, exact }: { rows: readonly FillRow[]; exact?: boolean }
   );
 }
 
-const SUMMARIZE = "Summarize older messages";
+const SUMMARIZE = "Summarise older messages";
 
 /**
  * The meter's popover: how full, what fills it, and the one thing to do about it. `inPlace`: the side panel has no details

@@ -298,7 +298,7 @@ pub fn resolve_scope(state: &HostState, kind: ScopeKind, id: Option<String>) -> 
         ScopeKind::User => None,
         ScopeKind::Workspace => Some(id.unwrap_or(ctx.workspace)),
         ScopeKind::Project => Some(id.or(ctx.project).ok_or_else(|| bad("No active project for a project install."))?),
-        ScopeKind::Org => Some(id.or(ctx.org).ok_or_else(|| bad("No active organization."))?),
+        ScopeKind::Org => Some(id.or(ctx.org).ok_or_else(|| bad("No active organisation."))?),
         ScopeKind::Public => return Err(bad("Apps cannot be installed with public scope.")),
     };
     Ok(Scope { kind, id })
@@ -776,7 +776,7 @@ pub(crate) fn capability_label(c: &mini_contract::CapabilityRequest) -> String {
         "actions.invoke" => "Can use actions of other apps".into(),
         id if id == mini_contract::topbar_activities::CONSENT_ID => mini_contract::topbar_activities::CONSENT_LABEL.into(),
         "storage.kv" => "Keep its own data".into(),
-        "storage.person" => "Keep notes that follow you into every workspace (never shared with an organization)".into(),
+        "storage.person" => "Keep notes that follow you into every workspace (never shared with an organisation)".into(),
         "host.fs" => {
             let mode = c.constraints.get("mode").and_then(|v| v.as_str()).unwrap_or("r");
             let roots = c.constraints.get("roots").map(|v| v.to_string()).unwrap_or_else(|| "[]".into());
@@ -825,7 +825,7 @@ pub(crate) fn capability_label(c: &mini_contract::CapabilityRequest) -> String {
         "notify" => "Show notifications".into(),
         "web.pdf" => "Save a PDF you choose, from a public web address or your Downloads, into the PDFs folder of your workspace".into(),
         "speech" => "Download speech models to this computer when you ask, and remove them".into(),
-        "portal.api" => "Act on your organization's portal".into(),
+        "portal.api" => "Act on your organisation's portal".into(),
         "collab.messages" => "Read and send your team chats, mentions and mail as you".into(),
         "channels.read" => "See which chat channels are connected".into(),
         "channels.send" => "Send you messages through your connected chat channels".into(),

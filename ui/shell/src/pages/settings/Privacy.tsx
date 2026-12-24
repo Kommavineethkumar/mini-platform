@@ -37,7 +37,7 @@ const CLASSES: { id: RetentionClass; title: string; sub: string }[] = [
   { id: "audit", title: "Activity and request details", sub: "What Mini and its apps did, and what they asked for." },
   { id: "history", title: "Browsing history", sub: "The pages you and the agent visited." },
 ];
-const SOURCE: Record<string, string> = { org_max: "Your organization limits this.", org_hold: "Your organization keeps this for at least this long." };
+const SOURCE: Record<string, string> = { org_max: "Your organisation limits this.", org_hold: "Your organisation keeps this for at least this long." };
 
 export function Privacy(props: PageProps) {
   const st = useLoad(() => api.dpStatus(), []);

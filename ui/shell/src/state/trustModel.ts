@@ -744,7 +744,7 @@ const SWAP_REFUSALS: Record<string, string> = {
   not_stained: "This send has no marked values.",
   decided: "This request is already decided.",
   agent_card: "Mini's Agent shows this send on its own card. Swap the address there.",
-  routed: "An admin of your organization decides this request.",
+  routed: "An admin of your organisation decides this request.",
 };
 
 /** A refused swap or undo in one plain line: the host's reason in Mini's words, or what the error says. */

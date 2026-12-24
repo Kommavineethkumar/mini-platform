@@ -27,7 +27,7 @@ it("says it is off, turns it on with one press, and says where to change it", as
 
 it("keeps the offer and says why when the host refuses", async () => {
   vi.spyOn(api, "running").mockResolvedValue(list());
-  vi.spyOn(api, "runningAct").mockRejectedValue(new Error("Your organization does not allow it."));
+  vi.spyOn(api, "runningAct").mockRejectedValue(new Error("Your organisation does not allow it."));
   await show();
   await act(async () => { root.querySelector("button")?.click(); }); await flush();
   expect(root.textContent).toContain("does not allow it");

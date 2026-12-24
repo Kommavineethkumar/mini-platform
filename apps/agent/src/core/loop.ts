@@ -4697,7 +4697,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     overhead = estimateTokens([], systemNow(), specs);
   };
   const compactNow = async (focus?: string, reason: "threshold" | "overflow" | "manual" = "threshold", within = false, byMark = true): Promise<boolean> => {
-    const mStep: Step = { id: newId("step"), kind: "model", action: "compact", title: "Summarize earlier messages", status: "running", startedAt: now() };
+    const mStep: Step = { id: newId("step"), kind: "model", action: "compact", title: "Summarise earlier messages", status: "running", startedAt: now() };
     run.steps.push(mStep);
     await saveRun();
     let changed = false;
@@ -4709,7 +4709,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       changed = !!r;
       if (r) noteKept();
       mStep.status = "ok";
-      mStep.summary = r ? (r.summarized ? `${r.replaced} messages summarized${r.writer ? ` by ${r.writer}` : ""}` : `${r.shrunk} old results shortened`) : "Nothing to summarize";
+      mStep.summary = r ? (r.summarized ? `${r.replaced} messages summarised${r.writer ? ` by ${r.writer}` : ""}` : `${r.shrunk} old results shortened`) : "Nothing to summarise";
       if (r) {
         mStep.tokens = r.usage;
         if (r.writer) {

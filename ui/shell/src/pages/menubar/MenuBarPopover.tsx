@@ -111,7 +111,7 @@ function More({ paused, model }: { paused: boolean; model: GlanceModel | null })
           <MenuItem icon="server" onClick={go(() => sendMenubarAction("running"))}>Background tasks</MenuItem>
           <KeepOpenItem go={go} />
           <MenuSep />
-          {model && <MenuItem icon="sliders" onClick={go(() => { void sendGlanceAct({ kind: "open", target: "customize" }); })}>Customize this window…</MenuItem>}
+          {model && <MenuItem icon="sliders" onClick={go(() => { void sendGlanceAct({ kind: "open", target: "customize" }); })}>Customise this window…</MenuItem>}
           <MenuItem icon="gear" onClick={go(() => sendMenubarAction("settings"))}>Settings</MenuItem>
           <MenuSep />
           <MenuItem icon="logout" onClick={go(() => sendMenubarAction("quit"))}>Quit Mini</MenuItem>

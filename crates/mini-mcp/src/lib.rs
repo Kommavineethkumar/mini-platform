@@ -335,7 +335,7 @@ pub fn describe(info: &ActionInfo) -> String {
         ),
         SideEffect::Destructive => (
             "deletes, overwrites, spends or pushes",
-            "Asks the person in Mini before it runs (an organization may route it to an admin).",
+            "Asks the person in Mini before it runs (an organisation may route it to an admin).",
         ),
     };
     format!(

@@ -201,7 +201,7 @@ pub fn check_open(state: &HostState, app: &InstalledApp) -> MiniResult<()> {
         mini_contract::ScopeKind::User => "for you".to_string(),
         mini_contract::ScopeKind::Workspace => format!("in workspace {id}"),
         mini_contract::ScopeKind::Project => format!("in project {id}"),
-        mini_contract::ScopeKind::Org => format!("for organization {id}"),
+        mini_contract::ScopeKind::Org => format!("for organisation {id}"),
         mini_contract::ScopeKind::Public => "for everyone".to_string(),
     };
     Err(MiniError::new(

@@ -248,7 +248,7 @@ describe("with the lab on", () => {
     expect(route.value).toBe("seasons");
   });
 
-  it("sets the season's start page and puts it back, but never where the organization fixed it", async () => {
+  it("sets the season's start page and puts it back, but never where the organisation fixed it", async () => {
     vi.setSystemTime(WED);
     seed({ on: null });
     expect(await turnOnSeason("s_work")).toBe(true);

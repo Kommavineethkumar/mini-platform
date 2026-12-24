@@ -891,7 +891,7 @@ export function BandRight({ view, fit, hidden, pane }: { view: BandView; fit: Ba
   // What stands in sight: a group is one row until it is opened.
   const pieces = menuPieces(menu), inSight = (p: Piece) => "group" in p || isRow(p.row);
   const menuRows = pieces.filter(inSight).length;
-  const tail = rare.length + 1 + (pane ? 3 : 0); // the rare items, Customize toolbar…, and a lone pane's own three rows
+  const tail = rare.length + 1 + (pane ? 3 : 0); // the rare items, Customise toolbar…, and a lone pane's own three rows
   const room = Math.min(menuRows, Math.max(0, MENU_BUDGET - 1 - lead));
   const fits = !folds(lead + room, menuRows - room + tail);
   // Where More… cuts the app's menu: after its first `room` rows (a heading or separator just before the cut goes with the rest).
@@ -936,7 +936,7 @@ export function BandRight({ view, fit, hidden, pane }: { view: BandView; fit: Ba
           {folded ? <MenuItem icon="more" onClick={reveal}>{MORE_LABEL}</MenuItem> : (
             <>
               <MenuSep />
-              <MenuItem icon="gear" onClick={() => { close(); setCustomize(true); }}>Customize toolbar…</MenuItem>
+              <MenuItem icon="gear" onClick={() => { close(); setCustomize(true); }}>Customise toolbar…</MenuItem>
               {pane && (
                 <>
                   <MenuSep />
@@ -966,7 +966,7 @@ function Customize({ view, fit, onClose }: { view: BandView; fit: Fit | null; on
   const wanted = placed?.band.length ?? 0;
   const fits = fit ? fit.shown.length : wanted;
   return (
-    <Dialog title="Customize toolbar" sub={`Choose where each ${name} item goes: in the top bar, in the More menu, or nowhere. ${wanted > fits ? `${fits} of ${wanted} fit at this width; the rest wait in the menu.` : "Items that don't fit at a narrow width wait in the menu."}`} width={520} onClose={onClose}
+    <Dialog title="Customise toolbar" sub={`Choose where each ${name} item goes: in the top bar, in the More menu, or nowhere. ${wanted > fits ? `${fits} of ${wanted} fit at this width; the rest wait in the menu.` : "Items that don't fit at a narrow width wait in the menu."}`} width={520} onClose={onClose}
       footer={<><Button kind="ghost" disabled={!hasToolbarItemChoices(appId)} onClick={() => void resetToolbarItems(appId)}>Reset to default</Button><span style={{ flex: 1 }} /><Button kind="primary" onClick={onClose}>Done</Button></>}>
       <ul class="bb-cust" aria-label="Items">
         {all.map((it, i) => (

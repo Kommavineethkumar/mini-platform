@@ -146,7 +146,7 @@ describe("scopes", () => {
     expect(await e.recall("release branch", { workspace: "w1", chatId: "c3" })).toHaveLength(1);
   });
 
-  it("makes preferences from personal workspaces follow the person, never from or into an organization's workspace", async () => {
+  it("makes preferences from personal workspaces follow the person, never from or into an organisation's workspace", async () => {
     const pk = new MemoryKv();
     const a = make({ person: pk });
     const personal: MemoryContext = { workspace: "local:home", chatId: "c1" };
@@ -604,7 +604,7 @@ describe("worker actions", () => {
     expect((await worker["agent.memory.recall.v1"]({}, ctxWith(kv) as never)).items).toEqual([]);
   });
 
-  it("uses person-wide storage for a preference from a personal workspace, and says no to one from an organization", async () => {
+  it("uses person-wide storage for a preference from a personal workspace, and says no to one from an organisation", async () => {
     const kv = new Map<string, unknown>();
     const person = new Map<string, unknown>();
     const mine = await worker["agent.memory.remember.v1"]({ text: "Prefers short answers" }, ctxWith(kv, { person }) as never);

@@ -689,7 +689,7 @@ export class BotActions {
     if (!conv || !sug || r?.busy) return false;
     const base = r?.convId === conv.id ? r : { convId: conv.id, loading: false, available: true, list: [] };
     if (!sug.args) {
-      h.set({ routines: { ...base, notice: undefined, error: `“${sug.when}” isn't a schedule Mini can set up by itself. Use Customize… to pick the time.` } });
+      h.set({ routines: { ...base, notice: undefined, error: `“${sug.when}” isn't a schedule Mini can set up by itself. Use Customise… to pick the time.` } });
       return false;
     }
     h.set({ routines: { ...base, busy: "schedule", notice: undefined, error: undefined } });

@@ -158,7 +158,7 @@ function exactRevisedPlanDecision(reply: unknown, expected: AssignedAgentPlanSig
   if (r.decision === "signed-off" && r.feedback === null) return {decision:r.decision};
   if (r.decision === "changes-requested" && typeof r.feedback === "string" && planFeedback(r.feedback) === r.feedback)
     return {decision:r.decision,feedback:r.feedback};
-  throw new Error("Portal did not return a recognized revised decision.");
+  throw new Error("Portal did not return a recognised revised decision.");
 }
 
 export type AssignedPlanCompletion =

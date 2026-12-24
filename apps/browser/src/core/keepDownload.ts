@@ -108,7 +108,7 @@ const REASON: Record<string, string> = {
   hidden_folder: "Files are not kept in hidden folders. Choose another one.",
   bad_folder: "Choose a folder inside the workspace’s folder.",
   name_taken: "Too many files there have that name. Choose another folder.",
-  policy: "Your organization doesn’t allow downloads in the Browser.",
+  policy: "Your organisation doesn’t allow downloads in the Browser.",
 };
 /** The host's word for why there is no copy, or "". */
 export function reasonOf(e: unknown): string {

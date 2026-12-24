@@ -5077,11 +5077,11 @@ export class Controller {
   async compact(focus = ""): Promise<void> {
     const conv = this.state.conv;
     if (!conv) {
-      this.set({ error: "There is nothing to summarize yet." });
+      this.set({ error: "There is nothing to summarise yet." });
       return;
     }
     if (this.state.session.running) {
-      this.set({ error: "Wait for the agent to finish before summarizing the chat." });
+      this.set({ error: "Wait for the agent to finish before summarising the chat." });
       return;
     }
     if (!this.state.models.length) {
@@ -5095,10 +5095,10 @@ export class Controller {
       const { compactChat } = await loadEngine(), cfg = readSettings(this.mini.settings);
       const r = await this.store.withBotLock(conv.id, () => compactChat(this.platform, { conversationId: conv.id, provider: pm.provider, model: pm.model, contextWindow: this.window(), focus: focus || undefined, ...easyOptions(cfg), modelPrices: cfg.modelPrices }));
       this.set({
-        info: !r ? "Nothing to summarize yet." : r.replaced ? `Summarized ${r.replaced} earlier message${r.replaced === 1 ? "" : "s"}${r.writer ? ` with ${this.state.models.find((m) => m.id === r.writer)?.name ?? r.writer}` : ""}.` : `Shortened ${r.shrunk} old tool result${r.shrunk === 1 ? "" : "s"}.`,
+        info: !r ? "Nothing to summarise yet." : r.replaced ? `Summarised ${r.replaced} earlier message${r.replaced === 1 ? "" : "s"}${r.writer ? ` with ${this.state.models.find((m) => m.id === r.writer)?.name ?? r.writer}` : ""}.` : `Shortened ${r.shrunk} old tool result${r.shrunk === 1 ? "" : "s"}.`,
       });
     } catch (e) {
-      this.set({ error: `Could not summarize the chat: ${errMessage(e)}` });
+      this.set({ error: `Could not summarise the chat: ${errMessage(e)}` });
     } finally {
       this.set({ compacting: false });
     }

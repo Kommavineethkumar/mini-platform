@@ -76,7 +76,7 @@ async function goThere({ hit }: Found): Promise<void> {
 async function openHere({ hit }: Found, onStage: () => void): Promise<void> {
   const url = addressForHere(hit), from = lookPlaces.peek().find((p) => p.context.workspace === hit.workspace);
   if (!url || !from) return;
-  if (!(await readMayLeave(from.context))) { toast("That page's organization keeps its pages in its own workspaces.", { icon: "warn" }); return; }
+  if (!(await readMayLeave(from.context))) { toast("That page's organisation keeps its pages in its own workspaces.", { icon: "warn" }); return; }
   openView({ appId: BROWSER_APP, params: { url, historyProfile: null } });
   onStage(); focusFrontView();
 }

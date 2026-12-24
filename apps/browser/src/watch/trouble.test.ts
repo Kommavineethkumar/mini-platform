@@ -240,7 +240,7 @@ describe("a bad day", () => {
     expect(m.asked.length).toBeLessThanOrEqual(4);
     expect(m.toasts).toHaveLength(1);
   });
-  it("a page the organization blocks is never asked for, and is back when it allows it", async () => {
+  it("a page the organisation blocks is never asked for, and is back when it allows it", async () => {
     const m = mini({ "a.example": good() });
     await m.watchAll();
     m.asked.length = 0;
@@ -248,7 +248,7 @@ describe("a bad day", () => {
     await m.run(6);
     expect(m.code()).toEqual(["blocked"]);
     expect(m.asked).toEqual([]);
-    expect(m.toasts.map((t) => t.text)).toEqual(["Mini can’t check “Page”. Your organization does not allow this page."]);
+    expect(m.toasts.map((t) => t.text)).toEqual(["Mini can’t check “Page”. Your organisation does not allow this page."]);
     m.ctx.policy = {};
     await m.run(2);
     expect(m.code()).toEqual([undefined]);

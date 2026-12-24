@@ -154,7 +154,7 @@ describe("Library update accuracy", () => {
   };
 
 
-  it.each(["apps", "updates"] as const)("keeps an unavailable organization selected in Library %s until another scope is chosen", async (tab) => {
+  it.each(["apps", "updates"] as const)("keeps an unavailable organisation selected in Library %s until another scope is chosen", async (tab) => {
     const prior = contexts.peek();
     const orgA = { id: "fixture-alpha", name: "Alpha", role: "member", workspaces: [] };
     const orgB = { id: "fixture-beta", name: "Beta", role: "member", workspaces: [] };
@@ -194,10 +194,10 @@ describe("Library update accuracy", () => {
       const readCount = catalogue.mock.calls.length;
 
       await act(async () => activate([orgB]));
-      expect(root.textContent).toContain("Selected organization is unavailable");
+      expect(root.textContent).toContain("Selected organisation is unavailable");
       expect(control().getAttribute("aria-label")).toBe("Library scope");
       expect(control().value).toBe(`org:${orgA.id}`);
-      expect(control().selectedOptions[0]?.textContent).toBe("Organization unavailable");
+      expect(control().selectedOptions[0]?.textContent).toBe("Organisation unavailable");
       expect(root.textContent).not.toContain(tab === "apps" ? "Nothing matches" : "No updates match");
       expect(shown(first)).toBe(false);
       expect(shown(second)).toBe(false);
@@ -206,7 +206,7 @@ describe("Library update accuracy", () => {
       await choose(orgB.id);
       expect(control().selectedOptions[0]?.textContent).toBe("Scope: Beta");
       expect([...control().options].some(o => o.value === `org:${orgA.id}`)).toBe(false);
-      expect(root.textContent).not.toContain("Selected organization is unavailable");
+      expect(root.textContent).not.toContain("Selected organisation is unavailable");
       expect(shown(second)).toBe(true);
       expect(shown(filteredOut)).toBe(false);
       expect(query.value).toBe("plan");

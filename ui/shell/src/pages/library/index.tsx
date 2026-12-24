@@ -512,7 +512,7 @@ export function LibraryPage(props: PageProps) {
     if (catalog.error && hostDown && !entries.length) return <ErrorState error={catalog.error} cause={catalog.cause} onRetry={catalog.reload} title="Mini cannot load the library" safe="Your installed apps were not changed." />;
     if (catalog.loading && !catalog.data && !entries.length) return tab === "apps" ? <CardsLoading /> : <Loading rows={5} />;
     if (!shown.length) {
-      const unavailable = scopeUnavailable ? <Empty icon="search" title="Selected organization is unavailable" sub="Choose another scope to see results." /> : undefined;
+      const unavailable = scopeUnavailable ? <Empty icon="search" title="Selected organisation is unavailable" sub="Choose another scope to see results." /> : undefined;
       if (tab === "updates") {
         if (catalog.loading) return <Loading />;
         if (catalog.error) return <ErrorState error={catalog.error} cause={catalog.cause} onRetry={catalog.reload} title="Mini couldn’t check for updates" safe="Your installed apps were not changed." />;
@@ -566,7 +566,7 @@ export function LibraryPage(props: PageProps) {
           <span class="lib-bar-gap" />
           {/* Everywhere and Global are always there; the select is a choice only once an organisation adds its own row (or one was chosen). */}
           {tab !== "installed" && (scopeOptions.length > 2 || scope !== "all") && <Select width={190} ariaLabel="Library scope" value={scope} onChange={setScope}
-            options={scopeUnavailable ? [...scopeOptions, { value: scope, label: "Organization unavailable" }] : scopeOptions} />}
+            options={scopeUnavailable ? [...scopeOptions, { value: scope, label: "Organisation unavailable" }] : scopeOptions} />}
           {/* A pill search: "/" jumps to it from anywhere on the page, Esc or the × clears it (the box keeps focus). */}
           <div ref={searchBox} class="lib-search" onKeyDown={(ev) => { if (ev.key === "Escape" && query) { ev.preventDefault(); ev.stopPropagation(); setQuery(""); } }}>
             <Field width={240} icon="search" value={query} onInput={setQuery} placeholder={tab === "apps" && appsTotal > 1 ? `Search ${appsTotal} apps` : tab === "installed" ? "Search installed apps" : tab === "updates" ? "Search updates" : "Search library"} ariaLabel="Search library"

@@ -163,7 +163,7 @@ fn actions(v: &Value) -> MiniResult<Vec<String>> {
 
 /// A workspace the bot is scoped to must be in the org, and the author must be able to see it.
 fn scope_workspace(tx: &mut Tx<'_>, user: &User, org: &Org, id: &str) -> MiniResult<String> {
-    let ws = tx.workspace_by_id(id)?.filter(|w| w.org_id == org.id).ok_or_else(|| MiniError::invalid("That workspace is not in this organization."))?;
+    let ws = tx.workspace_by_id(id)?.filter(|w| w.org_id == org.id).ok_or_else(|| MiniError::invalid("That workspace is not in this organisation."))?;
     perm::require(tx, user, Perm::ViewWorkspace, &Target::Workspace(ws.id.clone()))?;
     Ok(ws.id)
 }
@@ -203,7 +203,7 @@ pub fn create(tx: &mut Tx<'_>, user: &User, org_key: &str, body: Value) -> MiniR
         None => None,
     };
     if tx.bots_for_org(&org.id)?.len() >= MAX_BOTS {
-        return Err(MiniError::invalid(format!("An organization can have at most {MAX_BOTS} team bots.")));
+        return Err(MiniError::invalid(format!("An organisation can have at most {MAX_BOTS} team bots.")));
     }
     let now = now_ms();
     let bot = BotRow {
@@ -246,7 +246,7 @@ fn editable(tx: &mut Tx<'_>, user: &User, org: &Org, bot_id: &str) -> MiniResult
     if perm::can(tx, user, Perm::ManageOrg, &org_target)? || (bot.created_by == user.id && perm::can(tx, user, Perm::PublishBot, &org_target)?) {
         Ok(bot)
     } else {
-        Err(MiniError::forbidden("Only the person who published this bot or an organization admin can change it."))
+        Err(MiniError::forbidden("Only the person who published this bot or an organisation admin can change it."))
     }
 }
 
@@ -456,7 +456,7 @@ pub fn register_member(tx: &mut Tx<'_>, user: &User, org_key: &str, body: Value)
     };
     let mine: Vec<BotMember> = tx.bot_members(&org.id)?.into_iter().filter(|m| m.owner_user_id == user.id).collect();
     if before.is_none() && mine.len() >= MAX_MEMBERS_PER_OWNER {
-        return Err(MiniError::invalid(format!("You can register at most {MAX_MEMBERS_PER_OWNER} bots in an organization.")));
+        return Err(MiniError::invalid(format!("You can register at most {MAX_MEMBERS_PER_OWNER} bots in an organisation.")));
     }
     let now = now_ms();
     let m = BotMember {

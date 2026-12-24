@@ -733,7 +733,7 @@ describe("Send to my address instead (Labs Stain, on Mini's own card)", () => {
     expect(status()?.textContent).toBe("");
   });
 
-  it("offers nothing without an own address, on Mini's own Agent's send, or on a request the organization decides", () => {
+  it("offers nothing without an own address, on Mini's own Agent's send, or on a request the organisation decides", () => {
     open(asked());
     expect(swapButtons()).toHaveLength(0);
     act(() => { render(null, root); });

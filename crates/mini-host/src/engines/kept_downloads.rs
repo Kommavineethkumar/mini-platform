@@ -145,7 +145,7 @@ pub(super) async fn keep(state: &S, call: CapCall) -> MiniResult<Value> {
         return Err(refuse(ErrorCode::Conflict, "workspace_changed", "You switched to another workspace meanwhile, so nothing was kept."));
     }
     if crate::policy::effective_arc(state, &ctx).area("browser").and_then(|b| b.get("downloads")).and_then(Value::as_str) == Some("block") {
-        return Err(refuse(ErrorCode::Forbidden, "policy", "Your organization doesn't allow downloads in the Browser."));
+        return Err(refuse(ErrorCode::Forbidden, "policy", "Your organisation doesn't allow downloads in the Browser."));
     }
     let file = state.kept_downloads.find(&args.keep_id).ok_or_else(|| {
         refuse(ErrorCode::NotFound, "not_known", "Mini does not know this download any more: it is from before Mini was started again, or many others came after it.")

@@ -859,7 +859,7 @@ describe("a thread", () => {
     await open(/^Mail: Launch notes/);
     const note = must(root.querySelector('.msg-notice[role="note"]'), "notice");
     expect(note.textContent).toContain("Portal");
-    expect(note.textContent).toContain("Not delivered to user:zed@other.example (their organization does not accept mail from yours).");
+    expect(note.textContent).toContain("Not delivered to user:zed@other.example (their organisation does not accept mail from yours).");
     expect([...root.querySelectorAll(".msg-who")].map((e) => e.textContent)).toEqual(["You", "zed@other.example"]);
     const remote = must(root.querySelector('[data-id="c3-m2"] .msg-meta'));
     expect(remote.textContent?.split("@other.example").length).toBe(2);

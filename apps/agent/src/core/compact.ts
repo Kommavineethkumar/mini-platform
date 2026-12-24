@@ -617,7 +617,7 @@ export async function compactConversation(p: AgentPlatform, conv: Conversation, 
       head.content = [...keptIn([{ type: "text", text: summaryMessage(summary) }, ...(facts ? [{ type: "text" as const, text: facts }] : []), ...(results ? [{ type: "text" as const, text: results }] : [])], room), ...(state ?[{ type: "text" as const, text: state }] : []), ...blocksOf(head)];
       replaced = cut;
       conv.history = inside === undefined ? conv.history.slice(cut) : [head, ...conv.history.slice(inside)];
-      const note = { kind: "note" as const, id: o.newId("note"), at: o.now, text: `${!o.auto || o.reason === "manual" ? "" : o.within && o.byMark !== false ? "Context reached your mark: " : "Context was nearly full: "}${replaced} earlier message${replaced === 1 ? "" : "s"} summarized` };
+      const note = { kind: "note" as const, id: o.newId("note"), at: o.now, text: `${!o.auto || o.reason === "manual" ? "" : o.within && o.byMark !== false ? "Context reached your mark: " : "Context was nearly full: "}${replaced} earlier message${replaced === 1 ? "" : "s"} summarised` };
       // Automatic compaction happens inside a run: show the note above the message that started it.
       const lastUser = o.auto ? conv.items.map((i) => i.kind).lastIndexOf("user") : -1;
       if (lastUser >= 0) conv.items.splice(lastUser, 0, note);

@@ -119,7 +119,7 @@ impl Caller {
     /// `403 forbidden` with `detail.code = "device_pending"`: what a pending device gets from every
     /// endpoint except the ones that let it show "waiting for approval".
     pub fn pending_error(&self) -> MiniError {
-        MiniError::forbidden("This device is waiting for approval by an administrator of your organization.")
+        MiniError::forbidden("This device is waiting for approval by an administrator of your organisation.")
             .with_detail(json!({"code": "device_pending", "reason": "device_pending", "deviceId": self.device_id}))
     }
 }
@@ -241,7 +241,7 @@ pub fn find_org(tx: &mut Tx<'_>, key: &str) -> MiniResult<Org> {
         return Ok(o);
     }
     tx.org_by_slug(key)?
-        .ok_or_else(|| MiniError::not_found("Organization not found."))
+        .ok_or_else(|| MiniError::not_found("Organisation not found."))
 }
 
 pub fn find_user(tx: &mut Tx<'_>, id: &str) -> MiniResult<User> {
