@@ -1,7 +1,7 @@
 // Canvas 2D drawing of one frame: the dot grid when the live board asks for it, then only the shapes the viewport can see (through the grid index), in paint order, then
 // selection, peers' selections, the marquee and the shape being drawn. Colours come from the theme's tokens.
 import { NO_CLIP, cornersOf, sameClips, type Clip } from "./clip";
-import { arrowhead, type ConnectorPath } from "./connector";
+import { ARROW, arrowhead, type ConnectorPath } from "./connector";
 import { FLOW_HUSH } from "./flow";
 import { glow, type Lantern } from "./lantern";
 import { kindName } from "./kinds";
@@ -52,6 +52,8 @@ export interface Scene {
   /** The text shape under the text field: the field draws its text. */
   editing: ShapeId | null;
   handles: boolean;
+  /** The shape under the pointer, which a press would select: outlined faintly unless it is selected already. */
+  under?: ShapeId | null;
   /** Snap guides for the drag or resize in progress (snap.ts), in canvas coordinates. */
   guides?: readonly Guide[];
   /** Paint the dot grid behind the shapes. Only the live board asks for it: pictures and exports are drawn without. */
@@ -292,6 +294,14 @@ export function fitLines(lines: readonly string[], room: number, step: number, w
   return [...lines.slice(0, n - 1), `${last}…`];
 }
 
+/** `name`, or as much of it as fits `width` with "…" after it. */
+export function nameWithin(name: string, width: number, measure: (t: string) => number): string {
+  if (measure(name) <= width) return name;
+  let lo = 0, hi = name.length;
+  while (lo < hi) { const n = Math.ceil((lo + hi) / 2); if (measure(`${name.slice(0, n).trimEnd()}…`) <= width) lo = n; else hi = n - 1; }
+  return `${name.slice(0, lo).trimEnd()}…`;
+}
+
 /** Text in the middle of a shape, wrapped to its width less a margin; what is too long for the shape ends in "…". */
 function label(g: CanvasRenderingContext2D, text: string, box: Rect, pal: Palette) {
   const pad = labelPad(box.w), width = Math.max(1, box.w - pad * 2), step = TEXT_SIZE * LINE;
@@ -360,6 +370,44 @@ function cachedTextWidth(g: CanvasRenderingContext2D, text: string): number {
   return w;
 }
 
+/**
+ * A snap guide less the parts that would run through a shape with words in it, so it lines the shapes up without
+ * striking the words out. Along a shape's edge (within `slack`) it is kept. A guide of a turned frame stays whole.
+ */
+export function guideParts(l: Guide, boxes: readonly Rect[], slack: number): [number, number, number, number][] {
+  const flat = l.y1 === l.y2, whole: [number, number, number, number] = [l.x1, l.y1, l.x2, l.y2];
+  if (!flat && l.x1 !== l.x2) return [whole];
+  const at = flat ? l.y1 : l.x1, end = flat ? Math.max(l.x1, l.x2) : Math.max(l.y1, l.y2);
+  const cuts = boxes.filter((b) => (flat ? at > b.y + slack && at < b.y + b.h - slack : at > b.x + slack && at < b.x + b.w - slack))
+    .map((b): [number, number] => (flat ? [b.x, b.x + b.w] : [b.y, b.y + b.h])).sort((a, b) => a[0] - b[0]);
+  const out: [number, number, number, number][] = [];
+  let from = flat ? Math.min(l.x1, l.x2) : Math.min(l.y1, l.y2);
+  const add = (to: number) => { if (to - from > slack) out.push(flat ? [from, at, to, at] : [at, from, at, to]); };
+  for (const [a, b] of cuts) { if (a > from) add(Math.min(a, end)); from = Math.max(from, b); if (from >= end) return out; }
+  add(end);
+  return out;
+}
+
+/** Where a connector's label stands, with its patch of ground: the context's font must be the label's. */
+function labelBox(g: CanvasRenderingContext2D, text: string, mid: Pt): Rect {
+  const w = cachedTextWidth(g, text) + 8, h = TEXT_SIZE * LINE;
+  return { x: mid.x - w / 2, y: mid.y - h / 2, w, h };
+}
+
+/** `points` with an end that has an arrowhead drawn back inside it, so the stroke never blunts the arrow's point. */
+export function shaftOf(points: readonly Pt[], from: boolean, to: boolean): Pt[] {
+  const out = points.map((p) => ({ ...p }));
+  const pull = (tip: Pt | undefined, prev: Pt | undefined) => {
+    if (!tip || !prev) return;
+    const len = Math.hypot(tip.x - prev.x, tip.y - prev.y), by = Math.min(ARROW * 0.7, len);
+    if (!len) return;
+    tip.x -= ((tip.x - prev.x) / len) * by; tip.y -= ((tip.y - prev.y) / len) * by;
+  };
+  if (to) pull(out[out.length - 1], out[out.length - 2]);
+  if (from) pull(out[0], out[1]);
+  return out;
+}
+
 /** A connector along its line: the stroke, an arrowhead at each end that has one, and its label on a patch of ground at the middle. */
 function drawConnector(g: CanvasRenderingContext2D, c: Pick<Connector, "stroke" | "fromHead" | "toHead" | "text" | "line">, line: ConnectorPath, pal: Palette, zoom: number, editing: boolean, loop = false, patch = pal.ground) {
   const { stroke } = pal.fills[c.stroke], width = crispWidth(Math.max(1.5, 1 / zoom) * lineWeight(c.line));
@@ -378,7 +426,8 @@ function drawConnector(g: CanvasRenderingContext2D, c: Pick<Connector, "stroke" 
   if (loop) g.globalAlpha = (typeof g.globalAlpha === "number" ? g.globalAlpha : 1) * LOOP_ALPHA;
   g.strokeStyle = stroke; g.fillStyle = stroke; g.lineWidth = width; g.lineJoin = "round"; g.lineCap = "round";
   g.beginPath();
-  if (loop) traceRound(g, pts, LOOP_ROUND / zoom); else trace(g, pts);
+  const shaft = shaftOf(pts, c.fromHead === "arrow", c.toHead === "arrow");
+  if (loop) traceRound(g, shaft, LOOP_ROUND / zoom); else trace(g, shaft);
   const dashed = c.line === "dashed" || loop;
   if (dashed) g.setLineDash(LINE_DASH.map((n) => n * width));
   g.stroke();
@@ -390,8 +439,8 @@ function drawConnector(g: CanvasRenderingContext2D, c: Pick<Connector, "stroke" 
   }
   if (c.text && !editing) {
     g.font = `${TEXT_SIZE}px ${pal.font}`;
-    const w = cachedTextWidth(g, c.text) + 8, h = TEXT_SIZE * LINE;
-    g.fillStyle = patch; g.fillRect(line.mid.x - w / 2, line.mid.y - h / 2, w, h);
+    const b = labelBox(g, c.text, line.mid);
+    g.fillStyle = patch; g.fillRect(b.x, b.y, b.w, b.h);
     g.fillStyle = pal.ink; g.textAlign = "center"; g.textBaseline = "middle";
     g.fillText(c.text, line.mid.x, line.mid.y);
   } else if (loop && !editing) drawLoopMark(g, line.mid, stroke, pal, zoom);
@@ -422,6 +471,8 @@ function drawShape(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palett
   drawNotInApp(g, s, m, pal, zoom);
 }
 
+/** How strongly the outline of the shape under the pointer is drawn. */
+const UNDER_ALPHA = 0.35;
 /** How strongly a part no longer in the app is drawn, and the words it shows. */
 const NOT_IN_APP_ALPHA = 0.45;
 export const NOT_IN_APP_WORDS = "Not in the app now";
@@ -494,8 +545,11 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
     g.fillStyle = pal.muted;
     g.font = `${FRAME_LABEL.size / zoom}px ${pal.font}`;
     g.textBaseline = "bottom";
-    const name = s.text || FRAME_LABEL.fallback;
-    g.fillText(name, exact.x, crispAt(exact.y - FRAME_LABEL.gap / zoom, "y", 0));
+    // A long name ends in "…" at its frame's right side, so it never runs over the next frame's; on the board it has a
+    // patch of ground under it, as a grid dot over a letter reads as an accent.
+    const name = nameWithin(s.text || FRAME_LABEL.fallback, Math.max(s.w, 48 / zoom), (t) => cachedTextWidth(g, t)), foot = crispAt(exact.y - FRAME_LABEL.gap / zoom, "y", 0);
+    if (px) { g.fillStyle = patch; g.fillRect(exact.x, foot - (FRAME_LABEL.size + 1) / zoom, cachedTextWidth(g, name) + 2 / zoom, (FRAME_LABEL.size + 1) / zoom); g.fillStyle = pal.muted; }
+    g.fillText(name, exact.x, foot);
     if (tally) drawTally(g, tally, box.x + cachedTextWidth(g, name), box.y - FRAME_LABEL.gap / zoom, pal, zoom);
   }
   if (s.kind === "cylinder" && s.stroke !== "none") {
@@ -1148,11 +1202,34 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   }
   // Several shapes selected: each keeps a thin line and the dashed box around them all leads, so a full board selected stays readable.
   const ringOf = scene.selection.length > 1 ? 1 : 2;
+  /** Keep what is drawn next off a connector's label: a line through its words would strike them out. */
+  const aroundLabel = (id: ShapeId, line: ConnectorPath) => {
+    const c = doc.get(id);
+    if (!c || !isConnector(c) || !c.text || id === editing || zoom < 0.2) return;
+    g.font = `${TEXT_SIZE}px ${pal.font}`;
+    const b = labelBox(g, c.text, line.mid), r = line.bounds, out = 8 / zoom + ARROW;
+    g.beginPath(); g.rect(r.x - out, r.y - out, r.w + out * 2, r.h + out * 2); g.rect(b.x, b.y, b.w, b.h); g.clip("evenodd");
+    // The words' own box takes the mark too, as a long label can cover the whole of a short line.
+    g.beginPath(); g.rect(b.x, b.y, b.w, b.h); g.stroke();
+  };
+  // The shape a press would select: its own outline, faint, so it is plain what the pointer is on.
+  const pointed = scene.under && !scene.selection.includes(scene.under) && !layout.hidden.has(scene.under) ? scene.under : null;
+  if (pointed) {
+    const at = doc.get(pointed), line = at && isConnector(at) ? lineOf(pointed) : null, s = boxed(at), m = layout.transform(pointed);
+    g.save();
+    g.strokeStyle = pal.accent; g.globalAlpha = UNDER_ALPHA; g.lineWidth = (line ? 5 : 3) / zoom; g.lineJoin = "round";
+    cutTo(layout.clipOf(pointed));
+    if (line) { aroundLabel(pointed, line); g.beginPath(); trace(g, line.points); g.stroke(); }
+    else if (s && m) { g.transform(m[0], m[1], m[2], m[3], m[4], m[5]); path(g, at && !isConnector(at) && !isOpaque(at) ? at.kind : "rect", ownBox(s)); g.stroke(); }
+    g.restore();
+    cutTo(NO_CLIP);
+  }
   const drawSelected = (id: ShapeId, b: Rect, line: ConnectorPath | null | undefined, alpha: number) => {
     if (line) {
       // A selected connector: its line again in the selection colour, and a round grip on each end to drag it elsewhere.
-      g.save(); g.strokeStyle = pal.accent; g.lineWidth = 3 / zoom; g.globalAlpha = 0.5 * alpha; g.beginPath();
-      trace(g, line.points);
+      g.save(); g.strokeStyle = pal.accent; g.lineWidth = 3 / zoom; g.globalAlpha = 0.5 * alpha;
+      aroundLabel(id, line);
+      g.beginPath(); trace(g, line.points);
       g.stroke(); g.restore();
       if (scene.handles && scene.selection.length === 1) for (const p of [line.from.p, line.to.p]) grip(g, p, pal, zoom);
       return;
@@ -1193,7 +1270,12 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     const width = crispWidth(hairline(1, zoom, dpr)), gx = (v: number) => crispAt(v, "x", width), gy = (v: number) => crispAt(v, "y", width);
     g.lineWidth = width; g.strokeStyle = pal.accent;
     g.beginPath();
-    for (const l of scene.guides) if (l.gap === undefined) { g.moveTo(gx(l.x1), gy(l.y1)); g.lineTo(gx(l.x2), gy(l.y2)); }
+    const words = list.flatMap((id) => { const s = doc.get(id);
+      if (s && isConnector(s) && s.text) { const line = lineOf(id); g.font = `${TEXT_SIZE}px ${pal.font}`; return line ? [labelBox(g, s.text, line.mid)] : []; }
+      const b = s && isBox(s) && s.kind !== "frame" && s.text ? boundsOf(id) : undefined;
+      return b ? [b] : [];
+    });
+    for (const l of scene.guides) if (l.gap === undefined) for (const [x1, y1, x2, y2] of guideParts(l, words, 2 / zoom)) { g.moveTo(gx(x1), gy(y1)); g.lineTo(gx(x2), gy(y2)); }
     g.stroke();
     for (const l of scene.guides) if (l.gap !== undefined) drawGap(g, l, pal, zoom, dpr);
     g.restore();

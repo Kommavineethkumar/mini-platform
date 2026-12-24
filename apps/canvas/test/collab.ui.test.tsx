@@ -76,6 +76,7 @@ if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {}
 import { ChatPanel, type CanvasChat } from "../src/ChatPanel";
 import { closeMenus, moreOffers, moreRow, pickShape, reach } from "./fixtures/boardMenus";
 import { fakeCollab, fakeKv, relay, teamScope } from "./teamNet";
+import { leave } from "./leave";
 
 const host = document.createElement("div");
 document.body.append(host);
@@ -893,7 +894,7 @@ describe("Canvas in a team workspace", () => {
     await tick();
     const field = need(host.querySelector<HTMLTextAreaElement>("textarea.text-edit"), "host.querySelector<HTMLTextAreaElement>('textarea.");
     expect([field.style.left, field.style.top]).toEqual(["240px", "257.6px"]);
-    await act(async () => { field.value = "Inside"; field.dispatchEvent(new Event("input", { bubbles: true })); field.dispatchEvent(new FocusEvent("blur")); });
+    await act(async () => { field.value = "Inside"; field.dispatchEvent(new Event("input", { bubbles: true })); leave(field); });
     await tick(150);
     expect(asha.entries().find((e) => e.value.kind === "text")?.value).toMatchObject({ parent: { id: "asha1:1" }, x: 100, y: 120, text: "Inside" });
   });
@@ -930,7 +931,7 @@ describe("Canvas in a team workspace", () => {
     expect(first.value).toBe(initial);
     const writes = net.log.length;
 
-    await act(() => { first.dispatchEvent(new FocusEvent("blur")); });
+    await act(() => { leave(first); });
     await tick(60);
     expect(editor()).toBeNull();
     expect(net.log, "leaving an untouched text editor must not send a write").toHaveLength(writes);
@@ -941,7 +942,7 @@ describe("Canvas in a team workspace", () => {
     await act(() => {
       fresh.value = kind === "text" ? "" : "My deliberate wording";
       fresh.dispatchEvent(new Event("input", { bubbles: true }));
-      fresh.dispatchEvent(new FocusEvent("blur"));
+      leave(fresh);
     });
     if (kind === "text") await waitFor(() => expect(asha.get(id)).toBeUndefined());
     else await waitFor(() => expect(asha.get(id)?.value).toMatchObject({ text: "My deliberate wording" }));
@@ -981,7 +982,7 @@ describe("Canvas in a team workspace", () => {
     await waitFor(() => expect(mine?.get(id)?.value).toMatchObject({ text: "The teammate’s newer text" }));
     const writes = net.log.length;
 
-    await act(() => { field.dispatchEvent(new FocusEvent("blur")); });
+    await act(() => { leave(field); });
     await tick(50);
     expect(net.log, "closing a conflicting text editor must not send a write").toHaveLength(writes);
     expect(asha.get(id)?.value).toMatchObject({ text: "The teammate’s newer text" });
@@ -995,7 +996,7 @@ describe("Canvas in a team workspace", () => {
     await act(() => {
       fresh.value = "A new reviewed label";
       fresh.dispatchEvent(new Event("input", { bubbles: true }));
-      fresh.dispatchEvent(new FocusEvent("blur"));
+      leave(fresh);
     });
     await waitFor(() => expect(asha.get(id)?.value).toMatchObject({ text: "A new reviewed label" }));
     expect(net.log).toHaveLength(writes + 1);
@@ -1036,7 +1037,7 @@ describe("Canvas in a team workspace", () => {
       await act(async () => { await asha.update(shape.id, { ...current.value, text }, { ifSeq: current.seq }); });
       await waitFor(() => expect(mine?.get(shape.id)?.value.text).toBe(text));
       const beforeBlur = net.log.length;
-      await act(() => { field.dispatchEvent(new FocusEvent("blur")); });
+      await act(() => { leave(field); });
       expect(net.log).toHaveLength(beforeBlur);
     }
     // The notes share one slot: the first copy shows, the second waits behind "Show 1 more note".
@@ -1120,7 +1121,7 @@ describe("Canvas in a team workspace", () => {
       await act(() => {
         field.value = draft;
         field.dispatchEvent(new Event("input", { bubbles: true }));
-        field.dispatchEvent(new FocusEvent("blur"));
+        leave(field);
       });
       await waitFor(() => expect(writes).toBe(1));
       expect(editor()).toBeNull();
@@ -1153,7 +1154,7 @@ describe("Canvas in a team workspace", () => {
     await act(() => {
       field.value = text;
       field.dispatchEvent(new Event("input", { bubbles: true }));
-      field.dispatchEvent(new FocusEvent("blur"));
+      leave(field);
     });
     await waitFor(() => expect(asha.get(entry.id)?.value.text).toBe(text));
     const grown = must(asha.get(entry.id)).value;
@@ -1175,7 +1176,7 @@ describe("Canvas in a team workspace", () => {
     expect(entry.value).toMatchObject({ kind: "text", text: "" });
     const field = must(host.querySelector<HTMLTextAreaElement>("textarea.text-edit"), "new text editor");
     expect(field.value).toBe("");
-    await act(() => { field.dispatchEvent(new FocusEvent("blur")); });
+    await act(() => { leave(field); });
     await waitFor(() => expect(asha.entries()).toHaveLength(0));
     expect(net.log.slice(writes)).toEqual([
       expect.objectContaining({ op: "set", id: entry.id }),
@@ -1559,7 +1560,7 @@ describe("Canvas in a team workspace", () => {
       expect(attempts).toBe(0);
       expect(net.log).toHaveLength(writes);
 
-      await act(() => { field.dispatchEvent(new FocusEvent("blur")); });
+      await act(() => { leave(field); });
       await waitFor(() => expect(attempts).toBe(1));
       expect(readEditor()).toBeNull();
       expect(host.textContent).toContain("Waiting for Canvas to confirm your text before opening this link.");
