@@ -40,6 +40,7 @@ import { type LeftAt, LeftStore } from "./leftAt";
 import { askMark, LastWorkStore } from "./lastWork";
 import { spotNow, spotOf } from "./sameLine";
 import { WelcomeFiles } from "./WelcomeFiles";
+import { CodingOffer } from "./coding/CodingOffer";
 import { COMMENT_KEY, useComments } from "./comments/useComments";
 import { folderFiles } from "./folderFiles";
 import { useTogether } from "./together/useTogether";
@@ -2040,7 +2041,7 @@ export function App() {
     } catch {
       if (!current()) return;
       setAnswer(null);
-      setError(`Could not ask the agent: ${why}`);
+      setError(`Could not ask the Agent: ${why}`);
     }
   };
 
@@ -2868,7 +2869,7 @@ export function App() {
           {!tab && <span style={{ flex: 1 }} />}
           {dirtyTab && <Button size="sm" kind="primary" onClick={() => void save()} disabled={saving.has(tab.path)}>{saving.has(tab.path) ? "Saving…" : tab.unavailable ? "Save a copy" : "Save"}</Button>}
           {isText && modes.length > 1 && <Segmented label="View" items={modes} value={both ? "both" : shown} onChange={pickMode} />}
-          {showEditor && <IconButton icon="agent" label="Ask Agent about the selection" haspopup="menu" expanded={!!askMenu} color="var(--agent-ink)"
+          {showEditor && <IconButton icon="agent" label="Ask the Agent about the selection" haspopup="menu" expanded={!!askMenu} color="var(--agent-ink)"
             onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAskMenu((m) => (m ? null : { x: Math.max(8, r.right - 330), y: r.bottom + 6 })); }} />}
           <IconButton icon="search" label="Quick open" shortcut="Mod+P" onClick={() => void openQuick()} />
           <IconButton icon="more" label="More" haspopup="menu" expanded={!!moreMenu}
@@ -2922,7 +2923,7 @@ export function App() {
           {both && <LazyBesidePane key={tab.path} name={tab.name} view={() => view.current} beside={beside} onFile={followLink} onLink={(url) => openLink(url, pinsRef.current.has(tab.path) ? tab.path : undefined)} stain={stainMarks.length ? stainMarks : undefined} block={pageCommands} />}
           {two.second && <LazySecondFile file={two.second} two={two} front={active} onSwap={() => void two.swap(openFile)} onClose={() => { two.close(); view.current?.focus(); gridLink.focus(); }} />}
           {tab && tab.kind !== "text" && shown !== "log" && shown !== "database" && <div class="center"><Empty icon={fileIcon(tab.name)} title={tab.name} sub={tab.kind === "binary" && fileIcon(tab.name) === "image" ? "This is a picture, and the Editor shows only text." : tab.note}
-            action={<Button size="sm" icon="folder" onClick={() => void mini.intents.send({ intent: "show.file", data: { path: toHostPath(tab.path) } }).catch(() => {})}>Open in Files</Button>} /></div>}
+            action={<Button size="sm" icon="folder" onClick={() => void mini.intents.send({ intent: "show.file", data: { path: toHostPath(tab.path) } }).catch(() => {})}>Show in Files</Button>} /></div>}
           {!tab && (
             <div class="center"><div class="welcome">
               <span class="welcome-icon" aria-hidden="true"><Icon name="code" size={20} /></span>
@@ -2944,6 +2945,7 @@ export function App() {
                   <WelcomeFiles recent={recentShown.files.map((f) => f.path)} folder={folderFiles(rootEntries)} onOpen={(path) => void openFile(path).catch(() => {})}
                     onFolder={() => mini.ui.openView({ app: "core", view: "settings", params: { section: "workspaces" } })} />
                 )}
+                {!tabs.length && !storageTaken && rootEntries && !together.desk && <CodingOffer entries={rootEntries} />}
               </>}
               {together.desk && together.desk.snap.others.length > 0 && <LazyTogetherWelcome desk={together.desk} />}
             </div></div>
@@ -2999,7 +3001,7 @@ export function App() {
           {partsLab && tab && isText && parts === tab.path && shown !== "preview" && shown !== "diff" && shown !== "outline" && shown !== "log" && view.current && <LazyParts key={tab.path} view={view.current} name={tab.name} onClose={() => { trail.release(); setParts(null); }} />}
           {lines.open && showEditor && view.current && <LazyLinesPanel view={view.current} onDone={lines.say} onClose={lines.close} />}
           {showEditor && sel && !lines.open && !quick && !parts && find === null && !names.panel && (
-            <Toolbar roving={false} surface role="toolbar" label={tab && isMarkdownPath(tab.path) ? "Selection" : comments ? "Selected lines" : "Ask Agent about the selection"} class="sel-actions" data-mini-region="selection-actions" data-mini-region-label="Selection actions">
+            <Toolbar roving={false} surface role="toolbar" label={tab && isMarkdownPath(tab.path) ? "Selection" : comments ? "Selected lines" : "Ask the Agent about the selection"} class="sel-actions" data-mini-region="selection-actions" data-mini-region-label="Selection actions">
               {tab && isMarkdownPath(tab.path) && <TextMarkButtons view={view} />}
               <Icon name="agent" size={13} /><span class="what">{sel.from === sel.to ? `Line ${sel.from}` : `Lines ${sel.from}–${sel.to}`}</span>
               {names.on && sel.from === sel.to && <NameActions names={names} follow={cursor} />}
@@ -3043,9 +3045,9 @@ export function App() {
       {comments && commentsOpen && <LazyCommentsPanel desk={comments} compact={compact} />}
 
       {showEditor && <ChangesCard changes={changes} next={nextChanged && { name: basename(nextChanged.path), path: nextChanged.path, go: () => void openChanged(nextChanged) }} />}
-      {keysOpen && <LazyShortcuts tabLeaves={!!view.current && !!loadedEditorCore()?.tabLeaves(view.current)} onTab={() => { const v = view.current; if (v) loadedEditorCore()?.toggleTabOut(v); }} onClose={() => { setKeysOpen(false); view.current?.focus(); }} />}
+      {keysOpen && <LazyShortcuts tabLeaves={showEditor && view.current ? !!loadedEditorCore()?.tabLeaves(view.current) : undefined} onTab={() => { const v = view.current; if (v) loadedEditorCore()?.toggleTabOut(v); }} onClose={() => { setKeysOpen(false); view.current?.focus(); }} />}
       {askMenu && (
-        <Popover x={askMenu.x} y={askMenu.y} width={Math.min(330, window.innerWidth - 16)} label="Ask Agent" onClose={() => setAskMenu(null)}>
+        <Popover x={askMenu.x} y={askMenu.y} width={Math.min(330, window.innerWidth - 16)} label="Ask the Agent" onClose={() => setAskMenu(null)}>
           <MenuItem icon="info" agent shortcut={formatShortcut("Mod+Shift+E")} sub="What this code does" onClick={() => void ask("explain")}>Explain</MenuItem>
           <MenuItem icon="eye" agent shortcut={formatShortcut("Mod+Shift+R")} sub="Bugs, risks and improvements" onClick={() => void ask("review")}>Review</MenuItem>
           <MenuItem icon="wand" agent shortcut={formatShortcut("Mod+Shift+X")} sub="Find what is wrong and correct it" onClick={() => void ask("fix")}>Fix</MenuItem>
@@ -3071,7 +3073,8 @@ export function App() {
           <Rare n={11}>{showEditor && problems.on && problems.told.now().count > 0 && <MenuItem icon="warn" shortcut={formatShortcut("F8")} onClick={() => { setMoreMenu(null); problems.step(1); }}>Next problem</MenuItem>}</Rare>
           <Rare n={8}>{names.on && <MenuItem icon="code" shortcut={formatShortcut("Mod+T")} onClick={() => names.find()}>Find a name</MenuItem>}</Rare>
           <Rare n={5}>{lines.on && showEditor && isText && <MenuItem icon="sliders" onClick={() => { setMoreMenu(null); lines.show(); }}>Sort and tidy lines</MenuItem>}</Rare>
-          {run.on && <MenuItem icon="play" shortcut={formatShortcut("Shift+F9")} onClick={() => { setMoreMenu(null); run.openPicker(); }}>Run…</MenuItem>}
+          {/* The status bar has it too, or the last run's list does ("Run something else…"). */}
+          <Rare n={18}>{run.on && <MenuItem icon="play" shortcut={formatShortcut("Shift+F9")} onClick={() => { setMoreMenu(null); run.openPicker(); }}>Run…</MenuItem>}</Rare>
           <Rare n={17}>{showEditor && changes.on && changes.count.now() > 0 && <>
             <MenuItem icon="down" shortcut={formatShortcut("Alt+F5")} onClick={() => { setMoreMenu(null); changes.step(1); }}>Next change</MenuItem>
             <MenuItem icon="up" shortcut={formatShortcut("Shift+Alt+F5")} onClick={() => { setMoreMenu(null); changes.step(-1); }}>Previous change</MenuItem>
@@ -3093,7 +3096,7 @@ export function App() {
             <MenuSep />
             <MenuItem icon="pin" check={pinnedNow} onClick={() => { setMoreMenu(null); void togglePin(); }}>{pinnedNow ? "Unpin this file" : "Pin this file"}</MenuItem>
           </>}
-          <Rare n={19}>{showEditor && <MenuItem icon="keyboard" onClick={() => { setMoreMenu(null); setKeysOpen(true); }}>Keyboard shortcuts</MenuItem>}</Rare>
+          <Rare n={19}><MenuItem icon="keyboard" onClick={() => { setMoreMenu(null); setKeysOpen(true); }}>Keyboard shortcuts</MenuItem></Rare>
           {runnable.length > 0 && <MenuSep />}
           {runnable.length > ROWS_INLINE
             ? <MenuItem icon="puzzle" sub={String(runnable.length)} onClick={() => { setAddOnMenu(moreMenu); setMoreMenu(null); }}>Commands from add-ons…</MenuItem>
@@ -3107,10 +3110,10 @@ export function App() {
         </Popover>
       )}
       {answer && (
-        <Dialog title={answer.title} sub="Answered by Mini's agent" width={620} onClose={() => { askSeq.current++; setAnswer(null); }}
+        <Dialog title={answer.title} sub="Answered by the Agent" width={620} onClose={() => { askSeq.current++; setAnswer(null); }}
           footer={<Button kind="primary" onClick={() => { askSeq.current++; setAnswer(null); }}>{answer.text === undefined ? "Stop waiting" : "Done"}</Button>}>
-          <div class="sr-only" role="status">{answer.text === undefined ? "Asking the agent…" : "The agent has answered."}</div>
-          {answer.text === undefined ? <div class="asking"><Spinner label="" /> Asking the agent…</div> : <div class="md answer"><LazyMarkdown text={answer.text} onLink={openLink} /></div>}
+          <div class="sr-only" role="status">{answer.text === undefined ? "Asking the Agent…" : "The Agent has answered."}</div>
+          {answer.text === undefined ? <div class="asking"><Spinner label="" /> Asking the Agent…</div> : <div class="md answer"><LazyMarkdown text={answer.text} onLink={openLink} /></div>}
         </Dialog>
       )}
       {renaming && <RenameDialog key={renaming.path} path={renaming.path} folder={renaming.folder} onRename={(name) => finishRename(renaming.path, name)} onClose={() => setRenaming(null)} />}

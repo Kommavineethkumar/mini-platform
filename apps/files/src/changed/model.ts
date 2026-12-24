@@ -49,7 +49,7 @@ export function countsOf(changes: ReadonlyMap<string, Change>): Map<string, numb
   return out;
 }
 
-export const WORDS: Record<Mark, string> = { new: "New", changed: "Changed", renamed: "Renamed", deleted: "Deleted", conflict: "Two versions" };
+export const WORDS: Record<Mark, string> = { new: "New", changed: "Changed", renamed: "Renamed", deleted: "Deleted", conflict: "In conflict" };
 const count = (n: number) => n.toLocaleString("en-US");
 export const filesWord = (n: number): string => `${count(n)} ${n === 1 ? "file" : "files"}`;
 

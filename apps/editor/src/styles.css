@@ -737,6 +737,10 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .welcome-rf svg { flex: none; }
 .ed .welcome-other { color: var(--muted); }
 .ed .welcome-rd { flex: 0 100000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+/* One quiet line under the files (coding/CodingOffer.tsx). */
+.ed .coding-offer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-3); width: 100%; margin-top: var(--sp-4); padding: var(--sp-2) var(--sp-2) 0; border-top: 1px solid var(--hair); text-align: left; }
+.ed .coding-offer p { flex: 1 1 14em; margin: 0; font-size: var(--fs-meta); line-height: var(--lh); color: var(--muted); }
+.ed .coding-offer span { display: flex; gap: var(--sp-1); }
 
 /* Review and commit (Labs, commit/): the branch in the status bar and the words on changed files in the list. The view's own
    styles come with it (commit/commit.css). */

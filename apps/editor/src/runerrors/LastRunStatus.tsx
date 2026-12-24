@@ -49,7 +49,7 @@ function RunList({ runs, at, onPick, onClose }: { runs: RunErrors; at: { x: numb
       {rows.length < errors.length && <MenuItem icon="down" onClick={() => setAll(true)}>Show {errors.length - rows.length} more</MenuItem>}
       <MenuSep />
       {run.watching ? <p class="ed-lastrun-note">It checks again by itself when a file is saved.</p>
-        : runs.canRun && run.command !== null && <MenuItem icon="refresh" sub="Put at the prompt in Terminal, for you to start" onClick={act(() => void runs.again())}>Run it again</MenuItem>}
+        : runs.canRun && run.command !== null && <MenuItem icon="refresh" sub="Put at the prompt in Terminal, for you to start" onClick={act(() => void runs.again())}>Run again</MenuItem>}
       {onPick && <MenuItem icon="play" onClick={act(onPick)}>Run something else…</MenuItem>}
       <MenuItem icon="agent" agent sub="With the errors and the code around them" onClick={act(() => void runs.ask())}>Ask the Agent</MenuItem>
     </Popover>

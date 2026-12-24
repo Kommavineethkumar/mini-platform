@@ -3,9 +3,11 @@
 import { linuxDesktop, rowHere } from "../../state/desktopWords";
 import { scoreItem, type PaletteItem } from "../../state/rank";
 import { slips as slipsBetween } from "../../state/words";
+import { CODING_FINDS } from "../../state/codingFinds";
 import { LAB_MORE_WORDS } from "../../state/labMoreWords";
 import { LAB_PLAIN_NAMES } from "../../state/labPlainNames";
 import { LAB_GROUP_WORDS as GROUP_WORDS } from "../../state/labPlaces";
+import { labSetId } from "../../state/labSets";
 import { LAYOUTS } from "../../state/sidebarModel";
 import { navTabOf, sectionNames } from "./nav";
 
@@ -160,7 +162,8 @@ export function searchSettings(sections: readonly SearchableSection[], q: string
     const share = s.value === "labs" ? 0.7 : 0.9;
     for (const k of kws) {
       const sc = Math.round(score(k) * share);
-      if (sc > best.score) best = { score: sc, match: k };
+      // As good as another one, but the very words typed ("run tests"): those are the ones meant.
+      if (sc > best.score || (sc > 0 && sc === best.score && k.toLowerCase() === query.toLowerCase())) best = { score: sc, match: k };
     }
     // A nav word that names no row ("history") only says why the section is here, so it is not shown as if it were a setting.
     const navOnly = best.match && !(s.keywords ?? SECTION_KEYWORDS[s.value] ?? []).includes(best.match) && !ROW_IDS[s.value]?.[best.match.toLowerCase()];
@@ -187,7 +190,10 @@ const NO_SETTING: readonly { words: readonly string[]; say: string; rows?: reado
  */
 export function noSettingFor(sections: readonly SearchableSection[], q: string): { say: string; hits: SettingsHit[] } | undefined {
   const query = q.trim().toLowerCase();
-  const note = NO_SETTING.find((n) => n.words.includes(query));
+  // Always there, so there is nothing to turn on: where it is, and the coding switches that come closest (state/codingFinds.ts).
+  // Also while the words are being typed, as long as no setting answers to them.
+  const coding = CODING_FINDS.find((f) => f.words.includes(query)) ?? (query.length > 4 ? CODING_FINDS.find((f) => f.words.some((w) => w.startsWith(query)) && !searchSettings(sections, q).length) : undefined);
+  const note = coding ? { say: coding.say, rows: [...coding.labs, labSetId("coding")].map((row) => ["labs", row] as const) } : NO_SETTING.find((n) => n.words.includes(query));
   if (!note) return undefined;
   const own = searchSettings(sections, q).filter((h) => h.value.startsWith("page:"));
   // An app that has the setting is the answer, so nothing says that there is none.

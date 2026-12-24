@@ -143,7 +143,7 @@ export function useSetAside(d: SetAsideDeps): SetAside {
         await settled();
         if (!done.stash) return no("There was nothing to set aside.");
         const n = nameOf(done.stash.sha)?.files?.length;
-        return { tone: "done", text: `Set ${n ? filesWord(n) : "your changes"} aside.${done.files.length ? "" : " The folder reads as it did at the last commit."}` };
+        return { tone: "done", text: `Set ${n ? filesWord(n) : "your changes"} aside.${done.files.length ? "" : " The folder reads as it did at your last commit."}` };
       }),
       some: (chosen, all, words) => {
         const dir = under(), cut = (f: string) => (dir && f.startsWith(`${dir}/`) ? f.slice(dir.length + 1) : f);

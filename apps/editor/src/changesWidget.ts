@@ -13,7 +13,7 @@ const commits = (n: number): string => (n === 1 ? "1 commit" : `${n} commits`);
 
 /** What happened to a file, in the words of the changes view. */
 function wordOf(f: GitStatusFile): string {
-  if (f.conflicted) return "Two versions to settle";
+  if (f.conflicted) return "In conflict";
   if (f.untracked) return "New";
   if (f.index === "D" || f.worktree === "D") return "Deleted";
   if (f.index === "R") return "Renamed";

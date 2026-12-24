@@ -190,7 +190,7 @@ it("knows a database by its first bytes, leaves other files alone, and says when
   await until(() => expect(root.textContent).toContain("This looks like a binary file"));
   await open("locked.db");
   await until(() => expect(root.querySelector(".db")?.textContent).toContain("This database is encrypted"));
-  await click(byText(".db button", "Open in Files"));
+  await click(byText(".db button", "Show in Files"));
   expect(mocks.send).toHaveBeenCalledWith({ intent: "show.file", data: { path: path("locked.db") } });
   // Turned off while it shows: the file is a binary one again.
   await act(async () => { mocks.settings = {}; for (const f of mocks.listeners) f({}); });

@@ -1,23 +1,24 @@
 // "Keyboard shortcuts" in More: the Editor's keys, as this computer writes them, and the one choice about them: what Tab does.
-import { Fragment } from "preact";
 import { useState } from "preact/hooks";
-import { Dialog, Kbd } from "@mini/kit/src/components";
+import { Dialog } from "@mini/kit/src/components";
+import { KeyList, type KeyListGroup } from "@mini/kit/src/keyList";
 import { formatShortcut, isApplePlatform } from "@mini/kit/src/platform";
-import { EDIT_KEYS } from "./list";
+import { openCodingSet } from "../coding/set";
+import { labSwitchOn } from "../labSwitch";
+import { CODING_KEYS, MORE_WORDS } from "./coding";
+import { EDIT_KEYS, type KeyRow } from "./list";
 import "./keys.css";
 
-export function ShortcutsDialog({ tabLeaves, onTab, onClose }: { /** Tab moves on to the next control now, instead of indenting. */ tabLeaves: boolean; onTab: () => void; onClose: () => void }) {
-  const [leaves, setLeaves] = useState(tabLeaves);
+export function ShortcutsDialog({ tabLeaves, onTab, onClose }: { /** Tab moves on to the next control now, instead of indenting. Not there: no text to type in is in front. */ tabLeaves: boolean | undefined; onTab: () => void; onClose: () => void }) {
+  const [leaves, setLeaves] = useState(!!tabLeaves);
   const apple = isApplePlatform();
+  const keysOf = (r: KeyRow) => ((apple && r.mac) || r.keys).split(" ").map((k) => formatShortcut(k));
+  const [lines, places, around, file] = EDIT_KEYS.map(([name, rows]): KeyListGroup => [name, rows.map((r) => ({ does: r.does, keys: keysOf(r), words: MORE_WORDS[r.does] }))]);
+  const coding: KeyListGroup = ["Coding", CODING_KEYS.map((r) => ({ does: r.does, keys: keysOf(r), words: r.words, ...(r.labs && !r.labs.some((l) => labSwitchOn(l)) ? { off: r.lab } : {}) }))];
   return (
     <Dialog title="Keyboard shortcuts" width={480} onClose={onClose}>
-      <div class="ed-keys">
-        <label class="ed-keys-tab"><input type="checkbox" checked={leaves} onChange={() => { onTab(); setLeaves(!leaves); }} />Tab leaves the code instead of indenting</label>
-        {EDIT_KEYS.map(([group, rows]) => <Fragment key={group}>
-          <h3>{group}</h3>
-          <dl>{rows.map((r) => <Fragment key={r.does}><dt>{r.does}</dt><dd>{((apple && r.mac) || r.keys).split(" ").map((k) => <Kbd key={k}>{formatShortcut(k)}</Kbd>)}</dd></Fragment>)}</dl>
-        </Fragment>)}
-      </div>
+      {tabLeaves !== undefined && <label class="ed-keys-tab"><input type="checkbox" checked={leaves} onChange={() => { onTab(); setLeaves(!leaves); }} />Tab leaves the code instead of indenting</label>}
+      <KeyList groups={[around, coding, lines, places, file].filter((g) => !!g)} onLabs={() => { onClose(); openCodingSet(); }} />
     </Dialog>
   );
 }

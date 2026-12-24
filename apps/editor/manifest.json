@@ -909,6 +909,13 @@
       "default": false
     },
     {
+      "key": "codingOffer",
+      "type": "boolean",
+      "title": "Offer the coding extras",
+      "description": "In a folder that is a code project, one line says that Mini has extras for coding. It goes once you answer it, and while one of them is on.",
+      "default": true
+    },
+    {
       "key": "autosave",
       "type": "boolean",
       "title": "Save automatically",

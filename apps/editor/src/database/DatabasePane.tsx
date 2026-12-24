@@ -126,7 +126,7 @@ export function DatabasePane({ name, path, keep, held, onFiles }: Props) {
 function Whole({ name, children }: { name: string; children: preact.ComponentChildren }) { return <section class="db" aria-label={`Database ${name}`}>{children}</section>; }
 
 function Failure({ s, name, onFiles }: { s: DbSession; name: string; onFiles: () => void }) {
-  const why = reasonOf(s.error), files = { label: "Open in Files", onClick: onFiles }, again = { label: "Try again", onClick: () => void s.again() };
+  const why = reasonOf(s.error), files = { label: "Show in Files", onClick: onFiles }, again = { label: "Try again", onClick: () => void s.again() };
   const old = /has no operation|unknown capability op/i.test((s.error as Error)?.message ?? "");
   const [icon, title, action] = why === "encrypted" ? ["lock", "This database is encrypted", files] as const
     : why === "not_a_database" ? ["doc", `${name} is not a database`, files] as const
