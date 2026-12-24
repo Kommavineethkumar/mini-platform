@@ -713,6 +713,15 @@ pub fn corner_anchor(work_area: MonitorRect, os: mini_host::os::Os) -> (f64, f64
 mod tests {
     use super::*;
 
+    /// Windows: the icon is in the taskbar at the bottom of a 1920 x 1080 screen, and what is left above it is 1032 high.
+    #[test]
+    fn the_popover_stays_above_a_taskbar_at_the_bottom() {
+        let icon = (1700.0, 1040.0, 24.0, 40.0);
+        let (x, y, w, h) = popover_rect(icon, (0.0, 0.0, 1920.0, 1032.0), 360.0, 480.0);
+        assert!(y + h <= 1032.0, "it would cover the icon that was pressed: {y} + {h}");
+        assert!(x + w <= 1920.0 && x > 1400.0, "near the icon: {x}");
+    }
+
     #[test]
     fn with_no_icon_the_popover_opens_in_the_corner_the_icons_live_in() {
         use mini_host::os::Os;

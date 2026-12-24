@@ -46,6 +46,7 @@ pub mod shortcuts;
 pub mod sysapps;
 pub mod titlebar;
 pub mod window_state;
+pub mod winlook; // Windows: what its windows, icons, menus and start-up messages look like, decided without Win32
 
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod cef_surface;

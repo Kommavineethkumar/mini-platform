@@ -68,6 +68,13 @@ pub fn is_usable_window_size(w: f64, h: f64) -> bool {
     w.is_finite() && h.is_finite() && w >= MIN_WINDOW_EDGE && h >= MIN_WINDOW_EDGE
 }
 
+/// Whether a window still has the size its views were laid out for: `(logical width, logical height, scale factor)`. The scale
+/// counts although the logical size is the same: on Windows a view is placed in device pixels, and a window carried
+/// from a 100 % display to a 150 % one keeps its logical size while its pixels grow by half.
+pub fn same_layout(before: Option<(f64, f64, f64)>, now: (f64, f64, f64)) -> bool {
+    before.is_some_and(|b| (b.0 - now.0).abs() < 0.01 && (b.1 - now.1).abs() < 0.01 && (b.2 - now.2).abs() < 0.001)
+}
+
 /// Snap a logical rect to whole device pixels at `scale` (backing scale factor): each edge is rounded,
 /// so neighbouring rects never overlap or leave a hairline gap, and sizes are never negative.
 pub fn snap(b: Bounds, scale: f64) -> Bounds {
@@ -149,6 +156,14 @@ pub(crate) fn window_button_origins(bar_h: f64, flipped: bool, heights: [f64; 3]
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_window_on_a_display_with_another_scale_is_laid_out_again() {
+        let at_100 = (1280.0, 800.0, 1.0);
+        assert!(same_layout(Some(at_100), at_100) && same_layout(Some(at_100), (1280.001, 800.0, 1.0)));
+        assert!(!same_layout(Some(at_100), (1280.0, 800.0, 1.5)), "the same logical size, half as many pixels again");
+        assert!(!same_layout(Some(at_100), (1281.0, 800.0, 1.0)) && !same_layout(None, at_100));
+    }
+
     #[test]
     fn zero_and_sliver_window_sizes_are_not_layouts() {
         assert!(!is_usable_window_size(0.0, 0.0));
