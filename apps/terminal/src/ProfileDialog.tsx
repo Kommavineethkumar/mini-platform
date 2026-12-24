@@ -1,5 +1,5 @@
 // Manage profiles: what a new terminal runs, where it starts, extra environment and its colour scheme.
-import { useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Disclosure, LinkButton, textPx } from "@mini/kit";
 import { DEFAULT_PROFILE, isSshHost, readProfile, sshArgs, sshHost, splitArgs, type Profile } from "./profiles";
 import { SCHEME_IDS, SCHEME_NAMES } from "./theme";
@@ -41,8 +41,28 @@ export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(
     if (profile) setEdit(toDraft(profile));
   };
   const remove = (id: string) => {
-    if (!draft.current) setList(list => list.filter(p => p.id !== id));
+    if (draft.current) return;
+    land.current = { row: currentList.current.findIndex(p => p.id === id) };
+    setList(list => list.filter(p => p.id !== id));
   };
+  // The form and the list take each other's place, and a deleted row takes its button with it: the keyboard goes along, into
+  // the form's first field, back to the row that was edited, or on to the next row (New profile when none is left).
+  const body = useRef<HTMLDivElement>(null);
+  const land = useRef<{ row: number } | null>(null);
+  const editing = edit !== null;
+  const wasEditing = useRef(false);
+  const editedRow = useRef(0);
+  useEffect(() => {
+    if (editing) editedRow.current = Math.max(0, currentList.current.findIndex((p) => p.id === draft.current?.id));
+    if (editing && !wasEditing.current) body.current?.querySelector<HTMLElement>("input, select, textarea")?.focus();
+    else if (!editing && wasEditing.current) land.current = { row: editedRow.current };
+    wasEditing.current = editing;
+    const to = land.current;
+    land.current = null;
+    if (!to || editing) return;
+    const rows = body.current?.querySelectorAll<HTMLElement>(".prow button:first-of-type") ?? [];
+    (rows[Math.min(to.row, rows.length - 1)] ?? body.current?.closest('[role="dialog"]')?.querySelector<HTMLElement>(".df button"))?.focus();
+  }, [editing, list]);
   const patch = (key: keyof Draft, value: string) => {
     if (draft.current) setEdit({ ...draft.current, [key]: value });
   };
@@ -98,7 +118,7 @@ export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(
     >
       {saveFailed && <p role="alert">Couldn’t save Terminal profiles. Your edits are still here. Try saving again.</p>}
       {edit ? (
-        <div class="pform" onCompositionStart={() => { composing.current = true; }}>
+        <div ref={body} class="pform" onCompositionStart={() => { composing.current = true; }}>
           {field("name", "Name", edit.host === null ? "Node REPL" : "Build server")}
           {!edit.id && (
             <label class="pfield"><span>Runs on</span>
@@ -133,7 +153,7 @@ export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(
           </Disclosure>
         </div>
       ) : (
-        <div class="plist">
+        <div ref={body} class="plist">
           <div class="prow"><b>{DEFAULT_PROFILE.name}</b><span class="muted">Your login shell in the workspace folder</span></div>
           {list.map((p) => (
             <div class="prow" key={p.id}>
