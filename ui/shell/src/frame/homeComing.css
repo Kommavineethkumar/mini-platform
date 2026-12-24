@@ -1,0 +1,16 @@
+/* "Coming up" on a project's home page (HomeComing.tsx), and how it stands with "Work on these" (HomeAhead.tsx). Its rows are home.css's;
+   its own mark is a leaf of a day calendar: the weekday over the day's number, with a line of holes between them. */
+.hc-day { --hc-edge: var(--hair3); flex: none; box-sizing: border-box; min-width: calc(var(--sp-10) * var(--text-scale)); display: flex; flex-direction: column; border: var(--bw) solid var(--hc-edge); border-radius: var(--r-md); background: var(--raised); color: var(--ink); text-align: center; overflow: hidden; }
+.hc-day > span { padding: var(--sp-05) var(--sp-1) 0; border-bottom: var(--bw) dashed var(--hc-edge); background: var(--fill); font-size: var(--fs-micro); font-weight: var(--fw-medium); line-height: 1.4; color: var(--ink2); white-space: nowrap; }
+.hc-day > b { padding-inline: var(--sp-1); font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: 1.5; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hc-day[data-today] { --hc-edge: var(--ink2); }
+.home-sec .btn.hc-more { align-self: flex-start; }
+
+/* As the two lists of the usual page do (home.css): side by side when there are both and the pane is wide enough. */
+@container home (min-width: 880px) {
+  .home-ahead:has(> .home-sec + .home-sec) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+}
+
+@media (prefers-contrast: more) { .hc-day { --hc-edge: var(--ink2); } }
+:root[data-contrast="more"] .hc-day { --hc-edge: var(--ink2); }
+@media (forced-colors: active) { .hc-day { --hc-edge: CanvasText; } }

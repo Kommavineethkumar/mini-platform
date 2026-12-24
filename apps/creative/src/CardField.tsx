@@ -190,7 +190,7 @@ export function CardField(props: {
     <div class="card-field">
       <div ref={box} class="card-field-box">
         <textarea
-          ref={ref} class="inp card-input" rows={1} value={props.value} placeholder={props.placeholder} aria-label={props.ariaLabel}
+          ref={ref} class="inp card-input" dir="auto" rows={1} value={props.value} placeholder={props.placeholder} aria-label={props.ariaLabel}
           spellcheck={fieldSpellcheck("textarea")} aria-describedby={foot ? `${id}-foot` : undefined}
           onInput={(e) => props.onInput((e.currentTarget as HTMLTextAreaElement).value)}
           onKeyDown={onKeyDown} onPaste={props.onPaste} onFocus={onFocus} onBlur={() => { setFocused(false); if (props.rests) restSoon(); }}
