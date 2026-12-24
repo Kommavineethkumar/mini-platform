@@ -8,6 +8,7 @@ import * as MINI from "./appIds.ts";
 import type { CoreEntry } from "./coreRoom";
 import { ID, actor, type Actor } from "./discussionIndex";
 import { shortHash } from "./itemDiscussion";
+import { oneLine } from "./oneLine";
 import { parseSharedKey } from "./sharedItem";
 
 export type { Actor } from "./discussionIndex";
@@ -76,8 +77,7 @@ export interface Rule extends RuleWords {
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
-/** One line without hidden characters, cut at `max`. */
-export const ruleLine = (v: unknown, max: number): string => (typeof v === "string" ? [...v.replace(/[\s\p{Cc}\p{Cf}]+/gu, " ").trim()].slice(0, max).join("").trim() : "");
+export const ruleLine = oneLine;
 const person = (v: unknown): Actor | null => (isObj(v) ? actor(v.id, v.name) : null);
 const column = (v: unknown): Column | null => (isObj(v) && typeof v.id === "string" && v.id.length > 0 && v.id.length <= 128 ? { id: v.id, name: ruleLine(v.name, 80) || "A column" } : null);
 
